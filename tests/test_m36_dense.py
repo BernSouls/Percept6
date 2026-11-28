@@ -140,8 +140,20 @@ def test_d2_dense_block_round_trips(flags_on, tmp_path):
     PR.save(path, arr)
     back = PR.load_cell(path, "apple/1", "035-045")
     assert len(back["dense"]) == len(rec["dense"])
-    a = np.asarray([[r[n] for n in PR.DENSE_FIELDS] for r in rec["dense"]], dtype=np.float32)
-    b = np.asarray([[r[n] for n in PR.DENSE_FIELDS] for r in back["dense"]], dtype=np.float32)
+    # [M37/D4] the block widened from 12 to 18 columns: the six colour columns are carried by
+    # the live record as `content` (the file stores them flat).  Both sides are projected the
+    # same way, so the round trip is still asserted to be EXACT.
+    def _mat(rows):
+        out = []
+        for r in rows:
+            row = {k: float(r[k]) for k in PR.DENSE_FIELDS if k in r}
+            for i, k in enumerate(PR.DENSE_CONTENT):
+                row.setdefault(k, float((r.get("content") or [np.nan] * 6)[i]))
+            out.append([row[k] for k in PR.DENSE_FIELDS])
+        return np.asarray(out, dtype=np.float32)
+
+    a = _mat(rec["dense"])
+    b = _mat(back["dense"])
     assert np.array_equal(a, b)
     # and the places the door reads are untouched
     assert len(back["places"]) == len(rec["places"])
@@ -224,12 +236,11 @@ def test_d4_join_gives_places_a_degree(flags_on):
     from matching.placement import PlacementVector
     img, g, side = PF.cell(IMG)
     sub = g.subgraph
+    # [M37/Build 8] the BEFORE graph is the pre-join graph, not the joined graph with the dense
+    # nodes filtered out: the join also copies the payload place<->place relations in, and a
+    # filtered view would count those as if they had always been there.
     before = PJ._place_degree(  # noqa: SLF001 - the same helper the join reports with
-        __import__("core.graph_types", fromlist=["Subgraph"]).Subgraph(
-            nodes=frozenset(int(n) for n in sub.nodes if int(n) < PJ.DENSE_ID_BASE),
-            edges=frozenset(e for e in sub.edges if int(e[0]) < PJ.DENSE_ID_BASE
-                            and int(e[1]) < PJ.DENSE_ID_BASE)),
-        PJ.place_nodes(sub, g.sigs))
+        PJ.places_only(sub), PJ.place_nodes(sub, g.sigs))
     after = PJ._place_degree(sub, PJ.place_nodes(sub, g.sigs))
     assert before["zero"] == before["n"]        # every place was isolated
     assert after["mean"] > 0.5                  # now it is not

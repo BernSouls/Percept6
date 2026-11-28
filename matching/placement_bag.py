@@ -38,6 +38,26 @@ PROVENANCE (`matching/placement_bag_edges.json`).  They are quantiles of the ref
 values -- label-free, no class touched -- and they are computed ONCE per block, so a query view is
 described in the reference view's ruler.  A missing edges file is a REFUSAL, never a silent refit.
 
+POPULATION (M37 / D4).  `describe(rec, edges, population="joined")` reads the JOINED node
+population: the record's `places` PLUS its `dense` rows (the M36 dense local-difference layer).
+The blocks, their sizes and the committed bin edges are UNCHANGED -- the join adds NODES to the
+histograms, never a channel and never a ruler:
+
+  COLOUR   ab1, ab2, L1   read places + dense.  A dense row carries `content`, the same two
+                          CIELAB rings a place carries (`placement_content.features` sampled at the
+                          node's own support), so it lands in the committed bins in the committed
+                          units.
+  LAYOUT   scale, radial, d2, orient   read places + dense.  A dense row carries x, y, s (its
+                          support in px) and theta (its measured axial orientation).  The OBJECT
+                          FRAME (centroid, RMS radius, dominant axis) is still the PLACES' frame --
+                          the join adds nodes to the object, it does not re-centre it.
+  SHAPE    key, eig, resp  read PLACES ONLY.  A dense row has no lens kind, no eigenvalue ratio and
+                          no detector response; inventing them (a 4th lens index, a fabricated
+                          corner-ness) would BE the new channel this mission forbids.
+  CFG      cfg             reads PLACES ONLY.  The block is the K=24 configuration row the
+                          prefilter computes over the place graph; a dense node inside a place is
+                          not a place and has no such row.
+
 EXCLUDED, WITH THE REASON ON THE RECORD.  `var_x`, `var_y` and `rel_angle` are never read by any block
 here: `var_x` is pinned at the `_parabola` clip (one distinct value over 46,059 places, M32) and
 `rel_angle` is ~0 by construction, so a histogram of them is a delta.  A test asserts the exclusion.
@@ -145,6 +165,36 @@ def _content(rec: Dict[str, Any]) -> np.ndarray:
                          "content.kind = colour_rings (M28), the descriptor cannot invent colour"
                          % sum(r is None for r in rows))
     return np.asarray([[float(v) for v in r[:6]] for r in rows], dtype=np.float64).reshape(-1, 6)
+
+
+#: The blocks the JOINED population feeds, and the ones it cannot (documented above).
+JOINED_BLOCKS: Tuple[str, ...] = ("ab1", "ab2", "L1", "scale", "radial", "d2", "orient")
+PLACES_ONLY_BLOCKS: Tuple[str, ...] = ("key", "eig", "resp", "cfg")
+POPULATIONS: Tuple[str, ...] = ("places", "joined")
+
+
+def dense_content(rec: Dict[str, Any]) -> np.ndarray:
+    """The dense rows' colour content as (n, 6); REFUSES when the rows carry none."""
+    rows = rec.get("dense") or ()
+    if not rows:
+        raise BagRefusal("the record carries no dense layer: build it with "
+                         "PLACEMENT_DENSE_FIELD on, and ask for population='joined' only then")
+    bad = sum(1 for r in rows if not r.get("content"))
+    if bad:
+        raise BagRefusal("%d of %d dense rows carry no colour content: the record predates the "
+                         "M37 dense content columns" % (bad, len(rows)))
+    return np.asarray([[float(v) for v in r["content"][:6]] for r in rows], dtype=np.float64)
+
+
+def dense_frame(rec: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(x, y, s, theta) of the dense rows, in the same order `dense_content` returns."""
+    rows = rec.get("dense") or ()
+    x = np.asarray([float(r["x"]) for r in rows], dtype=np.float64)
+    y = np.asarray([float(r["y"]) for r in rows], dtype=np.float64)
+    s = np.asarray([float(r.get("s") or 0.0) for r in rows], dtype=np.float64)
+    th = np.asarray([float(r["theta"]) if r.get("theta") is not None else np.nan for r in rows],
+                    dtype=np.float64)
+    return x, y, s, th
 
 
 def _keys(rec: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
@@ -316,19 +366,40 @@ def _hellinger(h: np.ndarray) -> np.ndarray:
     return np.sqrt(v / s)
 
 
-def describe(rec: Dict[str, Any], edges: Dict[str, Any]) -> Dict[str, np.ndarray]:
-    """Every block of one object, as a sqrt-normalised vector.  Refuses what it cannot read."""
+def describe(rec: Dict[str, Any], edges: Dict[str, Any],
+             population: str = "places") -> Dict[str, np.ndarray]:
+    """Every block of one object, as a sqrt-normalised vector.  Refuses what it cannot read.
+
+    `population="joined"` reads places + the record's dense rows for the blocks that measure
+    colour at a node and layout of a node (see the module docstring); SHAPE and CFG stay
+    places-only, because the dense layer does not carry a lens, an eigenvalue ratio, a detector
+    response or a K=24 configuration row.
+    """
     if not rec.get("places"):
         raise BagRefusal("the record has no places")
+    if str(population) not in POPULATIONS:
+        raise BagRefusal("unknown population %r: one of %s" % (population, ", ".join(POPULATIONS)))
+    joined = str(population) == "joined"
+    if joined:
+        Dc = dense_content(rec)
+        Dx, Dy, Ds, Dth = dense_frame(rec)
+    else:
+        Dc = np.zeros((0, 6))
+        Dx = Dy = Ds = Dth = np.zeros(0)
     q = edges["q"]
     C = _content(rec)
     lens, kq = _keys(rec)
     x, y, s, th = _xy_s_theta(rec)
     c, rms, ang, rel = _frame(rec)
     out: Dict[str, np.ndarray] = {}
-    out["ab1"] = _hellinger(_h2d(C[:, 1], C[:, 2], q["ab"][0], q["ab"][0]))
-    out["ab2"] = _hellinger(_h2d(C[:, 4], C[:, 5], q["ab"][1], q["ab"][1]))
-    out["L1"] = _hellinger(_hist(C[:, 0], q["L1"]))
+    a1 = np.concatenate([C[:, 1], Dc[:, 1]]) if joined else C[:, 1]
+    b1 = np.concatenate([C[:, 2], Dc[:, 2]]) if joined else C[:, 2]
+    a2 = np.concatenate([C[:, 4], Dc[:, 4]]) if joined else C[:, 4]
+    b2 = np.concatenate([C[:, 5], Dc[:, 5]]) if joined else C[:, 5]
+    L1v = np.concatenate([C[:, 0], Dc[:, 0]]) if joined else C[:, 0]
+    out["ab1"] = _hellinger(_h2d(a1, b1, q["ab"][0], q["ab"][0]))
+    out["ab2"] = _hellinger(_h2d(a2, b2, q["ab"][1], q["ab"][1]))
+    out["L1"] = _hellinger(_hist(L1v, q["L1"]))
     # SHAPE: the key bag over lens x theta x coherence x scale quantile, then eig/resp per lens
     key = np.zeros((len(LENSES), THETA_BINS, COH_BINS, SCALE_Q), dtype=np.float64)
     sq = np.asarray(q["scale_q"], dtype=np.float64)
@@ -349,16 +420,21 @@ def describe(rec: Dict[str, Any], edges: Dict[str, Any]) -> Dict[str, np.ndarray
             rsp[j] = _hist(R[m], q["resp"][j])
     out["eig"] = _hellinger(eig.ravel())
     out["resp"] = _hellinger(rsp.ravel())
-    # LAYOUT
-    out["scale"] = _hellinger(_hist(np.log2(np.maximum(s, 1e-6)), q["scale"]))
-    rad = np.hypot(rel[:, 0], rel[:, 1]) / rms
+    # LAYOUT -- the object frame is the PLACES' frame in both populations
+    sv = np.concatenate([s, Ds]) if joined else s
+    xv = np.concatenate([x, Dx]) if joined else x
+    yv = np.concatenate([y, Dy]) if joined else y
+    thv = np.concatenate([th, Dth]) if joined else th
+    out["scale"] = _hellinger(_hist(np.log2(np.maximum(sv, 1e-6)), q["scale"]))
+    relv = np.stack([xv - c[0], yv - c[1]], axis=1)
+    rad = np.hypot(relv[:, 0], relv[:, 1]) / rms
     out["radial"] = _hellinger(_hist(rad, q["radial"]))
-    if len(x) > 1:
-        dd = np.hypot(rel[:, None, 0] - rel[None, :, 0], rel[:, None, 1] - rel[None, :, 1])
-        out["d2"] = _hellinger(_hist(dd[np.triu_indices(len(x), k=1)] / rms, q["d2"]))
+    if len(xv) > 1:
+        dd = np.hypot(relv[:, None, 0] - relv[None, :, 0], relv[:, None, 1] - relv[None, :, 1])
+        out["d2"] = _hellinger(_hist(dd[np.triu_indices(len(xv), k=1)] / rms, q["d2"]))
     else:
         out["d2"] = np.zeros(BLOCKS["d2"])
-    a = np.where(np.isfinite(th), (th - ang) % math.pi, np.nan)
+    a = np.where(np.isfinite(thv), (thv - ang) % math.pi, np.nan)
     out["orient"] = _hellinger(_hist(a, q["orient"]))
     # CFG
     shells = _cfg_shells(rec)
@@ -436,5 +512,6 @@ def class_scores(obj_scores: np.ndarray, classes: Sequence[str], top: int = 2) -
     return sorted(out, key=lambda t: (-t[1], t[0]))
 
 
-def feature_table(pool: Sequence[Dict[str, Any]], edges: Dict[str, Any]) -> List[Dict[str, np.ndarray]]:
-    return [describe(r, edges) for r in pool]
+def feature_table(pool: Sequence[Dict[str, Any]], edges: Dict[str, Any],
+                  population: str = "places") -> List[Dict[str, np.ndarray]]:
+    return [describe(r, edges, population=population) for r in pool]

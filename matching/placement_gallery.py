@@ -127,6 +127,10 @@ class Gallery:
     #: [M35] per stored cell, that cell's object descriptor blocks (`matching.placement_bag`),
     #: object-major like `flat_records()`.  None means "not built"; a bag door builds it.
     bag_features: Optional[List[Any]] = None
+    #: [M37/D5] the dense layer's census over this gallery's cells, when the layer is switched on.
+    #: ``None`` with the flag off (nothing was claimed); a census dict with it on.  A gallery whose
+    #: flag was on and whose cells carry no dense rows REFUSES rather than reporting zero.
+    dense_census: Optional[Dict[str, Any]] = None
 
     @property
     def n(self) -> int:
@@ -155,6 +159,50 @@ class Gallery:
 
     def __len__(self) -> int:
         return self.n
+
+
+#: [M37/D5] the dense layer's switch, read from `parameters` exactly as the cell reads it.
+DENSE_FLAG = "PLACEMENT_DENSE_FIELD"
+
+
+def dense_on() -> bool:
+    """Is the dense local-difference layer switched on for this run?"""
+    try:
+        import parameters as P
+        return bool(getattr(P, DENSE_FLAG, False))
+    except Exception:                                  # pragma: no cover
+        return False
+
+
+def dense_census(records: Sequence[Dict[str, Any]],
+                 ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """How many cells carry the dense layer, and which do not.  Counted, never guessed."""
+    rows = [len(r.get("dense") or ()) for r in records]
+    missing = [str(i) for i, r in enumerate(records) if not r.get("dense")]
+    out: Dict[str, Any] = {"cells": len(records), "with_dense": len(records) - len(missing),
+                           "missing": missing[:8], "n_missing": len(missing),
+                           "n_dense": int(sum(rows)),
+                           "n_dense_min": int(min(rows)) if rows else 0,
+                           "n_dense_max": int(max(rows)) if rows else 0}
+    if ids is not None:
+        out["missing_ids"] = [str(ids[i]) for i in range(min(len(ids), len(records)))
+                              if not records[i].get("dense")][:8]
+    return out
+
+
+def require_dense(records: Sequence[Dict[str, Any]], ids: Optional[Sequence[str]] = None,
+                  where: str = "gallery") -> Dict[str, Any]:
+    """Refuse when the layer is switched on and any cell of ``where`` carries none."""
+    from matching.placement_bundle import BundleRefusal
+    c = dense_census(records, ids)
+    if c["n_missing"]:
+        raise BundleRefusal(
+            "%s: %s is switched on but %d of %d cells carry no dense layer (e.g. %s).  The layer "
+            "is computed from the image, so a cell without it was built with the switch off or "
+            "loaded from a file written before it -- rebuilding is the only honest repair."
+            % (where, DENSE_FLAG, c["n_missing"], c["cells"],
+               ", ".join(c.get("missing_ids") or c["missing"][:3])))
+    return c
 
 
 def _record_job(job: Any) -> Dict[str, Any]:
@@ -192,9 +240,15 @@ def _assemble(items: Sequence[Tuple[str, List[Tuple[str, str]]]],
                 "%d of %d gallery cells carry no colour content (e.g. %s) while the bundle names "
                 "content.kind = colour_rings: refusing rather than scoring the channel as 0.0"
                 % (len(lacking), len(items) * len(views), ", ".join(lacking[:3])))
+    # [M37/D5] THE LAYER IS COMPUTED AND CARRIED, OR NAMED AND REFUSED.  With the switch on,
+    # every cell must carry its dense rows: a gallery that silently lost them would be scored as
+    # if the second level did not exist, which is exactly the failure this test is for.
+    dense_c: Optional[Dict[str, Any]] = None
+    if dense_on():
+        dense_c = require_dense(list(flat), list(flat_ids), "build_gallery")
     gal = Gallery(keys=keys, views=views, paths=paths, records=[list(r) for r in records],
                   index=index, appearance=appear, digest=digest, seconds=seconds,
-                  content_kind=str(content_kind))
+                  content_kind=str(content_kind), dense_census=dense_c)
     # [M34] a gallery that can find its cells' fragment anchors carries them: the channel is part of
     # the frozen door now, and a gallery without them forces the door to refuse.  A file that does
     # not cover a cell leaves that cell None -- refused later, never invented as an empty list.

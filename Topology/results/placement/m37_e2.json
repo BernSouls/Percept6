@@ -1,0 +1,89 @@
+{
+ "note": "the mission's regime (<40 places) is EMPTY in this set: min 368, median 519, n=80. Reported instead: the thinnest DECILE (n=8), stated as a substitute.",
+ "threshold_places": 40,
+ "n_all": 80,
+ "n_thin": 0,
+ "places_min": 368,
+ "places_median": 519.0,
+ "thin_decile": {
+  "n": 8,
+  "rows": [
+   {
+    "key": "apple/10",
+    "n_places": 368,
+    "n_dense": 1150,
+    "nodes_ratio": 4.125,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.991
+   },
+   {
+    "key": "tomato/10",
+    "n_places": 379,
+    "n_dense": 961,
+    "nodes_ratio": 3.536,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 1.0
+   },
+   {
+    "key": "tomato/6",
+    "n_places": 392,
+    "n_dense": 900,
+    "nodes_ratio": 3.296,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.986
+   },
+   {
+    "key": "dog/2",
+    "n_places": 404,
+    "n_dense": 986,
+    "nodes_ratio": 3.441,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.99
+   },
+   {
+    "key": "cow/3",
+    "n_places": 407,
+    "n_dense": 1271,
+    "nodes_ratio": 4.123,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.989
+   },
+   {
+    "key": "cow/2",
+    "n_places": 412,
+    "n_dense": 1320,
+    "nodes_ratio": 4.204,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.984
+   },
+   {
+    "key": "horse/10",
+    "n_places": 412,
+    "n_dense": 1099,
+    "nodes_ratio": 3.667,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.986
+   },
+   {
+    "key": "tomato/4",
+    "n_places": 418,
+    "n_dense": 1042,
+    "nodes_ratio": 3.493,
+    "blocks_nonzero_places": 11,
+    "blocks_nonzero_joined": 11,
+    "mass_joined_over_places": 0.993
+   }
+  ],
+  "places_mean": 399.0,
+  "dense_mean": 1091.1,
+  "nodes_ratio_mean": 3.736,
+  "auc_note": "n=8 objects: no AUC reported (a 2-object class is not a rate)"
+ }
+}

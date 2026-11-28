@@ -37,6 +37,8 @@ import math
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 #: Ids for dense nodes start here: above any pattern-node id a cell can mint.
 DENSE_ID_BASE: int = 1 << 20
 
@@ -132,11 +134,22 @@ def census(subgraph: Any, sigs: Dict[int, Any]) -> Dict[str, Any]:
         by_lens[k] = by_lens.get(k, 0) + 1
     deg = degree_of(subgraph)
     by_type: Dict[str, int] = {}
+    pairs: Dict[str, int] = {}
     for e in subgraph.edges:
-        by_type[str(getattr(e[2], "name", e[2]))] = by_type.get(str(getattr(e[2], "name", e[2])), 0) + 1
+        nm = str(getattr(e[2], "name", e[2]))
+        by_type[nm] = by_type.get(nm, 0) + 1
+
+        def _cls(n: int) -> str:
+            s = sigs.get(int(n))
+            c = (s[0] if isinstance(s, (tuple, list)) and s else
+                 getattr(s, "class_", None) if s is not None else None)
+            return str(c) if c is not None else "NO_SIG"
+        pairs["%s:%s|%s" % (nm, _cls(int(e[0])), _cls(int(e[1])))] = \
+            pairs.get("%s:%s|%s" % (nm, _cls(int(e[0])), _cls(int(e[1]))), 0) + 1
     return {"n_nodes": int(len(subgraph.nodes)), "n_edges": int(len(subgraph.edges)),
             "by_lens": dict(sorted(by_lens.items())),
             "by_edge_type": dict(sorted(by_type.items())),
+            "by_edge_class_pair": dict(sorted(pairs.items())),
             "degree_zero": int(sum(1 for v in deg.values() if v == 0)),
             "degree_mean": (float(sum(deg.values())) / float(len(deg))) if deg else 0.0,
             "degree_max": int(max(deg.values())) if deg else 0}
@@ -144,13 +157,20 @@ def census(subgraph: Any, sigs: Dict[int, Any]) -> Dict[str, Any]:
 
 def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
          field_: Any = None, k: int = DENSE_LINK_K, lenses: Optional[Sequence[str]] = None,
-         places: Optional[Sequence[int]] = None
+         places: Optional[Sequence[int]] = None,
+         place_payload: Optional[Dict[Any, Any]] = None
          ) -> Tuple[Any, Dict[str, Any]]:
     """Return a NEW subgraph with the dense layer joined, and the join's own census.
 
     The input subgraph is never mutated: a caller that does not want the layer gets
     the graph it passed in.  The returned graph carries `edge_params` for every new
     edge, so a reader can recover the frame-relative vector rather than a bare pair.
+
+    `place_payload` is the matcher side's own SOURCE_FRAME_PLACEMENT payload
+    (`matching/placement_edges.build_edges`, the same dict `Side.payload` holds).  Those
+    relations are put INTO THE GRAPH here, unchanged -- the vector, the frame and the
+    endpoints are the ones the shipped payload computed -- because until M37 the placement
+    truth existed only in the payload and no graph reader could see that two places relate.
 
     `places` names the sparse places a dense node may be attached to.  The cell passes
     the PAYLOAD places -- the ones the record and the matcher actually carry -- so a
@@ -187,6 +207,24 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         theta, frame_src = PE.node_frames_keypoint_then_field(subgraph, img)
         theta = dict(theta)
         frame_src = dict(frame_src)
+        # [M37 / Build 5] THE LAST EXISTING PROVIDER.  A place the keypoint estimator and the
+        # 7x7 field BOTH refuse is a place with no frame, and a frame is what a dense join
+        # needs.  The tree already carries a third, older provider -- the multiscale ladder
+        # (`node_frames_multiscale`, kept for M12 reproduction) -- and a place the small window
+        # cannot measure is exactly a place the large one can: this is a fallback, not a new
+        # measurement, and the source is recorded the same way the field source is (a negative
+        # window), so a reader can still see which frames came from where.
+        miss = [n for n in places if int(n) not in theta]
+        if miss:
+            try:
+                f_theta, wins = PE.node_frames_multiscale(subgraph,
+                                                          PE.field_multiscale(img))
+            except Exception:                                    # pragma: no cover
+                f_theta, wins = {}, {}
+            for n in miss:
+                if int(n) in f_theta:
+                    theta[int(n)] = float(f_theta[int(n)])
+                    frame_src[int(n)] = -int(wins[int(n)])
     else:
         theta, frame_src = {}, {}
 
@@ -197,6 +235,23 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
     params: Dict[Any, Any] = dict(getattr(subgraph, "edge_params", {}) or {})
     #: the EXACT vectors, keyed by the edge, in the source node's own frame (C2)
     vectors: Dict[Any, Any] = dict(getattr(subgraph, "dense_vectors", {}) or {})
+
+    # ---- 0: the place <-> place relations the payload already carries -------------
+    place_edges = 0
+    for key, vec in (place_payload or {}).items():
+        try:
+            u, v, et = int(key[0]), int(key[1]), key[2]
+        except (TypeError, IndexError):                       # pragma: no cover
+            continue
+        if getattr(et, "name", "") != "SOURCE_FRAME_PLACEMENT":
+            continue
+        e = (u, v, et)
+        if e in edges:
+            continue
+        edges.add(e)
+        params[e] = _dense_edge_params(vec)
+        vectors[e] = vec
+        place_edges += 1
 
     # ---- 1/2: ids and ownership -------------------------------------------------
     assign: Dict[int, int] = {}
@@ -266,6 +321,11 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
 
     sub = Subgraph(nodes=frozenset(nodes), edges=frozenset(edges),
                    edge_params=params, weights=getattr(subgraph, "weights", {}) or {})
+    # the graph this one was built from, so the door-side view is exact (see `places_only`)
+    try:
+        object.__setattr__(sub, "pre_join", subgraph)
+    except Exception:                     # pragma: no cover
+        pass
     # The subgraph's own lookups are attached, exactly as the builder attaches them.
     for name in ("anchor_of_node", "lens_of_node", "sig_of_node", "id_of_node"):
         if hasattr(subgraph, name):
@@ -303,6 +363,7 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         k = "none" if v is None else ("keypoint" if float(v) > 0 else "field")
         src_counts[k] = src_counts.get(k, 0) + 1
     stats = {"n_dense": int(n_dense),
+             "n_place_place_edges": int(place_edges),
              "place_frame_sources": dict(sorted(src_counts.items())), "n_places": int(len(places)),
              "n_places_positioned": int(sum(1 for n in places if n in pos)),
              "n_dense_attached": int(len(assign)),
@@ -310,8 +371,9 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
              "n_refused_no_frame": int(refused_no_frame),
              "n_dense_in_place_edges": int(len(assign) - refused_no_frame),
              "n_dense_proximity_edges": int(prox),
-             "place_degree_before": _place_degree(subgraph, places),
-             "place_degree_after": _place_degree(sub, places),
+             "place_degree_before": _place_degree(subgraph, places)["all"],
+             "place_degree_after": _place_degree(sub, places)["all"],
+             "place_degree_split": _place_degree(sub, places),
              "secs": float(time.time() - t0)}
     stats["dense_per_place"] = (float(n_dense) / float(len(places))) if places else 0.0
     return sub, stats
@@ -344,15 +406,45 @@ def _sig_of(node: Any) -> Any:
     return signature_of(node)
 
 
-def _place_degree(subgraph: Any, places: Sequence[int]) -> Dict[str, float]:
-    """Mean/min/max degree over the PLACES only (the census C1 is about)."""
+#: The two kinds of edge a place can have, kept apart in every degree number.
+PLACE_EDGE_KINDS: Tuple[str, ...] = ("place_place", "dense", "all")
+
+
+def _place_degree(subgraph: Any, places: Sequence[int]) -> Dict[str, Dict[str, float]]:
+    """Degree over the PLACES only, SPLIT by what the edge is (Build 4's requirement).
+
+    ``place_place`` counts SOURCE_FRAME_PLACEMENT edges (the matcher's own relations, now in
+    the graph); ``dense`` counts DENSE_IN_PLACE edges (the content a place carries); ``all``
+    is what a graph reader sees.  A place's two kinds of neighbour are never summed into one
+    number without this split being reported beside it.
+    """
+    empty = {"mean": 0.0, "min": 0.0, "max": 0.0, "zero": 0.0, "n": 0.0}
     if not places:
-        return {"mean": 0.0, "min": 0.0, "max": 0.0, "zero": 0.0, "n": 0.0}
-    deg = degree_of(subgraph)
-    vals = [deg.get(int(n), 0) for n in places]
-    return {"mean": float(sum(vals)) / float(len(vals)), "min": float(min(vals)),
-            "max": float(max(vals)), "zero": float(sum(1 for v in vals if v == 0)),
-            "n": float(len(vals))}
+        return {k: dict(empty) for k in PLACE_EDGE_KINDS}
+    want = set(int(n) for n in places)
+    counts: Dict[str, Dict[int, int]] = {k: {n: 0 for n in want} for k in PLACE_EDGE_KINDS}
+    for e in subgraph.edges:
+        u, v = int(e[0]), int(e[1])
+        name = getattr(e[2], "name", "")
+        kind = ("place_place" if name == "SOURCE_FRAME_PLACEMENT"
+                else "dense" if name == "DENSE_IN_PLACE" else None)
+        for side in (u, v):
+            if side in want:
+                counts["all"][side] += 1
+                if kind is not None:
+                    counts[kind][side] += 1
+    out: Dict[str, Dict[str, float]] = {}
+    for k in PLACE_EDGE_KINDS:
+        vals = list(counts[k].values())
+        out[k] = {"mean": float(sum(vals)) / float(len(vals)), "min": float(min(vals)),
+                  "max": float(max(vals)), "zero": float(sum(1 for v in vals if v == 0)),
+                  "n": float(len(vals))}
+    # [M37] the FLAT keys M36 read are still here and still mean the same thing (every edge
+    # into the place, whatever its other end is): the split above is ADDITIVE, so a caller
+    # written before the split keeps the number it was written against.
+    for flat in ("mean", "min", "max", "zero", "n"):
+        out[flat] = out["all"][flat]
+    return out
 
 
 class _Proxy:
@@ -364,14 +456,108 @@ class _Proxy:
         self.anchor_of_node = anchors
 
 
+def places_only(subgraph: Any, sigs: Optional[Dict[int, Any]] = None) -> Any:
+    """The cell WITHOUT the dense layer: the view the door is allowed to read.
+
+    Build 8's requirement, as a function rather than a promise: with the layer switched on,
+    the door must score exactly as it did with it off, so every door-side graph walk goes
+    through this view.  Dense nodes (ids at or above `DENSE_ID_BASE`), their anchors, their
+    vectors and every edge that touches one are removed; nothing else is touched.
+    """
+    from core.graph_types import Subgraph
+    pre = getattr(subgraph, "pre_join", None)
+    if pre is not None:
+        return pre
+    nodes = frozenset(int(n) for n in subgraph.nodes if int(n) < int(DENSE_ID_BASE))
+    edges = frozenset(e for e in subgraph.edges
+                      if int(e[0]) in nodes and int(e[1]) in nodes)
+    params = {k: v for k, v in (getattr(subgraph, "edge_params", {}) or {}).items()
+              if k in edges}
+    sub = Subgraph(nodes=nodes, edges=edges, edge_params=params,
+                   weights=getattr(subgraph, "weights", {}) or {})
+    anchors = {int(n): p for n, p in (getattr(subgraph, "anchor_of_node", {}) or {}).items()
+               if int(n) in nodes}
+    try:
+        object.__setattr__(sub, "anchor_of_node", anchors)
+    except Exception:                     # pragma: no cover
+        pass
+    if sigs is not None:
+        try:
+            object.__setattr__(sub, "sigs", {int(n): v for n, v in sigs.items()
+                                             if int(n) in nodes})
+        except Exception:                 # pragma: no cover
+            pass
+    return sub
+
+
+#: The reasons a place can end up carrying no dense node, in reporting order.
+ZERO_REASONS: Tuple[str, ...] = ("no_dense_in_region", "dense_in_region_taken",
+                                 "frame_refused", "other")
+
+
+def explain_zero_dense(subgraph: Any, places: Sequence[int], pos: Dict[int, Tuple[float, float]],
+                       dense_nodes: Sequence[Any], theta: Dict[int, float],
+                       scales: Dict[int, float]) -> Dict[str, Any]:
+    """Why a place carries no DENSE_IN_PLACE edge: a NAMED reason for every one, counted.
+
+    The partition is disjoint and total, in this precedence:
+
+      `no_dense_in_region`   no dense node within the place's own scale `s` of it -- nothing
+                             to carry, whatever the frame says;
+      `frame_refused`        a dense node IS within reach but the place has no measured
+                             orientation, so the vector's frame does not exist;
+      `dense_in_region_taken` a dense node is within reach, the place has a frame, and every
+                             such node is nearer to another place (ownership is one-to-one);
+      `other`                none of the above (a defect, and it would be a bug number).
+    """
+    owned: Dict[int, int] = {}
+    for e in subgraph.edges:
+        if getattr(e[2], "name", "") == "DENSE_IN_PLACE":
+            owned[int(e[0])] = owned.get(int(e[0]), 0) + 1
+    nn = np.asarray([[float(n.x), float(n.y)] for n in dense_nodes], dtype=np.float64).reshape(-1, 2)
+    out: Dict[str, Any] = {k: 0 for k in ZERO_REASONS}
+    out["ids"] = {k: [] for k in ZERO_REASONS}
+    for n in places:
+        n = int(n)
+        if owned.get(n, 0) > 0:
+            continue
+        p = pos.get(n)
+        s = float(scales.get(n) or 0.0)
+        radius = max(s, 1.0)
+        if p is None or nn.shape[0] == 0:
+            reason = "no_dense_in_region"
+        else:
+            d = np.hypot(nn[:, 0] - p[0], nn[:, 1] - p[1])
+            near = bool((d <= radius).any())
+            if not near:
+                reason = "no_dense_in_region"
+            elif theta.get(n) is None:
+                reason = "frame_refused"
+            elif (d <= radius).any():
+                reason = "dense_in_region_taken"
+            else:                                  # pragma: no cover
+                reason = "other"
+        out[reason] += 1
+        out["ids"][reason].append(n)
+    out["total"] = int(sum(out[k] for k in ZERO_REASONS))
+    return out
+
+
 def dense_rows(field_: Any, subgraph: Any = None,
-               keep: Optional[Sequence[int]] = None) -> List[Dict[str, Any]]:
+               keep: Optional[Sequence[int]] = None,
+               image: Any = None) -> List[Dict[str, Any]]:
     """The dense nodes as record rows (D2): ids as they appear in the graph, content, place.
 
     `keep` is the set of place node ids the RECORD carries.  A dense node whose owner
     place was dropped by the record's own filters is written with `place = -1`: the
     record never names a place row that does not exist, and the count of such rows is
     reported by the caller (no silent dangling reference, no invented owner).
+
+    [M37 / D4] `image` attaches the SAME colour content a place carries
+    (`placement_content.features`: two CIELAB rings in scaled Lab units, at the node's
+    own support).  It is not a new channel: it is the record's existing colour
+    measurement, sampled at the dense sites, so `matching/placement_bag` can read the
+    joined population in its own committed ruler without moving one bin edge.
     """
     from core.registries import POPULATION_SLOTS
     names = [s.name for s in POPULATION_SLOTS["DENSE_FIELD"]]
@@ -381,6 +567,12 @@ def dense_rows(field_: Any, subgraph: Any = None,
             if getattr(e[2], "name", "") == "DENSE_IN_PLACE":
                 assign[int(e[1])] = int(e[0])
     keep_ids = set(int(k) for k in keep) if keep is not None else None
+    colour = None
+    if image is not None and len(field_.nodes):
+        from matching import placement_content as PC
+        colour = np.asarray(PC.features(image, [{"x": float(n.x), "y": float(n.y),
+                                                 "s": float(n.support_px)}
+                                                for n in field_.nodes]), dtype=np.float64)
     out: List[Dict[str, Any]] = []
     for i, n in enumerate(field_.nodes):
         nid = int(DENSE_ID_BASE) + int(i)
@@ -392,5 +584,7 @@ def dense_rows(field_: Any, subgraph: Any = None,
                "activity": float(n.activity), "scale_index": int(n.scale_index)}
         for nm, v in zip(names, n.values):
             row[nm] = float(v)
+        if colour is not None and i < colour.shape[0]:
+            row["content"] = [float(v) for v in colour[i][:6]]
         out.append(row)
     return out

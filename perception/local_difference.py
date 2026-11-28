@@ -307,22 +307,38 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
 
         # colour: the same centre-surround on each opponent plane, normalised by
         # its own local magnitude (a ratio, so illumination drops out).
+        #
+        # [M37/B7b] THE SIGN IS THE MEASUREMENT.  The numerator used to be the DoG of
+        # |channel|, which is blind to an isoluminant SIGN FLIP of equal magnitude: measured
+        # on a 128x128 frame whose two halves have identical luminance (0.3897 / 0.3888) and
+        # rg = +0.300 / -0.303, |rg| is 0.300 on both sides, so the difference is ~0 and the
+        # frame minted **16 nodes** against **494** for a luminance edge of the same strength.
+        # The numerator is now the DoG of the SIGNED channel (a sign flip gives a difference
+        # of 0.6, an edge of the same sign a difference of its own step), while the
+        # DENOMINATOR still measures the local amount of colour present (|channel|), so a
+        # colourless area cannot be amplified by the ratio.
         act_col = np.zeros_like(act_lum)
         for key in ("rg", "by"):
-            ch = np.abs(np.asarray(planes[key], dtype=np.float32))
-            pch = gaussian_filter(ch, sigma=pool, mode="nearest")
-            cch = gaussian_filter(pch, sigma=max(0.6, CENTRE_FRAC * sigma), mode="nearest")
-            sch = gaussian_filter(pch, sigma=max(1.2, SURROUND_FRAC * sigma), mode="nearest")
-            _gc = float(np.median(sch))
+            signed = np.asarray(planes[key], dtype=np.float32)
+            psigned = gaussian_filter(signed, sigma=pool, mode="nearest")
+            centre_s = gaussian_filter(psigned, sigma=max(0.6, CENTRE_FRAC * sigma), mode="nearest")
+            surround_s = gaussian_filter(psigned, sigma=max(1.2, SURROUND_FRAC * sigma),
+                                         mode="nearest")
+            # the DENOMINATOR is the local AMOUNT of colour present (|channel|, pooled and
+            # surrounded), so a colourless area cannot be amplified by the ratio -- a signed
+            # surround would cancel to ~0 there and the ratio would explode.
+            mag = gaussian_filter(np.abs(signed), sigma=pool, mode="nearest")
+            den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode="nearest")
+            _gc = float(np.median(den_mag))
             if _normaliser() == "global":
-                cden = np.full_like(sch, max(_gc, _WEBER_EPS))
+                cden = np.full_like(den_mag, max(_gc, _WEBER_EPS))
             elif _normaliser() == "none":
-                cden = np.ones_like(sch)
+                cden = np.ones_like(den_mag)
             elif _normaliser() == "local_none":
-                cden = np.maximum(sch, _WEBER_EPS)
+                cden = np.maximum(den_mag, _WEBER_EPS)
             else:
-                cden = np.maximum(sch, max(_WEBER_EPS, DENOM_FLOOR_FRAC * _gc))
-            act_col = np.maximum(act_col, np.abs(cch - sch) / cden)
+                cden = np.maximum(den_mag, max(_WEBER_EPS, DENOM_FLOOR_FRAC * _gc))
+            act_col = np.maximum(act_col, np.abs(centre_s - surround_s) / cden)
 
         activity = np.maximum(act_lum, act_col).astype(np.float32)
         mask = _pack(activity, sigma, float(thr))

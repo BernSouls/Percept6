@@ -94,6 +94,10 @@ class Result:
     seconds: Dict[str, float]
     views: List[str] = field(default_factory=list)
     bundle: Dict[str, Any] = field(default_factory=dict)
+    #: [M37/D5] the dense layer's census for this run: the query cell's own rows and the gallery's.
+    #: Empty when the switch is off; a refusal is raised instead of an empty census when it is on
+    #: and either side carries none.
+    dense: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def top(self) -> int:
@@ -108,7 +112,7 @@ class Result:
                 "best_view": {str(k): v for k, v in sorted(self.best_view.items())},
                 "scores": {str(k): v for k, v in sorted(self.scores.items())},
                 "unscored": self.unscored, "seconds": self.seconds, "views": self.views,
-                "bundle": self.bundle}
+                "bundle": self.bundle, "dense": self.dense}
 
 
 # --------------------------------------------------------------------------- the flag scope
@@ -518,6 +522,20 @@ def recognise(query: Any, gallery: Gallery, *, bundle: Optional[PlacementBundle]
                 "the bundle reads content.kind = %r but the gallery was built with %r: rebuild the "
                 "gallery through build_gallery(content=...), because a colour door over keypoint "
                 "records has no colour to read" % (ckind, gallery.content_kind))
+        # [M37/D5] THE LAYER IS COMPUTED AND CARRIED, OR NAMED AND REFUSED.  The query carries its
+        # own dense rows, and the gallery must carry its cells'.  Nothing here enters the door's
+        # arithmetic: the door keeps reading the places-only view (Build 8), and the layer travels
+        # on the result so a consumer can see it was computed rather than dropped.
+        dense_info: Dict[str, Any] = {}
+        if _GL.dense_on():
+            qc = _GL.require_dense([qrec], [os.path.basename(qpath)], "recognise: query")
+            if gallery.dense_census is None:
+                raise PB.BundleRefusal(
+                    "recognise: PLACEMENT_DENSE_FIELD is on and the query carries its dense layer "
+                    "(%d nodes), but the gallery was built with the switch off: rebuild it through "
+                    "build_gallery so the two sides describe the same population"
+                    % int(qc["n_dense"]))
+            dense_info = {"query": qc, "gallery": dict(gallery.dense_census)}
         t_rec = time.time() - t0
         t0 = time.time()
         dkind = str(getattr(b, "door_kind", "counted"))
@@ -650,7 +668,7 @@ def recognise(query: Any, gallery: Gallery, *, bundle: Optional[PlacementBundle]
                   best_view=best_view, scores=scores, unscored=unscored,
                   seconds={"appearance": t_app, "query_record": t_rec, "door": t_door,
                            "matcher": t_mat, "total": time.time() - t_all},
-                  views=list(gallery.views), bundle=b.as_dict())
+                  views=list(gallery.views), bundle=b.as_dict(), dense=dense_info)
 
 
 # --------------------------------------------------------------------------- the class output

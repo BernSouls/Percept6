@@ -45,10 +45,21 @@ SLOTS = 5
 #: (-1 when it was refused), `s` its support radius in px, then the seven registered
 #: slots in `core.registries.POPULATION_SLOTS["DENSE_FIELD"]` order.
 DENSE_FIELDS: Tuple[str, ...] = ("n", "place", "x", "y", "s",
-                                 "theta", "coh", "energy", "lum", "rg", "by", "sigma")
+                                 "theta", "coh", "energy", "lum", "rg", "by", "sigma",
+                                 # [M37/D4] the SAME colour content a place carries
+                                 # (`placement_content.features`, two CIELAB rings in scaled Lab
+                                 # units).  Not a new channel: the record's own colour
+                                 # measurement at the dense sites, so the bag descriptor can read
+                                 # the joined population in its committed ruler.
+                                 "c0", "c1", "c2", "c3", "c4", "c5")
+#: the dense row's colour columns, by name
+DENSE_CONTENT: Tuple[str, ...] = ("c0", "c1", "c2", "c3", "c4", "c5")
 
 #: The record format.  28 adds the optional CONTENT block (`content.kind` != "keypoint"):
 #: `N_CONTENT` float columns per place, and the same number of bin-ints when counted.
+#: 32 [M37/D4] widens the dense block to 18 columns: the 12 M36 columns plus the six colour
+#:    content columns a place already carries, so the bag descriptor can read the joined
+#:    population.  The block is still ABSENT from any file whose cells carry no `dense` key.
 #: 31 [M36/D2] adds the OPTIONAL dense block (`dense_<view>` / `denseobj_<view>`): one
 #: row per dense local-difference node, so a records-only read can see the dense layer.
 #: The block is ABSENT from a file whose cells carry no `dense` key, so a flag-OFF
@@ -58,7 +69,7 @@ DENSE_FIELDS: Tuple[str, ...] = ("n", "place", "x", "y", "s",
 #: 30 adds the four M32 curvature columns (SHAPE_FIELDS 5 -> 9) and stores the content's ring
 #: vectors RAW (scaled Lab units) instead of unit-normalised; the shipped cosine normalises
 #: internally, so its scores are unchanged and every key stays byte-identical.
-FORMAT_VERSION = 31
+FORMAT_VERSION = 32
 
 #: [M32] The corpus's class folders, and the ONE way to name an object: class + INSTANCE FOLDER.
 #: The filename is not the instance (``car12-*.png`` lives in folder ``8``), and an absolute path
@@ -179,7 +190,12 @@ def export(cells: Sequence[Tuple[str, str, Dict[str, Any]]], keys: Sequence[str]
             if r.get("eigratio") is not None:
                 shape[view].append([float(r.get(k, 0.0) or 0.0) for k in SHAPE_FIELDS])
         for row in (rec.get("dense") or ()):
-            dense[view].append([float(row.get(k, 0.0) or 0.0) for k in DENSE_FIELDS])
+            flat = {k: row.get(k, 0.0) for k in DENSE_FIELDS}
+            c = row.get("content")
+            if c is not None:
+                for j, name in enumerate(DENSE_CONTENT):
+                    flat[name] = float(c[j]) if j < len(c) else 0.0
+            dense[view].append([float(flat.get(k, 0.0) or 0.0) for k in DENSE_FIELDS])
             dense_obj[view].append(key_index[obj_key])
         d = rec.get("dropped") or {}
         b["drop"].append([int(d.get(k, 0)) for k in DROP_REASONS])
@@ -258,23 +274,42 @@ def load_cells(path: str, views: Optional[Sequence[str]] = None
         keys = [str(x) for x in z["keys"]]
         have = [str(x) for x in z["views"]]                                  # noqa: F841
         vs = list(views) if views else [str(x) for x in z["views"]]
+        # [M37] the arrays are read ONCE per view, not once per cell: a compressed member is
+        # decompressed on every `z[name]` access, so the M32 loop paid 320 x 6 decompressions
+        # (~16 GB) for a 75 MB file.  Same values, same order, same cells.
+        cache: Dict[str, Any] = {}
         for k in keys:
             for v in vs:
-                out[(k, v)] = _cell_from(z, k, v)
+                out[(k, v)] = _cell_from(z, k, v, cache=cache)
     return out
 
 
-def _cell_from(z: Any, obj_key: str, view: str) -> Dict[str, Any]:
-    keys = [str(x) for x in z["keys"]]
+def _cell_from(z: Any, obj_key: str, view: str,
+               cache: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _get(name: str) -> Any:
+        if name not in z.files:
+            return None
+        if cache is None:
+            return z[name]
+        if name not in cache:
+            cache[name] = z[name]
+        return cache[name]
+
+    if cache is not None and ".keys" in cache:
+        keys = cache[".keys"]
+    else:
+        keys = [str(x) for x in z["keys"]]
+        if cache is not None:
+            cache[".keys"] = keys
     i = keys.index(obj_key)
-    rows = z["rows_%s" % view]
-    dz_all = z["dz_%s" % view] if ("dz_%s" % view) in z.files else None
-    mz_all = z["mz_%s" % view] if ("mz_%s" % view) in z.files else None
-    obj = z["obj_%s" % view]
-    idx = z["idx_%s" % view]
-    lens = z["lens_%s" % view]
-    content_all = z["content_%s" % view] if ("content_%s" % view) in z.files else None
-    shape_all = z["shape_%s" % view] if ("shape_%s" % view) in z.files else None
+    rows = _get("rows_%s" % view)
+    dz_all = _get("dz_%s" % view)
+    mz_all = _get("mz_%s" % view)
+    obj = _get("obj_%s" % view)
+    idx = _get("idx_%s" % view)
+    lens = _get("lens_%s" % view)
+    content_all = _get("content_%s" % view)
+    shape_all = _get("shape_%s" % view)
     sel = np.flatnonzero(obj == i)
     places: List[Dict[str, Any]] = []
     for j in sel:
@@ -297,16 +332,22 @@ def _cell_from(z: Any, obj_key: str, view: str) -> Dict[str, Any]:
         if shape_all is not None:
             for _f, _v in zip(SHAPE_FIELDS, shape_all[j]):
                 places[-1][_f] = float(_v)
-    drop = {name: int(z["drop_%s" % view][i][d]) for d, name in enumerate(DROP_REASONS)}
+    drop_row = _get("drop_%s" % view)
+    drop = {name: int(drop_row[i][d]) for d, name in enumerate(DROP_REASONS)}
     dense_rows: List[Dict[str, Any]] = []
-    dkey = "dense_%s" % view
-    if dkey in z.files:
-        dobj = z["denseobj_%s" % view]
+    dense_block = _get("dense_%s" % view)
+    if dense_block is not None:
+        dobj = _get("denseobj_%s" % view)
         for j in np.flatnonzero(dobj == i):
-            dense_rows.append({k: float(v) for k, v in zip(DENSE_FIELDS, z[dkey][j])})
+            row = {k: float(v) for k, v in zip(DENSE_FIELDS, dense_block[j])}
+            if all(k in row for k in DENSE_CONTENT):
+                # [M37] the flat columns STAY and the list is added: a reader written against
+                # the M36 block keeps `row["c0"]`, and the descriptor gets `row["content"]`.
+                row["content"] = [row[k] for k in DENSE_CONTENT]
+            dense_rows.append(row)
     rec_out = {"path": None, "obj": obj_key, "view": view, "places": places,
-            "dropped": drop, "n_payload": int(z["pay_%s" % view][i]),
-            "n_all_nodes": int(z["nodes_%s" % view][i]), "sec": 0.0,
+            "dropped": drop, "n_payload": int(_get("pay_%s" % view)[i]),
+            "n_all_nodes": int(_get("nodes_%s" % view)[i]), "sec": 0.0,
             "from_npz": True}
     if dense_rows:
         rec_out["dense"] = dense_rows

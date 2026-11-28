@@ -4306,6 +4306,11 @@ PLACEMENT_M15_PLACES: bool = os.environ.get("PLACEMENT_M15_PLACES", "0") != "0"
 #: frozen eight-lens whitelist -- Orientation 0.403/0.056, Texture 0.281/0.086,
 #: Color 0.205/0.116, Contour 0.092/0.016, Boundary 0.266/0.089 -- and under the
 #: DEFAULT configuration no lens at all clears the bar (best i@2 = 0.088).
+#: [M37 / A2] Complexity as the participation ratio of the segment-direction marginal
+#: (`perception/observation_2d._shape`) instead of the total absolute turn.  Off by
+#: default: the turn total is what every shipped number was measured with.
+BOUNDARY_COMPLEXITY_PARTICIPATION: bool = False
+
 PLACEMENT_M15_PLACE_LENSES: Tuple[str, ...] = ("Blob", "BoundaryArc", "CornerPoint")
 #: [M15 / item 4] THE TRUTH RULE.  A true pair counts only when both nodes are
 #: place lenses of the SAME lens within tolerance (across-ridge only for ridge

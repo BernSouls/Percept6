@@ -119,7 +119,10 @@ def cell(path: str, tag: str = "core") -> Tuple[Any, Any, Any]:
             # ones the record carries and the matcher reads, not every place-lens node.
             pay_places = sorted({int(k[0]) for k in side.payload}
                                 | {int(k[1]) for k in side.payload})
-            sub, stats = PJ.join(g.subgraph, img, g.sigs, field_=f, places=pay_places)
+            # the matcher side's own SOURCE_FRAME_PLACEMENT payload goes INTO the graph,
+            # unchanged: same vectors, same frames, same endpoints (Build 4 / C2).
+            sub, stats = PJ.join(g.subgraph, img, g.sigs, field_=f, places=pay_places,
+                                 place_payload=side.payload)
             import copy as _copy
             g2 = _copy.copy(g)
             try:
@@ -225,7 +228,7 @@ def place_record(path: str, tag: str = "core",
         f = cell_extra(path, tag).get("field")
         if f is not None:
             keep = {int(r["n"]) for r in rows}
-            rec["dense"] = PJ.dense_rows(f, g.subgraph, keep=keep)
+            rec["dense"] = PJ.dense_rows(f, g.subgraph, keep=keep, image=img)
             rec["dense_owner_dropped"] = int(sum(1 for r in rec["dense"] if r["place"] < 0))
             rec["dense_census"] = PJ.census(g.subgraph, g.sigs) if PJ.join_on() else None
             rec["join"] = cell_extra(path, tag).get("join")
@@ -261,7 +264,14 @@ def pair_score(qpath: str, rpath: str, weight: Optional[float] = None) -> float:
     try:
         for k, v in flags.items():
             setattr(P, k, v)
-        c = joint_mcs(q.subgraph, r.subgraph, q.sigs, r.sigs, placement_images=(q_img, r_img))
+        # [M37 / BUILD 8] THE DOOR READS THE PLACES-ONLY VIEW.  With the dense layer switched
+        # on the cell's graph carries it, and the door's edge term would then credit a dense
+        # node as if it were a place that must repeat across views -- measured at -0.10 to
+        # -0.19 of score.  `places_only` is a no-op when the layer is off, so the shipped
+        # number is the number it was.
+        from matching import placement_join as _PJ
+        c = joint_mcs(_PJ.places_only(q.subgraph), _PJ.places_only(r.subgraph),
+                      q.sigs, r.sigs, placement_images=(q_img, r_img))
         return float(c.score_shipped)
     finally:
         for k, v in old.items():

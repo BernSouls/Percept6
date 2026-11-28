@@ -174,7 +174,9 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
 
       area        the shoelace area, in px^2
       circularity the isoperimetric ratio 4*pi*A / L^2 (1 = a circle)
-      complexity  the total absolute turn in full turns (|T| / 2*pi)
+      complexity  the total absolute turn in full turns (|T| / 2*pi); with
+                  `BOUNDARY_COMPLEXITY_PARTICIPATION` on, the participation ratio
+                  of the segment-direction marginal (M37 / A2)
       roughness   the mean |turn| per vertex, over pi (0 = smooth)
       isotropy    the directional isotropy of the segment directions
                   (|mean of the doubled-angle unit vectors|; 1 = isotropic)
@@ -259,11 +261,47 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
         sy = sum(math.cos(2.0 * a) for a in seg_dirs)
         iso = 1.0 - math.hypot(sx, sy) / len(seg_dirs)
     total_turn = sum(turns)
+    # [M37 / A2] COMPLEXITY AS THE PARTICIPATION RATIO OF THE ORIENTATION MARGINAL.
+    # The turn total is a LENGTH: it grows with the number of vertices and with the pixel
+    # perimeter, so a shape sampled more finely reads "more complex" without being so, and on
+    # the shipped cell it sat pinned at the clip (M36 audit: 0.5274 / 0.5269 / 0.5269, then
+    # 1.000 / 0.876 / 0.736 / 0.559 after the radial fix).  The participation ratio of the
+    # segment-direction marginal is a CONTENT measure: p_i is the share of perimeter in
+    # orientation bin i (12 axial bins over pi), PR = (sum p)^2 / sum p^2 is the effective
+    # number of directions the boundary uses, and PR / n_bins is that on (1/n, 1] -- a
+    # straight line gives 1/12, a circle gives 1.0.  Behind `BOUNDARY_COMPLEXITY_PARTICIPATION`,
+    # default False, so every shipped number stays the number it was.
+    _pr = None
+    if seg_dirs:
+        _nb = 12
+        _w: List[float] = []
+        m2 = n if is_closed else n - 1
+        for i in range(m2):
+            j = (i + 1) % n
+            _d = math.hypot(xs[j] - xs[i], ys[j] - ys[i])
+            if _d > 1e-9:
+                _w.append(_d)
+        if _w and len(_w) == len(seg_dirs):
+            _bins = [0.0] * _nb
+            for _a, _d in zip(seg_dirs, _w):
+                _k = int(((_a % math.pi) / math.pi) * _nb) % _nb
+                _bins[_k] += _d
+            _tot = sum(_bins)
+            if _tot > 1e-12:
+                _p = [b / _tot for b in _bins]
+                _pr = (1.0 / sum(v * v for v in _p)) / float(_nb)
+    _complexity = float(total_turn / (2.0 * math.pi))
+    try:
+        import parameters as _P
+        if _pr is not None and bool(getattr(_P, "BOUNDARY_COMPLEXITY_PARTICIPATION", False)):
+            _complexity = float(_pr)
+    except Exception:                    # pragma: no cover - parameters always imports
+        pass
     return {
         "area": float(area),
         "circularity": (float(4.0 * math.pi * area / (perim * perim))
                          if perim > 1e-9 else 0.0),
-        "complexity": float(total_turn / (2.0 * math.pi)),
+        "complexity": _complexity,
         "roughness": float((total_turn / len(turns)) / math.pi
                            if turns else 0.0),
         "isotropy": float(iso),

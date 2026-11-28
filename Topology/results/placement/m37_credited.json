@@ -1,0 +1,307 @@
+{
+ "pairs": [
+  {
+   "q": "apple1-035-045.png",
+   "r": "apple1-022-000.png",
+   "score_joined_graph": 0.20496662041985175,
+   "score_places_only": 0.3553847570623179,
+   "score_dense_edges_excluded": 0.21188845960482175,
+   "delta": -0.15041813664246617,
+   "credited_edges": 2647,
+   "credited_touching_dense": 523,
+   "share_touching_dense": 0.19758216849263316,
+   "by_type": {
+    "AMODAL_LINK": {
+     "credited": 2,
+     "dense": 0
+    },
+    "BORDER_OWNERSHIP_EDGE": {
+     "credited": 47,
+     "dense": 0
+    },
+    "COCIRCULAR": {
+     "credited": 4,
+     "dense": 0
+    },
+    "COLOR_OPPONENT_BORDER": {
+     "credited": 36,
+     "dense": 0
+    },
+    "CONTOUR_CONTINUITY": {
+     "credited": 9,
+     "dense": 0
+    },
+    "CONTOUR_ORIENTATION": {
+     "credited": 20,
+     "dense": 0
+    },
+    "CO_LOCATED": {
+     "credited": 26,
+     "dense": 0
+    },
+    "CURVATURE_SIGN_CONTINUITY": {
+     "credited": 6,
+     "dense": 0
+    },
+    "CURVE_CONTAINMENT": {
+     "credited": 1,
+     "dense": 0
+    },
+    "DENSE_IN_PLACE": {
+     "credited": 47,
+     "dense": 47
+    },
+    "DENSE_PROXIMITY": {
+     "credited": 476,
+     "dense": 476
+    },
+    "LINE_TERMINATION": {
+     "credited": 1,
+     "dense": 0
+    },
+    "ORIENTATION_BEND": {
+     "credited": 1,
+     "dense": 0
+    },
+    "ORIENTATION_CONTINUITY": {
+     "credited": 8,
+     "dense": 0
+    },
+    "PARALLEL": {
+     "credited": 2,
+     "dense": 0
+    },
+    "RADIALITY": {
+     "credited": 3,
+     "dense": 0
+    },
+    "REGION_CONTENT": {
+     "credited": 88,
+     "dense": 0
+    },
+    "SHARED_BOUNDARY": {
+     "credited": 3,
+     "dense": 0
+    },
+    "SOURCE_FRAME_PLACEMENT": {
+     "credited": 1452,
+     "dense": 0
+    },
+    "SYMMETRY": {
+     "credited": 2,
+     "dense": 0
+    },
+    "TEXTURE_BOUNDARY_EDGE": {
+     "credited": 407,
+     "dense": 0
+    },
+    "TOPOLOGY": {
+     "credited": 6,
+     "dense": 0
+    }
+   }
+  },
+  {
+   "q": "apple1-035-045.png",
+   "r": "apple2-035-045.png",
+   "score_joined_graph": 0.19997902973421455,
+   "score_places_only": 0.34109253171390574,
+   "score_dense_edges_excluded": 0.20713864072872828,
+   "delta": -0.1411135019796912,
+   "credited_edges": 2627,
+   "credited_touching_dense": 528,
+   "share_touching_dense": 0.20098972211648267,
+   "by_type": {
+    "AMODAL_LINK": {
+     "credited": 2,
+     "dense": 0
+    },
+    "BORDER_OWNERSHIP_EDGE": {
+     "credited": 57,
+     "dense": 0
+    },
+    "COCIRCULAR": {
+     "credited": 4,
+     "dense": 0
+    },
+    "COLOR_OPPONENT_BORDER": {
+     "credited": 37,
+     "dense": 0
+    },
+    "CONTACT": {
+     "credited": 2,
+     "dense": 0
+    },
+    "CONTOUR_CONTINUITY": {
+     "credited": 4,
+     "dense": 0
+    },
+    "CONTOUR_ORIENTATION": {
+     "credited": 11,
+     "dense": 0
+    },
+    "CO_LOCATED": {
+     "credited": 35,
+     "dense": 0
+    },
+    "CURVATURE_SIGN_CONTINUITY": {
+     "credited": 5,
+     "dense": 0
+    },
+    "DENSE_IN_PLACE": {
+     "credited": 91,
+     "dense": 91
+    },
+    "DENSE_PROXIMITY": {
+     "credited": 437,
+     "dense": 437
+    },
+    "LINE_TERMINATION": {
+     "credited": 7,
+     "dense": 0
+    },
+    "ORIENTATION_CONTINUITY": {
+     "credited": 7,
+     "dense": 0
+    },
+    "PARALLEL": {
+     "credited": 1,
+     "dense": 0
+    },
+    "RADIALITY": {
+     "credited": 2,
+     "dense": 0
+    },
+    "REGION_CONTENT": {
+     "credited": 79,
+     "dense": 0
+    },
+    "SHARED_BOUNDARY": {
+     "credited": 2,
+     "dense": 0
+    },
+    "SOURCE_FRAME_PLACEMENT": {
+     "credited": 1496,
+     "dense": 0
+    },
+    "SYMMETRY": {
+     "credited": 2,
+     "dense": 0
+    },
+    "TEXTURE_BOUNDARY_EDGE": {
+     "credited": 332,
+     "dense": 0
+    },
+    "TOPOLOGY": {
+     "credited": 14,
+     "dense": 0
+    }
+   }
+  },
+  {
+   "q": "cup1-035-045.png",
+   "r": "cup2-035-045.png",
+   "score_joined_graph": 0.26954337058874517,
+   "score_places_only": 0.48250797607063395,
+   "score_dense_edges_excluded": 0.27718744811955537,
+   "delta": -0.21296460548188878,
+   "credited_edges": 5473,
+   "credited_touching_dense": 1274,
+   "share_touching_dense": 0.2327790973871734,
+   "by_type": {
+    "BORDER_OWNERSHIP_EDGE": {
+     "credited": 35,
+     "dense": 0
+    },
+    "COCIRCULAR": {
+     "credited": 1,
+     "dense": 0
+    },
+    "COLOR_OPPONENT_BORDER": {
+     "credited": 51,
+     "dense": 0
+    },
+    "CONTOUR_CONTINUITY": {
+     "credited": 19,
+     "dense": 0
+    },
+    "CONTOUR_ORIENTATION": {
+     "credited": 43,
+     "dense": 0
+    },
+    "CO_LOCATED": {
+     "credited": 51,
+     "dense": 0
+    },
+    "CURVATURE_SIGN_CONTINUITY": {
+     "credited": 9,
+     "dense": 0
+    },
+    "CURVE_CONTAINMENT": {
+     "credited": 2,
+     "dense": 0
+    },
+    "DENSE_IN_PLACE": {
+     "credited": 296,
+     "dense": 296
+    },
+    "DENSE_PROXIMITY": {
+     "credited": 978,
+     "dense": 978
+    },
+    "JUNCTION_CONTOUR": {
+     "credited": 3,
+     "dense": 0
+    },
+    "LINE_TERMINATION": {
+     "credited": 6,
+     "dense": 0
+    },
+    "ORIENTATION_BEND": {
+     "credited": 8,
+     "dense": 0
+    },
+    "ORIENTATION_CONTINUITY": {
+     "credited": 16,
+     "dense": 0
+    },
+    "ORIENTATION_JUNCTION": {
+     "credited": 4,
+     "dense": 0
+    },
+    "PARALLEL": {
+     "credited": 1,
+     "dense": 0
+    },
+    "PART_CONTAINMENT": {
+     "credited": 1,
+     "dense": 0
+    },
+    "RADIALITY": {
+     "credited": 3,
+     "dense": 0
+    },
+    "REGION_CONTENT": {
+     "credited": 75,
+     "dense": 0
+    },
+    "SOURCE_FRAME_PLACEMENT": {
+     "credited": 3679,
+     "dense": 0
+    },
+    "SPIRALITY": {
+     "credited": 3,
+     "dense": 0
+    },
+    "SYMMETRY": {
+     "credited": 1,
+     "dense": 0
+    },
+    "TEXTURE_BOUNDARY_EDGE": {
+     "credited": 188,
+     "dense": 0
+    }
+   }
+  }
+ ]
+}
