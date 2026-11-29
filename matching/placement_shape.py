@@ -63,6 +63,29 @@ SIGMAS: Tuple[float, ...] = (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
 #: Structure-tensor window, in units of the place's own scale.
 TENSOR_RADIUS = 1.5
 
+#: [M40 / item 5] THE TWO SHAPE DEFECTS, behind one switch, off by default.
+#:
+#: (a) `graded_matrix` standardised EVERY linear axis by `span = 1.0` instead of by `RANGES[j]`
+#:     -- the physical span this same module registers and hands to the constitution.  For the
+#:     four curvature columns (RANGES 0.12 .. 1.5) that difference is up to 12x, so `clip(v/1, 0, 1)`
+#:     saturates a curvature of 0.13 at 0.13 of the axis it should occupy... or, for `sharp_y`
+#:     (span 0.13), pushes every real value to the clip and makes the axis a constant.
+#: (b) `curvature_matrix` handed its FOUR-column curvature block to `kernel_block` with
+#:     `weights=None`, and `kernel_block` then slices `WEIGHTS[:4]` -- the weights of `resp`,
+#:     `var_x`, `var_y`, `eigratio`, not of `sharp_x`, `sharp_y`, `curv_x`, `curv_y` (whose
+#:     registered weights are all 2.0).  The slice is now taken by the curvature columns' own
+#:     indices.  Off, both calls are the numbers this tree has always produced.
+SHAPE_SPANS_FLAG = "PLACEMENT_SHAPE_SPANS"
+
+
+def spans_on() -> bool:
+    """[M40 / 5] Are the shape axes standardised by their registered spans and weights?"""
+    try:
+        import parameters as P
+        return bool(getattr(P, SHAPE_SPANS_FLAG, False))
+    except Exception:                                  # pragma: no cover
+        return False
+
 _INSTALLED: Dict[str, set] = {}
 _PRIOR: Dict[str, Dict[str, Any]] = {}
 REFUSALS: Dict[str, str] = {}
@@ -243,7 +266,8 @@ def attach(record: Dict[str, Any], image: Any, detections: Optional[Sequence[Any
 
 # --------------------------------------------------------------------------- similarity
 def graded_matrix(A: np.ndarray, B: np.ndarray,
-                  weights: Optional[Sequence[float]] = None) -> np.ndarray:
+                  weights: Optional[Sequence[float]] = None,
+                  columns: Optional[Sequence[int]] = None) -> np.ndarray:
     """The shape similarity the gauge reads: a graded cosine over the five axes.
 
     Each axis is standardised to [0, 1] by its own physical span, centred, and compared as a
@@ -257,22 +281,35 @@ def graded_matrix(A: np.ndarray, B: np.ndarray,
     # [M32] a caller may hand in a SUBSET of the columns (the four unclipped ones, say); the
     # constitution's weights still apply, restricted to the columns present.
     width = int(A.shape[1])
-    w = w[:width]
+    # [M40 / 5] WHICH constitution columns the array holds.  A caller that hands in a SUBSET used
+    # to be read as the PREFIX of `FIELDS` -- so the four curvature columns were standardised by
+    # the spans and weights of resp/var_x/var_y/eigratio (spans 1,1,1,1: the registered curvature
+    # spans never applied).  `columns=` names them; omitted, the prefix reading is unchanged.
+    cols = (list(range(width)) if columns is None
+            else [int(c) for c in list(columns)[:width]])
+    if weights is not None:
+        w = w[:width]
+    else:
+        w = np.asarray([float(WEIGHTS[c]) for c in cols], dtype=np.float64)
     w = w / max(w.sum(), 1e-12)
     out = np.zeros((A.shape[0], B.shape[0]), dtype=np.float64)
-    for j, name in enumerate(FIELDS[:width]):
-        a = A[:, j]
-        b = B[:, j]
+    for jj, name in enumerate(FIELDS[:width]):
+        j = cols[jj]                                   # the constitution's index for this column
+        a = A[:, jj]                                   # the array's own column
+        b = B[:, jj]
         if j in CYCLE:
             # circular: cos of twice the angular difference, on [0, pi)
             d = np.abs(a[:, None] - b[None, :])
             v = np.cos(2.0 * d)
         else:
-            span = 1.0
+            # [M40 / 5] the axis' OWN registered span, or (off) the constant this shipped with
+            span = float(RANGES[j]) if spans_on() else 1.0
+            if span <= 0.0:                            # a zero span would divide by zero
+                span = 1.0
             a01 = np.clip(a / span, 0.0, 1.0)
             b01 = np.clip(b / span, 0.0, 1.0)
             v = 1.0 - np.abs(a01[:, None] - b01[None, :])
-        out += w[j] * v
+        out += w[jj] * v
     return out
 
 
@@ -379,6 +416,8 @@ def curvature_matrix(gallery: Sequence[Dict[str, Any]], query: Sequence[Dict[str
     if how not in ("object_mean", "max"):
         raise ValueError("curvature aggregation %r is not object_mean or max" % (how,))
     idx = [FIELDS.index(f) for f in CURVATURE_FIELDS]
+    # [M40 / 5] the four curvature columns' OWN registered weights (all 2.0), not WEIGHTS[:4]
+    cw = [float(WEIGHTS[i]) for i in idx] if spans_on() else None
     n_g, n_q = len(gallery), len(query)
     out = np.zeros((n_q, n_g), dtype=np.float64)
     pool = np.asarray([[float(p.get(f) or 0.0) for f in CURVATURE_FIELDS]
@@ -404,7 +443,8 @@ def curvature_matrix(gallery: Sequence[Dict[str, Any]], query: Sequence[Dict[str
                     for p in entry.get("places", ()) if p.get("lens") == lens]
             if not rows:
                 continue
-            S = kernel_block(np.asarray(rows, dtype=np.float64), stacked, sig, weights)
+            S = kernel_block(np.asarray(rows, dtype=np.float64), stacked, sig,
+                             cw if weights is None else weights)
             per_obj = np.maximum.reduceat(S, bounds[:-1], axis=1)     # (n_q_places, n_g)
             if how == "max":
                 out[qi] = np.maximum(out[qi], per_obj.max(axis=0))

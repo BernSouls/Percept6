@@ -1,0 +1,32 @@
+{
+ "cells": {
+  "objects": 40,
+  "views": 8,
+  "queries": 40
+ },
+ "arm": [
+  "COLOUR"
+ ],
+ "statistic": "M35's door statistic (recall@8, class AUC) plus the population-identity offset",
+ "old_a_star_edges": {
+  "n_queries": 40,
+  "recall@1": 0.95,
+  "recall@8": 1.0,
+  "class_auc": 0.7503,
+  "n_pos": 160,
+  "n_neg": 1440
+ },
+ "new_b_star_edges": {
+  "n_queries": 40,
+  "recall@1": 0.975,
+  "recall@8": 1.0,
+  "class_auc": 0.7477,
+  "n_pos": 160,
+  "n_neg": 1440
+ },
+ "delta": {
+  "recall@1": 0.025,
+  "recall@8": 0.0,
+  "class_auc": -0.0026
+ }
+}

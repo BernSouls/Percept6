@@ -25,7 +25,7 @@ decides" and "geometry decides" is measurable rather than assumed.
 
 THE DESCRIPTOR, FIXED HERE BEFORE ANY NUMBER.  Everything is relative to the fragment's OWN frame:
 centre = mean member position; orientation theta = principal axis of the member positions, mod pi;
-scale = median member place scale.  21 numbers, all dimensionless:
+scale = median member place scale.  22 numbers, all dimensionless:
 
     log_size      log1p(n places) / log1p(512)
     aspect        sqrt(lambda_minor / lambda_major) of the member positions, in [0, 1]
@@ -132,7 +132,7 @@ def group_by_proximity(places: Sequence[Dict[str, Any]],
 
 def describe(places: Sequence[Dict[str, Any]], members: Sequence[int],
              fields: Sequence[str] = FIELDS) -> np.ndarray:
-    """The 21-number descriptor of one fragment, in the fragment's own registered frame."""
+    """The 22-number descriptor of one fragment, in the fragment's own registered frame."""
     idx = list(members)
     P = _rows([places[i] for i in idx])
     c = P[:, :2].mean(axis=0)

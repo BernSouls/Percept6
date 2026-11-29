@@ -598,6 +598,15 @@ def dense_rows(field_: Any, subgraph: Any = None,
 DENSE_RELATION_TYPES: Tuple[str, ...] = ("DENSE_IN_PLACE", "DENSE_PROXIMITY",
                                         "SOURCE_FRAME_PLACEMENT")
 
+#: [M40 / item 3] THE DIRECTED RELATIONS.  Each of these carries its measurement in the SOURCE
+#: node's own frame (`EDGE_DENSE_PLACEMENT`: bearing about the source's axis, distance in
+#: source-scale units, log2 scale ratio), so a relation A->B and the same two nodes as B->A are
+#: two different measurements, not one relation written down twice.  The credit index used to
+#: register the reverse tuple as well, for every type, so a pair whose image stored only `v -> u`
+#: was credited as if it had stored `u -> v`.  A relation present only in reverse now earns no
+#: forward credit (and is counted in `n_reversed`, so the loss is visible rather than silent).
+DIRECTED_RELATION_TYPES: Tuple[str, ...] = ("SOURCE_FRAME_PLACEMENT", "DENSE_PROXIMITY")
+
 
 def dense_relations(subgraph: Any) -> List[Tuple[int, int, Any]]:
     """Every wiring relation of one graph, sorted, as ``(x, y, type)``."""
@@ -756,6 +765,105 @@ def match_dense_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
 # ---- 1b/1c: the geometry the dense relations and the dense content are read from -----
 
 
+# =====================================================================================
+# [M40 / 3a] THE CONTENT-ANCHORED CORRESPONDENCE -- A SECOND ARM, RULE WRITTEN DOWN FIRST
+# =====================================================================================
+# THE RULE, fixed before a single score was taken with it:
+#
+#   (1) The CANDIDATES are the same as the geometric arm's: for every matched place pair
+#       (p, p2), every dense node p owns against every dense node p2 owns.
+#   (2) The GATE is the geometric arm's own limit -- `dense_match_limits()`, half a registered
+#       bin in bearing, distance and log scale, in the place's own frame.  The gate is NOT
+#       relaxed for the content arm and it does not look at content, so the two arms compare
+#       the same population under the same ruler; a pair the gate refuses is refused here too.
+#   (3) Among the admissible pairs, a pair's PRIORITY is its DENSE_FIELD content similarity
+#       under the registered node kernel (`memory.cores._sig_similarity`, the same kernel
+#       `dense_content_credit` credits with).  Pairs are taken highest-first; ties are broken
+#       by the slot gap, then by node id, so the result is deterministic.
+#   (4) ONE-TO-ONE: a node may appear in one pair at most.  A node with no partner is COUNTED
+#       (`n_unmatched_*`) and never forced, exactly as in the geometric arm.
+#   (5) The MASS is unchanged: every dense node of both sides and every relation of both sides
+#       is charged, whether or not the correspondence reached it.
+#
+# What this changes is WHICH node pairs are compared; what it does not change is the kernel,
+# the gate, the credit formula or the mass.  The geometric arm's numbers are byte-identical
+# with the flag off, and both arms read ONE alignment.
+CONTENT_MATCH_FLAG: str = "PLACEMENT_DENSE_CONTENT_MATCH"
+
+
+def content_match_on() -> bool:
+    """[M40 / 3a] Is the content-anchored correspondence built beside the geometric one?"""
+    return _flag(CONTENT_MATCH_FLAG, False)
+
+
+def match_dense_content_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
+                                   ) -> Tuple[Dict[int, int], Dict[str, Any]]:
+    """[M40 / 3a] One dense node of A to at most one of B, chosen by CONTENT inside the gate.
+
+    The gate is `dense_match_limits()` (unchanged), the priority is the registered DENSE_FIELD
+    kernel, and the assignment is greedy highest-first with ties by (slot gap, node id).  The
+    returned stats carry the same keys as `match_dense_one_to_one`, plus
+    `n_admissible` (pairs the gate let through) and `n_no_sig` (admissible pairs the kernel
+    could not compare, which are never preferred over ones it could).
+    """
+    from memory.cores import _sig_similarity
+    own_a, own_b = _owners(a), _owners(b)
+    out: Dict[int, int] = {}
+    stats: Dict[str, Any] = {"n_dense_a": int(len(own_a)), "n_dense_b": int(len(own_b)),
+                             "n_matched": 0, "n_unmatched_a": int(len(own_a)),
+                             "n_unmatched_b": int(len(own_b)), "n_place_pairs": 0,
+                             "n_admissible": 0, "n_no_sig": 0, "by": "content",
+                             "limit": list(dense_match_limits())}
+    if not own_a or not own_b:
+        return out, stats
+    sig_a = getattr(a, "sigs", {}) or {}
+    sig_b = getattr(b, "sigs", {}) or {}
+    vec_a, vec_b = in_place_vectors(a), in_place_vectors(b)
+    by_place_a: Dict[int, List[int]] = {}
+    by_place_b: Dict[int, List[int]] = {}
+    for d, p in own_a.items():
+        by_place_a.setdefault(int(p), []).append(int(d))
+    for d, p in own_b.items():
+        by_place_b.setdefault(int(p), []).append(int(d))
+    lim = dense_match_limits()
+    ranked: List[Tuple[float, float, int, int]] = []
+    for p, ds_a in sorted(by_place_a.items()):
+        p2 = mapping.get(p)
+        if p2 is None:
+            continue
+        cand_b = by_place_b.get(int(p2))
+        if not cand_b:
+            continue
+        stats["n_place_pairs"] += 1
+        for d in sorted(ds_a):
+            va = vec_a.get((p, d))
+            for d2 in sorted(cand_b):
+                diff = dense_slot_diff(va, vec_b.get((int(p2), d2)))
+                if any(x > l for x, l in zip(diff, lim)):
+                    continue                                   # the gate, unchanged
+                stats["n_admissible"] += 1
+                x, y = sig_a.get(int(d)), sig_b.get(int(d2))
+                if x is None or y is None or x[0] != y[0]:
+                    stats["n_no_sig"] += 1
+                    c = -1.0                                  # comparable pairs always win
+                else:
+                    c = float(_sig_similarity(x[1], y[1]))
+                ranked.append((-c, float(diff[0] + diff[1] + diff[2]), int(d), int(d2)))
+    ranked.sort()
+    used_a: set = set()
+    used_b: set = set()
+    for _neg, _gap, d, d2 in ranked:
+        if d in used_a or d2 in used_b:
+            continue
+        out[d] = d2
+        used_a.add(d)
+        used_b.add(d2)
+    stats["n_matched"] = len(out)
+    stats["n_unmatched_a"] = int(len(own_a) - len(out))
+    stats["n_unmatched_b"] = int(len(own_b) - len(out))
+    return out, stats
+
+
 def in_place_vectors(subgraph: Any) -> Dict[Tuple[int, int], Any]:
     """(place, dense) -> the vector the join stored for that DENSE_IN_PLACE relation.
 
@@ -864,7 +972,8 @@ def dense_content_credit(a: Any, b: Any, ext: Dict[int, int]) -> Tuple[List[floa
 
 
 def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
-                        edge_sim: Optional[Any] = None) -> Tuple[List[float], Dict[str, Any]]:
+                        edge_sim: Optional[Any] = None,
+                        correspondence: str = "geometry") -> Tuple[List[float], Dict[str, Any]]:
     """[1a-1d] Every credit the dense layer can earn, and the mass that charges it.
 
     THE CORRESPONDENCE (1a) is one-to-one inside each matched place pair and limited to half
@@ -882,6 +991,7 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
     rec: Dict[str, Any] = {
         "n_rel_a": len(ra), "n_rel_b": len(rb), "mass": len(ra) + len(rb),
         "piece": {}, "n_credited": 0, "n_unmapped": 0, "n_absent": 0, "credit": 0.0,
+        "n_reversed": 0,
         "dense_content": {"credit": 0.0, "mass": 0, "n_pairs": 0},
     }
     for name in ("SOURCE_FRAME_PLACEMENT", "DENSE_IN_PLACE", "DENSE_PROXIMITY"):
@@ -894,7 +1004,14 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
         rec["piece"].setdefault(str(getattr(et, "name", et)),
                                 {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "credit": 0.0})
         rec["piece"][str(getattr(et, "name", et))]["n_rel_b"] += 1
-    ext, mstats = match_dense_one_to_one(mapping, a, b)
+    if str(correspondence) == "content":
+        # [M40 / 3a] the second arm: same gate, same mass, content chooses the partner
+        ext, mstats = match_dense_content_one_to_one(mapping, a, b)
+    elif str(correspondence) == "geometry":
+        ext, mstats = match_dense_one_to_one(mapping, a, b)
+    else:
+        raise ValueError("unknown dense correspondence %r" % (correspondence,))
+    rec["correspondence"] = str(correspondence)
     rec["match"] = mstats
     content, cstats = dense_content_credit(a, b, ext)
     rec["dense_content"] = {"credit": float(cstats["credit"]),
@@ -910,7 +1027,8 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
     index_b = set()
     for x, y, et in rb:
         index_b.add((int(x), int(y), et))
-        index_b.add((int(y), int(x), et))
+        if str(getattr(et, "name", et)) not in DIRECTED_RELATION_TYPES:
+            index_b.add((int(y), int(x), et))
     frames_b = dense_frames(b)
     from matching.joint_mcs import edge_pair_credit as _epc
     credits: List[float] = []
@@ -945,6 +1063,11 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
                 val = None
         else:
             if (int(u), int(v), et) not in index_b:
+                # [M40 / 3] distinguish "the image does not have this relation" from "the image
+                # has it the OTHER WAY ROUND": both earn nothing, but only the first is a
+                # relation the correspondence failed to preserve.
+                if name in DIRECTED_RELATION_TYPES and (int(v), int(u), et) in index_b:
+                    rec["n_reversed"] += 1
                 rec["n_absent"] += 1
                 continue
             try:

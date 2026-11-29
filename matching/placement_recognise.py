@@ -428,8 +428,23 @@ def build_gallery(items: Iterable[Any], *, bundle: Optional[PlacementBundle] = N
         for r, p in zip(gal.flat_records(), gal.flat_paths()):
             if any("eigratio" not in x for x in r["places"]):
                 PS.attach(r, _FE.load_image(p))       # the same enrichment a live query gets
-            gal.bag_features.append(BAG.describe(r, edges))
+            gal.bag_features.append(BAG.describe(r, edges, population=_bag_population()))
     return gal
+
+
+#: [M40 / item 2] The population the OBJECT DESCRIPTOR reads.  `matching/placement_bag.describe`
+#: can read the places alone or the joined (places + dense) population, and the shipped door was
+#: hard-wired to the places one -- so the dense layer could be switched on, travel through the
+#: gallery, and still change no descriptor anywhere.  The switch is the SAME switch the cell
+#: reads (`PLACEMENT_DENSE_FIELD`), so "the layer is on" means one thing in this tree: the census
+#: refuses a gallery without dense rows, and the descriptor reads them.
+BAG_POPULATIONS: Tuple[str, str] = ("places", "joined")
+
+
+def _bag_population() -> str:
+    """[M40 / item 2] ``"joined"`` when the dense field is on, ``"places"`` otherwise."""
+    from matching import placement_gallery as GL
+    return "joined" if GL.dense_on() else "places"
 
 
 def _score_one(job: Tuple[str, str, float]) -> Optional[float]:
@@ -547,12 +562,20 @@ def recognise(query: Any, gallery: Gallery, *, bundle: Optional[PlacementBundle]
             need = [p for p in qrec["places"] if "eigratio" not in p]
             if need:                       # a live path: attach the graded columns from the image
                 PS.attach(qrec, FE.load_image(qpath))
-            q_feat = BAG.describe(qrec, edges)
+            q_feat = BAG.describe(qrec, edges, population=_bag_population())
             gal_feats = getattr(gallery, "bag_features", None)
             if gal_feats is None or len(gal_feats) != n_obj * n_views:
-                gal_feats = [BAG.describe(r, edges) for r in gallery.flat_records()]
+                gal_feats = [BAG.describe(r, edges, population=_bag_population())
+                             for r in gallery.flat_records()]
                 gallery.bag_features = gal_feats
-            fused = BAG.door_scores(q_feat, gal_feats, n_obj, n_views)[None, :]
+            # [M40 / item 1] THE VIEW THE MATCHER IS GIVEN.  The bag door ranks objects by the
+            # max over their stored views; `recognise` then hands the matcher ONE stored view
+            # per shortlisted object -- and it took that view from the COUNTED door's column
+            # (`which = argmax(cnt_flat)`), which the bag door leaves at zero.  So a gallery with
+            # several stored views was matched against view 0 every time.  The bag door's own
+            # per-view matrix decides it now; with one stored view the choice is that view.
+            bag_flat = BAG.door_per_view(q_feat, gal_feats, n_obj, n_views)
+            fused = bag_flat.max(axis=1)[None, :]
             cnt_flat, _diag = np.zeros((1, n_obj * n_views)), {}
             colour_flat = None
             fragment_flat = None
@@ -602,7 +625,11 @@ def recognise(query: Any, gallery: Gallery, *, bundle: Optional[PlacementBundle]
         t_door = time.time() - t0
     app = _max_over_views(app_flat, n_obj, n_views)
     cnt = _max_over_views(cnt_flat, n_obj, n_views)
-    which = _argmax_over_views(cnt_flat, n_obj, n_views)
+    if bag_flat is not None:
+        # [M40 / item 1] the bag door's own per-view choice (see the door block above)
+        which = [int(np.argmax(bag_flat[j])) if n_views > 1 else 0 for j in range(n_obj)]
+    else:
+        which = _argmax_over_views(cnt_flat, n_obj, n_views)
     if str(getattr(b, "door_kind", "counted")) == "bag":
         pass                                        # `fused` is already the bag door's score
     elif str(getattr(b, "door_kind", "counted")) == "fused3":

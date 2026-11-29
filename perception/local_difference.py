@@ -500,11 +500,18 @@ def content_matrix(field_: DenseField) -> np.ndarray:
 
 
 def _axial_features(M: np.ndarray, idx: np.ndarray) -> np.ndarray:
-    """The measured content of the matched rows, with the axial angle as its two components."""
+    """The measured content of the matched rows, with the axial angle as its two components.
+
+    [M40 / item 6] THE COHERENCE COLUMN IS KEPT.  The node's content is, in slot order,
+    `(theta, coh, energy, lum, rg, by, sigma)`; the function replaced theta with its two axial
+    components and then took `X[:, 2:]`, which silently DROPPED `coh` -- the one column that says
+    how well-defined the orientation is, i.e. exactly the column an axial comparison depends on.
+    The content vector is now `(cos 2theta, sin 2theta, coh, energy, lum, rg, by, sigma)`.
+    """
     X = np.asarray(M[idx], dtype=float).copy()
     th = X[:, 0]
     return np.concatenate([np.stack([np.cos(2.0 * th), np.sin(2.0 * th)], axis=1),
-                           X[:, 2:]], axis=1)
+                           X[:, 1:]], axis=1)
 
 
 def stability(fa: DenseField, fb: DenseField,

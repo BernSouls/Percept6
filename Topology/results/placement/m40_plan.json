@@ -1,0 +1,5298 @@
+{
+ "n_rows": 48,
+ "n_pairs": 599,
+ "ks": [
+  2,
+  4,
+  8,
+  16
+ ],
+ "queries": [
+  "090-022",
+  "090-112",
+  "066-153",
+  "066-243",
+  "035-315",
+  "068-270"
+ ],
+ "pairs": [
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-035-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/2/car2-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/2/2/car2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/5/cow5-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/5/cup5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/5/cup5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/5/cup5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/10/cup10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/5/cup5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/1/cow1-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/4/cup4-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/4/3/cup3-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/6/dog6-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/4/cow4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/4/pear4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/4/pear4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/5/pear5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/5/pear5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/4/pear4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/10/cow10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/5/pear5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/5/pear5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/8/dog8-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/5/5/dog5-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/4/cow4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/4/cow4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/8/cup8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/4/cow4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/8/cup8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/4/cow4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/8/cup8-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/8/cup8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/3/car3-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/8/cup8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/4/8/cup8-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/3/car3-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/10/horse10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/3/9/cow9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/5/10/dog10-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/6/5/horse5-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/6/1/horse1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/2/10/car14-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/3/pear3-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/3/pear3-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/4/apple4-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/9/pear9-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/8/apple8-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/7/2/pear2-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/5/apple5-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-022.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-045.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-112.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-090-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-153.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-090-315.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/2/apple2-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-045-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-066-243.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-045-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-035-135.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-035-315.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/7/tomato7-035-225.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/9/tomato9-090-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-000-000.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-090-090.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/1/10/apple10-090-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/2/tomato2-045-180.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/5/tomato5-090-270.png"
+  },
+  {
+   "q": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-068-270.png",
+   "r": "/home/user/Percept6/data/ETH-80-master/8/1/tomato1-090-315.png"
+  }
+ ],
+ "rows": [
+  {
+   "key": "apple/2",
+   "qview": "090-022",
+   "candidates": [
+    "apple/2",
+    "tomato/5",
+    "apple/10",
+    "tomato/1",
+    "tomato/2"
+   ],
+   "impostors": [
+    "tomato/5",
+    "apple/10",
+    "tomato/1",
+    "tomato/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "apple/2": "090-000",
+      "tomato/5": "090-000",
+      "apple/10": "000-000",
+      "tomato/1": "090-000",
+      "tomato/2": "090-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "apple/2": "090-000",
+      "tomato/5": "090-090",
+      "apple/10": "090-180",
+      "tomato/1": "090-000",
+      "tomato/2": "090-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "apple/2": "090-000",
+      "tomato/5": "090-090",
+      "apple/10": "090-180",
+      "tomato/1": "090-000",
+      "tomato/2": "090-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "apple/2": "090-000",
+      "tomato/5": "090-045",
+      "apple/10": "090-180",
+      "tomato/1": "090-045",
+      "tomato/2": "090-045"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "090-112",
+   "candidates": [
+    "apple/2",
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "impostors": [
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "apple/2": "000-000",
+      "apple/5": "090-000",
+      "apple/8": "000-000",
+      "apple/10": "090-000",
+      "pear/2": "090-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "090-180"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "apple/2": "090-135",
+      "apple/5": "090-315",
+      "apple/8": "090-225",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-153",
+   "candidates": [
+    "apple/2",
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "impostors": [
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "apple/2": "000-000",
+      "apple/5": "000-000",
+      "apple/8": "000-000",
+      "apple/10": "090-000",
+      "pear/2": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "000-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "090-180"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "apple/2": "045-090",
+      "apple/5": "045-180",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "apple/2": "090-135",
+      "apple/5": "045-180",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-243",
+   "candidates": [
+    "apple/2",
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "impostors": [
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "apple/2": "000-000",
+      "apple/5": "090-000",
+      "apple/8": "000-000",
+      "apple/10": "090-000",
+      "pear/2": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "090-000"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "apple/2": "045-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "apple/2": "045-270",
+      "apple/5": "035-135",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "035-315",
+   "candidates": [
+    "apple/2",
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "tomato/2"
+   ],
+   "impostors": [
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "tomato/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "apple/2": "000-000",
+      "apple/5": "000-000",
+      "apple/8": "000-000",
+      "apple/10": "000-000",
+      "tomato/2": "000-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "apple/2": "000-000",
+      "apple/5": "000-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "tomato/2": "000-000"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "apple/2": "045-000",
+      "apple/5": "045-180",
+      "apple/8": "090-090",
+      "apple/10": "045-000",
+      "tomato/2": "045-180"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "apple/2": "035-045",
+      "apple/5": "035-045",
+      "apple/8": "035-135",
+      "apple/10": "045-000",
+      "tomato/2": "045-180"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "068-270",
+   "candidates": [
+    "apple/2",
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "impostors": [
+    "apple/5",
+    "apple/8",
+    "apple/10",
+    "pear/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "apple/2": "000-000",
+      "apple/5": "090-000",
+      "apple/8": "000-000",
+      "apple/10": "090-000",
+      "pear/2": "090-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "090-180"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "apple/2": "090-090",
+      "apple/5": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "pear/2": "045-000"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-022",
+   "candidates": [
+    "car/2",
+    "cup/10",
+    "pear/9",
+    "car/10",
+    "cow/5"
+   ],
+   "impostors": [
+    "cup/10",
+    "pear/9",
+    "car/10",
+    "cow/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "car/2": "090-000",
+      "cup/10": "090-000",
+      "pear/9": "090-000",
+      "car/10": "000-000",
+      "cow/5": "000-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "car/2": "090-000",
+      "cup/10": "090-090",
+      "pear/9": "090-090",
+      "car/10": "000-000",
+      "cow/5": "000-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "car/2": "090-000",
+      "cup/10": "090-090",
+      "pear/9": "090-270",
+      "car/10": "045-180",
+      "cow/5": "000-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "car/2": "090-045",
+      "cup/10": "090-135",
+      "pear/9": "090-270",
+      "car/10": "045-180",
+      "cow/5": "000-000"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-112",
+   "candidates": [
+    "car/2",
+    "cup/10",
+    "pear/9",
+    "cow/5",
+    "car/10"
+   ],
+   "impostors": [
+    "cup/10",
+    "pear/9",
+    "cow/5",
+    "car/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "car/2": "090-000",
+      "cup/10": "090-000",
+      "pear/9": "090-000",
+      "cow/5": "000-000",
+      "car/10": "090-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "car/2": "090-090",
+      "cup/10": "090-090",
+      "pear/9": "090-090",
+      "cow/5": "000-000",
+      "car/10": "090-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "car/2": "090-090",
+      "cup/10": "090-090",
+      "pear/9": "090-270",
+      "cow/5": "000-000",
+      "car/10": "045-180"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "car/2": "090-090",
+      "cup/10": "090-090",
+      "pear/9": "090-270",
+      "cow/5": "000-000",
+      "car/10": "045-180"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "066-153",
+   "candidates": [
+    "car/2",
+    "cup/10",
+    "pear/9",
+    "apple/4",
+    "pear/2"
+   ],
+   "impostors": [
+    "cup/10",
+    "pear/9",
+    "apple/4",
+    "pear/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "car/2": "090-000",
+      "cup/10": "090-000",
+      "pear/9": "090-000",
+      "apple/4": "090-000",
+      "pear/2": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "car/2": "090-180",
+      "cup/10": "090-090",
+      "pear/9": "090-090",
+      "apple/4": "090-000",
+      "pear/2": "090-090"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "car/2": "045-180",
+      "cup/10": "090-090",
+      "pear/9": "090-270",
+      "apple/4": "090-270",
+      "pear/2": "090-090"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "car/2": "045-180",
+      "cup/10": "090-135",
+      "pear/9": "090-135",
+      "apple/4": "090-045",
+      "pear/2": "090-090"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "066-243",
+   "candidates": [
+    "car/2",
+    "pear/9",
+    "cup/10",
+    "apple/4",
+    "pear/2"
+   ],
+   "impostors": [
+    "pear/9",
+    "cup/10",
+    "apple/4",
+    "pear/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "car/2": "090-000",
+      "pear/9": "090-000",
+      "cup/10": "090-000",
+      "apple/4": "090-000",
+      "pear/2": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "car/2": "090-180",
+      "pear/9": "090-090",
+      "cup/10": "090-090",
+      "apple/4": "090-090",
+      "pear/2": "090-090"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "car/2": "045-000",
+      "pear/9": "090-270",
+      "cup/10": "090-090",
+      "apple/4": "090-270",
+      "pear/2": "090-090"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "car/2": "045-000",
+      "pear/9": "090-270",
+      "cup/10": "090-135",
+      "apple/4": "090-045",
+      "pear/2": "090-045"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "035-315",
+   "candidates": [
+    "car/2",
+    "pear/9",
+    "pear/2",
+    "apple/4",
+    "apple/8"
+   ],
+   "impostors": [
+    "pear/9",
+    "pear/2",
+    "apple/4",
+    "apple/8"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "car/2": "000-000",
+      "pear/9": "000-000",
+      "pear/2": "000-000",
+      "apple/4": "090-000",
+      "apple/8": "090-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "car/2": "000-000",
+      "pear/9": "000-000",
+      "pear/2": "090-090",
+      "apple/4": "090-000",
+      "apple/8": "090-000"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "car/2": "045-000",
+      "pear/9": "000-000",
+      "pear/2": "090-090",
+      "apple/4": "090-270",
+      "apple/8": "045-000"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "car/2": "035-225",
+      "pear/9": "000-000",
+      "pear/2": "090-045",
+      "apple/4": "090-225",
+      "apple/8": "045-000"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "068-270",
+   "candidates": [
+    "car/2",
+    "pear/9",
+    "pear/2",
+    "apple/4",
+    "cup/10"
+   ],
+   "impostors": [
+    "pear/9",
+    "pear/2",
+    "apple/4",
+    "cup/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "car/2": "000-000",
+      "pear/9": "000-000",
+      "pear/2": "000-000",
+      "apple/4": "090-000",
+      "cup/10": "090-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "car/2": "000-000",
+      "pear/9": "090-090",
+      "pear/2": "090-090",
+      "apple/4": "090-090",
+      "cup/10": "090-090"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "car/2": "045-000",
+      "pear/9": "090-270",
+      "pear/2": "090-090",
+      "apple/4": "090-270",
+      "cup/10": "090-090"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "car/2": "035-225",
+      "pear/9": "090-135",
+      "pear/2": "090-045",
+      "apple/4": "090-225",
+      "cup/10": "090-135"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-022",
+   "candidates": [
+    "cow/1",
+    "cow/9",
+    "dog/6",
+    "cow/5",
+    "car/10"
+   ],
+   "impostors": [
+    "cow/9",
+    "dog/6",
+    "cow/5",
+    "car/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-000",
+      "dog/6": "090-000",
+      "cow/5": "000-000",
+      "car/10": "090-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-180",
+      "dog/6": "090-180",
+      "cow/5": "000-000",
+      "car/10": "090-090"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-180",
+      "dog/6": "045-000",
+      "cow/5": "045-000",
+      "car/10": "090-090"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-180",
+      "dog/6": "035-225",
+      "cow/5": "045-000",
+      "car/10": "090-090"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-112",
+   "candidates": [
+    "cow/1",
+    "cow/9",
+    "dog/6",
+    "car/10",
+    "cow/5"
+   ],
+   "impostors": [
+    "cow/9",
+    "dog/6",
+    "car/10",
+    "cow/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-000",
+      "dog/6": "090-000",
+      "car/10": "090-000",
+      "cow/5": "090-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "cow/1": "090-090",
+      "cow/9": "090-000",
+      "dog/6": "090-180",
+      "car/10": "090-090",
+      "cow/5": "090-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "cow/1": "090-090",
+      "cow/9": "090-000",
+      "dog/6": "090-180",
+      "car/10": "090-090",
+      "cow/5": "045-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "cow/1": "090-135",
+      "cow/9": "090-315",
+      "dog/6": "090-180",
+      "car/10": "090-090",
+      "cow/5": "090-315"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "066-153",
+   "candidates": [
+    "cow/1",
+    "cow/9",
+    "dog/6",
+    "car/10",
+    "cup/4"
+   ],
+   "impostors": [
+    "cow/9",
+    "dog/6",
+    "car/10",
+    "cup/4"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-000",
+      "dog/6": "000-000",
+      "car/10": "090-000",
+      "cup/4": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "cow/1": "090-180",
+      "cow/9": "090-180",
+      "dog/6": "090-180",
+      "car/10": "090-000",
+      "cup/4": "090-090"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "cow/1": "090-180",
+      "cow/9": "090-180",
+      "dog/6": "045-180",
+      "car/10": "090-000",
+      "cup/4": "090-090"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "cow/1": "090-180",
+      "cow/9": "090-180",
+      "dog/6": "045-180",
+      "car/10": "090-045",
+      "cup/4": "090-135"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "066-243",
+   "candidates": [
+    "cow/1",
+    "car/10",
+    "cow/9",
+    "cow/5",
+    "dog/6"
+   ],
+   "impostors": [
+    "car/10",
+    "cow/9",
+    "cow/5",
+    "dog/6"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cow/1": "090-000",
+      "car/10": "090-000",
+      "cow/9": "090-000",
+      "cow/5": "000-000",
+      "dog/6": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "cow/1": "090-090",
+      "car/10": "090-180",
+      "cow/9": "090-000",
+      "cow/5": "000-000",
+      "dog/6": "000-000"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "cow/1": "090-270",
+      "car/10": "090-180",
+      "cow/9": "090-270",
+      "cow/5": "045-090",
+      "dog/6": "000-000"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "cow/1": "090-225",
+      "car/10": "090-180",
+      "cow/9": "090-315",
+      "cow/5": "045-090",
+      "dog/6": "045-270"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "035-315",
+   "candidates": [
+    "cow/1",
+    "cow/9",
+    "dog/6",
+    "car/10",
+    "cup/3"
+   ],
+   "impostors": [
+    "cow/9",
+    "dog/6",
+    "car/10",
+    "cup/3"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-000",
+      "dog/6": "000-000",
+      "car/10": "090-000",
+      "cup/3": "090-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "cow/1": "090-000",
+      "cow/9": "090-000",
+      "dog/6": "000-000",
+      "car/10": "090-090",
+      "cup/3": "090-090"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "cow/1": "045-000",
+      "cow/9": "090-270",
+      "dog/6": "045-180",
+      "car/10": "090-090",
+      "cup/3": "045-090"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "cow/1": "035-225",
+      "cow/9": "090-225",
+      "dog/6": "035-225",
+      "car/10": "090-045",
+      "cup/3": "045-090"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "068-270",
+   "candidates": [
+    "cow/1",
+    "car/10",
+    "cow/5",
+    "cow/9",
+    "dog/6"
+   ],
+   "impostors": [
+    "car/10",
+    "cow/5",
+    "cow/9",
+    "dog/6"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cow/1": "090-000",
+      "car/10": "090-000",
+      "cow/5": "000-000",
+      "cow/9": "090-000",
+      "dog/6": "000-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "cow/1": "090-090",
+      "car/10": "090-180",
+      "cow/5": "000-000",
+      "cow/9": "090-000",
+      "dog/6": "000-000"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "cow/1": "090-270",
+      "car/10": "090-180",
+      "cow/5": "045-090",
+      "cow/9": "090-270",
+      "dog/6": "000-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "cow/1": "045-270",
+      "car/10": "090-180",
+      "cow/5": "045-090",
+      "cow/9": "090-315",
+      "dog/6": "045-270"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-022",
+   "candidates": [
+    "cup/3",
+    "cup/4",
+    "car/10",
+    "cow/9",
+    "cow/1"
+   ],
+   "impostors": [
+    "cup/4",
+    "car/10",
+    "cow/9",
+    "cow/1"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cup/3": "090-000",
+      "cup/4": "090-000",
+      "car/10": "090-000",
+      "cow/9": "090-000",
+      "cow/1": "090-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "cup/3": "090-000",
+      "cup/4": "090-090",
+      "car/10": "090-180",
+      "cow/9": "090-000",
+      "cow/1": "090-180"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "cup/3": "090-000",
+      "cup/4": "090-090",
+      "car/10": "090-180",
+      "cow/9": "090-000",
+      "cow/1": "090-180"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "cup/3": "090-000",
+      "cup/4": "090-135",
+      "car/10": "090-045",
+      "cow/9": "090-315",
+      "cow/1": "090-180"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-112",
+   "candidates": [
+    "cup/3",
+    "cup/4",
+    "car/10",
+    "cow/9",
+    "cow/1"
+   ],
+   "impostors": [
+    "cup/4",
+    "car/10",
+    "cow/9",
+    "cow/1"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cup/3": "090-000",
+      "cup/4": "090-000",
+      "car/10": "090-000",
+      "cow/9": "090-000",
+      "cow/1": "000-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "cup/3": "090-090",
+      "cup/4": "090-090",
+      "car/10": "090-090",
+      "cow/9": "090-000",
+      "cow/1": "090-180"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "cup/3": "090-090",
+      "cup/4": "090-090",
+      "car/10": "090-090",
+      "cow/9": "090-000",
+      "cow/1": "090-180"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "cup/3": "090-090",
+      "cup/4": "090-135",
+      "car/10": "090-045",
+      "cow/9": "090-315",
+      "cow/1": "090-225"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "066-153",
+   "candidates": [
+    "cup/3",
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "dog/6"
+   ],
+   "impostors": [
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "dog/6"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "000-000",
+      "dog/6": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "090-090",
+      "dog/6": "000-000"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "cup/3": "045-000",
+      "cup/5": "000-000",
+      "cow/1": "045-180",
+      "cup/4": "045-180",
+      "dog/6": "045-180"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "cup/3": "045-000",
+      "cup/5": "000-000",
+      "cow/1": "045-180",
+      "cup/4": "090-135",
+      "dog/6": "045-180"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "066-243",
+   "candidates": [
+    "cup/3",
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "dog/6"
+   ],
+   "impostors": [
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "dog/6"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "000-000",
+      "dog/6": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "090-090",
+      "dog/6": "000-000"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "cup/3": "045-000",
+      "cup/5": "000-000",
+      "cow/1": "045-000",
+      "cup/4": "045-090",
+      "dog/6": "045-180"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "cup/3": "045-270",
+      "cup/5": "000-000",
+      "cow/1": "045-000",
+      "cup/4": "090-135",
+      "dog/6": "035-225"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "035-315",
+   "candidates": [
+    "cup/3",
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "cup/10"
+   ],
+   "impostors": [
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "cup/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "000-000",
+      "cup/10": "000-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "090-090",
+      "cup/10": "000-000"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "cup/3": "045-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "045-090",
+      "cup/10": "000-000"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "cup/3": "035-225",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "090-135",
+      "cup/10": "000-000"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "068-270",
+   "candidates": [
+    "cup/3",
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "dog/6"
+   ],
+   "impostors": [
+    "cup/5",
+    "cow/1",
+    "cup/4",
+    "dog/6"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "000-000",
+      "dog/6": "000-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "cup/3": "000-000",
+      "cup/5": "000-000",
+      "cow/1": "000-000",
+      "cup/4": "090-090",
+      "dog/6": "000-000"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "cup/3": "045-000",
+      "cup/5": "000-000",
+      "cow/1": "045-000",
+      "cup/4": "045-090",
+      "dog/6": "000-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "cup/3": "045-270",
+      "cup/5": "000-000",
+      "cow/1": "045-000",
+      "cup/4": "090-135",
+      "dog/6": "035-225"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "090-022",
+   "candidates": [
+    "dog/5",
+    "cow/10",
+    "horse/10",
+    "dog/8",
+    "cow/4"
+   ],
+   "impostors": [
+    "cow/10",
+    "horse/10",
+    "dog/8",
+    "cow/4"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "090-000",
+      "horse/10": "090-000",
+      "dog/8": "090-000",
+      "cow/4": "090-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "090-180",
+      "horse/10": "090-180",
+      "dog/8": "090-090",
+      "cow/4": "090-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "090-180",
+      "horse/10": "090-180",
+      "dog/8": "090-090",
+      "cow/4": "090-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "035-135",
+      "horse/10": "090-315",
+      "dog/8": "090-090",
+      "cow/4": "090-000"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "090-112",
+   "candidates": [
+    "dog/5",
+    "cow/10",
+    "horse/10",
+    "dog/8",
+    "horse/5"
+   ],
+   "impostors": [
+    "cow/10",
+    "horse/10",
+    "dog/8",
+    "horse/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "090-000",
+      "horse/10": "090-000",
+      "dog/8": "090-000",
+      "horse/5": "090-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "dog/5": "090-090",
+      "cow/10": "090-180",
+      "horse/10": "090-180",
+      "dog/8": "090-090",
+      "horse/5": "090-180"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "dog/5": "090-090",
+      "cow/10": "090-180",
+      "horse/10": "090-180",
+      "dog/8": "090-090",
+      "horse/5": "045-180"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "dog/5": "090-090",
+      "cow/10": "090-135",
+      "horse/10": "090-315",
+      "dog/8": "090-090",
+      "horse/5": "090-135"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "066-153",
+   "candidates": [
+    "dog/5",
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/4"
+   ],
+   "impostors": [
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/4"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/4": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "dog/5": "090-000",
+      "cow/10": "090-180",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/4": "090-090"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "dog/5": "045-000",
+      "cow/10": "045-180",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/4": "090-090"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "dog/5": "045-000",
+      "cow/10": "045-180",
+      "dog/8": "090-135",
+      "horse/10": "090-315",
+      "pear/4": "090-090"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "066-243",
+   "candidates": [
+    "dog/5",
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/5"
+   ],
+   "impostors": [
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "dog/5": "000-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/5": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "dog/5": "000-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/5": "090-090"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "dog/5": "045-180",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/5": "090-090"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "dog/5": "035-225",
+      "cow/10": "000-000",
+      "dog/8": "090-315",
+      "horse/10": "090-315",
+      "pear/5": "090-090"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "035-315",
+   "candidates": [
+    "dog/5",
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/4"
+   ],
+   "impostors": [
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/4"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "dog/5": "000-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/4": "090-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "dog/5": "000-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/4": "090-000"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "dog/5": "045-000",
+      "cow/10": "045-000",
+      "dog/8": "045-090",
+      "horse/10": "090-000",
+      "pear/4": "090-000"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "dog/5": "045-000",
+      "cow/10": "045-000",
+      "dog/8": "090-315",
+      "horse/10": "090-315",
+      "pear/4": "090-000"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "068-270",
+   "candidates": [
+    "dog/5",
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/5"
+   ],
+   "impostors": [
+    "cow/10",
+    "dog/8",
+    "horse/10",
+    "pear/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "dog/5": "000-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/5": "000-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "dog/5": "000-000",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/5": "090-090"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "dog/5": "045-180",
+      "cow/10": "000-000",
+      "dog/8": "090-000",
+      "horse/10": "090-000",
+      "pear/5": "090-090"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "dog/5": "045-180",
+      "cow/10": "000-000",
+      "dog/8": "090-315",
+      "horse/10": "090-315",
+      "pear/5": "090-090"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "090-022",
+   "candidates": [
+    "horse/1",
+    "horse/5",
+    "cow/4",
+    "dog/10",
+    "car/10"
+   ],
+   "impostors": [
+    "horse/5",
+    "cow/4",
+    "dog/10",
+    "car/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "horse/1": "090-000",
+      "horse/5": "090-000",
+      "cow/4": "090-000",
+      "dog/10": "090-000",
+      "car/10": "090-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "horse/1": "090-000",
+      "horse/5": "090-180",
+      "cow/4": "090-090",
+      "dog/10": "090-090",
+      "car/10": "090-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "horse/1": "090-000",
+      "horse/5": "090-180",
+      "cow/4": "090-090",
+      "dog/10": "090-270",
+      "car/10": "090-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "horse/1": "090-000",
+      "horse/5": "090-180",
+      "cow/4": "090-090",
+      "dog/10": "090-225",
+      "car/10": "090-315"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "090-112",
+   "candidates": [
+    "horse/1",
+    "horse/5",
+    "dog/10",
+    "cup/8",
+    "cow/4"
+   ],
+   "impostors": [
+    "horse/5",
+    "dog/10",
+    "cup/8",
+    "cow/4"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "horse/1": "090-000",
+      "horse/5": "090-000",
+      "dog/10": "090-000",
+      "cup/8": "090-000",
+      "cow/4": "090-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "horse/1": "090-090",
+      "horse/5": "090-090",
+      "dog/10": "090-090",
+      "cup/8": "090-090",
+      "cow/4": "090-090"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "horse/1": "090-090",
+      "horse/5": "090-090",
+      "dog/10": "090-270",
+      "cup/8": "090-270",
+      "cow/4": "090-090"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "horse/1": "090-045",
+      "horse/5": "090-090",
+      "dog/10": "090-225",
+      "cup/8": "090-270",
+      "cow/4": "090-090"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "066-153",
+   "candidates": [
+    "horse/1",
+    "cup/8",
+    "horse/10",
+    "horse/5",
+    "car/3"
+   ],
+   "impostors": [
+    "cup/8",
+    "horse/10",
+    "horse/5",
+    "car/3"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "horse/1": "090-000",
+      "cup/8": "000-000",
+      "horse/10": "090-000",
+      "horse/5": "090-000",
+      "car/3": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "horse/1": "090-180",
+      "cup/8": "090-090",
+      "horse/10": "090-180",
+      "horse/5": "090-180",
+      "car/3": "090-000"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "horse/1": "045-180",
+      "cup/8": "090-270",
+      "horse/10": "045-090",
+      "horse/5": "045-180",
+      "car/3": "045-000"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "horse/1": "045-180",
+      "cup/8": "090-270",
+      "horse/10": "090-135",
+      "horse/5": "035-135",
+      "car/3": "045-000"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "066-243",
+   "candidates": [
+    "horse/1",
+    "dog/10",
+    "horse/5",
+    "car/10",
+    "cow/9"
+   ],
+   "impostors": [
+    "dog/10",
+    "horse/5",
+    "car/10",
+    "cow/9"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "horse/1": "090-000",
+      "dog/10": "090-000",
+      "horse/5": "090-000",
+      "car/10": "090-000",
+      "cow/9": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "horse/1": "090-000",
+      "dog/10": "090-180",
+      "horse/5": "090-090",
+      "car/10": "090-000",
+      "cow/9": "000-000"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "horse/1": "090-000",
+      "dog/10": "090-180",
+      "horse/5": "045-090",
+      "car/10": "090-000",
+      "cow/9": "045-090"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "horse/1": "045-270",
+      "dog/10": "090-315",
+      "horse/5": "045-090",
+      "car/10": "090-315",
+      "cow/9": "045-090"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "035-315",
+   "candidates": [
+    "horse/1",
+    "horse/5",
+    "dog/10",
+    "cow/9",
+    "car/10"
+   ],
+   "impostors": [
+    "horse/5",
+    "dog/10",
+    "cow/9",
+    "car/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "horse/1": "000-000",
+      "horse/5": "090-000",
+      "dog/10": "090-000",
+      "cow/9": "000-000",
+      "car/10": "090-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "horse/1": "000-000",
+      "horse/5": "090-180",
+      "dog/10": "090-180",
+      "cow/9": "000-000",
+      "car/10": "090-180"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "horse/1": "045-090",
+      "horse/5": "045-000",
+      "dog/10": "090-180",
+      "cow/9": "045-000",
+      "car/10": "090-180"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "horse/1": "045-270",
+      "horse/5": "035-135",
+      "dog/10": "090-315",
+      "cow/9": "035-135",
+      "car/10": "090-180"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "068-270",
+   "candidates": [
+    "horse/1",
+    "dog/10",
+    "horse/5",
+    "car/10",
+    "cow/9"
+   ],
+   "impostors": [
+    "dog/10",
+    "horse/5",
+    "car/10",
+    "cow/9"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "horse/1": "000-000",
+      "dog/10": "090-000",
+      "horse/5": "090-000",
+      "car/10": "090-000",
+      "cow/9": "000-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "horse/1": "000-000",
+      "dog/10": "090-180",
+      "horse/5": "090-090",
+      "car/10": "090-180",
+      "cow/9": "000-000"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "horse/1": "000-000",
+      "dog/10": "090-180",
+      "horse/5": "090-090",
+      "car/10": "090-180",
+      "cow/9": "000-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "horse/1": "045-270",
+      "dog/10": "090-315",
+      "horse/5": "035-135",
+      "car/10": "090-315",
+      "cow/9": "000-000"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "090-022",
+   "candidates": [
+    "pear/2",
+    "apple/8",
+    "apple/5",
+    "apple/10",
+    "pear/9"
+   ],
+   "impostors": [
+    "apple/8",
+    "apple/5",
+    "apple/10",
+    "pear/9"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "000-000",
+      "apple/5": "090-000",
+      "apple/10": "090-000",
+      "pear/9": "000-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "090-090",
+      "apple/5": "090-180",
+      "apple/10": "090-000",
+      "pear/9": "000-000"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "045-090",
+      "apple/5": "090-180",
+      "apple/10": "090-000",
+      "pear/9": "045-000"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "045-090",
+      "apple/5": "090-180",
+      "apple/10": "090-000",
+      "pear/9": "045-000"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "090-112",
+   "candidates": [
+    "pear/2",
+    "apple/4",
+    "pear/9",
+    "apple/8",
+    "apple/2"
+   ],
+   "impostors": [
+    "apple/4",
+    "pear/9",
+    "apple/8",
+    "apple/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/4": "090-000",
+      "pear/9": "090-000",
+      "apple/8": "090-000",
+      "apple/2": "000-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "pear/2": "090-090",
+      "apple/4": "090-090",
+      "pear/9": "090-090",
+      "apple/8": "090-000",
+      "apple/2": "090-180"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "pear/2": "090-090",
+      "apple/4": "090-270",
+      "pear/9": "090-270",
+      "apple/8": "090-000",
+      "apple/2": "090-270"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "pear/2": "090-135",
+      "apple/4": "090-225",
+      "pear/9": "090-315",
+      "apple/8": "090-315",
+      "apple/2": "090-225"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "066-153",
+   "candidates": [
+    "pear/2",
+    "apple/8",
+    "apple/4",
+    "pear/3",
+    "pear/9"
+   ],
+   "impostors": [
+    "apple/8",
+    "apple/4",
+    "pear/3",
+    "pear/9"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "090-000",
+      "apple/4": "000-000",
+      "pear/3": "090-000",
+      "pear/9": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "pear/2": "090-180",
+      "apple/8": "090-000",
+      "apple/4": "090-180",
+      "pear/3": "090-180",
+      "pear/9": "090-000"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "pear/2": "045-180",
+      "apple/8": "090-000",
+      "apple/4": "045-000",
+      "pear/3": "090-180",
+      "pear/9": "045-000"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "pear/2": "045-180",
+      "apple/8": "090-000",
+      "apple/4": "045-000",
+      "pear/3": "090-180",
+      "pear/9": "045-000"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "066-243",
+   "candidates": [
+    "pear/2",
+    "apple/8",
+    "apple/5",
+    "apple/10",
+    "apple/2"
+   ],
+   "impostors": [
+    "apple/8",
+    "apple/5",
+    "apple/10",
+    "apple/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "000-000",
+      "apple/5": "000-000",
+      "apple/10": "090-000",
+      "apple/2": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "090-090",
+      "apple/5": "000-000",
+      "apple/10": "090-090",
+      "apple/2": "090-090"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "pear/2": "045-000",
+      "apple/8": "090-270",
+      "apple/5": "000-000",
+      "apple/10": "090-090",
+      "apple/2": "045-090"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "pear/2": "035-225",
+      "apple/8": "090-045",
+      "apple/5": "090-225",
+      "apple/10": "090-045",
+      "apple/2": "090-225"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "035-315",
+   "candidates": [
+    "pear/2",
+    "apple/8",
+    "apple/10",
+    "apple/5",
+    "apple/2"
+   ],
+   "impostors": [
+    "apple/8",
+    "apple/10",
+    "apple/5",
+    "apple/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "000-000",
+      "apple/10": "090-000",
+      "apple/5": "000-000",
+      "apple/2": "000-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "090-180",
+      "apple/10": "090-000",
+      "apple/5": "090-180",
+      "apple/2": "000-000"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "pear/2": "045-000",
+      "apple/8": "045-090",
+      "apple/10": "090-000",
+      "apple/5": "090-180",
+      "apple/2": "045-090"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "pear/2": "045-270",
+      "apple/8": "045-090",
+      "apple/10": "090-135",
+      "apple/5": "035-135",
+      "apple/2": "045-270"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "068-270",
+   "candidates": [
+    "pear/2",
+    "apple/8",
+    "apple/10",
+    "apple/5",
+    "apple/2"
+   ],
+   "impostors": [
+    "apple/8",
+    "apple/10",
+    "apple/5",
+    "apple/2"
+   ],
+   "rank_true_retrieval": 1,
+   "per_k": {
+    "2": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "000-000",
+      "apple/10": "090-000",
+      "apple/5": "000-000",
+      "apple/2": "000-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "pear/2": "090-000",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "apple/5": "000-000",
+      "apple/2": "090-090"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "pear/2": "090-270",
+      "apple/8": "090-090",
+      "apple/10": "090-090",
+      "apple/5": "000-000",
+      "apple/2": "045-090"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "pear/2": "045-270",
+      "apple/8": "090-090",
+      "apple/10": "090-045",
+      "apple/5": "035-135",
+      "apple/2": "045-090"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "090-022",
+   "candidates": [
+    "tomato/1",
+    "tomato/5",
+    "tomato/2",
+    "tomato/9",
+    "apple/10"
+   ],
+   "impostors": [
+    "tomato/5",
+    "tomato/2",
+    "tomato/9",
+    "apple/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/5": "090-000",
+      "tomato/2": "090-000",
+      "tomato/9": "090-000",
+      "apple/10": "090-000"
+     },
+     "deg": 22.0
+    },
+    "4": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/5": "090-180",
+      "tomato/2": "090-180",
+      "tomato/9": "090-000",
+      "apple/10": "090-180"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/5": "090-180",
+      "tomato/2": "090-180",
+      "tomato/9": "090-000",
+      "apple/10": "090-180"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "tomato/1": "090-045",
+      "tomato/5": "090-225",
+      "tomato/2": "090-045",
+      "tomato/9": "090-000",
+      "apple/10": "090-180"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "090-112",
+   "candidates": [
+    "tomato/1",
+    "tomato/5",
+    "tomato/2",
+    "tomato/9",
+    "tomato/7"
+   ],
+   "impostors": [
+    "tomato/5",
+    "tomato/2",
+    "tomato/9",
+    "tomato/7"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/5": "090-000",
+      "tomato/2": "090-000",
+      "tomato/9": "090-000",
+      "tomato/7": "090-000"
+     },
+     "deg": 90.0
+    },
+    "4": {
+     "views": {
+      "tomato/1": "090-090",
+      "tomato/5": "090-090",
+      "tomato/2": "090-090",
+      "tomato/9": "090-000",
+      "tomato/7": "090-090"
+     },
+     "deg": 22.0
+    },
+    "8": {
+     "views": {
+      "tomato/1": "090-090",
+      "tomato/5": "090-270",
+      "tomato/2": "090-090",
+      "tomato/9": "090-000",
+      "tomato/7": "090-090"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "tomato/1": "090-090",
+      "tomato/5": "090-225",
+      "tomato/2": "090-045",
+      "tomato/9": "090-000",
+      "tomato/7": "090-225"
+     },
+     "deg": 22.0
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "066-153",
+   "candidates": [
+    "tomato/1",
+    "tomato/9",
+    "tomato/2",
+    "tomato/7",
+    "tomato/5"
+   ],
+   "impostors": [
+    "tomato/9",
+    "tomato/2",
+    "tomato/7",
+    "tomato/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/9": "090-000",
+      "tomato/2": "090-000",
+      "tomato/7": "000-000",
+      "tomato/5": "090-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "tomato/1": "090-180",
+      "tomato/9": "090-000",
+      "tomato/2": "090-180",
+      "tomato/7": "000-000",
+      "tomato/5": "090-180"
+     },
+     "deg": 35.51
+    },
+    "8": {
+     "views": {
+      "tomato/1": "045-180",
+      "tomato/9": "090-000",
+      "tomato/2": "045-180",
+      "tomato/7": "045-180",
+      "tomato/5": "090-180"
+     },
+     "deg": 30.33
+    },
+    "16": {
+     "views": {
+      "tomato/1": "045-180",
+      "tomato/9": "090-315",
+      "tomato/2": "045-180",
+      "tomato/7": "045-180",
+      "tomato/5": "090-180"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "066-243",
+   "candidates": [
+    "tomato/1",
+    "tomato/2",
+    "tomato/5",
+    "tomato/9",
+    "apple/2"
+   ],
+   "impostors": [
+    "tomato/2",
+    "tomato/5",
+    "tomato/9",
+    "apple/2"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/2": "090-000",
+      "tomato/5": "090-000",
+      "tomato/9": "090-000",
+      "apple/2": "000-000"
+     },
+     "deg": 66.0
+    },
+    "4": {
+     "views": {
+      "tomato/1": "090-180",
+      "tomato/2": "090-090",
+      "tomato/5": "090-180",
+      "tomato/9": "090-000",
+      "apple/2": "000-000"
+     },
+     "deg": 65.5
+    },
+    "8": {
+     "views": {
+      "tomato/1": "045-180",
+      "tomato/2": "045-180",
+      "tomato/5": "090-270",
+      "tomato/9": "090-000",
+      "apple/2": "045-000"
+     },
+     "deg": 35.51
+    },
+    "16": {
+     "views": {
+      "tomato/1": "045-270",
+      "tomato/2": "045-180",
+      "tomato/5": "090-270",
+      "tomato/9": "035-135",
+      "apple/2": "045-000"
+     },
+     "deg": 29.68
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "035-315",
+   "candidates": [
+    "tomato/1",
+    "tomato/9",
+    "tomato/2",
+    "tomato/7",
+    "tomato/5"
+   ],
+   "impostors": [
+    "tomato/9",
+    "tomato/2",
+    "tomato/7",
+    "tomato/5"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "tomato/1": "000-000",
+      "tomato/9": "000-000",
+      "tomato/2": "000-000",
+      "tomato/7": "000-000",
+      "tomato/5": "000-000"
+     },
+     "deg": 35.0
+    },
+    "4": {
+     "views": {
+      "tomato/1": "000-000",
+      "tomato/9": "000-000",
+      "tomato/2": "000-000",
+      "tomato/7": "000-000",
+      "tomato/5": "000-000"
+     },
+     "deg": 35.0
+    },
+    "8": {
+     "views": {
+      "tomato/1": "045-000",
+      "tomato/9": "045-180",
+      "tomato/2": "045-180",
+      "tomato/7": "045-180",
+      "tomato/5": "045-180"
+     },
+     "deg": 30.0
+    },
+    "16": {
+     "views": {
+      "tomato/1": "035-135",
+      "tomato/9": "035-135",
+      "tomato/2": "045-180",
+      "tomato/7": "035-225",
+      "tomato/5": "045-180"
+     },
+     "deg": 30.0
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "068-270",
+   "candidates": [
+    "tomato/1",
+    "tomato/2",
+    "tomato/5",
+    "tomato/9",
+    "apple/10"
+   ],
+   "impostors": [
+    "tomato/2",
+    "tomato/5",
+    "tomato/9",
+    "apple/10"
+   ],
+   "rank_true_retrieval": 0,
+   "per_k": {
+    "2": {
+     "views": {
+      "tomato/1": "090-000",
+      "tomato/2": "090-000",
+      "tomato/5": "090-000",
+      "tomato/9": "090-000",
+      "apple/10": "000-000"
+     },
+     "deg": 68.0
+    },
+    "4": {
+     "views": {
+      "tomato/1": "090-090",
+      "tomato/2": "090-090",
+      "tomato/5": "090-180",
+      "tomato/9": "090-000",
+      "apple/10": "090-180"
+     },
+     "deg": 68.0
+    },
+    "8": {
+     "views": {
+      "tomato/1": "090-270",
+      "tomato/2": "045-180",
+      "tomato/5": "090-270",
+      "tomato/9": "090-000",
+      "apple/10": "090-180"
+     },
+     "deg": 22.0
+    },
+    "16": {
+     "views": {
+      "tomato/1": "090-315",
+      "tomato/2": "045-180",
+      "tomato/5": "090-270",
+      "tomato/9": "090-000",
+      "apple/10": "090-180"
+     },
+     "deg": 22.0
+    }
+   }
+  }
+ ]
+}

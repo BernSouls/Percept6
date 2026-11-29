@@ -1,0 +1,649 @@
+{
+ "radius_px": 8.0,
+ "n_pairs": 20,
+ "matcher_flags": {
+  "PLACEMENT_MATCHER_ENABLED": true,
+  "PLACEMENT_SCORE_EVIDENCE": true,
+  "PLACEMENT_MATCHER_STRICT": true,
+  "PLACEMENT_SCORE_WEIGHT": 0.375
+ },
+ "statistic": "a mapping's physical consistency; no M35 score involved",
+ "rows": [
+  {
+   "key": "apple/2",
+   "qview": "090-022",
+   "rview": "090-000",
+   "deg": 22.0,
+   "edges_places_only": [
+    4070,
+    0
+   ],
+   "n_rel_plus": 12210,
+   "n_rel_shipped": 4368,
+   "places": {
+    "n_mapped": 1349,
+    "consistent": 13,
+    "share": 0.0096,
+    "median_px": 1.554
+   },
+   "places_plus": {
+    "n_mapped": 1349,
+    "consistent": 12,
+    "share": 0.0089,
+    "median_px": 1.553
+   },
+   "score_places": 0.423472034,
+   "score_places_plus": 0.254595049,
+   "seconds": {
+    "cells": 4.64,
+    "shipped": 18.33,
+    "plus": 24.63
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "090-112",
+   "rview": "090-090",
+   "deg": 22.0,
+   "edges_places_only": [
+    4729,
+    0
+   ],
+   "n_rel_plus": 13457,
+   "n_rel_shipped": 4382,
+   "places": {
+    "n_mapped": 1267,
+    "consistent": 10,
+    "share": 0.0079,
+    "median_px": 1.454
+   },
+   "places_plus": {
+    "n_mapped": 1267,
+    "consistent": 11,
+    "share": 0.0087,
+    "median_px": 1.493
+   },
+   "score_places": 0.415774958,
+   "score_places_plus": 0.281475028,
+   "seconds": {
+    "cells": 3.93,
+    "shipped": 16.93,
+    "plus": 26.48
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-153",
+   "rview": "090-135",
+   "deg": 29.68,
+   "edges_places_only": [
+    5135,
+    0
+   ],
+   "n_rel_plus": 13916,
+   "n_rel_shipped": 3810,
+   "places": {
+    "n_mapped": 1176,
+    "consistent": 6,
+    "share": 0.0051,
+    "median_px": 1.455
+   },
+   "places_plus": {
+    "n_mapped": 1176,
+    "consistent": 7,
+    "share": 0.006,
+    "median_px": 1.465
+   },
+   "score_places": 0.390314066,
+   "score_places_plus": 0.23605893,
+   "seconds": {
+    "cells": 4.15,
+    "shipped": 16.78,
+    "plus": 26.12
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-243",
+   "rview": "090-225",
+   "deg": 29.68,
+   "edges_places_only": [
+    5070,
+    0
+   ],
+   "n_rel_plus": 12127,
+   "n_rel_shipped": 2664,
+   "places": {
+    "n_mapped": 1091,
+    "consistent": 3,
+    "share": 0.0027,
+    "median_px": 1.691
+   },
+   "places_plus": {
+    "n_mapped": 1091,
+    "consistent": 4,
+    "share": 0.0037,
+    "median_px": 1.648
+   },
+   "score_places": 0.43716293,
+   "score_places_plus": 0.226254394,
+   "seconds": {
+    "cells": 4.3,
+    "shipped": 14.64,
+    "plus": 23.41
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "035-315",
+   "rview": "045-000",
+   "deg": 30.0,
+   "edges_places_only": [
+    5673,
+    0
+   ],
+   "n_rel_plus": 15367,
+   "n_rel_shipped": 4397,
+   "places": {
+    "n_mapped": 1429,
+    "consistent": 8,
+    "share": 0.0056,
+    "median_px": 1.561
+   },
+   "places_plus": {
+    "n_mapped": 1429,
+    "consistent": 8,
+    "share": 0.0056,
+    "median_px": 1.561
+   },
+   "score_places": 0.382328421,
+   "score_places_plus": 0.223518969,
+   "seconds": {
+    "cells": 4.12,
+    "shipped": 21.99,
+    "plus": 31.6
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "068-270",
+   "rview": "090-270",
+   "deg": 22.0,
+   "edges_places_only": [
+    4689,
+    0
+   ],
+   "n_rel_plus": 12841,
+   "n_rel_shipped": 4198,
+   "places": {
+    "n_mapped": 1196,
+    "consistent": 6,
+    "share": 0.005,
+    "median_px": 2.0
+   },
+   "places_plus": {
+    "n_mapped": 1196,
+    "consistent": 8,
+    "share": 0.0067,
+    "median_px": 2.0
+   },
+   "score_places": 0.382041314,
+   "score_places_plus": 0.240750293,
+   "seconds": {
+    "cells": 3.91,
+    "shipped": 16.17,
+    "plus": 24.87
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-022",
+   "rview": "090-000",
+   "deg": 22.0,
+   "edges_places_only": [
+    4528,
+    0
+   ],
+   "n_rel_plus": 13661,
+   "n_rel_shipped": 5379,
+   "places": {
+    "n_mapped": 1340,
+    "consistent": 11,
+    "share": 0.0082,
+    "median_px": 1.337
+   },
+   "places_plus": {
+    "n_mapped": 1340,
+    "consistent": 12,
+    "share": 0.009,
+    "median_px": 1.335
+   },
+   "score_places": 0.417943169,
+   "score_places_plus": 0.250306612,
+   "seconds": {
+    "cells": 3.47,
+    "shipped": 23.35,
+    "plus": 31.51
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-112",
+   "rview": "090-090",
+   "deg": 22.0,
+   "edges_places_only": [
+    3450,
+    0
+   ],
+   "n_rel_plus": 12922,
+   "n_rel_shipped": 5185,
+   "places": {
+    "n_mapped": 1103,
+    "consistent": 4,
+    "share": 0.0036,
+    "median_px": 1.662
+   },
+   "places_plus": {
+    "n_mapped": 1103,
+    "consistent": 5,
+    "share": 0.0045,
+    "median_px": 1.662
+   },
+   "score_places": 0.377147481,
+   "score_places_plus": 0.223375144,
+   "seconds": {
+    "cells": 3.22,
+    "shipped": 18.64,
+    "plus": 24.32
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "066-153",
+   "rview": "090-135",
+   "deg": 29.68,
+   "edges_places_only": [
+    5108,
+    0
+   ],
+   "n_rel_plus": 15114,
+   "n_rel_shipped": 6117,
+   "places": {
+    "n_mapped": 1398,
+    "consistent": 3,
+    "share": 0.0021,
+    "median_px": 1.736
+   },
+   "places_plus": {
+    "n_mapped": 1398,
+    "consistent": 3,
+    "share": 0.0021,
+    "median_px": 1.744
+   },
+   "score_places": 0.335469442,
+   "score_places_plus": 0.193903537,
+   "seconds": {
+    "cells": 16.49,
+    "shipped": 23.79,
+    "plus": 32.7
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "066-243",
+   "rview": "090-225",
+   "deg": 29.68,
+   "edges_places_only": [
+    4660,
+    0
+   ],
+   "n_rel_plus": 14822,
+   "n_rel_shipped": 6260,
+   "places": {
+    "n_mapped": 1378,
+    "consistent": 1,
+    "share": 0.0007,
+    "median_px": 1.658
+   },
+   "places_plus": {
+    "n_mapped": 1378,
+    "consistent": 3,
+    "share": 0.0022,
+    "median_px": 1.634
+   },
+   "score_places": 0.331548793,
+   "score_places_plus": 0.197964172,
+   "seconds": {
+    "cells": 15.94,
+    "shipped": 22.33,
+    "plus": 30.7
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "035-315",
+   "rview": "045-000",
+   "deg": 30.0,
+   "edges_places_only": [
+    4940,
+    0
+   ],
+   "n_rel_plus": 16599,
+   "n_rel_shipped": 6657,
+   "places": {
+    "n_mapped": 1633,
+    "consistent": 1,
+    "share": 0.0006,
+    "median_px": 2.0
+   },
+   "places_plus": {
+    "n_mapped": 1633,
+    "consistent": 1,
+    "share": 0.0006,
+    "median_px": 2.0
+   },
+   "score_places": 0.334442893,
+   "score_places_plus": 0.191127791,
+   "seconds": {
+    "cells": 3.54,
+    "shipped": 28.1,
+    "plus": 38.99
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "068-270",
+   "rview": "090-270",
+   "deg": 22.0,
+   "edges_places_only": [
+    4095,
+    0
+   ],
+   "n_rel_plus": 13775,
+   "n_rel_shipped": 5956,
+   "places": {
+    "n_mapped": 1244,
+    "consistent": 1,
+    "share": 0.0008,
+    "median_px": 2.062
+   },
+   "places_plus": {
+    "n_mapped": 1244,
+    "consistent": 2,
+    "share": 0.0016,
+    "median_px": 2.062
+   },
+   "score_places": 0.342028396,
+   "score_places_plus": 0.207579018,
+   "seconds": {
+    "cells": 15.5,
+    "shipped": 20.51,
+    "plus": 27.59
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-022",
+   "rview": "090-000",
+   "deg": 22.0,
+   "edges_places_only": [
+    4786,
+    0
+   ],
+   "n_rel_plus": 15556,
+   "n_rel_shipped": 6249,
+   "places": {
+    "n_mapped": 1525,
+    "consistent": 8,
+    "share": 0.0052,
+    "median_px": 1.414
+   },
+   "places_plus": {
+    "n_mapped": 1525,
+    "consistent": 15,
+    "share": 0.0098,
+    "median_px": 1.414
+   },
+   "score_places": 0.395095827,
+   "score_places_plus": 0.262913281,
+   "seconds": {
+    "cells": 3.57,
+    "shipped": 24.7,
+    "plus": 33.89
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-112",
+   "rview": "090-090",
+   "deg": 22.0,
+   "edges_places_only": [
+    4122,
+    0
+   ],
+   "n_rel_plus": 14584,
+   "n_rel_shipped": 6105,
+   "places": {
+    "n_mapped": 1331,
+    "consistent": 7,
+    "share": 0.0053,
+    "median_px": 1.803
+   },
+   "places_plus": {
+    "n_mapped": 1331,
+    "consistent": 7,
+    "share": 0.0053,
+    "median_px": 1.803
+   },
+   "score_places": 0.382014243,
+   "score_places_plus": 0.236742579,
+   "seconds": {
+    "cells": 3.42,
+    "shipped": 21.44,
+    "plus": 28.89
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "066-153",
+   "rview": "090-135",
+   "deg": 29.68,
+   "edges_places_only": [
+    5033,
+    0
+   ],
+   "n_rel_plus": 16025,
+   "n_rel_shipped": 6430,
+   "places": {
+    "n_mapped": 1590,
+    "consistent": 4,
+    "share": 0.0025,
+    "median_px": 1.768
+   },
+   "places_plus": {
+    "n_mapped": 1590,
+    "consistent": 3,
+    "share": 0.0019,
+    "median_px": 1.768
+   },
+   "score_places": 0.362151652,
+   "score_places_plus": 0.237929848,
+   "seconds": {
+    "cells": 3.77,
+    "shipped": 26.97,
+    "plus": 36.11
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "066-243",
+   "rview": "090-225",
+   "deg": 29.68,
+   "edges_places_only": [
+    3900,
+    0
+   ],
+   "n_rel_plus": 14784,
+   "n_rel_shipped": 6349,
+   "places": {
+    "n_mapped": 1465,
+    "consistent": 0,
+    "share": 0.0,
+    "median_px": 1.55
+   },
+   "places_plus": {
+    "n_mapped": 1465,
+    "consistent": 0,
+    "share": 0.0,
+    "median_px": 1.541
+   },
+   "score_places": 0.374964193,
+   "score_places_plus": 0.240229428,
+   "seconds": {
+    "cells": 3.69,
+    "shipped": 24.4,
+    "plus": 32.11
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "035-315",
+   "rview": "045-000",
+   "deg": 30.0,
+   "edges_places_only": [
+    4210,
+    0
+   ],
+   "n_rel_plus": 14772,
+   "n_rel_shipped": 6183,
+   "places": {
+    "n_mapped": 1482,
+    "consistent": 2,
+    "share": 0.0013,
+    "median_px": 2.043
+   },
+   "places_plus": {
+    "n_mapped": 1482,
+    "consistent": 2,
+    "share": 0.0013,
+    "median_px": 2.043
+   },
+   "score_places": 0.35122166,
+   "score_places_plus": 0.226665778,
+   "seconds": {
+    "cells": 3.58,
+    "shipped": 23.03,
+    "plus": 31.91
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "068-270",
+   "rview": "090-270",
+   "deg": 22.0,
+   "edges_places_only": [
+    4741,
+    0
+   ],
+   "n_rel_plus": 14413,
+   "n_rel_shipped": 5334,
+   "places": {
+    "n_mapped": 1326,
+    "consistent": 5,
+    "share": 0.0038,
+    "median_px": 1.917
+   },
+   "places_plus": {
+    "n_mapped": 1326,
+    "consistent": 5,
+    "share": 0.0038,
+    "median_px": 1.909
+   },
+   "score_places": 0.354512166,
+   "score_places_plus": 0.2112762,
+   "seconds": {
+    "cells": 3.42,
+    "shipped": 21.36,
+    "plus": 28.2
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-022",
+   "rview": "090-000",
+   "deg": 22.0,
+   "edges_places_only": [
+    4138,
+    0
+   ],
+   "n_rel_plus": 11202,
+   "n_rel_shipped": 3109,
+   "places": {
+    "n_mapped": 1217,
+    "consistent": 99,
+    "share": 0.0813,
+    "median_px": 0.998
+   },
+   "places_plus": {
+    "n_mapped": 1217,
+    "consistent": 104,
+    "share": 0.0855,
+    "median_px": 1.0
+   },
+   "score_places": 0.501193061,
+   "score_places_plus": 0.337001639,
+   "seconds": {
+    "cells": 3.97,
+    "shipped": 15.95,
+    "plus": 24.11
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-112",
+   "rview": "090-090",
+   "deg": 22.0,
+   "edges_places_only": [
+    2821,
+    0
+   ],
+   "n_rel_plus": 8100,
+   "n_rel_shipped": 3135,
+   "places": {
+    "n_mapped": 1137,
+    "consistent": 71,
+    "share": 0.0624,
+    "median_px": 1.244
+   },
+   "places_plus": {
+    "n_mapped": 1137,
+    "consistent": 73,
+    "share": 0.0642,
+    "median_px": 1.244
+   },
+   "score_places": 0.49194569,
+   "score_places_plus": 0.346336736,
+   "seconds": {
+    "cells": 3.65,
+    "shipped": 14.73,
+    "plus": 18.55
+   }
+  }
+ ],
+ "summary": {
+  "places": {
+   "n_pairs": 20,
+   "share_mean": 0.0107,
+   "share_median": 0.0044,
+   "mapped_mean": 1333.85,
+   "seconds_mean": 20.71
+  },
+  "places_plus": {
+   "n_pairs": 20,
+   "share_mean": 0.0116,
+   "share_median": 0.0049,
+   "mapped_mean": 1333.85,
+   "seconds_mean": 28.83
+  }
+ }
+}

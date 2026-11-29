@@ -1,0 +1,100 @@
+{
+ "flag": "EDGE_LOOKUP_KEY_IS_NOT_A_MEASURED_AXIS",
+ "was": false,
+ "n_pairs": 10,
+ "rows": [
+  {
+   "key": "apple/2",
+   "qview": "090-022",
+   "rview": "090-000",
+   "off": 0.423472034,
+   "on": 0.423472034,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "apple/2",
+   "qview": "090-112",
+   "rview": "090-090",
+   "off": 0.415774958,
+   "on": 0.415774958,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-153",
+   "rview": "090-135",
+   "off": 0.390314066,
+   "on": 0.390314066,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-243",
+   "rview": "090-225",
+   "off": 0.43716293,
+   "on": 0.43716293,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "apple/2",
+   "qview": "035-315",
+   "rview": "045-000",
+   "off": 0.382328421,
+   "on": 0.382328421,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "apple/2",
+   "qview": "068-270",
+   "rview": "090-270",
+   "off": 0.382041314,
+   "on": 0.382041314,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "car/2",
+   "qview": "090-022",
+   "rview": "090-000",
+   "off": 0.417943169,
+   "on": 0.417943169,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "car/2",
+   "qview": "090-112",
+   "rview": "090-090",
+   "off": 0.377147481,
+   "on": 0.377147481,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "car/2",
+   "qview": "066-153",
+   "rview": "090-135",
+   "off": 0.335469442,
+   "on": 0.335469442,
+   "delta": 0.0,
+   "moved": false
+  },
+  {
+   "key": "car/2",
+   "qview": "066-243",
+   "rview": "090-225",
+   "off": 0.331548793,
+   "on": 0.331548793,
+   "delta": 0.0,
+   "moved": false
+  }
+ ],
+ "changed": 0,
+ "share_changed": 0.0,
+ "max_abs_delta": 0.0
+}

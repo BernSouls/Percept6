@@ -1,0 +1,1298 @@
+{
+ "viewset": "m39",
+ "n_objects": 40,
+ "n_views": 8,
+ "n_queries": 40,
+ "arms": [
+  "COLOUR",
+  "LAYOUT",
+  "CFG",
+  "FUSED3"
+ ],
+ "statistic": "M35's arms, the per-view argmax, plus the population-identity offset",
+ "rrf_k": 60,
+ "agreement": {
+  "COLOUR": {
+   "all_objects": 0.1944,
+   "true_object": 0.875,
+   "by_angle_all": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.2086
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.1375
+    }
+   ],
+   "by_angle_true": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.9688
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.5
+    }
+   ]
+  },
+  "LAYOUT": {
+   "all_objects": 0.1619,
+   "true_object": 0.475,
+   "by_angle_all": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.1672
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.1406
+    }
+   ],
+   "by_angle_true": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.5312
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.25
+    }
+   ]
+  },
+  "CFG": {
+   "all_objects": 0.1413,
+   "true_object": 0.2,
+   "by_angle_all": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.1562
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.0813
+    }
+   ],
+   "by_angle_true": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.1875
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.25
+    }
+   ]
+  },
+  "FUSED3": {
+   "all_objects": 0.1825,
+   "true_object": 0.625,
+   "by_angle_all": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.1891
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.1562
+    }
+   ],
+   "by_angle_true": [
+    {
+     "bin": [
+      15,
+      30
+     ],
+     "n": 32,
+     "mean": 0.5938
+    },
+    {
+     "bin": [
+      30,
+      45
+     ],
+     "n": 8,
+     "mean": 0.75
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "key": "apple/2",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "000-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.15,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.05,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.275,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.05,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.05,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "FUSED3": {
+     "agree_all": 0.075,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "apple/2",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.25,
+     "agree_true": 0.0,
+     "best_true": "045-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "045-090"
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.325,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.325,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.475,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.3,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.275,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.35,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.15,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "car/2",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.075,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.325,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.35,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.45,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "045-090"
+    },
+    "CFG": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "045-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "045-090"
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.2,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.3,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "045-090"
+    },
+    "CFG": {
+     "agree_all": 0.05,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "FUSED3": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "cow/1",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.075,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.3,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.425,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.15,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "CFG": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "FUSED3": {
+     "agree_all": 0.325,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.25,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.3,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "CFG": {
+     "agree_all": 0.3,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "FUSED3": {
+     "agree_all": 0.25,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "cup/3",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "000-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.05,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.4,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.3,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.2,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.3,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.275,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "dog/5",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.025,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.25,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.5,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.25,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.225,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.325,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "horse/1",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.15,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "000-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.275,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "CFG": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.3,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.075,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "CFG": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "000-000"
+    },
+    "FUSED3": {
+     "agree_all": 0.075,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.2,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "CFG": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "090-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.25,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.025,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.025,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.025,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "pear/2",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "CFG": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.15,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "090-022",
+   "deg": 21.999999999999996,
+   "nearest": "090-000",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "090-000"
+    },
+    "LAYOUT": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-090"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "045-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.225,
+     "agree_true": 0.0,
+     "best_true": "090-090"
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "090-112",
+   "deg": 21.999999999999996,
+   "nearest": "090-090",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.1,
+     "agree_true": 1.0,
+     "best_true": "090-090"
+    },
+    "LAYOUT": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.25,
+     "agree_true": 0.0,
+     "best_true": "090-180"
+    },
+    "FUSED3": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "090-202",
+   "deg": 21.999999999999996,
+   "nearest": "090-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.2,
+     "agree_true": 1.0,
+     "best_true": "090-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.1,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "FUSED3": {
+     "agree_all": 0.125,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "090-292",
+   "deg": 22.000000000000014,
+   "nearest": "090-270",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.125,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "LAYOUT": {
+     "agree_all": 0.15,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    },
+    "CFG": {
+     "agree_all": 0.2,
+     "agree_true": 0.0,
+     "best_true": "090-090"
+    },
+    "FUSED3": {
+     "agree_all": 0.175,
+     "agree_true": 1.0,
+     "best_true": "090-270"
+    }
+   }
+  },
+  {
+   "key": "tomato/1",
+   "qview": "066-153",
+   "deg": 30.325212460496935,
+   "nearest": "045-180",
+   "arms": {
+    "COLOUR": {
+     "agree_all": 0.325,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    },
+    "LAYOUT": {
+     "agree_all": 0.075,
+     "agree_true": 0.0,
+     "best_true": "045-000"
+    },
+    "CFG": {
+     "agree_all": 0.05,
+     "agree_true": 0.0,
+     "best_true": "090-270"
+    },
+    "FUSED3": {
+     "agree_all": 0.25,
+     "agree_true": 1.0,
+     "best_true": "045-180"
+    }
+   }
+  }
+ ]
+}

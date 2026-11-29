@@ -228,6 +228,41 @@ def ladder(k: int) -> List[str]:
     return list(chosen)
 
 
+#: [M40 / 3b] THE SAME RULE, PAST k = 8.  `ladder` stops at 8 because that is as many views as
+#: the M38 read stored; the M40 question is the NEAR regime, which needs a denser gallery, so the
+#: same farthest-point rule is run for any k the grid allows.  For k <= 8 the two functions return
+#: the same list (a test pins it), so the ladder every earlier mission read is unchanged: this is
+#: the same rule evaluated further, not a different rule.
+DENSE_K_MAX: int = len(GRID) - 1
+
+
+def dense_views(k: int) -> List[str]:
+    """[M40 / 3b] ``k`` stored views by the ladder's own rule, for k up to 40.
+
+    The first view is pinned at ``000-000``; each further view MAXIMISES the minimum great-circle
+    angle to the views already stored, ties broken by the lexicographically smallest label.  No
+    image, no record, no score: a function of the grid alone, and nested in k by construction.
+    """
+    k = int(k)
+    if k < 1 or k > DENSE_K_MAX:
+        raise ValueError("dense_views is defined for 1 <= k <= %d; got %d" % (DENSE_K_MAX, k))
+    chosen: List[str] = [BASE_VIEW]
+    while len(chosen) < k:
+        best: Optional[Tuple[float, str]] = None
+        for v in GRID:
+            if v in chosen:
+                continue
+            d = min(_d(v, c) for c in chosen)
+            cand = (d, v)
+            if best is None or (cand[0] > best[0] + 1e-12
+                                or (abs(cand[0] - best[0]) <= 1e-12 and v < best[1])):
+                best = cand
+        if best is None:                      # pragma: no cover
+            break
+        chosen.append(best[1])
+    return list(chosen)
+
+
 def ladder_table(ks: Sequence[int] = (1, 2, 4, 8)) -> Dict[int, Dict[str, Any]]:
     """The ladder with its own radii, so the rule's consequence is a number before the read."""
     out: Dict[int, Dict[str, Any]] = {}

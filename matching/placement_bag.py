@@ -78,6 +78,12 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EDGES_PATH = os.path.join(ROOT, "matching", "placement_bag_edges.json")
+#: [M40 / item 4] The b* axis gets ITS OWN quantile edges, in a SEPARATE file: the committed
+#: `placement_bag_edges.json` is left byte-for-byte as M35 wrote it, so a reader of that file
+#: sees the ruler it always saw.  `describe` bins b* with `q["ab*"][1]` -- a*'s edges -- unless
+#: `PLACEMENT_BAG_BSTAR_EDGES` is on AND this file carries the b* keys.
+BSTAR_EDGES_PATH = os.path.join(ROOT, "matching", "placement_bag_edges_bstar.json")
+BSTAR_FLAG = "PLACEMENT_BAG_BSTAR_EDGES"
 
 REF_VIEW = "000-000"
 EPS = 1e-12
@@ -239,10 +245,21 @@ def _q_edges(v: np.ndarray, n: int) -> np.ndarray:
     return qs
 
 
-def edges_from(pool: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def bstar_on() -> bool:
+    """[M40 / item 4] Is the b* axis binned in ITS OWN ruler?"""
+    try:
+        import parameters as P
+        return bool(getattr(P, BSTAR_FLAG, False))
+    except Exception:                                  # pragma: no cover
+        return False
+
+
+def edges_from(pool: Sequence[Dict[str, Any]], bstar: bool = False) -> Dict[str, Any]:
     """Bin edges for every block, from the REFERENCE view's own values (label-free quantiles)."""
     ab1: List[np.ndarray] = []
     ab2: List[np.ndarray] = []
+    bb1: List[np.ndarray] = []
+    bb2: List[np.ndarray] = []
     L1: List[np.ndarray] = []
     th: List[np.ndarray] = []
     coh: List[np.ndarray] = []
@@ -257,6 +274,7 @@ def edges_from(pool: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     for rec in pool:
         C = _content(rec)
         ab1.append(C[:, 1]); ab2.append(C[:, 4]); L1.append(C[:, 0])
+        bb1.append(C[:, 2]); bb2.append(C[:, 5])            # [M40/4] the b* axis' own pool
         lens, q = _keys(rec)
         th.append(q[:, 0]); coh.append(q[:, 1]); sc.append(q[:, 2])
         for j in range(len(LENSES)):
@@ -297,6 +315,13 @@ def edges_from(pool: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                              N_CFG_BINS).tolist() for g in range(N_CFG_GROUPS)],
         },
     }
+    if bstar:
+        # [M40 / 4] the b* edges M35 did not compute: `describe` was binning b* with a*'s
+        # quantiles, which is a ruler measured on a different axis (a* and b* are the two
+        # chromatic directions of the same plane and do not share a distribution).
+        out["q"]["ab1_b"] = _q_edges(np.concatenate(bb1), N_AB).tolist()
+        out["q"]["ab2_b"] = _q_edges(np.concatenate(bb2), N_AB).tolist()
+        out["bstar"] = True
     return out
 
 
@@ -328,7 +353,14 @@ def save_edges(edges: Dict[str, Any], path: Optional[str] = None,
     return p
 
 
-def load_edges(path: Optional[str] = None) -> Dict[str, Any]:
+def load_edges(path: Optional[str] = None, bstar: Optional[bool] = None) -> Dict[str, Any]:
+    """The committed ruler, plus -- when the flag is on -- the b* axis' own edges.
+
+    [M40 / item 4] `bstar=None` reads `PLACEMENT_BAG_BSTAR_EDGES`.  The b* keys come from
+    `BSTAR_EDGES_PATH`, a SEPARATE file built by `Topology/m40_fixes.py --bstar-edges` from the
+    same label-free reference pool; the committed file is never rewritten.  Asking for the b*
+    ruler when the file is absent is a REFUSAL, never a silent fallback to a*'s edges.
+    """
     p = path or EDGES_PATH
     if not os.path.exists(p):
         raise BagRefusal(
@@ -339,6 +371,21 @@ def load_edges(path: Optional[str] = None) -> Dict[str, Any]:
         d = json.load(fh)
     if "q" not in d:
         raise BagRefusal("the edges file at %s has no 'q' block" % p)
+    want = bstar_on() if bstar is None else bool(bstar)
+    if want:
+        bp = BSTAR_EDGES_PATH
+        if not os.path.exists(bp):
+            raise BagRefusal(
+                "%s is on but there is no b* ruler at %s: the axis would silently fall back to "
+                "a*'s edges, which is the defect this flag exists to measure.  Build it with "
+                "`python Topology/m40_fixes.py --bstar-edges`." % (BSTAR_FLAG, bp))
+        with open(bp) as fh:
+            b = json.load(fh)
+        for kk in ("ab1_b", "ab2_b"):
+            if kk not in (b.get("q") or {}):
+                raise BagRefusal("the b* edges file at %s has no %r" % (bp, kk))
+            d["q"][kk] = b["q"][kk]
+        d["bstar"] = True
     return d
 
 
@@ -397,8 +444,13 @@ def describe(rec: Dict[str, Any], edges: Dict[str, Any],
     a2 = np.concatenate([C[:, 4], Dc[:, 4]]) if joined else C[:, 4]
     b2 = np.concatenate([C[:, 5], Dc[:, 5]]) if joined else C[:, 5]
     L1v = np.concatenate([C[:, 0], Dc[:, 0]]) if joined else C[:, 0]
-    out["ab1"] = _hellinger(_h2d(a1, b1, q["ab"][0], q["ab"][0]))
-    out["ab2"] = _hellinger(_h2d(a2, b2, q["ab"][1], q["ab"][1]))
+    # [M40 / item 4] the b* axis is binned in ITS OWN ruler when the caller handed one over
+    # (`load_edges(bstar=True)`), and in a*'s otherwise -- which is what every number before
+    # M40 was produced with, so the old reading is the default and the new one is a flag.
+    eb1 = q.get("ab1_b") or q["ab"][0]
+    eb2 = q.get("ab2_b") or q["ab"][1]
+    out["ab1"] = _hellinger(_h2d(a1, b1, q["ab"][0], eb1))
+    out["ab2"] = _hellinger(_h2d(a2, b2, q["ab"][1], eb2))
     out["L1"] = _hellinger(_hist(L1v, q["L1"]))
     # SHAPE: the key bag over lens x theta x coherence x scale quantile, then eig/resp per lens
     key = np.zeros((len(LENSES), THETA_BINS, COH_BINS, SCALE_Q), dtype=np.float64)
@@ -497,9 +549,25 @@ def door_scores(q_feat: Dict[str, np.ndarray], gal_feats: Sequence[Dict[str, np.
     if len(gal_feats) != n_obj * n_views:
         raise BagRefusal("the gallery has %d cells for %d objects x %d views"
                          % (len(gal_feats), n_obj, n_views))
+    return door_per_view(q_feat, gal_feats, n_obj, n_views, arm, weighting).max(axis=1)
+
+
+def door_per_view(q_feat: Dict[str, np.ndarray], gal_feats: Sequence[Dict[str, np.ndarray]],
+                  n_obj: int, n_views: int, arm: Sequence[str] = DOOR_ARM,
+                  weighting: Optional[str] = None) -> np.ndarray:
+    """[M40 / item 1] (n_obj, n_views): the arm's score of the query cell against EVERY cell.
+
+    `door_scores` is this matrix's maximum over views -- the number the door ranks by.  The
+    matrix itself is what says WHICH stored view the door prefers, and before M40 nothing
+    exposed it: `recognise` read the per-view argmax off the counted door's own column, which
+    the bag door leaves at zero, so the matcher was handed view 0 of every shortlisted object.
+    """
+    if len(gal_feats) != n_obj * n_views:
+        raise BagRefusal("the gallery has %d cells for %d objects x %d views"
+                         % (len(gal_feats), n_obj, n_views))
     flat = np.asarray([float(np.asarray(group_scores(q_feat, f, arm, weighting)).ravel()[0])
-                       for f in gal_feats])
-    return flat.reshape(n_obj, n_views).max(axis=1)
+                       for f in gal_feats], dtype=np.float64)
+    return flat.reshape(int(n_obj), int(n_views))
 
 
 def class_scores(obj_scores: np.ndarray, classes: Sequence[str], top: int = 2) -> List[Tuple[str, float]]:

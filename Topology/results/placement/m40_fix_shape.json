@@ -1,0 +1,49 @@
+{
+ "cells": {
+  "objects": 40,
+  "views": 8
+ },
+ "note": "the shipped bag door is COLOUR-only and reads neither function: it is unaffected by this flag",
+ "statistic": "M35's class AUC / recall on the shape channels, plus the population-identity offset",
+ "old": {
+  "curvature": {
+   "n_queries": 8,
+   "recall@1": 0.25,
+   "recall@8": 0.5,
+   "class_auc": 0.6047,
+   "n_pos": 32,
+   "n_neg": 288
+  }
+ },
+ "new": {
+  "curvature": {
+   "n_queries": 8,
+   "recall@1": 0.25,
+   "recall@8": 0.5,
+   "class_auc": 0.6126,
+   "n_pos": 32,
+   "n_neg": 288
+  }
+ },
+ "delta": {
+  "curvature_class_auc": 0.0079,
+  "curvature_recall@8": 0.0,
+  "place_level_gap": 0.020021
+ },
+ "place_level": {
+  "old": {
+   "same_mean": 0.84012,
+   "diff_mean": 0.81098,
+   "gap": 0.02914,
+   "n_same": 713,
+   "n_diff": 199287
+  },
+  "new": {
+   "same_mean": 0.76786,
+   "diff_mean": 0.718699,
+   "gap": 0.049161,
+   "n_same": 713,
+   "n_diff": 199287
+  }
+ }
+}

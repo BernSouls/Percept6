@@ -4322,6 +4322,28 @@ BOUNDARY_COMPLEXITY_PARTICIPATION: bool = False
 #: the door already balances, so the formula is the shipped one over a larger set of relations.
 PLACEMENT_DOOR_DENSE_WIRING: bool = False
 
+#: [M40 / 3a] THE CONTENT-ANCHORED CORRESPONDENCE, as a SECOND dense arm.  Off, the dense
+#: correspondence is the geometric one M39 shipped: inside each matched place pair, the nearest
+#: dense partner in the place's own frame (`EDGE_DENSE_PLACEMENT` slots), limited to half a bin.
+#: On, the partner is chosen by its DENSE_FIELD CONTENT under the registered kernel, one-to-one,
+#: with the same place-relative geometry as a GATE (the gate's limit is `dense_match_limits()`,
+#: unchanged) -- so the arm changes WHICH node pairs are compared, never the mass, never the
+#: kernel, never the gate's ruler.  It is a second arm, not a replacement: with this off the
+#: geometric arm's numbers are byte-identical, and both arms are read from ONE alignment.
+PLACEMENT_DENSE_CONTENT_MATCH: bool = False
+
+#: [M40 / 4] THE b* AXIS GETS ITS OWN BIN EDGES.  `describe` binned b* with a*'s quantiles (the
+#: two chromatic directions of the same plane, measured on different distributions).  On, the
+#: b* keys are read from `matching/placement_bag_edges_bstar.json` -- a SEPARATE file, so the
+#: committed ruler is untouched -- and off, every block is the block M35 wrote.
+PLACEMENT_BAG_BSTAR_EDGES: bool = False
+
+#: [M40 / 5] THE SHAPE GROUP'S TWO DEFECTS.  (a) `graded_matrix` standardised every linear axis
+#: by 1.0 instead of by its registered `RANGES[j]`; (b) `curvature_matrix` gave its four curvature
+#: columns the first four registered WEIGHTS (resp/var_x/var_y/eigratio) instead of their own.
+#: On, both read the registered numbers; off, every SHAPE number is the one this tree shipped.
+PLACEMENT_SHAPE_SPANS: bool = False
+
 PLACEMENT_M15_PLACE_LENSES: Tuple[str, ...] = ("Blob", "BoundaryArc", "CornerPoint")
 #: [M15 / item 4] THE TRUTH RULE.  A true pair counts only when both nodes are
 #: place lenses of the SAME lens within tolerance (across-ridge only for ridge
@@ -4617,11 +4639,16 @@ RICH_TEXTURE_ABSENT: bool = os.environ.get("RICH_TEXTURE_ABSENT", "0") != "0"
 RICH_ROUGHNESS_FULL_SCALE: bool = os.environ.get(
     "RICH_ROUGHNESS_FULL_SCALE", "0") != "0"
 
-#: [M36/AUDIT-B3] KEYPOINT ANISOTROPY AS A RATIO.  The keypoint frame emitted
+#: [M36/AUDIT-B3] KEYPOINT ANISOTROPY AS THE TWO MEASURED AXES.  The keypoint frame emitted
 #: `along = min(1.0, 0.5*(vx+vy) + 4.0)`: `vx`/`vy` are error VARIANCES >= 1e-3, so the
 #: sum is >= 2e-3 and the +4.0 pins every candidate at 1.0 (0 of 2,218 measured
-#: values below 1.0).  ON, `along = slimness = max(|vx|,|vy|) / min(|vx|,|vy|)`, a
-#: ratio, so a round keypoint is 1.0 and a ridge is > 1.0.
+#: values below 1.0).  ON, `lenses/keypoints.py` emits `across, along = vx, vy` -- the two
+#: measured per-axis variances themselves, one per axis.
+#:
+#: [M40 / item 6] The comment here used to promise `max(|vx|,|vy|) / min(|vx|,|vy|)`, a slimness
+#: RATIO.  The code has never computed that: it emits the variances, not their ratio.  The flag
+#: is not in the shipped path, so the DOCUMENTATION is corrected to the code rather than the
+#: other way round (changing the code would move a measured quantity on no evidence).
 KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "0") != "0"
 
 #: [M36/AUDIT-B1] LENS AREA FROM THE OBSERVATION'S REAL SHAPE.  `RegionShapeLens`

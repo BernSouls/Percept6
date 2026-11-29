@@ -1,0 +1,35 @@
+{
+ "bstar": true,
+ "objects": 80,
+ "places": 40399,
+ "provenance": {
+  "built": "2026-11-29",
+  "mission": "M40 item 4",
+  "objects": 80,
+  "places": 40399,
+  "rule": "per-block quantiles of the REFERENCE view's own b* values, label-free; the same pool and the same rule as the committed a* ruler",
+  "seconds": 29.0,
+  "source": "data/placement_records_m32.npz",
+  "view": "000-000"
+ },
+ "q": {
+  "ab1_b": [
+   -0.3804258144076708,
+   -0.1700274689579455,
+   -0.01997439687336668,
+   0.048669686180890785,
+   0.16899304631143977,
+   0.49253605837864406
+  ],
+  "ab2_b": [
+   -0.36090881934689545,
+   -0.1589050128409185,
+   -0.03639764424069445,
+   0.041622779935910556,
+   0.1658960286096926,
+   0.48495001735630017
+  ]
+ },
+ "ref_view": "000-000",
+ "version": 1
+}

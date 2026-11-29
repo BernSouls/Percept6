@@ -189,6 +189,10 @@ class JointMCS:
     #: `score_shipped` only when `PLACEMENT_DOOR_DENSE_WIRING` is on.  With the layer off it
     #: equals `score_shipped` exactly.
     score_wired: float = 0.0
+    #: [M40 / 3a] the same formula over the CONTENT-ANCHORED correspondence: same gate, same
+    #: mass, same kernel -- only which dense nodes are paired changes.  Equal to `score_wired`
+    #: when the content arm is not built (`PLACEMENT_DENSE_CONTENT_MATCH` off).
+    score_wired_content: float = 0.0
     placement_evidence: float = 0.0
     placement_judged: int = 0
     placement_share_judged: float = 0.0
@@ -491,6 +495,14 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     wiring_mass = 0.0
     dense_node_credit = 0.0
     dense_node_mass = 0.0
+    # [M40 / 3a] the SECOND dense arm, read from the same alignment: the correspondence is
+    # chosen by content inside the same gate, and everything else (mass, kernel, formula) is
+    # the geometric arm's.  Built only when the flag is on, so with it off the cost and the
+    # numbers are exactly M39's.
+    content_credit = 0.0
+    content_node_credit = 0.0
+    content_record = None
+    _swc = 0.0                       # overwritten wherever `score_wired` is computed
     if dense_wiring is not None:
         from matching import placement_join as _PJ
         _fa, _fb = dense_wiring
@@ -504,6 +516,11 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             # both sides joins the node mass -- the same principle the places follow.
             dense_node_credit = float(dense_record["dense_content"]["credit"])
             dense_node_mass = float(dense_record["dense_content"]["mass"])
+            if bool(getattr(P, "PLACEMENT_DENSE_CONTENT_MATCH", False)):
+                _dc2, content_record = _PJ.dense_wiring_credit(_fa, _fb, dict(al.mapping),
+                                                               correspondence="content")
+                content_credit = math.fsum(_dc2)
+                content_node_credit = float(content_record["dense_content"]["credit"])
     edge_credit=math.fsum(credits)
     rev={v:k for k,v in al.mapping.items()}
     # [TUNE / DENOMINATOR] the checkable masses and the image-side credit.
@@ -603,7 +620,16 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                       /(denom+dense_node_mass+wiring_mass))
                      if ((wiring_mass or dense_node_mass)
                          and (denom+dense_node_mass+wiring_mass)) else float(score))
+        _swc = ((2.0*((nodes+content_node_credit)+w*(edge_credit+content_credit))
+                 /(denom+dense_node_mass+wiring_mass))
+                if (content_record is not None and (wiring_mass or dense_node_mass)
+                    and (denom+dense_node_mass+wiring_mass)) else float(score_wired))
         if dense_record is not None:
+            dense_record["score_content_arm"] = float(_swc)
+            if content_record is not None:
+                # [M40 / 3a] the content arm's own pieces, so E5 can be read per arm from the
+                # same stored record (the geometric arm's pieces stay where M39 put them).
+                dense_record["content_arm"] = content_record
             # [M39 / 1d] EVERY PIECE THE WIRED SCORE IS MADE OF, in the one record the caller
             # gets back.  With these a reader can rebuild `score_wired` exactly, without
             # rescoring:  2*((node_credit + dense_node_credit) + w*(edge_credit +
@@ -661,6 +687,9 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         score=2.0*(nodes+w*edge_credit_total)/denom if denom else 0.0
         score_wired=(2.0*(nodes+w*(edge_credit_total+wiring_credit))/(denom+wiring_mass)
                      if (wiring_mass and (denom+wiring_mass)) else float(score))
+        _swc = (2.0*(nodes+w*(edge_credit_total+content_credit))/(denom+wiring_mass)
+                if (content_record is not None and wiring_mass and (denom+wiring_mass))
+                else float(score_wired))
     # [MISSION 11 / step 1] THE PAIR SCORE ITSELF.  Placement has so far only
     # moved the MAPPING; the number a retrieval arm ranks by is this one, and it
     # knows nothing about the evidence that produced the correspondence.  With
@@ -674,7 +703,8 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     if dense_record is not None:
         # [M39 / 1d] the shipped arm's own number, beside the wired one (see the record block
         # above where every other piece is attached).
-        dense_record["score"] = {"places": float(score_shipped), "wired": float(score_wired)}
+        dense_record["score"] = {"places": float(score_shipped), "wired": float(score_wired),
+                                 "wired_content": float(_swc)}
     ev = 0.0
     judged = 0
     share = 0.0
@@ -702,7 +732,7 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 raise RuntimeError(
                     "PLACEMENT_SCORE_EVIDENCE needs placement_images for both "
                     "sides; got none (strict mode)")
-    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(ev),int(judged),float(share),dense_record)
+    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(_swc),float(ev),int(judged),float(share),dense_record)
 
 
 def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
@@ -735,5 +765,6 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
                     reverse.presence_only_credit, reverse.node_credit,
                     reverse.edge_credit, reverse.node_term, reverse.edge_term,
                     reverse.denominator, reverse.score_shipped, reverse.score_wired,
+                    reverse.score_wired_content,
                     reverse.placement_evidence, reverse.placement_judged,
                     reverse.placement_share_judged, reverse.dense_record)
