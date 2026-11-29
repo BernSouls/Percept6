@@ -648,8 +648,8 @@ def extend_to_dense(mapping: Dict[int, int], a: Any, b: Any) -> Dict[int, int]:
     by_place_b: Dict[int, List[int]] = {}
     for d, p in own_b.items():
         by_place_b.setdefault(p, []).append(d)
-    vec_a = getattr(a, "dense_vectors", {}) or {}
-    vec_b = getattr(b, "dense_vectors", {}) or {}
+    vec_a = in_place_vectors(a)
+    vec_b = in_place_vectors(b)
     out: Dict[int, int] = {}
     for d, p in own_a.items():
         p2 = mapping.get(p)
@@ -669,63 +669,295 @@ def extend_to_dense(mapping: Dict[int, int], a: Any, b: Any) -> Dict[int, int]:
     return out
 
 
+# =====================================================================================
+# [M39 / 1a] ONE-TO-ONE DENSE CORRESPONDENCE, WITH ITS LIMIT WRITTEN DOWN FIRST
+# =====================================================================================
+#: The limit is HALF A BIN in each registered `EDGE_DENSE_PLACEMENT` slot -- bearing
+#: (a full bin is pi/12), distance (1.0), log_scale (0.5).  Written down here BEFORE any
+#: number was taken, and not tuned afterwards: a candidate pair whose per-slot difference
+#: exceeds half a bin in ANY slot is not a correspondence, and the node stays unmatched.
+DENSE_MATCH_BIN_FRACTION: float = 0.5
+
+
+def dense_match_limits() -> Tuple[float, float, float]:
+    """(bearing rad, distance, log_scale) -- half a bin in each registered slot."""
+    return (DENSE_MATCH_BIN_FRACTION * math.pi / 12.0,
+            DENSE_MATCH_BIN_FRACTION * 1.0,
+            DENSE_MATCH_BIN_FRACTION * 0.5)
+
+
+def dense_slot_diff(va: Any, vb: Any) -> Tuple[float, float, float]:
+    """Per-slot difference of two place->dense vectors, in the registered slots."""
+    if va is None or vb is None:
+        return (float("inf"), float("inf"), float("inf"))
+    db = float(va.direction) - float(vb.direction)
+    db = abs((db + math.pi / 2.0) % math.pi - math.pi / 2.0)      # axial: period pi
+    return (db, abs(float(va.distance) - float(vb.distance)),
+            abs(float(va.log_scale) - float(vb.log_scale)))
+
+
+def match_dense_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
+                           ) -> Tuple[Dict[int, int], Dict[str, Any]]:
+    """[1a] One dense node of A to AT MOST ONE dense node of B, inside each matched place.
+
+    The candidates are the dense nodes the two matched places own, compared in the place's
+    own frame (the registered EDGE_DENSE_PLACEMENT slots: bearing, distance, log scale).
+    A pair is admissible only if every slot is within `dense_match_limits()`; the admissible
+    pairs are then taken nearest-first (ties by node id), so the result is one-to-one and
+    deterministic.  A dense node with no partner is COUNTED as unmatched and never forced
+    onto a partner that fails the limit.
+    """
+    own_a, own_b = _owners(a), _owners(b)
+    out: Dict[int, int] = {}
+    stats: Dict[str, Any] = {"n_dense_a": int(len(own_a)), "n_dense_b": int(len(own_b)),
+                             "n_matched": 0, "n_unmatched_a": int(len(own_a)),
+                             "n_unmatched_b": int(len(own_b)), "n_place_pairs": 0,
+                             "limit": list(dense_match_limits())}
+    if not own_a or not own_b:
+        return out, stats
+    vec_a = in_place_vectors(a)
+    vec_b = in_place_vectors(b)
+    by_place_a: Dict[int, List[int]] = {}
+    by_place_b: Dict[int, List[int]] = {}
+    for d, p in own_a.items():
+        by_place_a.setdefault(int(p), []).append(int(d))
+    for d, p in own_b.items():
+        by_place_b.setdefault(int(p), []).append(int(d))
+    lim = dense_match_limits()
+    cands: List[Tuple[float, int, int]] = []
+    used_a: set = set()
+    for p, ds_a in sorted(by_place_a.items()):
+        for ds_b in ([int(mapping[p])] if p in mapping else []):
+            cand_b = by_place_b.get(ds_b)
+            if not cand_b:
+                continue
+            stats["n_place_pairs"] += 1
+            for d in sorted(ds_a):
+                va = vec_a.get((p, d))
+                for d2 in sorted(cand_b):
+                    diff = dense_slot_diff(va, vec_b.get((ds_b, d2)))
+                    if any(x > l for x, l in zip(diff, lim)):
+                        continue
+                    cands.append((float(diff[0] + diff[1] + diff[2]), d, d2))
+    cands.sort()
+    used_b: set = set()
+    for _gap, d, d2 in cands:
+        if d in used_a or d2 in used_b:
+            continue
+        out[d] = d2
+        used_a.add(d)
+        used_b.add(d2)
+    stats["n_matched"] = len(out)
+    stats["n_unmatched_a"] = int(len(own_a) - len(out))
+    stats["n_unmatched_b"] = int(len(own_b) - len(out))
+    return out, stats
+
+
+# ---- 1b/1c: the geometry the dense relations and the dense content are read from -----
+
+
+def in_place_vectors(subgraph: Any) -> Dict[Tuple[int, int], Any]:
+    """(place, dense) -> the vector the join stored for that DENSE_IN_PLACE relation.
+
+    [M39] The store is keyed by the whole edge `(place, dense, EdgeType.DENSE_IN_PLACE)`.
+    M38's `extend_to_dense` read it as `(place, dense)`, found nothing on either side, and
+    `_slot_gap` then treated EVERY candidate as equally near (it returns 0.0 for a missing
+    vector) -- so the "nearest partner" was in fact the lowest dense id.  The lookup is
+    corrected here and both readers below go through it.
+    """
+    vecs = getattr(subgraph, "dense_vectors", {}) or {}
+    out: Dict[Tuple[int, int], Any] = {}
+    for k, v in vecs.items():
+        try:
+            s, t = int(k[0]), int(k[1])
+            et = k[2] if len(k) > 2 else None
+        except (TypeError, ValueError, IndexError):          # pragma: no cover
+            continue
+        if t < int(DENSE_ID_BASE) or s >= int(DENSE_ID_BASE):
+            continue
+        if et is not None and str(getattr(et, "name", et)) != "DENSE_IN_PLACE":
+            continue
+        out[(s, t)] = v
+    return out
+
+
+def dense_frames(subgraph: Any) -> Dict[int, Tuple[float, float, float, float]]:
+    """dense node -> (x, y, theta, scale), read from the place frames the join stored."""
+    vectors = in_place_vectors(subgraph)
+    anchors = getattr(subgraph, "anchor_of_node", {}) or {}
+    out: Dict[int, Tuple[float, float, float, float]] = {}
+    for (s, t), v in vectors.items():
+        xy = anchors.get(t)
+        th = getattr(v, "source_theta", None)
+        sc = getattr(v, "source_scale", None)
+        if xy is None or th is None or sc is None or not (float(sc) > 0.0):
+            continue
+        out[t] = (float(xy[0]), float(xy[1]), float(th), float(sc))
+    return out
+
+
+def dense_geom_vector(frames: Dict[int, Tuple[float, float, float, float]],
+                      u: int, v: int) -> Any:
+    """The relation from dense node `u` to dense node `v`, in u's OWN frame.
+
+    The same construction the join uses for `DENSE_PROXIMITY` (`placement_join.join`, step
+    3a): bearing in the source's axial frame, distance in source-scale units, log2 scale
+    ratio.  It is computed from the nodes' positions and scales, so it exists whether or not
+    the graph happens to STORE an edge between the two nodes.
+    """
+    from matching import placement_edges as PE
+    from matching.placement_edges import PlacementVector
+    fa, fb = frames.get(int(u)), frames.get(int(v))
+    if fa is None or fb is None:
+        return None
+    dx, dy = float(fb[0]) - float(fa[0]), float(fb[1]) - float(fa[1])
+    d = math.hypot(dx, dy)
+    if d <= 1e-9:
+        return None
+    sc = float(fa[3])
+    return PlacementVector(direction=PE.wrap_ax(math.atan2(dy, dx) - float(fa[2])),
+                           distance=d / sc,
+                           log_scale=float(math.log2(max(float(fb[3]), 1e-6) / sc)),
+                           source_theta=float(fa[2]), source_scale=sc,
+                           tolerance=None, axial=True)
+
+
+class _EdgeParamsView:
+    """The three attributes `joint_mcs.edge_pair_credit` reads, and nothing else."""
+
+    __slots__ = ("edge_params",)
+
+    def __init__(self, params: Dict[Any, Any]) -> None:
+        self.edge_params = params
+
+
+# ---- 1c: the dense CONTENT, compared by its registered kernel ------------------------
+
+
+def dense_content_credit(a: Any, b: Any, ext: Dict[int, int]) -> Tuple[List[float], Dict[str, Any]]:
+    """[1c] One node credit per corresponded dense pair, by the registered DENSE_FIELD kernel.
+
+    `_sig_similarity` is the tree's own node kernel (the one the door's node term uses); it
+    reads the class' `CONSTITUTIONAL_RANGES` entry, so an unregistered class scores 0.0
+    rather than a small number.  Every dense node on BOTH sides is charged in the mass --
+    the same principle the place term uses -- whether or not it found a partner.
+    """
+    from memory.cores import _sig_similarity
+    sig_a = getattr(a, "sigs", {}) or {}
+    sig_b = getattr(b, "sigs", {}) or {}
+    credits: List[float] = []
+    stats: Dict[str, Any] = {"n_dense_a": len(_owners(a)), "n_dense_b": len(_owners(b)),
+                             "n_pairs": 0, "n_no_sig": 0, "credit": 0.0}
+    for d, d2 in sorted(ext.items()):
+        x, y = sig_a.get(int(d)), sig_b.get(int(d2))
+        if x is None or y is None or x[0] != y[0]:
+            stats["n_no_sig"] += 1
+            continue
+        val = float(_sig_similarity(x[1], y[1]))
+        credits.append(val)
+        stats["n_pairs"] += 1
+        stats["credit"] = float(stats["credit"]) + val
+    return credits, stats
+
+
+# ---- the assembled record: every piece of a wired score, in one place ---------------
+
+
 def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
                         edge_sim: Optional[Any] = None) -> Tuple[List[float], Dict[str, Any]]:
-    """[1a] One credit per wiring relation that the correspondence preserves.
+    """[1a-1d] Every credit the dense layer can earn, and the mass that charges it.
 
-    Every relation is compared ONCE: the A-side relation list is de-duplicated by
-    ``(x, y, type)`` before the loop, and the B side is indexed the same way, so a relation
-    that is present in both the graph and the payload cannot be credited twice.  The credit is
-    the tree's own typed edge similarity (`joint_mcs.edge_pair_credit`, i.e. `EdgeParams.
-    similarity` on the registered class), and the parameters are the ones the join stored --
-    the target's bearing in the SOURCE node's own frame, its distance and its scale ratio.
+    THE CORRESPONDENCE (1a) is one-to-one inside each matched place pair and limited to half
+    a bin per registered slot (`match_dense_one_to_one`).  THE RELATIONS (1b) are compared
+    once each: a place->place relation through the place mapping, a `DENSE_IN_PLACE`
+    relation through the same, and a `DENSE_PROXIMITY` relation between two corresponded
+    dense nodes BY GEOMETRY -- the relation the pair would have if B stored it, read from
+    the images' own positions and scales -- so a proximity relation earns its credit even
+    where the image graph happens to mint no such edge.  THE CONTENT (1c) is compared on
+    the corresponded pairs by the registered DENSE_FIELD kernel and returned separately, for
+    the node term.  THE MASS (kept, by design) charges EVERY relation on both sides and
+    every dense node on both sides; nothing is shrunk to what was reached.
     """
+    ra, rb = dense_relations(a), dense_relations(b)
+    rec: Dict[str, Any] = {
+        "n_rel_a": len(ra), "n_rel_b": len(rb), "mass": len(ra) + len(rb),
+        "piece": {}, "n_credited": 0, "n_unmapped": 0, "n_absent": 0, "credit": 0.0,
+        "dense_content": {"credit": 0.0, "mass": 0, "n_pairs": 0},
+    }
+    for name in ("SOURCE_FRAME_PLACEMENT", "DENSE_IN_PLACE", "DENSE_PROXIMITY"):
+        rec["piece"][name] = {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "credit": 0.0}
+    for x, y, et in ra:
+        rec["piece"].setdefault(str(getattr(et, "name", et)),
+                                {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "credit": 0.0})
+        rec["piece"][str(getattr(et, "name", et))]["n_rel_a"] += 1
+    for x, y, et in rb:
+        rec["piece"].setdefault(str(getattr(et, "name", et)),
+                                {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "credit": 0.0})
+        rec["piece"][str(getattr(et, "name", et))]["n_rel_b"] += 1
+    ext, mstats = match_dense_one_to_one(mapping, a, b)
+    rec["match"] = mstats
+    content, cstats = dense_content_credit(a, b, ext)
+    rec["dense_content"] = {"credit": float(cstats["credit"]),
+                            "mass": int(mstats["n_dense_a"] + mstats["n_dense_b"]),
+                            "n_pairs": int(cstats["n_pairs"]), "n_no_sig": int(cstats["n_no_sig"])}
+    if not ra or not ext:
+        return [], rec
     if edge_sim is None:
-        # THE TREE'S OWN KERNEL, ON THE GRAPHS THAT CARRY THE PARAMETERS.  The door aligns the
-        # places-only view, which has no parameters for the wiring relations (the join added
-        # them), so the credit is taken from the JOINED graphs handed in here: same
-        # `edge_pair_credit`, same registered class, same source-frame slots.
         from matching.joint_mcs import edge_pair_credit as _epc
 
-        def edge_sim(x, y, u, v, et):                       # noqa: F811 - the kernel, bound here
+        def edge_sim(x, y, u, v, et):                        # noqa: F811 - the kernel
             return _epc(a, b, x, y, u, v, et)
-    ra, rb = dense_relations(a), dense_relations(b)
-    stats: Dict[str, Any] = {"n_rel_a": len(ra), "n_rel_b": len(rb), "n_credited": 0,
-                             "n_unmapped": 0, "n_absent": 0, "credit": 0.0}
-    if not ra or not rb:
-        return [], stats
-    ext = extend_to_dense(mapping, a, b)
-    if not ext:
-        return [], stats
     index_b = set()
     for x, y, et in rb:
         index_b.add((int(x), int(y), et))
         index_b.add((int(y), int(x), et))
+    frames_b = dense_frames(b)
+    from matching.joint_mcs import edge_pair_credit as _epc
     credits: List[float] = []
     seen = set()
     for x, y, et in ra:
         key = (x, y, getattr(et, "value", et))
-        if key in seen:                                   # never twice
+        if key in seen:
             continue
         seen.add(key)
-        u = mapping.get(x) if int(x) < int(DENSE_ID_BASE) else ext.get(x)
-        v = mapping.get(y) if int(y) < int(DENSE_ID_BASE) else ext.get(y)
+        name = str(getattr(et, "name", et))
+        piece = rec["piece"].get(name)
+        x, y = int(x), int(y)
+        u = mapping.get(x) if x < int(DENSE_ID_BASE) else ext.get(x)
+        v = mapping.get(y) if y < int(DENSE_ID_BASE) else ext.get(y)
         if u is None or v is None:
-            stats["n_unmapped"] += 1
+            rec["n_unmapped"] += 1
             continue
-        if (int(u), int(v), et) not in index_b:
-            stats["n_absent"] += 1
-            continue
-        if edge_sim is None:
-            continue
-        try:
-            val = edge_sim(x, y, int(u), int(v), et)
-        except Exception:                                 # pragma: no cover
-            val = None
+        if name == "DENSE_PROXIMITY":
+            # [1b] BY GEOMETRY: the image's relation is read from the images themselves,
+            # whether or not B stores an edge between them.
+            vb = dense_geom_vector(frames_b, int(u), int(v))
+            if vb is None:
+                rec["n_absent"] += 1
+                continue
+            pb = _dense_edge_params(vb)
+            try:
+                val = _epc(_EdgeParamsView({(x, y, et): a.edge_params.get((x, y, et))}),
+                           _EdgeParamsView({(int(u), int(v), et): pb,
+                                            (int(v), int(u), et): pb}),
+                           x, y, int(u), int(v), et)
+            except Exception:                                # pragma: no cover
+                val = None
+        else:
+            if (int(u), int(v), et) not in index_b:
+                rec["n_absent"] += 1
+                continue
+            try:
+                val = edge_sim(x, y, int(u), int(v), et)
+            except Exception:                                # pragma: no cover
+                val = None
         if val is None:
-            stats["n_absent"] += 1
+            rec["n_absent"] += 1
             continue
         credits.append(float(val))
-        stats["n_credited"] += 1
-        stats["credit"] = float(stats["credit"]) + float(val)
-    return credits, stats
+        rec["n_credited"] += 1
+        rec["credit"] = float(rec["credit"]) + float(val)
+        if piece is not None:
+            piece["n_credited"] += 1
+            piece["credit"] = float(piece["credit"]) + float(val)
+    return credits, rec

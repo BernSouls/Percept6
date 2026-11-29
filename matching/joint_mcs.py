@@ -192,6 +192,11 @@ class JointMCS:
     placement_evidence: float = 0.0
     placement_judged: int = 0
     placement_share_judged: float = 0.0
+    #: [M39 / 1d] THE PER-PAIR CREDIT RECORD: every piece of a wired score (the dense
+    #: correspondence's census, the credit and mass of each relation type, the dense
+    #: content's credit and mass, and the places' own pieces), so an analysis can split a
+    #: score without rescoring anything.  `None` when no wiring was handed over.
+    dense_record: Any = None
     @property
     def mean_graded_edge_similarity(self):
         return self.graded_edge_similarity_sum / self.graded_edges if self.graded_edges else None
@@ -481,19 +486,24 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     # already uses.  Nothing else changes: the credited relations simply join `credits`, and
     # their count joins the edge mass below, so the score is the shipped formula over a
     # larger set of relations.  Flag off: this block does not run and the number is bit-identical.
-    dense_stats = {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "n_unmapped": 0,
-                   "n_absent": 0, "credit": 0.0}
+    dense_record = None
     wiring_credit = 0.0
     wiring_mass = 0.0
+    dense_node_credit = 0.0
+    dense_node_mass = 0.0
     if dense_wiring is not None:
         from matching import placement_join as _PJ
         _fa, _fb = dense_wiring
         if _fa is not None and _fb is not None:
             # the kernel is bound inside, on the JOINED graphs: the places-only view this
             # alignment ran on carries no parameters for the wiring relations.
-            _dc, dense_stats = _PJ.dense_wiring_credit(_fa, _fb, dict(al.mapping))
+            _dc, dense_record = _PJ.dense_wiring_credit(_fa, _fb, dict(al.mapping))
             wiring_credit = math.fsum(_dc)
-            wiring_mass = float(int(dense_stats["n_rel_a"]) + int(dense_stats["n_rel_b"]))
+            wiring_mass = float(dense_record["mass"])
+            # [M39 / 1c] the dense CONTENT joins the node term, and every dense node on
+            # both sides joins the node mass -- the same principle the places follow.
+            dense_node_credit = float(dense_record["dense_content"]["credit"])
+            dense_node_mass = float(dense_record["dense_content"]["mass"])
     edge_credit=math.fsum(credits)
     rev={v:k for k,v in al.mapping.items()}
     # [TUNE / DENOMINATOR] the checkable masses and the image-side credit.
@@ -583,13 +593,28 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             # denominator, the preserved ones in the numerator -- with the SAME declared
             # weight.  No new parameter enters: `score_wired` is the shipped expression over
             # the enlarged relation set.  With the flag off it is measured but not returned.
-            if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)) and wiring_mass:
-                score=2.0*(nodes+w*(edge_credit+wiring_credit))/(denom+wiring_mass) \
-                    if (denom+wiring_mass) else 0.0
+            if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)) and (wiring_mass or dense_node_mass):
+                score=2.0*((nodes+dense_node_credit)+w*(edge_credit+wiring_credit)) \
+                    /(denom+dense_node_mass+wiring_mass) \
+                    if (denom+dense_node_mass+wiring_mass) else 0.0
             else:
                 score=2.0*(nodes+w*edge_credit)/denom if denom else 0.0
-        score_wired=(2.0*(nodes+w*(edge_credit+wiring_credit))/(denom+wiring_mass)
-                     if (wiring_mass and (denom+wiring_mass)) else float(score))
+        score_wired=((2.0*((nodes+dense_node_credit)+w*(edge_credit+wiring_credit))
+                      /(denom+dense_node_mass+wiring_mass))
+                     if ((wiring_mass or dense_node_mass)
+                         and (denom+dense_node_mass+wiring_mass)) else float(score))
+        if dense_record is not None:
+            # [M39 / 1d] EVERY PIECE THE WIRED SCORE IS MADE OF, in the one record the caller
+            # gets back.  With these a reader can rebuild `score_wired` exactly, without
+            # rescoring:  2*((node_credit + dense_node_credit) + w*(edge_credit +
+            # wiring_credit)) / ((node_mass + dense_node_mass) + (edge_mass + wiring_mass)).
+            # `score_shipped` is assigned below, so the score pair is attached there.
+            dense_record["places"] = {"node_credit": float(nodes),
+                                      "node_mass": float(len(na) + len(nb)),
+                                      "edge_credit": float(edge_credit),
+                                      "edge_mass": float(denom - (len(na) + len(nb))),
+                                      "w": float(w)}
+            dense_record["score"] = {"wired": float(score_wired)}
         edge_credit_total=edge_credit
         edge_mass=float(edge_denom)
         denom=node_denom+edge_mass
@@ -646,6 +671,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     # written down before the fit).  Flag off: `score` is byte-for-byte the
     # shipped number and nothing below runs.
     score_shipped = float(score)
+    if dense_record is not None:
+        # [M39 / 1d] the shipped arm's own number, beside the wired one (see the record block
+        # above where every other piece is attached).
+        dense_record["score"] = {"places": float(score_shipped), "wired": float(score_wired)}
     ev = 0.0
     judged = 0
     share = 0.0
@@ -673,7 +702,7 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 raise RuntimeError(
                     "PLACEMENT_SCORE_EVIDENCE needs placement_images for both "
                     "sides; got none (strict mode)")
-    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(ev),int(judged),float(share))
+    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(ev),int(judged),float(share),dense_record)
 
 
 def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
@@ -707,4 +736,4 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
                     reverse.edge_credit, reverse.node_term, reverse.edge_term,
                     reverse.denominator, reverse.score_shipped, reverse.score_wired,
                     reverse.placement_evidence, reverse.placement_judged,
-                    reverse.placement_share_judged)
+                    reverse.placement_share_judged, reverse.dense_record)
