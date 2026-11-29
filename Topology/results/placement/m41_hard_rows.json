@@ -1,0 +1,187 @@
+{
+ "hard": [
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "pear",
+   "door_margin": -0.000428322,
+   "door_norm_margin": -0.0004391472421284993,
+   "key": "pear/2",
+   "qview": "068-270"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "pear",
+   "door_margin": 0.001164954,
+   "door_norm_margin": 0.0011833723636631866,
+   "key": "pear/2",
+   "qview": "066-243"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "tomato",
+   "door_margin": 0.002252255,
+   "door_norm_margin": 0.0023032622205687663,
+   "key": "tomato/1",
+   "qview": "066-243"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "apple",
+   "door_margin": 0.002558721,
+   "door_norm_margin": 0.002598710347228399,
+   "key": "apple/2",
+   "qview": "066-243"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "apple",
+   "door_margin": 0.002612545,
+   "door_norm_margin": 0.0026464092198356572,
+   "key": "apple/2",
+   "qview": "066-153"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "dog",
+   "door_margin": 0.00265127,
+   "door_norm_margin": 0.0026685704650793343,
+   "key": "dog/5",
+   "qview": "090-112"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "tomato",
+   "door_margin": 0.003731567,
+   "door_norm_margin": 0.003832518417161885,
+   "key": "tomato/1",
+   "qview": "066-153"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "dog",
+   "door_margin": 0.003746835,
+   "door_norm_margin": 0.0037798379024576254,
+   "key": "dog/5",
+   "qview": "066-153"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "pear",
+   "door_margin": 0.004887149,
+   "door_norm_margin": 0.004942030420793961,
+   "key": "pear/2",
+   "qview": "066-153"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "cow",
+   "door_margin": 0.005123779,
+   "door_norm_margin": 0.005164634918768924,
+   "key": "cow/1",
+   "qview": "090-112"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "cow",
+   "door_margin": 0.005140854,
+   "door_norm_margin": 0.005161935623832227,
+   "key": "cow/1",
+   "qview": "090-022"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "apple",
+   "door_margin": 0.006925003,
+   "door_norm_margin": 0.006979640062123613,
+   "key": "apple/2",
+   "qview": "090-112"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "apple",
+   "door_margin": 0.00735019,
+   "door_norm_margin": 0.00744473354495456,
+   "key": "apple/2",
+   "qview": "068-270"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "cow",
+   "door_margin": 0.007489586,
+   "door_norm_margin": 0.007557322569367547,
+   "key": "cow/1",
+   "qview": "068-270"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "tomato",
+   "door_margin": 0.008091446,
+   "door_norm_margin": 0.008270224983459059,
+   "key": "tomato/1",
+   "qview": "068-270"
+  },
+  {
+   "bin": [
+    15,
+    30
+   ],
+   "cls": "cow",
+   "door_margin": 0.008450764,
+   "door_norm_margin": 0.008519260215211938,
+   "key": "cow/1",
+   "qview": "066-243"
+  }
+ ],
+ "k": 16,
+ "margin_of_16th": 0.008450764,
+ "margin_of_17th": 0.008723514,
+ "n_hard": 16,
+ "n_rows": 48,
+ "rule": "the 16 of 48 rows with the smallest door margin at k=16 (true door score - best impostor door score), ties by (key, qview)",
+ "source": "Topology/results/placement/m40_ranks.json only"
+}

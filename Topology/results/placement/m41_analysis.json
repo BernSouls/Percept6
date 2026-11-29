@@ -1,0 +1,4487 @@
+{
+ "a1": {
+  "among_5": {
+   "16": {
+    "bins": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "n": 40,
+      "top1": 0.975
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 8,
+      "top1": 1.0
+     }
+    ],
+    "ci_top1": [
+     0.9375,
+     1.0
+    ],
+    "door_margin_mean": 0.018801,
+    "n": 48,
+    "norm_margin": 0.019,
+    "rank_mean": 1.021,
+    "top1": 0.9792
+   },
+   "2": {
+    "bins": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "n": 8,
+      "top1": 1.0
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 8,
+      "top1": 0.75
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "n": 24,
+      "top1": 0.5
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "n": 8,
+      "top1": 0.5
+     }
+    ],
+    "ci_top1": [
+     0.416667,
+     0.833333
+    ],
+    "door_margin_mean": 0.009483,
+    "n": 48,
+    "norm_margin": 0.0092,
+    "rank_mean": 1.583,
+    "top1": 0.625
+   },
+   "4": {
+    "bins": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "n": 16,
+      "top1": 1.0
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 16,
+      "top1": 0.6875
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "n": 16,
+      "top1": 0.625
+     }
+    ],
+    "ci_top1": [
+     0.604167,
+     0.916667
+    ],
+    "door_margin_mean": 0.014934,
+    "n": 48,
+    "norm_margin": 0.0152,
+    "rank_mean": 1.375,
+    "top1": 0.7708
+   },
+   "8": {
+    "bins": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "n": 24,
+      "top1": 0.9167
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 24,
+      "top1": 0.8333
+     }
+    ],
+    "ci_top1": [
+     0.770833,
+     0.958333
+    ],
+    "door_margin_mean": 0.017328,
+    "n": 48,
+    "norm_margin": 0.0175,
+    "rank_mean": 1.188,
+    "top1": 0.875
+   }
+  },
+  "rank_of_40": {
+   "16": {
+    "mean_rank_of_40": 0.021,
+    "n": 48,
+    "rows_same_rank_as_k16": 48,
+    "top1_of_40": 0.9792
+   },
+   "2": {
+    "mean_rank_of_40": 0.688,
+    "n": 48,
+    "rows_same_rank_as_k16": 31,
+    "top1_of_40": 0.625
+   },
+   "4": {
+    "mean_rank_of_40": 0.375,
+    "n": 48,
+    "rows_same_rank_as_k16": 37,
+    "top1_of_40": 0.7708
+   },
+   "8": {
+    "mean_rank_of_40": 0.188,
+    "n": 48,
+    "rows_same_rank_as_k16": 42,
+    "top1_of_40": 0.875
+   }
+  }
+ },
+ "a2": {
+  "16": {
+   "delta_norm_margin_ci": [
+    0.003883,
+    0.089135
+   ],
+   "delta_rank_ci": [
+    -0.625,
+    -0.145833
+   ],
+   "delta_rank_door_minus_scorer": -0.3542,
+   "delta_top1_ci": [
+    -0.395833,
+    -0.083333
+   ],
+   "delta_top1_scorer_minus_door": -0.2292,
+   "door": {
+    "norm_margin": 0.019,
+    "rank_mean": 1.021,
+    "top1": 0.9792
+   },
+   "n": 48,
+   "scorer": {
+    "norm_margin": 0.0628,
+    "rank_mean": 1.375,
+    "top1": 0.75
+   }
+  },
+  "2": {
+   "delta_norm_margin_ci": [
+    -0.043843,
+    0.015512
+   ],
+   "delta_rank_ci": [
+    -1.1875,
+    0.104167
+   ],
+   "delta_rank_door_minus_scorer": -0.5417,
+   "delta_top1_ci": [
+    -0.395833,
+    0.125
+   ],
+   "delta_top1_scorer_minus_door": -0.1458,
+   "door": {
+    "norm_margin": 0.0092,
+    "rank_mean": 1.583,
+    "top1": 0.625
+   },
+   "n": 48,
+   "scorer": {
+    "norm_margin": -0.0056,
+    "rank_mean": 2.125,
+    "top1": 0.4792
+   }
+  },
+  "4": {
+   "delta_norm_margin_ci": [
+    -0.021757,
+    0.033734
+   ],
+   "delta_rank_ci": [
+    -1.083333,
+    0.354167
+   ],
+   "delta_rank_door_minus_scorer": -0.3542,
+   "delta_top1_ci": [
+    -0.395833,
+    0.145833
+   ],
+   "delta_top1_scorer_minus_door": -0.125,
+   "door": {
+    "norm_margin": 0.0152,
+    "rank_mean": 1.375,
+    "top1": 0.7708
+   },
+   "n": 48,
+   "scorer": {
+    "norm_margin": 0.0222,
+    "rank_mean": 1.729,
+    "top1": 0.6458
+   }
+  },
+  "8": {
+   "delta_norm_margin_ci": [
+    -0.007246,
+    0.055417
+   ],
+   "delta_rank_ci": [
+    -0.520833,
+    0.1875
+   ],
+   "delta_rank_door_minus_scorer": -0.1667,
+   "delta_top1_ci": [
+    -0.229167,
+    0.125
+   ],
+   "delta_top1_scorer_minus_door": -0.0625,
+   "door": {
+    "norm_margin": 0.0175,
+    "rank_mean": 1.188,
+    "top1": 0.875
+   },
+   "n": 48,
+   "scorer": {
+    "norm_margin": 0.0426,
+    "rank_mean": 1.354,
+    "top1": 0.8125
+   }
+  }
+ },
+ "a3": {
+  "16": {
+   "both_right": {
+    "n": 35,
+    "rows": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.013471091024885144,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/1",
+      "imp_same_class": false,
+      "key": "apple/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.12832097363168862,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.006979640062123613,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.08300002373519144,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 29.68,
+      "door_norm_margin": 0.0026464092198356572,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.050720841112093,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.03085548986394497,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/10",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.16181107867724268,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.04713594840519612,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.12100595348235793,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 29.68,
+      "door_norm_margin": 0.040675399425526074,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.15449100985325345,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 29.68,
+      "door_norm_margin": 0.0500224670845654,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.1386972425634809,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 30.0,
+      "door_norm_margin": 0.07454206809728366,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.09730706144082381,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.07136051821925331,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.0006562051269367259,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.005161935623832227,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.10213641594957296,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.005164634918768924,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.08060299004121631,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 29.68,
+      "door_norm_margin": 0.01057533937899446,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.020661332237883325,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 29.68,
+      "door_norm_margin": 0.008519260215211938,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.10581167385672895,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 30.0,
+      "door_norm_margin": 0.011845047674045928,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.0096779436369029,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.02065212085954142,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.2854248905328885,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.017930675154494823,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.2602589352527446,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 29.68,
+      "door_norm_margin": 0.01731821009417876,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.13011309796743437,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 29.68,
+      "door_norm_margin": 0.021042050871522312,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.18555860455263182,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 30.0,
+      "door_norm_margin": 0.014887199193860752,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.14426952529104356,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.020248792674235974,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.1678454150061018,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.011634541165429065,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/4",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.1305386287152451,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.0026685704650793343,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/8",
+      "imp_same_class": true,
+      "key": "dog/5",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.0574513488857564,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 29.68,
+      "door_norm_margin": 0.0037798379024576254,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/8",
+      "imp_same_class": true,
+      "key": "dog/5",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.007032627190541146,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 29.68,
+      "door_norm_margin": 0.011612123985095311,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.05031876900914214,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 30.0,
+      "door_norm_margin": 0.017180186770203453,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.014608659648226517,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.034546019223975016,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.12416027695383265,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.03536062055610343,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "dog/10",
+      "imp_same_class": false,
+      "key": "horse/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.046559763990300686,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 30.0,
+      "door_norm_margin": 0.026495207677443806,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.09041828169339669,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.027154352312449236,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": false,
+      "key": "horse/1",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.11895183432464386,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.03439297034476398,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.1452905189760108,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 29.68,
+      "door_norm_margin": 0.004942030420793961,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.06327633870792702,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 29.68,
+      "door_norm_margin": 0.0011833723636631866,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.11309153719082825,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 30.0,
+      "door_norm_margin": 0.009181049128351063,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.10748386673823929,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.013551536907400531,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.052059974800591866,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 30.0,
+      "door_norm_margin": 0.01663493086270097,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.05589612024955175,
+      "scorer_rank": 1
+     }
+    ]
+   },
+   "both_wrong": {
+    "n": 0,
+    "rows": []
+   },
+   "door_right_scorer_wrong": {
+    "n": 12,
+    "rows": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 29.68,
+      "door_norm_margin": 0.002598710347228399,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.0013525575418462323,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 30.0,
+      "door_norm_margin": 0.01743604813444215,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/5",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.05010582058334167,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.00744473354495456,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.04203399171683047,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.007557322569367547,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.0018531770206309552,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.014767192533034653,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/5",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.11776208005366094,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 29.68,
+      "door_norm_margin": 0.0677084468561351,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/10",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.009170368701912039,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 29.68,
+      "door_norm_margin": 0.02045188466962504,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.0035054890459918224,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.008769396905250613,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-112",
+      "scorer_norm_margin": -0.059349590110877974,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.010297255062919753,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-022",
+      "scorer_norm_margin": -0.023872903760341607,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 29.68,
+      "door_norm_margin": 0.003832518417161885,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.19230780340124273,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 29.68,
+      "door_norm_margin": 0.0023032622205687663,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.17473621644110546,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.008270224983459059,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.011857010532759785,
+      "scorer_rank": 2
+     }
+    ]
+   },
+   "door_wrong_scorer_right": {
+    "n": 1,
+    "rows": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": -0.0004391472421284993,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.09764473909565745,
+      "scorer_rank": 1
+     }
+    ]
+   }
+  },
+  "2": {
+   "both_right": {
+    "n": 18,
+    "rows": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.022162478736255115,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/1",
+      "imp_same_class": false,
+      "key": "apple/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.11000985036685353,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.03612123511320066,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "car/10",
+      "imp_same_class": true,
+      "key": "car/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.21808015416562396,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "car",
+      "deg": 90.0,
+      "door_norm_margin": 0.042630459649619944,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "car/10",
+      "imp_same_class": true,
+      "key": "car/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.03901316806095198,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "car",
+      "deg": 66.0,
+      "door_norm_margin": 0.05127111769667911,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.14072621536397906,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "car",
+      "deg": 66.0,
+      "door_norm_margin": 0.03263877960902795,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.06728223616892261,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 35.0,
+      "door_norm_margin": 0.05956390666104993,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.030855715513441826,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.005788243499015133,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.12186462044094028,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cow",
+      "deg": 66.0,
+      "door_norm_margin": 0.0075826973015973185,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.05006124758817413,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 35.0,
+      "door_norm_margin": 0.008237899354819054,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.021905914216337006,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.04277343491585219,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.3285081019602725,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "cup",
+      "deg": 90.0,
+      "door_norm_margin": 0.03573266179669427,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "car/10",
+      "imp_same_class": false,
+      "key": "cup/3",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.2285080211397629,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.018812634233357512,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.12196502626691692,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "dog",
+      "deg": 66.0,
+      "door_norm_margin": 0.02333391223064544,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "horse/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.02852338604602429,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.045199679221691776,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.10767735390063879,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "horse",
+      "deg": 90.0,
+      "door_norm_margin": 0.050571919722409674,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.06653822878768254,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "horse",
+      "deg": 66.0,
+      "door_norm_margin": 0.05878979325031251,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.05896291166269798,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.04210618734715354,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.17777455359746663,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.010719921359858806,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.00964268219357271,
+      "scorer_rank": 1
+     }
+    ]
+   },
+   "both_wrong": {
+    "n": 13,
+    "rows": [
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "apple",
+      "deg": 90.0,
+      "door_norm_margin": -0.03795475293687181,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/5",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "090-112",
+      "scorer_norm_margin": -0.14964474118308752,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "apple",
+      "deg": 66.0,
+      "door_norm_margin": -0.023114781156750527,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/5",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.18951465919433125,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "apple",
+      "deg": 66.0,
+      "door_norm_margin": -0.017641666298330062,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.15229080083257207,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "apple",
+      "deg": 68.0,
+      "door_norm_margin": -0.025755166027678543,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.0852108505820262,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "cow",
+      "deg": 90.0,
+      "door_norm_margin": -0.000511275561027365,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "090-112",
+      "scorer_norm_margin": -0.022543906357448032,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cup",
+      "deg": 66.0,
+      "door_norm_margin": -0.007014018825550738,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.21719423705792623,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cup",
+      "deg": 66.0,
+      "door_norm_margin": -0.0001569502528372577,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.2664357578995605,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 35.0,
+      "door_norm_margin": -0.0012327166958469992,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.06519664166921944,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cup",
+      "deg": 68.0,
+      "door_norm_margin": -0.0007428367651936421,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.28605013709630844,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "dog",
+      "deg": 90.0,
+      "door_norm_margin": -0.008073021270288043,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "cow/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "090-112",
+      "scorer_norm_margin": -0.012279055756370985,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "pear",
+      "deg": 90.0,
+      "door_norm_margin": -0.1314480439227563,
+      "door_rank": 4,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-112",
+      "scorer_norm_margin": -0.22272387287447562,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "pear",
+      "deg": 66.0,
+      "door_norm_margin": -0.08109357947830939,
+      "door_rank": 5,
+      "hard": true,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.11544962056262618,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "tomato",
+      "deg": 66.0,
+      "door_norm_margin": -0.00658350040832203,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.01831085227167405,
+      "scorer_rank": 2
+     }
+    ]
+   },
+   "door_right_scorer_wrong": {
+    "n": 12,
+    "rows": [
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 35.0,
+      "door_norm_margin": 0.023628439700192332,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.015900328470491946,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "car",
+      "deg": 68.0,
+      "door_norm_margin": 0.059483945709169095,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.04887564585807716,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "dog",
+      "deg": 66.0,
+      "door_norm_margin": 0.007922755792234427,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.1023379023770045,
+      "scorer_rank": 5
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 35.0,
+      "door_norm_margin": 0.018456086945541517,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/4",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.14714808177914837,
+      "scorer_rank": 5
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "dog",
+      "deg": 68.0,
+      "door_norm_margin": 0.012657135986421575,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/5",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.14535848802946116,
+      "scorer_rank": 5
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "horse",
+      "deg": 66.0,
+      "door_norm_margin": 0.016280614744428733,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": false,
+      "key": "horse/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.003876989479844806,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 35.0,
+      "door_norm_margin": 0.03206197718701429,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.0793291274065821,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "horse",
+      "deg": 68.0,
+      "door_norm_margin": 0.021948250341724394,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.06851303108759399,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "cls": "tomato",
+      "deg": 90.0,
+      "door_norm_margin": 0.005846201189414666,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-112",
+      "scorer_norm_margin": -0.04299370155156064,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "tomato",
+      "deg": 66.0,
+      "door_norm_margin": 0.002460396285802207,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.01980265302308264,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 35.0,
+      "door_norm_margin": 0.027277009087719024,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/2",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.029186054832379522,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "tomato",
+      "deg": 68.0,
+      "door_norm_margin": 0.0026246608088603155,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.012185370404136048,
+      "scorer_rank": 4
+     }
+    ]
+   },
+   "door_wrong_scorer_right": {
+    "n": 5,
+    "rows": [
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cow",
+      "deg": 66.0,
+      "door_norm_margin": -0.00803025752065258,
+      "door_rank": 4,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.040884450782816106,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cow",
+      "deg": 68.0,
+      "door_norm_margin": -0.015511932359275307,
+      "door_rank": 4,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.030660284051030284,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "pear",
+      "deg": 66.0,
+      "door_norm_margin": -0.006199550439504539,
+      "door_rank": 3,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.11833560928893523,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 35.0,
+      "door_norm_margin": -0.008918240263544625,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.022005679241210593,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "pear",
+      "deg": 68.0,
+      "door_norm_margin": -0.003645180290436033,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.1089790824034971,
+      "scorer_rank": 1
+     }
+    ]
+   }
+  },
+  "4": {
+   "both_right": {
+    "n": 25,
+    "rows": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.014696667045933422,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/1",
+      "imp_same_class": false,
+      "key": "apple/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.11000985036685353,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.013280621230230312,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.07900506295277135,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.031812996351329004,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "car/10",
+      "imp_same_class": true,
+      "key": "car/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.21808015416562396,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.04713594840519612,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "car/10",
+      "imp_same_class": true,
+      "key": "car/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.10714594324623278,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 35.51,
+      "door_norm_margin": 0.047183188514964246,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.059490871657879155,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "car",
+      "deg": 65.5,
+      "door_norm_margin": 0.02938278464674987,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.024419253496663847,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 35.0,
+      "door_norm_margin": 0.05956390666104993,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.030855715513441826,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "car",
+      "deg": 68.0,
+      "door_norm_margin": 0.05781107576356623,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.0278798986026786,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.005161935623832227,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.09603991631630848,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.003070682615489506,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.10071325354157225,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 35.51,
+      "door_norm_margin": 0.01057533937899446,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.03493181890928526,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 35.0,
+      "door_norm_margin": 0.008237899354819054,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.021905914216337006,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.0353531275165254,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.17615999853177822,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.031824727372645786,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.18751421348326408,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.012354683714836327,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.124616579258467,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.006002092844003877,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/8",
+      "imp_same_class": true,
+      "key": "dog/5",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.0574513488857564,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.034546019223975016,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.12416027695383265,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.030430554981494898,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.06680834446235845,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 35.51,
+      "door_norm_margin": 0.07428599081223385,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.05429525543441745,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.04094135742347072,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.17777455359746663,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.0025178123640525207,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.05251897123578542,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 35.51,
+      "door_norm_margin": 0.0031298384574300164,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.004026919302666334,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.007778081330148876,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.00964268219357271,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.01710435956378567,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.052059974800591866,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "tomato",
+      "deg": 68.0,
+      "door_norm_margin": 0.007910188484029308,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.019899997035974004,
+      "scorer_rank": 1
+     }
+    ]
+   },
+   "both_wrong": {
+    "n": 5,
+    "rows": [
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 35.51,
+      "door_norm_margin": -0.0023256900403194197,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.04751982395691886,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 35.51,
+      "door_norm_margin": -0.007014018825550738,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.07076963998779331,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cup",
+      "deg": 65.5,
+      "door_norm_margin": -0.0001569502528372577,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.09779217836316098,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cup",
+      "deg": 68.0,
+      "door_norm_margin": -0.0007428367651936421,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.12706398445980208,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 35.51,
+      "door_norm_margin": -0.00487190756115432,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.017052628983767748,
+      "scorer_rank": 2
+     }
+    ]
+   },
+   "door_right_scorer_wrong": {
+    "n": 12,
+    "rows": [
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "apple",
+      "deg": 65.5,
+      "door_norm_margin": 0.001620807183131271,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.061049125115317245,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 35.0,
+      "door_norm_margin": 0.02300701601622444,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/5",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.014108338182770798,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "apple",
+      "deg": 68.0,
+      "door_norm_margin": 0.00744473354495456,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.04203399171683047,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 35.51,
+      "door_norm_margin": 0.02290046344052173,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.006344892523121975,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "dog",
+      "deg": 65.5,
+      "door_norm_margin": 0.007922755792234427,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/5",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.1218800569262896,
+      "scorer_rank": 5
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 35.0,
+      "door_norm_margin": 0.018456086945541517,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/4",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.14714808177914837,
+      "scorer_rank": 5
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "dog",
+      "deg": 68.0,
+      "door_norm_margin": 0.012657135986421575,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/5",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.234067951623066,
+      "scorer_rank": 5
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "horse",
+      "deg": 65.5,
+      "door_norm_margin": 0.006585332891099979,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.02328495586183661,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 35.0,
+      "door_norm_margin": 0.025390443267211057,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.08194310867779442,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "horse",
+      "deg": 68.0,
+      "door_norm_margin": 0.010641544137570257,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.077211404788857,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "tomato",
+      "deg": 65.5,
+      "door_norm_margin": 0.0031158837062972293,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.0070288705165424846,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 35.0,
+      "door_norm_margin": 0.027277009087719024,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/2",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "035-315",
+      "scorer_norm_margin": -0.029186054832379522,
+      "scorer_rank": 4
+     }
+    ]
+   },
+   "door_wrong_scorer_right": {
+    "n": 6,
+    "rows": [
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cow",
+      "deg": 65.5,
+      "door_norm_margin": -0.0068548399538484045,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.07533732950334251,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "cow",
+      "deg": 68.0,
+      "door_norm_margin": -0.009985497717611475,
+      "door_rank": 3,
+      "hard": true,
+      "imp_key": "dog/6",
+      "imp_same_class": false,
+      "key": "cow/1",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.027219243879512616,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 35.0,
+      "door_norm_margin": -0.0012327166958469992,
+      "door_rank": 2,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "035-315",
+      "scorer_norm_margin": 2.1907575481548698e-05,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "pear",
+      "deg": 65.5,
+      "door_norm_margin": -0.011974657792250345,
+      "door_rank": 4,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.06785545996183637,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 35.0,
+      "door_norm_margin": -0.008918240263544625,
+      "door_rank": 3,
+      "hard": false,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.022005679241210593,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "cls": "pear",
+      "deg": 68.0,
+      "door_norm_margin": -0.01625248424753158,
+      "door_rank": 5,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.06191052133233909,
+      "scorer_rank": 1
+     }
+    ]
+   }
+  },
+  "8": {
+   "both_right": {
+    "n": 35,
+    "rows": [
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.014696667045933422,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/1",
+      "imp_same_class": false,
+      "key": "apple/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.11000985036685353,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.013280621230230312,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.07900506295277135,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 30.0,
+      "door_norm_margin": 0.027397697970999096,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/5",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.07426302559300192,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.031812996351329004,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "car/10",
+      "imp_same_class": true,
+      "key": "car/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.23746932197530482,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.04713594840519612,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.12100595348235793,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 30.33,
+      "door_norm_margin": 0.05974638105491749,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.15449100985325345,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 35.51,
+      "door_norm_margin": 0.0500224670845654,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/2",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.12339631348200195,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "car",
+      "deg": 30.0,
+      "door_norm_margin": 0.06461660324029579,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.048744897410439095,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "car",
+      "deg": 22.0,
+      "door_norm_margin": 0.06612361593135514,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": false,
+      "key": "car/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.052980367872984414,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.005161935623832227,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.10213641594957296,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": 0.003070682615489506,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.10071325354157225,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 30.33,
+      "door_norm_margin": 0.01057533937899446,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.03493181890928526,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 30.0,
+      "door_norm_margin": 0.008634209123768602,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.08878090731302687,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.0353531275165254,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.17615999853177822,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.031824727372645786,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.18751421348326408,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 30.33,
+      "door_norm_margin": 0.01731821009417876,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.13011309796743437,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 35.51,
+      "door_norm_margin": 0.017978337913157345,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.010768990046435912,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cup",
+      "deg": 30.0,
+      "door_norm_margin": 0.010096401073281188,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/5",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.07927521659974207,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.012354683714836327,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.124616579258467,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.006002092844003877,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "dog/8",
+      "imp_same_class": true,
+      "key": "dog/5",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.0574513488857564,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 30.33,
+      "door_norm_margin": 0.0037798379024576254,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "cow/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.013083973711985143,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 35.51,
+      "door_norm_margin": 0.009691606865248125,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/5",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.012733446219973254,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "dog",
+      "deg": 30.0,
+      "door_norm_margin": 0.017180186770203453,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cow/10",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.014608659648226517,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.034546019223975016,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.12416027695383265,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.030430554981494898,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.06680834446235845,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 30.33,
+      "door_norm_margin": 0.0677084468561351,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/10",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.012591807609053143,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 30.0,
+      "door_norm_margin": 0.025154330553261266,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.005322343362879383,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.03439297034476398,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.1452905189760108,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": 0.0007852091768643958,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/8",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.12342027915049156,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 30.33,
+      "door_norm_margin": 0.004942030420793961,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "pear/9",
+      "imp_same_class": true,
+      "key": "pear/2",
+      "qview": "066-153",
+      "scorer_norm_margin": 0.06327633870792702,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 30.0,
+      "door_norm_margin": 0.0018326063788293772,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.05035506175236295,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.007778081330148876,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-022",
+      "scorer_norm_margin": 0.00964268219357271,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.01710435956378567,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "090-112",
+      "scorer_norm_margin": 0.052059974800591866,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 30.0,
+      "door_norm_margin": 0.024581271603856796,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "035-315",
+      "scorer_norm_margin": 0.013989865429337417,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "tomato",
+      "deg": 22.0,
+      "door_norm_margin": 0.003691976823383491,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.0024618864686709006,
+      "scorer_rank": 1
+     }
+    ]
+   },
+   "both_wrong": {
+    "n": 2,
+    "rows": [
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 30.33,
+      "door_norm_margin": -0.005569836553573711,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.11272074630744663,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 35.51,
+      "door_norm_margin": -0.009936984177751223,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "tomato/5",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.12831582001203903,
+      "scorer_rank": 4
+     }
+    ]
+   },
+   "door_right_scorer_wrong": {
+    "n": 7,
+    "rows": [
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "apple",
+      "deg": 35.51,
+      "door_norm_margin": 0.0024130495559964663,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.13488804180959468,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "apple",
+      "deg": 22.0,
+      "door_norm_margin": 0.00744473354495456,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "apple/8",
+      "imp_same_class": true,
+      "key": "apple/2",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.04203399171683047,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cup",
+      "deg": 22.0,
+      "door_norm_margin": 0.01645228739623009,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "cup/4",
+      "imp_same_class": true,
+      "key": "cup/3",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.02365745640398087,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "dog",
+      "deg": 22.0,
+      "door_norm_margin": 0.014767192533034653,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "pear/5",
+      "imp_same_class": false,
+      "key": "dog/5",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.11776208005366094,
+      "scorer_rank": 2
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "horse",
+      "deg": 35.51,
+      "door_norm_margin": 0.00029471664994342665,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "066-243",
+      "scorer_norm_margin": -0.08314464195456904,
+      "scorer_rank": 3
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "horse",
+      "deg": 22.0,
+      "door_norm_margin": 0.010641544137570257,
+      "door_rank": 1,
+      "hard": false,
+      "imp_key": "horse/5",
+      "imp_same_class": true,
+      "key": "horse/1",
+      "qview": "068-270",
+      "scorer_norm_margin": -0.077211404788857,
+      "scorer_rank": 4
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "tomato",
+      "deg": 30.33,
+      "door_norm_margin": 0.0038757080649636693,
+      "door_rank": 1,
+      "hard": true,
+      "imp_key": "tomato/9",
+      "imp_same_class": true,
+      "key": "tomato/1",
+      "qview": "066-153",
+      "scorer_norm_margin": -0.17521576646157283,
+      "scorer_rank": 4
+     }
+    ]
+   },
+   "door_wrong_scorer_right": {
+    "n": 4,
+    "rows": [
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "cow",
+      "deg": 35.51,
+      "door_norm_margin": -0.003974838023757103,
+      "door_rank": 3,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.002882953254405257,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "cow",
+      "deg": 22.0,
+      "door_norm_margin": -0.00518696355195011,
+      "door_rank": 3,
+      "hard": true,
+      "imp_key": "cow/9",
+      "imp_same_class": true,
+      "key": "cow/1",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.0062978277359815775,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "cls": "pear",
+      "deg": 35.51,
+      "door_norm_margin": -0.00032758254620105783,
+      "door_rank": 2,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "066-243",
+      "scorer_norm_margin": 0.05329895003593563,
+      "scorer_rank": 1
+     },
+     {
+      "bin": [
+       15,
+       30
+      ],
+      "cls": "pear",
+      "deg": 22.0,
+      "door_norm_margin": -0.005550097543368498,
+      "door_rank": 3,
+      "hard": true,
+      "imp_key": "apple/10",
+      "imp_same_class": false,
+      "key": "pear/2",
+      "qview": "068-270",
+      "scorer_norm_margin": 0.07288641421973024,
+      "scorer_rank": 1
+     }
+    ]
+   }
+  }
+ },
+ "b": {
+  "16": {
+   "hard": {
+    "delta_ci": [
+     -0.7,
+     0.1
+    ],
+    "delta_scorer_minus_door": -0.3125,
+    "door_norm_margin": 0.0045,
+    "door_rank_mean": 1.062,
+    "door_top1": 0.9375,
+    "n": 16,
+    "scorer_norm_margin": 0.021,
+    "scorer_rank_mean": 1.562,
+    "scorer_top1": 0.625
+   },
+   "other": {
+    "delta_ci": [
+     -0.34375,
+     -0.09375
+    ],
+    "delta_scorer_minus_door": -0.1875,
+    "door_norm_margin": 0.0262,
+    "door_rank_mean": 1.0,
+    "door_top1": 1.0,
+    "n": 32,
+    "scorer_norm_margin": 0.0837,
+    "scorer_rank_mean": 1.281,
+    "scorer_top1": 0.8125
+   }
+  },
+  "2": {
+   "hard": {
+    "delta_ci": [
+     -0.3,
+     0.5
+    ],
+    "delta_scorer_minus_door": 0.125,
+    "door_norm_margin": -0.0125,
+    "door_rank_mean": 2.25,
+    "door_top1": 0.25,
+    "n": 16,
+    "scorer_norm_margin": -0.0205,
+    "scorer_rank_mean": 2.188,
+    "scorer_top1": 0.375
+   },
+   "other": {
+    "delta_ci": [
+     -0.520833,
+     -0.041667
+    ],
+    "delta_scorer_minus_door": -0.2812,
+    "door_norm_margin": 0.02,
+    "door_rank_mean": 1.25,
+    "door_top1": 0.8125,
+    "n": 32,
+    "scorer_norm_margin": 0.0018,
+    "scorer_rank_mean": 2.094,
+    "scorer_top1": 0.5312
+   }
+  },
+  "4": {
+   "hard": {
+    "delta_ci": [
+     -0.466667,
+     0.4
+    ],
+    "delta_scorer_minus_door": 0.0,
+    "door_norm_margin": 0.0013,
+    "door_rank_mean": 1.75,
+    "door_top1": 0.625,
+    "n": 16,
+    "scorer_norm_margin": 0.0255,
+    "scorer_rank_mean": 1.375,
+    "scorer_top1": 0.625
+   },
+   "other": {
+    "delta_ci": [
+     -0.447917,
+     0.041667
+    ],
+    "delta_scorer_minus_door": -0.1875,
+    "door_norm_margin": 0.0221,
+    "door_rank_mean": 1.188,
+    "door_top1": 0.8438,
+    "n": 32,
+    "scorer_norm_margin": 0.0206,
+    "scorer_rank_mean": 1.906,
+    "scorer_top1": 0.6562
+   }
+  },
+  "8": {
+   "hard": {
+    "delta_ci": [
+     -0.333333,
+     0.466667
+    ],
+    "delta_scorer_minus_door": 0.0625,
+    "door_norm_margin": 0.0014,
+    "door_rank_mean": 1.562,
+    "door_top1": 0.625,
+    "n": 16,
+    "scorer_norm_margin": -0.0025,
+    "scorer_rank_mean": 1.625,
+    "scorer_top1": 0.6875
+   },
+   "other": {
+    "delta_ci": [
+     -0.1875,
+     -0.020833
+    ],
+    "delta_scorer_minus_door": -0.125,
+    "door_norm_margin": 0.0256,
+    "door_rank_mean": 1.0,
+    "door_top1": 1.0,
+    "n": 32,
+    "scorer_norm_margin": 0.0651,
+    "scorer_rank_mean": 1.219,
+    "scorer_top1": 0.875
+   }
+  }
+ },
+ "c1": {
+  "16": {
+   "as_score_terms": {
+    "existing_edges": {
+     "chance": 0.5,
+     "share": 0.8542,
+     "true_above_impostor": 41
+    },
+    "nodes": {
+     "chance": 0.5,
+     "share": 0.6875,
+     "true_above_impostor": 33
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "share": 0.7292,
+     "true_above_impostor": 35
+    }
+   },
+   "max_abs_rebuild_error": 1.98e-10,
+   "n": 48,
+   "pieces": {
+    "existing_edges": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 142.2399,
+     "n": 48,
+     "share": 0.7917,
+     "true_above_impostor": 38
+    },
+    "nodes": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 64.2376,
+     "n": 48,
+     "share": 0.75,
+     "true_above_impostor": 36
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 138.3953,
+     "n": 48,
+     "share": 0.7292,
+     "true_above_impostor": 35
+    }
+   }
+  },
+  "2": {
+   "as_score_terms": {
+    "existing_edges": {
+     "chance": 0.5,
+     "share": 0.5417,
+     "true_above_impostor": 26
+    },
+    "nodes": {
+     "chance": 0.5,
+     "share": 0.5,
+     "true_above_impostor": 24
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "share": 0.4792,
+     "true_above_impostor": 23
+    }
+   },
+   "max_abs_rebuild_error": 2.88e-10,
+   "n": 48,
+   "pieces": {
+    "existing_edges": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 39.7463,
+     "n": 48,
+     "share": 0.5208,
+     "true_above_impostor": 25
+    },
+    "nodes": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 12.8997,
+     "n": 48,
+     "share": 0.625,
+     "true_above_impostor": 30
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 43.6912,
+     "n": 48,
+     "share": 0.5208,
+     "true_above_impostor": 25
+    }
+   }
+  },
+  "4": {
+   "as_score_terms": {
+    "existing_edges": {
+     "chance": 0.5,
+     "share": 0.75,
+     "true_above_impostor": 36
+    },
+    "nodes": {
+     "chance": 0.5,
+     "share": 0.4167,
+     "true_above_impostor": 20
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "share": 0.6042,
+     "true_above_impostor": 29
+    }
+   },
+   "max_abs_rebuild_error": 2.88e-10,
+   "n": 48,
+   "pieces": {
+    "existing_edges": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 134.6722,
+     "n": 48,
+     "share": 0.8125,
+     "true_above_impostor": 39
+    },
+    "nodes": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 36.9685,
+     "n": 48,
+     "share": 0.6458,
+     "true_above_impostor": 31
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 123.0287,
+     "n": 48,
+     "share": 0.6458,
+     "true_above_impostor": 31
+    }
+   }
+  },
+  "8": {
+   "as_score_terms": {
+    "existing_edges": {
+     "chance": 0.5,
+     "share": 0.75,
+     "true_above_impostor": 36
+    },
+    "nodes": {
+     "chance": 0.5,
+     "share": 0.5625,
+     "true_above_impostor": 27
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "share": 0.6875,
+     "true_above_impostor": 33
+    }
+   },
+   "max_abs_rebuild_error": 2.88e-10,
+   "n": 48,
+   "pieces": {
+    "existing_edges": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 148.8618,
+     "n": 48,
+     "share": 0.7292,
+     "true_above_impostor": 35
+    },
+    "nodes": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 60.6629,
+     "n": 48,
+     "share": 0.7292,
+     "true_above_impostor": 35
+    },
+    "place_to_place": {
+     "chance": 0.5,
+     "mean_credit_true_minus_impostor": 89.5735,
+     "n": 48,
+     "share": 0.6667,
+     "true_above_impostor": 32
+    }
+   }
+  }
+ },
+ "c2": {
+  "any": {
+   "n": 12,
+   "rows": [
+    {
+     "cls": "apple",
+     "credit_diff": {
+      "existing_edges": 91.375,
+      "nodes": 44.0882,
+      "place_to_place": 210.5248
+     },
+     "deg": 29.68,
+     "denom_imp": 6314.0,
+     "denom_true": 6790.0,
+     "imp_key": "apple/8",
+     "key": "apple/2",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "other_edges",
+     "qview": "066-243",
+     "term_diff": {
+      "existing_edges": 0.010473,
+      "nodes": -0.010993,
+      "other_edges": -0.015117,
+      "place_to_place": 0.02559
+     },
+     "term_gap_total": -0.00052
+    },
+    {
+     "cls": "apple",
+     "credit_diff": {
+      "existing_edges": -115.5372,
+      "nodes": 57.5945,
+      "place_to_place": 104.7325
+     },
+     "deg": 30.0,
+     "denom_imp": 9021.0,
+     "denom_true": 9472.0,
+     "imp_key": "apple/5",
+     "key": "apple/2",
+     "largest_deficit_credit": "existing_edges",
+     "largest_deficit_term": "other_edges",
+     "qview": "035-315",
+     "term_diff": {
+      "existing_edges": -0.015661,
+      "nodes": -0.001702,
+      "other_edges": -0.023198,
+      "place_to_place": 0.007537
+     },
+     "term_gap_total": -0.017364
+    },
+    {
+     "cls": "apple",
+     "credit_diff": {
+      "existing_edges": -1.8842,
+      "nodes": -69.2517,
+      "place_to_place": 78.123
+     },
+     "deg": 22.0,
+     "denom_imp": 6975.0,
+     "denom_true": 6901.0,
+     "imp_key": "apple/8",
+     "key": "apple/2",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "nodes",
+     "qview": "068-270",
+     "term_diff": {
+      "existing_edges": 0.000419,
+      "nodes": -0.01649,
+      "other_edges": -0.011481,
+      "place_to_place": 0.0119
+     },
+     "term_gap_total": -0.016071
+    },
+    {
+     "cls": "cow",
+     "credit_diff": {
+      "existing_edges": -159.3965,
+      "nodes": -11.9128,
+      "place_to_place": 124.9611
+     },
+     "deg": 22.0,
+     "denom_imp": 8925.0,
+     "denom_true": 8427.0,
+     "imp_key": "dog/6",
+     "key": "cow/1",
+     "largest_deficit_credit": "existing_edges",
+     "largest_deficit_term": "other_edges",
+     "qview": "068-270",
+     "term_diff": {
+      "existing_edges": -0.014224,
+      "nodes": 0.013565,
+      "other_edges": -0.031282,
+      "place_to_place": 0.017057
+     },
+     "term_gap_total": -0.00066
+    },
+    {
+     "cls": "dog",
+     "credit_diff": {
+      "existing_edges": 154.0724,
+      "nodes": 92.7152,
+      "place_to_place": 3.0027
+     },
+     "deg": 22.0,
+     "denom_imp": 6151.0,
+     "denom_true": 7851.0,
+     "imp_key": "pear/5",
+     "key": "dog/5",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "068-270",
+     "term_diff": {
+      "existing_edges": 0.008686,
+      "nodes": -0.049664,
+      "other_edges": 0.017205,
+      "place_to_place": -0.008519
+     },
+     "term_gap_total": -0.040979
+    },
+    {
+     "cls": "horse",
+     "credit_diff": {
+      "existing_edges": -46.9277,
+      "nodes": 14.0245,
+      "place_to_place": -9.6045
+     },
+     "deg": 29.68,
+     "denom_imp": 9710.0,
+     "denom_true": 9740.0,
+     "imp_key": "horse/10",
+     "key": "horse/1",
+     "largest_deficit_credit": "existing_edges",
+     "largest_deficit_term": "existing_edges",
+     "qview": "066-153",
+     "term_diff": {
+      "existing_edges": -0.004989,
+      "nodes": 0.002057,
+      "other_edges": -0.003941,
+      "place_to_place": -0.001048
+     },
+     "term_gap_total": -0.002932
+    },
+    {
+     "cls": "horse",
+     "credit_diff": {
+      "existing_edges": 42.9472,
+      "nodes": -24.3915,
+      "place_to_place": -44.8246
+     },
+     "deg": 29.68,
+     "denom_imp": 7537.0,
+     "denom_true": 7548.0,
+     "imp_key": "horse/5",
+     "key": "horse/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "066-243",
+     "term_diff": {
+      "existing_edges": 0.005573,
+      "nodes": -0.006899,
+      "other_edges": 0.011566,
+      "place_to_place": -0.005994
+     },
+     "term_gap_total": -0.001327
+    },
+    {
+     "cls": "pear",
+     "credit_diff": {
+      "existing_edges": 34.7085,
+      "nodes": 9.1999,
+      "place_to_place": 297.9929
+     },
+     "deg": 22.0,
+     "denom_imp": 5928.0,
+     "denom_true": 6409.0,
+     "imp_key": "pear/9",
+     "key": "pear/2",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "other_edges",
+     "qview": "090-112",
+     "term_diff": {
+      "existing_edges": -0.000291,
+      "nodes": -0.02411,
+      "other_edges": -0.041397,
+      "place_to_place": 0.041107
+     },
+     "term_gap_total": -0.024401
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 85.9683,
+      "nodes": 59.33,
+      "place_to_place": -53.7489
+     },
+     "deg": 22.0,
+     "denom_imp": 4860.0,
+     "denom_true": 5421.0,
+     "imp_key": "tomato/9",
+     "key": "tomato/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "090-022",
+     "term_diff": {
+      "existing_edges": 0.01011,
+      "nodes": -0.021088,
+      "other_edges": 0.030719,
+      "place_to_place": -0.020609
+     },
+     "term_gap_total": -0.010978
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 134.205,
+      "nodes": 38.3192,
+      "place_to_place": -95.1402
+     },
+     "deg": 29.68,
+     "denom_imp": 5521.0,
+     "denom_true": 7155.0,
+     "imp_key": "tomato/9",
+     "key": "tomato/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "066-153",
+     "term_diff": {
+      "existing_edges": 0.008086,
+      "nodes": -0.078939,
+      "other_edges": 0.032939,
+      "place_to_place": -0.024853
+     },
+     "term_gap_total": -0.070853
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 159.7351,
+      "nodes": 54.3979,
+      "place_to_place": -21.1672
+     },
+     "deg": 29.68,
+     "denom_imp": 5512.0,
+     "denom_true": 7235.0,
+     "imp_key": "tomato/5",
+     "key": "tomato/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "066-243",
+     "term_diff": {
+      "existing_edges": 0.010953,
+      "nodes": -0.072704,
+      "other_edges": 0.021638,
+      "place_to_place": -0.010685
+     },
+     "term_gap_total": -0.061751
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 15.8982,
+      "nodes": -31.3156,
+      "place_to_place": 45.4327
+     },
+     "deg": 22.0,
+     "denom_imp": 5911.0,
+     "denom_true": 5865.0,
+     "imp_key": "tomato/5",
+     "key": "tomato/1",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "nodes",
+     "qview": "068-270",
+     "term_diff": {
+      "existing_edges": 0.003182,
+      "nodes": -0.007955,
+      "other_edges": -0.004809,
+      "place_to_place": 0.00799
+     },
+     "term_gap_total": -0.004773
+    }
+   ],
+   "tally_largest_deficit_credit": {
+    "existing_edges": 3,
+    "nodes": 4,
+    "place_to_place": 5
+   },
+   "tally_largest_deficit_term": {
+    "existing_edges": 1,
+    "nodes": 7,
+    "other_edges": 4
+   }
+  },
+  "n_losing_any": 12,
+  "n_losing_same_class": 10,
+  "n_rows_k16": 48,
+  "same_class": {
+   "n": 10,
+   "rows": [
+    {
+     "cls": "apple",
+     "credit_diff": {
+      "existing_edges": 91.375,
+      "nodes": 44.0882,
+      "place_to_place": 210.5248
+     },
+     "deg": 29.68,
+     "denom_imp": 6314.0,
+     "denom_true": 6790.0,
+     "imp_key": "apple/8",
+     "key": "apple/2",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "other_edges",
+     "qview": "066-243",
+     "term_diff": {
+      "existing_edges": 0.010473,
+      "nodes": -0.010993,
+      "other_edges": -0.015117,
+      "place_to_place": 0.02559
+     },
+     "term_gap_total": -0.00052
+    },
+    {
+     "cls": "apple",
+     "credit_diff": {
+      "existing_edges": -115.5372,
+      "nodes": 57.5945,
+      "place_to_place": 104.7325
+     },
+     "deg": 30.0,
+     "denom_imp": 9021.0,
+     "denom_true": 9472.0,
+     "imp_key": "apple/5",
+     "key": "apple/2",
+     "largest_deficit_credit": "existing_edges",
+     "largest_deficit_term": "other_edges",
+     "qview": "035-315",
+     "term_diff": {
+      "existing_edges": -0.015661,
+      "nodes": -0.001702,
+      "other_edges": -0.023198,
+      "place_to_place": 0.007537
+     },
+     "term_gap_total": -0.017364
+    },
+    {
+     "cls": "apple",
+     "credit_diff": {
+      "existing_edges": -1.8842,
+      "nodes": -69.2517,
+      "place_to_place": 78.123
+     },
+     "deg": 22.0,
+     "denom_imp": 6975.0,
+     "denom_true": 6901.0,
+     "imp_key": "apple/8",
+     "key": "apple/2",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "nodes",
+     "qview": "068-270",
+     "term_diff": {
+      "existing_edges": 0.000419,
+      "nodes": -0.01649,
+      "other_edges": -0.011481,
+      "place_to_place": 0.0119
+     },
+     "term_gap_total": -0.016071
+    },
+    {
+     "cls": "horse",
+     "credit_diff": {
+      "existing_edges": -46.9277,
+      "nodes": 14.0245,
+      "place_to_place": -9.6045
+     },
+     "deg": 29.68,
+     "denom_imp": 9710.0,
+     "denom_true": 9740.0,
+     "imp_key": "horse/10",
+     "key": "horse/1",
+     "largest_deficit_credit": "existing_edges",
+     "largest_deficit_term": "existing_edges",
+     "qview": "066-153",
+     "term_diff": {
+      "existing_edges": -0.004989,
+      "nodes": 0.002057,
+      "other_edges": -0.003941,
+      "place_to_place": -0.001048
+     },
+     "term_gap_total": -0.002932
+    },
+    {
+     "cls": "horse",
+     "credit_diff": {
+      "existing_edges": 42.9472,
+      "nodes": -24.3915,
+      "place_to_place": -44.8246
+     },
+     "deg": 29.68,
+     "denom_imp": 7537.0,
+     "denom_true": 7548.0,
+     "imp_key": "horse/5",
+     "key": "horse/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "066-243",
+     "term_diff": {
+      "existing_edges": 0.005573,
+      "nodes": -0.006899,
+      "other_edges": 0.011566,
+      "place_to_place": -0.005994
+     },
+     "term_gap_total": -0.001327
+    },
+    {
+     "cls": "pear",
+     "credit_diff": {
+      "existing_edges": 34.7085,
+      "nodes": 9.1999,
+      "place_to_place": 297.9929
+     },
+     "deg": 22.0,
+     "denom_imp": 5928.0,
+     "denom_true": 6409.0,
+     "imp_key": "pear/9",
+     "key": "pear/2",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "other_edges",
+     "qview": "090-112",
+     "term_diff": {
+      "existing_edges": -0.000291,
+      "nodes": -0.02411,
+      "other_edges": -0.041397,
+      "place_to_place": 0.041107
+     },
+     "term_gap_total": -0.024401
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 85.9683,
+      "nodes": 59.33,
+      "place_to_place": -53.7489
+     },
+     "deg": 22.0,
+     "denom_imp": 4860.0,
+     "denom_true": 5421.0,
+     "imp_key": "tomato/9",
+     "key": "tomato/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "090-022",
+     "term_diff": {
+      "existing_edges": 0.01011,
+      "nodes": -0.021088,
+      "other_edges": 0.030719,
+      "place_to_place": -0.020609
+     },
+     "term_gap_total": -0.010978
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 134.205,
+      "nodes": 38.3192,
+      "place_to_place": -95.1402
+     },
+     "deg": 29.68,
+     "denom_imp": 5521.0,
+     "denom_true": 7155.0,
+     "imp_key": "tomato/9",
+     "key": "tomato/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "066-153",
+     "term_diff": {
+      "existing_edges": 0.008086,
+      "nodes": -0.078939,
+      "other_edges": 0.032939,
+      "place_to_place": -0.024853
+     },
+     "term_gap_total": -0.070853
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 159.7351,
+      "nodes": 54.3979,
+      "place_to_place": -21.1672
+     },
+     "deg": 29.68,
+     "denom_imp": 5512.0,
+     "denom_true": 7235.0,
+     "imp_key": "tomato/5",
+     "key": "tomato/1",
+     "largest_deficit_credit": "place_to_place",
+     "largest_deficit_term": "nodes",
+     "qview": "066-243",
+     "term_diff": {
+      "existing_edges": 0.010953,
+      "nodes": -0.072704,
+      "other_edges": 0.021638,
+      "place_to_place": -0.010685
+     },
+     "term_gap_total": -0.061751
+    },
+    {
+     "cls": "tomato",
+     "credit_diff": {
+      "existing_edges": 15.8982,
+      "nodes": -31.3156,
+      "place_to_place": 45.4327
+     },
+     "deg": 22.0,
+     "denom_imp": 5911.0,
+     "denom_true": 5865.0,
+     "imp_key": "tomato/5",
+     "key": "tomato/1",
+     "largest_deficit_credit": "nodes",
+     "largest_deficit_term": "nodes",
+     "qview": "068-270",
+     "term_diff": {
+      "existing_edges": 0.003182,
+      "nodes": -0.007955,
+      "other_edges": -0.004809,
+      "place_to_place": 0.00799
+     },
+     "term_gap_total": -0.004773
+    }
+   ],
+   "tally_largest_deficit_credit": {
+    "existing_edges": 2,
+    "nodes": 4,
+    "place_to_place": 4
+   },
+   "tally_largest_deficit_term": {
+    "existing_edges": 1,
+    "nodes": 6,
+    "other_edges": 3
+   }
+  }
+ },
+ "chance_top1_of_5": 0.2,
+ "hard_rule": "the 16 of 48 rows with the smallest door margin at k=16 (true door score - best impostor door score), ties by (key, qview)",
+ "ks": [
+  2,
+  4,
+  8,
+  16
+ ],
+ "n_hard": 16,
+ "n_rows": 48,
+ "statistic": "M35 statistic (top-1 among the candidate set; the normalised margin (true - best impostor)/true) applied to this mission's population: an M35 number plus the population-identity offset"
+}
