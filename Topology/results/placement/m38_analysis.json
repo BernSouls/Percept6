@@ -1,0 +1,404 @@
+{
+ "n_rows": 64,
+ "sources": [
+  "m38_landing_shard_0.json",
+  "m38_landing_shard_1.json",
+  "m38_landing_partial_0.json",
+  "m38_landing_partial_1.json"
+ ],
+ "statistic": "top-1 landing of the true object over its best impostor; M35's statistic plus the population-identity offset",
+ "e1": {
+  "1": {
+   "places": {
+    "top1": 0.375,
+    "n": 16,
+    "margin_mean": -0.0075,
+    "ci_top1": [
+     0.125,
+     0.625
+    ],
+    "bins": [
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "n": 8,
+      "deg_mean": 66.0,
+      "top1": 0.25,
+      "margin": -0.0106
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "n": 8,
+      "deg_mean": 90.0,
+      "top1": 0.5,
+      "margin": -0.0044
+     }
+    ]
+   },
+   "wired": {
+    "top1": 0.5625,
+    "n": 16,
+    "margin_mean": 0.0005,
+    "ci_top1": [
+     0.3125,
+     0.8125
+    ],
+    "bins": [
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "n": 8,
+      "deg_mean": 66.0,
+      "top1": 0.625,
+      "margin": 0.0006
+     },
+     {
+      "bin": [
+       90,
+       181
+      ],
+      "n": 8,
+      "deg_mean": 90.0,
+      "top1": 0.5,
+      "margin": 0.0004
+     }
+    ]
+   }
+  },
+  "2": {
+   "places": {
+    "top1": 0.875,
+    "n": 16,
+    "margin_mean": 0.0358,
+    "ci_top1": [
+     0.6875,
+     1.0
+    ],
+    "bins": [
+     {
+      "bin": [
+       20,
+       30
+      ],
+      "n": 8,
+      "deg_mean": 22.0,
+      "top1": 1.0,
+      "margin": 0.0624
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "n": 8,
+      "deg_mean": 66.0,
+      "top1": 0.75,
+      "margin": 0.0091
+     }
+    ]
+   },
+   "wired": {
+    "top1": 0.8125,
+    "n": 16,
+    "margin_mean": 0.0193,
+    "ci_top1": [
+     0.625,
+     1.0
+    ],
+    "bins": [
+     {
+      "bin": [
+       20,
+       30
+      ],
+      "n": 8,
+      "deg_mean": 22.0,
+      "top1": 1.0,
+      "margin": 0.0298
+     },
+     {
+      "bin": [
+       60,
+       90
+      ],
+      "n": 8,
+      "deg_mean": 66.0,
+      "top1": 0.625,
+      "margin": 0.0088
+     }
+    ]
+   }
+  },
+  "4": {
+   "places": {
+    "top1": 0.875,
+    "n": 16,
+    "margin_mean": 0.0443,
+    "ci_top1": [
+     0.6875,
+     1.0
+    ],
+    "bins": [
+     {
+      "bin": [
+       20,
+       30
+      ],
+      "n": 8,
+      "deg_mean": 22.0,
+      "top1": 1.0,
+      "margin": 0.0669
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 8,
+      "deg_mean": 35.5,
+      "top1": 0.75,
+      "margin": 0.0217
+     }
+    ]
+   },
+   "wired": {
+    "top1": 0.8125,
+    "n": 16,
+    "margin_mean": 0.0211,
+    "ci_top1": [
+     0.625,
+     1.0
+    ],
+    "bins": [
+     {
+      "bin": [
+       20,
+       30
+      ],
+      "n": 8,
+      "deg_mean": 22.0,
+      "top1": 1.0,
+      "margin": 0.0322
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 8,
+      "deg_mean": 35.5,
+      "top1": 0.625,
+      "margin": 0.01
+     }
+    ]
+   }
+  },
+  "8": {
+   "places": {
+    "top1": 1.0,
+    "n": 16,
+    "margin_mean": 0.0457,
+    "ci_top1": [
+     1.0,
+     1.0
+    ],
+    "bins": [
+     {
+      "bin": [
+       20,
+       30
+      ],
+      "n": 8,
+      "deg_mean": 22.0,
+      "top1": 1.0,
+      "margin": 0.0595
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 8,
+      "deg_mean": 30.3,
+      "top1": 1.0,
+      "margin": 0.0319
+     }
+    ]
+   },
+   "wired": {
+    "top1": 0.9375,
+    "n": 16,
+    "margin_mean": 0.022,
+    "ci_top1": [
+     0.8125,
+     1.0
+    ],
+    "bins": [
+     {
+      "bin": [
+       20,
+       30
+      ],
+      "n": 8,
+      "deg_mean": 22.0,
+      "top1": 1.0,
+      "margin": 0.0298
+     },
+     {
+      "bin": [
+       30,
+       45
+      ],
+      "n": 8,
+      "deg_mean": 30.3,
+      "top1": 0.875,
+      "margin": 0.0141
+     }
+    ]
+   }
+  }
+ },
+ "e2": {
+  "1": {
+   "places": {
+    "deg_where_top1_below_0.5": 66.0,
+    "note": "the largest angle at which the cumulative top-1 rate is still >= 0.5"
+   },
+   "wired": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   }
+  },
+  "2": {
+   "places": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   },
+   "wired": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   }
+  },
+  "4": {
+   "places": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   },
+   "wired": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   }
+  },
+  "8": {
+   "places": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   },
+   "wired": {
+    "deg_where_top1_below_0.5": null,
+    "note": "top-1 never falls below 0.5 up to this k's largest distance"
+   }
+  }
+ },
+ "e3": {
+  "1": {
+   "n_rows": 16,
+   "n_objects": 8,
+   "top1_diff": 0.1875,
+   "top1_diff_ci": [
+    -0.125,
+    0.4375
+   ],
+   "margin_diff": 0.008,
+   "margin_diff_ci": [
+    -0.0010080462765624998,
+    0.018018493707812472
+   ]
+  },
+  "2": {
+   "n_rows": 16,
+   "n_objects": 8,
+   "top1_diff": -0.0625,
+   "top1_diff_ci": [
+    -0.25,
+    0.125
+   ],
+   "margin_diff": -0.0165,
+   "margin_diff_ci": [
+    -0.0314168054375,
+    0.00248004685937499
+   ]
+  },
+  "4": {
+   "n_rows": 16,
+   "n_objects": 8,
+   "top1_diff": -0.0625,
+   "top1_diff_ci": [
+    -0.25,
+    0.125
+   ],
+   "margin_diff": -0.0232,
+   "margin_diff_ci": [
+    -0.0322328550171875,
+    -0.014039814718750003
+   ]
+  },
+  "8": {
+   "n_rows": 16,
+   "n_objects": 8,
+   "top1_diff": -0.0625,
+   "top1_diff_ci": [
+    -0.1875,
+    0.0
+   ],
+   "margin_diff": -0.0237,
+   "margin_diff_ci": [
+    -0.0308102080765625,
+    -0.017184206896875
+   ]
+  }
+ },
+ "e4": {
+  "1": {
+   "n": 16,
+   "top1_share": 0.375,
+   "top8_share": 0.875,
+   "median_rank": 1.5,
+   "max_rank": 18
+  },
+  "2": {
+   "n": 16,
+   "top1_share": 0.8125,
+   "top8_share": 1.0,
+   "median_rank": 0.0,
+   "max_rank": 5
+  },
+  "4": {
+   "n": 16,
+   "top1_share": 0.875,
+   "top8_share": 1.0,
+   "median_rank": 0.0,
+   "max_rank": 4
+  },
+  "8": {
+   "n": 16,
+   "top1_share": 0.9375,
+   "top8_share": 1.0,
+   "median_rank": 0.0,
+   "max_rank": 4
+  }
+ },
+ "cross": {
+  "1": null,
+  "2": null,
+  "4": null,
+  "8": null
+ }
+}

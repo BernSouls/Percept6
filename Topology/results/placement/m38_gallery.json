@@ -1,0 +1,20 @@
+{
+ "cells": 320,
+ "objects": 40,
+ "views": [
+  "000-000",
+  "090-000",
+  "090-090",
+  "090-180",
+  "090-270",
+  "045-000",
+  "045-090",
+  "045-180"
+ ],
+ "file": "/home/user/Percept6/data/placement_records_m38.npz",
+ "bytes": 38956282,
+ "seconds": 11.1,
+ "n_dense_total": 0,
+ "cells_with_dense": 0,
+ "places_total": 161009
+}

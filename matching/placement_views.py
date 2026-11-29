@@ -163,3 +163,88 @@ def distances_to_nearest(refs: Sequence[str], views: Optional[Iterable[str]] = N
         r = min(refs, key=lambda x: (_d(v, x), x))
         out[v] = {"nearest": r, "deg": round(_d(v, r), 2)}
     return out
+
+
+# =====================================================================================
+# [MISSION 38] THE k = 1, 2, 4, 8 LADDER, AND THE QUERY SET -- both written before any
+# score was taken, and both score-free: they read the view labels and nothing else.
+# =====================================================================================
+
+#: [M38 / 1b] THE QUERY VIEWS.  Five views, identical for every object, reserved before the
+#: storage ladder was computed so that a query can never also be a stored view at any k.  The
+#: rule: one view between each pair of the ring's coarse azimuth samples -- the equator ring
+#: at azimuths 022, 112, 202, 292 (the ring's 22.5 deg sub-sampling, offset from the stored
+#: candidates at 000/090/180/270) -- plus one view off the ring at polar 066, azimuth 153, so
+#: the query set is not one-dimensional.  What this buys is an ANGLE LADDER at k = 1: the
+#: five queries sit 90, 90, 90, 90 and 66 degrees from ``000-000``, and each added stored view
+#: shortens the distance to its own query, so the evaluation has points all along the axis the
+#: mission asks about instead of a single far regime.
+QUERY_VIEWS: Tuple[str, ...] = ("090-022", "090-112", "090-202", "090-292", "066-153")
+
+
+def ladder(k: int) -> List[str]:
+    """[M38 / 1b] The stored views for ``k`` -- farthest-point sampling on the view grid.
+
+    THE RULE (written before any number): the first stored view is pinned at ``000-000`` (so
+    k = 1 is the single-view gallery every earlier mission used, and the ladder is nested:
+    ``ladder(1) < ladder(2) < ladder(4) < ladder(8)``).  Each further view is the grid view that
+    MAXIMISES the minimum great-circle angle to the views already stored -- i.e. the view
+    farthest from everything stored so far, which is "evenly spaced in view angle" made
+    deterministic.  Ties are broken by the lexicographically smallest label, so the ladder is a
+    function of the grid alone.  It uses no image, no record, no score and no correspondence.
+
+    Why farthest-point rather than the exhaustive covering radius of `reference_views`: the
+    covering radius maximises the WORST view on the whole grid, which spends the extra views on
+    the dense polar cap; the mission's question is how far a *query* can sit from what is
+    stored, and farthest-point spends them on the empty parts of the sphere, which is where a
+    query lands.  Both rules are score-free; this one is the one the mission names.
+
+    The ladder, computed once here and asserted by the tests:
+        k = 1  ['000-000']
+        k = 2  + '090-000'
+        k = 4  + '090-090', '090-180'
+        k = 8  + '090-270', '045-000', '045-090', '045-180'
+    """
+    k = int(k)
+    if k < 1:
+        raise ValueError("k must be >= 1")
+    if k > 8:
+        raise ValueError("the ladder is defined for k <= 8 (a 41-view grid has 8 sensibly "
+                         "spaced stored views); got %d" % k)
+    chosen: List[str] = [BASE_VIEW]
+    while len(chosen) < k:
+        best: Optional[Tuple[float, str]] = None
+        for v in GRID:
+            if v in chosen:
+                continue
+            d = min(_d(v, c) for c in chosen)
+            cand = (d, v)
+            if best is None or (cand[0] > best[0] + 1e-12
+                                or (abs(cand[0] - best[0]) <= 1e-12 and v < best[1])):
+                best = cand
+        if best is None:                      # pragma: no cover
+            break
+        chosen.append(best[1])
+    return list(chosen)
+
+
+def ladder_table(ks: Sequence[int] = (1, 2, 4, 8)) -> Dict[int, Dict[str, Any]]:
+    """The ladder with its own radii, so the rule's consequence is a number before the read."""
+    out: Dict[int, Dict[str, Any]] = {}
+    for k in ks:
+        refs = ladder(k)
+        dd = distances_to_nearest(refs)
+        grid = sorted(v["deg"] for v in dd.values())
+        out[int(k)] = {
+            "views": refs,
+            "radius_grid": float(max(grid)),
+            "median_grid": float(grid[len(grid) // 2]),
+            "radius_queries": float(max(min(_d(q, r) for r in refs) for q in QUERY_VIEWS)),
+            "query_deg": {q: round(min(_d(q, r) for r in refs), 2) for q in QUERY_VIEWS},
+        }
+    return out
+
+
+def angle_to_nearest(view: str, refs: Sequence[str]) -> float:
+    """[M38 / 1c] The great-circle angle from ``view`` to the nearest stored view, in degrees."""
+    return float(min(_d(view, r) for r in refs))

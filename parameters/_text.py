@@ -4311,6 +4311,17 @@ PLACEMENT_M15_PLACES: bool = os.environ.get("PLACEMENT_M15_PLACES", "0") != "0"
 #: default: the turn total is what every shipped number was measured with.
 BOUNDARY_COMPLEXITY_PARTICIPATION: bool = False
 
+#: [M38 / 1a] THE DOOR READS THE DENSE WIRING.  Off by default: every shipped pair score is
+#: measured with the places-only view, and with this off `pair_score` is byte-for-byte the
+#: number it was.  On, the door keeps its alignment on the places (unchanged kernel, unchanged
+#: formula), extends the correspondence to the dense population through the places that own it,
+#: and credits every dense relation (DENSE_IN_PLACE, DENSE_PROXIMITY) and every place->place
+#: relation (SOURCE_FRAME_PLACEMENT) ONCE through the same typed edge credit the graph already
+#: uses -- the registered EDGE_DENSE_PLACEMENT class, compared in the source node's own frame.
+#: No new weight is introduced: the credited relations enter the numerator and the denominator
+#: the door already balances, so the formula is the shipped one over a larger set of relations.
+PLACEMENT_DOOR_DENSE_WIRING: bool = False
+
 PLACEMENT_M15_PLACE_LENSES: Tuple[str, ...] = ("Blob", "BoundaryArc", "CornerPoint")
 #: [M15 / item 4] THE TRUTH RULE.  A true pair counts only when both nodes are
 #: place lenses of the SAME lens within tolerance (across-ridge only for ridge

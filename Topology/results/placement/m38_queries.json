@@ -1,0 +1,17 @@
+{
+ "cells": 40,
+ "objects": 8,
+ "views": [
+  "090-022",
+  "090-112",
+  "090-202",
+  "090-292",
+  "066-153"
+ ],
+ "file": "/home/user/Percept6/data/placement_records_m38q.npz",
+ "bytes": 4676948,
+ "seconds": 594.5,
+ "n_dense_total": 0,
+ "cells_with_dense": 0,
+ "places_total": 19085
+}

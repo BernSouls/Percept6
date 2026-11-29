@@ -588,3 +588,144 @@ def dense_rows(field_: Any, subgraph: Any = None,
             row["content"] = [float(v) for v in colour[i][:6]]
         out.append(row)
     return out
+
+
+# =====================================================================================
+# [M38 / 1a] THE DENSE WIRING, AS CREDIT THE DOOR CAN READ
+# =====================================================================================
+#: The relation types the wiring consists of: the two the layer mints, plus the place->place
+#: relations the join copies out of the matcher's payload.
+DENSE_RELATION_TYPES: Tuple[str, ...] = ("DENSE_IN_PLACE", "DENSE_PROXIMITY",
+                                        "SOURCE_FRAME_PLACEMENT")
+
+
+def dense_relations(subgraph: Any) -> List[Tuple[int, int, Any]]:
+    """Every wiring relation of one graph, sorted, as ``(x, y, type)``."""
+    out = []
+    for x, y, et in subgraph.edges:
+        if str(getattr(et, "name", et)) in DENSE_RELATION_TYPES:
+            out.append((int(x), int(y), et))
+    out.sort(key=lambda e: (getattr(e[2], "value", 0), e[0], e[1]))
+    return out
+
+
+def _owners(subgraph: Any) -> Dict[int, int]:
+    """dense node -> the place that owns it (its DENSE_IN_PLACE partner)."""
+    out: Dict[int, int] = {}
+    for x, y, et in subgraph.edges:
+        if str(getattr(et, "name", "")) != "DENSE_IN_PLACE":
+            continue
+        a, b = int(x), int(y)
+        d, p = (b, a) if b >= int(DENSE_ID_BASE) else (a, b)
+        out.setdefault(d, p)
+    return out
+
+
+def _slot_gap(va: Any, vb: Any) -> float:
+    """Distance between two source-frame vectors in the registered slot space."""
+    if va is None or vb is None:
+        return 0.0
+    db = float(va.direction) - float(vb.direction)
+    db = abs((db + math.pi / 2.0) % math.pi - math.pi / 2.0)      # axial: period pi
+    return db + abs(float(va.distance) - float(vb.distance)) \
+        + abs(float(va.log_scale) - float(vb.log_scale))
+
+
+def extend_to_dense(mapping: Dict[int, int], a: Any, b: Any) -> Dict[int, int]:
+    """[1a] The place correspondence, carried to the dense population.
+
+    A dense node is carried by one place (`DENSE_IN_PLACE`).  Its image is the dense node of
+    the image place that sits at the same place in the SOURCE'S OWN FRAME -- the registered
+    EDGE_DENSE_PLACEMENT slots (bearing about the place's own axis, distance in source-scale
+    units, log2 scale ratio).  That is the same comparison the kernel makes, so the extension
+    chooses a correspondence with the quantity the credit is then computed from; it introduces
+    no parameter.  A dense node whose place is unmapped, or whose image place carries no dense
+    nodes, gets no image and its relations earn nothing (they are still charged in the mass).
+    """
+    own_a, own_b = _owners(a), _owners(b)
+    if not own_a or not own_b:
+        return {}
+    by_place_b: Dict[int, List[int]] = {}
+    for d, p in own_b.items():
+        by_place_b.setdefault(p, []).append(d)
+    vec_a = getattr(a, "dense_vectors", {}) or {}
+    vec_b = getattr(b, "dense_vectors", {}) or {}
+    out: Dict[int, int] = {}
+    for d, p in own_a.items():
+        p2 = mapping.get(p)
+        if p2 is None:
+            continue
+        cands = by_place_b.get(int(p2))
+        if not cands:
+            continue
+        va = vec_a.get((p, d))
+        best = None
+        for d2 in cands:
+            gap = _slot_gap(va, vec_b.get((int(p2), d2)))
+            key = (gap, d2)
+            if best is None or key < best:
+                best = key
+        out[int(d)] = int(best[1])
+    return out
+
+
+def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
+                        edge_sim: Optional[Any] = None) -> Tuple[List[float], Dict[str, Any]]:
+    """[1a] One credit per wiring relation that the correspondence preserves.
+
+    Every relation is compared ONCE: the A-side relation list is de-duplicated by
+    ``(x, y, type)`` before the loop, and the B side is indexed the same way, so a relation
+    that is present in both the graph and the payload cannot be credited twice.  The credit is
+    the tree's own typed edge similarity (`joint_mcs.edge_pair_credit`, i.e. `EdgeParams.
+    similarity` on the registered class), and the parameters are the ones the join stored --
+    the target's bearing in the SOURCE node's own frame, its distance and its scale ratio.
+    """
+    if edge_sim is None:
+        # THE TREE'S OWN KERNEL, ON THE GRAPHS THAT CARRY THE PARAMETERS.  The door aligns the
+        # places-only view, which has no parameters for the wiring relations (the join added
+        # them), so the credit is taken from the JOINED graphs handed in here: same
+        # `edge_pair_credit`, same registered class, same source-frame slots.
+        from matching.joint_mcs import edge_pair_credit as _epc
+
+        def edge_sim(x, y, u, v, et):                       # noqa: F811 - the kernel, bound here
+            return _epc(a, b, x, y, u, v, et)
+    ra, rb = dense_relations(a), dense_relations(b)
+    stats: Dict[str, Any] = {"n_rel_a": len(ra), "n_rel_b": len(rb), "n_credited": 0,
+                             "n_unmapped": 0, "n_absent": 0, "credit": 0.0}
+    if not ra or not rb:
+        return [], stats
+    ext = extend_to_dense(mapping, a, b)
+    if not ext:
+        return [], stats
+    index_b = set()
+    for x, y, et in rb:
+        index_b.add((int(x), int(y), et))
+        index_b.add((int(y), int(x), et))
+    credits: List[float] = []
+    seen = set()
+    for x, y, et in ra:
+        key = (x, y, getattr(et, "value", et))
+        if key in seen:                                   # never twice
+            continue
+        seen.add(key)
+        u = mapping.get(x) if int(x) < int(DENSE_ID_BASE) else ext.get(x)
+        v = mapping.get(y) if int(y) < int(DENSE_ID_BASE) else ext.get(y)
+        if u is None or v is None:
+            stats["n_unmapped"] += 1
+            continue
+        if (int(u), int(v), et) not in index_b:
+            stats["n_absent"] += 1
+            continue
+        if edge_sim is None:
+            continue
+        try:
+            val = edge_sim(x, y, int(u), int(v), et)
+        except Exception:                                 # pragma: no cover
+            val = None
+        if val is None:
+            stats["n_absent"] += 1
+            continue
+        credits.append(float(val))
+        stats["n_credited"] += 1
+        stats["credit"] = float(stats["credit"]) + float(val)
+    return credits, stats

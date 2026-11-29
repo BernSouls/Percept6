@@ -1,0 +1,918 @@
+{
+ "unit": "degrees, great circle on the view grid",
+ "convention": "name = <polar>-<azimuth> in degrees; 000-000 is the pole view",
+ "k": {
+  "1": {
+   "views": [
+    "000-000"
+   ],
+   "queries": {
+    "apple/2|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "apple/2|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "apple/2|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "apple/2|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "apple/2|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "car/2|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "car/2|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "car/2|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "car/2|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "car/2|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "cow/1|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cow/1|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cow/1|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cow/1|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cow/1|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "cup/3|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cup/3|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cup/3|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cup/3|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cup/3|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "dog/5|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "dog/5|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "dog/5|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "dog/5|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "dog/5|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "horse/1|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "horse/1|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "horse/1|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "horse/1|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "horse/1|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "pear/2|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "pear/2|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "pear/2|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "pear/2|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "pear/2|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "tomato/1|090-022": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "tomato/1|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "tomato/1|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "tomato/1|090-292": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "tomato/1|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    }
+   }
+  },
+  "2": {
+   "views": [
+    "000-000",
+    "090-000"
+   ],
+   "queries": {
+    "apple/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "apple/2|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "apple/2|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "apple/2|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "car/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "car/2|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "car/2|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "car/2|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "cow/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cow/1|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cow/1|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "cow/1|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "cup/3|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cup/3|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "cup/3|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "cup/3|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "dog/5|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "dog/5|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "dog/5|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "dog/5|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "horse/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "horse/1|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "horse/1|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "horse/1|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "pear/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "pear/2|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "pear/2|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "pear/2|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    },
+    "tomato/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-112": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "tomato/1|090-202": {
+     "deg_own": 90.0,
+     "deg_other_min": 90.0,
+     "deg_other_median": 90.0
+    },
+    "tomato/1|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "tomato/1|066-153": {
+     "deg_own": 66.0,
+     "deg_other_min": 66.0,
+     "deg_other_median": 66.0
+    }
+   }
+  },
+  "4": {
+   "views": [
+    "000-000",
+    "090-000",
+    "090-090",
+    "090-180"
+   ],
+   "queries": {
+    "apple/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "apple/2|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "car/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "car/2|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "cow/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "cow/1|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "cup/3|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "cup/3|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "dog/5|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "dog/5|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "horse/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "horse/1|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "pear/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "pear/2|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    },
+    "tomato/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-292": {
+     "deg_own": 68.0,
+     "deg_other_min": 68.0,
+     "deg_other_median": 68.0
+    },
+    "tomato/1|066-153": {
+     "deg_own": 35.51,
+     "deg_other_min": 35.51,
+     "deg_other_median": 35.51
+    }
+   }
+  },
+  "8": {
+   "views": [
+    "000-000",
+    "090-000",
+    "090-090",
+    "090-180",
+    "090-270",
+    "045-000",
+    "045-090",
+    "045-180"
+   ],
+   "queries": {
+    "apple/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "apple/2|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "car/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "car/2|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "cow/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cow/1|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "cup/3|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "cup/3|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "dog/5|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "dog/5|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "horse/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "horse/1|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "pear/2|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "pear/2|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    },
+    "tomato/1|090-022": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-112": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-202": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|090-292": {
+     "deg_own": 22.0,
+     "deg_other_min": 22.0,
+     "deg_other_median": 22.0
+    },
+    "tomato/1|066-153": {
+     "deg_own": 30.33,
+     "deg_other_min": 30.33,
+     "deg_other_median": 30.33
+    }
+   }
+  }
+ },
+ "ladder": {
+  "1": {
+   "views": [
+    "000-000"
+   ],
+   "radius_grid": 90.0,
+   "median_grid": 66.0,
+   "radius_queries": 90.0,
+   "query_deg": {
+    "090-022": 90.0,
+    "090-112": 90.0,
+    "090-202": 90.0,
+    "090-292": 90.0,
+    "066-153": 66.0
+   }
+  },
+  "2": {
+   "views": [
+    "000-000",
+    "090-000"
+   ],
+   "radius_grid": 90.0,
+   "median_grid": 45.0,
+   "radius_queries": 90.0,
+   "query_deg": {
+    "090-022": 22.0,
+    "090-112": 90.0,
+    "090-202": 90.0,
+    "090-292": 68.0,
+    "066-153": 66.0
+   }
+  },
+  "4": {
+   "views": [
+    "000-000",
+    "090-000",
+    "090-090",
+    "090-180"
+   ],
+   "radius_grid": 90.0,
+   "median_grid": 35.0,
+   "radius_queries": 68.0,
+   "query_deg": {
+    "090-022": 22.0,
+    "090-112": 22.0,
+    "090-202": 22.0,
+    "090-292": 68.0,
+    "066-153": 35.51
+   }
+  },
+  "8": {
+   "views": [
+    "000-000",
+    "090-000",
+    "090-090",
+    "090-180",
+    "090-270",
+    "045-000",
+    "045-090",
+    "045-180"
+   ],
+   "radius_grid": 45.0,
+   "median_grid": 22.0,
+   "radius_queries": 30.325212460496935,
+   "query_deg": {
+    "090-022": 22.0,
+    "090-112": 22.0,
+    "090-202": 22.0,
+    "090-292": 22.0,
+    "066-153": 30.33
+   }
+  }
+ }
+}

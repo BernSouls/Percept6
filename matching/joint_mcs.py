@@ -184,6 +184,11 @@ class JointMCS:
     #: flag is on.  The three diagnostics are exposed so a read can say how much of
     #: the score was placement and how many pairs it could actually judge.
     score_shipped: float = 0.0
+    #: [M38 / 1a] the same formula with the dense wiring's relations charged and credited.
+    #: Measured whenever the caller hands the joined graphs over; RETURNED as
+    #: `score_shipped` only when `PLACEMENT_DOOR_DENSE_WIRING` is on.  With the layer off it
+    #: equals `score_shipped` exactly.
+    score_wired: float = 0.0
     placement_evidence: float = 0.0
     placement_judged: int = 0
     placement_share_judged: float = 0.0
@@ -204,7 +209,7 @@ def _as_image_graph(subgraph: Any, sigs: Any) -> Any:
 
 
 def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
-                           address_k=None, placement_images=None):
+                           address_k=None, placement_images=None, dense_wiring=None):
     """Two graphs in; no labels, training sets, filtering or learned masses.
 
     Each matched node contributes its signature similarity; each preserved
@@ -469,6 +474,26 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     nodes=math.fsum(node_sim(u,v) * (
         isolated_w if (deg_a.get(u, 0) == 0 or deg_b.get(v, 0) == 0) else 1.0
     ) for u,v in sorted(al.mapping.items()))
+    # [M38 / 1a] THE DENSE WIRING.  The door aligned the PLACES; the layer's relations were
+    # never read by anything that scores.  With the flag on, the correspondence is carried to
+    # the dense population through the places that own it and every wiring relation that the
+    # correspondence preserves is credited here, ONCE, by the same typed edge credit the graph
+    # already uses.  Nothing else changes: the credited relations simply join `credits`, and
+    # their count joins the edge mass below, so the score is the shipped formula over a
+    # larger set of relations.  Flag off: this block does not run and the number is bit-identical.
+    dense_stats = {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "n_unmapped": 0,
+                   "n_absent": 0, "credit": 0.0}
+    wiring_credit = 0.0
+    wiring_mass = 0.0
+    if dense_wiring is not None:
+        from matching import placement_join as _PJ
+        _fa, _fb = dense_wiring
+        if _fa is not None and _fb is not None:
+            # the kernel is bound inside, on the JOINED graphs: the places-only view this
+            # alignment ran on carries no parameters for the wiring relations.
+            _dc, dense_stats = _PJ.dense_wiring_credit(_fa, _fb, dict(al.mapping))
+            wiring_credit = math.fsum(_dc)
+            wiring_mass = float(int(dense_stats["n_rel_a"]) + int(dense_stats["n_rel_b"]))
     edge_credit=math.fsum(credits)
     rev={v:k for k,v in al.mapping.items()}
     # [TUNE / DENOMINATOR] the checkable masses and the image-side credit.
@@ -553,7 +578,18 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             # weight.
             score=2.0*((1.0-w)*node_term+w*edge_term)
         else:
-            score=2.0*(nodes+w*edge_credit)/denom if denom else 0.0
+            # [M38 / 1a] THE WIRING, IN THE DOOR'S OWN FORMULA.  The wiring relations are
+            # charged exactly like the graph's own edges -- both sides' relations in the
+            # denominator, the preserved ones in the numerator -- with the SAME declared
+            # weight.  No new parameter enters: `score_wired` is the shipped expression over
+            # the enlarged relation set.  With the flag off it is measured but not returned.
+            if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)) and wiring_mass:
+                score=2.0*(nodes+w*(edge_credit+wiring_credit))/(denom+wiring_mass) \
+                    if (denom+wiring_mass) else 0.0
+            else:
+                score=2.0*(nodes+w*edge_credit)/denom if denom else 0.0
+        score_wired=(2.0*(nodes+w*(edge_credit+wiring_credit))/(denom+wiring_mass)
+                     if (wiring_mass and (denom+wiring_mass)) else float(score))
         edge_credit_total=edge_credit
         edge_mass=float(edge_denom)
         denom=node_denom+edge_mass
@@ -598,6 +634,8 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         # measured with the weight they declare.
         w=float(P.MATCH_EDGE_WEIGHT)
         score=2.0*(nodes+w*edge_credit_total)/denom if denom else 0.0
+        score_wired=(2.0*(nodes+w*(edge_credit_total+wiring_credit))/(denom+wiring_mass)
+                     if (wiring_mass and (denom+wiring_mass)) else float(score))
     # [MISSION 11 / step 1] THE PAIR SCORE ITSELF.  Placement has so far only
     # moved the MAPPING; the number a retrieval arm ranks by is this one, and it
     # knows nothing about the evidence that produced the correspondence.  With
@@ -635,10 +673,11 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 raise RuntimeError(
                     "PLACEMENT_SCORE_EVIDENCE needs placement_images for both "
                     "sides; got none (strict mode)")
-    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(ev),int(judged),float(share))
+    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(ev),int(judged),float(share))
 
 
-def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None, placement_images=None):
+def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
+              placement_images=None, dense_wiring=None):
     """Symmetric score: retain the better of both directional heuristic solves.
 
     This does not certify optimality. Reversing graph arguments considers the
@@ -649,10 +688,11 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None, 
     structure beside the graph).  They seed the alignment only.
     """
     forward = _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a, addrs_b,
-                                     address_k, placement_images)
+                                     address_k, placement_images, dense_wiring)
     reverse = _directional_joint_mcs(
         b, a, sigs_b, sigs_a, addrs_b, addrs_a, address_k,
-        (placement_images[1], placement_images[0]) if placement_images else None)
+        (placement_images[1], placement_images[0]) if placement_images else None,
+        (dense_wiring[1], dense_wiring[0]) if dense_wiring else None)
     if forward.score >= reverse.score:
         # symmetric budget reporting: the other direction's exhaustion is
         # still information about this pair.
@@ -665,6 +705,6 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None, 
                     forward.budget_exhausted or reverse.budget_exhausted,
                     reverse.presence_only_credit, reverse.node_credit,
                     reverse.edge_credit, reverse.node_term, reverse.edge_term,
-                    reverse.denominator, reverse.score_shipped,
+                    reverse.denominator, reverse.score_shipped, reverse.score_wired,
                     reverse.placement_evidence, reverse.placement_judged,
                     reverse.placement_share_judged)

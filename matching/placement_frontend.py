@@ -270,8 +270,21 @@ def pair_score(qpath: str, rpath: str, weight: Optional[float] = None) -> float:
         # -0.19 of score.  `places_only` is a no-op when the layer is off, so the shipped
         # number is the number it was.
         from matching import placement_join as _PJ
+        # [M38 / 1a] THE DOOR CAN READ THE WIRING.  Off (the default) it reads the places-only
+        # view and this call is the call it always was.  On, the SAME alignment runs -- the
+        # mapping is still built over places, the kernel and the formula are untouched -- and
+        # the joined graphs are handed over as well, so `joint_mcs` can carry the
+        # correspondence to the dense population and credit each wiring relation once.
+        # Nothing is scored twice: the places-only view is what aligns, the joined graph is
+        # only where the relations are read.
+        wiring = None
+        if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)):
+            qj = getattr(_PJ.places_only(q.subgraph), "pre_join", None) or q.subgraph
+            rj = getattr(_PJ.places_only(r.subgraph), "pre_join", None) or r.subgraph
+            if _PJ.dense_relations(qj) and _PJ.dense_relations(rj):
+                wiring = (qj, rj)
         c = joint_mcs(_PJ.places_only(q.subgraph), _PJ.places_only(r.subgraph),
-                      q.sigs, r.sigs, placement_images=(q_img, r_img))
+                      q.sigs, r.sigs, placement_images=(q_img, r_img), dense_wiring=wiring)
         return float(c.score_shipped)
     finally:
         for k, v in old.items():
