@@ -265,13 +265,18 @@ def test_1c_nothing_shipped_imports_the_harness():
     import re
     pat = re.compile(r"^\s*(?:from|import)\s+Topology\b", re.MULTILINE)
     bad = []
-    for root in ("matching", "core", "perception", "lenses"):
+    skip = {"Topology", "tests", "scripts", "diagnostics", "work", "archive", "data",
+            "__pycache__", ".git", ".cache", ".venv"}
+    roots = [d for d in sorted(os.listdir("."))
+             if os.path.isdir(d) and d not in skip and not d.startswith(".")]
+    for root in roots:
         for dirpath, _d, files in os.walk(root):
             if "__pycache__" in dirpath:
                 continue
             for f in files:
                 if f.endswith(".py"):
                     p = os.path.join(dirpath, f)
-                    if pat.search(open(p, errors="ignore").read()):
+                    txt = open(p, errors="ignore").read()
+                    if pat.search(txt) or re.search(r"""import_module\(\s*['"]Topology""", txt):
                         bad.append(p)
     assert not bad, bad

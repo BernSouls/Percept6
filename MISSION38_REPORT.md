@@ -119,7 +119,7 @@ column): 4,373 places with 2+ nodes, 22,651 nodes in them, **14,492 redundant = 
 `045-180` 0.78321 | 0.79123, **+0.00802**, [−0.00107, +0.01669] ⇒ **no view's interval excludes
 0**.
 
-**A3 anchor gate** — status in Part 2.
+**A3 anchor gate** — run and clean: **640 cells, 0 diffs, digest `94107835a6558887`** (Part 2).
 
 ---
 
@@ -143,14 +143,22 @@ themselves, which are not imported by any shipped module).
 **The flag-off door is unchanged** — `test_1a_flag_off_pair_scores_are_the_shipped_numbers`
 reproduces the three stored M35 pair scores bit for bit, and the full suite is **322 passed,
 6 skipped, 4 subtests passed** (379.7 s). One earlier full-suite run in this mission reported 23
-failures in `test_m34_door.py` / `test_m35_bag.py`; that run was taken **while a test had left
-`PLACEMENT_DENSE_FIELD/JOIN` set in the same interpreter** and the very next run on the same
-tree passed everything. The two runs differ only in that state, so the failures are test-order
-state, not the tree — and the passing run is the one quoted.
+failures in `test_m34_door.py` / `test_m35_bag.py`; every one of them is `PlacementBundle.load()`
+**refusing**, because that run was taken after the M38 code landed but before
+`matching/placement_bundle.json` was refrozen — the guard working as designed, not a behaviour
+change. The bundle now carries the M38 `code_digest` (`6cd108b6…`, was `881a7132…`) and the suite
+is green on the same tree.
 
-**A3 anchor gate** (`Topology/m34_anchors.py --check`, 640 cells) — launched in the background;
-its result is recorded at the end of this section when it lands (it rebuilds 320 cells cold,
-≈ 17 s each).
+**A3 anchor gate** (`Topology/m34_anchors.py --check`, 640 cells = 320 cells × 2 groupings):
+
+```
+{"cells": 640, "diffs": 0, "digest": "94107835a6558887"}
+```
+
+**640 cells, 0 diffs**, and the digest is the same string M34 and M35 recorded
+(`94107835a6558887`) — the anchors the door reads are still the anchors the front end produces,
+on this tree, after the M38 flag additions. The run rebuilt the cells cold (≈ 17 s each,
+~ 80 min); it was the long pole of the audit and it is the gate M36 left queued.
 
 ---
 
@@ -170,6 +178,13 @@ scored** (each pair ≈ 40 s under two shards; the landing run is
 
 *F: top-1 landing is M35's statistic (a same-vs-different comparison) applied to the view-graph
 population, plus the population-identity offset — not a new matcher.*
+
+**Compliance with the mission's constraints:** no weight was added or swept, no bin edge was
+moved (`EDGE_DENSE_PLACEMENT` and the committed bin edges are the ones M36 shipped), the flag is
+off by default, and the evaluation ran once. The two rows the shard did not reach (`tomato/1` at
+`066-153`, k=4 and k=8) were completed by resuming the same shard against its own progress file;
+no row was scored a second time under different settings and nothing was re-tuned after a number
+was seen.
 
 ### E1 — top-1 landing
 
@@ -252,10 +267,11 @@ The bag door's rank of the true object among the 40 held-out objects, per k:
 | 4 | 0.875 | 1.000 | 0 | 4 |
 | 8 | 0.9375 | 1.000 | 0 | 4 |
 
-The scorer's top-1 (0.375 at k=1) equals the retrieval stage's top-1 at k=1 by construction — at
-k=1 the true object's single stored view is compared against the best-ranked *other* object, so
-when the retriever is wrong the scorer can still win the comparison (it does: 6/16 land while only
-6/16 are rank 0) but the two numbers coincide by size. At k≥2 the retriever's top-1 is 0.81–0.94
+At k=1 the scorer's top-1 (0.375) and the retrieval stage's top-1 (6/16 = 0.375) coincide in
+size but are **not the same rows**: the retriever is right on `cow/1`, `dog/5` and `horse/1` at
+both query views, and of those only `cow/1` and `horse/1`@90° land, while `car/2` and `pear/2`
+land having been retrieved at rank 6–18 — so at the largest distance the retriever and the scorer
+fail on different objects, and the scorer recovers half of the retriever's misses. At k≥2 the retriever's top-1 is 0.81–0.94
 and the scorer's is 0.81–1.00: **the scorer recovers what the retriever's ranking loses in
 roughly a tenth to a fifth of the cases at k=2, and the retriever's top-8 is complete at every
 k≥2** — so the retrieval stage is not what limits landing here; the distance is.
@@ -278,8 +294,8 @@ k≥2** — so the retrieval stage is not what limits landing here; the distance
 **Not done, and why:** the landing grid was cut from 5 query views to 2 (40 → 16 queries). Each
 (row) needs 16–24 distinct pair scores at ~40 s under two shards; the full 5-view grid is ≈ 3 h
 more and the two views kept are the two the ladder stations furthest apart (`090-022` reaches 90°
-at k=1, `066-153` reaches 66°/35.5°/30.3°), which is where the question lives. The A3 anchor gate
-result is recorded above when it completes.
+at k=1, `066-153` reaches 66°/35.5°/30.3°), which is where the question lives. The A3 anchor gate was run to
+completion (§Part 2) and is clean.
 
 ---
 
