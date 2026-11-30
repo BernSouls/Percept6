@@ -971,6 +971,19 @@ def dense_content_credit(a: Any, b: Any, ext: Dict[int, int]) -> Tuple[List[floa
 # ---- the assembled record: every piece of a wired score, in one place ---------------
 
 
+def _distinct_relations(graph: Any) -> List[Tuple[int, int, Any]]:
+    """[M43 / 1f] `dense_relations`, with a relation that appears twice kept ONCE."""
+    out: List[Tuple[int, int, Any]] = []
+    seen: set = set()
+    for x, y, et in dense_relations(graph):
+        key = (int(x), int(y), getattr(et, "value", et))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((int(x), int(y), et))
+    return out
+
+
 def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
                         edge_sim: Optional[Any] = None,
                         correspondence: str = "geometry") -> Tuple[List[float], Dict[str, Any]]:
@@ -987,7 +1000,12 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
     the node term.  THE MASS (kept, by design) charges EVERY relation on both sides and
     every dense node on both sides; nothing is shrunk to what was reached.
     """
-    ra, rb = dense_relations(a), dense_relations(b)
+    # [M43 / 1f] ONE RELATION, ONE CHARGE.  The credit loop below already visits a relation once
+    # (`seen`), but the MASS counted rows: a graph that listed one relation twice would have paid
+    # two units of mass for one unit of credit.  The join writes no duplicate (pinned by
+    # `tests/test_m43_once.py`), so this changes no shipped number; it makes the invariant true for
+    # any graph a caller hands over.
+    ra, rb = _distinct_relations(a), _distinct_relations(b)
     rec: Dict[str, Any] = {
         "n_rel_a": len(ra), "n_rel_b": len(rb), "mass": len(ra) + len(rb),
         "piece": {}, "n_credited": 0, "n_unmapped": 0, "n_absent": 0, "credit": 0.0,

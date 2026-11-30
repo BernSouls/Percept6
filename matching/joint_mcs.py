@@ -299,7 +299,10 @@ def _pop_rows(sigs, nodes):
     return out
 
 
-def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int) -> "np.ndarray":
+def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int,
+                   owners_a: Optional[Dict[int, int]] = None,
+                   owners_b: Optional[Dict[int, int]] = None,
+                   dense_top_m: int = 0) -> "np.ndarray":
     """(len(nodes_a), len(nodes_b)) boolean: top-k by graded similarity, in BOTH directions.
 
     A pair survives if EITHER node ranks the other among its `top_k` best of the same class (the
@@ -307,6 +310,15 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int) -> "np.ndarray"
     registered population cannot be RANKED by this kernel, so it is never pruned: it stays a
     candidate against every node of its own class, and the bins fallback the scorer uses decides
     the score as it always did.
+
+    [M43 / 1c] THE COARSE PLACE GATE FOR DENSE NODES.  A dense node is a site inside a place, and
+    a site is only comparable to another site when the places that own them are comparable: so a
+    dense pair survives only when the owning place of one side is among the `dense_top_m` best
+    places of the owning place of the other (the SAME graded kernel, the same populations, the top-m
+    of the very matrix computed here), AND the dense pair is in the dense content top-k inside that
+    set.  No image-space coordinate threshold is involved: the gate is a place-level content
+    ranking.  A dense node with no owner, and a place the kernel cannot rank, gates nothing --
+    `dense_top_m <= 0` turns the gate off and the dense nodes rank against their whole class.
     """
     import numpy as np
     mask = np.zeros((len(nodes_a), len(nodes_b)), dtype=bool)
@@ -323,6 +335,14 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int) -> "np.ndarray"
         s = sigs_b.get(v)
         cls_b.setdefault(None if s is None else s[0], []).append(int(v))
     k = max(1, int(top_k))
+    m_place = max(0, int(dense_top_m or 0))
+    own_a = {int(a): int(b) for a, b in (owners_a or {}).items()}
+    own_b = {int(a): int(b) for a, b in (owners_b or {}).items()}
+    from matching.placement_join import DENSE_ID_BASE as _DENSE
+    dense_a = [int(u) for u in nodes_a if int(u) >= _DENSE]
+    dense_b = [int(v) for v in nodes_b if int(v) >= _DENSE]
+    gated = bool(m_place > 0 and dense_a and dense_b)
+    gate = (np.zeros((len(nodes_a), len(nodes_b)), dtype=bool) if gated else None)
     for cls in set(cls_a) & set(cls_b):
         UA, UB = cls_a[cls], cls_b[cls]
         la, lb = pa.get(cls) or {}, pb.get(cls) or {}
@@ -340,6 +360,19 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int) -> "np.ndarray"
             kk2 = min(k, S.shape[0])
             np.put_along_axis(m, np.argpartition(-S, kk2 - 1, axis=0)[:kk2, :], True, axis=0)
             mask[np.ix_(ii, jj)] |= m
+            if gated:
+                # the PLACE part of the same matrix, top-m per row: the coarse gate
+                pr = np.asarray([x for x, (u, _r) in enumerate(rows_a) if int(u) < _DENSE],
+                                dtype=int)
+                pc = np.asarray([x for x, (v, _r) in enumerate(rows_b) if int(v) < _DENSE],
+                                dtype=int)
+                if pr.size and pc.size:
+                    Sp = S[np.ix_(pr, pc)]
+                    mg = np.zeros_like(Sp, dtype=bool)
+                    mm = min(m_place, Sp.shape[1])
+                    np.put_along_axis(mg, np.argpartition(-Sp, mm - 1, axis=1)[:, :mm],
+                                      True, axis=1)
+                    gate[np.ix_(ii[pr], jj[pc])] |= mg
             ranked_a.update(u for u, _ in rows_a)
             ranked_b.update(v for v, _ in rows_b)
         # a node this kernel cannot rank (no population, or a layout nobody shares) is never
@@ -350,6 +383,19 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int) -> "np.ndarray"
             mask[np.ix_([ia[u] for u in no_a], [jb[v] for v in UB])] = True
         if no_b:
             mask[np.ix_([ia[u] for u in UA], [jb[v] for v in no_b])] = True
+    if gated:
+        # the gate, applied to the dense rectangle only
+        ra = np.asarray([ia[u] for u in dense_a], dtype=int)
+        cb = np.asarray([jb[v] for v in dense_b], dtype=int)
+        ga = np.asarray([ia.get(own_a.get(u, -1), -1) for u in dense_a], dtype=int)
+        gb = np.asarray([jb.get(own_b.get(v, -1), -1) for v in dense_b], dtype=int)
+        ok_r, ok_c = ga >= 0, gb >= 0
+        sub = gate[np.ix_(np.where(ok_r, ga, 0), np.where(ok_c, gb, 0))]
+        allow = sub | (~ok_r)[:, None] | (~ok_c)[None, :]
+        _before = int(mask[np.ix_(ra, cb)].sum())
+        mask[np.ix_(ra, cb)] &= allow
+        _pair_prune_stats["dense_kept_after_gate"] = int(mask[np.ix_(ra, cb)].sum())
+        _pair_prune_stats["dense_before_gate"] = _before
     return mask
 
 
@@ -525,8 +571,18 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     if bool(getattr(P, "MATCH_PRUNE_BY_CONTENT", False)):
         import numpy as _np
         _t0 = time.time()
+        # [M43 / 1c] the dense node -> owning place map the join wrote (DENSE_IN_PLACE).  A caller
+        # may hand us the wrapper OR the graph itself; both carry `.edges`.
+        try:
+            from matching.placement_join import _owners as _pj_owners
+            _own_a = _pj_owners(getattr(a, "subgraph", a))
+            _own_b = _pj_owners(getattr(b, "subgraph", b))
+        except Exception:                      # a graph without the join: no gate possible
+            _own_a = _own_b = {}
         _mask = candidate_mask(sigs_a, sigs_b, na, nb,
-                               int(getattr(P, "MATCH_PRUNE_TOP_K", 8)))
+                               int(getattr(P, "MATCH_PRUNE_TOP_K", 8)),
+                               owners_a=_own_a, owners_b=_own_b,
+                               dense_top_m=int(getattr(P, "MATCH_PRUNE_DENSE_TOP_M", 24)))
         _ii, _jj = _np.nonzero(_mask)
         # per-row candidate lists: the ONLY structure either path needs.  The sparse path reads
         # them directly (never allocating the rectangle); the dense path materialises the same

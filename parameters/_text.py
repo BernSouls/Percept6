@@ -2445,10 +2445,20 @@ MATCH_PRUNE_TOP_K: int = 8
 #: exactly per connected component of the candidate graph, the refinement visits candidates only,
 #: and a zero candidate -- absent from the lists -- keeps its shipped meaning of being neither
 #: evaluated nor charged.  It needs the candidate lists, so it is driven by
-#: `MATCH_PRUNE_BY_CONTENT`; with that off, nothing here runs.  `PLACEMENT_MATCHER_ENABLED` and this
-#: flag cannot both be on: the placement rescore re-ranks candidate cells and reads the rectangle,
-#: so the pair refuses rather than half-running.
+#: `MATCH_PRUNE_BY_CONTENT`; with that off, nothing here runs.  The placement re-scoring runs on the
+#: same rows (`placement_matcher.rescore_rows`), so the shipped scorer is not skipped and the two
+#: storage forms agree to the last bit (M43 item 1b, max diff 0.0 on a real pair).
 MATCH_ALIGN_SPARSE: bool = False
+
+#: [M43 / 1c] THE COARSE PLACE GATE FOR DENSE NODES.  A dense node is a site inside a place; two
+#: dense sites may only be candidates once the place that OWNS one is itself a place-level content
+#: candidate of the place that owns the other -- a place-then-dense gate, in graded similarity, with
+#: no image-space coordinate threshold.  `m` is that place-level top-m, ranked by the same registered
+#: kernel over the same populations; inside the surviving set the dense nodes keep their own
+#: `MATCH_PRUNE_TOP_K`.  WRITTEN DOWN BEFORE THE FIRST MEASUREMENT (m = 24, k = 8) and chosen on
+#: pairs that are not in the evaluation set.  `m <= 0` disables the gate (dense nodes then rank
+#: against their whole class), so the item can be measured with and without it.
+MATCH_PRUNE_DENSE_TOP_M: int = 24
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.
 MATCH_EDGE_WEIGHT = 0.5

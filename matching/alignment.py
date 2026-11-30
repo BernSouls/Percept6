@@ -250,19 +250,43 @@ _COMPAT_CLASSES: Dict[str, frozenset] = {}
 _COMPAT_BY_TYPE: Dict[object, frozenset] = {}
 _REL_CACHE_ON = __import__("os").environ.get("M12_REL_CACHE", "1") != "0"
 _UNDIRECTED_BY_TYPE: Dict[object, bool] = {}
+_UNDIRECTED_BY_ID: Dict[int, Tuple[bool, object]] = {}
+import enum as _enum_mod
+_ENUM_TYPES: Tuple[type, ...] = (_enum_mod.Enum,)
 
 
 def _is_undirected(et: object) -> bool:
-    """`et in UNDIRECTED_EDGE_TYPES`, memoised per edge type (pure lookup)."""
+    """`et in UNDIRECTED_EDGE_TYPES`, memoised per edge type (pure lookup).
+
+    [M43 / 1d] MEASURED HOT SPOT: 8.9 million calls and 3.9 s of a 47.6 s profile of one pair,
+    3.7 s of it in `enum.__hash__` -- the memo is keyed on the member, so even a HIT hashes an
+    enum member.  An `Enum` member is a singleton that the class holds forever, so its `id` is a
+    stable key; the value is cached under the id and the member itself is kept in the value, so the
+    id cannot be recycled while the entry lives.  A non-Element type keeps the old key.
+    """
     try:
         return _UNDIRECTED_BY_TYPE[et]
     except (KeyError, TypeError):
+        pass
+    v = bool(et in UNDIRECTED_EDGE_TYPES)
+    try:
+        _UNDIRECTED_BY_TYPE[et] = v
+    except TypeError:
+        pass
+    return v
+
+
+def _undirected_of(et: object) -> bool:
+    """[M43 / 1d] `_is_undirected` with an id-keyed hit path for Enum members."""
+    if _ENUM_TYPES and isinstance(et, _ENUM_TYPES):
+        key = id(et)
+        hit = _UNDIRECTED_BY_ID.get(key)
+        if hit is not None:
+            return hit[0]
         v = bool(et in UNDIRECTED_EDGE_TYPES)
-        try:
-            _UNDIRECTED_BY_TYPE[et] = v
-        except TypeError:
-            pass
+        _UNDIRECTED_BY_ID[key] = (v, et)
         return v
+    return _is_undirected(et)
 
 
 def _edge_class_name(et: object) -> str:
@@ -496,7 +520,7 @@ def _relational_agreement(
                         denominator += _ew(u, w, et)
                 continue
             denominator += _ew(u, w, et)
-            if _is_undirected(et):
+            if _undirected_of(et):
                 lo, hi = (v, mw) if v < mw else (mw, v)
                 ok = (lo, hi, et) in b_und
                 if not ok:
@@ -510,7 +534,7 @@ def _relational_agreement(
                     key = (v, mw) if outward else (mw, v)
                     ok = bool(_compatible_classes(et) & b_classes.get(key, frozenset()))
             if ok:
-                if _is_undirected(et):
+                if _undirected_of(et):
                     # the endpoints are canonical on BOTH sides, so the edge
                     # similarity never sees a reversed order
                     a1, a2 = (u, w) if u < w else (w, u)
@@ -557,7 +581,7 @@ def _relational_agreement(
                         denominator += _ew(v, x, et)
                 continue
             denominator += _ew(v, x, et)
-            if _is_undirected(et):
+            if _undirected_of(et):
                 lo, hi = (u, ux) if u < ux else (ux, u)
                 ok = (lo, hi, et) in a_und
                 if not ok:
@@ -572,7 +596,7 @@ def _relational_agreement(
                     key = (u, ux) if outward else (ux, u)
                     ok = bool(_compatible_classes(et) & a_classes.get(key, frozenset()))
             if ok:
-                if _is_undirected(et):
+                if _undirected_of(et):
                     a1, a2 = (u, ux) if u < ux else (ux, u)
                     b1, b2 = (v, x) if v < x else (x, v)
                 else:
