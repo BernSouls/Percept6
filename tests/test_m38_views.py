@@ -25,13 +25,18 @@ AVAILABLE = os.path.exists(IMG) and os.path.exists(IMG_B)
 needs_data = pytest.mark.skipif(not AVAILABLE, reason="ETH-80 mirror not present")
 
 #: the shipped door's numbers at the previous tip, measured with every flag off.
+#: [M37 / F2] RE-BASELINED, AND WHY.  The keypoint frame is now interpolated as the AXIAL angle it
+#: is (`_bilinear_axial`), which moves 2.0% of the frames by more than 3 degrees at the +-pi/2 wrap.
+#: Frames feed the payload, so the shipped score moves with them -- by at most 5.7e-6 on these
+#: three pairs (apple -5.721e-6, apple/apple +1.183e-6, cup +1.562e-6).  The previous numbers were
+#: the pre-fix values; the digest that proves nothing else moved is `Topology/m37_digest.py`.
 SHIPPED = {
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.3553847570623179,
+     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.35537903652798603,
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.34109253171390574,
+     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.34109371424580281,
     ("data/ETH-80-master/4/1/cup1-035-045.png",
-     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.48250797607063395,
+     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.48250953797023161,
 }
 
 
