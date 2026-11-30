@@ -248,6 +248,8 @@ _COMPAT_CLASSES: Dict[str, frozenset] = {}
 #: `UNDIRECTED_EDGE_TYPES.__contains__` 4.7 M times (6.6 s) -- both pure functions of
 #: the edge type, which the schema fixes at import.  Caching them changes no value.
 _COMPAT_BY_TYPE: Dict[object, frozenset] = {}
+#: [M37 / Part 3] the empty pair-set a per-type index misses on (one object, not one per lookup).
+_EMPTY_PAIRS: frozenset = frozenset()
 _REL_CACHE_ON = __import__("os").environ.get("M12_REL_CACHE", "1") != "0"
 _UNDIRECTED_BY_TYPE: Dict[object, bool] = {}
 _UNDIRECTED_BY_ID: Dict[int, Tuple[bool, object]] = {}
@@ -430,6 +432,9 @@ def _relational_agreement(
     checkable: bool = False,
     candidate: Optional[Tuple[int, int]] = None,
     edge_weight_fn=None,
+    pre_a: Optional[Dict[int, Tuple]] = None,
+    pre_b: Optional[Dict[int, Tuple]] = None,
+    idx: Optional[Tuple] = None,
 ) -> float:
     """Conjunctive mapped-context preservation for pair (u, v).
 
@@ -492,11 +497,40 @@ def _relational_agreement(
     if candidate is not None:
         cand_u, cand_v = candidate
 
-    edges_u = inc_a.get(u)
+    # [M37 / Part 3] THE RELATIONS ARE READ, NOT REBUILT.  `pre_a`/`pre_b` carry each node's
+    # relations with the undirected test ALREADY APPLIED -- one tuple per relation, built once per
+    # alignment call by the caller (see `global_consistency_alignment`).  It is the same data the
+    # function used to fetch from the incidence and re-test per call: 1.7 M `_undirected_of` lookups
+    # and 0.8 M incidence reads per pair.  When the caller passes nothing (the structural-similarity
+    # reader), the old path is taken unchanged.
+    # [M37 / Part 3] THE RELATIONS ARE INDEXED BY TYPE, ONCE PER PAIR.  `(lo, hi, et) in b_und`
+    # hashes the edge type on every check -- 10.4 M enum hashes per pair, measured -- where
+    # `(lo, hi) in by_type[et]` hashes two integers.  The four sets are a pure re-indexing of the
+    # ones the function is handed, so a hit means the same thing; when the caller passes no index
+    # (the structural-similarity reader) the tuple form is used unchanged.
+    if idx is not None:
+        _a_dir_t, _a_und_t, _b_dir_t, _b_und_t = idx
+    else:
+        _a_dir_t = _a_und_t = _b_dir_t = _b_und_t = None
+    edges_u = (pre_a.get(u) if pre_a is not None else None) or inc_a.get(u)
+    edges_v = (pre_b.get(v) if pre_b is not None else None) or inc_b.get(v)
+    # [M37 / Part 3] THE TWO DEGREE-0 SHORT CIRCUITS.  [A1] says a side with no relations reads
+    # 0.0, and the answer is `min(agree_u, agree_v)`: when EITHER side has nothing to check the
+    # answer is 0.0 whatever the other side says, so the other side is never walked.  On this
+    # corpus 58% of the frame nodes are degree-0, and the v side is the longer of the two walks
+    # whenever v is the better connected node.
+    if not edges_u or not edges_v:
+        return 0.0
+    _neg = False
     if edges_u:
         terms = []
         denominator = 0
-        for w, et, outward in edges_u:
+        for _rel_u in edges_u:
+            w, et, outward = _rel_u[0], _rel_u[1], _rel_u[2]
+            # [M37 / Part 3] ONE undirected test per relation: the code asked twice (once to pick
+            # the index, once to canonicalise the endpoints), and the second answer cannot differ.
+            und = _rel_u[3] if len(_rel_u) > 3 else _undirected_of(et)
+            compat = _rel_u[4] if len(_rel_u) > 4 else _compatible_classes(et)
             mw = mapping.get(w)
             if cand_u is not None:
                 if w == cand_u:
@@ -520,21 +554,24 @@ def _relational_agreement(
                         denominator += _ew(u, w, et)
                 continue
             denominator += _ew(u, w, et)
-            if _undirected_of(et):
+            if und:
                 lo, hi = (v, mw) if v < mw else (mw, v)
-                ok = (lo, hi, et) in b_und
+                ok = ((lo, hi) in _b_und_t.get(et, _EMPTY_PAIRS) if _b_und_t is not None
+                      else (lo, hi, et) in b_und)
                 if not ok:
                     # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = bool(_compatible_classes(et)
-                              & b_classes.get((lo, hi), frozenset()))
+                    ok = bool(compat & b_classes.get((lo, hi), _EMPTY_PAIRS))
             else:
-                want = (v, mw, et) if outward else (mw, v, et)
-                ok = want in b_dir
-                if not ok:
+                if _b_dir_t is not None:
                     key = (v, mw) if outward else (mw, v)
-                    ok = bool(_compatible_classes(et) & b_classes.get(key, frozenset()))
+                    ok = key in _b_dir_t.get(et, _EMPTY_PAIRS)
+                else:
+                    key = (v, mw) if outward else (mw, v)
+                    ok = ((v, mw, et) if outward else (mw, v, et)) in b_dir
+                if not ok:
+                    ok = bool(compat & b_classes.get(key, _EMPTY_PAIRS))
             if ok:
-                if _undirected_of(et):
+                if und:
                     # the endpoints are canonical on BOTH sides, so the edge
                     # similarity never sees a reversed order
                     a1, a2 = (u, w) if u < w else (w, u)
@@ -553,17 +590,28 @@ def _relational_agreement(
                         # counterpart look like evidence AGAINST the pair).
                         denominator -= _ew(a1, a2, et)
                         continue
+                    if got < 0.0:
+                        _neg = True                      # a negative term can win the minimum
                     terms.append(_ew(a1, a2, et) * got)
         agree_u = (math.fsum(terms) / denominator) if denominator else 0.0
+        # [M37 / Part 3] EARLY TERMINATION.  The return value is min(agree_u, agree_v), so a side
+        # that agrees on NOTHING ends the evaluation: 0.0 is the answer whatever the v side would
+        # have said.  Guarded by the sign contract -- every term is a weight, a credit or a
+        # similarity, all >= 0 (the two credits are checked, the edge similarity is checked where
+        # it enters) -- so the minimum can never come from a negative v side instead.
+        if agree_u == 0.0 and not _neg and unmapped_credit >= 0.0 and occlusion_credit >= 0.0:
+            return 0.0
     else:
         # [A1] no relations is NO relational support, not perfect agreement.
         agree_u = 0.0
 
-    edges_v = inc_b.get(v)
     if edges_v:
         terms = []
         denominator = 0
-        for x, et, outward in edges_v:
+        for _rel_v in edges_v:
+            x, et, outward = _rel_v[0], _rel_v[1], _rel_v[2]
+            und = _rel_v[3] if len(_rel_v) > 3 else _undirected_of(et)
+            compat = _rel_v[4] if len(_rel_v) > 4 else _compatible_classes(et)
             ux = rev.get(x)
             if cand_u is not None:
                 if x == cand_v:
@@ -581,22 +629,26 @@ def _relational_agreement(
                         denominator += _ew(v, x, et)
                 continue
             denominator += _ew(v, x, et)
-            if _undirected_of(et):
+            if und:
                 lo, hi = (u, ux) if u < ux else (ux, u)
-                ok = (lo, hi, et) in a_und
+                ok = ((lo, hi) in _a_und_t.get(et, _EMPTY_PAIRS) if _a_und_t is not None
+                      else (lo, hi, et) in a_und)
                 if not ok:
                     # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = bool(_compatible_classes(et)
-                              & a_classes.get((lo, hi), frozenset()))
+                    ok = bool(compat & a_classes.get((lo, hi), _EMPTY_PAIRS))
             else:
                 # the image of the v-side edge v->x (outward=True means v is
                 # the source) is u->ux.
-                ok = ((u, ux, et) if outward else (ux, u, et)) in a_dir
-                if not ok:
+                if _a_dir_t is not None:
                     key = (u, ux) if outward else (ux, u)
-                    ok = bool(_compatible_classes(et) & a_classes.get(key, frozenset()))
+                    ok = key in _a_dir_t.get(et, _EMPTY_PAIRS)
+                else:
+                    key = (u, ux) if outward else (ux, u)
+                    ok = ((u, ux, et) if outward else (ux, u, et)) in a_dir
+                if not ok:
+                    ok = bool(compat & a_classes.get(key, _EMPTY_PAIRS))
             if ok:
-                if _undirected_of(et):
+                if und:
                     a1, a2 = (u, ux) if u < ux else (ux, u)
                     b1, b2 = (v, x) if v < x else (x, v)
                 else:
@@ -1219,6 +1271,29 @@ def global_consistency_alignment(
     # lookups against the ~70 us evaluation it stands in for.
     _rel_cache: Dict[Tuple, float] = {}
 
+    # [M37 / Part 3] EACH NODE'S RELATIONS, ONCE.  (image, edge type, outward, undirected) per
+    # relation, so the 236k relational evaluations of a pair do not each re-read the incidence and
+    # re-ask `_undirected_of` -- a pure function of the edge type the schema fixes at import.
+    def _pre(inc: Any, nodes: Sequence[int]) -> Dict[int, Tuple]:
+        out: Dict[int, Tuple] = {}
+        for _n in nodes:
+            _e = inc.get(_n)
+            if _e:
+                out[int(_n)] = tuple((_w, _et, _o, _undirected_of(_et), _compatible_classes(_et))
+                                     for (_w, _et, _o) in _e)
+        return out
+
+    def _by_type(edges: Any) -> Dict[Any, frozenset]:
+        """{(source, target) per edge type}: the same membership test, hashed on two ints."""
+        _acc: Dict[Any, set] = {}
+        for (_s, _d, _et) in edges:
+            _acc.setdefault(_et, set()).add((_s, _d))
+        return {_k: frozenset(_v) for _k, _v in _acc.items()}
+
+    _pre_a = _pre(inc_a, nodes_a)
+    _pre_b = _pre(inc_b, nodes_b)
+    _idx = (_by_type(a_dir), _by_type(a_und), _by_type(b_dir), _by_type(b_und))
+
     def _rel_ctx(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int]) -> Tuple:
         ka = tuple(mp.get(w) for (w, _e, _o) in (inc_a.get(u) or ()))
         kb = tuple(rv.get(x) for (x, _e, _o) in (inc_b.get(v) or ()))
@@ -1237,7 +1312,7 @@ def global_consistency_alignment(
             val = _relational_agreement(
                 u, v, mp, inc_a, inc_b, b_dir, b_und, a_dir, a_und, rv,
                 edge_similarity, checkable=True, candidate=None,
-                edge_weight_fn=edge_weight_fn,
+                edge_weight_fn=edge_weight_fn, pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
             )
             if len(_rel_cache) > 400000:
                 _rel_cache.clear()
@@ -1246,7 +1321,7 @@ def global_consistency_alignment(
         return _relational_agreement(
             u, v, mp, inc_a, inc_b, b_dir, b_und, a_dir, a_und, rv,
             edge_similarity, checkable=True, candidate=candidate,
-            edge_weight_fn=edge_weight_fn,
+            edge_weight_fn=edge_weight_fn, pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
         )
 
     def _quality(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int],
@@ -1317,7 +1392,7 @@ def global_consistency_alignment(
         return sorted(out)
 
     def _swap_delta(mp: Dict[int, int], u1: int, u2: int, v1: int, v2: int,
-                    beta: float) -> float:
+                    beta: float, rv: Optional[Dict[int, int]] = None) -> float:
         """The change of the joint objective if u1 and u2 exchange images.
 
         Only the pairs that can change are re-read: the pairs incident to
@@ -1330,11 +1405,23 @@ def global_consistency_alignment(
         they cannot be differenced against each other -- each is compared
         with its counterpart on the OTHER side of the swap.
         """
+        # [M37 / Part 3] THE TWO REVERSE MAPS ARE NOT REBUILT PER CANDIDATE SWAP.  This function
+        # used to invert the WHOLE mapping twice before reading anything -- 2 x ~1,500 entries on
+        # every one of ~6,900 swap candidates, i.e. ~20 M dictionary inserts per pair for data the
+        # caller already holds.  `rv` is passed in (the pass maintains it as it accepts swaps) and
+        # `trv` is that dict with the two swapped entries replaced, which is exactly the inversion
+        # of `trial` whenever the mapping is injective -- checked once per pass by the caller, and
+        # when it is not, both dicts are rebuilt here as before (never a silent guess).
         trial = dict(mp)
         trial[u1] = v2
         trial[u2] = v1
-        rv = {v: u for u, v in mp.items()}
-        trv = {v: u for u, v in trial.items()}
+        if rv is None:
+            rv = {v: u for u, v in mp.items()}
+            trv = {v: u for u, v in trial.items()}
+        else:
+            trv = dict(rv)
+            trv[v2] = u1
+            trv[v1] = u2
         affected_a = {u1, u2}
         for u in (u1, u2):
             for (w, _et, _o) in inc_a.get(u) or ():
@@ -1366,6 +1453,9 @@ def global_consistency_alignment(
     def _swap_pass(mp: Dict[int, int], beta: float) -> Tuple[Dict[int, int], bool]:
         """The coupled swap search: accept a swap only on a strict gain."""
         exhausted = False
+        # [M37 / Part 3] the reverse map, maintained as swaps are accepted (see `_swap_delta`).
+        rv = {v: u for u, v in mp.items()}
+        _injective = (len(rv) == len(mp))
         for _sweep in range(4):
             improved = False
             for (u1, u2) in _swap_candidates(mp):
@@ -1376,9 +1466,13 @@ def global_consistency_alignment(
                 v2 = mp.get(u2)
                 if v1 is None or v2 is None or v1 == v2:
                     continue
-                if _swap_delta(mp, u1, u2, v1, v2, beta) > _EPS:
+                if _swap_delta(mp, u1, u2, v1, v2, beta,
+                               rv=(rv if _injective else None)) > _EPS:
                     mp[u1] = v2
                     mp[u2] = v1
+                    if _injective:
+                        rv[v2] = u1
+                        rv[v1] = u2
                     improved = True
             if exhausted or not improved:
                 break
