@@ -237,7 +237,15 @@ def _side_colour(img: Any, side: Any) -> Dict[int, np.ndarray]:
         _COLOUR_CACHE[key] = (side, {})
         _COLOUR_STATS["misses"] += 1
         return {}
-    f = PC.features(img, places)
+    # [M37 / F1] THE VECTOR THIS CACHE STORES IS THE UNIT VECTOR ITS DOCSTRING PROMISES.
+    # `PC.features` returns the ring means RAW (M32: (L/100, a/128, b/128) per ring), whose norm is
+    # between ~0.4 and ~1.8 and is almost entirely LIGHTNESS.  `np.dot` on two raw rows is
+    # therefore `cos * |a| * |b|`: a colour term that a pair of dark places can never lift above
+    # ~0.2 while a pair of bright places reaches ~1.0 -- the norm, not the hue, decided the score,
+    # which is exactly the defect M32 removed from the door's cosine by normalising inside
+    # `similarity`.  The blend sites keep their `np.dot` and now get a cosine, because every row
+    # entering the cache is normalised here -- ONCE per side, instead of per cell.
+    f = PC.unit(PC.features(img, places))
     feats = {u: f[i] for i, u in enumerate(ids)}
     _COLOUR_CACHE[key] = (side, feats)
     _COLOUR_STATS["misses"] += 1
@@ -282,7 +290,7 @@ def _legacy_node_colour(img: Any, nodes: Sequence[int], side: Any) -> Dict[int, 
         places.append({"x": float(p[0]), "y": float(p[1]), "s": float(s), "theta": None})
     if not places:
         return {}
-    f = PC.features(img, places)
+    f = PC.unit(PC.features(img, places))
     return {u: f[i] for i, u in enumerate(ids)}
 
 

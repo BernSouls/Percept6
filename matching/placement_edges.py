@@ -259,7 +259,14 @@ def node_frames_keypoint(subgraph: Any, image_u8: np.ndarray,
             c = _bilinear(coh, x, y)
             if c is None or c < coherence_min:
                 continue
-            v = _bilinear(ang, x, y)
+            # [M37 / F2] THE ANGLE FIELD IS AXIAL (period pi) AND MUST BE INTERPOLATED AS SUCH.
+            # The tensor angle is `0.5 * arctan2(2Jxy, Jxx - Jyy)`, which lives in (-pi/2, pi/2]:
+            # a field that is +1.55 rad on one pixel and -1.55 rad on its neighbour is ONE
+            # orientation, but the plain bilinear average of those two numbers is 0.0 rad -- a
+            # 90-degree error exactly where the orientation is vertical, which is where the tensor
+            # is best conditioned.  `_bilinear_axial` (already used by `frame_at`) interpolates
+            # cos(2a), sin(2a) and halves back, so the wrap is interpolated as the identity it is.
+            v = _bilinear_axial(ang, x, y)
             if v is None or not np.isfinite(v):
                 continue
             theta[int(n)] = float(v)
