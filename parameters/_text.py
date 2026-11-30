@@ -2458,7 +2458,20 @@ MATCH_ALIGN_SPARSE: bool = False
 #: `MATCH_PRUNE_TOP_K`.  WRITTEN DOWN BEFORE THE FIRST MEASUREMENT (m = 24, k = 8) and chosen on
 #: pairs that are not in the evaluation set.  `m <= 0` disables the gate (dense nodes then rank
 #: against their whole class), so the item can be measured with and without it.
-MATCH_PRUNE_DENSE_TOP_M: int = 24
+#: [M43 / 1c, MEASURED] The gate as first written (m = 24) was LOSY and is therefore OFF by
+#: default: on six tuning pairs, tie-aware survival of the unpruned mapping fall from 1.000
+#: (gate off) to 0.823-0.951 (m = 24), 0.875-0.962 (m = 64), 0.919-0.973 (m = 128), and the
+#: score falls 8-20 % while the pair takes the same time (10.2-13.2 s against 10.8-14.0 s).
+#: The rule and its code stay, so the item is measurable; 0 disables it.
+MATCH_PRUNE_DENSE_TOP_M: int = 0
+
+#: [M43 / 2a] THE CLASSES THAT LEAVE THE VIEW-GRAPH.  Four of the six no-population classes carry
+#: no registered population, so the content kernel that ranks every other node cannot rank them and
+#: they can only be matched by the signature fallback: Onset (1 node per view), the COLOR_LEGACY
+#: raw-RGB bins (every `Color` node on the joined graph carries relation `COLOR_RAW_RGB` and none
+#: has a population), Position and Boundary.  EMPTY BY DEFAULT -- the code that builds them stays
+#: in the tree, and dropping them is a parameter, so the item is measured with and without them.
+VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.
 MATCH_EDGE_WEIGHT = 0.5

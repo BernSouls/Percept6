@@ -138,11 +138,49 @@ def cell(path: str, tag: str = "core") -> Tuple[Any, Any, Any]:
                     pass
             g = g2
             extra["join"] = stats
+    # [M43 / 2a] THE NO-POPULATION CLASSES LEAVE THE VIEW-GRAPH, behind a flag that is OFF by
+    # default (the code stays: the classes are still built, then dropped here).  A node whose
+    # signature carries no registered population cannot be ranked by the content kernel that ranks
+    # every other node, so its presence is a population of one -- it can only be matched by the
+    # signature fallback.  The list is a parameter, not a code change, so the item is measurable
+    # with and without each class.
+    import parameters as _PP
+    _drop = tuple(getattr(_PP, "VIEWGRAPH_DROP_CLASSES", ()) or ())
+    if _drop:
+        g = _drop_classes(g, _drop)
+        extra["dropped"] = list(_drop)
     ent = (img, g, side, want, extra)
     if len(_CELLS) >= _CELLS_MAX:
         clear_cells()
     _CELLS[path] = ent
     return img, g, side
+
+
+def _drop_classes(g: Any, drop: Sequence[str]) -> Any:
+    """[M43 / 2a] The same graph, with the nodes of the named classes taken out."""
+    import copy as _copy
+    want = {str(x) for x in drop}
+    sigs = dict(getattr(g, "sigs", {}) or {})
+    keep = {int(u) for u, s in sigs.items() if str(s[0]) not in want}
+    sub = _copy.copy(g.subgraph)
+    sub.nodes = frozenset(n for n in g.subgraph.nodes if int(n) in keep)
+    sub.edges = frozenset((int(x), int(y), t) for x, y, t in g.subgraph.edges
+                          if int(x) in keep and int(y) in keep)
+    try:
+        sub.edge_params = {(int(x), int(y), t): v
+                           for (x, y, t), v in getattr(g.subgraph, "edge_params", {}).items()
+                           if int(x) in keep and int(y) in keep}
+    except Exception:                      # pragma: no cover
+        pass
+    try:
+        sub.anchor_of_node = {int(u): v for u, v in getattr(g.subgraph, "anchor_of_node", {}).items()
+                              if int(u) in keep}
+    except Exception:                      # pragma: no cover
+        pass
+    g2 = _copy.copy(g)
+    g2.subgraph = sub
+    g2.sigs = {u: s for u, s in sigs.items() if u in keep}
+    return g2
 
 
 def cell_extra(path: str, tag: str = "core") -> Dict[str, Any]:
