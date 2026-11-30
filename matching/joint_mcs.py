@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import math
+import time
 import parameters as P
 from core.schema import (edge_categorical_axes, edge_graded_axes,
                          edge_params_incomparable)
@@ -104,6 +105,18 @@ def edge_pair_credit(a, b, x, y, u, v, et, edge_weight_fn=None):
 PLACEMENT_SCORE_STATS = {"pairs_scored": 0, "pairs_no_sides": 0,
                          "mapped_nodes": 0, "judged_nodes": 0,
                          "nonzero_evidence": 0, "strict_failures": 0}
+
+
+#: [M43] what the content prune kept, so a run can report the search domain it actually used.
+_pair_prune_stats: Dict[str, Any] = {"calls": 0, "candidates": 0, "of_pairs": 0,
+                                     "mask_seconds": 0.0, "fallbacks": 0}
+
+
+def prune_stats() -> Dict[str, Any]:
+    out = dict(_pair_prune_stats)
+    out["candidate_fraction"] = (round(out["candidates"] / out["of_pairs"], 4)
+                                 if out["of_pairs"] else None)
+    return out
 
 
 def _reset_placement_score_stats():
@@ -209,6 +222,135 @@ class JointMCS:
     @property
     def mean_graded_edge_similarity(self):
         return self.graded_edge_similarity_sum / self.graded_edges if self.graded_edges else None
+
+
+# ---------------------------------------------------------------------------------------------
+# [M43] THE CANDIDATE PRUNE, BY GRADED SIMILARITY.
+#
+# The alignment is about to build an n x m content matrix and search it.  On a joined view-graph
+# (every lens the machinery extracts, plus the dense nodes) n and m are in the thousands and the
+# matrix -- not the search -- is the cost.  The prune keeps, per node and per class, the top-k
+# partners by the REGISTERED GRADED kernel the scorer already uses: the chance-corrected overlap
+# of the population axes (`core.population.population_similarity`: weighted mean over axes of
+# `max(0, Pearson)` with the identity case scoring 1.0).  The same axes, the same weights, the
+# same clipping -- only evaluated as a matrix instead of one pair at a time.
+#
+# A bin boundary can neither keep nor drop a pair here: the ranking is the graded value itself,
+# so two nodes whose readings differ slightly but straddle a quantised bin edge are both kept as
+# each other's candidates whenever their graded overlap puts them in the top k.
+#
+# The prune decides WHICH PAIRS ARE SCORED.  Every score that is kept is the same
+# `_sig_similarity` call as before, and the masses are untouched.
+def graded_matrix(rows_a, rows_b, axes) -> "np.ndarray":
+    """The registered population kernel, vectorised: same axes, same weights, same clipping."""
+    import numpy as np
+    total = None
+    wsum = 0.0
+    for j, axis in enumerate(axes):
+        Xa = np.asarray([r[j] for r in rows_a], dtype=np.float64)
+        Xb = np.asarray([r[j] for r in rows_b], dtype=np.float64)
+        if Xa.ndim != 2 or Xb.ndim != 2 or Xa.shape[1] != Xb.shape[1]:
+            return np.zeros((len(rows_a), len(rows_b)))
+        Ca = Xa - Xa.mean(axis=1, keepdims=True)
+        Cb = Xb - Xb.mean(axis=1, keepdims=True)
+        na = np.linalg.norm(Ca, axis=1)
+        nb = np.linalg.norm(Cb, axis=1)
+        den = np.outer(na, nb)
+        num = Ca @ Cb.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cos = np.where(den > 1e-18, num / np.maximum(den, 1e-300), 0.0)
+        sim = np.clip(np.clip(cos, -1.0, 1.0), 0.0, None)      # axis_similarity: max(0, r)
+        eq = (Xa[:, None, :] == Xb[None, :, :]).all(axis=2)     # the identity shortcut
+        if eq.any():
+            sim = np.where(eq, 1.0, sim)
+        w = float(getattr(axis, "weight", 1.0))
+        total = w * sim if total is None else total + w * sim
+        wsum += w
+    if total is None or wsum <= 0.0:
+        return np.zeros((len(rows_a), len(rows_b)))
+    return total / wsum
+
+
+def _pop_rows(sigs, nodes):
+    """{class: {layout: (axes, [(node, population), ...])}} -- only comparable rows are ranked.
+
+    Two signatures are only compared by the population kernel when their layouts agree
+    (`population_similarity` returns 0.0 otherwise and the scorer falls through to the bins);
+    the prune therefore ranks inside a layout and leaves every other node a full-class candidate.
+    """
+    from core.registries import get_population_axes
+    out: Dict[Any, Dict[Any, Any]] = {}
+    for u in nodes:
+        s = sigs.get(u)
+        if s is None:
+            continue
+        sig = s[1]
+        pop = getattr(sig, "population", ()) or ()
+        if not pop:
+            continue
+        axes = get_population_axes(getattr(sig, "class_", s[0]))
+        if axes is None or len(pop) != len(axes):
+            continue
+        layout = tuple(len(v) for v in pop)
+        if layout != tuple(int(getattr(a, "n_bins", -1)) for a in axes):
+            continue
+        ent = out.setdefault(s[0], {}).setdefault(layout, (axes, []))
+        ent[1].append((int(u), tuple(pop)))
+    return out
+
+
+def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int) -> "np.ndarray":
+    """(len(nodes_a), len(nodes_b)) boolean: top-k by graded similarity, in BOTH directions.
+
+    A pair survives if EITHER node ranks the other among its `top_k` best of the same class (the
+    union keeps a good match that is only good from one side).  A node whose signature carries no
+    registered population cannot be RANKED by this kernel, so it is never pruned: it stays a
+    candidate against every node of its own class, and the bins fallback the scorer uses decides
+    the score as it always did.
+    """
+    import numpy as np
+    mask = np.zeros((len(nodes_a), len(nodes_b)), dtype=bool)
+    ia = {int(u): i for i, u in enumerate(nodes_a)}
+    jb = {int(v): j for j, v in enumerate(nodes_b)}
+    pa = _pop_rows(sigs_a, nodes_a)
+    pb = _pop_rows(sigs_b, nodes_b)
+    cls_a: Dict[Any, List[int]] = {}
+    for u in nodes_a:
+        s = sigs_a.get(u)
+        cls_a.setdefault(None if s is None else s[0], []).append(int(u))
+    cls_b: Dict[Any, List[int]] = {}
+    for v in nodes_b:
+        s = sigs_b.get(v)
+        cls_b.setdefault(None if s is None else s[0], []).append(int(v))
+    k = max(1, int(top_k))
+    for cls in set(cls_a) & set(cls_b):
+        UA, UB = cls_a[cls], cls_b[cls]
+        la, lb = pa.get(cls) or {}, pb.get(cls) or {}
+        ranked_a: set = set()
+        ranked_b: set = set()
+        for layout in set(la) & set(lb):
+            axes, rows_a = la[layout]
+            _axes, rows_b = lb[layout]
+            S = graded_matrix([r for _, r in rows_a], [r for _, r in rows_b], axes)
+            ii = np.asarray([ia[u] for u, _ in rows_a])
+            jj = np.asarray([jb[v] for v, _ in rows_b])
+            m = np.zeros_like(S, dtype=bool)
+            kk = min(k, S.shape[1])
+            np.put_along_axis(m, np.argpartition(-S, kk - 1, axis=1)[:, :kk], True, axis=1)
+            kk2 = min(k, S.shape[0])
+            np.put_along_axis(m, np.argpartition(-S, kk2 - 1, axis=0)[:kk2, :], True, axis=0)
+            mask[np.ix_(ii, jj)] |= m
+            ranked_a.update(u for u, _ in rows_a)
+            ranked_b.update(v for v, _ in rows_b)
+        # a node this kernel cannot rank (no population, or a layout nobody shares) is never
+        # pruned: the scorer's own fallback decides it, exactly as before
+        no_a = [u for u in UA if u not in ranked_a]
+        no_b = [v for v in UB if v not in ranked_b]
+        if no_a:
+            mask[np.ix_([ia[u] for u in no_a], [jb[v] for v in UB])] = True
+        if no_b:
+            mask[np.ix_([ia[u] for u in UA], [jb[v] for v in no_b])] = True
+    return mask
 
 
 def _as_image_graph(subgraph: Any, sigs: Any) -> Any:
@@ -373,8 +515,31 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     def edge_sim(x,y,u,v,et):
         return edge_pair_credit(a,b,x,y,u,v,et,edge_weight_fn=_align_edge_weight)
 
+    # [M43] THE PRUNE, if the flag says so.  The DOMAIN stays whole -- `na`/`nb` are the masses
+    # every term is divided by, and they do not move -- but the aligner is handed a similarity
+    # matrix in which only the pairs graded content can support are scored.  A pruned pair scores
+    # 0.0, and the aligner neither evaluates nor charges a zero candidate (its own rule), so the
+    # search visits the candidates and the score is still charged on both full graphs.
+    _sim_matrix = None
+    if bool(getattr(P, "MATCH_PRUNE_BY_CONTENT", False)):
+        import numpy as _np
+        _t0 = time.time()
+        _mask = candidate_mask(sigs_a, sigs_b, na, nb,
+                               int(getattr(P, "MATCH_PRUNE_TOP_K", 8)))
+        _sim_matrix = _np.zeros((len(na), len(nb)), dtype=_np.float64)
+        _ii, _jj = _np.nonzero(_mask)
+        for _i, _j in zip(_ii.tolist(), _jj.tolist()):
+            _sim_matrix[_i, _j] = node_sim(na[_i], nb[_j])
+        _pair_prune_stats["calls"] += 1
+        _pair_prune_stats["candidates"] += int(_ii.size)
+        _pair_prune_stats["of_pairs"] += int(len(na) * len(nb))
+        _pair_prune_stats["mask_seconds"] = _pair_prune_stats.get("mask_seconds", 0.0) + \
+            round(time.time() - _t0, 3)
+        if _ii.size == 0:                    # never search an empty domain
+            _sim_matrix = None
+            _pair_prune_stats["fallbacks"] += 1
     al=global_consistency_alignment(
-        na,nb,node_sim,edges_a=a.edges,edges_b=b.edges,
+        na,nb,node_sim,sim=_sim_matrix,edges_a=a.edges,edges_b=b.edges,
         unmatched_cost=unmatched_cost,
         systematicity_weight=float(P.MATCH_SYSTEMATICITY_WEIGHT),
         rounds=int(P.MATCH_ALIGN_ROUNDS),max_pair_evals=P.MATCH_ALIGN_MAX_PAIR_EVALS,

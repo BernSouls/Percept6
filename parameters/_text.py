@@ -2420,6 +2420,23 @@ MATCH_SYSTEMATICITY_WEIGHT = 0.5
 MATCH_ALIGN_ROUNDS = 4
 # Pair-evaluation budget for the refinement. None = unbounded.
 MATCH_ALIGN_MAX_PAIR_EVALS = 200000
+
+#: [M43] PRUNE THE ALIGNMENT'S CANDIDATE NODES BY GRADED CONTENT SIMILARITY, BEFORE IT RUNS.
+#: The shipped aligner builds the FULL n x m content matrix and then searches it; on a joined
+#: view-graph (every lens the machinery extracts, plus the dense nodes) that is ~8.5 million
+#: `_sig_similarity` calls per directional pass, and it is most of the cost.  On, each node keeps
+#: its `MATCH_PRUNE_TOP_K` best partners per node class by the REGISTERED graded kernel -- the
+#: chance-corrected population overlap `core/population.py::population_similarity` computes, the
+#: same slots and the same weights, evaluated vectorised in numpy -- and only those pairs are
+#: scored, with the same `_sig_similarity` call as before.  No bin boundary can keep or drop a
+#: pair: the ranking is the graded value, so two nodes straddling a bin edge are both candidates.
+#: The masses (`na`, `nb`) are unchanged, so every score is still charged on both full graphs.
+#: Off, nothing below runs and every number is byte-identical.
+MATCH_PRUNE_BY_CONTENT: bool = False
+#: Candidates kept per node, per class.  WRITTEN BEFORE THE FIRST MEASUREMENT, and chosen on pairs
+#: that are NOT in the evaluation set (see M43_REPORT.md, test 2: the share of the unpruned
+#: alignment's matched pairs that survive the prune).
+MATCH_PRUNE_TOP_K: int = 8
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.
 MATCH_EDGE_WEIGHT = 0.5
