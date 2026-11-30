@@ -245,6 +245,31 @@ def _q_log_unsigned(value: float, max_bins: int = 10) -> int:
     return min(max_bins - 1, max(0, int(math.floor(norm * max_bins))))
 
 
+def _rgb_lab(r: float, g: float, b: float) -> Tuple[float, float, float]:
+    """[M37 / 2b] sRGB in [0, 1] -> CIE L*a*b* (D65), the opponent triple.
+
+    The SAME constants as `matching/placement_content.lab` (the M32 content channel): one colour
+    standard in the tree, so a node's graded colour and the matcher's colour content cannot
+    disagree about what a colour is.  Written out here rather than imported because a lens may not
+    import from `matching`; a test pins the two to each other.
+    """
+    def _lin(c: float) -> float:
+        c = min(max(float(c), 0.0), 1.0)
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    _r, _g, _b = _lin(r), _lin(g), _lin(b)
+    x = (0.4124564 * _r + 0.3575761 * _g + 0.1804375 * _b) / 0.95047
+    y = (0.2126729 * _r + 0.7151522 * _g + 0.0721750 * _b) / 1.0
+    z = (0.0193339 * _r + 0.1191920 * _g + 0.9503041 * _b) / 1.08883
+    _d = 6.0 / 29.0
+
+    def _f(t: float) -> float:
+        return t ** (1.0 / 3.0) if t > _d ** 3 else t / (3.0 * _d * _d) + 4.0 / 29.0
+
+    fx, fy, fz = _f(x), _f(y), _f(z)
+    return (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+
+
 def _anchor_class_bin(obs: Any, anchor: Any) -> float:
     """Coarse position class for an anchor, in [0, 15].
 
@@ -1531,6 +1556,7 @@ class LensExecutor:
         anchors: List[Any] = []
         color_bins: List[Tuple[int, int, int]] = []
         legacy_bins = int(CONSTITUTIONAL_RANGES["COLOR_LEGACY"][0])
+        legacy_rgb: List[Tuple[float, float, float]] = []   # [M37/2b] the measured triple
         bin_step = 1.0 / legacy_bins
         max_bin = legacy_bins - 1
 
@@ -1548,6 +1574,7 @@ class LensExecutor:
             g_bin = _q_unsigned(g_c, bin_step, max_bins=max_bin)
             b_bin = _q_unsigned(b_c, bin_step, max_bins=max_bin)
             color_bins.append((r_bin, g_bin, b_bin))
+            legacy_rgb.append((r_c, g_c, b_c))
             chroma = max(r_c, g_c, b_c) - min(r_c, g_c, b_c)
             presence = max(self._presence_ema.get(u, 0.0), EPSILON)
             responses.append(presence * (1.0 + chroma))
@@ -1555,11 +1582,19 @@ class LensExecutor:
 
         def _sig(anchor: Any, idx: int) -> Tuple[TypedSignature, Tuple]:
             r_bin, g_bin, b_bin = color_bins[idx]
+            # [M37 / 2b] THE MEASUREMENT BEHIND THE RAW-RGB KEY.  The bins are the lookup
+            # key; the retina's measurement is the opponent triple.  Without it this class
+            # had no registered population, so every Color node on the joined graph could
+            # only be compared through three raw rgb bins -- and the content kernel could
+            # not rank it at all (M43/2c: 114 of 114 such nodes, none with a population).
+            _lc, _ac, _bc = _rgb_lab(*legacy_rgb[idx])
             sigma = TypedSignature(
                 kind="CANONICAL",
                 class_="COLOR_LEGACY",
                 relation="COLOR_RAW_RGB",
                 quantized=(float(r_bin), float(g_bin), float(b_bin)),
+                population=(population_from_values("COLOR_LEGACY", (_lc, _ac, _bc))
+                            if bool(getattr(P, "PLACEMENT_GRADED_POPULATIONS", False)) else ()),
             )
             rho = (("entity", anchor, 0, "+"),)
             return sigma, rho
@@ -1743,6 +1778,8 @@ class LensExecutor:
         responses: List[float] = []
         anchors: List[Any] = []
         texture_bins: List[Tuple[int, int]] = []
+        # [M37 / 2b] the CONTINUOUS roughness and isotropy, parallel to `texture_bins`.
+        texture_vals: List[Tuple[float, float]] = []
         step = 1.0 / 10.0
         get_b4 = getattr(obs, "get_b4_sig", None)
 
@@ -1796,6 +1833,7 @@ class LensExecutor:
             i_bin = _q_unsigned(iso_c, step, max_bins=9)
 
             texture_bins.append((r_bin, i_bin))
+            texture_vals.append((float(rough_c), float(iso_c)))
             presence = max(self._presence_ema.get(u, 1.0), EPSILON)
             responses.append(presence * (1.0 + rough_c))
             anchors.append(u)
@@ -1807,6 +1845,11 @@ class LensExecutor:
                 class_="TEXTURE",
                 relation="SURFACE_ROUGHNESS_ISOTROPY",
                 quantized=(float(r_b), float(i_b)),
+                # [M37 / 2b] the graded reading of the same two measurements.  The
+                # roughness axis is the emitter's own LOG quantiser (`log_floor`), so the
+                # bump and the bin it is the bump of cannot name different levels.
+                population=(population_from_values("TEXTURE", texture_vals[idx])
+                            if bool(getattr(P, "PLACEMENT_GRADED_POPULATIONS", False)) else ()),
             )
             return sigma, (("entity", anchor, 0, "+"),)
 
@@ -2120,6 +2163,10 @@ class LensExecutor:
         responses: List[float] = []
         anchors: List[Any] = []
         orient_bins: List[Tuple[float, ...]] = []
+        # [M37 / 2b] the CONTINUOUS single-region measurements, parallel to `orient_bins`:
+        # (theta in [0, pi), 1 - elongation).  None on the segment branch, which is a
+        # different class (ORIENTATION_SEGMENT) with its own layout.
+        orient_vals: List[Any] = []
         emission_mode: List[str] = []
         # segment anchor -> its own midpoint on the polyline
         _seg_mid: Dict[Tuple[int, int], Tuple[float, float]] = {}
@@ -2207,6 +2254,7 @@ class LensExecutor:
                             )
                         )
                         emission_mode.append("segment")
+                        orient_vals.append(None)
                         closed_flags.append(is_closed)
                         num_seg_per_region.append(n_seg)
                     continue
@@ -2232,6 +2280,7 @@ class LensExecutor:
             responses.append(max(1.0 - elongation, EPSILON))
             anchors.append(u)
             orient_bins.append((float(theta_bin), float(e_bin)))
+            orient_vals.append((float(angle % math.pi), float(elong_norm)))
             emission_mode.append("single")
             closed_flags.append(False)
             num_seg_per_region.append(1)
@@ -2259,11 +2308,19 @@ class LensExecutor:
             else:
                 theta_b, e_b = orient_bins[idx]
                 anchor_bin = _anchor_class_bin(obs, anchor)
+                _ov = orient_vals[idx]
                 sigma = TypedSignature(
                     kind="CANONICAL",
                     class_="ORIENTATION",
                     relation="MAJOR_AXIS",
                     quantized=(float(theta_b), float(e_b), float(anchor_bin)),
+                    # [M37 / 2b] the graded reading of the SAME three measurements:
+                    # the axial angle on its 24-bin pi-cycle, the elongation on its five
+                    # levels, the position class.  The bins stay the lookup key.
+                    population=(population_from_values(
+                        "ORIENTATION", (float(_ov[0]), float(_ov[1]), float(anchor_bin)))
+                        if (_ov is not None and bool(getattr(
+                            P, "PLACEMENT_GRADED_POPULATIONS", False))) else ()),
                 )
                 return sigma, (("entity", anchor, 0, "+"),)
 

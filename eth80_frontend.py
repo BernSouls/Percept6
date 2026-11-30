@@ -265,7 +265,14 @@ _FRONTEND_SWITCHES = (
                       "FE_SOFT_GATE_BAND",
                       "FE_SOFT_GATE_NOISE_FLOOR",
                       "FE_SOFT_GATE_CENTRE_SHIFT",
-                      "FE_SOFT_GATE_EDGE_WEIGHT")
+                      "FE_SOFT_GATE_EDGE_WEIGHT",
+                      # [M37 / 2b] the graded populations the orientation, texture and
+                      # colour lenses now carry change what a signature COMPARES like, so
+                      # the binder groups differently and the graph differs.  A cached graph
+                      # must never be served across the switch: measured, the ON run was
+                      # served the OFF graphs (identical similarities, 1.3 s against 15.8 s)
+                      # until this name was here.
+                      "PLACEMENT_GRADED_POPULATIONS")
 
 _log = logging.getLogger("eth80_frontend")
 

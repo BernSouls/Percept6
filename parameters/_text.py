@@ -4465,6 +4465,17 @@ KP_GRADED_POP_VARIANT: str = os.environ.get(
 #: (the axes must be registered) and is refused otherwise, loudly.
 KP_GRADED_POPULATION: bool = os.environ.get(
     "KP_GRADED_POPULATION", "0") != "0"
+#: [M37 / 2b] THE THREE CONTINUOUS POPULATIONS THE LENSES NOW CARRY.  `core/registries.py`
+#: declares graded axes for ORIENTATION (theta on its 24-bin pi-cycle, elongation, position
+#: class), TEXTURE (roughness, isotropy) and COLOR_LEGACY (the opponent triple L, a, b behind the
+#: raw-RGB key), and the three emitters attach the payload when this flag is on.  OFF by default,
+#: and the reason is measured, not stylistic: with the payload attached, `TypedSignature.similarity`
+#: reads the graded overlap instead of the bins for those three classes, the binder groups
+#: differently, and the graph itself changes -- on the 40-cell digest every cell's node set moves
+#: (+3% nodes).  That is a REPRESENTATION change, not a piece of wiring, so it ships off and is
+#: measured (M37 report, Part 2) rather than flipped on inside a remediation pass.
+PLACEMENT_GRADED_POPULATIONS: bool = os.environ.get(
+    "PLACEMENT_GRADED_POPULATIONS", "0") != "0"
 #: [M16] QUALITY BAR 6: the LLR table must be shippable.  ON, `fit_llr` applies a
 #: monotone (pool-adjacent-violators) constraint after the empty-bin rule, so the
 #: table is non-increasing in |residual| by construction and no bin can hand an

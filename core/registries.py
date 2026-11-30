@@ -650,6 +650,18 @@ def population_centre(spec: SlotSpec, value: float) -> float:
         # either side of zero.
         half = (n - 1) / 2.0
         pos = half * (1.0 + (2.0 * t - 1.0))
+    elif spec.quantiser == "log_floor":
+        # [M37 / 2b] THE EMITTER'S OWN LOG QUANTISER, AS A POSITION.
+        # `lenses/base._q_log_unsigned` bins a value in [0, 1] by
+        #     norm = (ln(v + eps) - ln eps) / (ln(1 + eps) - ln eps),  floor(norm * n)
+        # so a LINEAR slot would centre the bump of v = 0.4 on bin 4 while the bins path
+        # writes bin 7: the graded reading and the lookup key would name different bins of
+        # one measurement, which is exactly what `quantise` exists to forbid.
+        # `bin_at_centre` floors this position, so the two agree by construction.
+        _eps = 1e-4
+        _lo, _hi = math.log(_eps), math.log(1.0 + _eps)
+        _x = min(max(float(value), 0.0), 1.0)
+        pos = ((math.log(_x + _eps) - _lo) / (_hi - _lo)) * n
     else:
         pos = t * n
     if not spec.circular:
@@ -1021,6 +1033,56 @@ POPULATION_AXES["COLOR"] = (
     PopAxis("by", 12, circular=False),
     PopAxis("sat", 8, circular=False),
     PopAxis("hue", 16, circular=True),
+)
+
+# --- [M37 / 2b] THE THREE CONTINUOUS POPULATIONS THAT WERE MISSING ---------
+# The representation thesis needs the CONTINUOUS measurement on the detection and the bin only
+# as a lookup key.  Three quantities the lenses already measure in the continuous domain carried
+# no population at all, so their nodes could only ever be compared by the bins their writer had
+# already thrown the information away into -- and, worse, the content kernel that ranks candidates
+# (`matching.joint_mcs._pop_rows`, which asks `get_population_axes`) could not rank them, so a
+# prune could never shortlist them.  Each layout below is derived from the EMITTER, not invented:
+#
+#   ORIENTATION  lens `_run_orientation`, single-region branch.  The tuple is
+#                (theta_bin, e_bin, anchor_bin) on `n_theta = 24` bins over [0, pi) -- an AXIAL
+#                angle, so the axis is CIRCULAR with period pi and its n_bins must equal the
+#                class' registered cycle (CIRCULAR_CYCLE_LENGTHS["ORIENTATION"] = {0: 24}); the
+#                elongation is `1 - elongation` on P.ORIENTATION_N_ELONG levels; the anchor is the
+#                4x4 position class.
+#   TEXTURE      lens `_run_texture`: roughness and isotropy, both in [0, 1] on 10 levels. The two
+#                CONTINUOUS numbers (`rough_c`, `iso_c`) are in the emitter's hand before they are
+#                binned, which is exactly what a population is for.
+#   COLOR_LEGACY lens `_run_color_legacy_rgb`: the raw-RGB bins the joined graph's Color nodes
+#                carry.  The bins are the lookup key; the MEASUREMENT the retina makes is the
+#                opponent triple -- CIE L*, a*, b* from the same sRGB triple -- so the graded axes
+#                are (L, a, b).  Spans are CIELAB's own: L in [0, 100], a and b in [-128, 127].
+POPULATION_SLOTS["ORIENTATION"] = (
+    _slot("theta", "radians", 0.0, math.pi, 24, circular=True),
+    _slot("elongation", "fraction", 0.0, 1.0, int(P.ORIENTATION_N_ELONG)),
+    _slot("anchor_class", "position_class", 0.0, 16.0, 16),
+)
+POPULATION_AXES["ORIENTATION"] = (
+    PopAxis("theta", 24, circular=True),
+    PopAxis("elongation", int(P.ORIENTATION_N_ELONG)),
+    PopAxis("anchor_class", 16),
+)
+POPULATION_SLOTS["TEXTURE"] = (
+    _slot("roughness", "fraction", 0.0, 1.0, 10, quantiser="log_floor"),
+    _slot("isotropy", "fraction", 0.0, 1.0, 10),
+)
+POPULATION_AXES["TEXTURE"] = (
+    PopAxis("roughness", 10),
+    PopAxis("isotropy", 10),
+)
+POPULATION_SLOTS["COLOR_LEGACY"] = (
+    _slot("L", "lightness", 0.0, 100.0, 8),
+    _slot("a", "red_green_opponent", -128.0, 127.0, 16),
+    _slot("b", "blue_yellow_opponent", -128.0, 127.0, 16),
+)
+POPULATION_AXES["COLOR_LEGACY"] = (
+    PopAxis("L", 8),
+    PopAxis("a", 16),
+    PopAxis("b", 16),
 )
 
 
