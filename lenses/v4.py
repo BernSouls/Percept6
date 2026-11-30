@@ -189,6 +189,19 @@ def _surface_population(
     if not pairs:
         return ()
 
+    def _absent_vec(slot_name: str) -> Tuple[float, ...]:
+        """[M38 / F8] the UNIFORM activity vector: this axis was not measured.
+
+        A population axis is a shape over bins; "no measurement" is the shape with no peak, i.e.
+        `1/n` on every bin.  It is not a zero vector: zero says "certainly nothing is active",
+        which is itself a measurement, and it is not the bin-0 vector either, which says
+        "certainly the first bin" -- the fabricated zero this replaces.
+        """
+        ax = population_axis("SURFACE_PATCH", slot_name)
+        if ax is None or int(ax.n_bins) <= 0:
+            return ()
+        return tuple([1.0 / float(ax.n_bins)] * int(ax.n_bins))
+
     def _vec(slot_name: str, value: float) -> Tuple[float, ...]:
         """ONE slot's activity vector, addressed BY NAME (U22).
 
@@ -244,8 +257,16 @@ def _surface_population(
                    if pooled.get("lum") is not None else _vec("lum", 0.0))
         sat_vec = (_vec("sat", float(pooled["sat"]))
                    if pooled.get("sat") is not None else _vec("sat", 0.0))
+        # [M38 / F8] AN UNMEASURED HUE IS ABSENT, NOT RED.  `_vec("hue", 0.0)` put the patch's
+        # hue population on bin 0 -- the strongest possible statement that the surface is RED --
+        
+        # whenever the enclosure-weighted mean had no support (a grey or occluded patch).  The
+        # ENCLOSURE POOL reports `None` for exactly that case ("never a fabricated zero", its own
+        # docstring), and the honest population is the FLAT one: no information on the axis, and
+        # after M38/F7 a flat axis scores 0.0 similarity against every axis rather than a false
+        # peak.
         hue_vec = (_vec("hue", float(pooled["hue"]))
-                   if pooled.get("hue") is not None else _vec("hue", 0.0))
+                   if pooled.get("hue") is not None else _absent_vec("hue"))
     elif flank is not None:
         members = flank.get("members") or ()
         n_mem = len(members)

@@ -170,12 +170,9 @@ def missing_fields() -> List[str]:
 
 # --------------------------------------------------------------------------- the features
 def _gray(image: Any) -> np.ndarray:
-    a = np.asarray(image, dtype=np.float64)
-    if a.ndim == 3:
-        a = a[..., :3].mean(axis=2)
-    if a.size and float(a.max()) > 1.5:
-        a = a / 255.0
-    return a
+    """[M38 / F3] the shared linear-light BT.709 grey (`perception.filters.linear_grey`)."""
+    from perception.filters import linear_grey
+    return np.asarray(linear_grey(image), dtype=np.float64)
 
 
 def _tensor_maps(gray: np.ndarray, sigma: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:

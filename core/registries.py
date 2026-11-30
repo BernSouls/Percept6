@@ -632,12 +632,12 @@ def _normalised(spec: SlotSpec, value: float) -> float:
     return (min(max(v, spec.lo), spec.hi) - spec.lo) / span
 
 
-def population_centre(spec: SlotSpec, value: float) -> float:
-    """The GRADED path: the continuous BIN position of a measured value.
+def bin_centre(spec: SlotSpec, value: float) -> float:
+    """The BINS path: the continuous position the emitter's quantiser indexes.
 
-    The centre of the tuning bump, in the SAME unit and span as the bins
-    path, so the bin the two readings name is the same bin.  This is the
-    ONLY place a value is turned into a position.
+    [M38 / F7] This is the convention `quantise` has always used -- `t * n`, clamped to the last
+    bin -- and it is kept EXACTLY as it was, because it is what every emitter's own quantiser call
+    writes.  The graded path (`population_centre`) is now a different mapping on purpose: see there.
     """
     n = spec.n_bins
     t = _normalised(spec, value)
@@ -670,6 +670,29 @@ def population_centre(spec: SlotSpec, value: float) -> float:
         # bin outside the axis.
         pos = min(max(pos, 0.0), float(n - 1))
     return pos
+
+
+def population_centre(spec: SlotSpec, value: float) -> float:
+    """The GRADED path: the continuous NEURON position of a measured value.
+
+    [M38 / F7] A LINEAR axis maps its span ONTO ITS NEURONS: neuron 0 is `lo`, neuron n-1 is `hi`,
+    so the position is `t * (n - 1)`.  The old reading was `t * n` clamped to `n - 1`, which
+    COLLAPSED THE TOP INTERVAL: every measurement in the last 1/n of the span sat on the same
+    neuron, so the bump of a value just below `hi` was identical to the bump of `hi`, and the top
+    fifth of (say) the elongation span was one reading.  Measured on the elongation axis (5
+    neurons): before, 0.80, 0.90 and 1.00 all centred on neuron 4.0; after, on 3.2, 3.6 and 4.0.
+
+    Circular axes keep the bin convention (`t * n`, wrapping -- there is no last neuron to collapse
+    onto) and the three special quantisers keep the position they are DEFINED by, because their
+    bin is not an interval of a linear span.
+
+    `quantise` deliberately uses `bin_centre`, not this: the emitter's written bin must not move
+    with a change to the graded reading (they are allowed to differ -- one is an index, the other
+    is the measurement -- but neither may silently move the other).
+    """
+    if not spec.circular and spec.quantiser in ("floor", "round"):
+        return _normalised(spec, value) * float(spec.n_bins - 1)
+    return bin_centre(spec, value)
 
 
 def bin_at_centre(spec: SlotSpec, centre: float) -> int:
@@ -707,7 +730,7 @@ def quantise(spec: SlotSpec, value: float) -> int:
     measured value, so the lookup index and the graded bump can never name
     different bins of the same measurement.
     """
-    return bin_at_centre(spec, population_centre(spec, value))
+    return bin_at_centre(spec, bin_centre(spec, value))
 
 
 # The spans the emitters use. They are the emitters' own quantiser calls:

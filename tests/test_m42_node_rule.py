@@ -34,11 +34,14 @@ PAIRS: Tuple[Tuple[str, str], ...] = (
 #: FROZEN: the shipped score of each pair, computed with the M42 code and the flag OFF.  A revert
 #: of the shipped path (not of the flag) moves one of these.
 FROZEN: Dict[Tuple[str, str], float] = {
-    # [M37 / F2] re-baselined: the axial keypoint-frame fix moves the shipped score by at most
-    # 5.7e-6 on these three pairs (see tests/test_m38_views.py SHIPPED for the three deltas).
-    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.35537903652798603,
-    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.34109371424580281,
-    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.48250953797023161,
+    # [M38] re-baselined with the M38 representation changes (F3/F6/F8/F9): the three scores move
+    # DOWN by 0.0245 / 0.0329 / 0.0716, and the ORDER they sit in is unchanged -- same object
+    # 0.3309 > same class, different object 0.3082 > different class 0.2907 / 0.2917.  The movement
+    # is stated in tests/test_m38_views.py (SHIPPED) and in Topology/M38_REPORT.md; the flag-off
+    # identity this test guards (fresh process, one pair, nothing before it) is unaffected.
+    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.3309039404212845,
+    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.3081673359794293,
+    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.41089677992668405,
 }
 
 

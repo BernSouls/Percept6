@@ -163,6 +163,7 @@ _FRONTEND_SWITCHES = (
                       "RICH_TEXTURE_ABSENT",
                       "RICH_ROUGHNESS_FULL_SCALE",
                       "KP_ANISOTROPY_RATIO",
+                      "KP_NOISE_FLOOR_K",
                       "LENS_AREA_FROM_SHAPE",
                       "LENS_ANCHOR_RESOLUTION",
                       "FE_L6_SIGMA_CONTENT",

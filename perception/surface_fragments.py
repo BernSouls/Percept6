@@ -155,6 +155,11 @@ _AMBIGUOUS_OWNERSHIP = 0.02
 #: at a time.  The first two default ON: they enforce a physical necessary
 #: condition the docstrings already claim.  The third defaults OFF so the
 #: tree stays bit-identical until it is A/B'd.
+#: [M38 / F9] THE ANGULAR AMBIGUITY BAND, in degrees.  The T-junction turn test compares two
+#: measured chain directions against a tolerance; inside +/- this band the comparison is closer
+#: than the direction measurement can resolve, so the site is KEPT and flagged
+#: `unambiguous=False` rather than being cut by the threshold it is near.
+TURN_AMBIGUOUS_DEG: float = 5.0
 T_STEM_OUTSIDE_BAR = True       # stem must approach the bar from its NON-owner side
 T_CONTINUATION_BEYOND_BAR = True  # the reappearing contour must lie PAST the bar
 ARMS_TRUE_ENDS_ONLY = False     # chain_arms: only vertex 0 / n_chain-1 are arms
@@ -2221,9 +2226,25 @@ def t_junction_sites(records: Sequence[Dict[str, Any]], *,
             bar_closed = any(bool(r.get("closed", False))
                              for r in groups[chain_b])
             dir_b = _chain_dir(groups[chain_b], k_b, closed=bar_closed)
-            if dir_b is None or _axial(dir_a, dir_b) <= float(min_turn_rad):
+            #: [M38 / F9] THE TURN TEST IS CONTINUOUS ACROSS ITS TOLERANCE.  `_axial(...) <=
+            #: min_turn_rad` was a STEP: a site at 34.9 degrees was rejected and one at 35.1
+            #: accepted, so two nearly identical junctions landed on opposite sides of a decision
+            #: with no notion of being close.  The margin is now in degrees and the band
+            #: `TURN_AMBIGUOUS_DEG` (5 degrees -- the resolution at which chain directions are
+            #: measured) is stated: outside it the answer is still a clean accept/reject, inside
+            #: it the site is KEPT and marked `unambiguous=False` with a confidence that ramps
+            #: linearly across the band, so a consumer can weigh it instead of the threshold
+            #: silently choosing for it.
+            _turn = None if dir_b is None else float(_axial(dir_a, dir_b))
+            _band = math.radians(float(TURN_AMBIGUOUS_DEG))
+            if _turn is None or _turn <= float(min_turn_rad) - _band:
                 diag["rejected_turn"] += 1
                 continue
+            _unambiguous = bool(_turn >= float(min_turn_rad) + _band)
+            _conf = float(max(0.0, min(1.0,
+                                  0.5 + (_turn - float(min_turn_rad)) / (2.0 * _band))))
+            if not _unambiguous:
+                diag["ambiguous_turn"] = int(diag.get("ambiguous_turn", 0)) + 1
             # [U27] the stem must come from the bar's NON-owner side.
             if require_stem_outside_bar:
                 on_b = _owner_normal(rb)
@@ -2266,7 +2287,9 @@ def t_junction_sites(records: Sequence[Dict[str, Any]], *,
                 bar_side_in=float(side_in), bar_side_out=float(side_out),
                 bar_min_side=float(bar_min),
                 bar_min_side_scale=float(min_bar_side_scale),
-                turn_rad=float(_axial(dir_a, dir_b))))
+                #: [M38 / F9] the continuous evidence, beside the decision it no longer hides
+                turn_rad=float(_turn), turn_confidence=float(_conf),
+                unambiguous=bool(_unambiguous)))
     diag["sites"] = len(sites)
     return sites, diag
 

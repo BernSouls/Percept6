@@ -343,6 +343,8 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int,
     dense_b = [int(v) for v in nodes_b if int(v) >= _DENSE]
     gated = bool(m_place > 0 and dense_a and dense_b)
     gate = (np.zeros((len(nodes_a), len(nodes_b)), dtype=bool) if gated else None)
+    #: [M38 / F5] the owner pairs the gate actually has an opinion about (see the note below)
+    decided = (np.zeros((len(nodes_a), len(nodes_b)), dtype=bool) if gated else None)
     for cls in set(cls_a) & set(cls_b):
         UA, UB = cls_a[cls], cls_b[cls]
         la, lb = pa.get(cls) or {}, pb.get(cls) or {}
@@ -369,10 +371,23 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int,
                 if pr.size and pc.size:
                     Sp = S[np.ix_(pr, pc)]
                     mg = np.zeros_like(Sp, dtype=bool)
+                    # [M38 / F5] THE GATE IS SYMMETRIC, as the content mask above it already is.
+                    # Row-wise top-m alone says "A's best places include B's owner", so a place
+                    # that is the best partner of a dense site but does not reciprocate loses the
+                    # pair -- the same one-sided defect the union in `mask` was written to avoid.
                     mm = min(m_place, Sp.shape[1])
                     np.put_along_axis(mg, np.argpartition(-Sp, mm - 1, axis=1)[:, :mm],
                                       True, axis=1)
+                    mc = min(m_place, Sp.shape[0])
+                    np.put_along_axis(mg, np.argpartition(-Sp, mc - 1, axis=0)[:mc, :],
+                                      True, axis=0)
                     gate[np.ix_(ii[pr], jj[pc])] |= mg
+                    #: [M38 / F5] WHICH OWNER PAIRS THE GATE RULED ON.  The gate is built inside
+                    #: the per-class loop, so a dense pair whose two owners are of DIFFERENT
+                    #: classes is never compared -- and reading "not ruled on" as "refused"
+                    #: silently pruned exactly the cross-class site pairs the gate has no opinion
+                    #: about.  Those fall back to the dense content kernel.
+                    decided[np.ix_(ii[pr], jj[pc])] = True
             ranked_a.update(u for u, _ in rows_a)
             ranked_b.update(v for v, _ in rows_b)
         # a node this kernel cannot rank (no population, or a layout nobody shares) is never
@@ -391,7 +406,8 @@ def candidate_mask(sigs_a, sigs_b, nodes_a, nodes_b, top_k: int,
         gb = np.asarray([jb.get(own_b.get(v, -1), -1) for v in dense_b], dtype=int)
         ok_r, ok_c = ga >= 0, gb >= 0
         sub = gate[np.ix_(np.where(ok_r, ga, 0), np.where(ok_c, gb, 0))]
-        allow = sub | (~ok_r)[:, None] | (~ok_c)[None, :]
+        ruled = decided[np.ix_(np.where(ok_r, ga, 0), np.where(ok_c, gb, 0))]
+        allow = sub | (~ok_r)[:, None] | (~ok_c)[None, :] | (~ruled)
         _before = int(mask[np.ix_(ra, cb)].sum())
         mask[np.ix_(ra, cb)] &= allow
         _pair_prune_stats["dense_kept_after_gate"] = int(mask[np.ix_(ra, cb)].sum())
@@ -582,7 +598,11 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         _mask = candidate_mask(sigs_a, sigs_b, na, nb,
                                int(getattr(P, "MATCH_PRUNE_TOP_K", 8)),
                                owners_a=_own_a, owners_b=_own_b,
-                               dense_top_m=int(getattr(P, "MATCH_PRUNE_DENSE_TOP_M", 24)))
+                               #: [M38 / F5] NO SILENT FALLBACK: the name is declared
+                               #: (`MATCH_PRUNE_DENSE_TOP_M = 0`), so a `getattr` default of 24
+                               #: here was a SECOND default -- the gate was ON at 24 whenever the
+                               #: name was missing, the opposite of the declared value.
+                               dense_top_m=int(getattr(P, "MATCH_PRUNE_DENSE_TOP_M", 0)))
         _ii, _jj = _np.nonzero(_mask)
         # per-row candidate lists: the ONLY structure either path needs.  The sparse path reads
         # them directly (never allocating the rectangle); the dense path materialises the same

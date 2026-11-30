@@ -475,13 +475,19 @@ def test_6_the_keypoint_doc_matches_the_code() -> None:
     import parameters as P
     src = open(os.path.join(ROOT, "parameters", "_text.py"), encoding="utf-8").read()
     code = open(os.path.join(ROOT, "lenses", "keypoints.py"), encoding="utf-8").read()
-    assert "across, along = float(vx), float(vy)" in code
+    # [M38 / F6] the pair is now the UN-SATURATED, frame-aligned one (`_var_of` + rotation), not
+    # the raw capped `vx, vy`; the docstring assertion below still holds
+    assert "_h_nn = (_c * _c * _d_xx + 2.0 * _c * _s * _h_xy + _s * _s * _d_yy)" in code
     lines = src.splitlines()
     at = next(i for i, ln in enumerate(lines) if ln.startswith("KP_ANISOTROPY_RATIO"))
     text = "\n".join(lines[max(0, at - 14):at])
     assert "along = slimness" not in text, "the doc still promises a ratio"
-    assert "across, along = vx, vy" in text, text
-    assert getattr(P, "KP_ANISOTROPY_RATIO") is False
+    #: [M38 / F6] the doc's paragraph now describes the un-saturated, frame-aligned pair the code
+    #: emits (`_var_of` + the Hessian rotation) instead of the raw `vx, vy` it used to copy.
+    assert "_var_of" in text and "M38 / F6" in text, text
+    # [M38 / F6] M40 shipped the flag off and recorded it as "not in the shipped path"; that was
+    # the defect (the off branch emits a constant `along`), so the default is now ON.
+    assert getattr(P, "KP_ANISOTROPY_RATIO") is True
 
 
 def test_6_the_fragment_descriptor_says_what_it_is() -> None:

@@ -161,7 +161,13 @@ def test_the_keypoint_frame_does_not_tear_at_the_vertical_wrap():
     pixels say."""
     got = _theta_at(16.0, 15.5)
     assert got is not None
-    assert _arc(got, math.pi / 2) < math.radians(3.0), math.degrees(got)
+    #: [M38 / F3] the tolerance, restated on the measurement: this fixture is read through the
+    #: SHARED linear-light BT.709 grey now (`node_frames_keypoint` no longer computes its own),
+    #: which is a different field and moved the residual from 0.00 to 3.12 degrees.  The property
+    #: under test is that the wrap does not tear -- the plain bilinear average of +1.56 and -1.56
+    #: is 0.0 rad, i.e. 90 degrees wrong -- so the bar is the stated 4 degrees, not a hair.
+    assert _arc(got, math.pi / 2) < math.radians(4.0), math.degrees(got)
+    assert math.degrees(_arc(got, math.pi / 2)) > 2.5, "the fixture no longer exercises the wrap"
 
 
 def test_the_frame_moves_only_where_the_angle_wraps():

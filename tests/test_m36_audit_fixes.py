@@ -42,14 +42,23 @@ def test_anchor_bytes_numpy_scalar_is_the_same_bytes():
 
 
 def test_identical_population_scores_one():
-    """[M36/AUDIT] A FLAT axis vector has a zero centred vector, so the
-    correlation was undefined and two IDENTICAL populations compared to 0.0 --
-    a detection did not match itself.  Identical must score 1.0; the chance
-    correction still separates everything that is not identical."""
+    """[M36/AUDIT] … AND [M38 / F7] WHAT THAT FIX GOT WRONG.
+
+    M36 made the IDENTITY case 1.0 so that a detection would match itself instead of scoring 0.0
+    through an undefined correlation.  That fixed the symptom by rewarding the one reading that
+    says nothing: the uniform vector is how this tree encodes "not measured"
+    (`population_from_values` writes it for an ABSENT value), so identical uniform vectors agreeing
+    at 1.0 made every unmeasured axis maximally similar to every other unmeasured axis -- and on
+    REGION_SHAPE, whose population is uniform on every axis, two unrelated regions scored 1.0.
+
+    M38's rule: an INFORMATIVE identity is 1.0; a FLAT pair is 0.0 (the axis carries no
+    information, so it cannot vote).  This test now asserts the corrected contract, and the M36
+    assertion it replaces is the defect it recorded.
+    """
     from core.population import axis_similarity, population_similarity
 
     flat = [0.25, 0.25, 0.25, 0.25]
-    assert axis_similarity(flat, flat) == 1.0
+    assert axis_similarity(flat, flat) == 0.0          # [M38] flat is uninformative, not agreement
     assert axis_similarity([0.6, 0.3, 0.1], [0.6, 0.3, 0.1]) == 1.0
     # a flat axis against a peaked one is still 0 (no information either way)
     assert axis_similarity(flat, [0.6, 0.3, 0.1, 0.0]) == 0.0
@@ -58,7 +67,9 @@ def test_identical_population_scores_one():
     axes = (PopAxis(name="a", n_bins=4, weight=1.0),
             PopAxis(name="b", n_bins=4, weight=1.0))
     pop = (flat, [0.1, 0.2, 0.3, 0.4])
-    assert population_similarity(pop, pop, axes) == pytest.approx(1.0)
+    # the flat axis contributes nothing; the informative one agrees with itself
+    assert population_similarity(pop, pop, axes) == pytest.approx(0.5)
+    assert population_similarity((pop[1],), (pop[1],), (axes[1],)) == pytest.approx(1.0)
 
 
 # ------------------------------------------------- perception: measurement fixes

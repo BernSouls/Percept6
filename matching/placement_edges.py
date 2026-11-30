@@ -97,9 +97,11 @@ def field_angles(image_u8: np.ndarray, window: int = FIELD_WINDOW
     trace, in [0, 1]: 0 where the patch has no dominant direction, which is
     exactly where a frame must not be claimed.
     """
-    img = np.asarray(image_u8, dtype=np.float64)
-    if img.ndim == 3:
-        img = img.mean(axis=2)
+    # [M38 / F3] THE SHARED GREY.  A plain `mean` of the encoded channels here was a THIRD grey,
+    # and the gradients this function thresholds are exactly where the three disagreed (M37:
+    # median 7.66 degrees apart).
+    from perception.filters import linear_grey
+    img = np.asarray(linear_grey(image_u8), dtype=np.float64)
     gy, gx = np.gradient(img)
     h, w = img.shape
     r = window // 2
@@ -242,9 +244,10 @@ def node_frames_keypoint(subgraph: Any, image_u8: np.ndarray,
         sigma_rule = str(_param("PLACEMENT_FRAME_KEYPOINT_SIGMA", "smallest"))
     order = sorted((float(s) for s in sigmas),
                    reverse=(str(sigma_rule).lower() == "largest"))
-    img = np.asarray(image_u8, dtype=np.float64)
-    if img.ndim == 3:
-        img = img.mean(axis=2)
+    # [M38 / F3] THE SHARED GREY, as in `field_angles`: the gradients this function thresholds
+    # were the third grey the three callers disagreed about.
+    from perception.filters import linear_grey
+    img = np.asarray(linear_grey(image_u8), dtype=np.float64)
     gy, gx = np.gradient(img)
     fields = [(float(sig),) + _tensor_at_sigma(gx, gy, float(sig))
               for sig in order]
@@ -743,9 +746,10 @@ def field_signed(image_u8: np.ndarray, window: int = FIELD_WINDOW
     what a static provider would give), so the sign is carried.  It costs a
     couple of degrees of noise and buys the full turn.
     """
-    img = np.asarray(image_u8, dtype=np.float64)
-    if img.ndim == 3:
-        img = img.mean(axis=2)
+    # [M38 / F3] THE SHARED GREY, as in `field_angles`: the gradients this function thresholds
+    # were the third grey the three callers disagreed about.
+    from perception.filters import linear_grey
+    img = np.asarray(linear_grey(image_u8), dtype=np.float64)
     gy, gx = np.gradient(img)
     ang, coh = field_angles(img, window)
     r = window // 2

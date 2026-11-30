@@ -4465,17 +4465,28 @@ KP_GRADED_POP_VARIANT: str = os.environ.get(
 #: (the axes must be registered) and is refused otherwise, loudly.
 KP_GRADED_POPULATION: bool = os.environ.get(
     "KP_GRADED_POPULATION", "0") != "0"
-#: [M37 / 2b] THE THREE CONTINUOUS POPULATIONS THE LENSES NOW CARRY.  `core/registries.py`
-#: declares graded axes for ORIENTATION (theta on its 24-bin pi-cycle, elongation, position
-#: class), TEXTURE (roughness, isotropy) and COLOR_LEGACY (the opponent triple L, a, b behind the
-#: raw-RGB key), and the three emitters attach the payload when this flag is on.  OFF by default,
-#: and the reason is measured, not stylistic: with the payload attached, `TypedSignature.similarity`
-#: reads the graded overlap instead of the bins for those three classes, the binder groups
-#: differently, and the graph itself changes -- on the 40-cell digest every cell's node set moves
-#: (+3% nodes).  That is a REPRESENTATION change, not a piece of wiring, so it ships off and is
-#: measured (M37 report, Part 2) rather than flipped on inside a remediation pass.
+#: [M37 / 2b, M38 / A1] THE THREE CONTINUOUS POPULATIONS THE LENSES CARRY, SHIPPING ON.
+#: `core/registries.py` declares graded axes for ORIENTATION (theta on its 24-bin pi-cycle, the
+#: elongation, the position class), TEXTURE (roughness on the emitter's own log quantiser, isotropy)
+#: and COLOR_LEGACY (the opponent triple L, a, b behind the raw-RGB key), and the three emitters
+#: attach the payload.  M37 shipped this OFF and measured what it buys; M38's owner ruling ("we do
+#: not care if something moves, as long as it is a valuable positive mechanism") turns it ON:
+#:
+#:   measured with the payload (apple/4 090-022 x apple/8 090-000, content top-k at k=8):
+#:   COLOR_LEGACY keeps 8.8% of pairs, TEXTURE 6.2%, ORIENTATION 21.8%, and recall@8 of every
+#:   node's best partner is 1.000 in all three; 95.6-100% of nodes have a best partner above 0.8.
+#:   With the payload absent the content kernel cannot rank those classes at all and keeps 100%
+#:   of pairs (M43/2c: 114 of 114 colour nodes unrankable).
+#:
+#: THE PRICE IS A REPRESENTATION CHANGE, RECORDED NOT HIDDEN: the binder groups on the graded
+#: similarity, so the graph itself moves -- every one of the 40 digest cells changes its node set
+#: (+3% nodes overall).  The re-baselined digest is `Topology/results/placement/m38_digest_on.json`
+#: and the movement against M37's baseline is in `Topology/M38_REPORT.md`.
+#:
+#: The flag survives as an escape hatch: `PLACEMENT_GRADED_POPULATIONS=0` restores the M37 reading
+#: exactly (that is what makes the movement measurable rather than asserted).
 PLACEMENT_GRADED_POPULATIONS: bool = os.environ.get(
-    "PLACEMENT_GRADED_POPULATIONS", "0") != "0"
+    "PLACEMENT_GRADED_POPULATIONS", "1") != "0"
 #: [M16] QUALITY BAR 6: the LLR table must be shippable.  ON, `fit_llr` applies a
 #: monotone (pool-adjacent-violators) constraint after the empty-bin rule, so the
 #: table is non-increasing in |residual| by construction and no bin can hand an
@@ -4739,7 +4750,45 @@ RICH_ROUGHNESS_FULL_SCALE: bool = os.environ.get(
 #: RATIO.  The code has never computed that: it emits the variances, not their ratio.  The flag
 #: is not in the shipped path, so the DOCUMENTATION is corrected to the code rather than the
 #: other way round (changing the code would move a measured quantity on no evidence).
-KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "0") != "0"
+#:
+#: [M38 / F6] … AND M40's CONCLUSION DID NOT SURVIVE THE MEASUREMENT.  "Not in the shipped path"
+#: was exactly the defect: with the flag OFF, `along = min(1, 0.5*(vx+vy) + 4)` is 1.0 for every
+#: edge keypoint (0 of 2,218 values below 1), i.e. the shipped tree claimed a two-axis anisotropy
+#: and emitted a constant.  Worse, the pair it emits with the flag ON was still saturated: `vx`
+#: and `vy` are `1/(2|den|)` clipped to 1, and M31 measured ONE distinct value over 46,059 places.
+#: M38 therefore ships the flag ON *and* emits `_var_of(...) = 1/(1+|den|/|c0|)` -- monotone in
+#: sharpness and unsaturated -- rotated into the keypoint's own frame.  The trade is a real node
+#: movement, which the owner authorised for a verified bug fix.
+KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "1") != "0"
+
+#: [M38 / F6] THE KEYPOINT NOISE FLOOR.  `lenses/keypoints.py` thresholds each response map at a
+#: per-image PERCENTILE, which is a quota by construction: a blank frame still emits its 1.5 % /
+#: 1.5 % / 3 % share of "corners", "blobs" and "edge" points.  Measured on a uniform field plus
+#: additive noise: 0 detections at sigma = 0, then 98 / 91 / 101 / 103 at sigma = 0.5 / 1 / 2 / 5
+#: grey levels -- detectors reporting points that are nothing but noise.  A relative floor cannot
+#: repair that (`median + K*1.4826*MAD` needs K = 317 on the Harris map, because on a nearly flat
+#: frame most pixels are exactly equal).  This is `K` in front of the ABSOLUTE, kernel-aware
+#: noise-equivalent response: the image's own noise level (Immerkaer's estimator) pushed through
+#: the filter that produces the map, times a per-kind factor for how far noise alone reaches
+#: (`_KP_NOISE_TAIL`).  The threshold is the MAX of the percentile and this floor, so structured
+#: content is untouched (measured on 8 ETH-80 views: identical counts at K = 0, 6 and 20) and a
+#: flat frame emits nothing (residual: 1 false point per frame at sigma >= 1, 5 at sigma = 0.5,
+#: where the estimator's own 8-bit quantisation bias bites).
+KP_NOISE_FLOOR_K: float = float(os.environ.get("KP_NOISE_FLOOR_K", "6.0"))
+
+#: [M38 / F8] THE INTERIOR FIELD'S ABSOLUTE EDGE FLOOR AND ITS CHROMATIC BARRIER.
+#: `INTERIOR_EDGE_ABS_MIN` is the smallest gradient the data can express (half an 8-bit grey
+#: level): the field's floor was purely RELATIVE (`median + 2*1.4826*MAD`), so on a plane with no
+#: gradient at all it normalised the float rounding errors into a full-strength barrier (measured:
+#: `edge.max() = 1.000`, 10 % of the frame above half scale, on a frame whose luminance span was
+#: 1.5e-8).  `INTERIOR_CHROMA_BARRIER` makes the barrier the pixel-wise maximum of the normalised
+#: luminance and opponent-plane magnitudes, so a boundary with no luminance gradient -- an
+#: isoluminant red-on-green edge -- is still a wall: measured on such a disc, `edge.max()` is
+#: 0.000 from luminance alone and 1.000 once chroma is read, and the disc's centre goes from an
+#: enclosure of 0.000 to 1.000.  On a real ETH-80 view the barrier's mean goes 0.063 -> 0.088 and
+#: the enclosure field correlates 0.849 with its luminance-only reading, so this MOVES the graph.
+INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
+INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
 
 #: [M36/AUDIT-B1] LENS AREA FROM THE OBSERVATION'S REAL SHAPE.  `RegionShapeLens`
 #: and `RegionShape` (derived_common) read `getattr(observation, "image_area", 0.0)

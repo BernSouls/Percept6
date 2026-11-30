@@ -131,7 +131,11 @@ def test_curvature_is_graded_and_keys_are_not():
     assert len(ks) > 50
     var = {round(float(k.var_x), 9) for k in ks}
     sharp = {round(float(k.sharp_x), 9) for k in ks}
-    assert len(var) == 1, var                       # the clip: one value for every place
+    #: [M38 / F6] THE CLIP IS GONE.  This test used to assert `len(var) == 1` -- "the clip: one
+    #: value for every place" -- which was a pin on the DEFECT: `1/(2|den|)` clipped to [1e-3, 1]
+    #: saturates on a normalised response, so every keypoint carried the same variance (M31: one
+    #: distinct value over 46,059 places).  The variance is now `1/(1+|den|/|c0|)`, so it grades.
+    assert len(var) > 0.5 * len(ks), (len(var), len(ks))
     assert len(sharp) > 0.8 * len(ks), (len(sharp), len(ks))
     # the key does not read the curvature: same signatures, before and after
     sigs = [KP.signature_of(k) for k in ks]

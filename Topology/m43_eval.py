@@ -60,6 +60,21 @@ def _object_index() -> Dict[str, Any]:
     return _OBJECTS
 
 
+def all_keys() -> List[str]:
+    """Every object the corpus holds (DEV + FRESH), sorted -- 80 keys, the Part D population."""
+    return sorted(_object_index())
+
+
+def set_pool(n: int = 0) -> List[str]:
+    """Replace `POOL` with its first `n` keys (0 = all 80).  Deterministic, and printed."""
+    global POOL
+    ks = all_keys()
+    if n and int(n) < len(ks):
+        ks = ks[:int(n)]
+    POOL = tuple(ks)
+    return list(POOL)
+
+
 def _paths(key: str, view: str) -> str:
     obj = _object_index()[key]
     ref = str(obj["ref"])
@@ -98,10 +113,15 @@ def _set_arm(arm: str) -> None:
     import parameters as P
     from matching import placement_frontend as FE
     from matching.placement_bundle import shipped_weight
-    on = (arm == "B")
+    #: [M38 / Part D] THREE ARMS, one matcher:
+    #:   A  the existing view-graph, sparse (dense layer off, populations off)
+    #:   B  the joined view-graph, dense nodes ADDED (populations still off)
+    #:   C  B plus the graded populations ON -- the M38/A1 representation
+    on = arm in ("B", "C")
     P.PLACEMENT_DENSE_FIELD = on
     P.PLACEMENT_DENSE_JOIN = on
     P.PLACEMENT_DOOR_DENSE_WIRING = on
+    P.PLACEMENT_GRADED_POPULATIONS = (arm == "C")
     FE.apply_recipe()
     for k, v in FE.matcher_flags(float(shipped_weight())).items():
         setattr(P, k, v)
@@ -307,8 +327,13 @@ def main() -> None:
     ap.add_argument("--analyse", action="store_true")
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--k", type=int, default=4)
+    #: [M38 / Part D] how many objects the pool holds (0 = all eighty).  Chance is 1/pool, so the
+    #: size is printed with every rate; a reduced pool is a reduced read, not a different one.
+    ap.add_argument("--pool", type=int, default=0)
     ap.add_argument("--arm", default="")
     a = ap.parse_args()
+    if a.pool:
+        set_pool(a.pool)
     i, n = (int(x) for x in a.shard.split("/"))
     if a.objects:
         print(json.dumps({"pool": list(POOL), "chance": 1.0 / len(POOL),

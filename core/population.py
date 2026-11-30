@@ -103,7 +103,13 @@ def soft_bump_from_value(value: float, lo: float, hi: float,
     if span <= 0.0:
         center = 0.0
     else:
-        center = (float(value) - float(lo)) / span * float(axis.n_bins)
+        # [M38 / F7] THE BUMP LANDS ON A NEURON, NEVER PAST THE LAST ONE.  A linear axis maps its
+        # span onto its n neurons (`t * (n - 1)`), so `hi` centres on neuron n-1 exactly and no
+        # value can centre past it; the old `t * n` put `hi` a whole neuron outside the axis and
+        # collapsed the top interval onto the last neuron.  A circular axis has no last neuron and
+        # keeps `t * n`.
+        n = float(axis.n_bins if axis.circular else max(0, axis.n_bins - 1))
+        center = (float(value) - float(lo)) / span * n
     return soft_bump_bins(center, axis)
 
 
@@ -270,6 +276,22 @@ def centered_cosine(a: Sequence[float], b: Sequence[float]) -> float:
     return max(-1.0, min(1.0, num / math.sqrt(va * vb)))
 
 
+def _informative(v: Sequence[float]) -> bool:
+    """True when the activity vector has any shape at all (non-zero centred variance).
+
+    The tolerance is exact-arithmetic only: a vector whose entries all equal its mean is the
+    uniform "no measurement" encoding, and every other vector carries a reading.
+    """
+    try:
+        n = len(v)
+        if n == 0:
+            return False
+        m = sum(float(x) for x in v) / float(n)
+        return any(abs(float(x) - m) > 1e-12 for x in v)
+    except (TypeError, ValueError):
+        return False
+
+
 def axis_similarity(a: Sequence[float], b: Sequence[float]) -> float:
     """Chance-corrected overlap of one axis, in [0, 1]: the non-negative part of
     the Pearson correlation of the activity vectors. Identical -> 1.0, unrelated
@@ -284,7 +306,14 @@ def axis_similarity(a: Sequence[float], b: Sequence[float]) -> float:
     contract -- and the chance correction still applies to everything else.
     """
     if len(a) == len(b) and list(a) == list(b):
-        return 1.0
+        # [M38 / F7] A FLAT AXIS CARRIES NO INFORMATION, AND "NO INFORMATION" IS NOT "PERFECT
+        # AGREEMENT".  M36 made the identity case 1.0 to stop a detection failing to match itself;
+        # that fixed the symptom by rewarding the one reading that says nothing.  The uniform
+        # vector is how this tree encodes "not measured" (`population_from_values` writes it for
+        # an ABSENT value), so two identical uniform vectors agreeing at 1.0 made every
+        # unmeasured axis maximally similar to every other unmeasured axis.  Informative identity
+        # is still 1.0; a flat pair is 0.0, and the axis simply contributes nothing.
+        return 1.0 if _informative(a) else 0.0
     c = centered_cosine(a, b)
     return c if c > 0.0 else 0.0
 

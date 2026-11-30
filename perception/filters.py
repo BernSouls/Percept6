@@ -61,10 +61,13 @@ def opponent_channels(rgb):
 
     Hurvich & Jameson 1957; De Valois 1960; Zeki 1980; Buchsbaum 1980.
     """
+    # [M38 / F3] `lum` is BT.709 Y on LINEAR light, the same helper every other grey uses; the
+    # two chromatic channels stay on the encoded values (an opponent difference is a ratio-like
+    # quantity and re-scaling them here would change the colour lens as well as the grey).
+    lum = linear_grey(rgb)
     if rgb.dtype == np.uint8:
         rgb = rgb.astype(np.float32) / 255.0
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    lum = 0.299 * r + 0.587 * g + 0.114 * b
     return np.stack(
         [lum, r - g, b - 0.5 * (r + g)], axis=-1
     ).astype(np.float32)
@@ -116,6 +119,41 @@ M_xyz_to_lms = np.array([
 def srgb_to_linear(c: np.ndarray) -> np.ndarray:
     """Gamma-decode sRGB to linear RGB."""
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+#: [M38 / F3] THE ONE GREY.  Three callers used to compute their own luminance, and all three
+#: disagreed: `opponent_channels` used the BT.601 luma weights (0.299 / 0.587 / 0.114) *on
+#: gamma-encoded values* -- the wrong coefficients applied to the wrong domain -- while
+#: `keypoints._gray`, `placement_shape._gray` and `node_frames_keypoint` each used a plain
+#: `mean` of the three channels (weights 1/3, 1/3, 1/3), again on gamma-encoded values.  Measured
+#: in M37: the resulting greys correlate 0.992 but their GRADIENTS disagree by more than 3 degrees
+#: on 74 % of pixels (median 7.66 degrees), which is the quantity every downstream lens reads.
+#: BT.709's `Y` is defined on LINEAR light, so the conversion is: decode sRGB, then weight.
+BT709_Y = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
+
+
+def linear_grey(rgb: np.ndarray) -> np.ndarray:
+    """sRGB (uint8, or float in [0, 1] / [0, 255]) -> BT.709 luminance on linear light.
+
+    One definition, used by `opponent_channels`, `lenses.keypoints._gray`,
+    `matching.placement_shape._gray` and `matching.placement_edges.node_frames_keypoint`.  A
+    single-channel input is decoded as if R = G = B (a grey pixel), so the function is total.
+    """
+    a = np.asarray(rgb)
+    if a.dtype == np.uint8 or np.issubdtype(a.dtype, np.integer):
+        a = a.astype(np.float64) / 255.0
+    else:
+        a = a.astype(np.float64)
+        if a.size and float(np.max(a)) > 1.5:
+            a = a / 255.0
+    a = np.clip(a, 0.0, 1.0)
+    if a.ndim == 3:
+        if a.shape[-1] >= 3:
+            lin = srgb_to_linear(a[..., :3])
+            return (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+                    + lin[..., 2] * BT709_Y[2]).astype(np.float32)
+        a = a[..., 0]
+    return srgb_to_linear(a).astype(np.float32)
+
 
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
     """Computes Retinex-normalized log-opponent (Weber-scaled) channels."""

@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import zlib
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
@@ -66,8 +67,59 @@ def interior_fingerprint() -> str:
     """Stable digest of everything that changes the field, so a cache keyed on
     content hash can never hand back a field built under other parameters."""
     extra = (getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0),
-             getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0), "v2-maxpool-cornercut")
+             getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0),
+             #: [M38 / F8] the absolute floor and the chromatic barrier are part of the field's
+             #: identity: a cached field built without them must never be served under them.
+             round(float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)), 9),
+             bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)),
+             "v3-chroma-maxpool-cornercut")
     return "|".join(str(v) for v in _params() + extra)
+
+
+def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
+    """A raw gradient magnitude -> [0, 1], against the FRAME'S OWN noise floor and edge scale."""
+    mag = np.asarray(mag, dtype=np.float64)
+    if mag.size == 0:
+        return np.zeros_like(mag)
+    k = float(getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0))
+    top = float(getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0))
+    med = float(np.median(mag))
+    mad = float(np.median(np.abs(mag - med)))
+    #: [M38 / F8] THE FLOOR HAS AN ABSOLUTE ANCHOR.  `median + k*1.4826*MAD` is RELATIVE: on a
+    #: plane with no gradient at all (an isoluminant frame, luminance span 1.5e-8) it still ranks
+    #: the float rounding errors and normalises the largest of them to a FULL-STRENGTH barrier --
+    #: measured: `edge.max() = 1.000` and 10 % of the frame above half scale on an image whose
+    #: luminance is constant.  Half a grey level is the smallest gradient this data can express,
+    #: so nothing below it is an edge, whatever the frame's own spread says.
+    floor = max(med + k * 1.4826 * mad,
+                float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)))
+    above = mag[mag > floor]
+    if above.size == 0:
+        return np.zeros_like(mag)
+    scale = float(np.percentile(above, top))
+    return np.clip((mag - floor) / max(scale - floor, 1e-12), 0.0, 1.0)
+
+
+def _chroma_magnitude(chroma: np.ndarray) -> np.ndarray:
+    """[M38 / F8] The CHROMATIC boundary energy: |grad(rg)| and |grad(by)| combined.
+
+    An isoluminant boundary -- red on green at equal luminance -- has `grad(lum) = 0` everywhere,
+    so a barrier built from luminance alone does not exist there and the enclosure field leaks
+    straight through it.  The opponent planes carry the boundary that luminance cannot see.
+    """
+    from scipy.ndimage import gaussian_filter
+    c = np.asarray(chroma, dtype=np.float64)
+    if c.ndim == 2:
+        c = c[..., None]
+    total = None
+    for i in range(c.shape[-1]):
+        sm = gaussian_filter(c[..., i], sigma=1.0, mode="nearest")
+        gy, gx = np.gradient(sm)
+        m = np.hypot(gx, gy)
+        total = m if total is None else np.maximum(total, m)
+    if total is None:
+        return np.zeros(c.shape[:2])
+    return _normalise_magnitude(total)
 
 
 def _edge_magnitude(lum: np.ndarray) -> np.ndarray:
@@ -89,19 +141,7 @@ def _edge_magnitude(lum: np.ndarray) -> np.ndarray:
 
     sm = gaussian_filter(lum.astype(np.float64), sigma=1.0, mode="nearest")
     gy, gx = np.gradient(sm)
-    mag = np.hypot(gx, gy)
-    if mag.size == 0:
-        return np.zeros_like(mag)
-    k = float(getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0))
-    top = float(getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0))
-    med = float(np.median(mag))
-    mad = float(np.median(np.abs(mag - med)))
-    floor = med + k * 1.4826 * mad
-    above = mag[mag > floor]
-    if above.size == 0:
-        return np.zeros_like(mag)
-    scale = float(np.percentile(above, top))
-    return np.clip((mag - floor) / max(scale - floor, 1e-12), 0.0, 1.0)
+    return _normalise_magnitude(np.hypot(gx, gy))
 
 
 def _frame_mask(h: int, w: int) -> np.ndarray:
@@ -202,10 +242,17 @@ def _upsample(coarse: np.ndarray, ycen: np.ndarray, xcen: np.ndarray,
 
 
 def interior_field(lum: np.ndarray,
-                   edge: Optional[np.ndarray] = None) -> Dict[str, np.ndarray]:
+                   edge: Optional[np.ndarray] = None,
+                   chroma: Optional[np.ndarray] = None) -> Dict[str, np.ndarray]:
     """Bounded-diffusion interior/exterior field.
 
     Returns {"interior": [0,1] HxW, "signed": [-1,1] HxW, "edge": [0,1] HxW}.
+
+    [M38 / F8] `chroma` (HxWx2 of the opponent planes `rg`, `by`, or None) raises the barrier on
+    boundaries with NO luminance gradient: an isoluminant red-on-green edge is a wall the eye
+    sees and a luminance-only field does not.  The barrier is the pixel-wise MAXIMUM of the
+    normalised luminance and chromatic magnitudes, so a boundary either channel can see is a
+    boundary, and the field's own edge scale still sets what counts as an edge in THIS frame.
     """
     arr = np.asarray(lum, dtype=np.float64)
     if arr.ndim == 3:
@@ -218,6 +265,10 @@ def interior_field(lum: np.ndarray,
     penalty, enclose_scale, work, _cache, _floor_pct = _params()
     e_full = _edge_magnitude(arr) if edge is None else np.clip(
         np.asarray(edge, dtype=np.float64), 0.0, 1.0)
+    if chroma is not None:
+        c = np.asarray(chroma)
+        if c.ndim == 3 and c.shape[:2] == e_full.shape:
+            e_full = np.maximum(e_full, _chroma_magnitude(c))
 
     e, ycen, xcen, _f = _downsample(e_full, work)
     cost = 1.0 + penalty * e
@@ -337,6 +388,32 @@ def _cache_key(lum: np.ndarray) -> Tuple:
     return (np.asarray(lum).shape, h, interior_fingerprint())
 
 
+def _chroma_planes(observation: Any) -> Optional[np.ndarray]:
+    """[M38 / F8] the observation's opponent planes, when it still holds the image it came from.
+
+    `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
+    barrier needs it: an isoluminant boundary is invisible to luminance alone (measured: a
+    red-on-green disc at equal BT.709 luminance produces `edge.max() = 0.000` from luminance and
+    `1.000` once chroma is consulted).
+    """
+    if observation is None or not bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)):
+        return None
+    raw = getattr(observation, "_raw_image", None)
+    if raw is None:
+        return None
+    a = np.asarray(raw)
+    if a.ndim != 3 or a.shape[-1] < 3:
+        return None
+    try:
+        from perception.filters import opponent_channels
+        opp = opponent_channels(a)
+    except Exception:
+        return None
+    if opp.ndim != 3 or opp.shape[-1] < 3:
+        return None
+    return np.stack([opp[..., 1], opp[..., 2]], axis=-1)
+
+
 def interior_field_for(observation: Any = None,
                        luminance: Any = None) -> Optional[Dict[str, np.ndarray]]:
     """Share one interior field per observation, memoised by content hash +
@@ -373,13 +450,19 @@ def interior_field_for(observation: Any = None,
     if arr.ndim != 2:
         return cached
     arr = arr.astype(np.float32, copy=False)
+    chroma = _chroma_planes(observation)
     key = _cache_key(arr)
+    if chroma is not None:
+        #: [M38 / F8] the field now depends on the colour as well as on the luminance, so the
+        #: content hash must too -- otherwise two frames with the same grey and different
+        #: colours share one cached field.
+        key = key + ":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF)
     if cached is not None and getattr(
             observation, "_interior_field_cache_key", None) == key:
         return cached
     hit = _CACHE.get(key)
     if hit is None:
-        hit = interior_field(arr)
+        hit = interior_field(arr, chroma=chroma)
         size = int(P.INTERIOR_FIELD_CACHE_SIZE)
         if size > 0:
             if len(_CACHE) >= size:

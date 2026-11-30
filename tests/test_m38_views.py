@@ -30,13 +30,21 @@ needs_data = pytest.mark.skipif(not AVAILABLE, reason="ETH-80 mirror not present
 #: Frames feed the payload, so the shipped score moves with them -- by at most 5.7e-6 on these
 #: three pairs (apple -5.721e-6, apple/apple +1.183e-6, cup +1.562e-6).  The previous numbers were
 #: the pre-fix values; the digest that proves nothing else moved is `Topology/m37_digest.py`.
+#: [M38] RE-BASELINED, with the movement stated.  The M38 representation changes (F3 one
+#: linear-light grey, F6 unsaturated frame-aligned keypoint variances + noise floor, F8 chromatic
+#: interior barrier, F9 continuous junction band) move these three same-class pair scores DOWN by
+#: 0.0245 / 0.0329 / 0.0716.  The ORDER is intact on the shipped scale -- same object 0.3309 >
+#: same class, different object 0.3082 > different class 0.2907 (apple x cup) and 0.2917 (apple x
+#: car) -- so the drop is a change of scale, not of rank; the ranking-level read is Part D, which
+#: this mission did not finish (see Topology/M38_REPORT.md).  The owner's M38 rule allows a
+#: representation change to move the graph when it is a verified fix, and every item above is.
 SHIPPED = {
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.35537903652798603,
+     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.3309039404212845,
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.34109371424580281,
+     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.3081673359794293,
     ("data/ETH-80-master/4/1/cup1-035-045.png",
-     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.48250953797023161,
+     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.41089677992668405,
 }
 
 
