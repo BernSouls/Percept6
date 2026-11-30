@@ -201,6 +201,11 @@ class JointMCS:
     #: content's credit and mass, and the places' own pieces), so an analysis can split a
     #: score without rescoring anything.  `None` when no wiring was handed over.
     dense_record: Any = None
+    #: [M42 / 2b] THE SCORER'S OWN RECORD: the pieces the places arm was made of, with BOTH sides'
+    #: node counts, so the shipped and the per-side node rules can both be rebuilt from a stored
+    #: pair without rescoring.  `None` unless `PLACEMENT_NODE_PER_SIDE` or `PLACEMENT_SCORER_RECORD`
+    #: is on (the dense record and this one are independent records).
+    scorer_record: Any = None
     @property
     def mean_graded_edge_similarity(self):
         return self.graded_edge_similarity_sum / self.graded_edges if self.graded_edges else None
@@ -699,6 +704,39 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     # (see placement_evidence above and parameters/_text.py for the definition
     # written down before the fit).  Flag off: `score` is byte-for-byte the
     # shipped number and nothing below runs.
+    #
+    # [M42 / 2a] THE NODE TERM, CHARGED PER SIDE.  `2*credit/(|A|+|B|)` is the harmonic mean of
+    # `credit/|A|` and `credit/|B|`; the flag replaces that mean by the MINIMUM of the two, scaled
+    # by the same node mass and divided by the same denominator, so the edge term, the masses, the
+    # weight and the alignment are untouched:
+    #     shipped   (H*M + 2*w*E) / (M + edge_mass)
+    #     per-side  (m*M + 2*w*E) / (M + edge_mass)     m = min(credit/|A|, credit/|B|)
+    # ALGEBRA CHECK (a test pins it): H*M == 2*credit exactly, so with the flag off this branch is
+    # not entered and `score` is the shipped number to the last bit.
+    scorer_record = None
+    _per_side = bool(getattr(P, "PLACEMENT_NODE_PER_SIDE", False))
+    _record_on = _per_side or bool(getattr(P, "PLACEMENT_SCORER_RECORD", False))
+    _na_len, _nb_len = int(len(na)), int(len(nb))
+    _node_mass = float(_na_len + _nb_len)
+    _h = (2.0 * nodes / _node_mass) if _node_mass else 0.0
+    _n_a = (nodes / _na_len) if _na_len else 0.0
+    _n_b = (nodes / _nb_len) if _nb_len else 0.0
+    _m = min(_n_a, _n_b)
+    _den = float(_node_mass + edge_mass)
+    # `edge_credit_total` is the same number the shipped expression used in both denominator
+    # branches (== edge_credit in the shipped `all` mode, edge_credit + b_credit otherwise).
+    _score_per_side = ((_m * _node_mass + 2.0 * w * edge_credit_total) / _den) if _den else 0.0
+    if _record_on:
+        scorer_record = {"node_credit": float(nodes), "node_mass_a": _na_len,
+                         "node_mass_b": _nb_len, "node_mass": _node_mass,
+                         "node_term_harmonic": float(_h), "node_fraction_a": float(_n_a),
+                         "node_fraction_b": float(_n_b), "node_term_min": float(_m),
+                         "edge_credit": float(edge_credit_total), "edge_mass": float(edge_mass),
+                         "w": float(w), "denominator": _den,
+                         "score_shipped": float(score), "score_per_side": float(_score_per_side),
+                         "n_mapped": int(len(al.mapping))}
+    if _per_side:
+        score = _score_per_side
     score_shipped = float(score)
     if dense_record is not None:
         # [M39 / 1d] the shipped arm's own number, beside the wired one (see the record block
@@ -732,7 +770,7 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 raise RuntimeError(
                     "PLACEMENT_SCORE_EVIDENCE needs placement_images for both "
                     "sides; got none (strict mode)")
-    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(_swc),float(ev),int(judged),float(share),dense_record)
+    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(_swc),float(ev),int(judged),float(share),dense_record,scorer_record)
 
 
 def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
@@ -767,4 +805,5 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
                     reverse.denominator, reverse.score_shipped, reverse.score_wired,
                     reverse.score_wired_content,
                     reverse.placement_evidence, reverse.placement_judged,
-                    reverse.placement_share_judged, reverse.dense_record)
+                    reverse.placement_share_judged, reverse.dense_record,
+                    reverse.scorer_record)

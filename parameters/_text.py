@@ -4332,6 +4332,33 @@ PLACEMENT_DOOR_DENSE_WIRING: bool = False
 #: geometric arm's numbers are byte-identical, and both arms are read from ONE alignment.
 PLACEMENT_DENSE_CONTENT_MATCH: bool = False
 
+#: [M42 / 2a] THE NODE TERM CHARGED PER SIDE, WEAKER SIDE TAKEN.  The shipped node term is
+#: `2*credit/(|A|+|B|)`, which is algebraically the HARMONIC MEAN of the two sides' own
+#: conservation fractions `credit/|A|` and `credit/|B|` -- a weaker-side rule already, but one whose
+#: value still moves with the candidate's own place count.  On, the term is the MINIMUM of the two
+#: fractions, scaled by the same node mass and divided by the same denominator as the shipped
+#: expression:
+#:
+#:     shipped :  score = (H*(|A|+|B|) + 2*w*edge_credit) / (|A|+|B| + edge_mass),  H = 2*credit/(|A|+|B|)
+#:     per-side:  score = (m*(|A|+|B|) + 2*w*edge_credit) / (|A|+|B| + edge_mass),  m = min(credit/|A|, credit/|B|)
+#:
+#: THE ALGEBRA THAT MAKES THE TWO ARMS COMPARABLE: H*(|A|+|B|) == 2*credit exactly, so the
+#: shipped numerator's node part does NOT depend on how the credit is split between the sides;
+#: the per-side numerator's node part is credit*(|A|+|B|)/max(|A|,|B|), which does.  Both are
+#: divided by the same (|A|+|B| + edge_mass), so the per-side rule softens -- it does not remove --
+#: the charge a candidate pays for its own place count (a test pins the arithmetic; M42/Part 1
+#: measures what is left).
+#:
+#: Nothing else moves: same alignment, same edge term, same masses, same weight.  Off, the
+#: expression above is not evaluated and every number is byte-identical.
+PLACEMENT_NODE_PER_SIDE: bool = False
+
+#: [M42 / 2b] THE SCORER'S OWN CREDIT RECORD.  On, every pair score carries the pieces it was made
+#: of -- the credit, BOTH sides' node counts, the harmonic and the per-side node terms, the edge
+#: credit and mass, the weight -- so either arm can be rebuilt from the record without rescoring.
+#: Written whenever `PLACEMENT_NODE_PER_SIDE` is on; off, no record is built.
+PLACEMENT_SCORER_RECORD: bool = False
+
 #: [M40 / 4] THE b* AXIS GETS ITS OWN BIN EDGES.  `describe` binned b* with a*'s quantiles (the
 #: two chromatic directions of the same plane, measured on different distributions).  On, the
 #: b* keys are read from `matching/placement_bag_edges_bstar.json` -- a SEPARATE file, so the

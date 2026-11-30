@@ -1,0 +1,50 @@
+{
+ "1a": {
+  "all": {
+   "mean_node_term_rank": 3.0,
+   "n": 240,
+   "rho_node_credit_vs_sizeb": 0.6781,
+   "rho_sizeb_vs_final_rank": -0.0843,
+   "rho_sizeb_vs_node_term_rank": -0.1492,
+   "size_b_max": 1833,
+   "size_b_mean": 1442.6,
+   "size_b_min": 1113
+  },
+  "impostor": {
+   "mean_node_term_rank": 3.432,
+   "n": 192,
+   "rho_node_credit_vs_sizeb": 0.6462,
+   "rho_sizeb_vs_final_rank": -0.0385,
+   "rho_sizeb_vs_node_term_rank": -0.1567,
+   "size_b_max": 1760,
+   "size_b_mean": 1434.3,
+   "size_b_min": 1113
+  },
+  "true": {
+   "mean_node_term_rank": 1.271,
+   "n": 48,
+   "rho_node_credit_vs_sizeb": 0.8621,
+   "rho_sizeb_vs_final_rank": -0.0706,
+   "rho_sizeb_vs_node_term_rank": -0.0344,
+   "size_b_max": 1833,
+   "size_b_mean": 1475.8,
+   "size_b_min": 1134
+  }
+ },
+ "1b": {
+  "best_candidate_changed_impostor_to_true": 4,
+  "best_candidate_changed_true_to_impostor": 1,
+  "n_rows": 48,
+  "note": "the per-side term is derivable from the record's |A|, |B| and credit; M40's record did NOT carry |A| and |B| separately, so on M40's stored data the per-side arm was NOT recoverable -- it is recovered here from a re-score of the same 240 candidate-pairs (the sandbox lost .cache between M41 and M42).",
+  "rows_where_the_two_rules_pick_a_different_best_candidate": 6,
+  "size_dependence_left": {
+   "rho_sizeb_vs_per_side_term_rank": -0.1281,
+   "rho_sizeb_vs_shipped_term_rank": -0.1492
+  },
+  "term_per_side_over_term_shipped_mean": 0.9517
+ },
+ "n_candidates": 5,
+ "n_pairs_available": 240,
+ "n_rows": 48,
+ "statistic": "M35 statistic (top-1 among the candidate set; the normalised margin (true - best impostor)/true) applied to this mission's population: an M35 number plus the population-identity offset"
+}

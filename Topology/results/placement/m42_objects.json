@@ -1,0 +1,62 @@
+{
+ "candidate_pool": [
+  "apple/4",
+  "apple/8",
+  "car/2",
+  "car/4",
+  "cow/1",
+  "cow/5",
+  "cup/3",
+  "cup/8",
+  "dog/10",
+  "dog/6",
+  "horse/1",
+  "horse/6",
+  "pear/5",
+  "pear/9",
+  "tomato/5",
+  "tomato/9"
+ ],
+ "chance_top1": 0.2,
+ "fresh_rows_used_before": [
+  "car/2",
+  "cow/1",
+  "cup/3",
+  "horse/1"
+ ],
+ "ks": [
+  8,
+  16
+ ],
+ "n_queries_per_row": 2,
+ "new_rows": [
+  "apple/4",
+  "apple/8",
+  "car/4",
+  "cow/5",
+  "cup/8",
+  "dog/10",
+  "dog/6",
+  "horse/6",
+  "pear/5",
+  "pear/9",
+  "tomato/5",
+  "tomato/9"
+ ],
+ "rows_used_by_M38_M39_M40_M41": [
+  "apple/2",
+  "car/2",
+  "cow/1",
+  "cup/3",
+  "dog/5",
+  "horse/1",
+  "pear/2",
+  "tomato/1"
+ ],
+ "splits": {
+  "DEV": 24,
+  "FIT": 40,
+  "FRESH": 16
+ },
+ "why": "FRESH objects were never rows in M38-M41 (intersection above is empty) and the door was fitted on FIT, not on them; FIT is excluded because the door is fitted on it, DEV because four of its objects were M38-M41 rows."
+}
