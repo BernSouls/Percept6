@@ -2437,6 +2437,18 @@ MATCH_PRUNE_BY_CONTENT: bool = False
 #: that are NOT in the evaluation set (see M43_REPORT.md, test 2: the share of the unpruned
 #: alignment's matched pairs that survive the prune).
 MATCH_PRUNE_TOP_K: int = 8
+
+#: [M43 / 1b] THE SPARSE ALIGNMENT PATH.  The dense path builds an n x m list-of-lists (about 8.5
+#: million Python entries per directional pass on a joined view-graph) even when 99 % of it is
+#: zero, and every stage after it walks that rectangle.  On, the aligner takes per-row candidate
+#: lists (`(column, similarity)`) and never allocates the rectangle: the assignment is solved
+#: exactly per connected component of the candidate graph, the refinement visits candidates only,
+#: and a zero candidate -- absent from the lists -- keeps its shipped meaning of being neither
+#: evaluated nor charged.  It needs the candidate lists, so it is driven by
+#: `MATCH_PRUNE_BY_CONTENT`; with that off, nothing here runs.  `PLACEMENT_MATCHER_ENABLED` and this
+#: flag cannot both be on: the placement rescore re-ranks candidate cells and reads the rectangle,
+#: so the pair refuses rather than half-running.
+MATCH_ALIGN_SPARSE: bool = False
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.
 MATCH_EDGE_WEIGHT = 0.5

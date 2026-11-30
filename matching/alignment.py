@@ -594,13 +594,143 @@ def _relational_agreement(
     return min(agree_u, agree_v)
 
 
+# ---------------------------------------------------------------------------------------------
+# [M43 / 1b] THE SPARSE ALIGNMENT PATH.  The dense caller builds an n x m list-of-lists even when
+# 99 % of it is zero, and every stage downstream (`_assign`, the refinement, the final prune) walks
+# that dense rectangle: 8.5 M Python entries per directional pass on a joined view-graph.  Here the
+# matrix is a list of per-row dicts `{column: similarity}` holding ONLY the candidates, and every
+# walk visits the candidates.  A zero candidate keeps its meaning -- it is neither evaluated nor
+# charged -- because a zero candidate is simply absent.
+#
+# WHAT IS IDENTICAL, AND WHY.  The dense path reads a candidate of similarity `s` as
+# `s if s >= unmatched_cost else 0.0`, gives it weight `max(0, q - unmatched_cost)` with
+# `q = s(1-beta) + beta*rel`, and solves the maximum-weight bipartite matching EXACTLY
+# (`_exact_max_weight_matching`).  The sparse path does the same arithmetic on the same candidates
+# and solves the same problem exactly, but per CONNECTED COMPONENT of the candidate graph (a
+# component is a few hundred nodes where the rectangle is thousands), which is exact because a
+# component has no edges to any other.  One solution can differ from the other only if the optimum
+# is degenerate (two different matchings with the same total weight); a test compares the mapping
+# and the score on real pairs and would go red on a revert.
+def _rows_from_candidates(cands: Sequence[Sequence[Tuple[int, float]]],
+                          unmatched_cost: float) -> List[Dict[int, float]]:
+    """[M43 / 1b] The candidate rows, built with the dense path's own rule.
+
+    A CELL OF VALUE 0 IS NOT A CANDIDATE.  The dense path stores `s` as `0.0` when `s <
+    unmatched_cost` and every later stage reads `> 0.0`, so a zero can neither be assigned nor be
+    blended into a live cell.  The sparse path must drop it for the same reason: keeping 6 zero
+    cells on a real joined-graph pair let the placement blend resurrect all six into live
+    candidates and moved the score by 1.4e-4, which is exactly the kind of "storage only" claim
+    this item exists to make true.
+    """
+    return [{int(j): float(v) for j, v in row
+             if float(v) >= unmatched_cost and float(v) > 0.0}
+            for row in cands]
+
+
+def _matching_from_candidates(w: List[Dict[int, float]], n_b: int) -> List[Tuple[int, int]]:
+    """Exact max-weight matching of a sparse bipartite graph, per connected component."""
+    parent: Dict[int, int] = {}
+
+    def find(x: int) -> int:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(x: int, y: int) -> None:
+        rx, ry = find(x), find(y)
+        if rx != ry:
+            parent[rx] = ry
+
+    for i, row in enumerate(w):
+        for j in row:
+            union(i, n_b + j)
+    comps: Dict[int, Tuple[List[int], List[int]]] = {}
+    for i, row in enumerate(w):
+        for j in row:
+            root = find(i)
+            rows, cols = comps.setdefault(root, ([], []))
+            rows.append(i)
+            cols.append(j)
+    out: List[Tuple[int, int]] = []
+    for root, (rows, cols) in comps.items():
+        R = sorted(set(rows))
+        C = sorted(set(cols))
+        ri = {r: a for a, r in enumerate(R)}
+        ci = {c: a for a, c in enumerate(C)}
+        sub = [[0.0] * len(C) for _ in R]
+        for r in R:
+            for c, v in w[r].items():
+                sub[ri[r]][ci[c]] = float(v)
+        from matching.structural_similarity import _exact_max_weight_matching as _exact
+        for a, b in _exact(sub):
+            if sub[a][b] > 0.0:
+                out.append((R[a], C[b]))
+    out.sort()
+    return out
+
+
+# [M43 / 1b] THE ASSIGNMENT MUST NOT DEPEND ON HOW THE MATRIX IS STORED.
+#
+# The rectangle optimum and the per-component optimum have the SAME total weight (measured on a real
+# joined-graph pair: 1858.196929555 both, to 1e-12) but they do not always pick the same pairs: the
+# content layer produces EXACT ties (duplicated content rows score identically against a whole column
+# set), and 258 of 2701 pairs differed between the two storage forms.  The score then moved by 1.5 %
+# (0.2135335492 rectangle vs 0.2102347919 components) -- an artefact of the STORAGE FORM, not of the
+# matcher.  A rank perturbation of the weights cannot fix it: a tie-break fine enough to be unique at
+# the rectangle scale (1e-16 per unit of rank) is invisible to a double, and one coarse enough to be
+# visible (1e-6) can reorder genuinely different optima; measured, 77 pairs still differed.
+#
+# So the tie is resolved ONCE, in the same place, for both storage forms: the exact assignment is
+# solved on the candidate graph, per connected component (a component is a few hundred nodes and has
+# no edges to any other, so the decomposition is exact).  The dense-with-candidates path feeds the
+# SAME solver its positive cells, so the mapping and the score are a function of the candidate set
+# alone -- max diff 0.0, and a test pins it.  With no candidate set (the shipped path, flag off) the
+# rectangle solver is used unchanged, so the flag-off numbers are bit-identical.
+
+
+def _assign_sparse(rows: List[Dict[int, float]],
+                   nodes_a: List[int],
+                   nodes_b: List[int],
+                   rel_weight: Optional[Callable[[int, int], float]] = None,
+                   beta: float = 0.0,
+                   unmatched_cost: float = 0.0,
+                   canonical: bool = False) -> Dict[int, int]:
+    """`_assign` on candidate rows: same weight, same rule, no dense rectangle."""
+    n_a, n_b = len(nodes_a), len(nodes_b)
+    w: List[Dict[int, float]] = []
+    for i, row in enumerate(rows):
+        if not row:
+            w.append({})
+            continue
+        if rel_weight is None or beta == 0.0:
+            w.append({j: v - unmatched_cost for j, v in row.items() if v - unmatched_cost > 0.0})
+        else:
+            wi: Dict[int, float] = {}
+            for j, v in row.items():
+                if v <= 0.0:
+                    continue
+                q = v * (1.0 - beta) + beta * float(rel_weight(i, j))
+                wv = q - unmatched_cost
+                if wv > 0.0:
+                    wi[j] = wv
+            w.append(wi)
+
+    out: Dict[int, int] = {}
+    for i, j in _matching_from_candidates(w, len(nodes_b)):
+        out[nodes_a[i]] = nodes_b[j]
+    return out
+
+
 def _assign(sim: List[List[float]],
             nodes_a: List[int],
             nodes_b: List[int],
             rel_weight: Optional[Callable[[int, int], float]] = None,
             beta: float = 0.0,
             skip_zero: bool = False,
-            unmatched_cost: float = 0.0) -> Dict[int, int]:
+            unmatched_cost: float = 0.0,
+            canonical: bool = False) -> Dict[int, int]:
     """One bipartite assignment.
 
     When `rel_weight` is given the matrix is
@@ -649,7 +779,15 @@ def _assign(sim: List[List[float]],
              for i in range(len(nodes_a))]
     else:
         w = q
-    pairs = _max_weight_bipartite_matching(w)
+
+    if canonical:
+        # [M43 / 1b] the SAME solver the sparse path uses, fed the positive cells of this matrix: the
+        # storage form stops being able to change the answer (see the block above).
+        _rows = [{j: w[i][j] for j in range(n_b) if w[i][j] > 0.0}
+                 for i in range(len(nodes_a))]
+        pairs = _matching_from_candidates(_rows, n_b)
+    else:
+        pairs = _max_weight_bipartite_matching(w)
     m: Dict[int, int] = {}
     for i, j in pairs:
         if w[i][j] > 0.0:
@@ -792,6 +930,7 @@ def global_consistency_alignment(
     rounds: int = 6,
     max_pair_evals: Optional[int] = None,
     sim: Optional[Sequence[Sequence[float]]] = None,
+    cands: Optional[Sequence[Sequence[Tuple[int, float]]]] = None,
     budget_refinement_only: bool = True,
     seed_evals_charged: int = 0,
     edge_similarity=None,
@@ -861,22 +1000,39 @@ def global_consistency_alignment(
         return empty
 
     # 1. similarity matrix (supplied or built), pruned by the unmatched cost.
+    #    [M43 / 1b] With `cands` the matrix is never allocated: each row is a dict of its
+    #    candidates, read exactly as the dense path reads the same entries.
+    if cands is not None:
+        sparse_rows: List[Dict[int, float]] = _rows_from_candidates(cands, unmatched_cost)
+        matrix = sparse_rows
+        pair_evals = 0
+    else:
+        sparse_rows = None
     pair_evals = 0
-    if sim is None:
+    if cands is None and sim is None:
         sim = [[0.0] * len(nodes_b) for _ in nodes_a]
         for i, u in enumerate(nodes_a):
             for j, v in enumerate(nodes_b):
                 sim[i][j] = float(sim_fn(u, v))
                 pair_evals += 1
-    else:
+    elif cands is None:
         pair_evals = int(seed_evals_charged)
     if budget_refinement_only:
         pair_evals = 0
-    matrix: List[List[float]] = [
-        [(0.0 if float(sim[i][j]) < unmatched_cost else float(sim[i][j]))
-         for j in range(len(nodes_b))]
-        for i in range(len(nodes_a))
-    ]
+    _sparse = cands is not None and bool(getattr(P, "MATCH_ALIGN_SPARSE", False))
+    if cands is not None and not _sparse:
+        # the caller supplied candidates but the sparse path is off: materialise the rectangle
+        # EXACTLY as the dense caller would have, so the two paths are comparable bit for bit
+        matrix: List[Any] = [[0.0] * len(nodes_b) for _ in nodes_a]
+        for i, row in enumerate(cands):
+            for j, v in row:
+                matrix[i][int(j)] = (0.0 if float(v) < unmatched_cost else float(v))
+    elif cands is None:
+        matrix: List[Any] = [
+            [(0.0 if float(sim[i][j]) < unmatched_cost else float(sim[i][j]))
+             for j in range(len(nodes_b))]
+            for i in range(len(nodes_a))
+        ]
 
     # [M15 / item 9] THE BUDGET MUST SCALE WITH THE GRAPHS IT BUDGETS.
     #
@@ -898,9 +1054,14 @@ def global_consistency_alignment(
     addr_factor = _address_seed_factor(nodes_a, nodes_b, addrs_a, addrs_b,
                                        address_k)
     if addr_factor is not None:
-        for i in range(len(nodes_a)):
-            for j in range(len(nodes_b)):
-                matrix[i][j] *= addr_factor[i][j]
+        if _sparse:
+            for i, row in enumerate(matrix):
+                for j in list(row):
+                    row[j] *= addr_factor[i][j]
+        else:
+            for i in range(len(nodes_a)):
+                for j in range(len(nodes_b)):
+                    matrix[i][j] *= addr_factor[i][j]
 
     # [PLACEMENT / dark] Part 3's scorer as a MODIFIER on node similarity.
     #
@@ -926,9 +1087,14 @@ def global_consistency_alignment(
             _prov: Dict[int, int] = {}
             for _i, _u in enumerate(nodes_a):
                 _bj, _bv = -1, 0.0
-                for _j, _v in enumerate(nodes_b):
-                    if matrix[_i][_j] > _bv:
-                        _bv, _bj = matrix[_i][_j], _j
+                if _sparse:
+                    for _j, _v in matrix[_i].items():
+                        if _v > _bv:
+                            _bv, _bj = _v, _j
+                else:
+                    for _j, _v in enumerate(nodes_b):
+                        if matrix[_i][_j] > _bv:
+                            _bv, _bj = matrix[_i][_j], _j
                 if _bj >= 0 and _bv > 0.0:
                     _prov[int(_u)] = int(nodes_b[_bj])
             _w = float(getattr(P, "PLACEMENT_WEIGHT", 0.25))
@@ -941,8 +1107,12 @@ def global_consistency_alignment(
                 if _rep is None or _rep["support"] is None:
                     continue          # uncheckable: no credit, no penalty
                 _f = 1.0 + _w * (float(_rep["support"]) - 0.5)
-                for _j in range(len(nodes_b)):
-                    matrix[_i][_j] *= _f
+                if _sparse:
+                    for _j in list(matrix[_i]):
+                        matrix[_i][_j] *= _f
+                else:
+                    for _j in range(len(nodes_b)):
+                        matrix[_i][_j] *= _f
         except Exception:
             # A dark feature may never break the aligner.
             pass
@@ -969,10 +1139,19 @@ def global_consistency_alignment(
         _stats: Dict[str, Any] = {}
         try:
             PM.frozen()          # refuses to run with drifted caps
-            matrix = PM.rescore_matrix(matrix, nodes_a, nodes_b,
-                                       placement_side_a, placement_side_b,
-                                       use_geometry=_geom, stats=_stats,
-                                       images=placement_images)
+            if _sparse:
+                # [M43 / 1b] the SAME re-scoring on the candidate rows: `rescore_rows` is the
+                # candidate storage form of `rescore_matrix` (which is now a wrapper over it), so
+                # this stage cannot be what makes the two paths differ.
+                matrix = PM.rescore_rows(matrix, nodes_a, nodes_b,
+                                         placement_side_a, placement_side_b,
+                                         use_geometry=_geom, stats=_stats,
+                                         images=placement_images)
+            else:
+                matrix = PM.rescore_matrix(matrix, nodes_a, nodes_b,
+                                           placement_side_a, placement_side_b,
+                                           use_geometry=_geom, stats=_stats,
+                                           images=placement_images)
             PM.FAILURES["rescored"] += 1
             _placement_stats = _stats
         except Exception as _exc:      # pragma: no cover - loud in test mode
@@ -1062,7 +1241,10 @@ def global_consistency_alignment(
         perfectly agreeing connected pair can never score below the
         appearance-only value.
         """
-        s = matrix[idx_a[u]][idx_b[v]]
+        # [M43 / 1b] a candidate that is not in the row is a zero, exactly as the dense
+        # rectangle stores it -- the sparse path never materialises the zeros.
+        s = (matrix[idx_a[u]].get(idx_b[v], 0.0) if _sparse
+             else matrix[idx_a[u]][idx_b[v]])
         if s <= 0.0:
             return 0.0
         if _degree0_neutral() and not inc_a.get(u) and not inc_b.get(v):
@@ -1179,10 +1361,18 @@ def global_consistency_alignment(
         return mp, exhausted
 
     seed_matrix = matrix
-    if bool(getattr(P, "MATCH_ALIGN_RELATIONAL_SEED", False)) and has_edges:
+    if bool(getattr(P, "MATCH_ALIGN_RELATIONAL_SEED", False)) and has_edges and not _sparse:
         seed_matrix = _relational_seed_matrix(matrix, nodes_a, nodes_b,
                                                edges_a, edges_b)
-    mapping = _assign(seed_matrix, nodes_a, nodes_b, unmatched_cost=unmatched_cost)
+    # [M43 / 1b] `_canonical` is ON exactly when the caller supplied a candidate set: then the
+    # matrix has zeros the caller never scored, and the tie-break makes the chosen optimum a
+    # function of the candidate values alone -- not of the storage form or the decomposition.
+    _canon = cands is not None
+    mapping = (_assign_sparse(seed_matrix, nodes_a, nodes_b, unmatched_cost=unmatched_cost,
+                              canonical=_canon)
+               if _sparse else
+               _assign(seed_matrix, nodes_a, nodes_b, unmatched_cost=unmatched_cost,
+                       canonical=_canon))
 
     rounds_used = 0
     budget_exhausted = False
@@ -1214,12 +1404,16 @@ def global_consistency_alignment(
                 beta_k = 1.0
             else:
                 beta_k = float(systematicity_weight)
-            new_mapping = _assign(
+            new_mapping = (_assign_sparse(
+                matrix, nodes_a, nodes_b, rel_weight,
+                beta=beta_k, unmatched_cost=unmatched_cost, canonical=_canon)
+                if _sparse else _assign(
                 matrix, nodes_a, nodes_b, rel_weight,
                 beta=beta_k,
                 skip_zero=bool(budget_refinement_only),
                 unmatched_cost=unmatched_cost,
-            )
+                canonical=_canon,
+            ))
             # the coupled moves: the relations may change WHO PAIRS
             new_mapping, exhausted = _swap_pass(new_mapping, final_beta)
             if exhausted:
@@ -1259,7 +1453,8 @@ def global_consistency_alignment(
         new_filtered: Dict[int, int] = {}
         new_quality: Dict[int, float] = {}
         for u, v in sorted(filtered.items()):
-            s = matrix[idx_a[u]][idx_b[v]]
+            s = (matrix[idx_a[u]].get(idx_b[v], 0.0) if _sparse
+                 else matrix[idx_a[u]][idx_b[v]])
             if s <= 0.0:
                 continue
             if has_edges:

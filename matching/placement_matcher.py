@@ -729,14 +729,43 @@ def context_mapping(rows: Sequence[Sequence[Tuple[int, int, float]]],
                                rival_tol=float(rival_tol), stats=stats)
 
 
-def rescore_matrix(matrix: Sequence[Sequence[float]],
-                   nodes_a: Sequence[int], nodes_b: Sequence[int],
-                   side_a: Side, side_b: Side, *,
-                   use_geometry: bool = True,
-                   stats: Optional[Dict[str, Any]] = None,
-                   images: Optional[Sequence[Any]] = None
-                   ) -> List[List[float]]:
-    """The candidate-level re-scoring the mission asks the matcher to apply."""
+def _colour_weight_pair(w: Optional[float] = None,
+                        w_cfg: Optional[float] = None) -> Tuple[float, float]:
+    """[M43 / 1b] THE COLOUR BLEND WEIGHTS, read in one place for both storage forms.
+
+    `apply_node_colour` (dense) and `rescore_rows` (candidates) must refuse the same
+    configurations, or the two storage forms could disagree on a corpus of one.  The rule is the
+    M31 composition fix, unchanged: `w_cfg` is the weight of a term that is actually IN the matrix.
+    """
+    import parameters as P
+    ww = float(getattr(P, "PLACEMENT_NODE_COLOUR_W", 0.10) if w is None else w)
+    desc_on = bool(getattr(P, "PLACEMENT_NODE_DESC", False))
+    wc = float((getattr(P, "PLACEMENT_NODE_DESC_W", 0.25) if w_cfg is None else w_cfg)
+               if desc_on else 0.0)
+    if ww + wc > 1.0:
+        FAILURES["colour_weight_refused"] = FAILURES.get("colour_weight_refused", 0) + 1
+        raise ValueError("PLACEMENT_NODE_COLOUR_W %r + descriptor weight %r exceeds 1.0"
+                         % (ww, wc))
+    return ww, wc
+
+
+def rescore_rows(rows: List[Dict[int, float]],
+                 nodes_a: Sequence[int], nodes_b: Sequence[int],
+                 side_a: Side, side_b: Side, *,
+                 use_geometry: bool = True,
+                 stats: Optional[Dict[str, Any]] = None,
+                 images: Optional[Sequence[Any]] = None
+                 ) -> List[Dict[int, float]]:
+    """[M43 / 1b] `rescore_matrix` ON CANDIDATE ROWS: one `{column: similarity}` per node.
+
+    Same stages, same order, same arithmetic as the dense version -- the configuration descriptor,
+    the colour term, the candidate cap, the context, and the re-scoring of every positive cell.  It
+    is possible to write it once because every stage of `rescore_matrix` SKIPS a cell of value 0
+    (`> 0.0` in `apply_node_descriptor`, in `apply_node_colour`, in `top_candidates`, in
+    `enun_rows`), so the candidates are the whole population it ever reads.  `rescore_matrix` is now
+    a wrapper that builds these rows out of the rectangle and expands the result, which is what
+    makes the two storage forms identical BY CONSTRUCTION rather than by luck.
+    """
     from matching import placement_llr as L
 
     b = frozen()
@@ -744,73 +773,124 @@ def rescore_matrix(matrix: Sequence[Sequence[float]],
     a_e = float(b["_a_exist"])
     a_g = float(b["_a_geom"]) if use_geometry else 0.0
     beta = float(b["beta"])
-    # [M20 / item 1] `cand_cap()` honours PLACEMENT_CAND_CAP, whose value is the frozen cap
-    # at defaults.  Reading `b["cand_cap"]` directly made the deployed scorer ignore the
-    # flag, and the M19 record was measured at cap 24 -- see parameters/_text.py.
     cap = cand_cap()
+    import parameters as P
 
-    # [M20 / item 1] THE M19 DESIGN, IN THE DEPLOYED PATH.  The descriptor re-ranks the
-    # row BEFORE the candidate cap and the context see it, which is where the harness
-    # applies it too; with the bundle off (or `PLACEMENT_NODE_DESC` off) this is the same
-    # line it always was, and `apply_node_descriptor` returns the matrix untouched.
-    matrix = apply_node_descriptor(matrix, nodes_a, nodes_b, side_a, side_b)
-    # [M30 / A2] the colour term rides at the SAME point (before the cap), so the context and the
-    # cap see the population the descriptor left.  Without images, or with the flag off, this is
-    # the matrix the two-term blend produced.
-    if images is not None and len(images) == 2:
-        matrix = apply_node_colour(matrix, nodes_a, nodes_b, side_a, side_b,
-                                   images[0], images[1])
+    # ---- 1. the configuration descriptor, per cell, with the row's own band.
+    if bool(getattr(P, "PLACEMENT_NODE_DESC", False)):
+        from matching import placement_context as Ctx
+        kk = int(getattr(P, "PLACEMENT_NODE_DESC_K", 24))
+        ww = min(max(float(getattr(P, "PLACEMENT_NODE_DESC_W", 0.5)), 0.0), 1.0)
+        mc = int(getattr(P, "PLACEMENT_NODE_DESC_MAXCELLS", 96))
+        desc_q = {int(u): Ctx.config_descriptor(side_a, int(u)) for u in nodes_a}
+        desc_r = {int(v): Ctx.config_descriptor(side_b, int(v)) for v in nodes_b}
+        for i, u in enumerate(nodes_a):
+            row = rows[i]
+            live = [(j, float(v)) for j, v in row.items() if float(v) > 0.0]
+            if not live:
+                continue
+            live.sort(key=lambda t: (-t[1], int(nodes_b[t[0]])))
+            s_k = live[min(kk, len(live)) - 1][1]
+            thr = (1.0 - ww) * s_k
+            band = [(j, s) for (j, s) in live if s >= thr] if mc > 0 else list(live)
+            if mc > 0 and len(band) > mc:
+                FAILURES["desc_capped"] = FAILURES.get("desc_capped", 0) + 1
+                band = band[:mc]
+            dq = desc_q.get(int(u))
+            for (j, s) in band:
+                c = Ctx.config_similarity(dq, desc_r.get(int(nodes_b[j])))
+                row[j] = (1.0 - ww) * s + ww * c
+
+    # ---- 2. the colour term, per cell.
+    if (images is not None and len(images) == 2
+            and bool(getattr(P, "PLACEMENT_NODE_COLOUR", False))):
+        ww_col = float(getattr(P, "PLACEMENT_NODE_COLOUR_W", 0.10))
+        if ww_col > 0.0:
+            _colour_weight_pair()          # the same refusal as the dense path
+            fa = _node_colour(images[0], nodes_a, side_a)
+            fb = _node_colour(images[1], nodes_b, side_b)
+            used = 0
+            for i, u in enumerate(nodes_a):
+                ca = fa.get(int(u))
+                if ca is None:
+                    continue
+                row = rows[i]
+                for j, val in list(row.items()):
+                    cb = fb.get(int(nodes_b[j]))
+                    if cb is None or float(val) <= 0.0:
+                        continue
+                    cos = float(np.dot(ca, cb))
+                    row[j] = (1.0 - ww_col) * float(val) + ww_col * cos
+                    used += 1
+            FAILURES["colour_cells"] = FAILURES.get("colour_cells", 0) + used
+
     if stats is not None:
-        # [M20 / item 1] WHAT THE MATCHER ACTUALLY USED, at call time.  The values come from
-        # `m15_manifest.effective_flags()` -- the module-level switches AS DERIVED -- so this
-        # cannot report the process default while the bundle has moved the switch, which is
-        # what the M19 result files did (a row could carry `desc: (24, 0.25)` next to a
-        # manifest saying "descriptor off").  The table and the cap are resolver outputs, so
-        # they are added beside the flags; neither is a switch this function reads.
         from matching.m15_manifest import effective_flags
         stats["effective"] = effective_flags()
         stats["effective"]["llr_table"] = os.path.basename(active_path())
         stats["effective"]["cand_cap_resolved"] = int(cap)
-    rows = top_candidates(matrix, nodes_b, cap)
-    ctx = context_mapping(rows, nodes_a, side_a, side_b,
+
+    # ---- 3. the candidate cap: the population the context chooses between.
+    rows_top: List[List[Tuple[int, int, float]]] = []
+    for i in range(len(rows)):
+        row = [(j, int(nodes_b[j]), float(v)) for j, v in rows[i].items() if float(v) > 0.0]
+        row.sort(key=lambda t: (-t[2], t[1]))
+        rows_top.append(row[:int(cap)])
+
+    # ---- 4. the context, from that capped population only.
+    ctx = context_mapping(rows_top, nodes_a, side_a, side_b,
                           use_geometry=use_geometry, stats=stats)
-    out = [[float(x) for x in r] for r in matrix]
-    changed = 0
-    # [MISSION 9 / measured] The cap defines the CONTEXT population -- the six
-    # candidates a node would actually choose between, exactly as the harness
-    # defined it.  The re-scoring itself is applied to EVERY positive cell of the
-    # row, because leaving the rest at raw similarity puts two scales in one row:
-    # a blended candidate is (1-b)*sim + b*term <= sim, so an unscored cell with
-    # a slightly worse raw similarity suddenly outranks it.  Measured with the
-    # literal "top six only" reading: the deployed matcher's ambiguous accuracy
-    # fell from 0.4226 to 0.2234 and it re-parted 708 nodes per match.
+
+    # ---- 5. the blend, on EVERY positive cell of the row (see rescore_matrix).
     tol_of = _spacing_tol_fn(side_a, side_b)
     norm = _pair_normalised()
     scored = 0
-    for i, row_all in enun_rows(matrix, nodes_b, rows):
-        u = int(nodes_a[i])
-        for (j, vid, s) in row_all:
+    changed = 0
+    for i, u in enumerate(nodes_a):
+        row = rows[i]
+        for j, s in row.items():
             scored += 1
-            term = L.plus_score(u, int(vid), ctx, side_a.incident, side_a.index,
+            vid = int(nodes_b[j])
+            term = L.plus_score(int(u), vid, ctx, side_a.incident, side_a.index,
                                 side_b.index, fit, pfit, a_e, a_g,
-                                tol=(None if tol_of is None else tol_of(u, vid)),
+                                tol=(None if tol_of is None else tol_of(int(u), vid)),
                                 normalise=norm, min_judged=_min_judged())
-            new = (1.0 - beta) * float(s) + beta * float(term)
-            if abs(new - out[i][j]) > 1e-12:
+            new_val = (1.0 - beta) * float(s) + beta * float(term)
+            if abs(new_val - float(s)) > 1e-12:
                 changed += 1
-            out[i][j] = new
+            row[j] = new_val
     if stats is not None:
         stats["cells_changed"] = changed
-        # [MISSION 12 / step 1d] THE COUNTER COUNTS WHAT WAS SCORED.  It used to
-        # sum the CAPPED context rows, i.e. the candidates the context chose
-        # between, while the loop above re-scores every positive cell of every
-        # row -- two different populations, so the reported number was neither
-        # the context population nor the scored one.  It is now the number of
-        # (row, cell) pairs `plus_score` was actually called on.
         stats["cells_scored"] = int(scored)
-        stats["rows"] = len(rows)
+        stats["rows"] = len(rows_top)
         stats["context_agreement_with_n"] = _agree(
-            ctx, {int(nodes_a[i]): int(r[0][1]) for i, r in enumerate(rows) if r})
+            ctx, {int(nodes_a[i]): int(r[0][1]) for i, r in enumerate(rows_top) if r})
+    return rows
+
+
+def rescore_matrix(matrix: Sequence[Sequence[float]],
+                   nodes_a: Sequence[int], nodes_b: Sequence[int],
+                   side_a: Side, side_b: Side, *,
+                   use_geometry: bool = True,
+                   stats: Optional[Dict[str, Any]] = None,
+                   images: Optional[Sequence[Any]] = None
+                   ) -> List[List[float]]:
+    """The candidate-level re-scoring the mission asks the matcher to apply.
+
+    [M43 / 1b] This is now the DENSE STORAGE FORM of `rescore_rows`: it hands the positive cells
+    over as candidate rows, gets them back re-scored, and writes them into the copy of the matrix.
+    Every stage it used to run itself skipped zeros, so the values are the ones this function always
+    produced, and the sparse path produces the same ones (pinned by a test).
+    """
+    rows = [{j: float(matrix[i][j]) for j in range(len(nodes_b))
+             if float(matrix[i][j]) > 0.0}
+            for i in range(len(matrix))]
+    rows = rescore_rows(rows, nodes_a, nodes_b, side_a, side_b,
+                        use_geometry=use_geometry, stats=stats, images=images)
+    out: List[List[float]] = [[float(x) for x in r] for r in matrix]
+    for i, row in enumerate(rows):
+        for j, v in row.items():
+            out[i][j] = v
     return out
 
 

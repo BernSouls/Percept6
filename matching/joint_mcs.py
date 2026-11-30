@@ -521,15 +521,27 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     # 0.0, and the aligner neither evaluates nor charges a zero candidate (its own rule), so the
     # search visits the candidates and the score is still charged on both full graphs.
     _sim_matrix = None
+    _cands = None
     if bool(getattr(P, "MATCH_PRUNE_BY_CONTENT", False)):
         import numpy as _np
         _t0 = time.time()
         _mask = candidate_mask(sigs_a, sigs_b, na, nb,
                                int(getattr(P, "MATCH_PRUNE_TOP_K", 8)))
-        _sim_matrix = _np.zeros((len(na), len(nb)), dtype=_np.float64)
         _ii, _jj = _np.nonzero(_mask)
+        # per-row candidate lists: the ONLY structure either path needs.  The sparse path reads
+        # them directly (never allocating the rectangle); the dense path materialises the same
+        # numbers into a rectangle, which is what makes the two comparable to the last bit.
+        _rows: List[List[Tuple[int, float]]] = [[] for _ in na]
         for _i, _j in zip(_ii.tolist(), _jj.tolist()):
-            _sim_matrix[_i, _j] = node_sim(na[_i], nb[_j])
+            _rows[_i].append((int(_j), float(node_sim(na[_i], nb[_j]))))
+        _cands = _rows
+        if _ii.size and bool(getattr(P, "MATCH_ALIGN_SPARSE", False)):
+            _sim_matrix = None            # sparse: the rectangle is never built
+        elif _ii.size:
+            _sim_matrix = _np.zeros((len(na), len(nb)), dtype=_np.float64)
+            for _i, _row in enumerate(_rows):
+                for _j, _v in _row:
+                    _sim_matrix[_i, _j] = _v
         _pair_prune_stats["calls"] += 1
         _pair_prune_stats["candidates"] += int(_ii.size)
         _pair_prune_stats["of_pairs"] += int(len(na) * len(nb))
@@ -537,9 +549,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             round(time.time() - _t0, 3)
         if _ii.size == 0:                    # never search an empty domain
             _sim_matrix = None
+            _cands = None
             _pair_prune_stats["fallbacks"] += 1
     al=global_consistency_alignment(
-        na,nb,node_sim,sim=_sim_matrix,edges_a=a.edges,edges_b=b.edges,
+        na,nb,node_sim,sim=_sim_matrix,cands=_cands,edges_a=a.edges,edges_b=b.edges,
         unmatched_cost=unmatched_cost,
         systematicity_weight=float(P.MATCH_SYSTEMATICITY_WEIGHT),
         rounds=int(P.MATCH_ALIGN_ROUNDS),max_pair_evals=P.MATCH_ALIGN_MAX_PAIR_EVALS,
