@@ -7,6 +7,7 @@ fixed-point approximation, not a certificate of a globally optimal MCS.
 """
 from __future__ import annotations
 from dataclasses import dataclass, replace
+from collections import OrderedDict
 from functools import lru_cache
 import math
 import time
@@ -440,6 +441,64 @@ def _as_image_graph(subgraph: Any, sigs: Any) -> Any:
     return SimpleNamespace(subgraph=subgraph, sigs=dict(sigs or {}))
 
 
+# =====================================================================================
+# [M45 / 1] THE ALIGNMENT MEMO -- one alignment per graph pair, whichever arm asks first
+# =====================================================================================
+# CAN THE DENSE LAYER CHANGE THE SPARSE ALIGNMENT?  No, by construction, in three places:
+#
+#   * `joint_mcs` is called by the shipped door (`matching/placement_frontend.pair_score`) with
+#     `places_only(...)` on BOTH sides (placement_frontend.py:332-333), and `places_only` returns
+#     `subgraph.pre_join` -- the graph as it was BEFORE the join added the dense nodes
+#     (matching/placement_join.py:481-483).  The dense nodes are not in the node list the aligner
+#     sees.
+#   * the aligner's domain is `na, nb = sorted(a.nodes), sorted(b.nodes)` and every term it uses is
+#     read from `a`/`b`/`sigs_a`/`sigs_b`; the wiring is passed separately as `dense_wiring` and is
+#     read ONLY after the alignment returns (joint_mcs.py:779-800, after `al=...` at :644).
+#   * the dense FLAGS do not reach the aligner: `candidate_mask` is built from `sigs_a`/`sigs_b`
+#     (joint_mcs.py:616-627) and `_owners` only NARROWS the mask for the nodes the join wrote, which
+#     on a places-only view is empty on both sides.
+#
+# So A and B share one alignment, and so does every arm whose GRAPH is the same.  Arm C is not:
+# `PLACEMENT_GRADED_POPULATIONS` changes the node signatures themselves (core/types.py, the
+# population vector is part of the signature), so its alignment is its own -- measured, not assumed
+# (see Topology/M45_REPORT.md step 1).
+#
+# THE MEMO.  Keyed by the two graphs' identity AND a digest of every parameter whose value can reach
+# the aligner, and holding a strong reference to the graphs so an `id()` can never be reused for a
+# different object while the entry lives.  The value is the `Alignment` object itself, so a hit is
+# the same floats, not recomputed ones.
+_ALIGN_MEMO: "OrderedDict[Tuple[Any, ...], Tuple[Any, Any]]" = OrderedDict()
+_ALIGN_MEMO_MAX: int = 12
+_ALIGN_MEMO_STATS: Dict[str, int] = {"hits": 0, "misses": 0}
+
+
+def _align_flag_digest() -> str:
+    """Every `parameters` name the aligner can read, and its value, as one string."""
+    names = sorted(n for n in dir(P)
+                   if n.startswith(("MATCH_", "PARTIAL_", "EDGE_MATCH", "PLACEMENT_MATCHER")))
+    return "|".join("%s=%r" % (n, getattr(P, n, None)) for n in names)
+
+
+def _alignment_memo(a, b, key_extra, build):
+    """The cached alignment of (a, b), or `build()`'s answer, under one flag digest."""
+    if not bool(getattr(P, "MATCH_ALIGN_MEMO", False)):
+        return build()
+    key = (id(a), id(b), _align_flag_digest()) + tuple(key_extra)
+    hit = _ALIGN_MEMO.get(key)
+    if hit is not None:
+        _ALIGN_MEMO_STATS["hits"] += 1
+        _ALIGN_MEMO.move_to_end(key)
+        return hit[2]
+    _ALIGN_MEMO_STATS["misses"] += 1
+    val = build()
+    #: the graphs are held in the entry, so `id()` cannot be recycled under a live key
+    _ALIGN_MEMO[key] = (a, b, val)
+    while len(_ALIGN_MEMO) > _ALIGN_MEMO_MAX:
+        _ALIGN_MEMO.popitem(last=False)
+    return val
+
+
+
 def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                            address_k=None, placement_images=None, dense_wiring=None):
     """Two graphs in; no labels, training sets, filtering or learned masses.
@@ -584,8 +643,12 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             # the same pure function keyed on (graph object, pixels, switches):
             # it returns the identical Side, so every value downstream is
             # unchanged, and the repeat builds disappear.
-            _side_a = _PM.build_side_cached(_as_image_graph(a, sigs_a), _img_a)
-            _side_b = _PM.build_side_cached(_as_image_graph(b, sigs_b), _img_b)
+            #: [M45] the payload cache's switch is read HERE, off the graph-build path: a
+            #: payload-cache flag cannot change a graph, so it must not key the graph cache (see
+            #: `placement_matcher._SIDE_DISK_DEFAULT`).
+            _disk = bool(getattr(P, "PLACEMENT_SIDE_DISK_CACHE", True))
+            _side_a = _PM.build_side_cached(_as_image_graph(a, sigs_a), _img_a, disk=_disk)
+            _side_b = _PM.build_side_cached(_as_image_graph(b, sigs_b), _img_b, disk=_disk)
 
     @lru_cache(maxsize=None)
     def edge_sim(x,y,u,v,et):
@@ -641,8 +704,12 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             _sim_matrix = None
             _cands = None
             _pair_prune_stats["fallbacks"] += 1
-    al=global_consistency_alignment(
-        na,nb,node_sim,sim=_sim_matrix,cands=_cands,edges_a=a.edges,edges_b=b.edges,
+    #: [M45 / 1] ONE ALIGNMENT PER GRAPH PAIR.  The build below is a pure function of the two
+    #: places-only views, the signature maps and the flags in the digest, so a second arm asking
+    #: for the same pair gets the same `Alignment` object instead of a second search.
+    _build_kw = dict(
+        nodes_a=na, nodes_b=nb, sim_fn=node_sim, sim=_sim_matrix, cands=_cands,
+        edges_a=a.edges, edges_b=b.edges,
         unmatched_cost=unmatched_cost,
         systematicity_weight=float(P.MATCH_SYSTEMATICITY_WEIGHT),
         rounds=int(P.MATCH_ALIGN_ROUNDS),max_pair_evals=P.MATCH_ALIGN_MAX_PAIR_EVALS,
@@ -667,6 +734,9 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         placement_side_a=_side_a,
         placement_side_b=_side_b,
         placement_images=(_img_a, _img_b) if _side_a is not None else None)
+    al = _alignment_memo(a, b, (len(na), len(nb), _cands is not None),
+                         lambda: global_consistency_alignment(**_build_kw))
+    del _build_kw
     assert len(set(al.mapping.values()))==len(al.mapping)
     b_und={(min(x,y),max(x,y),et) for x,y,et in b.edges if et in UNDIRECTED_EDGE_TYPES}
     b_dir={(x,y,et) for x,y,et in b.edges if et not in UNDIRECTED_EDGE_TYPES}

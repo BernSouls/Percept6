@@ -62,7 +62,12 @@ CODE_MODULES = ("matching/placement_frontend.py", "matching/placement_cache.py",
                 #: change to any of them froze a bundle that still said "this tree" -- measured
                 #: here: the joined score of the pinned same-object pair moved 0.1684 -> 0.2910
                 #: with the digest unchanged at b116a9d1e732c63d.
-                "matching/placement_join.py", "matching/joint_mcs.py", "matching/alignment.py")
+                "matching/placement_join.py", "matching/joint_mcs.py", "matching/alignment.py",
+                #: [M45] the placement PAYLOAD on disk (`placement_side_cache`).  It cannot change a
+                #: value -- it restores the object `build_side` built -- but it decides WHICH payload
+                #: a run reads, and a cache key that forgot a switch would hand a run the wrong one.
+                #: A module that can change what the shipped path computes belongs in this tuple.
+                "matching/placement_side_cache.py")
 
 #: Data files whose bytes define the shipped behaviour (frozen parameters, not code).
 CODE_DATA = ("matching/placement_score_params.json", "matching/placement_prefilter_params.json")

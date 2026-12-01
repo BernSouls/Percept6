@@ -470,7 +470,7 @@ class Side:
 #: caller -- callers must treat it as read-only, which every caller in the tree
 #: does (the payload, its index and the incidence are built once and read).
 _SIDE_CACHE: Dict[Tuple[Any, ...], Tuple[Any, "Side"]] = {}
-_SIDE_CACHE_MAX = 4096
+_SIDE_CACHE_MAX = 96
 
 
 def _image_digest(image_u8: Any) -> Any:
@@ -495,16 +495,45 @@ def _switch_digest() -> Any:
         return None
 
 
+#: Whether the payload is kept on disk.  THE DEFAULT LIVES HERE, NOT IN A PARAMETER READ: this file
+#: is on the graph-build path, and `tests/test_m14_switch_digest` requires every parameter read on
+#: that path to key the graph cache (`_FRONTEND_SWITCHES`).  A payload-cache switch does NOT change
+#: the graph, so putting it in that digest would invalidate every cached graph for a switch that
+#: cannot move one.  The caller that owns the switch (`joint_mcs.joint_mcs`) reads the parameter and
+#: passes it; a caller that passes nothing gets the shipped answer.
+_SIDE_DISK_DEFAULT = True
+
+
 def build_side_cached(graph: Any, image_u8: Any, *,
                       object_of: Optional[Dict[int, int]] = None,
-                      intra_only: bool = False) -> Side:
-    """``build_side`` memoised per (graph object, pixels, switches)."""
+                      intra_only: bool = False,
+                      disk: Optional[bool] = None) -> Side:
+    """``build_side`` memoised per (graph object, pixels, switches), and ON DISK.
+
+    [M45 / 2-3] THE PAYLOAD IS 80 % OF A COLD PAIR.  Measured on the pinned same-object pair: a pair
+    costs ~25 s cold and ~3 s warm, and clearing this dict puts the 25 s back -- the side build, not
+    the alignment, is what the read pays for every image it touches.  `build_side` is a pure function
+    of (graph, pixels, switches), so the payload goes to `.cache/sidecache` under
+    `placement_cache.key_for(image)` + the frozen bundle (`matching/placement_side_cache.py`): a read
+    that follows a prebuild builds nothing, and a restarted worker rebuilds nothing either.
+
+    The disk layer is behind `PLACEMENT_SIDE_DISK_CACHE`.  With it off this function is exactly the
+    process memo it was, and no number anywhere can move: the disk entry IS the object this
+    function would have returned, restored by pickle.
+    """
     key = (id(graph), _image_digest(image_u8), id(object_of), bool(intra_only),
            _switch_digest())
     ent = _SIDE_CACHE.get(key)
     if ent is not None and ent[0] is graph:
         return ent[1]
-    side = build_side(graph, image_u8, object_of=object_of, intra_only=intra_only)
+    side = None
+    if bool(_SIDE_DISK_DEFAULT if disk is None else disk):
+        from matching import placement_side_cache as _SC
+        side, _disk_hit = _SC.get_or_build(
+            image_u8, _switch_digest(), object_of, bool(intra_only),
+            lambda: build_side(graph, image_u8, object_of=object_of, intra_only=intra_only))
+    else:
+        side = build_side(graph, image_u8, object_of=object_of, intra_only=intra_only)
     if len(_SIDE_CACHE) >= _SIDE_CACHE_MAX:
         _SIDE_CACHE.clear()
     _SIDE_CACHE[key] = (graph, side)

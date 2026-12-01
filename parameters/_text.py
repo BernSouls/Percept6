@@ -2364,6 +2364,24 @@ MATCH_UNMATCHED_COST_DERIVED: bool = False
 # Not in `_FRONTEND_SWITCHES`: it changes no graph.
 MATCH_SIG_SIM_CACHE: bool = False
 
+#: [M45 / 1] `MATCH_ALIGN_MEMO` -- one alignment per graph pair, per process.  The sparse alignment
+#: is a pure function of the two PLACES-ONLY views, their signature maps and the MATCH_/PARTIAL_/
+#: EDGE_MATCH parameter values; the dense layer is passed beside it (`dense_wiring`) and read only
+#: AFTER the alignment returns, so arms A and B ask the identical question and must get the identical
+#: answer.  Memoised, the second arm pays the credits and not the search.  The key holds the two
+#: graphs themselves (so an `id()` cannot be recycled under a live entry) and a digest of every
+#: parameter the aligner can read (so a flag change cannot be served a stale answer).
+MATCH_ALIGN_MEMO: bool = True
+
+#: [M45 / 2-3] `PLACEMENT_SIDE_DISK_CACHE` -- the placement payload on disk.  A `Side` is a pure
+#: function of (graph, pixels, switches) and it costs ~10 s to build; the process memo in
+#: `placement_matcher._SIDE_CACHE` is per worker and per run, so every read re-pays it for every
+#: image.  Keyed by the GRAPH's own cache key (`placement_cache.key_for`: pixels + front-end switch
+#: digest + source digest) plus the frozen bundle, so an entry can only be served to the
+#: configuration that would have built it.  It is a memo of a pure function: no score can move.
+#: `Topology/m45_prebuild.py` fills it ahead of a read.
+PLACEMENT_SIDE_DISK_CACHE: bool = True
+
 # [PHASE 3 / F1] Isolated frame nodes stay in the graph as context but earn
 # no correspondence credit and are not paired.  DARK by default; the
 # historical behaviour pairs every node with a positive signature similarity.
