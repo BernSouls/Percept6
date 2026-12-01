@@ -462,7 +462,7 @@ def _population_skipping_absent(self, other, axes):
     if not any(v == ABSENT for v in qa) and not any(v == ABSENT for v in qb):
         return None
     from core.slots import slot_names
-    from core.population import axis_similarity
+    from core.population import axis_similarity_measured
     names = slot_names(self.class_)
     indices = {name: i for i, name in enumerate(names)}
     addressable = [i for i, axis in enumerate(axes) if axis.name in indices]
@@ -483,9 +483,16 @@ def _population_skipping_absent(self, other, axes):
         va, vb = self.population[i], other.population[i]
         if len(va) != axis.n_bins or len(vb) != axis.n_bins:
             continue
-        total += axis.weight * axis_similarity(va, vb)
+        #: [M39B / item 2] an axis either side left FLAT is not measured here; it is skipped
+        #: (`axis_similarity_measured` -> None), never scored as 0.0.  With nothing measured the
+        #: helper returns None and the caller falls back to the bins, which is this module's
+        #: convention for "no graded reading".
+        got = axis_similarity_measured(va, vb)
+        if got is None:
+            continue
+        total += axis.weight * got
         weight += axis.weight
-    return total / weight if weight else 0.0
+    return total / weight if weight else None
 
 
 def _similarity_gaussian(self, other, context: Any = None) -> float:
@@ -515,7 +522,12 @@ def _similarity_gaussian(self, other, context: Any = None) -> float:
         if (_pa and _pb and _pop_axes is not None
                 and P.POPULATION_CODING_ENABLED
                 and len(_pa) == len(_pop_axes) == len(_pb)):
-            return population_similarity(_pa, _pb, _pop_axes)
+            #: [M39B / item 2] None means "no axis was measured on both sides": the graded
+            #: reading is undefined here, so the bins below are the reading (they are the coarse
+            #: index of the same content), rather than a 0.0 that would read as maximally distant.
+            _strict = population_similarity(_pa, _pb, _pop_axes)
+            if _strict is not None:
+                return _strict
         # [P2] The layout may declare more graded axes than this writer
         # fills (the CONTOUR_PEAK end-stop magnitude, the PEAK_CHAIN
         # closure).  The strict comparison above would then return 0.0 (a
@@ -526,7 +538,7 @@ def _similarity_gaussian(self, other, context: Any = None) -> float:
         if (_pa and _pb and _pop_axes is not None
                 and P.POPULATION_CODING_ENABLED):
             _aligned = aligned_population_similarity(_pa, _pb, _pop_axes)
-            if _aligned > 0.0:
+            if _aligned is not None and _aligned > 0.0:      # None = nothing measured
                 return _aligned
         if len(self.quantized) != len(other.quantized):
             return 0.0
@@ -612,7 +624,10 @@ def _similarity_linear(self, other, context: Any = None) -> float:
         if (_pa and _pb and _pop_axes is not None
                 and P.POPULATION_CODING_ENABLED
                 and len(_pa) == len(_pop_axes) == len(_pb)):
-            return population_similarity(_pa, _pb, _pop_axes)
+            #: [M39B / item 2] undefined -> the bins are the reading (see _similarity_gaussian)
+            _strict = population_similarity(_pa, _pb, _pop_axes)
+            if _strict is not None:
+                return _strict
         # [P2] The layout may declare more graded axes than this writer
         # fills (the CONTOUR_PEAK end-stop magnitude, the PEAK_CHAIN
         # closure).  The strict comparison above would then return 0.0 (a
@@ -623,7 +638,7 @@ def _similarity_linear(self, other, context: Any = None) -> float:
         if (_pa and _pb and _pop_axes is not None
                 and P.POPULATION_CODING_ENABLED):
             _aligned = aligned_population_similarity(_pa, _pb, _pop_axes)
-            if _aligned > 0.0:
+            if _aligned is not None and _aligned > 0.0:      # None = nothing measured
                 return _aligned
         if len(self.quantized) != len(other.quantized):
             return 0.0

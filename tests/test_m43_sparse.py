@@ -30,19 +30,29 @@ import parameters as P                                                       # n
 from matching import alignment as AL                                          # noqa: E402
 from matching import placement_frontend as FE                                 # noqa: E402
 
-FE.apply_recipe()
+#: [M39B / item 4] NOT AT IMPORT: `apply_recipe()` writes the shared `parameters` module, and
+#: pytest imports every test module before running any test, so this leaked the recipe's
+#: `KP_GRADED_*` switches into every module collected after it.  Applied per test, restored whole.
 
 
 @pytest.fixture(autouse=True)
 def _restore_parameters():
-    saved = {k: v for k, v in vars(P).items() if k.startswith(("MATCH_", "PLACEMENT_"))}
+    from core import keypoint_classes as KPC
+    saved = dict(vars(P))
+    saved_regs = dict(KPC.REGISTRATIONS)
+    FE.apply_recipe()
     try:
         yield
     finally:
-        for k in [k for k in vars(P) if k.startswith(("MATCH_", "PLACEMENT_")) and k not in saved]:
-            delattr(P, k)
+        for k in [k for k in vars(P) if k not in saved]:
+            try:
+                delattr(P, k)
+            except AttributeError:                            # pragma: no cover
+                pass
         for k, v in saved.items():
             setattr(P, k, v)
+        KPC.REGISTRATIONS.clear()
+        KPC.REGISTRATIONS.update(saved_regs)
 
 
 def _sparse_rectangle(seed: int = 7, n_a: int = 120, n_b: int = 150, density: float = 0.05):

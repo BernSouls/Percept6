@@ -3741,6 +3741,14 @@ COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
 # fallback of pi/36 and NO declaration anywhere: the knob existed only in the
 # call site.  Declared at the value the fallback already supplied.
 JUNCTION_ARM_CLUSTER_TOL: float = math.pi / 36.0
+#: [M39B / item 5] THE TURN AMBIGUITY BAND was a module constant in
+#: `perception/surface_fragments.py` (5.0 degrees), read straight out of the module: it moved the
+#: junction decisions that go into the graph, and NOTHING keyed on it -- not
+#: `_FRONTEND_SWITCHES` (it was not a parameter) and not the cache (same argument, `switch_suffix`
+#: reads parameters).  Its value was still covered by the source digest, so a cached graph could
+#: not be served across a hand EDITED value -- but `PERCEPT_SET` could not set it, and a flag that
+#: cannot be set cannot be audited.  Declared here, read from here, and in the switch digest.
+TURN_AMBIGUOUS_DEG: float = 5.0
 PARALLEL_THETA_TOL = 0.15
 PARALLEL_MIN_OFFSET = 0.5
 PARALLEL_MAX_OFFSET = 5.0
@@ -4383,6 +4391,45 @@ PLACEMENT_DOOR_DENSE_WIRING: bool = False
 #: kernel, never the gate's ruler.  It is a second arm, not a replacement: with this off the
 #: geometric arm's numbers are byte-identical, and both arms are read from ONE alignment.
 PLACEMENT_DENSE_CONTENT_MATCH: bool = False
+
+#: [M39B / item 6c] WHICH TRANSFER THE ONE GREY USES.  `perception.filters.linear_grey` is the
+#: single definition every lens reads (`opponent_channels`, `lenses.keypoints._gray`,
+#: `matching.placement_shape._gray`, `matching.placement_edges.node_frames_keypoint`).  The
+#: shipped reading is linear light ("linear"); "lstar" applies the CIE lightness curve to the
+#: same luminance, which is what a perceptual reading would use.  It exists so arm D of the read
+#: is ONE FLAG: it is not run before step 7, and every pinned score is measured under "linear".
+GREY_FORM: str = os.environ.get("GREY_FORM", "linear")
+#: [M39B / item 1] THE DENSE JOIN: WHO OWNS A DENSE NODE, AND HOW A PARTNER IS CHOSEN.
+#:
+#: `PLACEMENT_DENSE_OWNER_PLACES` -- "all" attaches a dense node to the nearest place in the
+#: WHOLE place population (the lattice that covers the image); "payload" keeps the M38/M39
+#: behaviour of attaching it to the nearest place that happens to appear in the SPARSE payload.
+#: Measured on the audit pair (apple1-035-045 vs apple1-022-000): the payload names 457 of the
+#: 1,607 places, the median dense-to-owner offset is 10.06 px under "payload" and 3.73 px under
+#: "all", and the in-place DISTANCE slot (the quantity the correspondence compares) has a median
+#: of 8.28 units under "payload" and 2.12 under "all".  An owner 30 px away is not "the place the
+#: node attaches to"; it is the place that happened to be written down.
+PLACEMENT_DENSE_OWNER_PLACES: str = os.environ.get("PLACEMENT_DENSE_OWNER_PLACES", "all")
+
+#: `PLACEMENT_DENSE_CORRESPONDENCE` -- how a dense node of A is paired with one of B inside a
+#: matched place pair.  "geometry" is the M39 rule: nearest partner in the place's own frame,
+#: ADMITTED ONLY IF EVERY SLOT IS WITHIN HALF A BIN.  "content" pairs by the DENSE_FIELD kernel
+#: (the quantity the node HOLDS) and leaves the geometry as the RELATION that is then credited.
+#:
+#: [M39B / item 1] THE GATE WAS A REPEATABILITY REQUIREMENT IN DISGUISE, and the design says a
+#: dense node needs none: "a dense node needs no repeatability of its own; it is carried by the
+#: place it attaches to".  Half a registered bin of the in-place vector is a demand that the node
+#: repeat its own view-relative POSITION to 0.13 rad and 0.5 scale units, and it measured 11
+#: correspondences out of 1,394/1,472 nodes on the audit pair; a `DENSE_PROXIMITY` relation needs
+#: BOTH endpoints corresponded, so 0 of 4,666 relations could be credited.  The limit survives as
+#: a QUALITY COUNT (`n_inside_limit`), not as an admission test.
+#:
+#: Choosing by content makes the CONTENT credit circular (the kernel would be credited on the
+#: pairs it picked), so with "content" the dense content credit is reported and NOT charged: one
+#: measurement, one charge.  The wiring credit (in-place and proximity geometry) is then a
+#: genuine, independent measurement -- exactly how the sparse layer works (align by content,
+#: credit the relations).
+PLACEMENT_DENSE_CORRESPONDENCE: str = os.environ.get("PLACEMENT_DENSE_CORRESPONDENCE", "content")
 
 #: [M42 / 2a] THE NODE TERM CHARGED PER SIDE, WEAKER SIDE TAKEN.  The shipped node term is
 #: `2*credit/(|A|+|B|)`, which is algebraically the HARMONIC MEAN of the two sides' own

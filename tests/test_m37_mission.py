@@ -270,7 +270,25 @@ def test_c2_place_degree_is_split_and_no_payload_place_is_isolated(flags_on):
     missing = sorted(set(all_places) - set(places))
     assert len(missing) > 0
     deg_all = PJ._place_degree(g.subgraph, all_places)
-    assert deg_all["all"]["zero"] == float(len(missing))
+    #: [M39B / item 1] THE DENSE LAYER NOW FINDS THE PLACES THE PAYLOAD MISSED.  This used to be
+    #: an EQUALITY: every place the payload never carried was isolated, because a dense node was
+    #: only ever attached to a PAYLOAD place (457 of 1,607 on the audit frame, so the nearest owner
+    #: was a median 10.06 px away and the join could barely attach anything).  With
+    #: `PLACEMENT_DENSE_OWNER_PLACES="all"` the nodes attach to the whole place population: on this
+    #: frame 22 of the 53 payload-missing places gained a dense neighbour (53 -> 31).  The claim
+    #: that survives -- and is the one that matters -- is that NO place with a place neighbour is
+    #: isolated, i.e. the isolated set is a SUBSET of the places the payload never carried.
+    assert deg_all["all"]["zero"] <= float(len(missing)), (deg_all["all"]["zero"], len(missing))
+    # any edge, of any kind, exactly as `_place_degree`'s "all" column counts it
+    neighbours = set()
+    for e in g.subgraph.edges:
+        for side in (int(e[0]), int(e[1])):
+            if side in all_places:
+                neighbours.add(side)
+    isolated = set(all_places) - neighbours
+    assert isolated <= set(missing), sorted(isolated - set(missing))[:10]
+    assert len(isolated) < len(missing), (
+        "the dense layer closes none of the payload's gaps on this frame")
 
 
 @needs_data

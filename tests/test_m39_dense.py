@@ -74,18 +74,67 @@ def test_1a_the_correspondence_is_one_to_one_and_every_node_is_counted(pair) -> 
     assert st["n_matched"] + st["n_unmatched_b"] == st["n_dense_b"]
 
 
-def test_1a_no_dense_pair_is_forced_beyond_the_limit(pair) -> None:
+def test_1a_the_limit_is_a_quality_count_not_an_admission_test(pair) -> None:
+    """[M39B / item 1] The half-bin limit REPORTS; it no longer ADMITS.
+
+    The limit asked a dense node to repeat its own view-relative position, and the design says a
+    dense node needs no repeatability of its own -- it is carried by the place it attaches to.  On
+    this pair, under the admitting rule, 11 correspondences survived of 1,394/1,472 nodes, and a
+    `DENSE_PROXIMITY` relation needs BOTH endpoints corresponded, so 0 of 4,666 relations could be
+    credited.  The ruler is unchanged (`dense_match_limits()` is still half a registered bin); it
+    is now counted.
+    """
     from matching import placement_join as PJ
-    ext, _st = PJ.match_dense_one_to_one(dict(pair["joint"].mapping), pair["qj"], pair["rj"])
-    va, vb = PJ.in_place_vectors(pair["qj"]), PJ.in_place_vectors(pair["rj"])
-    own_a = {d: p for p, d in ((p, d) for p, d in PJ._owners(pair["qj"]).items())}
-    own_b = {d: p for d, p in PJ._owners(pair["rj"]).items()}
-    own_a = {d: p for d, p in PJ._owners(pair["qj"]).items()}
-    lim = PJ.dense_match_limits()
-    for d, d2 in ext.items():
-        pa, pb = own_a[int(d)], own_b[int(d2)]
-        diff = PJ.dense_slot_diff(va.get((pa, d)), vb.get((pb, d2)))
-        assert all(x <= l for x, l in zip(diff, lim)), (d, d2, diff, lim)
+    rec = pair["joint"].dense_record["match"]
+    assert PJ.dense_match_limits() == (0.5 * math.pi / 12.0, 0.5, 0.25), "the ruler must not move"
+    assert "n_inside_limit" in rec, "the quality count is not reported at all"
+    assert rec["n_matched"] > rec["n_inside_limit"], (
+        "every corresponded pair is inside the limit: the count would be measuring nothing")
+    assert rec["n_matched"] >= 100, (
+        "only %d dense correspondences (the admitting rule managed 11)" % rec["n_matched"])
+
+
+# --------------------------------------------------------------------------- 1d / M39B
+def test_1d_dense_nodes_are_attached_to_places_by_edges(pair) -> None:
+    """The DONE condition of item 1: a dense node is IN the graph and attached to a place."""
+    from matching import placement_join as PJ
+    g = pair["qj"]
+    dense = [int(n) for n in g.nodes if int(n) >= PJ.DENSE_ID_BASE]
+    assert dense, "no dense node is in the joined graph"
+    att = [e for e in g.edges
+           if (int(e[0]) >= PJ.DENSE_ID_BASE) != (int(e[1]) >= PJ.DENSE_ID_BASE)]
+    assert len(att) > 0.5 * len(dense), (
+        "only %d of %d dense nodes touch a place" % (len(att), len(dense)))
+
+
+def test_1d_proximity_credit_is_positive_and_reported(pair) -> None:
+    """[M39B / item 1] The number M39 could not reach, printed by the record.
+
+    Every `DENSE_PROXIMITY` relation needs BOTH endpoints corresponded; under the admitting rule
+    there were 11 correspondences and so zero credit.  With the correspondence chosen by content
+    there are hundreds, and the credit is > 0 -- the assertion states the floor, the number is in
+    the report.
+    """
+    prox = pair["joint"].dense_record["piece"]["DENSE_PROXIMITY"]
+    assert prox["n_credited"] > 0, "dense proximity credits nothing again"
+    assert prox["credit"] > 0.0
+
+
+def test_1d_place_to_place_relations_are_not_charged_twice(pair) -> None:
+    """One relation, one charge -- ACROSS the two terms.
+
+    `SOURCE_FRAME_PLACEMENT` is in `DENSE_RELATION_TYPES` and the join writes those edges into the
+    scored graph, so charging them in the wiring term as well credits them twice and charges their
+    mass twice (4,861 + 4,747 relations on this pair).
+    """
+    rec = pair["joint"].dense_record
+    assert rec["piece"]["SOURCE_FRAME_PLACEMENT"]["n_credited"] == 0, (
+        "the place->place payload is being credited by the wiring term as well as by the graph")
+    charged = (rec["piece"]["DENSE_IN_PLACE"]["n_rel_a"]
+               + rec["piece"]["DENSE_IN_PLACE"]["n_rel_b"]
+               + rec["piece"]["DENSE_PROXIMITY"]["n_rel_a"]
+               + rec["piece"]["DENSE_PROXIMITY"]["n_rel_b"])
+    assert int(rec["mass"]) == charged, (rec["mass"], charged)
 
 
 # --------------------------------------------------------------------------- 1b
@@ -111,13 +160,14 @@ def test_1b_dense_proximity_relations_earn_credit(pair) -> None:
                       RuntimeWarning)
 
 
-def _corrupted_b(pair, mode: str) -> Any:
-    """A copy of B with ONE corresponded dense node moved (position) or recoloured (content)."""
+def _corrupted_b(pair, mode: str, move: Any = None) -> Any:
+    """A copy of B with dense nodes moved (position) or one recoloured (content)."""
     from core.graph_types import Subgraph
     from matching import placement_join as PJ
     b = pair["rj"]
     ext, _st = PJ.match_dense_one_to_one(dict(pair["joint"].mapping), pair["qj"], pair["rj"])
-    d2 = sorted(ext.values())[0]
+    targets = [int(x) for x in move] if move else [int(sorted(ext.values())[0])]
+    d2 = targets[0]
     nodes = frozenset(b.nodes)
     edges = frozenset(b.edges)
     params = dict(b.edge_params)
@@ -126,12 +176,13 @@ def _corrupted_b(pair, mode: str) -> Any:
     sigs = dict(getattr(b, "sigs", {}) or {})
     sub = Subgraph(nodes=nodes, edges=edges, edge_params=params, weights=getattr(b, "weights", {}) or {})
     if mode == "position":
-        # MOVE the node in its place's frame: its anchor, the vector the join stored for the
+        # MOVE the node(s) in the place's frame: the anchor, the vector the join stored for the
         # place->node relation, and the edge parameters that vector bins to.
-        x, y = anchors[int(d2)]
-        anchors[int(d2)] = (float(x) + 40.0, float(y) + 40.0)
+        for _t in targets:
+            x, y = anchors[int(_t)]
+            anchors[int(_t)] = (float(x) + 40.0, float(y) + 40.0)
         for k, v in list(vecs.items()):
-            if int(k[1]) == int(d2) and str(getattr(k[2], "name", k[2])) == "DENSE_IN_PLACE":
+            if int(k[1]) in targets and str(getattr(k, "name", k[2])) == "DENSE_IN_PLACE":
                 nv = type(v)(direction=v.direction, distance=float(v.distance) + 30.0,
                              log_scale=v.log_scale, source_theta=v.source_theta,
                              source_scale=v.source_scale, tolerance=v.tolerance, axial=v.axial)
@@ -155,10 +206,16 @@ def _corrupted_b(pair, mode: str) -> Any:
     return sub
 
 
-def test_1b_corrupting_one_dense_position_moves_the_score(pair) -> None:
+def test_1b_corrupting_the_dense_positions_moves_the_score(pair) -> None:
+    """The correspondence is chosen by CONTENT, so one node's position feeds only its own relations.
+
+    Moving ALL corresponded nodes by the same (40, 40) px is a movement no relation can absorb.
+    """
     from matching.joint_mcs import joint_mcs
+    from matching import placement_join as PJ
     base = float(pair["joint"].score_wired)
-    bad = _corrupted_b(pair, "position")
+    ext, _st = PJ.match_dense_one_to_one(dict(pair["joint"].mapping), pair["qj"], pair["rj"])
+    bad = _corrupted_b(pair, "position", move=sorted(int(v) for v in ext.values())[:80])
     c2 = joint_mcs(pair["qa"], pair["ra"], pair["qg"].sigs, bad.sigs,
                    placement_images=(pair["qi"], pair["ri"]),
                    dense_wiring=(pair["qj"], bad))

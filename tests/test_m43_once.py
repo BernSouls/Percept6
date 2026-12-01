@@ -113,6 +113,17 @@ def test_the_placement_payload_does_not_readd_relations_the_graph_already_paid(j
     rb = {(int(x), int(y), getattr(t, "name", str(t))) for x, y, t in PJ.dense_relations(b)}
     assert rec["n_credited"] <= len(ra), (rec["n_credited"], len(ra))
     assert len(credits) <= len(ra)
-    assert rec["mass"] == len(ra) + len(rb)
+    #: [M39B / item 1] ONE RELATION, ONE CHARGE -- ACROSS THE TWO TERMS.  The place->place payload
+    #: is IN the graph the matcher scores, so charging it here as well cost it twice (measured:
+    #: 4,861 + 4,747 relations in both the edge term and this one).  The mass is the relations that
+    #: involve a DENSE node; the place->place ones are counted (`n_place_relations`) and dropped.
+    dense_a = {(x, y, t) for x, y, t in ra
+               if int(x) >= PJ.DENSE_ID_BASE or int(y) >= PJ.DENSE_ID_BASE}
+    dense_b = {(x, y, t) for x, y, t in rb
+               if int(x) >= PJ.DENSE_ID_BASE or int(y) >= PJ.DENSE_ID_BASE}
+    assert rec["mass"] == len(dense_a) + len(dense_b), (rec["mass"], len(dense_a), len(dense_b))
+    #: the counter counts the SOURCE side's relations (the loop walks A; B is only the index)
+    assert int(rec.get("n_place_relations", 0)) == len(ra) - len(dense_a), (
+        rec.get("n_place_relations"), len(ra), len(dense_a))
     # one credit per distinct source relation, and the record counts them
     assert len(credits) == rec["n_credited"]

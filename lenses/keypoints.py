@@ -107,6 +107,43 @@ def _noise_sd(g: np.ndarray) -> float:
     return float(np.median(np.abs(r)) * np.sqrt(np.pi / 2.0) / 6.0)
 
 
+#: [M39B / item 6d] THE IMPULSE TERMS ARE A PROPERTY OF THE FILTER, NOT OF THE IMAGE.  They used
+#: to be recomputed for every detection call -- three kinds x four scales, twelve impulse
+#: convolutions on an n x n canvas at the image's own size, per image, for numbers that depend only
+#: on (kind, shape, sigma).  Cached here by exactly that key, bounded; the arithmetic that turns
+#: them into a floor is UNCHANGED, so the answer is bit-identical by construction.
+_IMPULSE_TERMS: Dict[Tuple[str, Tuple[int, int], float], float] = {}
+_IMPULSE_CAP = 512
+
+
+def _impulse_terms(kind: str, shape: Tuple[int, int], sigma: float) -> float:
+    """`v` (edge) / `sum(k^2)` (blob) / `v^2 (1-4 kappa^2)` (corner) -- the noise-free part.
+
+    Returned for a NOISE_SD of 1; `_noise_response` applies the image's own power, exactly as the
+    one-expression version did, so every float is the float it was before.
+    """
+    from scipy.ndimage import gaussian_filter, gaussian_laplace
+    key = (str(kind), (int(shape[0]), int(shape[1])), round(float(sigma), 12))
+    got = _IMPULSE_TERMS.get(key)
+    if got is not None:
+        return got
+    h, w = shape
+    n = max(9, int(h), int(w))
+    imp = np.zeros((n, n))
+    imp[n // 2, n // 2] = 1.0
+    if kind == "blob":
+        k = -float(sigma) ** 2 * gaussian_laplace(imp, float(sigma), mode="nearest")
+        val = float(np.sum(k * k))
+    else:
+        bl = gaussian_filter(imp, float(sigma), mode="nearest")
+        v = float(np.sum(bl * bl)) / 2.0
+        val = v
+    if len(_IMPULSE_TERMS) > _IMPULSE_CAP:                    # pragma: no cover - bounded
+        _IMPULSE_TERMS.clear()
+    _IMPULSE_TERMS[key] = val
+    return val
+
+
 def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
                     kappa: float, noise_sd: float) -> float:
     """The standard deviation of the response map when the image is ONLY noise.
@@ -121,25 +158,31 @@ def _noise_response(kind: str, shape: Tuple[int, int], sigma: float,
     blob -- `-sigma^2 * laplace(blur(image))`, linear, norm measured through BOTH filters;
     edge -- `|grad(blur(image))|`, two independent components of standard deviation `s sqrt(v)`,
     which is the scale of the Rayleigh magnitude they form.
+
+    [M39B / item 6d] the noise-free part is memoised (`_impulse_terms`); the expression below is
+    the shipped one, term for term.
     """
-    from scipy.ndimage import gaussian_filter, gaussian_laplace
-    h, w = shape
-    n = max(9, int(h), int(w))
-    imp = np.zeros((n, n))
-    imp[n // 2, n // 2] = 1.0
-    bl = gaussian_filter(imp, float(sigma), mode="nearest")
-    v = float(np.sum(bl * bl)) / 2.0
     s2 = float(noise_sd) * float(noise_sd)
+    unit = _impulse_terms(kind, shape, sigma)
     if kind == "corner":
-        return float(s2 * s2 * v * v * (1.0 - 4.0 * float(kappa) ** 2))
+        return float(s2 * s2 * unit * unit * (1.0 - 4.0 * float(kappa) ** 2))
     if kind == "blob":
-        # NOTE: the detector applies the LoG to the UNBLURRED grey (`gaussian_laplace(g, sigma)`),
-        # not to `gs`, so the kernel here is the LoG alone.  (Measured consequence, reported and
-        # not changed in M38: the four blob scales then differ only by the `-sigma^2` factor and the
-        # LoG's own width, so the "scale space" for blobs is not the one the corners/edges use.)
-        k = -float(sigma) ** 2 * gaussian_laplace(imp, float(sigma), mode="nearest")
-        return float(np.sqrt(s2 * float(np.sum(k * k))))
-    return float(np.sqrt(s2 * v))
+        return float(np.sqrt(s2 * unit))
+    return float(np.sqrt(s2 * unit))
+
+
+#: [M39B / item 6d] THE NOISE ESTIMATE PER IMAGE, by the image's own hash.  `_noise_sd` is one
+#: convolution over the frame; keyed on the bytes, an image that is detected twice (two lenses, a
+#: re-detect, a pair scored twice) pays once.  Bounded, and the value is a pure function of the
+#: bytes, so a hit cannot answer differently from a miss.
+_NOISE_SD_CACHE: Dict[str, float] = {}
+_NOISE_SD_CAP = 256
+
+
+def _image_key(g: np.ndarray) -> str:
+    import hashlib
+    a = np.ascontiguousarray(g)
+    return hashlib.sha1(a.tobytes() + str(a.shape).encode() + str(a.dtype).encode()).hexdigest()
 
 
 def _noise_floor(resp: np.ndarray) -> float:
@@ -258,6 +301,38 @@ def _var_of(sharp: float, c0: float) -> float:
     return float(1.0 / (1.0 + _rel(sharp, c0)))
 
 
+def _width_var(h: float, c0: float, sigma: float) -> float:
+    """[M39B / item 3] THE RIDGE WIDTH, IN PIXELS, AGAINST THE DETECTOR'S OWN LENGTH.
+
+    `_var_of` divides the curvature by the peak's HEIGHT: `1 / (1 + |h|/|c0|)`.  Both scale with
+    the edge contrast, and on the response the peak's shape is set by the DETECTOR's smoothing, so
+    the ratio is a constant of the filter, not a reading of the image.  Measured, 6 angles x 5 blur
+    widths: `across` covered 0.862-0.976 while the physical ridge width moved 2.50-6.35 px, and on
+    the tangent axis (a ridge has no maximum along itself) `|h| -> 0`, so `along` pinned at 1.000.
+
+    The width is the quantity that has the shape: a maximum `h < 0` with height `c0` has
+    `w^2 = c0 / |h|` (px^2), and the variance is `w^2 / (w^2 + L^2)` with `L = 1.5 sigma` -- the
+    scale at which this detector cannot resolve anything finer, and the scale of the structure
+    window it already uses.  Monotone in sharpness (a sharper edge is a narrower ridge -> a
+    smaller variance), bounded in (0, 1), and 1.0 exactly when the axis has NO maximum at all.
+
+    The `h < 0` test is also a fix: `_var_of(abs(h), c0)` reads the magnitude, so a TROUGH along
+    the axis was given the same tight variance as a peak.
+    """
+    try:
+        h = float(h)
+        c0 = float(c0)
+    except (TypeError, ValueError):
+        return 1.0
+    if not (h < 0.0) or not np.isfinite(h) or not (c0 > 0.0):
+        return 1.0
+    w2 = c0 / -h
+    if not np.isfinite(w2) or w2 <= 0.0:
+        return 1.0
+    L2 = (1.5 * float(sigma)) ** 2
+    return float(w2 / (w2 + L2))
+
+
 def _parabola_curv(c0: float, cm: float, cp: float) -> Tuple[float, float, float]:
     """``(offset, clipped variance, |den|)`` -- the variance's own denominator, exposed (M32).
 
@@ -328,7 +403,18 @@ def detect(image: Any, sigmas: Sequence[float] = DEFAULT_SIGMAS,
     out: List[Keypoint] = []
     #: [M38 / F6] the image's own noise level, estimated ONCE from the unblurred grey: every floor
     #: below is this, pushed through the filter that produces the response.
-    _s_noise = _noise_sd(g) if _KP_NOISE_K > 0.0 else 0.0
+    if _KP_NOISE_K > 0.0:
+        #: [M39B / item 6d] per-image, by hash: the detector runs more than once per image in a
+        #: pair, and the estimate is a pure function of the bytes.
+        _ik = _image_key(g)
+        _s_noise = _NOISE_SD_CACHE.get(_ik)
+        if _s_noise is None:
+            _s_noise = _noise_sd(g)
+            if len(_NOISE_SD_CACHE) > _NOISE_SD_CAP:          # pragma: no cover - bounded
+                _NOISE_SD_CACHE.clear()
+            _NOISE_SD_CACHE[_ik] = _s_noise
+    else:
+        _s_noise = 0.0
 
     for sigma in sigmas:
         gs = _blur(g, sigma)
@@ -434,8 +520,11 @@ def detect(image: Any, sigmas: Sequence[float] = DEFAULT_SIGMAS,
                     _h_xy = 0.5 * (_d_pp - _d_xx - _d_yy)
                     _h_nn = (_c * _c * _d_xx + 2.0 * _c * _s * _h_xy + _s * _s * _d_yy)
                     _h_tt = (_s * _s * _d_xx - 2.0 * _c * _s * _h_xy + _c * _c * _d_yy)
-                    across = _var_of(abs(_h_nn), val)
-                    along = _var_of(abs(_h_tt), val)
+                    #: [M39B / item 3] the width form: monotone in sharpness and honest about a
+                    #: ridge that has no maximum along its own tangent (`along` = 1.0 there is a
+                    #: measurement, not a saturation -- the tangent really is unlocalised).
+                    across = _width_var(_h_nn, float(val), float(sigma))
+                    along = _width_var(_h_tt, float(val), float(sigma))
                 else:
                     _vx, _vy = _var_of(sx, val), _var_of(sy, val)
                     across = 0.5 * (_vx + _vy)

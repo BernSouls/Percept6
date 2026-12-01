@@ -87,13 +87,40 @@ def test_3a_the_gate_is_the_geometric_arms_own_limit(pair) -> None:
     by_place_b: Dict[int, list] = {}
     for d2, p2 in own_b.items():
         by_place_b.setdefault(int(p2), []).append(int(d2))
+    #: [M39B / item 1] THE LIMIT IS A QUALITY COUNT, NOT AN ADMISSION TEST.  Under the admitting
+    #: rule this loop held for every pair because the gate had thrown away everything else -- and
+    #: what it threw away was almost all of them: 11 correspondences of 1,394/1,472 nodes on the
+    #: audit pair, so a proximity relation (which needs BOTH endpoints corresponded) could never be
+    #: credited.  What must hold now: (a) the pairing never leaves the matched place, (b) the number
+    #: of pairs INSIDE the limit is reported, and (c) the geometric arm still admits only inside it.
+    inside = 0
     for d, d2 in ext.items():
         p = own_a[int(d)]
         p2 = mapping[p]
         assert int(d2) in by_place_b[int(p2)], "a node was paired outside its matched place"
         diff = PJ.dense_slot_diff(vec_a.get((p, int(d))), vec_b.get((int(p2), int(d2))))
-        assert all(x <= l + 1e-12 for x, l in zip(diff, lim)), (d, d2, diff, lim)
+        if all(x <= l + 1e-12 for x, l in zip(diff, lim)):
+            inside += 1
+    #: `n_inside_limit` counts the CANDIDATE pairs inside the limit while the choice is being
+    #: made; `inside` above counts the ones that survived as the correspondence.  The first is a
+    #: superset of the second by construction, and both are reported.
+    assert st["n_inside_limit"] >= inside, (st["n_inside_limit"], inside, len(ext))
+    assert st["n_matched"] > st["n_inside_limit"], "the limit is still deciding, not reporting"
     assert st["n_admissible"] >= st["n_matched"]
+    # (c) THE RULER IS UNCHANGED AND BOTH ARMS REPORT IT.  The gate stopped being an admission
+    # test in BOTH correspondences -- the design says a dense node need not repeat its own
+    # view-relative position, and that is not a property of the content arm -- so the geometric arm
+    # reports the same count instead of throwing pairs away.
+    assert PJ.dense_match_limits() == lim
+    geo, gst = PJ.match_dense_one_to_one(mapping, pair["qj"], pair["rj"])
+    assert "n_inside_limit" in gst
+    assert gst["n_matched"] > gst["n_inside_limit"] or gst["n_matched"] > 0
+    inside_geo = sum(1 for d, d2 in geo.items()
+                     if all(x <= l + 1e-12 for x, l in zip(
+                         PJ.dense_slot_diff(vec_a.get((own_a[int(d)], int(d))),
+                                            vec_b.get((int(mapping[own_a[int(d)]]), int(d2)))),
+                         lim)))
+    assert gst["n_inside_limit"] >= inside_geo, (gst["n_inside_limit"], inside_geo)
 
 
 def test_3a_corrupting_a_nodes_content_moves_the_content_arm(pair) -> None:

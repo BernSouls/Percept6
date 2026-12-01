@@ -84,6 +84,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import math
 
 import numpy as np
+import parameters as _P
 from perception.interior_field import interior_weighted_sample
 from scipy.optimize import least_squares
 
@@ -159,7 +160,6 @@ _AMBIGUOUS_OWNERSHIP = 0.02
 #: measured chain directions against a tolerance; inside +/- this band the comparison is closer
 #: than the direction measurement can resolve, so the site is KEPT and flagged
 #: `unambiguous=False` rather than being cut by the threshold it is near.
-TURN_AMBIGUOUS_DEG: float = 5.0
 T_STEM_OUTSIDE_BAR = True       # stem must approach the bar from its NON-owner side
 T_CONTINUATION_BEYOND_BAR = True  # the reappearing contour must lie PAST the bar
 ARMS_TRUE_ENDS_ONLY = False     # chain_arms: only vertex 0 / n_chain-1 are arms
@@ -2236,7 +2236,7 @@ def t_junction_sites(records: Sequence[Dict[str, Any]], *,
             #: linearly across the band, so a consumer can weigh it instead of the threshold
             #: silently choosing for it.
             _turn = None if dir_b is None else float(_axial(dir_a, dir_b))
-            _band = math.radians(float(TURN_AMBIGUOUS_DEG))
+            _band = math.radians(float(getattr(_P, "TURN_AMBIGUOUS_DEG")))
             if _turn is None or _turn <= float(min_turn_rad) - _band:
                 diag["rejected_turn"] += 1
                 continue
@@ -2287,8 +2287,14 @@ def t_junction_sites(records: Sequence[Dict[str, Any]], *,
                 bar_side_in=float(side_in), bar_side_out=float(side_out),
                 bar_min_side=float(bar_min),
                 bar_min_side_scale=float(min_bar_side_scale),
-                #: [M38 / F9] the continuous evidence, beside the decision it no longer hides
-                turn_rad=float(_turn), turn_confidence=float(_conf),
+                #: [M38 / F9] the measured turn, beside the decision it no longer hides.
+                #: [M39B / item 6b] THE CONFIDENCE RAMP WAS HERE AND NOBODY READ IT: the only
+                #: consumer of this dict is `t_junction_order`, and it read neither the ramp nor
+                #: `unambiguous`.  A field no consumer reads is a claim, not a mechanism, so the
+                #: ramp is gone; `unambiguous` stays because the consumer now COUNTS it
+                #: (`diag["sites_ambiguous"]`), which is what makes the band visible in a report
+                #: instead of being an invisible flag.
+                turn_rad=float(_turn),
                 unambiguous=bool(_unambiguous)))
     diag["sites"] = len(sites)
     return sites, diag
@@ -2327,6 +2333,10 @@ def t_junction_order(fragments: Sequence[SurfaceFragment],
     diag["sites_same_fragment"] = 0
     edges: List[Tuple[int, int]] = []
     seen = set()
+    #: [M39B / item 6b] THE BAND IS NOW READ.  A site inside the band is KEPT (it used
+    #: to be cut by the threshold) and is counted here, so a reader can see how many of
+    #: the depth edges rest on a direction measurement that cannot separate them.
+    diag["sites_ambiguous"] = sum(1 for s in sites if not bool(s.get("unambiguous", True)))
     for s in sites:
         ea, ca = s["end"].get("alpha"), s["contact"].get("alpha")
         fa = by_alpha.get(ea) if ea is not None else None

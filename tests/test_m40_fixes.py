@@ -236,7 +236,9 @@ def _reversed_a(pair: Dict[str, Any]) -> Any:
     a = pair["qj"]
     mapping = dict(pair["joint"].mapping)
     rec = pair["joint"].dense_record
-    assert rec["piece"]["SOURCE_FRAME_PLACEMENT"]["n_credited"] > 0
+    #: [M39B / item 1] the place->place payload is REPORTED here, not CHARGED: the graph itself
+    #: already scores those relations, and charging them twice was a double count.
+    assert int(rec["n_place_relations"]) > 0, "the place->place relations are not even counted"
     # a place->place relation the BASE run credits: both endpoints mapped AND the image pair
     # present in B in the SAME direction (that is exactly what the credit index asks for)
     from matching import placement_join as _PJ
@@ -274,14 +276,17 @@ def test_3_a_relation_present_only_in_reverse_earns_no_forward_credit(pair) -> N
     relation found the other way round was credited as if it had been preserved."""
     from matching import placement_join as PJ
     mapping = dict(pair["joint"].mapping)
-    base_credits, base = PJ.dense_wiring_credit(pair["qj"], pair["rj"], mapping)
+    base_credits, base = PJ.dense_wiring_credit(pair["qj"], pair["rj"], mapping,
+                                                report_place_piece=True)
     rev = _reversed_a(pair)
-    rev_credits, rec = PJ.dense_wiring_credit(rev, pair["rj"], mapping)
+    rev_credits, rec = PJ.dense_wiring_credit(rev, pair["rj"], mapping,
+                                              report_place_piece=True)
     assert rec["n_reversed"] >= 1, "the reversal was not even noticed"
-    assert rec["n_credited"] == base["n_credited"] - 1, (
-        "a relation stored only in reverse still earned credit: %d -> %d"
-        % (base["n_credited"], rec["n_credited"]))
-    assert float(np.sum(rev_credits)) < float(np.sum(base_credits))
+    assert rec["n_credited"] == base["n_credited"], (
+        "the reversal moved the CHARGED count; the charged relations are dense-only")
+    assert float(rec["place_piece_credit"]) < float(base["place_piece_credit"]), (
+        "a place->place relation stored only in reverse still earned credit: %s -> %s"
+        % (base["place_piece_credit"], rec["place_piece_credit"]))
     # the same relation, forward, is credited: the test is about direction, not about losing it
     assert PJ.DIRECTED_RELATION_TYPES == ("SOURCE_FRAME_PLACEMENT", "DENSE_PROXIMITY")
 

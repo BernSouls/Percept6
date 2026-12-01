@@ -186,7 +186,7 @@ def test_the_turn_band_is_stated_and_the_confidence_is_continuous() -> None:
     tolerance itself, which is where the old code flipped a site from rejected to accepted.
     """
     import math
-    from perception.surface_fragments import TURN_AMBIGUOUS_DEG
+    from parameters import TURN_AMBIGUOUS_DEG      # [M39B / item 5] now a declared parameter
 
     assert abs(float(TURN_AMBIGUOUS_DEG) - 5.0) < 1e-9
 
@@ -210,5 +210,7 @@ def test_a_near_tie_site_says_it_is_ambiguous() -> None:
     import inspect
     from perception import surface_fragments as S
     src = inspect.getsource(S.t_junction_sites)
-    assert "unambiguous" in src and "turn_confidence" in src
+    assert "unambiguous" in src
+    #: [M39B / item 6b] the ramp was written and read by nobody: removed, not kept as a claim
+    assert "turn_confidence" not in src
     assert 'diag["ambiguous_turn"]' in src

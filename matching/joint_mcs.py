@@ -242,10 +242,21 @@ class JointMCS:
 # The prune decides WHICH PAIRS ARE SCORED.  Every score that is kept is the same
 # `_sig_similarity` call as before, and the masses are untouched.
 def graded_matrix(rows_a, rows_b, axes) -> "np.ndarray":
-    """The registered population kernel, vectorised: same axes, same weights, same clipping."""
+    """The registered population kernel, vectorised: same axes, same weights, same clipping.
+
+    [M39B / item 2] AN UNMEASURED AXIS IS EXCLUDED, AND NOTHING MEASURED IS NaN.  The scalar
+    kernel (`core.population.population_similarity`) drops an axis that either side left flat and
+    answers None when no axis is left; this matrix has to answer with a number, so an undefined
+    pair is NaN -- not 0.0 ("maximally dissimilar") and not 1.0 ("identical", which is what the
+    identity shortcut used to give two identical FLAT vectors).  The prune ranks by this matrix
+    with `argpartition(-S)`, and NaN sorts last, so an undefined pair is the last candidate to be
+    kept and is never the first.
+    """
     import numpy as np
-    total = None
-    wsum = 0.0
+    total = np.zeros((len(rows_a), len(rows_b)), dtype=np.float64)
+    wsum = np.zeros((len(rows_a), len(rows_b)), dtype=np.float64)
+    if not axes:
+        return np.full((len(rows_a), len(rows_b)), np.nan)
     for j, axis in enumerate(axes):
         Xa = np.asarray([r[j] for r in rows_a], dtype=np.float64)
         Xb = np.asarray([r[j] for r in rows_b], dtype=np.float64)
@@ -253,6 +264,10 @@ def graded_matrix(rows_a, rows_b, axes) -> "np.ndarray":
             return np.zeros((len(rows_a), len(rows_b)))
         Ca = Xa - Xa.mean(axis=1, keepdims=True)
         Cb = Xb - Xb.mean(axis=1, keepdims=True)
+        # the scalar's `_informative`: any entry more than 1e-12 from its own mean
+        ma = np.abs(Ca).max(axis=1) > 1e-12
+        mb = np.abs(Cb).max(axis=1) > 1e-12
+        valid = np.outer(ma, mb)
         na = np.linalg.norm(Ca, axis=1)
         nb = np.linalg.norm(Cb, axis=1)
         den = np.outer(na, nb)
@@ -264,11 +279,10 @@ def graded_matrix(rows_a, rows_b, axes) -> "np.ndarray":
         if eq.any():
             sim = np.where(eq, 1.0, sim)
         w = float(getattr(axis, "weight", 1.0))
-        total = w * sim if total is None else total + w * sim
-        wsum += w
-    if total is None or wsum <= 0.0:
-        return np.zeros((len(rows_a), len(rows_b)))
-    return total / wsum
+        total += np.where(valid, w * sim, 0.0)
+        wsum += np.where(valid, w, 0.0)
+    with np.errstate(invalid="ignore"):
+        return np.where(wsum > 0.0, total / np.maximum(wsum, 1e-300), np.nan)
 
 
 def _pop_rows(sigs, nodes):
@@ -768,7 +782,12 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         if _fa is not None and _fb is not None:
             # the kernel is bound inside, on the JOINED graphs: the places-only view this
             # alignment ran on carries no parameters for the wiring relations.
-            _dc, dense_record = _PJ.dense_wiring_credit(_fa, _fb, dict(al.mapping))
+            #: [M39B / item 1] the correspondence is the DECLARED one (`content` by default):
+            #: the node's own content chooses who is who, the geometry is the relation that is
+            #: then credited.  See `PLACEMENT_DENSE_CORRESPONDENCE` for the measurements.
+            _dc, dense_record = _PJ.dense_wiring_credit(
+                _fa, _fb, dict(al.mapping),
+                correspondence=str(getattr(P, "PLACEMENT_DENSE_CORRESPONDENCE", "content")))
             wiring_credit = math.fsum(_dc)
             wiring_mass = float(dense_record["mass"])
             # [M39 / 1c] the dense CONTENT joins the node term, and every dense node on

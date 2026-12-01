@@ -117,8 +117,16 @@ def cell(path: str, tag: str = "core") -> Tuple[Any, Any, Any]:
         if want[1]:
             # the places a dense node may be attached to are the PAYLOAD places: the
             # ones the record carries and the matcher reads, not every place-lens node.
+            #: [M39B / item 1] WHO OWNS A DENSE NODE.  The payload names 457 of the 1,607 places
+            #: on the audit pair, so "the nearest PAYLOAD place" is a place up to 30 px away that
+            #: happened to be written down, not the place the node covers: the median offset is
+            #: 10.06 px, against 3.73 px when the whole place population is the lattice.  The
+            #: payload is the sparse RELATION set; the place population is the spatial one.
+            import parameters as P
             pay_places = sorted({int(k[0]) for k in side.payload}
                                 | {int(k[1]) for k in side.payload})
+            if str(getattr(P, "PLACEMENT_DENSE_OWNER_PLACES", "all")).lower() != "payload":
+                pay_places = None
             # the matcher side's own SOURCE_FRAME_PLACEMENT payload goes INTO the graph,
             # unchanged: same vectors, same frames, same endpoints (Build 4 / C2).
             sub, stats = PJ.join(g.subgraph, img, g.sigs, field_=f, places=pay_places,

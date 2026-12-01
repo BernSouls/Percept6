@@ -27,7 +27,11 @@ sys.path[:0] = [ROOT]
 import parameters as P                                                       # noqa: E402
 from matching import placement_frontend as FE                                 # noqa: E402
 
-FE.apply_recipe()          # the registered population axes exist only after the recipe is applied
+#: [M39B / item 4] NOT AT IMPORT.  `apply_recipe()` writes the front-end switches on the shared
+#: `parameters` module, and pytest imports every module before running any test, so this line
+#: leaked `KP_GRADED_SIMILARITY`/`KP_GRADED_POPULATION` into everything collected afterwards.  The
+#: recipe is applied by the fixture, which restores the module (and the keypoint registry) after
+#: each test.
 from core.registries import get_population_axes                               # noqa: E402
 from core.population import population_similarity                             # noqa: E402
 from matching import joint_mcs as JM                                         # noqa: E402
@@ -35,14 +39,22 @@ from matching import joint_mcs as JM                                         # n
 
 @pytest.fixture(autouse=True)
 def _restore_parameters():
-    saved = {k: v for k, v in vars(P).items() if k.startswith("MATCH_")}
+    from core import keypoint_classes as KPC
+    saved = dict(vars(P))
+    saved_regs = dict(KPC.REGISTRATIONS)
+    FE.apply_recipe()
     try:
         yield
     finally:
-        for k in [k for k in vars(P) if k.startswith("MATCH_") and k not in saved]:
-            delattr(P, k)
+        for k in [k for k in vars(P) if k not in saved]:
+            try:
+                delattr(P, k)
+            except AttributeError:                            # pragma: no cover
+                pass
         for k, v in saved.items():
             setattr(P, k, v)
+        KPC.REGISTRATIONS.clear()
+        KPC.REGISTRATIONS.update(saved_regs)
 
 
 class FakeSig:

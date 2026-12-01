@@ -149,8 +149,20 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
     if a.ndim == 3:
         if a.shape[-1] >= 3:
             lin = srgb_to_linear(a[..., :3])
-            return (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
-                    + lin[..., 2] * BT709_Y[2]).astype(np.float32)
+            y = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+                 + lin[..., 2] * BT709_Y[2])
+            #: [M39B / item 6c] ONE SWITCH, ONE OTHER GREY, AND IT IS NOT RUN UNTIL THE READ.
+            #: `linear_grey` is the single definition every caller shares; `GREY_FORM` names the
+            #: transfer applied to the luminance, and it defaults to "linear" -- the shipped
+            #: reading.  "lstar" is the perceptual (CIE L*, on the 0..1 scale) reading, declared
+            #: here so arm D of the read is one flag and not a second copy of this function.
+            #: Nothing runs it before step 7: the pinned scores are measured under "linear".
+            import parameters as _P
+            if str(getattr(_P, "GREY_FORM", "linear")).lower() in ("lstar", "l*"):
+                y = np.where(y > 216.0 / 24389.0,
+                             116.0 * np.cbrt(y) - 16.0,
+                             y * 24389.0 / 27.0) / 100.0
+            return np.asarray(y, dtype=np.float32)
         a = a[..., 0]
     return srgb_to_linear(a).astype(np.float32)
 

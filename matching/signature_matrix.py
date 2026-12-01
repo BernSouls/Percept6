@@ -79,7 +79,11 @@ def population_similarity_block(pops_a: Sequence[Any], pops_b: Sequence[Any],
 
     na, nb = len(pops_a), len(pops_b)
     total = np.zeros((na, nb), dtype=np.float64)
-    wsum = 0.0
+    #: [M39B / item 2] the weighted sum and its weight are MATRICES: an axis either side left
+    #: flat is excluded per PAIR, so the re-normalisation is per pair.  Where nothing is measured
+    #: the entry is NaN -- the scalar returns None there, and NaN is the only value in a float
+    #: matrix that cannot be mistaken for 0.0 ("maximally dissimilar").
+    wsum = np.zeros((na, nb), dtype=np.float64)
     tmp = np.empty((na, nb), dtype=np.float64)
     num = np.empty((na, nb), dtype=np.float64)
     cos = np.empty((na, nb), dtype=np.float64)
@@ -110,13 +114,17 @@ def population_similarity_block(pops_a: Sequence[Any], pops_b: Sequence[Any],
         np.minimum(cos, 1.0, out=cos)          # max(-1.0, min(1.0, .))
         np.maximum(cos, -1.0, out=cos)
         cos[~(cos > 0.0)] = 0.0                # c if c > 0.0 else 0.0
+        # informativeness, exactly the scalar's `_informative` (any |x - mean| > 1e-12)
+        ia = (np.abs(da).max(axis=1) > 1e-12)
+        ib = (np.abs(db).max(axis=1) > 1e-12)
+        valid = ia[:, None] & ib[None, :]
         np.multiply(cos, axis.weight, out=cos)
+        np.multiply(cos, valid, out=cos)       # an unmeasured axis contributes NOTHING
         np.add(total, cos, out=total)          # total += weight * overlap
-        wsum += axis.weight
-    if wsum <= 0.0:
-        total.fill(0.0)
-        return total
-    np.divide(total, wsum, out=total)
+        wsum += np.where(valid, axis.weight, 0.0)
+    with np.errstate(invalid="ignore"):
+        np.divide(total, wsum, out=total, where=(wsum > 0.0))
+    total[~(wsum > 0.0)] = np.nan
     return total
 
 
@@ -246,14 +254,25 @@ def _block_key(sig: Any, axes_of: Callable[[str], Any],
     if pop and axes is not None:
         if not populations or len(pop) != len(axes):
             return None
+        informative = False
         for v, ax in zip(pop, axes):
             if len(v) != ax.n_bins:
                 return None
+            mean = sum(v) / float(len(v)) if v else 0.0
             for x in v:
                 # finite and far from overflow; NaN fails both comparisons
                 if not (-_MAX_ABS <= x <= _MAX_ABS):
                     return None
-        return ("P", sig.class_, sig.relation)
+                if abs(x - mean) > 1e-12:
+                    informative = True
+        #: [M39B / item 2] A POPULATION WITH NO INFORMATIVE AXIS HAS NO GRADED READING, so it is
+        #: NOT a population-block member: the block would have to answer NaN for it, while the
+        #: scalar `_sig_similarity` falls through to the bins -- and this matrix is used as the
+        #: node-weight matrix, not only as a seed.  It goes to the bins block instead, which is
+        #: exactly the scalar's own fallback.  A population that is flat on ONE axis still belongs
+        #: here: that axis is dropped per pair, inside the block, as the scalar drops it.
+        if informative:
+            return ("P", sig.class_, sig.relation)
     q = sig.quantized
     if not q:
         return None

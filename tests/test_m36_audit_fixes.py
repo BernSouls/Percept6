@@ -42,34 +42,43 @@ def test_anchor_bytes_numpy_scalar_is_the_same_bytes():
 
 
 def test_identical_population_scores_one():
-    """[M36/AUDIT] … AND [M38 / F7] WHAT THAT FIX GOT WRONG.
+    """[M36/AUDIT] ... AND [M38 / F7] AND [M39B / item 2]: AN UNMEASURED AXIS ABSTAINS.
 
-    M36 made the IDENTITY case 1.0 so that a detection would match itself instead of scoring 0.0
-    through an undefined correlation.  That fixed the symptom by rewarding the one reading that
-    says nothing: the uniform vector is how this tree encodes "not measured"
-    (`population_from_values` writes it for an ABSENT value), so identical uniform vectors agreeing
-    at 1.0 made every unmeasured axis maximally similar to every other unmeasured axis -- and on
-    REGION_SHAPE, whose population is uniform on every axis, two unrelated regions scored 1.0.
+    M36 made the IDENTITY case 1.0 so a detection would match itself instead of scoring 0.0 through
+    an undefined correlation.  M38 saw what that rewarded -- the uniform vector is how this tree
+    encodes "not measured", so two identical uniforms agreed at 1.0 -- and answered 0.0, which is
+    the MAXIMALLY DISSIMILAR reading: two nodes that both failed to measure an axis were scored as
+    the most distant pair on it.  Neither 1.0 nor 0.0 is a reading; the axis is EXCLUDED.
 
-    M38's rule: an INFORMATIVE identity is 1.0; a FLAT pair is 0.0 (the axis carries no
-    information, so it cannot vote).  This test now asserts the corrected contract, and the M36
-    assertion it replaces is the defect it recorded.
+    The contract now:
+      * an informative identity is 1.0, and so is a self-comparison with ANY informative axis;
+      * an axis flat on either side contributes nothing, and the mean re-normalises over what was
+        measured -- `coverage` says how much was dropped;
+      * a pair with NO informative axis is UNDEFINED (None), and the caller decides (the matcher
+        falls back to the bins, the prune leaves the value out of the ranking).
     """
-    from core.population import axis_similarity, population_similarity
+    from core.population import (axis_similarity, axis_similarity_measured,
+                                 population_similarity, population_similarity_measured)
 
     flat = [0.25, 0.25, 0.25, 0.25]
-    assert axis_similarity(flat, flat) == 0.0          # [M38] flat is uninformative, not agreement
-    assert axis_similarity([0.6, 0.3, 0.1], [0.6, 0.3, 0.1]) == 1.0
-    # a flat axis against a peaked one is still 0 (no information either way)
-    assert axis_similarity(flat, [0.6, 0.3, 0.1, 0.0]) == 0.0
+    peaked = [0.6, 0.3, 0.1, 0.0]
+    assert axis_similarity_measured(flat, flat) is None, "a flat pair is not measured"
+    assert axis_similarity_measured(flat, peaked) is None, "one flat side is not measured"
+    assert axis_similarity_measured(peaked, peaked) == 1.0
+    # the scalar view still prints a number per axis (0.0) -- it is not the aggregate's input
+    assert axis_similarity(flat, flat) == 0.0
+    assert axis_similarity(flat, peaked) == 0.0
 
     from core.population import PopAxis
     axes = (PopAxis(name="a", n_bins=4, weight=1.0),
             PopAxis(name="b", n_bins=4, weight=1.0))
     pop = (flat, [0.1, 0.2, 0.3, 0.4])
-    # the flat axis contributes nothing; the informative one agrees with itself
-    assert population_similarity(pop, pop, axes) == pytest.approx(0.5)
-    assert population_similarity((pop[1],), (pop[1],), (axes[1],)) == pytest.approx(1.0)
+    # M38 scored this 0.5: the unmeasured axis was averaged in as a zero.  It is now excluded.
+    assert population_similarity(pop, pop, axes) == 1.0
+    sim, cov = population_similarity_measured(pop, pop, axes)
+    assert sim == 1.0 and cov == 0.5, "the dropped half has to be reported, not hidden"
+    assert population_similarity((flat, flat), (flat, flat), axes) is None
+    assert population_similarity((pop[1],), (pop[1],), (axes[1],)) == 1.0
 
 
 # ------------------------------------------------- perception: measurement fixes

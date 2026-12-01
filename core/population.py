@@ -281,89 +281,133 @@ def _informative(v: Sequence[float]) -> bool:
 
     The tolerance is exact-arithmetic only: a vector whose entries all equal its mean is the
     uniform "no measurement" encoding, and every other vector carries a reading.
+
+    [M39B / item 2 + 6d] THE DECISION IS UNCHANGED AND IT IS NOW CHEAP.  `any(|x - mean| > 1e-12)`
+    is `max(x - mean) > 1e-12 or min(x - mean) < -1e-12`, and the centred form is already built and
+    memoised by `_centered_form` (the same `sum(...)/n` mean, so the same deviations and the same
+    decision).  The generator this replaces was 1.1 million Python-level comparisons per pair once
+    every axis comparison started asking the question -- measured: the pair went from 8.7 s to
+    20 s, ALL of it here.
     """
     try:
-        n = len(v)
-        if n == 0:
+        if len(v) == 0:
             return False
-        m = sum(float(x) for x in v) / float(n)
-        return any(abs(float(x) - m) > 1e-12 for x in v)
+        c, _ss = _centered_form(v)
+        if not c:
+            return False
+        return bool(max(c) > 1e-12 or min(c) < -1e-12)
     except (TypeError, ValueError):
         return False
 
 
-def axis_similarity(a: Sequence[float], b: Sequence[float]) -> float:
-    """Chance-corrected overlap of one axis, in [0, 1]: the non-negative part of
-    the Pearson correlation of the activity vectors. Identical -> 1.0, unrelated
-    (orthogonal or disjoint) -> 0.0.
+def axis_similarity_measured(a: Sequence[float], b: Sequence[float]) -> Optional[float]:
+    """Chance-corrected overlap of ONE axis -- or None when the axis is not measured.
 
-    [M36/AUDIT] THE IDENTITY CASE IS TESTED FIRST.  A FLAT activity vector (a region
-    whose marginal is uniform, i.e. an *uninformative* axis) has a zero centred
-    vector, so the correlation is undefined and the old code fell through to 0.0:
-    two IDENTICAL signatures compared to **0.0**, and a detection did not match
-    itself.  Measured on a REGION_SHAPE population that is uniform on every axis:
-    self-similarity 0.0.  Identical vectors now score 1.0 -- the docstring's own
-    contract -- and the chance correction still applies to everything else.
+    [M39B / item 2] AN UNMEASURED AXIS IS NOT A MEASUREMENT.  A flat activity vector is how this
+    tree encodes "not measured" (`population_from_values` writes it for an ABSENT value), and the
+    chance-corrected overlap of anything with a flat vector is UNDEFINED: there is no centred
+    vector to correlate.  M36 answered 1.0 (so a detection could match itself), M38 answered 0.0
+    (so "no information" would not read as perfect agreement) -- and 0.0 is the MAXIMALLY
+    DISSIMILAR reading, which is just as wrong: two nodes that both failed to measure an axis
+    were scored as the most distant pair on it.  The answer is neither: the axis is EXCLUDED from
+    the average, and a population with no informative axis has no graded reading at all (None).
+    The caller decides what a missing reading means for it; `axis_similarity` is the scalar view.
+
+    Identical INFORMATIVE vectors are 1.0 (the identity case, checked first so exact arithmetic
+    cannot turn a self-comparison into 0.99...).
     """
+    if not _informative(a) or not _informative(b):
+        return None
     if len(a) == len(b) and list(a) == list(b):
-        # [M38 / F7] A FLAT AXIS CARRIES NO INFORMATION, AND "NO INFORMATION" IS NOT "PERFECT
-        # AGREEMENT".  M36 made the identity case 1.0 to stop a detection failing to match itself;
-        # that fixed the symptom by rewarding the one reading that says nothing.  The uniform
-        # vector is how this tree encodes "not measured" (`population_from_values` writes it for
-        # an ABSENT value), so two identical uniform vectors agreeing at 1.0 made every
-        # unmeasured axis maximally similar to every other unmeasured axis.  Informative identity
-        # is still 1.0; a flat pair is 0.0, and the axis simply contributes nothing.
-        return 1.0 if _informative(a) else 0.0
+        return 1.0
     c = centered_cosine(a, b)
     return c if c > 0.0 else 0.0
+
+
+def axis_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    """The scalar view of `axis_similarity_measured`: an unmeasured axis reads 0.0.
+
+    Kept for the callers that need a number per axis (reports, tests that print a table); every
+    AGGREGATE in this module uses `axis_similarity_measured`, so an unmeasured axis contributes
+    nothing rather than a zero.
+    """
+    v = axis_similarity_measured(a, b)
+    return 0.0 if v is None else float(v)
+
+
+def population_similarity_measured(
+    pop_a: Sequence[Sequence[float]],
+    pop_b: Sequence[Sequence[float]],
+    axes: Sequence[PopAxis],
+) -> Tuple[Optional[float], float]:
+    """(similarity or None, coverage) over the axes BOTH sides measured.
+
+    [M39B / item 2] The average runs over the MEASURED axes only, re-normalised by their weight:
+    a flat axis on either side is excluded, not scored.  `coverage` is the excluded-reading
+    fraction, `measured weight / total weight`, so a comparison that stands on one of four axes
+    says so instead of hiding inside a diluted mean.
+
+    None means UNDEFINED: no axis was measured on both sides, so this pair has no graded reading.
+    The old answer in that case was 0.0 -- "maximally dissimilar" -- which fires the matcher's
+    rejection on two nodes that simply agree about having nothing to say.
+
+    A LAYOUT MISMATCH still reads 0.0, not None: that is a different statement ("these two are not
+    comparable"), the callers rely on it to fall back to the bins, and it is not a missing reading
+    inside a comparable pair.
+    """
+    if pop_a is None or pop_b is None:
+        return 0.0, 0.0
+    if len(pop_a) != len(pop_b) or len(pop_a) != len(axes):
+        return 0.0, 0.0
+    total = 0.0
+    wsum = 0.0
+    wall = 0.0
+    for axis, va, vb in zip(axes, pop_a, pop_b):
+        if len(va) != axis.n_bins or len(vb) != axis.n_bins:
+            return 0.0, 0.0
+        w = float(axis.weight)
+        wall += w
+        got = axis_similarity_measured(va, vb)
+        if got is None:
+            continue
+        total += w * got
+        wsum += w
+    if wall <= 0.0:
+        return 0.0, 0.0
+    if wsum <= 0.0:
+        return None, 0.0
+    return total / wsum, wsum / wall
 
 
 def population_similarity(
     pop_a: Sequence[Sequence[float]],
     pop_b: Sequence[Sequence[float]],
     axes: Sequence[PopAxis],
-) -> float:
-    """Weighted mean of per-axis chance-corrected overlaps.
+) -> Optional[float]:
+    """Weighted mean of per-axis chance-corrected overlaps over the MEASURED axes.
 
-    Returns 0.0 on layout mismatch (a population is only comparable to a
-    population of the same class/layout), which the caller reads as
-    "population not applicable" and falls back to bins.
+    Returns None when no axis was measured on both sides (see `population_similarity_measured`);
+    returns 0.0 on layout mismatch, which the caller reads as "population not applicable" and
+    falls back to bins.  A self-comparison is 1.0 whenever at least one axis is informative.
     """
-    if pop_a is None or pop_b is None:
-        return 0.0
-    if len(pop_a) != len(pop_b) or len(pop_a) != len(axes):
-        return 0.0
-    total = 0.0
-    wsum = 0.0
-    for axis, va, vb in zip(axes, pop_a, pop_b):
-        if len(va) != axis.n_bins or len(vb) != axis.n_bins:
-            return 0.0
-        total += axis.weight * axis_similarity(va, vb)
-        wsum += axis.weight
-    if wsum <= 0.0:
-        return 0.0
-    return total / wsum
+    sim, _cov = population_similarity_measured(pop_a, pop_b, axes)
+    return sim
 
 
 def aligned_population_similarity(
     pop_a: Sequence[Sequence[float]],
     pop_b: Sequence[Sequence[float]],
     axes: Sequence[PopAxis],
-) -> float:
+) -> Optional[float]:
     """The overlap over the axes BOTH sides actually carry.
 
-    [P2] A class' population LAYOUT may declare more graded axes than a
-    given writer has been taught to fill -- the CONTOUR_PEAK end-stop
-    magnitude and the PEAK_CHAIN closure are exactly that case: the layout
-    (core/registries.py) declares the axis, the writer side has not been
-    migrated yet.  Comparing the two populations with the strict
-    `population_similarity` would then return 0.0 (a layout mismatch) and
-    SILENTLY disable the graded comparison for the whole class.
+    [P2] A class' population LAYOUT may declare more graded axes than a given writer has been
+    taught to fill -- the CONTOUR_PEAK end-stop magnitude and the PEAK_CHAIN closure are exactly
+    that case.  The strict comparison would then return a layout mismatch and SILENTLY disable
+    the graded comparison for the whole class, so this skips the axes a side does not carry.
 
-    So the comparison here is over the axes both sides carry: an axis that
-    one side has not filled is SKIPPED, not treated as a mismatch and not
-    scored as a fabricated uniform.  When the writer side catches up, the
-    skipped axis starts to contribute, with no change to the layout.
+    [M39B / item 2] It also skips an axis either side left FLAT, and returns None when nothing is
+    left: same rule as `population_similarity`, applied to the axes that exist on both sides.
     """
     if not pop_a or not pop_b or not axes:
         return 0.0
@@ -376,11 +420,16 @@ def aligned_population_similarity(
         va, vb = pop_a[i], pop_b[i]
         if len(va) != axis.n_bins or len(vb) != axis.n_bins:
             continue
-        total += axis.weight * axis_similarity(va, vb)
-        wsum += axis.weight
         n += 1
-    if n == 0 or wsum <= 0.0:
+        got = axis_similarity_measured(va, vb)
+        if got is None:
+            continue
+        total += axis.weight * got
+        wsum += axis.weight
+    if n == 0:
         return 0.0
+    if wsum <= 0.0:
+        return None
     return total / wsum
 
 

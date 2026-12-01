@@ -26,21 +26,36 @@ sys.path[:0] = [ROOT]
 import parameters as P                                                       # noqa: E402
 from matching import placement_frontend as FE                                 # noqa: E402
 
-FE.apply_recipe()
+#: [M39B / item 4] `apply_recipe()` IS NOT CALLED AT IMPORT ANY MORE.  It sets the front-end
+#: switches on the SHARED `parameters` module and registers the keypoint classes, and pytest
+#: imports every test module before it runs any test -- so this one line leaked
+#: `KP_GRADED_SIMILARITY=True` and `KP_GRADED_POPULATION=True` into every module collected after
+#: it, and `tests/test_m16_graded_keypoints.py` failed in a full run and passed alone (its
+#: "the defect" arm was reading the fix).  The recipe is applied in the fixture below, and every
+#: parameter and the registry are restored when the test finishes.
 from matching import joint_mcs as JM                                         # noqa: E402
 from matching.placement_join import DENSE_ID_BASE as D                       # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def _restore_parameters():
-    saved = {k: v for k, v in vars(P).items() if k.startswith("MATCH_")}
+    """Apply the recipe for THIS test only, and put the whole module back afterwards."""
+    from core import keypoint_classes as KPC
+    saved = dict(vars(P))
+    saved_regs = dict(KPC.REGISTRATIONS)
+    FE.apply_recipe()
     try:
         yield
     finally:
-        for k in [k for k in vars(P) if k.startswith("MATCH_") and k not in saved]:
-            delattr(P, k)
+        for k in [k for k in vars(P) if k not in saved]:
+            try:
+                delattr(P, k)
+            except AttributeError:                            # pragma: no cover
+                pass
         for k, v in saved.items():
             setattr(P, k, v)
+        KPC.REGISTRATIONS.clear()
+        KPC.REGISTRATIONS.update(saved_regs)
 
 
 class FakeSig:

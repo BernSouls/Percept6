@@ -52,12 +52,19 @@ class GradedKeypointTests(unittest.TestCase):
         # registers the keypoint classes; without this the "off" arm reads a graded kernel and the
         # defect test measures the fix.  Pre-existing at M31's tip; the leak is the test's, not
         # the code's -- the suite must be order-independent.
+        #: [M39B / item 4] THE LEAK WAS HERE: the registrations were cleared and never put back,
+        #: so every module that ran AFTER this one read an empty registry (the failure was
+        #: order-dependent, not logical).  Saved now and restored in `tearDown`.
+        self._saved_regs = dict(KPC.REGISTRATIONS)
         KPC.REGISTRATIONS.clear()
         for _c in KPC.KEYPOINT_CLASSES:
             CONSTITUTIONAL_RANGES.pop(_c, None)
             CIRCULAR_CYCLE_LENGTHS.pop(_c, None)
 
     def tearDown(self):
+        #: [M39B / item 4] put the registry back exactly as it was found
+        KPC.REGISTRATIONS.clear()
+        KPC.REGISTRATIONS.update(getattr(self, "_saved_regs", {}))
         P.KP_GRADED_SIMILARITY = self._flag
         P.KP_GRADED_VARIANT = self._variant
         for c, v in self._saved.items():

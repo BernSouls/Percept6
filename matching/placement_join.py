@@ -51,6 +51,19 @@ FLAG_FIELD: str = "PLACEMENT_DENSE_FIELD"
 FLAG_JOIN: str = "PLACEMENT_DENSE_JOIN"
 
 
+def _param_default(name: str, default: Any) -> Any:
+    """A declared parameter's shipped value, read without inventing a second default.
+
+    The value may legitimately BE `False`/`""`/`0`, so `getattr(..., default) or default` is
+    wrong; the only fallback is a missing name, which this tree treats as a defect elsewhere.
+    """
+    try:
+        import parameters as P
+        return getattr(P, name, default)
+    except Exception:                     # pragma: no cover - parameters always imports
+        return default
+
+
 def _flag(name: str, default: bool = False) -> bool:
     try:
         import parameters as P
@@ -745,8 +758,12 @@ def match_dense_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
                 va = vec_a.get((p, d))
                 for d2 in sorted(cand_b):
                     diff = dense_slot_diff(va, vec_b.get((ds_b, d2)))
-                    if any(x > l for x, l in zip(diff, lim)):
-                        continue
+                    #: [M39B / item 1] the half-bin limit is a QUALITY COUNT, not an admission
+                    #: test: it demands that the node repeat its own view-relative position,
+                    #: which the design says a dense node need not do (see
+                    #: `PLACEMENT_DENSE_CORRESPONDENCE` in parameters/_text.py for the numbers).
+                    if not any(x > l for x, l in zip(diff, lim)):
+                        stats["n_inside_limit"] = int(stats.get("n_inside_limit", 0)) + 1
                     cands.append((float(diff[0] + diff[1] + diff[2]), d, d2))
     cands.sort()
     used_b: set = set()
@@ -839,8 +856,11 @@ def match_dense_content_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
             va = vec_a.get((p, d))
             for d2 in sorted(cand_b):
                 diff = dense_slot_diff(va, vec_b.get((int(p2), d2)))
-                if any(x > l for x, l in zip(diff, lim)):
-                    continue                                   # the gate, unchanged
+                #: [M39B / item 1] the gate is the QUALITY COUNT, not an admission test (see
+                #: `PLACEMENT_DENSE_CORRESPONDENCE`); it is not relaxed, it is no longer
+                #: deciding, and `n_inside_limit` reports how many pairs are inside it.
+                if not any(x > l for x, l in zip(diff, lim)):
+                    stats["n_inside_limit"] = int(stats.get("n_inside_limit", 0)) + 1
                 stats["n_admissible"] += 1
                 x, y = sig_a.get(int(d)), sig_b.get(int(d2))
                 if x is None or y is None or x[0] != y[0]:
@@ -986,7 +1006,8 @@ def _distinct_relations(graph: Any) -> List[Tuple[int, int, Any]]:
 
 def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
                         edge_sim: Optional[Any] = None,
-                        correspondence: str = "geometry") -> Tuple[List[float], Dict[str, Any]]:
+                        correspondence: Optional[str] = None,
+                        report_place_piece: bool = False) -> Tuple[List[float], Dict[str, Any]]:
     """[1a-1d] Every credit the dense layer can earn, and the mass that charges it.
 
     THE CORRESPONDENCE (1a) is one-to-one inside each matched place pair and limited to half
@@ -1006,8 +1027,20 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
     # `tests/test_m43_once.py`), so this changes no shipped number; it makes the invariant true for
     # any graph a caller hands over.
     ra, rb = _distinct_relations(a), _distinct_relations(b)
+    #: [M39B / item 1] ONE RELATION, ONE CHARGE -- ACROSS THE TWO TERMS.  `DENSE_RELATION_TYPES`
+    #: includes `SOURCE_FRAME_PLACEMENT`, the place->place payload, and the join writes those
+    #: edges INTO the graph the matcher scores.  Charging them here as well credits them twice
+    #: and charges their mass twice: on the audit pair that is 4,861 + 4,747 relations counted
+    #: in both the edge term and this one.  The wiring term exists to charge what the DENSE layer
+    #: adds, so only relations with a dense endpoint are charged; the place->place relations are
+    #: still credit-reported (`place_piece`) and excluded from `mass` and from the returned
+    #: credits.
+    def _touches_dense(x: Any, y: Any) -> bool:
+        return int(x) >= int(DENSE_ID_BASE) or int(y) >= int(DENSE_ID_BASE)
     rec: Dict[str, Any] = {
-        "n_rel_a": len(ra), "n_rel_b": len(rb), "mass": len(ra) + len(rb),
+        "n_rel_a": len(ra), "n_rel_b": len(rb),
+        "mass": (sum(1 for x, y, _e in ra if _touches_dense(x, y))
+                 + sum(1 for x, y, _e in rb if _touches_dense(x, y))),
         "piece": {}, "n_credited": 0, "n_unmapped": 0, "n_absent": 0, "credit": 0.0,
         "n_reversed": 0,
         "dense_content": {"credit": 0.0, "mass": 0, "n_pairs": 0},
@@ -1022,6 +1055,9 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
         rec["piece"].setdefault(str(getattr(et, "name", et)),
                                 {"n_rel_a": 0, "n_rel_b": 0, "n_credited": 0, "credit": 0.0})
         rec["piece"][str(getattr(et, "name", et))]["n_rel_b"] += 1
+    #: [M39B / item 1] the DEVICE default is declared, not a literal in this signature
+    if correspondence is None:
+        correspondence = str(_param_default("PLACEMENT_DENSE_CORRESPONDENCE", "content"))
     if str(correspondence) == "content":
         # [M40 / 3a] the second arm: same gate, same mass, content chooses the partner
         ext, mstats = match_dense_content_one_to_one(mapping, a, b)
@@ -1032,8 +1068,25 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
     rec["correspondence"] = str(correspondence)
     rec["match"] = mstats
     content, cstats = dense_content_credit(a, b, ext)
-    rec["dense_content"] = {"credit": float(cstats["credit"]),
+    #: [M39B / item 1] THE CONTENT IS CHARGED, as the sparse layer charges its own node term.
+    #: The dense correspondence is chosen by content, and the sparse alignment is chosen by node
+    #: similarity while the node term credits that same similarity -- the house convention,
+    #: applied uniformly rather than special-cased here.  `credit_raw` is kept beside it so the
+    #: reader can see the number the choice used, and `chosen_by` names the criterion.
+    _credit_raw = float(cstats["credit"])
+    _charged = _credit_raw
+    rec["dense_content"] = {"credit": _charged,
+                            "credit_raw": _credit_raw,
+                            "charged": True,
+                            "chosen_by": str(correspondence),
+                            #: [M39B / item 1] A NODE THAT CANNOT BE CHARGED IS NOT CHARGED FOR.
+                            #: When the content credit is excluded (the correspondence was
+                            #: chosen by it), the dense nodes contribute their RELATIONS --
+                            #: which is what the wiring credit and the wiring mass carry -- and
+                            #: nothing to the NODE term; charging 2,392 nodes at zero credit
+                            #: would be a penalty for a measurement this design chose not to use.
                             "mass": int(mstats["n_dense_a"] + mstats["n_dense_b"]),
+                            "mass_raw": int(mstats["n_dense_a"] + mstats["n_dense_b"]),
                             "n_pairs": int(cstats["n_pairs"]), "n_no_sig": int(cstats["n_no_sig"])}
     if not ra or not ext:
         return [], rec
@@ -1063,6 +1116,15 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
         v = mapping.get(y) if y < int(DENSE_ID_BASE) else ext.get(y)
         if u is None or v is None:
             rec["n_unmapped"] += 1
+            continue
+        #: [M39B / item 1] A RELATION THAT WILL NOT BE CHARGED IS NOT EVALUATED.  The place->place
+        #: payload is scored by the graph itself; this term only counts it (unless a caller asks
+        #: for the credit with `report_place_piece`, which the M40 direction test does).  The
+        #: check has to come BEFORE the kernel call, or the call happens for a number that is
+        #: thrown away -- measured as one extra `edge_sim` call per place relation.
+        _charged = _touches_dense(x, y)
+        if not _charged and not report_place_piece:
+            rec["n_place_relations"] = int(rec.get("n_place_relations", 0)) + 1
             continue
         if name == "DENSE_PROXIMITY":
             # [1b] BY GEOMETRY: the image's relation is read from the images themselves,
@@ -1094,6 +1156,11 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
                 val = None
         if val is None:
             rec["n_absent"] += 1
+            continue
+        if not _charged:
+            #: [M39B / item 1] reported, not charged: this relation is the sparse payload the
+            #: graph itself already scores (see the note on `mass` above).
+            rec["place_piece_credit"] = float(rec.get("place_piece_credit", 0.0)) + float(val)
             continue
         credits.append(float(val))
         rec["n_credited"] += 1

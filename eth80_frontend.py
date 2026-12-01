@@ -95,6 +95,20 @@ _FRONTEND_SOURCE_FILES = ("orchestration/binder.py",
 #: Parameters the FRONT END's output depends on that a diagnostic may set at
 #: run time (`eth80_benchmark.run_config`).  They are part of the cache key.
 _FRONTEND_SWITCHES = (
+                      "PLACEMENT_DENSE_OWNER_PLACES",
+                      #: [M39B / item 5] THE INTERIOR FIELD IS ON THE BUILD PATH (`fragment_ownership`,
+                      #: `lenses/v4`), and these two move the graph it produces: measured on
+                      #: `apple1-000-000`, flipping `INTERIOR_CHROMA_BARRIER` moved the graph from
+                      #: 917 nodes / 3,260 edges to 940 / 3,371 while `key_for` did not change --
+                      #: a cached graph would have been served across the flip.  They keyed the
+                      #: FIELD cache (`interior_fingerprint`) and nothing keyed the GRAPH cache.
+                      "INTERIOR_CHROMA_BARRIER",
+                      "INTERIOR_EDGE_ABS_MIN",
+                      #: [M39B / item 5] the turn ambiguity band, now a declared parameter.
+                      "TURN_AMBIGUOUS_DEG",
+                      #: [M39B / item 6c] the grey transfer: it changes every lens on the path.
+                      "GREY_FORM",
+                      "PLACEMENT_DENSE_CORRESPONDENCE",
                       # [MISSION 15] the placement PAYLOAD switches read on the
                       # build path but declared nowhere: the endpoint list, the
                       # slot admission order and its judged counting, the empty-bin
