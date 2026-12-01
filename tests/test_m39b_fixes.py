@@ -113,7 +113,12 @@ def test_1_the_two_dense_join_parameters_are_declared_and_read() -> None:
     import parameters as P
     from matching import placement_join as PJ
     assert str(P.PLACEMENT_DENSE_OWNER_PLACES).lower() in ("all", "payload")
-    assert str(P.PLACEMENT_DENSE_CORRESPONDENCE).lower() in ("content", "geometry")
+    #: [M44 / 1] `anchor` is the third and now the declared correspondence: candidates are the
+    #: dense nodes of the anchor's partner place and of that partner's immediate neighbours.  The
+    #: other two are kept and still selectable, because the M39/M40 arms are what the pinned tables
+    #: in Topology/M44_REPORT.md compare against.
+    assert str(P.PLACEMENT_DENSE_CORRESPONDENCE).lower() in ("anchor", "content", "geometry")
+    assert str(P.PLACEMENT_DENSE_CORRESPONDENCE).lower() == "anchor", "the M44 default"
     # the default is the declared one, not a literal re-typed in the signature
     default = inspect_default = PJ.dense_wiring_credit.__defaults__
     assert None in default, "correspondence must default to the declared parameter"

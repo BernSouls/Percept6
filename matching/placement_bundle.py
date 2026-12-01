@@ -54,7 +54,15 @@ CODE_MODULES = ("matching/placement_frontend.py", "matching/placement_cache.py",
                 "matching/placement_kernel.py", "matching/placement_shape.py",
                 "matching/placement_records.py", "matching/placement_blend.py",
                 # [M34] the fragment channel and the anchors it reads
-                "matching/placement_fragment.py", "matching/placement_anchors.py")
+                "matching/placement_fragment.py", "matching/placement_anchors.py",
+                #: [M44 / 2] THE DENSE LAYER'S OWN MODULES.  The wiring credit, the dense
+                #: correspondence and the mass rule all live in `placement_join.py`, and the door
+                #: that hands it the joined graphs is in `joint_mcs.py`; the alignment the whole
+                #: thing rides on is `alignment.py`.  None of the three was in this tuple, so a
+                #: change to any of them froze a bundle that still said "this tree" -- measured
+                #: here: the joined score of the pinned same-object pair moved 0.1684 -> 0.2910
+                #: with the digest unchanged at b116a9d1e732c63d.
+                "matching/placement_join.py", "matching/joint_mcs.py", "matching/alignment.py")
 
 #: Data files whose bytes define the shipped behaviour (frozen parameters, not code).
 CODE_DATA = ("matching/placement_score_params.json", "matching/placement_prefilter_params.json")

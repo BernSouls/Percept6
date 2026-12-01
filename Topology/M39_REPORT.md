@@ -285,7 +285,7 @@ resamples; `discordant` = queries whose top-1 differs between the two arms):
 | A → B | 0.00 | [0.00, 0.00] | 0 / 10 | 0.00 |
 | A → C | 0.00 | [0.00, 0.00] | 0 / 10 | 0.00 |
 | B → C | 0.00 | [0.00, 0.00] | 0 / 10 | 0.00 |
-| A → D | −0.20 | [−0.50, 0.00] | 2 / 10 | 0.88 |
+| A → D | −0.20 | [−0.50, 0.00] | 2 / 10 | 0.277 |
 
 ### What the read says
 
@@ -303,9 +303,17 @@ re-weighting of the same order.
 sum of ranks 30 → 30. A1's representation does not rescue a query the sparse arm got wrong.
 
 **(3) The one flag that moved anything is the optional one.** `GREY_FORM="lstar"` gains top-1 on
-car/3 (3 → 1) and car/4 (2 → 1) and loses ground elsewhere (apple/5 2 → 8, apple/8 2 → 4,
-car/2 3 → 5). 5/10 against 3/10. The paired CI includes zero and the MDE at this n is **0.88** —
-four times the observed effect. **So D is not shown to be better; it is shown to be unresolved at
+car/3 (3 → 1) and car/4 (2 → 1): **two top-1 gains and no top-1 losses**, 5/10 against 3/10.
+[M44 / step 0] CORRECTION: the original sentence said "loses ground elsewhere (apple/5 2 → 8,
+apple/8 2 → 4, car/2 3 → 5)", which reads as if the losses cancelled the top-1 gains. They do not —
+those three, **and car/9 (4 → 5), which the original list missed**, are RANK losses deeper than
+first place. Recomputed from `Topology/m39b_read_cells.jsonl`: rank-level 2 gains and 4 losses,
+top-1 2 gained and 0 lost. The paired CI includes zero and the MDE at this n is **0.277**
+[M44 / step 3 correction: this table originally printed 0.88. `m39b_read.analyse` computed
+`sqrt(disc/n)`, which is `sqrt(n)` too large; the paired standard error of a 0/1 difference is
+`sqrt(p/n)` with `p = discordant/n`, i.e. `sqrt(2)/10 = 0.141`, so the MDE is 0.277. The conclusion
+does not change — 0.20 is still smaller than its own MDE — but the margin is 1.4x, not 4x.] —
+**1.4 times the observed effect**. **So D is not shown to be better; it is shown to be unresolved at
 n = 10**, and it stays off (`GREY_FORM` default `"linear"`), which is what item 6c requires of a
 flag nobody has measured. Anyone who wants it on must run this read at a pool that can resolve a
 0.2 difference in top-1, i.e. roughly the full 40-object grid.

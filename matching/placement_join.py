@@ -785,6 +785,155 @@ def match_dense_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
 # =====================================================================================
 # [M40 / 3a] THE CONTENT-ANCHORED CORRESPONDENCE -- A SECOND ARM, RULE WRITTEN DOWN FIRST
 # =====================================================================================
+# [M44 / 1] THE ANCHORED CORRESPONDENCE -- the dense node rides on the place it attaches to
+# =====================================================================================
+# THE RULE, written before a score was taken with it:
+#
+#   (1) A dense node d of A is carried by the place p that OWNS it (`_owners`).  Its identity is
+#       p's identity: it needs no repeatability of its own.
+#   (2) The CANDIDATES for d are the dense nodes of B owned by p's PARTNER place `mapping[p]`
+#       and by that partner's IMMEDIATE NEIGHBOURS in B's own place graph (one ring of
+#       `SOURCE_FRAME_PLACEMENT` edges).  Why the ring: on the pinned pair the partner place
+#       owns a dense node for only ~1 place in 4, so the partner alone pairs 281 nodes while the
+#       ring pairs 595 -- the nodes a place "skips" are exactly the ones a neighbour holds.
+#   (3) CONTENT chooses among the candidates (the registered DENSE_FIELD kernel, the quantity a
+#       dense node HOLDS).  Ties are broken by the position gap, then by node id.
+#   (4) The POSITION of a candidate is compared IN THE ANCHOR'S OWN FRAME -- bearing about the
+#       anchor place, distance in anchor-scale units -- whether the candidate is owned by the
+#       partner or by a neighbour.  It is a reported count (`n_inside_limit`), NOT an admission
+#       test: M39 measured that the half-bin limit admitted 13 of 1,398 pairings, because a dense
+#       node's view-relative position is not repeatable and the design does not ask it to be.
+#   (5) ONE-TO-ONE, and the mass is unchanged: every dense node and every dense relation of both
+#       sides is charged (`dense_wiring_credit`'s `mass`), whether or not it was reached.
+#
+# What this changes is which B node a dense node of A may be paired WITH; the kernel, the gate
+# count, the credit formula and the mass are the shipped ones.
+ANCHOR_CORRESPONDENCE: str = "anchor"
+
+
+def place_ring(graph: Any) -> Dict[int, set]:
+    """place -> its immediate neighbours in the graph's own place graph (one ring)."""
+    adj: Dict[int, set] = {}
+    for (u, v, _t) in (getattr(graph, "edges", ()) or ()):
+        u, v = int(u), int(v)
+        if u < int(DENSE_ID_BASE) and v < int(DENSE_ID_BASE):
+            adj.setdefault(u, set()).add(v)
+            adj.setdefault(v, set()).add(u)
+    return adj
+
+
+def place_frames(graph: Any) -> Dict[int, Tuple[float, float, float, float]]:
+    """place -> (x, y, theta, scale), read from the in-place vectors the place wrote.
+
+    The frame a place's dense nodes are expressed in.  A place with no dense node has no vector
+    and therefore no frame; it cannot be an anchor and is skipped.
+    """
+    vectors = in_place_vectors(graph)
+    anchors = getattr(graph, "anchor_of_node", {}) or {}
+    out: Dict[int, Tuple[float, float, float, float]] = {}
+    for (p, d), v in vectors.items():
+        xy = anchors.get(d)
+        th, sc = getattr(v, "source_theta", None), getattr(v, "source_scale", None)
+        if xy is None or th is None or sc is None or not (float(sc) > 0.0):
+            continue
+        out[int(p)] = (float(xy[0]), float(xy[1]), float(th), float(sc))
+    return out
+
+
+def in_anchor_frame(frame: Tuple[float, float, float, float],
+                    xy: Any) -> Tuple[float, float]:
+    """(bearing, distance) of a point in an anchor place's own frame -- axial bearing."""
+    from matching import placement_edges as PE
+    x0, y0, th, sc = frame
+    dx, dy = float(xy[0]) - x0, float(xy[1]) - y0
+    return (PE.wrap_ax(math.atan2(dy, dx) - th), math.hypot(dx, dy) / float(sc))
+
+
+def match_dense_anchor_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
+                                  ) -> Tuple[Dict[int, int], Dict[str, Any]]:
+    """[M44 / 1] Dense node of A to at most one of B, anchored on the place that owns it."""
+    from memory.cores import _sig_similarity
+    own_a, own_b = _owners(a), _owners(b)
+    out: Dict[int, int] = {}
+    stats: Dict[str, Any] = {"n_dense_a": int(len(own_a)), "n_dense_b": int(len(own_b)),
+                             "n_matched": 0, "n_unmatched_a": int(len(own_a)),
+                             "n_unmatched_b": int(len(own_b)), "n_place_pairs": 0,
+                             "n_ring_places": 0, "n_inside_limit": 0,
+                             "correspondence": ANCHOR_CORRESPONDENCE,
+                             "limit": list(dense_match_limits())}
+    if not own_a or not own_b:
+        return out, stats
+    ring = place_ring(b)
+    frames = place_frames(a)
+    anchors_a = getattr(a, "anchor_of_node", {}) or {}
+    anchors_b = getattr(b, "anchor_of_node", {}) or {}
+    sig_a = getattr(a, "sigs", {}) or {}
+    sig_b = getattr(b, "sigs", {}) or {}
+    by_place_a: Dict[int, List[int]] = {}
+    by_place_b: Dict[int, List[int]] = {}
+    for d, p in own_a.items():
+        by_place_a.setdefault(int(p), []).append(int(d))
+    for d, p in own_b.items():
+        by_place_b.setdefault(int(p), []).append(int(d))
+    lim = dense_match_limits()
+    cands: List[Tuple[float, float, int, int]] = []
+    for p, ds_a in sorted(by_place_a.items()):
+        p2 = mapping.get(p)
+        if p2 is None:
+            continue                                  # (1) an anchor with no partner pairs nothing
+        ds_p2 = by_place_b.get(int(p2), [])
+        ring_b = [q for q in sorted(ring.get(int(p2), ())) if by_place_b.get(int(q))]
+        got = [(int(p2), d2) for d2 in sorted(ds_p2)]
+        for q in ring_b:
+            got.extend((int(q), d2) for d2 in sorted(by_place_b[int(q)]))
+        if not got:
+            continue                                  # (2) nothing to pair with, counted below
+        stats["n_place_pairs"] = int(stats["n_place_pairs"]) + 1
+        if ring_b:
+            stats["n_ring_places"] = int(stats["n_ring_places"]) + 1
+        frame = frames.get(int(p))
+        #: [M44 / 4] THE POSITION IS COMPUTED ONCE PER NODE, not once per candidate pair.  Each of
+        #: the |A nodes| x |candidates| pairs used to call `in_anchor_frame` twice (two atan2 and
+        #: two hypot per pair, measured at 2.4 s of a 12 s pair on the pinned images).  The
+        #: arithmetic and its order are unchanged, so the numbers it feeds are the same floats.
+        pos_of_a = {int(d): in_anchor_frame(frame, anchors_a[int(d)])
+                    for d in ds_a if frame is not None and int(d) in anchors_a}
+        pos_of_b = {int(d2): in_anchor_frame(frame, anchors_b[int(d2)])
+                    for _q, d2 in got if frame is not None and int(d2) in anchors_b}
+        for d in sorted(ds_a):
+            x = sig_a.get(int(d))
+            pos = pos_of_a.get(int(d))
+            for _q, d2 in got:
+                y = sig_b.get(int(d2))
+                if x is None or y is None or x[0] != y[0]:
+                    continue                          # (3) no comparable content, never preferred
+                val = float(_sig_similarity(x[1], y[1]))
+                pos2 = pos_of_b.get(int(d2))
+                if pos is None or pos2 is None:
+                    gap_b, gap_d = math.pi, 9.0
+                else:
+                    gap_b = abs((pos[0] - pos2[0] + math.pi) % (2.0 * math.pi) - math.pi)
+                    gap_d = abs(pos[1] - pos2[1])
+                if gap_b <= lim[0] and gap_d <= lim[1]:
+                    stats["n_inside_limit"] = int(stats["n_inside_limit"]) + 1
+                cands.append((-val, gap_b + gap_d, int(d), int(d2)))
+    cands.sort()
+    used_a: set = set()
+    used_b: set = set()
+    for _v, _g, d, d2 in cands:
+        if d in used_a or d2 in used_b:
+            continue
+        out[d] = d2
+        used_a.add(d)
+        used_b.add(d2)
+    stats["n_matched"] = len(out)
+    stats["n_unmatched_a"] = int(len(own_a) - len(out))
+    stats["n_unmatched_b"] = int(len(own_b) - len(out))
+    return out, stats
+
+
+
+# =====================================================================================
 # THE RULE, fixed before a single score was taken with it:
 #
 #   (1) The CANDIDATES are the same as the geometric arm's: for every matched place pair
@@ -1037,10 +1186,12 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
     #: credits.
     def _touches_dense(x: Any, y: Any) -> bool:
         return int(x) >= int(DENSE_ID_BASE) or int(y) >= int(DENSE_ID_BASE)
+    _mass_all = (sum(1 for x, y, _e in ra if _touches_dense(x, y))
+                 + sum(1 for x, y, _e in rb if _touches_dense(x, y)))
     rec: Dict[str, Any] = {
         "n_rel_a": len(ra), "n_rel_b": len(rb),
-        "mass": (sum(1 for x, y, _e in ra if _touches_dense(x, y))
-                 + sum(1 for x, y, _e in rb if _touches_dense(x, y))),
+        "mass_all": int(_mass_all),
+        "mass": int(_mass_all),
         "piece": {}, "n_credited": 0, "n_unmapped": 0, "n_absent": 0, "credit": 0.0,
         "n_reversed": 0,
         "dense_content": {"credit": 0.0, "mass": 0, "n_pairs": 0},
@@ -1057,8 +1208,11 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
         rec["piece"][str(getattr(et, "name", et))]["n_rel_b"] += 1
     #: [M39B / item 1] the DEVICE default is declared, not a literal in this signature
     if correspondence is None:
-        correspondence = str(_param_default("PLACEMENT_DENSE_CORRESPONDENCE", "content"))
-    if str(correspondence) == "content":
+        correspondence = str(_param_default("PLACEMENT_DENSE_CORRESPONDENCE", "anchor"))
+    if str(correspondence) == str(ANCHOR_CORRESPONDENCE):
+        # [M44 / 1] the anchored arm: the anchor's partner AND its one ring, content choosing
+        ext, mstats = match_dense_anchor_one_to_one(mapping, a, b)
+    elif str(correspondence) == "content":
         # [M40 / 3a] the second arm: same gate, same mass, content chooses the partner
         ext, mstats = match_dense_content_one_to_one(mapping, a, b)
     elif str(correspondence) == "geometry":
@@ -1067,6 +1221,41 @@ def dense_wiring_credit(a: Any, b: Any, mapping: Dict[int, int],
         raise ValueError("unknown dense correspondence %r" % (correspondence,))
     rec["correspondence"] = str(correspondence)
     rec["match"] = mstats
+    #: [M44 / 2] COVERAGE, as its own number.  A relation is charged only if BOTH endpoints could
+    #: be paired, and an endpoint can be paired only if its ANCHOR PLACE was matched by the sparse
+    #: alignment.  The share of dense nodes whose anchor matched is therefore the ceiling on every
+    #: number below it, and it is reported beside them instead of being inferred from `n_unmapped`.
+    _own_a, _own_b = _owners(a), _owners(b)
+    _tgt = set(int(v) for v in mapping.values())
+    _cov_a = (sum(1 for _p in _own_a.values() if int(_p) in mapping) / len(_own_a)) if _own_a else 0.0
+    _cov_b = (sum(1 for _p in _own_b.values() if int(_p) in _tgt) / len(_own_b)) if _own_b else 0.0
+    #: [M44 / 2] A RELATION IS CHARGED ONLY IF BOTH ENDPOINTS COULD BE PAIRED.  The dense mass was
+    #: the count of EVERY dense relation on both sides, including the thousands whose endpoints the
+    #: correspondence never reached (6,929 of 11,686 on the pinned same-object pair).  That made the
+    #: denominator track how much TEXTURE the two views contain -- the same-object pair has the
+    #: MOST dense relations of any pair on the pinned list, so it paid the most mass and scored the
+    #: LOWEST (0.1684 against the same-class pair's 0.1743).  Under this rule the denominator is the
+    #: relations the layer could actually charge: both endpoints paired, on either side.  The count
+    #: of everything is kept as `mass_all` so the shrinkage is visible, and `coverage` says how much
+    #: of each graph the sparse alignment spoke for.
+    _inv = {int(v): int(k) for k, v in mapping.items()}
+
+    def _pairable(x, y, m, ext_) -> bool:
+        u = m.get(int(x)) if int(x) < int(DENSE_ID_BASE) else ext_.get(int(x))
+        v = m.get(int(y)) if int(y) < int(DENSE_ID_BASE) else ext_.get(int(y))
+        return u is not None and v is not None
+    _mass_paired = (sum(1 for x, y, _e in ra if _touches_dense(x, y) and _pairable(x, y, mapping, ext))
+                    + sum(1 for x, y, _e in rb if _touches_dense(x, y) and _pairable(x, y, _inv, {v: k for k, v in ext.items()})))
+    rec["mass_paired"] = int(_mass_paired)
+    if bool(getattr(__import__("parameters"), "PLACEMENT_DENSE_CHARGE_PAIRED", False)):
+        rec["mass"] = int(_mass_paired)
+        rec["mass_rule"] = "paired"
+    else:
+        rec["mass_rule"] = "all"
+    rec["coverage"] = {"a": float(_cov_a), "b": float(_cov_b),
+                       "mean": float((_cov_a + _cov_b) / 2.0),
+                       "n_anchor_matched_a": int(sum(1 for _p in _own_a.values() if int(_p) in mapping)),
+                       "n_anchor_matched_b": int(sum(1 for _p in _own_b.values() if int(_p) in _tgt))}
     content, cstats = dense_content_credit(a, b, ext)
     #: [M39B / item 1] THE CONTENT IS CHARGED, as the sparse layer charges its own node term.
     #: The dense correspondence is chosen by content, and the sparse alignment is chosen by node

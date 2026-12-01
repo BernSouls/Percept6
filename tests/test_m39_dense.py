@@ -134,7 +134,12 @@ def test_1d_place_to_place_relations_are_not_charged_twice(pair) -> None:
                + rec["piece"]["DENSE_IN_PLACE"]["n_rel_b"]
                + rec["piece"]["DENSE_PROXIMITY"]["n_rel_a"]
                + rec["piece"]["DENSE_PROXIMITY"]["n_rel_b"])
-    assert int(rec["mass"]) == charged, (rec["mass"], charged)
+    #: [M44 / 2] the population is `mass_all`; the CHARGE is the paired subset.  The invariant this
+    #: test exists for is "one relation, one charge ACROSS the two terms", so it is the population
+    #: that must equal the dense relations of both sides, not the charged subset.
+    assert int(rec["mass_all"]) == charged, (rec["mass_all"], charged)
+    assert str(rec.get("mass_rule")) == "paired"
+    assert int(rec["mass"]) == int(rec["mass_paired"]) <= int(rec["mass_all"])
 
 
 # --------------------------------------------------------------------------- 1b

@@ -272,8 +272,10 @@ def analyse(cells_file: str = CELLS, pool_n: int = 0, k: int = 4,
             rep.setdefault("paired", {})["%s-%s" % (a, b)] = {
                 "n": len(common), "delta_top1": diff, "ci95": [lo, hi],
                 "discordant": disc,
-                "se_from_discordance": (math.sqrt(disc / len(common)) if common else 0.0),
-                "mde_1p96se": (1.96 * math.sqrt(disc / len(common)) if common else 0.0),
+                #: [M44 / 3] SE = sqrt(p/n), p = discordant/n -> sqrt(disc)/n.  `sqrt(disc/n)`
+                #: was sqrt(n) too large (0.877 instead of 0.277 on the L* arm).
+                "se_from_discordance": (math.sqrt(disc) / len(common) if common else 0.0),
+                "mde_1p96se": (1.96 * math.sqrt(disc) / len(common) if common else 0.0),
             }
     return rep
 

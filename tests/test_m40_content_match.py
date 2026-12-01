@@ -167,8 +167,16 @@ def test_3a_both_arms_read_one_alignment_and_one_mass(pair) -> None:
     rec = on.dense_record
     assert rec["content_arm"] is not None
     assert dict(on.mapping) == {k: v for k, v in on.mapping.items()}
-    # the same relations are charged in both arms: the mass is the record's, not the correspondence's
-    assert int(rec["content_arm"]["mass"]) == int(rec["mass"])
+    # [M44 / 2] THE MASS IS THE CORRESPONDENCE'S.  The rule is the same in both arms -- a relation is
+    # charged only if BOTH of its endpoints could be paired -- but each arm pairs differently, so the
+    # number of relations it can charge differs, and forcing the two to be equal would make one arm
+    # pay for the other's misses.  What must be identical is the population the arms start from
+    # (`mass_all`, every dense relation on both sides) and the RULE they apply.
+    if str(rec.get("mass_rule")) == "paired":
+        assert int(rec["content_arm"]["mass_rule"] == "paired")
+        assert int(rec["content_arm"]["mass_all"]) == int(rec["mass_all"])
+    else:
+        assert int(rec["content_arm"]["mass"]) == int(rec["mass"])
     assert int(rec["content_arm"]["dense_content"]["mass"]) == int(rec["dense_content"]["mass"])
     assert abs(float(on.score_wired) - float(pair["off"].score_wired)) == 0.0, \
         "turning the content arm on moved the geometric arm's number"

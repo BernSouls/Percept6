@@ -4429,7 +4429,25 @@ PLACEMENT_DENSE_OWNER_PLACES: str = os.environ.get("PLACEMENT_DENSE_OWNER_PLACES
 #: measurement, one charge.  The wiring credit (in-place and proximity geometry) is then a
 #: genuine, independent measurement -- exactly how the sparse layer works (align by content,
 #: credit the relations).
-PLACEMENT_DENSE_CORRESPONDENCE: str = os.environ.get("PLACEMENT_DENSE_CORRESPONDENCE", "content")
+PLACEMENT_DENSE_CORRESPONDENCE: str = os.environ.get("PLACEMENT_DENSE_CORRESPONDENCE", "anchor")
+
+#: [M44 / 1] `PLACEMENT_DENSE_CORRESPONDENCE = "anchor"`: a dense node of A may be paired only with
+#: a dense node of B that is owned by its ANCHOR's partner place, or by that partner's immediate
+#: neighbour (`matching/placement_join.match_dense_anchor_one_to_one`).  Content still chooses, the
+#: position is still compared in the anchor's own frame, and the correspondence is still one-to-one
+#: over the same mass.  Measured on the five pinned pairs: paired 348 -> 614 (same-object) and
+#: 429/460 -> 1,026/834 (cross-class), charged 735 -> 1,175; the joined scores rise on every pair.
+
+#: [M44 / 2] `PLACEMENT_DENSE_CHARGE_PAIRED` -- THE MASS OF THE DENSE TERM.  Off, the denominator is
+#: every dense relation on both sides, including the ones the correspondence never reached (6,929 of
+#: 11,686 on the pinned same-object pair).  That makes the dense score a function of how much TEXTURE
+#: the two views contain: the same-object pair holds the most dense relations on the pinned list, so
+#: it pays the most mass and, with the shipped rule, scored LOWER than the same-class pair
+#: (0.1684 vs 0.1743) -- the ordering the design needs was inverted by its own denominator.  On, a
+#: relation is charged only if BOTH of its endpoints could be paired, and the mass is the number of
+#: relations the layer could actually charge.  `mass_all` and `coverage` are still reported, so the
+#: shrinkage is visible rather than silent.
+PLACEMENT_DENSE_CHARGE_PAIRED: bool = True
 
 #: [M42 / 2a] THE NODE TERM CHARGED PER SIDE, WEAKER SIDE TAKEN.  The shipped node term is
 #: `2*credit/(|A|+|B|)`, which is algebraically the HARMONIC MEAN of the two sides' own

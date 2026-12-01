@@ -121,7 +121,10 @@ def test_the_placement_payload_does_not_readd_relations_the_graph_already_paid(j
                if int(x) >= PJ.DENSE_ID_BASE or int(y) >= PJ.DENSE_ID_BASE}
     dense_b = {(x, y, t) for x, y, t in rb
                if int(x) >= PJ.DENSE_ID_BASE or int(y) >= PJ.DENSE_ID_BASE}
-    assert rec["mass"] == len(dense_a) + len(dense_b), (rec["mass"], len(dense_a), len(dense_b))
+    #: [M44 / 2] the population is `mass_all` (every dense relation on both sides); the CHARGE is
+    #: the subset whose both endpoints the correspondence could pair (`mass_paired`).
+    assert rec["mass_all"] == len(dense_a) + len(dense_b), (rec["mass_all"], len(dense_a), len(dense_b))
+    assert int(rec["mass"]) == int(rec["mass_paired"]) <= int(rec["mass_all"])
     #: the counter counts the SOURCE side's relations (the loop walks A; B is only the index)
     assert int(rec.get("n_place_relations", 0)) == len(ra) - len(dense_a), (
         rec.get("n_place_relations"), len(ra), len(dense_a))
