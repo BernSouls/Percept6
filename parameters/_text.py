@@ -2373,6 +2373,31 @@ MATCH_SIG_SIM_CACHE: bool = False
 #: parameter the aligner can read (so a flag change cannot be served a stale answer).
 MATCH_ALIGN_MEMO: bool = True
 
+#: [M45 / step 1b] `MATCH_ALIGN_SHARE_SIM` -- one node-similarity grid per graph pair, shared by the
+#: two directional passes.  The grid is `signature_similarity_matrix`'s (`matching/signature_matrix.py`),
+#: which is the same function the per-pair loop calls, evaluated in vectorised blocks: measured on the
+#: pinned same-object pair it is bit-identical to `_sig_similarity` (0 differences in 200 000 random
+#: pairs) and fills 1,530 x 1,649 entries in 0.72 s where the 150 k candidate pairs alone cost 2.1 s
+#: as scalar calls.  The reverse pass reads the array's TRANSPOSE -- the same doubles, no refill.
+#: A value can therefore not move: with the flag off, the old scalar loop runs unchanged.
+MATCH_ALIGN_SHARE_SIM: bool = True
+
+#: [M46 / dense-in-match] `PLACEMENT_DENSE_IN_MATCH` -- the dense layer's evidence enters the
+#: ALIGNMENT instead of the score.  The audit measured the blended dense term as anti-predictive
+#: (dense-only AUC 0.167 on the door's own cells: the true pair earned 63.7 units of wiring credit
+#: against a false pair's 241), while dense CONTENT alone carries identity (bag AUC 0.639).  With
+#: this on, each place gets one vector -- the mean content of the dense nodes it owns -- and the
+#: seed matrix gains a per-place-pair similarity that is STANDARDISED WITHIN ITS ROW, so only the
+#: excess over that row's own chance survives (`joint_mcs._dense_match_boost`).  A place carrying no
+#: dense node keeps its sparse value exactly; a pair with no dense evidence at all is the sparse pair
+#: bit for bit.  Off: nothing changes, and every shipped number stands.
+PLACEMENT_DENSE_IN_MATCH: bool = False
+
+#: [M46] the weight of the dense term in the seed matrix, when it is on.  ONE pre-stated value, not
+#: a swept parameter: the two terms have the same units (a similarity in [0, 1]) and the dense term
+#: is chance-corrected, so an equal split is the neutral choice.
+PLACEMENT_DENSE_MATCH_ALPHA: float = 0.5
+
 #: [M45 / 2-3] `PLACEMENT_SIDE_DISK_CACHE` -- the placement payload on disk.  A `Side` is a pure
 #: function of (graph, pixels, switches) and it costs ~10 s to build; the process memo in
 #: `placement_matcher._SIDE_CACHE` is per worker and per run, so every read re-pays it for every

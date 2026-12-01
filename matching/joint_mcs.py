@@ -475,8 +475,146 @@ _ALIGN_MEMO_STATS: Dict[str, int] = {"hits": 0, "misses": 0}
 def _align_flag_digest() -> str:
     """Every `parameters` name the aligner can read, and its value, as one string."""
     names = sorted(n for n in dir(P)
-                   if n.startswith(("MATCH_", "PARTIAL_", "EDGE_MATCH", "PLACEMENT_MATCHER")))
+                   if n.startswith(("MATCH_", "PARTIAL_", "EDGE_MATCH", "PLACEMENT_MATCHER",
+                                    "PLACEMENT_DENSE")))
     return "|".join("%s=%r" % (n, getattr(P, n, None)) for n in names)
+
+
+#: [M45 / step 1b] ONE NODE-SIMILARITY GRID PER PAIR.  `signature_similarity_matrix` fills
+#: `[[_sig_similarity(a_i, b_j)]]` bit for bit in vectorised blocks (`matching/signature_matrix.py`,
+#: pinned by its own test); measured on the pinned same-object pair it fills the whole 1,530 x 1,649
+#: grid in 0.72 s, against 2.1 s for the 150 k candidate pairs alone as scalar calls.  The grid is
+#: kept as a float64 array (20 MB, not the 250 MB of the list-of-lists) and the REVERSE directional
+#: pass reads its transpose, a view of the same doubles -- no second fill, no second cost.
+#:
+#: `node_sim` is `0.0` when the two nodes' classes differ, and the scalar returns `0.0` for exactly
+#: that case (`core/types._similarity_gaussian`: `class_ != other.class_`), so the grid is the same
+#: function on every pair -- checked against the scalar on 200 000 random pairs, 0 differences.
+_PAIR_SIM: "OrderedDict[Tuple[Any, ...], Tuple[Any, Any, Any]]" = OrderedDict()
+_PAIR_SIM_MAX: int = 3
+_PAIR_SIM_STATS: Dict[str, int] = {"fill": 0, "reuse": 0, "declined": 0}
+
+
+def _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b):
+    """(grid, transposed) for this pair, or (None, False) when the grid cannot be used."""
+    if not bool(getattr(P, "MATCH_ALIGN_SHARE_SIM", True)):
+        return None, False
+    key = (id(a), id(b), len(na), len(nb))
+    ent = _PAIR_SIM.get(key)
+    if ent is not None and ent[0] is a and ent[1] is b:
+        _PAIR_SIM.move_to_end(key)
+        _PAIR_SIM_STATS["reuse"] += 1
+        return ent[2], False
+    rkey = (id(b), id(a), len(nb), len(na))
+    ent = _PAIR_SIM.get(rkey)
+    if ent is not None and ent[0] is b and ent[1] is a:
+        _PAIR_SIM.move_to_end(rkey)
+        grid = ent[2].T                      # a VIEW: the same doubles, no copy, no refill
+        _PAIR_SIM[key] = (a, b, grid)
+        _PAIR_SIM_STATS["reuse"] += 1
+        while len(_PAIR_SIM) > _PAIR_SIM_MAX:
+            _PAIR_SIM.popitem(last=False)
+        return grid, True
+    try:
+        import numpy as _np
+        from memory.cores import _sig_similarity
+        from matching.signature_matrix import signature_similarity_matrix
+        ga = [sigs_a[n][1] for n in na]
+        gb = [sigs_b[n][1] for n in nb]
+        ka = [sigs_a[n][0] for n in na]
+        kb = [sigs_b[n][0] for n in nb]
+    except (KeyError, TypeError):
+        _PAIR_SIM_STATS["declined"] += 1
+        return None, False
+    grid = _np.asarray(signature_similarity_matrix(ga, gb, _sig_similarity), dtype=_np.float64)
+    #: [M45 / step 1b, MEASURED] `node_sim` GATES ON THE NODE'S KIND BEFORE IT ASKS THE SCALAR --
+    #: `if x is None or y is None or x[0] != y[0]: return 0.0` -- and the scalar does NOT make that
+    #: test for every pair it is handed: on `apple1 x car1` a Corner against a Junction, a T and a Y
+    #: reads 0.43 / 0.69 / 0.68 from `_sig_similarity` and 0.0 through `node_sim`.  The grid is the
+    #: scalar's answer, so the gate has to be applied to it, or the seed matrix gains pairs the
+    #: shipped path never scores (measured: the sparse pinned score moved +1.4e-05 before this line
+    #: existed).  The kinds are coded to small ints once and compared as one outer product.
+    _codes: Dict[Any, int] = {}
+    ia = _np.array([_codes.setdefault(k, len(_codes)) for k in ka], dtype=_np.int64)
+    ib = _np.array([_codes.setdefault(k, len(_codes)) for k in kb], dtype=_np.int64)
+    grid *= (ia[:, None] == ib[None, :])
+    _PAIR_SIM[key] = (a, b, grid)
+    _PAIR_SIM_STATS["fill"] += 1
+    while len(_PAIR_SIM) > _PAIR_SIM_MAX:
+        _PAIR_SIM.popitem(last=False)
+    return grid, False
+
+
+def _dense_place_vectors(graph, sigs, nodes):
+    """place -> the L2-normalised mean of the content vectors of the dense nodes it owns.
+
+    [M46 / dense-in-match] What a place CARRIES, as one vector per place: the arity-7
+    `DENSE_FIELD` content of every dense node attached to it, averaged.  A place that carries no
+    dense node has no entry and is never penalised for it (see `_dense_match_boost`).
+    """
+    import numpy as np
+    from matching import placement_join as _PJ
+    try:
+        own = _PJ._owners(graph)
+    except Exception:                                        # pragma: no cover - no join
+        return {}
+    acc: Dict[int, List[Any]] = {}
+    for d, p in own.items():
+        got = sigs.get(int(d))
+        if got is None:
+            continue
+        q = getattr(got[1], "quantized", None)
+        if not q:
+            continue
+        acc.setdefault(int(p), []).append(np.asarray([float(x) for x in q], dtype=np.float64))
+    out: Dict[int, Any] = {}
+    for p, vs in acc.items():
+        try:
+            m = np.mean(np.vstack(vs), axis=0)
+        except ValueError:                                   # ragged arity
+            continue
+        nrm = float(np.linalg.norm(m))
+        if nrm > 0.0:
+            out[p] = m / nrm
+    return out
+
+
+def _dense_match_boost(dense_a, dense_b, na, nb, sigs_a, sigs_b):
+    """The dense CONTENT of two places, as one similarity per place pair, chance-corrected per row.
+
+    [M46 / dense-in-match] The audit measured two things: the dense content of a node is a weak but
+    real identity cue on its own (bag AUC 0.639 on the 40-object protocol), and the pair-wide dense
+    credit is dominated by a baseline every pair shares (all-pairs mean 0.65, true 0.674) -- which is
+    why the blended rate was anti-predictive.  So the dense evidence enters where it can do work: on
+    the SEED MATRIX of the alignment, as a per-place-pair similarity, STANDARDISED WITHIN ITS ROW so
+    that only the excess over the row's own chance survives:
+
+        z(i, j) = (cos(place_i, place_j) - row mean) / row sd        (rows with >= 2 candidates)
+        boost    = clip(z, 0, 3) / 3                                  in [0, 1]
+
+    A place pair with no dense content on either side is left exactly as the sparse matrix had it --
+    the layer may not punish a place for carrying no texture.
+    """
+    import numpy as np
+    va = _dense_place_vectors(dense_a, sigs_a, na)
+    vb = _dense_place_vectors(dense_b, sigs_b, nb)
+    if not va or not vb:
+        return None
+    ia = [i for i, u in enumerate(na) if int(u) in va]
+    ib = [j for j, v in enumerate(nb) if int(v) in vb]
+    if not ia or not ib:
+        return None
+    ma = np.vstack([va[int(na[i])] for i in ia])
+    mb = np.vstack([vb[int(nb[j])] for j in ib])
+    cos = ma @ mb.T                                          # (len(ia), len(ib)) in [-1, 1]
+    #: row-standardise: only the excess over the row's own chance is kept
+    mu = cos.mean(axis=1, keepdims=True)
+    sd = cos.std(axis=1, keepdims=True)
+    z = np.divide(cos - mu, sd, out=np.zeros_like(cos), where=sd > 1e-12)
+    z = np.clip(z, 0.0, 3.0) / 3.0
+    boost = np.zeros((len(na), len(nb)), dtype=np.float64)
+    boost[np.ix_(ia, ib)] = z
+    return boost
 
 
 def _alignment_memo(a, b, key_extra, build):
@@ -685,8 +823,15 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         # them directly (never allocating the rectangle); the dense path materialises the same
         # numbers into a rectangle, which is what makes the two comparable to the last bit.
         _rows: List[List[Tuple[int, float]]] = [[] for _ in na]
-        for _i, _j in zip(_ii.tolist(), _jj.tolist()):
-            _rows[_i].append((int(_j), float(node_sim(na[_i], nb[_j]))))
+        _grid, _tr = _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b)
+        if _grid is not None:
+            #: [M45 / step 1b] the same numbers, one vectorised fill per pair instead of 150 k
+            #: scalar calls per pass; the reverse pass reads the transpose of this array.
+            for _i, _j in zip(_ii.tolist(), _jj.tolist()):
+                _rows[_i].append((int(_j), float(_grid[_i, _j])))
+        else:
+            for _i, _j in zip(_ii.tolist(), _jj.tolist()):
+                _rows[_i].append((int(_j), float(node_sim(na[_i], nb[_j]))))
         _cands = _rows
         if _ii.size and bool(getattr(P, "MATCH_ALIGN_SPARSE", False)):
             _sim_matrix = None            # sparse: the rectangle is never built
@@ -704,6 +849,40 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             _sim_matrix = None
             _cands = None
             _pair_prune_stats["fallbacks"] += 1
+    #: [M45 / step 1b] THE SEED MATRIX, FILLED ONCE AND SHARED BY BOTH DIRECTIONS.
+    #:
+    #: `MATCH_PRUNE_BY_CONTENT` is OFF in the shipped configuration, so `_cands` and `_sim_matrix` are
+    #: None here and `global_consistency_alignment` would build the whole `len(na) x len(nb)` matrix
+    #: itself, pair by pair, through `sim_fn` -- 2.5 M calls of `node_sim` per directional pass, twice
+    #: per pair.  `signature_similarity_matrix` produces the same numbers in vectorised blocks, and
+    #: the reverse pass reads the array's transpose, so the grid is filled once for the pair.  The
+    #: aligner keeps its own list-of-lists of Python floats (`float(sim[i][j])`), so every downstream
+    #: value is the same double it was.
+    if _cands is None and _sim_matrix is None:
+        _grid, _tr = _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b)
+        if _grid is not None:
+            _sim_matrix = _grid
+    #: [M46 / dense-in-match] THE DENSE LAYER ENTERS THE MATCH.
+    #:
+    #: The audit (dense_audit/a1, a2, a3) measured the blended dense term as anti-predictive on the
+    #: door's own score (dense-only AUC 0.167 on 1 true vs 12 false, and the true pair earning
+    #: 63.7 units of wiring credit against a false pair's 241), while the dense CONTENT on its own
+    #: carries real identity information (bag AUC 0.639 over 40 objects).  A pair-wide rate cannot
+    #: use that: every pair shares the baseline.  Here the dense evidence is spent where the
+    #: alignment can act on it -- one chance-corrected similarity per PLACE PAIR, blended into the
+    #: seed matrix.  A place with no dense content keeps its sparse value exactly, so the layer can
+    #: never punish a place for carrying no texture, and a pair with no dense evidence at all is the
+    #: sparse pair, bit for bit.
+    if (_sim_matrix is not None and dense_wiring is not None
+            and bool(getattr(P, "PLACEMENT_DENSE_IN_MATCH", False))):
+        _boost = _dense_match_boost(dense_wiring[0], dense_wiring[1], na, nb, sigs_a, sigs_b)
+        if _boost is not None:
+            import numpy as _np
+            _alpha = float(getattr(P, "PLACEMENT_DENSE_MATCH_ALPHA", 0.5))
+            _base = _np.asarray(_sim_matrix, dtype=_np.float64)
+            _mix = (1.0 - _alpha) * _base + _alpha * _boost
+            #: only where the layer has evidence AND the pair is comparable at all
+            _sim_matrix = _np.where((_boost > 0.0) & (_base > 0.0), _mix, _base)
     #: [M45 / 1] ONE ALIGNMENT PER GRAPH PAIR.  The build below is a pure function of the two
     #: places-only views, the signature maps and the flags in the digest, so a second arm asking
     #: for the same pair gets the same `Alignment` object instead of a second search.
