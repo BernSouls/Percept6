@@ -36,6 +36,31 @@ Branch: `arena/0e0da75f-percept6` (branched from `36ffd89`)
   - `PLACE_SIG` (33 axes) registered in `core/registries.py`; `registry_drift() == {}` and `underived_classes() == {}`.
   - Bundle re-frozen (`matching/placement_bundle.json`, `code_digest 71200d070c67506b`).
 
+## CORRECTIONS (C1–C4)
+- **C1 (5 pins, 13 audit cells, 5-component ablation)**: BUILT / DONE (`Topology/m52_c1_pins_and_ablation.py`)
+  - **Five pins (OFF -> ON)**:
+    - `apple1-035-045 x apple1-022-000` (same-object): `0.331838 -> 0.329963` (`-0.001875`), seed `[662, 848]`, map `1536->1549` (chg `252`)
+    - `apple1-035-045 x apple2-035-045` (same-class):  `0.307705 -> 0.304455` (`-0.003250`), seed `[634, 735]`, map `1531->1556` (chg `388`)
+    - `cup1-035-045   x cup2-035-045`   (same-class):  `0.412821 -> 0.411969` (`-0.000852`), seed `[676, 719]`, map `1675->1689` (chg `249`)
+    - `apple1-035-045 x cup1-035-045`   (cross-class): `0.290706 -> 0.290447` (`-0.000259`), seed `[699, 453]`, map `1443->1460` (chg `662`)
+    - `apple1-035-045 x car1-035-045`   (cross-class): `0.296343 -> 0.291382` (`-0.004961`), seed `[305, 358]`, map `1480->1487` (chg `292`)
+    - Ordering `so > sc > cc`: `True` OFF and `True` ON. Apple margin: `+0.035496 -> +0.038582` (`+0.003086`).
+  - **5-component ablation on 5 pins**:
+    - `FULL_PLACE_SIG`: so `0.329963` (`-0.001875`), margin `+0.038582` (`+0.003086`)
+    - `-GATED`:         so `0.329963` (`-0.001875`), margin `+0.038582` (`+0.003086`)
+    - `-MAXPOOL`:       so `0.330091` (`-0.001748`), margin `+0.034503` (`-0.000993`) — MAXPOOL helps
+    - **`-SURFACE`**:   so `0.331892` (`+0.000054`), margin `+0.040721` (`+0.005225`) — **SURFACE caused the true-pair drop**
+    - `-CURVE`:         so `0.329741` (`-0.002098`), margin `+0.037532` (`+0.002036`) — CURVE helps
+    - `-RELATIONS`:     so `0.329004` (`-0.002834`), margin `+0.037394` (`+0.001898`) — RELATIONS helps
+    - `CONTEXT_ONLY`:   so `0.330573` (`-0.001265`), margin `+0.033168` (`-0.002328`) — hurts margin
+  - **13 audit cells (`apple/10` 090-022 vs 13 stored 000-000)**:
+    - Truth (`apple/10 x apple/10`): `0.328515 -> 0.328445` (`-0.000069`), seed `[552, 576]`, map `1627->1648` (chg `575`).
+    - False mean (12 distractors): `0.273783 -> 0.273652` (`-0.000131`).
+    - Audit truth margin over false mean: `+0.054732 -> +0.054793` (`+0.000061`).
+- **C2 (40-object k=1 same-class AUC re-licensing)**: IN PROGRESS
+- **C3 (Membership rung for curve & relations)**: NOT
+- **C4 (Reconciled 33-axis table + DENSE_FIELD AUC)**: IN PROGRESS
+
 ## REMAINING STEPS
 - **STEP 4 (Loss localisation & fusion)**: NOT (next)
 - **STEP 5 (W1 texture energy & W2 curvature-tuned population)**: NOT
