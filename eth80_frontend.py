@@ -127,6 +127,7 @@ _FRONTEND_SWITCHES = (
     "PLACEMENT_PLACE_SIG_SURFACE",
     "PLACEMENT_PLACE_SIG_CURVE",
     "PLACEMENT_PLACE_SIG_RELATIONS",
+    "PLACEMENT_PLACE_SIG_MEMBERSHIP",
                       "PLACEMENT_DENSE_CORRESPONDENCE",
                       # [MISSION 15] the placement PAYLOAD switches read on the
                       # build path but declared nowhere: the endpoint list, the

@@ -3629,6 +3629,9 @@ PLACEMENT_PLACE_SIG_MAXPOOL = True
 PLACEMENT_PLACE_SIG_SURFACE = True
 PLACEMENT_PLACE_SIG_CURVE = True
 PLACEMENT_PLACE_SIG_RELATIONS = True
+#: [M52 / C3] Membership rung for (d) CURVE_COMPLEX and (e) JUNCTION: when True, uses graph-edge
+#: membership (abstaining when a place belongs to no complex/junction) instead of nearest-neighbour.
+PLACEMENT_PLACE_SIG_MEMBERSHIP = False
 #: `perception/filters.illuminant_estimate` builds its "white" mask from
 #:     lum = 0.299 R + 0.587 G + 0.114 B
 #: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with

@@ -57,9 +57,20 @@ Branch: `arena/0e0da75f-percept6` (branched from `36ffd89`)
     - Truth (`apple/10 x apple/10`): `0.328515 -> 0.328445` (`-0.000069`), seed `[552, 576]`, map `1627->1648` (chg `575`).
     - False mean (12 distractors): `0.273783 -> 0.273652` (`-0.000131`).
     - Audit truth margin over false mean: `+0.054732 -> +0.054793` (`+0.000061`).
-- **C2 (40-object k=1 same-class AUC re-licensing)**: IN PROGRESS
-- **C3 (Membership rung for curve & relations)**: NOT
-- **C4 (Reconciled 33-axis table + DENSE_FIELD AUC)**: IN PROGRESS
+- **C2 & C4 (40-object k=1 same-class AUC re-licensing + reconciled 33-axis table)**: BUILT / DONE (`Topology/m52_c2_c4_axis_licensing.py`, `Topology/m52_c2_c4_results.json`)
+  - Protocol: 40 objects (instances 1..5 x 8 classes), k=1 stored `000-000` vs query `090-022` (90 deg), held-out queries (inst 4..5, 16 queries) vs 40-object gallery, 200-perm shuffle + 2000-resample query-bootstrap 95% CI.
+  - All 7 `DENSE_FIELD` axes tested (closing C4(1)): `rg` sc_AUC `0.6123` (CI `[0.36, 0.75]`, includes 0.50 -> demoted); all others `0.4785–0.5371` -> demoted.
+  - Curve projection rule (C4(2)): 7 of 44 `CURVE_COMPLEX` axes = 4 global structural (`n_contours`, `n_junctions`, `extent`, `closure`) + top 3 Step-1 shape/curvature (`shape0`, `arc_curv9`, `arc_curv17`).
+  - Reconciliation: **33 stored axes | 2 licensed (`sc_AUC > 0.55` & `CI_lo > 0.50`) | 2 in `PLACE_SIG_MATCHED_MASK`**:
+    - `idx 9` (`PLACE_POOL.by_con`): `any_AUC=0.6097`, `sc_AUC=0.6025`, CI `[0.52, 0.88]`, `sc_shuf=0.5048` -> LICENSED
+    - `idx 17` (`SURFACE_PATCH.hue`): `any_AUC=0.8622`, `sc_AUC=0.7432`, CI `[0.75, 0.91]`, `sc_shuf=0.5013` -> LICENSED
+    - 31 axes demoted (kept in `Side.pool` for diagnostics, excluded from `PLACE_SIG_MATCHED_MASK`).
+  - Pin movement of demoted 2-axis mask: `so=0.331029` (up from `0.329963`), `ordering=True`, `margin=+0.036826` (`+0.001331` over OFF).
+- **C3 (Substitution declared + membership rung built)**: BUILT / DONE (`PLACEMENT_PLACE_SIG_MEMBERSHIP` in `parameters/_text.py`, `eth80_frontend.py`, `matching/placement_pool.py`, `tests/test_m52_place_sig.py`)
+  - Nearest-neighbour attribution for `(d)` and `(e)` declared in `place_sig_for_side` docstring and here.
+  - Membership rung (`_extract_graph_membership`, direct graph-edge membership, abstains when not a member): coverage on `apple1-035-045` (1606 places) is `cc=28, rel=29` vs nearest `cc=624, rel=72`.
+  - Verdict: because `(d)` and `(e)` are demoted from `PLACE_SIG_MATCHED_MASK` under C2/C4 and membership covers < 2% of places, membership does NOT replace nearest (`PLACEMENT_PLACE_SIG_MEMBERSHIP=False`).
+- **Bundle re-frozen**: `matching/placement_bundle.json` (`code_digest cf155b877c4cd7cb`), `tests/test_m52_place_sig.py` 2/2 passed.
 
 ## REMAINING STEPS
 - **STEP 4 (Loss localisation & fusion)**: NOT (next)

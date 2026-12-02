@@ -43,25 +43,24 @@ CLASS = "PLACE_POOL"
 #: [M52 / STEP 2] The real combined place signature (33 axes, 5 components).
 PLACE_SIG_CLASS = "PLACE_SIG"
 
-#: [M52 / STEP 1] Axes kept for MATCHING (held-out AUC > 0.55); excluded axes stay in the stored
-#: record for diagnostics but are omitted when computing matched similarity.
-#: Order matches POPULATION_AXES["PLACE_SIG"] (33 axes):
-#:   0..6   DENSE_FIELD  (df_theta..df_sigma)
-#:   7..14  CONTEXT      (ctx_lum_con..ctx_scale; ctx_theta=11 excluded)
-#:   15..21 SURFACE      (surf_shape..surf_grad_side; surf_lum=16, surf_grad_side=21 excluded)
-#:   22..28 CURVE        (cc_n_contours..cc_arc_curv17; 22..25 excluded, 26..28 kept)
-#:   29..32 RELATIONS    (rel_degree, rel_ref_theta kept; rel_topo=31, rel_spread=32 excluded)
+#: [M52 / C2 & C4] Axes licensed for MATCHING under the 40-object k=1 same-class protocol
+#: (query 090-022 vs stored 000-000; held-out same-class AUC > 0.55 AND 95% CI > 0.50).
+#: All 33 axes remain stored in Side.pool for diagnostics; only the 2 licensed axes enter
+#: PLACE_SIG_MATCHED_MASK:
+#:   idx 9  (b) PLACE_POOL.by_con    (any_AUC=0.6097, sc_AUC=0.6025, 95%CI=[0.52,0.88])
+#:   idx 17 (c) SURFACE_PATCH.hue    (any_AUC=0.8622, sc_AUC=0.7432, 95%CI=[0.75,0.91])
+#: All other 31 axes (including all 7 DENSE_FIELD, 7 CURVE_COMPLEX, 4 JUNCTION) are demoted.
 PLACE_SIG_MATCHED_MASK: Tuple[bool, ...] = (
-    # (a) DENSE CONTENT (0..6)
-    True, True, True, True, True, True, True,
-    # (b) CONTEXT (7..14)
-    True, True, True, True, False, True, True, True,
-    # (c) SURFACE (15..21)
-    True, False, True, True, True, True, False,
-    # (d) CURVE COMPLEX (22..28)
-    False, False, False, False, True, True, True,
-    # (e) RELATIONS (29..32)
-    True, True, False, False,
+    # (a) DENSE CONTENT (0..6) -- all 7 demoted under C2/C4
+    False, False, False, False, False, False, False,
+    # (b) CONTEXT (7..14) -- idx 9 (ctx_by_con) licensed
+    False, False, True, False, False, False, False, False,
+    # (c) SURFACE (15..21) -- idx 17 (surf_hue) licensed
+    False, False, True, False, False, False, False,
+    # (d) CURVE COMPLEX (22..28) -- all 7 demoted under C2/C4
+    False, False, False, False, False, False, False,
+    # (e) RELATIONS (29..32) -- all 4 demoted under C2/C4
+    False, False, False, False,
 )
 
 #: Curve-complex and junction axis names projected into PLACE_SIG.
@@ -166,6 +165,45 @@ def _extract_graph_anchors(graph: Any, cls_name: str
     return out
 
 
+def _extract_graph_membership(graph: Any, cls_name: str
+                              ) -> Dict[int, Tuple[Tuple[float, ...], ...]]:
+    """[M52 / C3] Map member node_id -> population of the `cls_name` node it belongs to via
+    graph.subgraph.edges (direct incident membership, no nearest-neighbour fallback)."""
+    if graph is None:
+        return {}
+    sigs = getattr(graph, "sigs", None) or {}
+    sub = getattr(graph, "subgraph", None)
+    if sub is None:
+        return {}
+    cls_pops: Dict[int, Tuple[Tuple[float, ...], ...]] = {}
+    for nid, entry in sigs.items():
+        if not isinstance(entry, tuple) or len(entry) < 2:
+            continue
+        ts = entry[1]
+        if getattr(ts, "class_", None) != cls_name:
+            continue
+        pop = getattr(ts, "population", None)
+        if pop:
+            cls_pops[int(nid)] = tuple(tuple(float(x) for x in ax) for ax in pop)
+    if not cls_pops:
+        return {}
+    member_of: Dict[int, Tuple[Tuple[float, ...], ...]] = {}
+    for cid, pop in cls_pops.items():
+        member_of[cid] = pop
+    edges = getattr(sub, "edges", None) or ()
+    for e in edges:
+        if isinstance(e, tuple) and len(e) >= 2:
+            u, v = int(e[0]), int(e[1])
+        else:
+            u = int(getattr(e, "src", getattr(e, "u", -1)))
+            v = int(getattr(e, "dst", getattr(e, "v", -1)))
+        if u in cls_pops and v not in member_of:
+            member_of[v] = cls_pops[u]
+        elif v in cls_pops and u not in member_of:
+            member_of[u] = cls_pops[v]
+    return member_of
+
+
 def _nearest_pop(xy: Tuple[float, float],
                  items: List[Tuple[float, float, Tuple[Tuple[float, ...], ...]]],
                  max_dist: float) -> Optional[Tuple[Tuple[float, ...], ...]]:
@@ -211,14 +249,19 @@ def _dense_content_for_place(xy: Tuple[float, float], radius: float,
 def place_sig_for_side(side: Any, image: Any, graph: Any = None,
                        interior: Optional[np.ndarray] = None
                        ) -> Tuple[Dict[int, Tuple[Tuple[float, ...], ...]], Dict[int, float]]:
-    """[M52 / STEP 2] Build the 33-axis PLACE_SIG for every place on `side`.
+    """[M52 / STEP 2, C3] Build the 33-axis PLACE_SIG for every place on `side`.
 
     Combines 5 components per place, each abstaining (flat uniform population) when unmeasured:
       (a) DENSE CONTENT (7 axes): max-pooled over owned dense nodes, weighted by interior field;
       (b) CONTEXT (8 axes): surround-Weber contrast + absolute level from perception/pooling.py;
       (c) SURFACE MATERIAL (7 axes): nearest owning SURFACE_PATCH from graph.sigs;
-      (d) CURVE-COMPLEX MEMBERSHIP (7 axes): nearest CURVE_COMPLEX from graph.sigs;
-      (e) RELATIONS (4 axes): nearest JUNCTION from graph.sigs.
+      (d) CURVE-COMPLEX MEMBERSHIP (7 axes): by default (PLACEMENT_PLACE_SIG_MEMBERSHIP=False)
+          uses nearest-neighbour ATTRIBUTION to CURVE_COMPLEX anchors (declared C3 substitution
+          because place_nodes are sparse anchors); when PLACEMENT_PLACE_SIG_MEMBERSHIP=True uses
+          direct graph-edge membership via _extract_graph_membership (abstains if not a member);
+      (e) RELATIONS (4 axes): by default uses nearest-neighbour ATTRIBUTION to JUNCTION anchors
+          (declared C3 substitution); when PLACEMENT_PLACE_SIG_MEMBERSHIP=True uses direct
+          graph-edge membership via _extract_graph_membership (abstains if not a member).
     """
     from core import population as POP
     from core.registries import POPULATION_AXES, POPULATION_SLOTS
@@ -239,6 +282,7 @@ def place_sig_for_side(side: Any, image: Any, graph: Any = None,
     use_surface = bool(getattr(P, "PLACEMENT_PLACE_SIG_SURFACE", True))
     use_curve = bool(getattr(P, "PLACEMENT_PLACE_SIG_CURVE", True))
     use_rel = bool(getattr(P, "PLACEMENT_PLACE_SIG_RELATIONS", True))
+    use_membership = bool(getattr(P, "PLACEMENT_PLACE_SIG_MEMBERSHIP", False))
 
     planes = PL._to_grey(image)
     h, w = np.asarray(image).shape[:2]
@@ -280,8 +324,10 @@ def place_sig_for_side(side: Any, image: Any, graph: Any = None,
     ctx_axes = POPULATION_AXES["PLACE_POOL"]
 
     surf_items = _extract_graph_anchors(graph, "SURFACE_PATCH") if use_surface else []
-    cc_items = _extract_graph_anchors(graph, "CURVE_COMPLEX") if use_curve else []
-    rel_items = _extract_graph_anchors(graph, "JUNCTION") if use_rel else []
+    cc_items = _extract_graph_anchors(graph, "CURVE_COMPLEX") if (use_curve and not use_membership) else []
+    rel_items = _extract_graph_anchors(graph, "JUNCTION") if (use_rel and not use_membership) else []
+    cc_members = _extract_graph_membership(graph, "CURVE_COMPLEX") if (use_curve and use_membership) else {}
+    rel_members = _extract_graph_membership(graph, "JUNCTION") if (use_rel and use_membership) else {}
 
     combine = "max" if use_maxpool else "mean"
     pops: Dict[int, Tuple[Tuple[float, ...], ...]] = {}
@@ -311,14 +357,22 @@ def place_sig_for_side(side: Any, image: Any, graph: Any = None,
         surf_part = sp if (sp is not None and len(sp) == len(surf_axes)) else _flat_axes(surf_axes)
 
         # (d) CURVE COMPLEX
-        cp = _nearest_pop(xy, cc_items, max(24.0, 4.0 * scale)) if use_curve else None
+        if use_curve:
+            cp = (cc_members.get(int(node)) if use_membership
+                  else _nearest_pop(xy, cc_items, max(24.0, 4.0 * scale)))
+        else:
+            cp = None
         if cp is not None:
             cc_part = tuple(cp[i] for i in cc_idx)
         else:
             cc_part = _flat_axes(cc_axes)
 
         # (e) RELATIONS
-        rp = _nearest_pop(xy, rel_items, max(16.0, 2.5 * scale)) if use_rel else None
+        if use_rel:
+            rp = (rel_members.get(int(node)) if use_membership
+                  else _nearest_pop(xy, rel_items, max(16.0, 2.5 * scale)))
+        else:
+            rp = None
         if rp is not None:
             rel_part = tuple(rp[i] for i in rel_idx)
         else:
