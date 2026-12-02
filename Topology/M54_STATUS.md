@@ -52,9 +52,33 @@ Branch: `arena/0e0da75f-percept6` (starting from `7264bf3`)
 | `PLACEMENT_POOL_COMBINED` | OFF | **F6(c) Legacy Path** | M51 scale-merge experiment superseded by `PLACEMENT_PLACE_SIG` |
 | `PLACEMENT_PLACE_SIG` / `PLACEMENT_POOL_SEED` | OFF | **Pending CLOSE-8 Read** | Default decided by CLOSE-8 `k=1` read (`n >= 80`) per ship rule |
 
-## REMAINING (CLOSE-5..9)
-- **CLOSE-5 (B2 post-repair 40-object k=1 re-licensing)**: NOT YET RUN (~16 min)
-- **CLOSE-6 (13 audit cells post-repair)**: NOT YET RUN (~8 min)
+## CLOSE-5 — POST-REPAIR 40-OBJECT k=1 RE-LICENSING (M54 REPAIRED BASELINE)
+- **Driver & output**: `Topology/m54_close5_relicense.py`, `Topology/m54_close5_results.json`
+- **Protocol**: 40 objects (inst 1..5 x 8 classes), k=1 stored `000-000` vs query `090-022`, held-out 16 queries vs 40-object gallery, 200 shuffles, 2000-resample query-clustered bootstrap. Rule: `sc_AUC > 0.55 AND CI_lo > 0.50`.
+- **Licensed count**: BEFORE (pre-repair) `2/33` -> AFTER (M54 repaired baseline) **`0/33`**.
+- **7 `DENSE_FIELD` axes (called out explicitly)**:
+  - `energy`: `0.4785 -> 0.5801` (**`+0.1016`**), CI `[0.44, 0.78]`, shuf `0.5053`
+  - `rg`:     `0.6123 -> 0.6377` (**`+0.0254`**), CI `[0.44, 0.77]`, shuf `0.4947`
+  - `by`:     `0.5371 -> 0.5713` (**`+0.0342`**), CI `[0.47, 0.75]`, shuf `0.5063`
+  - `coh`:    `0.4785 -> 0.5156` (**`+0.0371`**), CI `[0.38, 0.72]`, shuf `0.5062`
+  - `lum`:    `0.5195 -> 0.5146` (`-0.0049`), CI `[0.30, 0.67]`, shuf `0.5077`
+  - `theta`:  `0.5298 -> 0.4844` (`-0.0454`), CI `[0.34, 0.56]`, shuf `0.5039`
+  - `sigma`:  `0.4932 -> 0.4512` (`-0.0420`), CI `[0.30, 0.67]`, shuf `0.5128`
+- **Limiters named**:
+  1. `SURFACE_PATCH.hue` dropped `0.7432 -> 0.4995` (`-0.2437`) because `LENS_ANCHOR_RESOLUTION=True` routed `SurfaceLens` to the local `color_detection` branch instead of `_enclosure_pooled_material` (losing figure-ground hue).
+  2. `DENSE_FIELD` (`rg=0.6377`, `energy=0.5801`, `by=0.5713`), `SURFACE_PATCH.tex` (`0.6191`, `+0.0410`), and `PLACE_POOL.by_con` (`0.5977`, CI `[0.50, 0.86]`) all improved, but 16 held-out queries gives a ~±0.16 bootstrap CI half-width so `CI_lo` sits at `0.44–0.50`.
+
+## CLOSE-6 — REFRESHED 13 AUDIT CELLS (M54 REPAIRED BASELINE, 2-AXIS MASK)
+- **Baseline**: `M54_repaired_defaults` (`apple/10` query `090-022` vs 13 stored `000-000` candidates).
+- **Truth (`apple/10 x apple/10`)**: `OFF=0.313185 -> ON=0.320061` (**`+0.006876` UP**), seed `[981, 1020]`, map `1647->1686` (chg `570`).
+- **False mean (12 distractors)**: `OFF=0.268437 -> ON=0.266731` (**`-0.001706` DOWN**).
+- **Audit truth margin over false mean**: `OFF=+0.044748 -> ON=+0.053330` (**`+0.008582` UP** — replaces pre-repair `+0.000061`).
+
+## CLOSE-10 — DENSE GRAPH FLAGS CLASSIFIED UNDER F7
+- `PLACEMENT_DENSE_FIELD` (OFF): **F6(b) FAILED RULE + F6(a) ALTERNATIVE ARM** — dense wiring credit on 16 queries / 208 cells (`read_k1_cells.jsonl`) was a selection artefact (`+0.214` true vs `+0.204` false excess over shuffle), and adding dense mass/credit to the score denominator diluted/inverted ordering. Dense content is carried via `PLACE_SIG` without adding denominator mass.
+- `PLACEMENT_DENSE_JOIN` (OFF): **F6(b) FAILED RULE** — same 208-cell dense-wiring selection artefact.
+
+## REMAINING (CLOSE-7..9)
 - **CLOSE-7 (Part D loss localisation + fusion)**: NOT YET RUN
 - **CLOSE-8 (Part E `k=1` & `k=4` read, `n>=80`)**: NOT YET RUN
 - **CLOSE-9 (Full suite default + shuffled, full legacy flag table)**: NOT YET RUN
