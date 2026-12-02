@@ -3610,6 +3610,11 @@ PLACEMENT_POOL_SEED_TOP = 1
 #: place-by-place overlap (with PLACEMENT_POOL_SEED_FLOOR as an absolute backstop).
 PLACEMENT_POOL_SEED_Q = 99.0
 
+#: [M54 / ITEM-2] Null-referenced evidence gate for seed_cells: a cell is opened only when its
+#: chance-corrected overlap exceeds the pair's own null median by Z * max(1.4826 * MAD, 0.05)
+#: AND clears the absolute backstop PLACEMENT_POOL_SEED_FLOOR. Replaces the rank quota.
+PLACEMENT_POOL_SEED_Z = 3.0
+
 #: [M51 / STEP 2] THE COMBINED PLACE SIGNATURE (PLACE_SIG).  On: a place's pooled reading is
 #: combined by MAX over its scales instead of the mean, so the sharpest reading survives (M47
 #: measured the mean at 0.771 against the dense field's 0.887).  It reaches the matcher through
@@ -3645,6 +3650,11 @@ INTERIOR_TEXTURE_BARRIER = True
 #: alongside luminance and combine energy via elementwise max so isoluminant colour boundaries
 #: produce oriented responses, contours (PEAK_CHAIN), and dense nodes. Shipped ON.
 CHROMATIC_ORIENTED_BANK = True
+
+#: [M54 / ITEM-3c] Dense nodes and DENSE_IN_PLACE / DENSE_PROXIMITY edges in the shipped graph
+#: (no score credit / no denominator mass; neutral on 5 pins, +1362 nodes / +10020 edges). Shipped ON.
+PLACEMENT_DENSE_FIELD = True
+PLACEMENT_DENSE_JOIN = True
 #: `perception/filters.illuminant_estimate` builds its "white" mask from
 #:     lum = 0.299 R + 0.587 G + 0.114 B
 #: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with

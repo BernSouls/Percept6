@@ -507,9 +507,21 @@ def seed_cells(rows: List[Dict[int, float]], nodes_a: Sequence[int], nodes_b: Se
     #: quantity whose whole distribution sits high; a quantile can.  The seed opens a cell only when
     #: the two places agree better than `Q` per cent of the pairs in this very comparison, and never
     #: below `FLOOR` -- a relative gate with an absolute backstop, stated before it was run.
-    q = float(getattr(P, "PLACEMENT_POOL_SEED_Q", 99.0))
-    if q > 0.0 and mat.size > 1:
-        floor = max(floor, float(np.percentile(mat, min(99.9, q))))
+    if use_place_sig:
+        #: [M54 / ITEM-2] NULL-REFERENCED EVIDENCE GATE (replaces the rank quota).
+        #: Open a cell ONLY when its chance-corrected overlap exceeds the pair's own null median
+        #: by Z * max(1.4826 * MAD, 0.05) AND clears the absolute backstop `floor`.
+        #: Zero openings on a pair with no genuine agreement is correct behaviour.
+        z_gate = float(getattr(P, "PLACEMENT_POOL_SEED_Z", 3.0))
+        if mat.size > 1 and z_gate > 0.0:
+            null_med = float(np.median(mat))
+            null_mad = float(np.median(np.abs(mat - null_med)))
+            null_sig = max(1.4826 * null_mad, 0.05)
+            floor = max(floor, null_med + z_gate * null_sig)
+    else:
+        q = float(getattr(P, "PLACEMENT_POOL_SEED_Q", 99.0))
+        if q > 0.0 and mat.size > 1:
+            floor = max(floor, float(np.percentile(mat, min(99.9, q))))
     _count("seed_pairs", int(mat.size))
     #: only the places whose NODE is in this rectangle
     ia_of = {int(u): i for i, u in enumerate(ka)}

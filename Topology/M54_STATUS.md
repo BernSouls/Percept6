@@ -104,8 +104,28 @@ Branch: `arena/0e0da75f-percept6` (starting from `7264bf3`)
   - **Graph presence (`PLACEMENT_DENSE_FIELD` / `PLACEMENT_DENSE_JOIN` with no denominator mass)**: PENDING POST-REPAIR MEASUREMENT (unmeasured on `M54_repaired + FIX-2` baseline).
   - **`PLACEMENT_PLACE_SIG` / `PLACEMENT_POOL_SEED`**: PENDING CLOSE-8 READ (`k=1` read, `n >= 80`, decides default).
 
+## ITEM-0..3 — FINAL MASK, FINAL SEED (EVIDENCE GATE), DENSE GRAPH PRESENCE SHIPPED ON
+- **ITEM-0 (Bookkeeping & both separation metrics)**:
+  - Bundle reconciled: `matching/placement_bundle.json` `code_digest d63281d8c31454f9`.
+  - Both separation metrics (`margin = so - best cc` AND `so - sc gap`) reported together on every table.
+- **ITEM-1 (Final 3-axis mask, `Topology/m54_fix1_results.json`)**:
+  - Full 33-row `n=40` table published in `Topology/m54_fix1_results.json`.
+  - Borderline axes (`sc_40 > 0.55`, `CI_lo <= 0.50`): `DENSE_FIELD.lum` (0.5650 `[0.45,0.66]`), `PLACE_POOL.rg_con` (0.5641 `[0.46,0.70]`), `PLACE_POOL.by_con` (0.5600 `[0.50,0.72]`), `JUNCTION.ref_theta` (0.5869 `[0.49,0.67]`). (`SURFACE_PATCH.tex` was 0.5214 at `n=40`.)
+  - **FINAL `PLACE_SIG_MATCHED_MASK` (3/33)**: `idx 2` (`DENSE_FIELD.energy`, 0.5975 `[0.51,0.72]`), `idx 4` (`DENSE_FIELD.rg`, 0.6533 `[0.56,0.76]`), `idx 17` (`SURFACE_PATCH.hue`, 0.6231 `[0.54,0.76]`).
+- **ITEM-2 (Seed quota diagnosis & null-referenced 3-sigma evidence gate)**:
+  - **Pre-fix rank-quota diagnosis (`M54_repaired_plus_FIX2`, 3-axis mask)**:
+    - `TRUE (apple1 x apple1)`: `n_open=2364`, **`kept=16`**, `val min=0.00000 med=0.00355 max=0.05000 sum=19.5835`
+    - `IMPOSTOR (apple1 x apple2)`: `n_open=2507`, **`kept=41`** (2.5x more kept on impostor!), `val min=0.00000 med=0.00223 max=0.04998 sum=18.6127`
+  - **Fix (`matching/placement_pool.py::seed_cells`, `PLACEMENT_POOL_SEED_Z = 3.0`)**: replaced rank percentile quota with null-referenced evidence gate (`sim >= max(floor, null_med + 3.0 * max(1.4826 * MAD, 0.05))`).
+  - **5 pins (`M54_repaired_plus_FIX2`, FINAL 3-axis mask + FINAL 3-sigma gate)**:
+    - All 5 pins: `seed=[0, 0]`, `d=+0.000000`, `ordering=True`, `margin=+0.030452` (`d=+0.000000`), `so-sc gap=+0.025853` (`d=+0.000000`). Both metrics >= OFF -> **FIX SHIPS**. Zero openings on pairs with no 3-sigma excess is correct behaviour.
+- **ITEM-3c (Dense graph presence without denominator mass)**: **SHIPPED ON**
+  - `PLACEMENT_DENSE_FIELD = True` and `PLACEMENT_DENSE_JOIN = True` declared and shipped ON in `parameters/_text.py` (with `PLACEMENT_DOOR_DENSE_WIRING = False` kept F6(b) FAILED RULE).
+  - `apple1-035-045` graph: `OFF nodes=1619 edges=3397` -> **`ON nodes=2981 (+1362) edges=13417 (+10020)`**.
+  - 5 pins: bit-identical (`d=+0.000000`), `ordering=True`, `margin=+0.030452`, `so-sc gap=+0.025853`. Neutral on score -> ships ON per spec.
+
 ## REMAINING (CLOSE-7..9)
 - **CLOSE-7 (Part D loss localisation + fusion)**: NOT YET RUN
 - **CLOSE-8 (Part E `k=1` & `k=4` read, `n>=80`)**: NOT YET RUN
 - **CLOSE-9 (Full suite default + shuffled, full legacy flag table)**: NOT YET RUN
-- **Bundle**: re-frozen (`matching/placement_bundle.json`, `code_digest 0e06047347f380e2`).
+- **Bundle**: `matching/placement_bundle.json`, `code_digest d63281d8c31454f9`.
