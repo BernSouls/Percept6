@@ -545,12 +545,33 @@ def _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b):
     return grid, False
 
 
-def _dense_place_vectors(graph, sigs, nodes):
-    """place -> the L2-normalised mean of the content vectors of the dense nodes it owns.
+def _dense_axes():
+    """The registered population axes of DENSE_FIELD, in the signature's own order."""
+    from core.registries import POPULATION_AXES
+    return POPULATION_AXES["DENSE_FIELD"]
 
-    [M46 / dense-in-match] What a place CARRIES, as one vector per place: the arity-7
-    `DENSE_FIELD` content of every dense node attached to it, averaged.  A place that carries no
-    dense node has no entry and is never penalised for it (see `_dense_match_boost`).
+
+def _dense_place_vectors(graph, sigs, nodes):
+    """place -> the place's dense CONTENT as a registered population, one axis per axis.
+
+    [M47 / Part 1] THE M46 VECTOR WAS BUILT FROM BIN INDICES AND THAT IS A DEFECT.
+
+    It averaged `signature.quantized` -- seven INTEGER bin indices -- and compared the means with an
+    uncentred cosine.  Three things follow, all measured in the M46 audit: theta is a 12-cycle, so
+    two nodes at bins 0 and 11 average to 5.5, which is the OPPOSITE orientation, not the mean of
+    adjacent ones; sigma is `log2(sigma/5)` quantised, so the mean of bins 0 and 5 is a scale that
+    neither node has; and an uncentred cosine over non-negative integer vectors shares a large
+    baseline (0.65 between unrelated places), which is why the credit looked like signal.
+
+    The repaired vector is the place's dense content AS A POPULATION: every node carries its
+    REGISTERED population already (`lenses/dense_field.signature_of` -> `core.registries
+    .population_from_values`), a soft bump per axis with the circular axes wrapped, so summing the
+    nodes on a place gives a circular histogram for theta and ordinary histograms elsewhere.  No
+    index is ever averaged.
+
+    Returns {place_id: (n_nodes, (axis_vector, ...))}; a place with no dense node is absent, and a
+    node whose signature carries no population is skipped (it is not measurable, and M39B's rule is
+    that an unmeasured axis is not a measurement).
     """
     import numpy as np
     from matching import placement_join as _PJ
@@ -558,42 +579,87 @@ def _dense_place_vectors(graph, sigs, nodes):
         own = _PJ._owners(graph)
     except Exception:                                        # pragma: no cover - no join
         return {}
-    acc: Dict[int, List[Any]] = {}
+    axes = _dense_axes()
+    acc: Dict[int, Any] = {}
     for d, p in own.items():
         got = sigs.get(int(d))
         if got is None:
             continue
-        q = getattr(got[1], "quantized", None)
-        if not q:
+        pop = getattr(got[1], "population", None)
+        if not pop or len(pop) != len(axes):
             continue
-        acc.setdefault(int(p), []).append(np.asarray([float(x) for x in q], dtype=np.float64))
-    out: Dict[int, Any] = {}
-    for p, vs in acc.items():
-        try:
-            m = np.mean(np.vstack(vs), axis=0)
-        except ValueError:                                   # ragged arity
+        vec = []
+        for a_i, axis in enumerate(axes):
+            v = np.asarray([float(x) for x in pop[a_i]], dtype=np.float64)
+            if v.size != int(axis.n_bins):
+                vec = []
+                break
+            vec.append(v)
+        if not vec:
             continue
-        nrm = float(np.linalg.norm(m))
-        if nrm > 0.0:
-            out[p] = m / nrm
-    return out
+        ent = acc.get(int(p))
+        if ent is None:
+            acc[int(p)] = (1, vec)
+        else:
+            n, prev = ent
+            acc[int(p)] = (n + 1, [u + w for u, w in zip(prev, vec)])
+    return acc
+
+
+def _pop_matrix(pa, pb, axes):
+    """Chance-corrected similarity of two place populations, the numpy form of `core.population`.
+
+    Exactly the arithmetic of `core.population.population_similarity_measured`: per axis, a FLAT
+    vector (no centred variance) is UNMEASURED and is excluded rather than scored; otherwise the
+    CENTRED cosine, clipped at 0; the reading is the weight-normalised mean over the measured axes,
+    and `coverage` is the measured share.  Centring is the chance correction: the component every
+    pair shares -- the reason the uncentred cosine sat at 0.65 -- is removed before the comparison.
+
+    Returns (sim, measured) where `sim[i, j]` is in [0, 1] and `measured[i, j]` says whether any
+    axis was comparable at all on that pair (M39B: an unmeasured pair is not a zero).
+    """
+    import numpy as np
+    n_a, n_b = len(pa), len(pb)
+    total = np.zeros((n_a, n_b), dtype=np.float64)
+    wsum = np.zeros((n_a, n_b), dtype=np.float64)
+    wall = 0.0
+    for a_i, axis in enumerate(axes):
+        va = np.stack([pa[i][1][a_i] for i in range(n_a)])
+        vb = np.stack([pb[j][1][a_i] for j in range(n_b)])
+        ca = va - va.mean(axis=1, keepdims=True)
+        cb = vb - vb.mean(axis=1, keepdims=True)
+        na_ = np.linalg.norm(ca, axis=1)
+        nb_ = np.linalg.norm(cb, axis=1)
+        w = float(getattr(axis, "weight", 1.0))
+        wall += w
+        ok = (na_ > 1e-12)[:, None] & (nb_ > 1e-12)[None, :]
+        cos = np.zeros((n_a, n_b), dtype=np.float64)
+        denom = np.outer(na_, nb_)
+        nz = denom > 1e-12
+        cos[nz] = (ca @ cb.T)[nz] / denom[nz]
+        cos = np.where(ok, np.clip(cos, 0.0, None), 0.0)
+        total += np.where(ok, w * cos, 0.0)
+        wsum += np.where(ok, w, 0.0)
+    measured = wsum > 0.0
+    sim = np.zeros((n_a, n_b), dtype=np.float64)
+    sim[measured] = total[measured] / wsum[measured]
+    return sim, measured
 
 
 def _dense_match_boost(dense_a, dense_b, na, nb, sigs_a, sigs_b):
-    """The dense CONTENT of two places, as one similarity per place pair, chance-corrected per row.
+    """The dense CONTENT of two places as ONE chance-corrected similarity per comparable place pair.
 
-    [M46 / dense-in-match] The audit measured two things: the dense content of a node is a weak but
-    real identity cue on its own (bag AUC 0.639 on the 40-object protocol), and the pair-wide dense
-    credit is dominated by a baseline every pair shares (all-pairs mean 0.65, true 0.674) -- which is
-    why the blended rate was anti-predictive.  So the dense evidence enters where it can do work: on
-    the SEED MATRIX of the alignment, as a per-place-pair similarity, STANDARDISED WITHIN ITS ROW so
-    that only the excess over the row's own chance survives:
+    [M46 / dense-in-match, repaired by M47 / Part 1] The M46 version blended a raw cosine of
+    bin-index means, which shares a baseline between every pair.  This version reads the registered
+    populations (`_dense_place_vectors`) and compares them with the chance-corrected, abstaining
+    kernel (`_pop_matrix`), then standardises what is left WITHIN ITS OWN ROW, so only the excess
+    over the row's own chance can move the seed matrix:
 
-        z(i, j) = (cos(place_i, place_j) - row mean) / row sd        (rows with >= 2 candidates)
-        boost    = clip(z, 0, 3) / 3                                  in [0, 1]
+        z(i, j) = (sim(i, j) - row mean) / row sd        over the row's MEASURED pairs
+        boost    = clip(z, 0, 3) / 3
 
-    A place pair with no dense content on either side is left exactly as the sparse matrix had it --
-    the layer may not punish a place for carrying no texture.
+    A pair with no comparable axis keeps the sparse value exactly; a place carrying no dense node is
+    never penalised for it.  Returns (boost, coverage) or None when the layer has nothing to say.
     """
     import numpy as np
     va = _dense_place_vectors(dense_a, sigs_a, na)
@@ -604,17 +670,21 @@ def _dense_match_boost(dense_a, dense_b, na, nb, sigs_a, sigs_b):
     ib = [j for j, v in enumerate(nb) if int(v) in vb]
     if not ia or not ib:
         return None
-    ma = np.vstack([va[int(na[i])] for i in ia])
-    mb = np.vstack([vb[int(nb[j])] for j in ib])
-    cos = ma @ mb.T                                          # (len(ia), len(ib)) in [-1, 1]
-    #: row-standardise: only the excess over the row's own chance is kept
-    mu = cos.mean(axis=1, keepdims=True)
-    sd = cos.std(axis=1, keepdims=True)
-    z = np.divide(cos - mu, sd, out=np.zeros_like(cos), where=sd > 1e-12)
-    z = np.clip(z, 0.0, 3.0) / 3.0
+    pa = [va[int(na[i])] for i in ia]
+    pb = [vb[int(nb[j])] for j in ib]
+    sim, measured = _pop_matrix(pa, pb, _dense_axes())
+    if not measured.any():
+        return None
+    masked = np.where(measured, sim, np.nan)
+    mu = np.nanmean(masked, axis=1, keepdims=True)
+    sd = np.nanstd(masked, axis=1, keepdims=True)
+    with np.errstate(invalid="ignore"):
+        z = (masked - mu) / sd
+    z = np.where(measured & (sd > 1e-12), np.clip(z, 0.0, 3.0) / 3.0, 0.0)
     boost = np.zeros((len(na), len(nb)), dtype=np.float64)
     boost[np.ix_(ia, ib)] = z
-    return boost
+    cov = float(measured.sum()) / float(measured.size) if measured.size else 0.0
+    return boost, cov
 
 
 def _alignment_memo(a, b, key_extra, build):
@@ -875,9 +945,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     #: sparse pair, bit for bit.
     if (_sim_matrix is not None and dense_wiring is not None
             and bool(getattr(P, "PLACEMENT_DENSE_IN_MATCH", False))):
-        _boost = _dense_match_boost(dense_wiring[0], dense_wiring[1], na, nb, sigs_a, sigs_b)
-        if _boost is not None:
+        _got = _dense_match_boost(dense_wiring[0], dense_wiring[1], na, nb, sigs_a, sigs_b)
+        if _got is not None:
             import numpy as _np
+            _boost, _cov = _got
             _alpha = float(getattr(P, "PLACEMENT_DENSE_MATCH_ALPHA", 0.5))
             _base = _np.asarray(_sim_matrix, dtype=_np.float64)
             _mix = (1.0 - _alpha) * _base + _alpha * _boost

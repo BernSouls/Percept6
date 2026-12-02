@@ -1670,6 +1670,51 @@ CONSTITUTIONAL_RANGES["DENSE_FIELD"] = (6.0, 8.0, 8.0, 8.0, 8.0, 8.0, 6.0)
 
 CIRCULAR_CYCLE_LENGTHS["DENSE_FIELD"] = {0: 12}
 
+# ---------------------------------------------------------------------------
+# [M47 / PART 2] PLACE_POOL -- the pooled place signature (perception/pooling.py).
+#
+# A PLACE, read as a cortical population instead of a single keypoint: the pooled luminance and
+# opponent means over the place SUPPORT (Weber-normalised, so a level change moves nothing), the
+# energy-weighted circular orientation with its coherence, and the scale the pool was taken at.  It
+# is a DIFFERENT class from DENSE_FIELD on purpose: the same slot geometry, a different
+# construction (pooled over a place's window at three scales vs measured at one dense node).
+# Registered in all four tables below, which is what makes the tree's own kernel compare it -- an
+# unregistered class returns 0.0, never a small number.
+#
+# Slots, in order (matched to POPULATION_AXES by NAME, never by position):
+#   0 lum     Weber-normalised pooled luminance -> 8
+#   1 rg      pooled red-green opponent, Weber-normalised -> 8
+#   2 by      pooled blue-yellow opponent, Weber-normalised -> 8
+#   3 theta   coherence-weighted circular mean orientation, AXIAL (pi cycle) -> 12, range 6.0
+#   4 coh     the structure tensor coherence at the pooled scale -> 8
+#   5 energy  RMS contrast of the pooled window -> 8
+#   6 scale   log2(window radius in px) -> 6
+POPULATION_SLOTS["PLACE_POOL"] = (
+    _slot("lum", "weber_luminance", -1.0, 1.0, 8),
+    _slot("rg", "weber_opponent_rg", -1.0, 1.0, 8),
+    _slot("by", "weber_opponent_by", -1.0, 1.0, 8),
+    _slot("theta", "radians", 0.0, math.pi, 12, circular=True),
+    _slot("coh", "fraction", 0.0, 1.0, 8),
+    _slot("energy", "rms_contrast", 0.0, 1.0, 8),
+    _slot("scale", "log2_pool_radius_px", 0.0, 8.0, 6),
+)
+
+POPULATION_AXES["PLACE_POOL"] = (
+    PopAxis("lum", 8, circular=False),
+    PopAxis("rg", 8, circular=False),
+    PopAxis("by", 8, circular=False),
+    PopAxis("theta", 12, circular=True,
+            sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+    PopAxis("coh", 8, circular=False),
+    PopAxis("energy", 8, circular=False),
+    PopAxis("scale", 6, circular=False),
+)
+
+#: theta uses the N/2 convention (a 12-cycle -> range 6.0); every other range is its bin count.
+CONSTITUTIONAL_RANGES["PLACE_POOL"] = (8.0, 8.0, 8.0, 6.0, 8.0, 8.0, 6.0)
+
+CIRCULAR_CYCLE_LENGTHS["PLACE_POOL"] = {3: 12}
+
 
 def get_similarity_ranges(class_name: str) -> tuple[int, ...] | None:
     """Return the constitutional R_j tuple for a CANONICAL signature class,
