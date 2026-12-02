@@ -253,10 +253,11 @@ def _surface_population(
         # [O4] The enclosure-weighted material, when a field was available.
         # These are the SAME spans the flank path uses (lum 0..1, sat 0..1,
         # hue 0..2*pi), so the axis and the measurement still agree.
+        # [M53 / D3] Every unmeasured axis ABSTAINS (flat vector), never a fabricated zero.
         lum_vec = (_vec("lum", float(pooled["lum"]))
-                   if pooled.get("lum") is not None else _vec("lum", 0.0))
+                   if pooled.get("lum") is not None else _absent_vec("lum"))
         sat_vec = (_vec("sat", float(pooled["sat"]))
-                   if pooled.get("sat") is not None else _vec("sat", 0.0))
+                   if pooled.get("sat") is not None else _absent_vec("sat"))
         # [M38 / F8] AN UNMEASURED HUE IS ABSENT, NOT RED.  `_vec("hue", 0.0)` put the patch's
         # hue population on bin 0 -- the strongest possible statement that the surface is RED --
         
@@ -282,10 +283,10 @@ def _surface_population(
         # bin than the lookup key -- two quantisations of one measurement.
         hue_vec = _vec("hue", lum_diff * 2.0 * math.pi)
     else:
-        # no measurement at all: the emitter's own defaults (zero level)
-        lum_vec = _vec("lum", 0.0)
-        sat_vec = _vec("sat", 0.0)
-        hue_vec = _vec("hue", 0.0)
+        # [M53 / D3] No measurement at all: ABSTAIN (flat vector), never bin 0 (RED).
+        lum_vec = _absent_vec("lum")
+        sat_vec = _absent_vec("sat")
+        hue_vec = _absent_vec("hue")
     if not lum_vec or not sat_vec or not hue_vec:
         return ()
 
@@ -587,7 +588,10 @@ class SurfaceLens(HigherLens):
                         "tex": np.clip(_dev / max(_scale, 1e-12), 0.0, 1.0),
                     }
                     try:
-                        interior = interior_field_for(None, luminance=_lum_p)
+                        # [M53 / D2] Pass opponent chroma alongside luminance so isoluminant
+                        # boundaries are preserved in the interior field.
+                        _chroma_p = np.stack([_rg_p, _by_p], axis=-1).astype(np.float32)
+                        interior = interior_field_for(None, luminance=_lum_p, chroma=_chroma_p)
                     except Exception:
                         interior = None
                         pool_planes = None

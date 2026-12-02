@@ -1024,6 +1024,32 @@ class Observation2D(Observation):
                         population=_pop_b4,
                     )
                     r["b4_class"] = _cls_b4
+        elif bool(getattr(P, "OBSERVATION_RETINEX_ON_SPARSE", False)):
+            # [M53 / C2, D7] Attach already-computed opponent retinex channels on rich=False
+            # so Color nodes emit real opponent populations instead of COLOR_LEGACY with population=().
+            for r in all_regions:
+                cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
+                cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
+                win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
+                y0, y1 = max(0, cy - win), min(h, cy + win + 1)
+                x0, x1 = max(0, cx - win), min(w, cx + win + 1)
+                _ret = [
+                    _window_mean(retinex_res["lum_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["by_comp"], y0, y1, x0, x1),
+                    _window_mean(retinex_res["sat_norm"], y0, y1, x0, x1),
+                    _window_circular_mean(retinex_res["hue"], y0, y1, x0, x1),
+                ]
+                _ret_point = (
+                    float(retinex_res["lum_comp"][cy, cx]),
+                    float(retinex_res["rg_comp"][cy, cx]),
+                    float(retinex_res["by_comp"][cy, cx]),
+                    float(retinex_res["sat_norm"][cy, cx]),
+                    float(retinex_res["hue"][cy, cx]),
+                )
+                r["opponent_retinex"] = tuple(
+                    _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
+                    for _k in range(5))
 
         # Macro envelope normalization
         if all_regions:

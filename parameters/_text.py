@@ -3632,6 +3632,14 @@ PLACEMENT_PLACE_SIG_RELATIONS = True
 #: [M52 / C3] Membership rung for (d) CURVE_COMPLEX and (e) JUNCTION: when True, uses graph-edge
 #: membership (abstaining when a place belongs to no complex/junction) instead of nearest-neighbour.
 PLACEMENT_PLACE_SIG_MEMBERSHIP = False
+
+#: [M53 / C2, D7] Attach already-computed opponent retinex channels on the rich=False path so
+#: Color nodes carry real opponent populations instead of raw-RGB COLOR_LEGACY with population=().
+OBSERVATION_RETINEX_ON_SPARSE = False
+
+#: [M53 / C3, D9] Add orientation-divergence texture barrier to perception.interior_field so
+#: texture-defined boundaries at equal mean luminance and colour still enclose.
+INTERIOR_TEXTURE_BARRIER = False
 #: `perception/filters.illuminant_estimate` builds its "white" mask from
 #:     lum = 0.299 R + 0.587 G + 0.114 B
 #: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with

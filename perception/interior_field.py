@@ -269,6 +269,8 @@ def interior_field(lum: np.ndarray,
         c = np.asarray(chroma)
         if c.ndim == 3 and c.shape[:2] == e_full.shape:
             e_full = np.maximum(e_full, _chroma_magnitude(c))
+    if bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)):
+        e_full = np.maximum(e_full, _texture_orientation_barrier(arr))
 
     e, ycen, xcen, _f = _downsample(e_full, work)
     cost = 1.0 + penalty * e
@@ -283,6 +285,41 @@ def interior_field(lum: np.ndarray,
     signed = (2.0 * interior - 1.0).astype(np.float32)
     return {"interior": interior, "signed": signed,
             "edge": e_full.astype(np.float32)}
+
+
+def _texture_orientation_barrier(arr: np.ndarray) -> np.ndarray:
+    """[M53 / C3, D9] Orientation-divergence barrier from the smoothed structure tensor.
+
+    On two adjacent gratings of equal mean luminance and colour but different orientation,
+    the doubled-angle orientation field (cos 2theta, sin 2theta) jumps across the seam,
+    creating a barrier where luminance and chroma gradients are both ~0.
+    """
+    from scipy.ndimage import gaussian_filter
+    gx = np.zeros_like(arr, dtype=np.float64)
+    gy = np.zeros_like(arr, dtype=np.float64)
+    gx[:, 1:-1] = 0.5 * (arr[:, 2:] - arr[:, :-2])
+    gy[1:-1, :] = 0.5 * (arr[2:, :] - arr[:-2, :])
+    jxx = gaussian_filter(gx * gx, sigma=2.5, mode="nearest")
+    jyy = gaussian_filter(gy * gy, sigma=2.5, mode="nearest")
+    jxy = gaussian_filter(gx * gy, sigma=2.5, mode="nearest")
+    trace = jxx + jyy
+    denom = np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy * jxy) + 1e-6
+    coh = np.clip((np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy * jxy)) / (trace + 1e-6), 0.0, 1.0)
+    c2 = ((jxx - jyy) / denom) * coh
+    s2 = ((2.0 * jxy) / denom) * coh
+    dcx = np.zeros_like(c2)
+    dcy = np.zeros_like(c2)
+    dsx = np.zeros_like(s2)
+    dsy = np.zeros_like(s2)
+    dcx[:, 1:-1] = 0.5 * (c2[:, 2:] - c2[:, :-2])
+    dcy[1:-1, :] = 0.5 * (c2[2:, :] - c2[:-2, :])
+    dsx[:, 1:-1] = 0.5 * (s2[:, 2:] - s2[:, :-2])
+    dsy[1:-1, :] = 0.5 * (s2[2:, :] - s2[:-2, :])
+    mag = np.sqrt(dcx * dcx + dcy * dcy + dsx * dsx + dsy * dsy)
+    peak = float(np.percentile(mag, 99.0)) if mag.size else 0.0
+    if peak <= 1e-6:
+        return np.zeros_like(arr, dtype=np.float64)
+    return np.clip(mag / peak, 0.0, 1.0)
 
 
 def _bilinear(field: np.ndarray, y: float, x: float) -> float:
@@ -415,7 +452,8 @@ def _chroma_planes(observation: Any) -> Optional[np.ndarray]:
 
 
 def interior_field_for(observation: Any = None,
-                       luminance: Any = None) -> Optional[Dict[str, np.ndarray]]:
+                       luminance: Any = None,
+                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
     """Share one interior field per observation, memoised by content hash +
     fingerprint (module-level, bounded). Returns None when no luminance is
     reachable."""
@@ -446,17 +484,24 @@ def interior_field_for(observation: Any = None,
     arr = np.asarray(lum)
     if arr.ndim == 3:
         from perception.filters import luminance_adapt, opponent_channels
-        arr = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
+        opp = opponent_channels(arr.astype(np.float32))
+        if chroma is None:
+            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
+            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
+        arr = luminance_adapt(opp[..., 0])
     if arr.ndim != 2:
         return cached
     arr = arr.astype(np.float32, copy=False)
-    chroma = _chroma_planes(observation)
+    if chroma is None:
+        chroma = _chroma_planes(observation)
+    else:
+        chroma = np.asarray(chroma, dtype=np.float32)
     key = _cache_key(arr)
     if chroma is not None:
         #: [M38 / F8] the field now depends on the colour as well as on the luminance, so the
         #: content hash must too -- otherwise two frames with the same grey and different
         #: colours share one cached field.
-        key = key + ":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF)
+        key = key + (":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF),)
     if cached is not None and getattr(
             observation, "_interior_field_cache_key", None) == key:
         return cached

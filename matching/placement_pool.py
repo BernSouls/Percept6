@@ -289,11 +289,10 @@ def place_sig_for_side(side: Any, image: Any, graph: Any = None,
 
     # Interior field (computed once per image when gating is enabled and not supplied)
     if interior is None and use_gated:
-        try:
-            from perception.interior_field import interior_field_for
-            interior = interior_field_for(image)
-        except Exception:
-            interior = None
+        from perception.interior_field import interior_field_for
+        res = interior_field_for(None, luminance=image)
+        if isinstance(res, dict) and "interior" in res:
+            interior = np.asarray(res["interior"], dtype=np.float32)
 
     # (a) Dense field extracted once per image
     df_axes = POPULATION_AXES["DENSE_FIELD"]
