@@ -163,3 +163,7 @@ Branch: `arena/0e0da75f-percept6` (starting from `7264bf3`)
   - **Root cause**: 6/7 queries survive the `S=8` bag door (3/7 ranked #1 by the door), yet the matcher aligns 88%–100% of all places and still ranks impostors higher (`MATCHER_RANK` saturation). 1/7 (`car/10`) is `DOOR_MISS`.
 - **CLOSE-C Part 2 & CLOSE-D (THE READ: R1 PRE-REPAIR vs REPAIRED, R3 Door, R4 Fusion, `k=1`, `n=80`)**: IN PROGRESS (`Topology/m54_close_d_read.py`, resumable in `Topology/m54_read_k1_scores.jsonl`).
 - **CLOSE-E (Full F7 OFF-flag table, default + shuffled test suite, bundle + registry_drift)**: NEXT AFTER CLOSE-D.
+
+## M55 / M56 PART 2 — CORRECTED AUTOPSY VERDICT
+- **Autopsy tooling fix (`Topology/m55_matcher_autopsy.py`)**: `_fg_ratio` fixed to use `side.anchor_of_node` and `maps/*-map.png`, failing loudly (`FileNotFoundError` / `ValueError`) if a map or position is missing (previous "0 background nodes" was an unmeasured early return).
+- **Corrected M55 verdict**: *"Pooled Dice with raw edge mass is biased toward sparse stored graphs; weight tuning cannot fix it; chance-correction, per-side mass and per-place scoring are the repair."* (No untested arm is called refuted.)

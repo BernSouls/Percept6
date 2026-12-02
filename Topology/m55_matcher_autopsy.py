@@ -76,46 +76,48 @@ def _run_pair(pa: str, pb: str, denom_mode: str = "all") -> Dict[str, Any]:
         edge_mass = denom - node_mass
         e_pres = int(getattr(c, "edges_preserved", getattr(c, "n_edges_matched", 0)))
 
-        # Unmatched nodes figure/ground check (via image foreground mask: non-white/non-border)
-        # ETH-80 images have a clean segmentation mask at *-map.png!
-        def _fg_ratio(img_path: str, graph: Any, node_ids: List[int]) -> Tuple[int, int]:
-            map_path = img_path.replace(".png", "-map.png")
-            if not os.path.exists(map_path) or not node_ids:
-                return len(node_ids), 0
+        # Unmatched nodes figure/ground check using real ETH-80 maps/ and side.anchor_of_node.
+        # Fails loudly if map or position is missing.
+        def _fg_ratio(img_path: str, side: Any, node_ids: List[int]) -> Tuple[int, int]:
+            map_path = os.path.join(
+                os.path.dirname(img_path), "maps",
+                os.path.basename(img_path).replace(".png", "-map.png"),
+            )
+            if not os.path.exists(map_path):
+                raise FileNotFoundError(f"ETH-80 map missing: {map_path}")
+            if not node_ids:
+                return 0, 0
             from PIL import Image
             m = np.asarray(Image.open(map_path).convert("L")) > 127
             h, w = m.shape
+            anc = getattr(side, "anchor_of_node", None)
+            if not isinstance(anc, dict):
+                raise ValueError(f"Side missing anchor_of_node dict for {img_path}")
             fg = 0
             bg = 0
             for nid in node_ids:
-                nd = graph.nodes[nid]
-                # Try common position attributes
-                pos = getattr(nd, "pos", getattr(nd, "position", None))
-                if pos is None:
-                    attrs = getattr(nd, "attributes", {}) or {}
-                    y = attrs.get("y", attrs.get("cy", None))
-                    x = attrs.get("x", attrs.get("cx", None))
-                else:
-                    x, y = pos[0], pos[1]
-                if x is None or y is None:
-                    fg += 1
-                    continue
-                yi = max(0, min(h - 1, int(round(float(y)))))
-                xi = max(0, min(w - 1, int(round(float(x)))))
+                pos = anc.get(nid)
+                if pos is None or len(pos) < 2:
+                    raise ValueError(f"Missing (x, y) anchor for node {nid} in {img_path}")
+                x, y = float(pos[0]), float(pos[1])
+                yi = max(0, min(h - 1, int(round(y))))
+                xi = max(0, min(w - 1, int(round(x))))
                 if m[yi, xi]:
                     fg += 1
                 else:
                     bg += 1
             return fg, bg
 
+        sa = PM.build_side_cached(ga, q_img)
+        sb = PM.build_side_cached(gb, r_img)
         mapped_a = set(mapping.keys())
         mapped_b = set(mapping.values())
         unmatched_a = [n for n in ga.nodes if n not in mapped_a]
         unmatched_b = [n for n in gb.nodes if n not in mapped_b]
-        ua_fg, ua_bg = _fg_ratio(pa, ga, unmatched_a)
-        ub_fg, ub_bg = _fg_ratio(pb, gb, unmatched_b)
-        all_a_fg, all_a_bg = _fg_ratio(pa, ga, list(ga.nodes))
-        all_b_fg, all_b_bg = _fg_ratio(pb, gb, list(gb.nodes))
+        ua_fg, ua_bg = _fg_ratio(pa, sa, unmatched_a)
+        ub_fg, ub_bg = _fg_ratio(pb, sb, unmatched_b)
+        all_a_fg, all_a_bg = _fg_ratio(pa, sa, list(ga.nodes))
+        all_b_fg, all_b_bg = _fg_ratio(pb, sb, list(gb.nodes))
 
         return {
             "score": float(c.score_shipped),
