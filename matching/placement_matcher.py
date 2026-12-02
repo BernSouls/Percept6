@@ -450,6 +450,13 @@ class Side:
     #: node order and is NOT index-aligned with `nodes` (a subgraph carries nodes without anchors),
     #: which is why a pooled reading keyed off `zip(nodes, places)` silently lost a whole side.
     place_of_node: Dict[int, Tuple[float, float]] = field(default_factory=dict)
+    #: [M48 / Step 2b] THE POOLED READING, STORED WITH THE SIDE.  `pool` maps a node to its gated
+    #: `PLACE_POOL` population and `pool_cover` to the figure-ground coverage the reading was taken
+    #: with.  They are computed once, at BUILD time, and travel in the payload -- on disk under the
+    #: same key -- so a stored view is scored without a live graph and the seed never repools a
+    #: 1600-place side (measured: 14 s per side, 28 s per pair).
+    pool: Dict[int, Any] = field(default_factory=dict)
+    pool_cover: Dict[int, float] = field(default_factory=dict)
     spacing_median: float = float("nan")
     spacing_by_node: Dict[int, float] = field(default_factory=dict)
 
@@ -577,11 +584,18 @@ def build_side(graph: Any, image_u8: Any, *,
         spacing_med = float(np.median(np.min(d, axis=1)))
         for k, n in enumerate(sorted(pos)):
             spacing_by_node[int(n)] = float(np.min(d[k]))
-    return Side(payload=pay, index=payload_index(pay),
+    side = Side(payload=pay, index=payload_index(pay),
                 incident=incident_index(pay), lens=lens,
                 nodes=tuple(sorted(int(n) for n in sub.nodes)),
                 places=places, place_of_node=dict(pos), spacing_median=spacing_med,
                 spacing_by_node=spacing_by_node)
+    if bool(getattr(_P, "PLACEMENT_POOL_SEED", False)):
+        #: [M48 / Step 2b] built ONCE, stored in the payload (and on disk with it).  A view scored
+        #: from a stored side needs no graph and no repooling.
+        from matching import placement_pool as _PP
+
+        side.pool, side.pool_cover = _PP.side_pool(side, image_u8)
+    return side
 
 
 # ---------------------------------------------------------------------------

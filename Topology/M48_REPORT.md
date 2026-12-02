@@ -233,9 +233,11 @@ same-object score by 0.0017. It stays behind its flag, and the read decides it.
 (cells the kernel had at zero); (iii) **mutation** — force the overlap matrix to a constant and the
 score is a different number, so a faked comparison cannot reproduce the result.
 
-**What the counters say about cost.** Pooling 1606 × 3 scales and 1701 × 3 scales takes ≈ 28 s per
-pair, and it is the dominant new cost; at 80 objects × 3 views that is the item to optimise before
-the ladder runs (cache the per-side populations under the side cache key).
+**Cost, and the fix that followed it.** Pooling 1606 × 3 scales per side was the dominant new cost.
+The reading is now built ONCE in `placement_matcher.build_side` and stored in the payload
+(`Side.pool`, `Side.pool_cover`), so it travels on disk with the side and the seed never repools:
+measured **2.9 s** to build a side with the pool, a second call a disk hit with an identical reading
+(`tests/test_m48_side_pool.py`, 4 passed; flag off pools nothing).
 
 ## What is still not built
 

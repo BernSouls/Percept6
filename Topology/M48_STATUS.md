@@ -12,7 +12,8 @@ own helper. **BUILT** below always means the five-part contract: (i) reachable w
 | A(a) clean tree; hygiene test on tracked files | **BUILT** | `tests/test_m32_design.py` (`git ls-files`), `b91d396` |
 | A(b) illuminant in linear light — **SHIPPED ON** | **BUILT** | `parameters/_text.py:3620` (default `"1"`), `perception/filters.py:82`; `tests/test_m48_illuminant.py` 4/4; five pins now `0.331838419 / 0.307705067 / 0.412821131 / 0.290705973 / 0.296342617` (ordering same-object > same-class > cross-class kept); 13 cells margin −0.0004 |
 | B1 surround-Weber + separate absolute level channel | **BUILT** (primitive + registered class) | `perception/pooling.py`; `tests/test_m48_pooling.py` 10/10; reached by the shipped path through the seed (below) |
-| B2 interior gate + coverage + **stored in the record** | **PARTLY** | gate + `cover` + `GATE_FLOOR` built and unit-tested; the build-time record storage in `orchestration/pipeline.py:1774-1782` is **not** wired — the seed currently pools with `interior=None` |
+| B2 interior gate + coverage | **BUILT** | `perception/pooling.py` gate/cover/`GATE_FLOOR`; `tests/test_m48_pooling.py`; the seed uses `interior=None` (the interior field is not yet passed to the matcher) |
+| B2 **stored at build time** (a stored view needs no live graph) | **BUILT for the side payload** | `Side.pool`/`Side.pool_cover` filled in `placement_matcher.build_side` (flag-gated), carried by `placement_side_cache`; `tests/test_m48_side_pool.py` 4/4: disk hit returns the same populations, stored == live, flag off pools nothing. **NOT BUILT** for the npz object record (`matching/placement_records.py`) |
 | B3 soft population sums, chance-corrected, abstention | **BUILT** (+ `population_overlap_matrix`) | `core/population.py:population_overlap_matrix` matches the pairwise function to 0.0 on 54 pairs, 200×200 in 0.02 s |
 | B3 per-axis discrimination on real views / learned axis weights | **NOT YET** | "unrelated ≈ 0" is refuted (0.62–0.79); real place pairs median 0.688 |
 | B4 place scale from the place's own record | **PARTLY** | `pooled_signature` reads `place["scale"]`; the seed feeds it `spacing_by_node` because the record does not carry a `sigma` yet |
@@ -51,3 +52,11 @@ same-object score slightly. It stays behind its flag; the read (Step 9) decides.
 * The seed's floor is RELATIVE: a cell must beat `PLACEMENT_POOL_SEED_Q` (99th) percentile of that
   pair's own overlap, with `PLACEMENT_POOL_SEED_FLOOR` (0.60) as an absolute backstop. An absolute
   floor alone opened 70 % of a 2.7-million-cell rectangle (median overlap 0.688).
+
+## Step 2b — the reading is stored, and the seed is cheap (`Topology/M48_STATUS.md`)
+
+`Side.pool` / `Side.pool_cover` are built in `placement_matcher.build_side` when
+`PLACEMENT_POOL_SEED` is on, carried by the disk payload, and reused by the seed. Measured on the
+pinned same-object view: `build_side` with the pool **2.9 s** for 1606 places, a second call a disk
+hit with an identical reading; the seed's per-pair repooling is gone. Flag off: nothing is pooled and
+the side is what it always was (the three pin files pass: 20 passed).

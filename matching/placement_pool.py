@@ -89,6 +89,36 @@ def place_populations(side: Any, image: Any,
     return out
 
 
+def side_pool(side: Any, image: Any, interior: Optional[np.ndarray] = None
+              ) -> Tuple[Dict[int, Tuple[Tuple[float, ...], ...]], Dict[int, float]]:
+    """(population per node, coverage per node) -- what a Side carries from build time (Step 2b)."""
+    from perception import pooling as PL
+
+    mapping = dict(getattr(side, "place_of_node", {}) or {})
+    if not mapping:
+        _count("seed_unmapped_sides")
+        return {}, {}
+    spacing = getattr(side, "spacing_by_node", {}) or {}
+    fallback = float(getattr(side, "spacing_median", float("nan")))
+    if not np.isfinite(fallback) or fallback <= 0.0:
+        fallback = 4.0
+    planes = PL._to_grey(image)
+    pops: Dict[int, Tuple[Tuple[float, ...], ...]] = {}
+    covers: Dict[int, float] = {}
+    for node in sorted(mapping):
+        xy = mapping[node]
+        scale = float(spacing.get(int(node), fallback) or fallback)
+        if not np.isfinite(scale) or scale <= 0.0:
+            scale = fallback
+        sig = PL.pooled_signature(planes, {"x": float(xy[0]), "y": float(xy[1]), "scale": scale},
+                                  interior=interior)
+        if sig:
+            pops[int(node)] = tuple(tuple(float(x) for x in ax) for ax in sig["population"])
+            covers[int(node)] = float(sig.get("cover", 1.0))
+    _count("seed_places", len(pops))
+    return pops, covers
+
+
 def seed_cells(rows: List[Dict[int, float]], nodes_a: Sequence[int], nodes_b: Sequence[int],
                side_a: Any, side_b: Any, images: Optional[Sequence[Any]],
                stats: Optional[Dict[str, Any]] = None) -> int:
@@ -106,8 +136,16 @@ def seed_cells(rows: List[Dict[int, float]], nodes_a: Sequence[int], nodes_b: Se
     if images is None or len(images) != 2:
         _count("seed_skipped_no_images")
         return 0
-    pop_a = place_populations(side_a, images[0])
-    pop_b = place_populations(side_b, images[1])
+    #: [M48 / Step 2b] the side carries its pooled reading from build time; a side built before the
+    #: field existed (or with the flag off) is pooled here, identically, so the two paths agree.
+    pop_a = dict(getattr(side_a, "pool", {}) or {})
+    pop_b = dict(getattr(side_b, "pool", {}) or {})
+    if not pop_a:
+        pop_a = place_populations(side_a, images[0])
+        _count("seed_pooled_live_a")
+    if not pop_b:
+        pop_b = place_populations(side_b, images[1])
+        _count("seed_pooled_live_b")
     if not pop_a or not pop_b:
         _count("seed_skipped_unmapped")
         return 0
