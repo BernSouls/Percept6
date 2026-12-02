@@ -35,6 +35,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import parameters as P
 
 #: The pooled signature's own registered class (core/registries.py).
 CLASS = "PLACE_POOL"
@@ -81,8 +82,14 @@ def place_populations(side: Any, image: Any,
         scale = float(spacing.get(int(node), fallback) or fallback)
         if not np.isfinite(scale) or scale <= 0.0:
             scale = fallback
+        #: [M51 / STEP 2] the combined place signature: MAX over scales when the flag is on,
+        #: the M48 mean otherwise.  One line, one switch, and the seed reads whichever the stored
+        #: side carries -- the two paths cannot diverge because this is the only producer.
+        combine = ("max" if (bool(getattr(P, "PLACEMENT_POOL_COMBINED", False))
+                             and bool(getattr(P, "PLACEMENT_POOL_MAXPOOL", True))) else "mean")
         sig = PL.pooled_signature(planes, {"x": float(xy[0]), "y": float(xy[1]),
-                                           "scale": scale}, interior=interior)
+                                           "scale": scale}, interior=interior,
+                                  combine=combine)
         if sig:
             out[int(node)] = tuple(tuple(float(x) for x in ax) for ax in sig["population"])
     _count("seed_places", len(out))

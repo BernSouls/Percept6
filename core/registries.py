@@ -1852,6 +1852,8 @@ class ClassSchema:
         of 69 classes "fail", which is a detector that says nothing.
         """
         out: List[str] = []
+        if self.name in BINS_ONLY or self.name in NOT_POPULATIONS:
+            return out                      # not a comparable population: nothing to drift
         n = len(self.axes)
         if self.slots and len(self.slots) != n:
             out.append("slots has %d entries, axes has %d" % (len(self.slots), n))
@@ -1959,6 +1961,34 @@ _UNDERIVED: Dict[str, str] = {
     "ORIENTATION_RICH_12_5": "no slot declaration; cycle table states RADIANS (2*pi)",
 }
 
+#: [M51 / 0b] BINS-ONLY CLASSES: a class whose bins are a STORAGE convention with no comparable
+#: population.  Declaring one here is the stated reason, with the emitter, and it removes the class
+#: from `registry_drift()` -- because there is nothing to compare, so there is nothing to drift.
+#: [M51 / 0b] CLASSES THAT ARE NOT POPULATIONS AT ALL: structural labels the tables carry ranges or
+#: cycles for, which no producer emits a population for and no consumer compares.  Recorded here
+#: with the reason, so a reader sees a decision rather than an omission.
+NOT_POPULATIONS: Dict[str, str] = {
+    "CONTACT": "structural label (contact relations), not a graded population",
+    "CONTRAST": "a scalar contrast reading, carried on the node, never pooled as a population",
+    "CO_MOTION": "structural label for co-motion relations",
+    "DEGREE": "a graph degree, not a measurement",
+    "EDGE": "the edge label itself",
+    "PERIODICITY": "a label on a texture reading",
+    "PERSISTENCE": "a label on a chain",
+    "SEQUENCE": "a label on an ordered set",
+    "STRUCTURE": "a structural label",
+    "TEXTURE_RICH_12_5": "perception/rich.py emits the rich texture bins; no slot names, no "
+                         "population consumer",
+    "TOPOLOGY": "a structural label",
+}
+
+BINS_ONLY: Dict[str, str] = {
+    "CORNER_CONTENT": "lenses/corner_lens.py emits the corner content bins; no slot names are "
+                      "declared and no consumer compares it as a population",
+    "ORIENTATION_RICH_12_5": "perception/rich.py emits the rich orientation bins (433 of them); "
+                             "no slot names, no population consumer",
+}
+
 
 def _derive_axes(class_name: str) -> Optional[Tuple[PopAxis, ...]]:
     """Axes for a class that declares its slots in `core/slots.py` -- or None (see `_UNDERIVED`)."""
@@ -2011,7 +2041,7 @@ def underived_classes() -> Dict[str, str]:
     """{class: why no axis set is derived} -- the recorded decision, never a silent skip."""
     out: Dict[str, str] = {}
     for name in registered_classes():
-        if POPULATION_AXES.get(name):
+        if name in BINS_ONLY or name in NOT_POPULATIONS or POPULATION_AXES.get(name):
             continue
         out[name] = _UNDERIVED.get(name, "no slot declaration in core/slots.py")
     return out

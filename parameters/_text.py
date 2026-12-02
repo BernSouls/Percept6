@@ -3609,6 +3609,15 @@ PLACEMENT_POOL_SEED_TOP = 1
 #: The seed's floor is relative: a cell must agree better than this percentile of the pair's own
 #: place-by-place overlap (with PLACEMENT_POOL_SEED_FLOOR as an absolute backstop).
 PLACEMENT_POOL_SEED_Q = 99.0
+
+#: [M51 / STEP 2] THE COMBINED PLACE SIGNATURE (PLACE_SIG).  On: a place's pooled reading is
+#: combined by MAX over its scales instead of the mean, so the sharpest reading survives (M47
+#: measured the mean at 0.771 against the dense field's 0.887).  It reaches the matcher through
+#: the seed, which reads the same stored population.
+PLACEMENT_POOL_COMBINED = False
+
+#: Which merge the combined signature uses across scales (max = elementwise max + renormalise).
+PLACEMENT_POOL_MAXPOOL = True
 #: `perception/filters.illuminant_estimate` builds its "white" mask from
 #:     lum = 0.299 R + 0.587 G + 0.114 B
 #: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with

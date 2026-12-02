@@ -119,6 +119,8 @@ _FRONTEND_SWITCHES = (
     "PLACEMENT_POOL_SEED_ALPHA",
     "PLACEMENT_POOL_SEED_TOP",
     "PLACEMENT_POOL_SEED_Q",
+    "PLACEMENT_POOL_COMBINED",
+    "PLACEMENT_POOL_MAXPOOL",
                       "PLACEMENT_DENSE_CORRESPONDENCE",
                       # [MISSION 15] the placement PAYLOAD switches read on the
                       # build path but declared nowhere: the endpoint list, the

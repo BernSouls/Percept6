@@ -240,7 +240,8 @@ def pooled_patch(planes: np.ndarray, x: float, y: float, radius: float,
 
 def pooled_signature(planes: np.ndarray, place: Dict[str, Any],
                      interior: Optional[np.ndarray] = None,
-                     scales: Sequence[float] = POOL_SCALES) -> Dict[str, Any]:
+                     scales: Sequence[float] = POOL_SCALES,
+                     combine: str = "mean") -> Dict[str, Any]:
     """P5: the same place pooled at every scale in `scales`, merged in population space.
 
     `place` is `{"x", "y", "scale"}` -- the place's OWN recorded position and scale (B4: never the
@@ -250,6 +251,11 @@ def pooled_signature(planes: np.ndarray, place: Dict[str, Any],
     """
     from core.registries import population_from_values, POPULATION_AXES
     axes = POPULATION_AXES[CLASS]
+    #: [M51 / STEP 2] MAX (top-k) INSTEAD OF MEAN ACROSS SCALES.  Measured in M47: averaging a
+    #: place's whole support over its scales destroyed the local maximum (PLACE_POOL 0.771 against
+    #: the dense field's 0.887 at k=1).  `combine="max"` takes the elementwise maximum over the
+    #: scales per axis and renormalises, so the sharpest reading of the place survives the pooling
+    #: and the weaker scales cannot dilute it.
     acc: List[np.ndarray] = [np.zeros(ax.n_bins) for ax in axes]
     used = 0
     covers = 0.0
@@ -264,11 +270,24 @@ def pooled_signature(planes: np.ndarray, place: Dict[str, Any],
         if not pop:
             continue
         for i, v in enumerate(pop):
-            acc[i] = acc[i] + np.asarray(v, dtype=np.float64)
+            v = np.asarray(v, dtype=np.float64)
+            if str(combine) == "max":
+                acc[i] = np.maximum(acc[i], v)
+            else:
+                acc[i] = acc[i] + v
         covers += float(got.get("cover", 1.0))
         used += 1
     if not used:
         return {}
+    if str(combine) == "max":
+        out = []
+        for a in acc:
+            t = float(a.sum())
+            out.append(tuple(float(x) for x in (a / t if t > 0 else a)))
+        return {"population": tuple(out), "scales": int(used),
+                "mass": float(sum(1.0 for _ in range(used))),
+                "cover": float(covers) / float(used) if used else 0.0,
+                "combine": "max"}
     return {"population": tuple(tuple(float(x) for x in a / float(used)) for a in acc),
             "scales": int(used), "mass": float(sum(1.0 for _ in range(used))),
             "cover": float(covers) / float(used) if used else 0.0}
