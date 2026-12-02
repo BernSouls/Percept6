@@ -17,4 +17,6 @@ Each row compares truth with a fixed impostor: the old pooled winner for failure
 | old_pass_control | dog/3 | horse/5 | 0.340587674959 | 0.322876998007 | truth | 0.262989542568 | 0.207339205974 | truth |
 | old_pass_control | horse/2 | car/3 | 0.313891962835 | 0.296123352486 | truth | 0.241229596582 | 0.208462327348 | truth |
 
+**Readout:** M56 changes 2/6 historical failure pairs to truth wins (`pear/3`, `tomato/2`) and leaves 4/6 as impostor wins. It retains 3/6 prior-pass controls (`apple/10`, `dog/3`, `horse/2`) and flips 3 (`car/6`, `cow/9`, `cup/1`). Across these 12 fixed pairs, truth wins are 5/12 under M56 vs 6/12 under the old arm. This is a mixed diagnostic—not a full S=8 rerank or evidence of aggregate retrieval improvement.
+
 Full margins, sources and exact values are in `m56_objective_rank_table.json`.
