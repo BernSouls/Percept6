@@ -1,0 +1,58 @@
+{
+  "rows": [
+    {
+      "idx": 3,
+      "comp": "a",
+      "source_class": "DENSE_FIELD",
+      "source_axis": "lum",
+      "sc_80": 0.5737,
+      "ci_lo_80": 0.5188,
+      "ci_hi_80": 0.6626,
+      "hw_80": 0.0719,
+      "shuf_80": 0.4986,
+      "chance": 0.5,
+      "licensed_80": true
+    },
+    {
+      "idx": 8,
+      "comp": "b",
+      "source_class": "PLACE_POOL",
+      "source_axis": "rg_con",
+      "sc_80": 0.6285,
+      "ci_lo_80": 0.5656,
+      "ci_hi_80": 0.7251,
+      "hw_80": 0.0797,
+      "shuf_80": 0.4981,
+      "chance": 0.5,
+      "licensed_80": true
+    },
+    {
+      "idx": 9,
+      "comp": "b",
+      "source_class": "PLACE_POOL",
+      "source_axis": "by_con",
+      "sc_80": 0.6183,
+      "ci_lo_80": 0.6156,
+      "ci_hi_80": 0.7656,
+      "hw_80": 0.075,
+      "shuf_80": 0.5025,
+      "chance": 0.5,
+      "licensed_80": true
+    },
+    {
+      "idx": 30,
+      "comp": "e",
+      "source_class": "JUNCTION",
+      "source_axis": "ref_theta",
+      "sc_80": 0.5796,
+      "ci_lo_80": 0.5188,
+      "ci_hi_80": 0.6531,
+      "hw_80": 0.0672,
+      "shuf_80": 0.4983,
+      "chance": 0.5,
+      "licensed_80": true
+    }
+  ],
+  "baseline": "M54_repaired_plus_FIX2",
+  "seconds": 93.4
+}

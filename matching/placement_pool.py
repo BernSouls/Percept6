@@ -43,24 +43,27 @@ CLASS = "PLACE_POOL"
 #: [M52 / STEP 2] The real combined place signature (33 axes, 5 components).
 PLACE_SIG_CLASS = "PLACE_SIG"
 
-#: [M54 / FIX-1, FIX-2, FIX-3] Axes licensed for MATCHING under M54_repaired + FIX-2 baseline
-#: (40 objects, k=1 stored 000-000 vs query 090-022, n=40 queries, 200 shuffles, 2000-resample
-#: query-clustered bootstrap; rule: sc_AUC > 0.55 AND CI_lo > 0.50).
-#: All 33 axes remain stored in Side.pool for diagnostics; the 3 licensed axes enter the mask:
+#: [M54 / FIX-1, FIX-2, CLOSE-A] Final 7/33 licensed mask under M54_repaired_plus_FIX2
+#: (40 objects, k=1 stored 000-000; rule: sc_AUC > 0.55 AND CI_lo > 0.50, 200 shuffles, 2000-resample
+#: query-clustered bootstrap; 3 licensed at n=40 + 4 borderline licensed at n=80):
 #:   idx 2  (a) DENSE_FIELD.energy   (sc_40=0.5975, 95%CI=[0.51,0.72], shuf=0.5012)
+#:   idx 3  (a) DENSE_FIELD.lum      (sc_80=0.5737, 95%CI=[0.52,0.66], shuf=0.4986)
 #:   idx 4  (a) DENSE_FIELD.rg       (sc_40=0.6533, 95%CI=[0.56,0.76], shuf=0.5008)
+#:   idx 8  (b) PLACE_POOL.rg_con    (sc_80=0.6285, 95%CI=[0.57,0.73], shuf=0.4981)
+#:   idx 9  (b) PLACE_POOL.by_con    (sc_80=0.6183, 95%CI=[0.62,0.77], shuf=0.5025)
 #:   idx 17 (c) SURFACE_PATCH.hue    (sc_40=0.6231, 95%CI=[0.54,0.76], shuf=0.5011)
+#:   idx 30 (e) JUNCTION.ref_theta   (sc_80=0.5796, 95%CI=[0.52,0.65], shuf=0.4983)
 PLACE_SIG_MATCHED_MASK: Tuple[bool, ...] = (
-    # (a) DENSE CONTENT (0..6) -- idx 2 (df_energy) & idx 4 (df_rg) licensed
-    False, False, True, False, True, False, False,
-    # (b) CONTEXT (7..14)
-    False, False, False, False, False, False, False, False,
-    # (c) SURFACE (15..21) -- idx 17 (surf_hue) licensed
+    # (a) DENSE CONTENT (0..6) -- idx 2, 3, 4 licensed
+    False, False, True, True, True, False, False,
+    # (b) CONTEXT (7..14) -- idx 8, 9 licensed
+    False, True, True, False, False, False, False, False,
+    # (c) SURFACE (15..21) -- idx 17 licensed
     False, False, True, False, False, False, False,
-    # (d) CURVE COMPLEX (22..28)
+    # (d) CURVE COMPLEX (22..28) -- 0/7 licensed
     False, False, False, False, False, False, False,
-    # (e) RELATIONS (29..32)
-    False, False, False, False,
+    # (e) RELATIONS (29..32) -- idx 30 licensed
+    False, True, False, False,
 )
 
 #: Curve-complex and junction axis names projected into PLACE_SIG.

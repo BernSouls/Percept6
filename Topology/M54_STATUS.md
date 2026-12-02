@@ -124,8 +124,26 @@ Branch: `arena/0e0da75f-percept6` (starting from `7264bf3`)
   - `apple1-035-045` graph: `OFF nodes=1619 edges=3397` -> **`ON nodes=2981 (+1362) edges=13417 (+10020)`**.
   - 5 pins: bit-identical (`d=+0.000000`), `ordering=True`, `margin=+0.030452`, `so-sc gap=+0.025853`. Neutral on score -> ships ON per spec.
 
-## REMAINING (CLOSE-7..9)
-- **CLOSE-7 (Part D loss localisation + fusion)**: NOT YET RUN
-- **CLOSE-8 (Part E `k=1` & `k=4` read, `n>=80`)**: NOT YET RUN
-- **CLOSE-9 (Full suite default + shuffled, full legacy flag table)**: NOT YET RUN
-- **Bundle**: `matching/placement_bundle.json`, `code_digest d63281d8c31454f9`.
+## CORRECTION-1, CORRECTION-2, CLOSE-A (M54 CONTINUATION 4)
+- **CORRECTION-1 (Headroom diagnosis & verdict on `PLACE_SIG` seed admission)**:
+  - Measured on 3-axis mask (`[2, 4, 17]`) under `M54_repaired_plus_FIX2`:
+    - `TRUE (apple1 x apple1)`:     `null_med=0.8380`, `raw_MAD=0.1156`, `1.4826*MAD=0.1713` (`eff_sig=0.1713`, NOT bound by 0.05 floor), `thresh=1.3520`, **`mat.max=1.0000`**, `p99.9=0.9999`
+    - `IMPOSTOR (apple1 x apple2)`: `null_med=0.7763`, `raw_MAD=0.1736`, `1.4826*MAD=0.2573` (`eff_sig=0.2573`), `thresh=1.5482`, **`mat.max=1.0000`**, `p99.9=0.9996`
+    - `CROSS (apple1 x cup1)`:      `null_med=0.6974`, `raw_MAD=0.1959`, `1.4826*MAD=0.2904` (`eff_sig=0.2904`), `thresh=1.5687`, **`mat.max=1.0000`**, `p99.9=0.9991`
+  - **Verdict (fixed decision rule)**: `TRUE mat.max (1.0000)` does NOT exceed `IMPOSTOR mat.max (1.0000)`. `PLACE_SIG`'s seed admission channel (`PLACEMENT_PLACE_SIG` / `PLACEMENT_POOL_SEED`) is **REFUTED** and classified **F6(b) FAILED RULE** (`TRUE mat.max=1.0000 vs IMPOSTOR mat.max=1.0000`; pooled overlap cannot discriminate at the single-cell admission level). Stays OFF.
+- **CORRECTION-2 (Honest state of dense graph presence)**:
+  - `PLACEMENT_DENSE_FIELD = True` and `PLACEMENT_DENSE_JOIN = True` are **PRESENT + UNWIRED** (not a functional matching capability): +1362 dense nodes and +10020 `DENSE_IN_PLACE`/`DENSE_PROXIMITY` edges are built into the graph, but `matching/joint_mcs.py` has no reader when `PLACEMENT_DOOR_DENSE_WIRING=False`. A future consumer would use `DENSE_IN_PLACE` edges to gate/score dense content inside the place's local frame without adding denominator mass.
+- **CLOSE-A (4 borderline axes powered at `n=80` queries, `Topology/m54_close_a_n80_borderline.py`, `Topology/m54_close_a_results.json`)**:
+  - All 4 borderline axes **LICENSED** at `n=80` (observed half-widths `0.067–0.080` matching pre-registered `0.072`):
+    - `idx 3` (`DENSE_FIELD.lum`):    `sc_80=0.5737`, 95% CI `[0.52,0.66]`, `hw=0.072`, shuf `0.4986` -> **YES**
+    - `idx 8` (`PLACE_POOL.rg_con`):  `sc_80=0.6285`, 95% CI `[0.57,0.73]`, `hw=0.080`, shuf `0.4981` -> **YES**
+    - `idx 9` (`PLACE_POOL.by_con`):  `sc_80=0.6183`, 95% CI `[0.62,0.77]`, `hw=0.075`, shuf `0.5025` -> **YES**
+    - `idx 30` (`JUNCTION.ref_theta`): `sc_80=0.5796`, 95% CI `[0.52,0.65]`, `hw=0.067`, shuf `0.4983` -> **YES**
+  - **FINAL `PLACE_SIG_MATCHED_MASK` = 7/33 axes** across 4/5 components: `[2, 3, 4, 8, 9, 17, 30]` (`df_energy`, `df_lum`, `df_rg`, `ctx_rg_con`, `ctx_by_con`, `surf_hue`, `rel_ref_theta`).
+  - Bundle re-frozen: `matching/placement_bundle.json`, `code_digest 313c773253f447a3`.
+
+## REMAINING (CLOSE-B, CLOSE-C, CLOSE-D, CLOSE-9)
+- **CLOSE-B (13 audit cells under final config)**: Note: with `PLACEMENT_PLACE_SIG` refuted as F6(b) (zero openings under 3-sigma gate), delta is `0.000000` (inertness, not a neutral pass).
+- **CLOSE-C (Loss localisation + 80-object fusion)**: NOT YET RUN
+- **CLOSE-D (Primary Read R1: PRE-REPAIR front end vs REPAIRED front end `M54_repaired_plus_FIX2`, `n>=80`)**: NOT YET RUN
+- **CLOSE-9 (Full legacy flag table + default/shuffled test suite)**: NOT YET RUN
