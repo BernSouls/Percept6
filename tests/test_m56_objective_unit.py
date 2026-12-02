@@ -20,6 +20,20 @@ def test_node_chance_is_computed_per_lens_class() -> None:
     assert np.isclose(got["Color"], 0.55, rtol=0.0, atol=1e-15)
 
 
+def test_unmatched_candidate_edge_count_is_not_a_linear_final_score_term() -> None:
+    from matching.objective import edge_coverages, geometric_mean
+
+    def final_score(candidate_mass: int) -> float:
+        edge_terms = edge_coverages(credit=20.0, mass_a=100, mass_b=candidate_mass)
+        return geometric_mean((0.8, *edge_terms, 0.9))
+
+    before_capacity = final_score(40)
+    at_capacity = final_score(100)
+    heavily_padded = final_score(100_000)
+    assert before_capacity > at_capacity
+    assert np.isclose(heavily_padded, at_capacity, rtol=0.0, atol=1e-15)
+
+
 def test_edge_chance_null_is_seeded_deterministic_order_and_side_symmetric(monkeypatch) -> None:
     from matching import joint_mcs
     from matching.objective import edge_chance_levels
