@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.hashing import clamp, hash_64, hash_64_signed, serialize_bytes
@@ -1787,3 +1787,112 @@ SELF_BINDER_TYPES: FrozenSet[EdgeType] = frozenset()
 # and the set is retained only as the single extension point for a future
 # order-2 binder. edge_type_layer() therefore contributes 0 for every type.
 
+
+
+#: =====================================================================================
+#: [M49 / 0b] ONE SCHEMA ENTRY POINT.
+#:
+#: Four tables describe the same class -- the slots (what is stored), the axes (what is
+#: compared), the constitutional ranges (the bin convention) and the circular cycle lengths
+#: (which axes wrap).  They were written by four different hands at four different times and
+#: drifted silently: a class could gain an axis and keep the old range tuple, and nothing said
+#: so until a comparison mis-scaled.
+#:
+#: `ClassSchema` is the single object a reader asks for.  It is DERIVED -- built from the four
+#: tables, never stored beside them -- so the views cannot disagree with each other by
+#: construction of the accessor, and `registry_drift()` reports any class where they do.
+#: Legacy declarations stay in the tables (rewriting forty of them is a behaviour change, not
+#: a refactor); what changes is that every reader can now go through one entry point, and a
+#: drift is a test failure instead of a silent mis-scale.
+#: =====================================================================================
+@dataclass(frozen=True)
+class ClassSchema:
+    """The complete description of one population class, derived from the four tables."""
+
+    name: str
+    slots: Tuple[SlotSpec, ...] = ()
+    axes: Tuple[PopAxis, ...] = ()
+    ranges: Tuple[float, ...] = ()
+    cycles: Dict[int, int] = field(default_factory=dict)
+
+    @property
+    def n_axes(self) -> int:
+        return len(self.axes)
+
+    @property
+    def bins(self) -> Tuple[int, ...]:
+        return tuple(int(a.n_bins) for a in self.axes)
+
+    @property
+    def circular(self) -> Tuple[int, ...]:
+        return tuple(int(i) for i, a in enumerate(self.axes) if bool(getattr(a, "circular", False)))
+
+    def problems(self) -> List[str]:
+        """EVERY DISAGREEMENT THAT IS STRUCTURAL -- empty when the schema is coherent.
+
+        [M49 / 0b] Only structural invariants are checked here, because only they are uniform
+        across the tree: an axis must exist with at least one bin, a slot list that exists must
+        number the axes, and a cycle entry must name an axis that exists and is circular.  The
+        RANGE-vs-BINS relation is NOT uniform (measured: 51 of 69 classes set a range that is
+        neither the bin count nor half of it -- COLOR_LEGACY's L range is 12 over 8 bins,
+        CONTOUR's curvature axes 8 over 9), so a range that disagrees is reported by
+        `range_notes()` as information, never as drift.  Treating it as drift would have made 51
+        of 69 classes "fail", which is a detector that says nothing.
+        """
+        out: List[str] = []
+        n = len(self.axes)
+        if self.slots and len(self.slots) != n:
+            out.append("slots has %d entries, axes has %d" % (len(self.slots), n))
+        for i in range(n):
+            a = self.axes[i]
+            if int(getattr(a, "n_bins", 0)) < 1:
+                out.append("axis %d (%s) has %d bins" % (i, getattr(a, "name", "?"), a.n_bins))
+        for i, cyc in (self.cycles or {}).items():
+            if not (0 <= int(i) < n):
+                out.append("cycles names axis %d, which does not exist (n=%d)" % (int(i), n))
+            elif not bool(getattr(self.axes[int(i)], "circular", False)):
+                out.append("cycles names axis %d, which is not circular" % int(i))
+        for i, a in enumerate(self.axes):
+            if bool(getattr(a, "circular", False)) and i not in (self.cycles or {}):
+                out.append("axis %d is circular but has no cycle length" % i)
+        return out
+
+    def range_notes(self) -> List[str]:
+        """The range-vs-bins relation, as INFORMATION: it is not uniform in this tree."""
+        out: List[str] = []
+        for i, a in enumerate(self.axes):
+            if i >= len(self.ranges):
+                continue
+            want = float(self.ranges[i])
+            alt = float(a.n_bins) / 2.0 if bool(getattr(a, "circular", False)) else float(a.n_bins)
+            if abs(want - alt) > 1e-9:
+                out.append("axis %d (%s): range %.3f, bins %d" % (i, a.name, want, a.n_bins))
+        return out
+
+
+def schema_of(class_name: str) -> ClassSchema:
+    """[M49 / 0b] THE entry point: one class, one schema, derived from the four tables."""
+    return ClassSchema(
+        name=str(class_name),
+        slots=tuple(POPULATION_SLOTS.get(class_name, ())),
+        axes=tuple(POPULATION_AXES.get(class_name, ())),
+        ranges=tuple(float(x) for x in CONSTITUTIONAL_RANGES.get(class_name, ())),
+        cycles=dict(CIRCULAR_CYCLE_LENGTHS.get(class_name, {})),
+    )
+
+
+def registered_classes() -> Tuple[str, ...]:
+    """Every class any of the four tables knows about, sorted."""
+    names = set(POPULATION_SLOTS) | set(POPULATION_AXES) | set(CONSTITUTIONAL_RANGES)
+    names |= set(CIRCULAR_CYCLE_LENGTHS)
+    return tuple(sorted(str(n) for n in names))
+
+
+def registry_drift() -> Dict[str, List[str]]:
+    """[M49 / 0b] {class: [every disagreement]} -- empty means the four views agree everywhere."""
+    out: Dict[str, List[str]] = {}
+    for name in registered_classes():
+        probs = schema_of(name).problems()
+        if probs:
+            out[name] = probs
+    return out
