@@ -142,8 +142,24 @@ Branch: `arena/0e0da75f-percept6` (starting from `7264bf3`)
   - **FINAL `PLACE_SIG_MATCHED_MASK` = 7/33 axes** across 4/5 components: `[2, 3, 4, 8, 9, 17, 30]` (`df_energy`, `df_lum`, `df_rg`, `ctx_rg_con`, `ctx_by_con`, `surf_hue`, `rel_ref_theta`).
   - Bundle re-frozen: `matching/placement_bundle.json`, `code_digest 313c773253f447a3`.
 
-## REMAINING (CLOSE-B, CLOSE-C, CLOSE-D, CLOSE-9)
-- **CLOSE-B (13 audit cells under final config)**: Note: with `PLACEMENT_PLACE_SIG` refuted as F6(b) (zero openings under 3-sigma gate), delta is `0.000000` (inertness, not a neutral pass).
-- **CLOSE-C (Loss localisation + 80-object fusion)**: NOT YET RUN
-- **CLOSE-D (Primary Read R1: PRE-REPAIR front end vs REPAIRED front end `M54_repaired_plus_FIX2`, `n>=80`)**: NOT YET RUN
-- **CLOSE-9 (Full legacy flag table + default/shuffled test suite)**: NOT YET RUN
+## CLOSE-B, CLOSE-C, CLOSE-D, CLOSE-E (M54 CONTINUATION 5)
+- **CLOSE-B (13 audit cells under final config, `Topology/m54_close_b_audit13.py`, `Topology/m54_close_b_results.json`, SHA `7d2429a`)**:
+  - Baseline: `M54_repaired_plus_FIX2`, 7-axis mask `[2, 3, 4, 8, 9, 17, 30]`, `apple/10` query `090-022` vs 13 stored `000-000`.
+  - Truth (`apple/10 x apple/10`): `OFF=0.321630 -> ON=0.321630` (`d=+0.000000`).
+  - False mean (12 distractors): `OFF=0.268631 -> ON=0.268631` (`d=+0.000000`).
+  - Truth margin over false mean: `OFF=+0.052999 -> ON=+0.052999` (`d=+0.000000`).
+  - Seed cells per direction: `[0, 0]` on all 13 cells (`total=0`, `max|delta|=0.000000`).
+  - **Verdict**: **INERTNESS** (`PLACE_SIG` is refuted F6(b) OFF; zero delta = inertness, NOT a neutral pass).
+- **CLOSE-C Part 1 (Shipped bag door `S=8` + Loss Localisation, `Topology/m54_close_c_localise.py`, `Topology/m54_k1_door_shortlists.json`, `Topology/m54_close_c_localise_results.json`, SHA `40f981b`)**:
+  - **Shipped bag door alone (R3, `k=1`, `n=80`, `M54_repaired_plus_FIX2`)**: `top-1=35/80 (0.4375)`, `top-5=66/80 (0.8250)`, `recall@8=71/80 (0.8875)`, `MRR=0.6116`.
+  - **Loss Localisation (7 queries, shipped bag door `S=8`)**:
+    - `pear/2`: `door_rank=2 (in_S8=True)`, `m_rank=5` (`0.2908` vs `pear/10 0.3270`), `align=1340/1486 (0.90)` -> **`MATCHER_RANK`**
+    - `pear/3`: `door_rank=1 (in_S8=True)`, `m_rank=3` (`0.3112` vs `pear/5 0.3267`), `align=1327/1355 (0.98)` -> **`MATCHER_RANK`**
+    - `dog/5`: `door_rank=1 (in_S8=True)`, `m_rank=5` (`0.2757` vs `cow/10 0.3013`), `align=1311/1493 (0.88)` -> **`MATCHER_RANK`**
+    - `tomato/1`: `door_rank=1 (in_S8=True)`, `m_rank=8` (`0.2709` vs `tomato/6 0.3183`), `align=1273/1274 (1.00)` -> **`MATCHER_RANK`**
+    - `tomato/2`: `door_rank=3 (in_S8=True)`, `m_rank=3` (`0.2925` vs `tomato/6 0.3121`), `align=1220/1253 (0.97)` -> **`MATCHER_RANK`**
+    - `car/10`: `door_rank=18 (in_S8=False)`, `m_rank=None` (`0.3031` vs `dog/4 0.3240`), `align=1413/1475 (0.96)` -> **`DOOR_MISS`**
+    - `car/2` (control): `door_rank=2 (in_S8=True)`, `m_rank=3` (`0.2944` vs `car/5 0.3493`), `align=1425/1463 (0.97)` -> **`MATCHER_RANK`**
+  - **Root cause**: 6/7 queries survive the `S=8` bag door (3/7 ranked #1 by the door), yet the matcher aligns 88%–100% of all places and still ranks impostors higher (`MATCHER_RANK` saturation). 1/7 (`car/10`) is `DOOR_MISS`.
+- **CLOSE-C Part 2 & CLOSE-D (THE READ: R1 PRE-REPAIR vs REPAIRED, R3 Door, R4 Fusion, `k=1`, `n=80`)**: IN PROGRESS (`Topology/m54_close_d_read.py`, resumable in `Topology/m54_read_k1_scores.jsonl`).
+- **CLOSE-E (Full F7 OFF-flag table, default + shuffled test suite, bundle + registry_drift)**: NEXT AFTER CLOSE-D.
