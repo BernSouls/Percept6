@@ -1827,6 +1827,18 @@ class ClassSchema:
     def circular(self) -> Tuple[int, ...]:
         return tuple(int(i) for i, a in enumerate(self.axes) if bool(getattr(a, "circular", False)))
 
+    def slot_count(self) -> Optional[int]:
+        """The declared slot count from `core/slots.py`, or None when the class declares none."""
+        try:
+            from core.slots import SLOT_NAMES
+        except Exception:
+            return None
+        names = SLOT_NAMES.get(self.name)
+        return len(names) if names else None
+
+    def graded_subset(self) -> Tuple[int, ...]:
+        return tuple(int(i) for i in GRADED_SUBSETS.get(self.name, ()))
+
     def problems(self) -> List[str]:
         """EVERY DISAGREEMENT THAT IS STRUCTURAL -- empty when the schema is coherent.
 
@@ -1847,14 +1859,32 @@ class ClassSchema:
             a = self.axes[i]
             if int(getattr(a, "n_bins", 0)) < 1:
                 out.append("axis %d (%s) has %d bins" % (i, getattr(a, "name", "?"), a.n_bins))
-        for i, cyc in (self.cycles or {}).items():
+        #: [M50 / PART A] when a class declares that part of its layout is UNGRADED, its cycle table
+        #: indexes SLOTS, not axes (PEAK_CHAIN's 12-cycle sits on slot 1, `mean_theta`, which has no
+        #: graded axis at all).  Checking those indices against the axis tuple would report a
+        #: mismatch that is really a unit difference between two tables, so the check is skipped and
+        #: the reason is here rather than in a silent branch.
+        cycles = {} if self.graded_subset() else (self.cycles or {})
+        for i, cyc in cycles.items():
             if not (0 <= int(i) < n):
                 out.append("cycles names axis %d, which does not exist (n=%d)" % (int(i), n))
             elif not bool(getattr(self.axes[int(i)], "circular", False)):
                 out.append("cycles names axis %d, which is not circular" % int(i))
         for i, a in enumerate(self.axes):
-            if bool(getattr(a, "circular", False)) and i not in (self.cycles or {}):
+            if self.graded_subset():
+                break                      # slot-indexed cycle table; see the note above
+            if bool(getattr(a, "circular", False)) and i not in cycles:
                 out.append("axis %d is circular but has no cycle length" % i)
+        #: [M50 / PART A] THE AXIS-COUNT CHECK, against the DECLARED slots rather than the range
+        #: tuple: a class must have one comparable axis per slot, minus any bins it declares it does
+        #: not grade.  This is the check that would have caught a missing axis set in the first
+        #: place, and it is what "the schema drifted" was really about.
+        n_slots = self.slot_count()
+        if n_slots is not None and n > 0:
+            want = int(n_slots) - len(self.graded_subset())
+            if n != want:
+                out.append("axes has %d entries, slots declares %d (%d ungraded)"
+                           % (n, int(n_slots), len(self.graded_subset())))
         return out
 
     def range_notes(self) -> List[str]:
@@ -1896,3 +1926,97 @@ def registry_drift() -> Dict[str, List[str]]:
         if probs:
             out[name] = probs
     return out
+
+
+#: =====================================================================================
+#: [M50 / PART A] THE TEN CLASSES FLAGGED AS DRIFT -- what they actually are.
+#:
+#: `registry_drift()` compared POPULATION_AXES with the range/cycle tables.  Read against
+#: `core/slots.py` (the module that declares what a class's SLOTS are), the flagged names split in
+#: two, and neither half was what "drift" implied:
+#:
+#:  * EIGHT classes declare their slots in `core/slots.py` and their constitutional range tuple has
+#:    exactly one entry per slot -- the slots are real, the axes were simply never registered, so
+#:    those classes could not be compared as populations at all.  Their axes are now DERIVED from
+#:    the declaration plus the bin convention (one axis per slot; a slot named in the cycle table is
+#:    circular and takes that cycle length as its bin count, every other slot takes its own range).
+#:  * PEAK_CHAIN keeps FOUR graded axes on purpose: `core/slots.py:91` says its graded layout names
+#:    only four of its six bins (the two leading bins are the member count and the mean member
+#:    orientation).  A declared subset is not drift, and the detector must not call it one.
+#:  * CORNER_CONTENT and ORIENTATION_RICH_12_5 are NOT derived here: neither declares slot names,
+#:    and their cycle tables mix units -- CORNER_CONTENT lists 12 (a bin count) while
+#:    ORIENTATION_RICH_12_5 lists 6.283185307 (2*pi, radians) -- so a derived axis would be a guess
+#:    about the unit, not a fix.  They are listed by `underived_classes()` with that reason.
+#: =====================================================================================
+#: [M50 / PART A] classes whose GRADED layout is a DECLARED SUBSET of their slots: the bins named
+#: here are the two leading PEAK_CHAIN bins (`core/slots.py:91`) that are never graded, so four axes
+#: for six slots is the design, not a drift.
+GRADED_SUBSETS: Dict[str, Tuple[int, ...]] = {"PEAK_CHAIN": (0, 1)}
+
+
+_UNDERIVED: Dict[str, str] = {
+    "CORNER_CONTENT": "no slot declaration; cycle table states a BIN COUNT (12)",
+    "ORIENTATION_RICH_12_5": "no slot declaration; cycle table states RADIANS (2*pi)",
+}
+
+
+def _derive_axes(class_name: str) -> Optional[Tuple[PopAxis, ...]]:
+    """Axes for a class that declares its slots in `core/slots.py` -- or None (see `_UNDERIVED`)."""
+    if class_name in _UNDERIVED:
+        return None
+    try:
+        from core.slots import SLOT_NAMES
+    except Exception:
+        return None
+    names = SLOT_NAMES.get(class_name)
+    ranges = tuple(float(x) for x in CONSTITUTIONAL_RANGES.get(class_name, ()))
+    cycles = dict(CIRCULAR_CYCLE_LENGTHS.get(class_name, {}))
+    if not names or not ranges or len(names) != len(ranges):
+        return None
+    out: List[PopAxis] = []
+    for i, slot in enumerate(names):
+        circ = i in cycles
+        if circ:
+            #: the cycle table's value IS the bin count for these classes (CORNER_CONTENT's 12,
+            #: ORIENTATION_SEGMENT's 24); the range beside it is the axis extent
+            n_bins = int(max(2, round(float(cycles[i]))))
+        else:
+            n_bins = int(max(2, round(ranges[i])))
+        n_bins = int(min(n_bins, 64))       #: a population axis is a code, not a histogram dump
+        out.append(PopAxis(str(slot), n_bins, circular=bool(circ),
+                           sigma_bins=float(getattr(P, "POP_ORIENTATION_SIGMA_BINS", 1.0))))
+    return tuple(out)
+
+
+def install_derived_axes(verbose: bool = False) -> Dict[str, int]:
+    """[M50 / PART A] Register axes for every drifting class whose slots are declared.
+
+    Returns {class: number of axes}.  Idempotent; a class that already has axes is left alone.
+    """
+    done: Dict[str, int] = {}
+    for name in registered_classes():
+        if POPULATION_AXES.get(name):
+            continue
+        axes = _derive_axes(name)
+        if not axes:
+            continue
+        POPULATION_AXES[name] = axes
+        done[name] = len(axes)
+        if verbose:
+            print("  derived %-26s %d axes %s" % (name, len(axes), tuple(a.n_bins for a in axes)))
+    return done
+
+
+def underived_classes() -> Dict[str, str]:
+    """{class: why no axis set is derived} -- the recorded decision, never a silent skip."""
+    out: Dict[str, str] = {}
+    for name in registered_classes():
+        if POPULATION_AXES.get(name):
+            continue
+        out[name] = _UNDERIVED.get(name, "no slot declaration in core/slots.py")
+    return out
+
+
+#: install at import: the derived axes are part of the registry, not an optional step a caller
+#: has to remember
+install_derived_axes()

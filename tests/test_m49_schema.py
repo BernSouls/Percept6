@@ -16,11 +16,15 @@ import pytest
 from core import registries as R
 
 #: measured at M49 / 0b, before any fix: 10 structural disagreements, all legacy content classes
+#: [M50 / PART A] EIGHT of the ten were a missing axis set for classes whose slots ARE declared:
+#: their axes are now derived from `core/slots.py` + the bin convention, and they are gone from the
+#: drift set.  The two that remain have no slot declaration at all, so a derived axis would be a
+#: guess about units (`underived_classes()` says which, and why).
 DRIFT_SNAPSHOT = {
-    "CORNER_CONTENT", "ILLUSORY_CONTOUR_CONTENT", "MOTION_CONTENT", "MOTION_POPULATION",
-    "ORIENTATION_CONTENT", "ORIENTATION_GABOR", "ORIENTATION_GABOR_CONTENT",
-    "ORIENTATION_RICH_12_5", "ORIENTATION_SEGMENT", "PEAK_CHAIN",
+    "CORNER_CONTENT", "ORIENTATION_RICH_12_5",
 }
+#: [M50 / PART A] PEAK_CHAIN is now clean: its six slots, its two declared-ungraded bins and its
+#: slot-indexed cycle table are all accounted for, so four graded axes is the design.
 
 
 def test_the_schema_is_derived_from_the_tables_for_every_class():
