@@ -110,6 +110,20 @@ def _score_arm(ga, gb, q_sigs, r_sigs, q_img, r_img, overrides: Dict[str, Any]):
             setattr(P, k, v)
 
 
+def _classify_failure(thin_wins: bool, arm_res: Dict[str, Dict[str, Any]]) -> Tuple[str, List[str], List[str]]:
+    """NORMALIZATION needs a thinning flip or a flip in an eligible normalization arm.
+
+    `node_only`, gamma sweeps and `per_side` are diagnostic arms, not evidence that the shipped
+    pooled normalization caused a rank error. Only separate-term/checkable can establish that
+    diagnosis when they reverse truth-vs-impostor; otherwise the case stays SIGNAL.
+    """
+    flips = [name for name, result in arm_res.items() if bool(result.get("truth_wins"))]
+    allowed = {"separate_term", "checkable"}
+    normalization_flips = [name for name in flips if name in allowed]
+    kind = "NORMALIZATION" if bool(thin_wins) or normalization_flips else "SIGNAL"
+    return kind, flips, normalization_flips
+
+
 def _thin_edges(g, target_n_edges: int, seed: int = 42):
     edges = list(g.edges)
     if len(edges) <= target_n_edges:
@@ -177,8 +191,7 @@ def main() -> None:
         c_thin = _score_arm(ga, gt_thin, q.sigs, t.sigs, q_img, t_img, {})
         thin_wins = float(c_thin.score_shipped) > float(c_i0.score_shipped)
 
-        flips = [k for k, v in arm_res.items() if v["truth_wins"]]
-        kind = "NORMALIZATION" if (thin_wins or len(flips) > 0) else "SIGNAL"
+        kind, flips, normalization_flips = _classify_failure(thin_wins, arm_res)
 
         row = {
             "query": qobj, "impostor": impobj,
@@ -198,6 +211,7 @@ def main() -> None:
                 "truth_wins": thin_wins,
             },
             "flips": flips,
+            "normalization_flips": normalization_flips,
             "classification": kind,
         }
         rows.append(row)
