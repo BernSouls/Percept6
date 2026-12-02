@@ -275,6 +275,12 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
     bank = GaborBank.build_default(scale_fe)
     resp = compute_responses(bank, lum)
     energy_all = np.asarray(resp["complex"], dtype=np.float32)     # (nt, nsf, H, W)
+    import parameters as _P
+    if bool(getattr(_P, "CHROMATIC_ORIENTED_BANK", False)) and img.ndim == 3:
+        # [M54 / CLOSE-4, C1, D8] Chromatic oriented quadrature energy on opponent planes.
+        _rg_c = np.asarray(compute_responses(bank, np.asarray(planes["rg"], dtype=np.float32))["complex"], dtype=np.float32)
+        _by_c = np.asarray(compute_responses(bank, np.asarray(planes["by"], dtype=np.float32))["complex"], dtype=np.float32)
+        energy_all = np.maximum(energy_all, np.maximum(_rg_c, _by_c))
     nt = int(energy_all.shape[0])
 
     thr = float(DENSE_TAU if tau is None else tau)

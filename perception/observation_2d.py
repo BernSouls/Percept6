@@ -782,6 +782,24 @@ class Observation2D(Observation):
         simple = _lum_resp["simple"]
         complex_ = _lum_resp["complex"]
         phase = _lum_resp["phase"]
+        if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
+            # [M54 / CLOSE-4, C1, D8] Run the same quadrature bank on opponent chroma planes
+            # (rg, by) scaled to [0, 1] and combine via elementwise max so isoluminant colour
+            # boundaries produce oriented responses, PEAK_CHAIN, and contours.
+            _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / 255.0
+            _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / 255.0
+            _rg_r = compute_responses(bank, _rg_plane)
+            _by_r = compute_responses(bank, _by_plane)
+            _rg_c = _rg_r["complex"]
+            _by_c = _by_r["complex"]
+            _m_rg = _rg_c > complex_
+            complex_ = np.where(_m_rg, _rg_c, complex_)
+            phase = np.where(_m_rg, _rg_r["phase"], phase)
+            simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
+            _m_by = _by_c > complex_
+            complex_ = np.where(_m_by, _by_c, complex_)
+            phase = np.where(_m_by, _by_r["phase"], phase)
+            simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
         # [O5] Hand the raw V1 triple to the field stage so PeakLens does not
         # recompute the same 120 convolutions. compute_responses is byte-
         # identical to contour_field.v1_responses for this (lum, scale).

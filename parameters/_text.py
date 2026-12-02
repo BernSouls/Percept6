@@ -3633,13 +3633,18 @@ PLACEMENT_PLACE_SIG_RELATIONS = True
 #: membership (abstaining when a place belongs to no complex/junction) instead of nearest-neighbour.
 PLACEMENT_PLACE_SIG_MEMBERSHIP = False
 
-#: [M53 / C2, D7] Attach already-computed opponent retinex channels on the rich=False path so
-#: Color nodes carry real opponent populations instead of raw-RGB COLOR_LEGACY with population=().
-OBSERVATION_RETINEX_ON_SPARSE = False
+#: [M53 / C2, D7; M54 / CLOSE-3] Attach already-computed opponent retinex channels on the rich=False
+#: path so Color nodes carry real opponent populations instead of raw-RGB COLOR_LEGACY. Shipped ON.
+OBSERVATION_RETINEX_ON_SPARSE = True
 
-#: [M53 / C3, D9] Add orientation-divergence texture barrier to perception.interior_field so
-#: texture-defined boundaries at equal mean luminance and colour still enclose.
-INTERIOR_TEXTURE_BARRIER = False
+#: [M53 / C3, D9; M54 / CLOSE-3] Orientation-divergence texture barrier in perception.interior_field
+#: so texture-defined boundaries at equal mean luminance and colour still enclose. Shipped ON.
+INTERIOR_TEXTURE_BARRIER = True
+
+#: [M54 / CLOSE-4, C1, D8] Run the oriented quadrature bank on opponent chroma planes (rg, by)
+#: alongside luminance and combine energy via elementwise max so isoluminant colour boundaries
+#: produce oriented responses, contours (PEAK_CHAIN), and dense nodes. Shipped ON.
+CHROMATIC_ORIENTED_BANK = True
 #: `perception/filters.illuminant_estimate` builds its "white" mask from
 #:     lum = 0.299 R + 0.587 G + 0.114 B
 #: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with
@@ -4891,7 +4896,7 @@ KP_POPULATION_PAYLOAD_STRICT: bool = os.environ.get(
 #: one cell.  ON, `circularity` is the isoperimetric ratio 4*pi*A/P^2 (1.0 = circle,
 #: 0.785 = square, 0.63 = 5:1 sliver), the shape quantity the slot claims to carry.
 BOUNDARY_CIRCULARITY_RADIAL: bool = os.environ.get(
-    "BOUNDARY_CIRCULARITY_RADIAL", "0") != "0"
+    "BOUNDARY_CIRCULARITY_RADIAL", "1") != "0"
 
 #: [M36/AUDIT-A2] REGULARITY AS AN AUTOCORRELATION.  `_compute_regularity` divided
 #: by the DC term and read the AC/DC ratio, so a PERFECTLY PERIODIC texture with
@@ -4977,7 +4982,7 @@ INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") !
 #: so the divisor was always 1.0, `log10(area/1.0) >= 0` for every region, and the
 #: area slot saturated on its top bin for 98 of 98 measured observations.  ON, the
 #: area comes from `image_shape[0] * image_shape[1]`.
-LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "0") != "0"
+LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
 
 #: [M36/AUDIT-C2] ONE ANCHOR NAMESPACE PER LOOKUP.  `SurfaceLens` looked up
 #: `color_by[anchor]` / `tex_by[anchor]` / `bo_by[anchor]` with the anchor of a
@@ -4989,7 +4994,7 @@ LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "0") != "0"
 #: ON, each lookup resolves through its own producer's anchor band via
 #: `lenses/_anchors.py` (peak -> chain membership; region -> peak by containment),
 #: and the zero-hit case is COUNTED (`lenses._anchors.ANCHOR_RESOLUTION`).
-LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "0") != "0"
+LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
 
 #: [M36/AUDIT-A3] THE L6 ADDRESS CARRIES ITS MEASUREMENT AND ITS EDGES.  The L6
 #: vector address encoded `sigs[ni] = (kind,)`: the node's class alone, so two
