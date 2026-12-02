@@ -25,7 +25,7 @@ DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "data", "ETH-80-master")
 QA = os.path.join(DATA, "1/1/apple1-035-045.png")
 QB = os.path.join(DATA, "1/1/apple1-022-000.png")
-PIN = 0.3318384190899538            # the illuminated pin, seed off, M48 baseline
+PIN = 0.3241486437395313            # post-M54 pooled baseline, seed off
 
 
 def _score(seed: bool, combined: bool, maxpool: bool = True) -> float:
@@ -35,6 +35,7 @@ def _score(seed: bool, combined: bool, maxpool: bool = True) -> float:
 
     for n in ("PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING"):
         setattr(P, n, False)
+    P.MATCH_OBJECTIVE = "pooled_dice"  # preserve the M51 seed comparison's original objective
     FE.apply_recipe()
     for k, v in FE.matcher_flags(float(shipped_weight())).items():
         setattr(P, k, v)

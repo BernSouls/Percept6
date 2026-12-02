@@ -3,7 +3,7 @@
 Verifies the 5-part Definition of Done:
   (i)   reachable through build_side -> placement_pool.side_pool -> place_sig_for_side ->
         Side.pool -> rescore_rows -> seed_cells -> score_shipped;
-  (ii)  flag OFF is bit-identical to the frozen pin (0.3318384190899538);
+  (ii)  flag OFF is bit-identical to the post-M54 pooled pin (0.3241486437395313);
         flag ON populates 33-axis PLACE_SIG with non-flat DENSE/CONTEXT/SURFACE/CURVE/RELATIONS
         components, opens seed cells, and moves the real pair score;
         MUTATION check: replacing place_sig_for_side with flat populations returns score to OFF;
@@ -25,7 +25,7 @@ DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "data", "ETH-80-master")
 QA = os.path.join(DATA, "1/1/apple1-035-045.png")
 QB = os.path.join(DATA, "1/1/apple1-022-000.png")
-PIN = 0.3318384190899538
+PIN = 0.3241486437395313
 
 FLAGS = (
     "PLACEMENT_PLACE_SIG",
@@ -75,6 +75,7 @@ def test_place_sig_reachable_moves_score_and_mutation():
     def _run(place_sig: bool, seed: bool):
         for n in ("PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING"):
             setattr(P, n, False)
+        P.MATCH_OBJECTIVE = "pooled_dice"  # preserve the M52 scorer arm while M56 ships a new default
         FE.apply_recipe()
         for k, v in FE.matcher_flags(float(shipped_weight())).items():
             setattr(P, k, v)

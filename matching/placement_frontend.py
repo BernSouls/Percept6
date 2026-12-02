@@ -324,7 +324,11 @@ def pair_score(qpath: str, rpath: str, weight: Optional[float] = None) -> float:
         # Nothing is scored twice: the places-only view is what aligns, the joined graph is
         # only where the relations are read.
         wiring = None
-        if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)):
+        #: [M56 / PART 1] the rebuilt objective scores each matched place on its own dense
+        #: content, so it needs the JOINED graphs (the place's dense nodes live there).  The
+        #: retired pooled arm reads them only under its own wiring flag.
+        _want_places = str(getattr(P, "MATCH_OBJECTIVE", "pooled_dice")) == "chance_corrected"
+        if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)) or _want_places:
             qj = getattr(_PJ.places_only(q.subgraph), "pre_join", None) or q.subgraph
             rj = getattr(_PJ.places_only(r.subgraph), "pre_join", None) or r.subgraph
             if _PJ.dense_relations(qj) and _PJ.dense_relations(rj):

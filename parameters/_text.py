@@ -2515,8 +2515,23 @@ MATCH_PRUNE_DENSE_TOP_M: int = 0
 #: has a population), Position and Boundary.  EMPTY BY DEFAULT -- the code that builds them stays
 #: in the tree, and dropping them is a parameter, so the item is measured with and without them.
 VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
+#: [M56 / PART 1] WHICH OBJECTIVE THE MATCHER SHIPS.
+#:
+#: ``"chance_corrected"`` (the default) is the objective rebuilt from first principles in
+#: ``matching/objective.py``: chance-corrected node and edge credit (a pair at chance earns 0 and
+#: is dropped from the mapping), every term on its own mass per side, the per-place dense content
+#: scored in the place's own frame, combined by a geometric mean.  No raw candidate edge count is
+#: a linear term of the score.
+#:
+#: ``"pooled_dice"`` is the RETIRED pooled formula
+#: ``2*(node_credit + w*edge_credit)/(|A|+|B|+|E_A|+|E_B|)``.  It is kept ONLY as a named arm so
+#: old results can be reproduced; it is not the shipped objective and must not be used for a new
+#: read.  ``MATCH_EDGE_WEIGHT`` is read by that arm alone.
+MATCH_OBJECTIVE: str = "chance_corrected"
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.
+#: [M56] Read by the retired ``"pooled_dice"`` arm only; the shipped objective combines its terms
+#: by a geometric mean and declares no blend weight.
 MATCH_EDGE_WEIGHT = 0.5
 # [B3] Edge-weight credit mode.  When True, a matched edge pair credits
 # min(weight on A's side, weight on B's side) in the NUMERATOR and the raw

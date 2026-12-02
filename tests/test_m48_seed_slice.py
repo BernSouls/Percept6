@@ -4,7 +4,7 @@ The pooled signature has to reach a real pair score: image -> side/record -> pla
 that can CREATE a candidate -> alignment -> score.  This test runs the shipped sparse path on one
 real pinned pair and checks three things, in this order:
 
-  1. OFF is bit-identical to the frozen pin (`0.3318384190899538`) -- the flag cannot leak;
+  1. OFF is bit-identical to the post-M54 pooled pin (`0.3241486437395313`) -- the flag cannot leak;
   2. ON moves the score, and the movement is produced by cells the kernel had at zero
      (`placement_matcher.FAILURES["pool_seed_cells"] > 0`);
   3. MUTATION: replace the population comparison with a constant and the score changes -- the test
@@ -22,7 +22,7 @@ DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "data", "ETH-80-master")
 QA = os.path.join(DATA, "1/1/apple1-035-045.png")
 QB = os.path.join(DATA, "1/1/apple1-022-000.png")
-PIN = 0.3318384190899538
+PIN = 0.3241486437395313  # post-M54 FIX-2 baseline; M39/M52's 0.331838 pin is superseded
 
 
 def _score(seed: bool, alpha: float) -> float:
@@ -34,6 +34,7 @@ def _score(seed: bool, alpha: float) -> float:
 
     for n in ("PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING"):
         setattr(P, n, False)
+    P.MATCH_OBJECTIVE = "pooled_dice"  # this test exercises the retained M48 seed path
     FE.apply_recipe()
     for k, v in FE.matcher_flags(float(shipped_weight())).items():
         setattr(P, k, v)

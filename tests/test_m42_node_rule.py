@@ -31,20 +31,12 @@ PAIRS: Tuple[Tuple[str, str], ...] = (
     ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"),
 )
 
-#: FROZEN: the shipped score of each pair, computed with the M42 code and the flag OFF.  A revert
-#: of the shipped path (not of the flag) moves one of these.
+#: FROZEN: the current post-M54 pooled score of each pair, with the node-rule flag OFF.  M54's
+#: interior-field repair and FIX-2 superseded the older M39/M52 pins; see Topology/M54_STATUS.md.
 FROZEN: Dict[Tuple[str, str], float] = {
-    # [M38] re-baselined with the M38 representation changes (F3/F6/F8/F9): the three scores move
-    # DOWN by 0.0245 / 0.0329 / 0.0716, and the ORDER they sit in is unchanged -- same object
-    # 0.3309 > same class, different object 0.3082 > different class 0.2907 / 0.2917.  The movement
-    # is stated in tests/test_m38_views.py (SHIPPED) and in Topology/M38_REPORT.md; the flag-off
-    # identity this test guards (fresh process, one pair, nothing before it) is unaffected.
-    #: [M39B] re-baselined again with items 2 and 3: +0.0016 / +0.0003 / +0.0019, stated in
-    #: tests/test_m38_views.py and in Topology/M39_REPORT.md.  The flag-off identity this test
-    #: guards is unaffected by the size of the number it compares.
-    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.3318384190899538,
-    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.30770506739302733,
-    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.41282113061496145,
+    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.3241486437395313,
+    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.2982956593527176,
+    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.41213716145792983,
 }
 
 
@@ -82,6 +74,7 @@ def _flags(per_side: bool, record: bool = True) -> None:
         setattr(P, flag, False)
     for k, v in FE.matcher_flags(float(shipped_weight())).items():
         setattr(P, k, v)
+    P.MATCH_OBJECTIVE = "pooled_dice"  # preserve the M42 scorer's original objective under M56
     P.PLACEMENT_NODE_PER_SIDE = bool(per_side)
     P.PLACEMENT_SCORER_RECORD = bool(record)
 

@@ -66,6 +66,11 @@ CODE_MODULES = ("matching/placement_frontend.py", "matching/placement_cache.py",
                 #: here: the joined score of the pinned same-object pair moved 0.1684 -> 0.2910
                 #: with the digest unchanged at b116a9d1e732c63d.
                 "matching/placement_join.py", "matching/joint_mcs.py", "matching/alignment.py",
+                # [M56 / PART 1] the chance-corrected node/edge/place objective.  Its bytes can
+                # move every rebuilt matcher score and therefore belong to the frozen closure.
+                "matching/objective.py", "parameters/_text.py",
+                #: The M56 objective's shipped default lives in this parameter table; include it
+                #: in the frozen closure as well as the scorer that reads it.
                 #: [M45] the placement PAYLOAD on disk (`placement_side_cache`).  It cannot change a
                 #: value -- it restores the object `build_side` built -- but it decides WHICH payload
                 #: a run reads, and a cache key that forgot a switch would hand a run the wrong one.

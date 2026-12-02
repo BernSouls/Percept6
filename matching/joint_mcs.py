@@ -932,6 +932,25 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         _grid, _tr = _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b)
         if _grid is not None:
             _sim_matrix = _grid
+    #: [M56 / PART 1] THE REBUILT OBJECTIVE.  With `MATCH_OBJECTIVE = "chance_corrected"` (the
+    #: default) the score is the chance-corrected, per-side, per-place objective of
+    #: `matching/objective.py`.  The aligner itself is handed the SAME similarity matrix it always
+    #: was: the rebuilt objective corrects the CREDIT, and a mapped pair at chance is dropped from
+    #: the mapping before anything is credited (so the aligner may leave nodes unmatched and the
+    #: correspondence that is credited contains no pair at chance).  With
+    #: `MATCH_OBJECTIVE = "pooled_dice"` nothing in this block runs and every number is the
+    #: retired pooled formula's, which is kept ONLY to reproduce old results.
+    _new_objective = str(getattr(P, "MATCH_OBJECTIVE", "pooled_dice")) == "chance_corrected"
+    _node_chance: Dict[Any, float] = {}
+    _edge_chance: Dict[Any, Any] = {}
+    _grid = None
+    if _new_objective:
+        from matching import objective as _OBJ
+        _grid, _tr = _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b)
+        if _grid is None:
+            _grid = _OBJ.node_similarity_grid(na, nb, sigs_a, sigs_b)
+        _node_chance, _edge_chance = _OBJ.pair_chance_levels(a, b, na, nb, sigs_a, sigs_b,
+                                                            grid=_grid)
     #: [M46 / dense-in-match] THE DENSE LAYER ENTERS THE MATCH.
     #:
     #: The audit (dense_audit/a1, a2, a3) measured the blended dense term as anti-predictive on the
@@ -959,7 +978,12 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     #: for the same pair gets the same `Alignment` object instead of a second search.
     _build_kw = dict(
         nodes_a=na, nodes_b=nb, sim_fn=node_sim, sim=_sim_matrix, cands=_cands,
-        edges_a=a.edges, edges_b=b.edges,
+        #: [M56 / PART 1] the rebuilt objective is edge-order independent by construction: the
+        #: aligner is handed the edges in the canonical order, so the incidence it builds -- and
+        #: every tie it breaks -- cannot depend on the order the edge list arrived in.  The
+        #: retired arm keeps the order it always had, so its old numbers are reproducible.
+        edges_a=(sorted(a.edges, key=edge_key) if _new_objective else a.edges),
+        edges_b=(sorted(b.edges, key=edge_key) if _new_objective else b.edges),
         unmatched_cost=unmatched_cost,
         systematicity_weight=float(P.MATCH_SYSTEMATICITY_WEIGHT),
         rounds=int(P.MATCH_ALIGN_ROUNDS),max_pair_evals=P.MATCH_ALIGN_MAX_PAIR_EVALS,
@@ -1096,7 +1120,7 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     content_node_credit = 0.0
     content_record = None
     _swc = 0.0                       # overwritten wherever `score_wired` is computed
-    if dense_wiring is not None:
+    if dense_wiring is not None and not _new_objective:
         from matching import placement_join as _PJ
         _fa, _fb = dense_wiring
         if _fa is not None and _fb is not None:
@@ -1328,10 +1352,49 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                          "w": float(w), "denominator": _den,
                          "score_shipped": float(score), "score_per_side": float(_score_per_side),
                          "n_mapped": int(len(al.mapping))}
-    if _per_side:
+    if _per_side and not _new_objective:
         score = _score_per_side
+    #: what the result carries; the rebuilt objective replaces every one of these below.
+    _ret = {"mapping": dict(al.mapping), "matched": len(credits), "graded": len(graded),
+            "graded_sum": math.fsum(graded), "presence": presence,
+            "presence_credit": presence_credit, "node_credit": nodes,
+            "edge_credit": edge_credit_total, "node_term": node_term, "edge_term": edge_term,
+            "denom": float(denom), "wired": float(score_wired), "wired_content": float(_swc),
+            "dense_record": dense_record, "scorer_record": scorer_record}
+    if _new_objective:
+        # [M56 / PART 1] the rebuilt objective, over the mapping the aligner produced.  A pair at
+        # chance earns 0 and is dropped from the mapping here; the node, edge and per-place terms
+        # are each on their own mass and are combined by their geometric mean.  `dense_wiring`
+        # carries the JOINED graphs, which is where a place's own dense content lives.
+        from matching import objective as _OBJ
+        _new_score, _new_record = _OBJ.chance_corrected_objective(
+            a, b, sigs_a, sigs_b, dict(al.mapping), grid=_grid,
+            node_chance=_node_chance, edge_chance=_edge_chance,
+            joined=dense_wiring if dense_wiring is not None else None)
+        score = float(_new_score)
+        _t = _new_record["terms"]
+        _ret.update({
+            "mapping": {int(u): int(v) for u, v in _new_record["node"]["mapping"].items()},
+            "matched": int(_new_record["edge"]["n_preserved"]),
+            "graded": int(_new_record["edge"]["n_preserved"]),
+            "graded_sum": float(_new_record["edge"]["raw_credit"]),
+            "presence": int(_new_record["edge"]["n_presence_only"]),
+            "presence_credit": 0.0,
+            "node_credit": float(_new_record["node"]["credit"]),
+            "edge_credit": float(_new_record["edge"]["credit"]),
+            "node_term": float(_OBJ.geometric_mean(
+                [v for v in (_t["node_query"], _t["node_stored"]) if v is not None])),
+            "edge_term": float(_OBJ.geometric_mean(
+                [v for v in (_t["edge_query"], _t["edge_stored"]) if v is not None])),
+            # the rebuilt score has no single pooled denominator; the edge capacity (the most a
+            # one-to-one correspondence can preserve) is reported in the slot.
+            "denom": float(_new_record["edge"]["capacity"]),
+            "wired": float(_new_score), "wired_content": float(_new_score),
+            "dense_record": _new_record["place"],
+            "scorer_record": _new_record,
+        })
     score_shipped = float(score)
-    if dense_record is not None:
+    if dense_record is not None and not _new_objective:
         # [M39 / 1d] the shipped arm's own number, beside the wired one (see the record block
         # above where every other piece is attached).
         dense_record["score"] = {"places": float(score_shipped), "wired": float(score_wired),
@@ -1345,12 +1408,12 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             _fit, _pfit = _PM.fit_objects()
             _b = _PM.frozen()
             ev, judged, share = placement_evidence(
-                dict(al.mapping), _side_a, _side_b, _fit, _pfit,
+                dict(_ret["mapping"]), _side_a, _side_b, _fit, _pfit,
                 float(_b["_a_exist"]), float(_b["_a_geom"]))
             w_score = float(getattr(P, "PLACEMENT_SCORE_WEIGHT", 0.0))
             score = score_shipped + w_score * ev
             PLACEMENT_SCORE_STATS["pairs_scored"] += 1
-            PLACEMENT_SCORE_STATS["mapped_nodes"] += len(al.mapping)
+            PLACEMENT_SCORE_STATS["mapped_nodes"] += len(_ret["mapping"])
             PLACEMENT_SCORE_STATS["judged_nodes"] += judged
             if abs(ev) > 0.0:
                 PLACEMENT_SCORE_STATS["nonzero_evidence"] += 1
@@ -1363,7 +1426,7 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 raise RuntimeError(
                     "PLACEMENT_SCORE_EVIDENCE needs placement_images for both "
                     "sides; got none (strict mode)")
-    return JointMCS(float(score),dict(al.mapping),len(credits),len(graded),math.fsum(graded),presence,al.budget_exhausted,presence_credit,nodes,edge_credit_total,node_term,edge_term,float(denom),score_shipped,float(score_wired),float(_swc),float(ev),int(judged),float(share),dense_record,scorer_record)
+    return JointMCS(float(score),_ret["mapping"],_ret["matched"],_ret["graded"],_ret["graded_sum"],_ret["presence"],al.budget_exhausted,_ret["presence_credit"],_ret["node_credit"],_ret["edge_credit"],_ret["node_term"],_ret["edge_term"],_ret["denom"],score_shipped,_ret["wired"],_ret["wired_content"],float(ev),int(judged),float(share),_ret["dense_record"],_ret["scorer_record"])
 
 
 def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,

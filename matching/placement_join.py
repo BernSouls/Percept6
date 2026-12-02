@@ -712,7 +712,13 @@ def dense_slot_diff(va: Any, vb: Any) -> Tuple[float, float, float]:
     """Per-slot difference of two place->dense vectors, in the registered slots."""
     if va is None or vb is None:
         return (float("inf"), float("inf"), float("inf"))
-    db = float(va.direction) - float(vb.direction)
+    # [M56 / PART 1] the two bearings are ORDERED before they are subtracted.  The wrap below is
+    # not bit-symmetric in the sign of its argument (`pi/2 - x` and `pi/2 + x` round
+    # differently), so `diff(va, vb)` could differ from `diff(vb, va)` in the last bit -- and the
+    # rebuilt objective promises the same pair the same score whichever side is the query.
+    da, dc = float(va.direction), float(vb.direction)
+    lo, hi = (da, dc) if da <= dc else (dc, da)
+    db = hi - lo
     db = abs((db + math.pi / 2.0) % math.pi - math.pi / 2.0)      # axial: period pi
     return (db, abs(float(va.distance) - float(vb.distance)),
             abs(float(va.log_scale) - float(vb.log_scale)))
@@ -777,6 +783,123 @@ def match_dense_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
     stats["n_unmatched_a"] = int(len(own_a) - len(out))
     stats["n_unmatched_b"] = int(len(own_b) - len(out))
     return out, stats
+
+
+# =====================================================================================
+# [M56 / PART 1c] PER-PLACE SCORING IN THE PLACE'S FRAME
+# =====================================================================================
+# A matched sparse place is scored on ITS OWN CONTENT: the dense nodes it carries, compared in
+# the place's own frame by the three registered `DENSE_IN_PLACE` slots -- local bearing,
+# normalised distance and scale ratio.  Nothing here enters a global denominator: the places are
+# combined by their own masses (the dense nodes each matched place pair carries), so a place
+# with no dense content is simply absent from the sum instead of diluting it.
+#
+# CHANCE CORRECTION.  A random pair of dense nodes in the same place agrees on each slot about
+# as well as the mean gap over the candidate pairs of that slot; a pair earns only the share of
+# the gap it removes BELOW that chance gap, slot by slot:
+#
+#     credit(d, d') = clip(1 - mean_slot( gap_slot / chance_slot ), 0, 1)
+#
+# so a pairing at chance earns 0 and a perfect one earns 1.  The pairing inside a place is the
+# geometric arm's own one-to-one greedy (`match_dense_one_to_one`'s rule: nearest first, ties by
+# node id), so the correspondence is chosen by the quantity the credit is computed from.
+
+
+def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
+                       ) -> Tuple[Optional[float], Dict[str, Any]]:
+    """(term, record) -- every matched place scored on its own dense content, combined by mass.
+
+    ``term`` is ``sum(mass_p * score_p) / sum(mass_p)`` over the matched place pairs that carry
+    dense content, where ``mass_p`` is the number of dense nodes the two places carry together
+    and ``score_p`` is the place's chance-corrected frame credit over that mass.  ``None`` when
+    no matched place carries comparable dense content (an unmeasured term is not a zero).
+    """
+    own_a, own_b = _owners(a), _owners(b)
+    rec: Dict[str, Any] = {"n_places_matched": 0, "n_places_with_content": 0,
+                           "n_dense_pairs": 0, "n_candidates": 0, "mass": 0,
+                           "credit": 0.0, "chance_gap": None, "places": []}
+    if not own_a or not own_b:
+        return None, rec
+    vec_a, vec_b = in_place_vectors(a), in_place_vectors(b)
+    by_a: Dict[int, List[int]] = {}
+    by_b: Dict[int, List[int]] = {}
+    for d, p in own_a.items():
+        by_a.setdefault(int(p), []).append(int(d))
+    for d, p in own_b.items():
+        by_b.setdefault(int(p), []).append(int(d))
+    place_mass: Dict[int, Tuple[int, int]] = {}
+    cands: List[Tuple[float, int, int, int, Tuple[float, float, float]]] = []
+    for p in sorted(by_a):
+        p2 = mapping.get(p)
+        if p2 is None or int(p2) not in by_b:
+            continue
+        ds_a = sorted(by_a[p])
+        ds_b = sorted(by_b[int(p2)])
+        place_mass[p] = (len(ds_a) + len(ds_b), int(p2))
+        for d in ds_a:
+            va = vec_a.get((p, d))
+            if va is None:
+                continue
+            for d2 in ds_b:
+                vb = vec_b.get((int(p2), d2))
+                if vb is None:
+                    continue
+                diff = dense_slot_diff(va, vb)
+                cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff))
+    rec["n_places_matched"] = len(place_mass)
+    rec["n_candidates"] = len(cands)
+    if not cands:
+        return None, rec
+    n = float(len(cands))
+    chance = [math.fsum(c[4][s] for c in cands) / n for s in range(3)]
+    rec["chance_gap"] = [float(x) for x in chance]
+
+    def _credit(diff: Tuple[float, float, float]) -> float:
+        acc = 0.0
+        cnt = 0
+        for s in range(3):
+            g, ch = float(diff[s]), float(chance[s])
+            if ch > 1e-12:
+                acc += min(1.0, g / ch)
+                cnt += 1
+            elif g > 1e-12:
+                acc += 1.0                      # worse than a chance gap of zero
+                cnt += 1
+            # a slot whose chance gap is 0 and whose gap is 0 is perfect and has no chance
+            # reference at all: it is not counted (an unmeasured slot is not a zero).
+        if not cnt:
+            return 0.0
+        return max(0.0, 1.0 - acc / float(cnt))
+
+    # [M56 / PART 1] ties are broken by the UNORDERED pair of dense ids, so the candidate order
+    # -- and with it the greedy one-to-one choice -- is the same whichever side is the query.
+    cands.sort(key=lambda c: (c[0], min(c[1], c[2]), max(c[1], c[2])))
+    used_a: set = set()
+    used_b: set = set()
+    place_credit: Dict[int, float] = {p: 0.0 for p in place_mass}
+    n_pairs = 0
+    for _gap, d, d2, p, diff in cands:
+        if d in used_a or d2 in used_b:
+            continue
+        used_a.add(d)
+        used_b.add(d2)
+        place_credit[p] = float(place_credit[p]) + _credit(diff)
+        n_pairs += 1
+    rec["n_dense_pairs"] = int(n_pairs)
+    rec["n_places_with_content"] = len(place_mass)
+    total_mass = sum(m for m, _p2 in place_mass.values())
+    rec["mass"] = int(total_mass)
+    if total_mass <= 0:
+        return None, rec
+    # Σ mass_p · score_p, with score_p = credit_p / mass_p: the places are combined by their own
+    # masses, so the numerator is the total credit and the denominator the total mass.
+    weighted = math.fsum(float(place_credit[p]) for p in sorted(place_mass))
+    term = weighted / float(total_mass)
+    rec["credit"] = math.fsum(float(place_credit[p]) for p in sorted(place_mass))
+    rec["places"] = [[int(p), int(place_mass[p][1]), int(place_mass[p][0]),
+                      float(place_credit[p]), float(place_credit[p]) / float(place_mass[p][0])]
+                     for p in sorted(place_mass)]
+    return float(term), rec
 
 
 # ---- 1b/1c: the geometry the dense relations and the dense content are read from -----

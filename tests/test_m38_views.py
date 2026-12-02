@@ -24,7 +24,10 @@ IMG_B = "data/ETH-80-master/1/1/apple1-022-000.png"
 AVAILABLE = os.path.exists(IMG) and os.path.exists(IMG_B)
 needs_data = pytest.mark.skipif(not AVAILABLE, reason="ETH-80 mirror not present")
 
-#: the shipped door's numbers at the previous tip, measured with every flag off.
+#: the current retired-arm (pooled_dice) scores after the M54 front-end repairs.
+#: The older M39/M52 pin constants were superseded: Topology/M54_STATUS.md records the interior_field repair
+#: and FIX-2 moving the apple same-object OFF baseline to 0.324149.  These exact values were
+#: re-measured on the pristine dec7943 base with the dense flags off and the pooled arm selected.
 #: [M37 / F2] RE-BASELINED, AND WHY.  The keypoint frame is now interpolated as the AXIAL angle it
 #: is (`_bilinear_axial`), which moves 2.0% of the frames by more than 3 degrees at the +-pi/2 wrap.
 #: Frames feed the payload, so the shipped score moves with them -- by at most 5.7e-6 on these
@@ -38,33 +41,28 @@ needs_data = pytest.mark.skipif(not AVAILABLE, reason="ETH-80 mirror not present
 #: car) -- so the drop is a change of scale, not of rank; the ranking-level read is Part D, which
 #: this mission did not finish (see Topology/M38_REPORT.md).  The owner's M38 rule allows a
 #: representation change to move the graph when it is a verified fix, and every item above is.
-#: [M39B] RE-BASELINED with items 2 and 3 of the design pass, and the movement is stated:
-#:   apple1 x apple1   0.3309039404212845 -> 0.3318384190899538   (+0.0016)
-#:   apple1 x apple2   0.3081673359794293 -> 0.30770506739302733   (+0.0003)
-#:   cup1   x cup2     0.41089677992668405 -> 0.41282113061496145  (+0.0019)
-#: The cause is item 2: an axis flat on either side is EXCLUDED from the population overlap instead
-#: of being averaged in as a zero, so a pair that agrees on the axes both sides measured is no
-#: longer diluted.  Item 3 (the ridge width) moved the keypoint variances, which the matcher reads
-#: through the keypoint content; the four-decimal part of the two smaller movements is that.
-#: THE ORDER IS UNCHANGED: same object > same class > different class, and every pair moved the
-#: same way, so no ordering decision in the tree flips.  Measured with item 6d's caches in place.
+#: [M39B] those earlier pins are superseded: M54 intentionally changed the representation again
+#: to repair the interior-field cache failure and surface path.  These exact values are the current
+#: post-M54 baseline for the retired pooled arm.
 SHIPPED = {
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.3318384190899538,
+     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.3241486437395313,
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.30770506739302733,
+     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.2982956593527176,
     ("data/ETH-80-master/4/1/cup1-035-045.png",
-     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.41282113061496145,
+     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.41213716145792983,
 }
 
 
 @pytest.fixture()
 def wiring_off():
     import parameters as P
-    names = ("PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING")
+    names = ("PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING",
+             "MATCH_OBJECTIVE")
     old = {n: getattr(P, n, None) for n in names}
-    for n in names:
+    for n in names[:3]:
         setattr(P, n, False)
+    P.MATCH_OBJECTIVE = "pooled_dice"  # this is a retired-arm/wiring regression test
     from matching import placement_frontend as PF
     PF.clear_cells()
     yield P
