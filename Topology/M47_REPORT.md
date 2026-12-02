@@ -164,3 +164,17 @@ consumes it moved 0 of 208 cells' ranking in M46.
   (`_to_grey` linearises before BT.709 weighting) but **not** wired into
   `perception/observation_2d.py:763`, because doing so moves every cell and needs its own
   measurement pass; it is queued as the single next thing.
+
+---
+
+## M48 / Part A(a) — the clean-state note
+
+The stale checkout left **329 untracked files** in `Topology/` (147 `.py`, 163 `.json`, 10 `.jsonl`,
+9 `.md`, 55 MB) from the pre-M44 era, 80 of them carrying a literal `/home/user/...` path. They were
+moved to `/tmp/m47_leftovers` to let the suite run, and are now **restored to their original paths,
+untracked** (nothing committed, nothing deleted, `/tmp` is no longer the only copy).
+
+`tests/test_m32_design.py::test_t1_no_hardcoded_home` now enumerates `git ls-files` — the hygiene
+rule is a statement about what is COMMITTED, not about what is lying in the working tree. Test
+result after the change: **5 passed** (was 1 failed on 80 untracked scratch files, with no tracked
+file carrying a home path).

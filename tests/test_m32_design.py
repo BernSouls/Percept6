@@ -27,11 +27,34 @@ SKIP_DIRS = {".venv", ".git", "archive", "data", ".cache", "__pycache__", "node_
 
 
 def _py_files():
-    for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for f in files:
-            if f.endswith(".py"):
-                yield os.path.join(base, f)
+    """The Python files the REPOSITORY contains -- tracked ones, not whatever is lying about.
+
+    [M48 / Part A] This used to walk the filesystem, so any untracked scratch file with a literal
+    home path failed a hygiene test about the SHIPPED code (measured: 329 untracked leftovers from a
+    stale checkout, 80 of them with `/home/...` baked in, failing the test while no tracked file
+    had one).  A hygiene rule must be a statement about what is committed.  `git ls-files` is the
+    authority; when git is unavailable the walk is the fallback, with the same exclusions.
+    """
+    import subprocess
+    try:
+        out = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], capture_output=True,
+                             check=True).stdout.decode("utf-8", "replace")
+    except Exception:                                          # pragma: no cover - no git
+        out = ""
+    rels = [p for p in out.split("\0") if p]
+    if not rels:
+        for base, dirs, files in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for f in files:
+                if f.endswith(".py"):
+                    yield os.path.join(base, f)
+        return
+    for rel in rels:
+        if not rel.endswith(".py"):
+            continue
+        if set(rel.split("/")[:-1]) & SKIP_DIRS:
+            continue
+        yield os.path.join(ROOT, rel)
 
 
 def test_t1_no_hardcoded_home():
