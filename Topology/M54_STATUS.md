@@ -78,6 +78,32 @@ Branch: `arena/0e0da75f-percept6` (starting from `7264bf3`)
 - `PLACEMENT_DENSE_FIELD` (OFF): **F6(b) FAILED RULE + F6(a) ALTERNATIVE ARM** — dense wiring credit on 16 queries / 208 cells (`read_k1_cells.jsonl`) was a selection artefact (`+0.214` true vs `+0.204` false excess over shuffle), and adding dense mass/credit to the score denominator diluted/inverted ordering. Dense content is carried via `PLACE_SIG` without adding denominator mass.
 - `PLACEMENT_DENSE_JOIN` (OFF): **F6(b) FAILED RULE** — same 208-cell dense-wiring selection artefact.
 
+## FIX-1, FIX-2, FIX-3, FIX-4 — POWER-ANALYSED LICENSING, SURFACE FIX, RECONCILED 3-AXIS MASK
+- **FIX-2 (`lenses/v4.py::_surface_population`)**: BUILT / SHIPPED ON
+  - Enclosure-pooled figure-side material (`pooled`) now governs `SURFACE_PATCH` material slots whenever available; un-gated `color_detection` is fallback only.
+  - **Surface path census (20 ETH-80 views, 514 emissions)**: `enclosure_pooled=514/514 (100.0%)`, `color_detection=0`, `flank_lum_as_hue=0`, `else_unmeasured=0`.
+  - **Hue recovery**: `SURFACE_PATCH.hue` recovered from `0.4995` -> **`0.6231` (95% CI `[0.54, 0.76]`, shuf `0.5011`)**, LICENSED at both `n=16` and `n=40`.
+  - **OFF baseline jump from FIX-2**: `apple1 x apple1` `0.315334 -> 0.324149` (`+0.008815`), apple margin `+0.020077 -> +0.030452` (`+0.010375`), `so - sc` gap `+0.012595 -> +0.025853` (`+0.013258`).
+- **FIX-1 (Pre-registered power analysis + `n=40` licensing, `Topology/m54_fix1_power_licensing.py`, `Topology/m54_fix1_results.json`)**: BUILT / DONE
+  - Pre-registered prediction: `n=16` half-width `~0.16` -> `n=40` projected `0.101`. Observed: `n=16` mean hw `0.142` -> `n=40` mean hw **`0.095`**.
+  - **Licensed count (`sc_AUC > 0.55 AND CI_lo > 0.50`)**: `n=16` (pre-FIX-2) `0/33` -> `n=16` (post-FIX-2) `1/33` -> **`n=40` (post-FIX-2) `3/33`**:
+    - `idx 2` (`DENSE_FIELD.energy`): `sc_40=0.5975`, 95% CI `[0.51, 0.72]`, shuf `0.5012` -> **LICENSED**
+    - `idx 4` (`DENSE_FIELD.rg`):     `sc_40=0.6533`, 95% CI `[0.56, 0.76]`, shuf `0.5008` -> **LICENSED**
+    - `idx 17` (`SURFACE_PATCH.hue`): `sc_40=0.6231`, 95% CI `[0.54, 0.76]`, shuf `0.5011` -> **LICENSED**
+- **FIX-3 (Reconciled 3-axis `PLACE_SIG_MATCHED_MASK`, bundle `d4ac4e21f9a865e5`)**: BUILT / DONE
+  - Applied `(idx 2 df_energy, idx 4 df_rg, idx 17 surf_hue)` to `matching/placement_pool.py::PLACE_SIG_MATCHED_MASK`.
+  - **5 pins (`M54_repaired + FIX-2` baseline, OFF -> ON with 3-axis mask)**:
+    - `apple1 x apple1` (so): `0.324149 -> 0.326433` (`+0.002284` UP), seed `[1219, 1145]`
+    - `apple1 x apple2` (sc): `0.298296 -> 0.305038` (`+0.006743`), seed `[1252, 1255]`
+    - `cup1   x cup2`   (sc): `0.412137 -> 0.415269` (`+0.003132`), seed `[1308, 1324]`
+    - `apple1 x cup1`   (cc): `0.293696 -> 0.293047` (`-0.000650` DOWN), seed `[638, 799]`
+    - `apple1 x car1`   (cc): `0.292287 -> 0.291447` (`-0.000840` DOWN), seed `[655, 1213]`
+    - Ordering: `True` OFF and `True` ON. Apple margin: `+0.030452 -> +0.033386` (`+0.002934` UP).
+- **FIX-4 (Separated dense decision & proper pending classification)**:
+  - **Score credit (`PLACEMENT_DOOR_DENSE_WIRING`)**: F6(b) FAILED RULE (denominator mass/credit violates binding rule).
+  - **Graph presence (`PLACEMENT_DENSE_FIELD` / `PLACEMENT_DENSE_JOIN` with no denominator mass)**: PENDING POST-REPAIR MEASUREMENT (unmeasured on `M54_repaired + FIX-2` baseline).
+  - **`PLACEMENT_PLACE_SIG` / `PLACEMENT_POOL_SEED`**: PENDING CLOSE-8 READ (`k=1` read, `n >= 80`, decides default).
+
 ## REMAINING (CLOSE-7..9)
 - **CLOSE-7 (Part D loss localisation + fusion)**: NOT YET RUN
 - **CLOSE-8 (Part E `k=1` & `k=4` read, `n>=80`)**: NOT YET RUN

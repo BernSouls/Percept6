@@ -217,13 +217,23 @@ def _surface_population(
     if side_axis is None:
         return ()
 
-    # --- the material: the colour detection's graded vectors, else the
-    # --- flank fields' continuous statistics
+    # --- the material: [M54 / FIX-2] figure-side enclosure-pooled material governs
+    # --- whenever available; local un-gated colour detection is the fallback, then flank.
     c_vecs = tuple(color_pop) if len(color_pop) == 5 else ()
     lum_vec: Optional[Tuple[float, ...]] = None
     hue_vec: Optional[Tuple[float, ...]] = None
     sat_vec: Optional[Tuple[float, ...]] = None
-    if has_color:
+    if pooled is not None and any(
+            pooled.get(k) is not None for k in ("lum", "sat", "hue")):
+        # [O4 / M54 FIX-2] The enclosure-weighted figure-side material governs whenever available.
+        # [M53 / D3] Every unmeasured axis ABSTAINS (flat vector), never a fabricated zero.
+        lum_vec = (_vec("lum", float(pooled["lum"]))
+                   if pooled.get("lum") is not None else _absent_vec("lum"))
+        sat_vec = (_vec("sat", float(pooled["sat"]))
+                   if pooled.get("sat") is not None else _absent_vec("sat"))
+        hue_vec = (_vec("hue", float(pooled["hue"]))
+                   if pooled.get("hue") is not None else _absent_vec("hue"))
+    elif has_color:
         if not c_vecs:
             # the colour detection carries no graded vector: its continuous
             # levels are unavailable, so NO population is claimed for the
@@ -248,26 +258,6 @@ def _surface_population(
             lum_vec = None
         sat_vec = population_slot_vector(c_vecs, "COLOR", "sat") or None
         hue_vec = population_slot_vector(c_vecs, "COLOR", "hue") or None
-    elif pooled is not None and any(
-            pooled.get(k) is not None for k in ("lum", "sat", "hue")):
-        # [O4] The enclosure-weighted material, when a field was available.
-        # These are the SAME spans the flank path uses (lum 0..1, sat 0..1,
-        # hue 0..2*pi), so the axis and the measurement still agree.
-        # [M53 / D3] Every unmeasured axis ABSTAINS (flat vector), never a fabricated zero.
-        lum_vec = (_vec("lum", float(pooled["lum"]))
-                   if pooled.get("lum") is not None else _absent_vec("lum"))
-        sat_vec = (_vec("sat", float(pooled["sat"]))
-                   if pooled.get("sat") is not None else _absent_vec("sat"))
-        # [M38 / F8] AN UNMEASURED HUE IS ABSENT, NOT RED.  `_vec("hue", 0.0)` put the patch's
-        # hue population on bin 0 -- the strongest possible statement that the surface is RED --
-        
-        # whenever the enclosure-weighted mean had no support (a grey or occluded patch).  The
-        # ENCLOSURE POOL reports `None` for exactly that case ("never a fabricated zero", its own
-        # docstring), and the honest population is the FLAT one: no information on the axis, and
-        # after M38/F7 a flat axis scores 0.0 similarity against every axis rather than a false
-        # peak.
-        hue_vec = (_vec("hue", float(pooled["hue"]))
-                   if pooled.get("hue") is not None else _absent_vec("hue"))
     elif flank is not None:
         members = flank.get("members") or ()
         n_mem = len(members)

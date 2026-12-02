@@ -43,23 +43,23 @@ CLASS = "PLACE_POOL"
 #: [M52 / STEP 2] The real combined place signature (33 axes, 5 components).
 PLACE_SIG_CLASS = "PLACE_SIG"
 
-#: [M52 / C2 & C4] Axes licensed for MATCHING under the 40-object k=1 same-class protocol
-#: (query 090-022 vs stored 000-000; held-out same-class AUC > 0.55 AND 95% CI > 0.50).
-#: All 33 axes remain stored in Side.pool for diagnostics; only the 2 licensed axes enter
-#: PLACE_SIG_MATCHED_MASK:
-#:   idx 9  (b) PLACE_POOL.by_con    (any_AUC=0.6097, sc_AUC=0.6025, 95%CI=[0.52,0.88])
-#:   idx 17 (c) SURFACE_PATCH.hue    (any_AUC=0.8622, sc_AUC=0.7432, 95%CI=[0.75,0.91])
-#: All other 31 axes (including all 7 DENSE_FIELD, 7 CURVE_COMPLEX, 4 JUNCTION) are demoted.
+#: [M54 / FIX-1, FIX-2, FIX-3] Axes licensed for MATCHING under M54_repaired + FIX-2 baseline
+#: (40 objects, k=1 stored 000-000 vs query 090-022, n=40 queries, 200 shuffles, 2000-resample
+#: query-clustered bootstrap; rule: sc_AUC > 0.55 AND CI_lo > 0.50).
+#: All 33 axes remain stored in Side.pool for diagnostics; the 3 licensed axes enter the mask:
+#:   idx 2  (a) DENSE_FIELD.energy   (sc_40=0.5975, 95%CI=[0.51,0.72], shuf=0.5012)
+#:   idx 4  (a) DENSE_FIELD.rg       (sc_40=0.6533, 95%CI=[0.56,0.76], shuf=0.5008)
+#:   idx 17 (c) SURFACE_PATCH.hue    (sc_40=0.6231, 95%CI=[0.54,0.76], shuf=0.5011)
 PLACE_SIG_MATCHED_MASK: Tuple[bool, ...] = (
-    # (a) DENSE CONTENT (0..6) -- all 7 demoted under C2/C4
-    False, False, False, False, False, False, False,
-    # (b) CONTEXT (7..14) -- idx 9 (ctx_by_con) licensed
-    False, False, True, False, False, False, False, False,
+    # (a) DENSE CONTENT (0..6) -- idx 2 (df_energy) & idx 4 (df_rg) licensed
+    False, False, True, False, True, False, False,
+    # (b) CONTEXT (7..14)
+    False, False, False, False, False, False, False, False,
     # (c) SURFACE (15..21) -- idx 17 (surf_hue) licensed
     False, False, True, False, False, False, False,
-    # (d) CURVE COMPLEX (22..28) -- all 7 demoted under C2/C4
+    # (d) CURVE COMPLEX (22..28)
     False, False, False, False, False, False, False,
-    # (e) RELATIONS (29..32) -- all 4 demoted under C2/C4
+    # (e) RELATIONS (29..32)
     False, False, False, False,
 )
 
