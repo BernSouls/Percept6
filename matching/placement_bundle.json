@@ -73,7 +73,7 @@
  "code_digest": "313c773253f447a3f092cbb3f6693da1191336dfb4c7df516b4816e4e6ed6e08",
  "content": {
   "digest": "3c730dbbe84ef43c",
-  "kind": "keypoint",
+  "kind": "colour_rings",
   "kinds": [
    "keypoint",
    "colour_rings"
@@ -82,11 +82,24 @@
  },
  "date": "2026-12-02",
  "door": {
-  "kind": "counted",
+  "kind": "bag",
   "n_hits": 8,
   "note": "the counted door: each query place counts its n_hits nearest pool places by the frozen configuration ruler, one vote per object; the object score is count / sqrt(n_query_places * n_object_places)",
-  "params": {}
+  "params": {
+   "arm": "COLOUR",
+   "blocks": {
+    "L1": 6,
+    "ab1": 25,
+    "ab2": 25
+   },
+   "chosen_on": "FIT recall@8, then top-1, ties -> fewer channels (M35 item 3): 1.000/0.925 r@8 FIT vs the shipped fused3 0.800/0.650",
+   "edges": "matching/placement_bag_edges.json",
+   "edges_sha256": "f00aa2743c5357c3",
+   "note": "the bag door reads the OBJECT descriptor in matching/placement_bag.py from the place records alone; door.kind = fused3 stays implemented as the legacy path (placement_fuse) and is no longer what the bundle ships",
+   "rules": "each block L1-normalised then square-rooted; the group score is the mean of its blocks' dot products; the object score is the max over the gallery's stored views"
+  }
  },
+ "file_digest": "1c12996f216b51e4381ec977d1042a73b1b18e7d19d43b366c04461aaa6a2cc4",
  "frontend": {
   "extra_pre": {
    "KP_GRADED_POPULATION": true
@@ -106,10 +119,19 @@
    "PLACEMENT_M15_PLACES": true
   }
  },
- "fusion": {},
+ "fusion": {
+  "appearance": 1.0,
+  "colour": 0.5,
+  "counted": 1.0,
+  "fragment": 0.0,
+  "note_m35": "M35 item 5: the fragment channel was measured on top of the bag door and did not add its +0.025 FIT recall@8 (the bag door already recalls 1.000 / 0.925 of the FIT half at the two hard views); the weight is 0 and the code and the anchors stay."
+ },
  "margin_tau": 0.0,
  "matcher": {
-  "blend": {},
+  "blend": {
+   "w_cfg": 0.25,
+   "w_col": 0.1
+  },
   "bundle": "matching/placement_score_params.json",
   "entry": "matching.joint_mcs.joint_mcs -> score_shipped",
   "flags": {
@@ -402,22 +424,22 @@
   },
   "note": "documentation only: this block is not part of code_digest and freeze() overwrites it"
  },
- "mission": "M24",
+ "mission": "M54",
  "name": "placement-shipped-v1",
  "provenance": {
   "entry_point": "matching/placement_recognise.py",
-  "measured_by": "MISSION23_REPORT.md section 5 (the read); MISSION25_REPORT.md section 4 (the k = 1 vs k = 4 read)",
-  "note": "frozen from the configuration Mission 25 shipped"
+  "measured_by": "MISSION30_REPORT.md A1 (door) + MISSION31_REPORT.md item 1d (the product reproduces the M30 door on 160/160 cells) and the paired door claim at n=80: recall@8 +0.1125 [+0.050, +0.188] at both views",
+  "note": "M31 item 1: fused door (counted + appearance + colour@0.5, k=60), colour-ring content, shortlist 8 (M27: S=8 and S=16 indistinguishable)"
  },
  "references": {
-  "covering_deg": 65.5,
+  "covering_deg": 90.0,
   "grid_views": 41,
-  "k": 4,
+  "k": 1,
   "min_spacing_deg": 22.0,
   "nearest_stored": {
    "035-045": {
-    "deg": 30.0,
-    "nearest": "045-000"
+    "deg": 35.0,
+    "nearest": "000-000"
    },
    "045-180": {
     "deg": 45.0,
@@ -430,10 +452,7 @@
   ],
   "rule": "kcenter-4-pinned-000-000-v1: {000-000} union the 3-subset of the non-reserved grid views that minimises the covering radius over all 41 views (exhaustive, ties by label) -- see matching/placement_views.py",
   "views": [
-   "000-000",
-   "045-000",
-   "066-117",
-   "066-243"
+   "000-000"
   ]
  },
  "rerank": "plain",

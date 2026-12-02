@@ -1,0 +1,152 @@
+{
+  "baseline": "M54_repaired_plus_FIX2",
+  "rows": [
+    {
+      "query": "pear/2",
+      "door_rank": 2,
+      "in_s8": true,
+      "door_top1": "apple/7",
+      "matcher_rank_in_s8": 5,
+      "matcher_winner": "pear/10",
+      "matcher_winner_score": 0.3269665984490881,
+      "truth_matcher_score": 0.2908222593407983,
+      "truth_detail": {
+        "score": 0.2908222593407983,
+        "nA": 1548,
+        "nB": 1486,
+        "n_mapped": 1340,
+        "align_frac": 0.901749663526245,
+        "node_credit": 1164.8527875863206,
+        "edge_credit": 486.6171842836499,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "MATCHER_RANK"
+    },
+    {
+      "query": "pear/3",
+      "door_rank": 1,
+      "in_s8": true,
+      "door_top1": "pear/3",
+      "matcher_rank_in_s8": 3,
+      "matcher_winner": "pear/5",
+      "matcher_winner_score": 0.3267208726724599,
+      "truth_matcher_score": 0.31122794902150897,
+      "truth_detail": {
+        "score": 0.31122794902150897,
+        "nA": 1355,
+        "nB": 1635,
+        "n_mapped": 1327,
+        "align_frac": 0.9793357933579335,
+        "node_credit": 1172.3991242714587,
+        "edge_credit": 535.9276476001696,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "MATCHER_RANK"
+    },
+    {
+      "query": "dog/5",
+      "door_rank": 1,
+      "in_s8": true,
+      "door_top1": "dog/5",
+      "matcher_rank_in_s8": 5,
+      "matcher_winner": "cow/10",
+      "matcher_winner_score": 0.30132759618611515,
+      "truth_matcher_score": 0.27566368458780516,
+      "truth_detail": {
+        "score": 0.27566368458780516,
+        "nA": 1579,
+        "nB": 1493,
+        "n_mapped": 1311,
+        "align_frac": 0.8780977896851976,
+        "node_credit": 1136.6862148822954,
+        "edge_credit": 458.7303481851462,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "MATCHER_RANK"
+    },
+    {
+      "query": "tomato/1",
+      "door_rank": 1,
+      "in_s8": true,
+      "door_top1": "tomato/1",
+      "matcher_rank_in_s8": 8,
+      "matcher_winner": "tomato/6",
+      "matcher_winner_score": 0.3182606356547625,
+      "truth_matcher_score": 0.2708651216902237,
+      "truth_detail": {
+        "score": 0.2708651216902237,
+        "nA": 1274,
+        "nB": 1755,
+        "n_mapped": 1273,
+        "align_frac": 0.9992150706436421,
+        "node_credit": 1102.658587488416,
+        "edge_credit": 369.79753693212496,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "MATCHER_RANK"
+    },
+    {
+      "query": "tomato/2",
+      "door_rank": 3,
+      "in_s8": true,
+      "door_top1": "car/9",
+      "matcher_rank_in_s8": 3,
+      "matcher_winner": "tomato/6",
+      "matcher_winner_score": 0.31214356078181793,
+      "truth_matcher_score": 0.2924904197913781,
+      "truth_detail": {
+        "score": 0.2924904197913781,
+        "nA": 1253,
+        "nB": 1564,
+        "n_mapped": 1220,
+        "align_frac": 0.9736632083000798,
+        "node_credit": 1038.0895311328352,
+        "edge_credit": 371.6732609683725,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "MATCHER_RANK"
+    },
+    {
+      "query": "car/10",
+      "door_rank": 18,
+      "in_s8": false,
+      "door_top1": "cow/5",
+      "matcher_rank_in_s8": null,
+      "matcher_winner": "dog/4",
+      "matcher_winner_score": 0.32398706871517274,
+      "truth_matcher_score": 0.30310924940638506,
+      "truth_detail": {
+        "score": 0.30310924940638506,
+        "nA": 1475,
+        "nB": 1605,
+        "n_mapped": 1413,
+        "align_frac": 0.9579661016949153,
+        "node_credit": 1222.88818455254,
+        "edge_credit": 399.813264322063,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "DOOR_MISS"
+    },
+    {
+      "query": "car/2",
+      "door_rank": 2,
+      "in_s8": true,
+      "door_top1": "car/8",
+      "matcher_rank_in_s8": 3,
+      "matcher_winner": "car/5",
+      "matcher_winner_score": 0.34931477911622577,
+      "truth_matcher_score": 0.29436303470481784,
+      "truth_detail": {
+        "score": 0.29436303470481784,
+        "nA": 1463,
+        "nB": 1654,
+        "n_mapped": 1425,
+        "align_frac": 0.974025974025974,
+        "node_credit": 1215.3184602636875,
+        "edge_credit": 386.4173215977314,
+        "dense_credit": 0.0
+      },
+      "stage_lost": "MATCHER_RANK"
+    }
+  ]
+}
