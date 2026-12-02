@@ -1719,6 +1719,113 @@ POPULATION_AXES["PLACE_POOL"] = (
 CONSTITUTIONAL_RANGES["PLACE_POOL"] = (8.0, 8.0, 8.0, 8.0, 6.0, 8.0, 8.0, 6.0)
 CIRCULAR_CYCLE_LENGTHS["PLACE_POOL"] = {4: 12}
 
+# [M52 / STEP 2] PLACE_SIG -- the combined place signature.
+# Combines 5 components per place (33 axes total):
+#   (a) DENSE CONTENT (7):  df_theta, df_coh, df_energy, df_lum, df_rg, df_by, df_sigma
+#   (b) CONTEXT (8):        ctx_lum_con, ctx_rg_con, ctx_by_con, ctx_lum_abs, ctx_theta,
+#                           ctx_coh, ctx_energy, ctx_scale
+#   (c) SURFACE (7):        surf_shape, surf_lum, surf_hue, surf_sat, surf_tex,
+#                           surf_grad_mag, surf_grad_side
+#   (d) CURVE COMPLEX (7):  cc_n_contours, cc_n_junctions, cc_extent, cc_closure,
+#                           cc_shape0, cc_arc_curv9, cc_arc_curv17
+#   (e) RELATIONS (4):      rel_degree, rel_ref_theta, rel_topo, rel_spread
+# Unmeasured components abstain (flat uniform population, excluded by population_similarity_measured).
+POPULATION_SLOTS["PLACE_SIG"] = (
+    # (a) DENSE CONTENT (0..6)
+    _slot("df_theta", "radians", 0.0, math.pi, 12, circular=True),
+    _slot("df_coh", "fraction", 0.0, 1.0, 8),
+    _slot("df_energy", "weber_energy", 0.0, 4.0, 8),
+    _slot("df_lum", "luminance", 0.0, 1.0, 8),
+    _slot("df_rg", "opponent_rg", -1.0, 1.0, 8),
+    _slot("df_by", "opponent_by", -1.0, 1.0, 8),
+    _slot("df_sigma", "log2_sigma_px", 0.0, 6.0, 6),
+    # (b) CONTEXT (7..14)
+    _slot("ctx_lum_con", "weber_contrast", -1.0, 1.0, 8),
+    _slot("ctx_rg_con", "weber_contrast_rg", -1.0, 1.0, 8),
+    _slot("ctx_by_con", "weber_contrast_by", -1.0, 1.0, 8),
+    _slot("ctx_lum_abs", "log2_level_ratio", -3.0, 3.0, 8),
+    _slot("ctx_theta", "radians", 0.0, math.pi, 12, circular=True),
+    _slot("ctx_coh", "fraction", 0.0, 1.0, 8),
+    _slot("ctx_energy", "rms_contrast", 0.0, 1.0, 8),
+    _slot("ctx_scale", "log2_pool_radius_px", 0.0, 8.0, 6),
+    # (c) SURFACE MATERIAL (15..21)
+    _slot("surf_shape", "shape_index", 0.0, 1.0, 8),
+    _slot("surf_lum", "luminance", 0.0, 1.0, 8),
+    _slot("surf_hue", "radians", 0.0, 2.0 * math.pi, 16, circular=True),
+    _slot("surf_sat", "saturation", 0.0, 1.0, 8),
+    _slot("surf_tex", "texture_energy", 0.0, 1.0, 8),
+    _slot("surf_grad_mag", "gradient_mag", 0.0, 1.0, 8),
+    _slot("surf_grad_side", "gradient_side", -1.0, 1.0, 8),
+    # (d) CURVE COMPLEX (22..28)
+    _slot("cc_n_contours", "count", 0.0, 16.0, 8),
+    _slot("cc_n_junctions", "count", 0.0, 16.0, 8),
+    _slot("cc_extent", "extent", 0.0, 1.0, 8),
+    _slot("cc_closure", "closure", 0.0, 1.0, 8),
+    _slot("cc_shape0", "shape_coeff", -1.0, 1.0, 8),
+    _slot("cc_arc_curv9", "signed_log_curv", -1.0, 1.0, 8),
+    _slot("cc_arc_curv17", "signed_log_curv", -1.0, 1.0, 8),
+    # (e) RELATIONS (29..32)
+    _slot("rel_degree", "degree", 1.0, 6.0, 6),
+    _slot("rel_ref_theta", "radians", 0.0, 2.0 * math.pi, 24, circular=True),
+    _slot("rel_topo", "topo_code", 0.0, 8.0, 8),
+    _slot("rel_spread", "radians", 0.0, 2.0 * math.pi, 8),
+)
+
+POPULATION_AXES["PLACE_SIG"] = (
+    # (a) DENSE CONTENT
+    PopAxis("df_theta", 12, circular=True, sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+    PopAxis("df_coh", 8, circular=False),
+    PopAxis("df_energy", 8, circular=False),
+    PopAxis("df_lum", 8, circular=False),
+    PopAxis("df_rg", 8, circular=False),
+    PopAxis("df_by", 8, circular=False),
+    PopAxis("df_sigma", 6, circular=False),
+    # (b) CONTEXT
+    PopAxis("ctx_lum_con", 8, circular=False),
+    PopAxis("ctx_rg_con", 8, circular=False),
+    PopAxis("ctx_by_con", 8, circular=False),
+    PopAxis("ctx_lum_abs", 8, circular=False),
+    PopAxis("ctx_theta", 12, circular=True, sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+    PopAxis("ctx_coh", 8, circular=False),
+    PopAxis("ctx_energy", 8, circular=False),
+    PopAxis("ctx_scale", 6, circular=False),
+    # (c) SURFACE MATERIAL
+    PopAxis("surf_shape", 8, circular=False),
+    PopAxis("surf_lum", 8, circular=False),
+    PopAxis("surf_hue", 16, circular=True),
+    PopAxis("surf_sat", 8, circular=False),
+    PopAxis("surf_tex", 8, circular=False),
+    PopAxis("surf_grad_mag", 8, circular=False),
+    PopAxis("surf_grad_side", 8, circular=False),
+    # (d) CURVE COMPLEX
+    PopAxis("cc_n_contours", 8, circular=False),
+    PopAxis("cc_n_junctions", 8, circular=False),
+    PopAxis("cc_extent", 8, circular=False),
+    PopAxis("cc_closure", 8, circular=False),
+    PopAxis("cc_shape0", 8, circular=False),
+    PopAxis("cc_arc_curv9", 8, circular=False),
+    PopAxis("cc_arc_curv17", 8, circular=False),
+    # (e) RELATIONS
+    PopAxis("rel_degree", 6, circular=False),
+    PopAxis("rel_ref_theta", 24, circular=True),
+    PopAxis("rel_topo", 8, circular=False),
+    PopAxis("rel_spread", 8, circular=False),
+)
+
+CONSTITUTIONAL_RANGES["PLACE_SIG"] = (
+    # (a) DENSE CONTENT (theta=12->6.0)
+    6.0, 8.0, 8.0, 8.0, 8.0, 8.0, 6.0,
+    # (b) CONTEXT (theta=12->6.0)
+    8.0, 8.0, 8.0, 8.0, 6.0, 8.0, 8.0, 6.0,
+    # (c) SURFACE (hue=16->8.0)
+    8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+    # (d) CURVE COMPLEX
+    8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+    # (e) RELATIONS (ref_theta=24->12.0)
+    6.0, 12.0, 8.0, 8.0,
+)
+CIRCULAR_CYCLE_LENGTHS["PLACE_SIG"] = {0: 12, 11: 12, 17: 16, 30: 24}
+
 
 def get_similarity_ranges(class_name: str) -> tuple[int, ...] | None:
     """Return the constitutional R_j tuple for a CANONICAL signature class,

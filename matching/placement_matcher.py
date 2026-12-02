@@ -589,12 +589,13 @@ def build_side(graph: Any, image_u8: Any, *,
                 nodes=tuple(sorted(int(n) for n in sub.nodes)),
                 places=places, place_of_node=dict(pos), spacing_median=spacing_med,
                 spacing_by_node=spacing_by_node)
-    if bool(getattr(_P, "PLACEMENT_POOL_SEED", False)):
-        #: [M48 / Step 2b] built ONCE, stored in the payload (and on disk with it).  A view scored
-        #: from a stored side needs no graph and no repooling.
+    if (bool(getattr(_P, "PLACEMENT_POOL_SEED", False))
+            or bool(getattr(_P, "PLACEMENT_PLACE_SIG", False))):
+        #: [M48 / Step 2b, M52 / Step 2] built ONCE, stored in the payload (and on disk with it).
+        #: A view scored from a stored side needs no graph and no repooling.
         from matching import placement_pool as _PP
 
-        side.pool, side.pool_cover = _PP.side_pool(side, image_u8)
+        side.pool, side.pool_cover = _PP.side_pool(side, image_u8, graph=graph)
     return side
 
 

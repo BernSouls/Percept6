@@ -3618,6 +3618,17 @@ PLACEMENT_POOL_COMBINED = False
 
 #: Which merge the combined signature uses across scales (max = elementwise max + renormalise).
 PLACEMENT_POOL_MAXPOOL = True
+
+#: [M52 / STEP 2] THE REAL COMBINED PLACE SIGNATURE (PLACE_SIG, 33 axes).
+#: Combines 5 components per place: (a) max-pooled interior-gated dense content, (b) surround-Weber
+#: + absolute-level context, (c) owning/nearest SURFACE_PATCH material, (d) CURVE_COMPLEX membership,
+#: (e) JUNCTION/relation population.  Unmeasured components abstain (flat uniform population).
+PLACEMENT_PLACE_SIG = False
+PLACEMENT_PLACE_SIG_GATED = True
+PLACEMENT_PLACE_SIG_MAXPOOL = True
+PLACEMENT_PLACE_SIG_SURFACE = True
+PLACEMENT_PLACE_SIG_CURVE = True
+PLACEMENT_PLACE_SIG_RELATIONS = True
 #: `perception/filters.illuminant_estimate` builds its "white" mask from
 #:     lum = 0.299 R + 0.587 G + 0.114 B
 #: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with

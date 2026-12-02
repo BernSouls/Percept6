@@ -40,6 +40,35 @@ import parameters as P
 #: The pooled signature's own registered class (core/registries.py).
 CLASS = "PLACE_POOL"
 
+#: [M52 / STEP 2] The real combined place signature (33 axes, 5 components).
+PLACE_SIG_CLASS = "PLACE_SIG"
+
+#: [M52 / STEP 1] Axes kept for MATCHING (held-out AUC > 0.55); excluded axes stay in the stored
+#: record for diagnostics but are omitted when computing matched similarity.
+#: Order matches POPULATION_AXES["PLACE_SIG"] (33 axes):
+#:   0..6   DENSE_FIELD  (df_theta..df_sigma)
+#:   7..14  CONTEXT      (ctx_lum_con..ctx_scale; ctx_theta=11 excluded)
+#:   15..21 SURFACE      (surf_shape..surf_grad_side; surf_lum=16, surf_grad_side=21 excluded)
+#:   22..28 CURVE        (cc_n_contours..cc_arc_curv17; 22..25 excluded, 26..28 kept)
+#:   29..32 RELATIONS    (rel_degree, rel_ref_theta kept; rel_topo=31, rel_spread=32 excluded)
+PLACE_SIG_MATCHED_MASK: Tuple[bool, ...] = (
+    # (a) DENSE CONTENT (0..6)
+    True, True, True, True, True, True, True,
+    # (b) CONTEXT (7..14)
+    True, True, True, True, False, True, True, True,
+    # (c) SURFACE (15..21)
+    True, False, True, True, True, True, False,
+    # (d) CURVE COMPLEX (22..28)
+    False, False, False, False, True, True, True,
+    # (e) RELATIONS (29..32)
+    True, True, False, False,
+)
+
+#: Curve-complex and junction axis names projected into PLACE_SIG.
+_CC_AXIS_NAMES = ("n_contours", "n_junctions", "extent", "closure",
+                  "shape0", "arc_curv9", "arc_curv17")
+_REL_AXIS_NAMES = ("degree", "ref_theta", "topo", "spread")
+
 #: Counters for the caller's `stats` dict -- the demo reads these.
 STATS: Dict[str, int] = {}
 
@@ -96,9 +125,240 @@ def place_populations(side: Any, image: Any,
     return out
 
 
-def side_pool(side: Any, image: Any, interior: Optional[np.ndarray] = None
+def _flat_axis(n_bins: int) -> Tuple[float, ...]:
+    v = 1.0 / float(n_bins)
+    return tuple(v for _ in range(n_bins))
+
+
+def _flat_axes(axes) -> Tuple[Tuple[float, ...], ...]:
+    return tuple(_flat_axis(int(a.n_bins)) for a in axes)
+
+
+def _axis_indices_by_name(cls_name: str, names: Sequence[str]) -> Tuple[int, ...]:
+    from core.registries import POPULATION_AXES
+    idx = {a.name: i for i, a in enumerate(POPULATION_AXES[cls_name])}
+    return tuple(int(idx[n]) for n in names)
+
+
+def _extract_graph_anchors(graph: Any, cls_name: str
+                           ) -> List[Tuple[float, float, Tuple[Tuple[float, ...], ...]]]:
+    """Collect (x, y, population) for all nodes of `cls_name` in `graph`."""
+    if graph is None:
+        return []
+    sigs = getattr(graph, "sigs", None) or {}
+    sub = getattr(graph, "subgraph", None)
+    anchor_map = getattr(sub, "anchor_of_node", None) or {}
+    out: List[Tuple[float, float, Tuple[Tuple[float, ...], ...]]] = []
+    for nid, entry in sigs.items():
+        if not isinstance(entry, tuple) or len(entry) < 2:
+            continue
+        ts = entry[1]
+        if getattr(ts, "class_", None) != cls_name:
+            continue
+        pop = getattr(ts, "population", None)
+        if not pop:
+            continue
+        anc = anchor_map.get(nid)
+        if anc is None:
+            continue
+        out.append((float(anc[0]), float(anc[1]),
+                    tuple(tuple(float(x) for x in ax) for ax in pop)))
+    return out
+
+
+def _nearest_pop(xy: Tuple[float, float],
+                 items: List[Tuple[float, float, Tuple[Tuple[float, ...], ...]]],
+                 max_dist: float) -> Optional[Tuple[Tuple[float, ...], ...]]:
+    if not items:
+        return None
+    x, y = float(xy[0]), float(xy[1])
+    best_d2 = float(max_dist) * float(max_dist)
+    best_pop = None
+    for ix, iy, pop in items:
+        d2 = (ix - x) * (ix - x) + (iy - y) * (iy - y)
+        if d2 <= best_d2:
+            best_d2 = d2
+            best_pop = pop
+    return best_pop
+
+
+def _dense_content_for_place(xy: Tuple[float, float], radius: float,
+                             df_xy: np.ndarray, df_pops: List[Tuple[Tuple[float, ...], ...]],
+                             df_weights: np.ndarray, df_axes) -> Tuple[Tuple[float, ...], ...]:
+    """(a) MAX-pooled population over owned dense nodes, weighted by interior field."""
+    if len(df_pops) == 0:
+        return _flat_axes(df_axes)
+    d2 = (df_xy[:, 0] - float(xy[0])) ** 2 + (df_xy[:, 1] - float(xy[1])) ** 2
+    sel = np.where((d2 <= float(radius) ** 2) & (df_weights > 1e-3))[0]
+    if sel.size == 0:
+        return _flat_axes(df_axes)
+    out = []
+    for k, ax in enumerate(df_axes):
+        acc = np.zeros(int(ax.n_bins), dtype=np.float64)
+        for idx in sel:
+            w = float(df_weights[idx])
+            v = np.asarray(df_pops[int(idx)][k], dtype=np.float64) * w
+            acc = np.maximum(acc, v)
+        s = float(acc.sum())
+        if s > 1e-9:
+            acc /= s
+            out.append(tuple(float(x) for x in acc))
+        else:
+            out.append(_flat_axis(int(ax.n_bins)))
+    return tuple(out)
+
+
+def place_sig_for_side(side: Any, image: Any, graph: Any = None,
+                       interior: Optional[np.ndarray] = None
+                       ) -> Tuple[Dict[int, Tuple[Tuple[float, ...], ...]], Dict[int, float]]:
+    """[M52 / STEP 2] Build the 33-axis PLACE_SIG for every place on `side`.
+
+    Combines 5 components per place, each abstaining (flat uniform population) when unmeasured:
+      (a) DENSE CONTENT (7 axes): max-pooled over owned dense nodes, weighted by interior field;
+      (b) CONTEXT (8 axes): surround-Weber contrast + absolute level from perception/pooling.py;
+      (c) SURFACE MATERIAL (7 axes): nearest owning SURFACE_PATCH from graph.sigs;
+      (d) CURVE-COMPLEX MEMBERSHIP (7 axes): nearest CURVE_COMPLEX from graph.sigs;
+      (e) RELATIONS (4 axes): nearest JUNCTION from graph.sigs.
+    """
+    from core import population as POP
+    from core.registries import POPULATION_AXES, POPULATION_SLOTS
+    from perception import local_difference as LD
+    from perception import pooling as PL
+
+    mapping = dict(getattr(side, "place_of_node", {}) or {})
+    if not mapping:
+        _count("seed_unmapped_sides")
+        return {}, {}
+    spacing = getattr(side, "spacing_by_node", {}) or {}
+    fallback = float(getattr(side, "spacing_median", float("nan")))
+    if not np.isfinite(fallback) or fallback <= 0.0:
+        fallback = 4.0
+
+    use_gated = bool(getattr(P, "PLACEMENT_PLACE_SIG_GATED", True))
+    use_maxpool = bool(getattr(P, "PLACEMENT_PLACE_SIG_MAXPOOL", True))
+    use_surface = bool(getattr(P, "PLACEMENT_PLACE_SIG_SURFACE", True))
+    use_curve = bool(getattr(P, "PLACEMENT_PLACE_SIG_CURVE", True))
+    use_rel = bool(getattr(P, "PLACEMENT_PLACE_SIG_RELATIONS", True))
+
+    planes = PL._to_grey(image)
+    h, w = np.asarray(image).shape[:2]
+
+    # Interior field (computed once per image when gating is enabled and not supplied)
+    if interior is None and use_gated:
+        try:
+            from perception.interior_field import interior_field_for
+            interior = interior_field_for(image)
+        except Exception:
+            interior = None
+
+    # (a) Dense field extracted once per image
+    df_axes = POPULATION_AXES["DENSE_FIELD"]
+    df_slots = POPULATION_SLOTS["DENSE_FIELD"]
+    df = LD.dense_field(image)
+    df_xy = (np.asarray([[n.x, n.y] for n in df.nodes], dtype=np.float64)
+             if df.nodes else np.zeros((0, 2), dtype=np.float64))
+    df_pops: List[Tuple[Tuple[float, ...], ...]] = []
+    df_weights = np.ones(len(df.nodes), dtype=np.float64)
+    for i, dn in enumerate(df.nodes):
+        pop = tuple(
+            POP.soft_bump_from_value(float(dn.values[k]), float(df_slots[k].lo),
+                                     float(df_slots[k].hi), df_axes[k])
+            for k in range(len(df_axes))
+        )
+        df_pops.append(pop)
+        if interior is not None:
+            yi = max(0, min(h - 1, int(round(dn.y))))
+            xi = max(0, min(w - 1, int(round(dn.x))))
+            df_weights[i] = float(max(0.0, interior[yi, xi]))
+
+    # (c), (d), (e) Graph-level anchors for SURFACE_PATCH, CURVE_COMPLEX, JUNCTION
+    surf_axes = POPULATION_AXES["SURFACE_PATCH"]
+    cc_idx = _axis_indices_by_name("CURVE_COMPLEX", _CC_AXIS_NAMES)
+    cc_axes = tuple(POPULATION_AXES["CURVE_COMPLEX"][i] for i in cc_idx)
+    rel_idx = _axis_indices_by_name("JUNCTION", _REL_AXIS_NAMES)
+    rel_axes = tuple(POPULATION_AXES["JUNCTION"][i] for i in rel_idx)
+    ctx_axes = POPULATION_AXES["PLACE_POOL"]
+
+    surf_items = _extract_graph_anchors(graph, "SURFACE_PATCH") if use_surface else []
+    cc_items = _extract_graph_anchors(graph, "CURVE_COMPLEX") if use_curve else []
+    rel_items = _extract_graph_anchors(graph, "JUNCTION") if use_rel else []
+
+    combine = "max" if use_maxpool else "mean"
+    pops: Dict[int, Tuple[Tuple[float, ...], ...]] = {}
+    covers: Dict[int, float] = {}
+    for node in sorted(mapping):
+        xy = mapping[node]
+        scale = float(spacing.get(int(node), fallback) or fallback)
+        if not np.isfinite(scale) or scale <= 0.0:
+            scale = fallback
+
+        # (a) DENSE CONTENT
+        df_part = _dense_content_for_place(xy, max(6.0, 1.5 * scale),
+                                           df_xy, df_pops, df_weights, df_axes)
+
+        # (b) CONTEXT
+        sig = PL.pooled_signature(planes, {"x": float(xy[0]), "y": float(xy[1]), "scale": scale},
+                                  interior=(interior if use_gated else None), combine=combine)
+        if sig and sig.get("population"):
+            ctx_part = tuple(tuple(float(x) for x in ax) for ax in sig["population"])
+            cov = float(sig.get("cover", 1.0))
+        else:
+            ctx_part = _flat_axes(ctx_axes)
+            cov = 0.0
+
+        # (c) SURFACE MATERIAL
+        sp = _nearest_pop(xy, surf_items, max(24.0, 4.0 * scale)) if use_surface else None
+        surf_part = sp if (sp is not None and len(sp) == len(surf_axes)) else _flat_axes(surf_axes)
+
+        # (d) CURVE COMPLEX
+        cp = _nearest_pop(xy, cc_items, max(24.0, 4.0 * scale)) if use_curve else None
+        if cp is not None:
+            cc_part = tuple(cp[i] for i in cc_idx)
+        else:
+            cc_part = _flat_axes(cc_axes)
+
+        # (e) RELATIONS
+        rp = _nearest_pop(xy, rel_items, max(16.0, 2.5 * scale)) if use_rel else None
+        if rp is not None:
+            rel_part = tuple(rp[i] for i in rel_idx)
+        else:
+            rel_part = _flat_axes(rel_axes)
+
+        pops[int(node)] = df_part + ctx_part + surf_part + cc_part + rel_part
+        covers[int(node)] = cov
+
+    _count("place_sig_places", len(pops))
+    return pops, covers
+
+
+def place_sig_bag(pops: Dict[int, Tuple[Tuple[float, ...], ...]]
+                  ) -> Tuple[Tuple[float, ...], ...]:
+    """Door-compatible soft population sum over all PLACE_SIG readings in a view."""
+    from core.registries import POPULATION_AXES
+    axes = POPULATION_AXES[PLACE_SIG_CLASS]
+    if not pops:
+        return _flat_axes(axes)
+    out = []
+    for k, ax in enumerate(axes):
+        acc = np.zeros(int(ax.n_bins), dtype=np.float64)
+        for p in pops.values():
+            if k < len(p) and len(p[k]) == int(ax.n_bins):
+                acc += np.asarray(p[k], dtype=np.float64)
+        s = float(acc.sum())
+        if s > 0.0:
+            acc /= s
+            out.append(tuple(float(x) for x in acc))
+        else:
+            out.append(_flat_axis(int(ax.n_bins)))
+    return tuple(out)
+
+
+def side_pool(side: Any, image: Any, interior: Optional[np.ndarray] = None,
+              graph: Any = None
               ) -> Tuple[Dict[int, Tuple[Tuple[float, ...], ...]], Dict[int, float]]:
     """(population per node, coverage per node) -- what a Side carries from build time (Step 2b)."""
+    if bool(getattr(P, "PLACEMENT_PLACE_SIG", False)):
+        return place_sig_for_side(side, image, graph=graph, interior=interior)
     from perception import pooling as PL
 
     mapping = dict(getattr(side, "place_of_node", {}) or {})
@@ -145,24 +405,46 @@ def seed_cells(rows: List[Dict[int, float]], nodes_a: Sequence[int], nodes_b: Se
         return 0
     #: [M48 / Step 2b] the side carries its pooled reading from build time; a side built before the
     #: field existed (or with the flag off) is pooled here, identically, so the two paths agree.
+    use_place_sig = bool(getattr(P, "PLACEMENT_PLACE_SIG", False))
     pop_a = dict(getattr(side_a, "pool", {}) or {})
     pop_b = dict(getattr(side_b, "pool", {}) or {})
     if not pop_a:
-        pop_a = place_populations(side_a, images[0])
+        if use_place_sig:
+            pop_a, _ = place_sig_for_side(side_a, images[0])
+        else:
+            pop_a = place_populations(side_a, images[0])
         _count("seed_pooled_live_a")
     if not pop_b:
-        pop_b = place_populations(side_b, images[1])
+        if use_place_sig:
+            pop_b, _ = place_sig_for_side(side_b, images[1])
+        else:
+            pop_b = place_populations(side_b, images[1])
         _count("seed_pooled_live_b")
     if not pop_a or not pop_b:
         _count("seed_skipped_unmapped")
         return 0
-    axes = POPULATION_AXES[CLASS]
-    ka = [int(u) for u in nodes_a if int(u) in pop_a]
-    kb = [int(v) for v in nodes_b if int(v) in pop_b]
-    if not ka or not kb:
-        _count("seed_skipped_unmapped")
-        return 0
-    mat = population_overlap_matrix([pop_a[u] for u in ka], [pop_b[v] for v in kb], axes)
+    if use_place_sig:
+        full_axes = POPULATION_AXES[PLACE_SIG_CLASS]
+        keep_idx = [i for i, keep in enumerate(PLACE_SIG_MATCHED_MASK) if keep]
+        axes = tuple(full_axes[i] for i in keep_idx)
+        ka = [int(u) for u in nodes_a if int(u) in pop_a]
+        kb = [int(v) for v in nodes_b if int(v) in pop_b]
+        if not ka or not kb:
+            _count("seed_skipped_unmapped")
+            return 0
+        mat = population_overlap_matrix(
+            [tuple(pop_a[u][i] for i in keep_idx) for u in ka],
+            [tuple(pop_b[v][i] for i in keep_idx) for v in kb],
+            axes,
+        )
+    else:
+        axes = POPULATION_AXES[CLASS]
+        ka = [int(u) for u in nodes_a if int(u) in pop_a]
+        kb = [int(v) for v in nodes_b if int(v) in pop_b]
+        if not ka or not kb:
+            _count("seed_skipped_unmapped")
+            return 0
+        mat = population_overlap_matrix([pop_a[u] for u in ka], [pop_b[v] for v in kb], axes)
     floor = float(getattr(P, "PLACEMENT_POOL_SEED_FLOOR", 0.60))
     alpha = float(getattr(P, "PLACEMENT_POOL_SEED_ALPHA", 0.05))
     top = max(1, int(getattr(P, "PLACEMENT_POOL_SEED_TOP", 1)))
