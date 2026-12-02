@@ -50,7 +50,8 @@ def test_place_pool_is_registered_in_all_four_tables():
 
 
 def test_population_builds_and_is_round_trippable():
-    pop = population_from_values("PLACE_POOL", [0.1, 0.2, -0.1, 0.7, 0.4, 0.3, 2.0])
+    #: [M48 / B1] eight slots: three contrast channels, the ABSOLUTE level, theta, coh, energy, scale
+    pop = population_from_values("PLACE_POOL", [0.1, 0.2, -0.1, 0.4, 0.7, 0.4, 0.3, 2.0])
     assert len(pop) == len(POPULATION_AXES["PLACE_POOL"])
     assert all(len(p) == a.n_bins for p, a in zip(pop, POPULATION_AXES["PLACE_POOL"]))
     assert population_from_values("PLACE_POOL", [0.1, 0.2]) == ()
@@ -137,6 +138,6 @@ def test_place_pool_bag_is_a_unit_vector():
     img = _ramp()
     places = [{"x": 16.0, "y": 16.0, "scale": 5.0}, {"x": 40.0, "y": 40.0, "scale": 7.0}]
     bag = PL.place_pool_bag(img, places)
-    assert bag.size == 7 * 8
+    assert bag.size == 8 * 8
     assert abs(float(np.linalg.norm(bag)) - 1.0) < 1e-9
     assert float(bag.max()) > 0.0

@@ -77,9 +77,24 @@ def color_contrast(channel, radius):
     return np.abs(channel - surround).astype(np.float32)
 
 def illuminant_estimate(rgb, top_frac):
+    """The illuminant: the mean colour of the brightest `top_frac` of the pixels.
+
+    [M48 / PART A(b)] THE MASK USED TO BE BUILT FROM BT.601 LUMA ON ENCODED VALUES -- a declared
+    bug, fixed behind `PLACEMENT_ILLUMINANT_LINEAR` (default off, so every pinned score is
+    bit-identical until the movement is measured).  On, the luminance is BT.709 on LINEARISED
+    values, which is the same definition the tree uses for its grey (`linear_grey` below); off, the
+    historical line runs untouched.
+    """
     if rgb.dtype == np.uint8:
         rgb = rgb.astype(np.float32) / 255.0
-    lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    import parameters as _P
+    if bool(getattr(_P, "PLACEMENT_ILLUMINANT_LINEAR", False)):
+        _lin = srgb_to_linear(np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0)[..., :3])
+        lum = (_lin[..., 0] * BT709_Y[0] + _lin[..., 1] * BT709_Y[1]
+               + _lin[..., 2] * BT709_Y[2]).astype(np.float32)
+    else:
+        lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+
     flat = lum.flatten()
     k = max(1, int(len(flat) * top_frac))
     thresh = np.partition(flat, -k)[-k]

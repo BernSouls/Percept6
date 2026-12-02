@@ -51,6 +51,9 @@ CODE_MODULES = ("matching/placement_frontend.py", "matching/placement_cache.py",
                 # the record loader and the channel blend all could, and none of them was in the
                 # tuple: a change to any of them froze a bundle that still said "this tree".
                 "matching/placement_fuse.py", "matching/placement_matcher.py",
+                #: [M48 / Step 3] the pooled seed: with PLACEMENT_POOL_SEED on, this module opens
+                #: candidate cells, so its bytes can move a shipped score.
+                "matching/placement_pool.py",
                 "matching/placement_kernel.py", "matching/placement_shape.py",
                 "matching/placement_records.py", "matching/placement_blend.py",
                 # [M34] the fragment channel and the anchors it reads

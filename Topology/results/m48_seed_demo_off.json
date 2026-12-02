@@ -1,0 +1,47 @@
+[
+ {
+  "pair": "1/1/apple1-035-045.png x 1/1/apple1-022-000.png",
+  "label": "same-object",
+  "seed": false,
+  "score": 0.3318384190899538,
+  "failures": {
+   "rescored": 2
+  }
+ },
+ {
+  "pair": "1/1/apple1-035-045.png x 1/2/apple2-035-045.png",
+  "label": "same-class",
+  "seed": false,
+  "score": 0.30770506739302733,
+  "failures": {
+   "rescored": 4
+  }
+ },
+ {
+  "pair": "4/1/cup1-035-045.png x 4/2/cup2-035-045.png",
+  "label": "same-class",
+  "seed": false,
+  "score": 0.41282113061496145,
+  "failures": {
+   "rescored": 6
+  }
+ },
+ {
+  "pair": "1/1/apple1-035-045.png x 4/1/cup1-035-045.png",
+  "label": "cross-class",
+  "seed": false,
+  "score": 0.2907059730398852,
+  "failures": {
+   "rescored": 8
+  }
+ },
+ {
+  "pair": "1/1/apple1-035-045.png x 2/1/car1-035-045.png",
+  "label": "cross-class",
+  "seed": false,
+  "score": 0.29634261666570666,
+  "failures": {
+   "rescored": 10
+  }
+ }
+]

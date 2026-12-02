@@ -108,6 +108,17 @@ _FRONTEND_SWITCHES = (
                       "TURN_AMBIGUOUS_DEG",
                       #: [M39B / item 6c] the grey transfer: it changes every lens on the path.
                       "GREY_FORM",
+                      #: [M48 / A(b)] the illuminant's luminance: BT.601 on encoded values (off)
+                      #: or BT.709 on linear light (on).  Declared here so the GRAPH cache key moves
+                      #: with it, exactly as GREY_FORM above does.
+                      "PLACEMENT_ILLUMINANT_LINEAR",
+    #: [M48 / Step 3] the pooled seed reads parameters on the matcher path that the build-path
+    #: scanner covers; declared here so a cached graph can never be served across a seed flip.
+    "PLACEMENT_POOL_SEED",
+    "PLACEMENT_POOL_SEED_FLOOR",
+    "PLACEMENT_POOL_SEED_ALPHA",
+    "PLACEMENT_POOL_SEED_TOP",
+    "PLACEMENT_POOL_SEED_Q",
                       "PLACEMENT_DENSE_CORRESPONDENCE",
                       # [MISSION 15] the placement PAYLOAD switches read on the
                       # build path but declared nowhere: the endpoint list, the

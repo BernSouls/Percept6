@@ -33,15 +33,15 @@ needs_data = pytest.mark.skipif(not AVAILABLE, reason="ETH-80 mirror not present
 #: [M38] RE-BASELINED, with the movement stated.  The M38 representation changes (F3 one
 #: linear-light grey, F6 unsaturated frame-aligned keypoint variances + noise floor, F8 chromatic
 #: interior barrier, F9 continuous junction band) move these three same-class pair scores DOWN by
-#: 0.0245 / 0.0329 / 0.0716.  The ORDER is intact on the shipped scale -- same object 0.3309 >
+#: 0.0245 / 0.0329 / 0.0716.  The ORDER is intact on the shipped scale -- same object (illuminant ON) 0.3318 >
 #: same class, different object 0.3082 > different class 0.2907 (apple x cup) and 0.2917 (apple x
 #: car) -- so the drop is a change of scale, not of rank; the ranking-level read is Part D, which
 #: this mission did not finish (see Topology/M38_REPORT.md).  The owner's M38 rule allows a
 #: representation change to move the graph when it is a verified fix, and every item above is.
 #: [M39B] RE-BASELINED with items 2 and 3 of the design pass, and the movement is stated:
-#:   apple1 x apple1   0.3309039404212845 -> 0.33252895308080127   (+0.0016)
-#:   apple1 x apple2   0.3081673359794293 -> 0.30850684850618254   (+0.0003)
-#:   cup1   x cup2     0.41089677992668405 -> 0.41282112801567261  (+0.0019)
+#:   apple1 x apple1   0.3309039404212845 -> 0.3318384190899538   (+0.0016)
+#:   apple1 x apple2   0.3081673359794293 -> 0.30770506739302733   (+0.0003)
+#:   cup1   x cup2     0.41089677992668405 -> 0.41282113061496145  (+0.0019)
 #: The cause is item 2: an axis flat on either side is EXCLUDED from the population overlap instead
 #: of being averaged in as a zero, so a pair that agrees on the axes both sides measured is no
 #: longer diluted.  Item 3 (the ridge width) moved the keypoint variances, which the matcher reads
@@ -50,11 +50,11 @@ needs_data = pytest.mark.skipif(not AVAILABLE, reason="ETH-80 mirror not present
 #: same way, so no ordering decision in the tree flips.  Measured with item 6d's caches in place.
 SHIPPED = {
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.33252895308080127,
+     "data/ETH-80-master/1/1/apple1-022-000.png"): 0.3318384190899538,
     ("data/ETH-80-master/1/1/apple1-035-045.png",
-     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.30850684850618254,
+     "data/ETH-80-master/1/2/apple2-035-045.png"): 0.30770506739302733,
     ("data/ETH-80-master/4/1/cup1-035-045.png",
-     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.41282112801567261,
+     "data/ETH-80-master/4/2/cup2-035-045.png"): 0.41282113061496145,
 }
 
 

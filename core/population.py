@@ -38,6 +38,9 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 DEFAULT_SIGMA_BINS = 1.0
 
+import numpy as np
+
+
 
 @dataclass(frozen=True)
 class PopAxis:
@@ -449,3 +452,53 @@ def validate_population(pop: Sequence[Sequence[float]],
             if not math.isfinite(a) or a < 0.0:
                 raise ValueError(
                     f"axis {axis.name!r}: activity must be finite and >= 0")
+
+
+def population_overlap_matrix(pop_a: Sequence[Sequence[Sequence[float]]],
+                              pop_b: Sequence[Sequence[Sequence[float]]],
+                              axes: Sequence["PopAxis"]) -> np.ndarray:
+    """[M48 / SEED] The same reading `population_similarity_measured` gives, for EVERY pair.
+
+    Pairwise loops over populations are what kept a pooled similarity out of the matcher: a
+    200 x 200 candidate rectangle is 40 000 pairs and each pair walks eight axes in Python.  This is
+    the matrix form of the SAME arithmetic -- centred cosine per axis (the uniform null), the flat
+    axis excluded on either side, the weighted mean over the axes both sides measured, 0.0 where
+    nothing was measured -- so `population_similarity_measured(a, b)` and
+    `population_overlap_matrix([a], [b], axes)[0, 0]` agree to floating-point tolerance.
+
+    Returns an (nA, nB) array in [0, 1].  It is a COMPARISON, never a score: callers that admit a
+    cell on it must say so (`matching/placement_pool.py`).
+    """
+    na, nb = len(pop_a), len(pop_b)
+    if na == 0 or nb == 0:
+        return np.zeros((na, nb), dtype=np.float64)
+    total = np.zeros((na, nb), dtype=np.float64)
+    wsum = np.zeros((na, nb), dtype=np.float64)
+    for k, axis in enumerate(axes):
+        #: ragged by construction (an axis of 12 bins beside axes of 8): one array PER AXIS
+        try:
+            pa = np.asarray([list(p[k]) for p in pop_a], dtype=np.float64)
+            pb = np.asarray([list(p[k]) for p in pop_b], dtype=np.float64)
+        except (IndexError, TypeError, ValueError):
+            return np.zeros((na, nb), dtype=np.float64)
+        if pa.ndim != 2 or pb.ndim != 2 or pa.shape[1] != pb.shape[1]:
+            return np.zeros((na, nb), dtype=np.float64)
+        ca = pa - pa.mean(axis=1, keepdims=True)
+        cb = pb - pb.mean(axis=1, keepdims=True)
+        #: "informative" is the centred form's own test, vectorised (tolerance as in `_informative`)
+        ia = (ca.max(axis=1) > 1e-12) | (ca.min(axis=1) < -1e-12)
+        ib = (cb.max(axis=1) > 1e-12) | (cb.min(axis=1) < -1e-12)
+        va = np.einsum("ij,ij->i", ca, ca)
+        vb = np.einsum("ij,ij->i", cb, cb)
+        num = ca @ cb.T
+        den = np.sqrt(np.outer(va, vb))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cos = np.where(den > 1e-18, num / den, 0.0)
+        cos = np.clip(cos, -1.0, 1.0)
+        measured = np.outer(ia, ib)
+        w = float(getattr(axis, "weight", 1.0))
+        total += np.where(measured, w * np.clip(cos, 0.0, None), 0.0)
+        wsum += np.where(measured, w, 0.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.where(wsum > 0.0, total / wsum, 0.0)
+    return np.clip(out, 0.0, 1.0)

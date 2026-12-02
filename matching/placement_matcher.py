@@ -446,6 +446,10 @@ class Side:
     #: asks whether the tolerance should scale with this; it is carried here so
     #: the question can be asked without rebuilding anything.
     places: Tuple[Tuple[float, float], ...] = ()
+    #: [M48 / Step 3] NODE -> THE POSITION ITS PLACE WAS READ AT.  `places` is the anchor list in
+    #: node order and is NOT index-aligned with `nodes` (a subgraph carries nodes without anchors),
+    #: which is why a pooled reading keyed off `zip(nodes, places)` silently lost a whole side.
+    place_of_node: Dict[int, Tuple[float, float]] = field(default_factory=dict)
     spacing_median: float = float("nan")
     spacing_by_node: Dict[int, float] = field(default_factory=dict)
 
@@ -576,7 +580,7 @@ def build_side(graph: Any, image_u8: Any, *,
     return Side(payload=pay, index=payload_index(pay),
                 incident=incident_index(pay), lens=lens,
                 nodes=tuple(sorted(int(n) for n in sub.nodes)),
-                places=places, spacing_median=spacing_med,
+                places=places, place_of_node=dict(pos), spacing_median=spacing_med,
                 spacing_by_node=spacing_by_node)
 
 
@@ -860,6 +864,18 @@ def rescore_rows(rows: List[Dict[int, float]],
                     row[j] = (1.0 - ww_col) * float(val) + ww_col * cos
                     used += 1
             FAILURES["colour_cells"] = FAILURES.get("colour_cells", 0) + used
+
+    # ---- 2b. [M48 / SEED] the pooled signature may CREATE a candidate the kernel could not see.
+    # Every stage below skips a cell of value 0, so the kernel's zeros are a mask the matcher can
+    # never look past.  With the flag on, a zero cell whose places agree in their gated pooled
+    # reading is opened at a small positive value (`matching/placement_pool.py`), and it then runs
+    # through the cap, the context and the LLR blend exactly like any other cell.
+    if bool(getattr(P, "PLACEMENT_POOL_SEED", False)):
+        from matching import placement_pool
+
+        n_new = placement_pool.seed_cells(rows, nodes_a, nodes_b, side_a, side_b, images,
+                                          stats=stats)
+        FAILURES["pool_seed_cells"] = FAILURES.get("pool_seed_cells", 0) + int(n_new)
 
     if stats is not None:
         from matching.m15_manifest import effective_flags

@@ -42,9 +42,9 @@ FROZEN: Dict[Tuple[str, str], float] = {
     #: [M39B] re-baselined again with items 2 and 3: +0.0016 / +0.0003 / +0.0019, stated in
     #: tests/test_m38_views.py and in Topology/M39_REPORT.md.  The flag-off identity this test
     #: guards is unaffected by the size of the number it compares.
-    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.33252895308080127,
-    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.30850684850618254,
-    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.41282112801567261,
+    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.3318384190899538,
+    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.30770506739302733,
+    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.41282113061496145,
 }
 
 

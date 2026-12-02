@@ -3581,6 +3581,48 @@ DIVISIVE_ANISO_POOL_RADIUS = 16.0   # px; NOT DIVISIVE_POOL_RADIUS
                                     # normalize_2d's isotropic default)
 COLOR_CONTRAST_RADIUS = 3
 ILLUMINANT_TOP_FRAC = 0.1
+
+#: [M48 / PART A(b), SHIPPED ON] `PLACEMENT_ILLUMINANT_LINEAR` -- A DECLARED BUG FIX.
+#: ON: the "white" mask is chosen by BT.709 luma on LINEAR light.  OFF: BT.601 luma on the
+#: sRGB-ENCODED values, which is what the tree shipped and is wrong twice over.
+#: Movement with it on: five pins -0.0008..+0.0009 (ordering kept), 13 audit cells -0.0004
+#: margin, AUC 1.000 either way.  Reported as noise on a verified fix, so it ships ON.
+#:
+
+#: [M48 / STEP 3] THE POOLED SIGNATURE MAY CREATE CANDIDATES.  Off: the matcher's candidate set is
+#: exactly the kernel's non-zero cells, as it has always been.  On: a zero cell whose two places
+#: agree in their gated pooled reading (perception/pooling.py, PLACE_POOL) is opened at
+#: `ALPHA * smallest kernel value in the row`, so it is admissible to the alignment but can never
+#: outrank a kernel cell -- admission, never credit.
+PLACEMENT_POOL_SEED = False
+
+#: The chance-corrected population overlap a zero cell must clear before the seed opens it.
+PLACEMENT_POOL_SEED_FLOOR = 0.60
+
+#: The seeded cell opens at this fraction of its row's smallest positive kernel similarity.
+PLACEMENT_POOL_SEED_ALPHA = 0.05
+
+#: How many agreeing places a node may open.  One is the thinnest slice: exactly one candidate
+#: per node, so the seed can admit a place the kernel masked without flooding the cap.
+PLACEMENT_POOL_SEED_TOP = 1
+
+#: The seed's floor is relative: a cell must agree better than this percentile of the pair's own
+#: place-by-place overlap (with PLACEMENT_POOL_SEED_FLOOR as an absolute backstop).
+PLACEMENT_POOL_SEED_Q = 99.0
+#: `perception/filters.illuminant_estimate` builds its "white" mask from
+#:     lum = 0.299 R + 0.587 G + 0.114 B
+#: on sRGB-ENCODED values: BT.601 luma applied to a non-linear signal.  Two things are wrong with
+#: that as a luminance: the coefficients are for a different primaries set than the one the pixels
+#: are in, and the encoding is not proportional to light, so the mask selects the wrong pixels (a
+#: mid-grey and a mid-light differ by a factor 5 in linear light and by 1.2 in the encoded values).
+#:
+#: ON: the luminance is BT.709 on LINEARISED values (the same `srgb_to_linear` + `BT709_Y` the
+#: tree already uses for its grey), and the mask is taken on that.  This MOVES EVERY CELL, so it
+#: ships dark until its movement is measured on the five pinned pairs and the 13 audit cells --
+#: the measurement is `Topology/m48_illum.py`, and the numbers are in Topology/M48_REPORT.md.
+#: It is in `_FRONTEND_SWITCHES` (eth80_frontend.py), so the graph cache key moves with it.
+PLACEMENT_ILLUMINANT_LINEAR: bool = os.environ.get("PLACEMENT_ILLUMINANT_LINEAR", "1") not in ("0", "false", "")
+
 LUM_SALIENCE_MULT = 0.25
 CHROMA_SALIENCE_MIN = 0.10
 ENERGY_MASK_MIN = 0.15

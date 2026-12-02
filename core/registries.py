@@ -1690,9 +1690,13 @@ CIRCULAR_CYCLE_LENGTHS["DENSE_FIELD"] = {0: 12}
 #   5 energy  RMS contrast of the pooled window -> 8
 #   6 scale   log2(window radius in px) -> 6
 POPULATION_SLOTS["PLACE_POOL"] = (
-    _slot("lum", "weber_luminance", -1.0, 1.0, 8),
-    _slot("rg", "weber_opponent_rg", -1.0, 1.0, 8),
-    _slot("by", "weber_opponent_by", -1.0, 1.0, 8),
+    _slot("lum_con", "weber_contrast", -1.0, 1.0, 8),
+    _slot("rg_con", "weber_contrast_rg", -1.0, 1.0, 8),
+    _slot("by_con", "weber_contrast_by", -1.0, 1.0, 8),
+    #: [M48 / B1] THE ABSOLUTE CHANNEL IS ITS OWN AXIS.  Contrast alone cannot tell a dark object
+    #: from a bright one (that was the M47 defect): the level reading is log2(window/surround) and
+    #: a global level shift moves it, which is exactly what a level channel must do.
+    _slot("lum_abs", "log2_level_ratio", -3.0, 3.0, 8),
     _slot("theta", "radians", 0.0, math.pi, 12, circular=True),
     _slot("coh", "fraction", 0.0, 1.0, 8),
     _slot("energy", "rms_contrast", 0.0, 1.0, 8),
@@ -1700,9 +1704,10 @@ POPULATION_SLOTS["PLACE_POOL"] = (
 )
 
 POPULATION_AXES["PLACE_POOL"] = (
-    PopAxis("lum", 8, circular=False),
-    PopAxis("rg", 8, circular=False),
-    PopAxis("by", 8, circular=False),
+    PopAxis("lum_con", 8, circular=False),
+    PopAxis("rg_con", 8, circular=False),
+    PopAxis("by_con", 8, circular=False),
+    PopAxis("lum_abs", 8, circular=False),
     PopAxis("theta", 12, circular=True,
             sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
     PopAxis("coh", 8, circular=False),
@@ -1711,9 +1716,8 @@ POPULATION_AXES["PLACE_POOL"] = (
 )
 
 #: theta uses the N/2 convention (a 12-cycle -> range 6.0); every other range is its bin count.
-CONSTITUTIONAL_RANGES["PLACE_POOL"] = (8.0, 8.0, 8.0, 6.0, 8.0, 8.0, 6.0)
-
-CIRCULAR_CYCLE_LENGTHS["PLACE_POOL"] = {3: 12}
+CONSTITUTIONAL_RANGES["PLACE_POOL"] = (8.0, 8.0, 8.0, 8.0, 6.0, 8.0, 8.0, 6.0)
+CIRCULAR_CYCLE_LENGTHS["PLACE_POOL"] = {4: 12}
 
 
 def get_similarity_ranges(class_name: str) -> tuple[int, ...] | None:
