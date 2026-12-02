@@ -1,0 +1,153 @@
+{
+  "baseline": "M54_repaired_plus_FIX2",
+  "mask_indices": [
+    2,
+    3,
+    4,
+    8,
+    9,
+    17,
+    30
+  ],
+  "rows": [
+    {
+      "pair": "apple/10 x horse/6",
+      "kind": "cross-class",
+      "off": 0.254729,
+      "on": 0.254729,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x pear/5",
+      "kind": "cross-class",
+      "off": 0.280725,
+      "on": 0.280725,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x tomato/2",
+      "kind": "cross-class",
+      "off": 0.272314,
+      "on": 0.272314,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x tomato/5",
+      "kind": "cross-class",
+      "off": 0.280506,
+      "on": 0.280506,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x apple/2",
+      "kind": "same-class",
+      "off": 0.279357,
+      "on": 0.279357,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x apple/4",
+      "kind": "same-class",
+      "off": 0.266061,
+      "on": 0.266061,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x pear/3",
+      "kind": "cross-class",
+      "off": 0.291726,
+      "on": 0.291726,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x cow/4",
+      "kind": "cross-class",
+      "off": 0.26402,
+      "on": 0.26402,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x tomato/1",
+      "kind": "cross-class",
+      "off": 0.26893,
+      "on": 0.26893,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x cup/10",
+      "kind": "cross-class",
+      "off": 0.235471,
+      "on": 0.235471,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x cup/4",
+      "kind": "cross-class",
+      "off": 0.253824,
+      "on": 0.253824,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x apple/5",
+      "kind": "same-class",
+      "off": 0.2759100513640335,
+      "on": 0.2759100513640335,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    },
+    {
+      "pair": "apple/10 x apple/10",
+      "kind": "same-object",
+      "off": 0.3216301860024939,
+      "on": 0.3216301860024939,
+      "delta": 0.0,
+      "seed_a2b": 0,
+      "seed_b2a": 0,
+      "n_changed": 0
+    }
+  ],
+  "truth_off": 0.3216301860024939,
+  "truth_on": 0.3216301860024939,
+  "false_mean_off": 0.26863108761366944,
+  "false_mean_on": 0.26863108761366944,
+  "margin_off": 0.05299909838882444,
+  "margin_on": 0.05299909838882444,
+  "total_seeds": 0,
+  "max_abs_delta": 0.0,
+  "status": "INERT (seed=[0,0], delta=0.000000; PLACE_SIG F6(b) OFF)"
+}
