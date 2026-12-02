@@ -20,8 +20,12 @@ def test_only_thinning_separate_term_or_checkable_can_label_normalization():
 
 def test_diagnostic_only_flips_do_not_enter_normalization_flip_list():
     kind, flips, normalization_flips = _classify_failure(
-        False, _arms(node_only=True, per_side=True, edge_only=True,
-                     **{"gamma_0.0": True}))
+        False, _arms(node_only=True, per_side=True, edge_only=True, pooled_all=True,
+                     presence_not_ev=True,
+                     **{"gamma_0.0": True, "gamma_0.5": True}))
     assert kind == "SIGNAL"
-    assert set(flips) == {"node_only", "gamma_0.0", "per_side", "edge_only"}
+    assert set(flips) == {
+        "pooled_all", "gamma_0.5", "gamma_0.0", "per_side", "node_only",
+        "presence_not_ev", "edge_only",
+    }
     assert normalization_flips == []
