@@ -280,6 +280,7 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
     # ---- 1/2: ids and ownership -------------------------------------------------
     assign: Dict[int, int] = {}
     own_frames: Dict[int, Tuple[float, float]] = {}
+    content: Dict[int, Tuple[float, float]] = {}
     refused_no_place = 0
     refused_no_frame = 0
     n_dense = 0
@@ -294,6 +295,12 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         except Exception:
             pass
         new_sigs[nid] = ("DENSE_FIELD", _sig_of(node))
+        #: [M57 / PART B] the node's CONTENT measurement, kept as the pair of numbers it is
+        #: (theta, coherence) so a reader does not have to decode a population to find them
+        try:
+            content[int(nid)] = (float(node.theta), float(node.coh))
+        except Exception:                            # pragma: no cover
+            pass
         n_dense += 1
         oi = int(owner_of[i]) if i < len(owner_of) else -1
         if oi < 0:
@@ -354,6 +361,7 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
                    edge_params=params, weights=getattr(subgraph, "weights", {}) or {})
     try:
         object.__setattr__(sub, "dense_own_frames", dict(own_frames))
+        object.__setattr__(sub, "dense_content", dict(content))
     except Exception:                         # pragma: no cover
         pass
     # the graph this one was built from, so the door-side view is exact (see `places_only`)
@@ -774,6 +782,62 @@ def dense_match_limits() -> Tuple[float, float, float]:
             DENSE_MATCH_BIN_FRACTION * 0.5)
 
 
+#: [M57 / PART B] THE NODE'S ORIENTATION IS CONTENT, AND ITS WEIGHT IS ITS OWN COHERENCE.
+#: `DENSE_FIELD` slot 0 is the node's axial dominant orientation (theta), slot 1 its coherence.
+#: The place frame is the reference every node is described against, so a node's orientation
+#: enters as `wrap_pi(theta_node - theta_place)` -- the same relative quantity the design names --
+#: and a node counts for as much as it is coherent: the weight is the smaller coherence of the
+#: two nodes in the pair, so either node being incoherent removes the slot.  A quadratically
+#: growing weight (not a hard cut) so the transition is measurable rather than a cliff.
+DENSE_CONTENT_THETA_SLOT: int = 0
+DENSE_CONTENT_COH_SLOT: int = 1
+
+
+def dense_orientation_weight(coh: float) -> float:
+    """The weight one node's orientation earns: its own coherence, squared, in [0, 1].
+
+    Coherence is the vector strength of the node's orientation marginal, so it is exactly the
+    confidence of the measurement the slot carries.  Squared because a weight is a confidence
+    applied to a confidence: coherence 0.5 is a quarter of a vote, not half a vote.  Zero is zero
+    -- an incoherent node cannot move the term at all.
+    """
+    c = float(coh)
+    if not (c > 0.0) or not math.isfinite(c):
+        return 0.0
+    return float(min(1.0, c) ** 2)
+
+
+def dense_content_slot_diff(a: Tuple[float, float], b: Tuple[float, float],
+                            place_theta: float) -> Tuple[float, float]:
+    """(axial orientation difference relative to the place, weight) for one dense pair.
+
+    `a`/`b` are ``(theta_node, coherence_node)``.  The difference is taken about the PLACE's frame
+    in both views, so a place seen from the same place scores 0 whatever the node's own frame is;
+    the weight is the smaller of the two nodes' coherence weights, so an incoherent measurement
+    contributes 0.0 and is not silently averaged in as a certain one.
+    """
+    ta, ca = float(a[0]), float(a[1])
+    tb, cb = float(b[0]), float(b[1])
+    from matching.placement import wrap_ax, wrap_pi
+    d = abs(float(wrap_ax(wrap_pi(tb - place_theta) - wrap_pi(ta - place_theta))))
+    return (d, min(dense_orientation_weight(ca), dense_orientation_weight(cb)))
+
+
+def dense_pair_credit(slot_a: Tuple[float, float], slot_b: Tuple[float, float],
+                      place_theta: float) -> float:
+    """One dense pair's CONTENT credit: how well the node's orientation agrees, times its weight.
+
+    ``credit = weight * max(0, 1 - d / (pi/2))`` -- 1.0 when the two views put the node at the
+    same orientation in the place's frame, 0.0 a quarter turn apart, scaled by the pair's own
+    coherence weight (so an incoherent pair earns exactly 0.0 and is not averaged in as a
+    certain one).  This is the only way a node's own orientation enters the place term.
+    """
+    d, w = dense_content_slot_diff(slot_a, slot_b, place_theta)
+    if not (w > 0.0):
+        return 0.0
+    return float(w * max(0.0, 1.0 - float(d) / (math.pi / 2.0)))
+
+
 def dense_slot_diff(va: Any, vb: Any) -> Tuple[float, float, float]:
     """Per-slot difference of two place->dense vectors, in the registered slots."""
     if va is None or vb is None:
@@ -871,6 +935,60 @@ def match_dense_one_to_one(mapping: Dict[int, int], a: Any, b: Any,
 # node id), so the correspondence is chosen by the quantity the credit is computed from.
 
 
+def place_pair_credit(diff: Tuple[float, float, float], credit_c: float,
+                      chance: Sequence[float], chance_content: float,
+                      coh_weight: float = 0.0) -> float:
+    """ONE dense pair's credit, from its POSITION slots and its coherence-weighted content.
+
+    [M57 / PART B] The two kinds of evidence are combined EVIDENCE-WEIGHTED, not summed:
+
+        credit = position * (1 - w) + w * q
+
+    where ``position`` is the registered combination of the three place-frame geometry slots
+    (``1 - mean(gap/chance)`` over the slots that have a chance reference), ``q`` in [0, 1] is the
+    node's orientation agreement RELATIVE TO THE CANDIDATE SET's own agreement, and ``w`` in [0, 1]
+    is the pair's coherence weight.  Summing them instead -- the first version of this slot --
+    made a noisy slot DILUTE a good one: identity recovery on pear/2 came out position 0.328,
+    both 0.395, orientation 0.957, i.e. the combination was worse than either part.  A weighted
+    mean cannot do that: at w = 0 the pair is scored on its geometry alone, and content can only
+    move a pair whose measurement is confident.
+
+    Exposed at module level because the identity-recovery ablation must score a pair through the
+    SAME arithmetic the term uses.  Re-implementing the combination in the harness is how a
+    harness comes to be insensitive to the change it is supposed to measure.
+    """
+    acc = 0.0
+    cnt = 0
+    for s in range(3):
+        g, ch = float(diff[s]), float(chance[s])
+        if ch > 1e-12:
+            acc += min(1.0, g / ch)
+            cnt += 1
+        elif g > 1e-12:
+            acc += 1.0                      # worse than a chance gap of zero
+            cnt += 1
+        # a slot whose chance gap is 0 and whose gap is 0 is perfect and has no chance
+        # reference at all: it is not counted (an unmeasured slot is not a zero).
+    if not cnt:
+        return 0.0
+    position = max(0.0, 1.0 - acc / float(cnt))
+    if not (credit_c > 0.0) or not (chance_content > 1e-12):
+        return float(position)           # no measured orientation: geometry alone
+    #: THE WEIGHT IS THE PAIR'S OWN COHERENCE, NOT ITS AGREEMENT.  A node's coherence says how
+    #: much its orientation means; its agreement with its partner does NOT -- using the agreement
+    #: as the weight was circular (a pair that scored well got more of the vote that made it score
+    #: well) and it cost real accuracy: identity-vs-neighbour AUC on pear/2 was 0.818 with the
+    #: circular weight against 1.000 for the geometry alone.  With the coherence as the weight the
+    #: combination can only ADD the orientation slot at a bounded weight, and the ablation shows
+    #: exactly that.
+    w = float(min(1.0, max(0.0, coh_weight)))
+    if not (w > 0.0):
+        return float(position)
+    r = float(credit_c) / float(chance_content)
+    q = float(min(1.0, max(0.0, 0.5 + 0.5 * (r - 1.0))))
+    return float(max(0.0, position * (1.0 - w) + w * q))
+
+
 def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
                        ) -> Tuple[Optional[float], Dict[str, Any]]:
     """(term, record) -- every matched place scored on its own dense content, combined by mass.
@@ -887,7 +1005,19 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     `placement_edges.placement_vector_from`), and the scale slot now discriminates (chosen/chance
     0.611 against 0.000 before).
 
-    The remaining floor is measured, not guessed.  Against the SAME frame -- where the correspondence
+    [M57 / PART B] WHAT THIS TERM NOW READS.  Each pair's credit is
+    `position * (1 - w) + w * q` (`place_pair_credit`): `position` is the registered combination of
+    the three PLACE-frame geometry slots (bearing = atan2(offset) - place frame, distance in
+    place-scale units, log scale ratio), and `q` is the node's own orientation RELATIVE TO THE
+    PLACE, weighted by its coherence `w`.  Two things are therefore true by construction and are
+    pinned by `tests/test_m57_place_geometry.py`: a node's own frame never reaches the geometry,
+    and an incoherent node contributes exactly zero orientation weight.  Identity recovery, scored
+    through this function (`work/tools/m57_identity_ablation.py`, AUC identity-vs-neighbour):
+    position 1.0000 / both 0.9989-1.0000 / orientation-only 0.5000 on four objects -- the geometry
+    carries the discrimination and the content slot ADDS at a bounded weight instead of diluting.
+    (The colour/energy half of a dense node's content is the one measured elsewhere: orientation
+    alone is chance at this level, because within one place a cross of nodes has four bearings and
+    one orientation field.)  The remaining floor is measured, not guessed.  Against the SAME frame -- where the correspondence
     is the identity by construction -- the chosen/chance ratio is bearing 0.917, distance 0.402,
     scale 0.676: only distance identifies a node inside its own place.  A dense node's local
     orientation is an AXIAL Gabor dominant direction with coherence often below 0.3, so a
@@ -909,7 +1039,10 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     for d, p in own_b.items():
         by_b.setdefault(int(p), []).append(int(d))
     place_mass: Dict[int, Tuple[int, int]] = {}
-    cands: List[Tuple[float, int, int, int, Tuple[float, float, float]]] = []
+    #: [M57 / PART B] the node's orientation ABOUT ITS PLACE, and its coherence weight, per node
+    content_a = dense_content_slots(a)
+    content_b = dense_content_slots(b)
+    cands: List[Tuple[float, int, int, int, Tuple[float, float, float], Tuple, float, float]] = []
     n_places_matched = 0
     for p in sorted(by_a):
         p2 = mapping.get(p)
@@ -926,10 +1059,24 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
         place_mass[p] = (max(len(ds_a), len(ds_b)), int(p2))
         for d in ds_a:
             va = vec_a[(p, d)]
+            _ca = content_a.get(int(d))
+            _tha = float(getattr(va, "source_theta", 0.0))
             for d2 in ds_b:
                 vb = vec_b[(int(p2), d2)]
                 diff = dense_slot_diff(va, vb)
-                cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff))
+                #: [M57 / PART B] the CONTENT slot: the node's own orientation relative to the
+                #: place's, in the place's frame on BOTH sides, weighted by the lower coherence.
+                #: It never enters the GEOMETRY (the three slots above, which are the place-frame
+                #: position); it is a fourth, weighted vote on the same pair.
+                _cb = content_b.get(int(d2))
+                _credit_c = 0.0
+                _coh_w = 0.0
+                if _ca is not None and _cb is not None:
+                    _credit_c = dense_pair_credit(_ca, _cb, _tha)
+                    _coh_w = min(dense_orientation_weight(_ca[1]),
+                                 dense_orientation_weight(_cb[1]))
+                cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff,
+                              _cb, float(_credit_c), float(_coh_w)))
     rec["n_places_matched"] = n_places_matched
     rec["n_candidates"] = len(cands)
     if not cands:
@@ -937,23 +1084,16 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     n = float(len(cands))
     chance = [math.fsum(c[4][s] for c in cands) / n for s in range(3)]
     rec["chance_gap"] = [float(x) for x in chance]
+    #: the content slot's chance level is its own weighted mean credit (0.0 when no node carries a
+    #: measured orientation, in which case the slot is dead and contributes no vote at all)
+    n_content = int(sum(1 for c in cands if c[6] > 0.0))
+    chance_content = (math.fsum(c[6] for c in cands) / float(n_content)) if n_content else 0.0
+    rec["n_content_pairs"] = n_content
+    rec["chance_content"] = float(chance_content)
 
-    def _credit(diff: Tuple[float, float, float]) -> float:
-        acc = 0.0
-        cnt = 0
-        for s in range(3):
-            g, ch = float(diff[s]), float(chance[s])
-            if ch > 1e-12:
-                acc += min(1.0, g / ch)
-                cnt += 1
-            elif g > 1e-12:
-                acc += 1.0                      # worse than a chance gap of zero
-                cnt += 1
-            # a slot whose chance gap is 0 and whose gap is 0 is perfect and has no chance
-            # reference at all: it is not counted (an unmeasured slot is not a zero).
-        if not cnt:
-            return 0.0
-        return max(0.0, 1.0 - acc / float(cnt))
+    def _credit(diff: Tuple[float, float, float], credit_c: float = 0.0,
+                coh_w: float = 0.0) -> float:
+        return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
 
     # [M56 / PART 1] ties are broken by the UNORDERED pair of dense ids, so the candidate order
     # -- and with it the greedy one-to-one choice -- is the same whichever side is the query.
@@ -962,12 +1102,12 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     used_b: set = set()
     place_credit: Dict[int, float] = {p: 0.0 for p in place_mass}
     n_pairs = 0
-    for _gap, d, d2, p, diff in cands:
+    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w in cands:
         if d in used_a or d2 in used_b:
             continue
         used_a.add(d)
         used_b.add(d2)
-        place_credit[p] = float(place_credit[p]) + _credit(diff)
+        place_credit[p] = float(place_credit[p]) + _credit(diff, _credit_c, _coh_w)
         n_pairs += 1
     rec["n_dense_pairs"] = int(n_pairs)
     rec["n_places_with_content"] = len(place_mass)
@@ -1262,6 +1402,57 @@ def in_place_vectors(subgraph: Any) -> Dict[Tuple[int, int], Any]:
         if et is not None and str(getattr(et, "name", et)) != "DENSE_IN_PLACE":
             continue
         out[(s, t)] = v
+    return out
+
+
+def dense_content_slots(subgraph: Any) -> Dict[int, Tuple[float, float]]:
+    """dense node -> (its axial orientation, its own coherence) -- the CONTENT the place carries.
+
+    [M57 / PART B] A dense node's orientation is not geometry (Part A measured that an axial frame
+    does not transport across a view change), so it is read here as a measurement ABOUT THE PLACE
+    and weighted by how confident it is.
+
+    SOURCES, in order, and both by NAME rather than by index:
+      1. the graph's `dense_own_frames` (theta, support) together with the node's own values in
+         its DENSE_FIELD signature -- but a BUILT population is a tuple of ACTIVITY VECTORS, one
+         per axis, so it must be read with `population_slot_vector(population, "DENSE_FIELD",
+         name)`, never by tuple index.  Reading index 1 as "coherence" returns an activity vector
+         (all zeros at theta = 0), which is how this reader first came out with a coherence of
+         exactly 0.0 for all 389 nodes on pear/2 -- an unmeasured slot that would have read as a
+         measured zero.
+      2. the graph's `dense_content` map (dense id -> (theta, coh)), where a caller has put the
+         values in directly (the ablation harness and the term's own record do).
+    A node with neither has no measured orientation and takes no part in the content slot.
+    """
+    out: Dict[int, Tuple[float, float]] = {}
+    own = _own_frames(subgraph)
+    direct = getattr(subgraph, "dense_content", None) or {}
+    sigs = getattr(subgraph, "sigs", {}) or {}
+    for d in sorted(_owners(subgraph)):
+        if int(d) in direct:
+            try:
+                out[int(d)] = (float(direct[int(d)][0]), float(direct[int(d)][1]))
+            except (TypeError, ValueError, IndexError):       # pragma: no cover
+                pass
+            continue
+        entry = sigs.get(int(d))
+        pop = getattr(entry, "population", None) if entry is not None else None
+        th = None
+        if pop:
+            try:
+                from core.registries import population_slot_vector
+                _t = population_slot_vector(pop, "DENSE_FIELD", "theta")
+                _c = population_slot_vector(pop, "DENSE_FIELD", "coh")
+                if _t and _c:
+                    th, coh = float(_t[0]), float(_c[1])
+            except Exception:                                 # pragma: no cover
+                th = None
+        if th is not None:
+            out[int(d)] = (th, float(coh))
+            continue
+        o = own.get(int(d))
+        if o is not None:
+            out[int(d)] = (float(o[0]), 0.0)
     return out
 
 

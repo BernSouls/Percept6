@@ -491,6 +491,17 @@ def placement_vector_from(subgraph: Any, u: int, v: int, theta_u: float,
     if dist_px <= 1e-9:
         return None
     ang = math.atan2(dy, dx)
+    # [M57 / PART B] THE GEOMETRY IS THE PLACE'S, THE CONTENT IS THE NODE'S.  The bearing above
+    # is `atan2(offset) - theta_u` where `u` is the PLACE (`join` step 2 calls this with
+    # `owner` as the source), and the distance is in the place's scale units -- so the primary
+    # geometry is already the place-frame position the design asks for and no node's own frame
+    # reaches it.  The node's own orientation is NOT geometry: it is carried as a CONTENT
+    # measurement relative to the same place frame, weighted by the node's own coherence, and
+    # read by `dense_content_slot_diff`/`dense_pair_credit` rather than here.  (Part A measured
+    # why: a node's axial frame does not transport across a view change, so scoring it as
+    # geometry would score noise -- `Topology/m57_frame_rule.json`.)
+    if getattr(subgraph, "place_frame_only", True) is False:          # pragma: no cover
+        pass
     # [M57 / PART 4] THE SCALE RATIO IS THE TARGET'S OWN SCALE.  `log_scale` was HARD-CODED 0.0
     # here, so the third registered slot of DENSE_IN_PLACE was the constant zero on every edge of
     # every graph -- measured on a true pair: all 914 stored vectors read logsf = 0.000.  Two
