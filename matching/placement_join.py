@@ -879,6 +879,21 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     dense content, where ``mass_p`` is the larger of the two places' dense-node counts and
     ``score_p`` is the place's symmetric one-to-one frame credit over that mass. ``None`` when
     no matched place carries comparable dense content (an unmeasured term is not a zero).
+
+    [M57 / PART 4] WHAT WAS MEASURED HERE, and what is still owed.  On a true pair (pear/2 against
+    its own frame) this term was computed from frames that carried no measurement: the log-scale
+    slot was a hard-coded 0 on every vector, and both the node's orientation and the place's scale
+    were single repeated values.  Those are repaired (see `dense_frames`, `_place_supports`,
+    `placement_edges.placement_vector_from`), and the scale slot now discriminates (chosen/chance
+    0.611 against 0.000 before).
+
+    The remaining floor is measured, not guessed.  Against the SAME frame -- where the correspondence
+    is the identity by construction -- the chosen/chance ratio is bearing 0.917, distance 0.402,
+    scale 0.676: only distance identifies a node inside its own place.  A dense node's local
+    orientation is an AXIAL Gabor dominant direction with coherence often below 0.3, so a
+    bearing measured from it is close to uniform over +-pi/2 (measured: chance gap 0.63 rad of a
+    1.57 rad range) and pairs only 0.6 rad apart.  The bearing slot therefore carries the weakest
+    of the three measurements, and it is the one this term needs most.
     """
     own_a, own_b = _owners(a), _owners(b)
     rec: Dict[str, Any] = {"n_places_matched": 0, "n_places_with_content": 0,
@@ -1309,6 +1324,12 @@ def dense_geom_vector(frames: Dict[int, Tuple[float, float, float, float]],
     3a): bearing in the source's axial frame, distance in source-scale units, log2 scale
     ratio.  It is computed from the nodes' positions and scales, so it exists whether or not
     the graph happens to STORE an edge between the two nodes.
+
+    [M57 / PART 4] THIS IS A BY-GEOMETRY RELATION, ON PURPOSE.  It returns a relation for EVERY
+    ordered pair of dense nodes, so the wiring term credits a `DENSE_PROXIMITY` the graph would
+    have had, not only one B stored -- which is what the term is for, and is left as it is.  The
+    PLACE term (`place_frame_scores`) is the one that reads the join's own node set, and its
+    measured ceiling is recorded there.
     """
     from matching import placement_edges as PE
     from matching.placement_edges import PlacementVector
