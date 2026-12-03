@@ -181,6 +181,16 @@ class EndStoppedLens(HigherLens):
             _fe_scale = float(_fes(_h, _w))
         except Exception:                                        # pragma: no cover - defensive
             _fe_scale = 1.0
+        # THE NMS WINDOW AND THE RIM ARE DIFFERENT KINDS OF QUANTITY.  The window is how
+        # far apart on the OBJECT two terminations must be, so it is the flank length times
+        # the frame scale; the rim is a BORDER GUARD -- a safety margin from the pad band,
+        # a pure pixel count -- so it is the flank length alone, unscaled.  Scaling both was
+        # measured (one synthetic object at 128/256/512 px): 0.67 / 1.00 / 3.11 relative
+        # terminations, i.e. it moved the problem instead of fixing it; the window alone
+        # gives 1.22 / 1.00 / 0.67, and the two effects are what the combined 2.04 / 1.00 /
+        # 1.41 was.  What remains is the discrete peak map (a 3 px window on a 512 px frame
+        # cannot resolve the object's own 4-px-apart ripples), which this lens does not own:
+        # the FIELD's peak extraction decides it.
         _kappa = float(P.ENDSTOP_FLANK_KAPPA)
 
         rel_s, rel_d, side = compute_endstopped_map(

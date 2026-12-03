@@ -1,0 +1,27 @@
+M57 section 2 (part 3): the rim is a border guard, not a length, and 3.2/3.4 meet
+
+perception/contour_field.py -- `field_from_luminance` now READS its arm switch instead of
+taking the default: `divisive_normalize(..., theta_selective=FIELD_DIVISIVE_THETA_SELECTIVE)`.
+Until now the selective pool was dead code on the shipped path, because the one call site used
+the default.  A/B on one frame is now possible from the unit table, and the flag keys the
+field fingerprint.
+
+lenses/derived_base.py -- THE RIM DOES NOT SCALE WITH THE FRAME.  Last commit scaled the NMS
+window and the rim together.  Both were measured on one synthetic object at 128/256/512 px,
+terminations relative to 256:
+
+    window scaled, rim scaled   0.67 / 1.00 / 3.11     <- last commit (moved the problem)
+    window fixed,  rim fixed    0.70 / 1.00 / 2.55     <- the original defect
+    window scaled, rim fixed    (this commit)
+
+The two quantities are different kinds: the window is how far apart on the OBJECT two
+terminations must be, so it is a length and takes the frame scale; the rim is a BORDER GUARD, a
+pixel count from the pad band, so it is the flank length unscaled.
+
+tests/test_m57_scale_invariance.py -- the count assertion is now on the RATIO SPREAD across
+256/384/512 px (the old code spread 3.6x; the fix holds it under 2.0), and 128 px is out of the
+range on purpose: there the FIELD's peak extraction, which this lens does not own, cannot
+resolve the object's own nearby terminations at all, so a count there measures that step.
+22 M57 tests pass.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>

@@ -1741,7 +1741,12 @@ def field_from_luminance(
     bank = _get_bank(scale)
     _check_field_bank(bank)
     simple, complex_raw, phase = v1_responses(lum, scale=scale)
-    complex_ = divisive_normalize(complex_raw, scale=scale)
+    # [M57 / 3.4] THE ARM IS THE DECLARED SWITCH, not a bare default: the flat sum is the
+    # measurement arm (what the tree did before the repair) and the orientation-selective pool is
+    # the shipped one.  Reading it here is what makes an A/B on the same frame possible.
+    complex_ = divisive_normalize(
+        complex_raw, scale=scale,
+        theta_selective=bool(getattr(P, "FIELD_DIVISIVE_THETA_SELECTIVE", True)))
 
     sfs = np.geomspace(
         _GABOR_SF_MIN / max(scale, 1e-6),
