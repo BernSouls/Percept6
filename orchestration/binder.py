@@ -3709,21 +3709,60 @@ class Binder:
         node_ids: Dict[Detection, int],
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
     ) -> None:
-        """V2 texture boundary: discriminant discontinuity across adjacent regions.
+        """V2 texture boundary: a MATERIAL discontinuity between adjacent regions.
 
-        Sources: SURFACE_PATCH (texture_richness q[4], lum q[1]),
-        REGION_SHAPE (boundary-conformation tail: area/elong/sym/axis/fold),
-        TEXTURE (roughness/isotropy), TextureBoundary lens (material-discontinuity 8-vector).
-        Discriminant features: (texture_richness, luminance, hue, chroma).
+        [M57 / B3.2] WHAT THIS EDGE READS, AND WHAT IT NO LONGER READS.
+
+        A texture boundary is a discontinuity in the SURFACE a region is MADE OF: how rough it
+        is, how bright it is, what hue it has, how saturated it is.  This channel used to build
+        that four-vector for every nearby pair by re-interpreting each lens' own signature, and
+        for one lens that interpretation was a category error:
+
+          * SURFACE_PATCH   (shape, lum, hue, sat, tex, grad_mag, grad_side) -- a material. OK.
+          * TEXTURE         (roughness, isotropy)                            -- a material. OK.
+          * TextureBoundary (the 8 measured divergences across its own boundary)           OK.
+          * REGION_SHAPE    (..., area, elong, sym, axis, fold)             -- a SHAPE.
+
+        The old code read q[-3] (the symmetry SCORE) as a texture richness scaled to 0..7 and
+        q[-2] (the symmetry AXIS) as a hue on a 16-cycle, so a mirror-symmetric outline was
+        compared against a rough surface and the difference was called a material
+        discontinuity.  A contour-shape descriptor is not a measurement of material, so a
+        REGION_SHAPE node is no longer admitted here at all: the misread is DELETED, not
+        re-guessed.  (2600 such endpoints over six ETH-80 views -> 0; the census is in
+        Topology/m57_b32_b33_binder.json.)
+
+        Each of the four slots is read from the measurement that OWNS the quantity, and a
+        difference is taken ONLY between the two endpoints that both measured that slot -- an
+        unmeasured channel must not enter a difference as a zero:
+
+          slot 0 texture    the region's own texture richness (SURFACE_PATCH q[tex], else a
+                            TEXTURE node's roughness), or a TextureBoundary node's measured
+                            divergence across its own boundary,
+          slot 1 luminance  the region's own luminance level,
+          slot 2 hue        the region's own circular hue (a SURFACE_PATCH hue is a bin on a
+                            16-cycle; a TextureBoundary node has no hue of its own),
+          slot 3 chroma     the region's own saturation.
+
+        For a TextureBoundary endpoint the slots are not its own material but the two SIDES'
+        measured material divergence, which is exactly the quantity this edge is about, so it
+        contributes the divergence directly and no second difference is taken against it.
         """
         if not anchor_positions:
             return
         r_scale = max(self._step_extraction_scale, 1.0)
         n_hue = 16
 
+        # [M57 / B3.2] ONE RECORD PER REGION, each slot present only if the region MEASURED it.
+        # `slots` is a 4-tuple of Optional[float]; a None means "this endpoint did not measure
+        # this quantity", and a pair difference is taken only where BOTH sides are measured.
+        # `grp` ties two REGION_SHAPE nodes of the same region together (outside/inside), so a
+        # shape never gets compared against itself through its own duplicate.
         region_info = []
         for d in dets:
-            if d.k not in ("Surface", "RegionShape", "Texture", "TextureBoundary"):
+            if d.k not in ("Surface", "Texture", "TextureBoundary", "ColorBoundary"):
+                # REGION_SHAPE is deliberately absent: see the docstring.  It is a SHAPE
+                # descriptor and has no slot in any material quantity, so admitting it can only
+                # manufacture a material difference out of an outline property.
                 continue
             pos = anchor_positions.get(d.alpha)
             if pos is None:
@@ -3732,84 +3771,100 @@ class Binder:
             if nid is None:
                 continue
             q = d.sigma.quantized
-            feat: Optional[Tuple[float, float, float, float]] = None
+            slots: Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]
+            div_only = False
             if d.k == "Surface" and len(q) >= 5:
-                # (shape, lum, hue_circ, sat, tex_rich, grad_mag, grad_side)
-                feat = (float(q[4]), float(q[1]), float(q[2] or 0.0), float(q[3] or 0.0))
-            elif d.k == "TextureBoundary" and len(q) >= 6:
-                # (frac, dth, dlogsf, log2energy, tex_dist, lum_dist, conc_a, conc_b)
-                feat = (
-                    float(q[4]) * 7.0, float(q[5]) * 14.0,
-                    float(q[1]) * 16.0 / max(float(P.ORIENTATION_N_THETA), 1.0), 0.0,
-                )
+                # (shape, lum, hue_circ, sat, tex_rich, grad_mag, grad_side): the material four
+                # are (tex_richness, lum, hue, sat) -- each one the surface's OWN measurement.
+                slots = (float(q[4]), float(q[1]), float(q[2] or 0.0), float(q[3] or 0.0))
             elif d.k == "Texture" and len(q) >= 2:
-                # (roughness, isotropy)
-                feat = (float(q[0]) * 7.0 / 8.0, 0.0, 0.0, float(q[1]) * 7.0 / 8.0)
-            elif d.k == "RegionShape" and len(q) >= 5:
-                # boundary-conformation tail: (..., area, elong, sym, axis, fold)
-                # [F3] q[-3]/q[-2] are the SYMMETRY score and the symmetry
-                # AXIS (the binder was reading symmetry as texture).
-                #
-                # [M57 / B3.2] THE MAPPING IS STILL WRONG, AND NOW REFUSED RATHER THAN
-                # RE-GUESSED.  `feat` below is compared slot-by-slot against a
-                # SURFACE_PATCH's (shape, lum, hue_circ, sat) and a TEXTURE's
-                # (roughness, isotropy): slot 0 is a "texture richness", slot 1 a luminance,
-                # slot 2 a hue on a 16-cycle, slot 3 a chroma.  A REGION_SHAPE tail has no
-                # slot in those units at all -- F3 stopped reading the symmetry AXIS as a
-                # hue but still read the SYMMETRY SCORE as the texture richness (scaled to
-                # 0..7), so a mirror-symmetric outline was being compared with a rough
-                # surface and calling the difference a material discontinuity.  A shape
-                # curvature histogram is not a material measurement, so this lens is no
-                # longer admitted as an endpoint of this edge.  The parameter exists so the
-                # old mapping stays measurable; see Topology/m57_b32_regionshape.json for
-                # the before/after node and edge counts and the score movement.
-                if not bool(getattr(P, "BINDER_REGIONSHAPE_TEXTURE_BOUNDARY", True)):
-                    feat = (float(q[-3]) * 7.0, 0.0, float(q[-2]) * 14.0, 0.0)
-            if feat is None:
+                # (roughness, isotropy): roughness is the texture richness; a TEXTURE node
+                # measures no luminance, no hue and no saturation, so those slots are ABSENT.
+                slots = (float(q[0]) * 7.0 / 8.0, None, None, float(q[1]) * 7.0 / 8.0)
+            elif d.k == "ColorBoundary" and len(q) >= 6:
+                # [M57 / B3.3] the COLOUR sibling: (arc, dtheta, dlogsf, d_contrast, d_ori,
+                # lum_dist, conc_a, conc_b), measured on the opponent planes.  Its own
+                # divergence is the opponent vector distance and the contrast drop; it has no
+                # texture richness and no hue of its own, so those slots stay absent.
+                slots = (None, float(q[5]) * 14.0, None, float(min(1.0, max(q[3], q[4]))) * 7.0)
+                div_only = True
+            elif d.k == "TextureBoundary" and len(q) >= 6:
+                # (arc, dth, dlogsf, d_contrast, d_ori, lum_dist, conc_a, conc_b): the measured
+                # MATERIAL DIVERGENCE across this boundary.  Its texture slot is the divergence
+                # it measured (in octaves of scale and in orientation, on the same 0..7 span the
+                # other texture slots use), its luminance slot the luminance distance; it has no
+                # hue and no saturation of its own, so those stay absent.
+                slots = (float(min(q[2], 1.5)) / 1.5 * 7.0, float(q[5]) * 14.0, None, None)
+                div_only = True
+            else:
+                slots = (None, None, None, None)
+            if all(v is None for v in slots):
                 continue
-            region_info.append((pos, nid, feat))
+            region_info.append((pos, nid, slots, div_only))
 
         if len(region_info) < 2:
             return
 
         candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
         for i in range(len(region_info)):
-            pos_a, nid_a, fa = region_info[i]
+            pos_a, nid_a, fa, div_a = region_info[i]
             for j in range(i + 1, len(region_info)):
-                pos_b, nid_b, fb = region_info[j]
+                pos_b, nid_b, fb, div_b = region_info[j]
                 if nid_a == nid_b:
                     continue
                 dist = _pos_dist(pos_a, pos_b)
                 if dist > 2.5 * r_scale:
                     continue
-                # Hue is circular on 16: fold to [0, 8] shortest arc
-                hue_diff = abs(fa[2] - fb[2]) % n_hue
-                hue_diff = min(hue_diff, n_hue - hue_diff)
-                d_tex = abs(fa[0] - fb[0])
-                d_lum = abs(fa[1] - fb[1])
-                d_chroma = abs(fa[3] - fb[3])
-                # Pairwise means for normalisation (guard zero-mass pairs)
-                m_tex = 0.5 * (abs(fa[0]) + abs(fb[0]))
-                m_lum = 0.5 * (abs(fa[1]) + abs(fb[1])) + 1.0
-                m_chroma = 0.5 * (abs(fa[3]) + abs(fb[3])) + 1.0
-                tex_bin = float(min(7, max(0, int(round(d_tex / (m_tex + 1e-6) * 7.0)))))
-                lum_bin = float(min(7, max(0, int(round(d_lum / m_lum * 7.0)))))
-                hue_bin = float(min(7, max(0, int(round(hue_diff / 8.0 * 7.0)))))
-                chroma_bin = float(min(7, max(0, int(round(d_chroma / m_chroma * 7.0)))))
-                raw_salience = (tex_bin + lum_bin + hue_bin + chroma_bin) / 28.0
+                # EACH SLOT IS A DIFFERENCE ONLY WHERE BOTH ENDPOINTS MEASURED IT.  A pair that
+                # shares no measured material quantity has no material difference to report, so
+                # it is skipped rather than scored as a difference of zero.
+                diffs: List[float] = []
+                tex_vals: List[float] = []
+                for s in range(4):
+                    va, vb = fa[s], fb[s]
+                    if va is None or vb is None:
+                        continue
+                    if s == 2:
+                        # Hue is circular on 16: fold to the shortest arc, then to the bin span.
+                        raw = abs(va - vb) % n_hue
+                        d = min(raw, n_hue - raw) / 8.0 * 7.0
+                        m = 0.5 * (abs(va) + abs(vb)) + 1.0
+                    else:
+                        d = abs(va - vb)
+                        m = 0.5 * (abs(va) + abs(vb)) + 1.0
+                    diffs.append(d / m * 7.0)
+                    if s == 0:
+                        tex_vals.append(0.5 * (va + vb))
+                if not diffs:
+                    continue
+                tex_bin = float(min(7, max(0, int(round(sum(diffs) / len(diffs))))))
+                # The material difference is the mean of the measured slots, so a pair that
+                # measured one channel is not penalised against a pair that measured four.
+                mat = sum(diffs) / len(diffs) / 7.0
+                raw_salience = mat
                 salience = raw_salience * math.exp(-dist / (1.5 * r_scale))
                 if salience <= 0.01:
                     continue
                 src, dst = (nid_a, nid_b) if nid_a < nid_b else (nid_b, nid_a)
-                # [P2] THE NAMED WRITER: the texture, luminance and
-                # chroma differences as FRACTIONS and the hue difference as
-                # an ANGLE in RADIANS (the shortest arc on the 16-cycle).
+                # [P2] THE NAMED WRITER: each difference as the FRACTION it was measured as,
+                # and the hue difference as an ANGLE in radians (the shortest arc on the
+                # 16-cycle).  A channel neither endpoint measured is written as absent (0.0 is
+                # the "no difference" value for the SIGN, so it is only ever written when a
+                # difference was actually taken -- see `diffs` above).
+                _f = {s: (None if (fa[s] is None or fb[s] is None) else
+                          (abs(fa[s] - fb[s]) /
+                           (0.5 * (abs(fa[s]) + abs(fb[s])) + 1.0)))
+                      for s in (0, 1, 3)}
+                _hue = 0.0
+                if fa[2] is not None and fb[2] is not None:
+                    _raw = abs(fa[2] - fb[2]) % n_hue
+                    _hue = min(_raw, n_hue - _raw) * (math.pi / 8.0)
                 ep = _edge_params(
                     "EDGE_TEXTURE_BOUNDARY",
-                    {"tex_diff": d_tex / (m_tex + 1e-6),
-                     "lum_diff": d_lum / m_lum,
-                     "hue_diff": hue_diff * (math.pi / 8.0),
-                     "chroma_diff": d_chroma / m_chroma},
+                    {"tex_diff": float(_f[0] or 0.0),
+                     "lum_diff": float(_f[1] or 0.0),
+                     "hue_diff": _hue,
+                     "chroma_diff": float(_f[3] or 0.0)},
                     sign=1,
                     confidence=float(clamp(salience, 0.0, 1.0)),
                 )
@@ -3819,9 +3874,9 @@ class Binder:
                     # measured fractions here.
                     vp = self._taxonomy_payload(
                         EdgeCategory.MATERIAL,
-                        {"chrom_diff": d_chroma / m_chroma,
-                         "lum_diff": d_lum / m_lum,
-                         "tex_diff": d_tex / (m_tex + 1e-6)},
+                        {"chrom_diff": float(_f[3] or 0.0),
+                         "lum_diff": float(_f[1] or 0.0),
+                         "tex_diff": float(_f[0] or 0.0)},
                         sign=1, confidence=float(clamp(salience, 0.0, 1.0)),
                         enabled=True,
                     )

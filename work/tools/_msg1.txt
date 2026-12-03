@@ -1,0 +1,40 @@
+M57 section 1: the texture boundary is a texture boundary, the colour boundary exists, the place frame is its own scale
+
+B3.2 (orchestration/binder.py) -- THE MISREAD IS DELETED.  The material-discontinuity edge
+read a REGION_SHAPE tail slot-by-slot against a SURFACE_PATCH prefix: the symmetry SCORE as a
+texture richness scaled to 0..7 and the symmetry AXIS as a hue on a 16-cycle.  A shape
+descriptor has no slot in any material quantity, so the shape is no longer admitted as an
+endpoint, and the four material slots are now read from the measurement that owns each one
+(a surface texture/lum/hue/sat, a texture node roughness, a boundary node own measured
+divergence), with a difference taken only where BOTH endpoints measured that slot.  No flag:
+the misread is gone, and the numbers it produced are in Topology/m57_b32_b33_binder.json.
+
+B3.3 (lenses/v2.py, perception/chain_flanks.py, core/registries.py) -- TWO ROLES, BOTH LIVE.
+TextureBoundaryLens measured the opponent planes and emitted the result as a TextureBoundary.
+It now measures both flanks oriented energy (orientation and spatial frequency either side,
+texture_flank_evidence) AND their opponent colour, and emits the role the measurement
+supports: TEXTURE_BOUNDARY when the texture divergence is above the probe floor,
+COLOR_BOUNDARY when only the colour step is.  A pair with neither is counted, not named.
+COLOR_BOUNDARY is a full registered class (8 slots, unit table, populations, content
+projection) and is wired through the lens declaration, the pipeline, the front end, the
+binder, memory content and feature attachment.  The texture divergence floors are 6 deg /
+0.25 octave, i.e. what two flanks of ONE texture measure apart, not zero.
+Test: tests/test_m57_texture_colour_roles.py -- a texture-only step fires the texture role and
+not the colour role, a colour-only step the reverse.  Both fail on the old code.
+
+B3.5 -- THE PLACE FRAME IS THE PLACE OWN SCALE.  New "matched" sigma rule: a keypoint node
+frame is read at the sigma it was DETECTED at (485 nodes on pear/2, scales 1.0/1.6/2.5/4.0),
+falling back to the ladder minimum for non-keypoint nodes.  The atlas-configuration guard no
+longer refuses it: the sigma cannot change which lenses are places, and requiring "largest"
+there made the question unmeasurable on the shipped path.  Default is now "matched".
+Measured cheaply on cached graphs (Topology/m57_b35_cheap.json), 20-degree rotation, six
+ETH-80 views: residual median largest 3.58 deg / matched 4.43 / smallest 4.47; within 10 deg
+0.901 / 0.851 / 0.839; coverage 0.808 / 0.803 / 0.808.  The own-scale rule is ahead of the
+finest rule on every statistic; the coarse rule is ahead of it by 0.85 deg at the median.  The
+rule ships on the design argument and the cost is stated with it.
+
+Flip defaults: TEXTURE_BOUNDARY_GABOR True.  CHROMATIC_BANK_RESCALE stays False and is
+REPRODUCTION-ONLY (the unrepaired graph, for the pin and for an A/B); the shipped behaviour
+does not divide.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>

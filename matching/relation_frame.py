@@ -97,6 +97,7 @@ ATTRIBUTE_LENS_TYPES: FrozenSet[str] = frozenset({
     "Boundary",
     "Polarity",
     "TextureBoundary",    # a texture step: an attribute contrast, not a shape
+    "ColorBoundary",      # [M57 / B3.3] the colour sibling of the texture step
     "BorderOwnership",    # which side owns a border
     "Surface",            # a surface patch's colour / texture summary
     "Onset",              # a temporal event

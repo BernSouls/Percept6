@@ -31,7 +31,9 @@ import numpy as np
 #: record used).  Identical, key for key, to ``Topology.placement_m20_eth80.RECIPE``.
 RECIPE: Dict[str, Any] = dict(FE_KEYPOINTS=True, FE_PLACE_LAYER=True, FE_SUBPIXEL_PEAK_POS=True,
                               FE_SUBPIXEL_GABOR_ANCHOR=True, PLACEMENT_FRAME_KEYPOINT=True,
-                              PLACEMENT_FRAME_KEYPOINT_SIGMA="largest",
+                              # [M57 / B3.5] the place frame is read at the keypoint's own
+                              # detection scale (see parameters/_text.py for the measurement).
+                              PLACEMENT_FRAME_KEYPOINT_SIGMA="matched",
                               PLACEMENT_FRAME_FALLBACK="none", PLACEMENT_M15_PLACES=True,
                               KP_GRADED_SIMILARITY=True)
 

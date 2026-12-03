@@ -1,0 +1,38 @@
+        """V2 texture boundary: a MATERIAL discontinuity between adjacent regions.
+
+        [M57 / B3.2] WHAT THIS EDGE READS, AND WHAT IT NO LONGER READS.
+
+        A texture boundary is a discontinuity in the SURFACE a region is MADE OF: how rough it
+        is, how bright it is, what hue it has, how saturated it is.  This channel used to build
+        that four-vector for every nearby pair by re-interpreting each lens' own signature, and
+        for one lens that interpretation was a category error:
+
+          * SURFACE_PATCH   (shape, lum, hue, sat, tex, grad_mag, grad_side) -- a material. OK.
+          * TEXTURE         (roughness, isotropy)                            -- a material. OK.
+          * TextureBoundary (the 8 measured divergences across its own boundary)           OK.
+          * REGION_SHAPE    (..., area, elong, sym, axis, fold)             -- a SHAPE.
+
+        The old code read q[-3] (the symmetry SCORE) as a texture richness scaled to 0..7 and
+        q[-2] (the symmetry AXIS) as a hue on a 16-cycle, so a mirror-symmetric outline was
+        compared against a rough surface and the difference was called a material
+        discontinuity.  A contour-shape descriptor is not a measurement of material, so a
+        REGION_SHAPE node is no longer admitted here at all: the misread is DELETED, not
+        re-guessed.  (2600 such endpoints over six ETH-80 views -> 0; the census is in
+        Topology/m57_b32_b33_binder.json.)
+
+        Each of the four slots is read from the measurement that OWNS the quantity, and a
+        difference is taken ONLY between the two endpoints that both measured that slot -- an
+        unmeasured channel must not enter a difference as a zero:
+
+          slot 0 texture    the region's own texture richness (SURFACE_PATCH q[tex], else a
+                            TEXTURE node's roughness), or a TextureBoundary node's measured
+                            divergence across its own boundary,
+          slot 1 luminance  the region's own luminance level,
+          slot 2 hue        the region's own circular hue (a SURFACE_PATCH hue is a bin on a
+                            16-cycle; a TextureBoundary node has no hue of its own),
+          slot 3 chroma     the region's own saturation.
+
+        For a TextureBoundary endpoint the slots are not its own material but the two SIDES'
+        measured material divergence, which is exactly the quantity this edge is about, so it
+        contributes the divergence directly and no second difference is taken against it.
+        """

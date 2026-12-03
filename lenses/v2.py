@@ -77,6 +77,18 @@ from lenses.derived_base import (  # noqa: F401
 _JUNCTION_SPEC = {s.name: s for s in POPULATION_SLOTS["JUNCTION"]}
 _TEXTURE_BOUNDARY_SPEC = {
     s.name: s for s in POPULATION_SLOTS["TEXTURE_BOUNDARY"]}
+#: [M57 / B3.3] the COLOUR role's unit table: the same eight slots, the same units, so the
+#: two roles are described by the same declaration and a slot cannot drift between them.
+_COLOR_BOUNDARY_SPEC = {
+    s.name: s for s in POPULATION_SLOTS["COLOR_BOUNDARY"]}
+
+#: [M57 / B3.3] THE TEXTURE DIVERGENCE FLOORS.  How far apart two flanks of the SAME texture
+#: measure -- 6 degrees of axial orientation and a quarter of an octave of dominant spatial
+#: frequency -- which is what the probe's own noise floor is, measured on one grating sampled
+#: on both sides of a contour (0.017 rad / 0.016 oct on a 160x160 grating).  A divergence below
+#: these is not a texture step; it is the agreement of two flanks that see the same texture.
+_TB_DTHETA_FLOOR = math.radians(6.0)
+_TB_DLOGSF_FLOOR = 0.25
 
 def _contour_tangent(det: Any,
                       anchor_positions: Optional[Dict[Any, Any]],
@@ -1523,6 +1535,8 @@ class TextureBoundaryLens(HigherLens):
         self._field_errors = 0
         self._skipped_nonfinite = 0
         self._skipped_luminance_explained = 0
+        #: [M57 / B3.3] pairs whose flanks showed no measured step in texture OR in colour.
+        self._skipped_no_measured_step = 0
 
     def step(
         self,
@@ -1703,60 +1717,104 @@ class TextureBoundaryLens(HigherLens):
                 # so the lookup index and the graded population are
                 # quantisations of the SAME measurement in the SAME unit.
                 _tb_spec = _TEXTURE_BOUNDARY_SPEC
-                # [GRADED POPULATION] The CONTINUOUS material-discontinuity
-                # measurements behind the eight slots, in the unit the table
-                # declares for each of them.
-                _tb_pop = population_from_values(
-                    "TEXTURE_BOUNDARY",
-                    (frac, dtheta, dlogsf, d_contrast, d_ori, lum_dist,
-                     conc_a, conc_b))
-                # [CONFIDENCE] z is a CONFIDENCE in [0, 1]. The old reading
-                # multiplied the LUMINANCE-CONTRAST BIN INDEX (0..7) by the
-                # luminance-distance attenuation, so z reached 7.0 -- not a
-                # confidence at all. It is now the CONTINUOUS mean flank
-                # luminance contrast (the same measurement the bin names,
-                # before it was quantised) attenuated by the same factor:
-                # a texture boundary is a material discontinuity that the
-                # luminance alone does not explain.
-                material = min(1.0, max(d_contrast, d_ori))
-                z_conf = _texture_confidence(material, lum_dist)
+                # [M57 / B3.3] TWO ROLES, ONE EMITTER, TWO DETECTION KINDS.
+                #
+                # This lens walks the two flanks of every chain.  Each flank carries BOTH a
+                # texture measurement (orientation and spatial frequency either side, from
+                # `texture_flank_evidence`) and a colour measurement (the opponent planes on
+                # either side, `chain_flank_fields`).  Historically only the colour one
+                # reached the slots, under the class name TEXTURE_BOUNDARY; with
+                # TEXTURE_BOUNDARY_GABOR the texture measurement is in slots 1-2.
+                #
+                # What is emitted where is decided by which one is a BOUNDARY:
+                #
+                #   * the TEXTURE step is the larger of the orientation divergence (over
+                #     pi/2) and the scale divergence (over 1.5 octaves) -- the two quantities
+                #     a texture step is made of;
+                #   * the COLOUR step is the opponent vector distance in [0, 1].
+                #
+                #   texture step >= colour step  ->  TextureBoundary, TEXTURE_BOUNDARY slots
+                #   colour step  >  texture step ->  ColorBoundary,    COLOR_BOUNDARY slots
+                #
+                # so a colour-only boundary is a colour boundary (it is NOT a texture
+                # boundary with a colour number inside it) and a texture-only boundary is a
+                # texture boundary with a measured divergence, which is what the class name
+                # says.  A texture that carries no measurable flank energy has no texture
+                # step and therefore cannot win the comparison: an unmeasured flank is not a
+                # zero divergence (see `texture_flank_evidence`).
+                _color_step = min(1.0, max(d_contrast, d_ori))
+                # [M57 / B3.3] THE TEXTURE STEP IS A DIVERGENCE, NOT A NOISE LEVEL.  A
+                # divergence is measured only when it is above what an UNCHANGED texture
+                # produces: two flanks of one grating, and of ONE noise field shared by the
+                # two perpendicular samples, differ by a few hundredths of a radian and of an
+                # octave.  Taking any nonzero divergence as "a texture step" re-declared
+                # that jitter a boundary (measured: 0.017 rad against an opponent step of
+                # 0.35, i.e. 5% of it, was being called the boundary).  The floors are the
+                # floors `texture_flank_evidence` declares -- 6 degrees of axial orientation
+                # and a quarter of an octave of scale -- so a divergence is measured exactly
+                # when it is larger than the agreement of two identically textured flanks.
                 if _tm is not None:
-                    # A texture step's confidence is the DIVERGENCE it measured, on the units
-                    # the registry declares (dtheta over pi/2, dlogsf over 1.5 octaves),
-                    # attenuated by the same luminance-explained factor the colour arm uses.
-                    _dor = min(1.0, float(_tm['dtheta']) / (math.pi / 2.0))
-                    _dsf = min(1.0, float(_tm['dlogsf']) / 1.5)
-                    z_conf = _texture_confidence(max(_dor, _dsf), lum_dist)
-                # [A4#15, REVERTED after measurement] The cull dropped the
-                # WHOLE tier: every cell logged "TextureBoundaryLens emitted 0
-                # detections despite candidates_evaluated=N", because
-                # `_texture_confidence` returns 0 once the absolute flank
-                # luminance difference reaches 0.5 (material * (1 - lum/0.5)),
-                # which every lit-surface boundary does. A z=0 boundary is a
-                # LOW-CONFIDENCE material edge, not a proven luminance edge, so
-                # it emits (as before) and carries its 0 in `z`, where the
-                # consumer can weight it. The counter stays for diagnostics and
-                # records the boundaries that would have been culled.
+                    _dor = (max(0.0, float(_tm['dtheta']) - _TB_DTHETA_FLOOR)
+                            / (math.pi / 2.0 - _TB_DTHETA_FLOOR))
+                    _dsf = (max(0.0, float(_tm['dlogsf']) - _TB_DLOGSF_FLOOR)
+                            / (1.5 - _TB_DLOGSF_FLOOR))
+                    _tex_step = min(1.0, max(min(1.0, _dor), min(1.0, _dsf)))
+                else:
+                    _tex_step = 0.0
+                # A pair whose flanks show NO measured TEXTURE step is not a texture
+                # boundary, whatever its colour does: naming it one is exactly the confusion
+                # this repair removes, so it is counted and left to the colour role below.
+                # (A genuinely flat pair -- no texture step and no colour step -- is counted
+                # and skipped by the colour role in turn; neither name is earned.)
+                _is_texture = _tm is not None and _tex_step > 0.0
+                _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
+                #: the verdict, kept on the lens for diagnostics and for the test that pins the
+                #: decision (a reader cannot recover it from the emitted kind alone without
+                #: re-deriving both steps).
+                self._last_role_decision = {"is_texture": bool(_is_texture),
+                                            "tex_step": float(_tex_step),
+                                            "color_step": float(_color_step),
+                                            "dtheta": float(dtheta),
+                                            "dlogsf": float(dlogsf),
+                                            "d_ori": float(d_ori),
+                                            "d_contrast": float(d_contrast)}
+                _spec = _TEXTURE_BOUNDARY_SPEC if _is_texture else _COLOR_BOUNDARY_SPEC
+                _values = (frac, dtheta, dlogsf, d_contrast, d_ori, lum_dist,
+                           conc_a, conc_b)
+                _pop = population_from_values(_cls, _values)
+                # [CONFIDENCE] z is a CONFIDENCE in [0, 1], the CONTINUOUS step this role was
+                # chosen for, attenuated by the factor that says how much of it the luminance
+                # alone already explains.
+                if not _is_texture and _color_step <= 0.0:
+                    # no measured texture step AND no measured colour step: this pair is not a
+                    # boundary this lens can name.  Emitting it as a colour boundary would be
+                    # the same mislabelling in the other direction.
+                    self._skipped_no_measured_step += 1
+                    continue
+                if _is_texture:
+                    z_conf = _texture_confidence(_tex_step, lum_dist)
+                else:
+                    # [A4#15] the colour arm keeps its own attenuation; z=0 is a
+                    # LOW-CONFIDENCE colour edge, not a cull (see the note below).
+                    z_conf = _texture_confidence(_color_step, lum_dist)
                 if z_conf <= 0.0:
                     self._skipped_luminance_explained += 1
                 emitted.append(Detection(
-                    k="TextureBoundary",
+                    k="TextureBoundary" if _is_texture else "ColorBoundary",
                     source_layer=1,
                     scale=0,
                     sigma=TypedSignature(
-                        kind="CANONICAL", class_="TEXTURE_BOUNDARY",
-                        relation="MATERIAL_DISCONTINUITY",
-                        quantized=(
-                            float(quantise(_tb_spec["arc_pos"], frac)),
-                            float(quantise(_tb_spec["dtheta"], dtheta)),
-                            float(quantise(_tb_spec["dlogsf"], dlogsf)),
-                            float(quantise(_tb_spec["d_contrast"], d_contrast)),
-                            float(quantise(_tb_spec["d_ori"], d_ori)),
-                            float(quantise(_tb_spec["lum_dist"], lum_dist)),
-                            float(quantise(_tb_spec["conc_a"], conc_a)),
-                            float(quantise(_tb_spec["conc_b"], conc_b)),
+                        kind="CANONICAL", class_=_cls,
+                        relation=("TEXTURE_STEP" if _is_texture
+                                  else "COLOUR_STEP"),
+                        quantized=tuple(
+                            float(quantise(_spec[_name], _val))
+                            for _name, _val in zip(
+                                ("arc_pos", "dtheta", "dlogsf", "d_contrast",
+                                 "d_ori", "lum_dist", "conc_a", "conc_b"),
+                                _values)
                         ),
-                        population=_tb_pop,
+                        population=_pop,
                     ),
                     alpha=anchor,
                     z=float(z_conf),
@@ -1775,5 +1833,6 @@ class TextureBoundaryLens(HigherLens):
             "field_errors": self._field_errors,
             "skipped_nonfinite": self._skipped_nonfinite,
             "skipped_luminance_explained": self._skipped_luminance_explained,
+            "skipped_no_measured_step": self._skipped_no_measured_step,
         }
 

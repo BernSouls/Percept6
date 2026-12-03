@@ -106,7 +106,7 @@ CONTENT_LENS_TYPES: FrozenSet[str] = frozenset({
     "Boundary", "Color", "Texture", "Orientation",
     "Contour", "Junction", "CurveComplex", "CONTOUR_PEAK", "PEAK_CHAIN",
     "Motion", "EndStopped", "Surface", "RegionShape", "IllusoryContour",
-    "TextureBoundary",
+    "TextureBoundary", "ColorBoundary",
 })
 
 CONTENT_LENS_TYPES = frozenset(set(CONTENT_LENS_TYPES) | set(_JUNCTION_FAMILY_KINDS) | set(JUNCTION_FAMILY_EXTENSIONS))
@@ -395,6 +395,22 @@ def content_signature(
                                       _CONTOUR_CONTENT_SUMMARY_NAMES),
             )
         return sigma
+    if lens_type == "ColorBoundary":
+        # [M57 / B3.3] the colour role's content is its own seven measured divergences, read
+        # through its own unit table (same layout as the texture role, different class).
+        if sigma.class_ != "COLOR_BOUNDARY" or len(sigma.quantized) < 8:
+            return None
+        bins = slot_slice(sigma, "COLOR_BOUNDARY",
+                          slot_names("COLOR_BOUNDARY")[1:])
+        return TypedSignature(
+            kind="CANONICAL",
+            class_="COLOR_BOUNDARY_CONTENT",
+            relation=sigma.relation,
+            quantized=bins,
+            population=_content_population(
+                "COLOR_BOUNDARY_CONTENT", sigma,
+                (1, 2, 3, 4, 5, 6, 7), bins),
+        )
     if lens_type == "TextureBoundary":
         if sigma.class_ != "TEXTURE_BOUNDARY" or len(sigma.quantized) < 8:
             return None

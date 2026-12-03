@@ -1,0 +1,77 @@
+                frac = (vidx + 0.5) / max(1, n_mem)
+                # [UNIT TABLE] The bins are written through the class' unit
+                # table (core.registries.POPULATION_SLOTS["TEXTURE_BOUNDARY"]),
+                # so the lookup index and the graded population are
+                # quantisations of the SAME measurement in the SAME unit.
+                _tb_spec = _TEXTURE_BOUNDARY_SPEC
+                # [M57 / B3.3] TWO ROLES, ONE EMITTER, TWO DETECTION KINDS.
+                #
+                # This lens walks the two flanks of every chain.  Each flank carries BOTH a
+                # texture measurement (orientation and spatial frequency either side, from
+                # `texture_flank_evidence`) and a colour measurement (the opponent planes on
+                # either side, `chain_flank_fields`).  Historically only the colour one
+                # reached the slots, under the class name TEXTURE_BOUNDARY; with
+                # TEXTURE_BOUNDARY_GABOR the texture measurement is in slots 1-2.
+                #
+                # What is emitted where is decided by which one is a BOUNDARY:
+                #
+                #   * the TEXTURE step is the larger of the orientation divergence (over
+                #     pi/2) and the scale divergence (over 1.5 octaves) -- the two quantities
+                #     a texture step is made of;
+                #   * the COLOUR step is the opponent vector distance in [0, 1].
+                #
+                #   texture step >= colour step  ->  TextureBoundary, TEXTURE_BOUNDARY slots
+                #   colour step  >  texture step ->  ColorBoundary,    COLOR_BOUNDARY slots
+                #
+                # so a colour-only boundary is a colour boundary (it is NOT a texture
+                # boundary with a colour number inside it) and a texture-only boundary is a
+                # texture boundary with a measured divergence, which is what the class name
+                # says.  A texture that carries no measurable flank energy has no texture
+                # step and therefore cannot win the comparison: an unmeasured flank is not a
+                # zero divergence (see `texture_flank_evidence`).
+                _color_step = min(1.0, max(d_contrast, d_ori))
+                if _tm is not None:
+                    _tex_step = min(1.0, max(min(1.0, float(_tm['dtheta']) / (math.pi / 2.0)),
+                                             min(1.0, float(_tm['dlogsf']) / 1.5)))
+                else:
+                    _tex_step = 0.0
+                _is_texture = _tm is not None and _tex_step >= _color_step
+                _cls = "TEXTURE_BOUNDARY" if _is_texture else "COLOR_BOUNDARY"
+                _spec = _TEXTURE_BOUNDARY_SPEC if _is_texture else _COLOR_BOUNDARY_SPEC
+                _values = (frac, dtheta, dlogsf, d_contrast, d_ori, lum_dist,
+                           conc_a, conc_b)
+                _pop = population_from_values(_cls, _values)
+                # [CONFIDENCE] z is a CONFIDENCE in [0, 1], the CONTINUOUS step this role was
+                # chosen for, attenuated by the factor that says how much of it the luminance
+                # alone already explains.
+                if _is_texture:
+                    z_conf = _texture_confidence(_tex_step, lum_dist)
+                else:
+                    # [A4#15] the colour arm keeps its own attenuation; z=0 is a
+                    # LOW-CONFIDENCE colour edge, not a cull (see the note below).
+                    z_conf = _texture_confidence(_color_step, lum_dist)
+                if z_conf <= 0.0:
+                    self._skipped_luminance_explained += 1
+                emitted.append(Detection(
+                    k="TextureBoundary" if _is_texture else "ColorBoundary",
+                    source_layer=1,
+                    scale=0,
+                    sigma=TypedSignature(
+                        kind="CANONICAL", class_=_cls,
+                        relation=("TEXTURE_STEP" if _is_texture
+                                  else "COLOUR_STEP"),
+                        quantized=tuple(
+                            float(quantise(_spec[_name], _val))
+                            for _name, _val in zip(
+                                ("arc_pos", "dtheta", "dlogsf", "d_contrast",
+                                 "d_ori", "lum_dist", "conc_a", "conc_b"),
+                                _values)
+                        ),
+                        population=_pop,
+                    ),
+                    alpha=anchor,
+                    z=float(z_conf),
+                    t=t,
+                    rho=(("entity", anchor, 0, "+"),
+                         ("vertex", vidx, 0, "+")),
+                ))

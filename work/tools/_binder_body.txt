@@ -1,0 +1,89 @@
+        if not anchor_positions:
+            return
+        r_scale = max(self._step_extraction_scale, 1.0)
+        n_hue = 16
+
+        # [M57 / B3.2] ONE RECORD PER REGION, each slot present only if the region MEASURED it.
+        # `slots` is a 4-tuple of Optional[float]; a None means "this endpoint did not measure
+        # this quantity", and a pair difference is taken only where BOTH sides are measured.
+        # `grp` ties two REGION_SHAPE nodes of the same region together (outside/inside), so a
+        # shape never gets compared against itself through its own duplicate.
+        region_info = []
+        for d in dets:
+            if d.k not in ("Surface", "Texture", "TextureBoundary"):
+                # REGION_SHAPE is deliberately absent: see the docstring.  It is a SHAPE
+                # descriptor and has no slot in any material quantity, so admitting it can only
+                # manufacture a material difference out of an outline property.
+                continue
+            pos = anchor_positions.get(d.alpha)
+            if pos is None:
+                continue
+            nid = node_ids.get(d)
+            if nid is None:
+                continue
+            q = d.sigma.quantized
+            slots: Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]
+            div_only = False
+            if d.k == "Surface" and len(q) >= 5:
+                # (shape, lum, hue_circ, sat, tex_rich, grad_mag, grad_side): the material four
+                # are (tex_richness, lum, hue, sat) -- each one the surface's OWN measurement.
+                slots = (float(q[4]), float(q[1]), float(q[2] or 0.0), float(q[3] or 0.0))
+            elif d.k == "Texture" and len(q) >= 2:
+                # (roughness, isotropy): roughness is the texture richness; a TEXTURE node
+                # measures no luminance, no hue and no saturation, so those slots are ABSENT.
+                slots = (float(q[0]) * 7.0 / 8.0, None, None, float(q[1]) * 7.0 / 8.0)
+            elif d.k == "TextureBoundary" and len(q) >= 6:
+                # (arc, dth, dlogsf, d_contrast, d_ori, lum_dist, conc_a, conc_b): the measured
+                # MATERIAL DIVERGENCE across this boundary.  Its texture slot is the divergence
+                # it measured (in octaves of scale and in orientation, on the same 0..7 span the
+                # other texture slots use), its luminance slot the luminance distance; it has no
+                # hue and no saturation of its own, so those stay absent.
+                slots = (float(min(q[2], 1.5)) / 1.5 * 7.0, float(q[5]) * 14.0, None, None)
+                div_only = True
+            else:
+                slots = (None, None, None, None)
+            if all(v is None for v in slots):
+                continue
+            region_info.append((pos, nid, slots, div_only))
+
+        if len(region_info) < 2:
+            return
+
+        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
+        for i in range(len(region_info)):
+            pos_a, nid_a, fa, div_a = region_info[i]
+            for j in range(i + 1, len(region_info)):
+                pos_b, nid_b, fb, div_b = region_info[j]
+                if nid_a == nid_b:
+                    continue
+                dist = _pos_dist(pos_a, pos_b)
+                if dist > 2.5 * r_scale:
+                    continue
+                # EACH SLOT IS A DIFFERENCE ONLY WHERE BOTH ENDPOINTS MEASURED IT.  A pair that
+                # shares no measured material quantity has no material difference to report, so
+                # it is skipped rather than scored as a difference of zero.
+                diffs: List[float] = []
+                tex_vals: List[float] = []
+                for s in range(4):
+                    va, vb = fa[s], fb[s]
+                    if va is None or vb is None:
+                        continue
+                    if s == 2:
+                        # Hue is circular on 16: fold to the shortest arc, then to the bin span.
+                        raw = abs(va - vb) % n_hue
+                        d = min(raw, n_hue - raw) / 8.0 * 7.0
+                        m = 0.5 * (abs(va) + abs(vb)) + 1.0
+                    else:
+                        d = abs(va - vb)
+                        m = 0.5 * (abs(va) + abs(vb)) + 1.0
+                    diffs.append(d / m * 7.0)
+                    if s == 0:
+                        tex_vals.append(0.5 * (va + vb))
+                if not diffs:
+                    continue
+                tex_bin = float(min(7, max(0, int(round(sum(diffs) / len(diffs))))))
+                # The material difference is the mean of the measured slots, so a pair that
+                # measured one channel is not penalised against a pair that measured four.
+                mat = sum(diffs) / len(diffs) / 7.0
+                raw_salience = mat
+                salience = raw_salience * math.exp(-dist / (1.5 * r_scale))

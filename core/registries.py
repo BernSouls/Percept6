@@ -331,6 +331,14 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # [B20] Texture-Defined Boundary
     "TEXTURE_BOUNDARY": (8.0, 12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
     "TEXTURE_BOUNDARY_CONTENT": (12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    # [M57 / B3.3] THE COLOUR BOUNDARY, the sibling role the texture boundary used to
+    # absorb: the same eight-slot layout (arc, the circular direction of the colour step,
+    # the log scale ratio, the opponent-contrast drop, the opponent-vector distance, the
+    # luminance distance and the two flank concentrations), measured on the OPPONENT
+    # planes.  It exists so that a colour-only boundary has somewhere to be emitted that is
+    # not "a texture boundary with a colour measurement inside it".
+    "COLOR_BOUNDARY": (8.0, 12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
+    "COLOR_BOUNDARY_CONTENT": (12.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0),
     # [U30] The 8 canonical physical edge-categories (see _u30_inventory.md).
     "EDGE_PROXIMITY": (6.0, 6.0, 4.0),
     "EDGE_CONTINUITY": (4.0, 6.0, 3.0, 2.0),
@@ -380,6 +388,8 @@ CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
     "MOTION_CONTENT": {0: 8, 1: 8},
     "TEXTURE_BOUNDARY": {1: 24},
     "TEXTURE_BOUNDARY_CONTENT": {0: 24},
+    "COLOR_BOUNDARY": {1: 24},
+    "COLOR_BOUNDARY_CONTENT": {0: 24},
     "COLOR": {4: 16},
     "COLOR_CONTENT": {0: 16},
     "COLOR_LEGACY_CONTENT": {0: 16},
@@ -471,6 +481,7 @@ _ENFORCE_N_HALF_CONVENTION = {
     "SURFACE_FRAGMENT",
     "ILLUSORY_CONTOUR", "ILLUSORY_CONTOUR_CONTENT",
     "TEXTURE_BOUNDARY", "TEXTURE_BOUNDARY_CONTENT",
+    "COLOR_BOUNDARY", "COLOR_BOUNDARY_CONTENT",
     # [Pass 17.2] simple-cell phase slot is circular 24 -> range must be 12.
     "ORIENTATION_GABOR", "ORIENTATION_GABOR_CONTENT",
 }
@@ -819,6 +830,22 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
         _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
     ),
+    # COLOR_BOUNDARY (lenses/v2.py): the OPPONENT-COLOUR sibling of TEXTURE_BOUNDARY, with
+    # the same eight slots in the same units.  Every one of them is a colour measurement --
+    # the direction and size of the opponent step across the boundary, the contrast drop,
+    # the luminance distance and the two flanks' chromatic concentration -- so the class is
+    # "a boundary between two colours" and nothing else.
+    "COLOR_BOUNDARY": (
+        _slot("arc_pos", "arc_fraction", 0.0, 1.0, 8),
+        _slot("dtheta", "radians", 0.0, math.pi, 24, circular=True,
+              quantiser="round"),
+        _slot("dlogsf", "log2_scale_factor_ratio", -1.5, 1.5, 8),
+        _slot("d_contrast", "opponent_contrast_drop", 0.0, 1.0, 8),
+        _slot("d_ori", "opponent_vector_distance", 0.0, 1.0, 8),
+        _slot("lum_dist", "luminance_distance", 0.0, 0.5, 8),
+        _slot("conc_a", "opponent_concentration", 0.0, 1.0, 8),
+        _slot("conc_b", "opponent_concentration", 0.0, 1.0, 8),
+    ),
     # SURFACE_PATCH (lenses/v4.py): the shape (the curvature-variance
     # fraction), the luminance LEVEL, the hue (16, circular over 2pi), the
     # saturation LEVEL, the texture richness, the gradient magnitude (the
@@ -1129,6 +1156,10 @@ POPULATION_AXES["SURFACE_PATCH_CONTENT"] = _select_axes(
     "SURFACE_PATCH", (0, 1, 2, 3, 4, 5))
 POPULATION_AXES["TEXTURE_BOUNDARY_CONTENT"] = _select_axes(
     "TEXTURE_BOUNDARY", (1, 2, 3, 4, 5, 6, 7))
+POPULATION_AXES["COLOR_BOUNDARY"] = _select_axes(
+    "COLOR_BOUNDARY", (0, 1, 2, 3, 4, 5, 6, 7))
+POPULATION_AXES["COLOR_BOUNDARY_CONTENT"] = _select_axes(
+    "COLOR_BOUNDARY", (1, 2, 3, 4, 5, 6, 7))
 # Colour content: hue (circular) + saturation, matching the COLOR source axes
 # 4 and 3. COLOR_LEGACY_CONTENT has no source population (legacy RGB path), so
 # its population is derived from its own hue/sat bins with the same layout.

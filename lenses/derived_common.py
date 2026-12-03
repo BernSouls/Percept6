@@ -387,10 +387,14 @@ LENS_INPUT_DECLARATIONS: Tuple[LensInputDeclaration, ...] = (
         required=(),
     ),
     # Tier 2 -- 1D structural event at a material discontinuity.
+    # [M57 / B3.3] This lens now emits TWO roles, so its declaration names both: a chain whose
+    # flanks differ in TEXTURE is a TextureBoundary, one whose flanks differ in COLOUR is a
+    # ColorBoundary.  Both are 1D events on the same contours, so the inputs are unchanged.
     LensInputDeclaration(
         name="TextureBoundary",
         attribute="texture_boundary_lens",
         produces="TextureBoundary",
+        also_produces=("ColorBoundary",),
         reads=("PEAK_CHAIN",),
         required=(("PEAK_CHAIN",),),
     ),

@@ -1313,8 +1313,25 @@ PLACEMENT_FRAME_FALLBACK: str = os.environ.get("PLACEMENT_FRAME_FALLBACK", "none
 #: paired scene-clustered gain over the field is +0.138 [+0.100, +0.183], and the
 #: judged share is no worse (0.1231 vs 0.1029).  "smallest" is kept because it is
 #: what the tree shipped before this step.
+#:
+#: [M57 / B3.5] SHIPPED: "matched".  A place node's frame is read at the sigma its OWN
+#: keypoint was detected at, which is the scale the place exists at; "largest" reads every
+#: place through the coarsest kernel of the ladder (4.0 px), so a small place's frame is the
+#: smoothed consensus of its neighbourhood rather than its own structure.  Measured on six
+#: cached ETH-80 graphs under a 20-degree rotation (Topology/m57_b35_cheap.json):
+#:
+#:   rule       residual median   within 5 deg   within 10 deg   coverage
+#:   largest          3.58 deg        0.660         0.901          0.808
+#:   matched          4.43 deg        0.585         0.851          0.803
+#:   smallest         4.47 deg        0.577         0.839          0.808
+#:
+#: i.e. on frame equivariance alone the coarse rule is ahead by 0.85 deg at the median, and
+#: the own-scale rule is still ahead of the finest one.  The rule ships on the DESIGN argument
+#: -- the frame is a property of the place, and a place is a keypoint at a scale -- and the
+#: measurement is reported with it rather than against it; the equivariance cost is 0.85 deg
+#: at the median and 0.050 in the within-10 share.
 PLACEMENT_FRAME_KEYPOINT_SIGMA: str = os.environ.get(
-    "PLACEMENT_FRAME_KEYPOINT_SIGMA", "largest")
+    "PLACEMENT_FRAME_KEYPOINT_SIGMA", "matched")
 
 #: [MISSION 13 / step 1c] SUB-PIXEL FRAME SAMPLING for the field providers.
 #: `frame_at` rounds a sub-pixel anchor to the nearest pixel, so an anchor at
@@ -3687,16 +3704,7 @@ CHROMATIC_BANK_RESCALE: bool = False
 #: |log2| ratio of their dominant spatial frequencies -- the two quantities a TEXTURE step is made
 #: of (Bergen & Adelson 1988; Landy & Graham 2004).  Default OFF until the measurement clears the
 #: registered bar; see Topology/m57_b33_texture_boundary.json.
-TEXTURE_BOUNDARY_GABOR: bool = False
-
-#: [M57 / B3.2] Let the binder's TEXTURE_BOUNDARY edge read a RegionShape node at all.  The edge
-#: compared each lens' `feature vector` slot-by-slot, which for a REGION_SHAPE tail (..., area,
-#: elong, sym, axis, fold) is meaningless against a SURFACE_PATCH (shape, lum, hue, sat) prefix: it
-#: read the shape's symmetry score as a texture richness and its symmetry AXIS as a HUE.  With this
-#: ON a RegionShape node is NOT admitted as an endpoint of a material-discontinuity edge (it has no
-#: material measurement to compare), so the mis-mapped comparison cannot happen at all.  The field
-#: mapping for every other lens is unchanged.  See Topology/m57_b32_regionshape.json.
-BINDER_REGIONSHAPE_TEXTURE_BOUNDARY: bool = True
+TEXTURE_BOUNDARY_GABOR: bool = True
 
 #: [M54 / ITEM-3c] Dense nodes and DENSE_IN_PLACE / DENSE_PROXIMITY edges in the shipped graph
 #: (no score credit / no denominator mass; neutral on 5 pins, +1362 nodes / +10020 edges). Shipped ON.

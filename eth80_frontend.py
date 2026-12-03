@@ -135,13 +135,10 @@ _FRONTEND_SWITCHES = (
     #: [M57 / B3.1] the chromatic bank's plane scaling: it multiplies every chromatic Gabor
     #: response, so the graph built under it is a different graph and must key the cache.
     "CHROMATIC_BANK_RESCALE",
-    #: [M57 / B3.3] the texture-boundary lens' flank descriptor (colour vs oriented energy):
-    #: it decides the 8-slot signature of every `TextureBoundary` node and the edge payloads
-    #: that read it.
+    #: [M57 / B3.3] the texture/colour split of the texture-boundary lens: it decides the
+    #: 8-slot signature of every `TextureBoundary` node and of every `ColorBoundary` node, and
+    #: the edge payloads that read them.
     "TEXTURE_BOUNDARY_GABOR",
-    #: [M57 / B3.2] whether a REGION_SHAPE node can be an endpoint of the binder's
-    #: material-discontinuity edge.
-    "BINDER_REGIONSHAPE_TEXTURE_BOUNDARY",
                       "PLACEMENT_DENSE_CORRESPONDENCE",
                       # [MISSION 15] the placement PAYLOAD switches read on the
                       # build path but declared nowhere: the endpoint list, the
@@ -705,7 +702,8 @@ def build_graph(image: np.ndarray, name: str = "",
                 + list(tier_dets.get("EndStopped", []))
                 + list(tier_dets.get("RegionShape", []))
                 + list(tier_dets.get("Polarity", []))
-                + list(tier_dets.get("TextureBoundary", [])))
+                + list(tier_dets.get("TextureBoundary", []))
+                + list(tier_dets.get("ColorBoundary", [])))
         D_bind_all = (set(D_bind)
                       .union(tier_dets.get("BorderOwnership", []))
                       .union(tier_dets.get("Surface", []))
