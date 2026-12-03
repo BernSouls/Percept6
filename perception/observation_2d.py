@@ -39,7 +39,6 @@ from perception.rich import (  # noqa: F401
     texture_rich_population,
 )
 from perception.contour_structure import (  # noqa: F401
-    V1RetinotopicLattice,
     _detect_t_junctions,
     _extract_association_field_contours,
     _front_end_scale,
@@ -860,7 +859,16 @@ class Observation2D(Observation):
         return 0.5 * (radii[mid - 1] + radii[mid])
 
     def get_anchor_rgb(self, u: int) -> Optional[Tuple[float, float, float]]:
-        return self._regions[u]["mean_rgb"] if 0 <= u < self._N else None
+        # [M57 / 3.10] CONTENT NODES ARE NOT LATTICE CELLS, and the lattice measured every
+        # region's `mean_rgb` in its own feature pass.  A content node carries the colour of the
+        # surface it was measured on; a node with no measurement ABSTAINS (None), it does not
+        # raise, and nothing is invented for it.
+        if not (0 <= u < self._N):
+            return None
+        rgb = self._regions[u].get("mean_rgb")
+        if rgb is None:
+            return None
+        return tuple(float(c) for c in rgb)
 
     def get_position(self, u: int) -> List[float]:
         # Macro-envelope-normalized address (rel_x/rel_y in [0, 1] mapped
@@ -977,8 +985,8 @@ class Observation2D(Observation):
                    contours=None, rich: bool = True):
         """Pixel-to-graph bridge: run the two-stream front-end.
 
-        Stream 1 (V1 lattice): tessellates the visual field into
-        overlapping hypercolumns via V1RetinotopicLattice.tile_with_features().
+        Stream 1 (content): the keypoints, the contour flanks and the dense content cells,
+        via `content_anchored_points`.
         Stream 2 (Association field): extracts curvilinear contours via
         _extract_association_field_contours().
 

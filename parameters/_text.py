@@ -1410,9 +1410,10 @@ PLACE_LAYER_LENSES: Tuple[str, ...] = ("Orientation", "Texture", "Color",
                                        "CornerPoint", "Blob", "BoundaryArc")
 
 # [U26] The footprint of that spatial maximum, as a fraction of `radius_px`.
-# `V1RetinotopicLattice` sets radius_px = (stride/2) * overlap_factor with
-# overlap_factor = 1.6, so radius_px / 1.6 is exactly the half-width of the
-# region's OWN Voronoi tile.  1.5 (the U25 value) is 2.4 tiles wide: the
+# (Before [M57 / 3] `radius_px` came from the deleted V1 lattice, whose
+# `radius_px / 1.6` was exactly the half-width of the region's OWN Voronoi
+# tile; a content node's `radius_px` is its measured energy radius instead, and
+# the fraction below is the same footprint rule on that radius.)  1.5 (the U25 value) is 2.4 tiles wide: the
 # channel argmax then lands on a NEIGHBOUR's stronger edge, and on box-over-box
 # that pulled every bottom-edge anchor onto the front box's silhouette 12 px
 # away (S2:L0 arc-2 coverage 0.168, diagnostics/_u26_probe_anchors.json).  The
@@ -4272,8 +4273,14 @@ EVIDENCE_LAMBDA_EDGE: float = float(
 # information loss -- exactly what this scaling repairs. Normalised (0-1),
 # angular, and count-based constants are unaffected.
 FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
-RETINOTOPIC_GRID_DENSITY: int = 16
-RETINOTOPIC_RF_OVERLAP: float = 1.6
+#: [M57 / 3] The soft L3/L4 gate's reach, in front-end pixels: the same 24 px the deleted
+#: lattice's "1.5 strides" came to at the 256 reference, now a length on the object.
+FE_SOFT_GATE_REACH_PX: float = 24.0
+# [M57 / 3] `RETINOTOPIC_GRID_DENSITY` (16) and `RETINOTOPIC_RF_OVERLAP` (1.6) are DELETED with
+# `V1RetinotopicLattice`: a fixed 16x16 tessellation of the frame is not a description of the
+# image, and the content-anchored nodes (`content_anchored_points`) take their support from the
+# content.  The two soft-gate reaches in perception/front_end_mechanisms.py, which were expressed
+# as "1.5 lattice strides", are now in the front-end scale those strides were standing in for.
 CONTOUR_SIGMA_THETA: float = 0.45
 CONTOUR_SIGMA_DIST: float = 3.5
 CONTOUR_COS_POWER: float = 2.0

@@ -1,0 +1,30 @@
+M57 part 3: the lattice is deleted, and the reaches that were measured in lattice strides
+
+perception/contour_structure.py -- `V1RetinotopicLattice` DELETED.  It tessellated the visual
+array into RETINOTOPIC_GRID_DENSITY^2 = 256 overlapping boxes at fixed fractions of the FRAME and
+handed them to the observation as its hypercolumns.  Its role is taken by
+`observation_2d.content_anchored_points` (section 2, commit 74452bd): keypoints, contour flanks
+and the energy peaks of a coarse content partition, no node where there is no content.
+
+parameters/_text.py -- `RETINOTOPIC_GRID_DENSITY` and `RETINOTOPIC_RF_OVERLAP` DELETED, with the
+re-export in parameters/vision.py.
+
+perception/front_end_mechanisms.py -- the two SOFT L3/L4 GATE reaches were "1.5 lattice strides",
+i.e. 1.5 * min(h, w) / 16: 24 px at 256^2 and STILL 24 px at 128^2, so the same graph was wired
+at two different relative scales.  They are now `FE_SOFT_GATE_REACH_PX` (24.0, the same number at
+the 256 reference) times `front_end_scale(h, w)` -- a length on the object.
+
+perception/observation_2d.py -- `get_anchor_rgb` no longer raises on a region without a measured
+colour: a content node carries the colour of the surface it was measured on and ABSTAINS (None)
+otherwise, instead of the KeyError a lattice-only key produced.
+
+tests/test_m57_no_lattice.py -- 4 tests, all FALSE on the old tree (verified against a checkout
+of eda7efb): no node sits on a 16x16 lattice at 128 or 192 px; the non-boundary node count is
+not the lattice's constant 256 and follows the object across sizes; Color/Texture/Boundary
+nodes still exist and carry populations; and the lattice class plus its two constants are gone.
+
+All 31 M57 tests pass.  The shipped path still builds a full match graph: 759 nodes on an ETH-80
+frame (ColorBoundary 86, Surface 37, EndStopped 30, TextureBoundary 27, Boundary 25, Color 25,
+Texture 13, Polarity 3) in 31.7 s.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>

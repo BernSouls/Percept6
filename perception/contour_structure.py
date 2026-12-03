@@ -436,173 +436,21 @@ def _extract_association_field_contours(
 
     return contours
 
-class V1RetinotopicLattice:
-    """Tessellates the visual array into an overlapping retinotopic coordinate sheet
-    of cortical hypercolumns (Hubel & Wiesel 1968; Mountcastle 1997).
-    """
-
-    def __init__(self, density: int = None, overlap_factor: float = None):
-        self.density = density or getattr(P, "RETINOTOPIC_GRID_DENSITY", 16)
-        self.overlap_factor = overlap_factor or getattr(P, "RETINOTOPIC_RF_OVERLAP", 1.6)
-
-    def tile_visual_field(self, h: int, w: int) -> List[Dict[str, Any]]:
-        stride_y = h / float(self.density)
-        stride_x = w / float(self.density)
-        radius_px = max(2.0, (min(stride_y, stride_x) / 2.0) * self.overlap_factor)
-        diag_ref = math.sqrt(h * h + w * w)
-
-        hypercolumns: List[Dict[str, Any]] = []
-        for r_idx in range(self.density):
-            cy = (r_idx + 0.5) * stride_y
-            for c_idx in range(self.density):
-                cx = (c_idx + 0.5) * stride_x
-                rel_x = (cx / w) * 2.0 - 1.0
-                rel_y = (cy / h) * 2.0 - 1.0
-
-                hypercolumns.append({
-                    "anchor_id": len(hypercolumns),
-                    "centroid": (float(cx), float(cy)),
-                    "grid_coord": (r_idx, c_idx),
-                    "radius_px": float(radius_px),
-                    "radius_norm": float(radius_px / (0.35 * diag_ref + 1e-6)),
-                    "rel_position": (float(rel_x), float(rel_y)),
-                    "rel_x": float((rel_x + 1.0) / 2.0),
-                    "rel_y": float((rel_y + 1.0) / 2.0),
-                    # [O1] NO FABRICATED "area".  The key used to be the
-                    # area of the receptive-field DISC -- a property of
-                    # the lattice, not of anything in the image, under a
-                    # name that said "the area of this region".  Nothing
-                    # read it (the contour regions' area is measured from
-                    # their polyline in observation_2d.py).  The lattice's
-                    # own quantity is kept under its own name.
-                    "rf_area_px": float(math.pi * radius_px * radius_px),
-                    "circularity": 1.0,
-                    "complexity": 0.1,
-                    "elongation": 1.0,
-                    "major_axis_angle": 0.0,
-                    "roughness": 0.0,
-                    "isotropy": 1.0,
-                    "boundary_polyline": None,
-                    "is_boundary": False,
-                })
-        return hypercolumns
-
-    def tile_with_features(
-        self,
-        h: int,
-        w: int,
-        complex_energy: np.ndarray,
-        bank_theta: np.ndarray,
-        bank_sf: np.ndarray,
-        lum: np.ndarray,
-        clean_rgb: np.ndarray,
-    ) -> List[Dict[str, Any]]:
-        regions = self.tile_visual_field(h, w)
-        nt = len(bank_theta)
-
-        for r in regions:
-            cx = max(0, min(w - 1, int(round(r["centroid"][0]))))
-            cy = max(0, min(h - 1, int(round(r["centroid"][1]))))
-            rad = max(2, int(r["radius_px"]))
-            y0, y1 = max(0, cy - rad), min(h, cy + rad + 1)
-            x0, x1 = max(0, cx - rad), min(w, cx + rad + 1)
-
-            win_energy = complex_energy[:, :, y0:y1, x0:x1]
-            if win_energy.size > 0:
-                marginal_th = win_energy.sum(axis=(1, 2, 3))
-                tot_e = float(marginal_th.sum())
-                if tot_e > 1e-9:
-                    p_th = marginal_th / tot_e
-                    c_m = float(np.sum(p_th * np.cos(2 * bank_theta)))
-                    s_m = float(np.sum(p_th * np.sin(2 * bank_theta)))
-                    r_len = math.hypot(c_m, s_m)
-                    # Directional isotropy is distinct from spatial inertia.
-                    r["isotropy"] = clamp(1.0 - r_len, 0.0, 1.0)
-                    r["major_axis_angle"] = float(0.5 * math.atan2(s_m, c_m)) % math.pi
-                    r["complexity"] = clamp(r_len, 0.0, 1.0)
-                else:
-                    r["elongation"] = 1.0
-                    r["major_axis_angle"] = 0.0
-                    r["complexity"] = 0.0
-
-                win_spatial = win_energy.sum(axis=(0, 1))
-                tot_sp = float(win_spatial.sum())
-                if tot_sp > 1e-9:
-                    yy, xx = np.mgrid[0:win_spatial.shape[0], 0:win_spatial.shape[1]]
-                    w_n = win_spatial / tot_sp
-                    my = float((w_n * yy).sum())
-                    mx = float((w_n * xx).sum())
-                    # Boundary/energy spatial inertia: sqrt(minor/major variance).
-                    dx, dy = xx - mx, yy - my
-                    sxx = float((w_n * dx * dx).sum())
-                    syy = float((w_n * dy * dy).sum())
-                    sxy = float((w_n * dx * dy).sum())
-                    disc = math.hypot(sxx - syy, 2.0 * sxy)
-                    major = (sxx + syy + disc) / 2.0
-                    minor = max(0.0, (sxx + syy - disc) / 2.0)
-                    r["elongation"] = math.sqrt(minor / major) if major > 1e-9 else 1.0
-                    dists = np.hypot(yy - my, xx - mx)
-                    # [O1] A MEASURED ROUNDNESS.  The old value was the
-                    # MEAN NORMALISED RADIAL DISTANCE of the energy -- a
-                    # radial-profile statistic filed under the name
-                    # "circularity", which is not what that number
-                    # measures.  This is the fraction of the region's
-                    # energy inside the circle that holds half of it,
-                    # relative to the fraction inside the circle that
-                    # holds 95% of it: 1.0 would be "all the energy at one
-                    # radius", and a UNIFORM DISC scores 0.25 / 0.9025 =
-                    # 0.277.  It is a measurement of the image, it is
-                    # scale-free, and it is not a copy of any other slot.
-                    if _CIRC_RADIAL:
-                        # [M36/AUDIT-A1] MEASURED CIRCULARITY: the ISOPERIMETRIC
-                        # RATIO of the window's energy footprint, 4*pi*A / P^2.
-                        # A disc scores ~0.95 on the pixel grid, a square 0.785,
-                        # a 5:1 sliver ~0.6, and the number moves with the shape.
-                        # The shipped value was m50/m95 of the CUMULATIVE mass --
-                        # a position in the cumulative array, ~0.527
-                        # whatever the shape (measured: 0.5274 / 0.5269 / 0.5269
-                        # on a disc, a square and a sliver, and identical across
-                        # the 17 REGION_SHAPE nodes of one cell).
-                        c_val, c_px = isoperimetric_circularity(win_spatial)
-                        r["circularity"] = c_val
-                        if c_px > 0.0:
-                            r["circularity_footprint_px"] = c_px
-                    else:
-                        # [SHIPPED] The mass ladder.  Kept reachable byte for
-                        # byte while BOUNDARY_CIRCULARITY_RADIAL is off.
-                        order = np.argsort(dists, axis=None)
-                        cum = np.cumsum(w_n.ravel()[order])
-
-                        def _mass_at(q: float) -> float:
-                            i = int(np.searchsorted(cum, q))
-                            i = min(max(i, 0), len(cum) - 1)
-                            return float(cum[i])
-
-                        m50 = _mass_at(0.5)
-                        m95 = _mass_at(0.95)
-                        r["circularity"] = clamp(m50 / (m95 + 1e-9), 0.0, 1.0)
-                else:
-                    r["circularity"] = 0.5
-            else:
-                r["elongation"] = 1.0
-                r["major_axis_angle"] = 0.0
-                r["circularity"] = 0.5
-                r["complexity"] = 0.0
-
-            lum_win = lum[y0:y1, x0:x1]
-            if lum_win.size > 4:
-                r["roughness"] = clamp(float(np.std(lum_win)) * 2.0, 0.0, 1.0)
-            else:
-                r["roughness"] = 0.0
-
-            # True Linear RGB for Color lens compatibility
-            pix_rgb = clean_rgb[y0:y1, x0:x1]
-            if pix_rgb.size >= 3:
-                r["mean_rgb"] = tuple(float(x) for x in np.mean(pix_rgb, axis=(0, 1))[:3])
-            else:
-                r["mean_rgb"] = (float(clean_rgb[cy, cx, 0]), float(clean_rgb[cy, cx, 1]), float(clean_rgb[cy, cx, 2]))
-
-        return regions
+# [M57 / 3] THE V1 RETINOTOPIC LATTICE IS GONE.
+#
+# `V1RetinotopicLattice` tessellated the visual array into
+# `RETINOTOPIC_GRID_DENSITY^2` = 256 overlapping boxes at FIXED FRACTIONS OF THE FRAME, sampled
+# the Gabor energy in each, and handed them to the observation as its "hypercolumns".  Measured
+# on one 256x256 ETH-80 frame: 256 of the 293 regions the observation held were lattice cells, so
+# the texture, ON/OFF and opponent content of an object was sampled on a grid that describes the
+# FRAME's geometry -- the same object at another resolution or crop was a different object, and
+# the content the grid did not happen to cover was not described at all.
+#
+# Its role is taken by `perception.observation_2d.content_anchored_points`, which takes its
+# support from the content: keypoints, contour flanks and the energy peaks of a coarse content
+# partition, with no node where there is no content.  Nothing else read the lattice -- not the
+# binder, not the lens tier, not the graph -- so the class, its density constant and its overlap
+# constant are deleted rather than left reachable.
 
 _CIRC_RADIAL = bool(getattr(__import__("parameters"), "BOUNDARY_CIRCULARITY_RADIAL", False))
 

@@ -952,8 +952,12 @@ def _l3_spine_soft(binder) -> Dict[str, Any]:
         h, w = int(img_shape[0]), int(img_shape[1])
     else:
         h, w = 256, 256
-    base_stride = min(h, w) / float(getattr(P, "RETINOTOPIC_GRID_DENSITY", 16))
-    reach = base_stride * 1.5
+    # [M57 / 3] THE REACH IS A LENGTH ON THE OBJECT.  It used to be "1.5 lattice strides",
+    # i.e. 1.5 * min(h, w) / 16 -- which is 1.5 * 16 = 24 px at 256^2 and still 24 px at 128^2,
+    # so the same graph was wired at two different relative scales.  It is now that same 24 px at
+    # the 256 reference, scaled by the front end's own `front_end_scale`.
+    from perception.contour_field import front_end_scale as _fe_scale
+    reach = float(getattr(P, "FE_SOFT_GATE_REACH_PX", 24.0)) * _fe_scale(h, w)
     band = float(getattr(P, "FE_SOFT_GATE_BAND", 0.10))
     floor = float(getattr(P, "FE_SOFT_GATE_NOISE_FLOOR", 0.05))
     reach_ext = reach * (1.0 + band)
@@ -1052,8 +1056,12 @@ def _l3_spine(binder) -> Dict[str, Any]:
         h, w = int(img_shape[0]), int(img_shape[1])
     else:
         h, w = 256, 256
-    base_stride = min(h, w) / float(getattr(P, "RETINOTOPIC_GRID_DENSITY", 16))
-    reach = base_stride * 1.5
+    # [M57 / 3] THE REACH IS A LENGTH ON THE OBJECT.  It used to be "1.5 lattice strides",
+    # i.e. 1.5 * min(h, w) / 16 -- which is 1.5 * 16 = 24 px at 256^2 and still 24 px at 128^2,
+    # so the same graph was wired at two different relative scales.  It is now that same 24 px at
+    # the 256 reference, scaled by the front end's own `front_end_scale`.
+    from perception.contour_field import front_end_scale as _fe_scale
+    reach = float(getattr(P, "FE_SOFT_GATE_REACH_PX", 24.0)) * _fe_scale(h, w)
 
     content_nodes = _content_node_positions(binder)
 
