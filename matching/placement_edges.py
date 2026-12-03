@@ -552,24 +552,32 @@ def _require_m15_configuration() -> None:
     """[M15 / item 3] The atlas configuration the places flag is defined under.
 
     The place endpoint list was measured on graphs with the keypoint layer ON and
-    the ADOPTED frame provider (M13 step 1: keypoint, largest sigma, no
-    fallback).  A run that asks for place endpoints on any other configuration is
-    asking about a graph the atlas never measured, so it is refused rather than
-    silently answered.
+    the ADOPTED frame provider (M13 step 1: keypoint, no fallback).
+
+    [M57 / B3.5] THE SIGMA IS NOT PART OF THE ATLAS CONFIGURATION, and it used to be
+    hard-refused here.  What the atlas measured is WHICH LENSES ARE PLACES
+    (`PLACEMENT_M15_PLACE_LENSES`) on KEYPOINT-backed graphs; the frame sigma only decides
+    which Gaussian the structure tensor is read off, and it cannot change a node's lens, so it
+    cannot invalidate the endpoint list.  Requiring `'largest'` here made the B3.5 question --
+    "does a finer frame serve the place term better?" -- UNMEASURABLE: every run with any other
+    sigma raised, including a read of the shipped path, because `PLACEMENT_M15_PLACES` is ON in
+    the shipped recipe.  The three conditions that DO define the atlas stay enforced.
     """
     import parameters as P
     need = {"FE_KEYPOINTS": True,
             "PLACEMENT_FRAME_KEYPOINT": True,
-            "PLACEMENT_FRAME_KEYPOINT_SIGMA": "largest",
             "PLACEMENT_FRAME_FALLBACK": "none"}
     bad = {k: getattr(P, k, None) for k, want in need.items()
            if getattr(P, k, None) != want}
+    rule = str(getattr(P, "PLACEMENT_FRAME_KEYPOINT_SIGMA", "largest")).strip().lower()
+    if rule not in _SIGMA_RULES:
+        bad["PLACEMENT_FRAME_KEYPOINT_SIGMA"] = rule
     if bad:
         raise ValueError(
             "PLACEMENT_M15_PLACES requires the atlas configuration "
             "(FE_KEYPOINTS=1, PLACEMENT_FRAME_KEYPOINT=1, "
-            "PLACEMENT_FRAME_KEYPOINT_SIGMA='largest', "
-            "PLACEMENT_FRAME_FALLBACK='none'); got %r" % (bad,))
+            "PLACEMENT_FRAME_FALLBACK='none', "
+            "PLACEMENT_FRAME_KEYPOINT_SIGMA in %r); got %r" % (list(_SIGMA_RULES), bad))
 
 
 def build_edges(subgraph: Any, image_u8: np.ndarray,
