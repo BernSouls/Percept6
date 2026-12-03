@@ -134,6 +134,7 @@ _FRONTEND_SWITCHES = (
     "CHROMATIC_ORIENTED_BANK",
     #: [M57 / B3.1] the chromatic bank's plane scaling: it multiplies every chromatic Gabor
     #: response, so the graph built under it is a different graph and must key the cache.
+    "LEGACY_REPRO_CHROMATIC_BANK_DIV255",
     "CHROMATIC_BANK_RESCALE",
     #: [M57 / B3.3] the texture/colour split of the texture-boundary lens: it decides the
     #: 8-slot signature of every `TextureBoundary` node and of every `ColorBoundary` node, and

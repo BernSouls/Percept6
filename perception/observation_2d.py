@@ -1062,9 +1062,12 @@ class Observation2D(Observation):
             # could never win: measured median rg/lum energy 1.69e-3, by/lum 3.68e-3, and a
             # chromatic win share of 1.1e-5 (Topology/m57_b31_chroma_scale.json).  Removed,
             # the same measurement is rg/lum 0.43 and by/lum 0.94 -- inside the required 10x
-            # window -- with the chromatic win share at 0.331.  `CHROMATIC_BANK_RESCALE` is
-            # retained ONLY to reproduce the historical number; it is off by default.
-            _chroma_div = 255.0 if bool(getattr(P, "CHROMATIC_BANK_RESCALE", False)) else 1.0
+            # window -- with the chromatic win share at 0.331.  The division is restored ONLY by
+            # the reproduction switch, which is off on the shipped tree; either spelling of it
+            # (the current name or the deprecated alias) turns it on.
+            _chroma_div = 255.0 if bool(
+                getattr(P, "LEGACY_REPRO_CHROMATIC_BANK_DIV255", False)
+                or getattr(P, "CHROMATIC_BANK_RESCALE", False)) else 1.0
             _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / _chroma_div
             _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / _chroma_div
             _rg_r = compute_responses(bank, _rg_plane)

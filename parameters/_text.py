@@ -3699,6 +3699,12 @@ CHROMATIC_ORIENTED_BANK = True
 #: luminance response it is maxed against -- median rg/lum energy 1.69e-3 and a chromatic win share
 #: of 1.1e-5, so the bank was dead (Topology/m57_b31_chroma_scale.json).  The division is gone.
 #: With this ON the old division is restored, for reproducing the historical number only.
+#: [M57 / ITEM 1] RENAMED so it reads as what it is: a reproduction switch, not a tuning knob.
+#: Every live path reads `LEGACY_REPRO_CHROMATIC_BANK_DIV255`, which is False on the shipped tree;
+#: the old name is kept as an alias ONLY so a stored harness that sets it still moves the same
+#: quantity, and the alias is resolved at read time (see `perception.observation_2d`).
+LEGACY_REPRO_CHROMATIC_BANK_DIV255: bool = False
+#: @deprecated: the pre-rename spelling of `LEGACY_REPRO_CHROMATIC_BANK_DIV255`.  Reproduction only.
 CHROMATIC_BANK_RESCALE: bool = False
 
 #: [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR, in the texture-boundary lens.  `TextureBoundaryLens`

@@ -1,0 +1,199 @@
+{
+  "tag": "M57-flags-v1",
+  "source": "the running front end (parameters as imported)",
+  "switch_suffix": "PLACEMENT_DENSE_OWNER_PLACES='all';INTERIOR_CHROMA_BARRIER=True;INTERIOR_EDGE_ABS_MIN=0.0019607843;TURN_AMBIGUOUS_DEG=5....",
+  "flags": [
+    {
+      "name": "TEXTURE_BOUNDARY_GABOR",
+      "value": true,
+      "kind": "live",
+      "read_by": "lenses/v2.py (texture-boundary flanks)"
+    },
+    {
+      "name": "INTERIOR_CHROMA_BARRIER",
+      "value": true,
+      "kind": "live",
+      "read_by": "perception/interior_field.py"
+    },
+    {
+      "name": "INTERIOR_TEXTURE_BARRIER",
+      "value": true,
+      "kind": "live",
+      "read_by": "perception/interior_field.py"
+    },
+    {
+      "name": "OBSERVATION_RETINEX_ON_SPARSE",
+      "value": true,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CHROMATIC_ORIENTED_BANK",
+      "value": true,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "BOUNDARY_CIRCULARITY_RADIAL",
+      "value": true,
+      "kind": "live",
+      "read_by": "perception/contour_structure.py"
+    },
+    {
+      "name": "LENS_AREA_FROM_SHAPE",
+      "value": true,
+      "kind": "live",
+      "read_by": "lenses/v4.py"
+    },
+    {
+      "name": "LENS_ANCHOR_RESOLUTION",
+      "value": true,
+      "kind": "live",
+      "read_by": "lenses/base.py"
+    },
+    {
+      "name": "GREY_FORM",
+      "value": "linear",
+      "kind": "live",
+      "read_by": "perception/filters.py"
+    },
+    {
+      "name": "PLACEMENT_ILLUMINANT_LINEAR",
+      "value": true,
+      "kind": "live",
+      "read_by": "matching/placement_content.py"
+    },
+    {
+      "name": "FIELD_DIVISIVE_THETA_SELECTIVE",
+      "value": true,
+      "kind": "live",
+      "read_by": "perception/contour_field.py"
+    },
+    {
+      "name": "CONTENT_WINDOW_ENERGY_FRAC",
+      "value": 0.5,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CONTENT_WINDOW_MAX_PX",
+      "value": 48.0,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CONTENT_NODE_CELLS",
+      "value": 6,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CONTENT_CELL_ENERGY_FRAC",
+      "value": 0.3,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CONTENT_CELL_ENERGY_FLOOR",
+      "value": 0.01,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CONTENT_KEYPOINT_SEP_PX",
+      "value": 8.0,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CONTENT_NODE_MAX_PER_KIND",
+      "value": 120,
+      "kind": "live",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "FE_SOFT_GATE_REACH_PX",
+      "value": 24.0,
+      "kind": "live",
+      "read_by": "perception/front_end_mechanisms.py"
+    },
+    {
+      "name": "FE_KEYPOINTS",
+      "value": false,
+      "kind": "live",
+      "read_by": "eth80_frontend.py (the binder's keypoint layer)"
+    },
+    {
+      "name": "PLACEMENT_FRAME_KEYPOINT_SIGMA",
+      "value": "matched",
+      "kind": "live",
+      "read_by": "matching/placement_edges.py"
+    },
+    {
+      "name": "PLACEMENT_DENSE_FIELD",
+      "value": true,
+      "kind": "live",
+      "read_by": "matching/placement_frontend.py"
+    },
+    {
+      "name": "PLACEMENT_DENSE_JOIN",
+      "value": true,
+      "kind": "live",
+      "read_by": "matching/placement_join.py"
+    },
+    {
+      "name": "PLACEMENT_DOOR_DENSE_WIRING",
+      "value": false,
+      "kind": "live",
+      "read_by": "matching/placement_frontend.py"
+    },
+    {
+      "name": "PLACEMENT_DENSE_OWNER_PLACES",
+      "value": "all",
+      "kind": "live",
+      "read_by": "matching/placement_join.py"
+    },
+    {
+      "name": "PLACEMENT_PLACE_SIG",
+      "value": false,
+      "kind": "live",
+      "read_by": "matching/placement_frontend.py"
+    },
+    {
+      "name": "PLACEMENT_POOL_SEED",
+      "value": false,
+      "kind": "live",
+      "read_by": "matching/placement_frontend.py"
+    },
+    {
+      "name": "PLACEMENT_FRAME_FALLBACK",
+      "value": "none",
+      "kind": "live",
+      "read_by": "matching/placement_edges.py"
+    },
+    {
+      "name": "MATCH_OBJECTIVE",
+      "value": "pooled_dice",
+      "kind": "live",
+      "read_by": "matching/placement_matcher.py"
+    },
+    {
+      "name": "LEGACY_REPRO_CHROMATIC_BANK_DIV255",
+      "value": false,
+      "kind": "repro-only",
+      "read_by": "perception/observation_2d.py"
+    },
+    {
+      "name": "CHROMATIC_BANK_RESCALE",
+      "value": false,
+      "kind": "repro-only",
+      "read_by": "perception/observation_2d.py (deprecated alias of the above)"
+    },
+    {
+      "name": "BINDER_REGIONSHAPE_TEXTURE_BOUNDARY",
+      "value": "<missing>",
+      "kind": "dead",
+      "read_by": "nobody (declared nowhere in parameters/)"
+    }
+  ]
+}
