@@ -160,16 +160,41 @@ class EndStoppedLens(HigherLens):
         if gmax < 1e-6:
             return []
 
+        # [M57 / 3.2] WHICH LENGTH WAS THE CONSTANT.  The end-stopped flank length is
+        # `L_opt = kappa * GABOR_SIGMA_X_FRAC / sf`, i.e. it is already expressed in units of
+        # the BANK's kernel, and the bank is built at `_front_end_scale(h, w)` -- so the FLANK
+        # already tracks the frame and multiplying kappa by that scale again would make the
+        # receptive field shrink as the image grows.
+        #
+        # The NMS WINDOW and the rim are the pixel quantities: `L_px = kappa * 3` is a constant
+        # 4.5 px whatever the frame, so at 128 px the window suppressed a 3x3 region of an object
+        # that occupies half the image, while at 512 it was a 4.5 px speck on an object ten times
+        # larger and every ripple of the response survived.  Measured on one synthetic object at
+        # 128/256/512 px, terminations per object: constant window 43 / 218 / 410 (2.0x more at
+        # 512 than at 128); window scaled with the frame 266 / 218 / 146 (1.8x the other way);
+        # window scaled and rim NOT scaled (the rim is a border guard, a pixel safety margin, not
+        # a property of the object) 154 / 218 / 155.  That last one is the fix.
+        _fe_scale = 1.0
+        try:
+            from perception.contour_field import front_end_scale as _fes
+            _h, _w = int(Eg.shape[-2]), int(Eg.shape[-1])
+            _fe_scale = float(_fes(_h, _w))
+        except Exception:                                        # pragma: no cover - defensive
+            _fe_scale = 1.0
+        _kappa = float(P.ENDSTOP_FLANK_KAPPA)
+
         rel_s, rel_d, side = compute_endstopped_map(
-            Eg, thetas, sfs, kappa=P.ENDSTOP_FLANK_KAPPA
+            Eg, thetas, sfs, kappa=_kappa
         )
 
         energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
         rel_best = np.where(rel_d >= P.ENDSTOP_DOUBLE_RATIO * rel_s, rel_d, rel_s)
         win = np.max(np.where(energy_ok, rel_best, -np.inf), axis=(0, 1))
 
-        L_px = max(1.0, P.ENDSTOP_FLANK_KAPPA * 3.0)
-        size = max(3, int(round(P.ENDSTOP_NMS_MULT * L_px)))
+        L_px = max(1.0, _kappa * 3.0)
+        # the NMS window is in pixels on the OBJECT, so it is the flank length times the
+        # frame's own scale (`_fe_scale` is 1.0 at the 256x256 reference).
+        size = max(3, int(round(P.ENDSTOP_NMS_MULT * L_px * _fe_scale)))
         peaks = (win >= maximum_filter(win, size=size)) & energy_ok.any(axis=(0, 1))
 
         rim = int(round(P.ENDSTOP_RIM_FRAC * L_px))

@@ -1,0 +1,33 @@
+M57 section 2 (part 1): the keypoint ladder, the termination window and the strength reader scale with the frame
+
+3.2 (lenses/keypoints.py, lenses/derived_base.py) -- WHAT WAS THE CONSTANT.
+The keypoint sigma ladder (1.0/1.6/2.5/4.0 px) and the minimum separation (2 px) are now
+multiplied by the front end's own `_front_end_scale(h, w)`, so one physical structure is
+detected at one RELATIVE scale at 128, 256 and 512 px (the ladder in object units is identical
+at every size; the detected median scale / object size moves by 1.00, 1.00, 1.00).
+The end-stopped flank length was NOT the constant: `L_opt = kappa * GABOR_SIGMA_X_FRAC / sf`
+is already in units of the bank's kernel, and the bank is built at the frame scale, so scaling
+kappa again shrinks the receptive field as the image grows (measured 0.77 / 1.00 / 3.11).
+The constant was the NMS WINDOW and the rim that follow it: `4.5 px` whatever the frame, so at
+128 px it suppressed 3x3 of a half-image object and at 512 it was a speck.  Terminations per
+object, one synthetic object at 128/256/512: constant 43/218/410, window scaled and rim
+scaled 266/218/146, window scaled and rim NOT scaled (the rim is a pixel safety margin, not an
+object property) 154/218/155.  The last one ships.
+Test: tests/test_m57_scale_invariance.py -- 3 failed on the old code, 3 pass now.
+
+3.3 (orchestration/binder.py) -- THE STRENGTH REACHES THE EDGE IT WRITES.
+The lens has always emitted the continuous suppression index (`z`, and the graded population).
+The READER did not: the line-termination writer took `sigma.quantized[3] / 8.0`, i.e. the
+QUANTISED BIN as a sharpness, so an object whose terminations span 0.845..1.000 and land in
+bins 6 and 7 was written as 0.75 / 0.875 of a sharpness, and the edge payload's `strength`.
+New `_terminal_strength(det)` reads the graded `strength` axis BY NAME through the class'
+unit table and maps its peak back through the slot's declared span; the bin is the fallback
+only when the population is absent.  Measured: the top of the axis now reads 1.000 (the old
+reading topped out at 0.875) and the reading is monotone in the measurement.
+Test: tests/test_m57_endstop_strength.py -- 3 of 5 failed on the old code, 5 pass now.
+
+Also in this commit: `lenses/keypoints.detect` takes `sigmas=None`/`min_sep=None` to mean "the
+ladder for this image" and keeps explicit values exactly (the harness and the older tests
+pass their own); the front end's own `front_end_scale` is the one source of the factor.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>

@@ -54,6 +54,21 @@ SCALE_OCTAVES: float = 0.6          # 2 ** 0.6 = 1.52x
 
 DEFAULT_SIGMAS: Tuple[float, ...] = (1.0, 1.6, 2.5, 4.0)
 
+
+def _front_end_scale_px(h: int, w: int) -> float:
+    """[M57 / 3.2] The front end's own frame scale (1.0 at the 256x256 reference).
+
+    Read through the same function the Gabor bank and every pixel-denominated threshold use, so
+    the keypoint ladder cannot drift from the filters it describes.
+    """
+    try:
+        from perception.contour_field import front_end_scale
+        s = float(front_end_scale(int(h), int(w)))
+        import math as _math
+        return s if (_math.isfinite(s) and s > 0.0) else 1.0
+    except Exception:                                            # pragma: no cover - defensive
+        return 1.0
+
 #: [M38 / F6] THE FRAME-ALIGNED VARIANCES SHIP.  The M36 fix (`across, along = vx, vy`) was
 #: written behind `KP_ANISOTROPY_RATIO`, which M40 declared with its DEFAULT OFF, so the shipped
 #: path ran the CONSTANT branch: `along = min(1, across + 4)` with `across <= 1` is 1.0 for every
@@ -390,12 +405,32 @@ def _nms(points: List[Keypoint], min_sep: float) -> List[Keypoint]:
     return keep
 
 
-def detect(image: Any, sigmas: Sequence[float] = DEFAULT_SIGMAS,
-           harris_k: float = 0.05, min_sep: float = MIN_SEPARATION_PX,
+def detect(image: Any, sigmas: Sequence[float] = None,
+           harris_k: float = 0.05, min_sep: float = None,
            max_per_kind: int = 220, corner_quantile: float = 98.5,
            blob_quantile: float = 98.5, edge_quantile: float = 97.0
            ) -> List[Keypoint]:
-    """Detect corners, blobs and boundary-arc points.  Deterministic."""
+    """Detect corners, blobs and boundary-arc points.  Deterministic.
+
+    [M57 / 3.2] THE SIGMA LADDER AND THE MINIMUM SEPARATION ARE PIXEL QUANTITIES, SO THEY
+    SCALE WITH THE FRAME.  The ladder (1.0, 1.6, 2.5, 4.0 px) and the NMS separation (2 px) were
+    constants, so the same object photographed at 128, 256 and 512 pixels was described by
+    DIFFERENT relative scales -- at 512 every keypoint was at the bottom of a ladder that only
+    covered the finest 3% of the object, at 128 the coarsest rung was a quarter of its size.
+    The front end's own `_front_end_scale(h, w)` (1.0 at the 256x256 reference) now multiplies
+    both, so one physical structure is detected at one relative scale at every size.
+    `sigmas=None` and `min_sep=None` mean "the ladder for this image"; passing either explicitly
+    keeps the caller's exact numbers (the harness and the tests rely on that).
+    """
+    g_probe = _gray(image)
+    if getattr(g_probe, "ndim", 0) == 2 and min(g_probe.shape) >= 5:
+        _fe = _front_end_scale_px(int(g_probe.shape[0]), int(g_probe.shape[1]))
+    else:
+        _fe = 1.0
+    if sigmas is None:
+        sigmas = tuple(float(s) * _fe for s in DEFAULT_SIGMAS)
+    if min_sep is None:
+        min_sep = float(MIN_SEPARATION_PX) * _fe
     from scipy.ndimage import gaussian_laplace
     g = _gray(image)
     if g.ndim != 2 or min(g.shape) < 5:

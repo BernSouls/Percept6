@@ -4906,13 +4906,27 @@ class Binder:
             else:
                 junction_type = 3.0
 
-            if len(t_q) > 3:
-                sharpness = clamp(float(t_q[3]) / 8.0, 0.0, 1.0)
-            elif len(t_q) > 2:
-                # 3-slot variant: slot 2 is `ends` in {0, 1, 2}.
-                sharpness = clamp(float(t_q[2]) / 2.0, 0.0, 1.0)
-            else:
-                sharpness = 0.5
+            # [M57 / 3.3] THE STRENGTH IS A MEASUREMENT, AND IT IS ON THE NODE.
+            # This read slot 3 and divided by 8, i.e. it took the QUANTISED BIN and called the
+            # bin index a sharpness.  The bin is a LOOKUP KEY (8 levels over [0, 1]); the
+            # measurement the lens made -- `strength = max(rel_s, rel_d)`, a continuous
+            # suppression index -- is carried in the node's GRADED population, which is what the
+            # registry's own comment asks a reader to use ("the graded axis carries the same
+            # fraction of the range").  Reading the bin discarded all of it: two terminations at
+            # 0.88 and 0.99 were both bin 7 and both "sharpness 0.875".
+            #
+            # The graded axis is read BY NAME through the class' unit table, so a reordered
+            # registry cannot move the quantity.  When the population is absent (an old node),
+            # the bin is the fallback and says so.
+            sharpness = _terminal_strength(d)
+            if sharpness is None:
+                if len(t_q) > 3:
+                    sharpness = clamp(float(t_q[3]) / 8.0, 0.0, 1.0)
+                elif len(t_q) > 2:
+                    # 3-slot variant: slot 2 is `ends` in {0, 1, 2}.
+                    sharpness = clamp(float(t_q[2]) / 2.0, 0.0, 1.0)
+                else:
+                    sharpness = 0.5
 
             if n_seg >= 2:
                 corner = _angular_diff_pi(nearby[0][2], nearby[1][2])
@@ -7283,6 +7297,59 @@ class Binder:
 
 
 
+
+
+def _terminal_strength(det: Detection) -> Optional[float]:
+    """[M57 / 3.3] The CONTINUOUS end-stop strength of a terminator, or None when unmeasured.
+
+    The lens measures `strength = max(rel_s, rel_d)` -- the suppression index of the extended
+    end-zones over the centre -- and puts it in the node's GRADED population on the `strength`
+    axis (the unit table declares that axis over [0, 1]).  The bin in `sigma.quantized` is the
+    LOOKUP KEY: 8 levels, so two terminations at 0.88 and 0.99 are both bin 7.
+
+    Every reader that wants "how strongly is this line terminated" must read the axis, not the
+    key; this helper is the one place that reads it, by NAME through the class' unit table, so a
+    reordered registry cannot move the quantity.  It returns None (never a fabricated value)
+    when the node carries no graded measurement, and the caller decides what that means.
+    """
+    pop = getattr(getattr(det, "sigma", None), "population", None)
+    cls = str(getattr(getattr(det, "sigma", None), "class_", "") or "")
+    if not pop or not cls:
+        return None
+    try:
+        from core.registries import slot_axes, population_axis
+        pairs = slot_axes(cls)
+        if not pairs:
+            return None
+        want = None
+        for name in ("strength", "endstop_strength"):
+            ax = population_axis(cls, name)
+            if ax is not None:
+                want = name
+                break
+        if want is None:
+            return None
+        for (spec, ax), vec in zip(pairs, pop):
+            if spec.name != want:
+                continue
+            n = int(getattr(ax, "n_bins", 0))
+            if n <= 1 or len(vec) != n:
+                return None
+            v = [float(x) for x in vec]
+            tot = sum(v)
+            if not (tot > 1e-12):
+                return None
+            # THE bump's PEAK is the measured value, not the vector's centroid.  The bump is an
+            # L1-normalised Gaussian centred at the value's own position on the axis, so its
+            # centroid is pulled toward the axis' middle (measured: a centre at bin 6.93 gives a
+            # centroid of 6.45, i.e. 0.92 instead of 0.99) while argmax recovers the nearest
+            # neuron exactly.  One neuron is 1/(n-1) of the span, so the reading is the value to
+            # within half a neuron -- 1/14 of the span for the strength axis.
+            peak = max(range(len(v)), key=lambda i: (v[i], -i))
+            lo, hi = float(spec.lo), float(spec.hi)
+            return float(min(hi, max(lo, lo + (peak / float(max(n - 1, 1))) * (hi - lo))))
+    except Exception:                                             # pragma: no cover - defensive
+        return None
 
 
 def _node_signature_hash_for(d: Detection) -> bytes:
