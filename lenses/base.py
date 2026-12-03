@@ -3025,11 +3025,29 @@ class PolarityLens:
                 # The FIELD already computes the V1 simple response:
                 # its EVEN channel at the anchor is the local ON/OFF
                 # evidence this slot is about.
-                g = self._field_even_channel(_field_simple,
-                                            anchor_positions,
-                                            anchor)
+                #
+                # [M57 / 3.9] AT THE ANCHOR'S SUB-PIXEL POSITION, AND WITH THE ON/OFF SPLIT.
+                # `_field_even_channel` did two things that made this a rounding of a rounding:
+                #
+                #   * it ROUNDED the anchor to the nearest pixel (`int(round(pos[0]))`), so an
+                #     anchor at x = 10.6 was read at 11 -- and an anchor that slid across the
+                #     rounding boundary read a different pixel;
+                #   * it read ONE pixel of the even (cosine) channel, though the field computes
+                #     the simple response as a quadrature PAIR and the `ON`/`OFF` halves of the
+                #     response are the positive and negative parts of that single value.
+                #
+                # The polarity is a property of the LOCAL QUADRATURE PHASE, so it is now read
+                # bilinearly at the sub-pixel anchor (the same convention every other sub-pixel
+                # field reader uses -- `PLACEMENT_FRAME_SUBPIXEL`), and the ON and OFF evidence
+                # are separated before they are combined: ON is the summed positive part of the
+                # even channel over (theta, sf), OFF its summed negative part, and the signed
+                # value is (ON - OFF) / (ON + OFF) -- the split the registry's `POLARITY` slot
+                # names (0 = OFF-dominant, 1 = balanced, 2 = ON-dominant), computed from the
+                # two halves rather than from one mean.
+                g = self._field_quadrature_at(_field_simple, anchor_positions, anchor)
             if g is None:
                 continue
+            polarity_class, signed_polarity = self._anchor_polarity(g)
             polarity_class, signed_polarity = self._anchor_polarity(g)
             _pol_slots = (float(polarity_class),)
             # [GRADED POPULATION] The polarity's SIGNED continuous value (the
@@ -3060,19 +3078,18 @@ class PolarityLens:
         return emitted
 
     @staticmethod
-    def _field_even_channel(simple, anchor_positions, anchor):
-        """The field's EVEN Gabor channel at the anchor's pixel.
+    def _field_quadrature_at(simple, anchor_positions, anchor):
+        """[M57 / 3.9] The field's even channel at the anchor's SUB-PIXEL position, ON/OFF split.
 
-        The per-region summary the lens used to read is the SAME V1 simple
-        response pooled over the region's window; the single pixel is its
-        local value, which is what an anchor's polarity is about.
+        `simple` is (n_theta, n_sf, n_phase, H, W) with phase 0 the EVEN (cosine) channel.
+        The value returned per channel is the bilinear sample at the anchor's exact (x, y) --
+        not the nearest pixel: an anchor whose position is 10.6 is read at 10.6, so a node that
+        slides across a pixel boundary does not change its polarity.
 
-        [P6-12] COST: this used to convert the WHOLE (n_theta, n_sf, 2, H, W)
-        simple array to float64 for EVERY anchor -- 632 anchors x 7.9 M
-        elements = the 14 s/frame the polarity lens cost. The conversion is
-        now done on the 60-element SLICE, which is the same numbers (the
-        float32 -> float64 widening is exact and elementwise, so the value
-        read is bit-identical) at 1/130000 of the cost.
+        The ON and OFF halves are the positive and negative parts of that sample, summed over
+        (theta, sf): `{"simple": even, "on": ..., "off": ...}`.  `_anchor_polarity` uses the
+        split when it is present and falls back to the signed mean when it is not, so a caller
+        that hands it a bare `simple` array (the older entry shape) still works.
         """
         if simple is None:
             return None
@@ -3080,18 +3097,30 @@ class PolarityLens:
         if pos is None or len(pos) < 2:
             return None
         try:
-            arr = simple if getattr(simple, "ndim", 0) == 5 else np.asarray(
-                simple
-            )
+            arr = simple if getattr(simple, "ndim", 0) == 5 else np.asarray(simple)
             if arr.ndim != 5 or arr.shape[2] < 1:
                 return None
-            x = int(round(float(pos[0])))
-            y = int(round(float(pos[1])))
             h, w = arr.shape[-2], arr.shape[-1]
-            if not (0 <= x < w and 0 <= y < h):
+            fx, fy = float(pos[0]), float(pos[1])
+            if not (np.isfinite(fx) and np.isfinite(fy)):
                 return None
-            even = np.asarray(arr[:, :, 0, y, x], dtype=np.float64)
-            return {"simple": even.reshape(1, even.size, 1)}
+            x0 = int(math.floor(fx))
+            y0 = int(math.floor(fy))
+            if not (0 <= x0 < w and 0 <= y0 < h):
+                return None
+            x1 = min(w - 1, x0 + 1)
+            y1 = min(h - 1, y0 + 1)
+            ax = fx - x0
+            ay = fy - y0
+            even_plane = np.asarray(arr[:, :, 0, :, :], dtype=np.float64)
+            v = (even_plane[:, :, y0, x0] * (1.0 - ax) * (1.0 - ay)
+                 + even_plane[:, :, y0, x1] * ax * (1.0 - ay)
+                 + even_plane[:, :, y1, x0] * (1.0 - ax) * ay
+                 + even_plane[:, :, y1, x1] * ax * ay)
+            on = float(np.maximum(v, 0.0).sum())
+            off = float(np.maximum(-v, 0.0).sum())
+            return {"simple": v.reshape(1, v.size, 1), "on": on, "off": off,
+                    "polarity_split": ((on - off) / (on + off)) if (on + off) > 1e-12 else 0.0}
         except Exception:
             return None
 
@@ -3125,6 +3154,16 @@ class PolarityLens:
         mean_signed = float((even * weights).sum() / total_w)
         rms = float(np.sqrt((even ** 2).mean())) + 1e-9
         normalized = mean_signed / rms
+        # [M57 / 3.9] WHEN THE CALLER HANDS BOTH HALVES, THE SIGNED VALUE IS THE SPLIT.
+        # `_field_quadrature_at` separates the ON and OFF evidence before combining it:
+        #   (ON - OFF) / (ON + OFF),
+        # which is the quantity the `POLARITY` slot declares (0 OFF-dominant, 1 balanced,
+        # 2 ON-dominant).  The mean-over-rms above stays as the fallback for a caller that
+        # hands a bare `simple` array, and the two agree in sign by construction (the split is
+        # the same sum with its two halves kept apart).
+        _split = g.get("polarity_split") if isinstance(g, dict) else None
+        if _split is not None:
+            normalized = float(_split)
         if normalized > P.POLARITY_ON_THRESHOLD:
             return 2, float(normalized)
         if normalized < -P.POLARITY_ON_THRESHOLD:

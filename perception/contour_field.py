@@ -255,6 +255,11 @@ def field_fingerprint() -> Tuple:
         _GABOR_SIGMA_X_FRAC, _GABOR_ASPECT,
         _GABOR_KERNEL_SIZE_FROM_MAX_SIGMA, _GABOR_KERNEL_MAX,
         _DIVISIVE_SIGMA, _DIVISIVE_POOL_RADIUS, _DIVISIVE_POOL_SIGMA,
+        # [M57 / 3.4] the orientation-selective divisor's own constants: a change to any of them
+        # changes every normalised response, so no cached field may survive it.
+        float(_p("DIVISIVE_SIGMA_THETA", 1.2)), float(_p("DIVISIVE_SIGMA_SF", 0.8)),
+        float(_p("DIVISIVE_W_SPATIAL", 0.7)), float(_p("DIVISIVE_W_CROSS", 0.3)),
+        bool(getattr(P, "FIELD_DIVISIVE_THETA_SELECTIVE", True)),
         _AF_LONGITUDINAL_MULT, _AF_PERP_FRAC, _AF_MAX_DELTA_THETA,
         _AF_SIGMA_THETA, _AF_GAIN,
         _COCIRCULAR_WIDE_SIGMA_FRAC, _COCIRCULAR_WEIGHT,
@@ -607,14 +612,41 @@ def divisive_normalize(
     pool_radius: Optional[float] = None,
     pool_sigma: Optional[float] = None,
     scale: float = 1.0,
+    theta_selective: bool = True,
+    return_divisor: bool = False,
 ) -> np.ndarray:
     """Divisive normalization: r / (sigma + pooled_summed_activity).
 
-    Pool is a Gaussian blur of the sum over (theta, sf) of the complex
-    magnitude, then broadcast back over the channel dimension. This
-    follows the V1 convention that the divisor is the local total
-    activity across channels, not the same channel alone. A channel-
-    wise anisotropic pool is a future refinement.
+    [M57 / 3.4] THE DIVISOR IS ORIENTATION-SELECTIVE.  The shipped pool was
+    `sum over (theta, sf)` of the complex magnitude, Gaussian-blurred spatially and broadcast
+    back over every channel -- the V1 "local total activity" convention.  A pool that sums over
+    ALL orientations divides every channel by the same number, which does two things a cortical
+    normalisation must not do:
+
+      * a response is suppressed by ORTHOGONAL contrast next to it (cross-orientation
+        suppression is a fraction of the iso-oriented one, not 1.0), and
+      * the pool gives no CONTRAST INVARIANCE for an oriented edge: the response to an edge
+        falls as 1/contrast instead of saturating, because the edge's own energy is inside its
+        own divisor with no ceiling.
+
+    The divisor is now the sum of two measured pools:
+
+        cross  : the total activity over the OTHER orientations (weight DIVISIVE_W_CROSS),
+        co-axial: the activity over the same orientation and its AXIAL partner
+                  (weight DIVISIVE_W_SPATIAL; "co-axial" = theta or theta + pi, since an
+                  orientation is an axis and a channel at theta and one at theta + pi/2 are
+                  orthogonal partners, not duplicates).
+
+    Both are Gaussians of width `DIVISIVE_SIGMA_THETA` (radians, circular on the channel's own
+    theta) and `DIVISIVE_SIGMA_SF` (log2 of the frequency ratio), i.e. the two parameters the
+    unit table already declared for this purpose (`DIVISIVE_SIGMA_THETA`,
+    `DIVISIVE_SIGMA_SF`, `DIVISIVE_ANISO_POOL_RADIUS`) and that nothing read.  The channel
+    axis of `complex_` is `(theta, sf, H, W)` and the theta values are `i * pi / n_theta`, the
+    convention the field uses everywhere.
+
+    `theta_selective=False` restores the isotropic sum, so the two can be compared on the same
+    frame (a flag about MEASUREMENT, not about the shipped path: the default is the selective
+    pool).
     """
     sig = _DIVISIVE_SIGMA if sigma is None else float(sigma)
     pr = _DIVISIVE_POOL_RADIUS if pool_radius is None else float(pool_radius)
@@ -628,11 +660,60 @@ def divisive_normalize(
         r = max(1, int(math.ceil(3.0 * ps)))
     else:
         r = max(1, int(math.ceil(pr * max(float(scale), 1e-6))))
-    summed = complex_.sum(axis=(0, 1)).astype(np.float32)
-    pooled = _blur_sep(summed, r, ps)
-    denom = np.float32(sig) + pooled[None, None, :, :]
-    return (complex_ / denom).astype(np.float32)
+    arr = np.asarray(complex_, dtype=np.float32)
+    if not theta_selective or arr.ndim != 4 or arr.shape[0] < 2:
+        summed = arr.sum(axis=(0, 1)).astype(np.float32)
+        pooled = _blur_sep(summed, r, ps)
+        denom = np.float32(sig) + pooled[None, None, :, :]
+        if return_divisor:
+            return np.asarray(denom, dtype=np.float32)
+        return (arr / denom).astype(np.float32)
 
+    nt, nsf = int(arr.shape[0]), int(arr.shape[1])
+    theta = np.arange(nt, dtype=np.float64) * (math.pi / float(nt))
+    sfs = np.geomspace(_GABOR_SF_MIN / max(float(scale), 1e-6),
+                       _GABOR_SF_MAX / max(float(scale), 1e-6), nsf)
+    # orientation kernel: circular, on the AXIS (period pi -> the mapping must be 2*theta,
+    # otherwise theta and theta + pi/2 would be "close" at the wrap)
+    d_th = (2.0 * theta[:, None] - 2.0 * theta[None, :])
+    d_th = np.abs((d_th + math.pi) % (2.0 * math.pi) - math.pi)
+    w_th = np.exp(-0.5 * (d_th / max(float(P.DIVISIVE_SIGMA_THETA), 1e-6)) ** 2)
+    # coaxial: 1 at the same orientation, falling to 0 at the orthogonal partner
+    w_co = np.exp(-0.5 * (d_th / (0.5 * max(float(P.DIVISIVE_SIGMA_THETA), 1e-6))) ** 2)
+    # spatial frequency kernel: on log2 of the ratio
+    d_sf = np.abs(np.log2(np.maximum(sfs[None, :], 1e-12) /
+                          np.maximum(sfs[:, None], 1e-12)))
+    w_sf = np.exp(-0.5 * (d_sf / max(float(P.DIVISIVE_SIGMA_SF), 1e-6)) ** 2)
+    # (theta_a, theta_b) x (sf_a, sf_b) -> a four-way kernel over (b_theta, b_sf) for one
+    # source channel: no broadcasting, the outer product is explicit.
+    w_cross = ((w_th * (1.0 - w_co))[:, None, :, None]
+               * w_sf[None, :, None, :])
+    w_own = (w_co[:, None, :, None] * w_sf[None, :, None, :])
+    # SCALE.  The divisor must stay on the SAME scale as the isotropic sum it replaces (a
+    # weighted mean would multiply every response by ~nt*nsf and move every downstream
+    # threshold with it).  So the cross pool is the weighted SUM over the other
+    # orientations -- whose weights are ~1 away from the coaxial band and 0 inside it, i.e.
+    # the isotropic sum minus the coaxial part -- and the co-axial pool is the coaxial part
+    # itself, mixed at the two declared weights.
+    mag = np.abs(arr)
+    # sum over the SOURCE (theta, sf) axes of the kernel against the SOURCE channel axes of
+    # the activity: [theta_a, sf_a, theta_b, sf_b] x [theta_b, sf_b, H, W]
+    # sum over the SOURCE axes: the kernel is [theta_a, sf_a, theta_b, sf_b] and the activity
+    # is [theta_b, sf_b, H, W], so the contraction leaves one (theta_a, sf_a) map PER channel
+    cross = np.tensordot(w_cross, mag, axes=([2, 3], [0, 1]))
+    own = np.tensordot(w_own, mag, axes=([2, 3], [0, 1]))
+    pooled = np.zeros((arr.shape[0], arr.shape[1], arr.shape[2], arr.shape[3]),
+                      dtype=np.float32)
+    for i_t in range(nt):
+        for i_f in range(nsf):
+            pooled[i_t, i_f] = (np.float32(P.DIVISIVE_W_CROSS)
+                                * _blur_sep(cross[i_t, i_f].astype(np.float32), r, ps)
+                                + np.float32(P.DIVISIVE_W_SPATIAL)
+                                * _blur_sep(own[i_t, i_f].astype(np.float32), r, ps))
+    denom = np.float32(sig) + pooled
+    if return_divisor:
+        return np.asarray(denom, dtype=np.float32)
+    return (arr / denom).astype(np.float32)
 
 # =============================================================================
 # V2: integration field and end-stop field

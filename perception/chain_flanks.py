@@ -428,6 +428,23 @@ def chain_flank_fields(
     sat = [abs(math.hypot(m['left'][1], m['left'][2]) -
                math.hypot(m['right'][1], m['right'][2])) for m in members]
     var_lum = sum((m['left'][0] - mean_lum) ** 2 for m in members) / n
+    # [M57 / 3.8] THE HUE IS A MEASURED ANGLE, NOT A LUMINANCE CONTRAST.
+    # The surface lens' flank path had no hue measurement at all: it put the mean |luminance
+    # difference| into the hue slot as an angle (`lum_diff * 2*pi`), so a bright/dark edge and a
+    # red/green edge were the same "hue", and the class' hue axis described contrast.  The
+    # opponent values each flank ALREADY carries are the hue: `atan2(by, rg)` per side, and the
+    # boundary's hue step is the circular difference between the two sides' hues.  Measured here,
+    # where the samples are, so every consumer of the flank reads one measurement.
+    hues, hue_steps = [], []
+    for m in members:
+        hl = math.atan2(float(m['left'][2]), float(m['left'][1]))
+        hr = math.atan2(float(m['right'][2]), float(m['right'][1]))
+        hues.append(hl)
+        d = (hr - hl) % (2.0 * math.pi)
+        hue_steps.append(min(d, 2.0 * math.pi - d))
+    _hc = sum(math.cos(h) for h in hues) / n
+    _hs = sum(math.sin(h) for h in hues) / n
+    mean_hue = math.atan2(_hs, _hc) % (2.0 * math.pi)
 
     return dict(
         members=members,
@@ -435,6 +452,10 @@ def chain_flank_fields(
         mean_lum_left=mean_lum,
         mean_lum_right=mean_lum_r,
         mean_sat_contrast=(sum(sat) / n) if sat else 0.0,
+        #: [M57 / 3.8] the circular mean hue of the chain's neighbours, in [0, 2*pi), and the
+        #: mean circular hue STEP across the boundary's two sides.
+        mean_hue=float(mean_hue),
+        mean_hue_step=float(sum(hue_steps) / n),
         lum_variance=var_lum,
         closed=bool(g['closed']),
         area=g['area'],
@@ -476,6 +497,8 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
     return {
         "lum_contrast_bin": _g(lum_c, 1.0),
         "sat_contrast_bin": _g(sat_c, 1.0),
+        #: [M57 / 3.8] the measured hue step in radians, binned on the class' 16-cycle.
+        "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)) / (2.0 * math.pi / 16.0), 1.0),
         "lum_level_bin": _g(f['mean_lum_left'], 1.0),
         "side_bin": _g(side, 1.0),
     }

@@ -265,13 +265,16 @@ def _surface_population(
                     if n_mem else 0.0)
         lum_vec = _vec("lum", float(flank.get("mean_lum_left", 0.0)))
         sat_vec = _vec("sat", float(flank.get("mean_sat_contrast", 0.0)))
-        # [P1-10] The hue slot of the flank path carries the luminance
-        # CONTRAST level, and the graded value is now the SAME quantity the
-        # lookup key names: the contrast as an ANGLE on the slot's own
-        # 16-cycle (a contrast of 1.0 is the full turn). It used to be
-        # half that (contrast * pi), so the graded bump sat on a different
-        # bin than the lookup key -- two quantisations of one measurement.
-        hue_vec = _vec("hue", lum_diff * 2.0 * math.pi)
+        # [M57 / 3.8] THE HUE SLOT CARRIES THE HUE.  It carried `lum_diff * 2*pi` -- the mean
+        # absolute LUMINANCE difference pushed through the slot's 16-cycle -- so a black/white
+        # edge and a red/green edge were the same "hue", and any two surfaces whose contrast
+        # happened to match were the same colour.  The measurement the slot names is the flank's
+        # own opponent angle: `chain_flank_fields` now returns the circular mean hue of the
+        # chain's neighbours (`mean_hue`) and the circular hue STEP across the boundary
+        # (`mean_hue_step`).  The slot takes the mean hue of the surface the fragment is made of;
+        # the step is the boundary's property, and it stays in the flank record.
+        hue_vec = (_vec("hue", float(flank.get("mean_hue")))
+                   if flank.get("mean_hue") is not None else _absent_vec("hue"))
     else:
         # [M53 / D3] No measurement at all: ABSTAIN (flat vector), never bin 0 (RED).
         lum_vec = _absent_vec("lum")

@@ -3609,6 +3609,12 @@ DIVISIVE_W_CROSS = 0.3
 # With σ = 1.2: w(90°) = exp(-0.5*((π/2)/1.2)²) ≈ 0.424 — inside the
 #   0.3–0.6 biological band.
 DIVISIVE_SIGMA_THETA = 1.2          # orientation pooling width, radians
+#: [M57 / 3.4] IS THE DIVISOR ORIENTATION-SELECTIVE?  ON (the fix) the pool is the cross-
+#: orientation sum plus the co-axial sum, mixed at DIVISIVE_W_CROSS / DIVISIVE_W_SPATIAL and
+#: weighted by the two widths above; OFF (the shipped-before behaviour) it is the flat sum over
+#: every (theta, sf) channel.  A measurement switch: both arms run the same code, and the flag
+#: keys the field cache (perception/contour_field.field_fingerprint).
+FIELD_DIVISIVE_THETA_SELECTIVE: bool = True
 DIVISIVE_SIGMA_SF = 0.8             # log2 spatial-frequency width
 DIVISIVE_ANISO_POOL_RADIUS = 16.0   # px; NOT DIVISIVE_POOL_RADIUS
                                     # (2.0, live, and bound as

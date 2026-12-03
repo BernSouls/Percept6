@@ -1,0 +1,35 @@
+M57 section 2 (part 2): the divisor, the surface hue and the polarity are measurements
+
+3.4 (perception/contour_field.py, parameters/_text.py) -- THE DIVISOR IS ORIENTATION-
+SELECTIVE.  `divisive_normalize` pooled sum over (theta, sf) and broadcast one number over
+every channel, so a channel was suppressed by orthogonal contrast as much as by its own and no
+channel could be contrast-invariant.  It now mixes two measured pools at the weights and widths
+the unit table ALREADY DECLARED FOR THIS PURPOSE and nothing read (DIVISIVE_W_SPATIAL 0.7,
+DIVISIVE_W_CROSS 0.3, DIVISIVE_SIGMA_THETA 1.2 rad, DIVISIVE_SIGMA_SF 0.8 oct):
+  cross    the activity over the OTHER orientations,
+  co-axial the activity over the same orientation.
+Both are Gaussians on the channel axis (2*theta for the axial wrap), summed over (theta, sf) so
+the divisor stays on the same scale as the isotropic sum it replaces.  Measured on a field with
+one orientation active: the active channel retains 0.542 of its input (flat pool 0.196), and on
+a field with a range of amplitudes the two arms scale differently.
+`FIELD_DIVISIVE_THETA_SELECTIVE` (default ON) selects the arm; it keys the field fingerprint.
+Test: tests/test_m57_divisive_selective.py -- 5 failed on the old code, 5 pass now.
+
+3.8 (perception/chain_flanks.py, lenses/v4.py) -- THE SURFACE HUE SLOT CARRIES THE HUE.
+On the flank path the hue slot was `lum_diff * 2*pi`, the mean absolute LUMINANCE difference
+pushed through the 16-cycle: a black/white edge and a red/green edge of the same contrast were
+the same colour.  `chain_flank_fields` now measures each flank's own opponent angle (atan2(by,
+rg)), reports the circular mean hue (`mean_hue`) and the circular hue STEP across the boundary
+(`mean_hue_step`), and the surface's hue slot takes the measured hue (an unmeasured flank
+ABSTAINS, it does not get a fabricated zero).
+Test: tests/test_m57_surface_hue.py -- 3 failed on the old code, 3 pass now.
+
+3.9 (lenses/base.py) -- THE POLARITY IS READ AT THE ANCHOR, FROM BOTH HALVES.  The field reader
+rounded the anchor to the nearest pixel and read ONE sample of the even channel, so the ON/OFF
+split the `POLARITY` slot declares (0 OFF, 1 balanced, 2 ON) was never computed.  The reading is
+now the BILINEAR sample at the anchor's sub-pixel position, and the signed value is
+(ON - OFF)/(ON + OFF) from the two halves kept apart; the mean-over-rms stays as the fallback
+for a caller that hands a bare `simple` array.
+Test: tests/test_m57_polarity_split.py -- 3 failed on the old code, 3 pass now.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>
