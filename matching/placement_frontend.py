@@ -288,20 +288,20 @@ def matcher_flags(weight: float) -> Dict[str, Any]:
     return out
 
 
-def pair_score(qpath: str, rpath: str, weight: Optional[float] = None) -> float:
-    """The shipped matcher's score for one (query, gallery) pair.
+def pair_details(qpath: str, rpath: str, weight: Optional[float] = None) -> Any:
+    """Return the shipped matcher's complete result for one (query, gallery) pair.
 
-    Identical arithmetic to ``Topology.placement_m22_eth80.pair_score_job`` -- same entry point,
-    same flags, same ``score_shipped`` -- so the shipped ordering IS this ordering.  The caller is
-    responsible for restoring the flags (``recognise`` does it in a ``finally``); this function
-    restores the ones it sets even when the pair raises.
+    The same graph views, matcher flags, and scoring path as ``pair_score`` are used. In
+    particular ``score_shipped`` is the actual retrieval score and ``scorer_record`` contains
+    the node-query, node-stored, edge, and place terms when the calibrated objective is active.
+    Matcher flags are restored even if building or scoring the pair raises.
     """
     import parameters as P
     from matching.joint_mcs import joint_mcs
     from matching.placement_bundle import shipped_weight
     w = shipped_weight() if weight is None else float(weight)
     # the ORDER matters: images and graphs first (the recipe is applied by `cell`), THEN the
-    # matcher flags, exactly as `pair_score_job` does it.  Building a cell under a differently
+    # matcher flags, exactly as `pair_score_job` does it. Building a cell under a differently
     # flagged `parameters` is not the configuration the record was measured in.
     q_img, q, _sq = cell(qpath, "corepair")
     r_img, r, _sr = cell(rpath, "corepair")
@@ -310,32 +310,27 @@ def pair_score(qpath: str, rpath: str, weight: Optional[float] = None) -> float:
     try:
         for k, v in flags.items():
             setattr(P, k, v)
-        # [M37 / BUILD 8] THE DOOR READS THE PLACES-ONLY VIEW.  With the dense layer switched
-        # on the cell's graph carries it, and the door's edge term would then credit a dense
-        # node as if it were a place that must repeat across views -- measured at -0.10 to
-        # -0.19 of score.  `places_only` is a no-op when the layer is off, so the shipped
-        # number is the number it was.
+        # The door aligns the places-only view. The joined graphs are passed alongside it so the
+        # calibrated objective can score each matched place on its own dense content.
         from matching import placement_join as _PJ
-        # [M38 / 1a] THE DOOR CAN READ THE WIRING.  Off (the default) it reads the places-only
-        # view and this call is the call it always was.  On, the SAME alignment runs -- the
-        # mapping is still built over places, the kernel and the formula are untouched -- and
-        # the joined graphs are handed over as well, so `joint_mcs` can carry the
-        # correspondence to the dense population and credit each wiring relation once.
-        # Nothing is scored twice: the places-only view is what aligns, the joined graph is
-        # only where the relations are read.
         wiring = None
-        #: [M56 / PART 1] the rebuilt objective scores each matched place on its own dense
-        #: content, so it needs the JOINED graphs (the place's dense nodes live there).  The
-        #: retired pooled arm reads them only under its own wiring flag.
         _want_places = str(getattr(P, "MATCH_OBJECTIVE", "pooled_dice")) == "chance_corrected"
         if bool(getattr(P, "PLACEMENT_DOOR_DENSE_WIRING", False)) or _want_places:
             qj = getattr(_PJ.places_only(q.subgraph), "pre_join", None) or q.subgraph
             rj = getattr(_PJ.places_only(r.subgraph), "pre_join", None) or r.subgraph
-            if _PJ.dense_relations(qj) and _PJ.dense_relations(rj):
+            if _want_places and _PJ.field_on() and _PJ.join_on():
+                # Report an empty place term as unmeasured; do not silently replace it with the
+                # retired global wiring score.
                 wiring = (qj, rj)
-        c = joint_mcs(_PJ.places_only(q.subgraph), _PJ.places_only(r.subgraph),
-                      q.sigs, r.sigs, placement_images=(q_img, r_img), dense_wiring=wiring)
-        return float(c.score_shipped)
+            elif _PJ.dense_relations(qj) and _PJ.dense_relations(rj):
+                wiring = (qj, rj)
+        return joint_mcs(_PJ.places_only(q.subgraph), _PJ.places_only(r.subgraph),
+                         q.sigs, r.sigs, placement_images=(q_img, r_img), dense_wiring=wiring)
     finally:
         for k, v in old.items():
             setattr(P, k, v)
+
+
+def pair_score(qpath: str, rpath: str, weight: Optional[float] = None) -> float:
+    """The shipped retrieval score for one (query, gallery) pair."""
+    return float(pair_details(qpath, rpath, weight=weight).score_shipped)

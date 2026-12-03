@@ -810,8 +810,8 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     """(term, record) -- every matched place scored on its own dense content, combined by mass.
 
     ``term`` is ``sum(mass_p * score_p) / sum(mass_p)`` over the matched place pairs that carry
-    dense content, where ``mass_p`` is the number of dense nodes the two places carry together
-    and ``score_p`` is the place's chance-corrected frame credit over that mass.  ``None`` when
+    dense content, where ``mass_p`` is the larger of the two places' dense-node counts and
+    ``score_p`` is the place's symmetric one-to-one frame credit over that mass. ``None`` when
     no matched place carries comparable dense content (an unmeasured term is not a zero).
     """
     own_a, own_b = _owners(a), _owners(b)
@@ -829,24 +829,27 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
         by_b.setdefault(int(p), []).append(int(d))
     place_mass: Dict[int, Tuple[int, int]] = {}
     cands: List[Tuple[float, int, int, int, Tuple[float, float, float]]] = []
+    n_places_matched = 0
     for p in sorted(by_a):
         p2 = mapping.get(p)
         if p2 is None or int(p2) not in by_b:
             continue
-        ds_a = sorted(by_a[p])
-        ds_b = sorted(by_b[int(p2)])
-        place_mass[p] = (len(ds_a) + len(ds_b), int(p2))
+        n_places_matched += 1
+        # Only places with comparable registered dense vectors are measured. A matched place
+        # with no comparable content is omitted rather than diluting other places' scores.
+        ds_a = sorted(d for d in by_a[p] if (p, d) in vec_a)
+        ds_b = sorted(d for d in by_b[int(p2)] if (int(p2), d) in vec_b)
+        if not ds_a or not ds_b:
+            continue
+        # A conserved dense pair pays the larger side's mass once (symmetric and capacity-aware).
+        place_mass[p] = (max(len(ds_a), len(ds_b)), int(p2))
         for d in ds_a:
-            va = vec_a.get((p, d))
-            if va is None:
-                continue
+            va = vec_a[(p, d)]
             for d2 in ds_b:
-                vb = vec_b.get((int(p2), d2))
-                if vb is None:
-                    continue
+                vb = vec_b[(int(p2), d2)]
                 diff = dense_slot_diff(va, vb)
                 cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff))
-    rec["n_places_matched"] = len(place_mass)
+    rec["n_places_matched"] = n_places_matched
     rec["n_candidates"] = len(cands)
     if not cands:
         return None, rec

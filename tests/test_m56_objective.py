@@ -7,8 +7,9 @@
       the query                                             `test_3_*`
   (4) per-place scores sum on place masses                   `test_4_*`
 
-Plus the arm contract: the retired pooled formula is still reproducible under its own name, and
-the shipped default is the rebuilt objective.
+Plus the arm contract: the retired pooled formula is still reproducible under its own name, while
+the M54 default remains in place until the preregistered M56 comparison establishes a strict win.
+The rebuilt objective is exercised explicitly, independent of that default decision.
 """
 from __future__ import annotations
 
@@ -137,6 +138,7 @@ def test_1_padding_unmatched_edges_falls_by_a_bounded_amount(pair) -> None:
     et, params_of = _padded_type(a, b)
     a_edges = set(a.edges)
     scores = {}
+    records = {}
     for n in (10, 100, 1000, 20000):
         bp = _pad(b, n, seed=1234 + n, et=et, params_of=params_of, avoid=a_edges, mapping=mapping)
         padded = set(bp.edges) - set(b.edges)
@@ -148,16 +150,28 @@ def test_1_padding_unmatched_edges_falls_by_a_bounded_amount(pair) -> None:
                 assert (u, v, et) not in a_edges and (v, u, et) not in a_edges
         s, r = _objective(a, bp, sa, sb, mapping, joined=(ja, jb))
         scores[n] = s
+        records[n] = r
         assert r["edge"]["mass_b"] == r0["edge"]["mass_b"] + n
-    # the fall is bounded by a function of the two sides' masses ALONE -- the capacity argument --
-    # and never by N: however many relations are padded on, the edge terms are charged on
-    # min(mass_a, mass_b), so the most the padding can cost is the ratio of the two masses.
-    floor = s0 * (float(mb) / float(ma)) ** 0.4
+    # Padding changes only the edge term. Its credit is normalized by the LARGER side's chargeable
+    # mass and bounded to [0, 1]; the other three measured terms stay fixed. Therefore, regardless
+    # of N, the total score can lose at most the initial edge term's 1/4 share (or its share if a
+    # term is unmeasured), rather than acquiring a raw-edge-count penalty in the denominator.
+    terms0 = r0["terms"]
+    n_terms = len(r0["measured_terms"])
+    assert "edge" in r0["measured_terms"] and n_terms > 0
+    non_edge = [k for k in r0["measured_terms"] if k != "edge"]
+    floor = math.fsum(float(terms0[k]) for k in non_edge) / n_terms
+    max_edge_share = float(terms0["edge"]) / n_terms
     for n, s in scores.items():
-        assert s >= floor - 0.02 * s0, (n, s0, s, floor)
-    # ... and it has STOPPED growing: 20,000 padded edges cost no more than 1,000 did (to within
-    # the chance-level sampling noise of the padded type).
-    assert abs(scores[1000] - scores[20000]) <= 0.02 * s0, scores
+        r = records[n]
+        assert r["measured_terms"] == r0["measured_terms"]
+        for key in non_edge:
+            assert r["terms"][key] == terms0[key]
+        assert 0.0 <= float(r["terms"]["edge"]) <= 1.0
+        assert s >= floor - 1e-12, (n, s, floor)
+        assert s >= s0 - max_edge_share - 1e-12, (n, s0, s, max_edge_share)
+        expected = math.fsum(float(r["terms"][k]) for k in r["measured_terms"]) / n_terms
+        assert abs(s - expected) < 1e-15
     assert scores[20000] > 0.0
 
 
@@ -231,7 +245,8 @@ def test_2_a_mapping_at_chance_earns_zero(pair) -> None:
     sa = {i: ("Blob", s1) for i in range(n)}
     sb = {i: ("Blob", s2) for i in range(n)}
     mapping = {i: i for i in range(n)}
-    score, rec = _objective(a, b, sa, sb, mapping)
+    score, rec = _objective(a, b, sa, sb, mapping, node_chance={"Blob": sim},
+                            edge_chance={})
     assert rec["node"]["credit"] == 0.0
     assert rec["node"]["n_mapped"] == 0
     assert rec["node"]["n_dropped_at_chance"] == n
@@ -298,8 +313,8 @@ def test_2_an_edge_mapping_at_chance_earns_zero(pair) -> None:
     assert rec["edge"]["raw_credit"] > 0.0
     # every preserved pair carries the same reading, so the type's chance level IS that reading
     assert abs(float(rec["edge"]["raw_credit"]) / (n - 1) - raw) < 1e-12
-    assert rec["terms"]["edge_query"] == 0.0
-    assert score == 0.0
+    assert rec["terms"]["edge"] == 0.0
+    assert score > 0.0  # zero edge credit lowers the arithmetic mean; it does not collapse it
 
 
 # ---------------------------------------------------------------------------------------------
@@ -322,24 +337,29 @@ class _Ordered:
 def test_3_score_is_edge_order_and_side_independent(pair) -> None:
     import parameters as P
     from matching.joint_mcs import joint_mcs
-    assert P.MATCH_OBJECTIVE == "chance_corrected"
-    qa, ra = pair["qa"], pair["ra"]
-    sq, sr = pair["qg"].sigs, pair["rg"].sigs
-    wiring = (pair["qj"], pair["rj"])
-    base = joint_mcs(qa, ra, sq, sr, placement_images=None, dense_wiring=wiring)
-    swapped = joint_mcs(ra, qa, sr, sq, placement_images=None, dense_wiring=(wiring[1], wiring[0]))
-    assert float(base.score_shipped) == float(swapped.score_shipped)
-    rev = joint_mcs(_Ordered(qa, True), _Ordered(ra, False), sq, sr,
-                    placement_images=None, dense_wiring=wiring)
-    assert float(rev.score_shipped) == float(base.score_shipped)
-    rev2 = joint_mcs(_Ordered(ra, True), _Ordered(qa, True), sr, sq,
-                     placement_images=None, dense_wiring=(wiring[1], wiring[0]))
-    assert float(rev2.score_shipped) == float(base.score_shipped)
-    # the terms themselves are identical, not just the combined number
-    tb = dict(base.scorer_record["terms"])
-    ts = dict(swapped.scorer_record["terms"])
-    assert tb["node_query"] == ts["node_stored"] and tb["node_stored"] == ts["node_query"]
-    assert tb["edge_query"] == ts["edge_query"] and tb["place"] == ts["place"]
+    old_objective = P.MATCH_OBJECTIVE
+    P.MATCH_OBJECTIVE = "chance_corrected"
+    try:
+        qa, ra = pair["qa"], pair["ra"]
+        sq, sr = pair["qg"].sigs, pair["rg"].sigs
+        wiring = (pair["qj"], pair["rj"])
+        base = joint_mcs(qa, ra, sq, sr, placement_images=None, dense_wiring=wiring)
+        swapped = joint_mcs(ra, qa, sr, sq, placement_images=None,
+                            dense_wiring=(wiring[1], wiring[0]))
+        assert float(base.score_shipped) == float(swapped.score_shipped)
+        rev = joint_mcs(_Ordered(qa, True), _Ordered(ra, False), sq, sr,
+                        placement_images=None, dense_wiring=wiring)
+        assert float(rev.score_shipped) == float(base.score_shipped)
+        rev2 = joint_mcs(_Ordered(ra, True), _Ordered(qa, True), sr, sq,
+                         placement_images=None, dense_wiring=(wiring[1], wiring[0]))
+        assert float(rev2.score_shipped) == float(base.score_shipped)
+        # the terms themselves are identical, not just the combined number
+        tb = dict(base.scorer_record["terms"])
+        ts = dict(swapped.scorer_record["terms"])
+        assert tb["node_query"] == ts["node_stored"] and tb["node_stored"] == ts["node_query"]
+        assert tb["edge"] == ts["edge"] and tb["place"] == ts["place"]
+    finally:
+        P.MATCH_OBJECTIVE = old_objective
 
 
 # ---------------------------------------------------------------------------------------------
@@ -347,23 +367,29 @@ def test_3_score_is_edge_order_and_side_independent(pair) -> None:
 # ---------------------------------------------------------------------------------------------
 @needs_data
 def test_4_place_scores_sum_on_place_masses(pair) -> None:
+    import parameters as P
     from matching import placement_join as PJ
     from matching.joint_mcs import joint_mcs
-    qa, ra = pair["qa"], pair["ra"]
-    c = joint_mcs(qa, ra, pair["qg"].sigs, pair["rg"].sigs, placement_images=None,
-                  dense_wiring=(pair["qj"], pair["rj"]))
-    term, rec = PJ.place_frame_scores(dict(c.mapping), pair["qj"], pair["rj"])
-    assert term is not None and rec["places"]
-    num = math.fsum(float(m) * float(s) for _p, _p2, m, _cr, s in rec["places"])
-    den = float(sum(int(m) for _p, _p2, m, _cr, _s in rec["places"]))
-    assert den == float(rec["mass"]) and den > 0.0
-    assert abs(term - num / den) < 1e-15
-    for _p, _p2, m, cr, s in rec["places"]:
-        assert m > 0
-        assert abs(float(s) - float(cr) / float(m)) < 1e-15
-        assert 0.0 <= float(s) <= 0.5 + 1e-12          # one-to-one pairing over both sides' mass
-    assert abs(term - float(rec["credit"]) / float(rec["mass"])) < 1e-15
-    assert abs(float(c.scorer_record["terms"]["place"]) - term) < 1e-15
+    old_objective = P.MATCH_OBJECTIVE
+    P.MATCH_OBJECTIVE = "chance_corrected"
+    try:
+        qa, ra = pair["qa"], pair["ra"]
+        c = joint_mcs(qa, ra, pair["qg"].sigs, pair["rg"].sigs, placement_images=None,
+                      dense_wiring=(pair["qj"], pair["rj"]))
+        term, rec = PJ.place_frame_scores(dict(c.mapping), pair["qj"], pair["rj"])
+        assert term is not None and rec["places"]
+        num = math.fsum(float(m) * float(s) for _p, _p2, m, _cr, s in rec["places"])
+        den = float(sum(int(m) for _p, _p2, m, _cr, _s in rec["places"]))
+        assert den == float(rec["mass"]) and den > 0.0
+        assert abs(term - num / den) < 1e-15
+        for _p, _p2, m, cr, s in rec["places"]:
+            assert m > 0
+            assert abs(float(s) - float(cr) / float(m)) < 1e-15
+            assert 0.0 <= float(s) <= 1.0 + 1e-12  # one-to-one pairing over max(side masses)
+        assert abs(term - float(rec["credit"]) / float(rec["mass"])) < 1e-15
+        assert abs(float(c.scorer_record["terms"]["place"]) - term) < 1e-15
+    finally:
+        P.MATCH_OBJECTIVE = old_objective
 
 
 # ---------------------------------------------------------------------------------------------
@@ -403,20 +429,7 @@ def test_retired_arm_reproduces_the_m54_pin() -> None:
         FE.clear_cells()
 
 
-@needs_data
-def test_default_is_the_rebuilt_objective(pair) -> None:
+def test_default_remains_pooled_until_comparison_proves_a_strict_win() -> None:
+    """Keep the M54 pin as default until the preregistered M56 comparison is complete."""
     import parameters as P
-    from matching.joint_mcs import joint_mcs
-    assert P.MATCH_OBJECTIVE == "chance_corrected"
-    c = joint_mcs(pair["qa"], pair["ra"], pair["qg"].sigs, pair["rg"].sigs,
-                  placement_images=None, dense_wiring=(pair["qj"], pair["rj"]))
-    rec = c.scorer_record
-    assert rec["objective"] == "chance_corrected"
-    assert rec["measured_terms"] == ["node_query", "node_stored", "edge_query", "edge_stored",
-                                     "place"]
-    # the score IS the geometric mean of the measured terms
-    gm = math.exp(math.fsum(math.log(float(rec["terms"][k])) for k in rec["measured_terms"]) / 5.0)
-    assert abs(gm - float(c.score_shipped)) < 1e-15
-    # no raw candidate edge count is a linear term: the edge terms are charged on the capacity
-    assert rec["edge"]["capacity"] == min(rec["edge"]["mass_a"], rec["edge"]["mass_b"])
-    assert rec["edge"]["capacity"] < max(rec["edge"]["mass_a"], rec["edge"]["mass_b"])
+    assert P.MATCH_OBJECTIVE == "pooled_dice"

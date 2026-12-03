@@ -932,25 +932,42 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         _grid, _tr = _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b)
         if _grid is not None:
             _sim_matrix = _grid
-    #: [M56 / PART 1] THE REBUILT OBJECTIVE.  With `MATCH_OBJECTIVE = "chance_corrected"` (the
-    #: default) the score is the chance-corrected, per-side, per-place objective of
-    #: `matching/objective.py`.  The aligner itself is handed the SAME similarity matrix it always
-    #: was: the rebuilt objective corrects the CREDIT, and a mapped pair at chance is dropped from
-    #: the mapping before anything is credited (so the aligner may leave nodes unmatched and the
-    #: correspondence that is credited contains no pair at chance).  With
-    #: `MATCH_OBJECTIVE = "pooled_dice"` nothing in this block runs and every number is the
-    #: retired pooled formula's, which is kept ONLY to reproduce old results.
+    #: [M56 / PART A] THE ALIGNER AND SCORER SHARE THE CALIBRATED OBJECTIVE. The shipped arm
+    #: obtains per-class nulls from unrelated stored-view alignments and hands the corrected matrix
+    #: to the aligner itself. Null-or-worse pairs are exact zeros and stay out of its positive
+    #: assignment graph. `pooled_dice` skips this block to reproduce the retired results.
     _new_objective = str(getattr(P, "MATCH_OBJECTIVE", "pooled_dice")) == "chance_corrected"
     _node_chance: Dict[Any, float] = {}
     _edge_chance: Dict[Any, Any] = {}
     _grid = None
+    _corrected_grid = None
     if _new_objective:
         from matching import objective as _OBJ
         _grid, _tr = _pair_sim_grid(a, b, na, nb, sigs_a, sigs_b)
         if _grid is None:
             _grid = _OBJ.node_similarity_grid(na, nb, sigs_a, sigs_b)
-        _node_chance, _edge_chance = _OBJ.pair_chance_levels(a, b, na, nb, sigs_a, sigs_b,
-                                                            grid=_grid)
+        _profile = _OBJ.load_node_null_profile()
+        _node_chance, _edge_chance = _OBJ.pair_chance_levels(
+            a, b, na, nb, sigs_a, sigs_b, grid=_grid, profile=_profile)
+        _kinds_a = [(sigs_a.get(n) or (None,))[0] for n in na]
+        _kinds_b = [(sigs_b.get(n) or (None,))[0] for n in nb]
+        _corrected_grid = _OBJ.corrected_grid(_grid, _kinds_a, _kinds_b, _node_chance)
+        if _cands is None:
+            _sim_matrix = _corrected_grid
+        else:
+            # Keep any content-prune mask, but remove every null-or-worse pair from the candidate
+            # list: the sparse aligner must not see an explicit zero as a matchable candidate.
+            _cands = [[(int(j), float(_corrected_grid[i, int(j)]))
+                       for j, _v in row if float(_corrected_grid[i, int(j)]) > 0.0]
+                      for i, row in enumerate(_cands)]
+            if bool(getattr(P, "MATCH_ALIGN_SPARSE", False)):
+                _sim_matrix = None
+            else:
+                import numpy as _np
+                _sim_matrix = _np.zeros_like(_corrected_grid)
+                for _i, _row in enumerate(_cands):
+                    for _j, _v in _row:
+                        _sim_matrix[_i, _j] = _v
     #: [M46 / dense-in-match] THE DENSE LAYER ENTERS THE MATCH.
     #:
     #: The audit (dense_audit/a1, a2, a3) measured the blended dense term as anti-predictive on the
@@ -1363,8 +1380,9 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             "dense_record": dense_record, "scorer_record": scorer_record}
     if _new_objective:
         # [M56 / PART 1] the rebuilt objective, over the mapping the aligner produced.  A pair at
-        # chance earns 0 and is dropped from the mapping here; the node, edge and per-place terms
-        # are each on their own mass and are combined by their geometric mean.  `dense_wiring`
+        # null-or-worse nodes are excluded from the mapping here; node sides, a single edge term,
+        # and the per-place term are averaged arithmetically (zero lowers, but does not collapse).
+        # `dense_wiring`
         # carries the JOINED graphs, which is where a place's own dense content lives.
         from matching import objective as _OBJ
         _new_score, _new_record = _OBJ.chance_corrected_objective(
@@ -1382,10 +1400,8 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             "presence_credit": 0.0,
             "node_credit": float(_new_record["node"]["credit"]),
             "edge_credit": float(_new_record["edge"]["credit"]),
-            "node_term": float(_OBJ.geometric_mean(
-                [v for v in (_t["node_query"], _t["node_stored"]) if v is not None])),
-            "edge_term": float(_OBJ.geometric_mean(
-                [v for v in (_t["edge_query"], _t["edge_stored"]) if v is not None])),
+            "node_term": float(_OBJ.measured_mean([_t["node_query"], _t["node_stored"]])),
+            "edge_term": (0.0 if _t["edge"] is None else float(_t["edge"])),
             # the rebuilt score has no single pooled denominator; the edge capacity (the most a
             # one-to-one correspondence can preserve) is reported in the slot.
             "denom": float(_new_record["edge"]["capacity"]),

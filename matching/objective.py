@@ -1,6 +1,6 @@
 """M56 PART 1 -- THE MATCHER OBJECTIVE, REBUILT FROM FIRST PRINCIPLES.
 
-WHY THIS MODULE EXISTS.  The retired objective (kept as the named arm
+WHY THIS MODULE EXISTS. The retired objective (kept as the named arm
 ``MATCH_OBJECTIVE = "pooled_dice"``) was
 
     2 * (node_credit + w * edge_credit) / (|A| + |B| + |E_A| + |E_B|)
@@ -17,25 +17,28 @@ and it is wrong in three ways that were measured, not guessed:
 
 THE PRINCIPLE, term by term.
 
-(a) CHANCE-CORRECTED CREDIT.  A node's credit is its similarity ABOVE what the same lens class
-    gets against RANDOM nodes of the other graph::
+(a) CALIBRATED ALIGNER-NULL CREDIT.  A node's lens-class baseline is measured once from
+    deterministic, unrelated stored-view pairs: run the real aligner on each pair and record the
+    similarity of the pairs it matches.  This estimates the *best match the aligner typically
+    obtains by searching many candidates*, not the mean of random cells in the scored pair::
 
-        chance_c = mean over (u in A_c, v in B_c) of sim(u, v)
-        credit   = clip((sim - chance_c) / (1 - chance_c), 0, 1)
+        null_c   = mean aligned similarity for class c across unrelated reference pairs
+        credit   = clip((sim - null_c) / (1 - null_c), 0, 1)
 
-    A pair at chance earns exactly 0 and is dropped from the mapping; the aligner may leave
-    nodes unmatched.  An edge pair is corrected the same way, against the mean typed similarity
-    of sampled random pairs of the SAME edge type.  A type whose similarity is 1.0 for every
-    random pair (a presence-only relation: a count, not physics) can never earn and leaves the
-    mass.
+    The seed, reference IDs, class baselines and sample counts live in
+    ``matching/objective_node_null.json``.  A pair at null or below receives exactly 0 and the
+    corrected matrix is the one passed to the aligner, so such a node can remain unmatched.
+    Edge credit uses a separately sampled typed-edge baseline, with the documented fixed seed.
 
-(b) EVERY TERM ON ITS OWN MASS, PER SIDE.  Node coverage of the query ``NC / |A|``, node
-    coverage of the stored view ``NC / |B|``, and edge coverage of each side.  A one-to-one
-    correspondence can preserve at most ``min(|E_A|, |E_B|)`` relations, so each side is charged
-    its own relation mass UP TO THAT CAPACITY: padding a stored graph with unmatched edges can
-    move the score only until the stored side reaches the query's mass, and never past it.  The
-    terms are combined by their GEOMETRIC MEAN, so no raw candidate edge count is a linear term
-    of the score and a zero term cannot be hidden by a large one.
+(b) TERMS HAVE EXPLICIT MASSES.  The query and stored-node terms are ``credit / |A|`` and
+    ``credit / |B|``.  Edge credit is deliberately a SINGLE symmetric term, ``credit / max(E_A,
+    E_B)`` over chargeable relation masses, rather than duplicate edge terms with a shared
+    denominator.  The per-place term is measured in its own frame and mass.
+
+(c) A WEAK TERM LOWERS; IT DOES NOT ZERO THE SCORE.  The final score is the arithmetic mean of
+    all measured terms.  A zero term contributes zero to that mean (rather than collapsing the
+    product); unmeasured terms are omitted, not fabricated.  No raw candidate edge count is a
+    linear final-score term.
 
 (c) PER-PLACE SCORING IN THE PLACE'S FRAME.  Each matched sparse place is scored on its own
     content -- its dense nodes, by local bearing, normalised distance and scale ratio (the
@@ -49,9 +52,11 @@ order the edge lists arrive in.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import random
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -78,6 +83,71 @@ _AT_CHANCE_EPS: float = 1e-12
 # ---------------------------------------------------------------------------------------------
 # (a) NODES
 # ---------------------------------------------------------------------------------------------
+NODE_NULL_PATH = Path(__file__).with_name("objective_node_null.json")
+NODE_NULL_SCHEMA = "m56-unrelated-aligner-best-v1"
+
+
+_NODE_NULL_CACHE: Optional[Dict[str, Any]] = None
+
+
+def load_node_null_profile(path: Optional[Path] = None) -> Dict[str, Any]:
+    """Load the frozen, seeded unrelated-object aligner null exactly once per process."""
+    global _NODE_NULL_CACHE
+    if path is None and _NODE_NULL_CACHE is not None:
+        return _NODE_NULL_CACHE
+    p = Path(path) if path is not None else NODE_NULL_PATH
+    with p.open(encoding="utf-8") as fh:
+        profile = json.load(fh)
+    if profile.get("schema") != NODE_NULL_SCHEMA:
+        raise ValueError(f"unsupported node-null schema in {p}: {profile.get('schema')!r}")
+    values = profile.get("null_by_lens_class")
+    counts = profile.get("samples_by_lens_class")
+    uncalibrated = profile.get("uncalibrated_lens_classes", [])
+    if (not isinstance(values, dict) or not isinstance(counts, dict) or not values
+            or not isinstance(uncalibrated, list)
+            or any(not isinstance(name, str) or not name for name in uncalibrated)):
+        raise ValueError(f"incomplete node-null profile: {p}")
+    if len(set(uncalibrated)) != len(uncalibrated):
+        raise ValueError(f"duplicate uncalibrated class in node-null profile: {p}")
+    overlap = sorted(set(values) & set(uncalibrated))
+    if overlap:
+        raise ValueError(f"classes cannot be both calibrated and uncalibrated: {overlap}")
+    if set(counts) != set(values) | set(uncalibrated):
+        raise ValueError("node-null sample counts must cover exactly the calibrated and "
+                         "uncalibrated classes")
+    for name, value in values.items():
+        v = float(value)
+        if not 0.0 <= v < 1.0:
+            raise ValueError(f"invalid aligner-null for {name}: {value}")
+        if int(counts.get(name, 0)) <= 0:
+            raise ValueError(f"no calibration observations for lens class {name}")
+    for name in uncalibrated:
+        if int(counts.get(name, 0)) != 0:
+            raise ValueError(f"uncalibrated lens class {name} has nonzero sample count")
+    if path is None:
+        _NODE_NULL_CACHE = profile
+    return profile
+
+
+def node_null_levels(kinds_a: Sequence[Any], kinds_b: Sequence[Any],
+                     profile: Optional[Dict[str, Any]] = None) -> Dict[Any, float]:
+    """Return calibrated nulls for shared classes; explicitly uncalibrated classes earn zero.
+
+    A profile may name a class as uncalibrated when the unrelated reference pairs produced no
+    aligned samples for it (for example, a class whose stored signatures are entirely ABSENT).
+    Such a class gets the sentinel 1.0, which ``corrected_grid`` maps to zero credit. A class
+    omitted from both profile lists is still an error: it was not accounted for by calibration.
+    """
+    p = profile if profile is not None else load_node_null_profile()
+    values = p["null_by_lens_class"]
+    uncalibrated = set(p.get("uncalibrated_lens_classes", ()))
+    shared = sorted({str(k) for k in kinds_a} & {str(k) for k in kinds_b})
+    missing = [name for name in shared if name not in values and name not in uncalibrated]
+    if missing:
+        raise KeyError("node-null profile lacks shared lens classes: " + ", ".join(missing))
+    return {name: (float(values[name]) if name in values else 1.0) for name in shared}
+
+
 def class_blocks(kinds_a: Sequence[Any], kinds_b: Sequence[Any]
                  ) -> Dict[Any, Tuple[List[int], List[int]]]:
     """class -> (row indices in A, column indices in B), for the classes present on BOTH sides."""
@@ -90,32 +160,24 @@ def class_blocks(kinds_a: Sequence[Any], kinds_b: Sequence[Any]
     return {k: (ca[k], cb[k]) for k in sorted(set(ca) & set(cb), key=str)}
 
 
-def class_chance_levels(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence[Any]
-                        ) -> Dict[Any, float]:
-    """The chance level of every node class: the mean similarity of a RANDOM pair of that class.
-
-    The mean is taken over the whole cross product of the class, with ``math.fsum`` (exactly
-    rounded, so it does not depend on the order the pairs are visited in and is identical for
-    the transposed grid).
-    """
-    out: Dict[Any, float] = {}
-    for k, (ia, ib) in class_blocks(kinds_a, kinds_b).items():
-        blk = grid[np.ix_(ia, ib)]
-        n = int(blk.size)
-        out[k] = (math.fsum(blk.ravel().tolist()) / n) if n else 0.0
-    return out
-
-
 def corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence[Any],
-                   chance: Dict[Any, float]) -> "np.ndarray":
-    """``clip((sim - chance_c) / (1 - chance_c), 0, 1)`` inside each class block; 0 elsewhere.
+                   null_by_class: Dict[Any, float]) -> "np.ndarray":
+    """``clip((sim - unrelated_aligner_null_c) / (1 - null_c), 0, 1)`` per shared class.
 
-    A class whose chance level is 1.0 (every random pair of that class is identical) carries no
-    evidence and earns 0, rather than dividing by zero.
+    The baseline is a frozen empirical profile of matched similarities from unrelated stored
+    views, not a random-cell mean from this candidate pair. A class explicitly marked
+    uncalibrated receives the sentinel null 1 and therefore zero credit; a class missing from
+    both profile lists is an error. This avoids inventing an empirical baseline for classes the
+    unrelated aligner never matched.
     """
     out = np.zeros(grid.shape, dtype=np.float64)
     for k, (ia, ib) in class_blocks(kinds_a, kinds_b).items():
-        ch = float(chance.get(k, 0.0))
+        if k in null_by_class:
+            ch = float(null_by_class[k])
+        elif str(k) in null_by_class:
+            ch = float(null_by_class[str(k)])
+        else:
+            raise KeyError(f"no unrelated-aligner null for lens class {k!r}")
         if ch >= 1.0 - _ONE_EPS:
             continue
         blk = grid[np.ix_(ia, ib)]
@@ -238,8 +300,9 @@ _CHANCE_MEMO_MAX: int = 4
 def pair_chance_levels(a: Any, b: Any, na: Sequence[int], nb: Sequence[int],
                        sigs_a: Any, sigs_b: Any, grid: Optional["np.ndarray"] = None,
                        sample: int = EDGE_CHANCE_SAMPLE, seed: int = EDGE_CHANCE_SEED,
+                       profile: Optional[Dict[str, Any]] = None,
                        ) -> Tuple[Dict[Any, float], Dict[Tuple[int, Any, str], Optional[float]]]:
-    """(node chance levels, edge chance levels) for one pair, sample protocol and seed."""
+    """(frozen unrelated-aligner node null, sampled typed-edge null) for one graph pair."""
     sample_key, seed_key = int(sample), int(seed)
     for key in ((id(a), id(b), sample_key, seed_key),
                 (id(b), id(a), sample_key, seed_key)):
@@ -247,11 +310,9 @@ def pair_chance_levels(a: Any, b: Any, na: Sequence[int], nb: Sequence[int],
         if ent is not None and ((ent[0] is a and ent[1] is b) or (ent[0] is b and ent[1] is a)):
             _CHANCE_MEMO.move_to_end(key)
             return ent[2], ent[3]
-    if grid is None:
-        grid = node_similarity_grid(na, nb, sigs_a, sigs_b)
     ka = [(sigs_a.get(n) or (None,))[0] for n in na]
     kb = [(sigs_b.get(n) or (None,))[0] for n in nb]
-    node_chance = class_chance_levels(grid, ka, kb)
+    node_chance = node_null_levels(ka, kb, profile=profile)
     edge_chance = edge_chance_levels(a, b, sample=sample, seed=seed)
     key = (id(a), id(b), sample_key, seed_key)
     _CHANCE_MEMO[key] = (a, b, node_chance, edge_chance)
@@ -320,30 +381,28 @@ def edge_credit_and_mass(a: Any, b: Any, mapping: Dict[int, int],
 # ---------------------------------------------------------------------------------------------
 # (b) THE COMBINATION
 # ---------------------------------------------------------------------------------------------
-def geometric_mean(terms: Sequence[float]) -> float:
-    """The geometric mean of the MEASURED terms; an empty set of terms is 0.0.
+def measured_mean(terms: Sequence[Optional[float]]) -> float:
+    """Arithmetic mean of measured terms; zero lowers the mean but never collapses it.
 
-    ``math.fsum`` over the logs keeps the result independent of the order the terms arrive in,
-    and the two sides' terms are themselves symmetric, so the number does not depend on which
-    side was called the query.
+    ``None`` is an unmeasured term and is omitted. Zero is measured evidence and is included.
+    ``math.fsum`` plus caller-defined stable term order keeps summation reproducible.
     """
-    vals = [float(t) for t in terms]
+    vals = [float(t) for t in terms if t is not None]
     if not vals:
         return 0.0
-    if any(t <= 0.0 for t in vals):
-        return 0.0
-    return float(math.exp(math.fsum(math.log(t) for t in vals) / float(len(vals))))
+    return float(math.fsum(vals) / len(vals))
 
 
-def edge_coverages(credit: float, mass_a: int, mass_b: int) -> Tuple[Optional[float], Optional[float]]:
-    """(coverage of A, coverage of B) -- each side's credit over its own mass, capped at the
-    correspondence capacity ``min(mass_a, mass_b)``.  ``None`` when a side has no chargeable
-    relation at all (an unmeasured term is not a zero)."""
-    cap = min(int(mass_a), int(mass_b))
-    if cap <= 0:
-        return None, None
-    cov = float(credit) / float(cap)
-    return cov, cov
+def edge_coverage(credit: float, mass_a: int, mass_b: int) -> Optional[float]:
+    """One symmetric edge term: conserved credit divided by the larger chargeable edge mass.
+
+    The larger mass charges unmatched relations on either side.  This intentionally collapses
+    the former duplicate ``edge_query``/``edge_stored`` terms into one honest term.
+    """
+    mass = max(int(mass_a), int(mass_b))
+    if mass <= 0:
+        return None
+    return float(max(0.0, min(float(credit) / float(mass), 1.0)))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -360,9 +419,9 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
                                ) -> Tuple[float, Dict[str, Any]]:
     """(score, record) of the rebuilt objective for one mapping.  Pure: no aligner is run here.
 
-    ``grid`` is the ``|A| x |B|`` node-similarity matrix over the SORTED node lists; it is built
-    here when the caller has none.  ``joined`` is the pair of JOINED graphs (the dense layer
-    attached to the places) when the per-place term is to be measured.
+    ``grid`` is the raw ``|A| x |B|`` matrix. ``node_chance`` must be the frozen empirical
+    unrelated-aligner baseline per shared lens class. ``joined`` is the pair of JOINED graphs
+    (the dense layer attached to the places); when absent, place is unmeasured and omitted.
     """
     na = sorted(int(n) for n in a.nodes)
     nb = sorted(int(n) for n in b.nodes)
@@ -371,7 +430,7 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
     if grid is None:
         grid = node_similarity_grid(na, nb, sigs_a, sigs_b)
     if node_chance is None:
-        node_chance = class_chance_levels(grid, ka, kb)
+        node_chance = node_null_levels(ka, kb)
     if edge_chance is None:
         edge_chance = edge_chance_levels(a, b, sample=sample, seed=seed)
 
@@ -398,7 +457,7 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
 
     e = edge_credit_and_mass(a, b, kept, edge_chance)
     e_credit, mass_a, mass_b = float(e["credit"]), int(e["mass_a"]), int(e["mass_b"])
-    cov_ea, cov_eb = edge_coverages(e_credit, mass_a, mass_b)
+    cov_edge = edge_coverage(e_credit, mass_a, mass_b)
 
     place_term: Optional[float] = None
     place_record: Optional[Dict[str, Any]] = None
@@ -408,13 +467,13 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
 
     terms: List[Tuple[str, Optional[float]]] = [
         ("node_query", cov_na), ("node_stored", cov_nb),
-        ("edge_query", cov_ea), ("edge_stored", cov_eb),
-        ("place", place_term),
+        ("edge", cov_edge), ("place", place_term),
     ]
-    measured = [float(v) for _k, v in terms if v is not None]
-    score = geometric_mean(measured)
+    score = measured_mean([v for _k, v in terms])
     record: Dict[str, Any] = {
         "objective": "chance_corrected",
+        "combination": "arithmetic_mean_of_measured_terms; zero counts, None omitted",
+        "edge_mass_rule": "single term: credit / max(chargeable_mass_query, chargeable_mass_stored)",
         "terms": {k: (None if v is None else float(v)) for k, v in terms},
         "measured_terms": [k for k, v in terms if v is not None],
         "score": float(score),

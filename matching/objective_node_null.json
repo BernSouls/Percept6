@@ -1,0 +1,227 @@
+{
+  "estimator": "arithmetic mean of per-direction means of raw node similarities selected by the real one-to-one aligner, over a seeded balanced set containing every category pair and one same-category pair per category; classes with no selected unrelated matches are explicitly zero-credit, not assigned a fabricated null",
+  "null_by_lens_class": {
+    "Blob": 0.9142937245558324,
+    "BorderOwnership": 0.8852481315422065,
+    "Boundary": 0.9336002069477001,
+    "BoundaryArc": 0.9256454064763882,
+    "CONTOUR_PEAK": 0.7734227557723237,
+    "Color": 0.8095351936125017,
+    "Contour": 0.9393752544592506,
+    "ContourFragment": 0.7479332838299408,
+    "Corner": 0.8370469924569536,
+    "CornerPoint": 0.8328269205193344,
+    "CurveComplex": 0.8998246408043631,
+    "EndStopped": 0.8677047199227813,
+    "IllusoryContour": 0.559801157409498,
+    "Junction": 0.7495999179901623,
+    "Orientation": 0.8358596561938838,
+    "PEAK_CHAIN": 0.7979872388203082,
+    "Polarity": 0.805479265283087,
+    "Position": 0.9770947665603555,
+    "RegionShape": 0.815683074128163,
+    "Surface": 0.759124454762852,
+    "T": 0.8489802455618598,
+    "Texture": 0.8921595906676486,
+    "TextureBoundary": 0.7865896241091267
+  },
+  "reference_objects": [
+    "apple/1",
+    "apple/3",
+    "car/3",
+    "car/5",
+    "cow/5",
+    "cow/10",
+    "cup/2",
+    "cup/9",
+    "dog/3",
+    "dog/6",
+    "horse/2",
+    "horse/9",
+    "pear/7",
+    "pear/8",
+    "tomato/3",
+    "tomato/7"
+  ],
+  "reference_pairs": [
+    [
+      "apple/1",
+      "apple/3"
+    ],
+    [
+      "car/3",
+      "car/5"
+    ],
+    [
+      "cow/5",
+      "cow/10"
+    ],
+    [
+      "cup/2",
+      "cup/9"
+    ],
+    [
+      "dog/3",
+      "dog/6"
+    ],
+    [
+      "horse/2",
+      "horse/9"
+    ],
+    [
+      "pear/7",
+      "pear/8"
+    ],
+    [
+      "tomato/3",
+      "tomato/7"
+    ],
+    [
+      "apple/3",
+      "car/3"
+    ],
+    [
+      "apple/3",
+      "cow/10"
+    ],
+    [
+      "apple/3",
+      "cup/9"
+    ],
+    [
+      "apple/3",
+      "dog/3"
+    ],
+    [
+      "apple/3",
+      "horse/9"
+    ],
+    [
+      "apple/1",
+      "pear/8"
+    ],
+    [
+      "apple/3",
+      "tomato/7"
+    ],
+    [
+      "car/5",
+      "cow/10"
+    ],
+    [
+      "car/3",
+      "cup/2"
+    ],
+    [
+      "car/3",
+      "dog/6"
+    ],
+    [
+      "car/3",
+      "horse/9"
+    ],
+    [
+      "car/5",
+      "pear/7"
+    ],
+    [
+      "car/5",
+      "tomato/7"
+    ],
+    [
+      "cow/10",
+      "cup/9"
+    ],
+    [
+      "cow/5",
+      "dog/3"
+    ],
+    [
+      "cow/10",
+      "horse/2"
+    ],
+    [
+      "cow/10",
+      "pear/7"
+    ],
+    [
+      "cow/10",
+      "tomato/7"
+    ],
+    [
+      "cup/9",
+      "dog/6"
+    ],
+    [
+      "cup/2",
+      "horse/9"
+    ],
+    [
+      "cup/9",
+      "pear/8"
+    ],
+    [
+      "cup/9",
+      "tomato/3"
+    ],
+    [
+      "dog/3",
+      "horse/2"
+    ],
+    [
+      "dog/6",
+      "pear/8"
+    ],
+    [
+      "dog/6",
+      "tomato/7"
+    ],
+    [
+      "horse/2",
+      "pear/7"
+    ],
+    [
+      "horse/2",
+      "tomato/3"
+    ],
+    [
+      "pear/8",
+      "tomato/7"
+    ]
+  ],
+  "reference_view": "000-000",
+  "references_per_category": 2,
+  "samples_by_lens_class": {
+    "Blob": 72,
+    "BorderOwnership": 72,
+    "Boundary": 72,
+    "BoundaryArc": 72,
+    "CONTOUR_PEAK": 72,
+    "Color": 72,
+    "Contour": 72,
+    "ContourFragment": 72,
+    "Corner": 72,
+    "CornerPoint": 72,
+    "CurveComplex": 72,
+    "EndStopped": 72,
+    "IllusoryContour": 12,
+    "Junction": 30,
+    "Onset": 0,
+    "Orientation": 72,
+    "PEAK_CHAIN": 72,
+    "Polarity": 72,
+    "Position": 72,
+    "RegionShape": 72,
+    "Surface": 72,
+    "T": 18,
+    "Texture": 72,
+    "TextureBoundary": 72,
+    "Y": 0
+  },
+  "schema": "m56-unrelated-aligner-best-v1",
+  "seed": 20261203,
+  "uncalibrated_lens_classes": [
+    "Onset",
+    "Y"
+  ]
+}
