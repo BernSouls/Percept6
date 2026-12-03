@@ -309,6 +309,264 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
     }
 
 
+def content_window_at(
+    image: Any,
+    x: float,
+    y: float,
+    radius_px: float,
+    is_boundary: bool = False,
+) -> Tuple[int, int, int, int]:
+    """[M57 / 3.10] THE WINDOW A POPULATION IS MEASURED ON, FROM THE CONTENT AT (x, y).
+
+    The rule it replaces was a fixed box: `min(max(TEXTURE_MIN_WINDOW, radius_px), 32)`, i.e. a
+    window that is EITHER a constant (8 px) OR the region's own radius clipped at 32 px, on EVERY
+    anchor -- and every anchor was a lattice cell, so the whole population was measured on a
+    32-px box at grid centres.  A material does not have one size: a keypoint's texture is the
+    material under that keypoint, a contour flank's is the material beside that flank, and a
+    large smooth region's is not the material of the 32-px box at its centre.
+
+    This returns (y0, y1, x0, x1) -- a square window anchored at the sub-pixel (x, y) whose half
+    width is the MULTI-SCALE ENERGY RADIUS of the content at that point:
+
+        * the front-end's own complex energy (the V1 bank the observer already computed) is
+          summed over (theta, sf) around the point;
+        * the radius is the distance at which that summed energy falls to
+          `CONTENT_WINDOW_ENERGY_FRAC` of its value at the point -- a measured extent, not a
+          constant;
+        * it is clamped to `[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX * front_end_scale]`, so a
+          flat region still gets a window and a smear of edge does not swallow the frame;
+        * a boundary anchor's floor is its own flank length (`radius_px`), because the material of
+          a chain is beside the chain, not on it.
+
+    The window is CLIPPED to the frame, so a node near the border is measured on what exists.
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    fe = _front_end_scale(h, w)
+    lo = max(2.0, float(getattr(P, "TEXTURE_MIN_WINDOW", 8)) * fe)
+    hi = max(lo, float(getattr(P, "CONTENT_WINDOW_MAX_PX", 48)) * fe)
+    want = max(lo, float(radius_px) if is_boundary else lo)
+    r = float(_content_energy_radius(image, x, y, lo, hi))
+    r = max(want, min(hi, r))
+    cx = float(np.clip(x, 0.0, w - 1.0))
+    cy = float(np.clip(y, 0.0, h - 1.0))
+    ri = max(1, int(round(r)))
+    x0 = max(0, int(round(cx)) - ri)
+    x1 = min(w, int(round(cx)) + ri + 1)
+    y0 = max(0, int(round(cy)) - ri)
+    y1 = min(h, int(round(cy)) + ri + 1)
+    return (y0, y1, x0, x1)
+
+
+def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None,
+                            dense_cells: Optional[int] = None) -> List[Dict[str, Any]]:
+    """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
+
+    Every population in this front end used to be measured on the V1 LATTICE: a
+    `RETINOTOPIC_GRID_DENSITY` x itself sheet of boxes at fixed fractions of the frame, each
+    carrying a texture and an ON/OFF distribution.  A grid cell is a place in the IMAGE, not a
+    place on the OBJECT: 256 of the 293 regions of a 256x256 ETH-80 frame were lattice cells, so
+    the texture content of a frame was a picture of the frame's own geometry.
+
+    The points here are CONTENT, in three tiers:
+
+      * `keypoint`    -- the keypoint detector's own corners, blobs and boundary-arc points, at
+                         the sub-pixel position and the scale each was detected at.  A keypoint
+                         is where the image's own structure is, by construction.
+      * `chain_flank` -- a point on each contour chain's flank, OFFSET PERPENDICULARLY off the
+                         chain by the chain's own flank offset.  The material beside a boundary
+                         is the material the boundary separates, and the point ON the boundary is
+                         a mixture by construction.
+      * `dense_cell`  -- the multi-scale energy peak of each cell of a coarse content partition
+                         (only where the cell HAS energy).  This is the DENSE tier: it is what
+                         keeps smooth interiors from being unrepresented, and unlike the lattice
+                         it may be EMPTY (a cell with no energy yields no node), so the points
+                         follow the content rather than the frame.
+
+    Every point carries its own measurement radius from `content_window_at`, so nothing below
+    re-uses a global window.  Returns a list of dicts: kind, xy (sub-pixel), radius_px, scale
+    (for keypoints), theta, plus `window` (y0, y1, x0, x1).
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    fe = _front_end_scale(h, w)
+    pts: List[Dict[str, Any]] = []
+
+    # ---- 1. keypoints -------------------------------------------------------
+    # Thinned to the MATERIAL scale: the detector's own NMS is 2 px, which is right for corners
+    # and wrong for a texture measurement -- a dozen corner points down one edge all describe the
+    # same material.  The greedy pass keeps the strongest point within `CONTENT_KEYPOINT_SEP_PX`
+    # front-end pixels, so what remains is one sample per material patch.
+    try:
+        from lenses.keypoints import detect as _kp_detect
+        _sep = float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe
+        _cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
+        _kept: List[Tuple[float, float]] = []
+        for kp in sorted(_kp_detect(image), key=lambda q: -float(q.resp)):
+            if any(abs(float(kp.x) - a) <= _sep and abs(float(kp.y) - b) <= _sep
+                   for a, b in _kept):
+                continue
+            _kept.append((float(kp.x), float(kp.y)))
+            pts.append(dict(kind="keypoint", xy=(float(kp.x), float(kp.y)),
+                            scale=float(kp.scale), theta=float(kp.theta),
+                            radius_px=max(float(kp.scale) * 3.0,
+                                          float(P.TEXTURE_MIN_WINDOW) * fe)))
+            if len(_kept) >= _cap:
+                break
+    except Exception:
+        pass
+
+    # ---- 2. chain flanks ----------------------------------------------------
+    if contours:
+        for c_info in contours:
+            poly = c_info.get("polyline") or ()
+            if len(poly) < 3:
+                continue
+            # the flank offset is the chain's own offset (the same rule the flank sampler
+            # uses): PERPENDICULAR_SCALE * median wavelength of the chain
+            mid = len(poly) // 2
+            x1, y1 = float(poly[mid][0]), float(poly[mid][1])
+            x0_, y0_ = float(poly[max(0, mid - 1)][0]), float(poly[max(0, mid - 1)][1])
+            tx, ty = (x1 - x0_), (y1 - y0_)
+            norm = math.hypot(tx, ty)
+            if norm <= 1e-9:
+                continue
+            nx, ny = -ty / norm, tx / norm
+            rad = float(c_info.get("radius_px", 8.0) or 8.0)
+            off = max(float(P.TEXTURE_MIN_WINDOW) * fe,
+                      float(getattr(P, "PERPENDICULAR_SCALE", 1.0)) * rad * 0.25)
+            for sgn in (1.0, -1.0):
+                px = x1 + sgn * nx * off
+                py = y1 + sgn * ny * off
+                if not (1 <= px <= w - 2 and 1 <= py <= h - 2):
+                    continue
+                pts.append(dict(kind="chain_flank", xy=(px, py),
+                                scale=float(rad), theta=float(c_info.get(
+                                    "major_axis_angle", 0.0) or 0.0),
+                                radius_px=off))
+
+    # ---- 3. dense cells -----------------------------------------------------
+    n_cells = int(dense_cells if dense_cells is not None
+                  else getattr(P, "CONTENT_NODE_CELLS", 6))
+    n_cells = max(1, min(16, n_cells))
+    energy = _local_energy_map(image)
+    if energy is not None and energy.size:
+        hs = np.linspace(0, energy.shape[0], n_cells + 1).astype(int)
+        ws = np.linspace(0, energy.shape[1], n_cells + 1).astype(int)
+        frac = float(getattr(P, "CONTENT_CELL_ENERGY_FRAC", 0.30))
+        # [M57 / 3.10] "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a
+        # global maximum.  A uniform frame HAS Gabor energy -- the adapted luminance has an edge
+        # at the border and the kernels integrate it -- so `cell_peak >= frac * max` was
+        # satisfied by a flat grey image: measured, 36 dense nodes on a constant field, every
+        # one of them on the frame's own border.  The threshold is the frame's MEDIAN energy plus
+        # a fraction of its own measured SPREAD, taken INSIDE the frame (the border band is
+        # energy the image does not contain); a frame with no spread emits no dense tier.
+        _m = max(4, int(round(0.08 * min(energy.shape))))
+        _inner = energy[_m:energy.shape[0] - _m, _m:energy.shape[1] - _m]
+        if _inner.size == 0:
+            _inner = energy
+        _med = float(np.median(_inner))
+        _span = float(np.percentile(_inner, 99.0)) - _med
+        gmax = float(energy.max()) if energy.size else 0.0
+        # an ABSOLUTE floor as well: the field's energy is normalised, so a value below
+        # CONTENT_CELL_ENERGY_FLOOR is no measurable modulation of the adapted luminance at all --
+        # on a constant frame the bank's own float noise (~1e-6) has a +-40% "spread", which a
+        # purely relative threshold reads as content (measured: 28 nodes on a flat grey field).
+        _floor = float(getattr(P, "CONTENT_CELL_ENERGY_FLOOR", 0.01))
+        thr = ((_med + frac * _span) if _span > 1e-12 else float("inf"))
+        thr = max(thr, _floor)
+        for i in range(n_cells):
+            for j in range(n_cells):
+                y0, y1 = hs[i], hs[i + 1]
+                x0, x1 = ws[j], ws[j + 1]
+                cell = energy[y0:y1, x0:x1]
+                if cell.size == 0 or gmax <= 1e-12 or not np.isfinite(thr):
+                    continue
+                # the cell's own energy peak: a local maximum of the summed bank energy, which is
+                # where the material in that part of the image actually is
+                k = int(np.argmax(cell))
+                cy_, cx_ = np.unravel_index(k, cell.shape)
+                if float(cell[cy_, cx_]) < thr:
+                    continue          # a cell with no content emits NO node
+                pts.append(dict(kind="dense_cell",
+                                xy=(float(x0 + cx_), float(y0 + cy_)),
+                                scale=float(fe), theta=0.0,
+                                radius_px=float(max(P.TEXTURE_MIN_WINDOW, 0.5 * (x1 - x0)) )))
+
+    out: List[Dict[str, Any]] = []
+    for p in pts:
+        win = content_window_at(image, p["xy"][0], p["xy"][1], p["radius_px"],
+                                is_boundary=(p["kind"] == "chain_flank"))
+        p["window"] = win
+        out.append(p)
+    return out
+
+
+
+def _local_energy_map(image: Any) -> Optional[np.ndarray]:
+    """The V1 bank's complex energy, summed over (theta, sf), on the SAME luminance the
+    observer used.  `None` when there is nothing to measure."""
+    try:
+        arr = np.asarray(image)
+        if arr.ndim == 3:
+            if arr.dtype == np.uint8:
+                arr = arr.astype(np.float32) / 255.0
+            from perception.filters import luminance_adapt, opponent_channels
+            lum = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
+        elif arr.ndim == 2:
+            lum = arr.astype(np.float32, copy=False)
+        else:
+            return None
+        from perception.contour_field import v1_responses
+        _s, cx, _p = v1_responses(np.asarray(lum, dtype=np.float32))
+        return np.asarray(cx, dtype=np.float64).sum(axis=(0, 1))
+    except Exception:
+        return None
+
+
+def _content_energy_radius(image: Any, x: float, y: float,
+                           lo: float, hi: float) -> float:
+    """The radius at which the local multi-scale energy has fallen to `FRAC` of its centre value.
+
+    Read off the SAME complex-energy map the observer's own V1 bank produced (`local_energy_map`),
+    summed over (theta, sf).  Falls back to `lo` when there is no energy to measure.
+    """
+    h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
+    cx = int(np.clip(round(float(x)), 0, w - 1))
+    cy = int(np.clip(round(float(y)), 0, h - 1))
+    e = _local_energy_map(image)
+    if e is None:
+        return lo
+    e = np.asarray(e, dtype=np.float64)
+    if e.ndim != 2 or e.size == 0:
+        return lo
+    hh, ww = e.shape
+    cy = int(np.clip(cy, 0, hh - 1))
+    cx = int(np.clip(cx, 0, ww - 1))
+    # a 3x3 seed: one pixel of a smooth field is not a measurement of its own scale
+    e0 = float(e[max(0, cy - 1):cy + 2, max(0, cx - 1):cx + 2].mean())
+    if not np.isfinite(e0) or e0 <= 1e-12:
+        return lo
+    # A FRACTION OF THE LOCAL VALUE, not of the frame mean.  Using the frame mean as the floor
+    # made the radius "the distance to the average pixel": on a frame whose material is
+    # everywhere brighter than average, the first ring fell below it and EVERY node got the
+    # floor window (measured: a 64-px-period grating and a 4-px-period one both returned the
+    # same 9-px window).
+    frac = float(getattr(P, "CONTENT_WINDOW_ENERGY_FRAC", 0.5))
+    target = frac * e0
+    rmax = int(min(hi, max(lo, 0.5 * min(hh, ww))))
+    yy, xx = np.mgrid[-rmax:rmax + 1, -rmax:rmax + 1]
+    rad = np.hypot(yy, xx)
+    ys = np.clip(cy + yy, 0, hh - 1)
+    xs = np.clip(cx + xx, 0, ww - 1)
+    vals = e[ys, xs]
+    for rr in range(int(max(lo, 1.0)), rmax + 1):
+        ring = (rad >= rr - 0.5) & (rad < rr + 0.5)
+        if not ring.any():
+            continue
+        if float(vals[ring].mean()) <= target:
+            return float(rr)
+    return float(rmax)
+
+
 class Observation2D(Observation):
     """2D Image observation container supporting two-stream biological vision:
     dense retinotopic hypercolumns + continuous association-field contours.
@@ -865,19 +1123,57 @@ class Observation2D(Observation):
                 assert _lum_resp_b1["complex_local"].shape[:2] == (nt_b1, nsf_b1), \
                     "Bank shape mismatch"
 
-        # --- Stream 1: V1 Retinotopic Lattice ---
-        lattice = V1RetinotopicLattice()
-        hypercolumn_regions = lattice.tile_with_features(
-            h, w, complex_, bank.theta, bank.sf, lum, corrected_rgb
-        )
-
-        # --- Stream 2: Association Field Contours ---
+        # --- Stream 2: Association Field Contours (first: stream 1 now reads them) ---
         if contours is None:
             contours = _extract_association_field_contours(
                 complex_, bank.theta, bank.sf, h, w
             )
 
-        lattice_rad = hypercolumn_regions[0]["radius_px"] if hypercolumn_regions else 8.0
+        # --- Stream 1: CONTENT-ANCHORED NODES ---
+        #
+        # [M57 / 3.10] THE STREAM USED TO BE A V1 RETINOTOPIC LATTICE, and every population the
+        # observations carry -- TEXTURE_RICH's (theta, sf) distribution, the ON/OFF histograms,
+        # the retinex/opponent samples -- was measured on its cells: `RETINOTOPIC_GRID_DENSITY^2`
+        # = 256 boxes at fixed fractions of the FRAME.  Measured on one 256^2 ETH-80 frame: 256
+        # of the 293 regions were lattice cells, so the texture content of an object was a
+        # picture of the frame's geometry, and the same object at another resolution or another
+        # crop was a different material.
+        #
+        # The stream is now the content: the keypoint detector's own points, the material beside
+        # each contour chain (offset perpendicularly off it), and the energy peak of each cell of
+        # a coarse content partition, WITH NO NODE WHERE THERE IS NO ENERGY.  Each node carries
+        # the window its own content measured (`content_window_at`), and the populations below
+        # are measured on that window and weighted toward the node's own sub-pixel position.
+        content_nodes = content_anchored_points(corrected_rgb, contours)
+        hypercolumn_regions: List[Dict[str, Any]] = []
+        for _p in content_nodes:
+            _y0, _y1, _x0, _x1 = _p["window"]
+            hypercolumn_regions.append({
+                "anchor_id": len(hypercolumn_regions),
+                "centroid": (float(_p["xy"][0]), float(_p["xy"][1])),
+                "radius_px": float(max(2.0, 0.5 * (_x1 - _x0))),
+                "radius_norm": float(max(2.0, 0.5 * (_x1 - _x0))
+                                     / (0.35 * math.sqrt(h * h + w * w) + 1e-6)),
+                "rel_position": (float((_p["xy"][0] / w) * 2.0 - 1.0),
+                                 float((_p["xy"][1] / h) * 2.0 - 1.0)),
+                "rel_x": float(_p["xy"][0] / w),
+                "rel_y": float(_p["xy"][1] / h),
+                "circularity": 1.0,
+                "complexity": 0.1,
+                "elongation": 1.0,
+                "major_axis_angle": float(_p.get("theta", 0.0)),
+                "roughness": 0.0,
+                "isotropy": 1.0,
+                "boundary_polyline": None,
+                "is_boundary": False,
+                #: [M57 / 3.10] where this node came from, and the window it was measured on
+                "content_kind": _p["kind"],
+                "content_scale": float(_p.get("scale", 0.0)),
+                "content_window": (_y0, _y1, _x0, _x1),
+            })
+        # the feature pass below used to read the lattice's radius for every contour window;
+        # the front end's own scale is what that quantity was standing in for
+        lattice_rad = float(P.TEXTURE_MIN_WINDOW) * _fe_scale
         diag_ref = math.sqrt(h * h + w * w)
 
         contour_regions: List[Dict[str, Any]] = []
@@ -936,17 +1232,28 @@ class Observation2D(Observation):
         # shock skeleton and the aspect descriptor do not read these.
         if rich:
             for r in all_regions:
+                # [M57 / 3.10] THE WINDOW IS THE NODE'S OWN MEASUREMENT, NOT A CONSTANT BOX.
+                # A content node carries the window its own multi-scale energy measured
+                # (`content_window_at`); a contour carries one anchored at its sub-pixel sample
+                # point, with the content's own radius.  The old rule was
+                # `min(max(TEXTURE_MIN_WINDOW, radius_px), 32)` -- a box that was EITHER the
+                # 8-px constant OR the region's radius clipped at 32 px, on every anchor.
                 if r.get("is_boundary", False):
-                    cx_s, cy_s = r["sample_xy"]
-                    cx, cy = cx_s, cy_s
-                    win = min(int(r["radius_px"]), int(lattice_rad * 1.5))
+                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
+                    y0, y1, x0, x1 = content_window_at(
+                        corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
+                        float(r["radius_px"]), is_boundary=True)
+                elif r.get("content_window") is not None:
+                    y0, y1, x0, x1 = r["content_window"]
+                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
                 else:
-                    cx = max(0, min(w - 1, int(round(r["centroid"][0]))))
-                    cy = max(0, min(h - 1, int(round(r["centroid"][1]))))
-                    win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-
-                y0, y1 = max(0, cy - win), min(h, cy + win + 1)
-                x0, x1 = max(0, cx - win), min(w, cx + win + 1)
+                    cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
+                    cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
+                    y0, y1, x0, x1 = content_window_at(
+                        corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
+                        float(r["radius_px"]))
 
                 window_slice = complex_[:, :, y0:y1, x0:x1]
                 r["interior_variance"] = float(np.var(window_slice)) if window_slice.size > 0 else 0.0
@@ -1018,7 +1325,13 @@ class Observation2D(Observation):
                 r["local_edge"] = _local_edge_at(lum, cy, cx)
 
                 # Skip B1/B4 for thin contours
-                if _lum_resp_b1 is not None and not r.get("is_boundary", False):
+                # [M57 / 3.10] THE GRID-ONLY GATE IS GONE.  B1/B4 were skipped for every
+                # boundary region (`not r.get("is_boundary")`), so the structure the contour
+                # tracer found carried NO texture and NO ON/OFF population at all -- and since
+                # every non-boundary region was a lattice cell, the populations were measured
+                # exclusively where the frame put a box.  A content node is measured wherever it
+                # is; a boundary region is measured on the window anchored at its own sample.
+                if _lum_resp_b1 is not None:
                     _sig_b1, _pop_b1, _st_b1 = b1_region_signature(
                         bank, _lum_resp_b1, _on_resp_b1, _off_resp_b1,
                         y0, y1, x0, x1, lum, _on_img, _off_img,
@@ -1045,8 +1358,12 @@ class Observation2D(Observation):
                     # mean, so two different materials with the same mean
                     # were indistinguishable.  Empty when the window has no
                     # energy (no fabricated uniform distribution).
+                    # [M57 / 3.10] weighted toward the node's own sub-pixel position: a window
+                    # that spans a boundary would otherwise report the mean of two materials as
+                    # one material
                     _pop_b4 = texture_rich_population(
-                        _lum_resp_b1["complex_local"], y0, y1, x0, x1)
+                        _lum_resp_b1["complex_local"], y0, y1, x0, x1,
+                        centre=(float(r["centroid"][0]), float(r["centroid"][1])))
                     r["b4_sig"] = TypedSignature(
                         kind="CANONICAL",
                         class_=_cls_b4,

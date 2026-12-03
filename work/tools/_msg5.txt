@@ -1,0 +1,42 @@
+M57 section 2 (part 4): 3.10 -- the populations are measured on the content
+
+perception/observation_2d.py -- THE V1 LATTICE IS NO LONGER THE SOURCE OF NODES.
+Stream 1 was `V1RetinotopicLattice.tile_with_features()`, i.e. RETINOTOPIC_GRID_DENSITY^2 =
+256 boxes at fixed fractions of the FRAME, and it produced 256 of the 293 regions of a 256x256
+ETH-80 frame.  Every per-region population -- TEXTURE_RICH's (theta, sf) distribution, the
+ON/OFF histograms, the retinex/opponent samples -- was measured on those cells, on a fixed box
+`min(max(TEXTURE_MIN_WINDOW, radius_px), 32)`.  So the material content of an object was a
+picture of the frame's geometry, and the only non-grid regions (the contours) carried NO
+population at all, because B1/B4 were skipped for `is_boundary`.
+
+Stream 1 is now `content_anchored_points`, in three tiers, and the lattice call is gone:
+
+  keypoint     the keypoint detector's own points, thinned to the MATERIAL scale (strongest
+               within CONTENT_KEYPOINT_SEP_PX front-end pixels), at sub-pixel positions;
+  chain_flank  a point on each contour chain, offset PERPENDICULARLY off it by its own flank
+               offset -- the material beside a boundary, not the mixture on it;
+  dense_cell   the multi-scale energy peak of each cell of a coarse content partition, and NO
+               node where the cell carries no content.
+
+Windows: `content_window_at` reads the local multi-scale energy radius (where the summed V1
+bank energy falls to CONTENT_WINDOW_ENERGY_FRAC of its value at the node) and clamps it to
+[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX] * front_end_scale.  Measured on a textured disc of
+radius 12 vs 60 px: window area ratio 2.25.  The dense tier's "no content" test is the frame's
+inner median plus a fraction of its own spread, with an absolute floor -- measured on a flat
+grey field: 0 nodes (the bank's own float noise has a +-40% "spread", which a purely relative
+threshold reads as content: 28 nodes).
+
+perception/rich.py -- `texture_rich_population(..., centre=(x, y))` weights the window by a
+Gaussian on the node's own position, so a window that straddles a boundary reports the material
+AT the node instead of the mean of two materials.
+
+parameters/_text.py -- the new numbers, all defaults on the shipped path: CONTENT_WINDOW_ENERGY_FRAC
+0.5, CONTENT_WINDOW_MAX_PX 48, CONTENT_NODE_CELLS 6, CONTENT_CELL_ENERGY_FRAC 0.30,
+CONTENT_CELL_ENERGY_FLOOR 0.01, CONTENT_KEYPOINT_SEP_PX 8, CONTENT_NODE_MAX_PER_KIND 120.
+
+Measured on one ETH-80 frame: 219 nodes (81 keypoint, 73 chain flank, 28 dense, 37 contour), 0
+of them on the lattice; rich=False 2.5 s, rich=True 18.3 s per frame.
+
+Test: tests/test_m57_content_windows.py -- 5 failed on the old code, 5 pass now.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>

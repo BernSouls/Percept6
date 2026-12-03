@@ -1349,6 +1349,7 @@ def texture_rich_population(
     y1: int,
     x0: int,
     x1: int,
+    centre: Optional[Tuple[float, float]] = None,
 ) -> Tuple[Tuple[float, ...], ...]:
     """[O3] TEXTURE_RICH's graded population, from the window's distribution.
 
@@ -1357,10 +1358,28 @@ def texture_rich_population(
     signature keeps its bins fallback rather than claiming a uniform
     distribution it did not observe.  The axis layout is
     `b4_population_axes(nt, nsf)` / POPULATION_AXES[TEXTURE_RICH_{nt}_{nsf}].
+
+    [M57 / 3.10] `centre=(cx, cy)` weights the window by a GAUSSIAN centred on the node's own
+    sub-pixel position, with the window's own half width as its sigma.  Without it the
+    distribution is the window's flat mean, and a window that spans a boundary reports the mean
+    of two materials as one material.  With it the distribution is the material AT the node: the
+    centre pixel counts ~4x the corner of the box.  `centre=None` is the old flat mean.
     """
     win = complex_local[:, :, y0:y1, x0:x1].astype(np.float64)
     if win.size == 0 or float(win.sum()) <= 1e-12:
         return ()
+    if centre is not None:
+        hh, ww = win.shape[2], win.shape[3]
+        cy = float(centre[1]) - float(y0)
+        cx = float(centre[0]) - float(x0)
+        if 0.0 <= cy <= hh - 1 or 0.0 <= cx <= ww - 1:
+            sig = max(1.0, 0.5 * min(hh, ww))
+            yy, xx = np.mgrid[0:hh, 0:ww]
+            g = np.exp(-0.5 * (((yy - cy) / sig) ** 2 + ((xx - cx) / sig) ** 2))
+            if float(g.sum()) > 1e-12:
+                win = win * g[None, None, :, :]
+                if float(win.sum()) <= 1e-12:
+                    return ()
     p_theta, p_sf, joint_p = _window_distributions(win)
     return (
         tuple(float(v) for v in p_theta),

@@ -3761,6 +3761,30 @@ ENDSTOP_THRESHOLD = 0.05
 # [B.48] Dimension-specific feature attention (Reynolds & Heeger 2009).
 ATTENTION_BETA_FEAT = 0.4
 TEXTURE_MIN_WINDOW = 8
+
+#: [M57 / 3.10] THE CONTENT WINDOW.  A population is measured on the window the CONTENT at its
+#: node measured, not on a fixed box: `content_window_at` reads the local multi-scale energy
+#: radius (the distance at which the summed V1 bank energy falls to `CONTENT_WINDOW_ENERGY_FRAC`
+#: of its value at the node) and clamps it to
+#: `[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX] * front_end_scale`.
+CONTENT_WINDOW_ENERGY_FRAC: float = 0.5
+CONTENT_WINDOW_MAX_PX: float = 48.0
+#: [M57 / 3.10] THE DENSE TIER.  `CONTENT_NODE_CELLS` x itself coarse cells of the frame, each
+#: contributing AT MOST ONE node, at the cell's own energy peak, and NONE when the cell carries
+#: less than `CONTENT_CELL_ENERGY_FRAC` of the frame's peak energy.  A grid cell with no content
+#: therefore emits nothing, which is what makes this a content partition and not a lattice.
+CONTENT_NODE_CELLS: int = 6
+CONTENT_CELL_ENERGY_FRAC: float = 0.30
+#: [M57 / 3.10] The dense tier's measurement floor on the field's normalised energy.  A cell
+#: whose peak is below this carries no measurable modulation of the adapted luminance, so it
+#: emits NO node.  (Units: the normalised V1 complex energy; a real material reads 0.1-30, the
+#: bank's own float noise on a constant frame reads ~1e-6.)
+CONTENT_CELL_ENERGY_FLOOR: float = 0.01
+#: [M57 / 3.10] Keypoint nodes are thinned to the MATERIAL scale: the strongest point within this
+#: many front-end pixels wins.  The detector's own 2 px NMS is right for corners and wrong for a
+#: texture sample (a dozen corner points down one edge are one material).
+CONTENT_KEYPOINT_SEP_PX: float = 8.0
+CONTENT_NODE_MAX_PER_KIND: int = 120
 EDGE_N_CONTRAST = 16
 EDGE_N_SHARPNESS = 8
 EDGE_N_ORIENT = 24
