@@ -1330,6 +1330,27 @@ PLACEMENT_FRAME_FALLBACK: str = os.environ.get("PLACEMENT_FRAME_FALLBACK", "none
 #: -- the frame is a property of the place, and a place is a keypoint at a scale -- and the
 #: measurement is reported with it rather than against it; the equivariance cost is 0.85 deg
 #: at the median and 0.050 in the within-10 share.
+#: [M57 / PART A -- DECIDED ON REAL VIEW PAIRS, 2026-12-03] The three rules were measured on the
+#: KEYPOINT layer alone, 1,120 real view pairs of 70 objects (car excluded), correspondence
+#: FRAME-FREE (content signature + 8 px gate, never the orientation), statistic = circular
+#: concentration of the axial frame difference per pair, true vs matched-gap impostor
+#: (`Topology/m57_frame_rule.json`).  Pooled AUC, with the pair-clustered CI in brackets:
+#:
+#:     smallest 0.5856 [0.548, 0.620]    matched 0.5862 [0.548, 0.621]    largest 0.5835 [0.545, 0.618]
+#:
+#: Paired AUC(largest) - AUC(smallest) = -0.0021, CI [-0.0089, +0.0044], p = 0.51.  THE THREE RULES
+#: ARE INDISTINGUISHABLE, and the "largest" arm is not even nominally ahead, so the premise that
+#: prompted `matched` -- that a coarse blur corrupts fine corners -- was NOT confirmed by this
+#: measurement and is NOT what this default rests on.  What the measurement does say, by gap bin:
+#:
+#:     B2 (22 deg) 0.873 / 0.878 / 0.901     B4 (49 deg) 0.628 / 0.630 / 0.636     B5 (68-90 deg) 0.521 / 0.520 / 0.507
+#:
+#: i.e. the frame survives a 22 deg view change and is GONE (chance) by 68 deg, for every rule.
+#: The frame does not drift with the view; it is a per-view measurement that no view change
+#: transports, which is exactly what Part B's place-relative slot is for.  The default therefore
+#: stays on the DESIGN argument (a place is a keypoint at a scale, so the frame is read at that
+#: scale) with the measurement reported beside it, and `PLACEMENT_FRAME_KEYPOINT_SIGMA` remains a
+#: named switch so a later read can re-decide it without a code change.
 PLACEMENT_FRAME_KEYPOINT_SIGMA: str = os.environ.get(
     "PLACEMENT_FRAME_KEYPOINT_SIGMA", "matched")
 
