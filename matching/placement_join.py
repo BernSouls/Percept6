@@ -212,6 +212,17 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
     from matching.placement import median_nn_spacing
     fb = median_nn_spacing([pos[n] for n in places if n in pos])
     scales = {int(n): float(s) for n, s in (PE.scale_map(subgraph, fallback=fb) or {}).items()}
+    # [M57 / PART 4] A PLACE'S SCALE IS ITS OWN SUPPORT, NOT THE NEAREST-NEIGHBOUR SPACING.
+    # `scale_map` hands every node the graph's median nearest-neighbour spacing, which on a
+    # measured frame is ONE number for all 502 places (1.58 px, p5 = p50 = p95): a dense node's
+    # "scale ratio" was therefore 2.6 for EVERY node of EVERY place (measured: log2 range
+    # [0.810, 3.354], all of it from the node's own support), and `distance` was in units of a
+    # constant.  A place's detected support -- the lens's own `support_px`, which the graph
+    # carries for exactly this purpose -- is the length a place's frame is measured in.
+    _own_support = _place_supports(subgraph, sigs)
+    for _n, _s in _own_support.items():
+        if _n in scales and _s > 0.0:
+            scales[_n] = float(_s)
     # The place's frame: the keypoint estimator where it has one, the FIELD fallback
     # where it does not -- `node_frames_keypoint_then_field`, the tree's own composition
     # ("the composition can only ADD frames").  The provider is reported per place, so a
@@ -268,6 +279,7 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
 
     # ---- 1/2: ids and ownership -------------------------------------------------
     assign: Dict[int, int] = {}
+    own_frames: Dict[int, Tuple[float, float]] = {}
     refused_no_place = 0
     refused_no_frame = 0
     n_dense = 0
@@ -276,6 +288,11 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         nid = int(DENSE_ID_BASE) + int(i)
         nodes.add(nid)
         anchors[nid] = (float(node.x), float(node.y))
+        # [M57 / PART 4] the node's OWN frame, recorded where the node is minted
+        try:
+            own_frames[int(nid)] = (float(node.theta), float(node.support_px))
+        except Exception:
+            pass
         new_sigs[nid] = ("DENSE_FIELD", _sig_of(node))
         n_dense += 1
         oi = int(owner_of[i]) if i < len(owner_of) else -1
@@ -289,7 +306,8 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         if th is None or sc is None or not (sc > 0.0):
             refused_no_frame += 1
             continue
-        vec = PE.placement_vector_from(_Proxy(anchors), owner, nid, float(th), float(sc))
+        vec = PE.placement_vector_from(_Proxy(anchors, own_frames), owner, nid,
+                                       float(th), float(sc))
         if vec is None:
             refused_no_frame += 1
             continue
@@ -334,6 +352,10 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
 
     sub = Subgraph(nodes=frozenset(nodes), edges=frozenset(edges),
                    edge_params=params, weights=getattr(subgraph, "weights", {}) or {})
+    try:
+        object.__setattr__(sub, "dense_own_frames", dict(own_frames))
+    except Exception:                         # pragma: no cover
+        pass
     # the graph this one was built from, so the door-side view is exact (see `places_only`)
     try:
         object.__setattr__(sub, "pre_join", subgraph)
@@ -423,6 +445,46 @@ def _sig_of(node: Any) -> Any:
 PLACE_EDGE_KINDS: Tuple[str, ...] = ("place_place", "dense", "all")
 
 
+def _place_supports(subgraph: Any, sigs: Optional[Dict[int, Any]] = None) -> Dict[int, float]:
+    """place -> the support (px) its own detection carries, where one exists.
+
+    [M57 / PART 4] Read, in order, from:
+      1. an anchor entry that carries a scale (index 3);
+      2. the place's OWN signature -- a keypoint lens writes its detected sigma at slot 2
+         (`lenses/keypoints.signature_of`), which is the size the node was detected at.
+    A node with neither has no measured support and is left out: an unmeasured scale is not
+    invented, and the fallback stays the graph's median spacing.
+    """
+    out: Dict[int, float] = {}
+    anchors = getattr(subgraph, "anchor_of_node", {}) or {}
+    for n in sorted(subgraph.nodes):
+        n = int(n)
+        a = anchors.get(n)
+        if a is not None and len(a) >= 4:
+            try:
+                v = float(a[3])
+            except (TypeError, ValueError):
+                v = 0.0
+            if v > 0.0:
+                out[n] = v
+    if sigs:
+        for n, entry in sigs.items():
+            n = int(n)
+            if n in out:
+                continue
+            sig = entry[1] if isinstance(entry, (tuple, list)) and len(entry) >= 2 else entry
+            q = getattr(sig, "quantized", None)
+            if not q or len(q) < 3:
+                continue
+            try:
+                v = float(q[2])
+            except (TypeError, ValueError):
+                continue
+            if v > 0.0:
+                out[n] = v
+    return out
+
+
 def _place_degree(subgraph: Any, places: Sequence[int]) -> Dict[str, Dict[str, float]]:
     """Degree over the PLACES only, SPLIT by what the edge is (Build 4's requirement).
 
@@ -461,12 +523,16 @@ def _place_degree(subgraph: Any, places: Sequence[int]) -> Dict[str, Dict[str, f
 
 
 class _Proxy:
-    """A two-field view of an anchor map, for `placement_vector_from`."""
+    """A three-field view of an anchor map, for `placement_vector_from`."""
 
-    __slots__ = ("anchor_of_node",)
+    __slots__ = ("anchor_of_node", "dense_own_frames")
 
-    def __init__(self, anchors: Dict[int, Tuple[float, float]]) -> None:
+    def __init__(self, anchors: Dict[int, Tuple[float, float]],
+                 own_frames: Optional[Dict[int, Tuple[float, float]]] = None) -> None:
         self.anchor_of_node = anchors
+        #: [M57 / PART 4] dense node -> its own (theta, support_px), so the vector carries the
+        #: NODE's frame rather than the place's
+        self.dense_own_frames = dict(own_frames or {})
 
 
 def places_only(subgraph: Any, sigs: Optional[Dict[int, Any]] = None) -> Any:
@@ -1184,10 +1250,22 @@ def in_place_vectors(subgraph: Any) -> Dict[Tuple[int, int], Any]:
     return out
 
 
-def dense_frames(subgraph: Any) -> Dict[int, Tuple[float, float, float, float]]:
-    """dense node -> (x, y, theta, scale), read from the place frames the join stored."""
+def dense_frames(subgraph: Any, dense_nodes: Any = None) -> Dict[int, Tuple[float, float, float, float]]:
+    """dense node -> (x, y, theta, scale), read from the place frames the join stored.
+
+    [M57 / PART 4] THE PER-NODE ORIENTATION AND SCALE OF A DENSE NODE ARE MEASURED, NOT THE
+    PLACE'S.  This used to report the PLACE's theta and the PLACE's scale for every dense node it
+    owned -- and since a place owns its nodes precisely because they fall nearest to it, every
+    node of a place had the SAME orientation and the SAME scale.  So the "scale ratio" of a dense
+    relation was exactly 1.0 (log2 = 0) and its "bearing in the node's own frame" was the bearing
+    in the place's frame, i.e. the same quantity `DENSE_IN_PLACE` already carries.  The node's own
+    `theta` and `support_px` are on the DENSE_FIELD signature the join wrote
+    (`("DENSE_FIELD", sig)` with `theta` and `support_px` slots); that is what a node's frame is.
+    The place's frame is kept as the FALLBACK, for a node whose signature is not reachable.
+    """
     vectors = in_place_vectors(subgraph)
     anchors = getattr(subgraph, "anchor_of_node", {}) or {}
+    own_frames = _own_frames(subgraph)
     out: Dict[int, Tuple[float, float, float, float]] = {}
     for (s, t), v in vectors.items():
         xy = anchors.get(t)
@@ -1195,7 +1273,31 @@ def dense_frames(subgraph: Any) -> Dict[int, Tuple[float, float, float, float]]:
         sc = getattr(v, "source_scale", None)
         if xy is None or th is None or sc is None or not (float(sc) > 0.0):
             continue
+        own = own_frames.get(t)
+        if own is not None:
+            th, sc = own
         out[t] = (float(xy[0]), float(xy[1]), float(th), float(sc))
+    return out
+
+
+def _own_frames(subgraph: Any) -> Dict[int, Tuple[float, float]]:
+    """dense node -> its OWN (theta, support_px), as the join recorded it when it minted the node.
+
+    [M57 / PART 4] A dense node's frame is ITS OWN: the orientation and the scale the dense field
+    measured at that node.  It used to be the PLACE's frame for every node the place owned, which
+    made the log-scale slot of every dense relation exactly 0 and the bearing a copy of the
+    place's own.  The join keeps the exact pair on the graph (`dense_own_frames`); the signature's
+    quantised slots are only a fallback, because a quantised scale is not a measurement.
+    """
+    own = getattr(subgraph, "dense_own_frames", None) or {}
+    out: Dict[int, Tuple[float, float]] = {}
+    for k, v in own.items():
+        try:
+            th, sc = float(v[0]), float(v[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if sc > 0.0:
+            out[int(k)] = (th, sc)
     return out
 
 

@@ -1,23 +1,59 @@
 {
-  "largest": {
-    "n_queries": 2,
-    "auc": 0.6428571428571428,
+  "matched": {
+    "n_queries": 8,
+    "auc": 0.5714285714285714,
     "ci95": [
-      0.42857142857142855,
-      0.8571428571428571
+      0.3035714285714286,
+      0.8214285714285714
     ],
     "per_query": [
       {
-        "query": "pear/2",
+        "query": "apple/1",
+        "auc": 0.7142857142857143,
+        "n_impostors": 7,
+        "truth_place": 0.21191914025651026
+      },
+      {
+        "query": "apple/10",
         "auc": 0.42857142857142855,
         "n_impostors": 7,
-        "truth_place": 0.18692880016245916
+        "truth_place": 0.18085086995645602
+      },
+      {
+        "query": "apple/3",
+        "auc": 1.0,
+        "n_impostors": 7,
+        "truth_place": 0.27407981498986206
+      },
+      {
+        "query": "dog/5",
+        "auc": 0.7142857142857143,
+        "n_impostors": 7,
+        "truth_place": 0.19723529525775094
+      },
+      {
+        "query": "pear/2",
+        "auc": 0.0,
+        "n_impostors": 7,
+        "truth_place": 0.17361762643378356
       },
       {
         "query": "pear/3",
-        "auc": 0.8571428571428571,
+        "auc": 1.0,
         "n_impostors": 7,
-        "truth_place": 0.2142722870548788
+        "truth_place": 0.22605828215735568
+      },
+      {
+        "query": "tomato/1",
+        "auc": 0.0,
+        "n_impostors": 7,
+        "truth_place": 0.11706486213154077
+      },
+      {
+        "query": "tomato/2",
+        "auc": 0.7142857142857143,
+        "n_impostors": 7,
+        "truth_place": 0.15250489161062533
       }
     ]
   }

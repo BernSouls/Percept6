@@ -491,9 +491,36 @@ def placement_vector_from(subgraph: Any, u: int, v: int, theta_u: float,
     if dist_px <= 1e-9:
         return None
     ang = math.atan2(dy, dx)
+    # [M57 / PART 4] THE SCALE RATIO IS THE TARGET'S OWN SCALE.  `log_scale` was HARD-CODED 0.0
+    # here, so the third registered slot of DENSE_IN_PLACE was the constant zero on every edge of
+    # every graph -- measured on a true pair: all 914 stored vectors read logsf = 0.000.  Two
+    # consequences, both measured: `dense_slot_diff`'s chance gap for that slot is exactly 0, so
+    # `_credit` never counts it (a term silently one slot lighter), and the slot the place term is
+    # NAMED for -- "scale ratio in the place's own frame" -- could not discriminate at all.
+    #
+    # The target here is a DENSE node, whose own scale is its `support_px`; the frame of the
+    # place is the divisor.  `v` is the dense node's id, so its scale comes from the anchor entry
+    # the join stored for it (index 3 is the scale, as `dense_frames` reads it).
+    _pv = subgraph.anchor_of_node.get(v)
+    _sc_v = None
+    _own = getattr(subgraph, "dense_own_frames", None) or {}
+    _o = _own.get(int(v)) if _own else None
+    if _o is not None:
+        try:
+            _sc_v = float(_o[1])
+        except (TypeError, ValueError, IndexError):
+            _sc_v = None
+    if _sc_v is None and _pv is not None and len(_pv) >= 4:
+        try:
+            _sc_v = float(_pv[3])
+        except (TypeError, ValueError):
+            _sc_v = None
+    _log_scale = 0.0
+    if _sc_v is not None and _sc_v > 0.0:
+        _log_scale = float(math.log2(_sc_v / float(scale_u)))
     return PlacementVector(direction=wrap_ax(ang - theta_u),
                            distance=dist_px / float(scale_u),
-                           log_scale=0.0,
+                           log_scale=_log_scale,
                            source_theta=float(theta_u),
                            source_scale=float(scale_u),
                            tolerance=tolerance,

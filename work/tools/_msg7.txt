@@ -1,0 +1,40 @@
+M57 part 4 (first half): the place term's three slots are measurements, and two were constants
+
+MEASURED FIRST, on the old 32 queries' own shortlists (10 queries, 73 pairs, 3 workers, 40 min).
+The truth is scored only for the 8 queries whose shortlist contains it.  Place-term AUC
+P(term_truth > term_impostor): equal-weight 0.5714 [0.304, 0.821], mass-weighted 0.5536
+[0.286, 0.804] -- near chance, exactly as the mission states (0.49).
+
+THE DIAGNOSIS.  `work/tools/_place_probe.py` on the TRUE pair pear/2 x pear/2 (the frame against
+itself): the matcher's mapping is fine (1161 place pairs), 78 of them carry dense content on both
+sides, and the dense-node frames were STRUCTURALLY DEGENERATE:
+
+  * every stored DENSE_IN_PLACE vector read log2 scale ratio = 0.000 -- all 914 of them.
+    `placement_vector_from` hard-coded `log_scale=0.0`.  The slot the term is named for carried
+    nothing, and because `_credit` skips a slot whose chance gap is exactly 0, the term was
+    silently scoring on TWO slots while it was registered for three.
+  * a dense node's frame was its PLACE's frame (theta and scale), so every node a place owned
+    had one orientation and one scale: DENSE_PROXIMITY's own scale slot was constant too.
+  * a place's scale was the graph's median nearest-neighbour spacing -- ONE number, 1.58 px for
+    all 502 places (p5 = p50 = p95 = 1.58).
+
+THE FIX, all on the shipped path:
+  * `placement_vector_from` (matching/placement_edges.py) reads the target's OWN scale and
+    reports log2(target/place).
+  * the join records each dense node's own (theta, support_px) when it mints it
+    (`dense_own_frames`), and `dense_frames` reports THAT, not the place's frame.
+  * a place's scale is its own detected sigma (slot 2 of its keypoint signature: p5 1.00,
+    p50 3.00, p95 5.00, 16 distinct values) instead of one median spacing.
+
+AFTER, on the same true pair: the log-scale slot's chosen/chance ratio is 0.611 (it did not exist
+before), the combined ratio 0.64 (was 0.881), and the stored log-scale range is
+[-0.737, 3.807] instead of [0, 0].  The place term on pear/2 x pear/2 rose 0.1736 -> 0.1799.
+
+The AUC over the 8 queries did NOT move (0.5714 / 0.5536), and that is reported rather than
+hidden: these slots now MEASURE, which was the defect Part 4 names, but a single same-class TRUE
+pair per query is still not enough to separate the truth from a sibling instance.  The remaining
+diagnosis (bearing: chosen/chance 0.894; distance: 0.405) is the next half of Part 4.
+
+Test: tests/test_m57_place_frame.py -- 4 failed on the old tree, 4 pass now.
+
+Co-authored-by: arena-agent <297053741+arena-agent@users.noreply.github.com>
