@@ -1642,6 +1642,23 @@ class TextureBoundaryLens(HigherLens):
             if fl is None:
                 continue
             n_mem = fl['n_members']
+            _tex = None
+            if bool(getattr(P, "TEXTURE_BOUNDARY_GABOR", False)):
+                # [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR.  The flank descriptors below are
+                # the opponent planes: `dtheta` is the direction of the COLOUR difference
+                # between the two sides and `d_contrast`/`d_ori` are its magnitudes, so a
+                # boundary that differs only in colour is indistinguishable from one that
+                # differs in texture, and a pure texture step against an isoluminant pattern
+                # measures as nothing.  `texture_flank_evidence` measures the same two flanks
+                # on the front end's own oriented bank (orientation and spatial frequency
+                # either side), which is what the class name claims.  The colour measurements
+                # are KEPT in slots 3-5 so nothing downstream loses information; slots 1-2
+                # (dtheta, dlogsf) and the confidence now carry the texture measurement.
+                from perception.chain_flanks import texture_flank_evidence
+                _tex = texture_flank_evidence(
+                    det, anchor_positions, med_wl, channels,
+                    image_shape=(int(rgb.shape[0]), int(rgb.shape[1])))
+            _tex_by_index = {int(m['index']): m for m in (_tex or {}).get('members', [])}
             for m in fl['members']:
                 lum_l, o0_l, o1_l = m['left']
                 lum_r, o0_r, o1_r = m['right']
@@ -1662,8 +1679,6 @@ class TextureBoundaryLens(HigherLens):
                 conc_a = min(1.0, math.hypot(oa0, oa1))
                 conc_b = min(1.0, math.hypot(ob0, ob1))
                 self._candidates_evaluated += 1
-                dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
-                dlogsf = _dlogsf(la, lb)
                 # The two slots the SIX-slot version was missing: the
                 # opponent-contrast DROP across the boundary and the
                 # opponent-VECTOR difference. The class registers EIGHT slots
@@ -1673,6 +1688,15 @@ class TextureBoundaryLens(HigherLens):
                                  - math.hypot(o0_r, o1_r))
                 d_ori = math.sqrt(0.5 * ((o0_l - o0_r) ** 2
                                          + (o1_l - o1_r) ** 2))
+                # [M57 / B3.3] the texture measurements replace the colour-direction reading of
+                # the two divergence slots and of the confidence; the colour magnitudes stay.
+                _tm = _tex_by_index.get(vidx)
+                if _tm is not None:
+                    dtheta = float(_tm['dtheta'])
+                    dlogsf = float(_tm['dlogsf'])
+                else:
+                    dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
+                    dlogsf = _dlogsf(la, lb)
                 frac = (vidx + 0.5) / max(1, n_mem)
                 # [UNIT TABLE] The bins are written through the class' unit
                 # table (core.registries.POPULATION_SLOTS["TEXTURE_BOUNDARY"]),
@@ -1696,6 +1720,13 @@ class TextureBoundaryLens(HigherLens):
                 # luminance alone does not explain.
                 material = min(1.0, max(d_contrast, d_ori))
                 z_conf = _texture_confidence(material, lum_dist)
+                if _tm is not None:
+                    # A texture step's confidence is the DIVERGENCE it measured, on the units
+                    # the registry declares (dtheta over pi/2, dlogsf over 1.5 octaves),
+                    # attenuated by the same luminance-explained factor the colour arm uses.
+                    _dor = min(1.0, float(_tm['dtheta']) / (math.pi / 2.0))
+                    _dsf = min(1.0, float(_tm['dlogsf']) / 1.5)
+                    z_conf = _texture_confidence(max(_dor, _dsf), lum_dist)
                 # [A4#15, REVERTED after measurement] The cull dropped the
                 # WHOLE tier: every cell logged "TextureBoundaryLens emitted 0
                 # detections despite candidates_evaluated=N", because

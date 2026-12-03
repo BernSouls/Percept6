@@ -3668,6 +3668,36 @@ INTERIOR_TEXTURE_BARRIER = True
 #: produce oriented responses, contours (PEAK_CHAIN), and dense nodes. Shipped ON.
 CHROMATIC_ORIENTED_BANK = True
 
+#: [M57 / B3.1] REPRODUCTION-ONLY.  The chromatic planes handed to the oriented bank are the
+#: ones `perception.filters.opponent_channels` returns, which are already on the encoded image's
+#: own scale (`r - g`, `b - 0.5(r + g)` for pixels in [0, 1], i.e. in [-1, 1]).  The historical
+#: line divided them by 255 a SECOND time, which put every chromatic Gabor response 255x below the
+#: luminance response it is maxed against -- median rg/lum energy 1.69e-3 and a chromatic win share
+#: of 1.1e-5, so the bank was dead (Topology/m57_b31_chroma_scale.json).  The division is gone.
+#: With this ON the old division is restored, for reproducing the historical number only.
+CHROMATIC_BANK_RESCALE: bool = False
+
+#: [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR, in the texture-boundary lens.  `TextureBoundaryLens`
+#: took its two flank descriptors from the OPPONENT planes (`o0, o1`), i.e. it measured colour
+#: contrast across the boundary and called the emission a texture boundary.  With this ON the two
+#: flanks are described by the oriented-bank energy at the boundary's own spatial frequency, in the
+#: chain's own frame: the slot vector becomes (arc_pos, dtheta, dlogsf, d_orientation_divergence,
+#: d_scale_divergence, lum_dist, conc_a, conc_b), where orientation divergence is the axial angular
+#: distance between the two flanks' dominant orientations (period pi) and scale divergence is the
+#: |log2| ratio of their dominant spatial frequencies -- the two quantities a TEXTURE step is made
+#: of (Bergen & Adelson 1988; Landy & Graham 2004).  Default OFF until the measurement clears the
+#: registered bar; see Topology/m57_b33_texture_boundary.json.
+TEXTURE_BOUNDARY_GABOR: bool = False
+
+#: [M57 / B3.2] Let the binder's TEXTURE_BOUNDARY edge read a RegionShape node at all.  The edge
+#: compared each lens' `feature vector` slot-by-slot, which for a REGION_SHAPE tail (..., area,
+#: elong, sym, axis, fold) is meaningless against a SURFACE_PATCH (shape, lum, hue, sat) prefix: it
+#: read the shape's symmetry score as a texture richness and its symmetry AXIS as a HUE.  With this
+#: ON a RegionShape node is NOT admitted as an endpoint of a material-discontinuity edge (it has no
+#: material measurement to compare), so the mis-mapped comparison cannot happen at all.  The field
+#: mapping for every other lens is unchanged.  See Topology/m57_b32_regionshape.json.
+BINDER_REGIONSHAPE_TEXTURE_BOUNDARY: bool = True
+
 #: [M54 / ITEM-3c] Dense nodes and DENSE_IN_PLACE / DENSE_PROXIMITY edges in the shipped graph
 #: (no score credit / no denominator mass; neutral on 5 pins, +1362 nodes / +10020 edges). Shipped ON.
 PLACEMENT_DENSE_FIELD = True

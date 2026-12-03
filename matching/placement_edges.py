@@ -197,6 +197,40 @@ def frame_at(ang: np.ndarray, coh: np.ndarray, x: float, y: float,
 #: Ladder and bar are the keypoint layer's own constants; nothing is fitted here.
 KEYPOINT_SIGMAS: Tuple[float, ...] = (1.0, 1.6, 2.5, 4.0)
 
+#: [M57 / B3.5] THE FOUR NAMED SIGMA RULES.
+#:   "smallest"  the smallest sigma whose coherence clears the bar          (M13's deployed rule)
+#:   "largest"   the largest sigma that clears it                           (M12's measured rule)
+#:   "matched"   the sigma the node's own keypoint was detected at          ([M57] new)
+#:   "finest"    the ladder's finest sigma, before the coherence bar       ([M57] new alias of
+#:                                                                          "smallest" at the
+#:                                                                          ladder's first rung)
+_SIGMA_RULES: Tuple[str, ...] = ("smallest", "largest", "matched", "finest")
+
+
+def _node_keypoint_scale(subgraph: Any) -> Dict[int, float]:
+    """node -> the keypoint sigma it was detected at, for every keypoint-backed node.
+
+    `lenses/keypoints.signature_of` writes the detection's own `p.scale` into the signature's
+    third quantised slot, so the scale a keypoint was found at travels with the node and does not
+    have to be re-detected.  A node whose signature carries no such slot (a lens node, a joined
+    dense node) is simply absent, and the caller falls back to the ladder.
+    """
+    out: Dict[int, float] = {}
+    sigs = getattr(subgraph, "sigs", None) or {}
+    for n in sorted(subgraph.nodes):
+        ent = sigs.get(int(n))
+        if not isinstance(ent, (tuple, list)) or len(ent) < 2:
+            continue
+        q = getattr(ent[1], "quantized", None)
+        cls = str(getattr(ent[1], "class_", "") or ent[0] or "")
+        if q is None or len(q) < 3 or cls not in ("CornerPoint", "Blob", "BoundaryArc"):
+            continue
+        try:
+            out[int(n)] = float(q[2])
+        except (TypeError, ValueError):
+            continue
+    return out
+
 
 def _tensor_at_sigma(gx: np.ndarray, gy: np.ndarray, sigma: float
                      ) -> Tuple[np.ndarray, np.ndarray]:
@@ -242,8 +276,11 @@ def node_frames_keypoint(subgraph: Any, image_u8: np.ndarray,
     # the rule is now explicit and configurable, and the harness can name either.
     if sigma_rule is None:
         sigma_rule = str(_param("PLACEMENT_FRAME_KEYPOINT_SIGMA", "smallest"))
-    order = sorted((float(s) for s in sigmas),
-                   reverse=(str(sigma_rule).lower() == "largest"))
+    rule = str(sigma_rule).strip().lower()
+    if rule not in _SIGMA_RULES:
+        raise ValueError("PLACEMENT_FRAME_KEYPOINT_SIGMA must be one of %r, got %r"
+                         % (_SIGMA_RULES, sigma_rule))
+    order = sorted((float(s) for s in sigmas), reverse=(rule == "largest"))
     # [M38 / F3] THE SHARED GREY, as in `field_angles`: the gradients this function thresholds
     # were the third grey the three callers disagreed about.
     from perception.filters import linear_grey
@@ -253,12 +290,28 @@ def node_frames_keypoint(subgraph: Any, image_u8: np.ndarray,
               for sig in order]
     theta: Dict[int, float] = {}
     sig_of: Dict[int, int] = {}
+    #: [M57 / B3.5] each node's OWN scale, for the `matched` rule
+    own: Dict[int, float] = {}
+    if rule == "matched":
+        own = _node_keypoint_scale(subgraph)
     for n in sorted(subgraph.nodes):
         a = subgraph.anchor_of_node.get(n)
         if a is None:
             continue
         x, y = float(a[0]), float(a[1])
-        for sig, ang, coh in fields:
+        if rule == "matched":
+            # [M57 / B3.5] MATCHED: use the sigma the node's own keypoint was DETECTED at.
+            # `largest` reads every frame off a 4-px Gaussian, which is four times the finest
+            # keypoint scale: a corner's frame is then smoothed across the two edges that make
+            # it, so the frame no longer describes the structure the node names.  `matched`
+            # takes the keypoint's own scale instead, and falls to the ladder's SMALLEST when
+            # the node carries no keypoint scale (a lens node, not a keypoint).
+            want = float(own.get(int(n), min(float(s) for s in sigmas)))
+            i = int(np.argmin([abs(f[0] - want) for f in fields]))
+            fields_n = (fields[i],)
+        else:
+            fields_n = fields
+        for sig, ang, coh in fields_n:
             c = _bilinear(coh, x, y)
             if c is None or c < coherence_min:
                 continue

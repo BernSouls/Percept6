@@ -132,6 +132,16 @@ _FRONTEND_SWITCHES = (
     "OBSERVATION_RETINEX_ON_SPARSE",
     "INTERIOR_TEXTURE_BARRIER",
     "CHROMATIC_ORIENTED_BANK",
+    #: [M57 / B3.1] the chromatic bank's plane scaling: it multiplies every chromatic Gabor
+    #: response, so the graph built under it is a different graph and must key the cache.
+    "CHROMATIC_BANK_RESCALE",
+    #: [M57 / B3.3] the texture-boundary lens' flank descriptor (colour vs oriented energy):
+    #: it decides the 8-slot signature of every `TextureBoundary` node and the edge payloads
+    #: that read it.
+    "TEXTURE_BOUNDARY_GABOR",
+    #: [M57 / B3.2] whether a REGION_SHAPE node can be an endpoint of the binder's
+    #: material-discontinuity edge.
+    "BINDER_REGIONSHAPE_TEXTURE_BOUNDARY",
                       "PLACEMENT_DENSE_CORRESPONDENCE",
                       # [MISSION 15] the placement PAYLOAD switches read on the
                       # build path but declared nowhere: the endpoint list, the

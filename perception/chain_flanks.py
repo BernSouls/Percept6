@@ -189,6 +189,181 @@ class ChannelSampler:
         return (l, 0.0, 0.0)
 
 
+# =============================================================================================
+# [M57 / B3.3] THE TEXTURE FLANK PROBE
+# =============================================================================================
+# `ChannelSampler` above answers "what COLOUR and LUMINANCE are at this point".  A texture
+# boundary is not a colour question: it is a change in the ORIENTATION and SPATIAL-FREQUENCY
+# structure of the pattern across the boundary (Bergen & Adelson 1988; Landy & Graham 2004), and
+# a pair of opponent samples cannot see it.  `TextureBoundaryLens` measured the opponent planes
+# and called the result a texture boundary; measured on the shipped graph, 100% of its emissions
+# carried a colour-opponent flank vector (Topology/m57_b33_texture_boundary.json).
+#
+# The probe below measures the same two flanks with the front end's OWN oriented bank: the
+# quadrature energy at the boundary's own spatial frequency -- the band `median_wavelength`
+# names -- summed over the four orientations ON EACH SIDE of the boundary line.  A side is then
+# described by a direction (the energy-weighted axial mean of the two orientations that straddle
+# that side) and a strength, which is exactly the pair a texture step is made of.
+
+#: How many orientations each side owns: the four bins nearest its side of the boundary line.
+_TB_ORIENT_SIDE = 4
+
+
+def _tb_bank(image_shape: Tuple[int, int], wavelength_px: float):
+    """A three-band quadrature bank centred on the boundary's own wavelength.
+
+    The middle band is the front end's own band nearest `1 / wavelength_px`; its two neighbours
+    give the side's scale a measured spread instead of a constant.  Returned with the whole
+    bank's geometry so every caller reads the same `theta` and `sf` vectors.
+    """
+    from perception.filters import GaborBank
+    from perception.observation_2d import _front_end_scale
+    import numpy as _np
+    h, w = int(image_shape[0]), int(image_shape[1])
+    full = GaborBank.build_default(_front_end_scale(h, w))
+    sf = 1.0 / max(float(wavelength_px), 1e-6)
+    i = int(_np.argmin(_np.abs(_np.log(_np.maximum(full.sf, 1e-12) / sf))))
+    lo = max(0, min(int(len(full.sf)) - 3, i - 1))
+    hi = min(int(len(full.sf)), lo + 3)
+    lo = max(0, hi - 3)
+    return full, lo, hi
+
+
+def _tb_orient_energy(lum_plane: np.ndarray, image_shape: Tuple[int, int],
+                      wavelength_px: float):
+    """((n_theta, n_sf, H, W) quadrature energy, theta axis, sf axis) in the boundary's band."""
+    import numpy as _np
+    from perception.filters import compute_responses, GaborBank
+    try:
+        full, lo, hi = _tb_bank(image_shape, wavelength_px)
+        bank = GaborBank(kernels=full.kernels[:, lo:hi], theta=full.theta,
+                         sf=full.sf[lo:hi])
+        r = compute_responses(bank, _np.asarray(lum_plane, dtype=_np.float32))
+        return (_np.asarray(r["complex"], dtype=_np.float64),
+                _np.asarray(full.theta, dtype=_np.float64),
+                _np.asarray(full.sf[lo:hi], dtype=_np.float64))
+    except Exception:                                            # pragma: no cover - defensive
+        return None
+
+
+def texture_flank_evidence(det: Any,
+                           anchor_positions: Optional[Dict[Any, Any]],
+                           median_wavelength: Optional[float],
+                           channels: Optional[Dict[str, Any]],
+                           image_shape: Optional[Tuple[int, int]] = None,
+                           ) -> Optional[Dict[str, Any]]:
+    """Per-member (orientation, scale) divergence across a chain, or None when unmeasurable.
+
+    WHAT IT MEASURES.  For every usable member, the two flanks are the SAME perpendicular
+    samples `chain_flank_fields` already takes -- one offset of half a median wavelength either
+    side of the contour.  Each flank is reduced to `(theta, log2_sf, strength)` from the front
+    end's OWN oriented bank, restricted to the three bands centred on the boundary's own
+    wavelength:
+
+        the four orientations whose axis lies on that flank's side of the boundary,
+        weighted by their quadrature energy at every one of the three bands.
+
+    `theta` is the energy-weighted AXIAL mean of those orientations (angles doubled before
+    averaging, so +1.55 rad and -1.55 rad are one orientation); `log2_sf` is the energy-weighted
+    mean `log2` of the three band frequencies; `strength` is the total energy.
+
+    The member's measurements are therefore the two quantities a TEXTURE step is made of:
+
+        dtheta  = the axial orientation distance between the sides, in [0, pi/2]
+        dlogsf  = |log2 sf_left - log2 sf_right|, in octaves
+
+    A flank with no oriented energy (a flat region, or one whose pattern is below the noise
+    floor) yields NO member: an unmeasured flank is not a zero divergence.
+
+    Returns None when the planes or the bank are unusable, so the caller can say "unmeasured"
+    rather than "no texture".
+    """
+    if det is None or anchor_positions is None:
+        return None
+    if median_wavelength is None or median_wavelength <= 0.0:
+        return None
+    if not channels or "lum" not in channels:
+        return None
+    lum = np.asarray(channels["lum"], dtype=np.float64)
+    if lum.ndim != 2 or lum.size == 0 or not np.all(np.isfinite(lum)):
+        return None
+    shape = (int(image_shape[0]), int(image_shape[1])) if image_shape else lum.shape
+    from perception.chain_polylines import chain_polyline_for_detection
+    g = chain_polyline_for_detection(det, anchor_positions, min_points=2)
+    if g is None or not g.get("points"):
+        return None
+    pts = g["points"]
+    got = _tb_orient_energy(lum, shape, float(median_wavelength))
+    if got is None:
+        return None
+    energy, theta_axis, sf_axis = got
+    if energy.ndim != 4 or theta_axis.size < 4 or sf_axis.size == 0:
+        return None
+    log2sf_axis = np.log2(np.maximum(sf_axis, 1e-12))
+    offset = float(PERPENDICULAR_SCALE) * float(median_wavelength)
+    offsets = perpendicular_offsets(pts, offset, closed=bool(g.get("closed", False)))
+    members: List[Dict[str, Any]] = []
+    for i, fl in enumerate(offsets):
+        if fl is None:
+            continue
+        lx, ly, rx, ry = fl
+        cx, cy = pts[i][0], pts[i][1]
+        dx, dy = float(rx) - float(lx), float(ry) - float(ly)
+        mag = math.hypot(dx, dy)
+        if mag < 1e-9:
+            continue
+        # the contour's own direction is the flank normal turned a quarter turn; an AXIS has
+        # period pi, so the line's orientation is that direction modulo pi.
+        line_theta = math.atan2(dx, -dy) % math.pi
+        delta = np.abs(((theta_axis - line_theta) + math.pi / 2.0) % math.pi - math.pi / 2.0)
+        on_side = np.argsort(delta)[:int(_TB_ORIENT_SIDE)]
+        sides = {}
+        for tag, (px, py) in (("left", (float(lx), float(ly))),
+                              ("right", (float(rx), float(ry)))):
+            xi, yi = int(round(px)), int(round(py))
+            if not (0 <= xi < int(shape[1]) and 0 <= yi < int(shape[0])):
+                sides = None
+                break
+            block = np.asarray(energy[np.ix_(on_side, np.arange(energy.shape[1]))][
+                :, :, yi, xi], dtype=np.float64)
+            if block.ndim != 2 or not np.all(np.isfinite(block)):
+                sides = None
+                break
+            tot = float(block.sum())
+            if tot <= 1e-12:
+                sides[tag] = None            # a flank with no oriented energy is unmeasured
+                continue
+            # orientation: axial mean of THETA with the energy of all three bands as weight
+            w_theta = block.sum(axis=1)
+            cc = float((w_theta * np.cos(2.0 * theta_axis[on_side])).sum())
+            ss = float((w_theta * np.sin(2.0 * theta_axis[on_side])).sum())
+            th = (0.5 * math.atan2(ss, cc)) % math.pi
+            # scale: energy-weighted mean log2 spatial frequency over the three bands
+            w_sf = block.sum(axis=0)
+            sf_bar = float((w_sf * log2sf_axis).sum() / max(float(w_sf.sum()), 1e-12))
+            sides[tag] = (float(th), float(sf_bar), float(tot))
+        if not sides or sides.get("left") is None or sides.get("right") is None:
+            continue
+        th_l, sf_l, e_l = sides["left"]
+        th_r, sf_r, e_r = sides["right"]
+        dth = abs(th_l - th_r) % math.pi
+        dth = min(dth, math.pi - dth)                     # axial distance, in [0, pi/2]
+        dlogsf = abs(sf_l - sf_r)
+        members.append(dict(index=i, vertex=(float(cx), float(cy)),
+                            left=sides["left"], right=sides["right"],
+                            dtheta=float(dth), dlogsf=float(dlogsf),
+                            strength_l=float(e_l), strength_r=float(e_r)))
+    if not members:
+        return None
+    n = len(members)
+    return dict(members=members, n_members=n,
+                mean_dtheta=sum(m["dtheta"] for m in members) / n,
+                mean_dlogsf=sum(m["dlogsf"] for m in members) / n,
+                median_wavelength=float(median_wavelength),
+                sf_band=[float(v) for v in sf_axis.tolist()],
+                theta_axis=[float(v) for v in theta_axis.tolist()])
+
+
 def chain_flank_fields(
     det: Any,
     anchor_positions: Optional[Dict[Any, Any]],

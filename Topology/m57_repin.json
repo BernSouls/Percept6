@@ -1,0 +1,105 @@
+{
+  "pins": {
+    "shipped_same_object": {
+      "paths": [
+        "data/ETH-80-master/1/1/apple1-035-045.png",
+        "data/ETH-80-master/1/1/apple1-022-000.png"
+      ],
+      "m54_pin": 0.3241486437395313,
+      "m57_historical": {
+        "score": 0.32428368831166277,
+        "nA": 1619,
+        "nB": 1723,
+        "n_mapped": 1551,
+        "node_credit": 1349.706861295975,
+        "edge_credit": 784.6902246285551
+      },
+      "m57_repaired": {
+        "score": 0.37425253256825647,
+        "nA": 1627,
+        "nB": 1759,
+        "n_mapped": 1593,
+        "node_credit": 1399.847177518116,
+        "edge_credit": 648.6684800476831
+      }
+    },
+    "shipped_same_class": {
+      "paths": [
+        "data/ETH-80-master/1/1/apple1-035-045.png",
+        "data/ETH-80-master/1/2/apple2-035-045.png"
+      ],
+      "m54_pin": 0.2982956593527176,
+      "m57_historical": {
+        "score": 0.29862275358842794,
+        "nA": 1619,
+        "nB": 1813,
+        "n_mapped": 1543,
+        "node_credit": 1357.3767598071083,
+        "edge_credit": 568.0064105833717
+      },
+      "m57_repaired": {
+        "score": 0.33781487431731333,
+        "nA": 1627,
+        "nB": 1776,
+        "n_mapped": 1530,
+        "node_credit": 1357.5686306307725,
+        "edge_credit": 562.6804642393461
+      }
+    },
+    "shipped_cup_same_class": {
+      "paths": [
+        "data/ETH-80-master/4/1/cup1-035-045.png",
+        "data/ETH-80-master/4/2/cup2-035-045.png"
+      ],
+      "m54_pin": 0.41213716145792983,
+      "m57_historical": {
+        "score": 0.41213716145792983,
+        "nA": 1803,
+        "nB": 1700,
+        "n_mapped": 1680,
+        "node_credit": 1542.5466666519724,
+        "edge_credit": 610.9527306507698
+      },
+      "m57_repaired": {
+        "score": 0.4267435875053896,
+        "nA": 1790,
+        "nB": 1663,
+        "n_mapped": 1645,
+        "node_credit": 1521.945861989392,
+        "edge_credit": 548.00905205408
+      }
+    }
+  },
+  "census": {
+    "shipped_same_object": {
+      "m57_historical": {
+        "nodes": 1619,
+        "edges": 3397
+      },
+      "m57_repaired": {
+        "nodes": 1627,
+        "edges": 2847
+      }
+    },
+    "shipped_same_class": {
+      "m57_historical": {
+        "nodes": 1619,
+        "edges": 3397
+      },
+      "m57_repaired": {
+        "nodes": 1627,
+        "edges": 2847
+      }
+    },
+    "shipped_cup_same_class": {
+      "m57_historical": {
+        "nodes": 1803,
+        "edges": 3040
+      },
+      "m57_repaired": {
+        "nodes": 1790,
+        "edges": 2893
+      }
+    }
+  }
+}

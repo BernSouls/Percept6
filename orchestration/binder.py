@@ -3749,7 +3749,22 @@ class Binder:
                 # boundary-conformation tail: (..., area, elong, sym, axis, fold)
                 # [F3] q[-3]/q[-2] are the SYMMETRY score and the symmetry
                 # AXIS (the binder was reading symmetry as texture).
-                feat = (float(q[-3]) * 7.0, 0.0, float(q[-2]) * 14.0, 0.0)
+                #
+                # [M57 / B3.2] THE MAPPING IS STILL WRONG, AND NOW REFUSED RATHER THAN
+                # RE-GUESSED.  `feat` below is compared slot-by-slot against a
+                # SURFACE_PATCH's (shape, lum, hue_circ, sat) and a TEXTURE's
+                # (roughness, isotropy): slot 0 is a "texture richness", slot 1 a luminance,
+                # slot 2 a hue on a 16-cycle, slot 3 a chroma.  A REGION_SHAPE tail has no
+                # slot in those units at all -- F3 stopped reading the symmetry AXIS as a
+                # hue but still read the SYMMETRY SCORE as the texture richness (scaled to
+                # 0..7), so a mirror-symmetric outline was being compared with a rough
+                # surface and calling the difference a material discontinuity.  A shape
+                # curvature histogram is not a material measurement, so this lens is no
+                # longer admitted as an endpoint of this edge.  The parameter exists so the
+                # old mapping stays measurable; see Topology/m57_b32_regionshape.json for
+                # the before/after node and edge counts and the score movement.
+                if not bool(getattr(P, "BINDER_REGIONSHAPE_TEXTURE_BOUNDARY", True)):
+                    feat = (float(q[-3]) * 7.0, 0.0, float(q[-2]) * 14.0, 0.0)
             if feat is None:
                 continue
             region_info.append((pos, nid, feat))

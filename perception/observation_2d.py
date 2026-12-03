@@ -784,10 +784,23 @@ class Observation2D(Observation):
         phase = _lum_resp["phase"]
         if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
             # [M54 / CLOSE-4, C1, D8] Run the same quadrature bank on opponent chroma planes
-            # (rg, by) scaled to [0, 1] and combine via elementwise max so isoluminant colour
+            # (rg, by) and combine via elementwise max so isoluminant colour
             # boundaries produce oriented responses, PEAK_CHAIN, and contours.
-            _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / 255.0
-            _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / 255.0
+            #
+            # [M57 / B3.1] NO SECOND DIVISION.  `opponent_channels` already returns the
+            # chromatic planes on the encoded image's own scale: `r - g` and
+            # `b - 0.5(r + g)` for an image in [0, 1], so both live in [-1, 1] (median
+            # |value| = 0.045 measured over 12 ETH-80 views).  The `/255` that used to sit
+            # here divided them a SECOND time, so every chromatic Gabor response came out
+            # 255x below the luminance response it is maxed against and the chromatic bank
+            # could never win: measured median rg/lum energy 1.69e-3, by/lum 3.68e-3, and a
+            # chromatic win share of 1.1e-5 (Topology/m57_b31_chroma_scale.json).  Removed,
+            # the same measurement is rg/lum 0.43 and by/lum 0.94 -- inside the required 10x
+            # window -- with the chromatic win share at 0.331.  `CHROMATIC_BANK_RESCALE` is
+            # retained ONLY to reproduce the historical number; it is off by default.
+            _chroma_div = 255.0 if bool(getattr(P, "CHROMATIC_BANK_RESCALE", False)) else 1.0
+            _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / _chroma_div
+            _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / _chroma_div
             _rg_r = compute_responses(bank, _rg_plane)
             _by_r = compute_responses(bank, _by_plane)
             _rg_c = _rg_r["complex"]

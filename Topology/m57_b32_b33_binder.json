@@ -1,0 +1,887 @@
+{
+  "images": [
+    "pear/2",
+    "dog/5",
+    "tomato/1",
+    "car/10",
+    "apple/1",
+    "cup/2"
+  ],
+  "arms": {
+    "m57_historical": {
+      "per_image": {
+        "pear/2": {
+          "nodes": 1486,
+          "edges": 3210,
+          "texture_boundary_nodes": 154,
+          "texture_boundary_edges": 2000,
+          "region_shape_endpoint_edges": 372,
+          "tb_slots": {
+            "n": 154,
+            "arc_pos": {
+              "mean": 3.6363636363636362,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 12.181818181818182,
+              "p50": 13.0,
+              "p90": 18.0,
+              "n_unique": 22
+            },
+            "dlogsf": {
+              "mean": 4.136363636363637,
+              "p50": 4.0,
+              "p90": 5.0,
+              "n_unique": 3
+            },
+            "d_contrast": {
+              "mean": 0.2987012987012987,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.35714285714285715,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "lum_dist": {
+              "mean": 0.6753246753246753,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 7
+            },
+            "conc_a": {
+              "mean": 1.3051948051948052,
+              "p50": 1.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "conc_b": {
+              "mean": 1.4675324675324675,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "dtheta_frac_below_1bin": 0.045454545454545456,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 118,
+            "n_colour_strong": 0
+          }
+        },
+        "dog/5": {
+          "nodes": 1493,
+          "edges": 3355,
+          "texture_boundary_nodes": 153,
+          "texture_boundary_edges": 2000,
+          "region_shape_endpoint_edges": 481,
+          "tb_slots": {
+            "n": 153,
+            "arc_pos": {
+              "mean": 3.65359477124183,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 13.071895424836601,
+              "p50": 14.0,
+              "p90": 20.0,
+              "n_unique": 21
+            },
+            "dlogsf": {
+              "mean": 4.42483660130719,
+              "p50": 4.0,
+              "p90": 5.0,
+              "n_unique": 4
+            },
+            "d_contrast": {
+              "mean": 0.3333333333333333,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.39215686274509803,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "lum_dist": {
+              "mean": 1.3006535947712419,
+              "p50": 0.0,
+              "p90": 5.0,
+              "n_unique": 8
+            },
+            "conc_a": {
+              "mean": 1.3071895424836601,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "conc_b": {
+              "mean": 1.5098039215686274,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "dtheta_frac_below_1bin": 0.026143790849673203,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 113,
+            "n_colour_strong": 1
+          }
+        },
+        "tomato/1": {
+          "nodes": 1755,
+          "edges": 4306,
+          "texture_boundary_nodes": 125,
+          "texture_boundary_edges": 2000,
+          "region_shape_endpoint_edges": 510,
+          "tb_slots": {
+            "n": 125,
+            "arc_pos": {
+              "mean": 3.744,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 14.552,
+              "p50": 16.0,
+              "p90": 19.0,
+              "n_unique": 22
+            },
+            "dlogsf": {
+              "mean": 4.304,
+              "p50": 4.0,
+              "p90": 5.0,
+              "n_unique": 4
+            },
+            "d_contrast": {
+              "mean": 0.488,
+              "p50": 0.0,
+              "p90": 1.6000000000000085,
+              "n_unique": 4
+            },
+            "d_ori": {
+              "mean": 0.376,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 4
+            },
+            "lum_dist": {
+              "mean": 0.992,
+              "p50": 1.0,
+              "p90": 3.0,
+              "n_unique": 7
+            },
+            "conc_a": {
+              "mean": 1.64,
+              "p50": 2.0,
+              "p90": 3.0,
+              "n_unique": 5
+            },
+            "conc_b": {
+              "mean": 1.96,
+              "p50": 2.0,
+              "p90": 3.0,
+              "n_unique": 5
+            },
+            "dtheta_frac_below_1bin": 0.024,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 90,
+            "n_colour_strong": 2
+          }
+        },
+        "car/10": {
+          "nodes": 1605,
+          "edges": 3375,
+          "texture_boundary_nodes": 120,
+          "texture_boundary_edges": 1978,
+          "region_shape_endpoint_edges": 471,
+          "tb_slots": {
+            "n": 120,
+            "arc_pos": {
+              "mean": 3.7083333333333335,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 12.141666666666667,
+              "p50": 12.0,
+              "p90": 19.0,
+              "n_unique": 22
+            },
+            "dlogsf": {
+              "mean": 5.558333333333334,
+              "p50": 5.5,
+              "p90": 7.0,
+              "n_unique": 4
+            },
+            "d_contrast": {
+              "mean": 0.2,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.13333333333333333,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 2
+            },
+            "lum_dist": {
+              "mean": 3.025,
+              "p50": 3.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "conc_a": {
+              "mean": 0.5333333333333333,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "conc_b": {
+              "mean": 0.26666666666666666,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "dtheta_frac_below_1bin": 0.058333333333333334,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 104,
+            "n_colour_strong": 0
+          }
+        },
+        "apple/1": {
+          "nodes": 1673,
+          "edges": 3770,
+          "texture_boundary_nodes": 127,
+          "texture_boundary_edges": 2000,
+          "region_shape_endpoint_edges": 608,
+          "tb_slots": {
+            "n": 127,
+            "arc_pos": {
+              "mean": 3.8818897637795278,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 10.779527559055119,
+              "p50": 11.0,
+              "p90": 20.0,
+              "n_unique": 24
+            },
+            "dlogsf": {
+              "mean": 4.094488188976378,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 3
+            },
+            "d_contrast": {
+              "mean": 0.07874015748031496,
+              "p50": 0.0,
+              "p90": 0.0,
+              "n_unique": 2
+            },
+            "d_ori": {
+              "mean": 0.07874015748031496,
+              "p50": 0.0,
+              "p90": 0.0,
+              "n_unique": 2
+            },
+            "lum_dist": {
+              "mean": 0.5826771653543307,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 6
+            },
+            "conc_a": {
+              "mean": 1.6771653543307086,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "conc_b": {
+              "mean": 1.8503937007874016,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "dtheta_frac_below_1bin": 0.05511811023622047,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 122,
+            "n_colour_strong": 0
+          }
+        },
+        "cup/2": {
+          "nodes": 1761,
+          "edges": 3790,
+          "texture_boundary_nodes": 72,
+          "texture_boundary_edges": 665,
+          "region_shape_endpoint_edges": 158,
+          "tb_slots": {
+            "n": 72,
+            "arc_pos": {
+              "mean": 3.6527777777777777,
+              "p50": 4.0,
+              "p90": 6.899999999999999,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 12.527777777777779,
+              "p50": 13.0,
+              "p90": 20.0,
+              "n_unique": 17
+            },
+            "dlogsf": {
+              "mean": 5.222222222222222,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 3
+            },
+            "d_contrast": {
+              "mean": 0.75,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.4583333333333333,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 2
+            },
+            "lum_dist": {
+              "mean": 3.4027777777777777,
+              "p50": 2.0,
+              "p90": 7.0,
+              "n_unique": 5
+            },
+            "conc_a": {
+              "mean": 0.2777777777777778,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 2
+            },
+            "conc_b": {
+              "mean": 1.0694444444444444,
+              "p50": 1.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "dtheta_frac_below_1bin": 0.06944444444444445,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 39,
+            "n_colour_strong": 0
+          }
+        }
+      },
+      "endpoint_pairs": {
+        "RegionShape|RegionShape": 80,
+        "RegionShape|Surface": 538,
+        "RegionShape|TextureBoundary": 1982,
+        "Surface|Surface": 128,
+        "Surface|TextureBoundary": 3313,
+        "TextureBoundary|TextureBoundary": 4602
+      },
+      "tb_slots_pooled": {
+        "n": 751,
+        "arc_pos": {
+          "mean": 3.7123834886817577,
+          "p50": 4.0,
+          "p90": 7.0,
+          "n_unique": 8
+        },
+        "dtheta": {
+          "mean": 12.547270306258323,
+          "p50": 13.0,
+          "p90": 19.0,
+          "n_unique": 24
+        },
+        "dlogsf": {
+          "mean": 4.547270306258322,
+          "p50": 4.0,
+          "p90": 6.0,
+          "n_unique": 4
+        },
+        "d_contrast": {
+          "mean": 0.32756324900133155,
+          "p50": 0.0,
+          "p90": 1.0,
+          "n_unique": 4
+        },
+        "d_ori": {
+          "mean": 0.29427430093209056,
+          "p50": 0.0,
+          "p90": 1.0,
+          "n_unique": 4
+        },
+        "lum_dist": {
+          "mean": 1.4766977363515312,
+          "p50": 0.0,
+          "p90": 5.0,
+          "n_unique": 8
+        },
+        "conc_a": {
+          "mean": 1.2023968042609854,
+          "p50": 1.0,
+          "p90": 2.0,
+          "n_unique": 5
+        },
+        "conc_b": {
+          "mean": 1.3928095872170438,
+          "p50": 2.0,
+          "p90": 2.0,
+          "n_unique": 5
+        },
+        "dtheta_frac_below_1bin": 0.043941411451398134,
+        "dlogsf_frac_below_1bin": 0.0,
+        "n_colour_free": 586,
+        "n_colour_strong": 3
+      }
+    },
+    "m57_repaired": {
+      "per_image": {
+        "pear/2": {
+          "nodes": 1566,
+          "edges": 3043,
+          "texture_boundary_nodes": 111,
+          "texture_boundary_edges": 1432,
+          "region_shape_endpoint_edges": 0,
+          "tb_slots": {
+            "n": 111,
+            "arc_pos": {
+              "mean": 3.6936936936936937,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 0.3063063063063063,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 2
+            },
+            "dlogsf": {
+              "mean": 4.009009009009009,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 2
+            },
+            "d_contrast": {
+              "mean": 0.40540540540540543,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.4864864864864865,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "lum_dist": {
+              "mean": 0.9099099099099099,
+              "p50": 0.0,
+              "p90": 3.0,
+              "n_unique": 7
+            },
+            "conc_a": {
+              "mean": 1.1711711711711712,
+              "p50": 1.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "conc_b": {
+              "mean": 1.3963963963963963,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "dtheta_frac_below_1bin": 1.0,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 76,
+            "n_colour_strong": 0
+          }
+        },
+        "dog/5": {
+          "nodes": 1447,
+          "edges": 2575,
+          "texture_boundary_nodes": 99,
+          "texture_boundary_edges": 1169,
+          "region_shape_endpoint_edges": 0,
+          "tb_slots": {
+            "n": 99,
+            "arc_pos": {
+              "mean": 3.5656565656565657,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 0.36363636363636365,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "dlogsf": {
+              "mean": 4.0,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 1
+            },
+            "d_contrast": {
+              "mean": 0.5353535353535354,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.6161616161616161,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "lum_dist": {
+              "mean": 2.01010101010101,
+              "p50": 1.0,
+              "p90": 5.0,
+              "n_unique": 8
+            },
+            "conc_a": {
+              "mean": 0.9393939393939394,
+              "p50": 1.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "conc_b": {
+              "mean": 1.2727272727272727,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "dtheta_frac_below_1bin": 0.98989898989899,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 58,
+            "n_colour_strong": 1
+          }
+        },
+        "tomato/1": {
+          "nodes": 1797,
+          "edges": 3966,
+          "texture_boundary_nodes": 115,
+          "texture_boundary_edges": 1621,
+          "region_shape_endpoint_edges": 0,
+          "tb_slots": {
+            "n": 115,
+            "arc_pos": {
+              "mean": 3.7043478260869565,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 0.46956521739130436,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "dlogsf": {
+              "mean": 4.008695652173913,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 2
+            },
+            "d_contrast": {
+              "mean": 0.5217391304347826,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "d_ori": {
+              "mean": 0.4,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 4
+            },
+            "lum_dist": {
+              "mean": 1.0434782608695652,
+              "p50": 1.0,
+              "p90": 3.0,
+              "n_unique": 7
+            },
+            "conc_a": {
+              "mean": 1.626086956521739,
+              "p50": 2.0,
+              "p90": 3.0,
+              "n_unique": 5
+            },
+            "conc_b": {
+              "mean": 1.9304347826086956,
+              "p50": 2.0,
+              "p90": 3.0,
+              "n_unique": 5
+            },
+            "dtheta_frac_below_1bin": 0.9826086956521739,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 81,
+            "n_colour_strong": 2
+          }
+        },
+        "car/10": {
+          "nodes": 1599,
+          "edges": 2332,
+          "texture_boundary_nodes": 87,
+          "texture_boundary_edges": 777,
+          "region_shape_endpoint_edges": 0,
+          "tb_slots": {
+            "n": 87,
+            "arc_pos": {
+              "mean": 3.528735632183908,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 0.3448275862068966,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "dlogsf": {
+              "mean": 4.011494252873563,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 2
+            },
+            "d_contrast": {
+              "mean": 0.25287356321839083,
+              "p50": 0.0,
+              "p90": 1.4000000000000057,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.1724137931034483,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 2
+            },
+            "lum_dist": {
+              "mean": 2.8160919540229883,
+              "p50": 2.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "conc_a": {
+              "mean": 0.7126436781609196,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "conc_b": {
+              "mean": 0.367816091954023,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "dtheta_frac_below_1bin": 0.9885057471264368,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 72,
+            "n_colour_strong": 0
+          }
+        },
+        "apple/1": {
+          "nodes": 1688,
+          "edges": 2705,
+          "texture_boundary_nodes": 94,
+          "texture_boundary_edges": 769,
+          "region_shape_endpoint_edges": 0,
+          "tb_slots": {
+            "n": 94,
+            "arc_pos": {
+              "mean": 3.9680851063829787,
+              "p50": 4.0,
+              "p90": 7.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 0.3723404255319149,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 3
+            },
+            "dlogsf": {
+              "mean": 4.0,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 1
+            },
+            "d_contrast": {
+              "mean": 0.10638297872340426,
+              "p50": 0.0,
+              "p90": 0.7000000000000028,
+              "n_unique": 2
+            },
+            "d_ori": {
+              "mean": 0.10638297872340426,
+              "p50": 0.0,
+              "p90": 0.0,
+              "n_unique": 2
+            },
+            "lum_dist": {
+              "mean": 0.7553191489361702,
+              "p50": 1.0,
+              "p90": 1.7000000000000028,
+              "n_unique": 6
+            },
+            "conc_a": {
+              "mean": 1.5957446808510638,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 4
+            },
+            "conc_b": {
+              "mean": 1.8085106382978724,
+              "p50": 2.0,
+              "p90": 2.700000000000003,
+              "n_unique": 4
+            },
+            "dtheta_frac_below_1bin": 0.9787234042553191,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 89,
+            "n_colour_strong": 0
+          }
+        },
+        "cup/2": {
+          "nodes": 1729,
+          "edges": 3197,
+          "texture_boundary_nodes": 53,
+          "texture_boundary_edges": 223,
+          "region_shape_endpoint_edges": 0,
+          "tb_slots": {
+            "n": 53,
+            "arc_pos": {
+              "mean": 3.5283018867924527,
+              "p50": 4.0,
+              "p90": 6.0,
+              "n_unique": 8
+            },
+            "dtheta": {
+              "mean": 0.1320754716981132,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 2
+            },
+            "dlogsf": {
+              "mean": 4.018867924528302,
+              "p50": 4.0,
+              "p90": 4.0,
+              "n_unique": 2
+            },
+            "d_contrast": {
+              "mean": 0.7358490566037735,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "d_ori": {
+              "mean": 0.4716981132075472,
+              "p50": 0.0,
+              "p90": 1.0,
+              "n_unique": 2
+            },
+            "lum_dist": {
+              "mean": 3.4716981132075473,
+              "p50": 2.0,
+              "p90": 7.0,
+              "n_unique": 5
+            },
+            "conc_a": {
+              "mean": 0.37735849056603776,
+              "p50": 0.0,
+              "p90": 2.0,
+              "n_unique": 2
+            },
+            "conc_b": {
+              "mean": 1.169811320754717,
+              "p50": 2.0,
+              "p90": 2.0,
+              "n_unique": 3
+            },
+            "dtheta_frac_below_1bin": 1.0,
+            "dlogsf_frac_below_1bin": 0.0,
+            "n_colour_free": 28,
+            "n_colour_strong": 0
+          }
+        }
+      },
+      "endpoint_pairs": {
+        "Surface|Surface": 184,
+        "Surface|TextureBoundary": 2379,
+        "TextureBoundary|TextureBoundary": 3428
+      },
+      "tb_slots_pooled": {
+        "n": 559,
+        "arc_pos": {
+          "mean": 3.677996422182469,
+          "p50": 4.0,
+          "p90": 7.0,
+          "n_unique": 8
+        },
+        "dtheta": {
+          "mean": 0.35062611806797855,
+          "p50": 0.0,
+          "p90": 1.0,
+          "n_unique": 4
+        },
+        "dlogsf": {
+          "mean": 4.007155635062611,
+          "p50": 4.0,
+          "p90": 4.0,
+          "n_unique": 2
+        },
+        "d_contrast": {
+          "mean": 0.40966010733452596,
+          "p50": 0.0,
+          "p90": 2.0,
+          "n_unique": 4
+        },
+        "d_ori": {
+          "mean": 0.3774597495527728,
+          "p50": 0.0,
+          "p90": 1.0,
+          "n_unique": 4
+        },
+        "lum_dist": {
+          "mean": 1.6457960644007155,
+          "p50": 1.0,
+          "p90": 5.0,
+          "n_unique": 8
+        },
+        "conc_a": {
+          "mean": 1.148479427549195,
+          "p50": 1.0,
+          "p90": 2.0,
+          "n_unique": 5
+        },
+        "conc_b": {
+          "mean": 1.372093023255814,
+          "p50": 2.0,
+          "p90": 3.0,
+          "n_unique": 5
+        },
+        "dtheta_frac_below_1bin": 0.9892665474060823,
+        "dlogsf_frac_below_1bin": 0.0,
+        "n_colour_free": 404,
+        "n_colour_strong": 3
+      }
+    }
+  }
+}

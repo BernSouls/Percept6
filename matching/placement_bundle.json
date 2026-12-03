@@ -70,17 +70,17 @@
    "w_shape": 0.0
   }
  },
- "code_digest": "aa1be2780533aa4634942a5dd33141aa4e8f3b383a8982a15b285164357e06ec",
+ "code_digest": "b208b022e1d7263ebd393a92336c080e62786d4e354e90e343b7f447db952dae",
  "content": {
   "digest": "3c730dbbe84ef43c",
-  "kind": "colour_rings",
+  "kind": "keypoint",
   "kinds": [
    "keypoint",
    "colour_rings"
   ],
   "note": "what a place carries beyond its keypoint signature.  'colour_rings' is six CIELAB ring means at the place's own scale (matching/placement_content.py); every record and read that uses a non-default kind names it in its manifest."
  },
- "date": "2026-12-02",
+ "date": "2026-12-03",
  "door": {
   "kind": "bag",
   "n_hits": 8,
@@ -128,10 +128,7 @@
  },
  "margin_tau": 0.0,
  "matcher": {
-  "blend": {
-   "w_cfg": 0.25,
-   "w_col": 0.1
-  },
+  "blend": {},
   "bundle": "matching/placement_score_params.json",
   "entry": "matching.joint_mcs.joint_mcs -> score_shipped",
   "flags": {
@@ -424,12 +421,12 @@
   },
   "note": "documentation only: this block is not part of code_digest and freeze() overwrites it"
  },
- "mission": "M54",
+ "mission": "M57",
  "name": "placement-shipped-v1",
  "provenance": {
   "entry_point": "matching/placement_recognise.py",
   "measured_by": "MISSION30_REPORT.md A1 (door) + MISSION31_REPORT.md item 1d (the product reproduces the M30 door on 160/160 cells) and the paired door claim at n=80: recall@8 +0.1125 [+0.050, +0.188] at both views",
-  "note": "M31 item 1: fused door (counted + appearance + colour@0.5, k=60), colour-ring content, shortlist 8 (M27: S=8 and S=16 indistinguishable)"
+  "note": "M31 item 1: fused door (counted + appearance + colour@0.5, k=60), colour-ring content, shortlist 8 (M27: S=8 and S=16 indistinguishable) | M57: re-frozen after the B3.1 chromatic-bank scaling repair (perception/observation_2d.py), the B3.3 texture-boundary texture measurement (perception/chain_flanks.py, lenses/v2.py) and the B3.2 binder RegionShape refusal (orchestration/binder.py); scoring formula, weight, door and shortlist UNCHANGED."
  },
  "references": {
   "covering_deg": 90.0,
