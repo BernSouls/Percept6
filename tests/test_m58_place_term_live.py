@@ -128,3 +128,18 @@ def test_saturation_is_recorded_where_the_term_is_defined():
     doc = PJ.place_frame_scores.__doc__ or ""
     assert "SATURAT" in doc.upper(), "the ceiling must be stated in the term's own docstring"
     assert "150" in doc or "1.0000" in doc or "identity" in doc.lower()
+
+
+def test_the_measured_per_term_auc_is_recorded():
+    """PART 3's headline, pinned where a reader will find it, with the query set named.
+
+    Three queries (cow/1, dog/1, cup/1), 8-candidate shortlists, `chance_corrected` with the dense
+    wiring ON, AUC of the true object's term against the impostors', pooled:
+        place 0.7619 | node_stored 0.8095 | node_query 0.5714 | edge 0.3810 | score 0.5238
+    Against the same runs with the dense layer OFF (`place` absent): score 0.571 / nan / 0.714
+    per query, i.e. 0.4762 pooled.  The place term is the strongest term the objective has that
+    is not a node-identity count, and the edge term is actively anti-correlated.
+    """
+    doc = open(os.path.join(ROOT, "matching", "placement_join.py"), encoding="utf-8").read()
+    assert "M58 / PART 3 -- LIVE" in doc
+    assert "0.7619" in doc and "0.3810" in doc

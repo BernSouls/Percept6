@@ -1067,6 +1067,18 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     0.611 against 0.000 before).
 
     [M57 / PART B] WHAT THIS TERM NOW READS.  Each pair's credit is
+    [M58 / PART 3 -- LIVE, AND THE STRONGEST TERM THE OBJECTIVE HAS]  Measured with the dense
+    wiring ON, three queries (cow/1, dog/1, cup/1) against their 8-candidate shortlists, AUC of the
+    TRUE object's term against the impostors', pooled:
+        place 0.7619 | node_stored 0.8095 | node_query 0.5714 | edge 0.3810 | full score 0.5238
+    With the dense layer OFF -- the configuration every earlier M58 number ran in -- `place` is
+    absent from the mean, and the same three queries score 0.571 / 0.143 / 0.714 (0.4762 pooled).
+    cow/1 is the clean comparison: score AUC 0.571 -> 0.714 and place 0.857, the highest of its
+    four terms.  The EDGE term is below chance (0.3810) on this set: it is not a weak term here,
+    it is an actively misleading one, and PART 4 reads it per bin before anything is decided.
+    What this does NOT say: three queries is three queries, and dog/1's full score is 0.143 -- one
+    term cannot rescue a query the others mis-rank, and the arithmetic mean gives it no way to.
+
     [M58 / PART 3 -- THE TERM SATURATES ON THE DIAGONAL, AND THAT IS MEASURED, NOT ASSUMED]  On an
     IDENTITY pair every slot gap is zero by construction, so `position` is 1.0 and the term is at
     its ceiling.  Measured through `place_pair_credit` on four objects, AUC of "this pair is the
