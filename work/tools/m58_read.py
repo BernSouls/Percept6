@@ -207,7 +207,15 @@ def estimate(args) -> dict:
     rows, done = _load(ROWS)
     todo = [j for j in jobs if (j["arm"], j["query"]) not in done]
     pairs = len(todo) * args.shortlist * (1 if args.views == "k1" else 4)
-    sec = 30.0
+    #: [M58 / PART 0d] MEASURED, PER ARM, and the placeholder is gone.  The old 30.0 s/pair was
+    #: an invented number: it made a 256-pair read project 2.13 core-hours when the measured cost
+    #: is an order of magnitude higher.  Measured on this tree after the F8 cap repair:
+    #:   pooled_dice (dense off)      91.5 s/pair, 938 MB peak
+    #:   chance_corrected (dense on)  ~190 s/pair (an 8-pair query took ~1500 s)
+    #: and the two arms are counted SEPARATELY because they cost different amounts.
+    sec_by_arm = {"pooled_dice": 91.5, "chance_m57": 190.0, "chance_m56": 190.0}
+    _arms = [x for x in args.arms.split(",") if x]
+    sec = (sum(sec_by_arm.get(a, 91.5) for a in _arms) / float(len(_arms))) if _arms else 91.5
     import m58_labels as LB  # noqa: F401
     out = {"jobs": len(jobs), "done": len(jobs) - len(todo), "todo": len(todo),
            "view_pairs": pairs, "sec_per_pair": sec,

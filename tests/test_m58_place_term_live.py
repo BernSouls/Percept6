@@ -143,3 +143,26 @@ def test_the_measured_per_term_auc_is_recorded():
     doc = open(os.path.join(ROOT, "matching", "placement_join.py"), encoding="utf-8").read()
     assert "M58 / PART 3 -- LIVE" in doc
     assert "0.7619" in doc and "0.3810" in doc
+
+
+def test_the_eta_constant_is_measured_not_invented():
+    """PART 0d: the 30.0 s/pair placeholder projected 2.13 core-hours for a 256-pair read."""
+    src = open(os.path.join(ROOT, "work", "tools", "m58_read.py"), encoding="utf-8").read()
+    assert "sec = 30.0" not in src, "the invented placeholder is back"
+    assert "sec_by_arm" in src
+    assert "91.5" in src and "190.0" in src
+    #: and the estimate must name the measurement rather than a bare float
+    assert "MEASURED, PER ARM" in src
+
+
+def test_the_lattice_docstring_is_gone():
+    """PART 0d: the Observation2D docstring described a V1 lattice that was deleted."""
+    src = open(os.path.join(ROOT, "perception", "observation_2d.py"), encoding="utf-8").read()
+    i = src.index("class Observation2D")
+    block = src[i:i + 1400]
+    low = block.lower()
+    assert "no longer exists" in low
+    assert "v1 lattice" in low
+    #: the claim must be marked as the CORRECTION, not left standing as a description
+    assert "[m58 / part 0d] this docstring described a tree that" in low
+    assert "what it actually runs" in low

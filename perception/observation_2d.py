@@ -575,13 +575,19 @@ def _content_energy_radius(image: Any, x: float, y: float,
 
 
 class Observation2D(Observation):
-    """2D Image observation container supporting two-stream biological vision:
-    dense retinotopic hypercolumns + continuous association-field contours.
+    """2D Image observation container supporting two-stream biological vision.
 
-    Two construction paths:
-      - pixel-primary (``from_image``): runs the two-stream front-end
-        (V1 lattice + contour tracer), merges into ``all_regions``,
-        and passes the result to the constructor.
+    [M58 / PART 0d] THIS DOCSTRING DESCRIBED A TREE THAT NO LONGER EXISTS.  It said the front end
+    ran "dense retinotopic hypercolumns" on a "V1 lattice", and that `from_image` merged that
+    lattice's cells into `all_regions`.  The V1 lattice and its density switch (`RETINOTOPIC_
+    GRID_DENSITY`) were REMOVED: there is no lattice in this module, and a docstring that says
+    otherwise is how a reader comes to believe a representation is present that was deleted.
+
+    WHAT IT ACTUALLY RUNS.  `content_anchored_points` (the content tier) and the contour tracer:
+    populations are measured at CONTENT-ANCHORED points -- keypoints, chain flanks and, since
+    M58/PART 2c, the non-maximum-suppressed local maxima of the multiscale energy map -- each with
+    a window taken from the content at that point (`content_window_at`).  A place is a place on the
+    OBJECT, not a cell of the frame.
     """
 
     # [Stage 5] Optional dataset view metadata (e.g. ETH-80 azimuth /
