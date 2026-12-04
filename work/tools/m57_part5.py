@@ -171,55 +171,36 @@ def _one(job):
     from matching import placement_matcher as PM
 
     cfg = COMBOS[combo]
-    saved = {n: getattr(P, n, None) for n in
-             ("MATCH_OBJECTIVE", "PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN",
-              "PLACEMENT_DOOR_DENSE_WIRING", "PLACEMENT_MATCHER_ENABLED",
-              "PLACEMENT_SCORE_EVIDENCE")}
+    #: [M58 / PART 0b, F9a+F9b] ONE scorer config, shared with Part 6 and the deployed path.
+    #: The old body set `SCORE_EVIDENCE=True` with `SCORE_WEIGHT` left at 0.0 and read
+    #: `score_shipped`, so the flag was inert; it also never set the M19 matcher flags, so the
+    #: read could run with the matcher disabled.  `m58_scorer.score_pair` sets the flags and the
+    #: weight together, records them beside the number, and reproduces deployed bit-for-bit.
+    import m58_scorer as SC
+    from matching import objective as OBJ
+    if cfg["NULL"] is not None:
+        OBJ._NODE_NULL_CACHE = None
+        OBJ.NODE_NULL_PATH = NULL_FILES[cfg["NULL"]]
+        OBJ.load_node_null_profile(NULL_FILES[cfg["NULL"]])
+    dense = cfg["MATCH_OBJECTIVE"] == "chance_corrected"
     try:
-        FE.apply_recipe()
-        P.MATCH_OBJECTIVE = cfg["MATCH_OBJECTIVE"]
-        #: THE NULL PROFILE IS PART OF THE COMBINATION.  `matching.objective` reads the frozen M56
-        #: file by default; a chance-corrected arm must be pointed at the profile it is being
-        #: scored with, or the arm is not the arm (`chance_m56` died on exactly this: the
-        #: recalibrated file is what the process had cached).
-        if cfg["NULL"] is not None:
-            OBJ._NODE_NULL_CACHE = None
-            OBJ.NODE_NULL_PATH = NULL_FILES[cfg["NULL"]]
-            prof = OBJ.load_node_null_profile(NULL_FILES[cfg["NULL"]])
-            if cfg["NULL"] == "m56":
-                #: the frozen M56 profile is missing classes the current estimator produces, so
-                #: `chance_m56` can only be scored where it is complete; say so rather than
-                #: silently borrowing the recalibrated one.
-                OBJ._NODE_NULL_CACHE = None
-        dense = cfg["MATCH_OBJECTIVE"] == "chance_corrected"
-        P.PLACEMENT_DENSE_FIELD = dense
-        P.PLACEMENT_DENSE_JOIN = dense
-        P.PLACEMENT_DOOR_DENSE_WIRING = False
-        P.PLACEMENT_MATCHER_ENABLED = True
-        P.PLACEMENT_SCORE_EVIDENCE = cfg["MATCH_OBJECTIVE"] == "pooled_dice"
-        FE._CELLS.clear()
-        qi, qg, _ = FE.cell(query_path(q), "corepair")
-        ci, cg, _ = FE.cell(stored_path(c), "corepair")
-        PM._SIDE_CACHE.clear()
-        wiring = None
-        if dense:
-            qj = getattr(PJ.places_only(qg.subgraph), "pre_join", None) or qg.subgraph
-            cj = getattr(PJ.places_only(cg.subgraph), "pre_join", None) or cg.subgraph
-            wiring = (qj, cj)
-        res = joint_mcs(PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph),
-                        qg.sigs, cg.sigs, placement_images=(qi, ci), dense_wiring=wiring)
-        return {"combo": combo, "query": q, "candidate": c, "truth": _object_of(c) == _object_of(q),
-                "score": float(res.score_shipped),
-                "objective": str(getattr(res, "objective", cfg["MATCH_OBJECTIVE"])),
+        out = SC.score_pair(query_path(q), stored_path(c),
+                            objective=cfg["MATCH_OBJECTIVE"], dense=dense)
+        return {"combo": combo, "query": q, "candidate": c,
+                "truth": _object_of(c) == _object_of(q),
+                "score": out["score"],
+                "evidence": out["evidence"], "weight": out["weight"],
+                "objective": out["objective"],
                 "sec": round(time.time() - t0, 1)}
     except Exception as exc:
         return {"combo": combo, "query": q, "candidate": c, "truth": _object_of(c) == _object_of(q),
                 "score": None, "error": repr(exc)[:300], "sec": round(time.time() - t0, 1)}
     finally:
-        for n, v in saved.items():
-            if v is not None:
-                setattr(P, n, v)
-        FE._CELLS.clear()
+        try:
+            from matching import placement_frontend as _FE
+            _FE.clear_cells()
+        except Exception:
+            pass
 
 
 def _load(path):
