@@ -117,6 +117,24 @@ def _view_of(obj: str) -> str:
     raise KeyError(obj)
 
 
+def _reserved_objects() -> set:
+    """Objects Part 5's null is calibrated on: they may not be a FRESH query at all.
+
+    [AMENDMENT 1, 2026-12-03, BEFORE ANY FRESH MEASUREMENT] The null profile's reference objects
+    (`matching/objective_node_null.json`) are 16 of the 80 objects.  Part 5 requires that null to
+    be recalibrated with reference objects OUTSIDE DEV, FRESH and FINAL.  FRESH first reused eight
+    of them as objects (apple/1 among them), which would have made the FRESH null depend on a
+    query.  No FRESH query has been scored, so the set is amended here, once, and recorded in the
+    file as an amendment rather than silently rewritten.
+    """
+    import json as _json
+    try:
+        d = _json.loads((ROOT / "matching" / "objective_node_null.json").read_text())
+        return {str(x) for x in d.get("reference_objects", ())}
+    except Exception:                                    # pragma: no cover
+        return set()
+
+
 def _fresh_queries(dev: set, per_class: int = 5, per_bin: int = 8) -> list:
     """40 FRESH queries `class/instance-view`, disjoint from DEV, stratified by class AND gap.
 
@@ -142,9 +160,10 @@ def _fresh_queries(dev: set, per_class: int = 5, per_bin: int = 8) -> list:
     gap = {(c, inst, v): min(view_gap(v, s) for s in k4)
            for c in CLASSES for inst in ids[c] for v in GRID}
     pool = collections.defaultdict(list)          # (class, bin) -> candidates, grid order
+    reserved = _reserved_objects()
     for key, g in gap.items():
         q = "%s/%d-%s" % key
-        if q in dev:
+        if q in dev or ("%s/%d" % (key[0], key[1])) in reserved:
             continue
         pool[(key[0], gap_bin(g))].append(q)
     bins = [b[0] for b in GAP_BINS]
@@ -176,6 +195,10 @@ def main() -> None:
     k4 = _k4_views()
     data = {
         "tag": "M57-splits-v1",
+        "amendments": [{"n": 1, "date": "2026-12-03", "before_any_fresh_measurement": True,
+                        "what": ("FRESH may not use any of the 16 null-reference objects; the "
+                                 "first draft reused 8 of them as objects, FRESH had not been "
+                                 "measured, and the set was regenerated with the exclusion."),}],
         "written_once": True,
         "dev": dev,
         "fresh": fresh,

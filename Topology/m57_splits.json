@@ -1,5 +1,13 @@
 {
   "tag": "M57-splits-v1",
+  "amendments": [
+    {
+      "n": 1,
+      "date": "2026-12-03",
+      "before_any_fresh_measurement": true,
+      "what": "FRESH may not use any of the 16 null-reference objects; the first draft reused 8 of them as objects, FRESH had not been measured, and the set was regenerated with the exclusion."
+    }
+  ],
   "written_once": true,
   "dev": [
     "apple/1",
@@ -36,7 +44,7 @@
     "tomato/4"
   ],
   "fresh": [
-    "apple/1-090-180",
+    "apple/2-090-180",
     "car/1-090-180",
     "cow/1-090-180",
     "cup/1-090-180",
@@ -44,7 +52,7 @@
     "horse/1-090-180",
     "pear/1-090-180",
     "tomato/1-090-180",
-    "apple/1-066-063",
+    "apple/2-066-063",
     "car/1-066-063",
     "cow/1-066-063",
     "cup/1-066-063",
@@ -52,7 +60,7 @@
     "horse/1-066-063",
     "pear/1-066-063",
     "tomato/1-066-063",
-    "apple/1-035-045",
+    "apple/2-035-045",
     "car/1-035-045",
     "cow/1-035-045",
     "cup/1-035-045",
@@ -60,7 +68,7 @@
     "horse/1-035-045",
     "pear/1-035-045",
     "tomato/1-035-045",
-    "apple/1-022-000",
+    "apple/2-022-000",
     "car/1-022-000",
     "cow/1-022-000",
     "cup/1-022-000",
@@ -68,7 +76,7 @@
     "horse/1-022-000",
     "pear/1-022-000",
     "tomato/1-022-000",
-    "apple/1-000-000",
+    "apple/2-000-000",
     "car/1-000-000",
     "cow/1-000-000",
     "cup/1-000-000",
@@ -276,7 +284,7 @@
     "fresh_overlap_dev": 0
   },
   "fresh_gap_bin": {
-    "apple/1-090-180": "B5",
+    "apple/2-090-180": "B5",
     "car/1-090-180": "B5",
     "cow/1-090-180": "B5",
     "cup/1-090-180": "B5",
@@ -284,7 +292,7 @@
     "horse/1-090-180": "B5",
     "pear/1-090-180": "B5",
     "tomato/1-090-180": "B5",
-    "apple/1-066-063": "B4",
+    "apple/2-066-063": "B4",
     "car/1-066-063": "B4",
     "cow/1-066-063": "B4",
     "cup/1-066-063": "B4",
@@ -292,7 +300,7 @@
     "horse/1-066-063": "B4",
     "pear/1-066-063": "B4",
     "tomato/1-066-063": "B4",
-    "apple/1-035-045": "B3",
+    "apple/2-035-045": "B3",
     "car/1-035-045": "B3",
     "cow/1-035-045": "B3",
     "cup/1-035-045": "B3",
@@ -300,7 +308,7 @@
     "horse/1-035-045": "B3",
     "pear/1-035-045": "B3",
     "tomato/1-035-045": "B3",
-    "apple/1-022-000": "B2",
+    "apple/2-022-000": "B2",
     "car/1-022-000": "B2",
     "cow/1-022-000": "B2",
     "cup/1-022-000": "B2",
@@ -308,7 +316,7 @@
     "horse/1-022-000": "B2",
     "pear/1-022-000": "B2",
     "tomato/1-022-000": "B2",
-    "apple/1-000-000": "B0",
+    "apple/2-000-000": "B0",
     "car/1-000-000": "B0",
     "cow/1-000-000": "B0",
     "cup/1-000-000": "B0",

@@ -84,7 +84,12 @@ _AT_CHANCE_EPS: float = 1e-12
 # (a) NODES
 # ---------------------------------------------------------------------------------------------
 NODE_NULL_PATH = Path(__file__).with_name("objective_node_null.json")
+#: [M57 / PART 5] The schema the loader accepts.  A tuple, not one string: the recalibrated
+#: profile is a DIFFERENT file with a DIFFERENT distribution (5 lens classes the frozen one
+#: carries are absent from today's estimator), and the loader must be able to tell them apart
+#: while still refusing an unknown file.  Nothing about the frozen M56 profile changed.
 NODE_NULL_SCHEMA = "m56-unrelated-aligner-best-v1"
+NODE_NULL_SCHEMAS = (NODE_NULL_SCHEMA, "m57-unrelated-aligner-best-v1")
 
 
 _NODE_NULL_CACHE: Optional[Dict[str, Any]] = None
@@ -98,7 +103,7 @@ def load_node_null_profile(path: Optional[Path] = None) -> Dict[str, Any]:
     p = Path(path) if path is not None else NODE_NULL_PATH
     with p.open(encoding="utf-8") as fh:
         profile = json.load(fh)
-    if profile.get("schema") != NODE_NULL_SCHEMA:
+    if profile.get("schema") not in NODE_NULL_SCHEMAS:
         raise ValueError(f"unsupported node-null schema in {p}: {profile.get('schema')!r}")
     values = profile.get("null_by_lens_class")
     counts = profile.get("samples_by_lens_class")
