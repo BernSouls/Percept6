@@ -225,7 +225,14 @@ def run(arms, jobs, shortlist_n):
           "view-pair)" % (est["core_hours"], est["wall_hours_2_workers"]), flush=True)
     print("WHY NOT ON CACHED GRAPHS:", est["why_not_cached"], flush=True)
     t0 = time.time()
-    with ProcessPoolExecutor(max_workers=jobs) as ex:
+    #: A `_one_query` call holds ~250 MB and does not give it back; on this 3 GB box an
+    #: unrecycled pool OOMs or hangs.  One query is already the checkpoint, so recycling a
+    #: worker costs only an import.
+    try:
+        ex = ProcessPoolExecutor(max_workers=jobs, max_tasks_per_child=1)
+    except TypeError:                       # pragma: no cover - older interpreters
+        ex = ProcessPoolExecutor(max_workers=jobs)
+    with ex:
         futs = {ex.submit(_one_query, j): j for j in jobs_list}
         for k, f in enumerate(as_completed(futs), 1):
             try:

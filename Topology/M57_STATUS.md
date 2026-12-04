@@ -1,4 +1,4 @@
-# M57 — status: items 0–1 and Parts A–D shipped, Part 5 running, Part 6 open
+# M57 — status: items 0–1 and Parts A–D shipped, Part 5 DONE (default unchanged), Part 6 launched
 
 Branch `arena/d3dc82c4-percept6`. Every number below is from this tree; the artifacts are named.
 Nothing here is a plan for later — each section states what was MEASURED and what it decided.
@@ -143,11 +143,10 @@ it is a content-layer job (what a dense node holds), not a frame or corresponden
 
 ---
 
-## Part 5 — the objective choice, running
+## Part 5 — DONE: the objective choice, chosen on DEV, measured once on FRESH
 
 `work/tools/m57_part5.py --choose` scores three combinations on **DEV only** over the door
 shortlists: `pooled_dice` (shipped), `chance_m56` (frozen null), `chance_m57` (recalibrated null).
-384 DEV rows, 2 workers, heartbeat in `Topology/m57_part5_heartbeat.json`.
 
 * `chance_m57` is the null **recomputed on this tree**: the frozen M56 profile **does not
   reproduce** — 19 of its 23 classes come back, 5 are missing, and only 3 of the 19 agree to 1e-9
@@ -161,17 +160,73 @@ shortlists: `pooled_dice` (shipped), `chance_m56` (frozen null), `chance_m57` (r
   classes the current front end produces (`ColorBoundary` first). That is a fact about the frozen
   file, not about the objective, and it is reported beside the comparison.
 
-The decision rule is pre-registered in `Topology/m57_part5_choice.json`: the default changes ONLY
-if the chosen combination's top-1 on FRESH beats `pooled_dice` with a paired, query-clustered
-bootstrap CI that excludes zero; otherwise the default stays and the responsible term is named.
-FRESH is read once, in `--fresh`, which refuses to run twice.
+### DEV (768 rows, 89 min, 2 workers) — the choice, frozen before FRESH was opened
+
+| combination | top-1 | AUC | n |
+|---|---|---|---|
+| `pooled_dice` (incumbent) | 0.21875 | 0.7249 | 32 |
+| `chance_m57` (**chosen**) | **0.31250** | **0.7619** | 32 |
+| `chance_m56` | unscorable (frozen profile) | — | 0 |
+
+Paired, query-clustered: Δ +0.09375, CI [−0.094, +0.281].
+
+### FRESH (640 rows, 40/40 queries on BOTH arms) — the single look
+
+| combination | top-1 | AUC | n |
+|---|---|---|---|
+| `pooled_dice` (incumbent) | 0.47500 | 0.7250 | 40 |
+| `chance_m57` (chosen) | **0.60000** | **0.7781** | 40 |
+
+Paired, query-clustered: Δ **+0.125**, CI **[−0.025, +0.276]** — the interval **includes zero**.
+
+**The default does not change.** The pre-registered rule required the chosen combination to beat
+`pooled_dice` with a CI that excludes zero; it does not, so `MATCH_OBJECTIVE` stays `pooled_dice`
+and `matching/objective_node_null_m57.json` ships as an *available* profile, not the default. The
+responsible term is named in Part C: **CONTENT** — the place/geometry evidence is null (1.0000 at
+0° collapsing to 0.2870 at 49°), so what separates instances is what the nodes carry, not where
+they sit; a null that corrects for view chance cannot manufacture that separation, only reweight
+it. The point estimate moving the right way on FRESH (+0.125, from +0.094 on DEV) while the CI
+still spans zero is the same story: a real but small effect under a 40-query read.
+
+### Two harness defects found by the FRESH read, and fixed
+
+1. **`truth` was `candidate == query`.** A FRESH query is `class/instance-view` while its
+   candidates are `class/instance`, so *every* FRESH row was labelled impostor — the first
+   complete read showed top-1 **0.0000 for both arms**, which reads like a finding and was the
+   label. The rows were **relabelled from the names** (`--relabel`); no row was rescored and no
+   query re-picked, so the single look is intact. DEV was unaffected (0 corrections, its queries
+   are already `class/instance`), and `summarise()` now **refuses** to report a top-1 for a combo
+   with no truth-labelled row instead of printing 0.
+2. **A scoring process stops after ~20–24 rows** on this box with no OOM entry and no traceback;
+   the worker disappears and the parent then waits in `as_completed` forever (three "silent kills"
+   this session were this). The pool now recycles a worker **per row** (`RECYCLE = 1`), which
+   removed the failure: memory is flat and the run completes.
+3. **Resume counted error lines as work.** The completed set was built from every line on disk, so
+   a key whose only line was a killed worker looked done (never retried) while a key with both a
+   score and a stale error line was retried forever (408 duplicate lines). A key is now finished
+   iff some line for it **holds a score**, and superseded error lines are dropped on exit.
+4. `fresh_touched` was written `false` while 1,100 rows were already on disk; it is now set
+   *before* the pool is built, and an incomplete read can no longer write numbers — missing
+   combos are `null` with `complete: false`.
 
 ---
 
-## Part 6 — not started (blocked on Part 5's FRESH read)
+## Part 6 — launched: the read on a copy, k = 1 and k = 4
 
-Cost, measured on this box: a pair is ~60 s at 2 workers with the dense layer on. The full k=4
-read is 80 queries × 8 shortlist cells × 2 arms (k=1, k=4) = 1,280 pairs ⇒ **~10.7 wall-hours at
-2 workers**. The copy-first rule, the 10-minute heartbeat, per-query checkpoints and the resume
-policy are written into `work/tools/m57_part5.py`'s runner shape and will be used as is; the
-projected hours are printed before launch, per the standing instruction.
+`work/tools/m57_part6_read.py` copies the tree first (`Topology/m57_part6_copy/`, code only, 1,007
+files, verified by sha256 `50fefe08…`, origin recorded in `_m57_origin.txt`) and runs every pair
+**from the copy**; `--in-copy` without `M57_WRITE_ROOT` refuses to run, so a read can never write
+into the tree it is measuring.
+
+* **Projected cost, printed before launch:** 80 FINAL queries × 8 shortlist cells × 4 stored views
+  × 2 arms = 5,120 view-pairs at the measured ~30 s ⇒ **42.7 core-hours / 21.3 wall-hours at 2
+  workers**, k = 1 arm ≈ 1.8 h (smoke: 14 rows at ~95 s/query).
+* **Why it cannot be done on cached graphs:** the dense layer's vectors are a function of the
+  front-end switches this read varies, and Part C measured that no cached row in this tree was
+  ever built under a second frame rule — a cached graph answers a different question.
+* **Checkpoints and heartbeat:** one line per query per arm in `Topology/m57_part6_rows.jsonl`,
+  heartbeat every 10 minutes in `Topology/m57_part6_heartbeat.json` (PID alive, CPU seconds, rows
+  done, rows in the last 10 minutes, ETA in hours), resume at the first missing query.
+* **Headline** = the untouched 48 (in neither DEV nor FRESH), with all 80 reported beside it and
+  the overlap marked per row.
+* The pool recycles a worker per query for the same reason as Part 5 (`max_tasks_per_child=1`).

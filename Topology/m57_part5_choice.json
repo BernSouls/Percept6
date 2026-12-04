@@ -133,24 +133,29 @@
     ],
     "combos": {
       "chance_m57": {
-        "top1": 0.0,
-        "auc": NaN,
-        "n": 19
+        "top1": 0.6,
+        "auc": 0.778125,
+        "n": 40
       },
       "pooled_dice": {
-        "top1": NaN,
-        "auc": NaN,
-        "n": 0
+        "top1": 0.475,
+        "auc": 0.725,
+        "n": 40
       }
     },
     "delta_winner_minus_pooled_dice": {
-      "delta": NaN,
+      "delta": 0.125,
       "ci": [
-        NaN,
-        NaN
+        -0.025,
+        0.2756249999999966
       ],
-      "n": 0
+      "n": 40
     },
+    "complete": true,
+    "missing_queries": {},
+    "relabelled": true,
+    "relabel_note": "truth was `candidate == query`; a FRESH query carries a view suffix, so every FRESH row was labelled impostor. Relabelled from the names only -- no row rescored.",
     "default_changes": false
-  }
+  },
+  "fresh_started": "M57 (first FRESH row)"
 }

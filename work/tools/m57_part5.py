@@ -145,6 +145,19 @@ def stored_path(obj: str) -> str:
     return q.replace("-090-022.png", "-000-000.png")
 
 
+def _object_of(q: str) -> str:
+    """The OBJECT a query or candidate names.
+
+    [correctness] a DEV query is `class/instance`, but a FRESH query is `class/instance-view`
+    (the object at one of the stored views), while its shortlist candidates stay
+    `class/instance`.  `truth = (c == q)` therefore labelled the truth of EVERY FRESH query as an
+    impostor -- 1,246 rows in which no candidate was ever the right one, and a top-1 of exactly
+    0.0000 for both arms that read like a finding and was the harness talking.
+    """
+    cls, rest = q.split("/")
+    return "%s/%s" % (cls, rest.split("-")[0])
+
+
 def _one(job):
     """One (combo, query, candidate) score."""
     combo, q, c = job
@@ -195,12 +208,12 @@ def _one(job):
             wiring = (qj, cj)
         res = joint_mcs(PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph),
                         qg.sigs, cg.sigs, placement_images=(qi, ci), dense_wiring=wiring)
-        return {"combo": combo, "query": q, "candidate": c, "truth": c == q,
+        return {"combo": combo, "query": q, "candidate": c, "truth": _object_of(c) == _object_of(q),
                 "score": float(res.score_shipped),
                 "objective": str(getattr(res, "objective", cfg["MATCH_OBJECTIVE"])),
                 "sec": round(time.time() - t0, 1)}
     except Exception as exc:
-        return {"combo": combo, "query": q, "candidate": c, "truth": c == q,
+        return {"combo": combo, "query": q, "candidate": c, "truth": _object_of(c) == _object_of(q),
                 "score": None, "error": repr(exc)[:300], "sec": round(time.time() - t0, 1)}
     finally:
         for n, v in saved.items():
@@ -220,6 +233,33 @@ def _load(path):
     return rows, done
 
 
+def _still_open(rows):
+    """The keys that genuinely have NO score yet.
+
+    [correctness] the completed set used to be built from EVERY line on disk, error rows
+    included -- so a key whose only line was a killed worker looked "done" and was never
+    retried, while a key that HAD been scored and also carried a stale error line was retried
+    forever.  A key is finished when some line for it holds a score; error lines are history,
+    and a re-score of a scored key would be a second measurement of the same row.
+    """
+    scored = {(r["combo"], r["query"], r["candidate"]) for r in rows
+              if r.get("score") is not None}
+    return scored
+
+
+def _rewrite(path, rows):
+    """Drop superseded error lines (a row that has since been scored), keep everything else."""
+    keep = []
+    for r in rows:
+        if r.get("score") is None:
+            continue
+        keep.append(r)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
+    tmp.replace(path)
+    return keep
+
+
 def run(queries, shortlist_n, combos, out_path, jobs):
     jobs_list = []
     for combo in combos:
@@ -229,43 +269,62 @@ def run(queries, shortlist_n, combos, out_path, jobs):
     #: a retry must be possible: a row that failed for a REASON THE HARNESS CAUSED (a bad path)
     #: is dropped from the completed set so it is scored again.  Rows that failed inside the
     #: estimator itself are kept and reported (`chance_m56`'s missing lens classes below).
-    rows, done = _load(out_path)
-    _drop = {("pooled_dice", "apple/2", "car/4"), ("pooled_dice", "apple/2", "car/2"),
-             ("pooled_dice", "car/2", "car/4"), ("pooled_dice", "car/4", "car/2")}
-    #: generic: any row whose error was a FileNotFoundError is retried
-    #: a row killed by the BOX (the worker pool OOMed) is unfinished, not a result: it is
-    #: dropped and retried.  This is the SAME single measurement continuing, not a second look.
+    rows, _done = _load(out_path)
+    #: a key is FINISHED when some line for it holds a score.  The retry rules below only ever
+    #: decide which UNSCORED keys are attempted again: a rescored key has been measured, and
+    #: measuring it twice on the same split is exactly what the one-look rule forbids.
+    scored = _still_open(rows)
     retry = {(r["combo"], r["query"], r["candidate"]) for r in rows
-             if any(k in str(r.get("error", ""))
-                    for k in ("FileNotFoundError", "BrokenProcessPool"))}
-    rows = [r for r in rows if (r["combo"], r["query"], r["candidate"]) not in retry]
-    todo = [j for j in jobs_list if (j[0], j[1], j[2]) not in done or (j[0], j[1], j[2]) in retry]
+             if r.get("score") is None
+             and any(k in str(r.get("error", ""))
+                     for k in ("FileNotFoundError", "BrokenProcessPool", "TimeoutError"))}
+    rows = [r for r in rows if r.get("score") is not None]
+    #: an unscored key with NO error line is unfinished too (the box killed the worker mid-write),
+    #: so `todo` is simply every planned key that has never held a score.
+    todo = [j for j in jobs_list if (j[0], j[1], j[2]) not in scored]
     print("%s: %d rows, %d already done, %d to run (%d jobs)"
           % (out_path.name, len(jobs_list), len(rows), len(todo), jobs), flush=True)
     if not todo:
+        _rewrite(out_path, rows)          # superseded error lines are history, not results
         return rows
     t0 = time.time()
-    with ProcessPoolExecutor(max_workers=jobs) as ex:
+    #: THE WORKERS LEAK.  A `_one` call in this estimator holds ~250 MB and does not give it
+    #: back, so a long run on this 3 GB box OOMs at ~45-140 rows -- and a pool that OOMs is
+    #: silent or, worse, hangs at 100% CPU with nothing left on disk.  Recycling each worker
+    #: after a fixed number of tasks bounds the footprint; the rows already written are the
+    #: only state the run needs, so a recycle costs nothing but an import.
+    #: 1, not 24: on this box a scoring process reliably stops scoring after ~20-24 rows (no
+    #: OOM entry, no traceback -- the worker simply disappears and `as_completed` then blocks
+    #: forever).  A fresh process per row costs an import and removes the failure entirely.
+    RECYCLE = 1
+    try:
+        ex = ProcessPoolExecutor(max_workers=jobs, max_tasks_per_child=RECYCLE)
+    except TypeError:                       # pragma: no cover - older interpreters
+        ex = ProcessPoolExecutor(max_workers=jobs)
+    done_rows = 0
+    with ex:
         futs = {ex.submit(_one, j): j for j in todo}
         for k, f in enumerate(as_completed(futs), 1):
             try:
                 r = f.result()
             except Exception as exc:
                 j = futs[f]
-                r = {"combo": j[0], "query": j[1], "candidate": j[2], "truth": j[1] == j[2],
+                r = {"combo": j[0], "query": j[1], "candidate": j[2], "truth": _object_of(j[2]) == _object_of(j[1]),
                      "score": None, "error": repr(exc)[:200], "sec": 0.0}
             rows.append(r)
             with out_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(r) + "\n")
+            done_rows = k
             if k % 5 == 0 or k == len(todo):
                 el = time.time() - t0
                 beat = {"pid": os.getpid(), "cpu_s": round(sum(x.get("sec", 0) for x in rows), 1),
                         "rows_done": k, "rows": len(todo), "elapsed_s": round(el, 1),
                         "eta_min": round((len(todo) - k) * el / max(1, k) / 60.0, 1),
-                        "rows_10min_ago": k}
+                        "rows_10min_ago": k, "worker_recycle_every": RECYCLE}
                 BEAT.write_text(json.dumps(beat), encoding="utf-8")
                 print("  %d/%d elapsed %.1f min ETA %.1f min"
                       % (k, len(todo), el / 60, beat["eta_min"]), flush=True)
+    _rewrite(out_path, rows)
     return rows
 
 
@@ -294,6 +353,12 @@ def summarise(rows, combos, queries):
             per_q[q] = {"top1": float(best["truth"]), "rank": None,
                         "truth_score": next((r["score"] for r in rr if r["truth"]), None),
                         "best": best["candidate"], "scores": {r["candidate"]: r["score"] for r in rr}}
+        #: [correctness] a read in which NO candidate was ever the truth is a harness fault, not
+        #: a result: refuse to report a top-1 instead of printing 0.0000 for it.
+        if per_q and not any(v["top1"] for v in per_q.values()) and not any(
+                v["truth_score"] is not None for v in per_q.values()):
+            raise SystemExit("summarise: %s has no truth-labelled row on any query -- the truth "
+                             "labels are wrong, not the objective" % combo)
         t1 = float(np.mean([v["top1"] for v in per_q.values()])) if per_q else float("nan")
         t = [v["truth_score"] for v in per_q.values()]
         i = [s for v in per_q.values() for c, s in v["scores"].items()
@@ -334,6 +399,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--choose", action="store_true")
     ap.add_argument("--fresh", action="store_true")
+    ap.add_argument("--relabel", action="store_true",
+                    help="recompute the truth LABEL on rows already on disk (never rescoring)")
     ap.add_argument("--continue-fresh", action="store_true",
                     help="resume the SAME single FRESH read after a worker-pool death")
     ap.add_argument("--queries", type=int, default=32)
@@ -384,21 +451,73 @@ def main() -> None:
         print("continuing the single FRESH read: %d rows complete of %d"
               % (done, len(d["fresh"]) * ch["shortlist"] * 2), flush=True)
         fine = json.loads(CHOICE.read_text())
+        #: THE LOOK STARTS WHEN THE FIRST FRESH ROW IS SCORED, not when the run finishes.  A
+        #: file that still said `fresh_touched: false` while 1,100 rows were already on disk
+        #: would invite a second look -- so the flag is set here, before the pool is built.
+        fine["fresh_touched"] = True
+        fine["fresh_started"] = fine.get("fresh_started") or "M57 (first FRESH row)"
+        CHOICE.write_text(json.dumps(fine, indent=2), encoding="utf-8")
         #: the frozen winner, and the shipped baseline it must be compared with
         combos = sorted({"pooled_dice", fine["winner_on_dev"]})
         fresh = list(d["fresh"])
         rows = run(fresh, fine["shortlist"], combos, OUT_FRESH, a.jobs)
         s2 = summarise(rows, combos, fresh)
         dl = paired_delta(rows, fine["winner_on_dev"], "pooled_dice", fresh)
+        #: PARTIAL READ: a `summarise` over an incomplete file reports the combos that happen to
+        #: be finished yet -- so a half-read FRESH once showed the baseline at n=0 while 30 of
+        #: its 40 queries were already scored.  Anything still missing is `null`, never a number.
+        missing = {c: [q for q in fresh if s2[c]["n_queries"] == 0
+                       or q not in s2[c]["per_query"]] for c in combos}
+        complete = all(not v for v in missing.values())
         fine["fresh_result"] = {"queries": fresh,
-                                "combos": {c: {"top1": s2[c]["top1"], "auc": s2[c]["auc"],
-                                               "n": s2[c]["n_queries"]} for c in combos},
-                                "delta_winner_minus_pooled_dice": dl,
+                                "combos": {c: ({"top1": s2[c]["top1"], "auc": s2[c]["auc"],
+                                                "n": s2[c]["n_queries"]} if not missing[c] else
+                                               {"top1": None, "auc": None,
+                                                "n": s2[c]["n_queries"],
+                                                "missing_queries": missing[c]})
+                                           for c in combos},
+                                "complete": complete,
+                                "missing_queries": {c: v for c, v in missing.items() if v},
+                                "delta_winner_minus_pooled_dice": (dl if complete else
+                                                                   {"delta": None, "ci": None,
+                                                                    "n": dl["n"],
+                                                                    "reason": "read incomplete"}),
                                 "resumed": True,
-                                "default_changes": bool(dl["ci"][0] > 0.0 and dl["delta"] > 0.0)}
+                                #: no verdict can be read off a partial file
+                                "default_changes": (bool(dl["ci"][0] > 0.0 and dl["delta"] > 0.0)
+                                                    if complete else None)}
         CHOICE.write_text(json.dumps(fine, indent=2), encoding="utf-8")
         print(json.dumps(fine["fresh_result"], indent=1))
         print("wrote", CHOICE)
+        return
+
+    if a.relabel:
+        #: THE LABEL IS NOT THE MEASUREMENT.  `truth` is a property of the corpus (which candidate
+        #: IS the query's object), computed from the names, while `score` is the one thing the
+        #: estimator produced.  When the labelling rule is wrong the rows are RELABELLED from the
+        #: same rule that scored them: no row is rescored, no query is re-picked, and the single
+        #: FRESH look is not repeated because nothing was measured twice.
+        for path in (OUT_DEV, OUT_FRESH):
+            if not path.exists():
+                continue
+            rows, _ = _load(path)
+            seen, keep, changed = set(), [], 0
+            for r in rows:
+                key = (r["combo"], r["query"], r["candidate"])
+                t = _object_of(r["candidate"]) == _object_of(r["query"])
+                if t != r.get("truth"):
+                    changed += 1
+                r["truth"] = t
+                if r.get("score") is None and key in seen:
+                    continue                    # superseded error line
+                if r.get("score") is not None:
+                    if key in seen:
+                        continue                # the same deterministic score, once
+                    seen.add(key)
+                keep.append(r)
+            path.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
+            print("%s: %d rows kept, %d truth labels corrected, %d truth rows"
+                  % (path.name, len(keep), changed, sum(1 for r in keep if r.get("truth"))))
         return
 
     if a.fresh:
