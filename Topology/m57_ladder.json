@@ -1,0 +1,131 @@
+{
+  "bins": {
+    "B0": {
+      "n_true": 0,
+      "n_imp": 0,
+      "auc": NaN,
+      "true_mean": NaN,
+      "imp_mean": NaN,
+      "ci": [
+        NaN,
+        NaN
+      ],
+      "empty": true
+    },
+    "B1": {
+      "n_true": 0,
+      "n_imp": 0,
+      "auc": NaN,
+      "true_mean": NaN,
+      "imp_mean": NaN,
+      "ci": [
+        NaN,
+        NaN
+      ],
+      "empty": true
+    },
+    "B2": {
+      "n_true": 0,
+      "n_imp": 0,
+      "auc": NaN,
+      "true_mean": NaN,
+      "imp_mean": NaN,
+      "ci": [
+        NaN,
+        NaN
+      ],
+      "empty": true
+    },
+    "B3": {
+      "n_true": 0,
+      "n_imp": 0,
+      "auc": NaN,
+      "true_mean": NaN,
+      "imp_mean": NaN,
+      "ci": [
+        NaN,
+        NaN
+      ],
+      "empty": true
+    },
+    "B4": {
+      "n_true": 6,
+      "n_imp": 12,
+      "auc": 0.5,
+      "true_mean": 0.3241623759580558,
+      "imp_mean": 0.32517199833788446,
+      "ci": [
+        0.21212121212121213,
+        0.803030303030303
+      ],
+      "empty": false
+    },
+    "B5": {
+      "n_true": 6,
+      "n_imp": 12,
+      "auc": 0.6666666666666666,
+      "true_mean": 0.3228807515335603,
+      "imp_mean": 0.3101340627071089,
+      "ci": [
+        0.3939393939393939,
+        0.9242424242424242
+      ],
+      "empty": false
+    },
+    "B6": {
+      "n_true": 12,
+      "n_imp": 24,
+      "auc": 0.5757575757575758,
+      "true_mean": 0.3264958244658041,
+      "imp_mean": 0.3229187895450171,
+      "ci": [
+        0.3635416666666667,
+        0.7992424242424242
+      ],
+      "empty": false
+    }
+  },
+  "identity_pair": {
+    "n": 0,
+    "mean": null
+  },
+  "rungs": {
+    "B4": {
+      "gap_bin": "B4",
+      "auc": 0.5,
+      "ci": [
+        0.21212121212121213,
+        0.803030303030303
+      ]
+    },
+    "B5": {
+      "gap_bin": "B5",
+      "auc": 0.6666666666666666,
+      "ci": [
+        0.3939393939393939,
+        0.9242424242424242
+      ]
+    },
+    "B6": {
+      "gap_bin": "B6",
+      "auc": 0.5757575757575758,
+      "ci": [
+        0.3635416666666667,
+        0.7992424242424242
+      ]
+    }
+  },
+  "tag": "M57-partC-ladder-v1",
+  "queries": [
+    "apple/1",
+    "car/1",
+    "cow/1",
+    "cup/1",
+    "dog/1",
+    "horse/1"
+  ],
+  "impostors_per_query": 2,
+  "jobs": 2,
+  "pairs": 72,
+  "per_pair_s": 23.5
+}

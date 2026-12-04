@@ -51,7 +51,13 @@ MATCHER_FLAGS: Dict[str, Any] = dict(PLACEMENT_MATCHER_ENABLED=True,
 
 
 def apply_recipe() -> None:
-    """Set the front-end switches.  Idempotent; cheap; must precede any graph build."""
+    """Set the front-end switches.  Idempotent; cheap; must precede any graph build.
+
+    [M57 / PART C] It also RECORDS that the recipe has been applied, because `cell()` must not
+    apply it a second time behind a caller's back -- see `_recipe_once`.
+    """
+    global _RECIPE_COOKED
+    _RECIPE_COOKED = True
     import parameters as P
     for k, v in RECIPE.items():
         setattr(P, k, v)
@@ -67,6 +73,30 @@ def load_image(path: str) -> np.ndarray:
     """uint8 RGB, exactly as the harnesses load it."""
     from PIL import Image
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.uint8)
+
+
+#: has the recipe been applied in this process?  See `_recipe_once`.
+_RECIPE_COOKED: bool = False
+
+
+def _recipe_once() -> None:
+    """Apply the recipe ONCE per process, before the first graph build.
+
+    [M57 / PART C -- THE HARNESS WAS BLIND BECAUSE OF THIS LINE, MEASURED.]  `cell()` used to call
+    `apply_recipe()` on EVERY build.  `RECIPE` contains `PLACEMENT_FRAME_KEYPOINT_SIGMA="matched"`,
+    so whatever a harness put on the parameter table was overwritten by the shipped value at the
+    moment the graph was built.  Measured on pear/2 000-000: the arms `m57_historical`
+    (sigma "largest"), `fix_sigma_matched` and `fix_sigma_finest` all produced the SAME graph,
+    the same 389 `DENSE_IN_PLACE` vectors and the same vector digest -- three "rules" that were
+    one rule measured three times, which is exactly why a before/after place-term AUC came out
+    identical to every digit.
+
+    A cold process still gets the recipe before its first build (that is what the callers rely
+    on); a process that has DELIBERATELY set switches afterwards now keeps them, which is the
+    contract every harness in `work/topology` states and none of them had.
+    """
+    if not _RECIPE_COOKED:
+        apply_recipe()
 
 
 #: per-process memo of (image, graph, side) -- see ``Topology.placement_m20_eth80._CELLS`` for the
@@ -107,7 +137,7 @@ def cell(path: str, tag: str = "core") -> Tuple[Any, Any, Any]:
     from matching import placement_matcher as PM
     from matching import placement_cache as GC
     from matching import placement_join as PJ
-    apply_recipe()
+    _recipe_once()
     img = load_image(path)
     g = GC.get_or_build(img, tag + "|" + path)
     side = PM.build_side_cached(g, img)

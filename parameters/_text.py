@@ -1351,6 +1351,18 @@ PLACEMENT_FRAME_FALLBACK: str = os.environ.get("PLACEMENT_FRAME_FALLBACK", "none
 #: stays on the DESIGN argument (a place is a keypoint at a scale, so the frame is read at that
 #: scale) with the measurement reported beside it, and `PLACEMENT_FRAME_KEYPOINT_SIGMA` remains a
 #: named switch so a later read can re-decide it without a code change.
+#: [M57 / PART C] HOW FAR A PLACE REACHES FOR THE DENSE NODES IT OWNS, in its OWN support units.
+#: A dense node's position is scored in its place's frame, and the distance slot is measured in
+#: place-scale units -- so the assignment must be local to the place or the unit means nothing.
+#: It was not: measured on pear/3 090-022, 611 of 974 `DENSE_IN_PLACE` vectors put the node more
+#: than 2.5 place-supports from the place that owns it (max 96 px against a median support of
+#: 2.5 px), one Blob owning 21 nodes spread over 40 px.  The place term's chance gap for the
+#: distance slot was therefore 9.2 place-scales on a TRUE pair -- the slot had no resolution left,
+#: and the term sat at AUC 0.41 for the only ladder rung DEV has (Part C).  A node beyond this
+#: many place-supports of every place is UNOWNED and counted: it is not any place's content, and
+#: an unmeasured relation is not a zero.
+PLACEMENT_DENSE_OWNER_MAX_SCALE: float = 2.5
+
 PLACEMENT_FRAME_KEYPOINT_SIGMA: str = os.environ.get(
     "PLACEMENT_FRAME_KEYPOINT_SIGMA", "matched")
 

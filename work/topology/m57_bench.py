@@ -126,6 +126,9 @@ def apply_arm(arm: str) -> Dict[str, Any]:
     import parameters as P
     from matching import placement_frontend as FE
     from matching.placement_bundle import shipped_weight
+    #: [M57 / PART C] the BASE configuration, applied HERE and not inside `cell()` (which now
+    #: refuses to re-apply it), then the arm's own keys on top.  Without this line the base was
+    #: "whatever the last arm left", which is not a configuration.
     FE.apply_recipe()
     for k, v in FE.matcher_flags(float(shipped_weight())).items():
         setattr(P, k, v)
@@ -157,13 +160,31 @@ def _cook_graph(arm: str, path: str):
 
 
 def _cook(arm: str):
-    """`apply_arm` + a graph build under the arm, so the arm's graph is what gets scored."""
+    """`apply_arm` + the arm's switches, in the ORDER that makes the arm actually apply.
+
+    [M57 / PART C -- WHY THE HARNESS WAS INSENSITIVE.  MEASURED, NOT GUESSED.]  This function used
+    to call `apply_recipe()` AFTER `apply_arm()` and then re-set the arm's keys -- but
+    `PLACEMENT_FRAME_KEYPOINT_SIGMA` is one of `RECIPE`'s own keys (value "matched"), so the
+    recipe put the shipped value BACK over any arm that named another one, and the re-set loop
+    above it had already run.  The result: every arm was measured with sigma = "matched".  Probe
+    on pear/2 000-000 (`work/topology/m57_bench.py::apply_arm`):
+
+        arm "m57_historical"  -> P.PLACEMENT_FRAME_KEYPOINT_SIGMA == "matched"   (asked for
+                                 "largest"), DENSE_IN_PLACE digest d66007b54c1e6f5c, 389 vectors
+        arm "fix_sigma_matched" -> identical digest, identical 389 vectors
+
+    i.e. the three "sigma rules" in the place-term arms were ONE rule measured three times, which
+    is why a before/after AUC came out identical to every digit.  The order is now: recipe first
+    (it is the BASE configuration), then the arm's overrides on top -- which is what the module's
+    own docstring already claimed ("an arm differs from the shipped configuration in exactly the
+    keys it names").  `apply_arm` is left as it was, because callers that do not rebuild a graph
+    rely on it; `_cook` no longer re-applies the recipe after it.
+    """
     from matching import placement_frontend as FE
     prev = apply_arm(arm)
-    FE.apply_recipe()
     import parameters as P
     for k, v in ARMS[arm].items():
-        setattr(P, k, v)
+        setattr(P, k, v)          # the arm's keys WIN, which is the module's stated contract
     FE._CELLS.clear()
     return prev
 

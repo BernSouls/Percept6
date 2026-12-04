@@ -51,6 +51,15 @@ FLAG_FIELD: str = "PLACEMENT_DENSE_FIELD"
 FLAG_JOIN: str = "PLACEMENT_DENSE_JOIN"
 
 
+def _param_mod() -> Any:
+    """The parameter module, or an empty namespace when it cannot be imported."""
+    try:
+        import parameters as P
+        return P
+    except Exception:                     # pragma: no cover
+        return type("_P", (), {})()
+
+
 def _param_default(name: str, default: Any) -> Any:
     """A declared parameter's shipped value, read without inventing a second default.
 
@@ -283,6 +292,7 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
     content: Dict[int, Tuple[float, float]] = {}
     refused_no_place = 0
     refused_no_frame = 0
+    refused_too_far = 0
     n_dense = 0
     owner_of = _nearest_place_all([n.x for n in f.nodes], [n.y for n in f.nodes], places, pos)
     for i, node in enumerate(f.nodes):
@@ -307,6 +317,20 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
             refused_no_place += 1
             continue
         owner = int(places[oi])
+        #: [M57 / PART C] A PLACE REACHES ONLY AS FAR AS ITS OWN SCALE.  The nearest place is the
+        #: owner only if the node is within `PLACEMENT_DENSE_OWNER_MAX_SCALE` of that place's own
+        #: support; otherwise the node is nobody's content and is counted, not attached.  See the
+        #: parameter's docstring for the measurement that forced this (611/974 vectors were 2.5+
+        #: supports away, which made the distance slot's unit meaningless and the term's
+        #: true/impostor AUC 0.41).
+        _ps = scales.get(owner)
+        _pa = anchors.get(owner)
+        if _pa is not None and _ps is not None and float(_ps) > 0.0:
+            _dv = math.hypot(float(node.x) - float(_pa[0]), float(node.y) - float(_pa[1]))
+            _lim = float(getattr(_param_mod(), "PLACEMENT_DENSE_OWNER_MAX_SCALE", 2.5))
+            if _dv > _lim * float(_ps):
+                refused_too_far += 1
+                continue
         assign[nid] = owner
         th = theta.get(owner)
         sc = scales.get(owner)
@@ -322,6 +346,40 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         edges.add(e)
         params[e] = _dense_edge_params(vec)
         vectors[e] = vec
+
+    # ---- 2b: [M57 / PART C] THE FRAME THE VECTORS ARE BUILT IN -------------------
+    #: Measured: the keypoint/field frame is a one-point reading on a generic blob and does not
+    #: transport (Part A).  With `PLACEMENT_PLACE_FRAME = "content"` the frame is the
+    #: coherence-weighted circular mean of the orientation of the nodes the place owns -- measured
+    #: from the same evidence the match is made of -- and the DENSE_IN_PLACE vectors above are
+    #: REBUILT in it, so the join's stored frame and its stored vectors always agree.
+    try:
+        _rule = str(getattr(_param_mod(), PLACE_FRAME_FLAG, "keypoint")).strip().lower()
+    except Exception:                                     # pragma: no cover
+        _rule = "keypoint"
+    _coh_of = {}
+    for _d, _o in own_frames.items():
+        _e = content.get(int(_d))
+        if _e is not None:
+            _coh_of[int(_d)] = float(_e[1])
+    if _rule == "content" and assign:
+        _cf = content_place_frames(own_frames, assign, _coh_of)
+        theta.update(_cf)
+        for _p in _cf:
+            frame_src[int(_p)] = -1.0                     # -1 == the content frame, per the map's sign
+        #: rebuild the vectors that were written before the frame was known
+        for _e in [e for e in list(edges) if str(getattr(e[2], "name", "")) == "DENSE_IN_PLACE"]:
+            _p, _d = int(_e[0]), int(_e[1])
+            _th, _sc = theta.get(_p), scales.get(_p)
+            if _th is None or _sc is None or not (_sc > 0.0):
+                continue
+            _v = PE.placement_vector_from(_Proxy(anchors, own_frames), _p, _d, float(_th),
+                                          float(_sc))
+            if _v is not None:
+                vectors[_e] = _v
+                params[_e] = _dense_edge_params(_v)
+    else:
+        _cf = {}
 
     # ---- 3a: dense <-> dense inside a place -------------------------------------
     by_place: Dict[int, List[Tuple[int, Any]]] = {}
@@ -362,6 +420,8 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
     try:
         object.__setattr__(sub, "dense_own_frames", dict(own_frames))
         object.__setattr__(sub, "dense_content", dict(content))
+        object.__setattr__(sub, "place_content_frames",
+                           {int(_p): float(_t) for _p, _t in (_cf or {}).items()})
     except Exception:                         # pragma: no cover
         pass
     # the graph this one was built from, so the door-side view is exact (see `places_only`)
@@ -412,7 +472,8 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
              "n_dense_attached": int(len(assign)),
              "n_refused_no_place": int(refused_no_place),
              "n_refused_no_frame": int(refused_no_frame),
-             "n_dense_in_place_edges": int(len(assign) - refused_no_frame),
+             "n_refused_too_far": int(refused_too_far),
+             "n_dense_in_place_edges": int(len(assign) - refused_no_frame - refused_too_far),
              "n_dense_proximity_edges": int(prox),
              "place_degree_before": _place_degree(subgraph, places)["all"],
              "place_degree_after": _place_degree(sub, places)["all"],
@@ -1026,6 +1087,13 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     of the three measurements, and it is the one this term needs most.
     """
     own_a, own_b = _owners(a), _owners(b)
+    #: [M57 / PART C] THE FRAMES THE VECTORS WERE BUILT WITH.  A vector's `direction` is
+    #: `atan2(offset) - theta_place` in whatever frame the join used; re-deriving the bearing in a
+    #: DIFFERENT frame is a measurement, not a correction, so the store is read here and the
+    #: bearing recomputed from the anchors in that frame.  See `place_frame_store`.
+    frame_a, frame_b = place_frame_store(a), place_frame_store(b)
+    anc_a = getattr(a, "anchor_of_node", {}) or {}
+    anc_b = getattr(b, "anchor_of_node", {}) or {}
     rec: Dict[str, Any] = {"n_places_matched": 0, "n_places_with_content": 0,
                            "n_dense_pairs": 0, "n_candidates": 0, "mass": 0,
                            "credit": 0.0, "chance_gap": None, "places": []}
@@ -1060,10 +1128,22 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
         for d in ds_a:
             va = vec_a[(p, d)]
             _ca = content_a.get(int(d))
-            _tha = float(getattr(va, "source_theta", 0.0))
+            _tha = float(frame_a.get(int(p), getattr(va, "source_theta", 0.0)))
             for d2 in ds_b:
                 vb = vec_b[(int(p2), d2)]
                 diff = dense_slot_diff(va, vb)
+                #: the bearing re-derived in the PLACE's own frame, per side
+                _da = anc_a.get(int(d))
+                _db = anc_b.get(int(d2))
+                _pa = anc_a.get(int(p))
+                _pb = anc_b.get(int(p2))
+                if _da is not None and _pa is not None and _db is not None and _pb is not None:
+                    _ba = wrap_ax_ang(math.atan2(float(_da[1]) - float(_pa[1]),
+                                                 float(_da[0]) - float(_pa[0])) - _tha)
+                    _tha_b = float(frame_b.get(int(p2), getattr(vb, "source_theta", 0.0)))
+                    _bb = wrap_ax_ang(math.atan2(float(_db[1]) - float(_pb[1]),
+                                                 float(_db[0]) - float(_pb[0])) - _tha_b)
+                    diff = (_axial_gap(_ba, _bb), diff[1], diff[2])
                 #: [M57 / PART B] the CONTENT slot: the node's own orientation relative to the
                 #: place's, in the place's frame on BOTH sides, weighted by the lower coherence.
                 #: It never enters the GEOMETRY (the three slots above, which are the place-frame
@@ -1402,6 +1482,76 @@ def in_place_vectors(subgraph: Any) -> Dict[Tuple[int, int], Any]:
         if et is not None and str(getattr(et, "name", et)) != "DENSE_IN_PLACE":
             continue
         out[(s, t)] = v
+    return out
+
+
+#: [M57 / PART C -- THE PLACE FRAME'S OWN MEASUREMENT] `PLACEMENT_PLACE_FRAME`:
+#:   "keypoint"  the shipped estimator: the keypoint provider, then the field fallback
+#:   "content"   the circular mean of the place's own dense nodes' orientations, weighted by their
+#:               coherence -- i.e. the frame measured over the content it is the frame OF
+#: The plain estimator was measured NOT to transport (Part A: one sigma reading of one point on a
+#: generic blob is not a frame two views share, concentration 0.48 over the place population), and
+#: if the frames do not transport then no bearing measured in them can.  The content frame has a
+#: real chance of transporting because it averages the same evidence the match is made of.
+PLACE_FRAME_FLAG: str = "PLACEMENT_PLACE_FRAME"
+
+
+def content_place_frames(own_frames: Dict[int, Tuple[float, float]],
+                         assign: Dict[int, int],
+                         content_coh: Optional[Dict[int, float]] = None) -> Dict[int, float]:
+    """place -> the coherence-weighted circular mean of the orientations of the nodes it owns."""
+    acc: Dict[int, complex] = {}
+    for d, p in sorted(assign.items()):
+        o = own_frames.get(int(d))
+        if o is None:
+            continue
+        try:
+            th, sc = float(o[0]), float(o[1])
+        except (TypeError, ValueError, IndexError):        # pragma: no cover
+            continue
+        c = 1.0
+        _dc = content_coh.get(int(d)) if content_coh else None
+        if _dc is not None:
+            c = float(_dc)
+        acc[int(p)] = acc.get(int(p), 0j) + float(c) * np.exp(2j * th)
+    return {int(p): float(0.5 * np.angle(z)) % float(np.pi) for p, z in acc.items() if abs(z) > 1e-9}
+
+
+def wrap_ax_ang(a: float) -> float:
+    """Wrap an axial angle into (-pi/2, pi/2]."""
+    return (float(a) + math.pi / 2.0) % math.pi - math.pi / 2.0
+
+
+def _axial_gap(a: float, b: float) -> float:
+    """The axial (period pi) difference of two bearings, symmetric in its arguments."""
+    lo, hi = (float(a), float(b)) if float(a) <= float(b) else (float(b), float(a))
+    d = abs(wrap_ax_ang(hi - lo))
+    return float(d)
+
+
+def place_frame_store(subgraph: Any) -> Dict[int, float]:
+    """place -> the frame its `DENSE_IN_PLACE` vectors were BUILT with (the join's own record).
+
+    [M57 / PART C] The term MUST score a pair in the frame the vector was measured in, or the
+    bearing it reads is not the bearing the join wrote.  The join stores the frame it used for
+    every dense relation; this reads it back.  When a graph carries no store (an older cell), the
+    frame is recovered as `bearing - atan2(offset)` from its own vectors, which is the same
+    quantity inverted, not a second measurement.
+    """
+    from matching import placement_edges as PE
+    out: Dict[int, float] = {}
+    store = getattr(subgraph, "place_content_frames", None) or {}
+    for p, th in store.items():
+        out[int(p)] = float(th)
+    if out:
+        return out
+    anchors = getattr(subgraph, "anchor_of_node", {}) or {}
+    for (p, d), v in in_place_vectors(subgraph).items():
+        a, b = anchors.get(int(p)), anchors.get(int(d))
+        if a is None or b is None:
+            continue
+        ang = math.atan2(float(b[1]) - float(a[1]), float(b[0]) - float(a[0]))
+        out[int(p)] = float(PE.wrap_ax(ang - float(v.direction)))
     return out
 
 

@@ -197,3 +197,54 @@ def test_c_zero_coherence_contributes_zero_orientation_weight():
     d1, _w1 = dense_content_slot_diff((0.3, 1.0), (0.5, 1.0), 0.0)
     d2, _w2 = dense_content_slot_diff((0.3, 1.0), (0.5, 1.0), 1.1)
     assert d1 == pytest.approx(d2, abs=1e-12)
+
+
+# --------------------------------------------------------------------------- (d) the harness
+def test_d_the_harness_measures_the_arm_it_names():
+    """[M57 / PART C] Two arms that differ ONLY in the frame rule must build DIFFERENT graphs.
+
+    This is the pin for the insensitivity the mission asked to explain: `placement_frontend.cell`
+    used to re-apply the shipped recipe on every build, and the recipe carries
+    `PLACEMENT_FRAME_KEYPOINT_SIGMA="matched"`, so every arm was measured as "matched" whatever it
+    asked for -- a before/after place-term AUC then came out identical to every digit.  The test
+    asserts the observable consequence: a different rule, a different graph.
+    """
+    import hashlib
+
+    import _bootstrap  # noqa: F401
+    import parameters as P
+    from matching import placement_frontend as FE
+    from matching.placement_join import in_place_vectors
+
+    path = str(ROOT / "data" / "ETH-80-master" / "7" / "2" / "pear2-000-000.png")
+    names = ("PLACEMENT_FRAME_KEYPOINT_SIGMA", "PLACEMENT_DENSE_FIELD",
+             "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING")
+    saved = {n: getattr(P, n, None) for n in names}
+
+    def digest(rule):
+        try:
+            #: the recipe is applied ONCE per process (`placement_frontend._recipe_once`), so a
+            #: test that has already built a cell must put the base configuration back itself;
+            #: the arm's key is then set ON TOP, exactly as `m57_bench.apply_arm` does.
+            FE.apply_recipe()
+            P.PLACEMENT_FRAME_KEYPOINT_SIGMA = rule
+            P.PLACEMENT_DENSE_FIELD = P.PLACEMENT_DENSE_JOIN = True
+            P.PLACEMENT_DOOR_DENSE_WIRING = False
+            FE._CELLS.clear()
+            _img, g, _side = FE.cell(path, "corepair")
+            vs = in_place_vectors(g.subgraph)
+            h = hashlib.sha256()
+            for k in sorted(vs):
+                v = vs[k]
+                h.update(("%d,%d,%.9f,%.9f,%.9f;" % (k[0], k[1], v.direction, v.distance,
+                                                     v.log_scale)).encode())
+            return h.hexdigest()
+        finally:
+            for n, v in saved.items():
+                if v is not None:
+                    setattr(P, n, v)
+            FE._CELLS.clear()
+
+    a, b = digest("largest"), digest("smallest")
+    assert a != b, ("the frame rule did not reach the graph: the harness is measuring the "
+                    "recipe, not the arm")
