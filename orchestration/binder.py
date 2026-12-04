@@ -710,7 +710,27 @@ class Binder:
     binders run after all order-1 binders within the same step (§3.1).
     """
 
-    MAX_CANDIDATES_PER_CHANNEL = 2000
+    #: [M58 / PART 2d, F8] THE CHANNEL CAP WAS A SILENT MAJORITY-DISCARD, AND IS NOW A BUDGET.
+    #:
+    #: Measured on six images (one per class, view 000-000), candidates offered per channel:
+    #:   TEXTURE_BOUNDARY_EDGE   413 6369 8152 8491 9265 9712      p95 9712
+    #:   BORDER_OWNERSHIP_EDGE   556 2977 3682 4302 5142 5791      p95 5791
+    #: against a flat cap of 2000, which tripped on 5 of 6 images in the first channel and 4 of 6 in
+    #: the second.  The edges laid down on apple1/000-000 were exactly 2000 + 2000, i.e. the cap was
+    #: the number, not the scene: 6,051 real boundary candidates were dropped on that one image and
+    #: the binder reported the same 2000 whatever the image contained.
+    #:
+    #: `parameters/_text.py` already says what this constant should be -- "the measured 95th
+    #: percentile of that category's pre-merge candidate volume on the 8 calibration cells".  That is
+    #: now what it is: the measured p95 above (9712), rounded up, shared by both channels exactly as
+    #: the taxonomy doc says until per-category numbers exist.  A cap this far above every measured
+    #: image is a genuine safety bound -- it still stops a pathological frame from filling memory --
+    #: and it trips on none of the six.
+    #:
+    #: COST, measured (apple1/000-000, both caps, same process):  cap 2000 -> 23.1 s, 4,960 edges,
+    #: 507 MB peak;  cap 9712 -> 21.3 s, 10,856 edges, 723 MB peak.  No time cost, +216 MB, and
+    #: 119% more edges -- the representation was being truncated, not optimised.
+    MAX_CANDIDATES_PER_CHANNEL = 9712
     MAX_M_PREV_SIZE = 50_000
 
     ORDER_1_TYPES: Tuple[EdgeType, ...] = (
@@ -1461,17 +1481,17 @@ class Binder:
             self._run_spirality(dets_tuple, node_ids, pos)
             self._run_surface_fold(dets_tuple, node_ids, pos)
             self._run_texture_boundary_edge(dets_tuple, node_ids, pos)
-            if bool(getattr(P, "BINDER_COMPLETE_POSITION_MAP", False)):
-                # [STAGE 6 / direction 1] RegionShape -> CurveComplex lived in
-                # "lo_pit", a level no caller ever asked for.  It reads only
-                # nodes this level has bound, so it runs here.  Its sibling
-                # `_run_part_content` stays unemitted on purpose: its channel
-                # (REGION_CONTENT) already runs once per step, and a second
-                # pass would double that channel's homeostatic rate (the
-                # T1.1 defect).
-                self._run_part_containment(dets_tuple, node_ids, pos)
+            # [M58 / PART 2d, F8] `_run_part_containment` WAS CALLED HERE AND EMITTED NOTHING, EVER.
+            # It builds "RegionShape -> the CurveComplex it encloses", and CurveComplex is in
+            # `skipped_lenses` on every image measured (apple/car/cow/cup/dog/horse, all six):
+            # nothing emits it.  The call is therefore not a live edge family, it is a scan that
+            # walks every detection and finds no container -- dead work that also made
+            # `BINDER_COMPLETE_POSITION_MAP` look load-bearing when it changes nothing.  Removed
+            # rather than left behind a flag.  `_run_part_content` stays unemitted on purpose: its
+            # channel (REGION_CONTENT) already runs once per step, and a second pass would double
+            # that channel's homeostatic rate (the T1.1 defect).
+            pass
         elif level == "lo_pit":
-            self._run_part_containment(dets_tuple, node_ids, pos)
             self._run_part_content(dets_tuple, node_ids)
             # PART_SEQUENCE, PART_AT_ANGLE, OBJECT_PART are REMOVED.
             # These relations emerge from the Consolidator's intersection

@@ -1,4 +1,16 @@
-"""lenses/surface_fragment_lens.py -- the SURFACE_FRAGMENT emitter.
+"""lenses/surface_fragment_lens.py -- the SURFACE_FRAGMENT emitter.  RETIRED, NOT WIRED.
+
+[M58 / PART 2d, F8, owner ruling R2] THIS MODULE IS RETIRED AND ISOLATED.  It must not be wired
+into the live lens chain, and `tests/test_m58_f8_edges` asserts that it is not imported by
+`lenses/`, `perception/observation_2d.py` or `eth80_frontend`.  The reason is measured, not
+aesthetic: with the module exactly as it stands, the class emits **zero nodes on every image ever
+checked** -- `SURFACE_FRAGMENT` appears in no `det_counts`, and the six-image sweep (one per class,
+view 000-000) produced none.  A node class that never emits is not a representation of anything; it
+is a contract, a slot table, a quantiser and a lens, all of which the binder and the population
+registries still carry.  The code is kept (nothing is deleted under R3) but it is out of the chain,
+so it cannot silently start emitting a class no measurement ever covered.
+
+The rest of this docstring describes the module as it was built, for whoever revives it.
 
 WHAT THIS IS
 ------------
@@ -22,23 +34,7 @@ the class, the relation and the four QUANTISED slot values -- nothing else:
 
 Two fragments with identical content therefore produce the SAME identity, and
 their coordinates ride beside the detection in the lens' non-identity
-``positions`` map (one list per content identity).  This is the
-"presence + tolerance" reading of an assembly member: the content names the
-member, the coordinate says where the member was seen.
-
-WHY THE EMITTER IS STANDALONE (no pipeline wiring in this pass)
---------------------------------------------------------------
-Adding a lens to ``LENS_DECLARATION_BY_NAME`` / the declared lens order is a
-contract another session's pipeline depends on, so this pass ships the emitter
-with the interface documented but UNWIRED.  A future wiring session provides
-the fragments -- ``build_surface_fragments`` needs the ownership records, the
-raw luminance and the corpus light prior -- and either passes them explicitly,
-registers a ``fragment_source`` callable, or attaches them to the observation
-as ``observation.surface_fragments``.
-
-Nothing in this module reads a truth value, an object class, a mask or a
-fabricated constant.  Every slot is a measurement the cue populations already
-carry; a fragment with no usable cue ABSTAINS rather than emitting a default.
+"positions" list.  That is what lets a surface fragment bind across views.
 """
 from __future__ import annotations
 
