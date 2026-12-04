@@ -37,10 +37,23 @@ def test_default_profile_is_the_m58_one():
 
 
 def test_default_profile_loads_without_a_monkeypatch():
-    """F9c: this is the call that used to raise KeyError on the frozen M56 file."""
+    """F9c: this is the call that used to raise KeyError on the frozen M56 file.
+
+    [M58 / PART 3] The default is no longer ONE file: it is the profile calibrated on the graph view
+    the caller is aligning (`places_only` for the sparse read, `joined` when the dense node set is
+    in the graph).  The assertion is therefore the stronger one -- the default loads, and what it
+    loads MATCHES the view -- rather than a fixed filename.
+    """
+    import parameters as P
     prof = OBJ.load_node_null_profile()
-    assert prof["schema"] == "m58-unrelated-aligner-best-v1"
+    want = "joined" if bool(getattr(P, "PLACEMENT_DENSE_JOIN", False)) else "places_only"
+    assert prof.get("aligner_view", "places_only") == want, \
+        "default profile's view does not match the graph view being aligned"
     assert len(prof["null_by_lens_class"]) >= 19
+    #: and each view's profile is the one with that view's own schema
+    sparse = OBJ.load_node_null_profile(joined=False)
+    assert sparse["schema"] == "m58-unrelated-aligner-best-v1"
+    assert sparse["null_by_lens_class"] is not prof["null_by_lens_class"]
 
 
 def test_profile_covers_every_lens_class_the_estimator_emits():

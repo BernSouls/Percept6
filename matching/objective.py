@@ -94,23 +94,49 @@ _AT_CHANCE_EPS: float = 1e-12
 #: reproduce here at all (19/23 classes return, 3 agree to 1e-9 -- F11).  The M56 and M57 files
 #: stay on disk and stay loadable, so every earlier read can still be re-entered exactly.
 NODE_NULL_PATH = Path(__file__).with_name("objective_node_null_m58.json")
+#: [M58 / PART 3] THE NULL MUST BE CALIBRATED ON THE SAME GRAPH VIEW THE READ ALIGNS.  The M58
+#: profile was aligned on `places_only`; the live place term reads the JOINED graph, whose node set
+#: includes DENSE_FIELD, so the places-only null has no entry for that class and the dense path
+#: died with `KeyError: node-null profile lacks shared lens classes: DENSE_FIELD` on its first
+#: pair.  Declaring DENSE_FIELD "uncalibrated" would have been worse than the crash: the sentinel
+#: is chance=1.0, i.e. every dense node earns zero credit, and the place term would have been
+#: quietly dead while looking measured.  So the joined view has its own profile, and the DEFAULT
+#: is chosen by the view actually being aligned.
+NODE_NULL_PATH_JOINED = Path(__file__).with_name("objective_node_null_m58_joined.json")
 #: [M57 / PART 5] The schema the loader accepts.  A tuple, not one string: the recalibrated
 #: profile is a DIFFERENT file with a DIFFERENT distribution (5 lens classes the frozen one
 #: carries are absent from today's estimator), and the loader must be able to tell them apart
 #: while still refusing an unknown file.  Nothing about the frozen M56 profile changed.
 NODE_NULL_SCHEMA = "m56-unrelated-aligner-best-v1"
 NODE_NULL_SCHEMAS = (NODE_NULL_SCHEMA, "m57-unrelated-aligner-best-v1",
-                     "m58-unrelated-aligner-best-v1")
+                     "m58-unrelated-aligner-best-v1",
+                     #: [M58 / PART 3] the JOINED-view profile: same estimator, aligned on the
+                     #: graph that includes the dense node set, which is the view the live place
+                     #: term reads.  A separate schema because it is a different node set.
+                     "m58-unrelated-aligner-best-joined-v1")
 
 
 _NODE_NULL_CACHE: Optional[Dict[str, Any]] = None
 
 
-def load_node_null_profile(path: Optional[Path] = None) -> Dict[str, Any]:
-    """Load the frozen, seeded unrelated-object aligner null exactly once per process."""
+def load_node_null_profile(path: Optional[Path] = None,
+                           joined: Optional[bool] = None) -> Dict[str, Any]:
+    """Load the frozen, seeded unrelated-object aligner null exactly once per process.
+
+    [M58 / PART 3] `joined` selects the profile calibrated on the graph INCLUDING the dense node
+    set.  `None` means "whichever the caller's graph view implies", read from the switch that
+    built the graph (`PLACEMENT_DENSE_JOIN`), so the two cannot be run out of step by a harness
+    that forgets to pass a view.
+    """
     global _NODE_NULL_CACHE
-    if path is None and _NODE_NULL_CACHE is not None:
+    if joined is None:
+        import parameters as _P
+        joined = bool(getattr(_P, "PLACEMENT_DENSE_JOIN", False))
+    if path is None and _NODE_NULL_CACHE is not None and _NODE_NULL_CACHE.get("aligner_view") == (
+            "joined" if joined else "places_only"):
         return _NODE_NULL_CACHE
+    if path is None:
+        path = NODE_NULL_PATH_JOINED if joined else NODE_NULL_PATH
     p = Path(path) if path is not None else NODE_NULL_PATH
     with p.open(encoding="utf-8") as fh:
         profile = json.load(fh)

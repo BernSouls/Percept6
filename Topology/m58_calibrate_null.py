@@ -42,8 +42,14 @@ if str(ROOT) not in sys.path:
 
 SEED = 20261203
 OUT = ROOT / "matching" / "objective_node_null_m58.json"
+#: [M58 / PART 3] the joined-view profile writes beside it, under its own name; the places-only
+#: file above is NOT overwritten, because every PART 1 number was produced against it.
+OUT_DENSE = ROOT / "matching" / "objective_node_null_m58_joined.json"
 RESERVED = ROOT / "Topology" / "m58_null_reserved.json"
 SCHEMA = "m58-unrelated-aligner-best-v1"
+#: [M58 / PART 3] the joined-view profile is a different arithmetic over a different node set, so
+#: it is a different schema string -- a reader can never mistake one file for the other.
+SCHEMA_DENSE = "m58-unrelated-aligner-best-joined-v1"
 CLASSES = ("apple", "car", "cow", "cup", "dog", "horse", "pear", "tomato")
 CLASS_ID = {c: i + 1 for i, c in enumerate(CLASSES)}
 
@@ -96,18 +102,26 @@ def _stored(cls: str, inst: str, view: str = "000-000") -> str:
     return hits[0]
 
 
-def _raw_aligned_values(ga, gb) -> Dict[str, List[float]]:
+def _raw_aligned_values(ga, gb, dense: bool = False) -> Dict[str, List[float]]:
     """Per-lens-class mean of the node sims an UNRELATED one-to-one alignment selects.
 
     Identical in form to M57's estimator (`m57_calibrate_null._raw_aligned_values`), so the two
     profiles answer the same question; written here so the M58 profile has no dependency on a
     calibration script whose provenance is disputed (F11).
     """
-    from matching import placement_matcher as PM
     from matching.joint_mcs import joint_mcs
     from matching import placement_join as PJ
-    na = sorted(PJ.places_only(ga.subgraph).nodes)
-    nb = sorted(PJ.places_only(gb.subgraph).nodes)
+    #: [M58 / PART 3] WITH DENSE ON, THE JOINED VIEW IS THE ONE THE READ USES.  Calibrating the
+    #: null on `places_only` while the read passes the joined graph is how `DENSE_FIELD` came to be
+    #: missing from the profile and the dense path to raise `KeyError` on the first pair.  The null
+    #: must be built from the SAME node set the aligner will be handed, so the two are switched
+    #: together and the profile records which one it was.
+    if dense:
+        na = sorted(ga.subgraph.nodes)
+        nb = sorted(gb.subgraph.nodes)
+    else:
+        na = sorted(PJ.places_only(ga.subgraph).nodes)
+        nb = sorted(PJ.places_only(gb.subgraph).nodes)
     ia = {n: i for i, n in enumerate(na)}
     ib = {n: j for j, n in enumerate(nb)}
     sigs_a = {n: ga.sigs.get(n) for n in na}
@@ -117,8 +131,11 @@ def _raw_aligned_values(ga, gb) -> Dict[str, List[float]]:
     #: a signature entry is `(lens_class, payload)`; the node similarity is defined on the PAYLOAD
     grid = signature_similarity_matrix([sigs_a[n][1] for n in na], [sigs_b[n][1] for n in nb],
                                        _sig_similarity)
-    ab = joint_mcs(ga.subgraph, gb.subgraph, ga.sigs, gb.sigs)
-    ba = joint_mcs(gb.subgraph, ga.subgraph, gb.sigs, ga.sigs)
+    from matching.placement_join import places_only as _places_only
+    va, vb = ((ga.subgraph, gb.subgraph) if dense
+              else (_places_only(ga.subgraph), _places_only(gb.subgraph)))
+    ab = joint_mcs(va, vb, ga.sigs, gb.sigs)
+    ba = joint_mcs(vb, va, gb.sigs, ga.sigs)
     out: Dict[str, List[float]] = defaultdict(list)
     for mapping in (ab.mapping, {v: u for u, v in ba.mapping.items()}):
         by: Dict[str, List[float]] = defaultdict(list)
@@ -161,7 +178,7 @@ def _plan(refs: List[str]) -> List[Tuple[str, str]]:
     return plan
 
 
-def main(verify: bool = False) -> int:
+def main(verify: bool = False, dense: bool = False) -> int:
     import parameters as P
     from matching import placement_frontend as FE
 
@@ -169,8 +186,10 @@ def main(verify: bool = False) -> int:
     refs = r["reference_objects"]
     #: the estimator is the shipped sparse one: dense content is a post-alignment term and cannot
     #: enter this null.  `PLACEMENT_MATCHER_ENABLED=False` is the historical null's own setting.
-    P.PLACEMENT_DENSE_FIELD = False
-    P.PLACEMENT_DENSE_JOIN = False
+    #: [M58 / PART 3] `dense=True` calibrates on the JOINED view, which is the view the read hands
+    #: the aligner once the place term is live.  Off, this is the M58 profile unchanged.
+    P.PLACEMENT_DENSE_FIELD = bool(dense)
+    P.PLACEMENT_DENSE_JOIN = bool(dense)
     P.PLACEMENT_DOOR_DENSE_WIRING = False
     P.MATCH_OBJECTIVE = "pooled_dice"
     P.PLACEMENT_MATCHER_ENABLED = False
@@ -192,21 +211,29 @@ def main(verify: bool = False) -> int:
             for entry in g.sigs.values():
                 if entry:
                     seen_classes.add(str(entry[0]))
-        for lens, vals in _raw_aligned_values(ga, gb).items():
+        for lens, vals in _raw_aligned_values(ga, gb, dense=dense).items():
             samples[lens].extend(vals)
         FE.clear_cells()
         print("calibrated %03d/%03d %s x %s" % (idx, len(plan), ka, kb), flush=True)
 
     means = {k: math.fsum(sorted(v)) / len(v)
              for k, v in sorted(samples.items()) if v}
+    #: `seen_classes` is every class present in the pairs' signatures -- with dense on that is the
+    #: JOINED view's class set, the one the aligner can be asked for.  A class seen but never
+    #: selected on an unrelated pair is recorded as uncalibrated, not given a fabricated null.
     uncal = sorted(seen_classes - set(means))
     prof = {
-        "schema": SCHEMA, "seed": SEED,
+        "schema": (SCHEMA_DENSE if dense else SCHEMA), "seed": SEED,
         "estimator": ("mean of per-direction means of raw node similarities selected by the real "
                       "one-to-one aligner over seeded UNRELATED pairs OF THE RESERVED OBJECTS "
                       "ONLY; a lens class with no selected unrelated match is explicitly "
                       "uncalibrated (sentinel chance=1.0), never given a fabricated null"),
         "reference_view": "000-000",
+        #: [M58 / PART 3] WHICH GRAPH VIEW THE NULL WAS ALIGNED ON.  "places_only" is the M58
+        #: profile: the aligner was handed the places view.  "joined" includes the dense node set,
+        #: which the live place term requires -- calibrating on one and reading on the other is how
+        #: `DENSE_FIELD` came to be absent from the profile and the dense path to raise KeyError.
+        "aligner_view": "joined" if dense else "places_only",
         "reference_objects": refs,
         "reference_pairs": pairs,
         "null_by_lens_class": means,
@@ -230,7 +257,7 @@ def main(verify: bool = False) -> int:
         #: compares a single pair against 72 -- that comparison is meaningless, and it is what
         #: made the M57 profile look unreproducible.  The test is: recompute the whole plan, same
         #: seed, same order, same switches, and require the aggregate to agree to 1e-9.
-        old = json.loads(OUT.read_text(encoding="utf-8"))
+        old = json.loads((OUT_DENSE if dense else OUT).read_text(encoding="utf-8"))
         worst, bad = 0.0, []
         for k in sorted(set(old["null_by_lens_class"]) | set(means)):
             a_ = old["null_by_lens_class"].get(k)
@@ -249,12 +276,13 @@ def main(verify: bool = False) -> int:
             print("   MISMATCH", b)
         return 0 if (not bad and worst <= 1e-9) else 1
 
-    OUT.write_text(json.dumps(prof, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    print("wrote %s: %d calibrated, uncalibrated %s" % (OUT.name, len(means), uncal))
+    dest = OUT_DENSE if dense else OUT
+    dest.write_text(json.dumps(prof, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print("wrote %s: %d calibrated, uncalibrated %s" % (dest.name, len(means), uncal))
     for k in sorted(means):
         print("  %-30s null=%.6f n=%d" % (k, means[k], len(samples[k])))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(verify="--verify" in sys.argv))
+    sys.exit(main(verify="--verify" in sys.argv, dense="--dense" in sys.argv))

@@ -1067,6 +1067,19 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     0.611 against 0.000 before).
 
     [M57 / PART B] WHAT THIS TERM NOW READS.  Each pair's credit is
+    [M58 / PART 3 -- THE TERM SATURATES ON THE DIAGONAL, AND THAT IS MEASURED, NOT ASSUMED]  On an
+    IDENTITY pair every slot gap is zero by construction, so `position` is 1.0 and the term is at
+    its ceiling.  Measured through `place_pair_credit` on four objects, AUC of "this pair is the
+    identity" against "this pair is two different nodes of an identity place":
+        pear/2  position 1.0000  both 0.9975      apple/1  position 1.0000  both 1.0000
+        cow/1   position 1.0000  both 1.0000      cup/1    position 1.0000  both 0.9979
+    with `position.same_mean` exactly 1.0 (diff_mean 0.145-0.208).  So this term is a POSITION CODE
+    INSIDE A PLACE -- it says where a node sits in its place, extremely well -- and it is NOT
+    evidence about which object the pair is; the orientation-only arm is chance (0.5000) on all
+    four.  Anyone reading the identity-recovery number as evidence about object identity is reading
+    saturation (F7).  The question that matters for retrieval is asked elsewhere: does the TRUE
+    object's place term come out above the impostors' (per-term AUC on the shortlist, PART 4).
+
     `position * (1 - w) + w * q` (`place_pair_credit`): `position` is the registered combination of
     the three PLACE-frame geometry slots (bearing = atan2(offset) - place frame, distance in
     place-scale units, log scale ratio), and `q` is the node's own orientation RELATIVE TO THE
