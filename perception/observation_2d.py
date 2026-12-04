@@ -357,7 +357,8 @@ def content_window_at(
 
 
 def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None,
-                            dense_cells: Optional[int] = None) -> List[Dict[str, Any]]:
+                            dense_cells: Optional[int] = None  # noqa: ARG002 - RETIRED, see below
+                            ) -> List[Dict[str, Any]]:
     """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
 
     Every population in this front end used to be measured on the V1 lattice: a square sheet of
@@ -443,53 +444,59 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
                                     "major_axis_angle", 0.0) or 0.0),
                                 radius_px=off))
 
-    # ---- 3. dense cells -----------------------------------------------------
-    n_cells = int(dense_cells if dense_cells is not None
-                  else getattr(P, "CONTENT_NODE_CELLS", 6))
-    n_cells = max(1, min(16, n_cells))
+    # ---- 3. dense nodes: content-driven seeding, NO LATTICE ------------------
+    #
+    #: [M58 / PART 2c] `dense_cells` is accepted and IGNORED: it was the lattice's side count, and
+    #: the seeding is now `CONTENT_NODE_MIN_SEP_PX`-suppressed local maxima.  It stays in the
+    #: signature so an old caller does not fail, and nothing reads it -- which is what
+    #: `tests/test_m58_no_lattice` asserts.
+    # [M58 / PART 2c, F6 + R2] WHAT THIS REPLACES.  A fixed `CONTENT_NODE_CELLS` x itself grid of
+    # the frame, each cell contributing at most one node at its own energy peak.  The energy gates
+    # below (a frame-relative threshold and an absolute floor) were real repairs and are kept, but
+    # the GRID was not a property of the content: it put a node's SEED where the 6x6 partition said
+    # to look, so a large object got one node per cell however much structure it had, a small one
+    # could get a node in a cell that was mostly background, and the count was capped at 36 by
+    # construction.  The owner's paradigm is "a node wherever content differs"; a fixed lattice
+    # violates it, and R2 says it goes even if a margin drops.
+    #
+    # WHAT REPLACES IT.  The seeds are the local maxima of the same multi-scale energy map, taken
+    # non-maximum-suppressed at the material scale (`CONTENT_KEYPOINT_SEP_PX`), which is
+    # content-driven in both DIRECTIONS: a busy material emits as many nodes as it has separated
+    # peaks, and an empty region emits none because there is no peak there.  Two bounds remain and
+    # both are safety, not structure: `CONTENT_NODE_MAX_PER_KIND` caps a frame, and
+    # `CONTENT_NODE_MIN_SEP_PX` keeps two seeds from being the same sample twice.
     energy = _local_energy_map(image)
     if energy is not None and energy.size:
-        hs = np.linspace(0, energy.shape[0], n_cells + 1).astype(int)
-        ws = np.linspace(0, energy.shape[1], n_cells + 1).astype(int)
         frac = float(getattr(P, "CONTENT_CELL_ENERGY_FRAC", 0.30))
-        # [M57 / 3.10] "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a
-        # global maximum.  A uniform frame HAS Gabor energy -- the adapted luminance has an edge
-        # at the border and the kernels integrate it -- so `cell_peak >= frac * max` was
-        # satisfied by a flat grey image: measured, 36 dense nodes on a constant field, every
-        # one of them on the frame's own border.  The threshold is the frame's MEDIAN energy plus
-        # a fraction of its own measured SPREAD, taken INSIDE the frame (the border band is
-        # energy the image does not contain); a frame with no spread emits no dense tier.
+        # "NO CONTENT" IS A PROPERTY OF THE FRAME'S OWN DISTRIBUTION, not of a global maximum --
+        # kept verbatim from the grid version, including its two measured reasons: a uniform frame
+        # HAS Gabor energy at its border, and the bank's float noise on a constant field has a
+        # +-40% "spread" that a purely relative threshold reads as content.
         _m = max(4, int(round(0.08 * min(energy.shape))))
         _inner = energy[_m:energy.shape[0] - _m, _m:energy.shape[1] - _m]
         if _inner.size == 0:
             _inner = energy
         _med = float(np.median(_inner))
         _span = float(np.percentile(_inner, 99.0)) - _med
-        gmax = float(energy.max()) if energy.size else 0.0
-        # an ABSOLUTE floor as well: the field's energy is normalised, so a value below
-        # CONTENT_CELL_ENERGY_FLOOR is no measurable modulation of the adapted luminance at all --
-        # on a constant frame the bank's own float noise (~1e-6) has a +-40% "spread", which a
-        # purely relative threshold reads as content (measured: 28 nodes on a flat grey field).
         _floor = float(getattr(P, "CONTENT_CELL_ENERGY_FLOOR", 0.01))
         thr = ((_med + frac * _span) if _span > 1e-12 else float("inf"))
         thr = max(thr, _floor)
-        for i in range(n_cells):
-            for j in range(n_cells):
-                y0, y1 = hs[i], hs[i + 1]
-                x0, x1 = ws[j], ws[j + 1]
-                cell = energy[y0:y1, x0:x1]
-                if cell.size == 0 or gmax <= 1e-12 or not np.isfinite(thr):
-                    continue
-                # the cell's own energy peak: a local maximum of the summed bank energy, which is
-                # where the material in that part of the image actually is
-                k = int(np.argmax(cell))
-                cy_, cx_ = np.unravel_index(k, cell.shape)
-                if float(cell[cy_, cx_]) < thr:
-                    continue          # a cell with no content emits NO node
-                pts.append(dict(kind="dense_cell",
-                                xy=(float(x0 + cx_), float(y0 + cy_)),
-                                scale=float(fe), theta=0.0,
-                                radius_px=float(max(P.TEXTURE_MIN_WINDOW, 0.5 * (x1 - x0)) )))
+        from scipy.ndimage import maximum_filter
+        sep = max(1, int(round(float(getattr(P, "CONTENT_KEYPOINT_SEP_PX", 8.0)) * fe)))
+        cap = int(getattr(P, "CONTENT_NODE_MAX_PER_KIND", 120))
+        if np.isfinite(thr):
+            peak = (energy == maximum_filter(energy, size=sep, mode="nearest"))
+            cand = np.argwhere(peak & (energy >= thr))
+            if len(cand):
+                # strongest first, so the cap keeps the material and not the frame's corners
+                vals = energy[cand[:, 0], cand[:, 1]]
+                order = np.argsort(-vals)[:cap]
+                for k in order:
+                    cy_, cx_ = int(cand[k, 0]), int(cand[k, 1])
+                    pts.append(dict(kind="dense_cell",
+                                    xy=(float(cx_), float(cy_)),
+                                    scale=float(fe), theta=0.0,
+                                    radius_px=float(max(P.TEXTURE_MIN_WINDOW, sep))))
 
     out: List[Dict[str, Any]] = []
     for p in pts:

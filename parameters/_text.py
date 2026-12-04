@@ -3830,11 +3830,20 @@ TEXTURE_MIN_WINDOW = 8
 #: `[TEXTURE_MIN_WINDOW, CONTENT_WINDOW_MAX_PX] * front_end_scale`.
 CONTENT_WINDOW_ENERGY_FRAC: float = 0.5
 CONTENT_WINDOW_MAX_PX: float = 48.0
-#: [M57 / 3.10] THE DENSE TIER.  `CONTENT_NODE_CELLS` x itself coarse cells of the frame, each
-#: contributing AT MOST ONE node, at the cell's own energy peak, and NONE when the cell carries
-#: less than `CONTENT_CELL_ENERGY_FRAC` of the frame's peak energy.  A grid cell with no content
-#: therefore emits nothing, which is what makes this a content partition and not a lattice.
+#: [M57 / 3.10, RETIRED M58 / PART 2c] THE FIXED GRID IS GONE.  This used to be the side of a
+#: `CONTENT_NODE_CELLS` x itself lattice: one node per cell, at the cell's energy peak.  The gates
+#: were real repairs and they are kept, but the GRID was not a property of the content -- it put a
+#: seed where the partition said to look, capped the count at 36 by construction, and gave a large
+#: object one node per cell however much structure it had.  The seeds are now the non-maximum-
+#: suppressed local maxima of the energy map (see `content_anchored_points`), which is
+#: content-driven in both directions.  Kept only so an old harness that sets it still runs; the
+#: value is READ BY NOTHING (grep: no live consumer), which is asserted by
+#: `tests/test_m58_no_lattice`.
 CONTENT_NODE_CELLS: int = 6
+#: [M58 / PART 2c] The two bounds on the content-driven seeds -- both SAFETY, neither structure.
+#: `sep` keeps two seeds from being the same material sampled twice, at the material scale rather
+#: than the detector's own 2 px NMS; `cap` bounds a frame's work.
+CONTENT_NODE_MIN_SEP_PX: float = 8.0
 CONTENT_CELL_ENERGY_FRAC: float = 0.30
 #: [M57 / 3.10] The dense tier's measurement floor on the field's normalised energy.  A cell
 #: whose peak is below this carries no measurable modulation of the adapted luminance, so it
