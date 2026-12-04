@@ -98,3 +98,18 @@ def test_choice_records_the_look_and_the_verdict():
     ci = fr["delta_winner_minus_pooled_dice"]["ci"]
     assert fr["default_changes"] is bool(ci[0] > 0.0)
     assert fr["default_changes"] is False      # CI includes zero => the default stays
+
+
+#: ---------------------------------------------------------------- Part 6's one ladder
+
+def test_part6_uses_the_frozen_gap_ladder():
+    """Part 6 must not carry its own copy of the bins: the frozen ladder has a B1 ((0, 15]),
+    and the inline rule it replaced had none, filing a one-degree gap as B2."""
+    sys.path.insert(0, str(ROOT / "work" / "tools"))
+    import m57_part6_read as R
+    import m57_splits as S
+    rows = [{"rank": 1, "gap": g} for g in (0.0, 1.0, 20.0, 44.0, 50.0, 70.0, 91.0)]
+    got = sorted(R._by_gap(rows))
+    want = sorted({S.gap_bin(g) for g in (0.0, 1.0, 20.0, 44.0, 50.0, 70.0, 91.0)})
+    assert got == want, (got, want)
+    assert "B1" in got

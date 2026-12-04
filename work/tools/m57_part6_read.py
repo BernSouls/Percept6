@@ -291,11 +291,17 @@ def report():
 
 
 def _by_gap(v):
+    """[correctness] the bins come from the FROZEN ladder in `m57_splits.py`, never rebuilt here.
+
+    The inline ladder this replaced had no B1 at all, so every gap in (0, 15] was reported as B2
+    -- a query one degree off the query view was filed with one twenty degrees off it.  The
+    ladder is a property of the splits, and there is exactly one copy of it.
+    """
+    import m57_splits as S
     bins = {}
     for x in v:
         g = x["gap"]
-        b = ("B0" if g == 0 else "B2" if g and g <= 30 else "B3" if g and g <= 45
-             else "B4" if g and g <= 65 else "B5" if g and g <= 90 else "B6")
+        b = S.gap_bin(float(g)) if g is not None else "?"
         bins.setdefault(b, []).append(x["rank"])
     return {b: {"n": len(r), "top1": float(np.mean(np.asarray(r) == 1)),
                 "largest_gap_landing": bool(np.mean(np.asarray(r) == 1) > 0)}
