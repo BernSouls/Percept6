@@ -1,0 +1,260 @@
+"""M58 / PART 3.5 -- RECALIBRATE THE NULL after the front-end fixes, LEAKAGE-SAFE, reproducible.
+
+WHY A THIRD PROFILE.  F11/F9c: the frozen M56 profile does not reproduce on this tree (19 of 23
+lens classes return, 5 are missing, 3 agree to 1e-9), and `chance_corrected` raises
+`KeyError: node-null profile lacks shared lens classes: ColorBoundary` unless a caller monkeypatches
+`NODE_NULL_PATH`.  M57's own profile was calibrated from 36 unrelated pairs drawn from objects that
+are all in DEV/FRESH/FINAL, and a single-pair recomputation differs from it by up to 0.143 -- it is
+an artefact of a run nobody can re-enter.
+
+THE LEAKAGE-SAFE DESIGN, stated before the run (PART 3.5's escape clause).  FINAL is the 80-query
+CLOSE-D protocol, i.e. EVERY object in the corpus, so an object outside DEV/FRESH/FINAL does not
+exist (verified per class).  The corpus therefore cannot supply a disjoint reference set, and the
+rule is applied in its documented second form:
+
+  * a REFERENCE SUBSET is reserved from the residual (`final` minus DEV minus FRESH), 2 objects per
+    class, seeded -- 16 objects, written to `Topology/m58_null_reserved.json`;
+  * those objects are EXCLUDED from the headline decision set, which is reported on the remainder
+    (48 -> 32 queries);
+  * the null is calibrated from UNRELATED pairs among the reserved objects only, so no object a
+    decision is made on contributes to any null value.
+
+The profile is written beside the others; nothing reads it until a measurement chooses it.  It is
+regenerated AFTER the front-end fixes (PART 2/3) and BEFORE PART 4/5, and it carries the digest of
+the switches it was built under so a later change invalidates it loudly.
+"""
+from __future__ import annotations
+
+import glob
+import hashlib
+import json
+import math
+import os
+import random
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+SEED = 20261203
+OUT = ROOT / "matching" / "objective_node_null_m58.json"
+RESERVED = ROOT / "Topology" / "m58_null_reserved.json"
+SCHEMA = "m58-unrelated-aligner-best-v1"
+CLASSES = ("apple", "car", "cow", "cup", "dog", "horse", "pear", "tomato")
+CLASS_ID = {c: i + 1 for i, c in enumerate(CLASSES)}
+
+
+def _splits() -> Dict[str, Any]:
+    return json.loads((ROOT / "Topology" / "m57_splits.json").read_text(encoding="utf-8"))
+
+
+def _object_of(key: str) -> str:
+    cls, rest = key.split("/")
+    return "%s/%s" % (cls, rest.split("-")[0])
+
+
+def residual() -> List[str]:
+    """`final` minus every object DEV and FRESH touch: the only objects a null may draw from."""
+    d = _splits()
+    dev = {_object_of(q) for q in d["dev"]}
+    fresh = {_object_of(q) for q in d["fresh"]}
+    return [o for o in d["final"] if o not in dev and o not in fresh]
+
+
+def reserve(per_class: int = 2) -> Dict[str, Any]:
+    """The reserved reference objects, seeded, and the headline they leave behind."""
+    res = residual()
+    by: Dict[str, List[str]] = defaultdict(list)
+    for o in res:
+        by[o.split("/")[0]].append(o)
+    rng = random.Random(SEED)
+    refs: List[str] = []
+    for cls in CLASSES:
+        lst = sorted(by[cls])
+        rng.shuffle(lst)
+        refs += sorted(lst[:per_class])
+    refs = sorted(refs)
+    keep = [o for o in res if o not in set(refs)]
+    out = {"seed": SEED, "per_class": per_class, "residual": sorted(res),
+           "reference_objects": refs, "headline_after_exclusion": keep,
+           "why": ("FINAL is all 80 objects, so no object is outside DEV/FRESH/FINAL; the reserved "
+                   "subset leaves the headline (48 -> %d) instead of overlapping it" % len(keep))}
+    RESERVED.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    return out
+
+
+def _stored(cls: str, inst: str, view: str = "000-000") -> str:
+    base = ROOT / "data" / "ETH-80-master" / str(CLASS_ID[cls]) / inst
+    hits = [h for h in glob.glob(str(base / ("*-%s.png" % view))) if not h.endswith("-map.png")]
+    if len(hits) != 1:
+        raise RuntimeError("expected one %s view for %s/%s, got %r"
+                           % (view, cls, inst, hits))
+    return hits[0]
+
+
+def _raw_aligned_values(ga, gb) -> Dict[str, List[float]]:
+    """Per-lens-class mean of the node sims an UNRELATED one-to-one alignment selects.
+
+    Identical in form to M57's estimator (`m57_calibrate_null._raw_aligned_values`), so the two
+    profiles answer the same question; written here so the M58 profile has no dependency on a
+    calibration script whose provenance is disputed (F11).
+    """
+    from matching import placement_matcher as PM
+    from matching.joint_mcs import joint_mcs
+    from matching import placement_join as PJ
+    na = sorted(PJ.places_only(ga.subgraph).nodes)
+    nb = sorted(PJ.places_only(gb.subgraph).nodes)
+    ia = {n: i for i, n in enumerate(na)}
+    ib = {n: j for j, n in enumerate(nb)}
+    sigs_a = {n: ga.sigs.get(n) for n in na}
+    sigs_b = {n: gb.sigs.get(n) for n in nb}
+    from memory.cores import _sig_similarity
+    from matching.signature_matrix import signature_similarity_matrix
+    #: a signature entry is `(lens_class, payload)`; the node similarity is defined on the PAYLOAD
+    grid = signature_similarity_matrix([sigs_a[n][1] for n in na], [sigs_b[n][1] for n in nb],
+                                       _sig_similarity)
+    ab = joint_mcs(ga.subgraph, gb.subgraph, ga.sigs, gb.sigs)
+    ba = joint_mcs(gb.subgraph, ga.subgraph, gb.sigs, ga.sigs)
+    out: Dict[str, List[float]] = defaultdict(list)
+    for mapping in (ab.mapping, {v: u for u, v in ba.mapping.items()}):
+        by: Dict[str, List[float]] = defaultdict(list)
+        for u, v in sorted(mapping.items()):
+            x, y = sigs_a.get(u), sigs_b.get(v)
+            if x is None or y is None or str(x[0]) != str(y[0]):
+                continue
+            if u not in ia or v not in ib:
+                continue
+            by[str(x[0])].append(grid[ia[u]][ib[v]])
+        for lens, vals in by.items():
+            if vals:
+                out[lens].append(math.fsum(vals) / len(vals))
+    return out
+
+
+def flag_digest() -> str:
+    import parameters as P
+    names = sorted(n for n in dir(P) if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_")))
+    h = hashlib.sha256()
+    for n in names:
+        h.update(("%s=%r;" % (n, getattr(P, n, None))).encode())
+    return h.hexdigest()
+
+
+def _plan(refs: List[str]) -> List[Tuple[str, str]]:
+    """The seeded pair plan, from the reserved objects alone.  Pure function of `refs`+SEED."""
+    by_cls: Dict[str, List[str]] = defaultdict(list)
+    for o in refs:
+        by_cls[o.split("/")[0]].append(o)
+    rng = random.Random(SEED ^ 0x5A17)
+    plan: List[Tuple[str, str]] = []
+    for cls in CLASSES:
+        a, b = sorted(by_cls[cls])
+        plan.append((a, b))                                   # one same-class pair per class
+    classes = sorted(by_cls)
+    for i, ca in enumerate(classes):                          # one cross-class pair per category pair
+        for cb in classes[i + 1:]:
+            plan.append((rng.choice(by_cls[ca]), rng.choice(by_cls[cb])))
+    return plan
+
+
+def main(verify: bool = False) -> int:
+    import parameters as P
+    from matching import placement_frontend as FE
+
+    r = reserve()
+    refs = r["reference_objects"]
+    #: the estimator is the shipped sparse one: dense content is a post-alignment term and cannot
+    #: enter this null.  `PLACEMENT_MATCHER_ENABLED=False` is the historical null's own setting.
+    P.PLACEMENT_DENSE_FIELD = False
+    P.PLACEMENT_DENSE_JOIN = False
+    P.PLACEMENT_DOOR_DENSE_WIRING = False
+    P.MATCH_OBJECTIVE = "pooled_dice"
+    P.PLACEMENT_MATCHER_ENABLED = False
+    P.PLACEMENT_SCORE_EVIDENCE = False
+    FE.apply_recipe()
+    digest = flag_digest()
+
+    plan = _plan(refs)
+
+    samples: Dict[str, List[float]] = defaultdict(list)
+    seen_classes = set()
+    pairs = []
+    for idx, (ka, kb) in enumerate(plan, 1):
+        pairs.append([ka, kb])
+        pa, pb = _stored(*ka.split("/")), _stored(*kb.split("/"))
+        _ia, ga, _ = FE.cell(pa, "corepair")
+        _ib, gb, _ = FE.cell(pb, "corepair")
+        for g in (ga, gb):
+            for entry in g.sigs.values():
+                if entry:
+                    seen_classes.add(str(entry[0]))
+        for lens, vals in _raw_aligned_values(ga, gb).items():
+            samples[lens].extend(vals)
+        FE.clear_cells()
+        print("calibrated %03d/%03d %s x %s" % (idx, len(plan), ka, kb), flush=True)
+
+    means = {k: math.fsum(sorted(v)) / len(v)
+             for k, v in sorted(samples.items()) if v}
+    uncal = sorted(seen_classes - set(means))
+    prof = {
+        "schema": SCHEMA, "seed": SEED,
+        "estimator": ("mean of per-direction means of raw node similarities selected by the real "
+                      "one-to-one aligner over seeded UNRELATED pairs OF THE RESERVED OBJECTS "
+                      "ONLY; a lens class with no selected unrelated match is explicitly "
+                      "uncalibrated (sentinel chance=1.0), never given a fabricated null"),
+        "reference_view": "000-000",
+        "reference_objects": refs,
+        "reference_pairs": pairs,
+        "null_by_lens_class": means,
+        "uncalibrated_lens_classes": uncal,
+        #: [PART 1a] the loader requires the counts to cover EXACTLY the calibrated and
+        #: uncalibrated classes, so an uncalibrated class is recorded with count 0 rather than
+        #: left out -- "we looked and it was never selected" is a fact, not a missing key.
+        "samples_by_lens_class": {**{k: len(v) for k, v in sorted(samples.items())},
+                                  **{u: 0 for u in uncal}},
+        "flag_digest": digest,
+        "leakage": ("references are the reserved residual objects and are EXCLUDED from the "
+                    "headline decision set; DEV and FRESH contribute nothing"),
+        "how_uncalibrated_is_scored": (
+            "chance=1.0, i.e. the node earns ZERO credit under chance_corrected: the corrected "
+            "term is `credit * (1 - chance)`, so an unmeasured lens class contributes nothing "
+            "rather than an invented baseline. Stated in the profile and in the scorer's docstring."),
+    }
+    if verify:
+        #: [PART 1a] REPRODUCTION IS AN AGGREGATE PROPERTY, NOT A PAIR PROPERTY.  The stored value
+        #: is the mean over every sample of the whole plan, so comparing one pair's value to it
+        #: compares a single pair against 72 -- that comparison is meaningless, and it is what
+        #: made the M57 profile look unreproducible.  The test is: recompute the whole plan, same
+        #: seed, same order, same switches, and require the aggregate to agree to 1e-9.
+        old = json.loads(OUT.read_text(encoding="utf-8"))
+        worst, bad = 0.0, []
+        for k in sorted(set(old["null_by_lens_class"]) | set(means)):
+            a_ = old["null_by_lens_class"].get(k)
+            b_ = means.get(k)
+            if a_ is None or b_ is None:
+                bad.append((k, a_, b_))
+                continue
+            d = abs(a_ - b_)
+            worst = max(worst, d)
+            if d > 1e-9:
+                bad.append((k, a_, b_, d))
+        print("VERIFY: %d/%d classes agree to 1e-9; worst %.3e; digest %s"
+              % (len(means) - len(bad), len(means), worst,
+                 "same" if old.get("flag_digest") == digest else "DIFFERS"))
+        for b in bad:
+            print("   MISMATCH", b)
+        return 0 if (not bad and worst <= 1e-9) else 1
+
+    OUT.write_text(json.dumps(prof, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print("wrote %s: %d calibrated, uncalibrated %s" % (OUT.name, len(means), uncal))
+    for k in sorted(means):
+        print("  %-30s null=%.6f n=%d" % (k, means[k], len(samples[k])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(verify="--verify" in sys.argv))

@@ -961,7 +961,17 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                        for j, _v in row if float(_corrected_grid[i, int(j)]) > 0.0]
                       for i, row in enumerate(_cands)]
             if bool(getattr(P, "MATCH_ALIGN_SPARSE", False)):
-                _sim_matrix = None
+                #: [M58 / PART 1b, F9d] THIS USED TO SET `_sim_matrix = None`, and the dense-in-match
+                #: block below requires a matrix -- so `chance_corrected` + `MATCH_PRUNE_BY_CONTENT`
+                #: + `MATCH_ALIGN_SPARSE` silently skipped `_dense_match_boost` entirely: the flag was
+                #: on and the layer never entered the match.  The mask is what makes the sparse matrix
+                #: worth building, so it is built (zeros where the corrected grid is <= 0, i.e. at or
+                #: worse than chance) instead of discarded; the sparse ALIGNER still reads `_cands`.
+                import numpy as _np
+                _sim_matrix = _np.zeros_like(_corrected_grid)
+                for _i, _row in enumerate(_cands):
+                    for _j, _v in _row:
+                        _sim_matrix[_i, _j] = _v
             else:
                 import numpy as _np
                 _sim_matrix = _np.zeros_like(_corrected_grid)

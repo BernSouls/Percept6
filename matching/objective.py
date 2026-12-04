@@ -83,13 +83,24 @@ _AT_CHANCE_EPS: float = 1e-12
 # ---------------------------------------------------------------------------------------------
 # (a) NODES
 # ---------------------------------------------------------------------------------------------
-NODE_NULL_PATH = Path(__file__).with_name("objective_node_null.json")
+#: [M58 / PART 1a] THE PROFILE `chance_corrected` READS BY DEFAULT is the M58 one: calibrated
+#: AFTER the front-end fixes, on 16 reserved objects that are excluded from the headline decision
+#: set, and PROVEN to reproduce (19/19 lens classes to 1e-9, worst diff 0.000e+00, same flag
+#: digest -- `python -m Topology.m58_calibrate_null --verify`).
+#:
+#: The M56 file was the default and is unusable on this tree: it lacks lens classes today's
+#: estimator produces, so `chance_corrected` raised `KeyError: node-null profile lacks shared
+#: lens classes: ColorBoundary` unless a caller monkeypatched this path (F9c), and it does not
+#: reproduce here at all (19/23 classes return, 3 agree to 1e-9 -- F11).  The M56 and M57 files
+#: stay on disk and stay loadable, so every earlier read can still be re-entered exactly.
+NODE_NULL_PATH = Path(__file__).with_name("objective_node_null_m58.json")
 #: [M57 / PART 5] The schema the loader accepts.  A tuple, not one string: the recalibrated
 #: profile is a DIFFERENT file with a DIFFERENT distribution (5 lens classes the frozen one
 #: carries are absent from today's estimator), and the loader must be able to tell them apart
 #: while still refusing an unknown file.  Nothing about the frozen M56 profile changed.
 NODE_NULL_SCHEMA = "m56-unrelated-aligner-best-v1"
-NODE_NULL_SCHEMAS = (NODE_NULL_SCHEMA, "m57-unrelated-aligner-best-v1")
+NODE_NULL_SCHEMAS = (NODE_NULL_SCHEMA, "m57-unrelated-aligner-best-v1",
+                     "m58-unrelated-aligner-best-v1")
 
 
 _NODE_NULL_CACHE: Optional[Dict[str, Any]] = None
