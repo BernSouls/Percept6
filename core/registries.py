@@ -1692,6 +1692,29 @@ POPULATION_AXES["DENSE_FIELD"] = (
     PopAxis("rg", 8, circular=False),
     PopAxis("by", 8, circular=False),
     PopAxis("sigma", 6, circular=False),
+
+)
+#: [M58 / PART 2b, F4] THE DENSE NODE'S OWN CHROMATIC READING, as its OWN class.
+#:
+#: `DENSE_FIELD`'s `theta`/`coh` are read from the LUMINANCE oriented tensor.  Measured on
+#: apple1/000-000, a chromatic plane is the maximum of the oriented energy in 46.4% of cells, so a
+#: node can exist only because of an isoluminant colour edge -- and it reported the luminance
+#: orientation of its neighbourhood, which for such an edge is typically unoriented.  These two
+#: are the same measurement on the chromatic tensor.
+#:
+#: A separate class, not two more columns of DENSE_FIELD, for a mechanical reason that is also the
+#: right one: `population_from_values` requires the call's arity to equal the declared layout, and
+#: every stored field, cached graph and earlier read has a SEVEN-column DENSE_FIELD vector.  Widening
+#: that class silently reinterprets every one of them.  A new class leaves all of it untouched, and
+#: the values are carried on the node as `DenseNode.chroma`.
+POPULATION_SLOTS["DENSE_FIELD_CHROMA"] = (
+    _slot("theta_c", "radians", 0.0, math.pi, 12, circular=True),
+    _slot("coh_c", "fraction", 0.0, 1.0, 8),
+)
+POPULATION_AXES["DENSE_FIELD_CHROMA"] = (
+    PopAxis("theta_c", 12, circular=True,
+            sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
+    PopAxis("coh_c", 8, circular=False),
 )
 
 #: The sum-form similarity's per-slot ranges.  The axial theta slot uses the N/2

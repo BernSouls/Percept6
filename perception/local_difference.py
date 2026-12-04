@@ -132,6 +132,12 @@ class DenseNode:
     slots: Tuple[float, ...]
     #: the same measurements BEFORE quantisation (the population's centres)
     values: Tuple[float, ...]
+    #: [M58 / PART 2b, F4] (theta_c, coh_c): the node's own CHROMATIC orientation and coherence,
+    #: measured on the oriented chromatic tensor exactly as `theta`/`coh` are on the luminance one.
+    #: `None` when the chromatic bank is off, which is the pre-fix behaviour exactly.  Not part of
+    #: `values`: the slot vector's arity is a contract, and a stored field's seven columns must
+    #: keep meaning what they meant.
+    chroma: Optional[Tuple[float, float]] = None
 
     def anchor(self) -> Tuple[float, float, float]:
         """The node's anchor tuple: position plus the scale it was measured at."""
@@ -276,11 +282,21 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
     resp = compute_responses(bank, lum)
     energy_all = np.asarray(resp["complex"], dtype=np.float32)     # (nt, nsf, H, W)
     import parameters as _P
+    #: [M58 / PART 2b, F4] THE ORIENTED CHROMATIC ENERGY IS KEPT AS ITS OWN TENSOR, not only
+    #: folded into the mask through `max()`.  Measured on apple1/000-000: a chromatic plane is the
+    #: maximum in 46.4% of (theta, band, y, x) cells, so the energy is there -- but every node's
+    #: OWN angle, coherence and energy slots were read from `theta_marg` built on the LUMINANCE
+    #: tensor, so a node that exists only because of an isoluminant colour edge reported the
+    #: luminance orientation of its neighbourhood (typically no oriented luminance structure at
+    #: all).  `energy_chroma` is the same (theta, band, H, W) shape so the two can be compared
+    #: per node, and it is None when the bank is off, so the off path is bit-identical.
+    energy_chroma = None
     if bool(getattr(_P, "CHROMATIC_ORIENTED_BANK", False)) and img.ndim == 3:
         # [M54 / CLOSE-4, C1, D8] Chromatic oriented quadrature energy on opponent planes.
         _rg_c = np.asarray(compute_responses(bank, np.asarray(planes["rg"], dtype=np.float32))["complex"], dtype=np.float32)
         _by_c = np.asarray(compute_responses(bank, np.asarray(planes["by"], dtype=np.float32))["complex"], dtype=np.float32)
-        energy_all = np.maximum(energy_all, np.maximum(_rg_c, _by_c))
+        energy_chroma = np.maximum(_rg_c, _by_c)
+        energy_all = np.maximum(energy_all, energy_chroma)
     nt = int(energy_all.shape[0])
 
     thr = float(DENSE_TAU if tau is None else tau)
@@ -358,6 +374,10 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         # cannot decide the node's orientation
         theta_marg = np.stack([gaussian_filter(energy[it], sigma=pool, mode="nearest")
                                for it in range(nt)], axis=0)
+        #: [M58 / PART 2b] the chromatic marginal, same pooling and same axis order
+        theta_marg_c = (np.stack([gaussian_filter(energy_chroma[:, isf][it], sigma=pool,
+                                                 mode="nearest") for it in range(nt)], axis=0)
+                        if energy_chroma is not None else None)
         theta_bank = np.asarray(bank.theta, dtype=np.float64)
 
         ys, xs = np.nonzero(mask)
@@ -373,6 +393,18 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
                 s = float((p * np.sin(2.0 * theta_bank)).sum())
                 coh = float(min(1.0, math.hypot(c, s)))
                 theta_c = float(0.5 * math.atan2(s, c)) % math.pi
+            #: [M58 / PART 2b, F4] the node's own CHROMATIC orientation and coherence, read
+            #: exactly as the luminance ones but from the chromatic tensor at the same cell.
+            coh_c, theta_c_c = 0.0, 0.0
+            if energy_chroma is not None:
+                q_c = np.maximum(theta_marg_c[:, y, x].astype(np.float64), 0.0)
+                tot_c = float(q_c.sum())
+                if tot_c > 1e-12:
+                    q_c = q_c / tot_c
+                    cc = float((q_c * np.cos(2.0 * theta_bank)).sum())
+                    ss = float((q_c * np.sin(2.0 * theta_bank)).sum())
+                    coh_c = float(min(1.0, math.hypot(cc, ss)))
+                    theta_c_c = float(0.5 * math.atan2(ss, cc)) % math.pi
             vals = (
                 float(theta_c),                                  # theta        (rad, axial)
                 float(coh),                                      # coh          (0..1)
@@ -386,7 +418,12 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
                 x=float(x), y=float(y), scale_index=isf, sigma_px=float(sigma),
                 support_px=float(max(1.5, 1.5 * sigma)),
                 activity=float(activity[y, x]),
-                slots=_quantise_slots(vals), values=vals))
+                slots=_quantise_slots(vals), values=vals,
+                #: NO MEASUREMENT is `None`, not a zero: with the chromatic bank off there is no
+                #: chromatic orientation to report, and (0.0, 0.0) would claim there is one at
+                #: angle zero with no coherence -- an unmeasured slot pretending to be a value.
+                chroma=((float(theta_c_c), float(coh_c))
+                        if energy_chroma is not None else None)))
         maps[f"activity_{isf}"] = activity
         maps[f"mask_{isf}"] = mask
         stats["scales"].append({
