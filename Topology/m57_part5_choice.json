@@ -1,0 +1,156 @@
+{
+  "tag": "M57-part5-choice-v1",
+  "chosen_on": "DEV only",
+  "dev_queries": [
+    "apple/1",
+    "apple/2",
+    "apple/3",
+    "apple/4",
+    "car/1",
+    "car/2",
+    "car/3",
+    "car/4",
+    "cow/1",
+    "cow/2",
+    "cow/3",
+    "cow/4",
+    "cup/1",
+    "cup/2",
+    "cup/3",
+    "cup/4",
+    "dog/1",
+    "dog/2",
+    "dog/3",
+    "dog/4",
+    "horse/1",
+    "horse/2",
+    "horse/3",
+    "horse/4",
+    "pear/1",
+    "pear/2",
+    "pear/3",
+    "pear/4",
+    "tomato/1",
+    "tomato/2",
+    "tomato/3",
+    "tomato/4"
+  ],
+  "shortlist": 8,
+  "fresh_touched": true,
+  "combos": {
+    "pooled_dice": {
+      "top1": 0.21875,
+      "auc": 0.7248677248677248,
+      "n": 32
+    },
+    "chance_m56": {
+      "top1": NaN,
+      "auc": NaN,
+      "n": 0
+    },
+    "chance_m57": {
+      "top1": 0.3125,
+      "auc": 0.761904761904762,
+      "n": 32
+    }
+  },
+  "delta_vs_pooled_dice": {
+    "chance_m56": {
+      "delta": NaN,
+      "ci": [
+        NaN,
+        NaN
+      ],
+      "n": 0
+    },
+    "chance_m57": {
+      "delta": 0.09375,
+      "ci": [
+        -0.09375,
+        0.28125
+      ],
+      "n": 32
+    }
+  },
+  "winner_on_dev": "chance_m57",
+  "unscorable": {
+    "pooled_dice": false,
+    "chance_m56": true,
+    "chance_m57": false
+  },
+  "n_queries_scored": {
+    "pooled_dice": 32,
+    "chance_m56": 0,
+    "chance_m57": 32
+  },
+  "decision_rule": "the default changes only if the chosen combination's top-1 on FRESH beats pooled_dice's with a paired bootstrap CI that excludes zero (query-clustered, 2,000 resamples); otherwise the default stays and the responsible term is named",
+  "null_profiles": {
+    "m56": "matching/objective_node_null.json",
+    "m57": "matching/objective_node_null_m57.json"
+  },
+  "fresh_result": {
+    "queries": [
+      "apple/2-090-180",
+      "car/1-090-180",
+      "cow/1-090-180",
+      "cup/1-090-180",
+      "dog/1-090-180",
+      "horse/1-090-180",
+      "pear/1-090-180",
+      "tomato/1-090-180",
+      "apple/2-066-063",
+      "car/1-066-063",
+      "cow/1-066-063",
+      "cup/1-066-063",
+      "dog/1-066-063",
+      "horse/1-066-063",
+      "pear/1-066-063",
+      "tomato/1-066-063",
+      "apple/2-035-045",
+      "car/1-035-045",
+      "cow/1-035-045",
+      "cup/1-035-045",
+      "dog/1-035-045",
+      "horse/1-035-045",
+      "pear/1-035-045",
+      "tomato/1-035-045",
+      "apple/2-022-000",
+      "car/1-022-000",
+      "cow/1-022-000",
+      "cup/1-022-000",
+      "dog/1-022-000",
+      "horse/1-022-000",
+      "pear/1-022-000",
+      "tomato/1-022-000",
+      "apple/2-000-000",
+      "car/1-000-000",
+      "cow/1-000-000",
+      "cup/1-000-000",
+      "dog/1-000-000",
+      "horse/1-000-000",
+      "pear/1-000-000",
+      "tomato/1-000-000"
+    ],
+    "combos": {
+      "chance_m57": {
+        "top1": 0.0,
+        "auc": NaN,
+        "n": 19
+      },
+      "pooled_dice": {
+        "top1": NaN,
+        "auc": NaN,
+        "n": 0
+      }
+    },
+    "delta_winner_minus_pooled_dice": {
+      "delta": NaN,
+      "ci": [
+        NaN,
+        NaN
+      ],
+      "n": 0
+    },
+    "default_changes": false
+  }
+}

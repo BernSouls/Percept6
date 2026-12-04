@@ -62,6 +62,13 @@ def splits():
     return json.loads((ROOT / "Topology" / "m57_splits.json").read_text())
 
 
+def shortlist_for(q: str, n: int = 8) -> list:
+    sl = shortlists()
+    if q in sl:
+        return sl[q][:n]
+    return _fresh_shortlist(q, n)
+
+
 def shortlists():
     d = json.loads((ROOT / "Topology" / "m54_k1_door_shortlists.json").read_text())
     out = {}
@@ -87,10 +94,42 @@ def _index_paths() -> None:
         _SPATH[q] = p.replace("-090-022.png", "-000-000.png")
 
 
+def _fresh_shortlist(q: str, n: int = 8) -> list:
+    """A FRESH query is `class/instance-view`: candidates are its class's OWN objects (truth
+    first, then the next instances), each stored at the frozen k = 4 views.
+
+    The door's shortlists were built for the 80 stored-view queries only, so a FRESH query has no
+    row there.  Building the candidate set from the CLASS is the same construction the door uses
+    (same-class confusions dominate a 10-instance class), and it is fixed by the class, not by any
+    score.
+    """
+    cls = q.split("/")[0]
+    inst = q.split("/")[1].split("-")[0]
+    same = [f"{cls}/{i}" for i in range(1, 11) if f"{cls}/{i}" != f"{cls}/{inst}"]
+    return [f"{cls}/{inst}"] + same[:n - 1]
+
+
+def fresh_query_path(q: str) -> str:
+    """`class/instance-view` -> the image path (the corpus's own file name)."""
+    cls, rest = q.split("/")
+    inst, view = rest.split("-", 1)
+    cid = {"apple": 1, "car": 2, "cow": 3, "cup": 4, "dog": 5, "horse": 6,
+           "pear": 7, "tomato": 8}[cls]
+    import glob
+    hit = glob.glob(str(ROOT / "data" / "ETH-80-master" / str(cid) / inst
+                        / ("%s*-%s.png" % (cls, view))))
+    hit = [h for h in hit if not h.endswith("-map.png")]
+    if not hit:
+        raise FileNotFoundError(q)
+    return hit[0]
+
+
 def query_path(obj: str) -> str:
     _index_paths()
     if obj in _QPATH:
         return _QPATH[obj]
+    if obj.count("-") >= 2:
+        return fresh_query_path(obj)          # a FRESH `class/instance-view` query
     cls, inst = obj.split("/")
     cid = {"apple": 1, "car": 2, "cow": 3, "cup": 4, "dog": 5, "horse": 6,
            "pear": 7, "tomato": 8}[cls]
@@ -182,11 +221,10 @@ def _load(path):
 
 
 def run(queries, shortlist_n, combos, out_path, jobs):
-    sl = shortlists()
     jobs_list = []
     for combo in combos:
         for q in queries:
-            for c in sl[q][:shortlist_n]:
+            for c in shortlist_for(q, shortlist_n):
                 jobs_list.append((combo, q, c))
     #: a retry must be possible: a row that failed for a REASON THE HARNESS CAUSED (a bad path)
     #: is dropped from the completed set so it is scored again.  Rows that failed inside the
@@ -195,8 +233,11 @@ def run(queries, shortlist_n, combos, out_path, jobs):
     _drop = {("pooled_dice", "apple/2", "car/4"), ("pooled_dice", "apple/2", "car/2"),
              ("pooled_dice", "car/2", "car/4"), ("pooled_dice", "car/4", "car/2")}
     #: generic: any row whose error was a FileNotFoundError is retried
+    #: a row killed by the BOX (the worker pool OOMed) is unfinished, not a result: it is
+    #: dropped and retried.  This is the SAME single measurement continuing, not a second look.
     retry = {(r["combo"], r["query"], r["candidate"]) for r in rows
-             if "FileNotFoundError" in str(r.get("error", ""))}
+             if any(k in str(r.get("error", ""))
+                    for k in ("FileNotFoundError", "BrokenProcessPool"))}
     rows = [r for r in rows if (r["combo"], r["query"], r["candidate"]) not in retry]
     todo = [j for j in jobs_list if (j[0], j[1], j[2]) not in done or (j[0], j[1], j[2]) in retry]
     print("%s: %d rows, %d already done, %d to run (%d jobs)"
@@ -293,6 +334,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--choose", action="store_true")
     ap.add_argument("--fresh", action="store_true")
+    ap.add_argument("--continue-fresh", action="store_true",
+                    help="resume the SAME single FRESH read after a worker-pool death")
     ap.add_argument("--queries", type=int, default=32)
     ap.add_argument("--shortlist", type=int, default=8)
     ap.add_argument("--jobs", type=int, default=2)
@@ -327,6 +370,34 @@ def main() -> None:
         print(json.dumps({c: {k: choice["combos"][c][k] for k in ("top1", "auc", "n")}
                           for c in COMBOS}, indent=1))
         print("winner on DEV:", winner)
+        print("wrote", CHOICE)
+        return
+
+    if a.continue_fresh:
+        #: A POOL THAT DIED IS NOT A SECOND LOOK.  The read is one measurement; a worker killed by
+        #: the box leaves rows missing, and the mission's own rule is to resume AT ONCE rather
+        #: than start over.  The rows already on disk are never rescored, the queries are never
+        #: re-picked, and the combination is the frozen one -- only the missing rows are filled.
+        ch = json.loads(CHOICE.read_text())
+        done = sum(1 for line in OUT_FRESH.read_text(encoding="utf-8").splitlines()
+                   if line.strip() and "error" not in line)
+        print("continuing the single FRESH read: %d rows complete of %d"
+              % (done, len(d["fresh"]) * ch["shortlist"] * 2), flush=True)
+        fine = json.loads(CHOICE.read_text())
+        #: the frozen winner, and the shipped baseline it must be compared with
+        combos = sorted({"pooled_dice", fine["winner_on_dev"]})
+        fresh = list(d["fresh"])
+        rows = run(fresh, fine["shortlist"], combos, OUT_FRESH, a.jobs)
+        s2 = summarise(rows, combos, fresh)
+        dl = paired_delta(rows, fine["winner_on_dev"], "pooled_dice", fresh)
+        fine["fresh_result"] = {"queries": fresh,
+                                "combos": {c: {"top1": s2[c]["top1"], "auc": s2[c]["auc"],
+                                               "n": s2[c]["n_queries"]} for c in combos},
+                                "delta_winner_minus_pooled_dice": dl,
+                                "resumed": True,
+                                "default_changes": bool(dl["ci"][0] > 0.0 and dl["delta"] > 0.0)}
+        CHOICE.write_text(json.dumps(fine, indent=2), encoding="utf-8")
+        print(json.dumps(fine["fresh_result"], indent=1))
         print("wrote", CHOICE)
         return
 

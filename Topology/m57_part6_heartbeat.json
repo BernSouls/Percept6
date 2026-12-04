@@ -1,0 +1,11 @@
+{
+ "pid": 11864,
+ "pid_alive": true,
+ "cpu_s": 2475.6,
+ "rows_done": 14,
+ "rows": 80,
+ "rows_in_last_10min": 6,
+ "elapsed_s": 1241.1,
+ "eta_hours": 1.63,
+ "updated": "2026-12-04T04:41:13Z"
+}

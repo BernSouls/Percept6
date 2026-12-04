@@ -34,3 +34,735 @@
 {"combo": "pooled_dice", "query": "car/1", "candidate": "dog/1", "truth": false, "score": 0.262453021214045, "objective": "pooled_dice", "sec": 13.8}
 {"combo": "pooled_dice", "query": "car/1", "candidate": "pear/6", "truth": false, "score": 0.26478301720410347, "objective": "pooled_dice", "sec": 14.3}
 {"combo": "pooled_dice", "query": "car/1", "candidate": "car/1", "truth": true, "score": 0.2966883555022462, "objective": "pooled_dice", "sec": 14.3}
+{"combo": "pooled_dice", "query": "car/1", "candidate": "pear/1", "truth": false, "score": 0.22980595009617766, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "car/1", "candidate": "pear/8", "truth": false, "score": 0.24885570735745122, "objective": "pooled_dice", "sec": 13.4}
+{"combo": "pooled_dice", "query": "car/1", "candidate": "apple/8", "truth": false, "score": 0.27378666327604784, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "car/1", "candidate": "horse/3", "truth": false, "score": 0.29732982126836893, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "car/2", "truth": true, "score": 0.27450532626484764, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "cow/5", "truth": false, "score": 0.21992953735049783, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "car/8", "truth": false, "score": 0.24476408089427526, "objective": "pooled_dice", "sec": 37.3}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "pear/9", "truth": false, "score": 0.23330007374176065, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "car/5", "truth": false, "score": 0.3113444081981213, "objective": "pooled_dice", "sec": 12.6}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "car/10", "truth": false, "score": 0.2939621152549643, "objective": "pooled_dice", "sec": 33.2}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "pear/7", "truth": false, "score": 0.24910551240530782, "objective": "pooled_dice", "sec": 13.4}
+{"combo": "pooled_dice", "query": "car/2", "candidate": "apple/4", "truth": false, "score": 0.24151766696939292, "objective": "pooled_dice", "sec": 12.8}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "car/3", "truth": true, "score": 0.2637195934836613, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "car/9", "truth": false, "score": 0.24951404672048705, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "apple/10", "truth": false, "score": 0.22446987799305793, "objective": "pooled_dice", "sec": 10.4}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "apple/1", "truth": false, "score": 0.22140192434524028, "objective": "pooled_dice", "sec": 11.4}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "horse/4", "truth": false, "score": 0.24161461125185762, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "horse/7", "truth": false, "score": 0.23538057234290552, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "horse/2", "truth": false, "score": 0.26265269498805377, "objective": "pooled_dice", "sec": 11.2}
+{"combo": "pooled_dice", "query": "car/3", "candidate": "cow/3", "truth": false, "score": 0.23058773671208735, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "car/9", "truth": false, "score": 0.24283101815516395, "objective": "pooled_dice", "sec": 30.5}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "car/4", "truth": true, "score": 0.27118748404703596, "objective": "pooled_dice", "sec": 30.2}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "car/3", "truth": false, "score": 0.2852604098313307, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "tomato/6", "truth": false, "score": 0.24475094881319714, "objective": "pooled_dice", "sec": 10.5}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "horse/7", "truth": false, "score": 0.2514428380450655, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "horse/4", "truth": false, "score": 0.25746802175106703, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "horse/1", "truth": false, "score": 0.2707535589559017, "objective": "pooled_dice", "sec": 31.5}
+{"combo": "pooled_dice", "query": "car/4", "candidate": "apple/10", "truth": false, "score": 0.23711849095166593, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "cow/1", "truth": true, "score": 0.26441716619073863, "objective": "pooled_dice", "sec": 10.9}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "dog/6", "truth": false, "score": 0.257457415615914, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "cow/5", "truth": false, "score": 0.24924677973418863, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "cup/2", "truth": false, "score": 0.22955114273695898, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "car/7", "truth": false, "score": 0.2570177490882383, "objective": "pooled_dice", "sec": 13.0}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "cup/1", "truth": false, "score": 0.2278633990328546, "objective": "pooled_dice", "sec": 10.6}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "cow/9", "truth": false, "score": 0.242389117635901, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "cow/1", "candidate": "cup/7", "truth": false, "score": 0.22184045056401216, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "cow/4", "truth": false, "score": 0.2468670486005868, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "cow/2", "truth": true, "score": 0.24986840216174672, "objective": "pooled_dice", "sec": 13.7}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "cow/3", "truth": false, "score": 0.2646294704186672, "objective": "pooled_dice", "sec": 13.0}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "dog/5", "truth": false, "score": 0.23984849873404962, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "horse/2", "truth": false, "score": 0.2473967789146404, "objective": "pooled_dice", "sec": 12.9}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "dog/2", "truth": false, "score": 0.2552703659443141, "objective": "pooled_dice", "sec": 13.2}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "horse/10", "truth": false, "score": 0.24304935296507524, "objective": "pooled_dice", "sec": 10.7}
+{"combo": "pooled_dice", "query": "cow/2", "candidate": "horse/9", "truth": false, "score": 0.2374723132620933, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "cow/4", "truth": false, "score": 0.23919859567823418, "objective": "pooled_dice", "sec": 12.4}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "cow/3", "truth": true, "score": 0.2548334465951898, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "cow/2", "truth": false, "score": 0.260716474925236, "objective": "pooled_dice", "sec": 14.1}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "horse/9", "truth": false, "score": 0.24269801553820003, "objective": "pooled_dice", "sec": 13.6}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "horse/2", "truth": false, "score": 0.2523337539423614, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "dog/5", "truth": false, "score": 0.2313516033640497, "objective": "pooled_dice", "sec": 11.3}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "horse/10", "truth": false, "score": 0.25231541603872815, "objective": "pooled_dice", "sec": 11.2}
+{"combo": "pooled_dice", "query": "cow/3", "candidate": "dog/2", "truth": false, "score": 0.2571333757614241, "objective": "pooled_dice", "sec": 12.8}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "cow/4", "truth": true, "score": 0.23659998092441345, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "cow/3", "truth": false, "score": 0.24256946941849325, "objective": "pooled_dice", "sec": 13.0}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "horse/2", "truth": false, "score": 0.2514133504021561, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "cow/2", "truth": false, "score": 0.2512684255689848, "objective": "pooled_dice", "sec": 13.9}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "horse/9", "truth": false, "score": 0.24533414325697397, "objective": "pooled_dice", "sec": 11.2}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "dog/2", "truth": false, "score": 0.2467606483298453, "objective": "pooled_dice", "sec": 13.3}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "horse/10", "truth": false, "score": 0.24362708198592578, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "cup/1", "truth": true, "score": 0.3615453614364243, "objective": "pooled_dice", "sec": 9.9}
+{"combo": "pooled_dice", "query": "cow/4", "candidate": "dog/5", "truth": false, "score": 0.23790041414473265, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "cup/7", "truth": false, "score": 0.3705743235543785, "objective": "pooled_dice", "sec": 8.7}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "cow/9", "truth": false, "score": 0.2220300680146291, "objective": "pooled_dice", "sec": 11.9}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "dog/6", "truth": false, "score": 0.2022765053360651, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "cup/2", "truth": false, "score": 0.35314828482656707, "objective": "pooled_dice", "sec": 11.0}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "cow/5", "truth": false, "score": 0.19220907140758248, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "cow/1", "truth": false, "score": 0.2024017604945898, "objective": "pooled_dice", "sec": 11.9}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "cup/4", "truth": false, "score": 0.33346040943428545, "objective": "pooled_dice", "sec": 9.4}
+{"combo": "pooled_dice", "query": "cup/1", "candidate": "horse/8", "truth": false, "score": 0.2300123822429439, "objective": "pooled_dice", "sec": 11.0}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "cup/6", "truth": false, "score": 0.3941251947417297, "objective": "pooled_dice", "sec": 7.8}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "cup/2", "truth": true, "score": 0.3338080131756597, "objective": "pooled_dice", "sec": 10.6}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "horse/5", "truth": false, "score": 0.2279552001557339, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "dog/6", "truth": false, "score": 0.19570479678890512, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "dog/4", "truth": false, "score": 0.18212291786958915, "objective": "pooled_dice", "sec": 11.1}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "dog/9", "truth": false, "score": 0.17247815343790063, "objective": "pooled_dice", "sec": 10.6}
+{"combo": "pooled_dice", "query": "cup/2", "candidate": "cow/1", "truth": false, "score": 0.19486879574952914, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cup/1", "truth": false, "score": 0.31207144932004705, "objective": "pooled_dice", "sec": 10.7}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cup/7", "truth": false, "score": 0.3067694156320333, "objective": "pooled_dice", "sec": 9.6}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cup/2", "truth": false, "score": 0.2961221453898202, "objective": "pooled_dice", "sec": 10.0}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cow/9", "truth": false, "score": 0.21054646134386906, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "dog/6", "truth": false, "score": 0.19346957007228488, "objective": "pooled_dice", "sec": 11.5}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cup/5", "truth": false, "score": 0.31613868875450324, "objective": "pooled_dice", "sec": 10.3}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cow/1", "truth": false, "score": 0.20105064738060877, "objective": "pooled_dice", "sec": 10.5}
+{"combo": "pooled_dice", "query": "cup/3", "candidate": "cow/5", "truth": false, "score": 0.1777637619822306, "objective": "pooled_dice", "sec": 10.5}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cup/1", "truth": false, "score": 0.27305544413896554, "objective": "pooled_dice", "sec": 13.4}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cup/7", "truth": false, "score": 0.2918265657211982, "objective": "pooled_dice", "sec": 13.3}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cup/2", "truth": false, "score": 0.3116671229128802, "objective": "pooled_dice", "sec": 13.6}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cup/5", "truth": false, "score": 0.2940901183684091, "objective": "pooled_dice", "sec": 13.5}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "dog/6", "truth": false, "score": 0.2300832007035048, "objective": "pooled_dice", "sec": 11.3}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cow/1", "truth": false, "score": 0.23383249004403062, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cow/5", "truth": false, "score": 0.20519972016412566, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "cup/4", "candidate": "cup/3", "truth": false, "score": 0.2982855005413434, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "pear/6", "truth": false, "score": 0.25590092144115806, "objective": "pooled_dice", "sec": 32.2}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "pear/1", "truth": false, "score": 0.24995479961670433, "objective": "pooled_dice", "sec": 31.0}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "pear/8", "truth": false, "score": 0.2526557737164648, "objective": "pooled_dice", "sec": 12.4}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "dog/1", "truth": true, "score": 0.25148175826700364, "objective": "pooled_dice", "sec": 13.4}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "pear/3", "truth": false, "score": 0.2350272250535692, "objective": "pooled_dice", "sec": 36.3}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "dog/7", "truth": false, "score": 0.24353065513065703, "objective": "pooled_dice", "sec": 33.3}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "pear/10", "truth": false, "score": 0.2503394595057416, "objective": "pooled_dice", "sec": 10.4}
+{"combo": "pooled_dice", "query": "dog/1", "candidate": "apple/8", "truth": false, "score": 0.2771595575395922, "objective": "pooled_dice", "sec": 12.9}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "horse/9", "truth": false, "score": 0.26214793245383744, "objective": "pooled_dice", "sec": 31.3}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "dog/2", "truth": true, "score": 0.2887265876842226, "objective": "pooled_dice", "sec": 31.7}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "dog/7", "truth": false, "score": 0.2594865790906883, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "dog/5", "truth": false, "score": 0.25320878063705854, "objective": "pooled_dice", "sec": 12.4}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "dog/1", "truth": false, "score": 0.25321567712856347, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "cow/10", "truth": false, "score": 0.25990021900838917, "objective": "pooled_dice", "sec": 35.0}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "pear/6", "truth": false, "score": 0.259993207694799, "objective": "pooled_dice", "sec": 10.9}
+{"combo": "pooled_dice", "query": "dog/2", "candidate": "cow/3", "truth": false, "score": 0.2606578865647022, "objective": "pooled_dice", "sec": 13.9}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "horse/6", "truth": false, "score": 0.25107445937677975, "objective": "pooled_dice", "sec": 46.8}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "horse/9", "truth": false, "score": 0.2490095242082233, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "dog/3", "truth": true, "score": 0.28283785872419104, "objective": "pooled_dice", "sec": 48.4}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "dog/9", "truth": false, "score": 0.25329599820304083, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "horse/5", "truth": false, "score": 0.2717621403985295, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "horse/1", "truth": false, "score": 0.25566041141967716, "objective": "pooled_dice", "sec": 10.2}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "cow/5", "truth": false, "score": 0.23491933089844833, "objective": "pooled_dice", "sec": 10.7}
+{"combo": "pooled_dice", "query": "dog/3", "candidate": "horse/10", "truth": false, "score": 0.26893712087962923, "objective": "pooled_dice", "sec": 11.3}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "cow/5", "truth": false, "score": 0.24569918523793804, "objective": "pooled_dice", "sec": 33.5}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "dog/4", "truth": true, "score": 0.25964203380656925, "objective": "pooled_dice", "sec": 33.8}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "dog/1", "truth": false, "score": 0.24047949120685855, "objective": "pooled_dice", "sec": 11.5}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "cow/3", "truth": false, "score": 0.2350614718149218, "objective": "pooled_dice", "sec": 10.9}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "dog/6", "truth": false, "score": 0.24913490783771156, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "cow/1", "truth": false, "score": 0.2482642143882209, "objective": "pooled_dice", "sec": 11.5}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "horse/1", "truth": false, "score": 0.25069295135407416, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "dog/4", "candidate": "horse/5", "truth": false, "score": 0.23068569804627592, "objective": "pooled_dice", "sec": 11.1}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "horse/1", "truth": true, "score": 0.2618344329450074, "objective": "pooled_dice", "sec": 31.9}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "horse/5", "truth": false, "score": 0.2401254568899443, "objective": "pooled_dice", "sec": 32.0}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "dog/4", "truth": false, "score": 0.2574722080328999, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "cow/5", "truth": false, "score": 0.24460968848468154, "objective": "pooled_dice", "sec": 10.9}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "cow/3", "truth": false, "score": 0.23496511495675665, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "cow/4", "truth": false, "score": 0.23628067676308648, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "horse/2", "truth": false, "score": 0.23841172695490115, "objective": "pooled_dice", "sec": 12.2}
+{"combo": "pooled_dice", "query": "horse/1", "candidate": "horse/7", "truth": false, "score": 0.24583351937733597, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "horse/2", "truth": true, "score": 0.2583417368598636, "objective": "pooled_dice", "sec": 32.1}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "cow/4", "truth": false, "score": 0.22001103781624373, "objective": "pooled_dice", "sec": 31.5}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "horse/7", "truth": false, "score": 0.2253205704327505, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "horse/1", "truth": false, "score": 0.24053073563261895, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "cow/3", "truth": false, "score": 0.2477935694738764, "objective": "pooled_dice", "sec": 13.9}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "car/3", "truth": false, "score": 0.26961114328052227, "objective": "pooled_dice", "sec": 10.7}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "dog/5", "truth": false, "score": 0.22616302058158422, "objective": "pooled_dice", "sec": 12.3}
+{"combo": "pooled_dice", "query": "horse/2", "candidate": "cup/8", "truth": false, "score": 0.24046216687715927, "objective": "pooled_dice", "sec": 34.9}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "horse/3", "truth": true, "score": 0.2559960370427095, "objective": "pooled_dice", "sec": 30.3}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "dog/7", "truth": false, "score": 0.2548917476123094, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "pear/6", "truth": false, "score": 0.2528679825735613, "objective": "pooled_dice", "sec": 12.4}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "pear/3", "truth": false, "score": 0.22523987765009715, "objective": "pooled_dice", "sec": 11.4}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "pear/1", "truth": false, "score": 0.2291394681648216, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "dog/2", "truth": false, "score": 0.264381801232699, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "horse/9", "truth": false, "score": 0.25271760012736616, "objective": "pooled_dice", "sec": 13.5}
+{"combo": "pooled_dice", "query": "horse/3", "candidate": "pear/4", "truth": false, "score": 0.23226060728762166, "objective": "pooled_dice", "sec": 40.0}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "horse/4", "truth": true, "score": 0.25997516259736625, "objective": "pooled_dice", "sec": 31.7}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "horse/7", "truth": false, "score": 0.25033457700504386, "objective": "pooled_dice", "sec": 32.4}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "cup/8", "truth": false, "score": 0.24873664737067142, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "apple/6", "truth": false, "score": 0.24029815000403829, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "horse/2", "truth": false, "score": 0.2678248909690025, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "apple/10", "truth": false, "score": 0.22938656239418223, "objective": "pooled_dice", "sec": 12.6}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "car/3", "truth": false, "score": 0.2678287213239095, "objective": "pooled_dice", "sec": 12.4}
+{"combo": "pooled_dice", "query": "horse/4", "candidate": "apple/9", "truth": false, "score": 0.2513786567903383, "objective": "pooled_dice", "sec": 12.4}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "apple/8", "truth": false, "score": 0.29286337172653365, "objective": "pooled_dice", "sec": 32.9}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "pear/1", "truth": true, "score": 0.2714349583281398, "objective": "pooled_dice", "sec": 32.6}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "pear/6", "truth": false, "score": 0.3020647995899374, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "pear/3", "truth": false, "score": 0.25461382842823094, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "pear/10", "truth": false, "score": 0.2887141320760579, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "apple/7", "truth": false, "score": 0.26917227719143993, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "apple/5", "truth": false, "score": 0.280084968748884, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "pear/1", "candidate": "pear/8", "truth": false, "score": 0.2808052336750646, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "apple/7", "truth": false, "score": 0.26865122089049753, "objective": "pooled_dice", "sec": 33.2}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "apple/8", "truth": false, "score": 0.28756772102654204, "objective": "pooled_dice", "sec": 12.7}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "pear/1", "truth": false, "score": 0.2622095822962788, "objective": "pooled_dice", "sec": 11.4}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "pear/2", "truth": true, "score": 0.2543881165377062, "objective": "pooled_dice", "sec": 54.1}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "pear/10", "truth": false, "score": 0.2703306447075431, "objective": "pooled_dice", "sec": 11.2}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "pear/6", "truth": false, "score": 0.24736014898911565, "objective": "pooled_dice", "sec": 12.9}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "pear/3", "truth": false, "score": 0.24710309782220663, "objective": "pooled_dice", "sec": 11.9}
+{"combo": "pooled_dice", "query": "pear/2", "candidate": "pear/4", "truth": false, "score": 0.2552489152135435, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "pear/3", "truth": true, "score": 0.2477129723753874, "objective": "pooled_dice", "sec": 33.0}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "pear/1", "truth": false, "score": 0.26226139308901153, "objective": "pooled_dice", "sec": 33.6}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "apple/8", "truth": false, "score": 0.27769705477304313, "objective": "pooled_dice", "sec": 11.2}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "pear/6", "truth": false, "score": 0.27127679808845556, "objective": "pooled_dice", "sec": 12.5}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "apple/5", "truth": false, "score": 0.25962089196385696, "objective": "pooled_dice", "sec": 12.8}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "pear/5", "truth": false, "score": 0.2835509915876818, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "pear/4", "truth": false, "score": 0.25139505377990673, "objective": "pooled_dice", "sec": 11.4}
+{"combo": "pooled_dice", "query": "pear/3", "candidate": "car/1", "truth": false, "score": 0.24475921342648618, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "pear/3", "truth": false, "score": 0.24177636869033461, "objective": "pooled_dice", "sec": 32.2}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "pear/4", "truth": true, "score": 0.24196148690901262, "objective": "pooled_dice", "sec": 31.2}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "pear/1", "truth": false, "score": 0.2526553615654848, "objective": "pooled_dice", "sec": 10.0}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "pear/5", "truth": false, "score": 0.2716889020087391, "objective": "pooled_dice", "sec": 12.1}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "pear/6", "truth": false, "score": 0.28673356912176484, "objective": "pooled_dice", "sec": 12.8}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "apple/8", "truth": false, "score": 0.2963528298368924, "objective": "pooled_dice", "sec": 12.8}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "pear/10", "truth": false, "score": 0.269965197020662, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "pear/4", "candidate": "cow/7", "truth": false, "score": 0.23983786718773062, "objective": "pooled_dice", "sec": 33.3}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "tomato/1", "truth": true, "score": 0.2512830306948004, "objective": "pooled_dice", "sec": 28.1}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "tomato/2", "truth": false, "score": 0.2356065650128242, "objective": "pooled_dice", "sec": 11.7}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "car/9", "truth": false, "score": 0.23483307013084487, "objective": "pooled_dice", "sec": 29.1}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "apple/10", "truth": false, "score": 0.24494063426731372, "objective": "pooled_dice", "sec": 9.6}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "car/4", "truth": false, "score": 0.2327900412014409, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "car/3", "truth": false, "score": 0.24015191507774106, "objective": "pooled_dice", "sec": 11.4}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "tomato/6", "truth": false, "score": 0.30868111719407026, "objective": "pooled_dice", "sec": 11.0}
+{"combo": "pooled_dice", "query": "tomato/1", "candidate": "apple/6", "truth": false, "score": 0.24355142384788186, "objective": "pooled_dice", "sec": 10.2}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "car/9", "truth": false, "score": 0.24350432325998228, "objective": "pooled_dice", "sec": 31.3}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "car/3", "truth": false, "score": 0.2427784085479833, "objective": "pooled_dice", "sec": 32.1}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "tomato/2", "truth": true, "score": 0.26918727014079263, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "apple/10", "truth": false, "score": 0.2404295879926193, "objective": "pooled_dice", "sec": 9.9}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "horse/4", "truth": false, "score": 0.25667687306257714, "objective": "pooled_dice", "sec": 14.6}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "tomato/6", "truth": false, "score": 0.270254706890169, "objective": "pooled_dice", "sec": 10.8}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "apple/6", "truth": false, "score": 0.24910901073394096, "objective": "pooled_dice", "sec": 10.3}
+{"combo": "pooled_dice", "query": "tomato/2", "candidate": "car/4", "truth": false, "score": 0.2471762521673103, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "horse/4", "truth": false, "score": 0.25043232775389923, "objective": "pooled_dice", "sec": 32.8}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "apple/10", "truth": false, "score": 0.24137646278805971, "objective": "pooled_dice", "sec": 30.0}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "car/3", "truth": false, "score": 0.23287395549793086, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "tomato/2", "truth": false, "score": 0.2533908058778393, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "apple/6", "truth": false, "score": 0.23966125423466372, "objective": "pooled_dice", "sec": 9.7}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "apple/1", "truth": false, "score": 0.28623795742265745, "objective": "pooled_dice", "sec": 12.9}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "apple/2", "truth": false, "score": 0.26698413331215526, "objective": "pooled_dice", "sec": 11.8}
+{"combo": "pooled_dice", "query": "tomato/3", "candidate": "tomato/1", "truth": false, "score": 0.2592680966863031, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "car/9", "truth": false, "score": 0.24817522996609737, "objective": "pooled_dice", "sec": 32.1}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "apple/10", "truth": false, "score": 0.23073588630336028, "objective": "pooled_dice", "sec": 25.5}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "apple/1", "truth": false, "score": 0.26845989916305923, "objective": "pooled_dice", "sec": 11.9}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "tomato/2", "truth": false, "score": 0.27003551967428163, "objective": "pooled_dice", "sec": 11.6}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "car/3", "truth": false, "score": 0.24685707640055135, "objective": "pooled_dice", "sec": 13.1}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "tomato/1", "truth": false, "score": 0.2741030554537669, "objective": "pooled_dice", "sec": 12.0}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "car/4", "truth": false, "score": 0.24891838002327196, "objective": "pooled_dice", "sec": 12.9}
+{"combo": "pooled_dice", "query": "tomato/4", "candidate": "apple/2", "truth": false, "score": 0.2697752075581396, "objective": "pooled_dice", "sec": 14.3}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "apple/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "apple/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "apple/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.8}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "apple/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "pear/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "apple/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "apple/1", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "tomato/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "apple/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "car/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "tomato/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 5.0}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "horse/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "tomato/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "apple/2", "candidate": "car/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.8}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "apple/3", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "pear/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "apple/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "pear/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "pear/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "car/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "car/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "apple/3", "candidate": "pear/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "pear/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "apple/4", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "car/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "pear/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "pear/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "apple/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "apple/4", "candidate": "dog/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "car/1", "candidate": "car/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "car/1", "candidate": "dog/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "car/1", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "car/1", "candidate": "car/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "car/1", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "car/1", "candidate": "pear/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "car/1", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "car/1", "candidate": "horse/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "car/2", "candidate": "car/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "car/2", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "car/2", "candidate": "car/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 28.2}
+{"combo": "chance_m56", "query": "car/2", "candidate": "pear/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "car/2", "candidate": "car/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.8}
+{"combo": "chance_m56", "query": "car/2", "candidate": "car/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "car/2", "candidate": "pear/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.4}
+{"combo": "chance_m56", "query": "car/2", "candidate": "apple/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "car/3", "candidate": "car/3", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "car/3", "candidate": "car/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "car/3", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "car/3", "candidate": "apple/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "car/3", "candidate": "horse/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "car/3", "candidate": "horse/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "car/3", "candidate": "horse/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "car/3", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "car/4", "candidate": "car/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 22.2}
+{"combo": "chance_m56", "query": "car/4", "candidate": "car/4", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 22.1}
+{"combo": "chance_m56", "query": "car/4", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "car/4", "candidate": "tomato/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "car/4", "candidate": "horse/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "car/4", "candidate": "horse/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "car/4", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "cow/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "dog/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "car/4", "candidate": "horse/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.9}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "cup/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.8}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "car/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "cup/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.9}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "cow/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "cow/1", "candidate": "cup/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.8}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "cow/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "cow/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "dog/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "horse/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "dog/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "horse/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cow/2", "candidate": "horse/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "cow/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "cow/3", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "cow/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "horse/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "horse/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "dog/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "horse/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "cow/3", "candidate": "dog/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "cow/4", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "horse/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "cow/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "horse/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.5}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "dog/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "horse/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cow/4", "candidate": "dog/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "cup/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "cow/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "cup/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "dog/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "cup/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "cow/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/1", "candidate": "horse/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "cup/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "cup/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "cup/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "horse/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "dog/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.4}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "dog/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "dog/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "cup/2", "candidate": "cow/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cup/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 5.0}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cup/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cup/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cow/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "dog/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cup/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cow/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cup/3", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cup/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.8}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cup/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 5.6}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cup/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 5.3}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cup/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 5.4}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "dog/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.8}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cow/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "cup/4", "candidate": "cup/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 5.3}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.4}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.1}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "pear/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "dog/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "dog/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.3}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "pear/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "pear/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 30.3}
+{"combo": "chance_m56", "query": "dog/1", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "horse/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 22.0}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "dog/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "dog/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 22.4}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "dog/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "dog/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "dog/2", "candidate": "cow/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 25.0}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "horse/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 38.6}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "horse/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "dog/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "dog/3", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 43.2}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "horse/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "horse/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "dog/3", "candidate": "horse/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 27.5}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "dog/4", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 26.0}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "dog/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "dog/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "cow/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "horse/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "dog/4", "candidate": "horse/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "horse/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 26.3}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "dog/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "horse/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 28.6}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "cow/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "cow/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "horse/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "horse/1", "candidate": "horse/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "horse/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 21.6}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "cow/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 22.5}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "horse/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "horse/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "cow/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "dog/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "horse/3", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.7}
+{"combo": "chance_m56", "query": "horse/2", "candidate": "cup/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 27.2}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "dog/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "pear/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "dog/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "horse/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "horse/3", "candidate": "pear/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 30.9}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "horse/4", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.4}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "horse/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "cup/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "apple/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "horse/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "horse/4", "candidate": "apple/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "pear/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.8}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 26.3}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "pear/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "pear/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "apple/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "apple/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "pear/1", "candidate": "pear/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "apple/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.9}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "pear/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "pear/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "pear/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 46.3}
+{"combo": "chance_m56", "query": "pear/2", "candidate": "pear/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "pear/3", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.2}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 25.8}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "apple/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "pear/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "pear/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.4}
+{"combo": "chance_m56", "query": "pear/3", "candidate": "car/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "pear/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.6}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "pear/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "pear/4", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.0}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "pear/5", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "pear/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "apple/8", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.7}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "pear/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "pear/4", "candidate": "cow/7", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 25.3}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "tomato/1", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 19.8}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "car/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "tomato/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "car/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "tomato/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "tomato/1", "candidate": "apple/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "car/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.2}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.7}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "tomato/2", "truth": true, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "horse/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "tomato/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.6}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.2}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "apple/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "tomato/2", "candidate": "car/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.0}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "horse/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 25.2}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 24.6}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "tomato/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.3}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "apple/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.8}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "apple/6", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "apple/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "tomato/3", "candidate": "tomato/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.6}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "car/9", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 23.1}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "apple/10", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 22.5}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "apple/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.5}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "tomato/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.4}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "car/3", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "tomato/1", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.9}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "car/4", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 3.7}
+{"combo": "chance_m56", "query": "tomato/4", "candidate": "apple/2", "truth": false, "score": null, "error": "KeyError('node-null profile lacks shared lens classes: ColorBoundary')", "sec": 4.1}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "apple/5", "truth": false, "score": 0.37903803555894755, "objective": "chance_corrected", "sec": 20.1}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "apple/1", "truth": true, "score": 0.3421524652296448, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "apple/7", "truth": false, "score": 0.34982934286623957, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "apple/8", "truth": false, "score": 0.36334302938638946, "objective": "chance_corrected", "sec": 20.5}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "pear/5", "truth": false, "score": 0.33286535195137135, "objective": "chance_corrected", "sec": 18.0}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "apple/2", "truth": false, "score": 0.3446483399446033, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "pear/1", "truth": false, "score": 0.3351658865214738, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "apple/1", "candidate": "apple/9", "truth": false, "score": 0.35803494755678567, "objective": "chance_corrected", "sec": 19.4}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "tomato/2", "truth": false, "score": 0.33250414972873465, "objective": "chance_corrected", "sec": 20.8}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "apple/6", "truth": false, "score": 0.3521348305103085, "objective": "chance_corrected", "sec": 20.9}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "car/9", "truth": false, "score": 0.29213601504013964, "objective": "chance_corrected", "sec": 17.7}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "car/4", "truth": false, "score": 0.2773784272799627, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "tomato/1", "truth": false, "score": 0.3200869315076542, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "apple/10", "truth": false, "score": 0.3423290054651099, "objective": "chance_corrected", "sec": 21.5}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "horse/4", "truth": false, "score": 0.27199171359098917, "objective": "chance_corrected", "sec": 20.9}
+{"combo": "chance_m57", "query": "apple/2", "candidate": "tomato/6", "truth": false, "score": 0.32427132024400335, "objective": "chance_corrected", "sec": 21.9}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "apple/3", "truth": true, "score": 0.3742296321983096, "objective": "chance_corrected", "sec": 16.8}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "pear/7", "truth": false, "score": 0.3109253822179073, "objective": "chance_corrected", "sec": 15.4}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "pear/9", "truth": false, "score": 0.3206015439176154, "objective": "chance_corrected", "sec": 13.7}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "apple/4", "truth": false, "score": 0.36280494005132136, "objective": "chance_corrected", "sec": 17.7}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "car/2", "truth": false, "score": 0.2951694518599318, "objective": "chance_corrected", "sec": 14.2}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "pear/8", "truth": false, "score": 0.3081104027567777, "objective": "chance_corrected", "sec": 16.9}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "pear/10", "truth": false, "score": 0.29807385215849563, "objective": "chance_corrected", "sec": 13.5}
+{"combo": "chance_m57", "query": "apple/3", "candidate": "car/6", "truth": false, "score": 0.28696675894424006, "objective": "chance_corrected", "sec": 14.7}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "apple/4", "truth": true, "score": 0.3671940200527611, "objective": "chance_corrected", "sec": 15.5}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "pear/7", "truth": false, "score": 0.29388327285911325, "objective": "chance_corrected", "sec": 14.9}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "car/6", "truth": false, "score": 0.2727214229811055, "objective": "chance_corrected", "sec": 13.6}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "pear/8", "truth": false, "score": 0.29478570784280134, "objective": "chance_corrected", "sec": 15.6}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "pear/9", "truth": false, "score": 0.2852988354489257, "objective": "chance_corrected", "sec": 16.1}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "apple/3", "truth": false, "score": 0.3264018629091915, "objective": "chance_corrected", "sec": 15.5}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "dog/1", "truth": false, "score": 0.21252838060817308, "objective": "chance_corrected", "sec": 9.3}
+{"combo": "chance_m57", "query": "apple/4", "candidate": "pear/1", "truth": false, "score": 0.2962128438570943, "objective": "chance_corrected", "sec": 17.5}
+{"combo": "chance_m57", "query": "car/1", "candidate": "car/6", "truth": false, "score": 0.3400046115849118, "objective": "chance_corrected", "sec": 20.4}
+{"combo": "chance_m57", "query": "car/1", "candidate": "dog/1", "truth": false, "score": 0.3146050000024935, "objective": "chance_corrected", "sec": 18.9}
+{"combo": "chance_m57", "query": "car/1", "candidate": "pear/6", "truth": false, "score": 0.29188085873049974, "objective": "chance_corrected", "sec": 19.7}
+{"combo": "chance_m57", "query": "car/1", "candidate": "car/1", "truth": true, "score": 0.34279870499279724, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "car/1", "candidate": "pear/1", "truth": false, "score": 0.27042086576660823, "objective": "chance_corrected", "sec": 18.8}
+{"combo": "chance_m57", "query": "car/1", "candidate": "pear/8", "truth": false, "score": 0.2694442720805796, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "car/1", "candidate": "apple/8", "truth": false, "score": 0.2791936620630495, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "car/1", "candidate": "horse/3", "truth": false, "score": 0.341137420375799, "objective": "chance_corrected", "sec": 19.9}
+{"combo": "chance_m57", "query": "car/2", "candidate": "car/8", "truth": false, "score": 0.324711250648111, "objective": "chance_corrected", "sec": 20.4}
+{"combo": "chance_m57", "query": "car/2", "candidate": "car/2", "truth": true, "score": 0.3435472112885551, "objective": "chance_corrected", "sec": 19.4}
+{"combo": "chance_m57", "query": "car/2", "candidate": "cow/5", "truth": false, "score": 0.3058022273961942, "objective": "chance_corrected", "sec": 19.7}
+{"combo": "chance_m57", "query": "car/2", "candidate": "car/10", "truth": false, "score": 0.3391636995706792, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "car/2", "candidate": "pear/9", "truth": false, "score": 0.2796221832819717, "objective": "chance_corrected", "sec": 18.0}
+{"combo": "chance_m57", "query": "car/2", "candidate": "car/5", "truth": false, "score": 0.3333527954469404, "objective": "chance_corrected", "sec": 19.7}
+{"combo": "chance_m57", "query": "car/2", "candidate": "pear/7", "truth": false, "score": 0.27173135089575373, "objective": "chance_corrected", "sec": 18.9}
+{"combo": "chance_m57", "query": "car/2", "candidate": "apple/4", "truth": false, "score": 0.24863301402751814, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "car/3", "candidate": "car/3", "truth": true, "score": 0.3162348096261215, "objective": "chance_corrected", "sec": 17.4}
+{"combo": "chance_m57", "query": "car/3", "candidate": "car/9", "truth": false, "score": 0.2988766819398798, "objective": "chance_corrected", "sec": 17.3}
+{"combo": "chance_m57", "query": "car/3", "candidate": "apple/10", "truth": false, "score": 0.24612601536869932, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "car/3", "candidate": "apple/1", "truth": false, "score": 0.23933889246186127, "objective": "chance_corrected", "sec": 17.5}
+{"combo": "chance_m57", "query": "car/3", "candidate": "horse/4", "truth": false, "score": 0.2664149939135977, "objective": "chance_corrected", "sec": 17.2}
+{"combo": "chance_m57", "query": "car/3", "candidate": "horse/7", "truth": false, "score": 0.3033815651277726, "objective": "chance_corrected", "sec": 19.0}
+{"combo": "chance_m57", "query": "car/3", "candidate": "horse/2", "truth": false, "score": 0.31718063745167047, "objective": "chance_corrected", "sec": 17.8}
+{"combo": "chance_m57", "query": "car/3", "candidate": "cow/3", "truth": false, "score": 0.2685991478775762, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "car/4", "candidate": "car/9", "truth": false, "score": 0.3037278736377599, "objective": "chance_corrected", "sec": 18.7}
+{"combo": "chance_m57", "query": "car/4", "candidate": "car/4", "truth": true, "score": 0.32233303398923147, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "car/4", "candidate": "car/3", "truth": false, "score": 0.319200688054108, "objective": "chance_corrected", "sec": 17.4}
+{"combo": "chance_m57", "query": "car/4", "candidate": "tomato/6", "truth": false, "score": 0.21533855724724119, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "car/4", "candidate": "horse/1", "truth": false, "score": 0.32160181263301757, "objective": "chance_corrected", "sec": 20.1}
+{"combo": "chance_m57", "query": "car/4", "candidate": "horse/7", "truth": false, "score": 0.3100110279109434, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "car/4", "candidate": "horse/4", "truth": false, "score": 0.2692505044739854, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "car/4", "candidate": "apple/10", "truth": false, "score": 0.2538034641842926, "objective": "chance_corrected", "sec": 17.5}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "cow/1", "truth": true, "score": 0.3250716740023254, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "dog/6", "truth": false, "score": 0.3059348799762436, "objective": "chance_corrected", "sec": 17.7}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "cow/5", "truth": false, "score": 0.3205670764516075, "objective": "chance_corrected", "sec": 20.3}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "cup/2", "truth": false, "score": 0.30276029588994746, "objective": "chance_corrected", "sec": 18.8}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "car/7", "truth": false, "score": 0.34164890608946547, "objective": "chance_corrected", "sec": 18.2}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "cup/1", "truth": false, "score": 0.2739981029834362, "objective": "chance_corrected", "sec": 16.1}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "cup/7", "truth": false, "score": 0.27020752994796654, "objective": "chance_corrected", "sec": 13.5}
+{"combo": "chance_m57", "query": "cow/1", "candidate": "cow/9", "truth": false, "score": 0.26597253405110327, "objective": "chance_corrected", "sec": 19.8}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "cow/4", "truth": false, "score": 0.3340735910832841, "objective": "chance_corrected", "sec": 18.2}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "cow/2", "truth": true, "score": 0.3124551297898521, "objective": "chance_corrected", "sec": 18.1}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "cow/3", "truth": false, "score": 0.31630023531952955, "objective": "chance_corrected", "sec": 17.8}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "dog/5", "truth": false, "score": 0.29626044262535456, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "horse/2", "truth": false, "score": 0.28972428038374753, "objective": "chance_corrected", "sec": 17.2}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "dog/2", "truth": false, "score": 0.2891458604849978, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "horse/10", "truth": false, "score": 0.3043677691396892, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "cow/2", "candidate": "horse/9", "truth": false, "score": 0.30531419398672127, "objective": "chance_corrected", "sec": 21.7}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "cow/4", "truth": false, "score": 0.34347100434091743, "objective": "chance_corrected", "sec": 19.2}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "cow/3", "truth": true, "score": 0.3208777492834213, "objective": "chance_corrected", "sec": 17.2}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "cow/2", "truth": false, "score": 0.31158968646618257, "objective": "chance_corrected", "sec": 16.5}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "horse/9", "truth": false, "score": 0.30631691747566336, "objective": "chance_corrected", "sec": 19.1}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "horse/2", "truth": false, "score": 0.30209450623803175, "objective": "chance_corrected", "sec": 19.9}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "dog/5", "truth": false, "score": 0.30101078105069823, "objective": "chance_corrected", "sec": 17.1}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "horse/10", "truth": false, "score": 0.31072095205864103, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "cow/3", "candidate": "dog/2", "truth": false, "score": 0.2992991320884667, "objective": "chance_corrected", "sec": 19.2}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "cow/4", "truth": true, "score": 0.3238164800507453, "objective": "chance_corrected", "sec": 16.9}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "cow/3", "truth": false, "score": 0.304117762988309, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "horse/2", "truth": false, "score": 0.2987166124247179, "objective": "chance_corrected", "sec": 16.9}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "cow/2", "truth": false, "score": 0.3213796683388975, "objective": "chance_corrected", "sec": 18.8}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "horse/9", "truth": false, "score": 0.3115331961912899, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "dog/2", "truth": false, "score": 0.29646714569444127, "objective": "chance_corrected", "sec": 20.2}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "horse/10", "truth": false, "score": 0.3005362014038543, "objective": "chance_corrected", "sec": 19.7}
+{"combo": "chance_m57", "query": "cow/4", "candidate": "dog/5", "truth": false, "score": 0.29673499482216825, "objective": "chance_corrected", "sec": 18.9}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "cup/1", "truth": true, "score": 0.36102175575060486, "objective": "chance_corrected", "sec": 17.3}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "cow/9", "truth": false, "score": 0.2891136305156673, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "cup/7", "truth": false, "score": 0.37852770675103087, "objective": "chance_corrected", "sec": 16.1}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "dog/6", "truth": false, "score": 0.23822731099866107, "objective": "chance_corrected", "sec": 17.6}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "cup/2", "truth": false, "score": 0.3853099693442382, "objective": "chance_corrected", "sec": 20.4}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "cow/5", "truth": false, "score": 0.2665649395255392, "objective": "chance_corrected", "sec": 18.2}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "cow/1", "truth": false, "score": 0.256235170203336, "objective": "chance_corrected", "sec": 16.7}
+{"combo": "chance_m57", "query": "cup/1", "candidate": "horse/8", "truth": false, "score": 0.29786111613903765, "objective": "chance_corrected", "sec": 16.8}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "cup/4", "truth": false, "score": 0.37674054605052476, "objective": "chance_corrected", "sec": 16.6}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "cup/6", "truth": false, "score": 0.38805761406469613, "objective": "chance_corrected", "sec": 15.4}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "cup/2", "truth": true, "score": 0.3830178389386481, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "horse/5", "truth": false, "score": 0.26565390570548847, "objective": "chance_corrected", "sec": 11.9}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "dog/6", "truth": false, "score": 0.22846513702092575, "objective": "chance_corrected", "sec": 14.3}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "dog/4", "truth": false, "score": 0.24533624767350645, "objective": "chance_corrected", "sec": 11.6}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "dog/9", "truth": false, "score": 0.2175887346338212, "objective": "chance_corrected", "sec": 12.7}
+{"combo": "chance_m57", "query": "cup/2", "candidate": "cow/1", "truth": false, "score": 0.24771380056782877, "objective": "chance_corrected", "sec": 14.4}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cup/1", "truth": false, "score": 0.32345776898629813, "objective": "chance_corrected", "sec": 13.5}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cup/7", "truth": false, "score": 0.3372662936483536, "objective": "chance_corrected", "sec": 13.3}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cow/9", "truth": false, "score": 0.28761324370133773, "objective": "chance_corrected", "sec": 15.3}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cup/2", "truth": false, "score": 0.35342708038407966, "objective": "chance_corrected", "sec": 18.2}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cup/5", "truth": false, "score": 0.3366004243570035, "objective": "chance_corrected", "sec": 14.2}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "dog/6", "truth": false, "score": 0.23760918507571177, "objective": "chance_corrected", "sec": 15.9}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cow/5", "truth": false, "score": 0.2621838451699727, "objective": "chance_corrected", "sec": 15.0}
+{"combo": "chance_m57", "query": "cup/3", "candidate": "cow/1", "truth": false, "score": 0.27158754929751244, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cup/1", "truth": false, "score": 0.32327680836190886, "objective": "chance_corrected", "sec": 17.0}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cup/7", "truth": false, "score": 0.3293423746790399, "objective": "chance_corrected", "sec": 16.1}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cup/2", "truth": false, "score": 0.36209121687900647, "objective": "chance_corrected", "sec": 20.8}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cup/5", "truth": false, "score": 0.33726761107684294, "objective": "chance_corrected", "sec": 19.7}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "dog/6", "truth": false, "score": 0.26065735738383605, "objective": "chance_corrected", "sec": 17.8}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cow/1", "truth": false, "score": 0.2820125623949521, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cup/3", "truth": false, "score": 0.3395817815735865, "objective": "chance_corrected", "sec": 15.7}
+{"combo": "chance_m57", "query": "cup/4", "candidate": "cow/5", "truth": false, "score": 0.28108474902618796, "objective": "chance_corrected", "sec": 19.6}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "pear/6", "truth": false, "score": 0.32276142771126937, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "pear/1", "truth": false, "score": 0.32652799710537117, "objective": "chance_corrected", "sec": 18.2}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "pear/8", "truth": false, "score": 0.33689825354744013, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "dog/1", "truth": true, "score": 0.29409271355868, "objective": "chance_corrected", "sec": 17.2}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "pear/3", "truth": false, "score": 0.3180078844234262, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "dog/7", "truth": false, "score": 0.3376897840674473, "objective": "chance_corrected", "sec": 19.8}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "pear/10", "truth": false, "score": 0.3308979391903597, "objective": "chance_corrected", "sec": 15.7}
+{"combo": "chance_m57", "query": "dog/1", "candidate": "apple/8", "truth": false, "score": 0.3342510943527103, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "horse/9", "truth": false, "score": 0.32399202090675694, "objective": "chance_corrected", "sec": 16.2}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "dog/2", "truth": true, "score": 0.33396275389964475, "objective": "chance_corrected", "sec": 18.9}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "dog/7", "truth": false, "score": 0.3273816764524343, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "cow/10", "truth": false, "score": 0.30988058102595956, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "dog/5", "truth": false, "score": 0.3002818210929034, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "dog/1", "truth": false, "score": 0.28128338545948967, "objective": "chance_corrected", "sec": 16.6}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "pear/6", "truth": false, "score": 0.3428342609053809, "objective": "chance_corrected", "sec": 17.3}
+{"combo": "chance_m57", "query": "dog/2", "candidate": "cow/3", "truth": false, "score": 0.32581395844374234, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "horse/6", "truth": false, "score": 0.33999189083739756, "objective": "chance_corrected", "sec": 18.9}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "dog/3", "truth": true, "score": 0.36830837086696133, "objective": "chance_corrected", "sec": 17.1}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "horse/9", "truth": false, "score": 0.3115710685167995, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "dog/9", "truth": false, "score": 0.3156967884615987, "objective": "chance_corrected", "sec": 18.2}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "horse/5", "truth": false, "score": 0.28503622791201194, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "horse/1", "truth": false, "score": 0.29267887475227494, "objective": "chance_corrected", "sec": 18.1}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "cow/5", "truth": false, "score": 0.3275988524702958, "objective": "chance_corrected", "sec": 17.0}
+{"combo": "chance_m57", "query": "dog/3", "candidate": "horse/10", "truth": false, "score": 0.32866436145675976, "objective": "chance_corrected", "sec": 20.5}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "cow/5", "truth": false, "score": 0.33432390460588146, "objective": "chance_corrected", "sec": 20.6}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "dog/4", "truth": true, "score": 0.33985146882075634, "objective": "chance_corrected", "sec": 20.9}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "dog/1", "truth": false, "score": 0.31842175742319284, "objective": "chance_corrected", "sec": 19.6}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "cow/3", "truth": false, "score": 0.3002389544325475, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "dog/6", "truth": false, "score": 0.32946967973431424, "objective": "chance_corrected", "sec": 17.6}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "cow/1", "truth": false, "score": 0.3060928899576006, "objective": "chance_corrected", "sec": 17.2}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "horse/1", "truth": false, "score": 0.3176972802947157, "objective": "chance_corrected", "sec": 16.0}
+{"combo": "chance_m57", "query": "dog/4", "candidate": "horse/5", "truth": false, "score": 0.3118469262144756, "objective": "chance_corrected", "sec": 16.8}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "horse/1", "truth": true, "score": 0.3303552792212717, "objective": "chance_corrected", "sec": 16.5}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "horse/5", "truth": false, "score": 0.2804992986495568, "objective": "chance_corrected", "sec": 16.9}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "dog/4", "truth": false, "score": 0.31851289589073256, "objective": "chance_corrected", "sec": 17.6}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "cow/5", "truth": false, "score": 0.3223286851871623, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "cow/3", "truth": false, "score": 0.3146068748155695, "objective": "chance_corrected", "sec": 16.5}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "cow/4", "truth": false, "score": 0.3020136106715876, "objective": "chance_corrected", "sec": 18.7}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "horse/2", "truth": false, "score": 0.2937624102757669, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "horse/1", "candidate": "horse/7", "truth": false, "score": 0.29699510819792446, "objective": "chance_corrected", "sec": 18.6}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "horse/2", "truth": true, "score": 0.30545709929731973, "objective": "chance_corrected", "sec": 19.9}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "cow/4", "truth": false, "score": 0.30561776644931193, "objective": "chance_corrected", "sec": 18.1}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "horse/7", "truth": false, "score": 0.2795761135737741, "objective": "chance_corrected", "sec": 16.1}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "horse/1", "truth": false, "score": 0.27525654663544247, "objective": "chance_corrected", "sec": 17.7}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "cow/3", "truth": false, "score": 0.2997866063416646, "objective": "chance_corrected", "sec": 17.8}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "car/3", "truth": false, "score": 0.30101055270194055, "objective": "chance_corrected", "sec": 18.7}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "dog/5", "truth": false, "score": 0.2895513413798714, "objective": "chance_corrected", "sec": 16.0}
+{"combo": "chance_m57", "query": "horse/2", "candidate": "cup/8", "truth": false, "score": 0.2743553937006344, "objective": "chance_corrected", "sec": 16.1}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "horse/3", "truth": true, "score": 0.3312025438666699, "objective": "chance_corrected", "sec": 17.5}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "pear/6", "truth": false, "score": 0.3303426028403782, "objective": "chance_corrected", "sec": 19.6}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "dog/7", "truth": false, "score": 0.3363867727438957, "objective": "chance_corrected", "sec": 21.4}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "pear/1", "truth": false, "score": 0.32006739442692256, "objective": "chance_corrected", "sec": 18.1}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "pear/3", "truth": false, "score": 0.32484648226516966, "objective": "chance_corrected", "sec": 20.3}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "pear/4", "truth": false, "score": 0.3325381613515968, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "dog/2", "truth": false, "score": 0.3320529517585921, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "horse/3", "candidate": "horse/9", "truth": false, "score": 0.32445307479745467, "objective": "chance_corrected", "sec": 16.9}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "horse/4", "truth": true, "score": 0.33083111345040767, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "horse/7", "truth": false, "score": 0.3053500239085072, "objective": "chance_corrected", "sec": 16.8}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "cup/8", "truth": false, "score": 0.29537606168789166, "objective": "chance_corrected", "sec": 19.0}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "apple/6", "truth": false, "score": 0.31585173566694413, "objective": "chance_corrected", "sec": 18.0}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "horse/2", "truth": false, "score": 0.29514756009400134, "objective": "chance_corrected", "sec": 18.8}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "apple/10", "truth": false, "score": 0.28951262831852803, "objective": "chance_corrected", "sec": 19.2}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "car/3", "truth": false, "score": 0.3262940689346047, "objective": "chance_corrected", "sec": 20.7}
+{"combo": "chance_m57", "query": "horse/4", "candidate": "apple/9", "truth": false, "score": 0.33375078708122896, "objective": "chance_corrected", "sec": 20.8}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "apple/8", "truth": false, "score": 0.3590212088515284, "objective": "chance_corrected", "sec": 21.7}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "pear/1", "truth": true, "score": 0.33857776404688567, "objective": "chance_corrected", "sec": 20.3}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "pear/6", "truth": false, "score": 0.3394145738000332, "objective": "chance_corrected", "sec": 20.8}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "pear/3", "truth": false, "score": 0.352750119375499, "objective": "chance_corrected", "sec": 20.6}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "pear/10", "truth": false, "score": 0.3442979405921616, "objective": "chance_corrected", "sec": 21.1}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "apple/7", "truth": false, "score": 0.3415518464212122, "objective": "chance_corrected", "sec": 21.2}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "apple/5", "truth": false, "score": 0.33197983257727876, "objective": "chance_corrected", "sec": 21.3}
+{"combo": "chance_m57", "query": "pear/1", "candidate": "pear/8", "truth": false, "score": 0.3354474370771149, "objective": "chance_corrected", "sec": 20.0}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "apple/7", "truth": false, "score": 0.30834733934751946, "objective": "chance_corrected", "sec": 21.6}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "pear/2", "truth": true, "score": 0.33513397405185574, "objective": "chance_corrected", "sec": 16.5}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "apple/8", "truth": false, "score": 0.3395580678402286, "objective": "chance_corrected", "sec": 19.6}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "pear/1", "truth": false, "score": 0.3486613665507023, "objective": "chance_corrected", "sec": 19.4}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "pear/10", "truth": false, "score": 0.3623585860779877, "objective": "chance_corrected", "sec": 19.2}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "pear/6", "truth": false, "score": 0.3246409907937544, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "pear/3", "truth": false, "score": 0.32530034505464384, "objective": "chance_corrected", "sec": 20.1}
+{"combo": "chance_m57", "query": "pear/2", "candidate": "pear/4", "truth": false, "score": 0.31948110787512557, "objective": "chance_corrected", "sec": 20.2}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "pear/3", "truth": true, "score": 0.3454111250074059, "objective": "chance_corrected", "sec": 21.1}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "pear/1", "truth": false, "score": 0.34220531902331863, "objective": "chance_corrected", "sec": 22.2}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "apple/8", "truth": false, "score": 0.3509483711185434, "objective": "chance_corrected", "sec": 22.8}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "pear/6", "truth": false, "score": 0.3458980078038201, "objective": "chance_corrected", "sec": 20.6}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "apple/5", "truth": false, "score": 0.3231495189083999, "objective": "chance_corrected", "sec": 22.1}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "pear/5", "truth": false, "score": 0.36150007308823, "objective": "chance_corrected", "sec": 18.7}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "car/1", "truth": false, "score": 0.2747875528118925, "objective": "chance_corrected", "sec": 19.8}
+{"combo": "chance_m57", "query": "pear/3", "candidate": "pear/4", "truth": false, "score": 0.3212689509723756, "objective": "chance_corrected", "sec": 21.9}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "pear/3", "truth": false, "score": 0.3277378779579547, "objective": "chance_corrected", "sec": 20.6}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "pear/4", "truth": true, "score": 0.31604747181644005, "objective": "chance_corrected", "sec": 21.5}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "pear/1", "truth": false, "score": 0.3337685383862583, "objective": "chance_corrected", "sec": 20.2}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "pear/5", "truth": false, "score": 0.3376224065105899, "objective": "chance_corrected", "sec": 21.4}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "pear/6", "truth": false, "score": 0.34612605176015765, "objective": "chance_corrected", "sec": 23.5}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "apple/8", "truth": false, "score": 0.3392901272608647, "objective": "chance_corrected", "sec": 21.2}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "cow/7", "truth": false, "score": 0.31405550381092784, "objective": "chance_corrected", "sec": 19.2}
+{"combo": "chance_m57", "query": "pear/4", "candidate": "pear/10", "truth": false, "score": 0.35957262901630604, "objective": "chance_corrected", "sec": 21.5}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "tomato/1", "truth": true, "score": 0.3248248169669133, "objective": "chance_corrected", "sec": 17.9}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "car/9", "truth": false, "score": 0.2658260033807373, "objective": "chance_corrected", "sec": 18.8}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "tomato/2", "truth": false, "score": 0.29267117178386504, "objective": "chance_corrected", "sec": 17.2}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "car/4", "truth": false, "score": 0.27939768851286095, "objective": "chance_corrected", "sec": 17.4}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "car/3", "truth": false, "score": 0.27027424445253256, "objective": "chance_corrected", "sec": 15.0}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "apple/10", "truth": false, "score": 0.2815452208004031, "objective": "chance_corrected", "sec": 20.1}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "tomato/6", "truth": false, "score": 0.3087276312477616, "objective": "chance_corrected", "sec": 20.5}
+{"combo": "chance_m57", "query": "tomato/1", "candidate": "apple/6", "truth": false, "score": 0.32390828057092597, "objective": "chance_corrected", "sec": 21.3}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "car/3", "truth": false, "score": 0.2828317110726073, "objective": "chance_corrected", "sec": 17.3}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "car/9", "truth": false, "score": 0.2902210596779991, "objective": "chance_corrected", "sec": 20.3}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "tomato/2", "truth": true, "score": 0.33033963298036284, "objective": "chance_corrected", "sec": 19.8}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "horse/4", "truth": false, "score": 0.2899948896490394, "objective": "chance_corrected", "sec": 19.3}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "apple/10", "truth": false, "score": 0.30161790695962787, "objective": "chance_corrected", "sec": 20.5}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "tomato/6", "truth": false, "score": 0.3395178665857778, "objective": "chance_corrected", "sec": 21.2}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "apple/6", "truth": false, "score": 0.33209488591247355, "objective": "chance_corrected", "sec": 20.2}
+{"combo": "chance_m57", "query": "tomato/2", "candidate": "car/4", "truth": false, "score": 0.28666532598722083, "objective": "chance_corrected", "sec": 20.8}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "horse/4", "truth": false, "score": 0.2485918014296281, "objective": "chance_corrected", "sec": 19.8}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "apple/10", "truth": false, "score": 0.2915156156039466, "objective": "chance_corrected", "sec": 19.8}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "car/3", "truth": false, "score": 0.27015997435671707, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "tomato/2", "truth": false, "score": 0.31182890542539665, "objective": "chance_corrected", "sec": 20.3}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "apple/6", "truth": false, "score": 0.3153941577279642, "objective": "chance_corrected", "sec": 22.6}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "apple/1", "truth": false, "score": 0.32283071218494247, "objective": "chance_corrected", "sec": 21.7}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "apple/2", "truth": false, "score": 0.3074830736532467, "objective": "chance_corrected", "sec": 20.2}
+{"combo": "chance_m57", "query": "tomato/3", "candidate": "tomato/1", "truth": false, "score": 0.32571671770641475, "objective": "chance_corrected", "sec": 18.4}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "car/9", "truth": false, "score": 0.2848824941284098, "objective": "chance_corrected", "sec": 19.5}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "apple/10", "truth": false, "score": 0.28125158396470484, "objective": "chance_corrected", "sec": 21.2}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "apple/1", "truth": false, "score": 0.3116062474085982, "objective": "chance_corrected", "sec": 23.7}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "tomato/2", "truth": false, "score": 0.32678467972278835, "objective": "chance_corrected", "sec": 22.6}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "car/3", "truth": false, "score": 0.27638497812452223, "objective": "chance_corrected", "sec": 18.3}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "tomato/1", "truth": false, "score": 0.3384011813976843, "objective": "chance_corrected", "sec": 20.7}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "car/4", "truth": false, "score": 0.2897927738956618, "objective": "chance_corrected", "sec": 18.5}
+{"combo": "chance_m57", "query": "tomato/4", "candidate": "apple/2", "truth": false, "score": 0.3031564955786985, "objective": "chance_corrected", "sec": 20.6}

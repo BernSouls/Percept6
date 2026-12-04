@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import json
 import os
 import shutil
@@ -47,7 +48,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("M57_WRITE_ROOT") or Path(__file__).resolve().parents[2])
 sys.path.insert(0, str(ROOT))
 
 COPY = ROOT / "Topology" / "m57_part6_copy"
@@ -294,10 +295,32 @@ def _by_gap(v):
             for b, r in sorted(bins.items())}
 
 
+def launch_from_copy(argv: list) -> int:
+    """[PART 6, RULE 1] Run the read FROM the copy, not from this tree.
+
+    The copy holds the code and reaches the corpus through the ORIGINAL tree's absolute path
+    (`_m57_origin.txt`), so the measurement cannot be disturbed by a file changing under it.
+    """
+    origin = (COPY / "_m57_origin.txt").read_text(encoding="utf-8").strip()
+    script = COPY / "work" / "tools" / "m57_part6_read.py"
+    env = dict(os.environ)
+    env["PERCEPT_DATA_DIR"] = os.path.join(origin, "data", "ETH-80-master")
+    env["PERCEPT_CACHE_DIR"] = os.path.join(origin, ".cache", "eth80_graphs")
+    env["M57_ORIGIN"] = origin
+    env["M57_WRITE_ROOT"] = origin
+    print("launching the copy: %s (corpus via %s)" % (script, env["PERCEPT_DATA_DIR"]), flush=True)
+    #: the copy is told it IS the copy, or it would launch itself forever
+    args = list(argv[1:])
+    return subprocess.call([sys.executable, str(script), "--in-copy"] + args, env=env,
+                           cwd=str(COPY))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--estimate", action="store_true")
     ap.add_argument("--copy", action="store_true")
+    ap.add_argument("--in-copy", action="store_true",
+                    help="this process IS the copy; write results to the origin tree")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--report", action="store_true")
@@ -315,6 +338,12 @@ def main() -> None:
         n = len(d["final"]) * len([x for x in a.arms.split(",") if x])
         print(json.dumps(estimate(n * a.shortlist * 4, 30.0), indent=1))
         return
+    #: `--in-copy` is the marker the launcher adds; a plain `--run` from the copy is refused so
+    #: the re-exec cannot recurse (that failure happened once and printed 12 launches).
+    if a.in_copy and not os.environ.get("M57_WRITE_ROOT"):
+        raise SystemExit("running in-copy without M57_WRITE_ROOT: launch via the origin tree")
+    if not a.in_copy and (a.run or a.resume) and COPY.exists():
+        return launch_from_copy(sys.argv)
     if a.run or a.resume:
         rows = run([x for x in a.arms.split(",") if x], a.jobs, a.shortlist)
         report()
