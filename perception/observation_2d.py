@@ -360,11 +360,12 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
                             dense_cells: Optional[int] = None) -> List[Dict[str, Any]]:
     """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
 
-    Every population in this front end used to be measured on the V1 LATTICE: a
-    `RETINOTOPIC_GRID_DENSITY` x itself sheet of boxes at fixed fractions of the frame, each
-    carrying a texture and an ON/OFF distribution.  A grid cell is a place in the IMAGE, not a
-    place on the OBJECT: 256 of the 293 regions of a 256x256 ETH-80 frame were lattice cells, so
-    the texture content of a frame was a picture of the frame's own geometry.
+    Every population in this front end used to be measured on the V1 lattice: a square sheet of
+    boxes at fixed fractions of the frame, each carrying a texture and an ON/OFF distribution.
+    (The lattice and its density were REMOVED -- there is no such switch on this tree.)  A grid
+    cell is a place in the IMAGE, not a place on the OBJECT: 256 of the 293 regions of a 256x256
+    ETH-80 frame were lattice cells, so the texture content of a frame was a picture of the
+    frame's own geometry.
 
     The points here are CONTENT, in three tiers:
 
