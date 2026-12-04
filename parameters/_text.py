@@ -3750,6 +3750,27 @@ CHROMATIC_BANK_RESCALE: bool = False
 #: |log2| ratio of their dominant spatial frequencies -- the two quantities a TEXTURE step is made
 #: of (Bergen & Adelson 1988; Landy & Graham 2004).  Default OFF until the measurement clears the
 #: registered bar; see Topology/m57_b33_texture_boundary.json.
+#: [M58 / PART 2a, F5] `TEXTURE_BOUNDARY_GABOR` emits the two texture divergences (`dtheta`,
+#: `dlogsf`).  Two unit defects were FIXED in this mission and both stay fixed in the emitter:
+#: `dlogsf` was written as a magnitude into a slot whose table is SIGNED on [-1.5, +1.5] (so the
+#: lower half of the span was unreachable and the quantiser pinned one bin), and `dtheta` was
+#: written as an axial distance in [0, pi/2] into a slot registered on [0, pi].
+#:
+#: WITH THE UNITS FIXED THE DIVERGENCE ITSELF IS MEASURED INERT ON THIS CORPUS: on apple1/000-000
+#: (33 texture-boundary nodes, 17 flank members) `|dlogsf|` spans 0.000-0.153 octaves against a
+#: 0.25-octave agreement floor, so ZERO members clear it and the slot is constant at its zero bin
+#: on every node; `dtheta` spans 0.000-0.134 rad against a 6-degree (0.105 rad) floor, so at most
+#: one member clears it and the 24-bin slot carries 2-3 values, all in its first bin.
+#:
+#: WHAT THE FLAG IS WORTH, CORRECTED: I first wrote that switching it off "moves no node class,
+#: so it is a free reproduction switch".  That is FALSE and is on the record: with the flag OFF this
+#: lens never measures a texture step, so every pair fails the texture role and is re-named a COLOUR
+#: boundary -- measured on the same image, 33 TextureBoundary + 69 ColorBoundary with the flag ON
+#: become 0 + 161 with it OFF.  The flag does not delete a class; it REASSIGNS 33 nodes out of it.
+#:
+#: SO IT SHIPS ON.  The unit fixes hold, and switching the class off is a representation change that
+#: would be justified by a measurement (PART 4's per-term AUC), not by a parameter default.  ON is
+#: the position the record already had; the reason is now the corrected one.
 TEXTURE_BOUNDARY_GABOR: bool = True
 
 #: [M54 / ITEM-3c] Dense nodes and DENSE_IN_PLACE / DENSE_PROXIMITY edges in the shipped graph

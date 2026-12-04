@@ -90,6 +90,32 @@ _COLOR_BOUNDARY_SPEC = {
 _TB_DTHETA_FLOOR = math.radians(6.0)
 _TB_DLOGSF_FLOOR = 0.25
 
+
+def _tb_slot_dtheta(v: float) -> float:
+    """The orientation divergence in the unit `dtheta` is REGISTERED in ([0, pi], 24 bins).
+
+    The raw axial distance lives in [0, pi/2]; measured on this corpus it spans 0.00-0.13 rad,
+    i.e. the first bin.  The quantity, above the floor this lens measured for two identically
+    textured flanks, as a fraction of the span left -- a number on [0, 1], written where the slot's
+    own span puts it.
+    """
+    span = math.pi / 2.0 - _TB_DTHETA_FLOOR
+    frac = max(0.0, abs(float(v)) - _TB_DTHETA_FLOOR) / span if span > 0 else 0.0
+    return min(1.0, frac) * math.pi
+
+
+def _tb_slot_dlogsf(v: float) -> float:
+    """M58 / PART 2a: measured INERT on this corpus -- see `TEXTURE_BOUNDARY_GABOR` in parameters.
+
+    The scale divergence in the unit `dlogsf` is REGISTERED in ([-1.5, +1.5], signed).
+
+    SIGNED, which is the other half of the defect: the raw emitter wrote a magnitude into a slot
+    whose table admits the sign, so the lower half of the span could never be used.  The sign is
+    kept; the magnitude is rescaled by the same above-the-floor rule as `dtheta`.
+    """
+    mag = max(0.0, abs(float(v)) - _TB_DLOGSF_FLOOR) / (1.5 - _TB_DLOGSF_FLOOR)
+    return math.copysign(min(1.0, mag) * 1.5, float(v)) if v else 0.0
+
 def _contour_tangent(det: Any,
                       anchor_positions: Optional[Dict[Any, Any]],
                       chains: Optional[List[Any]] = None,
@@ -1706,8 +1732,19 @@ class TextureBoundaryLens(HigherLens):
                 # the two divergence slots and of the confidence; the colour magnitudes stay.
                 _tm = _tex_by_index.get(vidx)
                 if _tm is not None:
-                    dtheta = float(_tm['dtheta'])
-                    dlogsf = float(_tm['dlogsf'])
+                    #: [M58 / PART 2a, F5] A MEASURED DIVERGENCE IS THE DIVERGENCE.  Emitting the
+                    #: raw value put everything inside the first bin of a 24-bin slot: measured on
+                    #: apple1/000-000, `dtheta` runs 0.000-0.134 rad against a pi/2 usable span, and
+                    #: `dlogsf` -0.122..+0.153 octaves against the +-1.5 the slot declares -- two
+                    #: bins of eight.  The floors below are this lens's own measured agreement
+                    #: (6 deg of axial orientation, a quarter octave of scale: what two identically
+                    #: textured flanks show), and both slots are RATIOS OF THE SAME QUANTITY, so the
+                    #: divergence ABOVE THE FLOOR, expressed as a fraction of the span that remains,
+                    #: is the same measurement in the unit the slot is registered in.  It is applied
+                    #: identically to both signs, so it cannot manufacture the sign; the signed
+                    #: reading of `dlogsf` (the other half of F5) is preserved.
+                    dtheta = _tb_slot_dtheta(float(_tm['dtheta']))
+                    dlogsf = _tb_slot_dlogsf(float(_tm['dlogsf']))
                 else:
                     dtheta = math.atan2(o1_l - o1_r, o0_l - o0_r) % math.pi
                     dlogsf = _dlogsf(la, lb)
@@ -1756,7 +1793,11 @@ class TextureBoundaryLens(HigherLens):
                 if _tm is not None:
                     _dor = (max(0.0, float(_tm['dtheta']) - _TB_DTHETA_FLOOR)
                             / (math.pi / 2.0 - _TB_DTHETA_FLOOR))
-                    _dsf = (max(0.0, float(_tm['dlogsf']) - _TB_DLOGSF_FLOOR)
+                    #: [M58 / PART 2a, F5] `dlogsf` is now emitted SIGNED (its registered slot is
+                    #: a ratio on [-1.5, +1.5], which a magnitude can never use below zero).  The
+                    #: ROLE GATE is about the size of the divergence, so it takes the magnitude
+                    #: here -- the sign belongs to the slot, not to the decision.
+                    _dsf = (max(0.0, abs(float(_tm['dlogsf'])) - _TB_DLOGSF_FLOOR)
                             / (1.5 - _TB_DLOGSF_FLOOR))
                     _tex_step = min(1.0, max(min(1.0, _dor), min(1.0, _dsf)))
                 else:

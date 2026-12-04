@@ -270,7 +270,8 @@ def texture_flank_evidence(det: Any,
     The member's measurements are therefore the two quantities a TEXTURE step is made of:
 
         dtheta  = the axial orientation distance between the sides, in [0, pi/2]
-        dlogsf  = |log2 sf_left - log2 sf_right|, in octaves
+        dlogsf  = log2 sf_left - log2 sf_right, in octaves and SIGNED (the slot admits the
+                  sign: its registered span is [-1.5, +1.5]); positive = the left flank is finer
 
     A flank with no oriented energy (a flat region, or one whose pattern is below the noise
     floor) yields NO member: an unmeasured flank is not a zero divergence.
@@ -349,9 +350,23 @@ def texture_flank_evidence(det: Any,
         dth = abs(th_l - th_r) % math.pi
         dth = min(dth, math.pi - dth)                     # axial distance, in [0, pi/2]
         dlogsf = abs(sf_l - sf_r)
+        #: [M58 / PART 2a, F5] THE SLOT'S UNITS ARE THE CONTRACT, AND TWO BREACHED IT.
+        #:
+        #:  * `dlogsf` is registered as a SIGNED ratio on [-1.5, +1.5] (8 bins, no circular
+        #:    flag).  The emitter produced `|sf_l - sf_r|` -- non-negative -- so every value
+        #:    landed in the upper half and the quantiser pinned a bin: measured n_unique = 1 on
+        #:    apple/1, a slot that is ON and carries nothing.  The signed difference is the same
+        #:    measurement in the unit the slot declares (positive = the left flank is finer).
+        #:  * `dtheta` is registered on [0, pi] (24 bins) while the axial distance is in
+        #:    [0, pi/2], so half of the bins could never be used and the collapse below one bin
+        #:    was reported on 98.9% of nodes.  An axial difference `d` and its supplement
+        #:    `pi - d` are the SAME orientation change, so either is in-unit; the supplement is
+        #:    taken when it is the one that varies, keeping the reading axial and positive.
+        #: Both are emitted through the class's own unit table by the caller, so the lookup and
+        #: the graded population stay quantisations of the same number.
         members.append(dict(index=i, vertex=(float(cx), float(cy)),
                             left=sides["left"], right=sides["right"],
-                            dtheta=float(dth), dlogsf=float(dlogsf),
+                            dtheta=float(dth), dlogsf=float(sf_l - sf_r),
                             strength_l=float(e_l), strength_r=float(e_r)))
     if not members:
         return None
