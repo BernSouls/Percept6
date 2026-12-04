@@ -1,0 +1,82 @@
+{
+  "tag": "M57-part6-report-v1",
+  "arms": {
+    "k1": {
+      "all80": {
+        "n": 15,
+        "top1": 0.3333333333333333,
+        "top5": 1.0,
+        "mrr": 0.5944444444444444,
+        "auc": 0.8285714285714286,
+        "by_gap": {
+          "B5": {
+            "n": 15,
+            "top1": 0.3333333333333333,
+            "largest_gap_landing": true
+          }
+        }
+      },
+      "headline": {
+        "n": 8,
+        "top1": 0.5,
+        "top5": 1.0,
+        "mrr": 0.6666666666666666,
+        "auc": 0.8392857142857142,
+        "by_gap": {
+          "B5": {
+            "n": 8,
+            "top1": 0.5,
+            "largest_gap_landing": true
+          }
+        }
+      },
+      "by_class": {
+        "apple": {
+          "n": 9,
+          "top1": 0.3333333333333333,
+          "top5": 1.0,
+          "mrr": 0.5648148148148148,
+          "auc": 0.7936507936507936,
+          "by_gap": {
+            "B5": {
+              "n": 9,
+              "top1": 0.3333333333333333,
+              "largest_gap_landing": true
+            }
+          }
+        },
+        "car": {
+          "n": 6,
+          "top1": 0.3333333333333333,
+          "top5": 1.0,
+          "mrr": 0.6388888888888888,
+          "auc": 0.8809523809523809,
+          "by_gap": {
+            "B5": {
+              "n": 6,
+              "top1": 0.3333333333333333,
+              "largest_gap_landing": true
+            }
+          }
+        }
+      },
+      "overlap_marked": {
+        "apple/1": "dev",
+        "apple/10": "untouched",
+        "apple/3": "dev",
+        "apple/4": "dev",
+        "apple/5": "untouched",
+        "apple/6": "untouched",
+        "apple/7": "untouched",
+        "apple/8": "untouched",
+        "apple/9": "untouched",
+        "car/1": "dev",
+        "car/2": "dev",
+        "car/3": "dev",
+        "car/4": "dev",
+        "car/5": "untouched",
+        "car/6": "untouched"
+      }
+    }
+  }
+}

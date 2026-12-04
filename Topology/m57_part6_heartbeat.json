@@ -1,11 +1,11 @@
 {
- "pid": 11864,
+ "pid": 22248,
  "pid_alive": true,
- "cpu_s": 2475.6,
- "rows_done": 14,
- "rows": 80,
- "rows_in_last_10min": 6,
- "elapsed_s": 1241.1,
- "eta_hours": 1.63,
- "updated": "2026-12-04T04:41:13Z"
+ "cpu_s": 2961.7,
+ "rows_done": 2,
+ "rows": 146,
+ "rows_in_last_10min": 4,
+ "elapsed_s": 255.0,
+ "eta_hours": 5.1,
+ "updated": "2026-12-04T12:39:34Z"
 }
