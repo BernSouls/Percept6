@@ -1,3 +1,33 @@
+> # RETRACTED — M60 / AUDIT A5
+>
+> **The retirement below is WITHDRAWN.** It was decided on a graph that did not exist.
+>
+> The disposition rested on the three kinds emitting ZERO. Under the shipped RECIPE, after the
+> A1-A3 front-end repairs, they emit on 6 of 8 DEV views: `EDGE_ORIENTATION_JUNCTION` **14062**,
+> `EDGE_CONTOUR_CONTINUITY` **4431**, `EDGE_CURVE_CONTAINMENT` **56** (census:
+> `Topology/M60_A4_CENSUS_MODE.md`). The zeros were upstream starvation — a missing per-anchor
+> quadrature on `rich=False`, a chroma-blind V1 cache, fabricated placeholder constants and a 2-D
+> dimensional gate — not redundancy.
+>
+> This is exactly the failure R5 forbids, reached by a different road: the decision was not taken
+> to game a metric, but it WAS taken on a broken harness, and "zero weight today, so retiring them
+> moves no metric" argued from the defect rather than from the design. The audit's rule is right:
+> **re-decide fix-vs-retire only after A1-A4, on live inputs.**
+>
+> The decision is therefore re-opened. The three kinds are **live and scored-eligible pending A6
+> recalibration**; they are not retired, and no claim in the body below about their non-existence
+> is current.
+>
+> One part of the analysis survives and is still worth reading: the *chain* was real, and the
+> `_ORIENTATION_FAMILY_CLASSES` omission was a genuine defect that the family fix corrected. What
+> was wrong was the conclusion drawn from the surviving zero, and the "surround suppression is
+> exonerated" measurement — a measurement taken on a population of six detections proves nothing
+> about suppression.
+
+---
+
+# ORIGINAL (SUPERSEDED) — M60 PART 2b disposition: the contour / junction / containment tier
+
 # M60 PART 2b — DISPOSITION: the contour / junction / containment tier
 
 Written against the pre-registered rule `Topology/M60_PART2B_RULE.md`. Every number
