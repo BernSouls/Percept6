@@ -29,10 +29,13 @@ def main() -> int:
         cls[v[0]] = cls.get(v[0], 0) + 1
     sg = g.subgraph
     ec = {}
-    for e in sg.edges:
-        ep = sg.edge_params.get(e)
-        if ep is not None:
-            ec[str(ep.class_)] = ec.get(str(ep.class_), 0) + 1
+    # [M60 / AUDIT A3] Count by EDGE TYPE, not by edge_params. edge_params only
+    # carries the edges that have arrangement parameters, so a type present without
+    # params (TOPOLOGY, DEGREE, CONTACT) counted as ZERO here while the subgraph
+    # held it -- which is how a working channel looked dead during this audit.
+    for src, dst, et in sg.edges:
+        k = "EDGE_" + str(getattr(et, "name", et))
+        ec[k] = ec.get(k, 0) + 1
     print(json.dumps({"view": Path(p).name, "sec": round(el, 1),
                       "n_nodes": len(g.sigs), "n_edges": len(sg.edges),
                       "nodes": cls, "edges": ec,

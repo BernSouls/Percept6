@@ -77,10 +77,10 @@ def scan_emission(objs: List[str], view: str = "000-000") -> Dict[str, Any]:
             skipped[str(s)] += 1
         sg = g.subgraph
         et = Counter()
-        for e in sg.edges:
-            ep = sg.edge_params.get(e)
-            if ep is not None:
-                et[str(ep.class_)] += 1
+        # [M60 / AUDIT A3] by EdgeType, not edge_params: a type without arrangement
+        # params (TOPOLOGY/DEGREE/CONTACT) was counted as never-emitted.
+        for _s, _d, _et in sg.edges:
+            et["EDGE_" + str(getattr(_et, "name", _et))] += 1
         per_view_edges[o] = et
         print("  scanned %-10s nodes=%3d edges=%5d skipped=%s"
               % (o, len(g.sigs), len(sg.edges), g.skipped_lenses), flush=True)
