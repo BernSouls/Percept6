@@ -11,12 +11,36 @@
   "tomato/1"
  ],
  "view": "000-000",
- "t0": "2026-12-05T15:22:22Z",
+ "t0": "2026-12-05T17:07:42Z",
+ "recipe": "shipped",
+ "recipe_switches": {
+  "FE_KEYPOINTS": true,
+  "FE_PLACE_LAYER": true,
+  "FE_SUBPIXEL_PEAK_POS": true,
+  "FE_SUBPIXEL_GABOR_ANCHOR": true,
+  "PLACEMENT_FRAME_KEYPOINT": true,
+  "PLACEMENT_FRAME_KEYPOINT_SIGMA": "matched",
+  "PLACEMENT_FRAME_FALLBACK": "none",
+  "PLACEMENT_M15_PLACES": true,
+  "KP_GRADED_SIMILARITY": true,
+  "KP_GRADED_POPULATION": true,
+  "PLACEMENT_DENSE_FIELD": true,
+  "PLACEMENT_DENSE_JOIN": true
+ },
  "classes": {
+  "Blob": {
+   "emitted_views": 8,
+   "views": 8,
+   "nodes_total": 2351,
+   "null_covered": true,
+   "null_uncalibrated": false,
+   "null_value_joined": 0.9005979288928676,
+   "status": "accounted"
+  },
   "BorderOwnership": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 778,
+   "nodes_total": 791,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.9129738358839892,
@@ -25,16 +49,25 @@
   "Boundary": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 147,
+   "nodes_total": 83,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.9244361869822164,
    "status": "accounted"
   },
+  "BoundaryArc": {
+   "emitted_views": 8,
+   "views": 8,
+   "nodes_total": 1446,
+   "null_covered": true,
+   "null_uncalibrated": false,
+   "null_value_joined": 0.8915772594564189,
+   "status": "accounted"
+  },
   "CONTOUR_PEAK": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 1730,
+   "nodes_total": 1717,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.7636027361521147,
@@ -43,7 +76,7 @@
   "Color": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 176,
+   "nodes_total": 240,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8174480455605948,
@@ -52,16 +85,25 @@
   "ColorBoundary": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 645,
+   "nodes_total": 668,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8778312470052363,
    "status": "accounted"
   },
+  "Contour": {
+   "emitted_views": 6,
+   "views": 8,
+   "nodes_total": 263,
+   "null_covered": false,
+   "null_uncalibrated": false,
+   "null_value_joined": null,
+   "status": "emitted-but-unscored"
+  },
   "ContourFragment": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 503,
+   "nodes_total": 521,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.7697401340927852,
@@ -70,11 +112,29 @@
   "Corner": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 223,
+   "nodes_total": 257,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8648130780366023,
    "status": "accounted"
+  },
+  "CornerPoint": {
+   "emitted_views": 8,
+   "views": 8,
+   "nodes_total": 236,
+   "null_covered": true,
+   "null_uncalibrated": false,
+   "null_value_joined": 0.8485130575246268,
+   "status": "accounted"
+  },
+  "CurveComplex": {
+   "emitted_views": 6,
+   "views": 8,
+   "nodes_total": 56,
+   "null_covered": false,
+   "null_uncalibrated": false,
+   "null_value_joined": null,
+   "status": "emitted-but-unscored"
   },
   "EndStopped": {
    "emitted_views": 8,
@@ -94,28 +154,37 @@
    "null_value_joined": 0.6186888940228399,
    "status": "accounted"
   },
-  "Onset": {
+  "Junction": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 8,
+   "nodes_total": 19,
+   "null_covered": false,
+   "null_uncalibrated": false,
+   "null_value_joined": null,
+   "status": "emitted-but-unscored"
+  },
+  "Orientation": {
+   "emitted_views": 8,
+   "views": 8,
+   "nodes_total": 735,
    "null_covered": false,
    "null_uncalibrated": true,
    "null_value_joined": null,
    "status": "emitted-but-unscored"
   },
-  "Orientation": {
+  "OrientationPol": {
    "emitted_views": 1,
    "views": 8,
-   "nodes_total": 6,
+   "nodes_total": 1,
    "null_covered": false,
-   "null_uncalibrated": true,
+   "null_uncalibrated": false,
    "null_value_joined": null,
    "status": "emitted-but-unscored"
   },
   "PEAK_CHAIN": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 326,
+   "nodes_total": 312,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8111737949014118,
@@ -133,7 +202,7 @@
   "Position": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 140,
+   "nodes_total": 175,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.9177139661884541,
@@ -142,7 +211,7 @@
   "RegionShape": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 229,
+   "nodes_total": 230,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8080287041437383,
@@ -151,7 +220,7 @@
   "Surface": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 306,
+   "nodes_total": 316,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.786011868912437,
@@ -160,7 +229,7 @@
   "Texture": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 77,
+   "nodes_total": 103,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8657263258820341,
@@ -169,7 +238,7 @@
   "TextureBoundary": {
    "emitted_views": 8,
    "views": 8,
-   "nodes_total": 236,
+   "nodes_total": 245,
    "null_covered": true,
    "null_uncalibrated": false,
    "null_value_joined": 0.8804372986890016,
@@ -177,63 +246,145 @@
   }
  },
  "edges": {
-  "EDGE_BORDER_OWNERSHIP": {
+  "EDGE_AMODAL_LINK": {
+   "emitted_views": 5,
+   "views": 8,
+   "count_total": 147
+  },
+  "EDGE_BORDER_OWNERSHIP_EDGE": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 35447
+   "count_total": 37905
+  },
+  "EDGE_COCIRCULAR": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 1756
   },
   "EDGE_COLOR_OPPONENT_BORDER": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 399
+   "count_total": 551
+  },
+  "EDGE_CONCENTRICITY": {
+   "emitted_views": 5,
+   "views": 8,
+   "count_total": 286
   },
   "EDGE_CONTACT": {
-   "emitted_views": 4,
+   "emitted_views": 3,
    "views": 8,
-   "count_total": 37
+   "count_total": 29
+  },
+  "EDGE_CONTOUR_CONTINUITY": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 4431
   },
   "EDGE_CONTOUR_ORIENTATION": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 1305
+   "count_total": 1918
   },
   "EDGE_CO_LOCATED": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 154
+   "count_total": 125
   },
-  "EDGE_CURVATURE": {
-   "emitted_views": 1,
+  "EDGE_CURVATURE_SIGN_CONTINUITY": {
+   "emitted_views": 6,
    "views": 8,
-   "count_total": 2
+   "count_total": 4343
+  },
+  "EDGE_CURVE_CONTAINMENT": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 56
+  },
+  "EDGE_DEGREE": {
+   "emitted_views": 8,
+   "views": 8,
+   "count_total": 122
+  },
+  "EDGE_JUNCTION_CONTOUR": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 1029
+  },
+  "EDGE_JUNCTION_ORIENTATION": {
+   "emitted_views": 8,
+   "views": 8,
+   "count_total": 180
+  },
+  "EDGE_LINE_TERMINATION": {
+   "emitted_views": 3,
+   "views": 8,
+   "count_total": 33
+  },
+  "EDGE_ORIENTATION_BEND": {
+   "emitted_views": 8,
+   "views": 8,
+   "count_total": 10544
+  },
+  "EDGE_ORIENTATION_CONTINUITY": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 579
+  },
+  "EDGE_ORIENTATION_JUNCTION": {
+   "emitted_views": 8,
+   "views": 8,
+   "count_total": 14062
+  },
+  "EDGE_PARALLEL": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 738
+  },
+  "EDGE_RADIALITY": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 8036
   },
   "EDGE_REGION_CONTENT": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 1146
+   "count_total": 1032
   },
   "EDGE_SHARED_BOUNDARY": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 672
+   "count_total": 680
+  },
+  "EDGE_SPIRALITY": {
+   "emitted_views": 6,
+   "views": 8,
+   "count_total": 2570
   },
   "EDGE_SURFACE_FOLD": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 3238
+   "count_total": 3623
   },
-  "EDGE_TEXTURE_BOUNDARY": {
+  "EDGE_SYMMETRY": {
+   "emitted_views": 5,
+   "views": 8,
+   "count_total": 458
+  },
+  "EDGE_TEXTURE_BOUNDARY_EDGE": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 60623
+   "count_total": 61961
+  },
+  "EDGE_TOPOLOGY": {
+   "emitted_views": 8,
+   "views": 8,
+   "count_total": 710
   }
  },
  "skipped_lenses": {
-  "Contour": 7,
-  "Junction": 7,
-  "CurveComplex": 8,
-  "Contour:RAN_EMPTY": 1,
-  "Junction:RAN_EMPTY": 1,
+  "Contour:RAN_EMPTY": 2,
+  "CurveComplex:RAN_EMPTY": 2,
   "IllusoryContour:RAN_EMPTY": 1
  },
  "null": {
@@ -296,22 +447,5 @@
    "places": "m58-unrelated-aligner-best-v1",
    "joined": "m58-unrelated-aligner-best-joined-v1"
   }
- },
- "auc": {
-  "status": "refused-with-reason",
-  "reason": "per-class AUC is undefined for a class the objective gives zero credit; Onset and Orientation are emitted-but-unscored (Topology/m60_part2c_credit.json)",
-  "classes_with_undefined_auc": [
-   "Onset",
-   "Orientation"
-  ],
-  "scored_classes": "use the shipped arm's own top-1/AUC; one baseline per level (R7), no stacking"
- },
- "ran_empty_evidence": {
-  "observed_in_this_scan": {
-   "Contour:RAN_EMPTY": 1,
-   "Junction:RAN_EMPTY": 1,
-   "IllusoryContour:RAN_EMPTY": 1
-  },
-  "note": "The post-run gate added in PART 2b fires on cow (Contour/Junction) and on pear (IllusoryContour). Its absence from the other views is the pre-existing declared-input skip, not health."
  }
 }
