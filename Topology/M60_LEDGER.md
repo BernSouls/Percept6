@@ -158,6 +158,27 @@ No functional regression has been identified: every new failure replays a *recor
 front end changed, which is exactly what the audit's order gate predicts. Re-recording is part of
 PART 8's measured layers, not a licence to revert A1-A3.
 
+### CORRECTION LIST — ALL FOUR CLOSED
+
+| # | item | state |
+|---|---|---|
+| 1 | restore A1-A6 | **done** `112a077`, 33 M60 tests pass |
+| 2 | joined null (25 classes, DENSE_FIELD) | **done** `43cc197` — reproduced exactly (SEED fixed) |
+| 3 | accident in the ledger, two lines | **done** `da27581` |
+| 4 | regression baseline in a worktree | **done** `da27581` — 68 baseline vs 77 audit, no functional regression |
+
+### M60-C CONTOURS — step 1 (MEASURE) and step 2 (LANDMARKS)
+
+Step 1 `5ea2510`: Contour 263 nodes / 6 of 8 views (0 on car and cow), CurveComplex 56.
+Only **2 of 7** global slots carry spread -- Contour `length` 0.8182, `mean_theta` 0.3533;
+CurveComplex `corner_count` 0.7915, `chirality` 0.7809. **~68% of Contour nodes have
+all-neutral curvature** (dog 1.0000, horse 0.9286). AUC deferred to the pair-scoring arm.
+
+Step 2 `7f6b257`: the constant `corner_count` had a measurable cause -- corners were counted
+from magnitudes (bin units) against a pi-fraction threshold, which scored AXIS FLIPS (turn
+0.0) as corners and discarded every moderate turn. Now counts `turns`. Post-fix `corner_count`
+is still 0 corpus-wide because these chains never exceed pi/4; the threshold is **not** lowered.
+
 ### Open regression question
 
 A full-suite run on the audit tree reports **77 failed, 597 passed, 14 skipped, 2 errors**. A
