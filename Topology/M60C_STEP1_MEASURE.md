@@ -74,3 +74,61 @@ PART 3 read). It is measured together with the AUC arm that the nulls now permit
 the other steps; inventing a proxy AUC here would be a number from a harness that does not exist.
 `Contour`'s null is **0.9669**, so at the current kernel a near-perfect match corrects to zero —
 step 4's recalibration exists precisely because that number is about to change.
+
+---
+
+# STEP 2 — LANDMARKS: the corner measurement, corrected (measurement-first)
+
+## What the step-1 numbers said, and what an investigation of them found
+
+Step 1 reported `corner_count` at mode share **1.0000** and concluded "a field named
+corner_count that never varies is not measuring corners". That much was right. The CAUSE is
+now measured and is narrower than the first reading:
+
+`_contour_measurements` counted corners from **magnitudes** against a threshold in the wrong
+quantity:
+
+```python
+# BEFORE
+corners = sum(1 for g in mags if g > P.CONTOUR_CORNER_TURN_FRAC * n_theta)
+```
+
+* `_contour_turns` documents its return as *"mags in orientation-bin units, signed turns in
+  radians"*.
+* `CONTOUR_CORNER_TURN_FRAC` is declared (`parameters/_text.py:1538`) as *"corner if
+  |turn| > 0.25 * pi"* — 0.7854 **radians** = **6.0 bin units** at `n_theta = 24`.
+
+So the old threshold happened to equal the right number of bins, but it was the wrong
+QUANTITY, and the two errors that followed are both real:
+
+1. **It counted AXIS FLIPS as corners.** A half-cycle (12-bin) jump is recorded by
+   `_contour_turns` as turn **0.0**, because two anti-parallel members are the same AXIAL
+   orientation. Its `mags` entry is still 12, which cleared 6.0. So the old code scored the
+   single case its own turn model calls *no turn* as a corner.
+2. **It discarded every moderate turn**, from 0 to 5.99 bins, which is where an ordinary
+   contour corner lives.
+
+The count now reads `turns` (the quantity the parameter names) against the parameter's stated
+threshold in radians.
+
+## The corrected measurement, and an honest limit
+
+After the fix, `corner_count` is **still** constant 0 on the corpus: on apple's 94 contours the
+orientation turns never exceed 6 bins = π/4. That is a real property of these chains at this
+extraction scale, not a second bug — and it is reported as such rather than tuned away. The
+parameter is NOT lowered: lowering the corner threshold to manufacture spread would be exactly
+the "lower the null / down-weight to make it score" move the rules forbid.
+
+**Consequence for the design, stated before step 3 is written:** on this corpus the curvature
+landmark is not carried by "turn magnitude above a corner threshold". The candidates that DO
+carry measured spread are `length` (0.8182) and `mean_theta` (0.3533) for Contour, and
+`corner_count`/`chirality` for CurveComplex. Step 2's landmark set must therefore be built from
+`turns` and `total_turn` as a **graded** sequence, not from a boolean corner detector — which is
+what the 20 `curv*` slots already are, and what step 3 can place edges on.
+
+## Tests
+
+`tests/test_m60c_contour_units.py` — 5 tests, all passing. They pin: the parameter is a
+fraction of pi and not a fraction of a count; a sub-half-cycle turn above π/4 IS a corner; a
+half-cycle AXIS FLIP is NOT a corner (this is the one that fails on the old code, verified by
+stashing the fix); a straight chain records none; and the count responds to shape.

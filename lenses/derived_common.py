@@ -773,7 +773,29 @@ def _contour_measurements(bins: List[int], closed: bool,
 
     total = sum(mags) * unit
     total_bin = min(7, int(8.0 * math.log1p(total) / math.log1p(P.CONTOUR_TOTAL_TURN_MAX)))
-    corners = sum(1 for g in mags if g > P.CONTOUR_CORNER_TURN_FRAC * n_theta)
+    # [M60-C / STEP 2] THE CORNER THRESHOLD WAS IN THE WRONG UNITS, so `corners`
+    # was ALWAYS 0.
+    #
+    # `_contour_turns` documents its return: "mags in orientation-bin units, signed
+    # turns in radians". A bin-unit magnitude spans 0..n_theta/2 = 0..6 here. The
+    # threshold read `P.CONTOUR_CORNER_TURN_FRAC * n_theta`, and that parameter's own
+    # declaration (`parameters/_text.py:1538`) defines the quantity as
+    # "corner if |turn| > 0.25 * pi" -- 0.7854 RADIANS. Multiplying pi-fractions by a
+    # COUNT gave 0.25 * 12 = 3.0 bin units, which no magnitude can exceed, so
+    # `corner_count` was constant 0 on every contour of every view (measured: mode
+    # share 1.0000 in Topology/m60c_contour_step1.json).
+    #
+    # The fix converts the bin magnitude to radians (the unit `_contour_turns` uses
+    # for `turns`), so the comparison matches the parameter's stated units:
+    #     corner  <=>  |turn_radians| > CONTOUR_CORNER_TURN_FRAC * pi
+    # And the count must read `turns`, not `mags`: `_contour_turns` records a
+    # HALF-CYCLE jump as turn 0.0 (two anti-parallel members are the same AXIAL
+    # orientation, so there is no turn to measure) while its `mags` entry is still
+    # n_theta/2. Counting magnitudes therefore reports a corner for a turn of
+    # exactly zero -- the one case the turn model is most explicit about. The
+    # parameter is defined on the TURN, so the turn is what is read.
+    corners = sum(1 for r in turns
+                  if abs(r) > (P.CONTOUR_CORNER_TURN_FRAC * math.pi))
     chir = max(-1.0, min(1.0, canonical_total / (2.0 * math.pi)))
     chirality_bin = min(7, max(0, int(math.floor((chir + 1.0) * 4.0))))
 
