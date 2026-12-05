@@ -161,6 +161,37 @@ def flag_digest() -> str:
     return h.hexdigest()
 
 
+def kernel_digest() -> str:
+    """The digest of the KERNEL that produced the null, not just the flags.
+
+    [M60-C / C4] THE GAP THIS CLOSES. `flag_digest` hashes `MATCH_*`,
+    `PLACEMENT_*`, `KP_*` and `FE_*` PARAMETERS. A null is a property of the
+    similarity kernel as well, and the kernel lives in code: C4 changed how a
+    Contour's curvature slots are encoded (`lenses/derived_common.py`) and how the
+    population abstains (`lenses/v2.py`) without touching a single parameter. The
+    flag digest therefore came out IDENTICAL and the profile looked fresh while
+    being measured against a kernel that no longer exists.
+
+    This hashes the source of the files that decide a node's signature and its
+    similarity -- the two things a null is a property of -- so a code-level kernel
+    change is visible in the profile instead of silent.
+    """
+    here = Path(__file__).resolve().parents[1]
+    rel = (
+        "lenses/derived_common.py",   # the slot encoders (curvature, contour)
+        "lenses/v2.py",               # the Contour lens
+        "lenses/v4.py",               # the CurveComplex lens
+        "core/registries.py",         # the slot layout and ABSENT
+        "matching/structural_similarity.py",   # the node kernel
+    )
+    h = hashlib.sha256()
+    for r in rel:
+        f = here / r
+        h.update(r.encode())
+        h.update(f.read_bytes() if f.exists() else b"<missing>")
+    return h.hexdigest()
+
+
 def _plan(refs: List[str]) -> List[Tuple[str, str]]:
     """The seeded pair plan, from the reserved objects alone.  Pure function of `refs`+SEED."""
     by_cls: Dict[str, List[str]] = defaultdict(list)
@@ -244,6 +275,7 @@ def main(verify: bool = False, dense: bool = False) -> int:
         "samples_by_lens_class": {**{k: len(v) for k, v in sorted(samples.items())},
                                   **{u: 0 for u in uncal}},
         "flag_digest": digest,
+        "kernel_digest": kernel_digest(),
         "leakage": ("references are the reserved residual objects and are EXCLUDED from the "
                     "headline decision set; DEV and FRESH contribute nothing"),
         "how_uncalibrated_is_scored": (

@@ -33,6 +33,7 @@ from core.quantize import (  # noqa: F401
 from core.quantize import _aang, carrier_to_tangent  # noqa: F401
 from core.registries import (  # noqa: F401
     ABSENT,
+    is_absent,
     POPULATION_SLOTS,
     population_from_values,
     population_values_in_span,
@@ -878,7 +879,17 @@ class ContourLens(HigherLens):
                         float(_cm["total_turn"]),
                         float(_cm["corners"]),
                         float(_cm["chirality"]),
-                    ) + tuple(float(c) for c in _cm["curv"]),
+                    ) + tuple(
+                        # [M60-C / C4] THE POPULATION ABSTAINS TOO, and by the
+                        # channel it already has: `population_values_in_span`
+                        # documents None as "NO MEASUREMENT for this slot" and
+                        # the population then holds uniform activity. The slot
+                        # the sequencer declared ABSENT must not assert a
+                        # continuous zero here, or the coarse channel would say
+                        # "unmeasured" while the graded channel said "flat".
+                        None if is_absent(sq) else float(c)
+                        for sq, c in zip(_cm["seq"], _cm["curv"])
+                    ),
                 ),
             )
 

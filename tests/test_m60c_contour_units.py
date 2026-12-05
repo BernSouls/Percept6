@@ -45,15 +45,6 @@ def test_a_sharp_corner_is_counted():
     n_theta and had already been masked at this value. The half-cycle test below is
     the one that catches the magnitude-vs-turn error outright.)
     """
-
-    NOTE THE SUBTLETY that makes this test correct. An AXIAL orientation is periodic
-    over pi, so `_contour_turns` records a HALF-CYCLE (n_theta/2 bins) jump as turn
-    0.0 -- the two orientations are the same axis, so there is no turn to measure. A
-    genuine corner is therefore a SUB-half-cycle jump: a 3-bin jump at n_theta=12 is
-    3 * (pi/12) = pi/4 = 0.785 rad, which clears the parameter's stated
-    "|turn| > 0.25 * pi = 0.785 ... rad"? It equals it exactly, so take 4 bins:
-    4 * (pi/12) = pi/3 = 1.047 rad, unambiguously a corner.
-    """
     # n_theta = 24, so one bin = pi/24 = 0.1309 rad and the threshold is 0.7854 rad
     # (6 bins). A 7-bin jump (pi*7/24 = 0.916 rad) clears it; a 4-bin jump (0.524)
     # does not.

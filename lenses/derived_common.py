@@ -684,6 +684,15 @@ def _splat(x, t, n_seq: int, periodic: bool = True):
     np.add.at(seq, hi, t * f)
     return seq
 
+#: [M60-C / C4] A splatted turn below this magnitude is NO MEASUREMENT.
+#:
+#: `_splat` writes a turn into the two slots it falls between, so an untouched
+#: slot is exactly 0.0. The epsilon exists only so that floating-point dust from
+#: `x % 1.0` at the wrap boundary cannot turn a genuinely empty slot into a
+#: measured one; it is many orders of magnitude below the smallest level.
+_SEQ_ABSENT_EPS = 1.0e-12
+
+
 def _canonical_curvature_measurements(mags, turns, x, periodic: bool = True):
     """(encoded_levels, canonical_signed_total_turn_radians, continuous_levels).
 
@@ -698,7 +707,27 @@ def _canonical_curvature_measurements(mags, turns, x, periodic: bool = True):
 
     def encode(xs, ts):
         s = _splat(xs, ts, n_seq, periodic)
-        return (tuple(_signed_log_level(float(v), levels, v_ref) for v in s),
+        # [M60-C / C4] A SLOT WITH NO TURN ABSTAINS. It cannot be a curvature
+        # measurement, so it must not be counted as agreement.
+        #
+        # `_splat` accumulates a turn into the two neighbouring slots, so a slot
+        # holding no turn has s == 0 EXACTLY. Before this, that slot encoded to
+        # the median level (levels//2) -- numerically identical to "flat here",
+        # which is a claim. Every contour then carried a curvature sequence whose
+        # empty slots asserted flatness, and the similarity kernel's `pairs` list
+        # (which skips only `is_absent`) treated them as measurements on both
+        # sides and scored them as AGREEMENT. That is the "zero-credit chain node
+        # counted as agreement" the step-4 rule forbids: measured in step 1, 68%
+        # of Contour nodes carry no curvature landmark at all.
+        #
+        # ABSENT (never a sentinel constant that could collide with a level) is
+        # written, and `matching.structural_similarity` already excludes it from
+        # the curvature term's `pairs` -- so an unmeasured slot is excluded from
+        # the kernel rather than zero-weighted, no slot is deleted, and the
+        # remaining slots keep their full weight.
+        from core.registries import ABSENT as _ABSENT
+        return (tuple(_ABSENT if abs(float(v)) <= _SEQ_ABSENT_EPS
+                      else _signed_log_level(float(v), levels, v_ref) for v in s),
                 tuple(_signed_continuous(float(v), v_ref) for v in s))
 
     def total(ts):
