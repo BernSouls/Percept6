@@ -1,0 +1,121 @@
+{
+ "what": "M60 PART 2b/2c: the Orientation thinning, measured (link 2 of the three-link chain)",
+ "gabor_branch_returns": [
+  {
+   "branch": "gabor",
+   "n_in": 156,
+   "n_out": 1877
+  },
+  {
+   "branch": "gabor",
+   "n_in": 152,
+   "n_out": 1715
+  },
+  {
+   "branch": "gabor",
+   "n_in": 145,
+   "n_out": 1599
+  },
+  {
+   "branch": "gabor",
+   "n_in": 155,
+   "n_out": 1859
+  },
+  {
+   "branch": "gabor",
+   "n_in": 132,
+   "n_out": 1449
+  },
+  {
+   "branch": "gabor",
+   "n_in": 143,
+   "n_out": 1721
+  },
+  {
+   "branch": "gabor",
+   "n_in": 146,
+   "n_out": 1693
+  },
+  {
+   "branch": "gabor",
+   "n_in": 140,
+   "n_out": 1759
+  }
+ ],
+ "graph_orientation_vs_lens_returns": [
+  {
+   "class": "1",
+   "graph_Orientation": 0,
+   "lens_n_out": 1877,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1721,
+    "ORIENTATION_RICH_12_5": 156
+   }
+  },
+  {
+   "class": "2",
+   "graph_Orientation": 0,
+   "lens_n_out": 1715,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1563,
+    "ORIENTATION_RICH_12_5": 152
+   }
+  },
+  {
+   "class": "3",
+   "graph_Orientation": 6,
+   "lens_n_out": 1599,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1454,
+    "ORIENTATION_RICH_12_5": 145
+   }
+  },
+  {
+   "class": "4",
+   "graph_Orientation": 0,
+   "lens_n_out": 1859,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1704,
+    "ORIENTATION_RICH_12_5": 155
+   }
+  },
+  {
+   "class": "5",
+   "graph_Orientation": 0,
+   "lens_n_out": 1449,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1317,
+    "ORIENTATION_RICH_12_5": 132
+   }
+  },
+  {
+   "class": "6",
+   "graph_Orientation": 0,
+   "lens_n_out": 1721,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1578,
+    "ORIENTATION_RICH_12_5": 143
+   }
+  },
+  {
+   "class": "7",
+   "graph_Orientation": 0,
+   "lens_n_out": 1693,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1547,
+    "ORIENTATION_RICH_12_5": 146
+   }
+  },
+  {
+   "class": "8",
+   "graph_Orientation": 0,
+   "lens_n_out": 1759,
+   "lens_class_hist": {
+    "ORIENTATION_GABOR": 1619,
+    "ORIENTATION_RICH_12_5": 140
+   }
+  }
+ ],
+ "finding": "The Orientation lens returns ~1300-1900 detections per view (ORIENTATION_GABOR + ORIENTATION_RICH_12_5) but the finished graph holds 6 on cow and 0 on the other 7 DEV views. The cut is between emission and the graph -- surround_suppress() is the standing suspect and is NOT yet confirmed as the sole cause.",
+ "status": "DIAGNOSED, NOT FIXED. Opening it is a representation change needing its own pre-registered rule."
+}
