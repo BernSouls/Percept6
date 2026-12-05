@@ -271,6 +271,8 @@ def run(args) -> int:
     t0 = time.time()
     k = 0
     done_times = []
+    row_times: list = []          # completed ROWS (a merged (arm, query)), for the heartbeat
+    _pending: dict = {}           # (arm, query) -> merged candidates, awaiting its last chunk
     #: [M58 / PART 4b] EXPAND EACH JOB INTO CANDIDATE CHUNKS; the parent merges them into ONE row.
     queue = []
     for job in todo:

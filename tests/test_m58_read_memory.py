@@ -68,3 +68,14 @@ def test_the_eta_constant_is_measured_not_invented():
     code = "\n".join(l.split("#", 1)[0] for l in src.splitlines())
     assert "30.0" not in code, "the invented placeholder is back"
     assert "sec_by_arm" in src and "91.5" in src and "190.0" in src
+
+
+def test_the_merge_state_is_initialised_before_the_loop():
+    """The rebuild of this file shipped without it once: `NameError: _pending` killed the run."""
+    import inspect
+    import m58_read as R
+    src = inspect.getsource(R.run)
+    assert "_pending: dict = {}" in src
+    assert "row_times: list = []" in src
+    #: and both must be initialised BEFORE the first use inside the loop
+    assert src.index("_pending: dict = {}") < src.index("_pending.setdefault")
