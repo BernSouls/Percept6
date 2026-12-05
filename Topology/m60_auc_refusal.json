@@ -1,0 +1,24 @@
+{
+ "dev_queries": 32,
+ "scanned_objects": [
+  "apple/1",
+  "car/1",
+  "cow/1",
+  "cup/1",
+  "dog/1",
+  "horse/1",
+  "pear/1",
+  "tomato/1"
+ ],
+ "view": "000-000",
+ "t0": "2026-12-05T16:30:34Z",
+ "auc": {
+  "status": "refused-with-reason",
+  "reason": "per-class AUC is undefined for a class the objective gives zero credit; Onset and Orientation are emitted-but-unscored (Topology/m60_part2c_credit.json)",
+  "classes_with_undefined_auc": [
+   "Onset",
+   "Orientation"
+  ],
+  "scored_classes": "use the shipped arm's own top-1/AUC; one baseline per level (R7), no stacking"
+ }
+}

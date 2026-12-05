@@ -106,7 +106,7 @@ def test_the_auc_arm_refuses_rather_than_inventing_a_number(tmp_path):
         [_sys.executable, str(root / "work" / "tools" / "m60_features.py"), "--auc"],
         capture_output=True, text=True, timeout=600, cwd=str(root))
     assert out.returncode == 0, out.stderr[-2000:]
-    payload = json.loads((root / "Topology" / "m60_features.json").read_text())
+    payload = json.loads((root / "Topology" / "m60_auc_refusal.json").read_text())
     auc = payload["auc"]
     assert auc["status"] == "refused-with-reason"
     assert set(auc["classes_with_undefined_auc"]) == {"Onset", "Orientation"}

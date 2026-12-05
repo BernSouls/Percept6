@@ -90,6 +90,48 @@ kinds (`CONTOUR_CONTINUITY`, `ORIENTATION_JUNCTION`, `CURVE_CONTAINMENT`) emit *
 **retired for scoring with reason** (`Topology/M60_PART2B_DISPOSITION.md`) — they have zero weight
 today, so retiring them moves no metric and hides no contribution (not R5).
 
+| `a5fc425` | AUDIT A1: V1 triple travels with the observation (cache eviction fixed); `simple_lum` separated from chromatic quadrature; 7 tests, all 7 fail on old code |
+| `b5377aa` | AUDIT A2: abstention over fabrication; rich=False gets real per-anchor quadrature; **17 dead edge kinds restored**; retracts the PART 2b retirement |
+
+## ROUND 2 — THE AUDIT INVALIDATED PART 2, AND THE LEDGER SAYS SO
+
+A read-only audit of HEAD `667acce` found front-end defects that make the PART 2 census describe
+a DIFFERENT GRAPH than the one the matcher scores. Its findings are verified at file:line and are
+being fixed in order. **The PART 2b retirement is RETRACTED** (A5): it rested on the starved
+upstream, not on redundancy.
+
+**A1 — the V1 cache was a one-entry dict that cleared itself, and the settle loop's coarse pass
+evicted it.** `peak_lens` then recomputed the contour field from LUMINANCE ONLY, so
+CONTOUR_PEAK / PEAK_CHAIN / BorderOwnership / Corner / RegionShape were chroma-blind on every view
+despite `CHROMATIC_ORIENTED_BANK=True`. Also: `from_image` overwrote `simple` with chromatic
+quadrature, so fixing the cache alone would have leaked rg/by OPPONENCY PHASE into PolarityLens's
+ON/OFF split. Both fixed; the triple now travels on the observation and `simple_lum` is separate.
+
+**A2 — the fabrication.** Every non-boundary content region carried placeholder constants
+(circularity 1.0, complexity 0.1, roughness 0.0, isotropy 1.0). Boundary and Texture emitted nodes
+built from invented values and EDGE_TEXTURE_BOUNDARY compared one fabrication against another.
+Placeholders are now None, the accessors are honest, the lenses abstain, and rich=False attaches a
+per-anchor sample of the ALREADY COMPUTED quadrature (no extra convolution).
+
+MEASURED on cow1-000-000, before -> after A2:
+
+| node | before | after | | edge kind | before | after |
+|---|---|---|---|---|---|---|
+| Orientation | 6 | **94** | | EDGE_ORIENTATION_JUNCTION | 0 | **1501** |
+| OrientationPol | 0 | **1** | | EDGE_ORIENTATION_BEND | 0 | **1063** |
+| Contour | 0 | **24** | | EDGE_CONTOUR_CONTINUITY | 0 | **253** |
+| Junction | 0 | **2** | | EDGE_CURVATURE_SIGN_CONTINUITY | 0 | **268** |
+| CurveComplex | 0 | **8** | | EDGE_RADIALITY | 0 | **222** |
+| Boundary | 15 | 10 | | EDGE_SPIRALITY | 0 | **90** |
+| Texture | 10 | 9 | | EDGE_CURVE_CONTAINMENT | 0 | **8** |
+
+17 edge kinds that emitted ZERO now emit. `skipped_lenses` is now EMPTY on this view.
+
+**A correction to this ledger's own history:** the PART 2b section blamed `surround_suppress` for
+the orientation thinning, then "exonerated" it by measuring it on a run where only 6 Orientation
+detections ever arrived. That exoneration was measured on the starved population and is therefore
+worthless. The real cause was the missing per-anchor quadrature on rich=False, which A2 fixed.
+
 ## Next
 
 PART 3: the multi-view arm + controls on DEV. Budget first (R3): a one-arm DEV read is **6.76 wall

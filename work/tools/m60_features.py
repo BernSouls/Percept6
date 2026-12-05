@@ -47,6 +47,11 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 OUT = ROOT / "Topology" / "m60_features.json"
+#: [M60 PART 2c] `--auc` writes its refusal HERE, not into the census table. It used
+#: to overwrite `OUT`, which destroyed the PART 2a accounting every time the refusal
+#: test ran -- a test that clobbers the artifact it is meant to protect is worse than
+#: no test.
+OUT_AUC = ROOT / "Topology" / "m60_auc_refusal.json"
 
 
 def _view_path(obj: str, view: str = "000-000") -> str:
@@ -161,10 +166,10 @@ def main(argv: List[str]) -> int:
             "scored_classes": "use the shipped arm's own top-1/AUC; one baseline per "
                               "level (R7), no stacking",
         }
-        OUT.write_text(json.dumps(res, indent=1), encoding="utf-8")
+        OUT_AUC.write_text(json.dumps(res, indent=1), encoding="utf-8")
         print("\n--auc REFUSED WITH REASON:")
         print(json.dumps(res["auc"], indent=1))
-        print("wrote", OUT)
+        print("wrote", OUT_AUC)
         return 0
     if a.emit or a.edges or not any([a.emit, a.edges, a.auc]):
         scan = scan_emission(objs)
