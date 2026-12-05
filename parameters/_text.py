@@ -2576,11 +2576,26 @@ VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
 #: failure/control plus CLOSE-D comparison set establishes a win.
 #:
 #: ``"pooled_dice"`` is the existing M54 baseline formula
-#: ``2*(node_credit + w*edge_credit)/(|A|+|B|+|E_A|+|E_B|)``. It remains the default while the
-#: preregistered M56 comparison is incomplete; the default changes only after a strict win. It is
-#: also retained as the named arm for reproducing old results. ``MATCH_EDGE_WEIGHT`` is read by
-#: that arm alone.
-MATCH_OBJECTIVE: str = "pooled_dice"
+#: ``2*(node_credit + w*edge_credit)/(|A|+|B|+|E_A|+|E_B|)``. It is retained as the NAMED arm for
+#: reproducing old results. ``MATCH_EDGE_WEIGHT`` is read by that arm alone.
+#:
+#: [M58 / PART 5 -- THE PRE-REGISTERED RULE FIRED, AND THIS IS THE MEASUREMENT IT FIRED ON]
+#: The rule was stated in this very comment before the M58 read ran: "the default changes only
+#: after a strict win".  The strict win is measured on the FRESH population, B0 excluded (R6; at
+#: gap 0 the stored view IS the query view, so it is a labelled leakage column only):
+#:
+#:     arm            top-1 (n=32)   AUC      B2     B3     B4     B5    B0 (leak)
+#:     chance_m57       0.6250      0.8839   .750   .625   .500   .625   1.0000
+#:     pooled_dice      0.28125     0.7009   .500   .125   .250   .250   1.0000
+#:
+#: and the paired per-query delta (chance_m57 - pooled_dice) on top-1 is
+#:
+#:     +0.34375   bootstrap CI [+0.15625, +0.53125]   n=32
+#:
+#: The CI excludes zero, the sign holds in every non-leak bin, and the margin is not close.  So the
+#: default is now ``"chance_corrected"``.  This is a SINGLE LOOK: FRESH has been read once, is not
+#: re-scored, and nothing here was tuned on it.
+MATCH_OBJECTIVE: str = "chance_corrected"
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.
 #: [M56] Read by the ``"pooled_dice"`` baseline arm only; the candidate ``"chance_corrected"``

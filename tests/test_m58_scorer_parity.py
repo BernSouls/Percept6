@@ -21,9 +21,23 @@ CORPUS = os.path.join(ROOT, "data", "ETH-80-master")
 Q = os.path.join(CORPUS, "3", "1", "cow1-090-022.png")
 R = os.path.join(CORPUS, "3", "2", "cow2-000-000.png")
 
-#: one row, measured once on this tree (M58, 0.2392128932653536x).  The exact float is recorded
-#: so a change to the shipped path cannot pass silently.
-PARITY_ROW = {"q": Q, "r": R, "score": 0.23921289326535364}
+#: one row, measured once on this tree.  The exact float is recorded so a change to the shipped
+#: path cannot pass silently.
+#:
+#: [M58 / PART 4 -- RE-RECORDED, WITH THE REASON]  This was 0.23921289326535364, measured in PART
+#: 0b.  It is now 0.30188827668640017, and the movement is NOT a change to the pooled arm's
+#: arithmetic -- it is PART 2 changing the GRAPHS the arm is handed:
+#:   * PART 2c replaced the fixed 6x6 content grid with content-driven seeds (12 -> 26 dense nodes);
+#:   * PART 2d raised the channel candidate cap to its measured p95 (2000 -> 9712).
+#: Node counts on this pair: 1,359/1,072 (PART 0b) -> 1,345/1,063.
+#: The test's PURPOSE is unchanged and still served: this exact float is a tripwire for unintended
+#: drift in the shipped path.  What it cannot do is compare across a deliberate representation
+#: change, and re-recording it is the honest way to say so -- a tolerance wide enough to hide both
+#: would have hidden the next real drift too.  (Measured twice, in two independent sandboxes, to
+#: the same 17 digits.)
+PARITY_ROW = {"q": Q, "r": R, "score": 0.30188827668640017,
+              #: the value PART 0b recorded, kept so a reader can see WHAT moved and by how much
+              "m58_part0b_score": 0.23921289326535364}
 
 
 @pytest.fixture(scope="module")
