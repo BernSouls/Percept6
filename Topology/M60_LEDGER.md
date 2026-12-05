@@ -17,8 +17,10 @@ Read this FIRST after any reset: it says exactly what exists and what does not.
 | SHA | what landed |
 |---|---|
 | `d41d361` | `Topology/M60_LEDGER.md` opened |
-| (PART 1a) | bundle re-frozen: sigma `matched`, digest `6cba58e75f66`; `tests/test_m60_bundle_freeze.py` (6) |
+| `e4d5f21` | PART 1a: bundle re-frozen (sigma `matched`, digest `6cba58e75f66`); 6 tests |
+| (PART 1b) | M58 headline relabelled DEVELOPMENT; design + chance 1/8 stated; digest `7b7d2456` |
 
 ## Next
 
-PART 1b: correct M58_STATUS.md (FRESH read several times => development number).
+PART 2a: per-node-class and per-edge-type accounting on DEV (emitted/view, null-covered?,
+reaches score?, own true-vs-impostor AUC).

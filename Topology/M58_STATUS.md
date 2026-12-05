@@ -1,4 +1,4 @@
-# M58 — status: PARTS 0–5 shipped, the default objective changed on measured evidence
+# M58 — status: PARTS 0–5 shipped; the default changed on DEVELOPMENT evidence (correction below)
 
 Branch `arena/d3dc82c4-percept6`. Every number below was measured on this tree; the artifact that
 holds it is named beside it. **This document SUPERSEDES `M57_STATUS.md` wherever the two disagree**,
@@ -105,7 +105,31 @@ different questions and are not conflated here.
 Pre-registered in `parameters/_text.py` **before** the read: *the default changes only after a
 strict win*. Measured: **+0.34375, CI [+0.15625, +0.53125], n=32**. The CI excludes zero, the sign
 holds in every non-leak bin, the margin is not close ⇒ `MATCH_OBJECTIVE = "chance_corrected"`.
-FRESH was read once and will not be re-scored.
+
+### CORRECTION (M60 / PART 1b): THIS IS A DEVELOPMENT NUMBER, NOT A CONFIRMATION
+
+**What this section said, wrongly:** "FRESH was read once and will not be re-scored."
+
+**What is true.** FRESH was read **several times**: at least twice in the lost session, at least
+once after the sandbox reset, and the deterministic scorer makes every one of those reads agree to
+the digit. Repeated reading is exactly the mechanism a confirmation read exists to prevent: the
+more a population is looked at, the more the choice of arm and of the rule itself can lean on it.
+
+**So the M58 headline is a DEVELOPMENT number.** It is reported as such from here on:
+
+* **Design:** ONE stored view (`000-000`), **8 query objects x 4 views**, each query ranked among
+  the **8 same-class instances** of its own object class, so **chance = 1/8 = 0.1250**.
+* **Population:** the 32 FRESH queries in bins B2-B5 (B0 excluded as a leak; B0 is 1.0000 for both
+  arms because at gap 0 the stored view IS the query view).
+* **Status:** development evidence, obtained on a population that was looked at more than once. It
+  is enough to justify carrying `chance_corrected` forward as the **final settled candidate**. It is
+  NOT enough to confirm a default.
+
+**The confirmation is spent ONCE, whole, on data nothing has ever looked at** (M60 PART 9): the
+untouched universe is FINAL \ DEV \ FRESH \ the reserved null-reference objects, with the null
+objects excluded from the confirmation QUERIES *and* the confirmation GALLERIES, so the null-gallery
+leak is closed. If that read's object-clustered CI includes zero, `MATCH_OBJECTIVE` returns to
+`pooled_dice`. The rule and its consequence are committed and pushed BEFORE that read launches.
 
 ## PART 7 — corrections to what this mission previously said
 

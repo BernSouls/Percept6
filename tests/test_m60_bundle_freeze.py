@@ -84,3 +84,32 @@ def test_the_digest_covers_the_code_it_claims_to():
     assert PB.CODE_MODULES and PB.CODE_DATA
     assert PB.compute_code_digest() == PB.PlacementBundle.load().code_digest
     assert any(m.endswith("joint_mcs.py") for m in PB.CODE_MODULES)
+
+
+# ------------------------------------------------------------------ PART 1b
+def test_the_m58_headline_is_labelled_a_development_number():
+    """PART 1b: FRESH was read SEVERAL times, so the headline cannot be a confirmation."""
+    t = open(os.path.join(ROOT, "Topology", "M58_STATUS.md"), encoding="utf-8").read()
+    assert "read **several times**" in t.lower() or "read several times" in t.lower()
+    assert "THIS IS A DEVELOPMENT NUMBER, NOT A CONFIRMATION" in t
+    #: the 'read once' claim must be gone, and goneness must be EXPLICIT, not silent
+    assert "FRESH was read once and will not be re-scored." in t, \
+        "the retracted sentence must remain visible inside the correction"
+    assert "### CORRECTION" in t
+
+
+def test_the_design_and_the_chance_level_are_stated():
+    """R6: object counts, gallery size and chance must be in the record."""
+    t = open(os.path.join(ROOT, "Topology", "M58_STATUS.md"), encoding="utf-8").read()
+    assert "ONE stored view" in t
+    assert "8 query objects x 4 views" in t
+    assert "8 same-class instances" in t
+    assert "chance = 1/8 = 0.1250" in t
+
+
+def test_the_parameter_carries_the_same_correction():
+    t = open(os.path.join(ROOT, "parameters", "_text.py"), encoding="utf-8").read()
+    assert "DEVELOPMENT, NOT CONFIRMATION" in t
+    assert "read SEVERAL times" in t
+    #: and the consequence, in the file that owns the default
+    assert "returns to pooled_dice" in t

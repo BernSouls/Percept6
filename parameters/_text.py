@@ -2593,8 +2593,20 @@ VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
 #:     +0.34375   bootstrap CI [+0.15625, +0.53125]   n=32
 #:
 #: The CI excludes zero, the sign holds in every non-leak bin, and the margin is not close.  So the
-#: default is now ``"chance_corrected"``.  This is a SINGLE LOOK: FRESH has been read once, is not
-#: re-scored, and nothing here was tuned on it.
+#: default is now ``"chance_corrected"``.
+#:
+#: [M60 / PART 1b -- STATUS OF THIS EVIDENCE: DEVELOPMENT, NOT CONFIRMATION]  The paragraph above
+#: said "a SINGLE LOOK: FRESH has been read once".  That was wrong: FRESH was read SEVERAL times
+#: across sessions, and the scorer is deterministic, so every read agreed to the digit.  Repeated
+#: reading is precisely what a confirmation read exists to prevent.  The numbers above are
+#: therefore a DEVELOPMENT result on 8 query objects x 4 views, one stored view, ranked among 8
+#: same-class instances (chance 1/8 = 0.1250).
+#:
+#: They are enough to carry ``"chance_corrected"`` forward as the final settled CANDIDATE.  They are
+#: NOT a confirmation.  The confirmation is spent once, whole, on the untouched universe
+#: FINAL \ DEV \ FRESH \ reserved-null-objects (M60 PART 9), with the rule and its consequence --
+#: "if the object-clustered CI includes zero, this default returns to pooled_dice" -- committed and
+#: pushed BEFORE that read launches.
 MATCH_OBJECTIVE: str = "chance_corrected"
 # Weight of the relational term in the combined fuzzy score (the node term is
 # 1 - this). This is a blend weight, NOT the removed 0.85 additive floor.

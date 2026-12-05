@@ -100,7 +100,11 @@ def test_the_default_objective_is_the_one_the_rule_selected():
     assert "PRE-REGISTERED RULE FIRED" in block
     assert "0.6250" in block and "0.28125" in block
     assert "+0.34375" in block and "[+0.15625, +0.53125]" in block
-    assert "SINGLE LOOK" in block
+    #: [M60 / PART 1b] the block used to assert "SINGLE LOOK"; that claim was FALSE (FRESH was
+    #: read several times) and is now corrected IN PLACE.  The block must still carry the
+    #: measurement AND must now say the evidence is development, not confirmation.
+    assert "DEVELOPMENT, NOT CONFIRMATION" in block
+    assert "read SEVERAL times" in block
 
 
 def test_the_rule_is_cited_and_not_paraphrased_after_the_fact():
