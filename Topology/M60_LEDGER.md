@@ -18,9 +18,10 @@ Read this FIRST after any reset: it says exactly what exists and what does not.
 |---|---|
 | `d41d361` | `Topology/M60_LEDGER.md` opened |
 | `e4d5f21` | PART 1a: bundle re-frozen (sigma `matched`, digest `6cba58e75f66`); 6 tests |
-| (PART 1b) | M58 headline relabelled DEVELOPMENT; design + chance 1/8 stated; digest `7b7d2456` |
+| `2901080` | PART 1b: M58 headline relabelled DEVELOPMENT; design + chance 1/8 stated; digest `7b7d2456` |
+| (PART 2a) | `work/tools/m60_features.py` + `Topology/m60_features.json`: 18 node classes, 10 edge types |
 
 ## Next
 
-PART 2a: per-node-class and per-edge-type accounting on DEV (emitted/view, null-covered?,
-reaches score?, own true-vs-impostor AUC).
+PART 2b/2c: contours + boundaries (CONTOUR_CONTINUITY / ORIENTATION_JUNCTION / CURVE_CONTAINMENT)
+and the two uncalibrated classes (Onset, Orientation); the per-class AUC arms.
