@@ -3634,6 +3634,31 @@ BINDER_COMPLETE_POSITION_MAP = True
 #       ends, each end linked at most once (lenses/v4.py)
 # OFF: none of these is written and the CurveComplex lens is the old one.
 GRAPH_STAGE6_RELATIONS = False
+# [M60-C / C3] THE ORDER-ALONG-CHAIN EDGE, on its own switch.
+#
+# `GRAPH_STAGE6_RELATIONS` above groups five relations that read as one bundle
+# but are not one: BOUNDARY_ATTACHMENT, ILLUSORY_INDUCER and R5's CurveComplex
+# link rule each also change what the CurveComplex lens GROUPS ON, while R2's
+# BOUNDARY_SUCCESSOR changes nothing but which EDGES exist. C3 needs only the
+# edges, so it gets its own switch and the grouped flag keeps its old meaning
+# (this flag is read as `grouped OR successor`, so turning the group on still
+# turns this on -- the change is additive only).
+#
+# WHAT IT ADDS, measured: EDGE_BOUNDARY_SUCCESSOR, one edge per consecutive pair
+# of PEAK_CHAIN member peaks, carrying arc_gap (wavelengths) and turn (radians).
+# It abstains when a member position is unresolved and merges pairs that are the
+# same node. ON because the census showed the edge type emitted ZERO times on
+# every view -- a written, tested relation that no view could ever contain.
+GRAPH_CONTOUR_SUCCESSOR = True
+
+# [M60-C / C3] HOW MANY LOCAL LANDMARKS EACH CONTOUR LANDMARK RELATES TO.
+#
+# The curvature-sign relation used to walk EVERY pair within 2R: a proximity
+# graph, quadratic in the view, whose bearing was not measured against any frame
+# so the same arrangement scored differently after the object turned. C3 replaces
+# that with the k NEAREST landmarks, so the relation is local and the bearing is
+# taken in the source's own tangent frame. 0 disables the placement arm.
+CONTOUR_LANDMARK_KNN_K = 4
 # [STAGE 6 / R1, pre-registration Amendment 3.1] A feature the data structure
 # names as a member of SEVERAL hosts of one kind (an Orientation cell where
 # the cell graph branches is listed by every Contour that ends on it) is

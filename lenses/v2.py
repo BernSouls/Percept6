@@ -887,7 +887,7 @@ class ContourLens(HigherLens):
             first_member_node_id = min(chain)
             first_member_anchor = inst_det[first_member_node_id].alpha
 
-            pending.append((Detection(
+            _det = Detection(
                 k="Contour", source_layer=1, scale=0,
                 sigma=TypedSignature(
                     kind="CANONICAL", class_="CONTOUR",
@@ -900,7 +900,42 @@ class ContourLens(HigherLens):
                 rho=(("entity", first_member_anchor, 0, "+"),)
                     + tuple(("member", member_anchors[i], i, "+") for i in range(len(chain)))
                     + tuple(("member_node", (inst_nid[chain[i]],), i, "+") for i in range(len(chain))),
-            ), pts, closed))
+            )
+            # [M60-C / C3] THE ORDER-ALONG-CHAIN RELATION.
+            #
+            # A chain has ONE successor for the chain as a whole: the second
+            # member, after the orientation anchor (which is the FIRST member by
+            # lowest node id). It is O(1) per chain, not O(n^2), and it is the
+            # "this landmark precedes that one" fact the binder cannot otherwise
+            # recover -- the pair relations are all proximity.
+            #
+            # ABSTAIN, never fabricate: if the successor's position is unknown we
+            # store None and the binder emits no successor edge. A broken or
+            # occluded chain simply has no successor, which is the truth about it.
+            #
+            # Units follow EDGE_BOUNDARY_SUCCESSOR's own schema: arc_gap in
+            # WAVELENGTHS (0..1.1) and turn in radians (0..pi/2).
+            _succ = None
+            if len(chain) >= 2 and not closed:
+                _p0 = anchor_positions.get(member_anchors[0])
+                _p1 = anchor_positions.get(member_anchors[1])
+                if _p0 is not None and _p1 is not None:
+                    _wl = max(float(link_radius), 1e-6)
+                    _gap = math.hypot(_p1[0] - _p0[0], _p1[1] - _p0[1]) / _wl
+                    # The turn between the anchor member and its successor, in
+                    # radians, taken AXIAL (mod pi: these are ORIENTATION axes,
+                    # so a half-cycle jump is the SAME axis and has no turn --
+                    # the same rule _contour_turns applies).
+                    _turn = None
+                    if len(bins) >= 2:
+                        _half = n_theta // 2
+                        _d = (bins[1] - bins[0]) % n_theta
+                        if _d > _half:
+                            _d -= n_theta
+                        _turn = float(abs(_d) * (math.pi / n_theta))
+                    _succ = (1, float(_gap), _turn, bool(closed))
+            object.__setattr__(_det, "_chain_successor", _succ)
+            pending.append((_det, pts, closed))
 
         for comp in components:
             branch_nodes = sorted(n for n in comp if len(G_c.get(n, ())) > 2)

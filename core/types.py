@@ -752,6 +752,23 @@ class Detection:
         # signature, equality or hash, so the node is the same node and a
         # dark flag cannot move a single default bit.
         "_place_pos",
+        # [M60-C / C3] The ORDER-ALONG-CHAIN successor of a Contour landmark.
+        #
+        # A contour chain is the grouping BACKBONE; the identity lives in the
+        # curvature landmarks ON it, and their ORDER along the chain is the one
+        # relation that says "this landmark precedes that one". Without it the
+        # binder can only relate contour pairs by proximity -- which is what
+        # CURVATURE_SIGN_CONTINUITY turned out to be doing (see C3), because the
+        # chirality gate it rests on is constant on this corpus and the gate
+        # therefore passes for every pair within 2R.
+        #
+        # Held WITHOUT duplicate mass: the value is the tuple
+        #     (member_ordinal, arc_offset_wavelengths, turn_radians, closed)
+        # for the successor member, and the successor is derived from `rho`'s
+        # own ordinals, so it adds ORDER and no new node. Carried like
+        # `_curv_profile`: not part of the signature, equality or hash, so the
+        # contour node is the same node and a dark flag moves no default bit.
+        "_chain_successor",
     )
 
     def __init__(
@@ -780,6 +797,7 @@ class Detection:
         object.__setattr__(self, "_frag_tangent", None)
         object.__setattr__(self, "_frag_host_arc", None)
         object.__setattr__(self, "_place_pos", None)
+        object.__setattr__(self, "_chain_successor", None)
         object.__setattr__(
             self, "_hash_cache", hash_64_signed(serialize_detection(self))
         )

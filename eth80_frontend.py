@@ -223,6 +223,7 @@ _FRONTEND_SWITCHES = (
                       "FIELD_BORDER_DISCARD_PER_CHANNEL",
                       "BINDER_COMPLETE_POSITION_MAP",
                       "GRAPH_STAGE6_RELATIONS",
+                      "GRAPH_CONTOUR_SUCCESSOR",
                       "ATTACHMENT_EVERY_NAMED_HOST",
                       "FE_L3_SPINE", "FE_L4_JUNCTIONS",
                       "FE_SUBPIXEL_PEAK_POS",

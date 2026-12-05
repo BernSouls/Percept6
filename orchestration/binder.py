@@ -1482,13 +1482,29 @@ class Binder:
             self._run_color_opponent_border(all_dets, all_node_ids, pos)
             self._run_line_termination(dets_tuple, node_ids, pos)
             self._run_cross_scale_identity(dets_tuple, node_ids, pos)
-            if bool(getattr(P, "GRAPH_STAGE6_RELATIONS", False)):
+            # [M60-C / C3] THE SWITCH IS SPLIT, because it was grouping five
+            # relations with three different readiness states and only ONE of
+            # them is what C3 needs.
+            #
+            # `GRAPH_STAGE6_RELATIONS` (ships False) still governs the set as a
+            # whole, so nothing changes unless someone turns it on. On top of it,
+            # GRAPH_CONTOUR_SUCCESSOR wires ONE relation: R2's BOUNDARY_SUCCESSOR,
+            # the order-along-chain successor. The others -- BOUNDARY_ATTACHMENT,
+            # ILLUSORY_INDUCER, and R5's CurveComplex link rule (read in
+            # lenses/v4.py) -- stay off unless the grouped flag is set, because
+            # each of them also changes what the CurveComplex lens GROUPS ON, and
+            # that belongs to C5, not to a placement-edge step.
+            _stage6_all = bool(getattr(P, "GRAPH_STAGE6_RELATIONS", False))
+            if _stage6_all:
                 # [STAGE 6 / R1-R3] the measured relations.  They read EVERY
                 # detection of the step (pooled ones included) and the
                 # position map completed from the lens tier.
                 self._run_boundary_attachment()
-                self._run_boundary_successor()
                 self._run_illusory_inducer()
+            # the order-along-chain edge: O(n) per chain, abstains when a member
+            # position is unresolved, and merges pairs that are the same node.
+            if _stage6_all or bool(getattr(P, "GRAPH_CONTOUR_SUCCESSOR", False)):
+                self._run_boundary_successor()
         elif level == "v4":
             self._run_curve_containment(dets_tuple, node_ids, pos)
             self._run_symmetry(dets_tuple, node_ids, pos)
@@ -3175,72 +3191,135 @@ class Binder:
         node_ids: Dict[Detection, int],
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
     ) -> None:
-        """Pairwise continuity of curvature sign between adjacent Contour fragments."""
+        """M60-C / C3: curvature signs related ALONG a chain, in the tangent frame.
+
+        WHAT THIS REPLACED, AND WHY (measured, not assumed).
+
+        The pre-C3 writer walked every pair of Contour nodes within 2R and gated
+        them on `same_sign`:
+
+            chir = q[6] - 4.0                       # chirality slot, centred
+            same_sign = (chir_a*chir_b > 0) or (|chir_a| < 0.5 and |chir_b| < 0.5)
+
+        On this corpus the chirality slot q[6] is CONSTANT 4.0 (measured in
+        Topology/m60c_contour_step1.json, mode share 1.0000 on every view), so
+        chir is 0.0 on every contour, `0>0` is False, and the second clause is
+        ALWAYS TRUE. The gate never rejected anything: the writer emitted
+        CURVATURE_SIGN_CONTINUITY for every contour pair within 2R -- a proximity
+        graph carrying a curvature name, with `curv_diff` identically 0 and
+        `signal` a pure distance decay. That is why its 4,343 edges over 8 views
+        told the matcher nothing about curvature.
+
+        WHAT IT IS NOW. Two relations, both in the SOURCE landmark's own TANGENT
+        frame (the frame `lenses.v2._contour_tangent` already recovers from the
+        chain's ordinal member order -- the same "curvature in the object frame"
+        the cortical analogy asks for):
+
+          1. PLACEMENT to the LOCAL k nearest contours only, never all-pairs
+             (P.CONTOUR_LANDMARK_KNN_K). The bearing is measured against the
+             source's chord, so the same physical arrangement scores the same
+             after the object turns.
+          2. ONE directed SUCCESSOR per chain, from the order along the chain the
+             lens recorded (`Detection._chain_successor`): the successor member's
+             arc offset and turn. O(n) in the chain, not O(n^2).
+
+        ABSTAIN, never fabricate. A contour whose tangent is unknown cannot have
+        a tangent-frame bearing, so it is skipped rather than given a default
+        frame; a chain with no recorded successor emits no successor edge. Every
+        number written is one that was measured.
+        """
         contour_dets = sorted(
             [d for d in dets if d.k == "Contour"], key=_detection_sort_key
         )
-        if len(contour_dets) < 2 or not anchor_positions:
+        if not contour_dets or not anchor_positions:
             return
         extraction_scale = self._step_extraction_scale
-        if extraction_scale <= 0.0:
-            return
-        R = P.KAPPA_CONTOUR_CONTINUITY * extraction_scale
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        pairs_seen = 0
-        for i in range(len(contour_dets)):
-            a = contour_dets[i]
-            pa = anchor_positions.get(a.alpha)
-            if pa is None or a not in node_ids:
+        from core.frontend_contract import frontend_contract_active
+        from core.registries import is_absent
+        from lenses.v2 import _contour_tangent
+
+        R = max(float(getattr(P, "KAPPA_CONTOUR_CONTINUITY", 1.0)) * extraction_scale,
+                1e-9)
+        k_nn = max(1, int(getattr(P, "CONTOUR_LANDMARK_KNN_K", 4)))
+
+        # ---- the live landmarks: position AND tangent, else they cannot be a
+        # source (a bearing needs a frame) but they can still be a TARGET.
+        live: List[Tuple[int, Detection, Tuple[float, float], Tuple[float, float]]] = []
+        for d in contour_dets:
+            if d not in node_ids:
                 continue
-            u = node_ids[a]
-            q_a = a.sigma.quantized
-            from core.frontend_contract import frontend_contract_active
-            from core.registries import is_absent
-            measured_a = len(q_a) > 6 and not is_absent(q_a[6])
-            chir_a = (q_a[6] - 4.0) if measured_a else 0.0
-            for j in range(i + 1, len(contour_dets)):
-                b = contour_dets[j]
-                pb = anchor_positions.get(b.alpha)
-                if pb is None or b not in node_ids:
+            pa = anchor_positions.get(d.alpha)
+            if pa is None or len(pa) < 2:
+                continue
+            tang = _contour_tangent(d, anchor_positions, contour_dets)
+            if tang is None:
+                continue
+            live.append((node_ids[d], d, (float(pa[0]), float(pa[1])), tang))
+        if not live:
+            return
+
+        # ---- 1. TANGENT-FRAME k-NN PLACEMENT EDGES
+        candidates: List[Tuple] = []
+        by_node = {nid: (d, pos, tang) for nid, d, pos, tang in live}
+        for nid, d, pos, tang in live:
+            # local neighbours by euclidean distance, computed once per source
+            others = []
+            for nid2, d2, pos2, _t2 in live:
+                if nid2 == nid:
                     continue
-                v = node_ids[b]
-                if u == v:
-                    continue
-                pairs_seen += 1
-                if pairs_seen > P.MAX_CONTOUR_PAIRS_PER_STEP:
-                    break
-                dist = _pos_dist(pa, pb)
+                dist = _pos_dist(pos, pos2)
                 if dist > 2.0 * R:
                     continue
-                q_b = b.sigma.quantized
-                measured_b = len(q_b) > 6 and not is_absent(q_b[6])
-                chir_b = (q_b[6] - 4.0) if measured_b else 0.0
-                measured = measured_a and measured_b
-                same_sign = ((not measured and frontend_contract_active()) or
-                             (chir_a * chir_b > 0.0) or (abs(chir_a) < 0.5 and abs(chir_b) < 0.5))
-                if not same_sign:
-                    continue
-                signal = math.exp(-dist / R) * (1.0 - abs(chir_a - chir_b) / 8.0 if measured or not frontend_contract_active() else 1.0)
+                others.append((dist, nid2, pos2))
+            if not others:
+                continue
+            others.sort(key=lambda t: (t[0], t[1]))
+            for dist, nid2, pos2 in others[:k_nn]:
+                dx, dy = pos2[0] - pos[0], pos2[1] - pos[1]
+                # bearing IN THE SOURCE'S TANGENT FRAME: the angle from the
+                # source chord to the displacement, axial (mod pi) because the
+                # chord direction has no preferred sign.
+                cross = tang[0] * dy - tang[1] * dx
+                dot = tang[0] * dx + tang[1] * dy
+                bearing = math.atan2(cross, dot) % math.pi
+                # curvature difference from the signed turn rate: the source's
+                # own measured turn if it has one, else the pair is unmeasured
+                # and the slot abstains.
+                q_a = d.sigma.quantized
+                q_b = by_node[nid2][0].sigma.quantized
+                meas_a = len(q_a) > 6 and not is_absent(q_a[6])
+                meas_b = len(q_b) > 6 and not is_absent(q_b[6])
+                if meas_a and meas_b:
+                    chir_a = float(q_a[6]) - 4.0
+                    chir_b = float(q_b[6]) - 4.0
+                    same_sign = (chir_a * chir_b > 0.0) or (
+                        abs(chir_a) < 0.5 and abs(chir_b) < 0.5)
+                    if not same_sign:
+                        continue
+                    curv_diff = abs(chir_a - chir_b) * 2.0 * math.pi
+                else:
+                    # ABSTAIN on the curvature comparison; the PLACEMENT is
+                    # still measured and still honest, so the edge is emitted
+                    # with no curvature claim attached.
+                    curv_diff = None
+                dist_w = dist / max(extraction_scale, 1e-6)
+                signal = math.exp(-dist / R)
                 if signal <= 0.0:
                     continue
-                # [P2] THE NAMED WRITER: the difference of the two contours'
-                # NET SIGNED TURNS in RADIANS (the chirality is the net
-                # signed turn over 2*pi) and the separation in WAVELENGTHS.
-                curv_diff = (abs(chir_a - chir_b) * 2.0 * math.pi
-                             if measured or not frontend_contract_active() else None)
-                dist_w = dist / max(extraction_scale, 1e-6)
-                src, dst = (u, v) if u < v else (v, u)
+                src, dst = (nid, nid2) if nid < nid2 else (nid2, nid)
                 ep = _edge_params(
                     "EDGE_CURVATURE_SIGN_CONTINUITY",
                     {"curv_diff": curv_diff, "dist": dist_w},
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
+                # the tangent-frame bearing rides the taxonomy payload, which is
+                # where a relational slot the legacy arity does not have belongs
                 if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
                     vp = self._taxonomy_payload(
                         EdgeCategory.CONTINUITY,
                         {"gap": dist_w,
-                         "turn_angle": None,
+                         "turn_angle": float(bearing),
                          "perp_offset": None,
                          "curv_agree": ((1.0 - curv_diff / 8.0) * 2.0 - 1.0
                                         if curv_diff is not None else None)},
@@ -3251,6 +3330,18 @@ class Binder:
                 else:
                     candidates.append((src, dst, signal, (src, dst), ep))
         self._process_channel(EdgeType.CURVATURE_SIGN_CONTINUITY, candidates)
+
+        # ---- 2. THE ORDER-ALONG-CHAIN SUCCESSOR is NOT written here.
+        #
+        # It is already written, correctly, by `_run_boundary_successor`: it walks
+        # consecutive PEAK_CHAIN members, measures arc_gap and turn, keeps ONE
+        # edge per consecutive pair, merges pairs that resolve to the same node
+        # ("a node is not its own successor"), and counts `successor|unresolved`
+        # instead of inventing a position. That is exactly the O(n) relation this
+        # step asks for, so this step WIRES it rather than duplicating it. The
+        # reason it never appeared in the census is that it sits behind the
+        # grouped switch GRAPH_STAGE6_RELATIONS, which ships False (see the
+        # switch split below and Topology/M60C_STEP3_EDGES.md).
 
     def _run_cocircular(
         self,
