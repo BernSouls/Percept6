@@ -825,20 +825,48 @@ class Observation2D(Observation):
         return list(self._contour_surface_contacts)
 
     # --- Micro-Lens Accessors queried by lenses.py ---
-    def get_circularity(self, u: int) -> float:
-        return self._regions[u]["circularity"] if 0 <= u < self._N else 0.5
+    # [M60 / AUDIT A2] ABSTENTION OVER FABRICATION.
+    #
+    # These four fields used to fall back to a CONSTANT when a region had no real
+    # measurement (0.5 circularity, 0.1 complexity, 0.0 roughness, 1.0 isotropy).
+    # Because every non-boundary content region on `rich=False` carries the
+    # placeholder constants written by `hypercolumn_regions`, Boundary and Texture
+    # were emitting nodes built entirely from invented values -- thousands of them --
+    # and EDGE_TEXTURE_BOUNDARY then compared one fabrication against another. A
+    # cortex does not hallucinate a circularity; it abstains. These return None when
+    # the measurement is absent, and the lenses skip the anchor.
+    #
+    # A None is also what the region dict itself now stores, so `r.get(k)` and the
+    # accessor agree.
+    def get_circularity(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("circularity")
+        return None if v is None else float(v)
 
-    def get_complexity(self, u: int) -> float:
-        return self._regions[u]["complexity"] if 0 <= u < self._N else 0.5
+    def get_complexity(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("complexity")
+        return None if v is None else float(v)
 
-    def get_roughness(self, u: int) -> float:
-        return self._regions[u]["roughness"] if 0 <= u < self._N else 0.0
+    def get_roughness(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("roughness")
+        return None if v is None else float(v)
 
-    def get_isotropy(self, u: int) -> float:
-        return self._regions[u]["isotropy"] if 0 <= u < self._N else 0.0
+    def get_isotropy(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("isotropy")
+        return None if v is None else float(v)
 
-    def get_elongation(self, u: int) -> float:
-        return self._regions[u]["elongation"] if 0 <= u < self._N else 1.0
+    def get_elongation(self, u: int) -> Optional[float]:
+        if not 0 <= u < self._N:
+            return None
+        v = self._regions[u].get("elongation")
+        return None if v is None else float(v)
 
     def get_radius(self, u: int) -> float:
         return self._regions[u]["radius_norm"] if 0 <= u < self._N else 0.1
@@ -938,7 +966,11 @@ class Observation2D(Observation):
         angle ∈ [0, π), elongation ∈ [0, 1]. None if unavailable."""
         if 0 <= u < self._N:
             r = self._regions[u]
-            if "major_axis_angle" in r and "elongation" in r:
+            # [M60 / AUDIT A2] BOTH channels must be measured. `elongation` is now
+            # None where nothing was measured; `float(None)` used to be impossible
+            # only because a constant was there instead.
+            if (r.get("major_axis_angle") is not None
+                    and r.get("elongation") is not None):
                 return (float(r["major_axis_angle"]), float(r["elongation"]))
         return None
 
@@ -1062,6 +1094,16 @@ class Observation2D(Observation):
         simple = _lum_resp["simple"]
         complex_ = _lum_resp["complex"]
         phase = _lum_resp["phase"]
+        # [M60 / AUDIT A1] PURE LUMINANCE QUADRATURE, kept separate.
+        #
+        # `simple` below is max-combined with the chromatic simple responses so the
+        # contour tracer sees isoluminant boundaries. That is right for the TRACER
+        # and wrong for POLARITY: PolarityLens._field_quadrature_at reads simple to
+        # split ON from OFF, and a red/green or blue/yellow simple cell is a
+        # chromatic-opponency phase, not a luminance ON/OFF phase. Without this
+        # copy, fixing the V1 cache (below) would leak rg/by phase into the
+        # ON/OFF split and conflate colour opponency with contrast polarity.
+        simple_lum = simple
         if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
             # [M54 / CLOSE-4, C1, D8] Run the same quadrature bank on opponent chroma planes
             # (rg, by) and combine via elementwise max so isoluminant colour
@@ -1099,7 +1141,20 @@ class Observation2D(Observation):
         # [O5] Hand the raw V1 triple to the field stage so PeakLens does not
         # recompute the same 120 convolutions. compute_responses is byte-
         # identical to contour_field.v1_responses for this (lum, scale).
-        cache_v1_responses(lum, _fe_scale, simple, complex_, phase)
+        cache_v1_responses(lum, _fe_scale, simple_lum, complex_, phase)
+        # [M60 / AUDIT A1] AND ON THE OBSERVATION ITSELF.
+        #
+        # The module-level cache above is a ONE-ENTRY dict that clears itself on
+        # every write (perception/contour_field.py `v1_responses`). The settle loop
+        # builds a throwaway coarse observation with `obs.at_scale(...)` AFTER this
+        # full-resolution triple is cached, and that second from_image() evicts it.
+        # PeakLens then misses the cache and recomputes LUMINANCE-ONLY, so
+        # CONTOUR_PEAK / PEAK_CHAIN / BorderOwnership / Corner / RegionShape were
+        # chroma-blind on every view despite CHROMATIC_ORIENTED_BANK=True.
+        #
+        # Attaching the triple to the observation makes it survive any number of
+        # later from_image() calls, because it travels with the object that owns it.
+
 
         # The remaining response populations feed ONLY the per-region rich
         # signatures, never the contour tracer (which reads `complex_`), so
@@ -1183,12 +1238,23 @@ class Observation2D(Observation):
                                  float((_p["xy"][1] / h) * 2.0 - 1.0)),
                 "rel_x": float(_p["xy"][0] / w),
                 "rel_y": float(_p["xy"][1] / h),
-                "circularity": 1.0,
-                "complexity": 0.1,
-                "elongation": 1.0,
+                # [M60 / AUDIT A2] ABSTAIN, DO NOT FABRICATE.
+                #
+                # These were constants (1.0, 0.1, 1.0, 0.0, 1.0) on every
+                # non-boundary content region, i.e. on most nodes in the graph.
+                # Boundary and Texture then emitted nodes from invented values and
+                # EDGE_TEXTURE_BOUNDARY compared fabrications against fabrications:
+                # a Texture node with roughness 0.0 and isotropy 1.0 differs from
+                # every real Surface node by construction, so the edge fired
+                # between nearly all pairs. None means "not measured", the lenses
+                # skip it, and `major_axis_angle` stays because it is a real
+                # measurement (the region's own theta), not a placeholder.
+                "circularity": None,
+                "complexity": None,
+                "elongation": None,
                 "major_axis_angle": float(_p.get("theta", 0.0)),
-                "roughness": 0.0,
-                "isotropy": 1.0,
+                "roughness": None,
+                "isotropy": None,
                 "boundary_polyline": None,
                 "is_boundary": False,
                 #: [M57 / 3.10] where this node came from, and the window it was measured on
@@ -1424,6 +1490,43 @@ class Observation2D(Observation):
                     _ret_point[_k] if _ret[_k] is None else float(_ret[_k])
                     for _k in range(5))
 
+        # [M60 / AUDIT A2] LIGHTWEIGHT PER-ANCHOR QUADRATURE ON rich=False.
+        #
+        # `get_gabor_responses` returns None when a region has no "gabor_simple"
+        # key, and only the RICH path ever wrote one. So on the real (rich=False)
+        # pass the Orientation lens never entered its Gabor branch at all, fell
+        # back to the geometry path, and that path was gated on the placeholder
+        # constants this mission just removed -- emitting 0 Orientation nodes on 7
+        # of 8 DEV views. Orientation, OrientationPol, the contour tier and the
+        # junction tier starve from that one absence.
+        #
+        # The full-resolution quadrature is ALREADY COMPUTED above (`simple_lum`,
+        # `complex_`, `phase`); attaching a per-anchor sample of it costs a copy of
+        # one (n_theta, n_sf) slice per region and no convolution at all. This is
+        # a MEASUREMENT where there was previously an absence, not a fabrication.
+        if all_regions and simple_lum is not None and complex_ is not None:
+            # simple_lum is (n_theta, n_sf, 2, H, W); complex_/phase are
+            # (n_theta, n_sf, H, W).
+            _n_theta, _n_sf = complex_.shape[0], complex_.shape[1]
+            for r in all_regions:
+                if "gabor_simple" in r:
+                    continue
+                _cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
+                _cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
+                _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
+                _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
+                _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
+                _slice = complex_[:, :, _y0:_y1, _x0:_x1]
+                r["gabor_simple"] = simple_lum[:, :, :, _cy, _cx].copy()
+                r["gabor_phase"] = phase[:, :, _cy, _cx].copy()
+                r["gabor_complex"] = (
+                    _slice.mean(axis=(2, 3)).astype(np.float32)
+                    if _slice.size > 0
+                    else np.zeros((_n_theta, _n_sf), dtype=np.float32))
+                # the sparse path has no divisively pooled variant; alias it so the
+                # key exists and no consumer distinguishes "absent" from "unpooled"
+                r["gabor_complex_pooled"] = r["gabor_complex"]
+
         # Macro envelope normalization
         if all_regions:
             all_cx = [r["centroid"][0] for r in all_regions]
@@ -1442,6 +1545,20 @@ class Observation2D(Observation):
 
         obj = cls(all_regions, (h, w), flag_indices, effect_indices, contours=contours)
         obj._raw_image = raw_image
+        # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
+        #
+        # The module-level `_V1_RESPONSE_CACHE` is a one-entry dict that clears
+        # itself on every write. The settle loop builds a throwaway coarse
+        # observation via `obs.at_scale(...)` after this full-resolution triple
+        # was cached, and that second from_image() evicts it -- so PeakLens missed
+        # the cache and recomputed LUMINANCE-ONLY, making CONTOUR_PEAK,
+        # PEAK_CHAIN, BorderOwnership, Corner and RegionShape chroma-blind on
+        # every view despite CHROMATIC_ORIENTED_BANK=True. An object attribute
+        # cannot be evicted by another object's constructor.
+        obj._v1_triple = (simple_lum, complex_, phase)
+        obj._v1_fe_scale = _fe_scale
+        # [M60 / AUDIT A1] so `downsample_observation` can keep the mode.
+        obj._rich_mode = bool(rich)
         obj._lum_adapted = lum
         obj._gabor_complex = complex_
         obj._gabor_thetas = bank.theta
@@ -1544,6 +1661,13 @@ def downsample_observation(obs, level):
         small,
         flag_indices=list(obs._flag) if obs._flag else None,
         effect_indices=list(obs._effect) if obs._effect else None,
+        # [M60 / AUDIT A1] PROPAGATE THE MODE. This call used to default to
+        # rich=True, so the settle loop's throwaway coarse pass built a RICH
+        # observation (and therefore a whole expensive response set) that the run
+        # never used, and -- via the one-entry V1 cache -- evicted the real
+        # full-resolution triple on its way out. Carrying the parent's mode makes
+        # the coarse pass cheap AND stops it disturbing the full-res entry.
+        rich=bool(getattr(obs, "_rich_mode", True)),
     )
 
 def _bilinear_resize(img, nh, nw):

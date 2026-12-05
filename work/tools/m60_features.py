@@ -47,11 +47,60 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 OUT = ROOT / "Topology" / "m60_features.json"
+#: [M60 PART 2c] `--auc` writes its refusal HERE, not into the census table. It used
+#: to overwrite `OUT`, which destroyed the PART 2a accounting every time the refusal
+#: test ran -- a test that clobbers the artifact it is meant to protect is worse than
+#: no test.
+OUT_AUC = ROOT / "Topology" / "m60_auc_refusal.json"
 
 
 def _view_path(obj: str, view: str = "000-000") -> str:
     import m58_labels as LB
     return LB.image_path(str(ROOT / "data" / "ETH-80-master"), obj, view=view)
+
+
+RECIPE = "default"
+"""[M60 / AUDIT A4] WHICH FRONT END THE CENSUS DESCRIBES.
+
+The PART 2 census ran `build_graph` with the parameters module's DEFAULTS
+(FE_KEYPOINTS=False, FE_PLACE_LAYER=False), which produce 0 Blob/BoundaryArc/
+CornerPoint and 0 DENSE_FIELD nodes. The SHIPPED matcher does not run the
+defaults: `matching/placement_frontend.py` applies RECIPE, which sets
+FE_KEYPOINTS=True, FE_PLACE_LAYER=True and turns the dense field on. The census
+therefore described a graph the matcher never scores.
+
+`--recipe shipped` applies RECIPE (plus RECIPE_EXTRA and the dense switches) to
+the parameters module before building, so the table describes the shipped graph.
+"""
+
+SHIPPED_SWITCHES: Dict[str, Any] = {}
+
+
+def _apply_recipe(mode: str) -> Dict[str, Any]:
+    """Set the front-end switches for `mode`; return the previous values."""
+    import parameters as P
+    prev: Dict[str, Any] = {}
+    if mode not in ("default", "shipped"):
+        raise SystemExit("unknown --recipe %r (want 'default' or 'shipped')" % (mode,))
+    if mode == "shipped":
+        from matching.placement_frontend import RECIPE, RECIPE_EXTRA
+        switches = dict(RECIPE)
+        switches.update(RECIPE_EXTRA)
+        # the dense field / join are not "front-end switches proper" but the shipped
+        # matcher reads them, so the census must too
+        switches["PLACEMENT_DENSE_FIELD"] = True
+        switches["PLACEMENT_DENSE_JOIN"] = True
+        for k, v in switches.items():
+            if hasattr(P, k):
+                prev[k] = getattr(P, k)
+                setattr(P, k, v)
+    return prev
+
+
+def _restore(prev: Dict[str, Any]) -> None:
+    import parameters as P
+    for k, v in prev.items():
+        setattr(P, k, v)
 
 
 def scan_emission(objs: List[str], view: str = "000-000") -> Dict[str, Any]:
@@ -72,10 +121,10 @@ def scan_emission(objs: List[str], view: str = "000-000") -> Dict[str, Any]:
             skipped[str(s)] += 1
         sg = g.subgraph
         et = Counter()
-        for e in sg.edges:
-            ep = sg.edge_params.get(e)
-            if ep is not None:
-                et[str(ep.class_)] += 1
+        # [M60 / AUDIT A3] by EdgeType, not edge_params: a type without arrangement
+        # params (TOPOLOGY/DEGREE/CONTACT) was counted as never-emitted.
+        for _s, _d, _et in sg.edges:
+            et["EDGE_" + str(getattr(_et, "name", _et))] += 1
         per_view_edges[o] = et
         print("  scanned %-10s nodes=%3d edges=%5d skipped=%s"
               % (o, len(g.sigs), len(sg.edges), g.skipped_lenses), flush=True)
@@ -113,6 +162,9 @@ def main(argv: List[str]) -> int:
     ap.add_argument("--edges", action="store_true")
     ap.add_argument("--auc", action="store_true")
     ap.add_argument("--limit", type=int, default=8, help="DEV objects to scan for emission")
+    ap.add_argument("--recipe", default="default", choices=("default", "shipped"),
+                    help="front-end mode: 'default' (parameters module defaults) or "
+                         "'shipped' (the matching/placement_frontend RECIPE the matcher runs)")
     a = ap.parse_args(argv)
 
     import m58_labels as LB
@@ -161,13 +213,20 @@ def main(argv: List[str]) -> int:
             "scored_classes": "use the shipped arm's own top-1/AUC; one baseline per "
                               "level (R7), no stacking",
         }
-        OUT.write_text(json.dumps(res, indent=1), encoding="utf-8")
+        OUT_AUC.write_text(json.dumps(res, indent=1), encoding="utf-8")
         print("\n--auc REFUSED WITH REASON:")
         print(json.dumps(res["auc"], indent=1))
-        print("wrote", OUT)
+        print("wrote", OUT_AUC)
         return 0
     if a.emit or a.edges or not any([a.emit, a.edges, a.auc]):
-        scan = scan_emission(objs)
+        _prev = _apply_recipe(a.recipe)
+        res["recipe"] = a.recipe
+        res["recipe_switches"] = {k: getattr(__import__("parameters"), k, None)
+                                 for k in _prev}
+        try:
+            scan = scan_emission(objs)
+        finally:
+            _restore(_prev)
         classes = sorted({c for v in scan["classes"].values() for c in v})
         edges = sorted({e for v in scan["edges"].values() for e in v})
         res["classes"] = {}

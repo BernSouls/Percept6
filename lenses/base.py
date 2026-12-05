@@ -1407,9 +1407,19 @@ class LensExecutor:
         boundary_bins: List[Tuple[int, int]] = []
         step = 1.0 / 10.0
 
+        _get_circ = getattr(obs, "get_circularity", None)
+        _get_comp = getattr(obs, "get_complexity", None)
         for u in S_t.entity_indices:
-            circ = getattr(obs, "get_circularity", lambda idx: 0.5)(u)
-            comp = getattr(obs, "get_complexity", lambda idx: 0.5)(u)
+            # [M60 / AUDIT A2] ABSTAIN WHEN NOT MEASURED.
+            #
+            # These used to fall back to 0.5/0.5, so every content region without a
+            # real shape measurement still produced a Boundary node holding a
+            # made-up shape bin (class BOUNDARY_ANCHORED, which the capability gate
+            # then told the graph was trustworthy). No measurement, no node.
+            circ = _get_circ(u) if callable(_get_circ) else None
+            comp = _get_comp(u) if callable(_get_comp) else None
+            if circ is None or comp is None:
+                continue
 
             c_bin = _q_unsigned(clamp(float(circ), 0.0, 1.0), step, max_bins=9)
             comp_bin = _q_unsigned(clamp(float(comp), 0.0, 1.0), step, max_bins=9)
@@ -1752,7 +1762,11 @@ class LensExecutor:
             r_norm = getattr(obs, "get_radius", lambda idx: 0.1)(u)
             r_bin = _q_unsigned(clamp(float(r_norm), 0.0, 1.0), step, max_bins=9)
 
-            elongation = getattr(obs, "get_elongation", lambda idx: 1.0)(u)
+            # [M60 / AUDIT A2] no elongation measurement -> no size node.
+            _get_elong = getattr(obs, "get_elongation", None)
+            elongation = _get_elong(u) if callable(_get_elong) else None
+            if elongation is None:
+                continue
             e_bin = _q_unsigned(clamp(float(elongation), 0.0, 1.0), step, max_bins=9)
 
             size_bins.append((r_bin, e_bin))
@@ -1782,14 +1796,26 @@ class LensExecutor:
         texture_vals: List[Tuple[float, float]] = []
         step = 1.0 / 10.0
         get_b4 = getattr(obs, "get_b4_sig", None)
+        _get_rough = getattr(obs, "get_roughness", None)
+        _get_iso = getattr(obs, "get_isotropy", None)
 
         for u in S_t.entity_indices:
-            rough_c = clamp(
-                float(getattr(obs, "get_roughness", lambda idx: 0.0)(u)),
-                0.0, 1.0)
-            iso_c = clamp(
-                float(getattr(obs, "get_isotropy", lambda idx: 0.0)(u)),
-                0.0, 1.0)
+            # [M60 / AUDIT A2] ABSTAIN WHEN NOTHING WAS MEASURED.
+            #
+            # These used to fall back to 0.0 roughness and 0.0 isotropy, so a
+            # content region with no texture measurement still became a Texture
+            # node whose bins (r_bin=0, i_bin=0) differ from every real Surface
+            # node by construction. That is what made EDGE_TEXTURE_BOUNDARY fire
+            # between almost all pairs (~7,600 edges per view). The B4 branch
+            # below can still supply real values; if neither source has a
+            # measurement, this anchor emits nothing.
+            _raw_r = _get_rough(u) if callable(_get_rough) else None
+            _raw_i = _get_iso(u) if callable(_get_iso) else None
+            if _raw_r is None and _raw_i is None and not callable(get_b4):
+                continue
+            rough_c = clamp(float(_raw_r if _raw_r is not None else 0.0), 0.0, 1.0)
+            iso_c = clamp(float(_raw_i if _raw_i is not None else 0.0), 0.0, 1.0)
+            _had_source = not (_raw_r is None and _raw_i is None)
 
             # [O3] THE LIVE TEXTURE CLASS IS PROJECTED FROM TEXTURE_RICH.
             #
@@ -1820,6 +1846,7 @@ class LensExecutor:
                 _ce = clamp(float(slot_value(
                     b4_sig, _c4, "contrast_energy", default=0.0)), 0.0, 1.0)
                 if _ce > 0.0:
+                    _had_source = True
                     _nt = max(2, int(getattr(P, "GABOR_N_THETA", 12)))
                     _conc = clamp(float(slot_value(
                         b4_sig, _c4, "orient_conc", default=0.0)), 0.0, 1.0)
@@ -1828,6 +1855,11 @@ class LensExecutor:
                     iso_c = clamp(
                         (1.0 - _conc) / max(1e-9, 1.0 - 1.0 / float(_nt)),
                         0.0, 1.0)
+
+            # [M60 / AUDIT A2] Neither the region channel nor the B4 gate measured
+            # this anchor: abstain rather than emit a fabricated material node.
+            if not _had_source:
+                continue
 
             r_bin = _q_log_unsigned(rough_c, max_bins=10)
             i_bin = _q_unsigned(iso_c, step, max_bins=9)
@@ -2183,10 +2215,17 @@ class LensExecutor:
         get_roughness = getattr(obs, "get_roughness", None)
 
         for u in S_t.entity_indices:
-            if (
-                get_roughness is not None
-                and float(get_roughness(u)) < P.ORIENTATION_GRADIENT_MIN
-            ):
+            # [M60 / AUDIT A2] A None roughness is NOT zero roughness.
+            #
+            # With the placeholder constants gone, `get_roughness` returns None for
+            # a region that carries no real measurement. The old arithmetic
+            # (`float(None)`) would raise; treating None as 0.0 would silently skip
+            # the anchor. The honest reading: with no gradient information there is
+            # no gradient gate to apply, so fall through to the polyline path -- the
+            # same rule the comment above states for modalities without the
+            # accessor.
+            _r = get_roughness(u) if get_roughness is not None else None
+            if _r is not None and float(_r) < P.ORIENTATION_GRADIENT_MIN:
                 continue
             polyline = obs.get_boundary_polyline(u) if has_polyline else None
             if polyline is not None:
@@ -2425,8 +2464,13 @@ class LensExecutor:
 
                 contrast_bin = _log_contrast_bin(
                     v_norm, P.ORIENTATION_N_CONTRAST)
-                elong = (obs.get_elongation(u)
-                         if hasattr(obs, "get_elongation") else 1.0)
+                # [M60 / AUDIT A2] a None elongation is not 1.0: abstain from the
+                # elongation bin rather than read an unmeasured axis as isotropy.
+                _el = (obs.get_elongation(u)
+                       if hasattr(obs, "get_elongation") else None)
+                if _el is None:
+                    continue
+                elong = float(_el)
                 elong_bin = _q_unsigned(
                     clamp(1.0 - elong, 0.0, 1.0),
                     1.0 / P.ORIENTATION_N_ELONG,
@@ -2774,10 +2818,9 @@ class LensExecutor:
 
         for u in S_t.entity_indices:
             # [Gradient gate] Same gate, same anchors as _run_orientation.
-            if (
-                get_roughness is not None
-                and float(get_roughness(u)) < P.ORIENTATION_GRADIENT_MIN
-            ):
+            # [M60 / AUDIT A2] None roughness means "not measured", not zero.
+            _r = get_roughness(u) if get_roughness is not None else None
+            if _r is not None and float(_r) < P.ORIENTATION_GRADIENT_MIN:
                 continue
             pair = obs.get_orientation(u)
             if pair is None:
@@ -2853,6 +2896,15 @@ class LensExecutor:
 
 
     def _run_onset(self, S_t: Any) -> List[Detection]:
+        # [M60 / AUDIT A2] AN ONSET AT t == 0 IS NOT AN EVENT.
+        #
+        # On a static frame every entity is "new" at the first step, so the lens
+        # emitted exactly one vacuous appearance node per image -- the 8 nodes
+        # PART 2a counted, one per view -- and that node is uncalibrated, so it
+        # earned no credit while still occupying a row. There is no earlier state
+        # for anything to have appeared FROM, so abstain.
+        if self.t <= 0:
+            return []
         responses: List[float] = []
         anchors: List[Any] = []
         onset_bins: List[int] = []

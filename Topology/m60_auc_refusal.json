@@ -11,7 +11,7 @@
   "tomato/1"
  ],
  "view": "000-000",
- "t0": "2026-12-05T16:30:34Z",
+ "t0": "2026-12-05T19:42:09Z",
  "auc": {
   "status": "refused-with-reason",
   "reason": "per-class AUC is undefined for a class the objective gives zero credit; Onset and Orientation are emitted-but-unscored (Topology/m60_part2c_credit.json)",
