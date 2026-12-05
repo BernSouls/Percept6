@@ -1,0 +1,36 @@
+{
+ "finding": "Contour/Junction/CurveComplex emit ZERO nodes. Root cause is a single exclusion in lenses/v2.py.",
+ "evidence_view": "cow1-000-000",
+ "contour_lens_step": {
+  "n_calls": 1,
+  "input_families": {"Orientation": 6, "OrientationPol": 0, "BorderOwnership": 236, "PEAK_CHAIN": 44},
+  "orientation_representatives": 0,
+  "contour_nodes_emitted": 0,
+  "orientation_sigma_quantized_lengths": [4, 4, 4, 4, 4, 4],
+  "orientation_sigma_classes": ["ORIENTATION_SEGMENT", "ORIENTATION_SEGMENT", "ORIENTATION_SEGMENT",
+                                "ORIENTATION_SEGMENT", "ORIENTATION_SEGMENT", "ORIENTATION_SEGMENT"]
+ },
+ "junction_lens_step": {"n_calls": 1, "junction_nodes_emitted": 0},
+ "root_cause": {
+  "file": "lenses/v2.py",
+  "line": 516,
+  "constant": "_ORIENTATION_FAMILY_CLASSES",
+  "current_value": ["ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR"],
+  "missing": "ORIENTATION_SEGMENT",
+  "mechanism": [
+   "orientation_representatives() (lenses/v2.py:521) iterates Orientation/OrientationPol detections and keeps only detections whose sigma.class_ is in _ORIENTATION_FAMILY_CLASSES.",
+   "Every Orientation detection on these views is ORIENTATION_SEGMENT, so the filter drops all of them -> representatives = {}.",
+   "ContourLens.step uses those representatives to build G_c (the contour-continuity graph); with {} there are no nodes and no authorised ORIENTATION_CONTINUITY/CURVATURE pairs -> Contour emits 0 nodes.",
+   "JunctionLens uses the same helper for its input population -> Junction emits 0 nodes.",
+   "CurveComplex requires Contour OR Junction (lenses/derived_common.py:411), so it is both starved AND reported in skipped_lenses."
+  ],
+  "is_it_a_real_bug": "Yes. ORIENTATION_SEGMENT is a DOCUMENTED, first-class emission mode of the Orientation lens (lenses/base.py:2125-2148: 'Multi-segment: ... emit one ORIENTATION_SEGMENT node per segment (arity 4: theta, arc_len, chain_id, chain_pos)'). The three other family classes are listed; this one is not. The exclusion is an omission in the family list, not a stated design decision: no comment, no parameter, and no consuming code distinguishes ORIENTATION_SEGMENT as 'not a contour candidate'.",
+  "why_the_gate_never_caught_it": "missing_inputs() (lenses/derived_common.py:250) checks whether the DECLARED input KIND is empty. Contour declares ('Orientation','OrientationPol') and Orientation IS populated (6 detections), so the gate opens and the lens runs. The lens then discards everything internally. The P0 alarm therefore reports nothing for Contour/Junction; only CurveComplex is reported skipped, because by then the produced kinds really are empty."
+ },
+ "consequence_for_the_three_dead_edge_kinds": {
+  "CONTOUR_CONTINUITY": "never emitted -- Contour produces nothing to join",
+  "ORIENTATION_JUNCTION": "never emitted -- Junction produces nothing to join",
+  "CURVE_CONTAINMENT": "never emitted -- CurveComplex produces nothing"
+ },
+ "status": "DIAGNOSED, NOT YET FIXED. Fix = add ORIENTATION_SEGMENT to _ORIENTATION_FAMILY_CLASSES. This is a REPRESENTATION CHANGE (Contour/Junction/CurveComplex go from 0 nodes to non-zero, which restructures the scene graph), so per R1 it needs a rule written, committed and pushed BEFORE any read, and its DEV movement must be measured and stated."
+}
