@@ -1062,6 +1062,16 @@ class Observation2D(Observation):
         simple = _lum_resp["simple"]
         complex_ = _lum_resp["complex"]
         phase = _lum_resp["phase"]
+        # [M60 / AUDIT A1] PURE LUMINANCE QUADRATURE, kept separate.
+        #
+        # `simple` below is max-combined with the chromatic simple responses so the
+        # contour tracer sees isoluminant boundaries. That is right for the TRACER
+        # and wrong for POLARITY: PolarityLens._field_quadrature_at reads simple to
+        # split ON from OFF, and a red/green or blue/yellow simple cell is a
+        # chromatic-opponency phase, not a luminance ON/OFF phase. Without this
+        # copy, fixing the V1 cache (below) would leak rg/by phase into the
+        # ON/OFF split and conflate colour opponency with contrast polarity.
+        simple_lum = simple
         if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
             # [M54 / CLOSE-4, C1, D8] Run the same quadrature bank on opponent chroma planes
             # (rg, by) and combine via elementwise max so isoluminant colour
@@ -1099,7 +1109,20 @@ class Observation2D(Observation):
         # [O5] Hand the raw V1 triple to the field stage so PeakLens does not
         # recompute the same 120 convolutions. compute_responses is byte-
         # identical to contour_field.v1_responses for this (lum, scale).
-        cache_v1_responses(lum, _fe_scale, simple, complex_, phase)
+        cache_v1_responses(lum, _fe_scale, simple_lum, complex_, phase)
+        # [M60 / AUDIT A1] AND ON THE OBSERVATION ITSELF.
+        #
+        # The module-level cache above is a ONE-ENTRY dict that clears itself on
+        # every write (perception/contour_field.py `v1_responses`). The settle loop
+        # builds a throwaway coarse observation with `obs.at_scale(...)` AFTER this
+        # full-resolution triple is cached, and that second from_image() evicts it.
+        # PeakLens then misses the cache and recomputes LUMINANCE-ONLY, so
+        # CONTOUR_PEAK / PEAK_CHAIN / BorderOwnership / Corner / RegionShape were
+        # chroma-blind on every view despite CHROMATIC_ORIENTED_BANK=True.
+        #
+        # Attaching the triple to the observation makes it survive any number of
+        # later from_image() calls, because it travels with the object that owns it.
+
 
         # The remaining response populations feed ONLY the per-region rich
         # signatures, never the contour tracer (which reads `complex_`), so
@@ -1442,6 +1465,20 @@ class Observation2D(Observation):
 
         obj = cls(all_regions, (h, w), flag_indices, effect_indices, contours=contours)
         obj._raw_image = raw_image
+        # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
+        #
+        # The module-level `_V1_RESPONSE_CACHE` is a one-entry dict that clears
+        # itself on every write. The settle loop builds a throwaway coarse
+        # observation via `obs.at_scale(...)` after this full-resolution triple
+        # was cached, and that second from_image() evicts it -- so PeakLens missed
+        # the cache and recomputed LUMINANCE-ONLY, making CONTOUR_PEAK,
+        # PEAK_CHAIN, BorderOwnership, Corner and RegionShape chroma-blind on
+        # every view despite CHROMATIC_ORIENTED_BANK=True. An object attribute
+        # cannot be evicted by another object's constructor.
+        obj._v1_triple = (simple_lum, complex_, phase)
+        obj._v1_fe_scale = _fe_scale
+        # [M60 / AUDIT A1] so `downsample_observation` can keep the mode.
+        obj._rich_mode = bool(rich)
         obj._lum_adapted = lum
         obj._gabor_complex = complex_
         obj._gabor_thetas = bank.theta
@@ -1544,6 +1581,13 @@ def downsample_observation(obs, level):
         small,
         flag_indices=list(obs._flag) if obs._flag else None,
         effect_indices=list(obs._effect) if obs._effect else None,
+        # [M60 / AUDIT A1] PROPAGATE THE MODE. This call used to default to
+        # rich=True, so the settle loop's throwaway coarse pass built a RICH
+        # observation (and therefore a whole expensive response set) that the run
+        # never used, and -- via the one-entry V1 cache -- evicted the real
+        # full-resolution triple on its way out. Carrying the parent's mode makes
+        # the coarse pass cheap AND stops it disturbing the full-res entry.
+        rich=bool(getattr(obs, "_rich_mode", True)),
     )
 
 def _bilinear_resize(img, nh, nw):
