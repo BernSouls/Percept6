@@ -46,3 +46,9 @@ Topology/results/placement/m23_t2_pairs.jsonl
 Topology/results/placement/m23_fit_pairs.jsonl
 Topology/results/placement/m23_dev_pairs.jsonl
 Topology/m57_part6_copy/
+
+# [M58 / PART 4] run artifacts: the frozen code copy a read runs in (74 MB, rebuilt by --recopy)
+# and the live heartbeat of a run in progress. The ROWS are tracked -- they are the measurement.
+Topology/m58_copy/
+Topology/*_heartbeat.json
+Topology/*_deaths.jsonl
