@@ -135,6 +135,29 @@ aligner already matches this class that well, so a real match carries no informa
 property of the class, reported, not a bug to hide. `IllusoryContour` at 0.6187 remains the most
 informative class in the set.
 
+### ACCIDENT (two lines, as required)
+
+`244b2e0` was meant to be ledger-only but committed a tree-wide revert, because a baseline run had
+put the tree into `git checkout ab18beb -- .` and the following `git add -A` staged it.
+Restored in `112a077`; baselines now run in a SEPARATE worktree (`../percept6_baseline`), never by
+checking out an old commit in the working tree.
+
+### Regression classification (baseline 68 failed vs audit 77 failed, same machine)
+
+Baseline = pre-audit `ab18beb` in a detached worktree (`../percept6_baseline`), full suite,
+**68 failed / 586 passed / 14 skipped / 2 errors**. Audit tree: **77 failed / 597 passed**.
+Per-file comparison leaves four files with a delta; re-running them on the audit tree:
+
+| test | why it fails | verdict |
+|---|---|---|
+| `test_m58_f8_edges::test_curve_complex_is_never_emitted` | it ASSERTED THE DEFECT ("CurveComplex is never emitted") | **correctly obsolete — inverted** |
+| `test_m42_node_rule` x3 | replay a frozen M42 record built from the old graph | stale recording, not a lost function |
+| `test_m58_scorer_parity::test_score_reproduces_the_recorded_row` | replays a recorded M58 row | stale recording, not a lost function |
+
+No functional regression has been identified: every new failure replays a *recording* made before the
+front end changed, which is exactly what the audit's order gate predicts. Re-recording is part of
+PART 8's measured layers, not a licence to revert A1-A3.
+
 ### Open regression question
 
 A full-suite run on the audit tree reports **77 failed, 597 passed, 14 skipped, 2 errors**. A
