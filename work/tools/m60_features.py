@@ -13,6 +13,13 @@ WHAT IS MEASURED, per node class and per edge type, on the DEV population (R4: D
   null_covered              is the class in the null profile (calibrated) or explicitly uncalibrated
   reaches_score             does a pair's per-term record move when this class is present -- i.e. is
                             it inside a term the objective actually averages
+
+[PART 2c CORRECTION] `scored-but-uncalibrated` was the WRONG label. An uncalibrated class gets the
+sentinel null 1.0 (`node_null_levels`), and `corrected_grid` SKIPS any class whose null is
+>= 1 - eps, leaving its block at the initialised ZERO. Measured at similarity 0.95, Onset and
+Orientation earn exactly 0.00 credit while all 20 calibrated classes earn positive (evidence:
+Topology/m60_part2c_credit.json). They are therefore EMITTED-BUT-UNSCORED: they occupy grid rows and
+contribute nothing. Tests: tests/test_m60_part2c_uncalibrated.py.
   auc                       its OWN true-vs-impostor AUC: build the node set from this class ALONE
                             and ask whether the true object outranks the 7 same-class impostors
 

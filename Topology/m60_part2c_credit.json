@@ -1,0 +1,189 @@
+{
+ "what": "M60 PART 2c: which classes earn credit at similarity 0.95",
+ "uncalibrated_classes": [
+  "Onset",
+  "Orientation"
+ ],
+ "uncalibrated_earn_zero": true,
+ "calibrated_all_earn_positive": true,
+ "n_classes": 22,
+ "rows": [
+  {
+   "class": "Blob",
+   "null": 0.9005979288928676,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.496992,
+   "earns_credit": true
+  },
+  {
+   "class": "BorderOwnership",
+   "null": 0.9129738358839892,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.42546,
+   "earns_credit": true
+  },
+  {
+   "class": "Boundary",
+   "null": 0.9244361869822164,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.338308,
+   "earns_credit": true
+  },
+  {
+   "class": "BoundaryArc",
+   "null": 0.8915772594564189,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.538842,
+   "earns_credit": true
+  },
+  {
+   "class": "CONTOUR_PEAK",
+   "null": 0.7636027361521147,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.788492,
+   "earns_credit": true
+  },
+  {
+   "class": "Color",
+   "null": 0.8174480455605948,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.726105,
+   "earns_credit": true
+  },
+  {
+   "class": "ColorBoundary",
+   "null": 0.8778312470052363,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.59073,
+   "earns_credit": true
+  },
+  {
+   "class": "ContourFragment",
+   "null": 0.7697401340927852,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.782854,
+   "earns_credit": true
+  },
+  {
+   "class": "Corner",
+   "null": 0.8648130780366023,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.630142,
+   "earns_credit": true
+  },
+  {
+   "class": "CornerPoint",
+   "null": 0.8485130575246268,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.669939,
+   "earns_credit": true
+  },
+  {
+   "class": "DENSE_FIELD",
+   "null": 0.8693108719965884,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.617413,
+   "earns_credit": true
+  },
+  {
+   "class": "EndStopped",
+   "null": 0.8769317919467547,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.593721,
+   "earns_credit": true
+  },
+  {
+   "class": "IllusoryContour",
+   "null": 0.6186888940228399,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.868873,
+   "earns_credit": true
+  },
+  {
+   "class": "Onset",
+   "null": 1.0,
+   "uncalibrated": true,
+   "credit_before": 0.95,
+   "credit_after": 0.0,
+   "earns_credit": false
+  },
+  {
+   "class": "Orientation",
+   "null": 1.0,
+   "uncalibrated": true,
+   "credit_before": 0.95,
+   "credit_after": 0.0,
+   "earns_credit": false
+  },
+  {
+   "class": "PEAK_CHAIN",
+   "null": 0.8111737949014118,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.735206,
+   "earns_credit": true
+  },
+  {
+   "class": "Polarity",
+   "null": 0.7787816563242184,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.773979,
+   "earns_credit": true
+  },
+  {
+   "class": "Position",
+   "null": 0.9177139661884541,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.392363,
+   "earns_credit": true
+  },
+  {
+   "class": "RegionShape",
+   "null": 0.8080287041437383,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.739544,
+   "earns_credit": true
+  },
+  {
+   "class": "Surface",
+   "null": 0.786011868912437,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.766342,
+   "earns_credit": true
+  },
+  {
+   "class": "Texture",
+   "null": 0.8657263258820341,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.627626,
+   "earns_credit": true
+  },
+  {
+   "class": "TextureBoundary",
+   "null": 0.8804372986890016,
+   "uncalibrated": false,
+   "credit_before": 0.95,
+   "credit_after": 0.581809,
+   "earns_credit": true
+  }
+ ],
+ "conclusion": "An uncalibrated class is not 'scored but uncalibrated': it earns exactly zero credit at any similarity, because corrected_grid skips null >= 1-eps and its block stays at the initialised zero. The two PART 2a classes are therefore EMITTED-BUT-UNSCORED, not scored."
+}
