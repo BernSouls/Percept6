@@ -515,6 +515,16 @@ def _retarget_contour(det: Detection, canonical_anchor: Any) -> Detection:
 _ORIENTATION_FAMILY_KINDS = ("Orientation", "OrientationPol")
 _ORIENTATION_FAMILY_CLASSES = (
     "ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR",
+    # [M60 / PART 2b] ORIENTATION_SEGMENT is the mode the boundary-polyline path
+    # emits (lenses/base.py:2125-2148; arity 4: theta, arc_len, chain_id,
+    # chain_pos).  It was omitted here, and on the DEV views EVERY Orientation
+    # detection is a SEGMENT, so orientation_representatives() returned {} and
+    # Contour/Junction emitted 0 nodes, starving CurveComplex -- which is why
+    # CONTOUR_CONTINUITY, ORIENTATION_JUNCTION and CURVE_CONTAINMENT could
+    # never be emitted by any view.  Omission, not a decision: no parameter,
+    # comment or consumer excludes it.  Rule, pushed BEFORE this change:
+    # Topology/M60_PART2B_RULE.md.
+    "ORIENTATION_SEGMENT",
 )
 
 

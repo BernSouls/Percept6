@@ -260,6 +260,34 @@ class LensInputDeclaration:
         return tuple(missing)
 
 
+def missing_inputs_runs_empty(
+    available: Dict[str, List[Any]], produced: int,
+) -> Optional[Dict[str, Any]]:
+    """[M60 / PART 2b] The POST-RUN half of the gate: a lens that ran and emitted nothing.
+
+    `LensInputDeclaration.missing_inputs` answers only "was the declared KIND
+    non-empty?", which is necessary and not sufficient.  Contour and Junction on
+    the DEV views are the counter-example that cost this mission a diagnosis: the
+    declared kind `Orientation` WAS populated (6 detections), so the gate opened,
+    the lens ran, and it discarded every detection internally -- emitting 0 nodes
+    for the entire mission while `skipped_lenses` reported only CurveComplex,
+    which was merely the lens starved *downstream* of them.
+
+    A lens that consumed non-empty input and produced nothing is a fault, not a
+    quiet no-op, so it is recorded under `RAN_EMPTY` alongside its input counts.
+    Returning `None` means "healthy": either it emitted, or it never ran because
+    the declared-input check already named it.
+
+    Rule: Topology/M60_PART2B_RULE.md, item 2.
+    """
+    if produced:
+        return None
+    return {
+        "reason": "RAN_EMPTY",
+        "inputs": {str(k): len(v or ()) for k, v in available.items()},
+    }
+
+
 # The tier, in the order the lenses are DECLARED. The order is also the
 # tie-break of the topological sort, so lenses that do not depend on each
 # other keep a stable, stated order.

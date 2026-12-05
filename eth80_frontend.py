@@ -504,7 +504,8 @@ def build_graph(image: np.ndarray, name: str = "",
     from core.hashing import _detection_sort_key
     from dynamics.settle import SettleLoop
     from lenses.derived_common import (LENS_DECLARATION_BY_NAME,
-                                       declared_lens_order, junction_alias)
+                                       declared_lens_order, junction_alias,
+                                       missing_inputs_runs_empty)
     from orchestration.binder import Binder
     from perception.floor import SensoryFloor
     from perception.observation_2d import Observation2D
@@ -626,6 +627,16 @@ def build_graph(image: np.ndarray, name: str = "",
                     out = (out if not pl._HIGHER_LENS_OUTPUT_SORTED[lens_name]
                            else sorted(out, key=_detection_sort_key))
                     tier_dets[lens_name] = out
+                    # [M60 / PART 2b] The POST-RUN half of the gate.  The
+                    # declared-input check above cannot see a lens that ran on
+                    # a populated kind and then discarded everything inside --
+                    # which is exactly what Contour and Junction did while the
+                    # mission believed only CurveComplex was skipped.  A lens
+                    # that consumed input and emitted nothing is named here.
+                    _ran_empty = missing_inputs_runs_empty(
+                        {k: by_k.get(k, []) for k in decl.reads}, len(out))
+                    if _ran_empty is not None:
+                        skipped.append("%s:RAN_EMPTY" % lens_name)
                     if lens_name != "CurveComplex":
                         if lens_name == "Junction":
                             for d in out:
