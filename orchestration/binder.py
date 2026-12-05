@@ -1065,24 +1065,6 @@ class Binder:
         if p is None:
             if pos is None:
                 return
-            # [M60 / AUDIT A3] A FOLDED ATTRIBUTE NODE HAS NO PLACE.
-            #
-            # This lookup is keyed by `d.alpha`, and the note below is first-writer
-            # wins. For an ATTRIBUTE lens whose nodes fold across space -- Polarity is
-            # the clear case, 24 nodes in the whole DEV census standing for dozens of
-            # locations each -- the surviving node was therefore pinned to whichever
-            # anchor happened to sort first. That arbitrary point then entered every
-            # geometry and place computation as if it were the location of a spatial
-            # feature: a false measurement, not a coarse one.
-            #
-            # The place layer's own lenses keep their anchors (their nodes ARE
-            # places). Everything else falls back to the anchor lookup exactly as
-            # before when the place layer is on, and records no position when it is
-            # off.
-            from core.place_key import is_place_lens, place_layer_on
-            _k = str(getattr(det, "k", "") or "")
-            if _k and not (place_layer_on() and is_place_lens(_k)):
-                return
             p = pos.get(anchor)
         if p is not None:
             self.cg.note_pattern_node_position(nid, p)
@@ -5859,39 +5841,21 @@ class Binder:
         )
         for a in anchors:
             # [Stage 1.2] Skip unless both anchors are structural (boundary/contour)
-            # [M60 / AUDIT A3] THE STREAM GATE DOES NOT APPLY TO THE POSITION REP.
-            #
-            # `_is_structural_anchor` splits the observation into its STRUCTURAL
-            # stream (boundary contours/junctions) and its SURFACE stream (the
-            # hypercolumn regions). But the representative this lens links is a
-            # POSITION node, and a Position node exists for EVERY region in both
-            # streams. Applying the structural gate to it therefore rejected every
-            # surface anchor -- which is most of the image -- and, combined with the
-            # `len(pa) < 3` dimensional gate fixed just below, kept EDGE_TOPOLOGY at
-            # zero on every 2-D image. The stream split is what the PROXIMITY
-            # channels (contact / stream binding) are for; a position is a position
-            # whatever stream it came from.
+            if not self._is_structural_anchor(a):
+                continue
             pa = anchor_positions[a]
-            # [M60 / AUDIT A3] TWO DIMENSIONS ARE A POSITION.
-            #
-            # This rejected any anchor with fewer than 3 coordinates. 2-D image
-            # anchors are (x, y) TUPLES, so EDGE_TOPOLOGY emitted ZERO edges on
-            # every image this project has ever measured -- silently, because a
-            # zero from a dimensional gate looks exactly like a zero from having
-            # no structure. `_run_contact` already used `< 2`; this is the same
-            # rule stated once for the topology family. The distance below is
-            # taken over however many dimensions BOTH ends actually have.
-            if len(pa) < 2 or not all(math.isfinite(x) for x in pa[:min(3, len(pa))]):
+            if len(pa) < 3 or not all(math.isfinite(x) for x in pa[:3]):
                 continue
             dists: List[Tuple[float, Any]] = []
             for b in anchors:
                 if a == b:
                     continue
-                pb = anchor_positions[b]
-                if len(pb) < 2 or not all(math.isfinite(x) for x in pb[:min(3, len(pb))]):
+                if not self._is_structural_anchor(b):
                     continue
-                _dims = min(3, len(pa), len(pb))
-                d_ab = math.sqrt(sum((pa[k] - pb[k]) ** 2 for k in range(_dims)))
+                pb = anchor_positions[b]
+                if len(pb) < 3 or not all(math.isfinite(x) for x in pb[:3]):
+                    continue
+                d_ab = math.sqrt(sum((x - y) ** 2 for x, y in zip(pa[:3], pb[:3])))
                 if math.isfinite(d_ab):
                     dists.append((d_ab, b))
             dists.sort(key=lambda t: (t[0], serialize_value(t[1])))
@@ -5957,23 +5921,18 @@ class Binder:
         for i in range(len(anchors)):
             for j in range(i + 1, len(anchors)):
                 a, b = anchors[i], anchors[j]
-                # [M60 / AUDIT A3] No stream gate here, for the same reason the
-                # topology lens above drops it: the representative being linked is a
-                # POSITION node, which exists for every region in BOTH streams. The
-                # structural/surface split belongs to the proximity channels, not to
-                # the question "does this anchor have a position".
+                # [Stage 1.2] Skip unless both anchors are structural
+                if not self._is_structural_anchor(a) or not self._is_structural_anchor(b):
+                    continue
                 pa = anchor_positions[a]
                 pb = anchor_positions[b]
-                # [M60 / AUDIT A3] same dimensional gate as the topology lens: 2-D
-                # anchors are positions, so the degree channel is not dead on images.
-                if len(pa) < 2 or len(pb) < 2:
+                if len(pa) < 3 or len(pb) < 3:
                     continue
-                _dims = min(3, len(pa), len(pb))
-                if not all(math.isfinite(x) for x in pa[:_dims]):
+                if not all(math.isfinite(x) for x in pa[:3]):
                     continue
-                if not all(math.isfinite(x) for x in pb[:_dims]):
+                if not all(math.isfinite(x) for x in pb[:3]):
                     continue
-                d_ab = math.sqrt(sum((pa[k] - pb[k]) ** 2 for k in range(_dims)))
+                d_ab = math.sqrt(sum((x - y) ** 2 for x, y in zip(pa[:3], pb[:3])))
                 if not math.isfinite(d_ab) or d_ab > radius:
                     continue
                 src = node_ids[rep_by_anchor[a]]

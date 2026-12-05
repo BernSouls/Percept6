@@ -1695,7 +1695,6 @@ _FIELD_CACHE: Dict[Tuple, Dict] = {}
 
 def field_from_luminance(
     lum: np.ndarray, scale: Optional[float] = None,
-    v1_triple: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]] = None,
 ) -> Dict:
     """Run the full field pipeline on a luminance image.
 
@@ -1728,19 +1727,7 @@ def field_from_luminance(
 
     # [SPEED] Same (luminance, scale, constants) -> same field, by
     # construction (the field is a pure function of those three).
-    # [M60 / AUDIT A1] The cache key must cover the INPUT ACTUALLY USED.
-    #
-    # Once a caller-supplied triple is accepted, the field is a function of that
-    # triple and not of `lum` alone. Keying on luminance only would serve the
-    # previous triple's field for the same frame -- the same class of bug the
-    # one-entry V1 cache had. The triple contributes a digest of its complex
-    # energy (the array the field is built from).
     cache_key = _field_cache_key(lum, scale)
-    if v1_triple is not None:
-        cache_key = cache_key + (
-            hashlib.blake2b(
-                np.ascontiguousarray(np.asarray(v1_triple[1], dtype=np.float32)
-                                     ).tobytes(), digest_size=16).digest(),)
     hit = _FIELD_CACHE.get(cache_key)
     if hit is not None:
         # [U25 C7] The arrays are shared (the consumers only read them); the
@@ -1753,32 +1740,7 @@ def field_from_luminance(
     # every call miss it, recomputing 120 convolutions per frame.
     bank = _get_bank(scale)
     _check_field_bank(bank)
-    # [M60 / AUDIT A1] A TRIPLE THE OBSERVATION ALREADY OWNS WINS.
-    #
-    # `v1_responses` consults `_V1_RESPONSE_CACHE`, a ONE-ENTRY dict that clears
-    # itself on every write. The settle loop's throwaway coarse pass evicted the
-    # full-resolution entry, so this call missed the cache and recomputed the
-    # contour field from LUMINANCE ONLY -- silently discarding the chromatic
-    # max-combine the front end had already computed, and making isoluminant
-    # boundaries invisible to CONTOUR_PEAK, PEAK_CHAIN, BorderOwnership, Corner
-    # and RegionShape. The observation's own triple cannot be evicted by another
-    # object's constructor, so when it is available it is used directly.
-    #
-    # The arrays are contractually read-only here (the same contract the one-entry
-    # cache already relies on): consumers read simple/complex/phase and never
-    # mutate them, and `_clone_result` clones the peak dicts and sfs list per call.
-    if v1_triple is not None:
-        _s, _c, _p = (np.asarray(x, dtype=np.float32) for x in v1_triple)
-        # A triple measured on a different frame is not this frame's field: fall
-        # back rather than serve a field at the wrong resolution. The spatial
-        # axes are the LAST two for both arrays (simple is
-        # (n_theta, n_sf, 2, H, W), complex/phase are (n_theta, n_sf, H, W)).
-        if _c.shape[-2:] == (H, W) and _s.shape[-2:] == (H, W):
-            simple, complex_raw, phase = _s, _c, _p
-        else:
-            simple, complex_raw, phase = v1_responses(lum, scale=scale)
-    else:
-        simple, complex_raw, phase = v1_responses(lum, scale=scale)
+    simple, complex_raw, phase = v1_responses(lum, scale=scale)
     # [M57 / 3.4] THE ARM IS THE DECLARED SWITCH, not a bare default: the flat sum is the
     # measurement arm (what the tree did before the repair) and the orientation-selective pool is
     # the shipped one.  Reading it here is what makes an A/B on the same frame possible.

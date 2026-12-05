@@ -90,50 +90,55 @@ kinds (`CONTOUR_CONTINUITY`, `ORIENTATION_JUNCTION`, `CURVE_CONTAINMENT`) emit *
 **retired for scoring with reason** (`Topology/M60_PART2B_DISPOSITION.md`) — they have zero weight
 today, so retiring them moves no metric and hides no contribution (not R5).
 
-| `a5fc425` | AUDIT A1: V1 triple travels with the observation (cache eviction fixed); `simple_lum` separated from chromatic quadrature; 7 tests, all 7 fail on old code |
-| `b5377aa` | AUDIT A2: abstention over fabrication; rich=False gets real per-anchor quadrature; **17 dead edge kinds restored**; retracts the PART 2b retirement |
-
-## ROUND 2 — THE AUDIT INVALIDATED PART 2, AND THE LEDGER SAYS SO
-
-A read-only audit of HEAD `667acce` found front-end defects that make the PART 2 census describe
-a DIFFERENT GRAPH than the one the matcher scores. Its findings are verified at file:line and are
-being fixed in order. **The PART 2b retirement is RETRACTED** (A5): it rested on the starved
-upstream, not on redundancy.
-
-**A1 — the V1 cache was a one-entry dict that cleared itself, and the settle loop's coarse pass
-evicted it.** `peak_lens` then recomputed the contour field from LUMINANCE ONLY, so
-CONTOUR_PEAK / PEAK_CHAIN / BorderOwnership / Corner / RegionShape were chroma-blind on every view
-despite `CHROMATIC_ORIENTED_BANK=True`. Also: `from_image` overwrote `simple` with chromatic
-quadrature, so fixing the cache alone would have leaked rg/by OPPONENCY PHASE into PolarityLens's
-ON/OFF split. Both fixed; the triple now travels on the observation and `simple_lum` is separate.
-
-**A2 — the fabrication.** Every non-boundary content region carried placeholder constants
-(circularity 1.0, complexity 0.1, roughness 0.0, isotropy 1.0). Boundary and Texture emitted nodes
-built from invented values and EDGE_TEXTURE_BOUNDARY compared one fabrication against another.
-Placeholders are now None, the accessors are honest, the lenses abstain, and rich=False attaches a
-per-anchor sample of the ALREADY COMPUTED quadrature (no extra convolution).
-
-MEASURED on cow1-000-000, before -> after A2:
-
-| node | before | after | | edge kind | before | after |
-|---|---|---|---|---|---|---|
-| Orientation | 6 | **94** | | EDGE_ORIENTATION_JUNCTION | 0 | **1501** |
-| OrientationPol | 0 | **1** | | EDGE_ORIENTATION_BEND | 0 | **1063** |
-| Contour | 0 | **24** | | EDGE_CONTOUR_CONTINUITY | 0 | **253** |
-| Junction | 0 | **2** | | EDGE_CURVATURE_SIGN_CONTINUITY | 0 | **268** |
-| CurveComplex | 0 | **8** | | EDGE_RADIALITY | 0 | **222** |
-| Boundary | 15 | 10 | | EDGE_SPIRALITY | 0 | **90** |
-| Texture | 10 | 9 | | EDGE_CURVE_CONTAINMENT | 0 | **8** |
-
-17 edge kinds that emitted ZERO now emit. `skipped_lenses` is now EMPTY on this view.
-
-**A correction to this ledger's own history:** the PART 2b section blamed `surround_suppress` for
-the orientation thinning, then "exonerated" it by measuring it on a run where only 6 Orientation
-detections ever arrived. That exoneration was measured on the starved population and is therefore
-worthless. The real cause was the missing per-anchor quadrature on rich=False, which A2 fixed.
-
 ## Next
 
 PART 3: the multi-view arm + controls on DEV. Budget first (R3): a one-arm DEV read is **6.76 wall
 h at 2 workers** with 3.6 GB free, so it must be staged across turns with per-query checkpoints,
 not launched as one job.
+
+---
+
+## ROUND 2 LOG (the audit) — SHAs and what each proved
+
+| SHA | unit | measured effect |
+|---|---|---|
+| `a5fc425` | A1 V1 triple + `simple_lum` | the contour field stops recomputing luminance-only after cache eviction |
+| `b5377aa` | A2 abstention + rich=False quadrature | Contour 0→24, Junction 0→2, CurveComplex 0→8, Orientation 6→94, 17 dead edge kinds restored |
+| `3dc8cb9` | A3 2-D positions + Polarity place | EDGE_TOPOLOGY 0→76, EDGE_DEGREE 0→17, 26 edge kinds |
+| `9ed6519` | A3 measurement tool | census counts by EdgeType, not `edge_params` |
+| `edc7b8f` | A4 `--recipe shipped` | nodes 893→1262; Blob 0→205, BoundaryArc 0→169, CornerPoint 0→6 |
+| `39591dd` | A4 RECIPE census | **24 node classes / 27 edge types, all live** |
+| `510e1ab` | A5 retraction | the PART 2b retirement is WITHDRAWN |
+| `0540b96` | A6 places-only null | 24 calibrated incl. Contour 0.9670, Junction 0.6211, CurveComplex 0.9411, Orientation 0.8626, OrientationPol 0.3347 |
+
+### A6 completed in BOTH views
+
+The loader routes on `PLACEMENT_DENSE_JOIN` (True on the shipped tree), so the **joined** profile is
+the one the matcher reads. Both are now recalibrated on the post-A1/A2/A3 graph:
+
+| class | places-only | joined (what the matcher reads) |
+|---|---|---|
+| Contour | 0.9670 | 0.96694 |
+| Junction | 0.6211 | 0.62115 |
+| CurveComplex | 0.9411 | 0.94092 |
+| Orientation | 0.8626 | 0.86352 |
+| OrientationPol | 0.3347 | 0.33465 |
+| DENSE_FIELD | — | 0.86931 |
+
+25 calibrated, `['T']` uncalibrated. **Every class the RECIPE census emits now has a null.**
+
+### A6's own finding: a high null is a second way to earn nothing
+
+`Contour`'s null is **0.9669**, so a similarity of 0.95 — near-perfect — corrects to exactly
+**0.00**. Calibration does not imply the class can be charged: a null close to 1 says the unrelated
+aligner already matches this class that well, so a real match carries no information. That is a
+property of the class, reported, not a bug to hide. `IllusoryContour` at 0.6187 remains the most
+informative class in the set.
+
+### Open regression question
+
+A full-suite run on the audit tree reports **77 failed, 597 passed, 14 skipped, 2 errors**. A
+baseline run on the pre-audit tree (`ab18beb`) is in flight to separate pre-existing failures from
+regressions; nothing in the audit is declared clean until that comparison is recorded. The 4
+failures known to pre-date the audit are `test_m31_wire` x2, `test_m35_bag` x1 and `test_section_b`
+x1; the rest are unclassified.

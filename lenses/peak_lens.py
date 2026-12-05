@@ -55,11 +55,7 @@ def field_for_observation(observation: Any, luminance: Any = None) -> Optional[D
             return cached
     if lum is None:
         return None
-    # [M60 / AUDIT A1] Pass the observation's own V1 triple so the field keeps the
-    # chromatic max-combine instead of recomputing luminance-only after the
-    # one-entry cache was evicted by the settle loop's coarse pass.
-    _triple = getattr(observation, "_v1_triple", None) if observation is not None else None
-    field = field_from_luminance(lum, v1_triple=_triple)
+    field = field_from_luminance(lum)
     if observation is not None:
         try:
             observation._contour_field_cache = field
