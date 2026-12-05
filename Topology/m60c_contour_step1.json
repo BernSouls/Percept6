@@ -1,0 +1,4426 @@
+{
+ "what": "M60-C CONTOURS STEP 1 measurement (DEV, one view per class)",
+ "recipe": "shipped",
+ "objects": [
+  "apple/1",
+  "car/1",
+  "cow/1",
+  "cup/1",
+  "dog/1",
+  "horse/1",
+  "pear/1",
+  "tomato/1"
+ ],
+ "global_slots": [
+  "length",
+  "mean_theta",
+  "circ_var",
+  "closure",
+  "total_turn",
+  "corner_count",
+  "chirality"
+ ],
+ "n_global_slots": 7,
+ "per_object": {
+  "apple/1": {
+   "view": "apple1-000-000.png",
+   "Contour": {
+    "n_nodes": 94,
+    "n_slots": 27,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8936
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 21,
+      "min": 1,
+      "max": 23,
+      "mode_share": 0.1064
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.9894
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8936
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9894
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9787
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9681
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9894
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9468
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9468
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.9894
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9574
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9468
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.6596
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.617
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9681
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9681
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9894
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9787
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9255
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9574
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9787
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9574
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.3936
+   },
+   "CurveComplex": {
+    "n_nodes": 23,
+    "n_slots": 44,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 1,
+      "min": 1,
+      "max": 1,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.9565
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 3,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.8261
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.7826
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 4,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.6522
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 4,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.7391
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.6957
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.8696
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 4,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.6087
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.913
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9565
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.913
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8696
+     },
+     {
+      "slot": 27,
+      "name": "curv20",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9565
+     },
+     {
+      "slot": 28,
+      "name": "curv21",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8261
+     },
+     {
+      "slot": 29,
+      "name": "curv22",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8261
+     },
+     {
+      "slot": 30,
+      "name": "curv23",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.9565
+     },
+     {
+      "slot": 31,
+      "name": "curv24",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8261
+     },
+     {
+      "slot": 32,
+      "name": "curv25",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.7826
+     },
+     {
+      "slot": 33,
+      "name": "curv26",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.913
+     },
+     {
+      "slot": 34,
+      "name": "curv27",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8261
+     },
+     {
+      "slot": 35,
+      "name": "curv28",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8696
+     },
+     {
+      "slot": 36,
+      "name": "curv29",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8696
+     },
+     {
+      "slot": 37,
+      "name": "curv30",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9565
+     },
+     {
+      "slot": 38,
+      "name": "curv31",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.913
+     },
+     {
+      "slot": 39,
+      "name": "curv32",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.7391
+     },
+     {
+      "slot": 40,
+      "name": "curv33",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8261
+     },
+     {
+      "slot": 41,
+      "name": "curv34",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.913
+     },
+     {
+      "slot": 42,
+      "name": "curv35",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.913
+     },
+     {
+      "slot": 43,
+      "name": "curv36",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.087
+   }
+  },
+  "car/1": {
+   "view": "car1-000-000.png",
+   "Contour": {
+    "n_nodes": 0
+   },
+   "CurveComplex": {
+    "n_nodes": 0
+   }
+  },
+  "cow/1": {
+   "view": "cow1-000-000.png",
+   "Contour": {
+    "n_nodes": 0
+   },
+   "CurveComplex": {
+    "n_nodes": 0
+   }
+  },
+  "cup/1": {
+   "view": "cup1-000-000.png",
+   "Contour": {
+    "n_nodes": 21,
+    "n_slots": 27,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8571
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 6,
+      "min": 0,
+      "max": 19,
+      "mode_share": 0.2857
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8571
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8095
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.7619
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.9524
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.6667
+   },
+   "CurveComplex": {
+    "n_nodes": 6,
+    "n_slots": 44,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 1,
+      "min": 1,
+      "max": 1,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.6667
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.6667
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 4,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 4,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 27,
+      "name": "curv20",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 28,
+      "name": "curv21",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 29,
+      "name": "curv22",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 30,
+      "name": "curv23",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 31,
+      "name": "curv24",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 32,
+      "name": "curv25",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 33,
+      "name": "curv26",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 34,
+      "name": "curv27",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.6667
+     },
+     {
+      "slot": 35,
+      "name": "curv28",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 36,
+      "name": "curv29",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 37,
+      "name": "curv30",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 38,
+      "name": "curv31",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 39,
+      "name": "curv32",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.8333
+     },
+     {
+      "slot": 40,
+      "name": "curv33",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 41,
+      "name": "curv34",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 42,
+      "name": "curv35",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 43,
+      "name": "curv36",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.3333
+   }
+  },
+  "dog/1": {
+   "view": "dog1-000-000.png",
+   "Contour": {
+    "n_nodes": 8,
+    "n_slots": 27,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 14,
+      "mode_share": 0.625
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 1.0
+   },
+   "CurveComplex": {
+    "n_nodes": 1,
+    "n_slots": 44,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 1,
+      "min": 1,
+      "max": 1,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 27,
+      "name": "curv20",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 28,
+      "name": "curv21",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 29,
+      "name": "curv22",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 30,
+      "name": "curv23",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 31,
+      "name": "curv24",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 32,
+      "name": "curv25",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 33,
+      "name": "curv26",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 34,
+      "name": "curv27",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 35,
+      "name": "curv28",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 36,
+      "name": "curv29",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 37,
+      "name": "curv30",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 38,
+      "name": "curv31",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 39,
+      "name": "curv32",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 40,
+      "name": "curv33",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 41,
+      "name": "curv34",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 42,
+      "name": "curv35",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 43,
+      "name": "curv36",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 1.0
+   }
+  },
+  "horse/1": {
+   "view": "horse1-000-000.png",
+   "Contour": {
+    "n_nodes": 14,
+    "n_slots": 27,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8571
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 4,
+      "min": 0,
+      "max": 20,
+      "mode_share": 0.6429
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9286
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9286
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.9286
+   },
+   "CurveComplex": {
+    "n_nodes": 2,
+    "n_slots": 44,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 1,
+      "min": 1,
+      "max": 1,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 27,
+      "name": "curv20",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 28,
+      "name": "curv21",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 29,
+      "name": "curv22",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 30,
+      "name": "curv23",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 31,
+      "name": "curv24",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 32,
+      "name": "curv25",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 33,
+      "name": "curv26",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 34,
+      "name": "curv27",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 35,
+      "name": "curv28",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 36,
+      "name": "curv29",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 37,
+      "name": "curv30",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 38,
+      "name": "curv31",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 39,
+      "name": "curv32",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 40,
+      "name": "curv33",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 41,
+      "name": "curv34",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 42,
+      "name": "curv35",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 43,
+      "name": "curv36",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     5,
+     5,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.0
+   }
+  },
+  "pear/1": {
+   "view": "pear1-000-000.png",
+   "Contour": {
+    "n_nodes": 19,
+    "n_slots": 27,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8947
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 8,
+      "min": 2,
+      "max": 21,
+      "mode_share": 0.2632
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.8947
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8947
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.8947
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.6842
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.6842
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8947
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8947
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.5789
+   },
+   "CurveComplex": {
+    "n_nodes": 4,
+    "n_slots": 44,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 1,
+      "min": 1,
+      "max": 1,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.75
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.75
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 27,
+      "name": "curv20",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 28,
+      "name": "curv21",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 29,
+      "name": "curv22",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 30,
+      "name": "curv23",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 31,
+      "name": "curv24",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 32,
+      "name": "curv25",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 33,
+      "name": "curv26",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.75
+     },
+     {
+      "slot": 34,
+      "name": "curv27",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.75
+     },
+     {
+      "slot": 35,
+      "name": "curv28",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 36,
+      "name": "curv29",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 37,
+      "name": "curv30",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 38,
+      "name": "curv31",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 39,
+      "name": "curv32",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.5
+     },
+     {
+      "slot": 40,
+      "name": "curv33",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 41,
+      "name": "curv34",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 42,
+      "name": "curv35",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 43,
+      "name": "curv36",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.25
+   }
+  },
+  "tomato/1": {
+   "view": "tomato1-000-000.png",
+   "Contour": {
+    "n_nodes": 107,
+    "n_slots": 27,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.9065
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 20,
+      "min": 0,
+      "max": 23,
+      "mode_share": 0.1963
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 2,
+      "min": 0,
+      "max": 1,
+      "mode_share": 0.9159
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 2,
+      "min": 3,
+      "max": 4,
+      "mode_share": 0.9907
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9813
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9813
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9252
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9813
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9813
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.972
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9907
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.757
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.7757
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9907
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9907
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9813
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9346
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.972
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9626
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9439
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9813
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9813
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.5421
+   },
+   "CurveComplex": {
+    "n_nodes": 20,
+    "n_slots": 44,
+    "per_slot": [
+     {
+      "slot": 0,
+      "name": "length",
+      "n_distinct": 1,
+      "min": 1,
+      "max": 1,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 1,
+      "name": "mean_theta",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 2,
+      "name": "circ_var",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 3,
+      "name": "closure",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 4,
+      "name": "total_turn",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 5,
+      "name": "corner_count",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.8
+     },
+     {
+      "slot": 6,
+      "name": "chirality",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.7
+     },
+     {
+      "slot": 7,
+      "name": "curv0",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.85
+     },
+     {
+      "slot": 8,
+      "name": "curv1",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 9,
+      "name": "curv2",
+      "n_distinct": 3,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.75
+     },
+     {
+      "slot": 10,
+      "name": "curv3",
+      "n_distinct": 4,
+      "min": 0,
+      "max": 7,
+      "mode_share": 0.6
+     },
+     {
+      "slot": 11,
+      "name": "curv4",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 7,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 12,
+      "name": "curv5",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 13,
+      "name": "curv6",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 14,
+      "name": "curv7",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 15,
+      "name": "curv8",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 16,
+      "name": "curv9",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 17,
+      "name": "curv10",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 18,
+      "name": "curv11",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 19,
+      "name": "curv12",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 20,
+      "name": "curv13",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 21,
+      "name": "curv14",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 22,
+      "name": "curv15",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 23,
+      "name": "curv16",
+      "n_distinct": 1,
+      "min": 0,
+      "max": 0,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 24,
+      "name": "curv17",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 25,
+      "name": "curv18",
+      "n_distinct": 1,
+      "min": 4,
+      "max": 4,
+      "mode_share": 1.0
+     },
+     {
+      "slot": 26,
+      "name": "curv19",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 27,
+      "name": "curv20",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.95
+     },
+     {
+      "slot": 28,
+      "name": "curv21",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8
+     },
+     {
+      "slot": 29,
+      "name": "curv22",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 30,
+      "name": "curv23",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 31,
+      "name": "curv24",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.85
+     },
+     {
+      "slot": 32,
+      "name": "curv25",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.95
+     },
+     {
+      "slot": 33,
+      "name": "curv26",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.85
+     },
+     {
+      "slot": 34,
+      "name": "curv27",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.95
+     },
+     {
+      "slot": 35,
+      "name": "curv28",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.95
+     },
+     {
+      "slot": 36,
+      "name": "curv29",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.95
+     },
+     {
+      "slot": 37,
+      "name": "curv30",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.95
+     },
+     {
+      "slot": 38,
+      "name": "curv31",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8
+     },
+     {
+      "slot": 39,
+      "name": "curv32",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.85
+     },
+     {
+      "slot": 40,
+      "name": "curv33",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 41,
+      "name": "curv34",
+      "n_distinct": 3,
+      "min": 3,
+      "max": 5,
+      "mode_share": 0.8
+     },
+     {
+      "slot": 42,
+      "name": "curv35",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9
+     },
+     {
+      "slot": 43,
+      "name": "curv36",
+      "n_distinct": 2,
+      "min": 4,
+      "max": 5,
+      "mode_share": 0.9
+     }
+    ],
+    "curv_mid": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "share_all_neutral_curv": 0.05
+   }
+  }
+ },
+ "spread_across_objects": {
+  "Contour": [
+   {
+    "slot": 0,
+    "name": "length",
+    "mean_mode_share_across_objects": 0.8182,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 1,
+    "name": "mean_theta",
+    "mean_mode_share_across_objects": 0.3533,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 2,
+    "name": "circ_var",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 3,
+    "name": "closure",
+    "mean_mode_share_across_objects": 0.9744,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 4,
+    "name": "total_turn",
+    "mean_mode_share_across_objects": 0.9428,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 5,
+    "name": "corner_count",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 6,
+    "name": "chirality",
+    "mean_mode_share_across_objects": 0.9985,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 7,
+    "name": "curv0",
+    "mean_mode_share_across_objects": 0.9982,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 8,
+    "name": "curv1",
+    "mean_mode_share_across_objects": 0.9964,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 9,
+    "name": "curv2",
+    "mean_mode_share_across_objects": 0.9836,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 10,
+    "name": "curv3",
+    "mean_mode_share_across_objects": 0.9872,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 11,
+    "name": "curv4",
+    "mean_mode_share_across_objects": 0.9532,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 12,
+    "name": "curv5",
+    "mean_mode_share_across_objects": 0.9625,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 13,
+    "name": "curv6",
+    "mean_mode_share_across_objects": 0.9951,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 14,
+    "name": "curv7",
+    "mean_mode_share_across_objects": 0.9882,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 15,
+    "name": "curv8",
+    "mean_mode_share_across_objects": 0.9896,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 16,
+    "name": "curv9",
+    "mean_mode_share_across_objects": 0.8065,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 17,
+    "name": "curv10",
+    "mean_mode_share_across_objects": 0.7946,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 18,
+    "name": "curv11",
+    "mean_mode_share_across_objects": 0.9852,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 19,
+    "name": "curv12",
+    "mean_mode_share_across_objects": 0.9931,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 20,
+    "name": "curv13",
+    "mean_mode_share_across_objects": 0.9951,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 21,
+    "name": "curv14",
+    "mean_mode_share_across_objects": 0.9601,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 22,
+    "name": "curv15",
+    "mean_mode_share_across_objects": 0.9574,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 23,
+    "name": "curv16",
+    "mean_mode_share_across_objects": 0.9867,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 24,
+    "name": "curv17",
+    "mean_mode_share_across_objects": 0.9871,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 25,
+    "name": "curv18",
+    "mean_mode_share_across_objects": 0.9898,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 26,
+    "name": "curv19",
+    "mean_mode_share_across_objects": 0.9969,
+    "objects_seen": 6,
+    "carries_spread": false
+   }
+  ],
+  "Contour_n_global_slots_with_spread": 2,
+  "CurveComplex": [
+   {
+    "slot": 0,
+    "name": "length",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 1,
+    "name": "mean_theta",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 2,
+    "name": "circ_var",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 3,
+    "name": "closure",
+    "mean_mode_share_across_objects": 0.965,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 4,
+    "name": "total_turn",
+    "mean_mode_share_across_objects": 0.9266,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 5,
+    "name": "corner_count",
+    "mean_mode_share_across_objects": 0.7915,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 6,
+    "name": "chirality",
+    "mean_mode_share_across_objects": 0.7809,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 7,
+    "name": "curv0",
+    "mean_mode_share_across_objects": 0.7787,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 8,
+    "name": "curv1",
+    "mean_mode_share_across_objects": 0.7521,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 9,
+    "name": "curv2",
+    "mean_mode_share_across_objects": 0.8255,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 10,
+    "name": "curv3",
+    "mean_mode_share_across_objects": 0.757,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 11,
+    "name": "curv4",
+    "mean_mode_share_across_objects": 0.9688,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 12,
+    "name": "curv5",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 13,
+    "name": "curv6",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 14,
+    "name": "curv7",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 15,
+    "name": "curv8",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 16,
+    "name": "curv9",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 17,
+    "name": "curv10",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 18,
+    "name": "curv11",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 19,
+    "name": "curv12",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 20,
+    "name": "curv13",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 21,
+    "name": "curv14",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 22,
+    "name": "curv15",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 23,
+    "name": "curv16",
+    "mean_mode_share_across_objects": 1.0,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 24,
+    "name": "curv17",
+    "mean_mode_share_across_objects": 0.9928,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 25,
+    "name": "curv18",
+    "mean_mode_share_across_objects": 0.9855,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 26,
+    "name": "curv19",
+    "mean_mode_share_across_objects": 0.9338,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 27,
+    "name": "curv20",
+    "mean_mode_share_across_objects": 0.9566,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 28,
+    "name": "curv21",
+    "mean_mode_share_across_objects": 0.8266,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 29,
+    "name": "curv22",
+    "mean_mode_share_across_objects": 0.8432,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 30,
+    "name": "curv23",
+    "mean_mode_share_across_objects": 0.9761,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 31,
+    "name": "curv24",
+    "mean_mode_share_across_objects": 0.946,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 32,
+    "name": "curv25",
+    "mean_mode_share_across_objects": 0.9554,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 33,
+    "name": "curv26",
+    "mean_mode_share_across_objects": 0.8077,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 34,
+    "name": "curv27",
+    "mean_mode_share_across_objects": 0.7821,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 35,
+    "name": "curv28",
+    "mean_mode_share_across_objects": 0.9421,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 36,
+    "name": "curv29",
+    "mean_mode_share_across_objects": 0.9699,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 37,
+    "name": "curv30",
+    "mean_mode_share_across_objects": 0.9844,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 38,
+    "name": "curv31",
+    "mean_mode_share_across_objects": 0.841,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 39,
+    "name": "curv32",
+    "mean_mode_share_across_objects": 0.8204,
+    "objects_seen": 6,
+    "carries_spread": true
+   },
+   {
+    "slot": 40,
+    "name": "curv33",
+    "mean_mode_share_across_objects": 0.9544,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 41,
+    "name": "curv34",
+    "mean_mode_share_across_objects": 0.9522,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 42,
+    "name": "curv35",
+    "mean_mode_share_across_objects": 0.9688,
+    "objects_seen": 6,
+    "carries_spread": false
+   },
+   {
+    "slot": 43,
+    "name": "curv36",
+    "mean_mode_share_across_objects": 0.9833,
+    "objects_seen": 6,
+    "carries_spread": false
+   }
+  ],
+  "CurveComplex_n_global_slots_with_spread": 2
+ },
+ "note": "step 1 answers 'which slots carry spread' and 'what share of nodes have all-neutral curvature'. AUC and the dilution denominator are added by the AUC arm, which needs the calibrated nulls."
+}
