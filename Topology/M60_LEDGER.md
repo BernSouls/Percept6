@@ -22,7 +22,12 @@ Read this FIRST after any reset: it says exactly what exists and what does not.
 | `1a3d42e` | PART 2a: `work/tools/m60_features.py` + `Topology/m60_features.json`: 18 node classes, 10 edge types |
 | `cd47a47` | PART 2b DIAGNOSIS: root cause of the three dead contour edge kinds found and recorded (`Topology/m60_part2b_root_cause.json`); no behaviour change |
 | `3d4ae09` | PART 2b RULE pre-registered BEFORE the read (`Topology/M60_PART2B_RULE.md`) |
-| (PART 2b fix) | family fix + post-run gate; 6 tests, 3 of which fail on old code |
+| `1cea7c4` | PART 2b fix: `ORIENTATION_SEGMENT` admitted to the family (necessary, NOT sufficient); post-run `RAN_EMPTY` gate; 6 tests, 3 fail on old code |
+| `41b10ae` | PART 2b: per-view evidence table tracked (`m60_part2b_views.json`) |
+| `1edf953` | PART 2b: orientation-thinning evidence tracked (`m60_part2b_orientation_thinning.json`) |
+| `c950dc3` | PART 2b DISPOSITION: three edge kinds retired for scoring, chain measured, link 2 corrected (surround suppression EXONERATED) |
+| `3c47e9e` | PART 2c: `Onset`/`Orientation` are emitted-but-unscored (zero credit at 0.95); 4 tests |
+| `667acce` | PART 2c: label corrected in the table; `--auc` refuses with reason; 5 tests |
 
 ## PART 2b — the diagnosis, in full (this is the finding of the mission so far)
 
@@ -58,9 +63,35 @@ removed (verified by reverting the tuple in place). 4 failures elsewhere in the 
 (`test_m31_wire` x2, `test_m35_bag` x1, `test_section_b` x1, `node-null profile lacks ... X`) are
 **pre-existing on clean HEAD `3d4ae09`**, verified by running them with my change stashed.
 
+## PART 2c — the two uncalibrated classes (CLOSED)
+
+`Onset` (8 nodes, 8/8 views) and `Orientation` (6 nodes, 1/8 views) were labelled
+`scored-but-uncalibrated` by PART 2a. That label was **wrong**.
+
+An uncalibrated class gets the sentinel null **1.0** (`node_null_levels`), and `corrected_grid`
+SKIPS any class whose null is `>= 1 - eps`, so its block stays at the **initialised zero**. Measured
+at similarity 0.95 (`Topology/m60_part2c_credit.json`): both earn **exactly 0.00** credit, while all
+**20** calibrated classes earn positive (0.34 to 0.87). They occupy grid rows and contribute nothing
+at any similarity. Correct label: **emitted-but-unscored**.
+
+`--auc` is implemented as a tested REFUSAL rather than a number: a per-class AUC for a zero-credit
+class would measure a scorer the objective never runs, so reporting one would invent it. The switch
+names the classes and points at the measurement that answers the question.
+
+## PART 2 — CLOSED. The accounting
+
+**22 node classes**: 20 `accounted` (emitted, null-covered, earn credit), 2 `emitted-but-unscored`
+(Onset, Orientation). **No `never-emitted` node class and no `scored-but-uncalibrated` class
+remains.**
+
+**10 edge types**: 7 emit on 8/8 views (the two dominant are EDGE_TEXTURE_BOUNDARY 60,623 and
+EDGE_BORDER_OWNERSHIP 35,447); EDGE_CONTACT 4/8 (37); EDGE_CURVATURE 1/8 (2). The three contour
+kinds (`CONTOUR_CONTINUITY`, `ORIENTATION_JUNCTION`, `CURVE_CONTAINMENT`) emit **0** and are
+**retired for scoring with reason** (`Topology/M60_PART2B_DISPOSITION.md`) — they have zero weight
+today, so retiring them moves no metric and hides no contribution (not R5).
+
 ## Next
 
-PART 2b remainder: decide link (2)/(3) — whether to open the orientation thinning (a representation
-change needing its own pre-registered rule) or retire Contour/Junction/CurveComplex and their three
-edge kinds with a stated reason. PART 2c: `Onset` (8 nodes) / `Orientation` (6 nodes) calibrate or
-state exactly how scored. Then the per-class true-vs-impostor AUC arms.
+PART 3: the multi-view arm + controls on DEV. Budget first (R3): a one-arm DEV read is **6.76 wall
+h at 2 workers** with 3.6 GB free, so it must be staged across turns with per-query checkpoints,
+not launched as one job.
