@@ -16,8 +16,9 @@ Read this FIRST after any reset: it says exactly what exists and what does not.
 
 | SHA | what landed |
 |---|---|
-| (this commit) | `Topology/M60_LEDGER.md` opened |
+| `d41d361` | `Topology/M60_LEDGER.md` opened |
+| (PART 1a) | bundle re-frozen: sigma `matched`, digest `6cba58e75f66`; `tests/test_m60_bundle_freeze.py` (6) |
 
 ## Next
 
-PART 1a: re-freeze the placement bundle (sigma "matched" + current code_digest).
+PART 1b: correct M58_STATUS.md (FRESH read several times => development number).

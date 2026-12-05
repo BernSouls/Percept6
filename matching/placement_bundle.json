@@ -70,7 +70,7 @@
    "w_shape": 0.0
   }
  },
- "code_digest": "b208b022e1d7263ebd393a92336c080e62786d4e354e90e343b7f447db952dae",
+ "code_digest": "6cba58e75f66ce7d854f97bf3490648d85cdab3742c1923656a9655532d2a528",
  "content": {
   "digest": "3c730dbbe84ef43c",
   "kind": "keypoint",
@@ -115,7 +115,7 @@
    "KP_GRADED_SIMILARITY": true,
    "PLACEMENT_FRAME_FALLBACK": "none",
    "PLACEMENT_FRAME_KEYPOINT": true,
-   "PLACEMENT_FRAME_KEYPOINT_SIGMA": "largest",
+   "PLACEMENT_FRAME_KEYPOINT_SIGMA": "matched",
    "PLACEMENT_M15_PLACES": true
   }
  },
