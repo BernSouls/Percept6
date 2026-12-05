@@ -130,6 +130,42 @@ def main(argv: List[str]) -> int:
 
     res: Dict[str, Any] = {"dev_queries": len(dev), "scanned_objects": objs,
                            "view": "000-000", "t0": time.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if a.auc:
+        # [PART 2c] REFUSED, and the refusal is the finding.
+        #
+        # A "per-class true-vs-impostor AUC" asks: build the node set from THIS
+        # class alone and see whether the true object outranks the 7 same-class
+        # impostors. For a class the objective cannot charge, that number is not
+        # a property of the class -- it is a property of an arm the shipped
+        # scorer never runs. Measured (Topology/m60_part2c_credit.json): Onset
+        # and Orientation receive the sentinel null 1.0 and corrected_grid
+        # skips them, so at similarity 0.95 BOTH score exactly 0.00 while every
+        # calibrated class scores positive. An AUC arm over them would be
+        # measuring a scorer that does not exist.
+        #
+        # The honest statement for those two classes is the one PART 2c already
+        # established by measurement: EMITTED, and worth exactly zero credit at
+        # any similarity. Their "own AUC" is therefore UNDEFINED under the
+        # shipped objective, and reporting a number would invent one.
+        #
+        # What IS defensible without a multi-hour read is the ordering the
+        # null-free similarity gives, which is a representation property rather
+        # than a scoring one. That is not what this switch promised, so it is
+        # not silently substituted: the switch reports the refusal.
+        res["auc"] = {
+            "status": "refused-with-reason",
+            "reason": ("per-class AUC is undefined for a class the objective gives "
+                       "zero credit; Onset and Orientation are emitted-but-unscored "
+                       "(Topology/m60_part2c_credit.json)"),
+            "classes_with_undefined_auc": ["Onset", "Orientation"],
+            "scored_classes": "use the shipped arm's own top-1/AUC; one baseline per "
+                              "level (R7), no stacking",
+        }
+        OUT.write_text(json.dumps(res, indent=1), encoding="utf-8")
+        print("\n--auc REFUSED WITH REASON:")
+        print(json.dumps(res["auc"], indent=1))
+        print("wrote", OUT)
+        return 0
     if a.emit or a.edges or not any([a.emit, a.edges, a.auc]):
         scan = scan_emission(objs)
         classes = sorted({c for v in scan["classes"].values() for c in v})
@@ -160,7 +196,11 @@ def main(argv: List[str]) -> int:
             if row["nodes_total"] == 0:
                 row["status"] = "never-emitted"
             elif not covered:
-                row["status"] = "scored-but-uncalibrated"
+                # [PART 2c] NOT "scored-but-uncalibrated": such a class earns
+                # exactly zero credit at any similarity, because corrected_grid
+                # skips null >= 1-eps and its block stays at zero. Proven at
+                # similarity 0.95 in Topology/m60_part2c_credit.json.
+                row["status"] = "emitted-but-unscored"
             else:
                 row["status"] = "accounted"
         OUT.write_text(json.dumps(res, indent=1), encoding="utf-8")

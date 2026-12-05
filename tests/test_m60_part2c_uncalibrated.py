@@ -89,3 +89,25 @@ def test_every_class_is_either_calibrated_or_uncalibrated_never_both(profile):
     counts = set(profile["samples_by_lens_class"])
     assert counts == values | uncal, (
         "sample counts must cover exactly the calibrated and uncalibrated classes")
+
+
+def test_the_auc_arm_refuses_rather_than_inventing_a_number(tmp_path):
+    """PART 2c: a per-class AUC for a zero-credit class would be a fiction.
+
+    `m60_features.py --auc` must report the refusal and name the classes, so no
+    later reader mistakes an absent number for an unrun experiment.
+    """
+    import json
+    import subprocess
+    import sys as _sys
+
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run(
+        [_sys.executable, str(root / "work" / "tools" / "m60_features.py"), "--auc"],
+        capture_output=True, text=True, timeout=600, cwd=str(root))
+    assert out.returncode == 0, out.stderr[-2000:]
+    payload = json.loads((root / "Topology" / "m60_features.json").read_text())
+    auc = payload["auc"]
+    assert auc["status"] == "refused-with-reason"
+    assert set(auc["classes_with_undefined_auc"]) == {"Onset", "Orientation"}
+    assert "zero credit" in auc["reason"]

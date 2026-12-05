@@ -11,7 +11,7 @@
   "tomato/1"
  ],
  "view": "000-000",
- "t0": "2026-12-05T13:23:11Z",
+ "t0": "2026-12-05T15:22:22Z",
  "classes": {
   "BorderOwnership": {
    "emitted_views": 8,
@@ -101,7 +101,7 @@
    "null_covered": false,
    "null_uncalibrated": true,
    "null_value_joined": null,
-   "status": "scored-but-uncalibrated"
+   "status": "emitted-but-unscored"
   },
   "Orientation": {
    "emitted_views": 1,
@@ -110,7 +110,7 @@
    "null_covered": false,
    "null_uncalibrated": true,
    "null_value_joined": null,
-   "status": "scored-but-uncalibrated"
+   "status": "emitted-but-unscored"
   },
   "PEAK_CHAIN": {
    "emitted_views": 8,
@@ -231,7 +231,10 @@
  "skipped_lenses": {
   "Contour": 7,
   "Junction": 7,
-  "CurveComplex": 8
+  "CurveComplex": 8,
+  "Contour:RAN_EMPTY": 1,
+  "Junction:RAN_EMPTY": 1,
+  "IllusoryContour:RAN_EMPTY": 1
  },
  "null": {
   "calibrated": {
@@ -293,5 +296,22 @@
    "places": "m58-unrelated-aligner-best-v1",
    "joined": "m58-unrelated-aligner-best-joined-v1"
   }
+ },
+ "auc": {
+  "status": "refused-with-reason",
+  "reason": "per-class AUC is undefined for a class the objective gives zero credit; Onset and Orientation are emitted-but-unscored (Topology/m60_part2c_credit.json)",
+  "classes_with_undefined_auc": [
+   "Onset",
+   "Orientation"
+  ],
+  "scored_classes": "use the shipped arm's own top-1/AUC; one baseline per level (R7), no stacking"
+ },
+ "ran_empty_evidence": {
+  "observed_in_this_scan": {
+   "Contour:RAN_EMPTY": 1,
+   "Junction:RAN_EMPTY": 1,
+   "IllusoryContour:RAN_EMPTY": 1
+  },
+  "note": "The post-run gate added in PART 2b fires on cow (Contour/Junction) and on pear (IllusoryContour). Its absence from the other views is the pre-existing declared-input skip, not health."
  }
 }
