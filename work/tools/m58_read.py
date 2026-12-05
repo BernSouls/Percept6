@@ -115,6 +115,14 @@ def verify_copy() -> dict:
 
 
 #: ----------------------------------------------------------------- the job itself (child)
+#: [M58 / PART 4b -- THE OOM, FIXED AT ITS CAUSE]  A job scored all 8 shortlist candidates in ONE
+#: process.  Measured: one pair per fresh process peaks 714-775 MB and stays FLAT; several pairs in
+#: one process climb, and two such workers crossed this 3.9 GB box -- the kernel killed one at
+#: 1.46 GB anon-rss after 443 s.  A job is now a CHUNK of candidates per process, merged by the
+#: parent, so the working set cannot accumulate.
+CHUNK = int(os.environ.get("M58_CHUNK", "2"))
+
+
 def one(job: dict) -> dict:
     """One (arm, query): score the query against its shortlist and rank."""
     import faulthandler
@@ -128,6 +136,8 @@ def one(job: dict) -> dict:
     import m58_labels as LB
     corpus = Path(job["corpus_root"])
     short = job["shortlist"]
+    #: a chunk job scores only its slice; the parent merges the slices of one (arm, query)
+    _full_short = job.get("full_shortlist", len(short))
     views = job["views"]
     out = {"arm": arm, "query": q, "objective": job["objective"], "t0": t0}
     per = {}
@@ -144,12 +154,21 @@ def one(job: dict) -> dict:
                     best = (r, v)
             per[c] = {"score": best[0]["score"], "view": best[1],
                       "evidence": best[0]["evidence"], "weight": best[0]["weight"],
-                      "nodes": best[0]["nodes"]}
-        order = sorted(per, key=lambda c: (-per[c]["score"], c))
+                      "nodes": best[0]["nodes"],
+                      #: [M58 / PART 4] the per-term values this pair was scored from.  A term
+                      #: absent here was UNMEASURED for the pair (None), not measured as zero.
+                      "terms": best[0].get("terms")}
         truth = LB.object_of(q)
-        out.update({"rank": (order.index(truth) + 1) if truth in order else None,
-                    "n": len(order), "candidates": per, "truth": truth,
-                    "sec": round(time.time() - t0, 1), "exit": 0})
+        if len(short) < _full_short:
+            #: A CHUNK: no rank (a rank among a slice is not a rank).  The parent merges every
+            #: chunk of this (arm, query) and computes the rank ONCE over the whole shortlist.
+            out.update({"rank": None, "n": None, "candidates": per, "truth": truth,
+                        "chunk": True, "sec": round(time.time() - t0, 1), "exit": 0})
+        else:
+            order = sorted(per, key=lambda c: (-per[c]["score"], c))
+            out.update({"rank": (order.index(truth) + 1) if truth in order else None,
+                        "n": len(order), "candidates": per, "truth": truth,
+                        "sec": round(time.time() - t0, 1), "exit": 0})
     except Exception as exc:                     # noqa: BLE001 - recorded, never raised
         out.update({"rank": None, "error": repr(exc)[:400], "exit": 0,
                     "sec": round(time.time() - t0, 1)})
@@ -252,7 +271,16 @@ def run(args) -> int:
     t0 = time.time()
     k = 0
     done_times = []
-    queue = list(todo)
+    #: [M58 / PART 4b] EXPAND EACH JOB INTO CANDIDATE CHUNKS; the parent merges them into ONE row.
+    queue = []
+    for job in todo:
+        full = list(job["shortlist"])
+        if CHUNK >= len(full):
+            queue.append(job)
+            continue
+        for i in range(0, len(full), CHUNK):
+            queue.append(dict(job, shortlist=full[i:i + CHUNK], full_shortlist=len(full),
+                              chunk_index=i // CHUNK))
     running = []                                    # [(proc, job, started)]
     while queue or running:
         while queue and len(running) < args.jobs:
@@ -301,23 +329,47 @@ def run(args) -> int:
                        "error": "death rc=%s sig=%s" % (rc, death["signal"]), **death}
             else:
                 rec.setdefault("returncode", rc)
+            #: MERGE THE CHUNKS OF ONE (arm, query) INTO THE ROW IT WOULD HAVE WRITTEN.
+            if rec.get("chunk") and rec.get("rank") is None and not rec.get("error"):
+                _pending.setdefault((job["arm"], job["query"]), {}).update(
+                    rec.get("candidates") or {})
+                _want = int(job.get("full_shortlist") or len(_pending[(job["arm"], job["query"])]))
+                if len(_pending[(job["arm"], job["query"])]) >= _want:
+                    per = _pending.pop((job["arm"], job["query"]))
+                    import m58_labels as LB  # the merge runs in the parent, outside `one`
+                    order = sorted(per, key=lambda c: (-per[c]["score"], c))
+                    truth = LB.object_of(job["query"])
+                    rec = {"arm": job["arm"], "query": job["query"], "objective": job["objective"],
+                           "t0": rec.get("t0"), "rank": (order.index(truth) + 1)
+                           if truth in order else None, "n": len(order), "candidates": per,
+                           "truth": truth, "sec": rec.get("sec"), "exit": 0,
+                           "chunks_merged": True}
+                else:
+                    done_times.append(time.time())
+                    continue
             with ROWS.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
             done_times.append(time.time())
+            row_times.append(time.time())
             el = time.time() - t0
-            last10 = sum(1 for t in done_times if time.time() - t < 600)
+            #: [M58 / PART 4b] COUNT MERGED ROWS AGAINST JOBS, NOT CHUNKS AGAINST JOBS -- with
+            #: chunking on, counting chunks printed "84/80 rows" while the run was correctly
+            #: still working, i.e. a heartbeat nobody can use to decide whether to wait.
+            last10 = sum(1 for t in row_times if time.time() - t < 600)
             rate = last10 / 10.0 if last10 else 0.0
-            rem = max(0, len(todo) - k)
+            rows_done = len(row_times)
+            rem = max(0, len(todo) - rows_done)
             beat = {"pid": os.getpid(), "pid_alive": True,
                     "cpu_s": round(sum((r.get("sec") or 0) for r in rows), 1),
-                    "rows_done": k, "rows": len(todo), "rows_10min_ago": last10,
+                    "rows_done": rows_done, "rows": len(todo), "rows_10min_ago": last10,
+                    "chunks_done": k,
                     "elapsed_s": round(el, 1), "eta_hours": round(rem / rate / 60, 2) if rate else None,
                     "workers": args.jobs, "recycling": False,
                     "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
             BEAT.write_text(json.dumps(beat, indent=1))
-            if k % 4 == 0 or k == len(todo):
-                print("  %d/%d rows, %.1f min, ETA %s h" % (k, len(todo), el / 60,
-                                                            beat["eta_hours"]), flush=True)
+            if rows_done % 4 == 0 or rows_done == len(todo):
+                print("  %d/%d rows (%d chunks), %.1f min, ETA %s h"
+                      % (rows_done, len(todo), k, el / 60, beat["eta_hours"]), flush=True)
     return 0
 
 

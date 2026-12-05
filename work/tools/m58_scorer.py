@@ -102,6 +102,25 @@ def release_graphs() -> None:
                 d.clear()
     except Exception:                      # pragma: no cover - the module always exists here
         pass
+    #: [M58 / PART 4b -- THE THIRD GRAPH-HOLDING MEMO]  `objective._CHANCE_MEMO` (4 entries) is
+    #: keyed by `(id(a), id(b), sample, seed)` with value `(a, b, node_chance, edge_chance)` -- it
+    #: holds the GRAPHS.  PART 6 found the two joint_mcs memos and clearing only those left the
+    #: growth plainly measurable: three pairs in one process peaked 715 -> 844 -> 1009 MB.
+    try:
+        from matching import objective as OB
+        d = getattr(OB, "_CHANCE_MEMO", None)
+        if d is not None:
+            d.clear()
+    except Exception:                      # pragma: no cover
+        pass
+    #: [M58 / PART 4b -- GIVE IT BACK TO THE KERNEL]  Even with every memo cleared, glibc keeps the
+    #: arenas: RSS 510 -> 627 -> 730 -> 790, and `malloc_trim(0)` after each pair returned
+    #: 377 -> 482 -> 566 -> 629, i.e. ~130 MB a pair freed but never unmapped.
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:                      # pragma: no cover - not glibc
+        pass
     gc.collect()
 
 
@@ -169,7 +188,13 @@ def score_pair(qpath: str, rpath: str, objective: str = "pooled_dice", dense: bo
                 "weight": float(getattr(__import__("parameters"), "PLACEMENT_SCORE_WEIGHT", 0.0)),
                 "flags": {k: getattr(__import__("parameters"), k, None) for k in _FLAG_NAMES},
                 "nodes": {"q": len(getattr(a, "nodes", []) or []), "r": len(getattr(b, "nodes", []) or [])},
-                "scorer_record": getattr(res, "scorer_record", None)}
+                "scorer_record": getattr(res, "scorer_record", None),
+                #: [M58 / PART 4] THE PER-TERM VALUES, as the ONE scorer computed them.  PART 4 has
+                #: to ask whether a term separates the true object from the impostors IN ITS OWN
+                #: RIGHT, per gap bin; a combined score cannot answer that, and re-deriving the
+                #: terms in the analysis tool would be a second implementation of the arithmetic.
+                #: `None` for an unmeasured term, never 0.0.
+                "terms": terms_of(res)}
     finally:
         #: and released after: the pair's graphs are dead the moment the score is read
         try:
@@ -180,6 +205,17 @@ def score_pair(qpath: str, rpath: str, objective: str = "pooled_dice", dense: bo
         if release:
             release_graphs()
         _restore(saved)
+
+
+def terms_of(res: Any) -> Optional[Dict[str, Optional[float]]]:
+    """The measured per-term values of one scored pair, or None if the path does not report them."""
+    rec = getattr(res, "scorer_record", None)
+    if isinstance(rec, dict) and isinstance(rec.get("terms"), dict):
+        return {str(k): (None if v is None else float(v)) for k, v in rec["terms"].items()}
+    rec = getattr(res, "record", None)
+    if isinstance(rec, dict) and isinstance(rec.get("terms"), dict):
+        return {str(k): (None if v is None else float(v)) for k, v in rec["terms"].items()}
+    return None
 
 
 def score_deployed(qpath: str, rpath: str) -> float:

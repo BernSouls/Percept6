@@ -80,9 +80,35 @@ def load_rows(path: str) -> List[Dict[str, Any]]:
     return rows
 
 
+def _explode(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One PER-CANDIDATE row per candidate, from either row shape a harness writes.
+
+    [M58 / PART 4 -- THE SUMMARISER AND THE READER DISAGREED ABOUT WHAT A ROW IS]  `per_query`
+    expected one row per (query, candidate) with `combo` / `candidate` / `score` -- the shape
+    `m57_part5.py` writes.  `m58_read.py` writes ONE ROW PER (arm, query) with a `candidates`
+    dict.  Run together, the summariser read every query as MISSING and reported `n=0`: a FRESH
+    report with no queries in it, i.e. a headline of None, which is the most dangerous shape of
+    harness output because it looks like a result.  This makes the two shapes ONE shape.
+    """
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        if isinstance(r.get("candidates"), dict) and "candidate" not in r:
+            for c, v in r["candidates"].items():
+                if not isinstance(v, dict) or v.get("score") is None:
+                    continue
+                out.append({"combo": r.get("arm"), "query": r.get("query"), "candidate": c,
+                            "score": float(v["score"]),
+                            "stored_view": v.get("view", r.get("stored_view")),
+                            "terms": v.get("terms")})
+        elif r.get("score") is not None:
+            out.append(r)
+    return out
+
+
 def per_query(rows: List[Dict[str, Any]], combo: str, queries: List[str],
               stored_view: str = "000-000") -> Dict[str, Dict[str, Any]]:
     """Best-scoring candidate per query, with truth resolved by OBJECT, and the leakage flag."""
+    rows = _explode(rows)
     out: Dict[str, Dict[str, Any]] = {}
     for q in queries:
         rr = [r for r in rows
