@@ -1,0 +1,348 @@
+{
+ "what": "M60 PART 2b: per-DEV-view node/edge counts under the family fix (post-fix state)",
+ "why": "Contour/Junction/CurveComplex emit 0 on every view. This is the evidence for the ledger's three-link chain. Note the graph is byte-identical to the pre-fix state (see ledger), so these counts are also the BEFORE counts.",
+ "n_views": 8,
+ "views": [
+  {
+   "view": "apple1-000-000.png",
+   "sec": 25.4,
+   "n_nodes": 747,
+   "n_edges": 10856,
+   "nodes": {
+    "Boundary": 26,
+    "Color": 26,
+    "ContourFragment": 87,
+    "Onset": 1,
+    "Position": 13,
+    "Texture": 13,
+    "BorderOwnership": 83,
+    "Surface": 36,
+    "CONTOUR_PEAK": 227,
+    "Corner": 25,
+    "PEAK_CHAIN": 42,
+    "ColorBoundary": 72,
+    "EndStopped": 30,
+    "Polarity": 3,
+    "RegionShape": 29,
+    "TextureBoundary": 30,
+    "IllusoryContour": 4
+   },
+   "edges": {
+    "EDGE_BORDER_OWNERSHIP": 3680,
+    "EDGE_TEXTURE_BOUNDARY": 6216,
+    "EDGE_SURFACE_FOLD": 372,
+    "EDGE_COLOR_OPPONENT_BORDER": 98,
+    "EDGE_REGION_CONTENT": 232,
+    "EDGE_CO_LOCATED": 24,
+    "EDGE_CONTOUR_ORIENTATION": 147,
+    "EDGE_SHARED_BOUNDARY": 78,
+    "EDGE_CONTACT": 3
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "car1-000-000.png",
+   "sec": 21.7,
+   "n_nodes": 651,
+   "n_edges": 11490,
+   "nodes": {
+    "Boundary": 16,
+    "Color": 26,
+    "ContourFragment": 55,
+    "Onset": 1,
+    "Position": 21,
+    "Texture": 7,
+    "BorderOwnership": 85,
+    "Surface": 36,
+    "CONTOUR_PEAK": 167,
+    "Corner": 18,
+    "PEAK_CHAIN": 36,
+    "ColorBoundary": 99,
+    "EndStopped": 37,
+    "Polarity": 3,
+    "RegionShape": 22,
+    "TextureBoundary": 17,
+    "IllusoryContour": 5
+   },
+   "edges": {
+    "EDGE_TEXTURE_BOUNDARY": 7818,
+    "EDGE_BORDER_OWNERSHIP": 2976,
+    "EDGE_SURFACE_FOLD": 293,
+    "EDGE_REGION_CONTENT": 140,
+    "EDGE_CO_LOCATED": 10,
+    "EDGE_SHARED_BOUNDARY": 35,
+    "EDGE_CONTOUR_ORIENTATION": 124,
+    "EDGE_COLOR_OPPONENT_BORDER": 85,
+    "EDGE_CONTACT": 3
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "cow1-000-000.png",
+   "sec": 22.5,
+   "n_nodes": 813,
+   "n_edges": 13233,
+   "nodes": {
+    "Boundary": 15,
+    "Color": 16,
+    "ContourFragment": 63,
+    "Onset": 1,
+    "Orientation": 6,
+    "Position": 19,
+    "Texture": 10,
+    "BorderOwnership": 111,
+    "Surface": 39,
+    "CONTOUR_PEAK": 258,
+    "Corner": 34,
+    "PEAK_CHAIN": 42,
+    "ColorBoundary": 86,
+    "EndStopped": 42,
+    "Polarity": 3,
+    "RegionShape": 32,
+    "TextureBoundary": 32,
+    "IllusoryContour": 4
+   },
+   "edges": {
+    "EDGE_TEXTURE_BOUNDARY": 8169,
+    "EDGE_BORDER_OWNERSHIP": 4302,
+    "EDGE_SURFACE_FOLD": 352,
+    "EDGE_REGION_CONTENT": 105,
+    "EDGE_CONTOUR_ORIENTATION": 207,
+    "EDGE_SHARED_BOUNDARY": 64,
+    "EDGE_CO_LOCATED": 14,
+    "EDGE_COLOR_OPPONENT_BORDER": 18,
+    "EDGE_CURVATURE": 2
+   },
+   "skipped": [
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "cup1-000-000.png",
+   "sec": 18.1,
+   "n_nodes": 452,
+   "n_edges": 1334,
+   "nodes": {
+    "Boundary": 23,
+    "Color": 19,
+    "ContourFragment": 51,
+    "Onset": 1,
+    "Position": 23,
+    "Texture": 12,
+    "BorderOwnership": 67,
+    "Surface": 19,
+    "CONTOUR_PEAK": 114,
+    "Corner": 15,
+    "PEAK_CHAIN": 20,
+    "ColorBoundary": 32,
+    "EndStopped": 26,
+    "Polarity": 3,
+    "RegionShape": 15,
+    "TextureBoundary": 11,
+    "IllusoryContour": 1
+   },
+   "edges": {
+    "EDGE_TEXTURE_BOUNDARY": 396,
+    "EDGE_REGION_CONTENT": 190,
+    "EDGE_BORDER_OWNERSHIP": 556,
+    "EDGE_SHARED_BOUNDARY": 8,
+    "EDGE_CO_LOCATED": 42,
+    "EDGE_SURFACE_FOLD": 28,
+    "EDGE_CONTOUR_ORIENTATION": 94,
+    "EDGE_COLOR_OPPONENT_BORDER": 20
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "dog1-000-000.png",
+   "sec": 22.6,
+   "n_nodes": 708,
+   "n_edges": 15737,
+   "nodes": {
+    "Boundary": 13,
+    "Color": 24,
+    "ContourFragment": 35,
+    "Onset": 1,
+    "Position": 17,
+    "Texture": 5,
+    "BorderOwnership": 110,
+    "Surface": 44,
+    "CONTOUR_PEAK": 206,
+    "Corner": 33,
+    "PEAK_CHAIN": 44,
+    "ColorBoundary": 84,
+    "EndStopped": 35,
+    "Polarity": 3,
+    "RegionShape": 31,
+    "TextureBoundary": 21,
+    "IllusoryContour": 2
+   },
+   "edges": {
+    "EDGE_BORDER_OWNERSHIP": 5791,
+    "EDGE_TEXTURE_BOUNDARY": 9039,
+    "EDGE_SURFACE_FOLD": 519,
+    "EDGE_SHARED_BOUNDARY": 133,
+    "EDGE_REGION_CONTENT": 69,
+    "EDGE_CO_LOCATED": 12,
+    "EDGE_CONTOUR_ORIENTATION": 155,
+    "EDGE_COLOR_OPPONENT_BORDER": 19
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "horse1-000-000.png",
+   "sec": 22.6,
+   "n_nodes": 793,
+   "n_edges": 15549,
+   "nodes": {
+    "Boundary": 14,
+    "Color": 19,
+    "ContourFragment": 34,
+    "Onset": 1,
+    "Position": 14,
+    "Texture": 6,
+    "BorderOwnership": 113,
+    "Surface": 46,
+    "CONTOUR_PEAK": 258,
+    "Corner": 35,
+    "PEAK_CHAIN": 49,
+    "ColorBoundary": 84,
+    "EndStopped": 44,
+    "Polarity": 3,
+    "RegionShape": 35,
+    "TextureBoundary": 33,
+    "IllusoryContour": 5
+   },
+   "edges": {
+    "EDGE_BORDER_OWNERSHIP": 5142,
+    "EDGE_TEXTURE_BOUNDARY": 9561,
+    "EDGE_REGION_CONTENT": 72,
+    "EDGE_SURFACE_FOLD": 440,
+    "EDGE_SHARED_BOUNDARY": 105,
+    "EDGE_CONTOUR_ORIENTATION": 206,
+    "EDGE_COLOR_OPPONENT_BORDER": 13,
+    "EDGE_CO_LOCATED": 10
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "pear1-000-000.png",
+   "sec": 27.7,
+   "n_nodes": 842,
+   "n_edges": 19337,
+   "nodes": {
+    "Boundary": 15,
+    "Color": 17,
+    "ContourFragment": 58,
+    "Onset": 1,
+    "Position": 17,
+    "Texture": 8,
+    "BorderOwnership": 107,
+    "Surface": 53,
+    "CONTOUR_PEAK": 274,
+    "Corner": 29,
+    "PEAK_CHAIN": 54,
+    "ColorBoundary": 92,
+    "EndStopped": 23,
+    "Polarity": 3,
+    "RegionShape": 41,
+    "TextureBoundary": 50
+   },
+   "edges": {
+    "EDGE_BORDER_OWNERSHIP": 8107,
+    "EDGE_TEXTURE_BOUNDARY": 9712,
+    "EDGE_SHARED_BOUNDARY": 179,
+    "EDGE_SURFACE_FOLD": 895,
+    "EDGE_CONTOUR_ORIENTATION": 196,
+    "EDGE_REGION_CONTENT": 152,
+    "EDGE_COLOR_OPPONENT_BORDER": 51,
+    "EDGE_CONTACT": 10,
+    "EDGE_CO_LOCATED": 14
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  },
+  {
+   "view": "tomato1-000-000.png",
+   "sec": 24.2,
+   "n_nodes": 859,
+   "n_edges": 15554,
+   "nodes": {
+    "Boundary": 25,
+    "Color": 29,
+    "ContourFragment": 120,
+    "Onset": 1,
+    "Position": 16,
+    "Texture": 16,
+    "BorderOwnership": 102,
+    "Surface": 33,
+    "CONTOUR_PEAK": 226,
+    "Corner": 34,
+    "PEAK_CHAIN": 39,
+    "ColorBoundary": 96,
+    "EndStopped": 47,
+    "Polarity": 3,
+    "RegionShape": 24,
+    "TextureBoundary": 42,
+    "IllusoryContour": 6
+   },
+   "edges": {
+    "EDGE_TEXTURE_BOUNDARY": 9712,
+    "EDGE_SURFACE_FOLD": 339,
+    "EDGE_BORDER_OWNERSHIP": 4893,
+    "EDGE_CONTOUR_ORIENTATION": 176,
+    "EDGE_SHARED_BOUNDARY": 70,
+    "EDGE_COLOR_OPPONENT_BORDER": 95,
+    "EDGE_CONTACT": 21,
+    "EDGE_REGION_CONTENT": 186,
+    "EDGE_CO_LOCATED": 28
+   },
+   "skipped": [
+    "Contour",
+    "Junction",
+    "CurveComplex"
+   ]
+  }
+ ],
+ "summary": {
+  "Contour": 0,
+  "Junction": 0,
+  "CurveComplex": 0,
+  "Orientation": 6,
+  "OrientationPol": 0,
+  "dead_edge_kinds_emitted": {
+   "EDGE_CONTOUR_CONTINUITY": 0,
+   "EDGE_ORIENTATION_JUNCTION": 0,
+   "EDGE_CURVE_CONTAINMENT": 0
+  },
+  "views_with_orientation": 1,
+  "views_with_ran_empty": 0
+ },
+ "build_seconds": {
+  "min": 18.1,
+  "max": 27.7
+ }
+}
