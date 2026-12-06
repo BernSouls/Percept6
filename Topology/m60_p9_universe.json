@@ -1,0 +1,1341 @@
+{
+ "universe": [
+  "apple/10",
+  "apple/5",
+  "apple/6",
+  "apple/7",
+  "apple/8",
+  "apple/9",
+  "car/10",
+  "car/5",
+  "car/6",
+  "car/7",
+  "car/8",
+  "car/9",
+  "cow/10",
+  "cow/5",
+  "cow/6",
+  "cow/7",
+  "cow/8",
+  "cow/9",
+  "cup/10",
+  "cup/5",
+  "cup/6",
+  "cup/7",
+  "cup/8",
+  "cup/9",
+  "dog/10",
+  "dog/5",
+  "dog/6",
+  "dog/7",
+  "dog/8",
+  "dog/9",
+  "horse/10",
+  "horse/5",
+  "horse/6",
+  "horse/7",
+  "horse/8",
+  "horse/9",
+  "pear/10",
+  "pear/5",
+  "pear/6",
+  "pear/7",
+  "pear/8",
+  "pear/9",
+  "tomato/10",
+  "tomato/5",
+  "tomato/6",
+  "tomato/7",
+  "tomato/8",
+  "tomato/9"
+ ],
+ "n_universe": 48,
+ "n_dev": 32,
+ "n_fresh": 40,
+ "n_final": 80,
+ "rows_files_scanned": 733,
+ "leaks": [
+  {
+   "file": "a7_nodes.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "tomato/5",
+    "dog/9",
+    "horse/10"
+   ]
+  },
+  {
+   "file": "read_k1_cells.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "tomato/5",
+    "dog/9",
+    "horse/10"
+   ]
+  },
+  {
+   "file": "m39b_read_cells.jsonl",
+   "queries": [
+    "car/9",
+    "apple/10",
+    "car/10",
+    "apple/8",
+    "apple/5"
+   ]
+  },
+  {
+   "file": "m45_read_cells.jsonl",
+   "queries": [
+    "dog/6",
+    "tomato/5",
+    "dog/9",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m54_read_k1_scores.jsonl",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m56_objective_score_terms.jsonl",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m57_autopsy_results.jsonl",
+   "queries": [
+    "apple/8",
+    "apple/7",
+    "pear/10",
+    "pear/6"
+   ]
+  },
+  {
+   "file": "m57_part5_dev.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "dog/9",
+    "dog/7",
+    "horse/10"
+   ]
+  },
+  {
+   "file": "m57_part5_fresh.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "cow/6",
+    "tomato/5",
+    "dog/7"
+   ]
+  },
+  {
+   "file": "m57_part6_rows.jsonl",
+   "queries": [
+    "dog/6",
+    "apple/6",
+    "car/9",
+    "tomato/6",
+    "pear/7"
+   ]
+  },
+  {
+   "file": "m57_place_auc.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "horse/10",
+    "apple/6",
+    "car/9"
+   ]
+  },
+  {
+   "file": "m58_read_rows.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "cow/6",
+    "tomato/5",
+    "dog/7"
+   ]
+  },
+  {
+   "file": "m60_p3_ref_rows.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m60_p3a_multiview_rows.jsonl",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m23_read_rows.jsonl",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m25_read_rows.jsonl",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m30_read_pairs.jsonl",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "a6_read.json",
+   "queries": [
+    "dog/6",
+    "apple/10",
+    "car/10",
+    "horse/5",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "a8_pool_gate.json",
+   "queries": [
+    "cup/5",
+    "car/9",
+    "cow/9",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m54_close_c_localise_results.json",
+   "queries": [
+    "car/9",
+    "tomato/6",
+    "cow/5",
+    "car/10",
+    "pear/5"
+   ]
+  },
+  {
+   "file": "m54_k1_door_shortlists.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m55_autopsy_results.json",
+   "queries": [
+    "tomato/6",
+    "pear/5",
+    "pear/10",
+    "car/5",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m56_objective_rank_table.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m57_b31_chroma_scale.json",
+   "queries": [
+    "dog/7",
+    "tomato/6",
+    "cow/5",
+    "car/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_b32_b33_binder.json",
+   "queries": [
+    "car/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_b35_cheap.json",
+   "queries": [
+    "car/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_b35_frame.json",
+   "queries": [
+    "cup/7",
+    "tomato/6",
+    "car/10",
+    "pear/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_identity_ablation.json",
+   "queries": [
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_part6_report.json",
+   "queries": [
+    "apple/6",
+    "car/9",
+    "apple/10",
+    "car/7",
+    "car/6"
+   ]
+  },
+  {
+   "file": "m57_place_auc_summary.json",
+   "queries": [
+    "apple/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_splits.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "a6_read.json",
+   "queries": [
+    "dog/6",
+    "apple/10",
+    "car/10",
+    "horse/5",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "a8_pool_gate.json",
+   "queries": [
+    "cup/5",
+    "car/9",
+    "cow/9",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m54_close_c_localise_results.json",
+   "queries": [
+    "car/9",
+    "tomato/6",
+    "cow/5",
+    "car/10",
+    "pear/5"
+   ]
+  },
+  {
+   "file": "m54_k1_door_shortlists.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m55_autopsy_results.json",
+   "queries": [
+    "tomato/6",
+    "pear/5",
+    "pear/10",
+    "car/5",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m56_objective_rank_table.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m57_b31_chroma_scale.json",
+   "queries": [
+    "dog/7",
+    "tomato/6",
+    "cow/5",
+    "car/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_b32_b33_binder.json",
+   "queries": [
+    "car/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_b35_cheap.json",
+   "queries": [
+    "car/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_b35_frame.json",
+   "queries": [
+    "cup/7",
+    "tomato/6",
+    "car/10",
+    "pear/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_identity_ablation.json",
+   "queries": [
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_part6_report.json",
+   "queries": [
+    "apple/6",
+    "car/9",
+    "apple/10",
+    "car/7",
+    "car/6"
+   ]
+  },
+  {
+   "file": "m57_place_auc_summary.json",
+   "queries": [
+    "apple/10",
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m57_splits.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m48_illum_cells.json",
+   "queries": [
+    "tomato/5",
+    "apple/10",
+    "pear/5",
+    "horse/6",
+    "cup/10"
+   ]
+  },
+  {
+   "file": "m20_dev_t3g2_read.json",
+   "queries": [
+    "horse/10",
+    "apple/10",
+    "car/10",
+    "dog/8",
+    "horse/5"
+   ]
+  },
+  {
+   "file": "m20_fit_t0g2_read.json",
+   "queries": [
+    "tomato/10",
+    "pear/10",
+    "car/5"
+   ]
+  },
+  {
+   "file": "m20_fit_t3g2_read.json",
+   "queries": [
+    "tomato/10",
+    "pear/10",
+    "car/5"
+   ]
+  },
+  {
+   "file": "m21_before_fit_pc5.json",
+   "queries": [
+    "tomato/10",
+    "cow/6",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m21_cov_fit_t3_read.json",
+   "queries": [
+    "tomato/10"
+   ]
+  },
+  {
+   "file": "m21_shortlist_dev_w0.5.json",
+   "queries": [
+    "horse/10",
+    "apple/10",
+    "car/10",
+    "dog/8",
+    "horse/5"
+   ]
+  },
+  {
+   "file": "m21_shortlist_dev_w8.0.json",
+   "queries": [
+    "horse/10",
+    "apple/10",
+    "car/10",
+    "dog/8",
+    "horse/5"
+   ]
+  },
+  {
+   "file": "m21_shortlist_fit_pc5.json",
+   "queries": [
+    "tomato/10",
+    "cow/6",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m22_placeproof.json",
+   "queries": [
+    "apple/6"
+   ]
+  },
+  {
+   "file": "m23_fused.json",
+   "queries": [
+    "horse/8",
+    "tomato/10",
+    "cow/6",
+    "dog/9",
+    "dog/7"
+   ]
+  },
+  {
+   "file": "m23_read.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m25_read.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m26_matcher.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m27_read.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m28_gauge.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m28_records_progress.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m30_door.json",
+   "queries": [
+    "horse/9",
+    "cow/7",
+    "car/8",
+    "pear/6"
+   ]
+  },
+  {
+   "file": "m30_parity.json",
+   "queries": [
+    "apple/7"
+   ]
+  },
+  {
+   "file": "m30_records_progress.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m31_arms.json",
+   "queries": [
+    "horse/8",
+    "tomato/10",
+    "dog/7",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m31_wire.json",
+   "queries": [
+    "car/9",
+    "horse/9",
+    "cow/7",
+    "car/8",
+    "tomato/7"
+   ]
+  },
+  {
+   "file": "m32_records_progress.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m34_rerank.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "dog/9"
+   ]
+  },
+  {
+   "file": "m34_wire.json",
+   "queries": [
+    "apple/10",
+    "apple/5"
+   ]
+  },
+  {
+   "file": "m35_determinism.json",
+   "queries": [
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m37_e2.json",
+   "queries": [
+    "tomato/10",
+    "horse/10",
+    "tomato/6",
+    "apple/10"
+   ]
+  },
+  {
+   "file": "m38_landing_partial_0.json",
+   "queries": [
+    "dog/6",
+    "tomato/5",
+    "cow/9",
+    "apple/10",
+    "apple/8"
+   ]
+  },
+  {
+   "file": "m38_landing_partial_1.json",
+   "queries": [
+    "tomato/5",
+    "horse/10",
+    "cup/5",
+    "cow/5",
+    "car/10"
+   ]
+  },
+  {
+   "file": "m38_landing_shard_0.json",
+   "queries": [
+    "dog/6",
+    "tomato/5",
+    "cow/9",
+    "apple/10",
+    "apple/8"
+   ]
+  },
+  {
+   "file": "m38_landing_shard_1.json",
+   "queries": [
+    "tomato/5",
+    "horse/10",
+    "cup/5",
+    "cow/5",
+    "car/10"
+   ]
+  },
+  {
+   "file": "m39_landing_rows.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/5",
+    "horse/10"
+   ]
+  },
+  {
+   "file": "m39_ranks.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/5",
+    "dog/9"
+   ]
+  },
+  {
+   "file": "m40_diag_2a.json",
+   "queries": [
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m40_plan.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m40_ranks.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/5",
+    "dog/9"
+   ]
+  },
+  {
+   "file": "m41_analysis.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m41_hard_rows.json",
+   "queries": [
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m42_analysis.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m42_objects.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m42_plan.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m42_ranks.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m10_eth80_shortlist.json",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "cow/6",
+    "dog/7",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "objective_node_null.json",
+   "queries": [
+    "dog/6",
+    "horse/9",
+    "pear/7",
+    "cow/5",
+    "pear/8"
+   ]
+  },
+  {
+   "file": "objective_node_null_m57.json",
+   "queries": [
+    "dog/6",
+    "horse/9",
+    "pear/7",
+    "cow/5",
+    "pear/8"
+   ]
+  },
+  {
+   "file": "objective_node_null_m58.json",
+   "queries": [
+    "dog/10",
+    "tomato/10",
+    "cow/6",
+    "dog/9",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "objective_node_null_m58_joined.json",
+   "queries": [
+    "dog/10",
+    "tomato/10",
+    "cow/6",
+    "dog/9",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m58_null_reserved.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m60_p3_colour.json",
+   "queries": [
+    "dog/6",
+    "horse/8",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m60_p4_arms.json",
+   "queries": [
+    "pear/5",
+    "car/6",
+    "apple/8",
+    "apple/7",
+    "apple/9"
+   ]
+  },
+  {
+   "file": "m48_illum_cells.json",
+   "queries": [
+    "tomato/5",
+    "apple/10",
+    "pear/5",
+    "horse/6",
+    "cup/10"
+   ]
+  },
+  {
+   "file": "m20_dev_t3g2_read.json",
+   "queries": [
+    "horse/10",
+    "apple/10",
+    "car/10",
+    "dog/8",
+    "horse/5"
+   ]
+  },
+  {
+   "file": "m20_fit_t0g2_read.json",
+   "queries": [
+    "tomato/10",
+    "pear/10",
+    "car/5"
+   ]
+  },
+  {
+   "file": "m20_fit_t3g2_read.json",
+   "queries": [
+    "tomato/10",
+    "pear/10",
+    "car/5"
+   ]
+  },
+  {
+   "file": "m21_before_fit_pc5.json",
+   "queries": [
+    "tomato/10",
+    "cow/6",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m21_cov_fit_t3_read.json",
+   "queries": [
+    "tomato/10"
+   ]
+  },
+  {
+   "file": "m21_shortlist_dev_w0.5.json",
+   "queries": [
+    "horse/10",
+    "apple/10",
+    "car/10",
+    "dog/8",
+    "horse/5"
+   ]
+  },
+  {
+   "file": "m21_shortlist_dev_w8.0.json",
+   "queries": [
+    "horse/10",
+    "apple/10",
+    "car/10",
+    "dog/8",
+    "horse/5"
+   ]
+  },
+  {
+   "file": "m21_shortlist_fit_pc5.json",
+   "queries": [
+    "tomato/10",
+    "cow/6",
+    "dog/7",
+    "apple/6",
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m22_placeproof.json",
+   "queries": [
+    "apple/6"
+   ]
+  },
+  {
+   "file": "m23_fused.json",
+   "queries": [
+    "horse/8",
+    "tomato/10",
+    "cow/6",
+    "dog/9",
+    "dog/7"
+   ]
+  },
+  {
+   "file": "m23_read.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m25_read.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m26_matcher.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m27_read.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m28_gauge.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m28_records_progress.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m30_door.json",
+   "queries": [
+    "horse/9",
+    "cow/7",
+    "car/8",
+    "pear/6"
+   ]
+  },
+  {
+   "file": "m30_parity.json",
+   "queries": [
+    "apple/7"
+   ]
+  },
+  {
+   "file": "m30_records_progress.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m31_arms.json",
+   "queries": [
+    "horse/8",
+    "tomato/10",
+    "dog/7",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m31_wire.json",
+   "queries": [
+    "car/9",
+    "horse/9",
+    "cow/7",
+    "car/8",
+    "tomato/7"
+   ]
+  },
+  {
+   "file": "m32_records_progress.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "cow/6"
+   ]
+  },
+  {
+   "file": "m34_rerank.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/10",
+    "dog/9"
+   ]
+  },
+  {
+   "file": "m34_wire.json",
+   "queries": [
+    "apple/10",
+    "apple/5"
+   ]
+  },
+  {
+   "file": "m35_determinism.json",
+   "queries": [
+    "cup/7"
+   ]
+  },
+  {
+   "file": "m37_e2.json",
+   "queries": [
+    "tomato/10",
+    "horse/10",
+    "tomato/6",
+    "apple/10"
+   ]
+  },
+  {
+   "file": "m38_landing_partial_0.json",
+   "queries": [
+    "dog/6",
+    "tomato/5",
+    "cow/9",
+    "apple/10",
+    "apple/8"
+   ]
+  },
+  {
+   "file": "m38_landing_partial_1.json",
+   "queries": [
+    "tomato/5",
+    "horse/10",
+    "cup/5",
+    "cow/5",
+    "car/10"
+   ]
+  },
+  {
+   "file": "m38_landing_shard_0.json",
+   "queries": [
+    "dog/6",
+    "tomato/5",
+    "cow/9",
+    "apple/10",
+    "apple/8"
+   ]
+  },
+  {
+   "file": "m38_landing_shard_1.json",
+   "queries": [
+    "tomato/5",
+    "horse/10",
+    "cup/5",
+    "cow/5",
+    "car/10"
+   ]
+  },
+  {
+   "file": "m39_landing_rows.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/5",
+    "horse/10"
+   ]
+  },
+  {
+   "file": "m39_ranks.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/5",
+    "dog/9"
+   ]
+  },
+  {
+   "file": "m40_diag_2a.json",
+   "queries": [
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m40_plan.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m40_ranks.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "horse/8",
+    "tomato/5",
+    "dog/9"
+   ]
+  },
+  {
+   "file": "m41_analysis.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "horse/10",
+    "cup/5"
+   ]
+  },
+  {
+   "file": "m41_hard_rows.json",
+   "queries": [
+    "dog/5"
+   ]
+  },
+  {
+   "file": "m42_analysis.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m42_objects.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m42_plan.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  },
+  {
+   "file": "m42_ranks.json",
+   "queries": [
+    "dog/6",
+    "dog/10",
+    "tomato/5",
+    "cup/8",
+    "cow/5"
+   ]
+  }
+ ],
+ "reserved_null_objects": [],
+ "reserved_in_gallery": [],
+ "reserved_as_query": [],
+ "gallery": 8,
+ "chance": 0.125
+}
