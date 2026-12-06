@@ -1021,6 +1021,21 @@ class IllusoryContourLens(HigherLens):
         self._emitted_total += len(emitted)
         return emitted
 
+def _member_anchor(anchor: Any) -> Any:
+    """The position-map key for a role anchor.
+
+    [M60-C / C5] A `rho` role carries an ANCHOR TUPLE -- (anchor id, surface,
+    region, label) -- while the position map is keyed by the ANCHOR ID ALONE.
+    Looking the tuple up directly could never hit (measured: 40/40 misses on
+    apple/1, so 0 contours ever reached the CurveComplex link rule), which
+    silently disabled the whole grouping. A non-tuple anchor is returned as it
+    is, so a map keyed by the tuple itself keeps working.
+    """
+    if isinstance(anchor, tuple) and anchor:
+        return anchor[0]
+    return anchor
+
+
 class CurveComplexLens(HigherLens):
     """B.8 — V4 curve-bundles over Contour and Junction.
 
@@ -1069,7 +1084,28 @@ class CurveComplexLens(HigherLens):
         for nid in sorted(node_id_to_detection):
             det = node_id_to_detection[nid]
             if node_id_to_kind[nid] == "Contour":
-                pts = [q for q in (_xy(pos, a) for a in _members(det))
+                # [M60-C / C5] THE POSITIONS WERE UNREACHABLE, so the whole
+                # geometric link rule grouped NOTHING.
+                #
+                # `_members` returns the detections' role anchors as TUPLES
+                # such as (205, 9, 0, 'simple') -- (anchor id, surface, region,
+                # label). The position map is keyed by the ANCHOR ID ALONE
+                # (measured: 649 keys, every one an int 0..648). So
+                # `_xy(pos, (205, 9, 0, 'simple'))` was a dict lookup that could
+                # NEVER hit, and returned None for every member of every
+                # contour -- `contour_ends` was called 40 times on apple/1 with
+                # ZERO points each time and returned None 40/40. Every contour
+                # became its own `alone` component, `group()` received
+                # (0 contours, 0 junctions), and the rule that exists to end
+                # contour complexes out of gap and bend did nothing at all.
+                #
+                # Measured on apple/1: `_xy(pos, 205)` IS (190.0, 89.0) while
+                # `_xy(pos, (205, 9, 0, 'simple'))` is None. The anchor id is
+                # the first element of the role tuple, so it is unwrapped here.
+                # Nothing is fabricated: a member whose anchor id is absent
+                # from the map still yields None and is still skipped.
+                pts = [q for q in (_xy(pos, _member_anchor(a))
+                                   for a in _members(det))
                        if q is not None]
                 cq = det.sigma.quantized
                 theta = (((float(cq[1]) + 0.5) * math.pi
@@ -1081,7 +1117,8 @@ class CurveComplexLens(HigherLens):
                 else:
                     contours.append(ce)
             else:
-                q = _xy(pos, det.alpha)
+                # the same unwrap: a Junction's alpha is a role tuple as well
+                q = _xy(pos, _member_anchor(det.alpha))
                 if q is not None:
                     junctions.append((nid, q))
         comps, _stats = _cl.group(contours, junctions, float(extraction_scale))
