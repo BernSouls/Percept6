@@ -2990,6 +2990,9 @@ class Binder:
                     candidates.append((v, u, signal, (v, u), ep, vp))
                 else:
                     candidates.append((u, v, signal, (u, v), ep))
+        #: [M61 / STEP 4a] the same clique limit on the second all-pairs material channel.
+        candidates = self._material_clique(candidates, int(getattr(
+            P, "MATERIAL_CLIQUE_KNN_K", 0)))
         self._process_channel(EdgeType.BORDER_OWNERSHIP_EDGE, candidates)
 
     def _run_anti_phase_border_ownership(
@@ -3970,6 +3973,12 @@ class Binder:
                 # The material difference is the mean of the measured slots, so a pair that
                 # measured one channel is not penalised against a pair that measured four.
                 mat = sum(diffs) / len(diffs) / 7.0
+                #: [M61 / STEP 4a] THE MATERIAL DIVERGENCE FLOOR.  Two regions that measure the
+                #: SAME material are not separated by a material boundary; below the floor the
+                #: pair is not emitted at all.  Default 0.0 == OFF, so no shipped edge moves.
+                _div_floor = float(getattr(P, "MATERIAL_DIVERGENCE_FLOOR", 0.0))
+                if _div_floor > 0.0 and mat < _div_floor:
+                    continue
                 raw_salience = mat
                 salience = raw_salience * math.exp(-dist / (1.5 * r_scale))
                 if salience <= 0.01:
@@ -4013,6 +4022,10 @@ class Binder:
                 else:
                     candidates.append((src, dst, salience, (src, dst), ep))
 
+        #: [M61 / STEP 4a] the material clique.  `MATERIAL_CLIQUE_KNN_K` defaults to 0, and the
+        #: helper returns the SAME list object when it is 0, so the shipped graph is unchanged.
+        candidates = self._material_clique(candidates, int(getattr(
+            P, "MATERIAL_CLIQUE_KNN_K", 0)))
         self._process_channel(EdgeType.TEXTURE_BOUNDARY_EDGE, candidates)
 
     # __P23_SURFACE_FOLD_ANCHOR__
@@ -5331,6 +5344,54 @@ class Binder:
         state["F"] = (
             P.BETA_F_CHANNEL * state["F"] + (1.0 - P.BETA_F_CHANNEL) * had_emission
         )
+
+    # __M61_MATERIAL_CLIQUE__
+    @staticmethod
+    def _material_clique(candidates: List[Tuple], k: int) -> List[Tuple]:
+        """Keep only LOCAL nearest-neighbour material boundaries -- the UNION of both directions.
+
+        [M61 / STEP 4a] TEXTURE_BOUNDARY and BORDER_OWNERSHIP are emitted ALL-PAIRS: every
+        material region against every other within 2.5 * r_scale.  At 32 DEV objects that is
+        698648 edges, 56.1% of the entire edge term in two kinds (243037 + 148670), and it is the
+        mass that dilutes every other kind's role.
+
+        THE LIMIT REUSES THE TREE'S OWN PATTERN.  `orchestration/binder.py`, the contour-landmark
+        block, already computes "local neighbours by euclidean distance, once per source, sorted,
+        keep the first k" (`CONTOUR_LANDMARK_KNN_K`); this is the same rule on the material
+        channels, so there is ONE k-NN idiom in the tree and not two.
+
+        SYMMETRY (A1, and the reason this is not a row-wise top-k).  An edge is kept when EITHER
+        endpoint names the other among its own k nearest.  A row-wise top-k would keep i as j's
+        neighbour and drop the reverse, so the same pair would read differently depending on which
+        side was scored first, and the kept set would depend on iteration order.
+
+        The candidate tuples carry the edge in different slots per emitter -- (src, dst, ...) in
+        every case -- so the node ids are read from the first two slots, and the tuple is returned
+        unchanged.
+
+        `k <= 0` returns the input list object itself: the OFF path allocates nothing and cannot
+        reorder, so the shipped graph is bit-identical.
+        """
+        if k is None or int(k) <= 0 or len(candidates) <= 1:
+            return candidates
+        k = int(k)
+        srcs = [int(c[0]) for c in candidates]
+        dsts = [int(c[1]) for c in candidates]
+        #: neighbour lists per NODE (not per edge): a node's own k nearest, over the edges it has
+        near: Dict[int, List[int]] = {}
+        for i, c in enumerate(candidates):
+            a, b = srcs[i], dsts[i]
+            near.setdefault(a, []).append(i)
+            near.setdefault(b, []).append(i)
+        chosen: set = set()
+        for node, idxs in near.items():
+            #: the other endpoint, ordered by node id so ties break the same way every run
+            def _other(i: int, _n=node) -> int:
+                return dsts[i] if srcs[i] == _n else srcs[i]
+            idxs = sorted(idxs, key=lambda i: (_other(i), i))
+            for i in idxs[:k]:
+                chosen.add(i)
+        return [c for i, c in enumerate(candidates) if i in chosen]
 
     def _process_channel(
         self,

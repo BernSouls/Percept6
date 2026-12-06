@@ -1,0 +1,3 @@
+per-kind AUC: 32 queries x 8 candidates = 256 pairs, ONE alignment each
+  projected %.1f h at 40 s/pair
+  [1/32] apple/1  430 s

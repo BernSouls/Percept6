@@ -3659,6 +3659,30 @@ GRAPH_CONTOUR_SUCCESSOR = True
 # that with the k NEAREST landmarks, so the relation is local and the bearing is
 # taken in the source's own tangent frame. 0 disables the placement arm.
 CONTOUR_LANDMARK_KNN_K = 4
+
+#: [M61 / STEP 4a] THE MATERIAL-BOUNDARY CLIQUE.  TEXTURE_BOUNDARY and BORDER_OWNERSHIP are
+#: emitted ALL-PAIRS: every material region is compared with every other within 2.5 * r_scale,
+#: which at 32 DEV objects produced 698648 edges, 56.1% of the whole edge term in those two kinds
+#: alone (243037 + 148670).  That mass is what every other measurement in this mission has been
+#: diluted by.
+#:
+#: The limit REUSES the tree's own pattern (`orchestration/binder.py`, the contour-landmark
+#: k-NN block: `CONTOUR_LANDMARK_KNN_K`, nearest neighbours by distance, computed once per
+#: source), and adds the MATERIAL DIVERGENCE FLOOR below.  Nothing is dropped: a kind keeps its
+#: job and its emission, it is simply measured against its LOCAL neighbours instead of all of
+#: them.
+#:
+#: SYMMETRY (A1).  The kept set must be the UNION OF BOTH DIRECTIONS, not a row-wise top-k.  A
+#: row-wise top-k makes the edge set asymmetric -- i is kept as j's neighbour but not the
+#: reverse -- so the same pair reads differently depending on which side is scored first, which is
+#: the defect the retired M21 `score_bags` trap had in another form.  The union is computed by
+#: keeping an edge if EITHER endpoint names the other in its own k nearest.
+MATERIAL_CLIQUE_KNN_K: int = int(os.environ.get("MATERIAL_CLIQUE_KNN_K", "0"))
+#: [M61 / STEP 4a] the MATERIAL DIVERGENCE FLOOR: a boundary between two regions that measure the
+#: SAME material is not a boundary.  The emitter already computes the mean divergence
+#: (`mat`, 0..1); this floor requires it to be at least this before an edge is emitted at all.
+#: 0.0 is OFF (every pair survives), so the flag ships inert.
+MATERIAL_DIVERGENCE_FLOOR: float = float(os.environ.get("MATERIAL_DIVERGENCE_FLOOR", "0.0"))
 # [STAGE 6 / R1, pre-registration Amendment 3.1] A feature the data structure
 # names as a member of SEVERAL hosts of one kind (an Orientation cell where
 # the cell graph branches is listed by every Contour that ends on it) is

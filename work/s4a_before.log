@@ -1,0 +1,40 @@
+edge census over the DEV pool: 32 objects x 1 view = 32 graph builds, ~3-5 min
+  8/32 objects, 135 s
+  16/32 objects, 345 s
+  24/32 objects, 573 s
+  32/32 objects, 856 s
+
+698648 edges over 32 DEV objects; share of the edge term:
+  EdgeType.TEXTURE_BOUNDARY_EDGE      243037   34.8%
+  EdgeType.BORDER_OWNERSHIP_EDGE      148670   21.3%
+  EdgeType.SOURCE_FRAME_PLACEMENT     105231   15.1%
+  EdgeType.ORIENTATION_JUNCTION        41412    5.9%
+  EdgeType.ORIENTATION_BEND            30991    4.4%
+  EdgeType.RADIALITY                   20892    3.0%
+  EdgeType.CONTOUR_CONTINUITY          16522    2.4%
+  EdgeType.SURFACE_FOLD                14003    2.0%
+  EdgeType.DENSE_PROXIMITY             13838    2.0%
+  EdgeType.DENSE_IN_PLACE              12258    1.8%
+  EdgeType.CONTOUR_ORIENTATION          7316    1.0%
+  EdgeType.COCIRCULAR                   6800    1.0%
+  EdgeType.SPIRALITY                    6271    0.9%
+  EdgeType.BOUNDARY_SUCCESSOR           5112    0.7%
+  EdgeType.REGION_CONTENT               4663    0.7%
+  EdgeType.PARALLEL                     3049    0.4%
+  EdgeType.SHARED_BOUNDARY              2892    0.4%
+  EdgeType.TOPOLOGY                     2791    0.4%
+  EdgeType.JUNCTION_CONTOUR             2422    0.3%
+  EdgeType.COLOR_OPPONENT_BORDER        2361    0.3%
+  EdgeType.ORIENTATION_CONTINUITY       1959    0.3%
+  EdgeType.CURVATURE_SIGN_CONTINUITY    1933    0.3%
+  EdgeType.SYMMETRY                     1036    0.1%
+  EdgeType.CONCENTRICITY                 671    0.1%
+  EdgeType.JUNCTION_ORIENTATION          612    0.1%
+  EdgeType.AMODAL_LINK                   561    0.1%
+  EdgeType.DEGREE                        523    0.1%
+  EdgeType.CO_LOCATED                    467    0.1%
+  EdgeType.CURVE_CONTAINMENT             183    0.0%
+  EdgeType.LINE_TERMINATION              111    0.0%
+  EdgeType.CONTACT                        61    0.0%
+
+wrote Topology/m61_step4a_before.json
