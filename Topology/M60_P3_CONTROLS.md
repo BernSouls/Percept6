@@ -2,7 +2,20 @@
 
 Two things here, and the first one matters more than the second.
 
-## 1. A SELF-MATCH LEAK IN THE EVALUATION PROTOCOL
+## 1. ~~A SELF-MATCH LEAK IN THE EVALUATION PROTOCOL~~ — WITHDRAWN IN FULL (M61 STEP 1)
+
+> **THIS SECTION WAS WRONG.** There is no self-match leak. `QUERY_VIEW = "090-022"`
+> (`m58_labels.py:89`) and `m58_read.py:148` builds the query with `path`, enumerating galleries
+> only over the four STORED views — a query is never a stored image. The identical-image result
+> came from `work/tools/m60_p3_colour.py`, which I wrote to use `000-000` on BOTH sides. It was a
+> bug in that one tool.
+>
+> The claims below that `node_stored` 0.871 / `edge` 0.826 are inflated by the same leak are
+> **also withdrawn**. The fair colour baseline is **top-1 0.2500, AUC 0.7857**
+> (`Topology/M61_STEP1_RECORD.md`). The text is kept struck-through for the record, not as a
+> finding.
+
+### (withdrawn) the original text
 
 **The shortlist contains the query object itself.** At one stored view (`--views k1`,
 `000-000`), the truth's image is then the query's OWN image, and every self-comparing
@@ -110,20 +123,21 @@ Node content is where the separation is, and both node terms are needed
 (`node_query` and `node_stored` separately beat any single one — the harmonic mean of the two
 is what the shipped arm charges).
 
-## (c) Does colour alone already match the full graph?
+## (c) Does colour alone already match the full graph?  [M61 STEP 1 — CORRECTED]
 
-Colour-only reaches top1 1.0000 — **but only because of the self-match leak** (section 1):
-the truth's own image is in the candidate set, and histogram intersection against itself is
-1.0. The self-free comparison is what the graph should be compared against, and it is:
+Colour-only, measured correctly (query at 090-022, candidate at its best of the four stored
+views): **top-1 0.2500, AUC 0.7857**. The old 1.0000 was my tool's bug, not a finding.
 
-| | truth vs own image | truth vs best impostor |
+| arm | top-1 | AUC |
 |---|---|---|
-| colour histogram | 1.0000 | **0.7974** median |
+| colour histogram alone | 0.2500 | **0.7857** |
+| graph, one stored view | 0.2500 | 0.6250 |
+| graph, four stored views | **0.7500** | **0.8929** |
 
-So colour alone separates a view from ITS OWN image perfectly and separates same-class
-different-instance views by 0.80 median intersection. Against that, the full graph's AUC of
-0.6250 (with the leak also in its favour) is the honest comparison, and the graph is NOT
-already matched by colour — colour is simply being asked an easier question by the protocol.
+So: colour alone MATCHES the one-view graph at top-1 and beats it on AUC — at one stored view
+the graph was not extracting more identity than a colour histogram. It does NOT match the
+multi-view graph. The view set's gain is real and is not colour's, and it happens across a
+90-degree change with no identical image anywhere.
 
 ## The honest summary line
 

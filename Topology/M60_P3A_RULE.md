@@ -33,14 +33,17 @@ view for every object, the multi-view arm stores 4 for every object. No arm mixe
 * **the arm ships only if it improves separation on DEV without breaking rejection** — the same
   bar PART 4 and PART 5 were held to. A tie does not ship.
 
-## The known confound, stated before the read
+## The confound I THOUGHT existed — WITHDRAWN (M61 STEP 1)
 
-The shortlists contain the query object itself (the leak PART 3b measured). In the **one-view**
-arm that leak is total: the truth's image IS the query's image. In the **multi-view** arm the
-best view may or may not be the query's own view, so the leak's size differs between the arms
-and could flatter either one. Nothing is done about it here — changing the candidate
-construction changes every historical number and belongs to its own rule — but the ranks are
-reported per query so a reader can see whether the result rests on the self-match.
+> This section claimed the shortlists contain the query object itself. **They do not.** The
+> query is at `090-022` (`QUERY_VIEW`, `m58_labels.py:89`) and the galleries are the four stored
+> views; no identical image is compared. The claim came from a bug in my own colour tool. What
+> follows is kept only as the record of what was pre-registered.
+>
+> The measurement it produced is still valid and is now a STRONGER statement: the truth's
+> best-stored view is `045-000` (5), `066-243` (2), `066-117` (1) and **never** `000-000` (0) —
+> which is simply true, because the query is at 090-022 and cannot equal any stored view. The
+> multi-view gain therefore happens across a 90-degree change with no identical-image help.
 
 ## Cost, stated before launch (R3)
 

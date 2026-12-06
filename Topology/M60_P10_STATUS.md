@@ -61,8 +61,8 @@ the landmarks on it (M60-C). Its null was recalibrated on the new kernel — not
 |---|---|---|
 | do edges add over node content? | **No on this read.** nodes_only AUC 0.7143 > full 0.6250; edges_only 0.4821 | `M60_P3_CONTROLS.md` |
 | which kinds carry identity? | node content; `place` has top1 0.0000 / AUC 0.5179 | same |
-| does colour alone match the graph? | **No** — its 1.0000 is a self-match leak; self-free 0.7974 median | same |
-| is the candidate protocol clean? | **No** — the shortlist contains the query object | `M60_P3_CONTROLS.md` §1 |
+| does colour alone match the graph? | **Corrected:** colour is 0.2500 / 0.7857; it MATCHES the one-view graph (0.2500/0.6250) and does not match the four-view graph (0.7500/0.8929) | `M61_STEP1_RECORD.md` |
+| is the candidate protocol clean? | **Yes** — query 090-022 vs stored views only. An M60 claim of a leak was a bug in `m60_p3_colour.py`; corrected in M61 STEP 1 | `M61_STEP1_RECORD.md` |
 | do the matcher arms help? | **No.** (a) inert; (b) was dead, and fixed it removes the runtime bound | `M60_P4_MATCHER_ARMS.md` |
 | does correspondence change the score? | **No** — 68% of rows abstain, seed changes, score identical | `M60_P5_CORRESPONDENCE.md` |
 | is `DenseNode.chroma` wired? | **Yes** now; 1362 readings on the same 1362 nodes | `M60_P7_CHROMA.md` |

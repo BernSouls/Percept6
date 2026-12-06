@@ -28,7 +28,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 from PIL import Image
@@ -55,9 +55,24 @@ def hist(path: str) -> np.ndarray:
     return h / s if s > 0 else h
 
 
-def _hist_of(obj: str) -> np.ndarray:
+#: [M61 / STEP 1 -- THE LEAK WAS A BUG IN THIS FILE, NOT IN THE PROTOCOL]
+#:
+#: This tool measured `LB.image_path(..., view="000-000")` on BOTH sides, so the query WAS
+#: the stored image and every self-comparing similarity returned 1.0.  That is NOT how the
+#: harness works: `m58_labels.QUERY_VIEW = "090-022"` and `m58_read.py` builds the query with
+#: `LB.query_path(corpus, q)`, enumerating galleries only over the four STORED views
+#: (000-000, 045-000, 066-117, 066-243).  A query is never a stored image.
+#:
+#: The M60 report's "self-match leak" claim was therefore wrong, and everything downstream of
+#: it (including the claim that node_stored 0.871 / edge 0.826 were inflated) is withdrawn.
+#: The correct baseline: the query at 090-022, the candidate at its BEST of the four stored
+#: views -- the same rule the multi-view arm uses.
+STORED_VIEWS = ("000-000", "045-000", "066-117", "066-243")
+
+
+def _hist_of(obj: str, view: str) -> np.ndarray:
     import m58_labels as LB
-    return hist(LB.image_path(str(CORPUS), obj, view="000-000"))
+    return hist(LB.image_path(str(CORPUS), obj, view=view))
 
 
 def main(argv: List[str]) -> int:
@@ -70,20 +85,29 @@ def main(argv: List[str]) -> int:
     qs = [q for q in a.queries.split(",") if q]
     cache: Dict[str, np.ndarray] = {}
 
-    def H(o: str) -> np.ndarray:
-        if o not in cache:
-            cache[o] = _hist_of(o)
-        return cache[o]
+    def H(o: str, view: str) -> np.ndarray:
+        key = (o, view)
+        if key not in cache:
+            cache[key] = _hist_of(o, view)
+        return cache[key]
+
+    def best_over_stored(q_obj: str, cand: str) -> Tuple[float, str]:
+        """The candidate's best similarity over the STORED views -- the multi-view rule."""
+        best, which = -1.0, ""
+        for v in STORED_VIEWS:
+            s = float(np.minimum(H(q_obj, LB.QUERY_VIEW), H(cand, v)).sum())
+            if s > best:
+                best, which = s, v
+        return best, which
 
     rows: List[Dict[str, Any]] = []
     for q in qs:
         cands = LB.shortlist(q, a.shortlist)
         truth = LB.object_of(q)
-        hq = H(truth)
-        scored = {}
+        scored, view_of = {}, {}
         for c in cands:
             #: histogram INTERSECTION (a standard, parameter-free similarity): 1.0 is identical
-            scored[c] = float(np.minimum(hq, H(c)).sum())
+            scored[c], view_of[c] = best_over_stored(truth, c)
         if truth in scored:
             #: [MEASURED LEAK, reported not removed]  The door's shortlist contains the QUERY
             #: OBJECT ITSELF.  At view 000-000 a candidate's image is then the query's OWN image,
@@ -97,15 +121,13 @@ def main(argv: List[str]) -> int:
             #: the direction that manufactures a favourable comparison), and the self-free number
             #: is reported BESIDE it so the leak cannot be mistaken for a finding.
             r_self = scored[truth]
-            r_noself = r_self
         order = sorted(scored.items(), key=lambda kv: -kv[1])
         rank = [n for n, (k, _v) in enumerate(order, start=1) if k == truth]
         others = {k: v for k, v in scored.items() if k != truth}
         top_other = max(others.values()) if others else float("nan")
-        r = {"query": q, "truth": truth, "candidates": scored,
+        r = {"query": q, "truth": truth, "candidates": scored, "best_view": view_of,
              "rank": rank[0] if rank else None, "n": len(cands),
-             "truth_score": r_self, "best_impostor_score": top_other,
-             "self_match_leak": bool(top_other < r_self),
+             "truth_score": scored[truth], "best_impostor_score": top_other,
              "top1": bool(rank and rank[0] == 1)}
         rows.append(r)
         print("  %-10s truth %-10s rank %s/%d  top %s=%.4f truth=%.4f"
@@ -122,15 +144,18 @@ def main(argv: List[str]) -> int:
             tot += 1
             wins += 1 if t > v else (0.5 if t == v else 0)
     n = len(rows)
-    n_self = sum(1 for r in rows if r["self_match_leak"])
-    out = {"what": "PART 3b(e) colour-histogram-only baseline",
-           "self_match_leak_queries": n_self,
-           "self_match_leak_note": (
-               "The shortlist contains the query object itself, so at one stored view the "
-               "truth's image IS the query's image and every self-comparing similarity returns "
-               "its maximum. Measured: apple/1 x apple/1 = 1.0000, apple/1 x apple/5 = 0.5196, "
-               "apple/1 x cup/1 = 0.3041. The self-match is kept (identical candidate set to the "
-               "full arm) and reported so it is not read as a colour result."),
+    out = {"what": "M61 colour-histogram-only baseline (CORRECTED)",
+           "query_view": __import__("m58_labels").QUERY_VIEW,
+           "stored_views": list(STORED_VIEWS),
+           "rule": ("the query at 090-022 against each candidate's BEST of the four stored "
+                    "views -- the same rule the multi-view arm uses; the query is never a "
+                    "stored image"),
+           "correction_note": (
+               "M60 reported a 'self-match leak'. That was a bug in THIS tool: it used "
+               "000-000 on both sides. The harness's own query view is 090-022 and the read "
+               "runner uses LB.query_path, so no identical image is ever compared. The leak "
+               "claim, and the claim that node_stored 0.871 / edge 0.826 were inflated, are "
+               "WITHDRAWN."),
            "truth_score_median": float(np.median([r["truth_score"] for r in rows])) if rows else None,
            "best_impostor_median": float(np.median([r["best_impostor_score"] for r in rows])) if rows else None,
            "arm": "3-D histogram, %d levels/channel, intersection similarity" % LEVELS,
