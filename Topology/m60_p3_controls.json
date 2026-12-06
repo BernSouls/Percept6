@@ -1,0 +1,70 @@
+{
+ "rows_file": "/home/user/Percept6/Topology/m60_p3_ref_rows.jsonl",
+ "n_rows": 1,
+ "reconstruction_max_err": 5.551115123125783e-17,
+ "arms": {
+  "full": {
+   "n": 1,
+   "top1": 0.0,
+   "mean_rank": 8.0,
+   "n_candidates": 8,
+   "auc": 0.0,
+   "terms_kept": "the recorded score"
+  },
+  "nodes_only": {
+   "n": 1,
+   "top1": 0.0,
+   "mean_rank": 6.0,
+   "n_candidates": 8,
+   "auc": 0.2857142857142857,
+   "terms_kept": [
+    "node_query",
+    "node_stored"
+   ]
+  },
+  "edges_only": {
+   "n": 1,
+   "top1": 0.0,
+   "mean_rank": 7.0,
+   "n_candidates": 8,
+   "auc": 0.14285714285714285,
+   "terms_kept": [
+    "edge"
+   ]
+  },
+  "place_only": {
+   "n": 1,
+   "top1": 0.0,
+   "mean_rank": 8.0,
+   "n_candidates": 8,
+   "auc": 0.0,
+   "terms_kept": [
+    "place"
+   ]
+  },
+  "no_edge": {
+   "n": 1,
+   "top1": 0.0,
+   "mean_rank": 6.0,
+   "n_candidates": 8,
+   "auc": 0.2857142857142857,
+   "terms_kept": [
+    "node_query",
+    "node_stored",
+    "place"
+   ]
+  },
+  "nodes_edges": {
+   "n": 1,
+   "top1": 0.0,
+   "mean_rank": 7.0,
+   "n_candidates": 8,
+   "auc": 0.14285714285714285,
+   "terms_kept": [
+    "node_query",
+    "node_stored",
+    "edge"
+   ]
+  }
+ }
+}
