@@ -1,4 +1,7 @@
-# M61 / STEP 4a-AFTER and STEP 4c — THE MEASURED READ
+# M61 / STEP 4a-**BEFORE** (pre-4a mass, clique OFF) and STEP 4c — THE MEASURED READ
+
+> **NOT the 4a-after read.** This is the read of the **pre-4a** mass with `MATERIAL_CLIQUE_KNN_K=0`.
+> It is labelled 4a-BEFORE throughout. The real 4a-after (clique ON) is **OPEN** — see R5.
 
 Source: `Topology/m61_step4a_kindauc.json` (12,970.7 s = **3 h 36 min**, 32 DEV objects, 256 pairs,
 one alignment per pair charged **kind by kind** through the same `J.edge_pair_credit` kernel) and
@@ -20,11 +23,28 @@ Per class (within-query AUC, `score`): car 0.9643 (n=4), cup 0.9286 (2), cow 0.8
 
 Two facts that matter more than the number:
 
-* **`n_mapped` alone scores 0.6852 against the full score's 0.7513.** Eight tenths of the
-  discrimination is explained by *how much of the object got mapped*, not by whether the mapped
-  edges agree. This is measured, not inferred.
+* **`n_mapped` alone scores 0.6852 against the full score's 0.7513** — but the two are **NOT
+  separated on AUC**: the object-clustered bootstrap CI on AUC(score) − AUC(n_mapped) must be read
+  (reported below). At **top-1** the score DOES beat the baseline, **11/27 vs 6/27**, and that
+  comparison is not a bootstrap question.
 * **`total_credit` scores 0.5926 — WORSE than the score.** The mass is carrying almost nothing;
   the normalisation is doing the work.
+
+## 1b. THE SHARE'S DENOMINATOR — corrected (R1.c)
+
+The STEP 4a table's percentages were computed over **698,648 graph edges of all kinds**, which
+**includes `SOURCE_FRAME_PLACEMENT` (105,231 = 15.06%), `DENSE_PROXIMITY` (13,838) and
+`DENSE_IN_PLACE` (12,258)** — three kinds that are **NOT part of the edge term**: they are scored
+inside the PLACE term (`placement_join.place_frame_scores`), and the per-kind read excludes them.
+
+| denominator | TEXTURE_BOUNDARY + BORDER_OWNERSHIP |
+|---|---|
+| **all graph edges** (698,648) | **56.07%** ← the number originally published |
+| **the edge TERM** (567,321) | **69.05%** |
+
+So the two all-pairs kinds are **69.1% of the edge term**, not 56.1%, and the edge term is
+**81.2% of all graph edges** (567,321 / 698,648). Both numbers are now stated together; quoting
+56.1% as "of the edge term" was wrong.
 
 ## 2. The per-kind read: what actually carries identity
 
@@ -44,10 +64,50 @@ Two facts that matter more than the number:
 | CO_LOCATED | 0.05% | **0.6270 [0.5452–0.7208]** | 189 |
 | *(18 more kinds)* | ≤0.52% each | 0.4471–0.5873, all CIs covering 0.5 | 42–256 |
 
-**The two kinds that carry 83.2% of the credit are the two the 4a defect was about, and neither is
-distinguishable from chance on its own.** TEXTURE_BOUNDARY's CI includes 0.5; BORDER_OWNERSHIP's
-lower bound is 0.4511. The three kinds with CIs that clear chance are worth **0.91% of the credit
-combined** (SURFACE_FOLD 0.58, COLOR_OPPONENT_BORDER 0.28, CO_LOCATED 0.05).
+**The two kinds that carry 83.2% of the credit are the two the 4a defect was about, and at 27
+queries their individual discrimination is INCONCLUSIVE — not chance, and not noise.**
+
+* `TEXTURE_BOUNDARY_EDGE` 0.6085, CI **[0.50, 0.72]**
+* `BORDER_OWNERSHIP_EDGE` 0.5979, CI **[0.45, 0.72]**
+
+Both **point estimates are above 0.5** and both intervals are **wide enough to include it**. An
+interval that includes chance does not establish chance; it establishes that **27 rankable queries
+cannot decide**. Saying "indistinguishable from chance" overreached, and is withdrawn.
+
+What IS established: the three kinds whose intervals lie entirely above 0.5 are worth **0.91% of
+the credit combined** (SURFACE_FOLD 0.58, COLOR_OPPONENT_BORDER 0.28, CO_LOCATED 0.05) — a **volume**
+fact about where the credit sits, which the normalised ratio below shows is not the same as an
+efficiency fact.
+
+## 2b. Volume vs efficiency, and the score vs its baseline (R1.b, R1.f, F1)
+
+**Normalised credit** (each kind's share of credit divided by how many mapped pairs carried it)
+separates *agreement* from *volume*, and it ranks the kinds differently from raw share:
+
+| kind | share | credit per mapped pair |
+|---|---|---|
+| TEXTURE_BOUNDARY_EDGE | 59.74% | **0.2334** |
+| BORDER_OWNERSHIP_EDGE | 23.44% | 0.0916 |
+| ORIENTATION_JUNCTION | 5.25% | 0.0205 |
+| ORIENTATION_BEND | 2.42% | 0.0102 |
+| SURFACE_FOLD | 0.58% | 0.0024 |
+
+So TEXTURE_BOUNDARY is both the largest in volume **and** the most efficient per edge. The
+efficiency ordering is **not** the same as the share ordering (CONTOUR_CONTINUITY has 2.31% of the
+credit on 177 pairs = 0.0131/edge, above ORIENTATION_BEND's 0.0102 on 238).
+
+**The score versus its own mapped-count baseline (F1, corrected):**
+
+| comparison | result |
+|---|---|
+| top-1, score 11/27 vs `n_mapped` 6/27 | **the score wins at top-1, decisively** |
+| within-query AUC, score 0.7513 vs `n_mapped` 0.6852 | point difference **+0.0661**, **object-clustered 95% CI [−0.033, +0.169]** |
+
+**So the score beats the baseline at top-1 but is not separated from it on AUC.** The earlier
+interval of −0.016..+0.153 was a bootstrap over **queries**; clustered by **object** (the unit that
+generalises, R5) the interval is wider and still includes zero. The honest statement is: *the score
+ranks the true object first more often than mapped-count does, and on the rank statistic across
+impostors the difference is within what 8 objects can resolve.*
 
 ## 3. STEP 4c: a defect in my own pre-registered rule, caught by applying it
 

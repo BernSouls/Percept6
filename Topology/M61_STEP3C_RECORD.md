@@ -33,9 +33,15 @@ reported as a fall, not an improvement. Nothing here moves either null.
 | **CONTOUR** | **4730 / 15768** | **0.300** |
 
 **Two classes carry unmeasured slots and only two.** `CONTOUR` fills **30.0%** of its declared
-slots and `CURVE_COMPLEX` **60.4%**; every other lens class fills 100%. This is the mass fact the
-nulls already reflect — and it is the same 68%-empty population that moved Contour's null from
-0.96694 to 0.93221 in C4.
+slots and `CURVE_COMPLEX` **60.4%**; every other lens class fills 100%.
+
+> **CORRECTION (R1.d / F5). The previous sentence here — that the 70%-empty population is what moved
+> Contour's null from 0.96694 to 0.93221 in C4 — is WITHDRAWN.** C4 made unmeasured curvature slots
+> **ABSTAIN**, so the ~70% empty slots **no longer enter the agreement at all**. The **0.93221** null
+> is computed from the **measured slots plus the seven summaries**, and the empty slots contribute
+> nothing to it. **Slot fill explains the OLD 0.967, not the current null.** The fall from 0.967 to
+> 0.932 is a fall in the measurable population, not a dilution by blanks, and the two must not be
+> conflated.
 
 ## Named landmarks vs the neutral curvature slots
 

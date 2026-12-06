@@ -96,3 +96,22 @@ STEP 1 — correct the record (fix the colour tool, re-run on 090-022 queries, r
 Object-level, for the record (mass: PRE-4a): top-1 **11/27 rankable (0.4074)**, 5 door-misses;
 within-query AUC **0.7513**; `total_credit` alone 0.5926; **`n_mapped` alone 0.6852** — most of the
 discrimination is coverage, not edge agreement.
+
+## R1 — RECORD CORRECTIONS (all four were defects in MY OWN earlier writing)
+
+| # | what was wrong | corrected |
+|---|---|---|
+| a | the per-kind read was called "4a-AFTER" | it is **4a-BEFORE** (pre-4a mass, clique OFF). 4a clique-ON, 4c on post-4a mass, 4b frame repeatability and 3c repeatability are **OPEN** |
+| b | "both indistinguishable from chance" | **INCONCLUSIVE at 27 queries**: TB 0.6085 CI [0.50,0.72], BO 0.5979 CI [0.45,0.72]. The score beats `n_mapped` at **top-1 11/27 vs 6/27** but is **not separated on AUC** (object-clustered CI of the difference **[−0.033, +0.169]**) |
+| c | "56.1% of the edge term" | 56.07% of **ALL graph edges** (698,648) vs **69.05% of the EDGE TERM** (567,321). SOURCE_FRAME_PLACEMENT + DENSE_PROXIMITY + DENSE_IN_PLACE are scored in the PLACE term, not the edge term |
+| d | Contour's null moved because 70% of slots are empty | **WITHDRAWN.** C4 made unmeasured slots ABSTAIN, so empties do not enter the agreement. 0.93221 comes from the measured slots + 7 summaries; **slot fill explains the OLD 0.967** |
+
+### THE OPEN LIST (nothing here is closed)
+
+| step | state |
+|---|---|
+| **4a clique-ON** | **OPEN** — R5 |
+| **4c on post-4a mass** | **OPEN** — repeats after R5, and must include the PLACE term |
+| **4b frame repeatability (`per_class`)** | **OPEN** — is `{}`; R4 fills it |
+| **3c landmark repeatability from matched counts** | **OPEN** — R4 |
+| 5d measurement | rule + code shipped; **calibration OPEN** — R3 |
