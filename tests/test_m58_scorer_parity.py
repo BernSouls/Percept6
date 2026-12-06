@@ -35,9 +35,24 @@ R = os.path.join(CORPUS, "3", "2", "cow2-000-000.png")
 #: change, and re-recording it is the honest way to say so -- a tolerance wide enough to hide both
 #: would have hidden the next real drift too.  (Measured twice, in two independent sandboxes, to
 #: the same 17 digits.)
-PARITY_ROW = {"q": Q, "r": R, "score": 0.30188827668640017,
-              #: the value PART 0b recorded, kept so a reader can see WHAT moved and by how much
-              "m58_part0b_score": 0.23921289326535364}
+#: [M60 -- RE-RECORDED AGAIN, WITH THE REASON]  The tripwire moved a second time:
+#: 0.30188827668640017 -> 0.2413755728810158 on this tree.  Same cause and same verdict as the
+#: re-record above: the M60 front end changed the GRAPHS the arm is handed, not the pooled
+#: arithmetic.  What changed on this pair specifically:
+#:   * A2 restored 17 dead edge kinds and gave per-anchor quadrature (Contour 0 -> 24 nodes);
+#:   * A3 made 2-D anchors real positions (EDGE_TOPOLOGY 0 -> 76, EDGE_DEGREE 0 -> 17);
+#:   * A4/A6 emit BoundaryArc, Blob, CornerPoint and the joined DENSE_FIELD, and every one of
+#:     them now has a calibrated null;
+#:   * C3/C4 rebuilt the Contour kernel (neutral curvature abstains; a null now digests the
+#:     kernel, so a stale profile cannot be served for a changed scorer).
+#: Evidence on this pair: 338 nodes judged, term -0.057928.  The file's purpose is unchanged --
+#: an exact float is a tripwire for UNINTENDED drift in the shipped path, and a tolerance wide
+#: enough to absorb a deliberate representation change would have absorbed the next real drift
+#: with it.  The chain of recorded values stays in the file so a reader can see what moved.
+PARITY_ROW = {"q": Q, "r": R, "score": 0.2413755728810158,
+              #: the values earlier missions recorded, kept so a reader can see WHAT moved
+              "m58_part0b_score": 0.23921289326535364,
+              "m58_part4_score": 0.30188827668640017}
 
 
 @pytest.fixture(scope="module")
