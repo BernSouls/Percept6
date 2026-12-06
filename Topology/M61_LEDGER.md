@@ -63,3 +63,20 @@ STEP 1 — correct the record (fix the colour tool, re-run on 090-022 queries, r
 * 68% of A-side rows abstain; mean measured share 0.449 (0.336-0.560). The floor and margin were
   NOT touched (standing rule).
 * `MATCH_CORRESPONDENCE_CHARGE` defaults `"off"`, bit-identical; 11 guards pass.
+
+## STEPS 4a, 4b, 3c — MEASURED (mass: pre-4a unless stated)
+
+* **4a baseline**: 698648 edges / 32 DEV objects. `TEXTURE_BOUNDARY` 243037 (34.8%) +
+  `BORDER_OWNERSHIP` 148670 (21.3%) = **56.1% of the edge term in two all-pairs kinds**. Fix by
+  REUSE of the tree's k-NN idiom (union of both directions); `MATERIAL_CLIQUE_KNN_K` and
+  `MATERIAL_DIVERGENCE_FLOOR` both default OFF, k=0 returns the input list object (38571-edge list
+  reproduced). 7 guards.
+* **4b**: the existing coherence gate removes **60.2-89.8% of frames** (median 79.7%) and every
+  class's MEDIAN coherence (0.213-0.410) is below the 0.50 floor. Gate NOT changed; the reason is
+  the source's own stratified residual study (0.30-0.50 coherence = 14.68 deg median residual,
+  only 52% inside the 15 deg band). Recorded as the measured cost of the gate at this mass.
+* **3c**: only two lens classes carry unmeasured slots -- `CONTOUR` fills **0.300** of declared
+  slots, `CURVE_COMPLEX` **0.604**; every other class fills 1.000. Names carry the landmark
+  population (`CONTOUR_PEAK` 3501, `PEAK_CHAIN` 637, `CornerPoint` 394) while `EndStopped` and
+  `ContourFragment` emit ZERO on this 8-object sample. Node counts are stable across a 90 deg view
+  change (+-1-9%). Per-class identity AUC deferred to 4c by design.

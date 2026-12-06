@@ -1,0 +1,28 @@
+3c: 8 objects (one per class) x 2 views
+  apple    apple/1   nodes 2783/2807  named landmarks 630  peaks 550  (38 s)
+  car      car/1     nodes 2840/2891  named landmarks 403  peaks 386  (70 s)
+  cow      cow/1     nodes 2105/2264  named landmarks 579  peaks 565  (101 s)
+  cup      cup/1     nodes 2597/2682  named landmarks 415  peaks 269  (127 s)
+  dog      dog/1     nodes 1717/1867  named landmarks 585  peaks 563  (159 s)
+  horse    horse/1   nodes 1858/2053  named landmarks 550  peaks 531  (192 s)
+  pear     pear/1    nodes 1998/2252  named landmarks 672  peaks 627  (235 s)
+  tomato   tomato/1  nodes 3010/2800  named landmarks 698  peaks 647  (276 s)
+
+effective mass per lens class (slots measured / declared):
+  DENSE_FIELD            112651 / 112651 = 1.000
+  CONTOUR_PEAK            28008 /  28008 = 1.000
+  Blob                    23605 /  23605 = 1.000
+  CONTOUR                  4730 /  15768 = 0.300
+  BoundaryArc             15290 /  15290 = 1.000
+  COLOR_BOUNDARY          10656 /  10656 = 1.000
+  ORIENTATION_GABOR       10192 /  10192 = 1.000
+  REGION_SHAPE             9954 /   9954 = 1.000
+  BORDER_OWNERSHIP         6344 /   6344 = 1.000
+  CURVE_COMPLEX            3320 /   5500 = 0.604
+  SURFACE_PATCH            4438 /   4438 = 1.000
+  CONTOUR_FRAGMENT         4172 /   4172 = 1.000
+  TEXTURE_BOUNDARY         3904 /   3904 = 1.000
+  PEAK_CHAIN               3822 /   3822 = 1.000
+
+named landmarks over the sample: {'CornerPoint': 394, 'EndStopped': 0, 'ContourFragment': 0, 'CONTOUR_PEAK': 3501, 'PEAK_CHAIN': 637}
+wrote Topology/m61_step3c_landmarks.json
