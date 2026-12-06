@@ -468,6 +468,7 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
                                seed: int = EDGE_CHANCE_SEED,
                                abstained: Optional[Any] = (),
                                charge: str = "off",
+                               kept_distinct: Optional[Any] = (),
                                ) -> Tuple[float, Dict[str, Any]]:
     """(score, record) of the rebuilt objective for one mapping.  Pure: no aligner is run here.
 
@@ -492,6 +493,12 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
     kept: Dict[int, int] = {}
     dropped = 0
     node_credits: List[float] = []
+    #: [M61 / STEP 5d] A DISTINCT-BUT-WEAK row that the aligner kept is NOT dropped at chance.
+    #: It stays in the mapping at ZERO node credit, and its incident edges are measured below
+    #: (they are credited by `edge_credit_and_mass` over `kept`, so keeping the entry is what
+    #: makes them measured).  This is the second of the two weak-match kill points.
+    _kd = {int(u) for u in (kept_distinct or ())}
+    zero_credit_kept = 0
     for u, v in sorted(mapping.items()):
         u, v = int(u), int(v)
         if u not in ia or v not in ib:
@@ -499,6 +506,12 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
             continue
         c = float(cc[ia[u], ib[v]])
         if c <= 0.0:
+            if u in _kd:
+                #: KEPT AT ZERO CREDIT.  No node credit (`c` is <= 0, so appending it would be
+                #: crediting a correspondence that earned nothing), but the entry exists.
+                kept[u] = v
+                zero_credit_kept += 1
+                continue
             dropped += 1                      # a pair at chance earns 0 and leaves the mapping
             continue
         kept[u] = v
@@ -640,6 +653,7 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
         "charge": charge_record,
         "node": {"credit": float(node_credit), "mass_a": len(na), "mass_b": len(nb),
                  "n_mapped": len(kept), "n_dropped_at_chance": int(dropped),
+                 "n_kept_at_zero_credit": int(zero_credit_kept),
                  "mapping": {int(u): int(v) for u, v in kept.items()},
                  "chance": {str(k): float(v) for k, v in sorted(node_chance.items(), key=str)}},
         "edge": {"credit": float(e_credit), "raw_credit": float(e["raw_credit"]),

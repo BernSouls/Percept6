@@ -4,3 +4,4 @@ per-kind AUC: 32 queries x 8 candidates = 256 pairs, ONE alignment each
   [2/32] apple/2  943 s
   [3/32] apple/3  1344 s
   [4/32] apple/4  1595 s
+  [5/32] car/1  2009 s

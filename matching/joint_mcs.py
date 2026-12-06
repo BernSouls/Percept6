@@ -1419,6 +1419,8 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     # An abstention is the ABSENCE OF A MEASUREMENT, not evidence about the object.  Every arm
     # below is read from THIS ONE ALIGNMENT, so the arms are commensurable: nothing re-aligns.
     _charge = str(getattr(P, "MATCH_CORRESPONDENCE_CHARGE", "off"))
+    #: [M61 / STEP 5d] the kept-distinct rows are recorded for the measurement even with no charge
+    _kept_distinct = tuple(getattr(al, "kept_distinct_nodes", ()) or ())
     _abst = set(getattr(al, "abstained_nodes", ()) or ())
     charge_record = None
     if _abst and _charge in ("delete", "keep_zero", "exclude"):
@@ -1460,6 +1462,7 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                              "share": float(charge_record["measured_share"])})
     _ret = {"mapping": dict(al.mapping), "matched": len(credits), "graded": len(graded),
             "charge_record": charge_record,
+            "n_kept_distinct": len(_kept_distinct),
             "graded_sum": math.fsum(graded), "presence": presence,
             "presence_credit": presence_credit, "node_credit": nodes,
             "edge_credit": edge_credit_total, "node_term": node_term, "edge_term": edge_term,
@@ -1478,7 +1481,8 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             joined=dense_wiring if dense_wiring is not None else None,
             #: [M61 / STEP 5b] the objective is what the tree scores, so the charge is made
             #: THERE.  With the layer off `_abst` is empty and both arguments are inert.
-            abstained=tuple(_abst), charge=_charge)
+            abstained=tuple(_abst), charge=_charge,
+            kept_distinct=tuple(getattr(al, "kept_distinct_nodes", ()) or ()))
         score = float(_new_score)
         _t = _new_record["terms"]
         _ret.update({

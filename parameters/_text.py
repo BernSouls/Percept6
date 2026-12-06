@@ -4744,6 +4744,23 @@ MATCH_CORRESPONDENCE: bool = os.environ.get("MATCH_CORRESPONDENCE", "0") != "0"
 #:
 #: DEFAULT "off": nothing below the alignment is read and the score is bit-identical.
 MATCH_CORRESPONDENCE_CHARGE: str = os.environ.get("MATCH_CORRESPONDENCE_CHARGE", "off")
+
+#: [M61 / STEP 5d] THE DISTINCT-BUT-WEAK ROW.  Pre-registered in Topology/M61_STEP5D_RULE.md,
+#: committed and pushed BEFORE the implementation.  A row that clearly separates but whose best
+#: cell is weak is kept as a correspondence -- in the mapping at ZERO node credit, with its
+#: incident edges MEASURED -- instead of being dropped at chance.  Ambiguous rows still abstain and
+#: stay unmeasured per the 5b rule; the two decisions never stack.
+#:
+#: Measured need, from STEP 5c.d: on the identity pair the gate abstained on 32-40% of rows, 100%
+#: of them `flat`, and 92-97% of the abstained rows had the CORRECT node as their best cell.
+#: DEFAULT OFF, and with it off not one statement of the classifier's keep-branch runs.
+MATCH_KEEP_DISTINCT: bool = os.environ.get("MATCH_KEEP_DISTINCT", "0") != "0"
+#: the distinctness margin, in units of the ROW'S OWN null spread (MAD-based).  1.0 means the best
+#: cell must beat the runner-up by one robust standard deviation of the row itself.  Relative to
+#: the row, so it never rescales anything.
+MATCH_DISTINCT_MARGIN_UNITS: float = float(os.environ.get("MATCH_DISTINCT_MARGIN_UNITS", "1.0"))
+#: a floor on that spread, so a row of identical cells cannot divide by zero and be called distinct.
+MATCH_DISTINCT_SPREAD_FLOOR: float = float(os.environ.get("MATCH_DISTINCT_SPREAD_FLOOR", "0.001"))
 #: [M60 / PART 7] Emit the chromatic reading as its own class.  `DENSE_FIELD_CHROMA` has been
 #: registered (slots, axes, range, circular cycle) with NOTHING ever emitting it -- a class
 #: that cannot be scored, calibrated or accounted for.  With this off the lens returns exactly

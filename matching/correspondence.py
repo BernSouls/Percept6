@@ -83,6 +83,75 @@ def decide_row(row: Mapping[Any, float], *,
     return RowDecision(best_k, False, "clear", best=best_v, runner_up=run_v)
 
 
+# ---------------------------------------------------------------------------------------------
+# [M61 / STEP 5d] THE DISTINCT-BUT-WEAK ROW.  Pre-registered in Topology/M61_STEP5D_RULE.md,
+# committed and pushed BEFORE this code.  Default OFF (`MATCH_KEEP_DISTINCT`).
+# ---------------------------------------------------------------------------------------------
+def distinct_but_weak(row: Mapping[Any, float], *,
+                      margin_units: Optional[float] = None,
+                      spread_floor: Optional[float] = None) -> Optional[bool]:
+    """Is this row DISTINCT but WEAK?  True / False / None (cannot tell).
+
+    DISTINCT: the best cell clearly beats the runner-up **in units of the row's own null spread**.
+    WEAK: the best does not clear the floor.  Both facts are read from the row AS GIVEN, i.e.
+    BEFORE the at-chance clip, so cells at or below the class null are still visible -- that is
+    the whole point: the current gate cannot see a distinct row whose best cell is below its floor,
+    because by then the row looks empty.
+
+    The spread is the row's own, so the decision is relative to how much this row varies and not
+    to a global number, and it does NOT rescale anything: the return value is a decision, and
+    `matrix` is never touched (Topology/M61_STEP5D_RULE.md).
+
+    None means "too few cells to tell" and the caller must treat it as NOT distinct.
+    """
+    mu = float(_param("MATCH_DISTINCT_MARGIN_UNITS", 1.0)) if margin_units is None else float(margin_units)
+    fl = float(_param("MATCH_DISTINCT_SPREAD_FLOOR", 1e-3)) if spread_floor is None else float(spread_floor)
+    vals = sorted((float(v) for v in (row or {}).values()
+                   if v is not None and np.isfinite(float(v))), reverse=True)
+    if len(vals) < 2:
+        return None
+    best, runner = vals[0], vals[1]
+    #: the row's own null spread, robust: the median absolute deviation of its values about the
+    #: median, scaled to a standard-deviation equivalent.  A row of identical cells has spread 0
+    #: and cannot be distinct, which is the right answer -- it carries no separation at all.
+    med = float(np.median(vals))
+    mad = float(np.median([abs(v - med) for v in vals])) * 1.4826
+    spread = max(mad, fl)
+    return bool((best - runner) >= mu * spread)
+
+
+def classify_row(row: Mapping[Any, float], *, margin: Optional[float] = None,
+                 floor: Optional[float] = None, keep_distinct: Optional[bool] = None,
+                 margin_units: Optional[float] = None) -> Tuple[RowDecision, str]:
+    """(decision, class) with class in {"clear", "distinct_weak", "ambiguous"}.
+
+    This is the SINGLE classifier the aligner calls, so the three-way decision and the rules that
+    depend on it cannot disagree.  `keep_distinct` off => the class is still reported (so the
+    measurement can count what the flag WOULD have kept) but the decision is the shipped one.
+    """
+    keep = bool(_param("MATCH_KEEP_DISTINCT", False)) if keep_distinct is None else bool(keep_distinct)
+    dec = decide_row(row, margin=margin, floor=floor)
+    if not dec.abstained:
+        return dec, "clear"
+    reason = str(dec.reason or "").split("(")[0]
+    #: only `flat` rows are candidates: an `empty` row has no cell to be distinct about, and a
+    #: `below_floor` row is weak but may still be distinct -- both are tested, `empty` cannot be.
+    distinct = False
+    if reason in ("flat", "below_floor"):
+        distinct = bool(distinct_but_weak(row, margin_units=margin_units))
+    if not distinct:
+        return dec, "ambiguous"
+    if not keep:
+        return dec, "distinct_weak"
+    #: KEPT: the row becomes a correspondence.  It is NOT an abstention, so it does not enter the
+    #: 5b charge -- the two decisions never stack (see the rule, "Axis independence").
+    best_key = max((k for k, v in (row or {}).items()
+                    if v is not None and np.isfinite(float(v))),
+                   key=lambda k: (float(row[k]), -hash(k) % (1 << 32)))
+    return RowDecision(best_key, False, "distinct_weak_kept(%s)" % reason,
+                       best=float(row[best_key])), "distinct_weak"
+
+
 def decide_rows(rows: Iterable[Mapping[Any, float]], **kw: Any) -> List[RowDecision]:
     return [decide_row(r, **kw) for r in rows]
 

@@ -147,6 +147,10 @@ class Alignment:
     #: nodes is decided by `MATCH_CORRESPONDENCE_CHARGE` and, under `exclude`, they leave the
     #: numerator AND the denominator.  Empty with the layer off, so the shipped path is untouched.
     abstained_nodes: Tuple[int, ...] = ()
+    #: [M61 / STEP 5d] A-nodes whose row was DISTINCT but WEAK and was kept: in the mapping at ZERO
+    #: node credit, with their incident edges measured.  Distinct from `abstained_nodes` -- a row
+    #: is one or the other, never both.
+    kept_distinct_nodes: Tuple[int, ...] = ()
 
     def edge_coverage(self) -> float:
         """The CONJUNCTIVE edge coverage: the MIN of the two directions.
@@ -1528,9 +1532,18 @@ def global_consistency_alignment(
     # shipped score is bit-identical (pinned by tests/test_m60_p5_correspondence.py).
     #: the A-nodes the layer abstained on, carried out for the SCORING charge (STEP 5b).
     _abstained_nodes_out: Tuple[int, ...] = ()
-    if bool(getattr(P, "MATCH_CORRESPONDENCE", False)):
-        from matching.correspondence import decide_row
+    #: [M61 / STEP 5d] the A-nodes a DISTINCT-but-weak row was kept for.  They stay in the mapping
+    #: at zero node credit and their incident edges are measured, instead of being dropped at
+    #: chance.  Empty unless `MATCH_KEEP_DISTINCT` is on.
+    _kept_distinct_out: Tuple[int, ...] = ()
+    #: [M61 / STEP 5d] `MATCH_KEEP_DISTINCT` may run WITHOUT the 5b layer: it is a different
+    #: question (which rows are matchable) from the charge (what an abstention costs), and the
+    #: pre-registration says they never stack.
+    if bool(getattr(P, "MATCH_CORRESPONDENCE", False)) or bool(
+            getattr(P, "MATCH_KEEP_DISTINCT", False)):
+        from matching.correspondence import classify_row
         _abst_rows: List[int] = []
+        _kept_distinct_rows: List[int] = []
         _committed = 0
         _n_rows = len(cands or ()) if _sparse else len(matrix)
         for _i in range(_n_rows):
@@ -1539,8 +1552,15 @@ def global_consistency_alignment(
             else:
                 _r = {nodes_b[_j]: float(matrix[_i][_j])
                       for _j in range(len(nodes_b)) if float(matrix[_i][_j]) > 0.0}
-            _dec = decide_row(_r)
-            if _dec.abstained:
+            _dec, _cls = classify_row(_r)
+            if _cls == "distinct_weak":
+                #: [STEP 5d] counted whether or not the flag keeps it, so the measurement can say
+                #: how many rows the rule WOULD have kept before the flag is turned on.
+                _CORRESPONDENCE_STATS["distinct_weak"] = \
+                    _CORRESPONDENCE_STATS.get("distinct_weak", 0) + 1
+            if _cls == "distinct_weak" and not _dec.abstained:
+                _kept_distinct_rows.append(_i)
+            elif _dec.abstained:
                 _abst_rows.append(_i)
                 #: [M61 / STEP 5c.d] THE ABSTENTION'S REASON, counted.  A gate that abstains on
                 #: most rows is itself a suspect, and the three reasons mean different things:
@@ -1553,6 +1573,10 @@ def global_consistency_alignment(
             else:
                 _committed += 1
         _abst_nodes_t = tuple(sorted(nodes_a[_i] for _i in _abst_rows))
+        #: [M61 / STEP 5d] THE KEPT ROWS, carried out so the SCORER can keep them in the mapping
+        #: at zero node credit instead of dropping them at chance (`objective.py`).  Empty unless
+        #: the flag is on, so the shipped path is bit-identical.
+        _kept_distinct_t = tuple(sorted(nodes_a[_i] for _i in _kept_distinct_rows))
         #: [M61 / STEP 5b] THE SEED IS NEVER MASKED, UNDER ANY CHARGE NAME.
         #
         #: STEP 5 measured that this block's original seed-masking was overruled by refinement
@@ -1564,6 +1588,7 @@ def global_consistency_alignment(
         #: WHAT IT ABSTAINED ON and the charge is made once, at scoring level, where the three
         #: arms read the same alignment and are therefore comparable.
         _abstained_nodes_out = _abst_nodes_t
+        _kept_distinct_out = _kept_distinct_t
         _CORRESPONDENCE_STATS["rows"] += _n_rows
         _CORRESPONDENCE_STATS["abstained"] += len(_abst_rows)
         _CORRESPONDENCE_STATS["committed"] += _committed
@@ -1701,4 +1726,5 @@ def global_consistency_alignment(
         rounds_used=rounds_used,
         budget_exhausted=budget_exhausted,
         abstained_nodes=_abstained_nodes_out,
+        kept_distinct_nodes=_kept_distinct_out,
     )
