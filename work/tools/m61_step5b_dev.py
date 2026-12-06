@@ -50,7 +50,17 @@ def main() -> int:
     from matching import placement_join as PJ
     from matching.joint_mcs import joint_mcs
 
+    #: [M61 / STEP 5c] THE HARNESS GUARDS RUN BEFORE ANY NUMBER IS PRODUCED.  This tool is the
+    #: one that reported a self-match as 0.875 top-1, so it is the one that must be checked.
+    import m61_harness_guard as G
     qs = LB.split_queries("dev")[:a.queries]
+    _qpaths = [LB.image_path(CORPUS, q, view=LB.QUERY_VIEW) for q in qs]
+    _cpaths = [LB.image_path(CORPUS, c, view="000-000")
+               for q in qs for c in LB.shortlist(q, a.candidates)]
+    G.check_run(query_view=LB.QUERY_VIEW, query_paths=_qpaths, candidate_paths=_cpaths,
+                stored_views=("000-000", "045-000", "066-117", "066-243"))
+    print("  harness guards: OK (query view %r, %d queries, %d candidate paths)"
+          % (LB.QUERY_VIEW, len(_qpaths), len(_cpaths)), flush=True)
     per_pair = a.sec_per_pair
     npairs = len(qs) * a.candidates
     print("DEV read: %d queries x %d candidates = %d pairs, ONE alignment each"
