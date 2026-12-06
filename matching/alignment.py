@@ -1539,8 +1539,17 @@ def global_consistency_alignment(
             else:
                 _r = {nodes_b[_j]: float(matrix[_i][_j])
                       for _j in range(len(nodes_b)) if float(matrix[_i][_j]) > 0.0}
-            if decide_row(_r).abstained:
+            _dec = decide_row(_r)
+            if _dec.abstained:
                 _abst_rows.append(_i)
+                #: [M61 / STEP 5c.d] THE ABSTENTION'S REASON, counted.  A gate that abstains on
+                #: most rows is itself a suspect, and the three reasons mean different things:
+                #: `empty`/`below_floor` = no above-chance evidence at all; `flat` = evidence that
+                #: cannot choose (ambiguity).  They cannot be fixed by the same change, so they
+                #: must not share one counter.
+                _reason = str(_dec.reason or "").split("(")[0]
+                _CORRESPONDENCE_STATS["reason_" + _reason] = \
+                    _CORRESPONDENCE_STATS.get("reason_" + _reason, 0) + 1
             else:
                 _committed += 1
         _abst_nodes_t = tuple(sorted(nodes_a[_i] for _i in _abst_rows))

@@ -1,0 +1,73 @@
+{
+ "pairs": [
+  {
+   "rows": 2783,
+   "abstained": 910,
+   "abstained_right": 835,
+   "abstained_wrong": 75,
+   "committed": 1873,
+   "committed_right": 1873,
+   "committed_wrong": 0,
+   "flat": 910,
+   "flat_right": 835,
+   "empty": 0,
+   "empty_right": 0,
+   "below_floor": 0,
+   "below_floor_right": 0,
+   "query": "apple/1",
+   "row_width_median": 2783
+  },
+  {
+   "rows": 2501,
+   "abstained": 941,
+   "abstained_right": 887,
+   "abstained_wrong": 54,
+   "committed": 1560,
+   "committed_right": 1560,
+   "committed_wrong": 0,
+   "flat": 941,
+   "flat_right": 887,
+   "empty": 0,
+   "empty_right": 0,
+   "below_floor": 0,
+   "below_floor_right": 0,
+   "query": "apple/3",
+   "row_width_median": 2501
+  },
+  {
+   "rows": 2601,
+   "abstained": 1030,
+   "abstained_right": 994,
+   "abstained_wrong": 36,
+   "committed": 1571,
+   "committed_right": 1571,
+   "committed_wrong": 0,
+   "flat": 1030,
+   "flat_right": 994,
+   "empty": 0,
+   "empty_right": 0,
+   "below_floor": 0,
+   "below_floor_right": 0,
+   "query": "apple/4",
+   "row_width_median": 2601
+  },
+  {
+   "rows": 2597,
+   "abstained": 872,
+   "abstained_right": 844,
+   "abstained_wrong": 28,
+   "committed": 1725,
+   "committed_right": 1725,
+   "committed_wrong": 0,
+   "flat": 872,
+   "flat_right": 844,
+   "empty": 0,
+   "empty_right": 0,
+   "below_floor": 0,
+   "below_floor_right": 0,
+   "query": "car/2",
+   "row_width_median": 2597
+  }
+ ],
+ "sec": 20.4
+}

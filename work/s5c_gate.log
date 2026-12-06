@@ -1,0 +1,13 @@
+gate diagnostics: 4 DEV pairs + 4 identity pairs
+  projected 4.0 min at ~30 s/pair; free memory 3626 MB
+  apple/1                {'abstained': 3052, 'reason_flat': 1830, 'reason_empty': 856, 'reason_below_floor': 366}
+  apple/3                {'abstained': 2906, 'reason_flat': 2117, 'reason_empty': 539, 'reason_below_floor': 250}
+  apple/4                {'abstained': 3191, 'reason_flat': 2432, 'reason_empty': 494, 'reason_below_floor': 265}
+  car/2                  {'abstained': 2967, 'reason_flat': 1660, 'reason_empty': 933, 'reason_below_floor': 374}
+  identity apple/1       {'reason_flat': 910, 'reason_empty': 0, 'reason_below_floor': 0}
+  identity apple/3       {'reason_flat': 941, 'reason_empty': 0, 'reason_below_floor': 0}
+  identity apple/4       {'reason_flat': 1030, 'reason_empty': 0, 'reason_below_floor': 0}
+  identity car/2         {'reason_flat': 872, 'reason_empty': 0, 'reason_below_floor': 0}
+
+DEV reason totals: {'reason_flat': 8039, 'reason_empty': 2822, 'reason_below_floor': 1255}
+wrote Topology/m61_step5c_gate.json in 470 s

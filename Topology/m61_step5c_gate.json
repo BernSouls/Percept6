@@ -1,0 +1,116 @@
+{
+ "dev": [
+  {
+   "tag": "dev:apple/1",
+   "stats": {
+    "rows": 5131,
+    "abstained": 3052,
+    "committed": 2079,
+    "changed": 2,
+    "reason_flat": 1830,
+    "reason_empty": 856,
+    "reason_below_floor": 366
+   },
+   "same_object": true
+  },
+  {
+   "tag": "dev:apple/3",
+   "stats": {
+    "rows": 4664,
+    "abstained": 2906,
+    "committed": 1758,
+    "changed": 2,
+    "reason_flat": 2117,
+    "reason_empty": 539,
+    "reason_below_floor": 250
+   },
+   "same_object": true
+  },
+  {
+   "tag": "dev:apple/4",
+   "stats": {
+    "rows": 4960,
+    "abstained": 3191,
+    "committed": 1769,
+    "changed": 2,
+    "reason_flat": 2432,
+    "reason_empty": 494,
+    "reason_below_floor": 265
+   },
+   "same_object": true
+  },
+  {
+   "tag": "dev:car/2",
+   "stats": {
+    "rows": 4838,
+    "abstained": 2967,
+    "committed": 1871,
+    "changed": 2,
+    "reason_flat": 1660,
+    "reason_empty": 933,
+    "reason_below_floor": 374
+   },
+   "same_object": true
+  }
+ ],
+ "identity": [
+  {
+   "tag": "identity:apple/1",
+   "stats": {
+    "rows": 2783,
+    "abstained": 910,
+    "committed": 1873,
+    "changed": 1,
+    "reason_flat": 910,
+    "reason_empty": 0,
+    "reason_below_floor": 0
+   },
+   "same_object": true
+  },
+  {
+   "tag": "identity:apple/3",
+   "stats": {
+    "rows": 2501,
+    "abstained": 941,
+    "committed": 1560,
+    "changed": 1,
+    "reason_flat": 941,
+    "reason_empty": 0,
+    "reason_below_floor": 0
+   },
+   "same_object": true
+  },
+  {
+   "tag": "identity:apple/4",
+   "stats": {
+    "rows": 2601,
+    "abstained": 1030,
+    "committed": 1571,
+    "changed": 1,
+    "reason_flat": 1030,
+    "reason_empty": 0,
+    "reason_below_floor": 0
+   },
+   "same_object": true
+  },
+  {
+   "tag": "identity:car/2",
+   "stats": {
+    "rows": 2597,
+    "abstained": 872,
+    "committed": 1725,
+    "changed": 1,
+    "reason_flat": 872,
+    "reason_empty": 0,
+    "reason_below_floor": 0
+   },
+   "same_object": true
+  }
+ ],
+ "dev_reason_totals": {
+  "reason_flat": 8039,
+  "reason_empty": 2822,
+  "reason_below_floor": 1255
+ },
+ "sec": 470.0
+}
