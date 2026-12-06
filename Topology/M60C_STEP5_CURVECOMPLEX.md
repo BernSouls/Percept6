@@ -71,3 +71,41 @@ also re-measures Contour.
 resolves where the tuple does not (the defect in one assertion); the link rule
 receives contours at all (it received zero); and the grouping changes the
 complexes and can only reduce them.
+
+---
+
+## The recalibration after the fix — and an honest negative result
+
+The C4 null was produced with the **broken** grouping, so it was stale by
+construction once C5 landed. Re-ran the full 36-pair calibration.
+
+| class | pre-C4 | after C4 (abstention) | **after C5 (grouping fix)** |
+|---|---|---|---|
+| Contour | 0.96694 | 0.93221 | **0.93221** |
+| CurveComplex | 0.94092 | 0.93865 | **0.93865** |
+| Junction | 0.62115 | 0.62181 | 0.62181 |
+| Orientation | 0.86352 | 0.86325 | 0.86325 |
+| OrientationPol | 0.33465 | 0.33465 | 0.33465 |
+| Blob | 0.89814 | 0.89814 | 0.89814 |
+
+**Every value is identical to the C4 run — the recalibration moved nothing.** The
+file changed in exactly one field: `kernel_digest`, `aacd1fe3…` → `1b583eb8…`.
+
+That is stated as a negative result, not dressed up:
+
+**Why the grouping fix cannot move this null.** The null is computed with
+`PLACEMENT_MATCHER_ENABLED = False` and `PLACEMENT_SCORE_EVIDENCE = False`
+(`m58_calibrate_null.main`), so the estimator is the *sparse* node-similarity arm.
+A `CurveComplex` node's comparable identity is its **signature** — the 27-slot
+`POPULATION_SLOTS["CONTOUR"]`-family vector with the abstaining curvature
+sequence. Grouping changes **which contours are bundled into one complex**, i.e.
+how many such nodes exist and what each contains; it does not change how two
+`CurveComplex` signatures compare. The sparse arm never sees the bundle.
+
+So the null correctly stayed put, and the digest is what records that the kernel
+underneath it changed. This also means the grouping fix's payoff, if any, is in
+**which complexes exist**, not in the null — measured on apple/1 as 19 → 7 nodes.
+
+**The stale-run is still worth having**: it proves the pipeline is deterministic
+across a code change that should not touch it, which is the control the earlier
+C4 change lacked.
