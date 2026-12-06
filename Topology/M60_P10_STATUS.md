@@ -68,6 +68,22 @@ the landmarks on it (M60-C). Its null was recalibrated on the new kernel — not
 | is `DenseNode.chroma` wired? | **Yes** now; 1362 readings on the same 1362 nodes | `M60_P7_CHROMA.md` |
 | is the aligner optimal? | **No** — `budget_exhausted` on 8/8 pairs; every score is a floor | PART 4 |
 
+## THE HEADLINE NUMBERS, IN ONE PLACE
+
+| measurement | value | artifact |
+|---|---|---|
+| one-view, shipped objective | top-1 0.2500, mean rank 3.625, AUC 0.6250 | `m60_p3_ref_rows.jsonl` |
+| **four-view, best-view** | **top-1 0.7500, mean rank 1.750, AUC 0.8929** | `m60_p3a_multiview_rows.jsonl` |
+| chance | 1/8 = 0.125 | R6: 8 objects, 8 candidates |
+| edge term at top-1 (multi-view) | **no change** (0.7500 with or without) | `m60_p8_layers.json` |
+| place term at top-1 (multi-view) | no change; AUC 0.4821 alone = chance | same |
+| aligner budget | exhausted at 200k, 800k AND 3.2M; score moves 1.0e-4 for 21x runtime | `m60_budget_probe.json` |
+| confirmation universe | **EMPTY** — FINAL is all 80 objects | `m60_p9_universe.json` |
+
+The single sentence a reader should take away: **the view set is what separates (multi-view
+triples top-1 and cuts mean rank in half), and neither the edge term nor the place term nor more
+alignment compute moves top-1 at all.**
+
 ## Parked, with reasons
 
 1. **PART 3a multi-view** — rule pushed (`9fc8e6d`); the read is 6.76 wall-hours and is the
