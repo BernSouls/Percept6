@@ -1,2 +1,3 @@
 channels: 32 queries x 8 = 256 pairs, one alignment each (mass: pre-4a, clique OFF)
   projected 4.7 h at a MEASURED 66 s/pair (first attempt: 532 s/query)
+  [1/32] apple/1     576 s
