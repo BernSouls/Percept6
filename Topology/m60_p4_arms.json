@@ -1,0 +1,369 @@
+{
+ "what": "PART 4 matcher arms on DEV",
+ "pairs": 8,
+ "configs": {
+  "baseline": {},
+  "degree0": {
+   "MATCH_DEGREE0_PAIR_USES_APPEARANCE": true
+  },
+  "budget": {
+   "MATCH_ALIGN_BUDGET_SCALES_WITH_CELLS": true
+  },
+  "both": {
+   "MATCH_DEGREE0_PAIR_USES_APPEARANCE": true,
+   "MATCH_ALIGN_BUDGET_SCALES_WITH_CELLS": true
+  }
+ },
+ "summary": {
+  "baseline": {
+   "n_pairs": 8,
+   "budget_exhausted": 8,
+   "sec_total": 741.1,
+   "mean_score": 0.403223,
+   "same_class_auc": null
+  },
+  "degree0": {
+   "n_pairs": 8,
+   "budget_exhausted": 8,
+   "sec_total": 463.3,
+   "mean_score": 0.403223,
+   "same_class_auc": null
+  },
+  "budget": {
+   "n_pairs": 8,
+   "budget_exhausted": 8,
+   "sec_total": 474.0,
+   "mean_score": 0.403223,
+   "same_class_auc": null
+  },
+  "both": {
+   "n_pairs": 8,
+   "budget_exhausted": 8,
+   "sec_total": 493.0,
+   "mean_score": 0.403223,
+   "same_class_auc": null
+  }
+ },
+ "rows": [
+  {
+   "score": 0.403798784625633,
+   "budget_exhausted": true,
+   "sec": 105.3,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "apple/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41775504841199207,
+   "budget_exhausted": true,
+   "sec": 102.8,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "apple/7",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.42160190298909206,
+   "budget_exhausted": true,
+   "sec": 93.2,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "apple/8",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.38833904784013323,
+   "budget_exhausted": true,
+   "sec": 82.0,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "apple/2",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.36868079960439176,
+   "budget_exhausted": true,
+   "sec": 75.1,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "pear/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41296944655645024,
+   "budget_exhausted": true,
+   "sec": 128.7,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "apple/9",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.3609173351033121,
+   "budget_exhausted": true,
+   "sec": 75.2,
+   "arm": "baseline",
+   "query": "apple/1",
+   "candidate": "pear/1",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.45171785915266366,
+   "budget_exhausted": true,
+   "sec": 78.8,
+   "arm": "baseline",
+   "query": "car/1",
+   "candidate": "car/6",
+   "truth": "car/1",
+   "class": "car"
+  },
+  {
+   "score": 0.403798784625633,
+   "budget_exhausted": true,
+   "sec": 48.4,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "apple/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41775504841199207,
+   "budget_exhausted": true,
+   "sec": 79.6,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "apple/7",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.42160190298909206,
+   "budget_exhausted": true,
+   "sec": 68.5,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "apple/8",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.38833904784013323,
+   "budget_exhausted": true,
+   "sec": 56.4,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "apple/2",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.36868079960439176,
+   "budget_exhausted": true,
+   "sec": 43.6,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "pear/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41296944655645024,
+   "budget_exhausted": true,
+   "sec": 85.6,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "apple/9",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.3609173351033121,
+   "budget_exhausted": true,
+   "sec": 44.9,
+   "arm": "degree0",
+   "query": "apple/1",
+   "candidate": "pear/1",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.45171785915266366,
+   "budget_exhausted": true,
+   "sec": 36.3,
+   "arm": "degree0",
+   "query": "car/1",
+   "candidate": "car/6",
+   "truth": "car/1",
+   "class": "car"
+  },
+  {
+   "score": 0.403798784625633,
+   "budget_exhausted": true,
+   "sec": 51.0,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "apple/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41775504841199207,
+   "budget_exhausted": true,
+   "sec": 80.2,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "apple/7",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.42160190298909206,
+   "budget_exhausted": true,
+   "sec": 65.7,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "apple/8",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.38833904784013323,
+   "budget_exhausted": true,
+   "sec": 55.9,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "apple/2",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.36868079960439176,
+   "budget_exhausted": true,
+   "sec": 43.7,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "pear/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41296944655645024,
+   "budget_exhausted": true,
+   "sec": 91.0,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "apple/9",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.3609173351033121,
+   "budget_exhausted": true,
+   "sec": 47.4,
+   "arm": "budget",
+   "query": "apple/1",
+   "candidate": "pear/1",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.45171785915266366,
+   "budget_exhausted": true,
+   "sec": 39.1,
+   "arm": "budget",
+   "query": "car/1",
+   "candidate": "car/6",
+   "truth": "car/1",
+   "class": "car"
+  },
+  {
+   "score": 0.403798784625633,
+   "budget_exhausted": true,
+   "sec": 52.6,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "apple/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41775504841199207,
+   "budget_exhausted": true,
+   "sec": 83.3,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "apple/7",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.42160190298909206,
+   "budget_exhausted": true,
+   "sec": 70.4,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "apple/8",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.38833904784013323,
+   "budget_exhausted": true,
+   "sec": 63.4,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "apple/2",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.36868079960439176,
+   "budget_exhausted": true,
+   "sec": 44.6,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "pear/5",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.41296944655645024,
+   "budget_exhausted": true,
+   "sec": 92.9,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "apple/9",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.3609173351033121,
+   "budget_exhausted": true,
+   "sec": 48.6,
+   "arm": "both",
+   "query": "apple/1",
+   "candidate": "pear/1",
+   "truth": "apple/1",
+   "class": "apple"
+  },
+  {
+   "score": 0.45171785915266366,
+   "budget_exhausted": true,
+   "sec": 37.2,
+   "arm": "both",
+   "query": "car/1",
+   "candidate": "car/6",
+   "truth": "car/1",
+   "class": "car"
+  }
+ ]
+}
