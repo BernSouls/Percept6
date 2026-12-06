@@ -369,7 +369,8 @@ def chargeable_types(edge_chance: Dict[Tuple[int, Any, str], Optional[float]]) -
 
 
 def edge_credit_and_mass(a: Any, b: Any, mapping: Dict[int, int],
-                         edge_chance: Dict[Tuple[int, Any, str], Optional[float]]
+                         edge_chance: Dict[Tuple[int, Any, str], Optional[float]],
+                         abstained: Any = (),
                          ) -> Dict[str, Any]:
     """The edge pieces of one mapping: credit, both sides' masses, and the counts behind them.
 
@@ -387,6 +388,8 @@ def edge_credit_and_mass(a: Any, b: Any, mapping: Dict[int, int],
     b_dir = {(x, y, et) for x, y, et in b.edges if et not in UNDIRECTED_EDGE_TYPES}
     credits: List[float] = []
     raws: List[float] = []
+    touched_credits: List[float] = []
+    _abst_ref = {int(u) for u in (abstained or ())}
     incomparable = 0
     n_preserved = 0
     n_presence_only = 0
@@ -412,9 +415,14 @@ def edge_credit_and_mass(a: Any, b: Any, mapping: Dict[int, int],
         n_preserved += 1
         raws.append(float(raw))
         credits.append(corrected_credit(float(raw), edge_chance.get(_edge_type_key(et))))
+        #: [M61 / STEP 5b] the credit carried by relations the ABSTENTION touches, accumulated in
+        #: the SAME loop that makes the total, so `exclude` subtracts exactly these credits.
+        if x in _abst_ref or y in _abst_ref:
+            touched_credits.append(credits[-1])
     mass_a = sum(1 for e in a.edges if _edge_type_key(e[2]) in charge) - incomparable
     mass_b = sum(1 for e in b.edges if _edge_type_key(e[2]) in charge) - incomparable
     return {"credit": math.fsum(credits), "raw_credit": math.fsum(raws),
+            "credit_touched": math.fsum(touched_credits),
             "mass_a": max(0, int(mass_a)), "mass_b": max(0, int(mass_b)),
             "n_preserved": int(n_preserved), "n_incomparable": int(incomparable),
             "n_presence_only": int(n_presence_only)}
@@ -458,6 +466,8 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
                                joined: Optional[Tuple[Any, Any]] = None,
                                sample: int = EDGE_CHANCE_SAMPLE,
                                seed: int = EDGE_CHANCE_SEED,
+                               abstained: Optional[Any] = (),
+                               charge: str = "off",
                                ) -> Tuple[float, Dict[str, Any]]:
     """(score, record) of the rebuilt objective for one mapping.  Pure: no aligner is run here.
 
@@ -497,8 +507,46 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
     cov_na = (node_credit / len(na)) if na else None
     cov_nb = (node_credit / len(nb)) if nb else None
 
-    e = edge_credit_and_mass(a, b, kept, edge_chance)
+    e = edge_credit_and_mass(a, b, kept, edge_chance, abstained=abstained)
     e_credit, mass_a, mass_b = float(e["credit"]), int(e["mass_a"]), int(e["mass_b"])
+    _e_touched = float(e.get("credit_touched", 0.0))
+    #: ==========================================================================================
+    #: [M61 / STEP 5b] THE CORRESPONDENCE ABSTENTION CHARGE, INSIDE THE OBJECTIVE.
+    #: Pre-registered in Topology/M61_STEP5B_RULE.md, committed and pushed BEFORE this code.
+    #: ==========================================================================================
+    #: An abstention is the ABSENCE OF A MEASUREMENT, not evidence about the object.
+    #:   rule 1: the abstained node is NEVER deleted -- `kept` above is untouched by the charge.
+    #:   rule 2: it leaves the node NUMERATOR and the node DENOMINATOR, and every edge with an
+    #:           abstained endpoint leaves the edge numerator and the edge mass.
+    #:   rule 3: the terms are then scaled by the MEASURED SHARE, so refusing to judge cannot pay.
+    #: The charge is made HERE because this objective is what the tree actually scores: charging
+    #: the legacy pooled formula afterwards left the number invisible, which is exactly the
+    #: failure STEP 5 was sent to find.  All four charge names are computed from this ONE pass.
+    _charge = str(charge or "off")
+    _abst = {int(u) for u in (abstained or ())}
+    charge_record: Optional[Dict[str, Any]] = None
+    if _abst and _charge in ("delete", "keep_zero", "exclude"):
+        _chargeable = chargeable_types(edge_chance)
+        _rev_kept = {v: u for u, v in kept.items()}
+        _abst_kept = sorted(u for u in _abst if u in kept)
+        #: node credit earned by the abstained entries; `delete` removes it, `exclude` keeps it
+        #: out (the entries are unmeasured), `keep_zero` leaves the number exactly as shipped
+        _abst_node_credit = math.fsum(cc[ia[u], ib[kept[u]]] for u in _abst_kept)
+        _touch_a = int(sum(1 for x, y, et in a.edges
+                           if (x in _abst or y in _abst) and _edge_type_key(et) in _chargeable))
+        _touch_b = int(sum(1 for x, y, et in b.edges
+                           if ((x in _rev_kept and _rev_kept[x] in _abst)
+                               or (y in _rev_kept and _rev_kept[y] in _abst))
+                           and _edge_type_key(et) in _chargeable))
+        charge_record = {
+            "charge": _charge, "abstained_nodes": len(_abst),
+            "abstained_kept": len(_abst_kept),
+            "abstained_node_credit": float(_abst_node_credit),
+            "touched_edge_mass_a": _touch_a, "touched_edge_mass_b": _touch_b,
+            "full_node_mass_a": len(na), "full_node_mass_b": len(nb),
+            "full_edge_mass_a": int(mass_a), "full_edge_mass_b": int(mass_b),
+            "n_mapped": len(kept),
+        }
     cov_edge = edge_coverage(e_credit, mass_a, mass_b)
 
     place_term: Optional[float] = None
@@ -507,11 +555,59 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
         from matching import placement_join as PJ
         place_term, place_record = PJ.place_frame_scores(kept, joined[0], joined[1])
 
+    #: the shipped terms, computed exactly as before (flag off == the shipped number)
     terms: List[Tuple[str, Optional[float]]] = [
         ("node_query", cov_na), ("node_stored", cov_nb),
         ("edge", cov_edge), ("place", place_term),
     ]
     score = measured_mean([v for _k, v in terms])
+    score_shipped_here = score
+    if charge_record is not None:
+        _shipped_terms = {k: (None if v is None else float(v)) for k, v in terms}
+        if _charge == "keep_zero":
+            #: REJECTED READING, kept for the record: the node earns nothing but its mass stays
+            #: FULL, i.e. the abstention is charged as missing structure.  This is the shipped
+            #: number to the last bit, which is the measured reason it was rejected.
+            pass
+        elif _charge == "delete":
+            #: REJECTED READING: the node is charged as missing structure -- its credit vanishes
+            #: while the mass stays full.
+            _d_na = ((node_credit - _abst_node_credit) / len(na)) if na else None
+            _d_nb = ((node_credit - _abst_node_credit) / len(nb)) if nb else None
+            _d_e = edge_coverage(e_credit - _e_touched, mass_a, mass_b)
+            terms = [("node_query", _d_na), ("node_stored", _d_nb),
+                     ("edge", _d_e), ("place", place_term)]
+            score = measured_mean([v for _k, v in terms])
+        else:
+            #: THE RULE.  Measured masses only, and the measured share over ALL terms (the `place`
+            #: term too: an abstained node shifts which places are paired, so it is unmeasured as
+            #: well and must not be averaged as if it had been judged).
+            _m_na = max(0, len(na) - len(_abst_kept))
+            _m_nb = max(0, len(nb) - len(_abst_kept))
+            _m_ma = max(0, int(mass_a) - charge_record["touched_edge_mass_a"])
+            _m_mb = max(0, int(mass_b) - charge_record["touched_edge_mass_b"])
+            _x_na = ((node_credit - _abst_node_credit) / _m_na) if _m_na else None
+            _x_nb = ((node_credit - _abst_node_credit) / _m_nb) if _m_nb else None
+            _x_e = edge_coverage(e_credit - _e_touched, _m_ma, _m_mb)
+            _x_terms = [("node_query", _x_na), ("node_stored", _x_nb),
+                        ("edge", _x_e), ("place", place_term)]
+            _base = measured_mean([v for _k, v in _x_terms])
+            _wfull = (len(na) + len(nb) + int(mass_a) + int(mass_b))
+            _wmeas = (_m_na + _m_nb + _m_ma + _m_mb)
+            _share = (_wmeas / _wfull) if _wfull else 0.0
+            charge_record["measured_node_mass_a"] = _m_na
+            charge_record["measured_node_mass_b"] = _m_nb
+            charge_record["measured_edge_mass_a"] = _m_ma
+            charge_record["measured_edge_mass_b"] = _m_mb
+            charge_record["measured_share"] = float(_share)
+            charge_record["base_excluding"] = float(_base)
+            terms = _x_terms
+            score = float(_base * _share)
+        charge_record["terms_shipped"] = _shipped_terms
+        charge_record["terms_charged"] = {k: (None if v is None else float(v))
+                                          for k, v in terms}
+        charge_record["score_shipped"] = float(score_shipped_here)
+        charge_record["score_charged"] = float(score)
     record: Dict[str, Any] = {
         "objective": "chance_corrected",
         "combination": "arithmetic_mean_of_measured_terms; zero counts, None omitted",
@@ -519,6 +615,9 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
         "terms": {k: (None if v is None else float(v)) for k, v in terms},
         "measured_terms": [k for k, v in terms if v is not None],
         "score": float(score),
+        #: [M61 / STEP 5b] the charge's own accounting, beside the score it produced.  `None` on
+        #: the shipped path, so nothing downstream can read a phantom charge.
+        "charge": charge_record,
         "node": {"credit": float(node_credit), "mass_a": len(na), "mass_b": len(nb),
                  "n_mapped": len(kept), "n_dropped_at_chance": int(dropped),
                  "mapping": {int(u): int(v) for u, v in kept.items()},

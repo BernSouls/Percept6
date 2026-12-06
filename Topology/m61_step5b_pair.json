@@ -1,0 +1,42 @@
+{
+ "False/off": {
+  "score": 0.403798784625633,
+  "shipped": 0.403798784625633,
+  "abst": null,
+  "share": null,
+  "sc_score": null,
+  "mapped": 1098
+ },
+ "True/off": {
+  "score": 0.403798784625633,
+  "shipped": 0.403798784625633,
+  "abst": null,
+  "share": null,
+  "sc_score": null,
+  "mapped": 1098
+ },
+ "True/exclude": {
+  "score": 0.10701763601457248,
+  "shipped": 0.10701763601457248,
+  "abst": 824,
+  "share": 0.3808243390620887,
+  "sc_score": 0.10701763601457248,
+  "mapped": 1098
+ },
+ "True/delete": {
+  "score": 0.16964074571791357,
+  "shipped": 0.16964074571791357,
+  "abst": 943,
+  "share": null,
+  "sc_score": 0.16964074571791357,
+  "mapped": 1098
+ },
+ "True/keep_zero": {
+  "score": 0.403798784625633,
+  "shipped": 0.403798784625633,
+  "abst": 943,
+  "share": null,
+  "sc_score": 0.403798784625633,
+  "mapped": 1098
+ }
+}

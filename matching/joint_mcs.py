@@ -220,6 +220,11 @@ class JointMCS:
     #: pair without rescoring.  `None` unless `PLACEMENT_NODE_PER_SIDE` or `PLACEMENT_SCORER_RECORD`
     #: is on (the dense record and this one are independent records).
     scorer_record: Any = None
+    #: [M61 / STEP 5b] THE ABSTENTION CHARGE's own record: how many nodes abstained, what credit
+    #: and mass the abstention removed, the measured share, and the score before and after.  `None`
+    #: unless `MATCH_CORRESPONDENCE_CHARGE` selects a charge AND the layer abstained on something,
+    #: so the shipped path carries `None` and nothing downstream can read a phantom.
+    charge_record: Any = None
     @property
     def mean_graded_edge_similarity(self):
         return self.graded_edge_similarity_sum / self.graded_edges if self.graded_edges else None
@@ -707,6 +712,10 @@ def _alignment_memo(a, b, key_extra, build):
 
 
 
+#: [M61 / STEP 5b] the per-pair charge lines, newest last, bounded so a long run cannot grow.
+from collections import deque as _deque
+_LAST_CHARGE: "object" = _deque(maxlen=64)
+
 def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                            address_k=None, placement_images=None, dense_wiring=None):
     """Two graphs in; no labels, training sets, filtering or learned masses.
@@ -1055,6 +1064,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     a_und={(min(x,y),max(x,y),et) for x,y,et in a.edges if et in UNDIRECTED_EDGE_TYPES}
     a_dir={(x,y,et) for x,y,et in a.edges if et not in UNDIRECTED_EDGE_TYPES}
     credits=[];graded=[];presence=0
+    #: [M61 / STEP 5b] every credited relation, tagged with the A-nodes it spans, so the
+    #: correspondence charge below can subtract exactly the credits it removes -- from the SAME
+    #: numbers the score used, not a re-derivation that could drift.
+    credited_pairs=[]
     presence_credit=0.0;presence_pairs=0
     # [B3] raw weight of the presence-only edges (subtracted from the
     # weighted denominator, mirroring the count subtraction).
@@ -1082,8 +1095,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 # [B3] numerator: min(weight on each side) * similarity
                 wa=_edge_weight(a,x,y,et); wb=_edge_weight(b,u,v,et)
                 credits.append(min(wa, wb) * value)
+                credited_pairs.append(((x, y), min(wa, wb) * value))
             else:
                 credits.append(value)
+                credited_pairs.append(((x, y), value))
         else:
             # [PHASE 3 / I5] NO MEASURED AXES: this is the topological fact
             # that the relation exists on both sides -- a membership flag, a
@@ -1127,8 +1142,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                     # weaker side's edge weight
                     wa=_edge_weight(a,x,y,et); wb=_edge_weight(b,u,v,et)
                     credits.append(min(wa, wb) * raw)
+                    credited_pairs.append(((x, y), min(wa, wb) * raw))
                 else:
                     credits.append(raw)
+                    credited_pairs.append(((x, y), raw))
     # [T3] SCORE-TIME ISOLATED DOWN-WEIGHT.  The baseline instrument
     # (solver.py / TUNING_REPORT line 39) applies the isolated-node weight
     # AFTER the alignment, per mapped node, to the node credit only.  node_sim
@@ -1393,7 +1410,56 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
     if _per_side and not _new_objective:
         score = _score_per_side
     #: what the result carries; the rebuilt objective replaces every one of these below.
+    # =====================================================================================
+    # [M61 / STEP 5b] THE CORRESPONDENCE ABSTENTION CHARGE.
+    # Pre-registered in Topology/M61_STEP5B_RULE.md, committed and pushed BEFORE this code.
+    # The arithmetic lives in ONE place (`matching.charge_lab.charge_score`) so the guard tests
+    # exercise the shipped formula instead of a copy of it.
+    # =====================================================================================
+    # An abstention is the ABSENCE OF A MEASUREMENT, not evidence about the object.  Every arm
+    # below is read from THIS ONE ALIGNMENT, so the arms are commensurable: nothing re-aligns.
+    _charge = str(getattr(P, "MATCH_CORRESPONDENCE_CHARGE", "off"))
+    _abst = set(getattr(al, "abstained_nodes", ()) or ())
+    charge_record = None
+    if _abst and _charge in ("delete", "keep_zero", "exclude"):
+        from matching.charge_lab import charge_score
+        _abst_pairs = [(u, v) for u, v in sorted(al.mapping.items()) if u in _abst]
+        #: the node credit the abstention removes, computed the way `nodes` is computed
+        _lost_node = math.fsum(
+            node_sim(u, v) * (isolated_w if (deg_a.get(u, 0) == 0 or deg_b.get(v, 0) == 0) else 1.0)
+            for u, v in _abst_pairs)
+        #: the edge credit the abstention removes, read from the SAME tagged credits the score
+        #: used -- never a re-derivation, so the two cannot drift apart.
+        _lost_edge = math.fsum(c for (x, _y), c in credited_pairs if x in _abst)
+        _touch_a = float(math.fsum(_edge_weight(a, x, y, et) for x, y, et in a.edges
+                                   if x in _abst or y in _abst))
+        _touch_b = float(math.fsum(_edge_weight(b, x, y, et) for x, y, et in b.edges
+                                   if (x in rev and rev[x] in _abst)
+                                   or (y in rev and rev[y] in _abst)))
+        _ckw = dict(node_credit=float(nodes), edge_credit=float(edge_credit_total),
+                    node_mass=float(_node_mass), edge_mass=float(edge_mass),
+                    lost_node=float(_lost_node), lost_edge=float(_lost_edge),
+                    touch_a=_touch_a, touch_b=_touch_b, w=float(w),
+                    abstained_nodes=len(_abst), abstained_pairs=len(_abst_pairs),
+                    unshot=float(score))
+        score, charge_record = charge_score(_charge, **_ckw)
+        #: [RULE 4] EVERY CHARGE FROM THIS ONE ALIGNMENT.  The arms must be commensurable, so
+        #: they are all computed here, from the same alignment, in the same pass -- a read that
+        #: re-aligned per charge would let an alignment difference wear a charge's name, which is
+        #: precisely the defect this mission exists to stop.  No extra alignment is run.
+        _variants = {}
+        for _c in ("off", "delete", "keep_zero", "exclude"):
+            _variants[_c] = float(charge_score(_c, **_ckw)[0])
+        charge_record["variants"] = _variants
+        #: the compact line a measurement reads: no alignment re-run, no rescoring, and the
+        #: abstention's own accounting beside it.
+        _LAST_CHARGE.append({"charge": _charge,
+                             "variants": _variants,
+                             "abstained": len(_abst), "abstained_pairs": len(_abst_pairs),
+                             "mapped": int(len(al.mapping)),
+                             "share": float(charge_record["measured_share"])})
     _ret = {"mapping": dict(al.mapping), "matched": len(credits), "graded": len(graded),
+            "charge_record": charge_record,
             "graded_sum": math.fsum(graded), "presence": presence,
             "presence_credit": presence_credit, "node_credit": nodes,
             "edge_credit": edge_credit_total, "node_term": node_term, "edge_term": edge_term,
@@ -1409,7 +1475,10 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         _new_score, _new_record = _OBJ.chance_corrected_objective(
             a, b, sigs_a, sigs_b, dict(al.mapping), grid=_grid,
             node_chance=_node_chance, edge_chance=_edge_chance,
-            joined=dense_wiring if dense_wiring is not None else None)
+            joined=dense_wiring if dense_wiring is not None else None,
+            #: [M61 / STEP 5b] the objective is what the tree scores, so the charge is made
+            #: THERE.  With the layer off `_abst` is empty and both arguments are inert.
+            abstained=tuple(_abst), charge=_charge)
         score = float(_new_score)
         _t = _new_record["terms"]
         _ret.update({
@@ -1429,7 +1498,13 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
             "wired": float(_new_score), "wired_content": float(_new_score),
             "dense_record": _new_record["place"],
             "scorer_record": _new_record,
+            "charge_record": _new_record.get("charge") or charge_record,
         })
+    #: [M61 / STEP 5b] `score_shipped` is what every harness reads, so the charge must land here
+    #: or it would be invisible to the measurement and the layer would look inert AGAIN -- the
+    #: exact failure STEP 5 was sent to find.  With the charge off this is the shipped number.
+    if charge_record is not None:
+        charge_record["score_before_charge"] = float(charge_record["score_unshot"])
     score_shipped = float(score)
     if dense_record is not None and not _new_objective:
         # [M39 / 1d] the shipped arm's own number, beside the wired one (see the record block
@@ -1463,7 +1538,8 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                 raise RuntimeError(
                     "PLACEMENT_SCORE_EVIDENCE needs placement_images for both "
                     "sides; got none (strict mode)")
-    return JointMCS(float(score),_ret["mapping"],_ret["matched"],_ret["graded"],_ret["graded_sum"],_ret["presence"],al.budget_exhausted,_ret["presence_credit"],_ret["node_credit"],_ret["edge_credit"],_ret["node_term"],_ret["edge_term"],_ret["denom"],score_shipped,_ret["wired"],_ret["wired_content"],float(ev),int(judged),float(share),_ret["dense_record"],_ret["scorer_record"])
+    return JointMCS(float(score),_ret["mapping"],_ret["matched"],_ret["graded"],_ret["graded_sum"],_ret["presence"],al.budget_exhausted,_ret["presence_credit"],_ret["node_credit"],_ret["edge_credit"],_ret["node_term"],_ret["edge_term"],_ret["denom"],score_shipped,_ret["wired"],_ret["wired_content"],float(ev),int(judged),float(share),_ret["dense_record"],_ret["scorer_record"],
+                     _ret.get("charge_record") or {})
 
 
 def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
@@ -1499,4 +1575,6 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
                     reverse.score_wired_content,
                     reverse.placement_evidence, reverse.placement_judged,
                     reverse.placement_share_judged, reverse.dense_record,
-                    reverse.scorer_record)
+                    #: the charge record must survive the symmetric pick, or a charged arm would
+                    #: silently report no charge whenever the reverse direction won.
+                    reverse.scorer_record, reverse.charge_record)

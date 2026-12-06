@@ -4703,6 +4703,23 @@ MATCH_ALIGN_BUDGET_CELL_FACTOR: float = float(os.environ.get(
 # DEFAULT OFF.  With the flag off nothing in this file is read on the scored path, so
 # the shipped score is bit-identical -- tests/test_m60_p5_correspondence.py pins that.
 MATCH_CORRESPONDENCE: bool = os.environ.get("MATCH_CORRESPONDENCE", "0") != "0"
+#: [M61 / STEP 5b] WHAT AN ABSTENTION IS CHARGED AS.  Pre-registered in
+#: Topology/M61_STEP5B_RULE.md (committed before the implementation).  An abstention is the
+#: ABSENCE OF A MEASUREMENT, not evidence about the object, so it must never be charged as
+#: missing structure and must never be rewarded either.
+#:
+#:   "off"        shipped path.  No abstention charge; the flag above is independent.
+#:   "exclude"    THE RULE.  The node is never deleted; it and every edge with an abstained
+#:                endpoint leave the node/edge NUMERATOR and the node/edge DENOMINATOR, and the
+#:                pair score is multiplied by the measured share (measured mass / full mass) so
+#:                a candidate cannot lift its score by refusing to judge.
+#:   "delete"     rejected reading, kept only for the record: the node loses its correspondence
+#:                and is charged as missing structure.
+#:   "keep_zero"  rejected reading, kept only for the record: the node stays but earns nothing
+#:                while the mass stays full -- also charged as missing structure.
+#:
+#: DEFAULT "off": nothing below the alignment is read and the score is bit-identical.
+MATCH_CORRESPONDENCE_CHARGE: str = os.environ.get("MATCH_CORRESPONDENCE_CHARGE", "off")
 #: [M60 / PART 7] Emit the chromatic reading as its own class.  `DENSE_FIELD_CHROMA` has been
 #: registered (slots, axes, range, circular cycle) with NOTHING ever emitting it -- a class
 #: that cannot be scored, calibrated or accounted for.  With this off the lens returns exactly

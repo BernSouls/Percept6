@@ -1,0 +1,4 @@
+DEV read: 8 queries x 8 candidates = 64 pairs, ONE alignment each
+  projected 0.62 h at 35.0 s/pair (37.3 min)
+  free memory: 3607 MB
+    apple/1   apple/5   off 0.005080  excl 0.005080  abst -/-

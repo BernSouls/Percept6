@@ -142,6 +142,11 @@ class Alignment:
     unmatched_b: Tuple[int, ...] = ()
     rounds_used: int = 0
     budget_exhausted: bool = False
+    #: [M61 / STEP 5b] the A-nodes the CORRESPONDENCE LAYER ABSTAINED on.  An abstention is the
+    #: ABSENCE OF A MEASUREMENT, not evidence about the object: the scoring charge for these
+    #: nodes is decided by `MATCH_CORRESPONDENCE_CHARGE` and, under `exclude`, they leave the
+    #: numerator AND the denominator.  Empty with the layer off, so the shipped path is untouched.
+    abstained_nodes: Tuple[int, ...] = ()
 
     def edge_coverage(self) -> float:
         """The CONJUNCTIVE edge coverage: the MIN of the two directions.
@@ -1521,9 +1526,8 @@ def global_consistency_alignment(
     #
     # DEFAULT OFF, and the off path does not execute a single statement of this block, so the
     # shipped score is bit-identical (pinned by tests/test_m60_p5_correspondence.py).
-    #: the masked GRID the refinement and the prune must also read, so an abstention survives
-    #: past the seed.  None = no layer, and then every reader below sees `matrix` untouched.
-    seed_mask = None
+    #: the A-nodes the layer abstained on, carried out for the SCORING charge (STEP 5b).
+    _abstained_nodes_out: Tuple[int, ...] = ()
     if bool(getattr(P, "MATCH_CORRESPONDENCE", False)):
         from matching.correspondence import decide_row
         _abst_rows: List[int] = []
@@ -1539,22 +1543,18 @@ def global_consistency_alignment(
                 _abst_rows.append(_i)
             else:
                 _committed += 1
-        #: THE ALIGNMENT CHANGE, and it is the only one: the abstaining rows are zeroed in the
-        #: SEED matrix, so the initial assignment cannot commit a flat or weak row.  `matrix`
-        #: itself is untouched -- every score, mass and denominator downstream still reads the
-        #: absolute similarities, which is what keeps the pair score on one ruler.
-        if _abst_rows:
-            if _sparse:
-                _sm = [dict(r) for r in (cands or ())]
-                for _i in _abst_rows:
-                    _sm[_i] = {}
-                seed_matrix = _sm
-            else:
-                _sm = [list(r) for r in seed_matrix]
-                for _i in _abst_rows:
-                    _sm[_i] = [0.0] * len(_sm[_i])
-                seed_matrix = _sm
-            seed_mask = seed_matrix
+        _abst_nodes_t = tuple(sorted(nodes_a[_i] for _i in _abst_rows))
+        #: [M61 / STEP 5b] THE SEED IS NEVER MASKED, UNDER ANY CHARGE NAME.
+        #
+        #: STEP 5 measured that this block's original seed-masking was overruled by refinement
+        #: (2979 rows seen, 2020 abstained, final score identical to OFF).  Under the registered
+        #: rule the masking was the WRONG FIX rather than an incomplete one: zeroing a row is how
+        #: a node loses its correspondence, and an abstention must never do that.  Measured, with
+        #: this block masking the seed: the seed assignment drops to {} and the final mapping to
+        #: {} (see the mutation log in Topology/M61_STEP5B_MEASURE.md).  So the layer now records
+        #: WHAT IT ABSTAINED ON and the charge is made once, at scoring level, where the three
+        #: arms read the same alignment and are therefore comparable.
+        _abstained_nodes_out = _abst_nodes_t
         _CORRESPONDENCE_STATS["rows"] += _n_rows
         _CORRESPONDENCE_STATS["abstained"] += len(_abst_rows)
         _CORRESPONDENCE_STATS["committed"] += _committed
@@ -1590,20 +1590,20 @@ def global_consistency_alignment(
                 beta_k = 1.0
             else:
                 beta_k = float(systematicity_weight)
-            #: [M61 / STEP 5 -- A4 CONFIRMED, AND THIS IS THE FIX]  Refinement used to re-read
-            #: `matrix`, the RAW similarity, so every row the correspondence layer abstained on
-            #: at the seed was RESTORED on the first refinement round: the mask reached the seed
-            #: assignment and was immediately overruled.  Measured before the fix (apple1-035-045
-            #: x apple1-022-000): 2979 rows seen, 2020 abstained (68%), seed changed, final score
-            #: 0.4008778757913257 -- bit-identical to the flag-off score.
-            #:
-            #: With the flag OFF, `seed_mask` is None and this expression is `matrix` exactly, so
-            #: the off path is bit-identical.
+            #: [M61 / STEP 5 + 5b]  STEP 5 found that refinement re-reads this RAW matrix, so a
+            #: row the layer abstained on at the seed is RESTORED on the first round -- the mask
+            #: reached the seed and was overruled (2979 rows seen, 2020 abstained, final score
+            #: identical to OFF to the last digit).  That is a real finding, but under the
+            #: PRE-REGISTERED RULE (Topology/M61_STEP5B_RULE.md, rule 1) it is the CORRECT
+            #: behaviour: an abstention is the ABSENCE OF A MEASUREMENT and must NEVER delete a
+            #: node from the mapping.  So refinement and the prune keep reading `matrix`, and the
+            #: abstention is charged at SCORING level where the three arms are commensurable.
+            #: Reading `matrix` here is bit-identical to the shipped path.
             new_mapping = (_assign_sparse(
-                (matrix if seed_mask is None else seed_mask), nodes_a, nodes_b, rel_weight,
+                matrix, nodes_a, nodes_b, rel_weight,
                 beta=beta_k, unmatched_cost=unmatched_cost, canonical=_canon)
                 if _sparse else _assign(
-                (matrix if seed_mask is None else seed_mask), nodes_a, nodes_b, rel_weight,
+                matrix, nodes_a, nodes_b, rel_weight,
                 beta=beta_k,
                 skip_zero=bool(budget_refinement_only),
                 unmatched_cost=unmatched_cost,
@@ -1648,14 +1648,10 @@ def global_consistency_alignment(
         new_filtered: Dict[int, int] = {}
         new_quality: Dict[int, float] = {}
         for u, v in sorted(filtered.items()):
-            #: [M61 / STEP 5 -- A4, second half]  The fixed-point prune has the same defect the
-            #: refinement had: it read the RAW matrix, so a row the layer abstained on was
-            #: restored here too -- and this is the stage that decides which correspondences the
-            #: SCORE is charged for.  It now reads the same masked grid.  Flag OFF -> `seed_mask`
-            #: is None -> this is `matrix`, bit-identical.
-            _grid = matrix if seed_mask is None else seed_mask
-            s = (_grid[idx_a[u]].get(idx_b[v], 0.0) if _sparse
-                 else _grid[idx_a[u]][idx_b[v]])
+            #: [M61 / STEP 5b] see the note at the refinement call: the prune also reads the RAW
+            #: matrix, because the abstention is charged at SCORING level and must never delete.
+            s = (matrix[idx_a[u]].get(idx_b[v], 0.0) if _sparse
+                 else matrix[idx_a[u]][idx_b[v]])
             if s <= 0.0:
                 continue
             if has_edges:
@@ -1695,4 +1691,5 @@ def global_consistency_alignment(
         unmatched_b=unmatched_b,
         rounds_used=rounds_used,
         budget_exhausted=budget_exhausted,
+        abstained_nodes=_abstained_nodes_out,
     )

@@ -189,6 +189,10 @@ def score_pair(qpath: str, rpath: str, objective: str = "pooled_dice", dense: bo
                 "flags": {k: getattr(__import__("parameters"), k, None) for k in _FLAG_NAMES},
                 "nodes": {"q": len(getattr(a, "nodes", []) or []), "r": len(getattr(b, "nodes", []) or [])},
                 "scorer_record": getattr(res, "scorer_record", None),
+                #: [M61 / STEP 5b] the abstention charge of the direction that produced this
+                #: score -- read off the RESULT, not a process-wide log, because `joint_mcs`
+                #: scores both directions and only one of them is returned.
+                "charge_record": getattr(res, "charge_record", None),
                 #: [M58 / PART 4] THE PER-TERM VALUES, as the ONE scorer computed them.  PART 4 has
                 #: to ask whether a term separates the true object from the impostors IN ITS OWN
                 #: RIGHT, per gap bin; a combined score cannot answer that, and re-deriving the
