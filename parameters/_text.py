@@ -4687,6 +4687,27 @@ MATCH_ALIGN_BUDGET_SCALES_WITH_CELLS: bool = os.environ.get(
 MATCH_ALIGN_BUDGET_CELL_FACTOR: float = float(os.environ.get(
     "MATCH_ALIGN_BUDGET_CELL_FACTOR", "1.0"))
 
+# =====================================================================================
+# [M60 / PART 5] VARIABLE SIMILARITY INSIDE ONE VIEW-PAIR -- the correspondence layer
+# =====================================================================================
+# A row-relative score is trusted only when the best cell beats the runner-up by MORE
+# than MATCH_ROW_MARGIN and clears MATCH_ROW_FLOOR; otherwise the row ABSTAINS.  An
+# abstaining row contributes no correspondence -- it does not delete its nodes and it
+# does not rescale anything.
+#
+# THE SCALE RULE, and it is the reason this is safe to add: the row decision chooses
+# the ALIGNMENT only.  The pair score stays absolute and calibrated (one ruler across
+# objects and views).  A row that abstains leaves its nodes in the mapping at ZERO
+# node credit, so their PLACEMENT still votes.
+#
+# DEFAULT OFF.  With the flag off nothing in this file is read on the scored path, so
+# the shipped score is bit-identical -- tests/test_m60_p5_correspondence.py pins that.
+MATCH_CORRESPONDENCE: bool = os.environ.get("MATCH_CORRESPONDENCE", "0") != "0"
+#: how far the best cell must beat the runner-up, in similarity units
+MATCH_ROW_MARGIN: float = float(os.environ.get("MATCH_ROW_MARGIN", "0.10"))
+#: the best cell must clear this or the whole row is too weak to commit
+MATCH_ROW_FLOOR: float = float(os.environ.get("MATCH_ROW_FLOOR", "0.20"))
+
 #: [M15 / item 3] THE PLACE ENDPOINT LIST.  Filled from the repeatability atlas
 #: (`Topology/results/placement/m15_atlas.json`, `place_lenses`), never by hand
 #: here: the atlas is the artifact that names a lens a PLACE because it re-detects

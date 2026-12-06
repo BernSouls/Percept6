@@ -102,6 +102,20 @@ _EPS = 1e-12
 _PRUNE_PASSES = 8
 
 
+#: [M60 / PART 5] what the correspondence layer decided, for the run to report.
+#: Nothing in the scored path reads this; it exists so "flag ON changes a real alignment"
+#: is a measured claim rather than an assertion.
+_CORRESPONDENCE_STATS: Dict[str, int] = {"rows": 0, "abstained": 0, "committed": 0,
+                                         "changed": 0}
+
+def correspondence_stats() -> Dict[str, int]:
+    return dict(_CORRESPONDENCE_STATS)
+
+def reset_correspondence_stats() -> None:
+    for _k in _CORRESPONDENCE_STATS:
+        _CORRESPONDENCE_STATS[_k] = 0
+
+
 @dataclass(frozen=True)
 class Alignment:
     """Result of a global-consistency alignment.
@@ -1491,6 +1505,56 @@ def global_consistency_alignment(
                if _sparse else
                _assign(seed_matrix, nodes_a, nodes_b, unmatched_cost=unmatched_cost,
                        canonical=_canon))
+
+    # =====================================================================================
+    # [M60 / PART 5] THE CORRESPONDENCE LAYER -- variable similarity INSIDE one view-pair.
+    # =====================================================================================
+    # A row-relative score is trusted only when the best cell beats the runner-up by a margin
+    # AND clears a floor; a flat or weak row ABSTAINS.  The abstention removes that row's
+    # commitment from the ALIGNMENT it seeds -- nothing else.  In particular:
+    #
+    #   * the scalar is NOT rescaled: `matrix`, `nodes_a`/`nodes_b` and every mass are
+    #     untouched, so the pair score stays absolute and calibrated (one ruler across
+    #     objects and views);
+    #   * an abstaining row's nodes stay in the mapping's DOMAIN -- they simply carry no
+    #     correspondence, so their placement still votes at ZERO node credit.
+    #
+    # DEFAULT OFF, and the off path does not execute a single statement of this block, so the
+    # shipped score is bit-identical (pinned by tests/test_m60_p5_correspondence.py).
+    if bool(getattr(P, "MATCH_CORRESPONDENCE", False)):
+        from matching.correspondence import decide_row
+        _abst_rows: List[int] = []
+        _committed = 0
+        _n_rows = len(cands or ()) if _sparse else len(matrix)
+        for _i in range(_n_rows):
+            if _sparse:
+                _r = {nodes_b[_j]: float(_v) for _j, _v in (cands[_i] or ()) if float(_v) > 0.0}
+            else:
+                _r = {nodes_b[_j]: float(matrix[_i][_j])
+                      for _j in range(len(nodes_b)) if float(matrix[_i][_j]) > 0.0}
+            if decide_row(_r).abstained:
+                _abst_rows.append(_i)
+            else:
+                _committed += 1
+        #: THE ALIGNMENT CHANGE, and it is the only one: the abstaining rows are zeroed in the
+        #: SEED matrix, so the initial assignment cannot commit a flat or weak row.  `matrix`
+        #: itself is untouched -- every score, mass and denominator downstream still reads the
+        #: absolute similarities, which is what keeps the pair score on one ruler.
+        if _abst_rows:
+            if _sparse:
+                _sm = [dict(r) for r in (cands or ())]
+                for _i in _abst_rows:
+                    _sm[_i] = {}
+                seed_matrix = _sm
+            else:
+                _sm = [list(r) for r in seed_matrix]
+                for _i in _abst_rows:
+                    _sm[_i] = [0.0] * len(_sm[_i])
+                seed_matrix = _sm
+        _CORRESPONDENCE_STATS["rows"] += _n_rows
+        _CORRESPONDENCE_STATS["abstained"] += len(_abst_rows)
+        _CORRESPONDENCE_STATS["committed"] += _committed
+        _CORRESPONDENCE_STATS["changed"] += 1 if _abst_rows else 0
 
     rounds_used = 0
     budget_exhausted = False
