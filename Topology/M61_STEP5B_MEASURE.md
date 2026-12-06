@@ -177,3 +177,48 @@ two at the 0.005 threshold.
 
 **No change is made here.** The diagnosis is recorded; any change to the gate goes through a
 written rule and a re-measurement, not through this note.
+
+# STEP 5c.e — REJECTION VIABILITY
+
+Question: can a single global score threshold separate an absent-truth query from real ones?
+
+**No.** The absent-truth query `apple/2` scores **0.316155**, and the truth scores of the seven
+rankable queries span **0.276023 – 0.349952**. The absent query sits **inside** the truth range —
+above two real truths (`apple/1` 0.276, `car/2` 0.293). Any global threshold that rejects it also
+rejects more than one correct answer. **Global-threshold rejection is not viable at this mass.**
+
+Rejection must therefore be **margin-based** — on the gap to the runner-up, not on the score. The
+gaps in `off`:
+
+| kind | gaps |
+|---|---|
+| wins (5) | +0.000138, +0.000351, +0.001778, +0.014090, +0.067992 |
+| losses (2) | −0.008782, −0.043421 |
+
+A rule "accept only if the gap exceeds k":
+
+| k | queries kept | of those, wrongly ranked |
+|---|---|---|
+| 0.000 | 5 / 7 | 0 |
+| 0.001 | 3 / 7 | 0 |
+| 0.002 | 2 / 7 | 0 |
+| 0.005 | 2 / 7 | 0 |
+| 0.010 | 2 / 7 | **0** |
+| 0.020 | 1 / 7 | **0** |
+
+**The margin rule is viable and the score rule is not.** At any k ≥ 0.000 the number of wrongly
+ranked *accepted* answers is **zero** — every rejected query is one the scorer had already ranked
+wrong. The cost is coverage, not correctness: a margin rule converts wrong answers into
+abstentions and keeps only the answers that were separated.
+
+Two limits on that claim, stated so it is not over-read:
+* it is measured on **7 queries and 2 classes**, and 5 of the 7 have a gap under 0.002, so the
+  curve above is decided by a handful of pairs;
+* the absent-truth query cannot be tested against the margin rule at all — it has no truth to be
+  ranked, so a margin rule would *abstain* on it (there is no close runner-up to trust), which is
+  the right behaviour but is not a measurement here. STEP 6's absent-truth arms are where that
+  gets measured.
+
+**No rejection rule is shipped here.** This is a viability measurement on the DEV pool, recorded
+because the pre-registration's retirement rule requires blank-frame and absent-truth rejection to
+be tracked, and this says which KIND of rule can be tracked.
