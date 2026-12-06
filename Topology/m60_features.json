@@ -11,7 +11,7 @@
   "tomato/1"
  ],
  "view": "000-000",
- "t0": "2026-12-05T22:48:06Z",
+ "t0": "2026-12-06T02:51:31Z",
  "recipe": "shipped",
  "recipe_switches": {
   "FE_KEYPOINTS": true,
@@ -70,7 +70,7 @@
    "nodes_total": 1717,
    "null_covered": true,
    "null_uncalibrated": false,
-   "null_value_joined": 0.7797171469884127,
+   "null_value_joined": 0.7754757911744702,
    "status": "accounted"
   },
   "Color": {
@@ -97,7 +97,7 @@
    "nodes_total": 263,
    "null_covered": true,
    "null_uncalibrated": false,
-   "null_value_joined": 0.9669433397800092,
+   "null_value_joined": 0.9322107587897371,
    "status": "accounted"
   },
   "ContourFragment": {
@@ -130,10 +130,10 @@
   "CurveComplex": {
    "emitted_views": 6,
    "views": 8,
-   "nodes_total": 56,
+   "nodes_total": 58,
    "null_covered": true,
    "null_uncalibrated": false,
-   "null_value_joined": 0.9409187090861795,
+   "null_value_joined": 0.9386537763716489,
    "status": "accounted"
   },
   "EndStopped": {
@@ -142,7 +142,7 @@
    "nodes_total": 284,
    "null_covered": true,
    "null_uncalibrated": false,
-   "null_value_joined": 0.8764005025510845,
+   "null_value_joined": 0.8751911504836759,
    "status": "accounted"
   },
   "IllusoryContour": {
@@ -160,7 +160,7 @@
    "nodes_total": 19,
    "null_covered": true,
    "null_uncalibrated": false,
-   "null_value_joined": 0.6211483205570423,
+   "null_value_joined": 0.6218124710598077,
    "status": "accounted"
   },
   "Orientation": {
@@ -169,7 +169,7 @@
    "nodes_total": 735,
    "null_covered": true,
    "null_uncalibrated": false,
-   "null_value_joined": 0.8635214269736501,
+   "null_value_joined": 0.8632497974478859,
    "status": "accounted"
   },
   "OrientationPol": {
@@ -264,7 +264,7 @@
   "EDGE_COCIRCULAR": {
    "emitted_views": 6,
    "views": 8,
-   "count_total": 1756
+   "count_total": 1618
   },
   "EDGE_COLOR_OPPONENT_BORDER": {
    "emitted_views": 8,
@@ -274,7 +274,7 @@
   "EDGE_CONCENTRICITY": {
    "emitted_views": 5,
    "views": 8,
-   "count_total": 286
+   "count_total": 294
   },
   "EDGE_CONTACT": {
    "emitted_views": 3,
@@ -289,7 +289,7 @@
   "EDGE_CONTOUR_ORIENTATION": {
    "emitted_views": 8,
    "views": 8,
-   "count_total": 1918
+   "count_total": 1919
   },
   "EDGE_CO_LOCATED": {
    "emitted_views": 8,
@@ -299,12 +299,12 @@
   "EDGE_CURVATURE_SIGN_CONTINUITY": {
    "emitted_views": 6,
    "views": 8,
-   "count_total": 627
+   "count_total": 536
   },
   "EDGE_CURVE_CONTAINMENT": {
    "emitted_views": 6,
    "views": 8,
-   "count_total": 56
+   "count_total": 58
   },
   "EDGE_DEGREE": {
    "emitted_views": 8,
@@ -344,7 +344,7 @@
   "EDGE_PARALLEL": {
    "emitted_views": 6,
    "views": 8,
-   "count_total": 738
+   "count_total": 705
   },
   "EDGE_RADIALITY": {
    "emitted_views": 6,
@@ -374,7 +374,7 @@
   "EDGE_SYMMETRY": {
    "emitted_views": 5,
    "views": 8,
-   "count_total": 458
+   "count_total": 505
   },
   "EDGE_TEXTURE_BOUNDARY_EDGE": {
    "emitted_views": 8,
@@ -425,19 +425,19 @@
     "BorderOwnership": 0.9149235039774308,
     "Boundary": 0.9049473106397201,
     "BoundaryArc": 0.8893846669245027,
-    "CONTOUR_PEAK": 0.7797171469884127,
+    "CONTOUR_PEAK": 0.7754757911744702,
     "Color": 0.8176003507154863,
     "ColorBoundary": 0.8796071845617494,
-    "Contour": 0.9669433397800092,
+    "Contour": 0.9322107587897371,
     "ContourFragment": 0.7677340197003093,
     "Corner": 0.8549727789668359,
     "CornerPoint": 0.8476149909116125,
-    "CurveComplex": 0.9409187090861795,
+    "CurveComplex": 0.9386537763716489,
     "DENSE_FIELD": 0.8693108719965884,
-    "EndStopped": 0.8764005025510845,
+    "EndStopped": 0.8751911504836759,
     "IllusoryContour": 0.6186888940228399,
-    "Junction": 0.6211483205570423,
-    "Orientation": 0.8635214269736501,
+    "Junction": 0.6218124710598077,
+    "Orientation": 0.8632497974478859,
     "OrientationPol": 0.33465319996573917,
     "PEAK_CHAIN": 0.8168252082829237,
     "Polarity": 0.7857332744555591,
