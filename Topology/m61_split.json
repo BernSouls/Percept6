@@ -1,0 +1,158 @@
+{
+ "split": {
+  "apple/1": "dev",
+  "apple/10": "confirm",
+  "apple/2": "dev",
+  "apple/3": "dev",
+  "apple/4": "dev",
+  "apple/5": "confirm",
+  "apple/7": "confirm",
+  "apple/9": "confirm",
+  "car/1": "dev",
+  "car/10": "confirm",
+  "car/2": "dev",
+  "car/3": "dev",
+  "car/4": "dev",
+  "car/6": "confirm",
+  "car/8": "confirm",
+  "car/9": "confirm",
+  "cow/1": "dev",
+  "cow/2": "dev",
+  "cow/3": "dev",
+  "cow/4": "dev",
+  "cow/5": "confirm",
+  "cow/7": "confirm",
+  "cow/8": "confirm",
+  "cow/9": "confirm",
+  "cup/1": "dev",
+  "cup/10": "confirm",
+  "cup/2": "dev",
+  "cup/3": "dev",
+  "cup/4": "dev",
+  "cup/6": "confirm",
+  "cup/7": "confirm",
+  "cup/9": "confirm",
+  "dog/1": "dev",
+  "dog/2": "dev",
+  "dog/3": "dev",
+  "dog/4": "dev",
+  "dog/5": "confirm",
+  "dog/6": "confirm",
+  "dog/7": "confirm",
+  "dog/8": "confirm",
+  "horse/1": "dev",
+  "horse/10": "confirm",
+  "horse/2": "dev",
+  "horse/3": "dev",
+  "horse/4": "dev",
+  "horse/7": "confirm",
+  "horse/8": "confirm",
+  "horse/9": "confirm",
+  "pear/1": "dev",
+  "pear/10": "confirm",
+  "pear/2": "dev",
+  "pear/3": "dev",
+  "pear/4": "dev",
+  "pear/7": "confirm",
+  "pear/8": "confirm",
+  "pear/9": "confirm",
+  "tomato/1": "dev",
+  "tomato/2": "dev",
+  "tomato/3": "dev",
+  "tomato/4": "dev",
+  "tomato/5": "confirm",
+  "tomato/6": "confirm",
+  "tomato/8": "confirm",
+  "tomato/9": "confirm"
+ },
+ "dev_pooled_views": [
+  "066-027",
+  "068-090",
+  "090-068",
+  "022-180",
+  "090-158",
+  "068-180",
+  "066-207",
+  "090-248",
+  "022-270",
+  "066-297",
+  "066-333",
+  "090-338"
+ ],
+ "confirm_pooled_views": [
+  "066-027",
+  "068-090",
+  "090-068",
+  "022-180",
+  "090-158",
+  "068-180",
+  "066-207",
+  "090-248",
+  "022-270",
+  "066-297",
+  "066-333",
+  "090-338"
+ ],
+ "bins_dev": {
+  "A_68_92": [
+   "066-027"
+  ],
+  "B_100_135": [
+   "068-090",
+   "090-068"
+  ],
+  "C_160_225": [
+   "022-180",
+   "090-158",
+   "068-180",
+   "066-207"
+  ],
+  "D_240_350": [
+   "090-248",
+   "022-270",
+   "066-297",
+   "066-333",
+   "090-338"
+  ]
+ },
+ "bins_confirm": {
+  "A_68_92": [
+   "066-027"
+  ],
+  "B_100_135": [
+   "068-090",
+   "090-068"
+  ],
+  "C_160_225": [
+   "022-180",
+   "090-158",
+   "068-180",
+   "066-207"
+  ],
+  "D_240_350": [
+   "090-248",
+   "022-270",
+   "066-297",
+   "066-333",
+   "090-338"
+  ]
+ },
+ "null_reference": [
+  "apple/6",
+  "apple/8",
+  "car/5",
+  "car/7",
+  "cow/10",
+  "cow/6",
+  "cup/5",
+  "cup/8",
+  "dog/10",
+  "dog/9",
+  "horse/5",
+  "horse/6",
+  "pear/5",
+  "pear/6",
+  "tomato/10",
+  "tomato/7"
+ ]
+}
