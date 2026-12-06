@@ -1258,8 +1258,22 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     weighted = math.fsum(float(place_credit[p]) for p in sorted(place_mass))
     term = weighted / float(total_mass)
     rec["credit"] = math.fsum(float(place_credit[p]) for p in sorted(place_mass))
+    #: [M61 / R1.e] THE SLOT GAPS, per matched place, RECORDED ONLY.
+    #:
+    #: The place term carries most of this tree's attribution and its record held one credit per
+    #: place, so "is it the bearing slot or the scale slot that discriminates?" could not be
+    #: answered from a run at all.  The gaps are already computed for `_credit` just above; this
+    #: keeps them so the SLOT-level read is possible without a second tool.
+    #:
+    #: RECORD ONLY: `place_credit`, `term`, `weighted` and every mass are untouched, so the
+    #: shipped number stays bit-identical with or without this block.
+    _slot_gaps: Dict[int, List[float]] = {}
+    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w in cands:
+        if p not in _slot_gaps:
+            _slot_gaps[p] = [float(x) for x in diff]
     rec["places"] = [[int(p), int(place_mass[p][1]), int(place_mass[p][0]),
-                      float(place_credit[p]), float(place_credit[p]) / float(place_mass[p][0])]
+                      float(place_credit[p]), float(place_credit[p]) / float(place_mass[p][0]),
+                      _slot_gaps.get(int(p))]
                      for p in sorted(place_mass)]
     return float(term), rec
 

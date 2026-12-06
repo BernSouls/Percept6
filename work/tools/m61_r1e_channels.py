@@ -27,9 +27,9 @@ def _slot_gaps(place_record, res):
     ch = place_record.get("chance_gap") or []
     out = []
     for p in (place_record.get("places") or []):
-        #: [place, mass_b, mass_a, credit, slot_gaps?] -- slot gaps stored when available
-        if len(p) > 4 and isinstance(p[4], (list, tuple)) and len(p[4]) == len(ch):
-            out.append([float(g) for g in p[4]])
+        #: [place, mass_b, mass_a, credit, credit/mass, slot_gaps] -- index 5 is the recorded gaps
+        if len(p) > 5 and isinstance(p[5], (list, tuple)) and len(p[5]) == len(ch):
+            out.append([float(g) for g in p[5]])
     if not out:
         return {}
     agg = {}
@@ -38,7 +38,6 @@ def _slot_gaps(place_record, res):
         vals = [v for v in vals if v is not None]
         if vals:
             agg[name] = float(sum(vals) / len(vals))
-    agg["content"] = float(sum(max(0.0, c) for c in [max(0.0, r[0]) for r in out])) / len(out)
     return agg
 
 
@@ -56,7 +55,11 @@ def main() -> int:
     dev = list(LB.split_queries("dev"))
     print("channels: %d queries x 8 = %d pairs, one alignment each (mass: pre-4a, clique OFF)"
           % (len(dev), len(dev) * 8))
-    print("  projected ~%.1f h at 30 s/pair" % (len(dev) * 8 * 30 / 3600.0), flush=True)
+    #: MEASURED rate from the killed first attempt: 532 s for one query of 8 pairs = 66 s/pair.
+    #: The earlier "30 s/pair ~ 2.1 h" projection was wrong by 2.3x and is recorded rather than
+    #: quietly replaced.
+    print("  projected %.1f h at a MEASURED 66 s/pair (first attempt: 532 s/query)"
+          % (len(dev) * 8 * 66 / 3600.0), flush=True)
     rows, t0 = [], time.time()
     for qi, q in enumerate(dev, 1):
         qp = LB.image_path(CORPUS, q, view=LB.QUERY_VIEW)
