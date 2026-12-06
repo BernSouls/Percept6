@@ -19,3 +19,15 @@ Branch `arena/d3dc82c4-percept6`. Tip at start of M61: `74814c5`.
 ## Next
 
 STEP 1 — correct the record (fix the colour tool, re-run on 090-022 queries, remove the leak claim).
+
+## STEP 5 — A4 CONFIRMED (mechanism only, no evaluation read)
+
+* Refinement (`_assign`) and the fixed-point prune both read the RAW `matrix`; only the seed read
+  the masked `seed_matrix`. Hypothesis confirmed at `alignment.py` (pre-fix seed/refinement/prune).
+* Before fix: 2979 rows seen, 2020 abstained (68%), seed changed, score == OFF to the last digit
+  (0.4008778757913257).
+* After fix: OFF 0.4008778757913257 (bit-identical), ON 0.1730940379986383; mapping 1140 -> 410.
+* The layer now acts, but by DELETING abstained nodes, contradicting the written zero-credit rule
+  in `matching/correspondence.py`. Pre-existing M60 behaviour, hidden until now. Semantics fork
+  D (delete) vs B (zero evidence credit) recorded in `M61_STEP5_RECORD.md`; owner decision needed
+  before STEP 6.

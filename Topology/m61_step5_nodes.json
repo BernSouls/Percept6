@@ -1,0 +1,40 @@
+{
+ "pair": [
+  "data/ETH-80-master/1/1/apple1-035-045.png",
+  "data/ETH-80-master/1/1/apple1-022-000.png"
+ ],
+ "off": {
+  "score": 0.4008778757913257,
+  "mapping_sizes": {
+   "assign": [
+    1137,
+    1140,
+    1137,
+    1140
+   ]
+  },
+  "stats": {
+   "rows": 0,
+   "abstained": 0,
+   "committed": 0,
+   "changed": 0
+  }
+ },
+ "on": {
+  "score": 0.17309403799863832,
+  "mapping_sizes": {
+   "assign": [
+    1137,
+    410,
+    1137,
+    389
+   ]
+  },
+  "stats": {
+   "rows": 2979,
+   "abstained": 2020,
+   "committed": 959,
+   "changed": 2
+  }
+ }
+}

@@ -1,0 +1,28 @@
+{
+ "pair": [
+  "data/ETH-80-master/1/1/apple1-035-045.png",
+  "data/ETH-80-master/1/1/apple1-022-000.png"
+ ],
+ "arms": {
+  "off": {
+   "score": 0.4008778757913257,
+   "stats": {
+    "rows": 0,
+    "abstained": 0,
+    "committed": 0,
+    "changed": 0
+   }
+  },
+  "on": {
+   "score": 0.17309403799863832,
+   "stats": {
+    "rows": 2979,
+    "abstained": 2020,
+    "committed": 959,
+    "changed": 2
+   }
+  }
+ },
+ "delta": -0.2277838377926874,
+ "moved": true
+}

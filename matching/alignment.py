@@ -1521,6 +1521,9 @@ def global_consistency_alignment(
     #
     # DEFAULT OFF, and the off path does not execute a single statement of this block, so the
     # shipped score is bit-identical (pinned by tests/test_m60_p5_correspondence.py).
+    #: the masked GRID the refinement and the prune must also read, so an abstention survives
+    #: past the seed.  None = no layer, and then every reader below sees `matrix` untouched.
+    seed_mask = None
     if bool(getattr(P, "MATCH_CORRESPONDENCE", False)):
         from matching.correspondence import decide_row
         _abst_rows: List[int] = []
@@ -1551,6 +1554,7 @@ def global_consistency_alignment(
                 for _i in _abst_rows:
                     _sm[_i] = [0.0] * len(_sm[_i])
                 seed_matrix = _sm
+            seed_mask = seed_matrix
         _CORRESPONDENCE_STATS["rows"] += _n_rows
         _CORRESPONDENCE_STATS["abstained"] += len(_abst_rows)
         _CORRESPONDENCE_STATS["committed"] += _committed
@@ -1586,11 +1590,20 @@ def global_consistency_alignment(
                 beta_k = 1.0
             else:
                 beta_k = float(systematicity_weight)
+            #: [M61 / STEP 5 -- A4 CONFIRMED, AND THIS IS THE FIX]  Refinement used to re-read
+            #: `matrix`, the RAW similarity, so every row the correspondence layer abstained on
+            #: at the seed was RESTORED on the first refinement round: the mask reached the seed
+            #: assignment and was immediately overruled.  Measured before the fix (apple1-035-045
+            #: x apple1-022-000): 2979 rows seen, 2020 abstained (68%), seed changed, final score
+            #: 0.4008778757913257 -- bit-identical to the flag-off score.
+            #:
+            #: With the flag OFF, `seed_mask` is None and this expression is `matrix` exactly, so
+            #: the off path is bit-identical.
             new_mapping = (_assign_sparse(
-                matrix, nodes_a, nodes_b, rel_weight,
+                (matrix if seed_mask is None else seed_mask), nodes_a, nodes_b, rel_weight,
                 beta=beta_k, unmatched_cost=unmatched_cost, canonical=_canon)
                 if _sparse else _assign(
-                matrix, nodes_a, nodes_b, rel_weight,
+                (matrix if seed_mask is None else seed_mask), nodes_a, nodes_b, rel_weight,
                 beta=beta_k,
                 skip_zero=bool(budget_refinement_only),
                 unmatched_cost=unmatched_cost,
@@ -1635,8 +1648,14 @@ def global_consistency_alignment(
         new_filtered: Dict[int, int] = {}
         new_quality: Dict[int, float] = {}
         for u, v in sorted(filtered.items()):
-            s = (matrix[idx_a[u]].get(idx_b[v], 0.0) if _sparse
-                 else matrix[idx_a[u]][idx_b[v]])
+            #: [M61 / STEP 5 -- A4, second half]  The fixed-point prune has the same defect the
+            #: refinement had: it read the RAW matrix, so a row the layer abstained on was
+            #: restored here too -- and this is the stage that decides which correspondences the
+            #: SCORE is charged for.  It now reads the same masked grid.  Flag OFF -> `seed_mask`
+            #: is None -> this is `matrix`, bit-identical.
+            _grid = matrix if seed_mask is None else seed_mask
+            s = (_grid[idx_a[u]].get(idx_b[v], 0.0) if _sparse
+                 else _grid[idx_a[u]][idx_b[v]])
             if s <= 0.0:
                 continue
             if has_edges:

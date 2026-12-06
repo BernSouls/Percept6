@@ -1,0 +1,5 @@
+  OFF score 0.4008778757913257 sizes {'assign': [1137, 1140, 1137, 1140]}
+  ON  score 0.1730940379986383 sizes {'assign': [1137, 410, 1137, 389]}
+
+  final mapping size  OFF=[1137, 1140, 1137, 1140]  ON=[1137, 410, 1137, 389]
+wrote Topology/m61_step5_nodes.json

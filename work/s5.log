@@ -1,0 +1,5 @@
+  OFF score 0.4008778757913257  stats {'rows': 0, 'abstained': 0, 'committed': 0, 'changed': 0}
+  ON  score 0.1730940379986383  stats {'rows': 2979, 'abstained': 2020, 'committed': 959, 'changed': 2}
+
+  delta -0.227784  moved=True
+wrote Topology/m61_step5_probe.json
