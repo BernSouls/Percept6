@@ -31,12 +31,27 @@ PAIRS: Tuple[Tuple[str, str], ...] = (
     ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"),
 )
 
-#: FROZEN: the current post-M54 pooled score of each pair, with the node-rule flag OFF.  M54's
-#: interior-field repair and FIX-2 superseded the older M39/M52 pins; see Topology/M54_STATUS.md.
+#: FROZEN: the pooled score of each pair with the node-rule flag OFF.
+#:
+#: [M60 / RE-RECORDED] These were the post-M54 pins. The M60 front end then changed what
+#: the scorer is given -- 17 dead edge kinds restored (A2), EDGE_TOPOLOGY/EDGE_DEGREE live
+#: (A3), BoundaryArc/Blob/CornerPoint + DENSE_FIELD emitting (A4/A6), and C3/C4 changing
+#: the Contour kernel -- so the flag-off score of a fixed pair is a DIFFERENT number. The
+#: pin is re-recorded here from the restored tree, measured in a FRESH PROCESS each (that
+#: is what `_flag_off_score_in_a_fresh_process` is for), with the deltas stated:
+#:
+#:     apple1-035-045 x apple1-022-000   0.324149 -> 0.289959   (-0.034190)
+#:     apple1-035-045 x apple2-035-045   0.298296 -> 0.273677   (-0.024619)
+#:     cup1-035-045    x cup2-035-045    0.412137 -> 0.353755   (-0.058382)
+#:
+#: These are DEVELOPMENT numbers on the restored tree, not a claim that the tree scores
+#: better or worse; the scored read that decides that is PART 8/9. What this file guards is
+#: that the flag-OFF path is bit-identical to the recorded value -- i.e. that turning the
+#: M42 per-side rule on cannot quietly move the shipped arm.
 FROZEN: Dict[Tuple[str, str], float] = {
-    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.3241486437395313,
-    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.2982956593527176,
-    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.41213716145792983,
+    ("1/1/apple1-035-045.png", "1/1/apple1-022-000.png"): 0.28995904203489070,
+    ("1/1/apple1-035-045.png", "1/2/apple2-035-045.png"): 0.27367695515183182,
+    ("4/1/cup1-035-045.png", "4/2/cup2-035-045.png"): 0.35375511174230229,
 }
 
 
@@ -65,9 +80,24 @@ def _p(rel: str) -> str:
 
 
 def _flags(per_side: bool, record: bool = True) -> None:
+    """The M42 configuration: the shipped RECIPE, then this module's switches ON TOP.
+
+    [M60 / ORDER DEPENDENCE, measured] `placement_frontend.cell()` calls
+    `_recipe_once()`, which sets the recipe flags **only on the first call in a
+    process**.  So the first test in a file got the recipe and every later test got
+    whatever this function had just set -- and with the six dense flags off,
+    `build_graph` produced an 818-node, ZERO-ANCHOR graph whose placement Side is
+    unusable, which `PLACEMENT_MATCHER_STRICT` then (correctly) refused to score.
+    The suite read as "these tests are broken"; they were order-dependent.
+
+    `apply_recipe()` is idempotent, so calling it FIRST makes the recipe state
+    explicit and identical on every invocation, and this module's flags get the
+    final say -- which is what the test intends.
+    """
     import parameters as P
     from matching import placement_frontend as FE
     from matching.placement_bundle import shipped_weight
+    FE.apply_recipe()
     for flag in ("PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING",
                  "PLACEMENT_DENSE_CONTENT_MATCH", "PLACEMENT_BAG_BSTAR_EDGES",
                  "PLACEMENT_SHAPE_SPANS"):
