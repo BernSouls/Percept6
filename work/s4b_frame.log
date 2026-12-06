@@ -1,0 +1,11 @@
+4b: 8 objects (one per class); gate share on a 16x16 sample grid, 2 views each
+  apple    apple/1   gate admits 89/256 of samples; without the gate 256 (removes 65.2%) median coherence 0.350  (38 s)
+  car      car/1     gate admits 53/256 of samples; without the gate 256 (removes 79.3%) median coherence 0.256  (94 s)
+  cow      cow/1     gate admits 51/256 of samples; without the gate 256 (removes 80.1%) median coherence 0.225  (154 s)
+  cup      cup/1     gate admits 94/256 of samples; without the gate 256 (removes 63.3%) median coherence 0.328  (206 s)
+  dog      dog/1     gate admits 30/256 of samples; without the gate 256 (removes 88.3%) median coherence 0.246  (272 s)
+  horse    horse/1   gate admits 32/256 of samples; without the gate 256 (removes 87.5%) median coherence 0.213  (333 s)
+  pear     pear/1    gate admits 26/256 of samples; without the gate 256 (removes 89.8%) median coherence 0.258  (402 s)
+  tomato   tomato/1  gate admits 102/256 of samples; without the gate 256 (removes 60.2%) median coherence 0.410  (475 s)
+
+wrote Topology/m61_step4b_frame.json

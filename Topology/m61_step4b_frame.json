@@ -1,0 +1,71 @@
+{
+ "per_class": {},
+ "gate": {
+  "apple": {
+   "samples": 256,
+   "admitted": 89,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 167,
+   "removed_share": 0.65234375,
+   "coherence_median": 0.350103576670232
+  },
+  "car": {
+   "samples": 256,
+   "admitted": 53,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 203,
+   "removed_share": 0.79296875,
+   "coherence_median": 0.25633802972615527
+  },
+  "cow": {
+   "samples": 256,
+   "admitted": 51,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 205,
+   "removed_share": 0.80078125,
+   "coherence_median": 0.22467865781182647
+  },
+  "cup": {
+   "samples": 256,
+   "admitted": 94,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 162,
+   "removed_share": 0.6328125,
+   "coherence_median": 0.3280383200167788
+  },
+  "dog": {
+   "samples": 256,
+   "admitted": 30,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 226,
+   "removed_share": 0.8828125,
+   "coherence_median": 0.2464360682386437
+  },
+  "horse": {
+   "samples": 256,
+   "admitted": 32,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 224,
+   "removed_share": 0.875,
+   "coherence_median": 0.21328113767740547
+  },
+  "pear": {
+   "samples": 256,
+   "admitted": 26,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 230,
+   "removed_share": 0.8984375,
+   "coherence_median": 0.25784407401860565
+  },
+  "tomato": {
+   "samples": 256,
+   "admitted": 102,
+   "admitted_without_gate": 256,
+   "removed_by_gate": 154,
+   "removed_share": 0.6015625,
+   "coherence_median": 0.4099095585206235
+  }
+ },
+ "sec": 474.7,
+ "note": "The gate is measured on `frame_at` itself. A class is only a candidate for a gating change if its removed share is high AND its admitted frames do not repeat across views; the floor is not lowered."
+}
