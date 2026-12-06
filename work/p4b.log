@@ -1,0 +1,16 @@
+  baseline  apple/1    vs apple/5     0.40380  exhausted=True  104.1s
+  baseline  apple/1    vs apple/7     0.41776  exhausted=True  103.3s
+  baseline  apple/1    vs apple/8     0.42160  exhausted=True  97.3s
+  baseline  apple/1    vs apple/2     0.38834  exhausted=True  86.7s
+  baseline  apple/1    vs pear/5      0.36868  exhausted=True  74.0s
+  baseline  apple/1    vs apple/9     0.41297  exhausted=True  126.0s
+  baseline  apple/1    vs pear/1      0.36092  exhausted=True  76.7s
+  baseline  car/1      vs car/6       0.45172  exhausted=True  78.3s
+  degree0   apple/1    vs apple/5     0.40380  exhausted=True  49.2s
+  degree0   apple/1    vs apple/7     0.41776  exhausted=True  79.0s
+  degree0   apple/1    vs apple/8     0.42160  exhausted=True  63.0s
+  degree0   apple/1    vs apple/2     0.38834  exhausted=True  55.8s
+  degree0   apple/1    vs pear/5      0.36868  exhausted=True  45.0s
+  degree0   apple/1    vs apple/9     0.41297  exhausted=True  91.5s
+  degree0   apple/1    vs pear/1      0.36092  exhausted=True  46.6s
+  degree0   car/1      vs car/6       0.45172  exhausted=True  39.9s
