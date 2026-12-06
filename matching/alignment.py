@@ -710,6 +710,32 @@ def _relational_agreement(
 # component has no edges to any other.  One solution can differ from the other only if the optimum
 # is degenerate (two different matchings with the same total weight); a test compares the mapping
 # and the score on real pairs and would go red on a revert.
+def _preclip_grid(cands, sim, nodes_a, nodes_b, matrix, unmatched_cost):
+    """The classifier's grid: RAW similarity per cell, NOT clipped at 0.
+
+    A cell that the scoring path zeroes must still show the classifier HOW FAR BELOW the null it
+    was, or a row whose bulk sits under the null is indistinguishable from an empty one -- the
+    defect `Topology/M61_STEP5D_RULE_V2.md` records.  Keys are B-node ids so the row reads exactly
+    like the one `classify_row` documents.  Only cells the scoring path considered are included:
+    a pair the caller never evaluated is absent, not zero.
+    """
+    nb = list(nodes_b)
+    out = []
+    if cands is not None:
+        for row in cands:
+            d = {}
+            for j, v in row:
+                d[nb[int(j)]] = float(v)
+            out.append(d)
+        return out
+    if sim is not None:
+        for i in range(len(nodes_a)):
+            out.append({nb[j]: float(sim[i][j]) for j in range(len(nb))})
+        return out
+    out = [dict(r) for r in matrix]
+    return out
+
+
 def _rows_from_candidates(cands: Sequence[Sequence[Tuple[int, float]]],
                           unmatched_cost: float) -> List[Dict[int, float]]:
     """[M43 / 1b] The candidate rows, built with the dense path's own rule.
@@ -1132,6 +1158,19 @@ def global_consistency_alignment(
              for j in range(len(nodes_b))]
             for i in range(len(nodes_a))
         ]
+    #: [M61 / R3.a] THE PRE-CLIP GRID, kept for the CLASSIFIER ONLY.
+    #:
+    #: `matrix` above is clipped at 0 by `unmatched_cost`, so a below-null cell is indistinguishable
+    #: from a null-level one once it is in `matrix`.  STEP 5d's rule says the distinct-but-weak
+    #: decision is made BEFORE that clip, and F3 measured that it was not: rows were built from
+    #: `matrix[i][j] > 0.0`, which hides precisely the cells the decision needs.  This copy holds
+    #: the raw per-class-corrected similarity for every kind-compatible cell, values allowed <= 0.
+    #:
+    #: `matrix` IS NOT CHANGED here -- the aligner keeps scoring exactly as shipped, and with
+    #: `MATCH_KEEP_DISTINCT` off this copy is never read.
+    _preclip: Optional[Any] = None
+    if bool(getattr(P, "MATCH_KEEP_DISTINCT", False)):
+        _preclip = _preclip_grid(cands, sim, nodes_a, nodes_b, matrix, unmatched_cost)
 
     # [M15 / item 9] THE BUDGET MUST SCALE WITH THE GRAPHS IT BUDGETS.
     #
@@ -1547,7 +1586,13 @@ def global_consistency_alignment(
         _committed = 0
         _n_rows = len(cands or ()) if _sparse else len(matrix)
         for _i in range(_n_rows):
-            if _sparse:
+            #: [R3.a] the row the DECISION sees: every kind-compatible cell from the PRE-CLIP grid,
+            #: values allowed <= 0.  This is the rule's own statement ("the margin is computed
+            #: before the at-chance clip") finally implemented.  With the flag off `_preclip` is
+            #: None and the shipped row-building is used unchanged, so the off path is identical.
+            if _preclip is not None:
+                _r = _preclip[_i]
+            elif _sparse:
                 _r = {nodes_b[_j]: float(_v) for _j, _v in (cands[_i] or ()) if float(_v) > 0.0}
             else:
                 _r = {nodes_b[_j]: float(matrix[_i][_j])

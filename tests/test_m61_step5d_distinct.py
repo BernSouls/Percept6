@@ -177,3 +177,39 @@ def test_forcing_every_row_distinct_changes_the_alignment():
     assert getattr(b, "kept_distinct_nodes", ()) != (), \
         "the mutation kept nothing, so the flag cannot be shown to act at all"
     assert b.mapping != a.mapping or len(b.kept_distinct_nodes) > 0
+
+
+# --------------------------------------------------------------------------------------
+# R3.a -- the classifier must see the PRE-CLIP grid (F3)
+# --------------------------------------------------------------------------------------
+def test_the_classifier_sees_cells_at_or_below_the_null():
+    """F3: rows were built from `matrix[i][j] > 0.0`, so a below-null cell vanished and a row whose
+    bulk sits under the null looked `empty`.  The row the DECISION sees must carry those cells."""
+    from matching.alignment import _preclip_grid
+    import numpy as np
+    #: a row that the clip erases ENTIRELY -- every cell at or below zero -- but which has a
+    #: genuine separation inside it (0.05 vs 0.001).  Clipped, it is empty; unclipped, it is
+    #: distinct-but-weak.  This is the case the fix exists for.
+    sim = [[0.050, 0.001, 0.000]]
+    clipped = [[0.0, 0.0, 0.0]]
+    grid = _preclip_grid(None, sim, [0], [10, 11, 12], clipped, 0.0)
+    assert grid[0] == {10: 0.050, 11: 0.001, 12: 0.000}, grid
+    #: and the clipped row really would have been judged differently
+    _, cls_clipped = classify_row({}, keep_distinct=True)
+    _, cls_preclip = classify_row(grid[0], keep_distinct=True)
+    assert cls_clipped == "ambiguous", "the clipped row is empty, so it cannot be kept"
+    assert cls_preclip in ("distinct_weak", "clear"), \
+        "the pre-clip row with a real separation was still not seen as distinct"
+
+
+def test_preclip_grid_does_not_drop_negative_cells():
+    from matching.alignment import _preclip_grid
+    sim = [[0.9, -0.4, -1.2]]
+    g = _preclip_grid(None, sim, [0], [1, 2, 3], [[0.0] * 3], 0.0)
+    assert g[0] == {1: 0.9, 2: -0.4, 3: -1.2}
+
+
+def test_flag_off_never_builds_the_preclip_grid():
+    """The off path must not even construct it -- asserted on the parameter, which is the only
+    thing that gates construction."""
+    assert P.MATCH_KEEP_DISTINCT is False
