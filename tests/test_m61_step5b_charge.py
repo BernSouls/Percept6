@@ -193,3 +193,32 @@ def test_delete_charges_abstention_as_missing_structure():
     """The other rejected reading: it lowers the score by DELETING, i.e. by charging an
     abstention as absence of structure.  Pinned so the difference from `exclude` is visible."""
     assert _lab("delete", abstain=(0, 1, 2)) < _lab("exclude", abstain=(0, 1, 2))
+
+
+# --------------------------------------------------------------------------------------
+# GUARD 5: THE CHARGE MUST BE VISIBLE IN THE NUMBER THE HARNESSES READ
+# --------------------------------------------------------------------------------------
+def test_the_charge_reaches_the_score_the_harnesses_read():
+    """RED on the defect this mission actually hit, twice.
+
+    First the charge was applied to the legacy pooled formula while the shipped objective is
+    `chance_corrected`: the record said 0.088 and `score_shipped` returned 0.404, so the layer
+    looked inert.  Then the objective computed only the SELECTED branch, so `delete` came out
+    equal to `off`.  This pins both: `score_shipped` must MOVE under `exclude`, and the four
+    arms must not collapse onto each other.
+    """
+    off = _score_dev_pair("off", layer=False)
+    base = float(off.score_shipped)
+    seen = {}
+    for charge in ("keep_zero", "delete", "exclude"):
+        r = _score_dev_pair(charge, layer=True)
+        seen[charge] = float(r.score_shipped)
+    assert seen["keep_zero"] == base, (
+        "keep_zero moved the score (%.12f vs %.12f); it is the shipped number by definition"
+        % (seen["keep_zero"], base))
+    assert seen["exclude"] < base, (
+        "the charge did not reach score_shipped (%.12f vs %.12f): it is being applied to a "
+        "formula the harnesses do not read" % (seen["exclude"], base))
+    assert len(set(seen.values())) == 3, (
+        "the charge arms collapsed onto one another: %r -- a branch that is never computed "
+        "reports another arm's number" % (seen,))

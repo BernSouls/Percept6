@@ -1,4 +1,76 @@
 DEV read: 8 queries x 8 candidates = 64 pairs, ONE alignment each
   projected 0.62 h at 35.0 s/pair (37.3 min)
   free memory: 3607 MB
-    apple/1   apple/5   off 0.005080  excl 0.005080  abst -/-
+    apple/1   apple/5   off 0.096354  excl 0.096354  abst 1668 mapped 2038
+    apple/1   apple/1   off 0.382673  excl 0.382673  abst 910 mapped 2783
+    apple/1   apple/7   off 0.093955  excl 0.093955  abst 1807 mapped 2222
+    apple/1   apple/8   off 0.076674  excl 0.076674  abst 1757 mapped 2162
+    apple/1   apple/2   off 0.094182  excl 0.094182  abst 1383 mapped 1902
+    apple/1   pear/5    off 0.086955  excl 0.086955  abst 1155 mapped 1547
+    apple/1   apple/9   off 0.061444  excl 0.061444  abst 1844 mapped 2151
+    apple/1   pear/1    off 0.091733  excl 0.091733  abst 1179 mapped 1541
+  [1/8] 404 s
+    apple/2   tomato/2  off 0.094448  excl 0.094448  abst 1398 mapped 1796
+    apple/2   apple/6   off 0.070377  excl 0.070377  abst 1435 mapped 1673
+    apple/2   car/4     off 0.071253  excl 0.071253  abst 1526 mapped 1332
+    apple/2   car/9     off 0.066150  excl 0.066150  abst 1474 mapped 1414
+    apple/2   apple/10  off 0.076762  excl 0.076762  abst 1465 mapped 1695
+    apple/2   tomato/1  off 0.101527  excl 0.101527  abst 1402 mapped 1896
+    apple/2   horse/4   off 0.079205  excl 0.079205  abst 987 mapped 1082
+    apple/2   tomato/6  off 0.101639  excl 0.101639  abst 1113 mapped 1495
+  [2/8] 1012 s
+    apple/3   apple/3   off 0.352754  excl 0.352754  abst 941 mapped 2501
+    apple/3   pear/7    off 0.088112  excl 0.088112  abst 1025 mapped 1354
+    apple/3   apple/4   off 0.079673  excl 0.079673  abst 1593 mapped 1917
+    apple/3   pear/9    off 0.090226  excl 0.090226  abst 1140 mapped 1521
+    apple/3   pear/8    off 0.086588  excl 0.086588  abst 1129 mapped 1422
+    apple/3   car/2     off 0.058012  excl 0.058012  abst 1819 mapped 1474
+    apple/3   car/6     off 0.059279  excl 0.059279  abst 1526 mapped 1273
+    apple/3   pear/10   off 0.091634  excl 0.091634  abst 1158 mapped 1511
+  [3/8] 1581 s
+    apple/4   apple/4   off 0.358887  excl 0.358887  abst 1030 mapped 2601
+    apple/4   pear/7    off 0.080966  excl 0.080966  abst 1466 mapped 1359
+    apple/4   car/6     off 0.067164  excl 0.067164  abst 1535 mapped 1350
+    apple/4   pear/8    off 0.075377  excl 0.075377  abst 1511 mapped 1473
+    apple/4   pear/9    off 0.076064  excl 0.076064  abst 1443 mapped 1399
+    apple/4   apple/3   off 0.079673  excl 0.079673  abst 1593 mapped 1917
+    apple/4   pear/1    off 0.080595  excl 0.080595  abst 1492 mapped 1467
+    apple/4   dog/1     off 0.056622  excl 0.056622  abst 1678 mapped 957
+  [4/8] 1867 s
+    car/1     car/6     off 0.103432  excl 0.103432  abst 1769 mapped 2195
+    car/1     dog/1     off 0.069918  excl 0.069918  abst 1067 mapped 1091
+    car/1     pear/6    off 0.070031  excl 0.070031  abst 1113 mapped 1114
+    car/1     car/1     off 0.527886  excl 0.527886  abst 1075 mapped 2840
+    car/1     pear/1    off 0.063223  excl 0.063223  abst 1976 mapped 1177
+    car/1     pear/8    off 0.070050  excl 0.070050  abst 1139 mapped 1163
+    car/1     apple/8   off 0.062728  excl 0.062728  abst 1783 mapped 1530
+    car/1     horse/3   off 0.068927  excl 0.068927  abst 1124 mapped 1236
+  [5/8] 2216 s
+    car/2     car/8     off 0.086055  excl 0.086055  abst 1624 mapped 1630
+    car/2     car/2     off 0.597636  excl 0.597636  abst 872 mapped 2597
+    car/2     cow/5     off 0.061329  excl 0.061329  abst 1578 mapped 1451
+    car/2     car/10    off 0.079028  excl 0.079028  abst 1458 mapped 1685
+    car/2     pear/9    off 0.055014  excl 0.055014  abst 1161 mapped 1277
+    car/2     car/5     off 0.078887  excl 0.078887  abst 1534 mapped 1638
+    car/2     pear/7    off 0.058568  excl 0.058568  abst 1713 mapped 1129
+    car/2     apple/4   off 0.062401  excl 0.062401  abst 1632 mapped 1415
+  [6/8] 2609 s
+    car/3     car/3     off 0.685381  excl 0.685381  abst 823 mapped 2722
+    car/3     car/9     off 0.102955  excl 0.102955  abst 1463 mapped 1884
+    car/3     apple/10  off 0.073889  excl 0.073889  abst 1753 mapped 1403
+    car/3     apple/1   off 0.058794  excl 0.058794  abst 1884 mapped 1376
+    car/3     horse/4   off 0.097456  excl 0.097456  abst 982 mapped 1234
+    car/3     horse/7   off 0.092357  excl 0.092357  abst 1094 mapped 1371
+    car/3     horse/2   off 0.083225  excl 0.083225  abst 1199 mapped 1428
+    car/3     cow/3     off 0.086824  excl 0.086824  abst 1108 mapped 1374
+  [7/8] 3052 s
+    car/4     car/9     off 0.108646  excl 0.108646  abst 1541 mapped 1906
+    car/4     car/4     off 0.735324  excl 0.735324  abst 774 mapped 2548
+    car/4     car/3     off 0.105016  excl 0.105016  abst 1423 mapped 1864
+    car/4     tomato/6  off 0.079883  excl 0.079883  abst 1368 mapped 1244
+    car/4     horse/1   off 0.081016  excl 0.081016  abst 1070 mapped 1217
+    car/4     horse/7   off 0.082788  excl 0.082788  abst 1137 mapped 1382
+    car/4     horse/4   off 0.091305  excl 0.091305  abst 1046 mapped 1301
+    car/4     apple/10  off 0.078706  excl 0.078706  abst 1559 mapped 1504
+  [8/8] 3434 s
+wrote Topology/m61_step5b_dev.json in 3434 s

@@ -562,52 +562,72 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
     ]
     score = measured_mean([v for _k, v in terms])
     score_shipped_here = score
+    _delete_score = float(score)
+    _exclude_score = float(score)
     if charge_record is not None:
         _shipped_terms = {k: (None if v is None else float(v)) for k, v in terms}
-        if _charge == "keep_zero":
-            #: REJECTED READING, kept for the record: the node earns nothing but its mass stays
-            #: FULL, i.e. the abstention is charged as missing structure.  This is the shipped
-            #: number to the last bit, which is the measured reason it was rejected.
-            pass
-        elif _charge == "delete":
-            #: REJECTED READING: the node is charged as missing structure -- its credit vanishes
-            #: while the mass stays full.
-            _d_na = ((node_credit - _abst_node_credit) / len(na)) if na else None
-            _d_nb = ((node_credit - _abst_node_credit) / len(nb)) if nb else None
-            _d_e = edge_coverage(e_credit - _e_touched, mass_a, mass_b)
-            terms = [("node_query", _d_na), ("node_stored", _d_nb),
-                     ("edge", _d_e), ("place", place_term)]
-            score = measured_mean([v for _k, v in terms])
-        else:
-            #: THE RULE.  Measured masses only, and the measured share over ALL terms (the `place`
-            #: term too: an abstained node shifts which places are paired, so it is unmeasured as
-            #: well and must not be averaged as if it had been judged).
-            _m_na = max(0, len(na) - len(_abst_kept))
-            _m_nb = max(0, len(nb) - len(_abst_kept))
-            _m_ma = max(0, int(mass_a) - charge_record["touched_edge_mass_a"])
-            _m_mb = max(0, int(mass_b) - charge_record["touched_edge_mass_b"])
-            _x_na = ((node_credit - _abst_node_credit) / _m_na) if _m_na else None
-            _x_nb = ((node_credit - _abst_node_credit) / _m_nb) if _m_nb else None
-            _x_e = edge_coverage(e_credit - _e_touched, _m_ma, _m_mb)
-            _x_terms = [("node_query", _x_na), ("node_stored", _x_nb),
-                        ("edge", _x_e), ("place", place_term)]
-            _base = measured_mean([v for _k, v in _x_terms])
-            _wfull = (len(na) + len(nb) + int(mass_a) + int(mass_b))
-            _wmeas = (_m_na + _m_nb + _m_ma + _m_mb)
-            _share = (_wmeas / _wfull) if _wfull else 0.0
-            charge_record["measured_node_mass_a"] = _m_na
-            charge_record["measured_node_mass_b"] = _m_nb
-            charge_record["measured_edge_mass_a"] = _m_ma
-            charge_record["measured_edge_mass_b"] = _m_mb
-            charge_record["measured_share"] = float(_share)
-            charge_record["base_excluding"] = float(_base)
-            terms = _x_terms
-            score = float(_base * _share)
-        charge_record["terms_shipped"] = _shipped_terms
-        charge_record["terms_charged"] = {k: (None if v is None else float(v))
-                                          for k, v in terms}
+        #: ------------------------------------------------------------------------------------
+        #: [RULE 4] EVERY CHARGE COMPUTED UNCONDITIONALLY, FROM THIS ONE ALIGNMENT.
+        #: An earlier version computed only the SELECTED branch and then reported the other
+        #: names from variables that were never assigned -- so `delete` came out equal to `off`
+        #: and the arm looked inert.  All three term-sets are built here and the selected one is
+        #: chosen at the end; no arm can borrow another's number.
+        #: ------------------------------------------------------------------------------------
+        #: `keep_zero`: REJECTED.  The node earns nothing but its mass stays FULL -- the shipped
+        #: number to the last bit, which is the measured reason it was rejected.
+        _keep_terms = list(terms)
+        _keep_score = measured_mean([v for _k, v in _keep_terms])
+        #: `delete`: REJECTED.  The abstained pairs' OWN SHARE of each term is removed and the
+        #: mass stays FULL, i.e. the abstention is charged as missing structure.  (Removing the
+        #: raw corrected credit instead collapses the arm below chance -- a defect, not a charge.)
+        _d_na = (cov_na * (1.0 - len(_abst_kept) / float(len(na)))) if (na and cov_na) else cov_na
+        _d_nb = (cov_nb * (1.0 - len(_abst_kept) / float(len(nb)))) if (nb and cov_nb) else cov_nb
+        _d_e = (cov_edge * (1.0 - (_e_touched / e_credit))
+                if (cov_edge and e_credit > 0.0) else cov_edge)
+        _delete_terms = [("node_query", _d_na), ("node_stored", _d_nb),
+                         ("edge", _d_e), ("place", place_term)]
+        _delete_score = measured_mean([v for _k, v in _delete_terms])
+        #: `exclude`: THE RULE.  Measured masses only, and the measured share over ALL terms (the
+        #: `place` term too: an abstained node shifts which places are paired, so it is unmeasured
+        #: as well and must not be averaged as if it had been judged).
+        _m_na = max(0, len(na) - len(_abst_kept))
+        _m_nb = max(0, len(nb) - len(_abst_kept))
+        _m_ma = max(0, int(mass_a) - charge_record["touched_edge_mass_a"])
+        _m_mb = max(0, int(mass_b) - charge_record["touched_edge_mass_b"])
+        _x_na = ((node_credit - _abst_node_credit) / _m_na) if _m_na else None
+        _x_nb = ((node_credit - _abst_node_credit) / _m_nb) if _m_nb else None
+        _x_e = edge_coverage(e_credit - _e_touched, _m_ma, _m_mb)
+        _exclude_terms = [("node_query", _x_na), ("node_stored", _x_nb),
+                          ("edge", _x_e), ("place", place_term)]
+        _base = measured_mean([v for _k, v in _exclude_terms])
+        _wfull = (len(na) + len(nb) + int(mass_a) + int(mass_b))
+        _wmeas = (_m_na + _m_nb + _m_ma + _m_mb)
+        _share = (_wmeas / _wfull) if _wfull else 0.0
+        charge_record["measured_node_mass_a"] = _m_na
+        charge_record["measured_node_mass_b"] = _m_nb
+        charge_record["measured_edge_mass_a"] = _m_ma
+        charge_record["measured_edge_mass_b"] = _m_mb
+        charge_record["measured_share"] = float(_share)
+        charge_record["base_excluding"] = float(_base)
+        _exclude_score = float(_base * _share)
+        #: the SELECTED one
+        if _charge == "delete":
+            terms, score = _delete_terms, _delete_score
+        elif _charge == "exclude":
+            terms, score = _exclude_terms, _exclude_score
+        else:                                       # keep_zero
+            terms, score = _keep_terms, _keep_score
         charge_record["score_shipped"] = float(score_shipped_here)
         charge_record["score_charged"] = float(score)
+        #: [RULE 4] EVERY CHARGE FROM THIS ONE PASS.  The four names are the same arithmetic on
+        #: the same terms, so they are all reported here: a reader can compare the arms without
+        #: re-aligning anything, and no arm can differ from another by an alignment it never ran.
+        charge_record["variants"] = {
+            "off": float(score_shipped_here),
+            "keep_zero": float(score_shipped_here),
+            "delete": float(_delete_score),
+            "exclude": float(_exclude_score),
+        }
     record: Dict[str, Any] = {
         "objective": "chance_corrected",
         "combination": "arithmetic_mean_of_measured_terms; zero counts, None omitted",
