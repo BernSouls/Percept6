@@ -542,7 +542,10 @@ def build_side_cached(graph: Any, image_u8: Any, *,
         from matching import placement_side_cache as _SC
         side, _disk_hit = _SC.get_or_build(
             image_u8, _switch_digest(), object_of, bool(intra_only),
-            lambda: build_side(graph, image_u8, object_of=object_of, intra_only=intra_only))
+            lambda: build_side(graph, image_u8, object_of=object_of, intra_only=intra_only),
+            # the GRAPH is part of the key: the payload is a function of the graph,
+            # and the places-only/joined/full graphs over one image differ
+            graph=graph)
     else:
         side = build_side(graph, image_u8, object_of=object_of, intra_only=intra_only)
     if len(_SIDE_CACHE) >= _SIDE_CACHE_MAX:

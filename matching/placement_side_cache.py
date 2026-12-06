@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE_DIR = os.environ.get("PLACEMENT_SIDE_CACHE") or os.path.join(ROOT, ".cache", "sidecache")
 
 #: Bump this if `build_side`'s OUTPUT changes without its source digest moving.
-SIDE_CACHE_VERSION = "m45-1"
+SIDE_CACHE_VERSION = "m60-graph-identity"
 
 #: (reads, hits, misses, writes) -- read by the harness and by `Topology/m45_prebuild.py`.
 STATS: Dict[str, int] = {"reads": 0, "hits": 0, "misses": 0, "writes": 0}
@@ -48,16 +48,56 @@ def _digest(obj: Any) -> str:
         return "unhashable"
 
 
-def key_for(image_u8: Any, bundle_digest: Any, object_of: Any, intra_only: bool) -> str:
-    """The side's cache key: the graph's key, the bundle, and the two payload arguments."""
+def graph_identity(graph: Any) -> str:
+    """A CONTENT identity for the graph a side was built from.
+
+    [M60 / CACHE DEFECT] The key used to be the IMAGE's key alone, which is the same
+    for every graph built from those pixels.  `build_side` is a pure function of the
+    GRAPH, not of the image: `joint_mcs` builds one side from `a` (the places-only
+    view it aligns) while `placement_frontend.pair_details` and the M45/M48 callers
+    build one from a joined or full subgraph.  Those have different node sets and
+    therefore different payloads -- measured: 768 places from a 2879-node graph and
+    768 from the 1506-node places-only graph, two different `Side` objects sharing one
+    on-disk entry.
+
+    The identity hashes the NODE SET and the ANCHORS, which is what the payload is a
+    function of, plus the edge set (the payload is read off edges).  It is content,
+    not `id()`, so it survives a restart -- which is the entire point of the disk
+    layer.
+    """
+    try:
+        sub = graph.subgraph
+        nodes = tuple(sorted(int(n) for n in sub.nodes))
+        anchors = tuple((int(n), tuple(sub.anchor_of_node[n])) for n in nodes
+                        if n in getattr(sub, "anchor_of_node", {}))
+        edges = tuple(sorted((int(x), int(y), str(et)) for x, y, et in sub.edges))
+        h = hashlib.sha256()
+        h.update(repr(nodes).encode())
+        h.update(repr(anchors).encode())
+        h.update(repr(edges).encode())
+        return h.hexdigest()
+    except Exception:                                        # pragma: no cover - defensive
+        return "no-graph-identity"
+
+
+def key_for(image_u8: Any, bundle_digest: Any, object_of: Any, intra_only: bool,
+            graph: Any = None) -> str:
+    """The side's cache key: the IMAGE and the GRAPH, the bundle, and the arguments.
+
+    `graph` is REQUIRED for a cache that cannot collide; it is optional only so a
+    caller outside the build path (a prebuild script) can still ask for an image-level
+    key, and those callers must pass it too or they will keep colliding.
+    """
     from matching.placement_cache import key_for as graph_key
     try:
         gk = str(graph_key(image_u8))
     except Exception:                                        # pragma: no cover - defensive
         gk = "no-graph-key"
+    gid = "no-graph" if graph is None else graph_identity(graph)
     obj = "none" if object_of is None else _digest(sorted(object_of.items()))
-    return hashlib.sha256(("%s|%s|%s|%r|%s" % (gk, _digest(bundle_digest), obj, bool(intra_only),
-                                                SIDE_CACHE_VERSION)).encode()).hexdigest()
+    return hashlib.sha256(("%s|%s|%s|%s|%r|%s" % (
+        gk, gid, _digest(bundle_digest), obj, bool(intra_only),
+        SIDE_CACHE_VERSION)).encode()).hexdigest()
 
 
 def _path(key: str) -> str:
@@ -97,9 +137,13 @@ def put(key: str, value: Any) -> None:
 
 
 def get_or_build(image_u8: Any, bundle_digest: Any, object_of: Any, intra_only: bool,
-                 build) -> Tuple[Any, bool]:
-    """(the side, whether it came from disk)."""
-    key = key_for(image_u8, bundle_digest, object_of, intra_only)
+                 build, *, graph: Any = None) -> Tuple[Any, bool]:
+    """(the side, whether it came from disk).
+
+    `graph` must be the graph the side will be built from: without it the key cannot
+    distinguish two graphs over the same pixels (see `graph_identity`).
+    """
+    key = key_for(image_u8, bundle_digest, object_of, intra_only, graph=graph)
     got = get(key)
     if got is not None:
         return got, True
