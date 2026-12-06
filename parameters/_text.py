@@ -4703,6 +4703,13 @@ MATCH_ALIGN_BUDGET_CELL_FACTOR: float = float(os.environ.get(
 # DEFAULT OFF.  With the flag off nothing in this file is read on the scored path, so
 # the shipped score is bit-identical -- tests/test_m60_p5_correspondence.py pins that.
 MATCH_CORRESPONDENCE: bool = os.environ.get("MATCH_CORRESPONDENCE", "0") != "0"
+#: [M60 / PART 7] Emit the chromatic reading as its own class.  `DENSE_FIELD_CHROMA` has been
+#: registered (slots, axes, range, circular cycle) with NOTHING ever emitting it -- a class
+#: that cannot be scored, calibrated or accounted for.  With this off the lens returns exactly
+#: what it returned before and every stored field, cached graph and earlier number is
+#: untouched; with it on each node that measured a chromatic reading emits ONE extra detection
+#: at the SAME place, so a physical place stays one node while both readings travel.
+DENSE_FIELD_CHROMA_EMIT: bool = os.environ.get("DENSE_FIELD_CHROMA_EMIT", "0") != "0"
 #: how far the best cell must beat the runner-up, in similarity units
 MATCH_ROW_MARGIN: float = float(os.environ.get("MATCH_ROW_MARGIN", "0.10"))
 #: the best cell must clear this or the whole row is too weak to commit

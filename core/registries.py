@@ -1707,6 +1707,10 @@ POPULATION_AXES["DENSE_FIELD"] = (
 #: every stored field, cached graph and earlier read has a SEVEN-column DENSE_FIELD vector.  Widening
 #: that class silently reinterprets every one of them.  A new class leaves all of it untouched, and
 #: the values are carried on the node as `DenseNode.chroma`.
+#: [M60 / PART 7] THE CLASS NAME, in one place, so an emitter and a calibrator cannot disagree
+#: about the string.  It equals the registry key by construction.
+DENSE_FIELD_CHROMA_CLASS = "DENSE_FIELD_CHROMA"
+
 POPULATION_SLOTS["DENSE_FIELD_CHROMA"] = (
     _slot("theta_c", "radians", 0.0, math.pi, 12, circular=True),
     _slot("coh_c", "fraction", 0.0, 1.0, 8),
@@ -1723,6 +1727,16 @@ POPULATION_AXES["DENSE_FIELD_CHROMA"] = (
 CONSTITUTIONAL_RANGES["DENSE_FIELD"] = (6.0, 8.0, 8.0, 8.0, 8.0, 8.0, 6.0)
 
 CIRCULAR_CYCLE_LENGTHS["DENSE_FIELD"] = {0: 12}
+
+#: [M60 / PART 7] THE CHROMATIC CLASS'S RANGES.  The class was registered with slots, axes and
+#: a circular cycle but WITHOUT an entry here, and `CONSTITUTIONAL_RANGES` is what
+#: `core.types._similarity_gaussian` reads to normalise a slot before comparing it -- so the
+#: two registrations that exist were not enough to make the class COMPARABLE.  Same convention
+#: as CONTOUR_PEAK's axial theta and as DENSE_FIELD's own slot 0: a 12-cycle has range N/2 = 6.0
+#: (adjacent bins are 1 apart, opposite ones 6).  `coh_c` is a fraction over 8 bins.
+CONSTITUTIONAL_RANGES["DENSE_FIELD_CHROMA"] = (6.0, 8.0)
+
+CIRCULAR_CYCLE_LENGTHS["DENSE_FIELD_CHROMA"] = {0: 12}
 
 # ---------------------------------------------------------------------------
 # [M47 / PART 2] PLACE_POOL -- the pooled place signature (perception/pooling.py).

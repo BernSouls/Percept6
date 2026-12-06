@@ -292,6 +292,8 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
     content: Dict[int, Tuple[float, float]] = {}
     refused_no_place = 0
     refused_no_frame = 0
+    #: [M60 / PART 7] node id -> its chromatic (theta_c, coh_c) reading, when the flag carries it
+    chroma_of: Dict[int, Tuple[float, float]] = {}
     refused_too_far = 0
     n_dense = 0
     owner_of = _nearest_place_all([n.x for n in f.nodes], [n.y for n in f.nodes], places, pos)
@@ -305,6 +307,26 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
         except Exception:
             pass
         new_sigs[nid] = ("DENSE_FIELD", _sig_of(node))
+        #: [M60 / PART 7 -- WIRE DenseNode.chroma]  The node's chromatic reading has been
+        #: CARRIED since M58/F4 and never WIRED: `DenseNode.chroma` holds (theta_c, coh_c) and
+        #: `DENSE_FIELD_CHROMA` is registered with slots, axes, range and circular cycle, but no
+        #: emitter ever built one, so the reading could not be scored, calibrated or accounted
+        #: for.  Here the reading travels WITH the node it was measured on, in a parallel map
+        #: keyed by the same node id -- the same places, one node, both readings.
+        #:
+        #: It is NOT a second node: minting one would double the node mass of every place and
+        #: charge the same physical content twice (the dedupe rule).  It is also not in `values`:
+        #: DENSE_FIELD's arity is a contract and every stored field has seven columns.
+        #:
+        #: Default OFF, so with the flag off this block does not execute and every stored field,
+        #: cached graph and earlier number is untouched.
+        if bool(getattr(_param_mod(), "DENSE_FIELD_CHROMA_EMIT", False)):
+            _cr = getattr(node, "chroma", None)
+            if _cr is not None:
+                try:
+                    chroma_of[int(nid)] = (float(_cr[0]), float(_cr[1]))
+                except Exception:                    # pragma: no cover
+                    pass
         #: [M57 / PART B] the node's CONTENT measurement, kept as the pair of numbers it is
         #: (theta, coherence) so a reader does not have to decode a population to find them
         try:
@@ -480,6 +502,17 @@ def join(subgraph: Any, image: Any, sigs: Dict[int, Any], *,
              "place_degree_split": _place_degree(sub, places),
              "secs": float(time.time() - t0)}
     stats["dense_per_place"] = (float(n_dense) / float(len(places))) if places else 0.0
+    #: [M60 / PART 7] the chromatic readings, reported through the join's own stats so a reader
+    #: does not have to reach into a private map.  Counted, not scored: what the readings are
+    #: WORTH is the AUC question, and it is answered by the arm that has them.
+    if chroma_of:
+        stats["chroma_nodes"] = int(len(chroma_of))
+        try:
+            object.__setattr__(sub, "chroma_of", dict(chroma_of))
+        except Exception:                        # pragma: no cover
+            pass
+    else:
+        stats["chroma_nodes"] = 0
     return sub, stats
 
 
