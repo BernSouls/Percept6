@@ -1,0 +1,270 @@
+{
+ "chance": 0.5,
+ "chance_as_the_rule_was_written": 0.125,
+ "anchor_note": "the rule as pushed used 0.125 (top-1 chance) for a pairwise AUC whose chance is 0.5 by definition; corrected here, both readings kept",
+ "band": 0.05,
+ "per_kind": {
+  "EdgeType.AMODAL_LINK": {
+   "auc_within": 0.5555555555555556,
+   "lo": 0.4897959183673469,
+   "hi": 0.6542976190476191,
+   "n_pairs": 42,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.00010036695733768781,
+   "n_queries": 27
+  },
+  "EdgeType.BORDER_OWNERSHIP_EDGE": {
+   "auc_within": 0.5978835978835979,
+   "lo": 0.4510930103035366,
+   "hi": 0.720579710144927,
+   "n_pairs": 256,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.23444699777404526,
+   "n_queries": 27
+  },
+  "EdgeType.BOUNDARY_SUCCESSOR": {
+   "auc_within": 0.5873015873015872,
+   "lo": 0.4285714285714286,
+   "hi": 0.7500388198757761,
+   "n_pairs": 256,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.003307780718334457,
+   "n_queries": 27
+  },
+  "EdgeType.COCIRCULAR": {
+   "auc_within": 0.5211640211640212,
+   "lo": 0.42380102040816325,
+   "hi": 0.6490683229813664,
+   "n_pairs": 142,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.002320413432086822,
+   "n_queries": 27
+  },
+  "EdgeType.COLOR_OPPONENT_BORDER": {
+   "auc_within": 0.6666666666666666,
+   "lo": 0.5069124423963134,
+   "hi": 0.8214285714285713,
+   "n_pairs": 247,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.002783191242114528,
+   "n_queries": 27
+  },
+  "EdgeType.CONCENTRICITY": {
+   "auc_within": 0.5000000000000001,
+   "lo": 0.4807692307692308,
+   "hi": 0.5340173025732032,
+   "n_pairs": 11,
+   "role": "UNDECIDED",
+   "share_of_credit": 9.87391133142367e-06,
+   "n_queries": 27
+  },
+  "EdgeType.CONTACT": {
+   "auc_within": 0.5185185185185185,
+   "lo": 0.5,
+   "hi": 0.5681818181818182,
+   "n_pairs": 4,
+   "role": "UNDECIDED",
+   "share_of_credit": 4.563261345448725e-06,
+   "n_queries": 27
+  },
+  "EdgeType.CONTOUR_CONTINUITY": {
+   "auc_within": 0.47883597883597884,
+   "lo": 0.36904761904761896,
+   "hi": 0.6190476190476188,
+   "n_pairs": 177,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.023111354700179575,
+   "n_queries": 27
+  },
+  "EdgeType.CONTOUR_ORIENTATION": {
+   "auc_within": 0.537037037037037,
+   "lo": 0.4285714285714286,
+   "hi": 0.6688397129186602,
+   "n_pairs": 255,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.005241005679276108,
+   "n_queries": 27
+  },
+  "EdgeType.CO_LOCATED": {
+   "auc_within": 0.626984126984127,
+   "lo": 0.5452232142857143,
+   "hi": 0.7207792207792209,
+   "n_pairs": 189,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0004540362831695007,
+   "n_queries": 27
+  },
+  "EdgeType.CURVATURE_SIGN_CONTINUITY": {
+   "auc_within": 0.5238095238095238,
+   "lo": 0.430952380952381,
+   "hi": 0.6558441558441559,
+   "n_pairs": 155,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0014107822807088743,
+   "n_queries": 27
+  },
+  "EdgeType.CURVE_CONTAINMENT": {
+   "auc_within": 0.5,
+   "lo": 0.5,
+   "hi": 0.5,
+   "n_pairs": 0,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0,
+   "n_queries": 27
+  },
+  "EdgeType.DEGREE": {
+   "auc_within": 0.49206349206349204,
+   "lo": 0.4158163265306122,
+   "hi": 0.6057142857142856,
+   "n_pairs": 256,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.002959402113981045,
+   "n_queries": 27
+  },
+  "EdgeType.JUNCTION_CONTOUR": {
+   "auc_within": 0.5608465608465609,
+   "lo": 0.4450255102040817,
+   "hi": 0.6971462585034014,
+   "n_pairs": 111,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0017623156869449057,
+   "n_queries": 27
+  },
+  "EdgeType.JUNCTION_ORIENTATION": {
+   "auc_within": 0.4947089947089947,
+   "lo": 0.35458947467876034,
+   "hi": 0.6535147392290245,
+   "n_pairs": 113,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.000342308723783061,
+   "n_queries": 27
+  },
+  "EdgeType.LINE_TERMINATION": {
+   "auc_within": 0.4947089947089947,
+   "lo": 0.4875693212067436,
+   "hi": 0.5,
+   "n_pairs": 3,
+   "role": "UNDECIDED",
+   "share_of_credit": 3.005788038173012e-06,
+   "n_queries": 27
+  },
+  "EdgeType.OCCLUSION": {
+   "auc_within": 0.5,
+   "lo": 0.5,
+   "hi": 0.5,
+   "n_pairs": 0,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0,
+   "n_queries": 27
+  },
+  "EdgeType.ORIENTATION_BEND": {
+   "auc_within": 0.5502645502645502,
+   "lo": 0.3681318681318681,
+   "hi": 0.7096428571428567,
+   "n_pairs": 238,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.024249271798079605,
+   "n_queries": 27
+  },
+  "EdgeType.ORIENTATION_CONTINUITY": {
+   "auc_within": 0.5,
+   "lo": 0.4423076923076923,
+   "hi": 0.5742857142857143,
+   "n_pairs": 58,
+   "role": "UNDECIDED",
+   "share_of_credit": 6.971850261844475e-05,
+   "n_queries": 27
+  },
+  "EdgeType.ORIENTATION_JUNCTION": {
+   "auc_within": 0.5873015873015872,
+   "lo": 0.4792316554413329,
+   "hi": 0.6832409050576752,
+   "n_pairs": 256,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.05245259338963835,
+   "n_queries": 27
+  },
+  "EdgeType.PARALLEL": {
+   "auc_within": 0.4814814814814814,
+   "lo": 0.3952380952380952,
+   "hi": 0.5922619047619048,
+   "n_pairs": 165,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.004203502314178767,
+   "n_queries": 27
+  },
+  "EdgeType.RADIALITY": {
+   "auc_within": 0.5026455026455026,
+   "lo": 0.4017641129032258,
+   "hi": 0.6366524327122152,
+   "n_pairs": 161,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.01456792659162393,
+   "n_queries": 27
+  },
+  "EdgeType.REGION_CONTENT": {
+   "auc_within": 0.4470899470899471,
+   "lo": 0.33703737039170506,
+   "hi": 0.576742581090407,
+   "n_pairs": 253,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.003009861965694086,
+   "n_queries": 27
+  },
+  "EdgeType.SHARED_BOUNDARY": {
+   "auc_within": 0.5105820105820105,
+   "lo": 0.388871635610766,
+   "hi": 0.629641439909297,
+   "n_pairs": 223,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.001261277091758815,
+   "n_queries": 27
+  },
+  "EdgeType.SPIRALITY": {
+   "auc_within": 0.5132275132275131,
+   "lo": 0.4387585034013606,
+   "hi": 0.6071428571428571,
+   "n_pairs": 105,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0016469028032142991,
+   "n_queries": 27
+  },
+  "EdgeType.SURFACE_FOLD": {
+   "auc_within": 0.664021164021164,
+   "lo": 0.577639751552795,
+   "hi": 0.7321572580645161,
+   "n_pairs": 248,
+   "role": "IDENTITY_CARRIER",
+   "share_of_credit": 0.005838404787158941,
+   "n_queries": 27
+  },
+  "EdgeType.SYMMETRY": {
+   "auc_within": 0.5608465608465608,
+   "lo": 0.46875,
+   "hi": 0.681547619047619,
+   "n_pairs": 131,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.0004862629075938218,
+   "n_queries": 27
+  },
+  "EdgeType.TEXTURE_BOUNDARY_EDGE": {
+   "auc_within": 0.6084656084656085,
+   "lo": 0.49999999999999994,
+   "hi": 0.7200059523809523,
+   "n_pairs": 256,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.5973855912372468,
+   "n_queries": 27
+  },
+  "EdgeType.TOPOLOGY": {
+   "auc_within": 0.5264550264550264,
+   "lo": 0.42604239971850816,
+   "hi": 0.6535782967032967,
+   "n_pairs": 256,
+   "role": "UNDECIDED",
+   "share_of_credit": 0.016571288058517823,
+   "n_queries": 27
+  }
+ },
+ "note": "mass: pre-4a; role rule written before this read"
+}

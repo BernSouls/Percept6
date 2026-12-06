@@ -7,3 +7,59 @@ per-kind AUC: 32 queries x 8 candidates = 256 pairs, ONE alignment each
   [5/32] car/1  2009 s
   [6/32] car/2  2459 s
   [7/32] car/3  2888 s
+  [8/32] car/4  3302 s
+  [9/32] cow/1  3794 s
+  [10/32] cow/2  4273 s
+  [11/32] cow/3  4681 s
+  [12/32] cow/4  5077 s
+  [13/32] cup/1  5309 s
+  [14/32] cup/2  5575 s
+  [15/32] cup/3  5790 s
+  [16/32] cup/4  6123 s
+  [17/32] dog/1  6543 s
+  [18/32] dog/2  6970 s
+  [19/32] dog/3  7338 s
+  [20/32] dog/4  7787 s
+  [21/32] horse/1  8187 s
+  [22/32] horse/2  8589 s
+  [23/32] horse/3  8975 s
+  [24/32] horse/4  9352 s
+  [25/32] pear/1  9840 s
+  [26/32] pear/2  10311 s
+  [27/32] pear/3  10838 s
+  [28/32] pear/4  11343 s
+  [29/32] tomato/1  11658 s
+  [30/32] tomato/2  12099 s
+  [31/32] tomato/3  12529 s
+  [32/32] tomato/4  12971 s
+
+per-kind (share of edge credit, within-query AUC):
+  EdgeType.TEXTURE_BOUNDARY_EDGE         share  59.7%  AUC 0.6085  pairs 256
+  EdgeType.BORDER_OWNERSHIP_EDGE         share  23.4%  AUC 0.5979  pairs 256
+  EdgeType.ORIENTATION_JUNCTION          share   5.2%  AUC 0.5873  pairs 256
+  EdgeType.ORIENTATION_BEND              share   2.4%  AUC 0.5503  pairs 238
+  EdgeType.CONTOUR_CONTINUITY            share   2.3%  AUC 0.4788  pairs 177
+  EdgeType.TOPOLOGY                      share   1.7%  AUC 0.5265  pairs 256
+  EdgeType.RADIALITY                     share   1.5%  AUC 0.5026  pairs 161
+  EdgeType.SURFACE_FOLD                  share   0.6%  AUC 0.6640  pairs 248
+  EdgeType.CONTOUR_ORIENTATION           share   0.5%  AUC 0.5370  pairs 255
+  EdgeType.PARALLEL                      share   0.4%  AUC 0.4815  pairs 165
+  EdgeType.BOUNDARY_SUCCESSOR            share   0.3%  AUC 0.5873  pairs 256
+  EdgeType.REGION_CONTENT                share   0.3%  AUC 0.4471  pairs 253
+  EdgeType.DEGREE                        share   0.3%  AUC 0.4921  pairs 256
+  EdgeType.COLOR_OPPONENT_BORDER         share   0.3%  AUC 0.6667  pairs 247
+  EdgeType.COCIRCULAR                    share   0.2%  AUC 0.5212  pairs 142
+  EdgeType.JUNCTION_CONTOUR              share   0.2%  AUC 0.5608  pairs 111
+  EdgeType.SPIRALITY                     share   0.2%  AUC 0.5132  pairs 105
+  EdgeType.CURVATURE_SIGN_CONTINUITY     share   0.1%  AUC 0.5238  pairs 155
+  EdgeType.SHARED_BOUNDARY               share   0.1%  AUC 0.5106  pairs 223
+  EdgeType.SYMMETRY                      share   0.0%  AUC 0.5608  pairs 131
+  EdgeType.CO_LOCATED                    share   0.0%  AUC 0.6270  pairs 189
+  EdgeType.JUNCTION_ORIENTATION          share   0.0%  AUC 0.4947  pairs 113
+  EdgeType.AMODAL_LINK                   share   0.0%  AUC 0.5556  pairs 42
+  EdgeType.ORIENTATION_CONTINUITY        share   0.0%  AUC 0.5000  pairs 58
+  EdgeType.CONCENTRICITY                 share   0.0%  AUC 0.5000  pairs 11
+  EdgeType.CONTACT                       share   0.0%  AUC 0.5185  pairs 4
+  EdgeType.LINE_TERMINATION              share   0.0%  AUC 0.4947  pairs 3
+  EdgeType.CURVE_CONTAINMENT             share   0.0%  AUC 0.5000  pairs 0
+  EdgeType.OCCLUSION                     share   0.0%  AUC 0.5000  pairs 0
