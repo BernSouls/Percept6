@@ -1013,7 +1013,18 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
         edges_b=(sorted(b.edges, key=edge_key) if _new_objective else b.edges),
         unmatched_cost=unmatched_cost,
         systematicity_weight=float(P.MATCH_SYSTEMATICITY_WEIGHT),
-        rounds=int(P.MATCH_ALIGN_ROUNDS),max_pair_evals=P.MATCH_ALIGN_MAX_PAIR_EVALS,
+        rounds=int(P.MATCH_ALIGN_ROUNDS),
+        #: [M60 / PART 4 -- THE SCALING FLAG COULD NOT REACH THE SOLVER]  This call site
+        #: passes the budget EXPLICITLY, and `alignment.py`'s scaling block only fires when
+        #: `max_pair_evals is None` -- so `MATCH_ALIGN_BUDGET_SCALES_WITH_CELLS` was dead on
+        #: every path that goes through `joint_mcs`, which is every scored pair.  Measured:
+        #: baseline / degree0 / budget / both all returned the SAME score on 8 DEV pairs and
+        #: all four still reported `budget_exhausted`.  The flag is honoured here by handing
+        #: `None` to the solver, which is exactly the "let the budget be derived" mode the
+        #: block implements; with the flag OFF the configured value is passed unchanged, so
+        #: the off path is bit-identical.
+        max_pair_evals=(None if bool(getattr(P, "MATCH_ALIGN_BUDGET_SCALES_WITH_CELLS", False))
+                        else int(P.MATCH_ALIGN_MAX_PAIR_EVALS)),
         budget_refinement_only=bool(P.MATCH_ALIGN_BUDGET_REFINEMENT_ONLY),
         # [A5] the geometry the occlusion credit needs
         anchors_a=getattr(a,"anchor_of_node",None),
