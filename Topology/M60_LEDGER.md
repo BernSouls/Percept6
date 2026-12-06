@@ -179,6 +179,25 @@ from magnitudes (bin units) against a pi-fraction threshold, which scored AXIS F
 0.0) as corners and discarded every moderate turn. Now counts `turns`. Post-fix `corner_count`
 is still 0 corpus-wide because these chains never exceed pi/4; the threshold is **not** lowered.
 
+### THIS SESSION (after the correction list) — M60-C 1-5 closed, M60 3-10 worked
+
+| SHA | unit | measured effect |
+|---|---|---|
+| `a336815` | **cache defect** | placement Side keyed on the image alone: 2 graphs (2879/1506 nodes), 1 payload |
+| `f004310` | M42 re-record | + a real test bug: `_recipe_once` made the RECIPE first-test-only, so the file was order-dependent |
+| `49821a8` | M58 parity | 0.301888 -> 0.241376 with the value chain kept |
+| `df6eaa7` | **PART 2 re-published** | 24 classes / 28 edge kinds, ALL accounted, ALL calibrated, 0 retired |
+| `dfbe319`-`6b102a5` | PART 3b/3e | reference read; controls; colour baseline; **SELF-MATCH LEAK** found |
+| `08ec64f` | PART 6 guards | 8 tests; 5 fail without the module |
+| `ae091a0`-`3f8c862` | PART 4 | both arms inert; budget-scaling flag was DEAD on every scored path |
+| `95d1010` | PART 5 | correspondence layer; OFF bit-identical; 68% rows abstain, score unmoved |
+| `ebc1de8` | PART 7 | `DenseNode.chroma` wired (registered class, no emitter, no ranges) |
+| `9fc8e6d` | PART 3a rule | multi-view pre-registered before the read |
+| (P3a) | **PART 3a measured** | **top-1 0.2500 -> 0.7500**, AUC 0.6250 -> 0.8929 |
+| (P8) | PART 8 | no layer ships: top-1 identical with and without edges/place |
+| (budget) | blocking experiment | 16x budget still exhausts; score moves 1.0e-4 for 21x runtime |
+| (P9) | PART 9a | **the confirmation universe is EMPTY**: FINAL is all 80 objects |
+
 ### Open regression question
 
 A full-suite run on the audit tree reports **77 failed, 597 passed, 14 skipped, 2 errors**. A
