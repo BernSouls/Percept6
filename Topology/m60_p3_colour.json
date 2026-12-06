@@ -1,0 +1,185 @@
+{
+ "what": "PART 3b(e) colour-histogram-only baseline",
+ "self_match_leak_queries": 8,
+ "self_match_leak_note": "The shortlist contains the query object itself, so at one stored view the truth's image IS the query's image and every self-comparing similarity returns its maximum. Measured: apple/1 x apple/1 = 1.0000, apple/1 x apple/5 = 0.5196, apple/1 x cup/1 = 0.3041. The self-match is kept (identical candidate set to the full arm) and reported so it is not read as a colour result.",
+ "truth_score_median": 1.0,
+ "best_impostor_median": 0.7974472045898438,
+ "arm": "3-D histogram, 8 levels/channel, intersection similarity",
+ "queries": [
+  "apple/1",
+  "car/1",
+  "cow/1",
+  "cup/1",
+  "dog/1",
+  "horse/1",
+  "pear/1",
+  "tomato/1"
+ ],
+ "n_queries": 8,
+ "n_candidates": 8,
+ "top1": 1.0,
+ "auc": 1.0,
+ "chance": 0.125,
+ "rows": [
+  {
+   "query": "apple/1",
+   "truth": "apple/1",
+   "candidates": {
+    "apple/5": 0.5196380615234375,
+    "apple/1": 1.0,
+    "apple/7": 0.8014984130859375,
+    "apple/8": 0.71539306640625,
+    "apple/2": 0.5481719970703125,
+    "pear/5": 0.5991363525390625,
+    "apple/9": 0.524749755859375,
+    "pear/1": 0.48388671875
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.8014984130859375,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "car/1",
+   "truth": "car/1",
+   "candidates": {
+    "car/6": 0.7504730224609375,
+    "dog/1": 0.103271484375,
+    "pear/6": 0.6151275634765625,
+    "car/1": 1.0,
+    "pear/1": 0.43902587890625,
+    "pear/8": 0.5358734130859375,
+    "apple/8": 0.356475830078125,
+    "horse/3": 0.1460723876953125
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.7504730224609375,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "cow/1",
+   "truth": "cow/1",
+   "candidates": {
+    "cow/1": 1.0,
+    "dog/6": 0.7991485595703125,
+    "cow/5": 0.6309814453125,
+    "cup/2": 0.115814208984375,
+    "car/7": 0.6880950927734375,
+    "cup/1": 0.125732421875,
+    "cow/9": 0.6986083984375,
+    "cup/7": 0.10821533203125
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.7991485595703125,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "cup/1",
+   "truth": "cup/1",
+   "candidates": {
+    "cup/1": 1.0,
+    "cow/9": 0.053253173828125,
+    "cup/7": 0.9306640625,
+    "dog/6": 0.094268798828125,
+    "cup/2": 0.818115234375,
+    "cow/5": 0.0460357666015625,
+    "cow/1": 0.125732421875,
+    "horse/8": 0.03057861328125
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.9306640625,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "dog/1",
+   "truth": "dog/1",
+   "candidates": {
+    "pear/6": 0.083038330078125,
+    "pear/1": 0.2009124755859375,
+    "pear/8": 0.177703857421875,
+    "dog/1": 1.0,
+    "pear/3": 0.3345184326171875,
+    "dog/7": 0.662078857421875,
+    "pear/10": 0.2818145751953125,
+    "apple/8": 0.165679931640625
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.662078857421875,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "horse/1",
+   "truth": "horse/1",
+   "candidates": {
+    "horse/1": 1.0,
+    "horse/5": 0.871337890625,
+    "dog/4": 0.8328857421875,
+    "cow/5": 0.8074493408203125,
+    "cow/3": 0.6945648193359375,
+    "cow/4": 0.2111968994140625,
+    "horse/2": 0.128631591796875,
+    "horse/7": 0.7915802001953125
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.871337890625,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "pear/1",
+   "truth": "pear/1",
+   "candidates": {
+    "apple/8": 0.4857025146484375,
+    "pear/1": 1.0,
+    "pear/6": 0.45404052734375,
+    "pear/3": 0.73321533203125,
+    "pear/10": 0.7281341552734375,
+    "apple/7": 0.517333984375,
+    "apple/5": 0.3890533447265625,
+    "pear/8": 0.795745849609375
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.795745849609375,
+   "self_match_leak": true,
+   "top1": true
+  },
+  {
+   "query": "tomato/1",
+   "truth": "tomato/1",
+   "candidates": {
+    "tomato/1": 1.0,
+    "car/9": 0.423736572265625,
+    "tomato/2": 0.702850341796875,
+    "car/4": 0.2873992919921875,
+    "apple/10": 0.4438629150390625,
+    "car/3": 0.2792816162109375,
+    "tomato/6": 0.78533935546875,
+    "apple/6": 0.456817626953125
+   },
+   "rank": 1,
+   "n": 8,
+   "truth_score": 1.0,
+   "best_impostor_score": 0.78533935546875,
+   "self_match_leak": true,
+   "top1": true
+  }
+ ]
+}
