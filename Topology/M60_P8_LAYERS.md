@@ -67,3 +67,48 @@ end of a session.
 configuration still charges every kind; nothing is deleted, down-weighted or zero-weighted (R5).
 The edge term being inert is a measurement about the corpus and the aligner, not a licence to
 remove it.
+
+---
+
+# THE BLOCKING EXPERIMENT, RUN — the budget is not the lever (and it is not cheap either)
+
+The bounded version of PART 4's rejected arm. Evidence: `Topology/m60_budget_probe.json`,
+tool `work/tools/m60_budget_probe.py`. One pinned same-object pair (2835 x 2879 nodes), three
+finite budgets, nothing else changed:
+
+| `MATCH_ALIGN_MAX_PAIR_EVALS` | score | budget exhausted | mapped pairs | wall |
+|---|---|---|---|---|
+| 200,000 (configured) | 0.4393865097 | **True** | 1106 | 42.6 s |
+| 800,000 (4x) | 0.4393865097 | **True** | 1106 | 185.7 s |
+| 3,200,000 (16x) | 0.4392870608 | **True** | 1105 | **885.0 s** |
+
+## What this answers
+
+1. **`budget_exhausted` does not go away.** 16x the budget still exhausts it, and the wall time
+   scales with the budget (42.6 s -> 185.7 s -> 885.0 s, i.e. 4.4x and 20.8x — the cost is
+   ~linear in the budget), so the search is consuming the budget, not converging before it.
+2. **The score does not move.** 0.4393865097 at 200k and at 800k — to the last digit — and
+   0.4392870608 at 3.2M, a change of **1.0e-4** in exchange for **21x the runtime**. The mapping
+   even loses one pair (1106 -> 1105) while scoring imperceptibly lower.
+
+## The conclusion, stated plainly
+
+**The pair-eval budget is not what limits the alignment's quality.** Twenty times the compute
+buys one part in ten thousand, so:
+
+* PART 5's correspondence layer has essentially no room to act *through the budget*, which
+  confirms what its measurement already showed (68% of rows abstain, score unchanged);
+* PART 8's layers cannot be made measurable by raising this number, so the "raise it to a finite
+  value" experiment in the parked list is now **done and answered: no**;
+* every pair score in this mission is a floor, but raising the floor by 20x does not raise the
+  score, so the floor is not the reason the numbers are what they are.
+
+That last point matters for how the remaining work should be read: the aligner is not
+under-resourced, it is finding the same alignment it would find with far more effort. The
+separation in the multi-view arm (top-1 0.7500, AUC 0.8929) is therefore a property of the
+representation and the view set — not of an unfinished search.
+
+## Cost note for anyone re-running it
+
+885 s for the 16x arm on ONE pair. A DEV read at that budget would be ~48 wall-hours for the
+64 view-pairs. It is not worth staging: the answer is already in, and it is "no".

@@ -1,0 +1,30 @@
+{
+ "pair": [
+  "1/1/apple1-035-045.png",
+  "1/1/apple1-022-000.png"
+ ],
+ "rows": [
+  {
+   "budget": 200000,
+   "score": 0.4393865097039742,
+   "budget_exhausted": true,
+   "mapped_pairs": 1106,
+   "sec": 42.6
+  },
+  {
+   "budget": 800000,
+   "score": 0.4393865097039742,
+   "budget_exhausted": true,
+   "mapped_pairs": 1106,
+   "sec": 185.7
+  },
+  {
+   "budget": 3200000,
+   "score": 0.43928706078118857,
+   "budget_exhausted": true,
+   "mapped_pairs": 1105,
+   "sec": 885.0
+  }
+ ],
+ "configured": 200000
+}
