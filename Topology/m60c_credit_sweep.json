@@ -1,0 +1,379 @@
+{
+ "what": "M60-C: credit vs similarity for every lens class, against the RECALIBRATED nulls (joined view)",
+ "profile_kernel_digest": "1b583eb8fe724894e0a7376333f818a2efd4345f871c9d17f47c1abccf7d0f04",
+ "simuli": [
+  0.7,
+  0.8,
+  0.85,
+  0.9,
+  0.95,
+  0.99
+ ],
+ "rows": [
+  {
+   "class": "Blob",
+   "null": 0.89814,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.899,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0182,
+    "0.95": 0.5091,
+    "0.99": 0.9018
+   }
+  },
+  {
+   "class": "BorderOwnership",
+   "null": 0.91492,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.915,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0,
+    "0.95": 0.4123,
+    "0.99": 0.8825
+   }
+  },
+  {
+   "class": "Boundary",
+   "null": 0.90495,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.905,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0,
+    "0.95": 0.474,
+    "0.99": 0.8948
+   }
+  },
+  {
+   "class": "BoundaryArc",
+   "null": 0.88938,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.89,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.096,
+    "0.95": 0.548,
+    "0.99": 0.9096
+   }
+  },
+  {
+   "class": "CONTOUR_PEAK",
+   "null": 0.77548,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.776,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.1092,
+    "0.85": 0.3319,
+    "0.90": 0.5546,
+    "0.95": 0.7773,
+    "0.99": 0.9555
+   }
+  },
+  {
+   "class": "Color",
+   "null": 0.8176,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.818,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.1776,
+    "0.90": 0.4518,
+    "0.95": 0.7259,
+    "0.99": 0.9452
+   }
+  },
+  {
+   "class": "ColorBoundary",
+   "null": 0.87961,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.88,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.1694,
+    "0.95": 0.5847,
+    "0.99": 0.9169
+   }
+  },
+  {
+   "class": "Contour",
+   "null": 0.93221,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.933,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0,
+    "0.95": 0.2624,
+    "0.99": 0.8525
+   }
+  },
+  {
+   "class": "ContourFragment",
+   "null": 0.76773,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.768,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.1389,
+    "0.85": 0.3542,
+    "0.90": 0.5695,
+    "0.95": 0.7847,
+    "0.99": 0.9569
+   }
+  },
+  {
+   "class": "Corner",
+   "null": 0.85497,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.855,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.3105,
+    "0.95": 0.6552,
+    "0.99": 0.931
+   }
+  },
+  {
+   "class": "CornerPoint",
+   "null": 0.84761,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.848,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0157,
+    "0.90": 0.3438,
+    "0.95": 0.6719,
+    "0.99": 0.9344
+   }
+  },
+  {
+   "class": "CurveComplex",
+   "null": 0.93865,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.939,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0,
+    "0.95": 0.185,
+    "0.99": 0.837
+   }
+  },
+  {
+   "class": "DENSE_FIELD",
+   "null": 0.86931,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.87,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.2348,
+    "0.95": 0.6174,
+    "0.99": 0.9235
+   }
+  },
+  {
+   "class": "EndStopped",
+   "null": 0.87519,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.876,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.1988,
+    "0.95": 0.5994,
+    "0.99": 0.9199
+   }
+  },
+  {
+   "class": "IllusoryContour",
+   "null": 0.61869,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.619,
+   "credit_by_similarity": {
+    "0.70": 0.2132,
+    "0.80": 0.4755,
+    "0.85": 0.6066,
+    "0.90": 0.7377,
+    "0.95": 0.8689,
+    "0.99": 0.9738
+   }
+  },
+  {
+   "class": "Junction",
+   "null": 0.62181,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.622,
+   "credit_by_similarity": {
+    "0.70": 0.2067,
+    "0.80": 0.4712,
+    "0.85": 0.6034,
+    "0.90": 0.7356,
+    "0.95": 0.8678,
+    "0.99": 0.9736
+   }
+  },
+  {
+   "class": "Orientation",
+   "null": 0.86325,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.864,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.2687,
+    "0.95": 0.6344,
+    "0.99": 0.9269
+   }
+  },
+  {
+   "class": "OrientationPol",
+   "null": 0.33465,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.335,
+   "credit_by_similarity": {
+    "0.70": 0.5491,
+    "0.80": 0.6994,
+    "0.85": 0.7746,
+    "0.90": 0.8497,
+    "0.95": 0.9249,
+    "0.99": 0.985
+   }
+  },
+  {
+   "class": "PEAK_CHAIN",
+   "null": 0.81683,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.817,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.1811,
+    "0.90": 0.4541,
+    "0.95": 0.727,
+    "0.99": 0.9454
+   }
+  },
+  {
+   "class": "Polarity",
+   "null": 0.78573,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.786,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0666,
+    "0.85": 0.2999,
+    "0.90": 0.5333,
+    "0.95": 0.7666,
+    "0.99": 0.9533
+   }
+  },
+  {
+   "class": "Position",
+   "null": 0.89885,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.899,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0113,
+    "0.95": 0.5057,
+    "0.99": 0.9011
+   }
+  },
+  {
+   "class": "RegionShape",
+   "null": 0.81561,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.816,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.1865,
+    "0.90": 0.4577,
+    "0.95": 0.7288,
+    "0.99": 0.9458
+   }
+  },
+  {
+   "class": "Surface",
+   "null": 0.79123,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.792,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.042,
+    "0.85": 0.2815,
+    "0.90": 0.521,
+    "0.95": 0.7605,
+    "0.99": 0.9521
+   }
+  },
+  {
+   "class": "T",
+   "null": 1.0,
+   "uncalibrated": true,
+   "credit_gate_similarity": null,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.0,
+    "0.95": 0.0,
+    "0.99": 0.0
+   }
+  },
+  {
+   "class": "Texture",
+   "null": 0.80136,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.802,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.2449,
+    "0.90": 0.4966,
+    "0.95": 0.7483,
+    "0.99": 0.9497
+   }
+  },
+  {
+   "class": "TextureBoundary",
+   "null": 0.88872,
+   "uncalibrated": false,
+   "credit_gate_similarity": 0.889,
+   "credit_by_similarity": {
+    "0.70": 0.0,
+    "0.80": 0.0,
+    "0.85": 0.0,
+    "0.90": 0.1013,
+    "0.95": 0.5507,
+    "0.99": 0.9101
+   }
+  }
+ ],
+ "note": "credit(s) = max(0, (s - null)/(1 - null)) resolved through the shipped scorer, so a class is only credited for similarity it cannot get by chance. An uncalibrated class has null 1.0 and no gate: it can never be credited at any similarity."
+}

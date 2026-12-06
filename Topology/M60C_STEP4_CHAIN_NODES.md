@@ -80,3 +80,39 @@ is measured, not assumed, in the next step.
 `tests/test_m60c_c4_abstain.py` — 5 tests. Three fail on the pre-C4 code (verified by
 stashing the fix): an empty turn must be ABSENT rather than the median level; a real turn
 must still be measured; and a real view must write absent slots (it wrote none).
+
+---
+
+## The credit curve — step 1's deferred AUC question, answered
+
+Step 1 deferred "what is Contour's own AUC and what is a match worth?" rather than
+inventing a proxy. It is now answered against the recalibrated nulls, through the
+shipped scorer (`work/tools/m60c_credit_sweep.py`, evidence
+`Topology/m60c_credit_sweep.json`):
+
+| class | null | gate (first credited s) | credit @0.90 | @0.95 | @0.99 |
+|---|---|---|---|---|---|
+| **Contour** | 0.9322 | **0.933** | 0.0000 | **0.2624** | **0.8525** |
+| **CurveComplex** | 0.9386 | 0.939 | 0.0000 | **0.1850** | **0.8370** |
+| Junction | 0.6218 | 0.622 | 0.7356 | 0.8678 | 0.9736 |
+| Orientation | 0.8632 | 0.864 | 0.2687 | 0.6344 | 0.9269 |
+| OrientationPol | 0.3347 | 0.335 | 0.8497 | 0.9249 | 0.9850 |
+| Blob | 0.8981 | 0.899 | 0.0182 | 0.5091 | 0.9018 |
+
+`credit(s) = max(0, (s − null)/(1 − null))` resolved through the scorer, so the
+gate is exactly the null and nothing else is credited.
+
+**Before C4, `Contour`'s entire row was `0.0000` at every similarity up to and
+including 0.95**, because the null (0.96694) swallowed it: a near-perfect match was
+worth nothing. The class was "calibrated" in name and ineffective in fact. It now
+has a real, steep curve — 0.26 at 0.95, 0.85 at 0.99 — earned by similarity the
+class cannot get by chance.
+
+**What this does and does not say.** It says the calibration is now honest and the
+class can be credited. It does **not** say Contour separates objects better than
+before: that is a true-vs-impostor AUC over real pairs, which needs the
+pair-scoring run, and it is the next arm rather than something this sweep can
+stand in for.
+
+An uncalibrated class (`T`) has null 1.0, no gate, and cannot be credited at any
+similarity — confirmed for every class in the profile, not just the two spot-checked.
