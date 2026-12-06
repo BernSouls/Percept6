@@ -80,3 +80,19 @@ STEP 1 — correct the record (fix the colour tool, re-run on 090-022 queries, r
   population (`CONTOUR_PEAK` 3501, `PEAK_CHAIN` 637, `CornerPoint` 394) while `EndStopped` and
   `ContourFragment` emit ZERO on this 8-object sample. Node counts are stable across a 90 deg view
   change (+-1-9%). Per-class identity AUC deferred to 4c by design.
+
+## STEP 4a-AFTER / 4b / 3c / 4c / 5d — MEASURED BLOCK (finally complete)
+
+| step | state | headline |
+|---|---|---|
+| 4a | fix shipped, defaults OFF, `apple/1` 38571 edges reproduced | 56.1% of the edge term in two all-pairs kinds |
+| 4a-AFTER | **READ** (3 h 36 min, 256 pairs) | **83.2% of credit in the two all-pairs kinds; both indistinguishable from chance**; the kinds that clear chance are worth **0.91%** |
+| 4b | READ | gate removes 60.2–89.8% of frames; every class median below the 0.50 floor; NOT changed |
+| 3c | READ | only CONTOUR (0.300) and CURVE_COMPLEX (0.604) have unmeasured slots |
+| 4c | rule written BEFORE the read; applied | **my own rule had the wrong anchor** (pairwise AUC chance is 0.5, not 1/8). Corrected: 1 carrier, 28 undecided, 99.4% of credit unassignable at n=32 objects |
+| 5d | rule written BEFORE the code; code shipped | distinct-but-weak rows kept at ZERO node credit with edges measured; default OFF; 9 guards, 2 mutations RED |
+| 3a / 3b | **DEFERRED, with reasons** | see `M61_AUDIT.md` §6 — not dropped, not silently omitted |
+
+Object-level, for the record (mass: PRE-4a): top-1 **11/27 rankable (0.4074)**, 5 door-misses;
+within-query AUC **0.7513**; `total_credit` alone 0.5926; **`n_mapped` alone 0.6852** — most of the
+discrimination is coverage, not edge agreement.
