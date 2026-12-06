@@ -115,3 +115,32 @@ discrimination is coverage, not edge agreement.
 | **4b frame repeatability (`per_class`)** | **OPEN** — is `{}`; R4 fills it |
 | **3c landmark repeatability from matched counts** | **OPEN** — R4 |
 | 5d measurement | rule + code shipped; **calibration OPEN** — R3 |
+
+## ROUND R1–R5 — STATUS (this round's work, with every open item visible)
+
+| unit | state | where |
+|---|---|---|
+| **R1** record corrections (a–d) | **DONE + PUSHED** | `M61_STEP4C_MEASURE.md` §1b/§2b, `M61_STEP3C_RECORD.md` §correction |
+| **R1.e** four-channel decomposition | **RUNNING** (~5.8 h, 2/32 queries at the last check) | `work/tools/m61_r1e_channels.py` → `Topology/m61_r1e_channels.json` |
+| **R1.f** per-kind normalised credit | **DONE** for the pre-4a read | `M61_STEP4C_MEASURE.md` §2b |
+| **R1.g** Contour/CurveComplex per-slot null | **OPEN** — needs a slot-level run on those two classes | — |
+| **R2** Step 6 re-registration | **DONE + PUSHED** (rule v2) | `M61_STEP6_RULE_V2.md` |
+| **R2** view assignment built + verified | **DONE** — 96/96 fill, 0 unfillable, M/F on target, **N is 29.7° not 15°** | `M61_R2_VIEWS.md`, `Topology/m61_r2_views.json` |
+| **R3** 5d repair rule | **DONE + PUSHED** (v2) | `M61_STEP5D_RULE_V2.md` |
+| **R3.a** pre-clip grid | **DONE + PUSHED**, 12 guards | `matching/alignment.py`, `tests/test_m61_step5d_distinct.py` |
+| **R3.b** calibration read | **OPEN** — tool written, must run alone | `work/tools/m61_r3_calib.py` |
+| **R4** 4b `per_class` + 3c repeatability | **OPEN** — tool written | `work/tools/m61_r4_4b3c.py` |
+| **R5** real 4a-after rule | **DONE + PUSHED** | `M61_R5_RULE.md` |
+| **R5** the read itself | **OPEN** — 3 × 4.7 h, one at a time | — |
+
+### COST, measured on this box (not projected)
+
+| job | rate | projected |
+|---|---|---|
+| one alignment, kind-charged (R1.e) | **~66 s/pair** (576 s, 656 s per 8-pair query) | **~5.8 h** for 256 pairs |
+| R3 calibration | ~120 s/pair × 14 pairs | ~0.5 h |
+| R4 (4b/3c) | ~90 s/pair × 16 | ~0.4 h |
+| R5 per K | 256 pairs | **~4.7 h** |
+
+**My first R1.e projection said 2.1 h at 30 s/pair; the measured rate is 66 s/pair.** The wrong
+projection is recorded in the tool's own output rather than replaced silently.
