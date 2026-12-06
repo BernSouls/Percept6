@@ -31,3 +31,35 @@ STEP 1 — correct the record (fix the colour tool, re-run on 090-022 queries, r
   in `matching/correspondence.py`. Pre-existing M60 behaviour, hidden until now. Semantics fork
   D (delete) vs B (zero evidence credit) recorded in `M61_STEP5_RECORD.md`; owner decision needed
   before STEP 6.
+
+## STEP 5b — THE REGISTERED CHARGE, IMPLEMENTED AND MEASURED
+
+* Rule `Topology/M61_STEP5B_RULE.md` was committed and pushed BEFORE any implementation or
+  number (R1). The owner rejected both earlier readings (delete / keep-at-zero) as "deletion in
+  other clothes" and specified: never delete; abstained nodes and their edges out of numerator
+  AND denominator; damp by measured share; scoring-level so all variants come from one alignment.
+* Implemented in `matching/objective.py` (the objective IS what the tree scores — `chance_corrected`)
+  and `matching/charge_lab.py` (one implementation, called by both). Legacy pooled charge retained
+  in `joint_mcs` but NOT relied on for `chance_corrected`.
+* **Two invisibility defects were found and fixed**, both the same class as STEP 5 itself:
+  1. the charge was applied to the pooled formula while the shipped objective is
+     `chance_corrected` — record said 0.088, `score_shipped` returned 0.404;
+  2. the objective computed only the SELECTED branch, so `delete` reported `off`'s number.
+  Guard `test_the_charge_reaches_the_score_the_harnesses_read` is RED on both (mutations run).
+* **VOID READ**: the first DEV read compared 7 of 8 queries with their own image (view resolved
+  to `000-000` via a stale `.pyc` carrying an old constant). Recorded in `M61_STEP5B_VOID.md`.
+* **Clean read** (`M61_STEP5B_MEASURE.md`): 8 queries / gallery 8 / chance 0.125, 7 rankable
+  (apple/2's truth is not in its shortlist), 0 identical pairs, one alignment each.
+
+| arm | top-1 | AUC | r(score, mapped) |
+|---|---|---|---|
+| off = keep_zero | 0.5714 | 0.8647 | +0.779 |
+| delete | 0.4286 | 0.8321 | +0.652 |
+| exclude (the rule) | 0.2857 | 0.7519 | +0.623 |
+
+* **Answer to the owner's question: it changes the RANKING, not just the scale** (order differs
+  from `off` in 7 of 7 queries). The shipped score couples to mapped-pair count at r = +0.779;
+  `exclude` lowers that to +0.623 but costs 0.29 top-1 and 0.11 AUC on 7 DEV queries.
+* 68% of A-side rows abstain; mean measured share 0.449 (0.336-0.560). The floor and margin were
+  NOT touched (standing rule).
+* `MATCH_CORRESPONDENCE_CHARGE` defaults `"off"`, bit-identical; 11 guards pass.
