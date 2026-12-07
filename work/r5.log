@@ -1,3 +1,36 @@
 4a-AFTER: K=6, floor=0.0, 32 queries x 8 = 256 pairs
   mass: POST-4a.  projected ~4.7 h at a measured 66 s/pair
   [1/32] apple/1     483 s
+  [2/32] apple/2    1041 s
+  [3/32] apple/3    1469 s
+  [4/32] apple/4    1658 s
+  [5/32] car/1      1906 s
+  [6/32] car/2      2199 s
+  [7/32] car/3      2479 s
+  [8/32] car/4      2755 s
+  [9/32] cow/1      3254 s
+  [10/32] cow/2      3595 s
+  [11/32] cow/3      3833 s
+  [12/32] cow/4      4029 s
+  [13/32] cup/1      4192 s
+  [14/32] cup/2      4446 s
+  [15/32] cup/3      4586 s
+  [16/32] cup/4      4923 s
+  [17/32] dog/1      5246 s
+  [18/32] dog/2      5458 s
+  [19/32] dog/3      5695 s
+  [20/32] dog/4      6003 s
+  [21/32] horse/1    6218 s
+  [22/32] horse/2    6439 s
+  [23/32] horse/3    6683 s
+  [24/32] horse/4    6926 s
+  [25/32] pear/1     7167 s
+  [26/32] pear/2     7397 s
+  [27/32] pear/3     7591 s
+  [28/32] pear/4     7806 s
+  [29/32] tomato/1   8008 s
+  [30/32] tomato/2   8335 s
+  [31/32] tomato/3   8660 s
+  [32/32] tomato/4   8976 s
+
+wrote Topology/m61_r5_k6.json (8976 s)
