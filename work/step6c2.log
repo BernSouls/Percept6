@@ -2,3 +2,12 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 32..64), tag c2
   mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
   free memory: 3649 MB
   harness guards: OK
+  [1/32] cow/3     bin F gap  54.5  600 s
+  [2/32] cow/4     bin N gap  29.7  1201 s
+  [3/32] cow/4     bin M gap  35.5  1786 s
+  [4/32] cow/4     bin F gap  54.5  2145 s
+  [5/32] cup/1     bin N gap  29.7  2628 s
+  [6/32] cup/1     bin M gap  35.5  3036 s
+  [7/32] cup/1     bin F gap  54.5  3484 s
+  [8/32] cup/2     bin N gap  29.7  3912 s
+  [9/32] cup/2     bin M gap  35.5  4255 s
