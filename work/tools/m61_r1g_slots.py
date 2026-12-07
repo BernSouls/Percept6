@@ -20,7 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "work" / "tools"))
 CORPUS = ROOT / "data" / "ETH-80-master"
 
-TARGETS = ("CONTOUR", "CURVE_COMPLEX")
+#: the LENS CLASS names as they appear in  -- mixed case (, ),
+#: NOT the uppercase kind labels used elsewhere in the tree.  Comparing against the uppercase form
+#: found zero nodes on every object, which reads as "no measurement" when it was a name mismatch.
+TARGETS = ("Contour", "CurveComplex")
 
 
 def main() -> int:
