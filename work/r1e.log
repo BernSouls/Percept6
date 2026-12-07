@@ -6,3 +6,37 @@ channels: 32 queries x 8 = 256 pairs, one alignment each (mass: pre-4a, clique O
   [4/32] apple/4    2105 s
   [5/32] car/1      2582 s
   [6/32] car/2      3082 s
+  [7/32] car/3      3626 s
+  [8/32] car/4      4090 s
+  [9/32] cow/1      4676 s
+  [10/32] cow/2      5222 s
+  [11/32] cow/3      5617 s
+  [12/32] cow/4      6044 s
+  [13/32] cup/1      6311 s
+  [14/32] cup/2      6652 s
+  [15/32] cup/3      6884 s
+  [16/32] cup/4      7264 s
+  [17/32] dog/1      7752 s
+  [18/32] dog/2      8200 s
+  [19/32] dog/3      8613 s
+  [20/32] dog/4      9098 s
+  [21/32] horse/1    9526 s
+  [22/32] horse/2    9974 s
+  [23/32] horse/3   10421 s
+  [24/32] horse/4   10815 s
+  [25/32] pear/1    11307 s
+  [26/32] pear/2    11823 s
+  [27/32] pear/3    12294 s
+  [28/32] pear/4    12813 s
+  [29/32] tomato/1  13128 s
+  [30/32] tomato/2  13542 s
+  [31/32] tomato/3  13941 s
+  [32/32] tomato/4  14365 s
+
+== within-query AUC per CHANNEL ==
+  score        AUC 0.7513  (27 rankable queries, 256 pairs with the channel measured)
+  node_query   AUC 0.7090  (27 rankable queries, 256 pairs with the channel measured)
+  node_stored  AUC 0.7037  (27 rankable queries, 256 pairs with the channel measured)
+  edge         AUC 0.6190  (27 rankable queries, 256 pairs with the channel measured)
+  place        AUC nan  (0 rankable queries, 0 pairs with the channel measured)
+  n_mapped     AUC 0.6852  (27 rankable queries, 256 pairs with the channel measured)
