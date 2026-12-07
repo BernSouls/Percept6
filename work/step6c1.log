@@ -2,3 +2,36 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 0..32), tag c1
   mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
   free memory: 3589 MB
   harness guards: OK
+  [1/32] apple/1   bin N gap  29.7  559 s
+  [2/32] apple/1   bin M gap  35.5  1048 s
+  [3/32] apple/1   bin F gap  54.5  1614 s
+  [4/32] apple/2   bin N gap  29.7  2158 s
+  [5/32] apple/2   bin M gap  35.5  2682 s
+  [6/32] apple/2   bin F gap  54.5  3289 s
+  [7/32] apple/3   bin N gap  29.7  3795 s
+  [8/32] apple/3   bin M gap  35.5  4255 s
+  [9/32] apple/3   bin F gap  54.5  4774 s
+  [10/32] apple/4   bin N gap  29.7  5055 s
+  [11/32] apple/4   bin M gap  35.5  5299 s
+  [12/32] apple/4   bin F gap  54.5  5566 s
+  [13/32] car/1     bin N gap  29.7  5987 s
+  [14/32] car/1     bin M gap  35.5  6405 s
+  [15/32] car/1     bin F gap  54.5  6818 s
+  [16/32] car/2     bin N gap  29.7  7280 s
+  [17/32] car/2     bin M gap  35.5  7728 s
+  [18/32] car/2     bin F gap  54.5  8202 s
+  [19/32] car/3     bin N gap  29.7  8709 s
+  [20/32] car/3     bin M gap  35.5  9182 s
+  [21/32] car/3     bin F gap  54.5  9725 s
+  [22/32] car/4     bin N gap  29.7  10180 s
+  [23/32] car/4     bin M gap  35.5  10610 s
+  [24/32] car/4     bin F gap  54.5  11079 s
+  [25/32] cow/1     bin N gap  29.7  11669 s
+  [26/32] cow/1     bin M gap  35.5  12230 s
+  [27/32] cow/1     bin F gap  54.5  12775 s
+  [28/32] cow/2     bin N gap  29.7  13331 s
+  [29/32] cow/2     bin M gap  35.5  13909 s
+  [30/32] cow/2     bin F gap  54.5  14490 s
+  [31/32] cow/3     bin N gap  29.7  14967 s
+  [32/32] cow/3     bin M gap  35.5  15375 s
+wrote /home/user/Percept6/Topology/m61_step6_stagea_c1.json (15375 s, 256 pairs)
