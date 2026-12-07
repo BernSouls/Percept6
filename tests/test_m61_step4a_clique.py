@@ -108,3 +108,62 @@ def test_only_material_edges_are_affected_and_counts_only_fall():
 def test_k_at_least_the_degree_keeps_everything():
     cands = [(0, 1, 1.0, (0, 1)), (1, 2, 1.0, (1, 2)), (0, 2, 1.0, (0, 2))]
     assert len(_clique(cands, 8)) == 3
+
+
+# ======================================================================================
+# [M61 / R5] THREE GUARDS ADDED AFTER THE 4a FIX WAS FOUND TO BE INERT TWICE OVER
+# ======================================================================================
+def test_k_actually_prunes_a_dense_graph():
+    """THE GUARD THAT WAS MISSING. The original suite asserted symmetry, order-independence and
+    the k<=0 identity -- and never that k removes anything, so a helper that pruned nothing passed
+    all seven tests. Here the fixture is DENSE (each node has many partners), because a star is the
+    one shape where the union rule legitimately keeps everything: every leaf's only neighbour is the
+    hub, so every leaf names it -- that is the union working, not the prune failing."""
+    from orchestration.binder import Binder
+    #: 4 cliques of 6 nodes, fully connected inside, nothing between cliques = 4 * C(6,2) = 60 edges
+    cands = []
+    for base in range(0, 24, 6):
+        for i in range(base, base + 6):
+            for j in range(i + 1, base + 6):
+                cands.append((i, j, 0.5, (i, j)))
+    assert len(cands) == 60
+    out = Binder._material_clique(list(cands), 2)
+    assert len(out) < len(cands), "k=2 removed NOTHING from a dense graph -- the prune is inert"
+    #: each node keeps its 2 nearest by id; the union over a 6-clique gives more than 2 per node
+    #: but far fewer than all 15 pairs
+    assert len(out) <= 40, "k=2 kept %d of 60 edges -- the prune is far weaker than k implies" % len(out)
+    #: and it is still monotone: raising k keeps at least as much
+    assert len(Binder._material_clique(list(cands), 4)) >= len(out)
+
+
+def test_a_star_is_the_case_the_union_rule_keeps_whole():
+    """Documented behaviour, asserted so it is not mistaken for a bug a second time: in a star every
+    leaf's ONLY neighbour is the hub, so every leaf names it among its k nearest and the union keeps
+    every spoke. That is the union rule doing what A1 asks, not a failure to prune."""
+    from orchestration.binder import Binder
+    star = [(0, i, 0.5, (0, i)) for i in range(1, 21)]
+    assert len(Binder._material_clique(list(star), 6)) == 20
+
+
+def test_the_graph_cache_key_moves_with_the_clique_parameters():
+    """THE OTHER HALF OF THE SAME DEFECT. `MATERIAL_CLIQUE_KNN_K` prunes edges inside the binder, so
+    two different K produce two different graphs -- but neither it nor the divergence floor was in
+    `_FRONTEND_SWITCHES`, so the graph cache served the SAME graph for every K and the binder was
+    never entered on a warm cache. Measured before the fix: `apple/1` emitted an identical 38,571
+    edges at K=0 and K=6."""
+    import eth80_frontend as F
+    import parameters as P
+    assert "MATERIAL_CLIQUE_KNN_K" in F._FRONTEND_SWITCHES
+    assert "MATERIAL_DIVERGENCE_FLOOR" in F._FRONTEND_SWITCHES
+    saved = (P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR)
+    try:
+        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = 0, 0.0
+        a = F.switch_suffix()
+        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = 6, 0.0
+        b = F.switch_suffix()
+        assert a != b, "the cache key does not move with MATERIAL_CLIQUE_KNN_K"
+        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = 6, 0.05
+        c = F.switch_suffix()
+        assert c != b, "the cache key does not move with MATERIAL_DIVERGENCE_FLOOR"
+    finally:
+        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = saved

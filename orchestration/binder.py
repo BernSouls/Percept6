@@ -5377,21 +5377,35 @@ class Binder:
         k = int(k)
         srcs = [int(c[0]) for c in candidates]
         dsts = [int(c[1]) for c in candidates]
-        #: neighbour lists per NODE (not per edge): a node's own k nearest, over the edges it has
-        near: Dict[int, List[int]] = {}
-        for i, c in enumerate(candidates):
-            a, b = srcs[i], dsts[i]
-            near.setdefault(a, []).append(i)
-            near.setdefault(b, []).append(i)
-        chosen: set = set()
-        for node, idxs in near.items():
-            #: the other endpoint, ordered by node id so ties break the same way every run
-            def _other(i: int, _n=node) -> int:
-                return dsts[i] if srcs[i] == _n else srcs[i]
-            idxs = sorted(idxs, key=lambda i: (_other(i), i))
-            for i in idxs[:k]:
-                chosen.add(i)
-        return [c for i, c in enumerate(candidates) if i in chosen]
+        # --------------------------------------------------------------------------------------
+        # [M61 / R5 BUG, FOUND AND FIXED] A node's neighbours are the OTHER NODES, not the
+        # incident EDGES.  The first version appended the EDGE INDEX to both endpoints' lists, so
+        # `idxs[:k]` kept the first k *edges* touching a node.  Because these emitters are
+        # all-pairs, a node with only a handful of partners kept ALL of them, while only the
+        # highest-degree nodes were pruned at all.  Measured on a 20-point star at K=6 it removed
+        # NOTHING (20 in, 20 out), and on `apple/1` the emitted census was byte-identical at K=0 and
+        # K=6 (38,571 edges both ways) -- so the entire 4a fix was INERT and the "56.1% of the edge
+        # term in two all-pairs kinds" target was never touched by it.
+        #
+        # The STEP 4a test suite missed it because it asserted symmetry, order-independence and the
+        # `k <= 0` identity -- never that k PRUNES.  A guard that cannot fail is not a guard; the
+        # regression test added with this fix asserts the prune itself.
+        # --------------------------------------------------------------------------------------
+        nbrs: Dict[int, set] = {}
+        for c in candidates:
+            a, b = int(c[0]), int(c[1])
+            if a == b:
+                continue
+            nbrs.setdefault(a, set()).add(b)
+            nbrs.setdefault(b, set()).add(a)
+        #: the KEPT PAIRS as unordered node pairs, so an edge survives when EITHER endpoint names
+        #: the other among its own k nearest -- the union, never a row-wise top-k (A1)
+        kept_pairs: set = set()
+        for node, others in nbrs.items():
+            for other in sorted(others)[:k]:
+                kept_pairs.add((min(node, other), max(node, other)))
+        return [c for c in candidates
+                if (min(int(c[0]), int(c[1])), max(int(c[0]), int(c[1]))) in kept_pairs]
 
     def _process_channel(
         self,

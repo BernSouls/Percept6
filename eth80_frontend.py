@@ -112,6 +112,15 @@ _FRONTEND_SWITCHES = (
                       #: or BT.709 on linear light (on).  Declared here so the GRAPH cache key moves
                       #: with it, exactly as GREY_FORM above does.
                       "PLACEMENT_ILLUMINANT_LINEAR",
+                      #: [M61 / R5] THE MATERIAL CLIQUE MOVES THE EMITTED GRAPH and was NOT in this
+                      #: key.  It prunes TEXTURE_BOUNDARY_EDGE and BORDER_OWNERSHIP_EDGE candidates
+                      #: inside `Binder._material_clique`, so the graph it produces depends on it --
+                      #: yet every K served the SAME cached graph.  Measured: the emitted census on
+                      #: `apple/1` was byte-identical at K=0 and K=6 (38,571 edges both ways), and the
+                      #: binder was never even entered on a warm cache.  Any 4a read taken before this
+                      #: line would have compared K against itself.
+                      "MATERIAL_CLIQUE_KNN_K",
+                      "MATERIAL_DIVERGENCE_FLOOR",
     #: [M48 / Step 3] the pooled seed reads parameters on the matcher path that the build-path
     #: scanner covers; declared here so a cached graph can never be served across a seed flip.
     "PLACEMENT_POOL_SEED",
