@@ -157,7 +157,7 @@ projection is recorded in the tool's own output rather than replaced silently.
 | **R3** | **DONE — 5d RETIRED** | cross-class keep 83.9% at the shipped margin, 79.0% at mu=3; the ≤5% bound needs mu=1e9; cross-class and perturbed-self separations are indistinguishable (0.0618 vs 0.0672) |
 | **R4** | **DONE** | 4b(i) gate costs only **1.0–18.7%** of SOURCE_FRAME_PLACEMENT sources at emitted nodes; 4b(ii) Blob frames repeat at 2.3–8.5° on 7/8 classes; gate unchanged |
 | **R5 defect** | **FOUND + FIXED** | the 4a clique was inert twice (edge-index prune; parameters absent from the graph cache key) |
-| **R5 read** | **RUNNING** (~4 h, K=6) | `work/tools/m61_r5_4aafter.py` → `Topology/m61_r5_k6.json` |
+| **R5 read** | **DONE + PUSHED — RETIRES** | K∈{4,6,8} all straddle zero; top-1 8/27 all three; clique stays OFF |
 
 ### NEW DEFECTS FOUND THIS ROUND (all mine to own)
 
@@ -170,3 +170,20 @@ projection is recorded in the tool's own output rather than replaced silently.
 | 12 | **my `_slot_gaps` returned `{}`** because the place record carried no slot gaps | reading the record before trusting the tool | **fixed**; gaps recorded (record-only) |
 | 13 | **the R3 sweep looked hung**: `distinct_but_weak` re-sorted every row for each of 50 threshold pairs | watching CPU with no output | **fixed**; statistics precomputed once |
 | 14 | **the R3 pair rows were lost** when I killed that run | — | **fixed**; rows now written before the sweep |
+
+### R5 FINAL RESULT (K=6, K=4, K=8 all read; all RETIRE)
+
+The clique now prunes correctly (TEXTURE_BOUNDARY 88.7%, BORDER_OWNERSHIP 82.5% of edges removed at
+K=6). But against the pre-4a baseline, every K in {4,6,8} gives a within-query AUC whose
+**object-clustered CI straddles zero** and an identical **top-1 of 8/27**:
+
+| K | AUC | delta | object-clustered CI | top-1 |
+|---|---|---|---|---|
+| 4 | 0.7249 | −0.0265 | [−0.0625, +0.0134] | 8/27 |
+| 6 | 0.7302 | −0.0212 | [−0.0536, +0.0179] | 8/27 |
+| 8 | 0.7249 | −0.0265 | [−0.0625, +0.0134] | 8/27 |
+
+**The pre-registered all-three-ambiguous rule retires the clique.** Node terms are flat
+(the clique prunes edges only); the edge term halves and its AUC slips. The 4a-after mass exists
+(`Topology/m61_r5_k{4,6,8}.json`) but the post-4a graph is NOT shipped, so **4c-on-post-4a is not
+run**. The cache-key fix and the three pruning guards stay shipped.
