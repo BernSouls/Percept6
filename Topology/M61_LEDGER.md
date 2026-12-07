@@ -144,3 +144,29 @@ discrimination is coverage, not edge agreement.
 
 **My first R1.e projection said 2.1 h at 30 s/pair; the measured rate is 66 s/pair.** The wrong
 projection is recorded in the tool's own output rather than replaced silently.
+
+## ROUND R1–R5 COMPLETE (except the 4a-after read itself, now running)
+
+| unit | state | headline |
+|---|---|---|
+| **R1.a–d** | **DONE** | 4a-BEFORE relabel, 4c softened to INCONCLUSIVE, share denominator 56.07% vs 69.05%, F5 Contour correction |
+| **R1.e** | **DONE (4 h)** | **the score is the mean of THREE terms: place is None on 256/256 pairs. node_query 0.7090, node_stored 0.7037, edge 0.0704 of 0.3515 = 20.0% at AUC 0.6190** |
+| **R1.f** | **DONE** | normalised credit: TEXTURE_BOUNDARY 0.2334/edge, BORDER_OWNERSHIP 0.0916 |
+| **R1.g** | **DONE** | Contour 2 of 6 measured slots saturated; CurveComplex 15 of 23 saturated; informative = Contour slot 0 + CurveComplex 5,6 |
+| **R2** | **DONE** | 96/96 object-bins fill; **N=29.7°, M=35.5°, F=54.5°** (targets 15/37.5/55) |
+| **R3** | **DONE — 5d RETIRED** | cross-class keep 83.9% at the shipped margin, 79.0% at mu=3; the ≤5% bound needs mu=1e9; cross-class and perturbed-self separations are indistinguishable (0.0618 vs 0.0672) |
+| **R4** | **DONE** | 4b(i) gate costs only **1.0–18.7%** of SOURCE_FRAME_PLACEMENT sources at emitted nodes; 4b(ii) Blob frames repeat at 2.3–8.5° on 7/8 classes; gate unchanged |
+| **R5 defect** | **FOUND + FIXED** | the 4a clique was inert twice (edge-index prune; parameters absent from the graph cache key) |
+| **R5 read** | **RUNNING** (~4 h, K=6) | `work/tools/m61_r5_4aafter.py` → `Topology/m61_r5_k6.json` |
+
+### NEW DEFECTS FOUND THIS ROUND (all mine to own)
+
+| # | defect | how found | state |
+|---|---|---|---|
+| 8 | **the 4a clique pruned EDGES not neighbours**, so it removed nothing; `apple/1` emitted 38,571 edges identically at K=0 and K=6 | probing whether the K=6 read would mean anything | **fixed**; K=6 now removes 90.1% / 83.0% |
+| 9 | **`MATERIAL_CLIQUE_KNN_K` and `MATERIAL_DIVERGENCE_FLOOR` were absent from `_FRONTEND_SWITCHES`**, so the graph cache served the same graph for every K and the binder was entered **zero** times | the instrumented helper never fired | **fixed**; key now moves with both |
+| 10 | **the original 7 clique guards never asserted that k prunes** | a helper removing nothing passed all 7 | **fixed**; 3 guards added, each RED on its mutation |
+| 11 | **my R2 view rule picked `000-000` as the query view**, collapsing all three bins onto one gap | the run output showed one label per bin | **fixed** by choosing the view, not by loosening the bin |
+| 12 | **my `_slot_gaps` returned `{}`** because the place record carried no slot gaps | reading the record before trusting the tool | **fixed**; gaps recorded (record-only) |
+| 13 | **the R3 sweep looked hung**: `distinct_but_weak` re-sorted every row for each of 50 threshold pairs | watching CPU with no output | **fixed**; statistics precomputed once |
+| 14 | **the R3 pair rows were lost** when I killed that run | — | **fixed**; rows now written before the sweep |
