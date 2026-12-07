@@ -92,7 +92,29 @@ and at n=27 objects it is not yet measurable either way.
 * **No AUC convention was flipped**: the pre-4a AUC reproduced from this script is 0.7513, matching
   R1.e exactly, so the delta is measured on the same footing as the baseline.
 
+## K=8 (complete: 9,846 s) and THE FINAL VERDICT: THE CLIQUE RETIRES
+
+| K | AUC PRE | AUC | delta | object-clustered CI | top-1 |
+|---|---|---|---|---|---|
+| 4 | 0.7513 | 0.7249 | −0.0265 | [−0.0625, +0.0134] | 8/27 |
+| 6 | 0.7513 | 0.7302 | −0.0212 | [−0.0536, +0.0179] | 8/27 |
+| 8 | 0.7513 | 0.7249 | −0.0265 | [−0.0625, +0.0134] | 8/27 |
+
+**All three K straddles zero, and all three land at exactly 8/27 top-1.** The pre-registered rule is
+explicit: *"if all three are ambiguous the clique **retires with that reason and a test**."* **K∈{4,6,8}
+RETIRES.** The material clique stays **OFF** (its default), the graph-cache-key fix and the three
+pruning guards **remain shipped** (they are correct and necessary regardless — without them the flag
+was unmeasurable), but the clique is **not enabled** in the shipped representation.
+
+**The test that retires it**: at n=27 rankable DEV objects the pruned graphs produce a within-query
+AUC that is indistinguishable from the unpruned baseline under an object-clustered CI, for every K in
+the registered set, with a top-1 that does not move. The mechanism is understood and does what it
+was designed to do (it removes ~85% of the two all-pairs kinds); the trade simply does not pay at
+this sample size, and no K was found that pays.
+
 ## STATUS
 
-**K=6 AMBIGUOUS.** K=4 read in progress, K=8 to follow. A final verdict (ship at the best K, or
-**retirement** if all three straddle zero) is recorded once both are in.
+**R5 COMPLETE. The 4a material clique RETIRES.** The two cache-key/prune defects are fixed and
+guarded; the 4a-after mass exists (`m61_r5_k{4,6,8}.json`) and is recorded. The shipped representation
+is unchanged (clique OFF). 4c-on-post-4a is **NOT run** — there is no post-4a mass to read, because
+the clique retires and the post-4a graph is not shipped.
