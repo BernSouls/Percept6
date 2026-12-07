@@ -21,12 +21,15 @@ CORPUS = ROOT / "data" / "ETH-80-master"
 
 
 def _xy(sub, n):
-    """A node's (x, y).  The graph's node attributes are the tree's own; a node without geometry
-    is reported by raising, not by inventing a position."""
-    d = sub.nodes[int(n)]
-    if isinstance(d, dict):
-        return float(d["x"]), float(d["y"])
-    return float(d[0]), float(d[1])
+    """A node's (x, y) from the graph's own `anchor_of_node`.  `subgraph.nodes` is a frozenset of
+    ids, not a mapping of attributes -- reading it as a mapping is what broke the first attempt."""
+    a = getattr(sub, "anchor_of_node", None) or {}
+    p = a.get(int(n))
+    if p is None:
+        #: an anchorless node is UNMEASURED for this purpose, so the caller SKIPS it rather than
+        #: inventing a position or dropping the whole pair (abstention over fabrication)
+        return None
+    return float(p[0]), float(p[1])
 
 
 def ang_diff(a, b):
@@ -69,6 +72,9 @@ def main() -> int:
 
         # ---- 4b(i): SOURCE_FRAME_PLACEMENT candidates and gate abstention AT EMITTED NODES ----
         def frame_census(g, img):
+            #: SOURCE_FRAME_PLACEMENT is a PLACE->PLACE relation and exists only on the JOINED
+            #: graph (`PLACEMENT_DENSE_JOIN` is on in the shipped recipe).  `places_only` strips
+            #: the dense layer, so the dense-layer walk here reads `g.subgraph` directly.
             """The gate's abstention at EMITTED NODES: `frame_at(ang, coh, x, y)` returns None when
             the local coherence is below FRAME_COHERENCE_MIN, which is exactly the gate refusing a
             frame.  Every EMITTED node that SOURCES a SOURCE_FRAME_PLACEMENT edge is asked."""
@@ -78,8 +84,8 @@ def main() -> int:
             srcs = sorted({int(e[0]) for e in sfp})
             abst = 0
             for n in srcs:
-                x, y = _xy(g.subgraph, n)
-                if PE.frame_at(ang, coh, x, y) is None:
+                p = _xy(g.subgraph, n)
+                if p is None or PE.frame_at(ang, coh, p[0], p[1]) is None:
                     abst += 1
             return len(sfp), len(srcs), abst
 
@@ -96,13 +102,19 @@ def main() -> int:
                 cu = (su or (None,))[0]; cv = (sv or (None,))[0]
                 if cu is None or cu != cv:
                     continue
-                xa, ya = _xy(g_a.subgraph, int(u))
-                xb, yb = _xy(g_b.subgraph, int(v))
-                fu = PE.frame_at(ang_a, coh_a, xa, ya)
-                fv = PE.frame_at(ang_b, coh_b, xb, yb)
-                if fu is None or fv is None:
+                pa, pb = _xy(g_a.subgraph, int(u)), _xy(g_b.subgraph, int(v))
+                if pa is None or pb is None:
                     continue
-                by[str(cu)].append(ang_diff(fu, fv))
+                xa, ya = pa
+                xb, yb = pb
+                #: `frame_at` returns (angle, coherence) or None below the bar -- the ANGLE is
+                #: element 0; taking the tuple itself silently made every difference a TypeError
+                fa = PE.frame_at(ang_a, coh_a, xa, ya)
+                fb = PE.frame_at(ang_b, coh_b, xb, yb)
+                if fa is None or fb is None:
+                    continue
+                #: an AXIAL frame lives on [0, pi), so the difference is folded into pi/2-scale
+                by[str(cu)].append(ang_diff(fa[0], fb[0]))
             return by, len(m)
 
         true_by, n_true = pair_stats(qg, qimg, tg, timg)

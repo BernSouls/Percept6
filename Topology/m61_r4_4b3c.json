@@ -1,0 +1,2208 @@
+{
+ "per_class": {
+  "apple": {
+   "sfp_edges": 3224,
+   "sfp_sources": 330,
+   "sfp_abstained": 21,
+   "sfp_abstain_share": 0.06363636363636363,
+   "n_mapped_true": 811,
+   "n_mapped_imp": 638,
+   "frames": {
+    "Blob": {
+     "true_n": 120,
+     "true_median_deg": 3.479006030881482,
+     "true_share_lt15": 0.925,
+     "imp_n": 101,
+     "imp_median_deg": 5.055359502741632,
+     "imp_share_lt15": 0.9405940594059405
+    },
+    "Boundary": {
+     "true_n": 4,
+     "true_median_deg": 38.58063123332652,
+     "true_share_lt15": 0.0,
+     "imp_n": 4,
+     "imp_median_deg": 22.604570544061737,
+     "imp_share_lt15": 0.5
+    },
+    "BoundaryArc": {
+     "true_n": 110,
+     "true_median_deg": 2.9044249479931166,
+     "true_share_lt15": 0.9727272727272728,
+     "imp_n": 120,
+     "imp_median_deg": 3.6147289106757388,
+     "imp_share_lt15": 0.95
+    },
+    "Color": {
+     "true_n": 31,
+     "true_median_deg": 33.37549383807954,
+     "true_share_lt15": 0.22580645161290322,
+     "imp_n": 26,
+     "imp_median_deg": 47.21709208088527,
+     "imp_share_lt15": 0.15384615384615385
+    },
+    "Contour": {
+     "true_n": 14,
+     "true_median_deg": 10.748671127313207,
+     "true_share_lt15": 0.5714285714285714,
+     "imp_n": 0,
+     "imp_median_deg": null,
+     "imp_share_lt15": null
+    },
+    "CornerPoint": {
+     "true_n": 8,
+     "true_median_deg": 17.053335957999128,
+     "true_share_lt15": 0.375,
+     "imp_n": 2,
+     "imp_median_deg": 20.283601219685046,
+     "imp_share_lt15": 0.0
+    },
+    "Orientation": {
+     "true_n": 30,
+     "true_median_deg": 5.6314902628695185,
+     "true_share_lt15": 0.8333333333333334,
+     "imp_n": 24,
+     "imp_median_deg": 17.54412425885102,
+     "imp_share_lt15": 0.4583333333333333
+    },
+    "Texture": {
+     "true_n": 13,
+     "true_median_deg": 68.33155995741186,
+     "true_share_lt15": 0.15384615384615385,
+     "imp_n": 9,
+     "imp_median_deg": 37.9723652893756,
+     "imp_share_lt15": 0.4444444444444444
+    }
+   }
+  },
+  "car": {
+   "sfp_edges": 3416,
+   "sfp_sources": 453,
+   "sfp_abstained": 34,
+   "sfp_abstain_share": 0.07505518763796909,
+   "n_mapped_true": 844,
+   "n_mapped_imp": 729,
+   "frames": {
+    "Blob": {
+     "true_n": 173,
+     "true_median_deg": 4.881697075590863,
+     "true_share_lt15": 0.9132947976878613,
+     "imp_n": 86,
+     "imp_median_deg": 5.664737771358726,
+     "imp_share_lt15": 0.8604651162790697
+    },
+    "Boundary": {
+     "true_n": 5,
+     "true_median_deg": 71.05513330632184,
+     "true_share_lt15": 0.4,
+     "imp_n": 5,
+     "imp_median_deg": 52.16570835526262,
+     "imp_share_lt15": 0.2
+    },
+    "BoundaryArc": {
+     "true_n": 142,
+     "true_median_deg": 3.879911416606119,
+     "true_share_lt15": 0.9295774647887324,
+     "imp_n": 110,
+     "imp_median_deg": 4.529523301220316,
+     "imp_share_lt15": 0.9
+    },
+    "Color": {
+     "true_n": 13,
+     "true_median_deg": 50.35270374716191,
+     "true_share_lt15": 0.23076923076923078,
+     "imp_n": 13,
+     "imp_median_deg": 40.970001046349616,
+     "imp_share_lt15": 0.23076923076923078
+    },
+    "Contour": {
+     "true_n": 0,
+     "true_median_deg": null,
+     "true_share_lt15": null,
+     "imp_n": 3,
+     "imp_median_deg": 48.3293988620464,
+     "imp_share_lt15": 0.0
+    },
+    "CornerPoint": {
+     "true_n": 2,
+     "true_median_deg": 12.699407262544113,
+     "true_share_lt15": 0.5,
+     "imp_n": 5,
+     "imp_median_deg": 13.833220731758882,
+     "imp_share_lt15": 0.6
+    },
+    "Orientation": {
+     "true_n": 30,
+     "true_median_deg": 17.48876583599255,
+     "true_share_lt15": 0.4,
+     "imp_n": 24,
+     "imp_median_deg": 27.347534109008386,
+     "imp_share_lt15": 0.4166666666666667
+    },
+    "Texture": {
+     "true_n": 4,
+     "true_median_deg": 18.76262301023533,
+     "true_share_lt15": 0.25,
+     "imp_n": 4,
+     "imp_median_deg": 18.181036895060224,
+     "imp_share_lt15": 0.25
+    }
+   }
+  },
+  "cow": {
+   "sfp_edges": 3456,
+   "sfp_sources": 416,
+   "sfp_abstained": 31,
+   "sfp_abstain_share": 0.07451923076923077,
+   "n_mapped_true": 845,
+   "n_mapped_imp": 733,
+   "frames": {
+    "Blob": {
+     "true_n": 123,
+     "true_median_deg": 5.222956843374825,
+     "true_share_lt15": 0.8617886178861789,
+     "imp_n": 63,
+     "imp_median_deg": 6.353550830714425,
+     "imp_share_lt15": 0.9206349206349206
+    },
+    "Boundary": {
+     "true_n": 4,
+     "true_median_deg": 15.924579872122269,
+     "true_share_lt15": 0.5,
+     "imp_n": 5,
+     "imp_median_deg": 67.74656042942443,
+     "imp_share_lt15": 0.2
+    },
+    "BoundaryArc": {
+     "true_n": 103,
+     "true_median_deg": 4.882990740715784,
+     "true_share_lt15": 0.9223300970873787,
+     "imp_n": 75,
+     "imp_median_deg": 3.822560717353638,
+     "imp_share_lt15": 0.96
+    },
+    "Color": {
+     "true_n": 10,
+     "true_median_deg": 28.60536679763006,
+     "true_share_lt15": 0.1,
+     "imp_n": 4,
+     "imp_median_deg": 53.35042325185071,
+     "imp_share_lt15": 0.25
+    },
+    "Contour": {
+     "true_n": 0,
+     "true_median_deg": null,
+     "true_share_lt15": null,
+     "imp_n": 1,
+     "imp_median_deg": 18.452771570759076,
+     "imp_share_lt15": 0.0
+    },
+    "CornerPoint": {
+     "true_n": 4,
+     "true_median_deg": 15.420751301812086,
+     "true_share_lt15": 0.5,
+     "imp_n": 6,
+     "imp_median_deg": 9.551065395969841,
+     "imp_share_lt15": 0.8333333333333334
+    },
+    "Orientation": {
+     "true_n": 17,
+     "true_median_deg": 14.663502351018746,
+     "true_share_lt15": 0.5882352941176471,
+     "imp_n": 15,
+     "imp_median_deg": 24.65199611601865,
+     "imp_share_lt15": 0.4
+    },
+    "Texture": {
+     "true_n": 6,
+     "true_median_deg": 14.949696838364119,
+     "true_share_lt15": 0.5,
+     "imp_n": 7,
+     "imp_median_deg": 52.71213705825062,
+     "imp_share_lt15": 0.2857142857142857
+    }
+   }
+  },
+  "cup": {
+   "sfp_edges": 2215,
+   "sfp_sources": 396,
+   "sfp_abstained": 4,
+   "sfp_abstain_share": 0.010101010101010102,
+   "n_mapped_true": 804,
+   "n_mapped_imp": 667,
+   "frames": {
+    "Blob": {
+     "true_n": 148,
+     "true_median_deg": 2.3373685301600764,
+     "true_share_lt15": 0.9797297297297297,
+     "imp_n": 104,
+     "imp_median_deg": 6.184443613014418,
+     "imp_share_lt15": 0.9326923076923077
+    },
+    "Boundary": {
+     "true_n": 8,
+     "true_median_deg": 11.915170058075867,
+     "true_share_lt15": 0.625,
+     "imp_n": 8,
+     "imp_median_deg": 47.61269094679412,
+     "imp_share_lt15": 0.25
+    },
+    "BoundaryArc": {
+     "true_n": 177,
+     "true_median_deg": 1.6539923969618444,
+     "true_share_lt15": 0.9830508474576272,
+     "imp_n": 118,
+     "imp_median_deg": 5.909507579721863,
+     "imp_share_lt15": 0.923728813559322
+    },
+    "Color": {
+     "true_n": 29,
+     "true_median_deg": 57.938553953779405,
+     "true_share_lt15": 0.1724137931034483,
+     "imp_n": 13,
+     "imp_median_deg": 56.62435563173697,
+     "imp_share_lt15": 0.15384615384615385
+    },
+    "Contour": {
+     "true_n": 8,
+     "true_median_deg": 17.40648682390003,
+     "true_share_lt15": 0.5,
+     "imp_n": 14,
+     "imp_median_deg": 51.18379271475706,
+     "imp_share_lt15": 0.35714285714285715
+    },
+    "CornerPoint": {
+     "true_n": 21,
+     "true_median_deg": 16.521887035642226,
+     "true_share_lt15": 0.42857142857142855,
+     "imp_n": 11,
+     "imp_median_deg": 16.646782917526625,
+     "imp_share_lt15": 0.45454545454545453
+    },
+    "Orientation": {
+     "true_n": 42,
+     "true_median_deg": 17.05237798056668,
+     "true_share_lt15": 0.47619047619047616,
+     "imp_n": 36,
+     "imp_median_deg": 11.588266756266902,
+     "imp_share_lt15": 0.5833333333333334
+    },
+    "Texture": {
+     "true_n": 10,
+     "true_median_deg": 70.36976101556701,
+     "true_share_lt15": 0.4,
+     "imp_n": 7,
+     "imp_median_deg": 35.5059444641731,
+     "imp_share_lt15": 0.2857142857142857
+    }
+   }
+  },
+  "dog": {
+   "sfp_edges": 2960,
+   "sfp_sources": 429,
+   "sfp_abstained": 66,
+   "sfp_abstain_share": 0.15384615384615385,
+   "n_mapped_true": 952,
+   "n_mapped_imp": 873,
+   "frames": {
+    "Blob": {
+     "true_n": 137,
+     "true_median_deg": 6.960868174279432,
+     "true_share_lt15": 0.8248175182481752,
+     "imp_n": 87,
+     "imp_median_deg": 8.564519800448526,
+     "imp_share_lt15": 0.7471264367816092
+    },
+    "Boundary": {
+     "true_n": 6,
+     "true_median_deg": 17.170469304026625,
+     "true_share_lt15": 0.5,
+     "imp_n": 9,
+     "imp_median_deg": 79.58828633347248,
+     "imp_share_lt15": 0.1111111111111111
+    },
+    "BoundaryArc": {
+     "true_n": 121,
+     "true_median_deg": 4.395431425950678,
+     "true_share_lt15": 0.8512396694214877,
+     "imp_n": 104,
+     "imp_median_deg": 4.629757291057365,
+     "imp_share_lt15": 0.9326923076923077
+    },
+    "Color": {
+     "true_n": 9,
+     "true_median_deg": 21.88808078558477,
+     "true_share_lt15": 0.3333333333333333,
+     "imp_n": 11,
+     "imp_median_deg": 52.803662039046515,
+     "imp_share_lt15": 0.0
+    },
+    "Contour": {
+     "true_n": 3,
+     "true_median_deg": 24.494871130581263,
+     "true_share_lt15": 0.3333333333333333,
+     "imp_n": 13,
+     "imp_median_deg": 49.43084747129212,
+     "imp_share_lt15": 0.07692307692307693
+    },
+    "CornerPoint": {
+     "true_n": 4,
+     "true_median_deg": 9.759131849525598,
+     "true_share_lt15": 1.0,
+     "imp_n": 5,
+     "imp_median_deg": 22.696467015263316,
+     "imp_share_lt15": 0.4
+    },
+    "Orientation": {
+     "true_n": 20,
+     "true_median_deg": 26.343086299946833,
+     "true_share_lt15": 0.15,
+     "imp_n": 23,
+     "imp_median_deg": 21.490831900614964,
+     "imp_share_lt15": 0.34782608695652173
+    },
+    "Texture": {
+     "true_n": 6,
+     "true_median_deg": 20.349459403616937,
+     "true_share_lt15": 0.3333333333333333,
+     "imp_n": 7,
+     "imp_median_deg": 33.332300693295956,
+     "imp_share_lt15": 0.2857142857142857
+    }
+   }
+  },
+  "horse": {
+   "sfp_edges": 2539,
+   "sfp_sources": 353,
+   "sfp_abstained": 58,
+   "sfp_abstain_share": 0.1643059490084986,
+   "n_mapped_true": 947,
+   "n_mapped_imp": 815,
+   "frames": {
+    "Blob": {
+     "true_n": 100,
+     "true_median_deg": 8.518251403076944,
+     "true_share_lt15": 0.73,
+     "imp_n": 63,
+     "imp_median_deg": 9.662779244937436,
+     "imp_share_lt15": 0.7142857142857143
+    },
+    "Boundary": {
+     "true_n": 6,
+     "true_median_deg": 35.331516096932,
+     "true_share_lt15": 0.16666666666666666,
+     "imp_n": 5,
+     "imp_median_deg": 42.29326819947153,
+     "imp_share_lt15": 0.0
+    },
+    "BoundaryArc": {
+     "true_n": 133,
+     "true_median_deg": 7.981103064287175,
+     "true_share_lt15": 0.8947368421052632,
+     "imp_n": 91,
+     "imp_median_deg": 9.289532104407956,
+     "imp_share_lt15": 0.7472527472527473
+    },
+    "Color": {
+     "true_n": 17,
+     "true_median_deg": 18.405180288230692,
+     "true_share_lt15": 0.4117647058823529,
+     "imp_n": 6,
+     "imp_median_deg": 48.295303598808324,
+     "imp_share_lt15": 0.0
+    },
+    "Contour": {
+     "true_n": 0,
+     "true_median_deg": null,
+     "true_share_lt15": null,
+     "imp_n": 13,
+     "imp_median_deg": 38.7561775544743,
+     "imp_share_lt15": 0.07692307692307693
+    },
+    "CornerPoint": {
+     "true_n": 1,
+     "true_median_deg": 4.892383981406513,
+     "true_share_lt15": 1.0,
+     "imp_n": 4,
+     "imp_median_deg": 12.972920333443946,
+     "imp_share_lt15": 0.5
+    },
+    "Orientation": {
+     "true_n": 37,
+     "true_median_deg": 33.3403708865814,
+     "true_share_lt15": 0.1891891891891892,
+     "imp_n": 40,
+     "imp_median_deg": 28.75186582881394,
+     "imp_share_lt15": 0.325
+    },
+    "Texture": {
+     "true_n": 4,
+     "true_median_deg": 68.72905062288477,
+     "true_share_lt15": 0.0,
+     "imp_n": 4,
+     "imp_median_deg": 39.54598120622104,
+     "imp_share_lt15": 0.0
+    }
+   }
+  },
+  "pear": {
+   "sfp_edges": 3076,
+   "sfp_sources": 348,
+   "sfp_abstained": 65,
+   "sfp_abstain_share": 0.1867816091954023,
+   "n_mapped_true": 1113,
+   "n_mapped_imp": 978,
+   "frames": {
+    "Blob": {
+     "true_n": 94,
+     "true_median_deg": 3.74455820564523,
+     "true_share_lt15": 0.9574468085106383,
+     "imp_n": 94,
+     "imp_median_deg": 4.200430020508778,
+     "imp_share_lt15": 0.9787234042553191
+    },
+    "Boundary": {
+     "true_n": 7,
+     "true_median_deg": 12.681837919556664,
+     "true_share_lt15": 0.5714285714285714,
+     "imp_n": 9,
+     "imp_median_deg": 56.50094160958532,
+     "imp_share_lt15": 0.2222222222222222
+    },
+    "BoundaryArc": {
+     "true_n": 117,
+     "true_median_deg": 6.219653586692543,
+     "true_share_lt15": 0.9743589743589743,
+     "imp_n": 106,
+     "imp_median_deg": 4.839392595672797,
+     "imp_share_lt15": 0.9528301886792453
+    },
+    "Color": {
+     "true_n": 20,
+     "true_median_deg": 13.053846212383009,
+     "true_share_lt15": 0.55,
+     "imp_n": 16,
+     "imp_median_deg": 41.450800734027375,
+     "imp_share_lt15": 0.1875
+    },
+    "Contour": {
+     "true_n": 15,
+     "true_median_deg": 16.461050794185443,
+     "true_share_lt15": 0.4666666666666667,
+     "imp_n": 13,
+     "imp_median_deg": 21.61718480288107,
+     "imp_share_lt15": 0.38461538461538464
+    },
+    "CornerPoint": {
+     "true_n": 4,
+     "true_median_deg": 5.035208861316883,
+     "true_share_lt15": 1.0,
+     "imp_n": 4,
+     "imp_median_deg": 10.659261671806421,
+     "imp_share_lt15": 0.75
+    },
+    "Orientation": {
+     "true_n": 35,
+     "true_median_deg": 12.681837919556664,
+     "true_share_lt15": 0.6,
+     "imp_n": 30,
+     "imp_median_deg": 24.17450750099938,
+     "imp_share_lt15": 0.43333333333333335
+    },
+    "Texture": {
+     "true_n": 11,
+     "true_median_deg": 44.258778471967084,
+     "true_share_lt15": 0.2727272727272727,
+     "imp_n": 9,
+     "imp_median_deg": 42.59853333716162,
+     "imp_share_lt15": 0.3333333333333333
+    }
+   }
+  },
+  "tomato": {
+   "sfp_edges": 2262,
+   "sfp_sources": 396,
+   "sfp_abstained": 30,
+   "sfp_abstain_share": 0.07575757575757576,
+   "n_mapped_true": 845,
+   "n_mapped_imp": 810,
+   "frames": {
+    "Blob": {
+     "true_n": 122,
+     "true_median_deg": 7.236654914087751,
+     "true_share_lt15": 0.7622950819672131,
+     "imp_n": 107,
+     "imp_median_deg": 5.751188229930378,
+     "imp_share_lt15": 0.8504672897196262
+    },
+    "Boundary": {
+     "true_n": 11,
+     "true_median_deg": 15.686179963624124,
+     "true_share_lt15": 0.36363636363636365,
+     "imp_n": 11,
+     "imp_median_deg": 42.75023427605128,
+     "imp_share_lt15": 0.18181818181818182
+    },
+    "BoundaryArc": {
+     "true_n": 108,
+     "true_median_deg": 4.133664322768097,
+     "true_share_lt15": 0.9351851851851852,
+     "imp_n": 92,
+     "imp_median_deg": 4.854735181754841,
+     "imp_share_lt15": 0.8913043478260869
+    },
+    "Color": {
+     "true_n": 25,
+     "true_median_deg": 48.88331231063428,
+     "true_share_lt15": 0.32,
+     "imp_n": 19,
+     "imp_median_deg": 55.969088373322556,
+     "imp_share_lt15": 0.15789473684210525
+    },
+    "Contour": {
+     "true_n": 21,
+     "true_median_deg": 14.175323925214236,
+     "true_share_lt15": 0.5238095238095238,
+     "imp_n": 19,
+     "imp_median_deg": 37.83094680775658,
+     "imp_share_lt15": 0.21052631578947367
+    },
+    "CornerPoint": {
+     "true_n": 2,
+     "true_median_deg": 6.966523526877105,
+     "true_share_lt15": 1.0,
+     "imp_n": 2,
+     "imp_median_deg": 11.453686185862143,
+     "imp_share_lt15": 0.5
+    },
+    "Orientation": {
+     "true_n": 40,
+     "true_median_deg": 13.957411967283777,
+     "true_share_lt15": 0.5,
+     "imp_n": 46,
+     "imp_median_deg": 15.873337229392265,
+     "imp_share_lt15": 0.45652173913043476
+    },
+    "Texture": {
+     "true_n": 14,
+     "true_median_deg": 56.78927035985723,
+     "true_share_lt15": 0.2857142857142857,
+     "imp_n": 13,
+     "imp_median_deg": 37.532243164095625,
+     "imp_share_lt15": 0.15384615384615385
+    }
+   }
+  }
+ },
+ "landmarks": {
+  "apple": {
+   "true": {
+    "Blob": {
+     "query_nodes": 236,
+     "matched": 180
+    },
+    "Boundary": {
+     "query_nodes": 14,
+     "matched": 7
+    },
+    "BoundaryArc": {
+     "query_nodes": 143,
+     "matched": 115
+    },
+    "Color": {
+     "query_nodes": 43,
+     "matched": 33
+    },
+    "ContourFragment": {
+     "query_nodes": 73,
+     "matched": 51
+    },
+    "CornerPoint": {
+     "query_nodes": 46,
+     "matched": 20
+    },
+    "Orientation": {
+     "query_nodes": 63,
+     "matched": 43
+    },
+    "Position": {
+     "query_nodes": 25,
+     "matched": 18
+    },
+    "Texture": {
+     "query_nodes": 18,
+     "matched": 15
+    },
+    "BorderOwnership": {
+     "query_nodes": 57,
+     "matched": 43
+    },
+    "Surface": {
+     "query_nodes": 21,
+     "matched": 19
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 143,
+     "matched": 133
+    },
+    "Contour": {
+     "query_nodes": 28,
+     "matched": 23
+    },
+    "Corner": {
+     "query_nodes": 17,
+     "matched": 9
+    },
+    "Junction": {
+     "query_nodes": 4,
+     "matched": 2
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 22,
+     "matched": 16
+    },
+    "ColorBoundary": {
+     "query_nodes": 44,
+     "matched": 41
+    },
+    "EndStopped": {
+     "query_nodes": 32,
+     "matched": 16
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 3
+    },
+    "RegionShape": {
+     "query_nodes": 12,
+     "matched": 6
+    },
+    "TextureBoundary": {
+     "query_nodes": 13,
+     "matched": 13
+    },
+    "CurveComplex": {
+     "query_nodes": 7,
+     "matched": 5
+    },
+    "IllusoryContour": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1343,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 236,
+     "matched": 143
+    },
+    "Boundary": {
+     "query_nodes": 14,
+     "matched": 7
+    },
+    "BoundaryArc": {
+     "query_nodes": 143,
+     "matched": 124
+    },
+    "Color": {
+     "query_nodes": 43,
+     "matched": 26
+    },
+    "ContourFragment": {
+     "query_nodes": 73,
+     "matched": 17
+    },
+    "CornerPoint": {
+     "query_nodes": 46,
+     "matched": 7
+    },
+    "Orientation": {
+     "query_nodes": 63,
+     "matched": 39
+    },
+    "Position": {
+     "query_nodes": 25,
+     "matched": 17
+    },
+    "Texture": {
+     "query_nodes": 18,
+     "matched": 10
+    },
+    "BorderOwnership": {
+     "query_nodes": 57,
+     "matched": 43
+    },
+    "Surface": {
+     "query_nodes": 21,
+     "matched": 12
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 143,
+     "matched": 104
+    },
+    "Corner": {
+     "query_nodes": 17,
+     "matched": 8
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 22,
+     "matched": 10
+    },
+    "ColorBoundary": {
+     "query_nodes": 44,
+     "matched": 31
+    },
+    "EndStopped": {
+     "query_nodes": 32,
+     "matched": 20
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 3
+    },
+    "RegionShape": {
+     "query_nodes": 12,
+     "matched": 5
+    },
+    "TextureBoundary": {
+     "query_nodes": 13,
+     "matched": 11
+    },
+    "IllusoryContour": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "Contour": {
+     "query_nodes": 28,
+     "matched": 0
+    },
+    "Junction": {
+     "query_nodes": 4,
+     "matched": 0
+    },
+    "CurveComplex": {
+     "query_nodes": 7,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1343,
+     "matched": 0
+    }
+   }
+  },
+  "car": {
+   "true": {
+    "Blob": {
+     "query_nodes": 291,
+     "matched": 228
+    },
+    "Boundary": {
+     "query_nodes": 8,
+     "matched": 5
+    },
+    "BoundaryArc": {
+     "query_nodes": 204,
+     "matched": 147
+    },
+    "Color": {
+     "query_nodes": 21,
+     "matched": 13
+    },
+    "ContourFragment": {
+     "query_nodes": 49,
+     "matched": 10
+    },
+    "CornerPoint": {
+     "query_nodes": 8,
+     "matched": 3
+    },
+    "Orientation": {
+     "query_nodes": 62,
+     "matched": 38
+    },
+    "Position": {
+     "query_nodes": 23,
+     "matched": 10
+    },
+    "Texture": {
+     "query_nodes": 10,
+     "matched": 5
+    },
+    "BorderOwnership": {
+     "query_nodes": 85,
+     "matched": 61
+    },
+    "Surface": {
+     "query_nodes": 34,
+     "matched": 27
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 163,
+     "matched": 156
+    },
+    "Corner": {
+     "query_nodes": 20,
+     "matched": 10
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 30,
+     "matched": 24
+    },
+    "ColorBoundary": {
+     "query_nodes": 108,
+     "matched": 76
+    },
+    "EndStopped": {
+     "query_nodes": 38,
+     "matched": 8
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "RegionShape": {
+     "query_nodes": 20,
+     "matched": 11
+    },
+    "TextureBoundary": {
+     "query_nodes": 20,
+     "matched": 11
+    },
+    "OrientationPol": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "Contour": {
+     "query_nodes": 5,
+     "matched": 0
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "IllusoryContour": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "CurveComplex": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1171,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 291,
+     "matched": 149
+    },
+    "Boundary": {
+     "query_nodes": 8,
+     "matched": 6
+    },
+    "BoundaryArc": {
+     "query_nodes": 204,
+     "matched": 116
+    },
+    "Color": {
+     "query_nodes": 21,
+     "matched": 16
+    },
+    "ContourFragment": {
+     "query_nodes": 49,
+     "matched": 14
+    },
+    "CornerPoint": {
+     "query_nodes": 8,
+     "matched": 7
+    },
+    "Orientation": {
+     "query_nodes": 62,
+     "matched": 44
+    },
+    "Position": {
+     "query_nodes": 23,
+     "matched": 16
+    },
+    "Texture": {
+     "query_nodes": 10,
+     "matched": 8
+    },
+    "BorderOwnership": {
+     "query_nodes": 85,
+     "matched": 67
+    },
+    "Surface": {
+     "query_nodes": 34,
+     "matched": 20
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 163,
+     "matched": 144
+    },
+    "Contour": {
+     "query_nodes": 5,
+     "matched": 5
+    },
+    "Corner": {
+     "query_nodes": 20,
+     "matched": 13
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 30,
+     "matched": 25
+    },
+    "ColorBoundary": {
+     "query_nodes": 108,
+     "matched": 41
+    },
+    "EndStopped": {
+     "query_nodes": 38,
+     "matched": 10
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "RegionShape": {
+     "query_nodes": 20,
+     "matched": 13
+    },
+    "TextureBoundary": {
+     "query_nodes": 20,
+     "matched": 11
+    },
+    "IllusoryContour": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "CurveComplex": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "OrientationPol": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1171,
+     "matched": 0
+    }
+   }
+  },
+  "cow": {
+   "true": {
+    "Blob": {
+     "query_nodes": 251,
+     "matched": 153
+    },
+    "Boundary": {
+     "query_nodes": 7,
+     "matched": 4
+    },
+    "BoundaryArc": {
+     "query_nodes": 186,
+     "matched": 118
+    },
+    "Color": {
+     "query_nodes": 13,
+     "matched": 12
+    },
+    "ContourFragment": {
+     "query_nodes": 45,
+     "matched": 16
+    },
+    "CornerPoint": {
+     "query_nodes": 19,
+     "matched": 10
+    },
+    "Orientation": {
+     "query_nodes": 44,
+     "matched": 26
+    },
+    "Position": {
+     "query_nodes": 16,
+     "matched": 7
+    },
+    "Texture": {
+     "query_nodes": 9,
+     "matched": 7
+    },
+    "BorderOwnership": {
+     "query_nodes": 100,
+     "matched": 79
+    },
+    "Surface": {
+     "query_nodes": 41,
+     "matched": 30
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 220,
+     "matched": 206
+    },
+    "Corner": {
+     "query_nodes": 27,
+     "matched": 16
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 40,
+     "matched": 32
+    },
+    "ColorBoundary": {
+     "query_nodes": 99,
+     "matched": 72
+    },
+    "EndStopped": {
+     "query_nodes": 89,
+     "matched": 17
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 33,
+     "matched": 18
+    },
+    "TextureBoundary": {
+     "query_nodes": 33,
+     "matched": 19
+    },
+    "IllusoryContour": {
+     "query_nodes": 12,
+     "matched": 1
+    },
+    "Contour": {
+     "query_nodes": 4,
+     "matched": 0
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "CurveComplex": {
+     "query_nodes": 1,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1257,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 251,
+     "matched": 98
+    },
+    "Boundary": {
+     "query_nodes": 7,
+     "matched": 6
+    },
+    "BoundaryArc": {
+     "query_nodes": 186,
+     "matched": 86
+    },
+    "Color": {
+     "query_nodes": 13,
+     "matched": 4
+    },
+    "ContourFragment": {
+     "query_nodes": 45,
+     "matched": 19
+    },
+    "CornerPoint": {
+     "query_nodes": 19,
+     "matched": 15
+    },
+    "Orientation": {
+     "query_nodes": 44,
+     "matched": 37
+    },
+    "Position": {
+     "query_nodes": 16,
+     "matched": 13
+    },
+    "Texture": {
+     "query_nodes": 9,
+     "matched": 9
+    },
+    "BorderOwnership": {
+     "query_nodes": 100,
+     "matched": 79
+    },
+    "Surface": {
+     "query_nodes": 41,
+     "matched": 18
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 220,
+     "matched": 203
+    },
+    "Contour": {
+     "query_nodes": 4,
+     "matched": 4
+    },
+    "Corner": {
+     "query_nodes": 27,
+     "matched": 16
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 40,
+     "matched": 32
+    },
+    "ColorBoundary": {
+     "query_nodes": 99,
+     "matched": 34
+    },
+    "EndStopped": {
+     "query_nodes": 89,
+     "matched": 17
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 33,
+     "matched": 19
+    },
+    "TextureBoundary": {
+     "query_nodes": 33,
+     "matched": 18
+    },
+    "IllusoryContour": {
+     "query_nodes": 12,
+     "matched": 2
+    },
+    "CurveComplex": {
+     "query_nodes": 1,
+     "matched": 1
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1257,
+     "matched": 0
+    }
+   }
+  },
+  "cup": {
+   "true": {
+    "Blob": {
+     "query_nodes": 200,
+     "matched": 149
+    },
+    "Boundary": {
+     "query_nodes": 12,
+     "matched": 8
+    },
+    "BoundaryArc": {
+     "query_nodes": 180,
+     "matched": 177
+    },
+    "Color": {
+     "query_nodes": 35,
+     "matched": 29
+    },
+    "ContourFragment": {
+     "query_nodes": 53,
+     "matched": 34
+    },
+    "CornerPoint": {
+     "query_nodes": 40,
+     "matched": 32
+    },
+    "Orientation": {
+     "query_nodes": 69,
+     "matched": 47
+    },
+    "Position": {
+     "query_nodes": 24,
+     "matched": 19
+    },
+    "Texture": {
+     "query_nodes": 12,
+     "matched": 10
+    },
+    "BorderOwnership": {
+     "query_nodes": 73,
+     "matched": 45
+    },
+    "Surface": {
+     "query_nodes": 28,
+     "matched": 16
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 157,
+     "matched": 126
+    },
+    "Contour": {
+     "query_nodes": 25,
+     "matched": 9
+    },
+    "Corner": {
+     "query_nodes": 14,
+     "matched": 6
+    },
+    "Junction": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 30,
+     "matched": 13
+    },
+    "ColorBoundary": {
+     "query_nodes": 52,
+     "matched": 41
+    },
+    "EndStopped": {
+     "query_nodes": 25,
+     "matched": 13
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 18,
+     "matched": 10
+    },
+    "TextureBoundary": {
+     "query_nodes": 29,
+     "matched": 14
+    },
+    "IllusoryContour": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "CurveComplex": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1491,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 200,
+     "matched": 115
+    },
+    "Boundary": {
+     "query_nodes": 12,
+     "matched": 9
+    },
+    "BoundaryArc": {
+     "query_nodes": 180,
+     "matched": 122
+    },
+    "Color": {
+     "query_nodes": 35,
+     "matched": 15
+    },
+    "ContourFragment": {
+     "query_nodes": 53,
+     "matched": 28
+    },
+    "CornerPoint": {
+     "query_nodes": 40,
+     "matched": 26
+    },
+    "Orientation": {
+     "query_nodes": 69,
+     "matched": 54
+    },
+    "Position": {
+     "query_nodes": 24,
+     "matched": 17
+    },
+    "Texture": {
+     "query_nodes": 12,
+     "matched": 10
+    },
+    "BorderOwnership": {
+     "query_nodes": 73,
+     "matched": 59
+    },
+    "Surface": {
+     "query_nodes": 28,
+     "matched": 4
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 157,
+     "matched": 99
+    },
+    "Contour": {
+     "query_nodes": 25,
+     "matched": 18
+    },
+    "Corner": {
+     "query_nodes": 14,
+     "matched": 11
+    },
+    "Junction": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 30,
+     "matched": 21
+    },
+    "ColorBoundary": {
+     "query_nodes": 52,
+     "matched": 19
+    },
+    "EndStopped": {
+     "query_nodes": 25,
+     "matched": 12
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 18,
+     "matched": 12
+    },
+    "TextureBoundary": {
+     "query_nodes": 29,
+     "matched": 10
+    },
+    "IllusoryContour": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "CurveComplex": {
+     "query_nodes": 2,
+     "matched": 2
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1491,
+     "matched": 0
+    }
+   }
+  },
+  "dog": {
+   "true": {
+    "Blob": {
+     "query_nodes": 289,
+     "matched": 227
+    },
+    "Boundary": {
+     "query_nodes": 10,
+     "matched": 6
+    },
+    "BoundaryArc": {
+     "query_nodes": 190,
+     "matched": 150
+    },
+    "Color": {
+     "query_nodes": 20,
+     "matched": 13
+    },
+    "ContourFragment": {
+     "query_nodes": 52,
+     "matched": 15
+    },
+    "CornerPoint": {
+     "query_nodes": 24,
+     "matched": 13
+    },
+    "Orientation": {
+     "query_nodes": 79,
+     "matched": 37
+    },
+    "Position": {
+     "query_nodes": 14,
+     "matched": 7
+    },
+    "Texture": {
+     "query_nodes": 10,
+     "matched": 6
+    },
+    "BorderOwnership": {
+     "query_nodes": 96,
+     "matched": 73
+    },
+    "Surface": {
+     "query_nodes": 36,
+     "matched": 30
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 204,
+     "matched": 192
+    },
+    "Contour": {
+     "query_nodes": 38,
+     "matched": 9
+    },
+    "Corner": {
+     "query_nodes": 22,
+     "matched": 10
+    },
+    "Junction": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 35,
+     "matched": 25
+    },
+    "ColorBoundary": {
+     "query_nodes": 116,
+     "matched": 87
+    },
+    "EndStopped": {
+     "query_nodes": 39,
+     "matched": 13
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 27,
+     "matched": 17
+    },
+    "TextureBoundary": {
+     "query_nodes": 30,
+     "matched": 16
+    },
+    "CurveComplex": {
+     "query_nodes": 8,
+     "matched": 3
+    },
+    "OrientationPol": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1234,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 289,
+     "matched": 166
+    },
+    "Boundary": {
+     "query_nodes": 10,
+     "matched": 9
+    },
+    "BoundaryArc": {
+     "query_nodes": 190,
+     "matched": 117
+    },
+    "Color": {
+     "query_nodes": 20,
+     "matched": 15
+    },
+    "ContourFragment": {
+     "query_nodes": 52,
+     "matched": 16
+    },
+    "CornerPoint": {
+     "query_nodes": 24,
+     "matched": 21
+    },
+    "Orientation": {
+     "query_nodes": 79,
+     "matched": 63
+    },
+    "Position": {
+     "query_nodes": 14,
+     "matched": 10
+    },
+    "Texture": {
+     "query_nodes": 10,
+     "matched": 10
+    },
+    "BorderOwnership": {
+     "query_nodes": 96,
+     "matched": 72
+    },
+    "Surface": {
+     "query_nodes": 36,
+     "matched": 17
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 204,
+     "matched": 187
+    },
+    "Contour": {
+     "query_nodes": 38,
+     "matched": 29
+    },
+    "Corner": {
+     "query_nodes": 22,
+     "matched": 12
+    },
+    "Junction": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 35,
+     "matched": 28
+    },
+    "ColorBoundary": {
+     "query_nodes": 116,
+     "matched": 39
+    },
+    "EndStopped": {
+     "query_nodes": 39,
+     "matched": 16
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 1
+    },
+    "RegionShape": {
+     "query_nodes": 27,
+     "matched": 16
+    },
+    "TextureBoundary": {
+     "query_nodes": 30,
+     "matched": 21
+    },
+    "CurveComplex": {
+     "query_nodes": 8,
+     "matched": 6
+    },
+    "OrientationPol": {
+     "query_nodes": 2,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1234,
+     "matched": 0
+    }
+   }
+  },
+  "horse": {
+   "true": {
+    "Blob": {
+     "query_nodes": 246,
+     "matched": 194
+    },
+    "Boundary": {
+     "query_nodes": 8,
+     "matched": 7
+    },
+    "BoundaryArc": {
+     "query_nodes": 182,
+     "matched": 148
+    },
+    "Color": {
+     "query_nodes": 27,
+     "matched": 21
+    },
+    "ContourFragment": {
+     "query_nodes": 49,
+     "matched": 23
+    },
+    "CornerPoint": {
+     "query_nodes": 18,
+     "matched": 3
+    },
+    "Orientation": {
+     "query_nodes": 87,
+     "matched": 65
+    },
+    "Position": {
+     "query_nodes": 16,
+     "matched": 8
+    },
+    "Texture": {
+     "query_nodes": 7,
+     "matched": 5
+    },
+    "BorderOwnership": {
+     "query_nodes": 87,
+     "matched": 75
+    },
+    "Surface": {
+     "query_nodes": 38,
+     "matched": 29
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 186,
+     "matched": 183
+    },
+    "Corner": {
+     "query_nodes": 24,
+     "matched": 12
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 38,
+     "matched": 30
+    },
+    "ColorBoundary": {
+     "query_nodes": 130,
+     "matched": 90
+    },
+    "EndStopped": {
+     "query_nodes": 88,
+     "matched": 13
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 26,
+     "matched": 18
+    },
+    "TextureBoundary": {
+     "query_nodes": 25,
+     "matched": 18
+    },
+    "IllusoryContour": {
+     "query_nodes": 12,
+     "matched": 2
+    },
+    "Contour": {
+     "query_nodes": 40,
+     "matched": 0
+    },
+    "CurveComplex": {
+     "query_nodes": 6,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1118,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 246,
+     "matched": 136
+    },
+    "Boundary": {
+     "query_nodes": 8,
+     "matched": 6
+    },
+    "BoundaryArc": {
+     "query_nodes": 182,
+     "matched": 106
+    },
+    "Color": {
+     "query_nodes": 27,
+     "matched": 13
+    },
+    "ContourFragment": {
+     "query_nodes": 49,
+     "matched": 16
+    },
+    "CornerPoint": {
+     "query_nodes": 18,
+     "matched": 16
+    },
+    "Orientation": {
+     "query_nodes": 87,
+     "matched": 71
+    },
+    "Position": {
+     "query_nodes": 16,
+     "matched": 10
+    },
+    "Texture": {
+     "query_nodes": 7,
+     "matched": 7
+    },
+    "BorderOwnership": {
+     "query_nodes": 87,
+     "matched": 65
+    },
+    "Surface": {
+     "query_nodes": 38,
+     "matched": 15
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 186,
+     "matched": 170
+    },
+    "Contour": {
+     "query_nodes": 40,
+     "matched": 28
+    },
+    "Corner": {
+     "query_nodes": 24,
+     "matched": 16
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 2
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 38,
+     "matched": 27
+    },
+    "ColorBoundary": {
+     "query_nodes": 130,
+     "matched": 58
+    },
+    "EndStopped": {
+     "query_nodes": 88,
+     "matched": 16
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 26,
+     "matched": 15
+    },
+    "TextureBoundary": {
+     "query_nodes": 25,
+     "matched": 13
+    },
+    "IllusoryContour": {
+     "query_nodes": 12,
+     "matched": 2
+    },
+    "CurveComplex": {
+     "query_nodes": 6,
+     "matched": 5
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1118,
+     "matched": 0
+    }
+   }
+  },
+  "pear": {
+   "true": {
+    "Blob": {
+     "query_nodes": 344,
+     "matched": 304
+    },
+    "Boundary": {
+     "query_nodes": 11,
+     "matched": 7
+    },
+    "BoundaryArc": {
+     "query_nodes": 177,
+     "matched": 164
+    },
+    "Color": {
+     "query_nodes": 30,
+     "matched": 23
+    },
+    "ContourFragment": {
+     "query_nodes": 48,
+     "matched": 33
+    },
+    "CornerPoint": {
+     "query_nodes": 41,
+     "matched": 30
+    },
+    "Orientation": {
+     "query_nodes": 61,
+     "matched": 44
+    },
+    "Position": {
+     "query_nodes": 17,
+     "matched": 11
+    },
+    "Texture": {
+     "query_nodes": 13,
+     "matched": 11
+    },
+    "BorderOwnership": {
+     "query_nodes": 102,
+     "matched": 63
+    },
+    "Surface": {
+     "query_nodes": 39,
+     "matched": 32
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 222,
+     "matched": 210
+    },
+    "Contour": {
+     "query_nodes": 28,
+     "matched": 18
+    },
+    "Corner": {
+     "query_nodes": 39,
+     "matched": 12
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 42,
+     "matched": 34
+    },
+    "ColorBoundary": {
+     "query_nodes": 85,
+     "matched": 58
+    },
+    "EndStopped": {
+     "query_nodes": 31,
+     "matched": 14
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 3
+    },
+    "RegionShape": {
+     "query_nodes": 29,
+     "matched": 16
+    },
+    "TextureBoundary": {
+     "query_nodes": 27,
+     "matched": 20
+    },
+    "IllusoryContour": {
+     "query_nodes": 2,
+     "matched": 2
+    },
+    "CurveComplex": {
+     "query_nodes": 4,
+     "matched": 3
+    },
+    "OrientationPol": {
+     "query_nodes": 1,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1170,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 344,
+     "matched": 205
+    },
+    "Boundary": {
+     "query_nodes": 11,
+     "matched": 10
+    },
+    "BoundaryArc": {
+     "query_nodes": 177,
+     "matched": 120
+    },
+    "Color": {
+     "query_nodes": 30,
+     "matched": 22
+    },
+    "ContourFragment": {
+     "query_nodes": 48,
+     "matched": 25
+    },
+    "CornerPoint": {
+     "query_nodes": 41,
+     "matched": 30
+    },
+    "Orientation": {
+     "query_nodes": 61,
+     "matched": 52
+    },
+    "Position": {
+     "query_nodes": 17,
+     "matched": 13
+    },
+    "Texture": {
+     "query_nodes": 13,
+     "matched": 11
+    },
+    "BorderOwnership": {
+     "query_nodes": 102,
+     "matched": 76
+    },
+    "Surface": {
+     "query_nodes": 39,
+     "matched": 31
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 222,
+     "matched": 185
+    },
+    "Contour": {
+     "query_nodes": 28,
+     "matched": 22
+    },
+    "Corner": {
+     "query_nodes": 39,
+     "matched": 18
+    },
+    "Junction": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 42,
+     "matched": 32
+    },
+    "ColorBoundary": {
+     "query_nodes": 85,
+     "matched": 60
+    },
+    "EndStopped": {
+     "query_nodes": 31,
+     "matched": 17
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 29,
+     "matched": 17
+    },
+    "TextureBoundary": {
+     "query_nodes": 27,
+     "matched": 24
+    },
+    "IllusoryContour": {
+     "query_nodes": 2,
+     "matched": 1
+    },
+    "CurveComplex": {
+     "query_nodes": 4,
+     "matched": 4
+    },
+    "OrientationPol": {
+     "query_nodes": 1,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1170,
+     "matched": 0
+    }
+   }
+  },
+  "tomato": {
+   "true": {
+    "Blob": {
+     "query_nodes": 247,
+     "matched": 200
+    },
+    "Boundary": {
+     "query_nodes": 18,
+     "matched": 16
+    },
+    "BoundaryArc": {
+     "query_nodes": 173,
+     "matched": 118
+    },
+    "Color": {
+     "query_nodes": 40,
+     "matched": 35
+    },
+    "ContourFragment": {
+     "query_nodes": 72,
+     "matched": 22
+    },
+    "CornerPoint": {
+     "query_nodes": 19,
+     "matched": 7
+    },
+    "Orientation": {
+     "query_nodes": 81,
+     "matched": 57
+    },
+    "Position": {
+     "query_nodes": 18,
+     "matched": 12
+    },
+    "Texture": {
+     "query_nodes": 21,
+     "matched": 16
+    },
+    "BorderOwnership": {
+     "query_nodes": 53,
+     "matched": 42
+    },
+    "Surface": {
+     "query_nodes": 28,
+     "matched": 25
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 133,
+     "matched": 129
+    },
+    "Contour": {
+     "query_nodes": 43,
+     "matched": 30
+    },
+    "Corner": {
+     "query_nodes": 13,
+     "matched": 6
+    },
+    "Junction": {
+     "query_nodes": 4,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 30,
+     "matched": 21
+    },
+    "ColorBoundary": {
+     "query_nodes": 68,
+     "matched": 50
+    },
+    "EndStopped": {
+     "query_nodes": 46,
+     "matched": 19
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 3
+    },
+    "RegionShape": {
+     "query_nodes": 20,
+     "matched": 15
+    },
+    "TextureBoundary": {
+     "query_nodes": 17,
+     "matched": 13
+    },
+    "IllusoryContour": {
+     "query_nodes": 6,
+     "matched": 4
+    },
+    "CurveComplex": {
+     "query_nodes": 7,
+     "matched": 4
+    },
+    "Y": {
+     "query_nodes": 1,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1129,
+     "matched": 0
+    }
+   },
+   "imp": {
+    "Blob": {
+     "query_nodes": 247,
+     "matched": 162
+    },
+    "Boundary": {
+     "query_nodes": 18,
+     "matched": 13
+    },
+    "BoundaryArc": {
+     "query_nodes": 173,
+     "matched": 97
+    },
+    "Color": {
+     "query_nodes": 40,
+     "matched": 25
+    },
+    "ContourFragment": {
+     "query_nodes": 72,
+     "matched": 40
+    },
+    "CornerPoint": {
+     "query_nodes": 19,
+     "matched": 13
+    },
+    "Orientation": {
+     "query_nodes": 81,
+     "matched": 69
+    },
+    "Position": {
+     "query_nodes": 18,
+     "matched": 16
+    },
+    "Texture": {
+     "query_nodes": 21,
+     "matched": 18
+    },
+    "BorderOwnership": {
+     "query_nodes": 53,
+     "matched": 49
+    },
+    "Surface": {
+     "query_nodes": 28,
+     "matched": 19
+    },
+    "CONTOUR_PEAK": {
+     "query_nodes": 133,
+     "matched": 122
+    },
+    "Contour": {
+     "query_nodes": 43,
+     "matched": 32
+    },
+    "Corner": {
+     "query_nodes": 13,
+     "matched": 9
+    },
+    "Junction": {
+     "query_nodes": 4,
+     "matched": 1
+    },
+    "PEAK_CHAIN": {
+     "query_nodes": 30,
+     "matched": 25
+    },
+    "ColorBoundary": {
+     "query_nodes": 68,
+     "matched": 44
+    },
+    "EndStopped": {
+     "query_nodes": 46,
+     "matched": 20
+    },
+    "Polarity": {
+     "query_nodes": 3,
+     "matched": 2
+    },
+    "RegionShape": {
+     "query_nodes": 20,
+     "matched": 13
+    },
+    "TextureBoundary": {
+     "query_nodes": 17,
+     "matched": 14
+    },
+    "IllusoryContour": {
+     "query_nodes": 6,
+     "matched": 2
+    },
+    "CurveComplex": {
+     "query_nodes": 7,
+     "matched": 5
+    },
+    "Y": {
+     "query_nodes": 1,
+     "matched": 0
+    },
+    "DENSE_FIELD": {
+     "query_nodes": 1129,
+     "matched": 0
+    }
+   }
+  }
+ },
+ "sec": 853.4,
+ "note": "mass: pre-4a, clique OFF; 4b(i) counted at EMITTED NODES; 4b(ii) fills per_class"
+}

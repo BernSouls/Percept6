@@ -1,0 +1,38 @@
+R4: 4b/3c on 8 objects; true pair = 090-068 vs 068-090, impostor = vs another class at 000-000
+  projected ~0.4 h at ~90 s/pair
+  apple    sfp  3224 edges /   330 srcs /   21 abstained (6.4%)  true_m  811 imp_m  638  43 s
+  car      sfp  3416 edges /   453 srcs /   34 abstained (7.5%)  true_m  844 imp_m  729  136 s
+  cow      sfp  3456 edges /   416 srcs /   31 abstained (7.5%)  true_m  845 imp_m  733  245 s
+  cup      sfp  2215 edges /   396 srcs /    4 abstained (1.0%)  true_m  804 imp_m  667  293 s
+  dog      sfp  2960 edges /   429 srcs /   66 abstained (15.4%)  true_m  952 imp_m  873  426 s
+  horse    sfp  2539 edges /   353 srcs /   58 abstained (16.4%)  true_m  947 imp_m  815  575 s
+  pear     sfp  3076 edges /   348 srcs /   65 abstained (18.7%)  true_m 1113 imp_m  978  737 s
+  tomato   sfp  2262 edges /   396 srcs /   30 abstained (7.6%)  true_m  845 imp_m  810  853 s
+
+== 4b(i) SOURCE_FRAME_PLACEMENT abstraction at EMITTED NODES ==
+  apple       21/  330 =   6.4% of sources gated
+  car         34/  453 =   7.5% of sources gated
+  cow         31/  416 =   7.5% of sources gated
+  cup          4/  396 =   1.0% of sources gated
+  dog         66/  429 =  15.4% of sources gated
+  horse       58/  353 =  16.4% of sources gated
+  pear        65/  348 =  18.7% of sources gated
+  tomato      30/  396 =   7.6% of sources gated
+
+== 4b(ii) frame-angle repeatability (median deg, true vs impostor) ==
+  apple    Blob               true 3.479006030881482 (n=120)  imp 5.055359502741632 (n=101)
+  apple    Boundary           true 38.58063123332652 (n=4)  imp 22.604570544061737 (n=4)
+  car      Blob               true 4.881697075590863 (n=173)  imp 5.664737771358726 (n=86)
+  car      Boundary           true 71.05513330632184 (n=5)  imp 52.16570835526262 (n=5)
+  cow      Blob               true 5.222956843374825 (n=123)  imp 6.353550830714425 (n=63)
+  cow      Boundary           true 15.924579872122269 (n=4)  imp 67.74656042942443 (n=5)
+  cup      Blob               true 2.3373685301600764 (n=148)  imp 6.184443613014418 (n=104)
+  cup      Boundary           true 11.915170058075867 (n=8)  imp 47.61269094679412 (n=8)
+  dog      Blob               true 6.960868174279432 (n=137)  imp 8.564519800448526 (n=87)
+  dog      Boundary           true 17.170469304026625 (n=6)  imp 79.58828633347248 (n=9)
+  horse    Blob               true 8.518251403076944 (n=100)  imp 9.662779244937436 (n=63)
+  horse    Boundary           true 35.331516096932 (n=6)  imp 42.29326819947153 (n=5)
+  pear     Blob               true 3.74455820564523 (n=94)  imp 4.200430020508778 (n=94)
+  pear     Boundary           true 12.681837919556664 (n=7)  imp 56.50094160958532 (n=9)
+  tomato   Blob               true 7.236654914087751 (n=122)  imp 5.751188229930378 (n=107)
+  tomato   Boundary           true 15.686179963624124 (n=11)  imp 42.75023427605128 (n=11)
