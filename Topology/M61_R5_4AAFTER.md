@@ -56,7 +56,18 @@ object-clustered CI excluding zero** AND rejection does not degrade. Here:
 **This is the "ambiguous" case the rule anticipates**: "K=6 CI straddles zero — in which case K=4
 and K=8 are read, and if all three are ambiguous the clique **retires with that reason and a test**."
 
-**K=4 and K=8 are therefore being read now** (`M61_K=4` launched; K=8 next). K=4 is already running.
+**K=4 and K=8 are therefore being read now**, as the rule requires.
+
+## K=4 (complete: 9,045 s)
+
+| metric | PRE | K=4 | delta |
+|---|---|---|---|
+| within-query AUC | 0.7513 | **0.7249** | **−0.0265** |
+| object-clustered CI on delta | — | — | **[−0.0625, +0.0134]** |
+| top-1 (rankable) | 11/27 = 0.4074 | 8/27 = 0.2963 | −0.111 |
+
+**K=4 is also AMBIGUOUS** — delta −0.0265, CI straddles zero, top-1 identical to K=6 at 8/27. K=8 is
+now the deciding read: if all three straddle zero, the clique **retires**.
 
 ## Why the AUC falls while node terms are flat
 
