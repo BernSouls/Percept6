@@ -52,3 +52,6 @@ Topology/m57_part6_copy/
 Topology/m58_copy/
 Topology/*_heartbeat.json
 Topology/*_deaths.jsonl
+
+# M61: 155 MB of raw calibration rows, regenerable in 439 s by work/tools/m61_r3_calib.py
+Topology/m61_r3_pairs.json

@@ -1,0 +1,24 @@
+R3 calibration: 4 perturbed-self, 6 cross-class, 4 same-class pairs
+  projected ~1.5-2.0 h at ~120 s/pair
+
+-- PERTURBED-SELF (the TRUE-force rate) --
+  apple/1  090-068 vs 068-090 -> 811 rows  (23 s)
+  car/1    090-068 vs 068-090 -> 844 rows  (69 s)
+  cow/1    090-068 vs 068-090 -> 845 rows  (123 s)
+  cup/1    090-068 vs 068-090 -> 765 rows  (142 s)
+
+-- CROSS-CLASS (the FALSE-force bound) --
+  apple/1  vs car/1    -> 638 rows  (166 s)
+  apple/1  vs cow/1    -> 555 rows  (184 s)
+  car/1    vs cup/1    -> 608 rows  (203 s)
+  cow/1    vs cup/1    -> 507 rows  (227 s)
+  cup/1    vs dog/1    -> 574 rows  (252 s)
+  dog/1    vs apple/1  -> 873 rows  (297 s)
+
+-- SAME-CLASS IMPOSTOR (reported, NOT used for the bound) --
+  apple/1  vs apple/5  -> 805 rows  (322 s)
+  car/1    vs car/5    -> 765 rows  (357 s)
+  cow/1    vs cow/5    -> 797 rows  (410 s)
+  cup/1    vs cup/5    -> 684 rows  (423 s)
+
+wrote the raw rows to Topology/m61_r3_pairs.json (439 s)

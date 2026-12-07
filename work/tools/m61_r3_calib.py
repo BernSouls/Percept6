@@ -26,8 +26,23 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "work" / "tools"))
 CORPUS = ROOT / "data" / "ETH-80-master"
 
 #: the objects used -- 4 classes, 2 DEV instances each, views never used for a DEV query above
-PAIRS_SELF = [("apple/1", "090-068"), ("car/1", "090-068"), ("cow/1", "090-068"), ("cup/1", "090-068")]
-VIEWS_SELF = ["068-090", "066-063", "090-090", "066-070"]
+#: the perturbed-self view is CHOSEN FROM THE CORPUS per object (a fixed list invented a view that
+#: does not exist), and is required to be ~22-45 deg from the query so it is a real viewpoint change
+#: rather than an identity pair.
+PAIRS_SELF = ["apple/1", "car/1", "cow/1", "cup/1"]
+
+
+def self_view(obj):
+    """a view 22-45 deg from the query view, present in the corpus, never scored"""
+    import glob, os
+    from matching.placement_views import distance
+    import m58_labels as LB2
+    cls, inst = obj.split("/")
+    d = CORPUS / str(LB2.CLASS_ID[cls]) / inst
+    vs = sorted({os.path.basename(h)[:-4].split("-", 1)[1]
+                 for h in glob.glob(str(d / "*.png")) if not h.endswith("-map.png")})
+    cands = [(abs(distance("090-068", v) - 30.0), v) for v in vs if 22.0 <= distance("090-068", v) <= 45.0]
+    return sorted(cands)[0][1] if cands else None
 
 
 def main() -> int:
@@ -86,9 +101,13 @@ def main() -> int:
         return rows_of(a, b, qg.sigs, cg.sigs, mapping, cc)
 
     print("\n-- PERTURBED-SELF (the TRUE-force rate) --", flush=True)
-    for (k, v) in zip([p[0] for p in PAIRS_SELF], VIEWS_SELF):
-        rr = run_pair(k, "090-068" if k != "cup/1" else "090-022", k, v, "self")
-        print("  %-8s 090 vs %s -> %d rows  (%.0f s)" % (k, v, len(rr or []), time.time() - t0), flush=True)
+    for k in PAIRS_SELF:
+        v = self_view(k)
+        if v is None:
+            print("  %-8s UNFILLABLE: no view 22-45 deg from 090-068" % k, flush=True)
+            continue
+        rr = run_pair(k, "090-068", k, v, "self")
+        print("  %-8s 090-068 vs %s -> %d rows  (%.0f s)" % (k, v, len(rr or []), time.time() - t0), flush=True)
         if rr:
             cases.append({"kind": "perturbed_self", "pair": "%s|%s" % (k, v), "rows": rr})
 
@@ -107,6 +126,13 @@ def main() -> int:
         print("  %-8s vs %-8s -> %d rows  (%.0f s)" % (q, c, len(rr or []), time.time() - t0), flush=True)
         if rr:
             cases.append({"kind": "same_class", "pair": "%s|%s" % (q, c), "rows": rr})
+
+    #: WRITE THE ROWS BEFORE THE SWEEP.  The first sweep was killed (by me) while it ran, and the
+    #: 9,800 rows it had spent 10 minutes building were lost with it, so the pairs had to be
+    #: re-aligned from scratch.  The rows are the expensive part; the sweep is arithmetic.
+    json.dump({"cases": cases, "sec": round(time.time() - t0, 1)},
+              open(str(ROOT / "Topology" / "m61_r3_pairs.json"), "w"))
+    print("\nwrote the raw rows to Topology/m61_r3_pairs.json (%.0f s)" % (time.time() - t0), flush=True)
 
     # ---------------- offline: every margin, from the same rows ----------------
     MARGINS = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
