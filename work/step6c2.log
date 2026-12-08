@@ -11,3 +11,27 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 32..64), tag c2
   [7/32] cup/1     bin F gap  54.5  3484 s
   [8/32] cup/2     bin N gap  29.7  3912 s
   [9/32] cup/2     bin M gap  35.5  4255 s
+  [10/32] cup/2     bin F gap  54.5  4766 s
+  [11/32] cup/3     bin N gap  29.7  5036 s
+  [12/32] cup/3     bin M gap  35.5  5258 s
+  [13/32] cup/3     bin F gap  54.5  5481 s
+  [14/32] cup/4     bin N gap  29.7  5826 s
+  [15/32] cup/4     bin M gap  35.5  6095 s
+  [16/32] cup/4     bin F gap  54.5  6403 s
+  [17/32] dog/1     bin N gap  29.7  7029 s
+  [18/32] dog/1     bin M gap  35.5  7616 s
+  [19/32] dog/1     bin F gap  54.5  8203 s
+  [20/32] dog/2     bin N gap  29.7  45067 s
+  [21/32] dog/2     bin M gap  35.5  45446 s
+  [22/32] dog/2     bin F gap  54.5  45786 s
+  [23/32] dog/3     bin N gap  29.7  46223 s
+  [24/32] dog/3     bin M gap  35.5  46628 s
+  [25/32] dog/3     bin F gap  54.5  47050 s
+  [26/32] dog/4     bin N gap  29.7  47551 s
+  [27/32] dog/4     bin M gap  35.5  47942 s
+  [28/32] dog/4     bin F gap  54.5  48396 s
+  [29/32] horse/1   bin N gap  29.7  48803 s
+  [30/32] horse/1   bin M gap  35.5  49200 s
+  [31/32] horse/1   bin F gap  54.5  49554 s
+  [32/32] horse/2   bin N gap  29.7  49987 s
+wrote /home/user/Percept6/Topology/m61_step6_stagea_c2.json (49987 s, 256 pairs)
