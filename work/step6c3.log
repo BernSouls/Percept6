@@ -2,3 +2,36 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 64..96), tag c3
   mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
   free memory: 3640 MB
   harness guards: OK
+  [1/32] horse/2   bin M gap  35.5  597 s
+  [2/32] horse/2   bin F gap  54.5  1176 s
+  [3/32] horse/3   bin N gap  29.7  1767 s
+  [4/32] horse/3   bin M gap  35.5  2334 s
+  [5/32] horse/3   bin F gap  54.5  2902 s
+  [6/32] horse/4   bin N gap  29.7  3466 s
+  [7/32] horse/4   bin M gap  35.5  3922 s
+  [8/32] horse/4   bin F gap  54.5  4407 s
+  [9/32] pear/1    bin N gap  29.7  4976 s
+  [10/32] pear/1    bin M gap  35.5  5526 s
+  [11/32] pear/1    bin F gap  54.5  6110 s
+  [12/32] pear/2    bin N gap  29.7  6602 s
+  [13/32] pear/2    bin M gap  35.5  7014 s
+  [14/32] pear/2    bin F gap  54.5  7512 s
+  [15/32] pear/3    bin N gap  29.7  7987 s
+  [16/32] pear/3    bin M gap  35.5  8436 s
+  [17/32] pear/3    bin F gap  54.5  8892 s
+  [18/32] pear/4    bin N gap  29.7  9395 s
+  [19/32] pear/4    bin M gap  35.5  9839 s
+  [20/32] pear/4    bin F gap  54.5  10321 s
+  [21/32] tomato/1  bin N gap  29.7  10832 s
+  [22/32] tomato/1  bin M gap  35.5  11328 s
+  [23/32] tomato/1  bin F gap  54.5  11918 s
+  [24/32] tomato/2  bin N gap  29.7  12352 s
+  [25/32] tomato/2  bin M gap  35.5  12764 s
+  [26/32] tomato/2  bin F gap  54.5  13216 s
+  [27/32] tomato/3  bin N gap  29.7  13665 s
+  [28/32] tomato/3  bin M gap  35.5  14090 s
+  [29/32] tomato/3  bin F gap  54.5  14563 s
+  [30/32] tomato/4  bin N gap  29.7  14949 s
+  [31/32] tomato/4  bin M gap  35.5  15291 s
+  [32/32] tomato/4  bin F gap  54.5  15727 s
+wrote /home/user/Percept6/Topology/m61_step6_stagea_c3.json (15727 s, 256 pairs)
