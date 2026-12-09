@@ -39,6 +39,8 @@ def main() -> int:
     ap.add_argument("--tag", default="a")
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--end", type=int, default=96)
+    ap.add_argument("--views", default="m61_r2_views.json",
+                    help="the view plan file (DEV or CONFIRM)")
     a = ap.parse_args()
 
     sys.path.insert(0, str(ROOT / "Topology"))
@@ -51,8 +53,8 @@ def main() -> int:
     from matching import placement_join as PJ
     from matching import joint_mcs as J
 
-    #: the view plan produced by R2
-    plan = json.load(open(ROOT / "Topology" / "m61_r2_views.json"))["rows"]
+    #: the view plan produced by R2 (DEV) or STEP 7 (CONFIRM)
+    plan = json.load(open(ROOT / "Topology" / a.views))["rows"]
     plan = plan[a.start:a.end]
     npairs = len(plan) * 8
     print("STEP 6 Stage A: %d queries x 8 = %d pairs (rows %d..%d), tag %s"

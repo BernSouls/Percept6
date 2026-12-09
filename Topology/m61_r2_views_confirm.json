@@ -1,0 +1,886 @@
+{
+ "rows": [
+  {
+   "query": "apple/10",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "apple/10",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "apple/10",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "apple/5",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "apple/5",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "apple/5",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "apple/7",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "apple/7",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "apple/7",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "apple/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "apple/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "apple/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "car/10",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "car/10",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "car/10",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "car/6",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "car/6",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "car/6",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "car/8",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "car/8",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "car/8",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "car/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "car/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "car/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cow/5",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cow/5",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cow/5",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cow/7",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cow/7",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cow/7",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cow/8",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cow/8",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cow/8",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cow/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cow/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cow/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cup/10",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cup/10",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cup/10",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cup/6",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cup/6",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cup/6",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cup/7",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cup/7",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cup/7",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "cup/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "cup/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "cup/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "dog/5",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "dog/5",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "dog/5",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "dog/6",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "dog/6",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "dog/6",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "dog/7",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "dog/7",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "dog/7",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "dog/8",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "dog/8",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "dog/8",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "horse/10",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "horse/10",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "horse/10",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "horse/7",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "horse/7",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "horse/7",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "horse/8",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "horse/8",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "horse/8",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "horse/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "horse/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "horse/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "pear/10",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "pear/10",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "pear/10",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "pear/7",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "pear/7",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "pear/7",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "pear/8",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "pear/8",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "pear/8",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "pear/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "pear/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "pear/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "tomato/5",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "tomato/5",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "tomato/5",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "tomato/6",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "tomato/6",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "tomato/6",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "tomato/8",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "tomato/8",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "tomato/8",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  },
+  {
+   "query": "tomato/9",
+   "bin": "N",
+   "query_view": "066-063",
+   "stored_label": "090-045",
+   "gap": 29.7,
+   "target": 15.0,
+   "ceiling": 30.0
+  },
+  {
+   "query": "tomato/9",
+   "bin": "M",
+   "query_view": "066-063",
+   "stored_label": "090-090",
+   "gap": 35.5,
+   "target": 37.5,
+   "ceiling": 45.0
+  },
+  {
+   "query": "tomato/9",
+   "bin": "F",
+   "query_view": "066-063",
+   "stored_label": "045-000",
+   "gap": 54.5,
+   "target": 55.0,
+   "ceiling": 65.0
+  }
+ ],
+ "unfillable": [],
+ "bins": [
+  [
+   "N",
+   30.0,
+   15.0
+  ],
+  [
+   "M",
+   45.0,
+   37.5
+  ],
+  [
+   "F",
+   65.0,
+   55.0
+  ]
+ ]
+}
