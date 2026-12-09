@@ -2,3 +2,36 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 32..64), tag s7c2
   mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
   free memory: 3614 MB
   harness guards: OK
+  [1/32] cow/8     bin F gap  54.5  562 s
+  [2/32] cow/9     bin N gap  29.7  1072 s
+  [3/32] cow/9     bin M gap  35.5  1544 s
+  [4/32] cow/9     bin F gap  54.5  2037 s
+  [5/32] cup/10    bin N gap  29.7  2450 s
+  [6/32] cup/10    bin M gap  35.5  2828 s
+  [7/32] cup/10    bin F gap  54.5  3277 s
+  [8/32] cup/6     bin N gap  29.7  3548 s
+  [9/32] cup/6     bin M gap  35.5  3774 s
+  [10/32] cup/6     bin F gap  54.5  4006 s
+  [11/32] cup/7     bin N gap  29.7  4265 s
+  [12/32] cup/7     bin M gap  35.5  4475 s
+  [13/32] cup/7     bin F gap  54.5  4687 s
+  [14/32] cup/9     bin N gap  29.7  5248 s
+  [15/32] cup/9     bin M gap  35.5  5779 s
+  [16/32] cup/9     bin F gap  54.5  6333 s
+  [17/32] dog/5     bin N gap  29.7  6884 s
+  [18/32] dog/5     bin M gap  35.5  7436 s
+  [19/32] dog/5     bin F gap  54.5  7798 s
+  [20/32] dog/6     bin N gap  29.7  8258 s
+  [21/32] dog/6     bin M gap  35.5  8689 s
+  [22/32] dog/6     bin F gap  54.5  9170 s
+  [23/32] dog/7     bin N gap  29.7  9812 s
+  [24/32] dog/7     bin M gap  35.5  10431 s
+  [25/32] dog/7     bin F gap  54.5  10995 s
+  [26/32] dog/8     bin N gap  29.7  11411 s
+  [27/32] dog/8     bin M gap  35.5  11807 s
+  [28/32] dog/8     bin F gap  54.5  12159 s
+  [29/32] horse/10  bin N gap  29.7  12593 s
+  [30/32] horse/10  bin M gap  35.5  13016 s
+  [31/32] horse/10  bin F gap  54.5  13383 s
+  [32/32] horse/7   bin N gap  29.7  13800 s
+wrote /home/user/Percept6/Topology/m61_step6_stagea_s7c2.json (13800 s, 256 pairs)

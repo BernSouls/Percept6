@@ -1,0 +1,5 @@
+STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 64..96), tag s7c3
+  mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
+  free memory: 3645 MB
+  harness guards: OK
+  [1/32] horse/7   bin M gap  35.5  598 s
