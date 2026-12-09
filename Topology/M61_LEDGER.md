@@ -187,3 +187,19 @@ K=6). But against the pre-4a baseline, every K in {4,6,8} gives a within-query A
 (the clique prunes edges only); the edge term halves and its AUC slips. The 4a-after mass exists
 (`Topology/m61_r5_k{4,6,8}.json`) but the post-4a graph is NOT shipped, so **4c-on-post-4a is not
 run**. The cache-key fix and the three pruning guards stay shipped.
+
+## M62 / STEP M0 — VOID (2026-12-09)
+
+**The Step 7 CONFIRM walk is KILLED and VOID.** The CONFIRM chunk file is renamed
+`m61_step6_stagea_cf1.VOID.json`; it was **never opened or analysed** (only the liveness log was
+read). Two verified tool defects void the CONFIRM walk and three prior findings:
+
+* **F1** — the M61 harnesses call `joint_mcs` **without `dense_wiring`**, so place is None on every
+  pair (the shipped `m58_scorer.py` passes it). PLACEMENT_DENSE_FIELD/JOIN are already ON.
+* **F5** — all 96 DEV and 96 CONFIRM queries collapsed to the single view `066-063`; Stage B to
+  `090-090`. No view diversity.
+
+**Marked VOID: tool defect (until redone):** R5 clique retirement (F2: clique prunes by node ID, not
+distance), R3/5d retirement (F3: post-clip grid, node-ID indexing, cross-lens MAD collapse), R1.g
+slot findings (normalization bug). The R5 cache-key fix and pruning guards STAY shipped (correct).
+See `Topology/M62_M0_VOID.md`.

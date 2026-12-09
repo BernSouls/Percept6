@@ -2,3 +2,14 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 0..32), tag cf1
   mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
   free memory: 3686 MB
   harness guards: OK
+  [1/32] apple/10  bin N gap  29.7  590 s
+  [2/32] apple/10  bin M gap  35.5  1139 s
+  [3/32] apple/10  bin F gap  54.5  1788 s
+  [4/32] apple/5   bin N gap  29.7  2244 s
+  [5/32] apple/5   bin M gap  35.5  2634 s
+  [6/32] apple/5   bin F gap  54.5  3127 s
+  [7/32] apple/7   bin N gap  29.7  3703 s
+  [8/32] apple/7   bin M gap  35.5  4238 s
+  [9/32] apple/7   bin F gap  54.5  4774 s
+  [10/32] apple/9   bin N gap  29.7  5252 s
+  [11/32] apple/9   bin M gap  35.5  5663 s
