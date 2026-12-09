@@ -3,3 +3,21 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 64..96), tag s7c3
   free memory: 3645 MB
   harness guards: OK
   [1/32] horse/7   bin M gap  35.5  598 s
+  [2/32] horse/7   bin F gap  54.5  9477 s
+  [3/32] horse/8   bin N gap  29.7  10134 s
+  [4/32] horse/8   bin M gap  35.5  10728 s
+  [5/32] horse/8   bin F gap  54.5  11304 s
+  [6/32] horse/9   bin N gap  29.7  11934 s
+  [7/32] horse/9   bin M gap  35.5  12495 s
+  [8/32] horse/9   bin F gap  54.5  12955 s
+  [9/32] pear/10   bin N gap  29.7  13612 s
+  [10/32] pear/10   bin M gap  35.5  14245 s
+  [11/32] pear/10   bin F gap  54.5  14741 s
+  [12/32] pear/7    bin N gap  29.7  15225 s
+  [13/32] pear/7    bin M gap  35.5  15635 s
+  [14/32] pear/7    bin F gap  54.5  16104 s
+  [15/32] pear/8    bin N gap  29.7  16483 s
+  [16/32] pear/8    bin M gap  35.5  16827 s
+  [17/32] pear/8    bin F gap  54.5  17199 s
+  [18/32] pear/9    bin N gap  29.7  17565 s
+  [19/32] pear/9    bin M gap  35.5  17907 s

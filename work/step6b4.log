@@ -1,8 +1,3 @@
 STEP 6 Stage B: 4 objects x 8 cands x 4 views = 128 alignments (rows 12..16)
   stored views: ('000-000', '045-000', '066-117', '066-243')
-  free memory: 3586 MB
-  [1/4] pear/1    qv 090-090 nearest_gap 35.5  2547 s
-  [2/4] pear/2    qv 090-090 nearest_gap 35.5  4152 s
-  [3/4] tomato/1  qv 090-090 nearest_gap 35.5  6220 s
-  [4/4] tomato/2  qv 090-090 nearest_gap 35.5  7743 s
-wrote /home/user/Percept6/Topology/m61_step6_stageb_b4.json (7743 s, 128 alignments)
+  free memory: 1939 MB
