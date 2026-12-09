@@ -1,0 +1,4 @@
+STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 0..32), tag cf1
+  mass: PRE-4a (clique retired, OFF).  baseline + charge variants from ONE alignment each
+  free memory: 3686 MB
+  harness guards: OK

@@ -70,6 +70,7 @@ def main() -> int:
     ap.add_argument("--tag", default="a")
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--end", type=int, default=16)
+    ap.add_argument("--split", default="dev")
     a = ap.parse_args()
 
     sys.path.insert(0, str(ROOT / "Topology"))
@@ -82,7 +83,11 @@ def main() -> int:
     from matching import placement_join as PJ
     from matching import joint_mcs as J
 
-    dev = list(LB.split_queries("dev"))
+    if a.split == "dev":
+        dev = list(LB.split_queries("dev"))
+    else:
+        _smap = json.load(open(ROOT / "Topology" / "m61_split.json"))["split"]
+        dev = sorted(k for k, v in _smap.items() if v == a.split)
     #: 2 per class -> 16 objects
     bycls = defaultdict(list)
     for q in dev:
