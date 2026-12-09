@@ -54,9 +54,27 @@ def main() -> int:
     print("  arms: baseline (clique K=0) + clique K=6, place wired, ~70 s/alignment", flush=True)
     print("  projected ~15 h for the pairs + ~2 h for 5d = ~17 h total", flush=True)
 
+    #: [RESUMABLE] if a previous run was killed (sandbox reset), resume from the last written
+    #: chunk: skip pairs already completed. Keyed by (query, cand, bin).
+    out_path = ROOT / "Topology" / "m62_m4_dev.json"
+    done_keys = set()
+    if out_path.exists():
+        try:
+            prev = json.load(open(out_path))
+            for r in prev.get("rows", []):
+                if "baseline" in r and "clique_k6" in r and "error" not in (r.get("baseline") or {}):
+                    done_keys.add((r["query"], r["cand"], r["bin"]))
+            if done_keys:
+                print("  RESUME: %d pairs already done, skipping them" % len(done_keys), flush=True)
+        except Exception as e:
+            print("  (could not read previous output: %s; starting fresh)" % e, flush=True)
+
     t0 = time.time()
     rows = []
     for i, p in enumerate(pairs, 1):
+        key = (p["query"], p["cand"], p["bin"])
+        if key in done_keys:
+            continue
         qp = LB.image_path(CORPUS, p["query"], view=p["query_view"])
         cp = LB.image_path(CORPUS, p["cand"], view=p["stored_label"])
         row = {k: p[k] for k in ("query", "cand", "bin", "query_view", "stored_label", "is_truth")}

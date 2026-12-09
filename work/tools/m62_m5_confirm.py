@@ -56,9 +56,26 @@ def main() -> int:
     print("  projected ~14 h; chunks written every 20 pairs", flush=True)
 
     P.MATERIAL_CLIQUE_KNN_K = args.clique_k
+    #: [RESUMABLE] skip pairs already completed in a previous (killed) run.
+    out_path = ROOT / "Topology" / args.out
+    done_keys = set()
+    if out_path.exists():
+        try:
+            prev = json.load(open(out_path))
+            for r in prev.get("rows", []):
+                if "baseline" in r and "error" not in (r.get("baseline") or {}):
+                    done_keys.add((r["query"], r["cand"], r["bin"]))
+            if done_keys:
+                print("  RESUME: %d pairs already done, skipping them" % len(done_keys), flush=True)
+        except Exception as e:
+            print("  (could not read previous output: %s; starting fresh)" % e, flush=True)
+
     t0 = time.time()
     rows = []
     for i, p in enumerate(pairs, 1):
+        key = (p["query"], p["cand"], p["bin"])
+        if key in done_keys:
+            continue
         qp = LB.image_path(CORPUS, p["query"], view=p["query_view"])
         cp = LB.image_path(CORPUS, p["cand"], view=p["stored_label"])
         tb = time.time()
