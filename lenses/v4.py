@@ -1387,14 +1387,19 @@ class CurveComplexLens(HigherLens):
             _arc_vals = []
             for k in range(20):
                 if not _member_curv:
-                    _arc_bins.append(4.0)
+                    # [M62 / F4] No member carries a curvature sequence: this position has NO
+                    # measurement. ABSENT, never the flat 4.0 (a "straight here" claim the kernel
+                    # would score as agreement on both sides).
+                    from core.registries import ABSENT as _ABSENT
+                    _arc_bins.append(_ABSENT)
+                    _arc_vals.append(None)
                 else:
                     # extreme by |curvature| this position; ties -> the
                     # member with the longer arc (member_count bin proxy)
                     _arc_bins.append(
                         max(_member_curv,
                             key=lambda m: (abs(m[1][k] - 4.0), m[0]))[1][k])
-                _arc_vals.append((_arc_bins[-1] / 4.0) - 1.0)
+                    _arc_vals.append((_arc_bins[-1] / 4.0) - 1.0)
 
             quantized = (
                 (float(n_c_bin), float(n_j_bin),

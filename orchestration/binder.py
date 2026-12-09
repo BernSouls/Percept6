@@ -2991,8 +2991,12 @@ class Binder:
                 else:
                     candidates.append((u, v, signal, (u, v), ep))
         #: [M61 / STEP 4a] the same clique limit on the second all-pairs material channel.
+        #: [M62 / F2] pass the node positions so the prune ranks by Euclidean distance.
+        _nid_pos = {int(nid): anchor_positions[d.alpha]
+                    for d, nid in node_ids.items()
+                    if anchor_positions and d.alpha in anchor_positions}
         candidates = self._material_clique(candidates, int(getattr(
-            P, "MATERIAL_CLIQUE_KNN_K", 0)))
+            P, "MATERIAL_CLIQUE_KNN_K", 0)), node_positions=_nid_pos)
         self._process_channel(EdgeType.BORDER_OWNERSHIP_EDGE, candidates)
 
     def _run_anti_phase_border_ownership(
@@ -4024,8 +4028,12 @@ class Binder:
 
         #: [M61 / STEP 4a] the material clique.  `MATERIAL_CLIQUE_KNN_K` defaults to 0, and the
         #: helper returns the SAME list object when it is 0, so the shipped graph is unchanged.
+        #: [M62 / F2] pass the node positions so the prune ranks by Euclidean distance.
+        _nid_pos = {int(nid): anchor_positions[d.alpha]
+                    for d, nid in node_ids.items()
+                    if anchor_positions and d.alpha in anchor_positions}
         candidates = self._material_clique(candidates, int(getattr(
-            P, "MATERIAL_CLIQUE_KNN_K", 0)))
+            P, "MATERIAL_CLIQUE_KNN_K", 0)), node_positions=_nid_pos)
         self._process_channel(EdgeType.TEXTURE_BOUNDARY_EDGE, candidates)
 
     # __P23_SURFACE_FOLD_ANCHOR__
@@ -5347,7 +5355,11 @@ class Binder:
 
     # __M61_MATERIAL_CLIQUE__
     @staticmethod
-    def _material_clique(candidates: List[Tuple], k: int) -> List[Tuple]:
+    def _material_clique(
+        candidates: List[Tuple],
+        k: int,
+        node_positions: Optional[Dict[int, Tuple[float, ...]]] = None,
+    ) -> List[Tuple]:
         """Keep only LOCAL nearest-neighbour material boundaries -- the UNION of both directions.
 
         [M61 / STEP 4a] TEXTURE_BOUNDARY and BORDER_OWNERSHIP are emitted ALL-PAIRS: every
@@ -5360,14 +5372,22 @@ class Binder:
         keep the first k" (`CONTOUR_LANDMARK_KNN_K`); this is the same rule on the material
         channels, so there is ONE k-NN idiom in the tree and not two.
 
+        RANKING (M62 / F2 -- THE R5 FIX WAS STILL WRONG).  R5 fixed the neighbour set but ranked by
+        `sorted(others)[:k` -- INTEGER NODE ID.  Across viewpoints node ids reflect detection order,
+        so that kept long-range accidental edges to low-id nodes and dropped the nearest neighbours,
+        and the R5 K-read measured a broken prune.  The ranking is now: **Euclidean distance** over
+        the node positions (`_pos_dist`, when both endpoints have positions), **edge salience** as
+        the fallback (`c[2]`, descending), and **node id** only as a deterministic tie-break.  The
+        callers pass `node_positions` built from the detections' anchor positions.
+
         SYMMETRY (A1, and the reason this is not a row-wise top-k).  An edge is kept when EITHER
         endpoint names the other among its own k nearest.  A row-wise top-k would keep i as j's
         neighbour and drop the reverse, so the same pair would read differently depending on which
         side was scored first, and the kept set would depend on iteration order.
 
         The candidate tuples carry the edge in different slots per emitter -- (src, dst, ...) in
-        every case -- so the node ids are read from the first two slots, and the tuple is returned
-        unchanged.
+        every case -- so the node ids are read from the first two slots, salience from the third,
+        and the tuple is returned unchanged.
 
         `k <= 0` returns the input list object itself: the OFF path allocates nothing and cannot
         reorder, so the shipped graph is bit-identical.
@@ -5375,34 +5395,32 @@ class Binder:
         if k is None or int(k) <= 0 or len(candidates) <= 1:
             return candidates
         k = int(k)
-        srcs = [int(c[0]) for c in candidates]
-        dsts = [int(c[1]) for c in candidates]
-        # --------------------------------------------------------------------------------------
-        # [M61 / R5 BUG, FOUND AND FIXED] A node's neighbours are the OTHER NODES, not the
-        # incident EDGES.  The first version appended the EDGE INDEX to both endpoints' lists, so
-        # `idxs[:k]` kept the first k *edges* touching a node.  Because these emitters are
-        # all-pairs, a node with only a handful of partners kept ALL of them, while only the
-        # highest-degree nodes were pruned at all.  Measured on a 20-point star at K=6 it removed
-        # NOTHING (20 in, 20 out), and on `apple/1` the emitted census was byte-identical at K=0 and
-        # K=6 (38,571 edges both ways) -- so the entire 4a fix was INERT and the "56.1% of the edge
-        # term in two all-pairs kinds" target was never touched by it.
-        #
-        # The STEP 4a test suite missed it because it asserted symmetry, order-independence and the
-        # `k <= 0` identity -- never that k PRUNES.  A guard that cannot fail is not a guard; the
-        # regression test added with this fix asserts the prune itself.
-        # --------------------------------------------------------------------------------------
-        nbrs: Dict[int, set] = {}
+        nbrs: Dict[int, Dict[int, Tuple]] = {}
         for c in candidates:
             a, b = int(c[0]), int(c[1])
             if a == b:
                 continue
-            nbrs.setdefault(a, set()).add(b)
-            nbrs.setdefault(b, set()).add(a)
+            sal = float(c[2]) if len(c) > 2 else 0.0
+            dist: Optional[float] = None
+            if node_positions is not None:
+                pa, pb = node_positions.get(a), node_positions.get(b)
+                if pa is not None and pb is not None and len(pa) >= 2 and len(pb) >= 2:
+                    dist = _pos_dist(pa, pb)
+            #: (0, dist, -sal, other) ranks nearest-first when a distance exists, else
+            #: salience-descending; the node id is the final deterministic tie-break.
+            rank_a = (0, dist, -sal, b) if dist is not None else (1, -sal, b)
+            rank_b = (0, dist, -sal, a) if dist is not None else (1, -sal, a)
+            prev_a = nbrs.setdefault(a, {}).get(b)
+            if prev_a is None or rank_a < prev_a:
+                nbrs[a][b] = rank_a
+            prev_b = nbrs.setdefault(b, {}).get(a)
+            if prev_b is None or rank_b < prev_b:
+                nbrs[b][a] = rank_b
         #: the KEPT PAIRS as unordered node pairs, so an edge survives when EITHER endpoint names
         #: the other among its own k nearest -- the union, never a row-wise top-k (A1)
         kept_pairs: set = set()
-        for node, others in nbrs.items():
-            for other in sorted(others)[:k]:
+        for node, rels in nbrs.items():
+            for other, _rk in sorted(rels.items(), key=lambda kv: kv[1])[:k]:
                 kept_pairs.add((min(node, other), max(node, other)))
         return [c for c in candidates
                 if (min(int(c[0]), int(c[1])), max(int(c[0]), int(c[1]))) in kept_pairs]

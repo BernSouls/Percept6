@@ -14,16 +14,16 @@
    "slots": [
     {
      "slot": 0,
-     "null_mean": 0.6130183557299544,
-     "null_sd": 0.08888814042147584,
-     "self_mean": 0.6556059432124806,
+     "null_mean": 0.9492338347691216,
+     "null_sd": 0.011660785700091814,
+     "self_mean": 0.954820685036918,
      "saturates": false
     },
     {
      "slot": 1,
-     "null_mean": -6.938328090404893,
-     "null_sd": 0.39804729514623993,
-     "self_mean": -6.334055921992153,
+     "null_mean": 0.33017693824692484,
+     "null_sd": 0.04111271871915543,
+     "self_mean": 0.38450824730731026,
      "saturates": false
     },
     {
@@ -35,17 +35,17 @@
     },
     {
      "slot": 3,
-     "null_mean": 0.8266897026693265,
-     "null_sd": 0.04387959843708073,
-     "self_mean": 0.8315352981788211,
+     "null_mean": 0.8449564736165659,
+     "null_sd": 0.039254722787726445,
+     "self_mean": 0.8492913471168192,
      "saturates": false
     },
     {
      "slot": 4,
-     "null_mean": 0.8426332288401254,
-     "null_sd": 0.07779901504951409,
-     "self_mean": 0.8569147548359775,
-     "saturates": false
+     "null_mean": 0.9793558489792937,
+     "null_sd": 0.010206059412076739,
+     "self_mean": 0.9812293701635404,
+     "saturates": true
     },
     {
      "slot": 5,
@@ -56,154 +56,186 @@
     },
     {
      "slot": 6,
-     "null_mean": 0.8986315408729201,
-     "null_sd": 0.06771846333265873,
-     "self_mean": 0.9075345895467214,
-     "saturates": false
+     "null_mean": 0.9867019843926916,
+     "null_sd": 0.008883642802261553,
+     "self_mean": 0.9878699303320536,
+     "saturates": true
     },
     {
      "slot": 7,
-     "null_mean": -84530985.67777911,
-     "null_sd": 67949413.82550156,
-     "self_mean": -76204022.85893498,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 8,
-     "null_mean": -6896550.744827586,
-     "null_sd": 8446516.3797643,
-     "self_mean": -6777644.680261594,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 9,
-     "null_mean": -15909089.96590909,
-     "null_sd": 12024354.75793699,
-     "self_mean": -15661942.23645994,
+     "null_mean": 0.8688150562628432,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 10,
-     "null_mean": -54726307.372775495,
-     "null_sd": 34693131.879523955,
-     "self_mean": -52535383.61528389,
+     "null_mean": 0.8408405082970493,
+     "null_sd": 0.09001798938341664,
+     "self_mean": 0.9781358427104738,
      "saturates": false
     },
     {
      "slot": 11,
-     "null_mean": -118712321.6336629,
-     "null_sd": 75037034.84428489,
-     "self_mean": -107525999.11921886,
+     "null_mean": 0.7630272550759353,
+     "null_sd": 0.04581300783566656,
+     "self_mean": 0.8840145729427914,
      "saturates": false
     },
     {
      "slot": 12,
-     "null_mean": -110206172.60262239,
-     "null_sd": 65909195.98517228,
-     "self_mean": -101534263.57810315,
+     "null_mean": 0.7268462379243955,
+     "null_sd": 0.08419164379512566,
+     "self_mean": 0.9011443527726385,
      "saturates": false
     },
     {
      "slot": 13,
-     "null_mean": -63925728.679045096,
-     "null_sd": 46520541.08823105,
-     "self_mean": -59912473.1010582,
+     "null_mean": 0.8688150562628432,
+     "null_sd": 0.0,
+     "self_mean": 0.9311652519569478,
      "saturates": false
     },
     {
      "slot": 14,
-     "null_mean": -41379309.510344826,
-     "null_sd": 50679098.3292649,
-     "self_mean": -37098691.182877526,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 0.9177946263796483,
      "saturates": false
     },
     {
      "slot": 15,
-     "null_mean": -49999999.2275862,
-     "null_sd": 48383881.738638386,
-     "self_mean": -45982988.763570525,
+     "null_mean": 0.9125433708418954,
+     "null_sd": 0.0,
+     "self_mean": 0.9708477902806318,
      "saturates": false
     },
     {
      "slot": 16,
-     "null_mean": -335539382.90025485,
-     "null_sd": 106856887.4386601,
-     "self_mean": -288111685.0198759,
-     "saturates": false
+     "null_mean": 0.9663158728596258,
+     "null_sd": 0.023976393230258197,
+     "self_mean": 0.9695459331981504,
+     "saturates": true
     },
     {
      "slot": 17,
-     "null_mean": -310582130.01104796,
-     "null_sd": 90750371.54128006,
-     "self_mean": -276412458.3452419,
-     "saturates": false
+     "null_mean": 0.9692702017664945,
+     "null_sd": 0.030729798233505523,
+     "self_mean": 0.9736601729427096,
+     "saturates": true
     },
     {
      "slot": 18,
-     "null_mean": -37400529.616180375,
-     "null_sd": 36096693.093006484,
-     "self_mean": -35180011.62937402,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 19,
-     "null_mean": -37400529.646949604,
-     "null_sd": 36096693.12980487,
-     "self_mean": -35180011.657776386,
+     "null_mean": 0.8688150562628432,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 20,
-     "null_mean": -46063418.5148722,
-     "null_sd": 33762373.94055085,
-     "self_mean": -44064309.21186808,
+     "null_mean": 0.9125433708418954,
+     "null_sd": 0.06184117553741287,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 21,
-     "null_mean": -110206172.55795152,
-     "null_sd": 65909195.93733625,
-     "self_mean": -101534263.5415329,
+     "null_mean": 0.7849686421545266,
+     "null_sd": 0.05075619004350508,
+     "self_mean": 0.8914329925779755,
      "saturates": false
     },
     {
      "slot": 22,
-     "null_mean": -67398118.41034484,
-     "null_sd": 63238250.30570181,
-     "self_mean": -60424916.468913436,
+     "null_mean": 0.7848914123654614,
+     "null_sd": 0.0,
+     "self_mean": 0.7968418894562692,
      "saturates": false
     },
     {
      "slot": 23,
-     "null_mean": -9090908.136363637,
-     "null_sd": 11134044.341048304,
-     "self_mean": -8884296.565082643,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 24,
-     "null_mean": -9090908.127272727,
-     "null_sd": 11134044.329914259,
-     "self_mean": -8884296.556198347,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 25,
-     "null_mean": -9090908.11818182,
-     "null_sd": 11134044.318780215,
-     "self_mean": -8884296.54731405,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 26,
-     "null_mean": -84530985.67777911,
-     "null_sd": 67949413.82550156,
-     "self_mean": -76204022.85893498,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     }
    ],
    "n_null_pairs": 10,
-   "n_self_pairs": 5
+   "n_self_pairs": 5,
+   "ranges": [
+    8.0,
+    12.0,
+    8.0,
+    2.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0,
+    8.0
+   ],
+   "cycle": {
+    "1": 24
+   }
   },
   "CurveComplex": {
    "n_nodes": {
@@ -240,66 +272,66 @@
     },
     {
      "slot": 3,
-     "null_mean": -2.034188034188034,
-     "null_sd": 0.44404156624974644,
-     "self_mean": -1.7843430074199305,
+     "null_mean": 0.5669855111532153,
+     "null_sd": 0.06336997894325096,
+     "self_mean": 0.6026413490043631,
      "saturates": false
     },
     {
      "slot": 4,
-     "null_mean": 0.72014652014652,
-     "null_sd": 0.12412881213227085,
-     "self_mean": 0.7645949898697152,
-     "saturates": false
+     "null_mean": 0.9591681079496567,
+     "null_sd": 0.01762910191296654,
+     "self_mean": 0.9650078611670685,
+     "saturates": true
     },
     {
      "slot": 5,
-     "null_mean": 0.5069597069597069,
-     "null_sd": 0.24317599607821286,
-     "self_mean": 0.6454038025466597,
+     "null_mean": 0.9136774065745245,
+     "null_sd": 0.0365150440795938,
+     "self_mean": 0.9342039692881967,
      "saturates": false
     },
     {
      "slot": 6,
-     "null_mean": 0.4816849816849816,
-     "null_sd": 0.23634890704381492,
-     "self_mean": 0.6221336660897101,
+     "null_mean": 0.9113774870171355,
+     "null_sd": 0.04227067728177698,
+     "self_mean": 0.9339113217326774,
      "saturates": false
     },
     {
      "slot": 7,
-     "null_mean": 0.47979242979242986,
-     "null_sd": 0.1949789186132488,
-     "self_mean": 0.5379489863006346,
+     "null_mean": 0.9062746306126126,
+     "null_sd": 0.044431242974822024,
+     "self_mean": 0.9169422804221987,
      "saturates": false
     },
     {
      "slot": 8,
-     "null_mean": 0.587973137973138,
-     "null_sd": 0.1491245561757579,
-     "self_mean": 0.6390854566678743,
+     "null_mean": 0.9327090426670999,
+     "null_sd": 0.02889280771454919,
+     "self_mean": 0.9410830206579632,
      "saturates": false
     },
     {
      "slot": 9,
-     "null_mean": 0.5567765567765568,
-     "null_sd": 0.19951100171328848,
-     "self_mean": 0.6406700747360088,
+     "null_mean": 0.919610233148074,
+     "null_sd": 0.033237349623828426,
+     "self_mean": 0.932788432097513,
      "saturates": false
     },
     {
      "slot": 10,
-     "null_mean": 0.7406593406593407,
-     "null_sd": 0.23672074379362074,
-     "self_mean": 0.8232097572756913,
-     "saturates": false
+     "null_mean": 0.9609983258324972,
+     "null_sd": 0.037009688790461376,
+     "self_mean": 0.9740268801453158,
+     "saturates": true
     },
     {
      "slot": 11,
-     "null_mean": 0.7322344322344323,
-     "null_sd": 0.15806147307026958,
-     "self_mean": 0.7757047592212427,
-     "saturates": false
+     "null_mean": 0.9553795775792058,
+     "null_sd": 0.028700578233361012,
+     "self_mean": 0.9617331155979583,
+     "saturates": true
     },
     {
      "slot": 12,
@@ -387,149 +419,151 @@
     },
     {
      "slot": 24,
-     "null_mean": -206227106.25824174,
-     "null_sd": 130872821.58966523,
-     "self_mean": -167490506.88839915,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 25,
-     "null_mean": -28571427.65714286,
-     "null_sd": 34992710.71616639,
-     "self_mean": -26530611.324489795,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 26,
-     "null_mean": -58241757.44725275,
-     "null_sd": 42432383.83599338,
-     "self_mean": -54932978.30200459,
+     "null_mean": 0.8688150562628432,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 27,
-     "null_mean": -147069596.62948716,
-     "null_sd": 75190009.91672467,
-     "self_mean": -134157173.22708878,
+     "null_mean": 0.8408405082970493,
+     "null_sd": 0.09001798938341664,
+     "self_mean": 0.9781358427104738,
      "saturates": false
     },
     {
      "slot": 28,
-     "null_mean": -319597069.92728937,
-     "null_sd": 187193913.6869993,
-     "self_mean": -222310778.29950756,
+     "null_mean": 0.7553254980702927,
+     "null_sd": 0.04479906103858466,
+     "self_mean": 0.8787287879704467,
      "saturates": false
     },
     {
      "slot": 29,
-     "null_mean": -294688644.9727106,
-     "null_sd": 159480487.63138425,
-     "self_mean": -222310778.30897504,
+     "null_mean": 0.7291225192750256,
+     "null_sd": 0.0788691249670297,
+     "self_mean": 0.8964291985463334,
      "saturates": false
     },
     {
      "slot": 30,
-     "null_mean": -145238094.79523808,
-     "null_sd": 102933173.35173585,
-     "self_mean": -122902493.80839002,
+     "null_mean": 0.8688150562628433,
+     "null_sd": 0.0,
+     "self_mean": 0.9043961832735385,
      "saturates": false
     },
     {
      "slot": 31,
-     "null_mean": -114285713.74285714,
-     "null_sd": 139970843.0046364,
-     "self_mean": -81632652.4,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 0.8806303812227869,
      "saturates": false
     },
     {
      "slot": 32,
-     "null_mean": -140659340.27912086,
-     "null_sd": 128979347.84643784,
-     "self_mean": -110035019.41424946,
+     "null_mean": 0.9344075281314215,
+     "null_sd": 0.0,
+     "self_mean": 0.9672037640657107,
      "saturates": false
     },
     {
      "slot": 33,
-     "null_mean": -312515263.0190476,
-     "null_sd": 79458689.44795556,
-     "self_mean": -282797300.73746735,
+     "null_mean": 0.9143999648928327,
+     "null_sd": 0.058315209166645,
+     "self_mean": 0.9376219867770852,
      "saturates": false
     },
     {
      "slot": 34,
-     "null_mean": -254273504.5009157,
-     "null_sd": 103709751.96082002,
-     "self_mean": -223046062.67439517,
+     "null_mean": 0.8924457061827309,
+     "null_sd": 0.10755429381726922,
+     "self_mean": 0.9462228530913654,
      "saturates": false
     },
     {
      "slot": 35,
-     "null_mean": -92857142.13571428,
-     "null_sd": 76376261.81172612,
-     "self_mean": -82086167.04671201,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 36,
-     "null_mean": -92857142.20238096,
-     "null_sd": 76376261.88654369,
-     "self_mean": -82086167.10226758,
+     "null_mean": 0.8688150562628432,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 37,
-     "null_mean": -119963369.41611724,
-     "null_sd": 67801446.0756273,
-     "self_mean": -110488534.07791062,
+     "null_mean": 0.9125433708418954,
+     "null_sd": 0.06184117553741287,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 38,
-     "null_mean": -294688644.8584249,
-     "null_sd": 159480487.50707248,
-     "self_mean": -222310778.25690404,
+     "null_mean": 0.7796401568277087,
+     "null_sd": 0.046988381935459164,
+     "self_mean": 0.8849613767939597,
      "saturates": false
     },
     {
      "slot": 39,
-     "null_mean": -199999999.83516482,
-     "null_sd": 167148601.5171283,
-     "self_mean": -143654147.67578796,
+     "null_mean": 0.7848914123654616,
+     "null_sd": 0.0,
+     "self_mean": 0.7891935841181523,
      "saturates": false
     },
     {
      "slot": 40,
-     "null_mean": -30769229.92307692,
-     "null_sd": 37684457.76970195,
-     "self_mean": -28402366.00591716,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 41,
-     "null_mean": -30769229.89230769,
-     "null_sd": 37684457.732017495,
-     "self_mean": -28402365.977514792,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 42,
-     "null_mean": -30769229.861538462,
-     "null_sd": 37684457.69433304,
-     "self_mean": -28402365.949112426,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 43,
-     "null_mean": -206227106.25824174,
-     "null_sd": 130872821.58966523,
-     "self_mean": -167490506.88839915,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     }
    ],
    "n_null_pairs": 10,
-   "n_self_pairs": 5
+   "n_self_pairs": 5,
+   "ranges": [],
+   "cycle": {}
   }
  },
- "sec": 23.9,
- "note": "null = different-class pairs at 068-090; per-slot 1-|diff|"
+ "sec": 21.4,
+ "note": "null = different-class pairs at 068-090; per-slot kernel exp(-(d/sigma)^2), ABSENT skipped, circular wrap, constitutional ranges"
 }

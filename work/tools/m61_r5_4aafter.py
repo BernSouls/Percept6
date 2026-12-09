@@ -50,12 +50,13 @@ def main() -> int:
             rec = getattr(res, "scorer_record", None) or {}
             nt = (rec or {}).get("terms") or {}
             by_kind = defaultdict(float); cnt = defaultdict(int)
-            m = dict(res.mapping); rev = {v: k for k, v in m.items()}
+            m = dict(res.mapping)
             for x, y, et in a.edges:
                 u, v = m.get(x), m.get(y)
                 if u is None or v is None:
                     continue
-                w = rev.get(int(u))
+                # [M62 / M2e] removed the dead `w = rev.get(int(u))` line (w was never read);
+                # `rev` is no longer needed here.
                 c2 = J.edge_pair_credit(a, b, x, y, int(u), int(v), et)
                 if c2:
                     by_kind[str(getattr(et, "name", et))] += float(c2)

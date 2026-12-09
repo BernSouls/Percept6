@@ -61,15 +61,29 @@ def main() -> int:
           % (len(PAIRS_SELF), 6, 4))
     print("  projected ~1.5-2.0 h at ~120 s/pair", flush=True)
 
-    def rows_of(a, b, sigs_a, sigs_b, mapping, grid):
-        """the per-row dicts the classifier would see, from the PRE-CLIP grid"""
+    def rows_of(a, b, sigs_a, sigs_b, mapping, grid, ka, kb):
+        """the per-row dicts the classifier would see, from the PRE-CLIP grid.
+
+        [M62 / F3] Rows are keyed by POSITION (column index t), not node id, and carry ONLY
+        same-class cells: a cross-class cell is masked (NaN in the grid) and skipped, so it
+        cannot pollute the row's median/spread. Values are the PRE-CLIP chance-corrected
+        similarities, allowed <= 0 (below-null cells stay negative).
+        """
         nb = list(b.nodes)
         out = []
-        for u in a.nodes:
+        for i, u in enumerate(a.nodes):
             j = mapping.get(int(u))
             if j is None:
                 continue
-            out.append({int(nb[t]): float(grid[int(u)][t]) for t in range(len(nb))})
+            row = {}
+            for t in range(len(nb)):
+                if ka[i] != kb[t]:
+                    continue  # same-class mask: cross-class excluded from the row
+                v = grid[i, t]
+                if v is None or not np.isfinite(v):
+                    continue
+                row[t] = float(v)  # keyed by POSITION (t)
+            out.append(row)
         return out
 
     cases, t0 = [], time.time()
@@ -87,7 +101,9 @@ def main() -> int:
         mapping = node.get("mapping") or dict(res.mapping)
         #: THE PRE-CLIP CORRECTED GRID, rebuilt from the same kernel the objective used: raw
         #: similarity per cell, then the class-wise chance correction, WITHOUT the at-chance
-        #: clip.  This is exactly the "values allowed <= 0" grid the rule requires.
+        #: clip and with cross-class cells masked.  This is exactly the "values allowed <= 0"
+        #: grid the rule requires (F3).  The shipped corrected_grid (used for scoring) is NOT
+        #: touched -- this grid is carried alongside for the 5d decision only.
         from matching import objective as OBJ
         na, nb = list(a.nodes), list(b.nodes)
         raw = OBJ.node_similarity_grid(na, nb, qg.sigs, cg.sigs)
@@ -97,8 +113,8 @@ def main() -> int:
         nch = {k: float(v) for k, v in (node.get("chance") or {}).items()}
         if not nch:
             return None
-        cc = OBJ.corrected_grid(raw, ka, kb, nch)
-        return rows_of(a, b, qg.sigs, cg.sigs, mapping, cc)
+        cc = OBJ.unclipped_corrected_grid(raw, ka, kb, nch)
+        return rows_of(a, b, qg.sigs, cg.sigs, mapping, cc, ka, kb)
 
     print("\n-- PERTURBED-SELF (the TRUE-force rate) --", flush=True)
     for k in PAIRS_SELF:

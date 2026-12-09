@@ -733,9 +733,16 @@ def _canonical_curvature_measurements(mags, turns, x, periodic: bool = True):
     def total(ts):
         return float(math.fsum(float(v) for v in ts))
 
+    # [M62 / F4] An empty contour (no turns at all) has NO curvature measurement, so EVERY slot
+    # abstains -- ABSENT, never the flat median level (levels//2) and never a zero continuous
+    # value.  The flat fallback asserted "straight here" for a contour that carries no curvature
+    # measurement, which the kernel then scored as AGREEMENT on both sides (the step-4
+    # "zero-credit counted as agreement" rule).  ABSENT is excluded from the kernel's `pairs`,
+    # so the empty contour contributes nothing rather than a fabricated flat.
+    from core.registries import ABSENT as _ABSENT
     if len(X) == 0 or len(T) == 0:
-        return (tuple([levels // 2] * n_seq), 0.0,
-                tuple([0.0] * n_seq))
+        return (tuple([_ABSENT] * n_seq), 0.0,
+                tuple([None] * n_seq))
     if periodic:
         views = ((X, T), ((1.0 - X) % 1.0, -T))
         top = max(mags) if len(mags) > 0 else 0
@@ -751,8 +758,9 @@ def _canonical_curvature_measurements(mags, turns, x, periodic: bool = True):
                     best_cont = q_cont
                     best_total = total(ts)
         if best is None:
-            return (tuple([levels // 2] * n_seq), best_total,
-                    tuple([0.0] * n_seq))
+            # [M62 / F4] defensive: no encode was attempted -> no measurement -> ABSENT (see above)
+            return (tuple([_ABSENT] * n_seq), best_total,
+                    tuple([None] * n_seq))
         return best, best_total, best_cont
     q0, c0 = encode(X, T)
     q1, c1 = encode(1.0 - X, -T)

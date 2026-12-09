@@ -229,6 +229,40 @@ def corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence
     return out
 
 
+def unclipped_corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence[Any],
+                             null_by_class: Dict[Any, float]) -> "np.ndarray":
+    """The PRE-CLIP chance-corrected grid for the 5d classifier (R3.a / F3).
+
+    ``corrected_grid`` CLIPS every cell to [0, 1] and zeroes at-chance, which makes below-null
+    cells invisible: a row whose bulk sits at or below its class null reads ``empty``. The 5d
+    rule requires the classifier to see the row AS GIVEN, i.e. BEFORE the clip, so values are
+    allowed ``<= 0``.
+
+    Differences from ``corrected_grid``:
+      * NO clip and NO at-chance zeroing -- a below-null cell stays NEGATIVE.
+      * CROSS-CLASS cells are NaN (masked), so they cannot enter a row's median/spread; only
+        kind-compatible (same-class-on-both-sides) cells are live. ``corrected_grid`` leaves them
+        at 0.0, which pollutes the row statistics.
+      * A class with no null reference is left NaN (no fabricated baseline), matching the
+        "never invent a baseline" rule.
+
+    The shipped ``corrected_grid`` is UNCHANGED -- the alignment keeps scoring exactly as shipped;
+    this grid is carried alongside for the 5d decision only.
+    """
+    out = np.full(grid.shape, np.nan, dtype=np.float64)
+    for k, (ia, ib) in class_blocks(kinds_a, kinds_b).items():
+        ch = None
+        if k in null_by_class:
+            ch = float(null_by_class[k])
+        elif str(k) in null_by_class:
+            ch = float(null_by_class[str(k)])
+        if ch is None or ch >= 1.0 - _ONE_EPS:
+            continue  # no usable null -> masked (NaN), never a fabricated baseline
+        blk = grid[np.ix_(ia, ib)]
+        out[np.ix_(ia, ib)] = (blk - ch) / (1.0 - ch)
+    return out
+
+
 def corrected_credit(raw: float, chance: Optional[float]) -> float:
     """One chance-corrected credit in [0, 1]; ``None`` (no chance reference) earns 0."""
     if chance is None:

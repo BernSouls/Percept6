@@ -63,7 +63,16 @@ def main() -> int:
             return sum(abs(best_gap(qv, cap) - t) for _n, cap, t in BINS)
 
         un = [v for v in allv if v not in pooled]
-        qv = min(un, key=lambda v: (round(cost(v), 2), v)) if un else None
+        #: [M62 / M3] DETERMINISTIC PER-OBJECT STRATIFICATION. The shipped rule picked each
+        #: object's single best query view, and every object's best was the SAME view (066-063)
+        #: -- a single-view collapse (F5), not a per-query view rule. Instead, sort each
+        #: object's unscored views by the gap-cost and assign object i its (i mod K)-th best,
+        #: cycling through the top-K. This guarantees >=6 distinct never-scored query views per
+        #: pool and no single view over 40% of the pool, deterministically and per object.
+        K = 8
+        ranked = sorted(un, key=lambda v: (round(cost(v), 2), v))
+        idx = objs.index(q) % K
+        qv = ranked[idx] if idx < len(ranked) else (ranked[-1] if ranked else None)
         if qv is None:
             unfillable.append({"query": q, "bin": "*", "why": "every view already scored"})
             continue
@@ -90,6 +99,25 @@ def main() -> int:
         per_q[(r["query"], r["bin"])].add(r["stored_label"])
     bad = {k: v for k, v in per_q.items() if len(v) != 1}
     print("SAME-LABEL-FOR-ALL-8: %s" % ("PASS" if not bad else "FAIL %r" % bad))
+
+    #: [M62 / M3] per-bin view/gap distribution + the diversity rule
+    from collections import Counter
+    qv_dist = Counter(r["query_view"] for r in rows)
+    print("QUERY-VIEW distribution (%d distinct over %d rows):" % (len(qv_dist), len(rows)))
+    for v, c in qv_dist.most_common():
+        print("  %-8s %3d  %.0f%%" % (v, c, 100.0 * c / len(rows)))
+    for name, _cap, _t in BINS:
+        bin_rows = [r for r in rows if r["bin"] == name]
+        bd = Counter(r["query_view"] for r in bin_rows)
+        print("  bin %s: %d distinct query views, %d stored labels"
+              % (name, len(bd), len({r["stored_label"] for r in bin_rows})))
+    n_distinct = len(qv_dist)
+    top_frac = max(qv_dist.values()) / len(rows) if rows else 0.0
+    print("M3 DIVERSITY: distinct=%d (>=6: %s) ; top view %.0f%% (<=40%%: %s)"
+          % (n_distinct, "PASS" if n_distinct >= 6 else "FAIL",
+             100 * top_frac, "PASS" if top_frac <= 0.40 + 1e-9 else "FAIL"))
+    if n_distinct < 6 or top_frac > 0.40 + 1e-9:
+        print("  !! M3 DIVERSITY RULE VIOLATED -- the plan is not diverse enough")
     json.dump({"rows": rows, "unfillable": unfillable, "bins": BINS, "split": split_name},
               open(out, "w"), indent=1)
     print("wrote %s" % out)
