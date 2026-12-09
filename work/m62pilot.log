@@ -1,0 +1,15 @@
+PILOT: 3 queries x 8 candidates = 24 pairs, matcher OFF vs ON
+
+=== matcher off ===
+  pairs 24, 1614.5 s (67.3 s/pair)
+  place not None: 24/24 = 1.000
+  place term: min 0.2889  median 0.3379  max 0.3896
+  matcher changed mapping on 0 pairs
+
+=== matcher on ===
+  pairs 24, 1684.8 s (70.2 s/pair)
+  place not None: 24/24 = 1.000
+  place term: min 0.3131  median 0.3419  max 0.3862
+  matcher changed mapping on 0 pairs
+
+PILOT PASSED: place is not None on >=90%% of pairs for both arms

@@ -43,9 +43,13 @@ read only records what the score was already made of.
 * It does not say the edge term is worthless: **0.6190 is above chance** and the 4a/4c work stands.
 * It does not say coverage is the right signal: **coverage is trivially matched by an object with
   many nodes**, and `n_mapped` at 0.6852 with a score at 0.7513 is the measured size of that worry.
-* It does **not** establish that `place` is broken. It is **unmeasured on the shipped recipe**
-  (`PLACEMENT_DENSE_JOIN` / the dense wiring are dark by default), which is a configuration fact, not
-  a defect. Turning it on is a separate, larger question and is **not** taken here.
+* It does **not** establish that `place` is broken. It is **unmeasured in the M61 harness** — the
+  M61 read tools called `joint_mcs` **without `dense_wiring`**, so `place` came back `None` on every
+  pair. **This was a harness defect, not a configuration fact**: `PLACEMENT_DENSE_FIELD` and
+  `PLACEMENT_DENSE_JOIN` are already **ON** by default (`parameters/_text.py:3854-3855`); the shipped
+  scorer (`work/tools/m58_scorer.py:179`) passes `dense_wiring` and gets a real place term. The
+  "dark by default" framing in this file is **removed** (M62 / F1). The place channel is re-measured
+  under the fixed harness in M62.
 
 ## The one-line summary for the ledger
 

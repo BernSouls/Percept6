@@ -8,30 +8,37 @@ Stage A is the baseline walk plus the free charge variants from the identical al
 
 ## The view rule is what changed the number
 
-The baseline `off` scores **within-query AUC 0.8707** and **top-1 20/27 = 0.7407** — against the
-4a-BEFORE baseline's **0.7513 / 11/27**. The two use the same 32 objects and the same scorer, so the
-difference is the **view assignment**: 4a-BEFORE scored every candidate at the `000-000` stored view,
-while Stage A uses R2's per-query rule (the query at its own never-scored view, all 8 candidates at
-the bin's stored label, N/M/F gaps 29.7/35.5/54.5°). **The per-query view rule is worth +0.119 AUC
-and +9 top-1 hits over a single stored view.** This is the first time the two are measured on one
-footing.
+The baseline `off` scores **within-query AUC 0.8854** and **top-1 49/81 = 0.6049** (per-(query,bin),
+81 rankable groups) — against the 4a-BEFORE baseline's **0.7513 / 11/27**. The two use the same 32
+objects and the same scorer, so the difference is the **view assignment**: 4a-BEFORE scored every
+candidate at the `000-000` stored view, while Stage A uses R2's per-query rule (the query at its own
+never-scored view, all 8 candidates at the bin's stored label, N/M/F gaps 29.7/35.5/54.5°). **The
+per-query view rule is worth +0.134 AUC over a single stored view.** This is the first time the two
+are measured on one footing.
 
-## Per arm, per bin (within-query AUC; top-1 on the rankable denominator)
+> **M62 / F6 correction (2026-12-09).** This file's original headline reported `off` at **AUC 0.8707
+> / top-1 20/27**. That was the **query-only** grouping, which pooled the three bins of an object
+> into one object-level number and mis-labelled it as per-query retrieval. The numbers above are the
+> correct **per-(query, bin)** grouping (96 groups, 81 rankable), recomputed with the shared
+> `m62_metrics` module. The per-bin AUCs (N/M/F) were already correct; only the "ALL" aggregate
+> changed. The retirement verdict is unchanged (no charge arm improves).
 
-| arm | AUC (ALL) | top-1 (ALL) | AUC N | AUC M | AUC F |
+## Per arm, per bin (within-query AUC; top-1 on the rankable denominator, per-(query,bin))
+
+| arm | AUC (ALL, per-q-b) | top-1 (ALL) | AUC N | AUC M | AUC F |
 |---|---|---|---|---|---|
-| **off** (baseline) | **0.8707** | **20/27** | 0.9206 | 0.8466 | 0.8889 |
-| delete | 0.8113 | 15/27 | 0.8571 | 0.7725 | 0.8677 |
-| keep_zero | 0.8707 | 20/27 | 0.9206 | 0.8466 | 0.8889 |
-| exclude | 0.7337 | 10/27 | 0.7460 | 0.7619 | 0.6984 |
+| **off** (baseline) | **0.8854** | **49/81** | 0.9206 | 0.8466 | 0.8889 |
+| delete | 0.8325 | 39/81 | 0.8571 | 0.7725 | 0.8677 |
+| keep_zero | 0.8854 | 49/81 | 0.9206 | 0.8466 | 0.8889 |
+| exclude | 0.7354 | 24/81 | 0.7460 | 0.7619 | 0.6984 |
 
 ## The retirement check (object-clustered CI on the AUC delta vs `off`)
 
-| arm | delta (ALL) | object-clustered CI | verdict |
+| arm | delta (ALL, per-q-b) | object-clustered CI | verdict |
 |---|---|---|---|
-| delete | **−0.0522** | [−0.0845, −0.0218] | **retires** (CI excludes zero, but the delta is NEGATIVE — worse) |
+| delete | **−0.0486** | [−0.0843, −0.0129] | **retires** (CI excludes zero, but the delta is NEGATIVE — worse) |
 | keep_zero | **+0.0000** | [+0.0000, +0.0000] | **retires** (a tie is a retirement) |
-| exclude | **−0.1634** | [−0.2996, −0.0691] | **retires** (CI excludes zero, delta NEGATIVE — much worse) |
+| exclude | **−0.1771** | [−0.3110, −0.0923] | **retires** (CI excludes zero, delta NEGATIVE — much worse) |
 
 **No charge variant improves the within-query AUC with an object-clustered CI excluding zero.**
 `delete` and `exclude` are significantly **worse**; `keep_zero` is bit-identical to `off` (a tie).
