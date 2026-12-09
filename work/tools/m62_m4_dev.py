@@ -36,6 +36,8 @@ def main() -> int:
     sys.path.insert(0, str(ROOT / "Topology"))
     import guard
     guard.activate()
+    #: guard.activate() rebuilds sys.path, wiping earlier inserts -- add work/tools AFTER it
+    sys.path.insert(0, str(ROOT / "work" / "tools"))
     import m58_labels as LB
     from m62_harness import M62Harness, config_block
 
