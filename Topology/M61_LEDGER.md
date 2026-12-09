@@ -203,3 +203,31 @@ read). Two verified tool defects void the CONFIRM walk and three prior findings:
 distance), R3/5d retirement (F3: post-clip grid, node-ID indexing, cross-lens MAD collapse), R1.g
 slot findings (normalization bug). The R5 cache-key fix and pruning guards STAY shipped (correct).
 See `Topology/M62_M0_VOID.md`.
+
+## M62 / STEP M2 — CODE DEFECTS FIXED (2026-12-09, pushed 12baa22)
+
+Each defect got a synthetic unit test BEFORE any read. The shipped scoring path is unchanged except
+the ABSENT emitters (which only affect unmeasured slots — now abstain, not fabricate).
+
+| sub | defect (verified) | fix | tests |
+|---|---|---|---|
+| M2a | `_material_clique` pruned by **node id** (`sorted(others)[:k]`), not distance | rank by **Euclidean distance** (`_pos_dist`), salience fallback, id tie-break, union of both directions; both call sites pass `node_positions` | 5 (two-cluster guard RED on old ranking) |
+| M2b | graph-arm CURVE_COMPLEX filled empty arc slots with `4.0` (flat); empty-contour curvature returned flat `levels//2`; R1.g reader scored ABSENT as agreement | emitters write **ABSENT**; empty-contour branch abstains; reader skips ABSENT per (pair, slot) | 5 |
+| M2c | 5d rows used **post-clip** `corrected_grid` (below-null vanished), node-id keys, cross-class cells | new `unclipped_corrected_grid` (no clip, cross-class NaN); rows by **position**, same-class masked; shipped `corrected_grid` untouched | 4 |
+| M2d | R1.g reader used raw `1-|diff|` on bin indices (no ranges, no circular wrap) | kernel `exp(-(d/sigma)^2)`, circular wrap, constitutional ranges, ABSENT skip | 5 |
+| M2e | dead `w = rev.get(int(u))` line in the R5 tool | removed (and unused `rev`) | — |
+
+**R1.g recalibrated** (`Topology/m61_r1g_slots.json`, 21 s): Contour 22/27 measured (5 ABSENT
+skipped), 9 saturated; CurveComplex 39/44 measured (5 ABSENT skipped), 21 saturated. Slot 1
+(circular) now reads 0.3302 (was mis-read). **R1.g VOID lifted** — measured on a correct instrument.
+
+## M62 / STEP M3 — VIEW DIVERSITY (2026-12-09, pushed 12baa22)
+
+**F5 fixed.** The R2 view plan assigned every query the single view `066-063` (96/96 DEV, 96/96
+CONFIRM). The plan now uses **deterministic per-object stratification**: each object's unscored
+views are sorted by the gap-cost and object *i* takes its *(i mod 8)*-th best. **Result: 8 distinct
+query views per pool, 12% each** (was 1 view, 100%). Top view 12% ≤ 40% — the diversity rule holds.
+Same-label-for-all-8 still PASS. `m61_r2_views.json` (DEV, Stage A default) and
+`m61_r2_views_confirm.json` regenerated. Tests: `tests/test_m62_views.py` (5).
+
+**M2+M3 tests: 53 green.** Next: M4 re-measure on a DEV subset.

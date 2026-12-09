@@ -78,7 +78,19 @@ as NaN and excluded from the mean/saturation.
 widens tolerance; ABSENT skipped; reader matches the kernel formula; different node counts handled.
 
 **Re-run:** `m61_r1g_slots.py` re-run with the fixed reader → `Topology/m61_r1g_slots.json`
-(recalibrated Contour/CurveComplex nulls).
+(recalibrated Contour/CurveComplex nulls). **Result (21 s, 8 objects at 068-090):**
+
+- **Contour** 27 slots: 22 measured, 5 fully-ABSENT (slots 8, 14, 23, 24, 25 — the curvature
+  sequence slots, correctly skipped). 9 saturated (null ~ 1.0): slots 2, 4, 5, 6, 7, 16, 17, 18, 26.
+  Slot 1 (circular, the mean orientation) reads null 0.3302 — **not saturated**, the circular wrap
+  now reads it correctly (the old raw `1-|diff|` mis-read it).
+- **CurveComplex** 44 slots: 39 measured, 5 fully-ABSENT (slots 25, 31, 40, 41, 42). 21 saturated
+  (slots 0-2, 4, 10-24, 35, 43) — the count/template/shape slots that agree between unrelated
+  objects. Slot 3 (closure) reads null 0.5670 — the one genuinely discriminating slot.
+
+**The VOID on R1.g is lifted** — the nulls are now measured on a correct instrument (ABSENT
+skipped, kernel similarity, circular wrap). The saturated slots are a real property of these two
+classes (they carry little identity), not a reader artifact.
 
 ## M2e — Dead `rev.get(int(u))` line in the R5 tool — DONE
 
