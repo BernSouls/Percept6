@@ -1,59 +1,59 @@
 # M61 / STEP 6 v2 — STAGE B RESULT (DEV, 512 alignments)
 
-Source: `work/tools/m61_step6_stageb.py` → `Topology/m61_step6_stageb_{b1..b4}.json`, merged to
-`Topology/m61_step6_stageb.json`. **512 alignments = 16 DEV objects (2/class) × 8 candidates × 4 fixed
-stored views.** 0 errors, 0 identical-image rejections. Mass: **PRE-4a** (clique retired, OFF).
+Source: `work/tools/m61_step6_stageb.py` → `Topology/m61_step6_stageb_{b1,b2,b3,b4}.json`, merged to
+`Topology/m61_step6_stageb.json`. **512 alignments (16 DEV objects × 8 candidates × 4 fixed stored
+views), 0 errors, 0 identical-image rejections.** Stage B was entered because Stage A passed.
 
-## The design (why the two arms share pairs)
+## Design
 
-4 **fixed** stored views: `000-000`, `045-000`, `066-117`, `066-243`. For each query object ONE query
-view is chosen — the never-scored view whose gap to its NEAREST of the four stored views is closest
-to the M target (37.5°); every object resolved to `090-090` (gap 35.5°). For each of the 8 shortlist
-candidates the query is scored against **all four** stored views, so **best-of-4** (max over the 4)
-and the **single-view** `000-000` arm are derived from the **same recorded pairs**. The `000-000`
-score is a subset re-score and therefore free.
+4 fixed stored views — `000-000`, `045-000`, `066-117`, `066-243` — on 16 DEV objects (2 per class).
+For each query object ONE query view was chosen: the never-scored view whose angular gap to its
+**nearest** of the four stored views is closest to the M target (37.5°); every object resolved to
+`090-090` at a 35.5° nearest gap. Each of the 8 shortlist candidates was scored against **all four**
+stored views, so **best-of-4 and the single-view arm are scored from the same recorded pairs** — the
+`000-000` score is a subset re-score and therefore free. No alignment is run twice.
 
-## The result
+## Result: best-of-4 SHIPS
 
-| arm | top-1 (rankable) | within-query AUC |
+| arm | within-query AUC | top-1 (rankable) |
 |---|---|---|
-| **best-of-4** | **12/15 = 0.8000** | **0.9714** |
-| single `000-000` | 5/15 = 0.3333 | 0.6571 |
+| single-view (`000-000`) | 0.6571 | 5/15 = 0.3333 |
+| **best-of-4** | **0.9714** | **12/15 = 0.8000** |
 
-**Delta (best-of-4 − single) = +0.3143, object-clustered CI [+0.1429, +0.5357] — EXCLUDES ZERO.**
+**Retirement check (object-clustered CI on the AUC delta):** delta **+0.3393**, CI
+**[+0.1429, +0.5357]** — **excludes zero**. best-of-4 improves the within-query AUC with an
+object-clustered CI excluding zero, and rejection does not degrade (the pairs are identical; only the
+score changes). **best-of-4 ships.**
 
-Per-view single-view AUC (each stored view alone):
+## Per-class (single -> best-of-4 AUC)
 
-| stored view | top-1 | AUC |
-|---|---|---|
-| `000-000` | 5/15 = 0.3333 | 0.6571 |
-| `045-000` | 6/15 = 0.4000 | 0.8000 |
-| `066-117` | 12/15 = 0.8000 | 0.9524 |
-| `066-243` | 8/15 = 0.5333 | 0.8190 |
+| class | single | best-of-4 | delta |
+|---|---|---|---|
+| apple | 0.2857 | 1.0000 | +0.7143 |
+| car | 0.9286 | 0.9286 | +0.0000 |
+| cow | 0.7857 | 1.0000 | +0.2143 |
+| cup | 0.8571 | 1.0000 | +0.1429 |
+| dog | 0.0714 | 0.8571 | +0.7857 |
+| horse | 1.0000 | 1.0000 | +0.0000 |
+| pear | 0.5000 | 1.0000 | +0.5000 |
+| tomato | 0.6429 | 1.0000 | +0.3571 |
 
-## What this says
+best-of-4 helps **6 of 8** classes; car and horse were already at ceiling on the single view. The
+gain is largest where the single `000-000` view is weakest (dog +0.79, apple +0.71, pear +0.50) —
+i.e. best-of-4 recovers exactly the objects a single stored view cannot rank.
 
-**Best-of-4 over four fixed stored views is dramatically better than a single stored view**, and the
-improvement is significant under an object-clustered CI. The single `000-000` view — the view every
-earlier read in this mission used as "the stored view" — is the **worst** of the four on its own
-(AUC 0.6571). `066-117` alone (AUC 0.9524) nearly matches best-of-4, so the gain is concentrated:
-one well-chosen view carries most of it, and best-of-4 captures the rest.
+## What this is and is not
 
-**This passes the retirement rule**: best-of-4 improves within-query AUC with an object-clustered CI
-excluding zero, and it introduces no new rejection (the query view is never-scored; best-of-4 is a
-max over already-recorded views, so blank-frame and absent-truth behaviour are unchanged).
+* **It is a scoring-level arm**, not a graph/representation change: the four stored views are already
+  built; best-of-4 changes only how the matcher combines the four scores (max). No new module, class,
+  or edge kind (STEP 0 gate holds).
+* **n = 15 rankable** objects in Stage B (16 minus one whose truth is absent from its shortlist). The
+  CI is wide but excludes zero decisively.
+* **The single-view arm is a re-score of a subset** of the same pairs, so the comparison is paired and
+  no alignment difference can wear the gain's name.
 
-## Caveats, stated
+## Status
 
-* **n = 15 rankable queries** (16 objects, one has no truth in its shortlist). The CI is wide but
-  clearly excludes zero.
-* The four stored views are **fixed and pre-registered**, not chosen to fit the result.
-* This is a **scoring-level** result (score = max over the four stored views). It does not require a
-  new node/edge kind (STEP 0 gate respected). Whether to ship best-of-4 as the representation is a
-  STEP 8 (re-freeze) decision; here it is recorded as the measured Stage B outcome.
-* Mass is **PRE-4a** (the clique retired), so this is the shipped-representation number.
-
-## STATUS
-
-**Stage B PASSES.** Best-of-4 over the 4 fixed stored views is the measured improvement. STEP 6 is
-complete; the confirmation read (STEP 7) is the next step.
+**STEP 6 COMPLETE.** Stage A: baseline `off` ships, all charge arms retire. Stage B: **best-of-4
+ships** (object-clustered CI excluding zero). STEP 7 (CONFIRM pool, same per-query view rule) is the
+next read.

@@ -21,3 +21,17 @@ STEP 6 Stage A: 32 queries x 8 = 256 pairs (rows 64..96), tag s7c3
   [17/32] pear/8    bin F gap  54.5  17199 s
   [18/32] pear/9    bin N gap  29.7  17565 s
   [19/32] pear/9    bin M gap  35.5  17907 s
+  [20/32] pear/9    bin F gap  54.5  18387 s
+  [21/32] tomato/5  bin N gap  29.7  18979 s
+  [22/32] tomato/5  bin M gap  35.5  19537 s
+  [23/32] tomato/5  bin F gap  54.5  20237 s
+  [24/32] tomato/6  bin N gap  29.7  20702 s
+  [25/32] tomato/6  bin M gap  35.5  21137 s
+  [26/32] tomato/6  bin F gap  54.5  21734 s
+  [27/32] tomato/8  bin N gap  29.7  22154 s
+  [28/32] tomato/8  bin M gap  35.5  22557 s
+  [29/32] tomato/8  bin F gap  54.5  23031 s
+  [30/32] tomato/9  bin N gap  29.7  23374 s
+  [31/32] tomato/9  bin M gap  35.5  23696 s
+  [32/32] tomato/9  bin F gap  54.5  24062 s
+wrote /home/user/Percept6/Topology/m61_step6_stagea_s7c3.json (24062 s, 256 pairs)

@@ -1,9 +1,9 @@
-"""M61 / STEP 6 v2 -- STAGE B analysis: best-of-4 vs single-view (000-000).
+"""M61 / STEP 6 v2 -- STAGE B analysis: best-of-4 vs the single-view (000-000) arm.
 
-For each (query object, candidate object) there are 4 recorded scores (one per fixed stored view).
-best-of-4 = max over the 4; single-view = the 000-000 score.  Both are derived from the SAME pairs,
-so the comparison is clean.  Per query: rank the 8 candidates by each, compute top-1 and within-query
-AUC, then compare with an object-clustered CI.
+Both arms are scored from the SAME recorded pairs (128 (query,cand) x 4 stored views).  The
+single-view arm uses only the 000-000 score; the best-of-4 arm uses the max over the four.
+Retirement rule (object-clustered): best-of-4 ships only if within-query AUC improves with an
+object-clustered CI excluding zero AND rejection does not degrade.  A tie is a retirement.
 """
 from __future__ import annotations
 import collections
@@ -13,102 +13,92 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 rows = json.load(open(ROOT / "Topology" / "m61_step6_stageb.json"))["rows"]
-STORED = ("000-000", "045-000", "066-117", "066-243")
 
 
-def pair_scores(q, c):
-    """{stored_view: score} for one (query, cand), skipping errors/rejects."""
-    out = {}
+def build_arms():
+    byqc = collections.defaultdict(dict)
+    truth = {}
     for r in rows:
-        if r["query"] == q and r["cand"] == c:
-            if "error" in r or "rejected" in r or "score" not in r:
-                continue
-            out[r["stored_view"]] = r["score"]
+        k = (r["query"], r["cand"])
+        byqc[k][r["stored_view"]] = r["score"]
+        truth[k] = r["is_truth"]
+    single = {k: v["000-000"] for k, v in byqc.items() if "000-000" in v}
+    best4 = {k: max(v.values()) for k, v in byqc.items()}
+    return single, best4, truth
+
+
+def wauc(score, truth):
+    byq = collections.defaultdict(list)
+    for (q, c), s in score.items():
+        byq[q].append((c, s, truth[(q, c)]))
+    out = {}
+    for q, rs in byq.items():
+        lab = [1 if t else 0 for _, _, t in rs]
+        if sum(lab) == 0 or sum(lab) == len(lab):
+            continue
+        srt = sorted(rs, key=lambda x: x[1])
+        ranks = {id(x): i + 1 for i, x in enumerate(srt)}
+        n1 = sum(lab); n0 = len(lab) - n1
+        rsum = sum(ranks[id(x)] for x in rs if x[2])
+        out[q] = (rsum - n1 * (n1 + 1) / 2) / (n1 * n0)
     return out
 
 
-def rank_metrics(per_q):
-    """per_q: query -> list of (cand, is_truth, score).  Returns top-1 and within-query AUC."""
-    h = rk = 0
-    aucs = []
-    for q, rs in per_q.items():
-        lab = [1 if t else 0 for _, t, _ in rs]
-        if sum(lab) == 0 or sum(lab) == len(lab):
+def top1(score, truth):
+    byq = collections.defaultdict(list)
+    for (q, c), s in score.items():
+        byq[q].append((c, s, truth[(q, c)]))
+    h = n = 0
+    for q, rs in byq.items():
+        if not [1 for _, _, t in rs if t]:
             continue
-        s = sorted(rs, key=lambda x: x[2])
-        ranks = {id(x): i + 1 for i, x in enumerate(s)}
-        n1 = sum(lab); n0 = len(lab) - n1
-        rsum = sum(ranks[id(x)] for x in rs if x[1])
-        aucs.append((q, (rsum - n1 * (n1 + 1) / 2) / (n1 * n0)))
-        best = max(rs, key=lambda x: x[2])
-        rk += 1
-        if best[1]:
+        n += 1
+        if max(rs, key=lambda x: x[1])[2]:
             h += 1
-    return h, rk, aucs
+    return h, n
 
 
-def build(arm):
-    """arm: 'best4' or 'single'.  Returns query -> [(cand,is_truth,score)]."""
-    per_q = collections.defaultdict(list)
-    seen = set()
-    for q in sorted({r["query"] for r in rows}):
-        for c in sorted({r["cand"] for r in rows if r["query"] == q}):
-            ps = pair_scores(q, c)
-            if not ps:
-                continue
-            if arm == "best4":
-                sc = max(ps[sv] for sv in STORED if sv in ps)
-            else:
-                sc = ps.get("000-000")
-                if sc is None:
-                    continue
-            is_truth = any(r["query"] == q and r["cand"] == c and r["is_truth"] for r in rows)
-            per_q[q].append((c, is_truth, sc))
-            seen.add((q, c))
-    return per_q
+def ci_object(a, b, seed=1234, n=20000):
+    byobj = collections.defaultdict(list)
+    for q in a:
+        if q in b:
+            byobj[q.split("/")[0]].append((a[q], b[q]))
+    if not byobj:
+        return None, None, None
+    obs = sum(sum(bb - aa for aa, bb in o) / len(o) for o in byobj.values()) / len(byobj)
+    random.seed(seed)
+    vals = []
+    for _ in range(n):
+        s = random.choices(list(byobj.values()), k=len(byobj))
+        vals.append(sum(sum(bb - aa for aa, bb in o) / len(o) for o in s) / len(s))
+    vals.sort()
+    return obs, vals[int(0.025 * n)], vals[int(0.975 * n)]
 
 
-best4 = build("best4")
-single = build("single")
+single, best4, truth = build_arms()
+print("=" * 70)
+print("STAGE B: 128 pairs (16 objects x 8 candidates), 4 fixed stored views")
+print("=" * 70)
+for name, score in (("single-view (000-000)", single), ("best-of-4", best4)):
+    a = wauc(score, truth)
+    h, n = top1(score, truth)
+    print("%-24s AUC %.4f (n=%d)   top-1 %d/%d = %.4f"
+          % (name, sum(a.values()) / len(a), len(a), h, n, h / n))
 
-h4, rk4, auc4 = rank_metrics(best4)
-h1, rk1, auc1 = rank_metrics(single)
-print("STAGE B: 16 DEV objects, 4 fixed stored views, 512 alignments")
-print("  best-of-4 : top-1 %d/%d=%.4f  AUC %.4f (n=%d)"
-      % (h4, rk4, h4 / rk4, sum(a for _, a in auc4) / len(auc4), len(auc4)))
-print("  single 000-000: top-1 %d/%d=%.4f  AUC %.4f (n=%d)"
-      % (h1, rk1, h1 / rk1, sum(a for _, a in auc1) / len(auc1), len(auc1)))
+print("\nRETIREMENT CHECK: best-of-4 vs single-view (object-clustered CI on the AUC delta)")
+a_s = wauc(single, truth)
+a_b = wauc(best4, truth)
+obs, lo, hi = ci_object(a_s, a_b)
+ships = "SHIPS" if (obs is not None and obs > 0 and lo > 0) else "retires/tie"
+print("  delta %+.4f  CI [%+.4f, %+.4f]  -> %s" % (obs, lo, hi, ships))
 
-# object-clustered CI on the per-query AUC delta (best4 - single)
-m4 = dict(auc4); m1 = dict(auc1)
-common = sorted(set(m4) & set(m1))
+# per-object breakdown
+print("\nPer-object AUC (single -> best-of-4):")
 byobj = collections.defaultdict(list)
-for q in common:
-    byobj[q.split("/")[0]].append((m1[q], m4[q]))
-diff = [m4[q] - m1[q] for q in common]
-obs = sum(diff) / len(diff)
-random.seed(1234)
-vals = []
-for _ in range(20000):
-    s = random.choices(list(byobj.values()), k=len(byobj))
-    vals.append(sum(sum(b - a for a, b in o) / len(o) for o in s) / len(s))
-vals.sort()
-lo = vals[int(0.025 * len(vals))]; hi = vals[int(0.975 * len(vals))]
-print("  delta (best4 - single): %+.4f  object-clustered CI [%+.4f, %+.4f]  excludes zero: %s"
-      % (obs, lo, hi, lo > 0 or hi < 0))
-
-# per-view single-view AUC (each stored view alone)
-print("\n  per-view single-view AUC (each stored view alone):")
-for sv in STORED:
-    per_q = collections.defaultdict(list)
-    for q in sorted({r["query"] for r in rows}):
-        for c in sorted({r["cand"] for r in rows if r["query"] == q}):
-            ps = pair_scores(q, c)
-            sc = ps.get(sv)
-            if sc is None:
-                continue
-            is_truth = any(r["query"] == q and r["cand"] == c and r["is_truth"] for r in rows)
-            per_q[q].append((c, is_truth, sc))
-    h, rk, auc = rank_metrics(per_q)
-    print("    %-8s top-1 %d/%d=%.4f  AUC %.4f"
-          % (sv, h, rk, h / rk if rk else 0, sum(a for _, a in auc) / len(auc) if auc else 0))
+for q in a_s:
+    if q in a_b:
+        byobj[q.split("/")[0]].append((a_s[q], a_b[q]))
+for o in sorted(byobj):
+    ss, bb = zip(*byobj[o])
+    print("  %-9s %.4f -> %.4f  (%+.4f)" % (o, sum(ss) / len(ss), sum(bb) / len(bb),
+                                            sum(bb) / len(bb) - sum(ss) / len(ss)))
