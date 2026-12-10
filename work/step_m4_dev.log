@@ -1,3 +1,8 @@
 M4 DEV re-measure: 384 pairs (16 objects x 3 bins x 8)
   arms: baseline (clique K=0) + clique K=6, place wired, ~70 s/alignment
   projected ~15 h for the pairs + ~2 h for 5d = ~17 h total
+  [20/384] apple/1   F    2467 s  base=64.3s clq=53.4s
+  [40/384] apple/2   M    5039 s  base=79.1s clq=74.3s
+  [60/384] car/1     M    7524 s  base=73.9s clq=38.9s
+  [80/384] car/2     N    9657 s  base=51.3s clq=39.7s
+  [100/384] cow/1     N   12043 s  base=47.7s clq=32.5s
