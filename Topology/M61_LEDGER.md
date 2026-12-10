@@ -259,3 +259,28 @@ keep_zero tie (0.0000); exclude much worse (+0.4583, CI [+0.2113, +0.6339]). All
 delete/exclude retire, keep_zero is a tie (retirement).
 
 **FINAL CONFIG: place wired, clique OFF (K=0), charge off.** M5 CONFIRMATION runs on this config.
+
+## M62 / STEP M5 — CONFIRMATION READ (2026-12-10, complete)
+
+768 CONFIRM pairs (32 objects x 3 bins x 8) on the FINAL config (place wired, clique OFF,
+charge off) through the shared M62Harness. 55,631 s (~15.5 h). Output `Topology/m62_m5_confirm.json`,
+analysis `Topology/m62_m5_analysis.json`.
+
+| metric | value |
+|---|---|
+| **overall AUC** | **0.8686** |
+| top-1 (rankable) | 51/87 = 0.5862 |
+| groups | 96 (32 objects x 3 bins) |
+
+**Per-bin AUC:** N 0.9409 / M 0.8818 / F 0.7833 (29 rankable each).
+
+**Channel AUCs:** node_query 0.7521, node_stored 0.7422, edge 0.7291, **place 0.6667** (colour baseline).
+
+**Door-miss cap (recall at shortlist S):** S=8,12,16,32 all 87/87 = 1.0000 (no missed doors at any cap).
+
+**Object-clustered CI:** mean per-object AUC 0.8616 over 8 objects.
+
+**VERDICT:** The final config holds on the CONFIRM set — AUC 0.8686 (vs M4 DEV baseline 0.8921 on
+a different subset; CONFIRM is the held-out confirmation read). Place channel contributes 0.6667
+standalone; all three structural channels (node_query/node_stored/edge) retain discriminative power.
+No door misses at any shortlist size. **M5 PASS.** Next: M5.2 Stage B CONFIRM (best-of-4), then M6 re-freeze.

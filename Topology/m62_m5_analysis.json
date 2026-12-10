@@ -1,0 +1,904 @@
+{
+ "overall": {
+  "auc_mean": 0.8686371100164203,
+  "top1_rankable": 51,
+  "n_rankable": 87,
+  "top1_rankable_rate": 0.5862068965517241,
+  "n_groups": 96,
+  "per_bin": {
+   "N": {
+    "auc": 0.9408866995073892,
+    "top1_rankable": 22,
+    "n_rankable": 29,
+    "n_groups": 32
+   },
+   "M": {
+    "auc": 0.8817733990147784,
+    "top1_rankable": 18,
+    "n_rankable": 29,
+    "n_groups": 32
+   },
+   "F": {
+    "auc": 0.7832512315270936,
+    "top1_rankable": 11,
+    "n_rankable": 29,
+    "n_groups": 32
+   }
+  },
+  "per_group": [
+   {
+    "query": "apple/10",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/10",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/10",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/5",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/5",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "apple/5",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.5714285714285714
+   },
+   {
+    "query": "apple/7",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/7",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/7",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "apple/9",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/9",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "apple/9",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "car/10",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "car/10",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "car/10",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "car/6",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "car/6",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.14285714285714285
+   },
+   {
+    "query": "car/6",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "car/8",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "car/8",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.14285714285714285
+   },
+   {
+    "query": "car/8",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "car/9",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "car/9",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "car/9",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "cow/5",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cow/5",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cow/5",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cow/7",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cow/7",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cow/7",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "cow/8",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "cow/8",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cow/8",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "cow/9",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "cow/9",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "cow/9",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "cup/10",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "cup/10",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "cup/10",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "cup/6",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cup/6",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "cup/6",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.42857142857142855
+   },
+   {
+    "query": "cup/7",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cup/7",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "cup/7",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "cup/9",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cup/9",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "cup/9",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/5",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/5",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "dog/5",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.5714285714285714
+   },
+   {
+    "query": "dog/6",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/6",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/6",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/7",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/7",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/7",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/8",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/8",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "dog/8",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.42857142857142855
+   },
+   {
+    "query": "horse/10",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.5714285714285714
+   },
+   {
+    "query": "horse/10",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.5714285714285714
+   },
+   {
+    "query": "horse/10",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.14285714285714285
+   },
+   {
+    "query": "horse/7",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "horse/7",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "horse/7",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "horse/8",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "horse/8",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "horse/8",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "horse/9",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "horse/9",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "horse/9",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "pear/10",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/10",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/10",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "pear/7",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/7",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/7",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "pear/8",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/8",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/8",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/9",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/9",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "pear/9",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "tomato/5",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "tomato/5",
+    "bin": "M",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "tomato/5",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 0,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": null
+   },
+   {
+    "query": "tomato/6",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "tomato/6",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "tomato/6",
+    "bin": "F",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "tomato/8",
+    "bin": "N",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.7142857142857143
+   },
+   {
+    "query": "tomato/8",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "tomato/8",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.8571428571428571
+   },
+   {
+    "query": "tomato/9",
+    "bin": "N",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "tomato/9",
+    "bin": "M",
+    "top1_rankable": 1,
+    "n_rankable": 1,
+    "top1_all": 1,
+    "n_all": 8,
+    "auc": 1.0
+   },
+   {
+    "query": "tomato/9",
+    "bin": "F",
+    "top1_rankable": 0,
+    "n_rankable": 1,
+    "top1_all": 0,
+    "n_all": 8,
+    "auc": 0.2857142857142857
+   }
+  ]
+ },
+ "channel_aucs": {
+  "node_query": 0.7520525451559933,
+  "node_stored": 0.7422003284072246,
+  "edge": 0.7290640394088667,
+  "place": 0.6666666666666664
+ },
+ "place_auc": 0.6666666666666664,
+ "clique_k": 0,
+ "n_rows": 768
+}
