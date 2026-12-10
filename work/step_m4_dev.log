@@ -13,3 +13,4 @@ M4 DEV re-measure: 384 pairs (16 objects x 3 bins x 8)
   [200/384] dog/1     N   22159 s  base=35.8s clq=19.6s
   [220/384] dog/2     N   24044 s  base=76.9s clq=45.7s
   [240/384] dog/2     F   25694 s  base=45.7s clq=35.8s
+  [260/384] horse/1   F   27541 s  base=38.2s clq=34.7s
