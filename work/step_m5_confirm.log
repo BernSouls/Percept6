@@ -38,3 +38,6 @@ M5 CONFIRM: 768 pairs (32 objects x 3 bins x 8), clique K=0, place wired
   [720/768] tomato/6  F   51755 s  score=0.2971035885663801
   [740/768] tomato/8  F   53553 s  score=0.3306527312497775
   [760/768] tomato/9  M   55091 s  score=0.39458387187762434
+  [768/768] tomato/9  F   55631 s  score=0.350364083800123
+
+wrote Topology/m62_m5_confirm.json (55631 s)
