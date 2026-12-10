@@ -10,3 +10,4 @@ M4 DEV re-measure: 384 pairs (16 objects x 3 bins x 8)
   [140/384] cow/2     F   17587 s  base=75.6s clq=55.0s
   [160/384] cup/1     M   18948 s  base=53.6s clq=40.9s
   [180/384] cup/2     M   20373 s  base=51.4s clq=41.9s
+  [200/384] dog/1     N   22159 s  base=35.8s clq=19.6s
