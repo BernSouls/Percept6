@@ -6,3 +6,4 @@ M4 DEV re-measure: 384 pairs (16 objects x 3 bins x 8)
   [60/384] car/1     M    7524 s  base=73.9s clq=38.9s
   [80/384] car/2     N    9657 s  base=51.3s clq=39.7s
   [100/384] cow/1     N   12043 s  base=47.7s clq=32.5s
+  [120/384] cow/1     F   15073 s  base=54.1s clq=44.6s
