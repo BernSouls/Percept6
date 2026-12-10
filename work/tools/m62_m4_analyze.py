@@ -140,9 +140,10 @@ def main() -> int:
             continue
         ca = M.aggregate(ch_rows, "score", 8)
         co, clo, chi = paired_ci(auc_dict(ch_rows), a_new)
-        print("  %-10s AUC %.4f  delta %+.4f CI [%+.4f, %+.4f] -> %s" %
+        # paired_ci(ch, baseline) = mean(baseline - charge); POSITIVE delta = charge is WORSE
+        print("  %-10s AUC %.4f  delta(base-chg) %+.4f CI [%+.4f, %+.4f] -> %s" %
               (ch, ca["auc_mean"], co, clo, chi,
-               "worse (retires)" if clo < 0 else "not worse"))
+               "worse (retires)" if (clo > 0) else ("tie" if abs(co) < 1e-9 else "not worse")))
 
     out = {"baseline": base_agg, "clique_k6": clq_agg, "old_stagea": old_agg,
            "rule1_place_delta": {"obs": obs, "ci": [lo, hi]},

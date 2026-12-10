@@ -19,3 +19,7 @@ M4 DEV re-measure: 384 pairs (16 objects x 3 bins x 8)
   [320/384] pear/2    N   32430 s  base=74.7s clq=45.9s
   [340/384] tomato/1  N   34166 s  base=37.6s clq=36.6s
   [360/384] tomato/1  F   35857 s  base=71.7s clq=66.9s
+  [380/384] tomato/2  F   37691 s  base=47.7s clq=38.9s
+  [384/384] tomato/2  F   38138 s  base=46.9s clq=43.6s
+
+wrote Topology/m62_m4_dev.json (38138 s)
