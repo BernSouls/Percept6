@@ -9,3 +9,5 @@ M5 CONFIRM: 768 pairs (32 objects x 3 bins x 8), clique K=0, place wired
   [140/768] car/6     F    9285 s  score=0.27080882695266284
   [160/768] car/8     M   10612 s  score=0.2947873003643221
   [180/768] car/9     M   12176 s  score=0.22889018677950349
+  [200/768] cow/5     N   13403 s  score=0.2629006507152701
+  [220/768] cow/7     N   14387 s  score=0.3272260072411068
