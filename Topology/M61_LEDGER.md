@@ -231,3 +231,31 @@ Same-label-for-all-8 still PASS. `m61_r2_views.json` (DEV, Stage A default) and
 `m61_r2_views_confirm.json` regenerated. Tests: `tests/test_m62_views.py` (5).
 
 **M2+M3 tests: 53 green.** Next: M4 re-measure on a DEV subset.
+
+## M62 / STEP M4 — DEV RE-MEASURE (2026-12-10, pushed 5d9da32)
+
+384 DEV pairs (16 objects x 3 bins x 8) re-measured on the OLD 066-063 plan, paired with the
+existing Stage A rows. TWO arms per pair through the shared M62Harness (place wired): baseline
+(clique OFF) and clique K=6 (distance-ranked). 10.6 h.
+
+| arm | AUC | top-1 (per-(q,b)) |
+|---|---|---|
+| **baseline** (place wired, clique OFF) | **0.8921** | 26/45 = 0.5778 |
+| clique K=6 (distance-ranked) | 0.8952 | 27/45 = 0.6000 |
+| OLD Stage A (place=None, clique OFF) | 0.8857 | 27/45 = 0.6000 |
+
+**RULE 1 — place-channel effect (baseline vs old Stage A, paired):** AUC delta −0.0030,
+object-clustered CI [−0.0298, +0.0208]. **CI straddles zero** — wiring the place channel (now
+contributing ~0.34) does NOT significantly change the AUC. The place term is real but does not
+change ranking power on this subset.
+
+**RULE 2 — clique K=6 ship/retire:** AUC delta −0.0149, CI [−0.0685, +0.0208]. CI lower = −0.0685
+**< −0.03**; speedup 1.30x (exactly at the threshold). **RETIRE** — the AUC condition fails (the
+pre-registered rule requires CI lower > −0.03 AND speedup ≥ 1.3x; a tie is a retirement). This
+CONFIRMS the R5 retirement on a correct (distance-ranked) instrument. **Final config: clique OFF.**
+
+**RULE 3 — charge variants (re-confirmed):** delete worse (+0.1190, CI [+0.0208, +0.2202]);
+keep_zero tie (0.0000); exclude much worse (+0.4583, CI [+0.2113, +0.6339]). All confirmed —
+delete/exclude retire, keep_zero is a tie (retirement).
+
+**FINAL CONFIG: place wired, clique OFF (K=0), charge off.** M5 CONFIRMATION runs on this config.
