@@ -4,3 +4,4 @@ M5 CONFIRM: 768 pairs (32 objects x 3 bins x 8), clique K=0, place wired
   [40/768] apple/5   M    2275 s  score=0.30261098155906596
   [60/768] apple/7   M    3894 s  score=0.42240965859938284
   [80/768] apple/9   N    5354 s  score=0.29043220540938225
+  [100/768] car/10    N    6426 s  score=0.3567208256365074
