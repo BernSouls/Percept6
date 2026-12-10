@@ -2,3 +2,4 @@ M5 CONFIRM: 768 pairs (32 objects x 3 bins x 8), clique K=0, place wired
   projected ~14 h; chunks written every 20 pairs
   [20/768] apple/10  F     887 s  score=0.3585729557374325
   [40/768] apple/5   M    2275 s  score=0.30261098155906596
+  [60/768] apple/7   M    3894 s  score=0.42240965859938284
