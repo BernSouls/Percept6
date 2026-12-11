@@ -71,15 +71,24 @@ def main() -> int:
     pa = M.channel_auc(rows, "place", 8)
     print("  place AUC %s" % (("%.4f" % pa) if pa is not None else "n/a"))
 
-    # ---- door-miss cap: recall at S = 8, 12, 16, 32 ----
+    # ---- door-miss cap: recall at S = 8, 12, 16, 32 (overall + per-class) ----
+    #: [D7] also record absent_truth: query-bins whose truth is NOT in the gallery at all.
     print("\n== DOOR-MISS CAP (recall at shortlist size S) ==")
-    # group candidates per (query, bin), rank by score desc, check if truth is in top-S
-    import collections
+    import collections, statistics
     by_group = collections.defaultdict(list)
     for r in rows:
         by_group[(r["query"], r["bin"])].append(r)
+    #: absent_truth: query-bins with NO truth candidate in the gallery
+    n_qb = len(by_group)
+    n_with_truth = sum(1 for v in by_group.values() if any(r["is_truth"] for r in v))
+    absent_truth = n_qb - n_with_truth
+    print("  query-bins: %d total, %d with truth in gallery, %d absent_truth" %
+          (n_qb, n_with_truth, absent_truth))
+    door_recall = {}
+    door_recall_per_class = {}
     for S in (8, 12, 16, 32):
         hit = 0; tot = 0
+        per_cls = collections.defaultdict(lambda: [0, 0])  # class -> [hit, tot]
         for k, v in by_group.items():
             truths = [r for r in v if r["is_truth"]]
             if not truths:
@@ -87,27 +96,55 @@ def main() -> int:
             v_sorted = sorted(v, key=lambda r: -r["score"])
             top = v_sorted[:S]
             top_ids = {r["cand"] for r in top}
+            cls = k[0].split("/")[0]
             for tr in truths:
                 tot += 1
+                per_cls[cls][1] += 1
                 if tr["cand"] in top_ids:
                     hit += 1
+                    per_cls[cls][0] += 1
+        door_recall[S] = {"hit": hit, "tot": tot, "rate": (hit / tot) if tot else None}
+        door_recall_per_class[S] = {
+            c: {"hit": v[0], "tot": v[1], "rate": (v[0] / v[1]) if v[1] else None}
+            for c, v in sorted(per_cls.items())}
         print("  S=%-2d  recall %d/%d = %.4f" % (S, hit, tot, (hit / tot) if tot else float("nan")))
 
-    # ---- object-clustered CI on the overall AUC (vs a 0.5 chance null, for context) ----
+    # ---- object-clustered CI on the overall AUC ----
+    #: [D8] bootstrap over OBJECTS: one AUC per query-object, resample the object set.
     print("\n== object-clustered CI ==")
     auc_by_obj = collections.defaultdict(list)
     for k, v in g.items():
         a = M._wauc(v, "score")
         if a is not None:
             auc_by_obj[k[0].split("/")[0]].append(a)
+    ci_obj = None
     if auc_by_obj:
-        import statistics
-        means = [statistics.mean(v) for v in auc_by_obj.values()]
-        print("  per-object mean AUC: mean %.4f, over %d objects" % (statistics.mean(means), len(means)))
+        obj_means = {c: statistics.mean(v) for c, v in auc_by_obj.items()}
+        import random
+        rng = random.Random(1234)
+        objs = list(obj_means)
+        vals = []
+        for _ in range(20000):
+            s = rng.choices(objs, k=len(objs))
+            vals.append(statistics.mean(obj_means[o] for o in s))
+        vals.sort()
+        ci_obj = {"mean": statistics.mean(obj_means.values()),
+                  "lo": vals[int(0.025 * len(vals))],
+                  "hi": vals[int(0.975 * len(vals))],
+                  "n_objects": len(objs)}
+        print("  per-object mean AUC: mean %.4f  CI [%.4f, %.4f]  over %d objects" %
+              (ci_obj["mean"], ci_obj["lo"], ci_obj["hi"], ci_obj["n_objects"]))
 
     out = {"overall": agg, "channel_aucs": {ch: M.channel_auc(rows, ch, 8)
               for ch in ("node_query", "node_stored", "edge", "place")},
-           "place_auc": pa, "clique_k": data.get("clique_k"), "n_rows": len(rows)}
+           "place_auc": pa, "clique_k": data.get("clique_k"), "n_rows": len(rows),
+           #: [D7] door recall persisted (was printed only), per S overall + per-class
+           "absent_truth": absent_truth,
+           "n_query_bins": n_qb, "n_with_truth": n_with_truth,
+           "door_recall": door_recall,
+           "door_recall_per_class": door_recall_per_class,
+           #: [D8] object-clustered CI on the overall AUC, persisted
+           "object_clustered_ci": ci_obj}
     json.dump(out, open(str(ROOT / "Topology" / "m62_m5_analysis.json"), "w"), indent=1)
     print("\nwrote Topology/m62_m5_analysis.json")
     return 0

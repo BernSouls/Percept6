@@ -900,5 +900,206 @@
  },
  "place_auc": 0.6666666666666664,
  "clique_k": 0,
- "n_rows": 768
+ "n_rows": 768,
+ "absent_truth": 9,
+ "n_query_bins": 96,
+ "n_with_truth": 87,
+ "door_recall": {
+  "8": {
+   "hit": 87,
+   "tot": 87,
+   "rate": 1.0
+  },
+  "12": {
+   "hit": 87,
+   "tot": 87,
+   "rate": 1.0
+  },
+  "16": {
+   "hit": 87,
+   "tot": 87,
+   "rate": 1.0
+  },
+  "32": {
+   "hit": 87,
+   "tot": 87,
+   "rate": 1.0
+  }
+ },
+ "door_recall_per_class": {
+  "8": {
+   "apple": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "car": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "cow": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "cup": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "dog": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "horse": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "pear": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "tomato": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   }
+  },
+  "12": {
+   "apple": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "car": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "cow": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "cup": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "dog": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "horse": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "pear": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "tomato": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   }
+  },
+  "16": {
+   "apple": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "car": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "cow": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "cup": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "dog": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "horse": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "pear": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "tomato": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   }
+  },
+  "32": {
+   "apple": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "car": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "cow": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "cup": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   },
+   "dog": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "horse": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "pear": {
+    "hit": 12,
+    "tot": 12,
+    "rate": 1.0
+   },
+   "tomato": {
+    "hit": 9,
+    "tot": 9,
+    "rate": 1.0
+   }
+  }
+ },
+ "object_clustered_ci": {
+  "mean": 0.8616071428571428,
+  "lo": 0.7946428571428571,
+  "hi": 0.9151785714285714,
+  "n_objects": 8
+ }
 }

@@ -105,3 +105,20 @@ M62 is COMPLETE. The instrument was fixed (M1–M3), re-measured on DEV (M4) and
 the Stage B best-of-4 was re-confirmed (M5.2), and the config was re-frozen (M6). The final
 shipped config is **place wired, clique OFF, charge off**, validated by a correct instrument on
 both a DEV subset and a held-out CONFIRM read. No outstanding reads remain.
+
+## D9 — CONFIRM POOL SECOND-LOOK STATEMENT (M63)
+
+**The CONFIRM pool (`Topology/m62_m5_confirm.json`, 768 pairs) was read ONCE, on the
+pre-M63-fix pipeline.** That read carried the D1–D10 defects (paired_ci swap, class-level
+truth, charge="exclude", harness snapshot order, resume wipe, tie-averaging, keep_zero==off).
+It is therefore a FIRST LOOK on a defective instrument, not a confirmation of the fixed code.
+
+**Any post-M63-fix read of the CONFIRM pool is a SECOND LOOK**, not a confirmation. It
+re-measures the same objects with the fixed kernel and must be labelled SECOND LOOK in every
+report that cites it. The M62 numbers above (AUC 0.8686, top-1 0.5862) are the defective-
+instrument first look; they are NOT the fixed-code confirmation.
+
+**No untouched objects remain.** All 80 corpus objects (8 classes × 10 instances) were
+processed by the M62 pipeline: 384 DEV pairs (M4), 768 CONFIRM pairs (M5), 512 Stage B pairs
+(M5.2). Every object appears in at least one read. There is no unprocessed residual that a
+future read could discover; a SECOND LOOK re-reads existing objects, it does not uncover new ones.

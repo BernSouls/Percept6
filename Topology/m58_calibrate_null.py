@@ -179,8 +179,10 @@ def kernel_digest() -> str:
     here = Path(__file__).resolve().parents[1]
     rel = (
         "lenses/derived_common.py",   # the slot encoders (curvature, contour)
-        "lenses/v2.py",               # the Contour lens
-        "lenses/v4.py",               # the CurveComplex lens
+        "lenses/v2.py",               # the Contour lens + junction family kinds
+        "lenses/v4.py",               # the CurveComplex lens (D15)
+        "lenses/base.py",             # the Polarity/tiling lens signature emission (D17)
+        "orchestration/binder.py",    # the edge-param kernel inputs (D19)
         "core/registries.py",         # the slot layout and ABSENT
         "matching/structural_similarity.py",   # the node kernel
     )

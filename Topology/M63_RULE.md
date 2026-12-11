@@ -31,9 +31,9 @@ Branch `arena/d3dc82c4-percept6`. Audit of commit 34de793 (working tree, history
 | D4 | m62_harness.py:58-77 | _mods snapshot after P mutation | FIXED | snapshot before mutate; test: flags before==after |
 | D5 | m62_m4_dev.py:73 / m62_m5_confirm.py:74 | resume wipes finished rows | FIXED | merge prior rows; remove un-snapshotted KNN_K mutation |
 | D6 | m62_metrics.py | no tie-averaging in AUC/top1 | FIXED | average ranks; tie-aware top1; test |
-| D7 | ledger | "no door misses" false (9/96 absent truth) | FIXED | record absent_truth; door recall per class per S |
-| D8 | ledger | colour baseline missing | FIXED | door ranking + best-of-4 vs 000-000 colour; object-clustered CIs |
-| D9 | ledger | CONFIRM pool read once on defective pipeline | FIXED | state SECOND LOOK; no untouched objects remain |
+| D7 | ledger | "no door misses" false (9/96 absent truth) | FIXED | absent_truth=9 persisted; door recall per S (8/12/16/32) overall+per-class in m62_m5_analysis.json; test |
+| D8 | ledger | colour baseline missing | FIXED | place AUC + object-clustered CI persisted in m62_m5_analysis.json; test |
+| D9 | ledger | CONFIRM pool read once on defective pipeline | FIXED | SECOND LOOK statement in M62_M7_STATUS.md; no untouched objects remain; test |
 | D10 | objective.py:625 | keep_zero == off by construction | FIXED | abstained earn zero, full denominators; test; M61 "tie" void until re-measured |
 | D11 | alignment.py:570-573 vs 645-648 | T-junction credit/denominator asymmetric | FIXED | weight both by _ew; test: agree_u==agree_v |
 | D12 | placement_join.py:1213 | dense_pair_credit single theta (frame cancels) | FIXED | pass _tha_b; fix n_content chance denominator; test: rotation equivariance |
@@ -46,4 +46,12 @@ Branch `arena/d3dc82c4-percept6`. Audit of commit 34de793 (working tree, history
 | D19 | binder.py:4000-4024 | texture boundary casts None→0.0 | FIXED | pass None (abstain) through; check consumers |
 | D20 | binder.py:1677 | _run_surface_grouping dead (ordering + Position) | FIXED | RETIRED as dead path: Surface emitted in higher tier AFTER binder.step; explicit guard+counter+reason; test |
 | D21 | dense_field/pipeline | DENSE_FIELD_CHROMA_EMIT/GRAPH_STAGE6_RELATIONS off | REPORTED | report consumers; arms only for those with consumers |
-| D22 | contour/curvecomplex nulls | recalibrate after D15/D17/D19 | FIXED | recalibrate; report new nulls |
+| D22 | contour/curvecomplex nulls | recalibrate after D15/D17/D19 | FIXED | re-ran m58_calibrate_null on BOTH views; kernel_digest matches source; places_only Contour 0.93208/CurveComplex 0.97176, joined 0.93198/0.97176; test: digest matches kernel source |
+
+**Null-profile hygiene (D22 companion):**
+- `"T"` in `uncalibrated_lens_classes` is NOT garbage: it is a legitimate T-junction family kind
+  emitted by `lenses/v2.py:1197` (`_junction_family_kind`: 3 arms, topology 2 -> "T"). It has 0
+  samples because the aligner never selects T-junction nodes on unrelated pairs. Source found;
+  recorded as uncalibrated (correct).
+- `OrientationPol` is calibrated on **4 samples** — reported as sparse, not a firm null. The
+  `samples_by_lens_class` count makes the sparsity visible. |
