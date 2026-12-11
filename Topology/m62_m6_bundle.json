@@ -1,0 +1,47 @@
+{
+ "final_config": {
+  "place_wired": true,
+  "charge": "off",
+  "harness": "m62-harness-1",
+  "clique_k": 0,
+  "clique_verdict": "RETIRE",
+  "clique_speedup": 1.2993482337194107,
+  "clique_auc_delta_ci": [
+   -0.06845238095238095,
+   0.020833333333333332
+  ],
+  "charge_variants": {
+   "delete": 0.119,
+   "keep_zero": 0.0,
+   "exclude": 0.4583
+  },
+  "m5_confirm_auc": 0.8686371100164203,
+  "stageb_best_of_4_auc": 0.9202380952380953,
+  "stageb_single_auc": 0.7185374149659863,
+  "stageb_delta": 0.20170068027210897
+ },
+ "sha256": {
+  "parameters/_text.py": "d35dd98d47b3b0f978cde7b2ba9d5dce23ae7fba12b465f386aa099249052466",
+  "matching/objective.py": "d110c17e13542bd19ca8950786d0ca4ff8d1ab760d92b6ce0434093e786e37ca",
+  "matching/placement_kernel.py": "5ad5ebf51a0daee6944e0be51a232bfe61adade1748c8d06f01f5ea727db1a2f",
+  "matching/joint_mcs.py": "7943015e4e6e4e083448e11024e9b9652eb7aaa0c8277a7706dad6e9811838dc",
+  "matching/correspondence.py": "a5b7652ab75ea1040c2ee5648c9abb34ec0a87e5270f5470fffedc513a0eb744",
+  "orchestration/binder.py": "ead85e95d9bd8cbf6d49b41813c407e877cb4481021d4ad9c52aa9511c2817b5",
+  "lenses/v4.py": "602c2dd286735c44efd11449e67c81e7fd89e2ae938164e05ff96c43545d4ee7",
+  "lenses/derived_common.py": "81aefc1b447f6f3fef4024f57d03473a5deb6dfb4ec7b5d9bd5f5521cdee385b",
+  "lenses/v2.py": "9ffe1393feadfae0d33c89f7a708dd48c4f8f2b5b8084b38709629dc569e2a30",
+  "work/tools/m62_harness.py": "a54a251ec32b9c05fb92c816d2a329ec4f31ec7c1ce2def9676ff440e00ced4e",
+  "work/tools/m62_metrics.py": "0e7622fe0896fcd4b94506e30ab2b0d523d0d08c94f42b8ee26b470dfbffb6c6",
+  "Topology/m62_pilot.json": "1635db7ce8c595c40b26645520a91f98a0b9141e1f4c81a6dc6a51ee573f6151",
+  "Topology/m62_m4_dev.json": "c96c76a346fafa6740562d8ab9ea2f9f41e9237c4f4a416f85819e23de08f31a",
+  "Topology/m62_m4_analysis.json": "8cf1ca89b19a1de077ada27628f0d7df66f8edf06cb8414441df2c4fbe0bf53a",
+  "Topology/m62_m5_confirm.json": "d6d800153473316cb1d9d3afb8203ba1a4d868deee9c885b50ef2857615193aa",
+  "Topology/m62_m5_analysis.json": "dc04b138faf26ee7b3b25314e1030aea6ef7911d86396a2579ace9f8f4d74589",
+  "Topology/m62_m5_stageb_a.json": "3dd7c9264fb86baa6b9bb46eaecc02e6fa91d8a9f0eb648cc252893198440368",
+  "Topology/m62_m5_stageb_analysis.json": "332f5b07414a6127120e28ed8e83184a807cccd64c20791ded438bdfb95f3da1",
+  "Topology/m61_r1g_slots.json": "0f18ed3b0b22efb8bec035f645c3149843a959192c7af20cd929a4b2135de315",
+  "Topology/m61_r2_views.json": "fcd598a8b1c640c3e8da3a5c241e1602322f3b5a28e1204236c612f8ec83c563",
+  "Topology/m61_r2_views_confirm.json": "4dfb21b40e5d4131bdaaa419b5448985bd6b3a5e93beb2d2695306985dd5646d"
+ },
+ "note": "M62 M6 re-freeze bundle -- the authoritative frozen config + SHA ledger"
+}
