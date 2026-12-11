@@ -4,3 +4,7 @@ M63-B Stage D DEV read: chunk [0:128] = 128 pairs (2 arms each)
   [chunk 32/128] apple/2   N    3485 s  b=68s c=53s
   [chunk 64/128] car/1     M    7630 s  b=68s c=52s
   [chunk 96/128] car/2     F    11278 s  b=50s c=38s
+  [chunk 128/128] cow/2     N    14977 s  b=68s c=48s
+  chunk complete: 128 pairs in 14977 s (117.0 s/pair)
+  free memory after: 1862 MB
+  total rows in m63_staged_dev.json: 128
