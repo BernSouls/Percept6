@@ -4,3 +4,4 @@ M63-B Stage D DEV read: chunk [128:256] = 128 pairs (2 arms each)
   RESUME: 128 pairs already done in m63_staged_dev.json, skipping
   [chunk 32/128] cup/1     M    2769 s  b=53s c=41s
   [chunk 64/128] cup/2     F    5205 s  b=30s c=22s
+  [chunk 96/128] dog/2     N    8343 s  b=55s c=43s
