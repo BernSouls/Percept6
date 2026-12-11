@@ -300,3 +300,22 @@ analysis `Topology/m62_m5_stageb_analysis.json`.
 the fixed instrument. Per-class: apple 0.63→1.00, dog 0.36→0.88, horse 0.30→0.57, tomato 0.74→1.00;
 car/cow/cup/pear already 1.00 on single. **CONFIRMS the M61 Stage B KEEP (F7) on CONFIRM.**
 **M5.2 PASS.** Next: M6 re-freeze bundle (SHA ledger + final config).
+
+## M62 / STEP M6 — RE-FREEZE BUNDLE (2026-12-11, complete)
+
+`Topology/m62_m6_bundle.json` — SHA256 ledger of 21 config-bearing files + artifacts. The
+authoritative frozen record. **Final config:**
+
+| field | value |
+|---|---|
+| place_wired | True |
+| charge | off |
+| harness | m62-harness-1 |
+| clique_k | 0 (RETIRE) |
+| clique_speedup | 1.2993 (at threshold) |
+| clique AUC delta CI | [−0.0685, +0.0208] |
+| charge_variants (delete/keep_zero/exclude) | +0.1190 / 0.0000 / +0.4583 |
+| M5 confirm AUC | 0.8686 |
+| Stage B best-of-4 / single / delta | 0.9202 / 0.7185 / +0.2017 |
+
+Nothing after this step changes the config. **M6 DONE.** Next: M7 status.
