@@ -36,7 +36,8 @@ def main() -> int:
     for r in rows:
         if r.get("rejected") or r.get("error"):
             continue
-        sc = r.get("score_off")
+        #: use the SHIPPED score (place wired); score_off is a charge variant (None when charge off)
+        sc = r.get("score")
         if sc is None:
             continue
         k = (r["query"], r["cand"])

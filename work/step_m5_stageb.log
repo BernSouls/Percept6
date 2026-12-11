@@ -15,3 +15,5 @@ M5 Stage B (CONFIRM): 16 objects x 8 cands x 4 views = 512 alignments (rows 0..1
   [13/16] pear/10   qv 090-090 nearest_gap 35.5  20594 s
   [14/16] pear/7    qv 090-090 nearest_gap 35.5  22215 s
   [15/16] tomato/5  qv 090-090 nearest_gap 35.5  24123 s
+  [16/16] tomato/6  qv 090-090 nearest_gap 35.5  26180 s
+wrote /home/user/Percept6/Topology/m62_m5_stageb_a.json (26180 s, 512 alignments)

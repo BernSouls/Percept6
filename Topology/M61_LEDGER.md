@@ -284,3 +284,19 @@ analysis `Topology/m62_m5_analysis.json`.
 a different subset; CONFIRM is the held-out confirmation read). Place channel contributes 0.6667
 standalone; all three structural channels (node_query/node_stored/edge) retain discriminative power.
 No door misses at any shortlist size. **M5 PASS.** Next: M5.2 Stage B CONFIRM (best-of-4), then M6 re-freeze.
+
+## M62 / STEP M5.2 — STAGE B CONFIRM (2026-12-11, complete)
+
+512 alignments (16 CONFIRM objects x 8 candidates x 4 stored views) on the FIXED instrument
+(M62Harness, place wired). 26,180 s (~7.3 h). Output `Topology/m62_m5_stageb_a.json`,
+analysis `Topology/m62_m5_stageb_analysis.json`.
+
+| arm | AUC | top-1 |
+|---|---|---|
+| **best-of-4** (max over 4 stored views) | **0.9202** | 12/16 = 0.7500 |
+| single-view (000-000) | 0.7185 | 9/16 = 0.5625 |
+
+**delta (best-of-4 − single): +0.2017.** Best-of-4 substantially beats single-view on CONFIRM with
+the fixed instrument. Per-class: apple 0.63→1.00, dog 0.36→0.88, horse 0.30→0.57, tomato 0.74→1.00;
+car/cow/cup/pear already 1.00 on single. **CONFIRMS the M61 Stage B KEEP (F7) on CONFIRM.**
+**M5.2 PASS.** Next: M6 re-freeze bundle (SHA ledger + final config).
