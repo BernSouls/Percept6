@@ -54,6 +54,7 @@ from perception.filters import (  # noqa: F401
     luminance_adapt,
     opponent_channels,
     split_on_off,
+    srgb_to_linear,
 )
 from perception.contour_field import cache_v1_responses
 from perception.observation import (  # noqa: F401
@@ -1104,6 +1105,7 @@ class Observation2D(Observation):
         # copy, fixing the V1 cache (below) would leak rg/by phase into the
         # ON/OFF split and conflate colour opponency with contrast polarity.
         simple_lum = simple
+        _combined_simple = None
         if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
             # [M54 / CLOSE-4, C1, D8] Run the same quadrature bank on opponent chroma planes
             # (rg, by) and combine via elementwise max so isoluminant colour
@@ -1124,8 +1126,28 @@ class Observation2D(Observation):
             _chroma_div = 255.0 if bool(
                 getattr(P, "LEGACY_REPRO_CHROMATIC_BANK_DIV255", False)
                 or getattr(P, "CHROMATIC_BANK_RESCALE", False)) else 1.0
-            _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / _chroma_div
-            _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / _chroma_div
+            if bool(getattr(P, "CHROMATIC_OPPONENT_LINEARIZED", False)):
+                # [M63 / D18 / ARM A] LINEARIZE THE OPPONENT PLANES.
+                #
+                # The luminance plane fed to `compute_responses` is BT.709 on LINEAR
+                # light (`linear_grey` gamma-decodes first), but `opponent[..., 1]` /
+                # `opponent[..., 2]` are `r - g` / `b - 0.5(r + g)` on the ENCODED image
+                # -- two different domains.  A chromatic Gabor on encoded values answers
+                # a different quadrature question than the linear-light luminance bank it
+                # is maxed against, so the elementwise-max combine is on unequal terms.
+                #
+                # Gamma-decode each channel, then form the opponent difference on linear
+                # light so both planes answer the SAME luminance-quadrature question.
+                _lin_rgb = srgb_to_linear(
+                    np.asarray(raw_image, dtype=np.float64)[..., :3])
+                _lin_r, _lin_g, _lin_b = (
+                    _lin_rgb[..., 0], _lin_rgb[..., 1], _lin_rgb[..., 2])
+                _rg_plane = (np.asarray(_lin_r - _lin_g, dtype=np.float32) / _chroma_div)
+                _by_plane = (np.asarray(_lin_b - 0.5 * (_lin_r + _lin_g), dtype=np.float32)
+                             / _chroma_div)
+            else:
+                _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / _chroma_div
+                _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / _chroma_div
             _rg_r = compute_responses(bank, _rg_plane)
             _by_r = compute_responses(bank, _by_plane)
             _rg_c = _rg_r["complex"]
@@ -1138,6 +1160,15 @@ class Observation2D(Observation):
             complex_ = np.where(_m_by, _by_c, complex_)
             phase = np.where(_m_by, _by_r["phase"], phase)
             simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
+        if bool(getattr(P, "CHROMATIC_COMBINED_SIMPLE_RETAINED", False)):
+            # [M63 / D18 / ARM B] KEEP THE COMBINED SIMPLE SEPARATE.
+            #
+            # `simple` above is max-combined with the chromatic simple responses so the
+            # contour tracer sees isoluminant boundaries, while `simple_lum` is the clean
+            # luminance ON/OFF phase used by PolarityLens.  Both are already computed; this
+            # records the combined `simple` on the observation so a consumer that wants the
+            # tracer's chromatic view directly has it without deriving it from the other.
+            _combined_simple = simple
         # [O5] Hand the raw V1 triple to the field stage so PeakLens does not
         # recompute the same 120 convolutions. compute_responses is byte-
         # identical to contour_field.v1_responses for this (lum, scale).
@@ -1557,6 +1588,9 @@ class Observation2D(Observation):
         # cannot be evicted by another object's constructor.
         obj._v1_triple = (simple_lum, complex_, phase)
         obj._v1_fe_scale = _fe_scale
+        if bool(getattr(P, "CHROMATIC_COMBINED_SIMPLE_RETAINED", False)):
+            # [M63 / D18 / ARM B] the tracer's chromatic-enhanced simple view.
+            obj._v1_simple_combined = _combined_simple
         # [M60 / AUDIT A1] so `downsample_observation` can keep the mode.
         obj._rich_mode = bool(rich)
         obj._lum_adapted = lum

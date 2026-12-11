@@ -3824,6 +3824,29 @@ LEGACY_REPRO_CHROMATIC_BANK_DIV255: bool = False
 #: @deprecated: the pre-rename spelling of `LEGACY_REPRO_CHROMATIC_BANK_DIV255`.  Reproduction only.
 CHROMATIC_BANK_RESCALE: bool = False
 
+#: [M63 / D18 / ARM A] LINEARIZE OPPONENT PLANES BEFORE THE CHROMATIC GABOR BANK.
+#:
+#: The luminance plane fed to `compute_responses` is BT.709 on LINEAR light (see the
+#: `linear_grey` call in `opponent_channels`), but the opponent planes are `r - g` and
+#: `b - 0.5(r + g)` on the ENCODED image -- two different scales, so the chromatic bank
+#: answers a different quadrature question than the luminance bank it is maxed against.
+#: When ON, the chromatic planes are linearized (gamma-decoded) before the Gabor
+#: convolutions, so the chromatic bank answers the SAME linear-light luminance-quadrature
+#: question and the elementwise-max combine is on comparable terms. Default OFF: bit-identical
+#: to the shipped behaviour until this representation arm is measured.
+CHROMATIC_OPPONENT_LINEARIZED: bool = False
+
+#: [M63 / D18 / ARM B] KEEP THE LUMINANCE-ONLY SIMPLE SEPARATE FROM THE COMBINED SIMPLE.
+#:
+#: `simple` is max-combined with the chromatic simple responses so the contour tracer sees
+#: isoluminant boundaries -- right for the TRACER, but it means a chromatic region has no
+#: clean luminance ON/OFF phase anywhere.  `simple_lum` (the pre-combine copy) is stored and
+#: used by PolarityLens to split ON from OFF; when ON, the combined simple is ALSO kept so the
+#: tracer's chromatic view and the polarity's luminance view are both available without
+#: either being derived from the other. Default OFF: bit-identical (both views already exist,
+#: this only records the combined simple for a consumer that wants it directly).
+CHROMATIC_COMBINED_SIMPLE_RETAINED: bool = False
+
 #: [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR, in the texture-boundary lens.  `TextureBoundaryLens`
 #: took its two flank descriptors from the OPPONENT planes (`o0, o1`), i.e. it measured colour
 #: contrast across the boundary and called the emission a texture boundary.  With this ON the two
