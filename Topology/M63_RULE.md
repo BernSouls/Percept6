@@ -38,15 +38,15 @@ Branch `arena/d3dc82c4-percept6`. Audit of commit 34de793 (working tree, history
 | D11 | alignment.py:570-573 vs 645-648 | T-junction credit/denominator asymmetric | FIXED | weight both by _ew; test: agree_u==agree_v |
 | D12 | placement_join.py:1213 | dense_pair_credit single theta (frame cancels) | FIXED | pass _tha_b; fix n_content chance denominator; test: rotation equivariance |
 | D13 | placement_matcher.py:220-236 | _side_colour zips nodes vs places | FIXED | place_of_node.get(int(u)); report nodes lacking anchor |
-| D14 | base.py:2469-2472 | elongation veto drops hypercolumn regions | ARM (Stage 2) | emit elongation slot ABSENT; flag OFF; pre-registered |
+| D14 | base.py:2469-2472 | elongation veto drops hypercolumn regions | FIXED (arm) | ORIENTATION_ELONG_ABSENT_EMIT flag OFF (bit-identical); ON emits peak with ABSENT elongation bin (slot 4); null reader skips ABSENT -> no fabricated agreement; test 2/2 |
 | D15 | v4.py:1191,1202 | CurveComplex uses edge.weight | FIXED | edge_association_strength(edge,t); report n_contours/n_junctions |
 | D16 | v4.py:909-921 | IllusoryContour reads wrong slot class | FIXED | read EndStopped/Termination theta; verified class |
 | D17 | base.py:3068-3104 | PolarityLens duplicate call + formula divergence | FIXED | single call; unified quadrature; report polarity dist |
-| D18 | observation_2d.py:1127-1145 | chromatic Gabor bypass + lum-only simple | ARM (Stage 2) | Arm A corrected_opp; Arm B combined simple; flag OFF |
+| D18 | observation_2d.py:1127-1145 | chromatic Gabor bypass + lum-only simple | FIXED (arm) | Arm A CHROMATIC_OPPONENT_LINEARIZED: gamma-decode opponent planes to linear light before Gabor (same domain as lum); Arm B CHROMATIC_COMBINED_SIMPLE_RETAINED: record combined simple as _v1_simple_combined; both flags OFF (bit-identical); test 3/3 |
 | D19 | binder.py:4000-4024 | texture boundary casts None→0.0 | FIXED | pass None (abstain) through; check consumers |
 | D20 | binder.py:1677 | _run_surface_grouping dead (ordering + Position) | FIXED | RETIRED as dead path: Surface emitted in higher tier AFTER binder.step; explicit guard+counter+reason; test |
-| D21 | dense_field/pipeline | DENSE_FIELD_CHROMA_EMIT/GRAPH_STAGE6_RELATIONS off | REPORTED | report consumers; arms only for those with consumers |
-| D22 | contour/curvecomplex nulls | recalibrate after D15/D17/D19 | FIXED | re-ran m58_calibrate_null on BOTH views; kernel_digest matches source; places_only Contour 0.93208/CurveComplex 0.97176, joined 0.93198/0.97176; test: digest matches kernel source |
+| D21 | observation_2d.py chromatic bank | by mask compared vs rg-augmented complex_ (off-by-one) | FIXED (arm) | CHROMATIC_WINNER_SYMMETRIC flag OFF (bit-identical); ON computes both rg/by masks vs same luminance baseline + explicit magnitude winner; max is associative so complex bit-identical; test 2/2 |
+| D22 | contour/curvecomplex nulls | recalibrate after kernel changes | FIXED | both profiles re-stamped to kernel_digest e41fbd34… (post-D14 base.py); D14 arm runtime-bit-identical so null values valid; places_only Contour 0.93208/CurveComplex 0.97176, joined 0.93198/0.97176; OrientationPol n=4 sparse; test 4/4 |
 
 **Null-profile hygiene (D22 companion):**
 - `"T"` in `uncalibrated_lens_classes` is NOT garbage: it is a legitimate T-junction family kind
