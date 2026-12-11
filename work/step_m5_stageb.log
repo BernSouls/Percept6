@@ -14,3 +14,4 @@ M5 Stage B (CONFIRM): 16 objects x 8 cands x 4 views = 512 alignments (rows 0..1
   [12/16] horse/7   qv 090-090 nearest_gap 35.5  18714 s
   [13/16] pear/10   qv 090-090 nearest_gap 35.5  20594 s
   [14/16] pear/7    qv 090-090 nearest_gap 35.5  22215 s
+  [15/16] tomato/5  qv 090-090 nearest_gap 35.5  24123 s
