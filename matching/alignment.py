@@ -567,14 +567,18 @@ def _relational_agreement(
             if mw is None:
                 # [A5] an unmapped partner is not a contradiction when the
                 # relation is occluded by a T-junction.
+                # [D11] T-junction credit and denominator weighted by _ew on BOTH sides, so
+                # agree_u and agree_v stay symmetric for edge weights != 1.0 (old: += 1 here
+                # vs += _ew in agree_v, breaking query/stored symmetry).
+                _w_edge_u = _ew(u, w, et)
                 if _t_junction_near_nodes(anchors_a.get(u), anchors_a.get(w),
                                           junc_a, index=tj_a):
-                    terms.append(occlusion_credit)
-                    denominator += 1
+                    terms.append(_w_edge_u * occlusion_credit)
+                    denominator += _w_edge_u
                 else:
-                    terms.append(unmapped_credit)
+                    terms.append(_w_edge_u * unmapped_credit)
                     if not checkable:
-                        denominator += _ew(u, w, et)
+                        denominator += _w_edge_u
                 continue
             denominator += _ew(u, w, et)
             if und:
@@ -642,14 +646,16 @@ def _relational_agreement(
                 elif ux == cand_u:
                     ux = None
             if ux is None:
+                # [D11] symmetric with agree_u: weight the T-junction credit by _ew too.
+                _w_edge_v = _ew(v, x, et)
                 if _t_junction_near_nodes(anchors_b.get(v), anchors_b.get(x),
                                           junc_b, index=tj_b):
-                    terms.append(occlusion_credit)
-                    denominator += _ew(v, x, et)
+                    terms.append(_w_edge_v * occlusion_credit)
+                    denominator += _w_edge_v
                 else:
-                    terms.append(unmapped_credit)
+                    terms.append(_w_edge_v * unmapped_credit)
                     if not checkable:
-                        denominator += _ew(v, x, et)
+                        denominator += _w_edge_v
                 continue
             denominator += _ew(v, x, et)
             if und:

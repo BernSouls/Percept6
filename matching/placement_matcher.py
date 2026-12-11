@@ -218,14 +218,17 @@ def _side_colour(img: Any, side: Any) -> Dict[int, np.ndarray]:
         _COLOUR_STATS["hits"] += 1
         return hit[1]
     sp = getattr(side, "spacing_by_node", None) or {}
-    frames = getattr(side, "places", ()) or ()
+    #: [D13] look up each node's place by ID from place_of_node.  The old code zipped
+    #: side.nodes (ALL nodes) with side.places (ANCHORED nodes only) by index, which shifted
+    #: coordinates onto the wrong node IDs whenever any node lacked an anchor.
+    place_map = getattr(side, "place_of_node", None) or {}
     ids_all = list(getattr(side, "nodes", ()) or ())
     places: List[Dict[str, Any]] = []
     ids: List[int] = []
-    for i, u in enumerate(ids_all):
-        if i >= len(frames):
+    for u in ids_all:
+        v = place_map.get(int(u))
+        if v is None:
             continue
-        v = frames[i]
         s = sp.get(int(u)) if hasattr(sp, "get") else None
         if v is None or len(v) < 2 or s is None:
             continue

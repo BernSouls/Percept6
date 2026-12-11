@@ -901,24 +901,30 @@ def dense_orientation_weight(coh: float) -> float:
     return float(min(1.0, c) ** 2)
 
 
-def dense_content_slot_diff(a: Tuple[float, float], b: Tuple[float, float],
-                            place_theta: float) -> Tuple[float, float]:
+def dense_content_slot_diff(
+    a: Tuple[float, float], b: Tuple[float, float],
+    place_theta_a: float, place_theta_b: Optional[float] = None,
+) -> Tuple[float, float]:
     """(axial orientation difference relative to the place, weight) for one dense pair.
 
-    `a`/`b` are ``(theta_node, coherence_node)``.  The difference is taken about the PLACE's frame
-    in both views, so a place seen from the same place scores 0 whatever the node's own frame is;
-    the weight is the smaller of the two nodes' coherence weights, so an incoherent measurement
-    contributes 0.0 and is not silently averaged in as a certain one.
+    `a`/`b` are ``(theta_node, coherence_node)``.  [D12] Each side is rotated into ITS OWN place
+    frame: `ta` about `place_theta_a`, `tb` about `place_theta_b`.  The old code subtracted the
+    SAME `place_theta` from both, so the frame cancelled ((tb-th)-(ta-th) = tb-ta) and the place
+    rotation had no effect.  The weight is the smaller of the two nodes' coherence weights.
     """
     ta, ca = float(a[0]), float(a[1])
     tb, cb = float(b[0]), float(b[1])
+    th_a = float(place_theta_a)
+    th_b = th_a if place_theta_b is None else float(place_theta_b)
     from matching.placement import wrap_ax, wrap_pi
-    d = abs(float(wrap_ax(wrap_pi(tb - place_theta) - wrap_pi(ta - place_theta))))
+    d = abs(float(wrap_ax(wrap_pi(tb - th_b) - wrap_pi(ta - th_a))))
     return (d, min(dense_orientation_weight(ca), dense_orientation_weight(cb)))
 
 
-def dense_pair_credit(slot_a: Tuple[float, float], slot_b: Tuple[float, float],
-                      place_theta: float) -> float:
+def dense_pair_credit(
+    slot_a: Tuple[float, float], slot_b: Tuple[float, float],
+    place_theta_a: float, place_theta_b: Optional[float] = None,
+) -> float:
     """One dense pair's CONTENT credit: how well the node's orientation agrees, times its weight.
 
     ``credit = weight * max(0, 1 - d / (pi/2))`` -- 1.0 when the two views put the node at the
@@ -926,7 +932,7 @@ def dense_pair_credit(slot_a: Tuple[float, float], slot_b: Tuple[float, float],
     coherence weight (so an incoherent pair earns exactly 0.0 and is not averaged in as a
     certain one).  This is the only way a node's own orientation enters the place term.
     """
-    d, w = dense_content_slot_diff(slot_a, slot_b, place_theta)
+    d, w = dense_content_slot_diff(slot_a, slot_b, place_theta_a, place_theta_b)
     if not (w > 0.0):
         return 0.0
     return float(w * max(0.0, 1.0 - float(d) / (math.pi / 2.0)))
@@ -1210,7 +1216,7 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
                 _credit_c = 0.0
                 _coh_w = 0.0
                 if _ca is not None and _cb is not None:
-                    _credit_c = dense_pair_credit(_ca, _cb, _tha)
+                    _credit_c = dense_pair_credit(_ca, _cb, _tha, _tha_b)
                     _coh_w = min(dense_orientation_weight(_ca[1]),
                                  dense_orientation_weight(_cb[1]))
                 cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff,
@@ -1224,8 +1230,11 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     rec["chance_gap"] = [float(x) for x in chance]
     #: the content slot's chance level is its own weighted mean credit (0.0 when no node carries a
     #: measured orientation, in which case the slot is dead and contributes no vote at all)
-    n_content = int(sum(1 for c in cands if c[6] > 0.0))
-    chance_content = (math.fsum(c[6] for c in cands) / float(n_content)) if n_content else 0.0
+    #: [D12] the chance denominator counts MEASURED (coherence > 0) pairs, not pairs whose
+    #: credit happens to be > 0.  A measured-but-orthogonal pair (credit 0.0, coherence > 0) is a
+    #: real chance draw and must enter the denominator; excluding it inflated chance_content.
+    n_content = int(sum(1 for c in cands if c[7] > 0.0))
+    chance_content = (math.fsum(c[6] for c in cands if c[7] > 0.0) / float(n_content)) if n_content else 0.0
     rec["n_content_pairs"] = n_content
     rec["chance_content"] = float(chance_content)
 

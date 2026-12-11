@@ -3062,9 +3062,11 @@ class PolarityLens:
             _field_simple = _f.get("simple")
 
         emitted = []
+        #: [D17] a type-consistent key: the old `(a if isinstance(a, int) else str(a))` mixed int
+        #: and str in one sort key and raises TypeError when anchors carry mixed key types. Keep ints
+        #: ordered by value (first group) and non-ints by string (second group), always comparable.
         for anchor in sorted(anchor_positions.keys(),
-                             key=lambda a: (a if isinstance(a, int)
-                                            else str(a))):
+                             key=lambda a: (0, a, "") if isinstance(a, int) else (1, 0, str(a))):
             g = None
             try:
                 g = observation.get_gabor_responses(anchor)
@@ -3099,7 +3101,7 @@ class PolarityLens:
                 g = self._field_quadrature_at(_field_simple, anchor_positions, anchor)
             if g is None:
                 continue
-            polarity_class, signed_polarity = self._anchor_polarity(g)
+            #: [D17] single call -- the old code called _anchor_polarity(g) twice (dead second call)
             polarity_class, signed_polarity = self._anchor_polarity(g)
             _pol_slots = (float(polarity_class),)
             # [GRADED POPULATION] The polarity's SIGNED continuous value (the

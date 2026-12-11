@@ -44,6 +44,6 @@ Branch `arena/d3dc82c4-percept6`. Audit of commit 34de793 (working tree, history
 | D17 | base.py:3068-3104 | PolarityLens duplicate call + formula divergence | FIXED | single call; unified quadrature; report polarity dist |
 | D18 | observation_2d.py:1127-1145 | chromatic Gabor bypass + lum-only simple | ARM (Stage 2) | Arm A corrected_opp; Arm B combined simple; flag OFF |
 | D19 | binder.py:4000-4024 | texture boundary casts None→0.0 | FIXED | pass None (abstain) through; check consumers |
-| D20 | binder.py:1677 | _run_surface_grouping dead (ordering + Position) | FIXED | fix ordering to after Surface bind; collect Surface anchors |
+| D20 | binder.py:1677 | _run_surface_grouping dead (ordering + Position) | FIXED | RETIRED as dead path: Surface emitted in higher tier AFTER binder.step; explicit guard+counter+reason; test |
 | D21 | dense_field/pipeline | DENSE_FIELD_CHROMA_EMIT/GRAPH_STAGE6_RELATIONS off | REPORTED | report consumers; arms only for those with consumers |
 | D22 | contour/curvecomplex nulls | recalibrate after D15/D17/D19 | FIXED | recalibrate; report new nulls |

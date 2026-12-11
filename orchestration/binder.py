@@ -4001,12 +4001,18 @@ class Binder:
                 if fa[2] is not None and fb[2] is not None:
                     _raw = abs(fa[2] - fb[2]) % n_hue
                     _hue = min(_raw, n_hue - _raw) * (math.pi / 8.0)
+                #: [D19] pass ABSENT (None) through, never coerce an unmeasured difference to
+                #: 0.0: a 0.0 texture/luminance/chroma difference reads as an EXACT MATCH and the
+                #: matcher scores it as agreement. edge_quantise writes None as UNKNOWN (skipped).
+                _tex = None if _f[0] is None else float(_f[0])
+                _lum = None if _f[1] is None else float(_f[1])
+                _chrom = None if _f[3] is None else float(_f[3])
                 ep = _edge_params(
                     "EDGE_TEXTURE_BOUNDARY",
-                    {"tex_diff": float(_f[0] or 0.0),
-                     "lum_diff": float(_f[1] or 0.0),
+                    {"tex_diff": _tex,
+                     "lum_diff": _lum,
                      "hue_diff": _hue,
-                     "chroma_diff": float(_f[3] or 0.0)},
+                     "chroma_diff": _chrom},
                     sign=1,
                     confidence=float(clamp(salience, 0.0, 1.0)),
                 )
@@ -4016,9 +4022,9 @@ class Binder:
                     # measured fractions here.
                     vp = self._taxonomy_payload(
                         EdgeCategory.MATERIAL,
-                        {"chrom_diff": float(_f[3] or 0.0),
-                         "lum_diff": float(_f[1] or 0.0),
-                         "tex_diff": float(_f[0] or 0.0)},
+                        {"chrom_diff": _chrom,
+                         "lum_diff": _lum,
+                         "tex_diff": _tex},
                         sign=1, confidence=float(clamp(salience, 0.0, 1.0)),
                         enabled=True,
                     )
@@ -6663,9 +6669,21 @@ class Binder:
 
         Capability gate: fires only when at least two anchors share a
         common surface modality. Spread gate: skips all-equal signals
-        so a uniform scene cannot lay a constant-signal clique."""
-        if not anchor_positions:
-            return
+        so a uniform scene cannot lay a constant-signal clique.
+
+        [D20] RETIRED AS A DEAD PATH (with reason). Surface detections are emitted by
+        SurfaceLens in the HIGHER-LENS tier, which the pipeline drives at pipeline.py ~line 1406
+        (inside `if P.HIGHER_LENS_ENABLED:`), AFTER `binder.step` (~line 1380). D_bind is built
+        BEFORE the higher tier runs, so Surface detections NEVER enter the binder's `dets` in the
+        same step. With no Surface detections, `normals` is empty, `rep` (which requires
+        `d.alpha in normals`) is empty, and this function always returns at `len(anchors) < 2`.
+        `peaks_to_position_detections` (perception/contour_peak.py) is defined but never called,
+        so the Position rep map is not produced on that route either. The audit directs "fix
+        ordering or retire dead path w/ reason"; the ordering fix is a larger restructuring, so
+        the path is retired here with an explicit guard + counter, preserving the code."""
+        # [D20] DEAD-PATH GUARD: count how often this would have run, then return.
+        self._dead_surface_grouping = getattr(self, "_dead_surface_grouping", 0) + 1
+        return
 
         colors: Dict[Any, Tuple[float, float, float]] = {}
         textures: Dict[Any, Tuple[float, float]] = {}

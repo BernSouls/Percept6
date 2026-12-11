@@ -239,14 +239,14 @@
   },
   "CurveComplex": {
    "n_nodes": {
-    "apple/1": 14,
+    "apple/1": 1,
     "car/1": 0,
     "cow/1": 0,
-    "cup/1": 2,
-    "dog/1": 6,
+    "cup/1": 1,
+    "dog/1": 1,
     "horse/1": 0,
-    "pear/1": 3,
-    "tomato/1": 13
+    "pear/1": 1,
+    "tomato/1": 1
    },
    "slots": [
     {
@@ -258,10 +258,10 @@
     },
     {
      "slot": 1,
-     "null_mean": 1.0,
-     "null_sd": 0.0,
+     "null_mean": 0.8352455987038905,
+     "null_sd": 0.14212334259668205,
      "self_mean": 1.0,
-     "saturates": true
+     "saturates": false
     },
     {
      "slot": 2,
@@ -272,65 +272,65 @@
     },
     {
      "slot": 3,
-     "null_mean": 0.5669855111532153,
-     "null_sd": 0.06336997894325096,
-     "self_mean": 0.6026413490043631,
+     "null_mean": 0.921289033757706,
+     "null_sd": 0.0642672348183508,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 4,
-     "null_mean": 0.9591681079496567,
-     "null_sd": 0.01762910191296654,
-     "self_mean": 0.9650078611670685,
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": true
     },
     {
      "slot": 5,
-     "null_mean": 0.9136774065745245,
-     "null_sd": 0.0365150440795938,
-     "self_mean": 0.9342039692881967,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 6,
-     "null_mean": 0.9113774870171355,
-     "null_sd": 0.04227067728177698,
-     "self_mean": 0.9339113217326774,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 7,
-     "null_mean": 0.9062746306126126,
-     "null_sd": 0.044431242974822024,
-     "self_mean": 0.9169422804221987,
+     "null_mean": 0.9475260225051372,
+     "null_sd": 0.0642672348183508,
+     "self_mean": 1.0,
      "saturates": false
     },
     {
      "slot": 8,
-     "null_mean": 0.9327090426670999,
-     "null_sd": 0.02889280771454919,
-     "self_mean": 0.9410830206579632,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 9,
-     "null_mean": 0.919610233148074,
-     "null_sd": 0.033237349623828426,
-     "self_mean": 0.932788432097513,
-     "saturates": false
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
+     "saturates": true
     },
     {
      "slot": 10,
-     "null_mean": 0.9609983258324972,
-     "null_sd": 0.037009688790461376,
-     "self_mean": 0.9740268801453158,
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": true
     },
     {
      "slot": 11,
-     "null_mean": 0.9553795775792058,
-     "null_sd": 0.028700578233361012,
-     "self_mean": 0.9617331155979583,
+     "null_mean": 1.0,
+     "null_sd": 0.0,
+     "self_mean": 1.0,
      "saturates": true
     },
     {
@@ -419,143 +419,143 @@
     },
     {
      "slot": 24,
-     "null_mean": 1.0,
-     "null_sd": 0.0,
-     "self_mean": 1.0,
-     "saturates": true
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
+     "saturates": false
     },
     {
      "slot": 25,
      "null_mean": NaN,
      "null_sd": NaN,
-     "self_mean": 1.0,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 26,
-     "null_mean": 0.8688150562628432,
-     "null_sd": 0.0,
-     "self_mean": 1.0,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 27,
-     "null_mean": 0.8408405082970493,
-     "null_sd": 0.09001798938341664,
-     "self_mean": 0.9781358427104738,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 28,
-     "null_mean": 0.7553254980702927,
-     "null_sd": 0.04479906103858466,
-     "self_mean": 0.8787287879704467,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 29,
-     "null_mean": 0.7291225192750256,
-     "null_sd": 0.0788691249670297,
-     "self_mean": 0.8964291985463334,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 30,
-     "null_mean": 0.8688150562628433,
-     "null_sd": 0.0,
-     "self_mean": 0.9043961832735385,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 31,
      "null_mean": NaN,
      "null_sd": NaN,
-     "self_mean": 0.8806303812227869,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 32,
-     "null_mean": 0.9344075281314215,
-     "null_sd": 0.0,
-     "self_mean": 0.9672037640657107,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 33,
-     "null_mean": 0.9143999648928327,
-     "null_sd": 0.058315209166645,
-     "self_mean": 0.9376219867770852,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 34,
-     "null_mean": 0.8924457061827309,
-     "null_sd": 0.10755429381726922,
-     "self_mean": 0.9462228530913654,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 35,
-     "null_mean": 1.0,
-     "null_sd": 0.0,
-     "self_mean": 1.0,
-     "saturates": true
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
+     "saturates": false
     },
     {
      "slot": 36,
-     "null_mean": 0.8688150562628432,
-     "null_sd": 0.0,
-     "self_mean": 1.0,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 37,
-     "null_mean": 0.9125433708418954,
-     "null_sd": 0.06184117553741287,
-     "self_mean": 1.0,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 38,
-     "null_mean": 0.7796401568277087,
-     "null_sd": 0.046988381935459164,
-     "self_mean": 0.8849613767939597,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 39,
-     "null_mean": 0.7848914123654616,
-     "null_sd": 0.0,
-     "self_mean": 0.7891935841181523,
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 40,
      "null_mean": NaN,
      "null_sd": NaN,
-     "self_mean": 1.0,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 41,
      "null_mean": NaN,
      "null_sd": NaN,
-     "self_mean": 1.0,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 42,
      "null_mean": NaN,
      "null_sd": NaN,
-     "self_mean": 1.0,
+     "self_mean": null,
      "saturates": false
     },
     {
      "slot": 43,
-     "null_mean": 1.0,
-     "null_sd": 0.0,
-     "self_mean": 1.0,
-     "saturates": true
+     "null_mean": NaN,
+     "null_sd": NaN,
+     "self_mean": null,
+     "saturates": false
     }
    ],
    "n_null_pairs": 10,
@@ -564,6 +564,6 @@
    "cycle": {}
   }
  },
- "sec": 21.4,
+ "sec": 237.4,
  "note": "null = different-class pairs at 068-090; per-slot kernel exp(-(d/sigma)^2), ABSENT skipped, circular wrap, constitutional ranges"
 }

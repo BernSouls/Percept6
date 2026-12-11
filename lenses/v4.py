@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import parameters as P
 
 import lenses._anchors as _anchors  # [M36/AUDIT-C2]
+from lenses.v2 import edge_association_strength  # [D15]
 _LENS_ANCHOR_RES = bool(getattr(__import__("parameters"), "LENS_ANCHOR_RESOLUTION", False))
 from core.place_key import salted_sig_hash  # noqa: F401
 from core.hashing import (  # noqa: F401
@@ -906,7 +907,10 @@ class IllusoryContourLens(HigherLens):
             for off in itertools.product((-1, 0, 1), repeat=2):
                 neigh.extend(grid.get((cx + off[0], cy + off[1]), ()))
             for i, (d1, p1) in enumerate(neigh):
-                theta1_bin = slot_value(d1.sigma, "ILLUSORY_CONTOUR", "theta",
+                #: [D16] the input detections are EndStopped, not IllusoryContour: read the
+                #: theta slot under the CORRECT class. Both map to slot 0 today, so this is
+                #: bit-identical now, but it is a latent defect the moment the slot tables diverge.
+                theta1_bin = slot_value(d1.sigma, "ENDSTOPPED", "theta",
                                         default=0.0)
                 s1 = d1.z
                 for d2, p2 in neigh[i + 1 :]:
@@ -916,7 +920,7 @@ class IllusoryContourLens(HigherLens):
                     seen_pairs.add(pair_key)
                     if d1.alpha == d2.alpha:
                         continue
-                    theta2_bin = slot_value(d2.sigma, "ILLUSORY_CONTOUR",
+                    theta2_bin = slot_value(d2.sigma, "ENDSTOPPED",
                                             "theta", default=0.0)
                     s2 = d2.z
 
@@ -1188,7 +1192,9 @@ class CurveComplexLens(HigherLens):
                     EdgeType.CONTOUR_CONTINUITY, EdgeType.JUNCTION_CONTOUR
                 ):
                     continue
-                if edge.weight < P.THETA_CONTOUR_EDGE:
+                #: [D15] use the association strength valid during step t, not edge.weight
+                #: (the homeostatic EMA is only updated in Phase 5, after this tier).
+                if edge_association_strength(edge, t) < P.THETA_CONTOUR_EDGE:
                     continue
                 if edge.child not in node_id_to_detection:
                     continue
@@ -1199,7 +1205,8 @@ class CurveComplexLens(HigherLens):
                     EdgeType.CONTOUR_CONTINUITY, EdgeType.JUNCTION_CONTOUR
                 ):
                     continue
-                if edge.weight < P.THETA_CONTOUR_EDGE:
+                #: [D15] use the association strength valid during step t, not edge.weight
+                if edge_association_strength(edge, t) < P.THETA_CONTOUR_EDGE:
                     continue
                 if edge.parent not in node_id_to_detection:
                     continue
