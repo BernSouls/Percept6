@@ -1152,14 +1152,37 @@ class Observation2D(Observation):
             _by_r = compute_responses(bank, _by_plane)
             _rg_c = _rg_r["complex"]
             _by_c = _by_r["complex"]
-            _m_rg = _rg_c > complex_
-            complex_ = np.where(_m_rg, _rg_c, complex_)
-            phase = np.where(_m_rg, _rg_r["phase"], phase)
-            simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
-            _m_by = _by_c > complex_
-            complex_ = np.where(_m_by, _by_c, complex_)
-            phase = np.where(_m_by, _by_r["phase"], phase)
-            simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
+            if bool(getattr(P, "CHROMATIC_WINNER_SYMMETRIC", False)):
+                # [M63 / D21 / ARM] SYMMETRIC WINNER BASELINE.
+                #
+                # The shipped combine compares rg against the ORIGINAL luminance
+                # `complex_` but by against the rg-AUGMENTED `complex_` -- one step ahead.
+                # The two opponent channels therefore do not compete on the same baseline:
+                # by must beat rg too, asymmetrically suppressing it (the off-by-one in the
+                # simple mask).  Here both masks are computed against the SAME luminance
+                # baseline and the rg-vs-by winner is decided by an explicit magnitude
+                # comparison, so both channels compete symmetrically.
+                _complex_orig = complex_
+                _m_rg = _rg_c > _complex_orig
+                _m_by = _by_c > _complex_orig
+                # by wins where both beat luminance AND by is the stronger of the two.
+                _m_by_wins = _m_by & (_by_c > _rg_c)
+                _m_rg_wins = _m_rg & ~_m_by_wins
+                complex_ = np.where(_m_rg_wins, _rg_c, complex_)
+                phase = np.where(_m_rg_wins, _rg_r["phase"], phase)
+                simple = np.where(_m_rg_wins[:, :, None, :, :], _rg_r["simple"], simple)
+                complex_ = np.where(_m_by_wins, _by_c, complex_)
+                phase = np.where(_m_by_wins, _by_r["phase"], phase)
+                simple = np.where(_m_by_wins[:, :, None, :, :], _by_r["simple"], simple)
+            else:
+                _m_rg = _rg_c > complex_
+                complex_ = np.where(_m_rg, _rg_c, complex_)
+                phase = np.where(_m_rg, _rg_r["phase"], phase)
+                simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
+                _m_by = _by_c > complex_
+                complex_ = np.where(_m_by, _by_c, complex_)
+                phase = np.where(_m_by, _by_r["phase"], phase)
+                simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
         if bool(getattr(P, "CHROMATIC_COMBINED_SIMPLE_RETAINED", False)):
             # [M63 / D18 / ARM B] KEEP THE COMBINED SIMPLE SEPARATE.
             #

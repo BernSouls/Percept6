@@ -3847,6 +3847,18 @@ CHROMATIC_OPPONENT_LINEARIZED: bool = False
 #: this only records the combined simple for a consumer that wants it directly).
 CHROMATIC_COMBINED_SIMPLE_RETAINED: bool = False
 
+#: [M63 / D21 / ARM] SYMMETRIC CHROMATIC WINNER BASELINE.
+#:
+#: In the chromatic Gabor max-combine, the rg mask `_m_rg` is compared against the
+#: ORIGINAL luminance `complex_`, but the by mask `_m_by` is compared against the
+#: rg-AUGMENTED `complex_` -- one step ahead.  The two opponent channels therefore do not
+#: compete on the same baseline: by is held to a strictly higher bar (it must beat rg too),
+#: which asymmetrically suppresses the by-channel and is the off-by-one in the simple mask.
+#: When ON, both masks are computed against the SAME original-luminance baseline and the
+#: rg-vs-by winner is decided by an explicit magnitude comparison, so both channels compete
+#: symmetrically. Default OFF: bit-identical to the shipped sequential combine.
+CHROMATIC_WINNER_SYMMETRIC: bool = False
+
 #: [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR, in the texture-boundary lens.  `TextureBoundaryLens`
 #: took its two flank descriptors from the OPPONENT planes (`o0, o1`), i.e. it measured colour
 #: contrast across the boundary and called the emission a texture boundary.  With this ON the two
