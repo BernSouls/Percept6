@@ -16,7 +16,7 @@ Branch `arena/d3dc82c4-percept6`. Audit of commit 34de793 (working tree, history
 ## Stages
 - STAGE 0 — measurement & ledger (recompute from existing rows; no new reads).
 - STAGE 1 — code defects (D10–D20, D22): ship fixes ON with tests.
-- STAGE 2 — representation arms (D14, D18, D21): pre-register at most three, flags OFF.
+- STAGE 2 — representation arms (D14, D18, D23): pre-register at most three, flags OFF.
 - STAGE 3 — one DEV-subset re-measure (~7 h, 384 pairs), paired with old rows.
 - STAGE 4 — CONFIRM re-measure, labelled SECOND LOOK.
 - STAGE 5 — bundle re-freeze (last) + status with full DEFECT REGISTER.
@@ -42,10 +42,12 @@ Branch `arena/d3dc82c4-percept6`. Audit of commit 34de793 (working tree, history
 | D15 | v4.py:1191,1202 | CurveComplex uses edge.weight | FIXED | edge_association_strength(edge,t); report n_contours/n_junctions |
 | D16 | v4.py:909-921 | IllusoryContour reads wrong slot class | FIXED | read EndStopped/Termination theta; verified class |
 | D17 | base.py:3068-3104 | PolarityLens duplicate call + formula divergence | FIXED | single call; unified quadrature; report polarity dist |
-| D18 | observation_2d.py:1127-1145 | chromatic Gabor bypass + lum-only simple | FIXED (arm) | Arm A CHROMATIC_OPPONENT_LINEARIZED: gamma-decode opponent planes to linear light before Gabor (same domain as lum); Arm B CHROMATIC_COMBINED_SIMPLE_RETAINED: record combined simple as _v1_simple_combined; both flags OFF (bit-identical); test 3/3 |
+| D18 | observation_2d.py:1127-1145 | chromatic Gabor domain + lum-only simple | FIXED (arm) | Arm A CHROMATIC_OPPONENT_LINEARIZED: gamma-decode opponent planes to linear light before Gabor (same domain as lum); Arm B CHROMATIC_COMBINED_SIMPLE_RETAINED: record combined simple as _v1_simple_combined; both flags OFF (bit-identical); test 3/3. SPLIT: the constancy half (feed corrected_opp into the chromatic bank) is DEFERRED -- see D18-constancy |
+| D18-constancy | observation_2d.py:1127 | chromatic bank reads uncorrected opponent, not corrected_opp | DEFERRED | the constancy half of D18 Arm A: feed illuminant-corrected opponent planes (corrected_opp) into the chromatic Gabor bank. Not shipped; deferred pending a constancy-vs-linearization measurement in Stage D. Biologically: V1 double-opponent cells operate under cone adaptation, so corrected planes are the right input, but the linearization arm (shipped) already addresses the domain mismatch. |
 | D19 | binder.py:4000-4024 | texture boundary casts None→0.0 | FIXED | pass None (abstain) through; check consumers |
 | D20 | binder.py:1677 | _run_surface_grouping dead (ordering + Position) | FIXED | RETIRED as dead path: Surface emitted in higher tier AFTER binder.step; explicit guard+counter+reason; test |
-| D21 | observation_2d.py chromatic bank | by mask compared vs rg-augmented complex_ (off-by-one) | FIXED (arm) | CHROMATIC_WINNER_SYMMETRIC flag OFF (bit-identical); ON computes both rg/by masks vs same luminance baseline + explicit magnitude winner; max is associative so complex bit-identical; test 2/2 |
+| D21 | DENSE_FIELD_CHROMA_EMIT / GRAPH_STAGE6_RELATIONS / recurrent grouping | three flags ship inert | REPORTED (consumer finding) | DENSE_FIELD_CHROMA_EMIT=False: producer dense_field.py:99, carrier placement_join.py:323 (chroma_of stored :511, stats :508) but NEVER consumed by place scoring -- dense_pair_credit (placement_join.py:904-935) reads content not chroma; carried-but-not-wired, NO live scoring consumer. GRAPH_STAGE6_RELATIONS=False: LIVE consumer at v4.py:1233 (CurveComplex geometric grouping vs weight-based) + binder.py:1489/1497/3350; ships inactive, D15 makes the weight-walk work at t=0. Recurrent grouping: RECURRENT_GROUPING_ENABLED=True (_text.py:1541) but n_steps=1 default (eth80_frontend.py:487); gain one-step-lagged (pipeline.py:1635-1646), influences Orientation only at t+1 -> INERT at n_steps=1. |
+| D23 | observation_2d.py chromatic bank | by mask compared vs rg-augmented complex_ (off-by-one) | FIXED (arm) | CHROMATIC_WINNER_SYMMETRIC flag OFF (bit-identical); ON computes both rg/by masks vs same luminance baseline + explicit magnitude winner; max is associative so complex bit-identical; test 2/2. (Renumbered from the repurposed D21 per M63-B A1.) |
 | D22 | contour/curvecomplex nulls | recalibrate after kernel changes | FIXED | both profiles re-stamped to kernel_digest e41fbd34… (post-D14 base.py); D14 arm runtime-bit-identical so null values valid; places_only Contour 0.93208/CurveComplex 0.97176, joined 0.93198/0.97176; OrientationPol n=4 sparse; test 4/4 |
 
 **Null-profile hygiene (D22 companion):**
