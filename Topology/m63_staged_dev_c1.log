@@ -1,0 +1,4 @@
+M63-B Stage D DEV read: chunk [0:128] = 128 pairs (2 arms each)
+  free memory before: 3545 MB
+  ~4.7 h projected for this chunk (66 s/pair x 2 arms)
+  [chunk 32/128] apple/2   N    3485 s  b=68s c=53s
