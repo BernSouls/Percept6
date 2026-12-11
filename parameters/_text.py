@@ -302,6 +302,14 @@ ORIENTATION_N_ELONG = 5
 # Above this elongation (near-circular region), the major axis is
 # ill-defined and the lens skips the entity.
 ORIENTATION_ELONG_SKIP = 0.9
+# [M63 / D14 ARM] When elongation is NOT MEASURED (obs.get_elongation returns
+# None), the Orientation lens currently `continue`s, dropping the entire peak
+# (both complex and simple emissions). That veto starves hypercolumn regions
+# whose elongation is absent. This flag, OFF by default (bit-identical), when
+# ON emits the peak with an ABSENT elongation slot instead of dropping it --
+# the null reader skips ABSENT slots, so the unmeasured axis contributes no
+# fabricated agreement. Pre-registered representation arm.
+ORIENTATION_ELONG_ABSENT_EMIT = False
 # Minimum patch gradient energy (region "roughness") for the Orientation
 # lens to emit at all. On a uniform patch grid, isotropic/flat patches
 # pass the ORIENTATION_ELONG_SKIP gate (elongation ~= 0 < 0.9) and emit an

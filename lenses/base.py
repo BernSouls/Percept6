@@ -2469,12 +2469,20 @@ class LensExecutor:
                 _el = (obs.get_elongation(u)
                        if hasattr(obs, "get_elongation") else None)
                 if _el is None:
-                    continue
-                elong = float(_el)
-                elong_bin = _q_unsigned(
-                    clamp(1.0 - elong, 0.0, 1.0),
-                    1.0 / P.ORIENTATION_N_ELONG,
-                    max_bins=P.ORIENTATION_N_ELONG - 1)
+                    # [M63 / D14 ARM] ORIENTATION_ELONG_ABSENT_EMIT (OFF by default,
+                    # bit-identical): when ON, emit the peak with an ABSENT elongation
+                    # slot instead of dropping it. The null reader skips ABSENT slots,
+                    # so the unmeasured axis contributes no fabricated agreement.
+                    if getattr(P, "ORIENTATION_ELONG_ABSENT_EMIT", False):
+                        elong_bin = float(ABSENT)
+                    else:
+                        continue
+                else:
+                    elong = float(_el)
+                    elong_bin = _q_unsigned(
+                        clamp(1.0 - elong, 0.0, 1.0),
+                        1.0 / P.ORIENTATION_N_ELONG,
+                        max_bins=P.ORIENTATION_N_ELONG - 1)
 
                 ev = float(simple[it, isf, 0])
                 od = float(simple[it, isf, 1])
