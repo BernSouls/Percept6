@@ -55,23 +55,26 @@ def main() -> int:
           % (len(pairs), args.clique_k), flush=True)
     print("  projected ~14 h; chunks written every 20 pairs", flush=True)
 
-    P.MATERIAL_CLIQUE_KNN_K = args.clique_k
+    #: [D5] clique K is a harness-owned flag (snapshotted + restored), not a bare P mutation.
     #: [RESUMABLE] skip pairs already completed in a previous (killed) run.
     out_path = ROOT / "Topology" / args.out
     done_keys = set()
+    prev_rows = []
     if out_path.exists():
         try:
             prev = json.load(open(out_path))
             for r in prev.get("rows", []):
                 if "baseline" in r and "error" not in (r.get("baseline") or {}):
                     done_keys.add((r["query"], r["cand"], r["bin"]))
+                    prev_rows.append(r)
             if done_keys:
                 print("  RESUME: %d pairs already done, skipping them" % len(done_keys), flush=True)
         except Exception as e:
             print("  (could not read previous output: %s; starting fresh)" % e, flush=True)
 
     t0 = time.time()
-    rows = []
+    #: [D5] MERGE the prior valid rows so a resumed run does not wipe finished pairs.
+    rows = list(prev_rows)
     for i, p in enumerate(pairs, 1):
         key = (p["query"], p["cand"], p["bin"])
         if key in done_keys:
@@ -79,7 +82,9 @@ def main() -> int:
         qp = LB.image_path(CORPUS, p["query"], view=p["query_view"])
         cp = LB.image_path(CORPUS, p["cand"], view=p["stored_label"])
         tb = time.time()
-        h = M62Harness(matcher="on", charge="exclude")
+        # [D3] charge="off": the primary `score` is the UNCHARGED baseline; the objective still
+        # records all four variants whenever abstentions exist. clique_k is harness-owned.
+        h = M62Harness(matcher="on", charge="off", clique_k=args.clique_k)
         rec = h.score_pair(qp, cp)
         t = time.time() - tb
         row = {k: p[k] for k in ("query", "cand", "bin", "query_view", "stored_label", "is_truth")}

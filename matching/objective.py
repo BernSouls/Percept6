@@ -572,7 +572,7 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
     _charge = str(charge or "off")
     _abst = {int(u) for u in (abstained or ())}
     charge_record: Optional[Dict[str, Any]] = None
-    if _abst and _charge in ("delete", "keep_zero", "exclude"):
+    if _abst:
         _chargeable = chargeable_types(edge_chance)
         _rev_kept = {v: u for u, v in kept.items()}
         _abst_kept = sorted(u for u in _abst if u in kept)
@@ -620,9 +620,16 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
         #: and the arm looked inert.  All three term-sets are built here and the selected one is
         #: chosen at the end; no arm can borrow another's number.
         #: ------------------------------------------------------------------------------------
-        #: `keep_zero`: REJECTED.  The node earns nothing but its mass stays FULL -- the shipped
-        #: number to the last bit, which is the measured reason it was rejected.
-        _keep_terms = list(terms)
+        #: [D10] `keep_zero`: the abstained node earns ZERO credit but its mass stays FULL
+        #: (nothing is deleted, the denominator is not reduced).  The old code set
+        #: `_keep_terms = list(terms)`, which is the shipped/off terms by construction and
+        #: made score_keep_zero == score_off on every row.  Here the abstained node/edge
+        #: credit is subtracted from the NUMERATOR while the FULL denominator is kept.
+        _kz_na = ((node_credit - _abst_node_credit) / len(na)) if na else None
+        _kz_nb = ((node_credit - _abst_node_credit) / len(nb)) if nb else None
+        _kz_e = edge_coverage(max(0.0, e_credit - _e_touched), mass_a, mass_b)
+        _keep_terms = [("node_query", _kz_na), ("node_stored", _kz_nb),
+                       ("edge", _kz_e), ("place", place_term)]
         _keep_score = measured_mean([v for _k, v in _keep_terms])
         #: `delete`: REJECTED.  The abstained pairs' OWN SHARE of each term is removed and the
         #: mass stays FULL, i.e. the abstention is charged as missing structure.  (Removing the
@@ -657,12 +664,14 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
         charge_record["measured_share"] = float(_share)
         charge_record["base_excluding"] = float(_base)
         _exclude_score = float(_base * _share)
-        #: the SELECTED one
+        #: the SELECTED one.  Only the three charging modes override the shipped terms/score;
+        #: charge="off" keeps the uncharged baseline (score_shipped_here) as the shipped score
+        #: while the variants above are still recorded for comparison.
         if _charge == "delete":
             terms, score = _delete_terms, _delete_score
         elif _charge == "exclude":
             terms, score = _exclude_terms, _exclude_score
-        else:                                       # keep_zero
+        elif _charge == "keep_zero":
             terms, score = _keep_terms, _keep_score
         charge_record["score_shipped"] = float(score_shipped_here)
         charge_record["score_charged"] = float(score)
@@ -671,7 +680,7 @@ def chance_corrected_objective(a: Any, b: Any, sigs_a: Any, sigs_b: Any,
         #: re-aligning anything, and no arm can differ from another by an alignment it never ran.
         charge_record["variants"] = {
             "off": float(score_shipped_here),
-            "keep_zero": float(score_shipped_here),
+            "keep_zero": float(_keep_score),
             "delete": float(_delete_score),
             "exclude": float(_exclude_score),
         }

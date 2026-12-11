@@ -58,19 +58,22 @@ def main() -> int:
     #: chunk: skip pairs already completed. Keyed by (query, cand, bin).
     out_path = ROOT / "Topology" / "m62_m4_dev.json"
     done_keys = set()
+    prev_rows = []
     if out_path.exists():
         try:
             prev = json.load(open(out_path))
             for r in prev.get("rows", []):
                 if "baseline" in r and "clique_k6" in r and "error" not in (r.get("baseline") or {}):
                     done_keys.add((r["query"], r["cand"], r["bin"]))
+                    prev_rows.append(r)
             if done_keys:
                 print("  RESUME: %d pairs already done, skipping them" % len(done_keys), flush=True)
         except Exception as e:
             print("  (could not read previous output: %s; starting fresh)" % e, flush=True)
 
     t0 = time.time()
-    rows = []
+    #: [D5] MERGE the prior valid rows so a resumed run does not wipe finished pairs.
+    rows = list(prev_rows)
     for i, p in enumerate(pairs, 1):
         key = (p["query"], p["cand"], p["bin"])
         if key in done_keys:
@@ -83,7 +86,9 @@ def main() -> int:
         # selected and there are abstentions); score_shipped (the "score" field) is still the
         # uncharged off score. This is how the Stage A rows carried the four variants for free.
         tb = time.time()
-        h_base = M62Harness(matcher="on", charge="exclude")
+        # [D3] charge="off": the primary `score` is the UNCHARGED baseline; the objective still
+        # records all four variants (score_off/delete/keep_zero/exclude) whenever abstentions exist.
+        h_base = M62Harness(matcher="on", charge="off", clique_k=0)
         rec_b = h_base.score_pair(qp, cp)
         t_base = time.time() - tb
         row["baseline"] = rec_b
@@ -91,11 +96,9 @@ def main() -> int:
         # arm 2: clique K=6 (place wired, distance-ranked prune). charge="exclude" so the arm
         # also carries score_off (the uncharged baseline) for a commensurable comparison.
         tb = time.time()
-        import parameters as P
-        P.MATERIAL_CLIQUE_KNN_K = 6
-        h_clq = M62Harness(matcher="on", charge="exclude")
+        # [D5] clique K=6 is a harness-owned flag (snapshotted + restored), not a bare P mutation.
+        h_clq = M62Harness(matcher="on", charge="off", clique_k=6)
         rec_c = h_clq.score_pair(qp, cp)
-        P.MATERIAL_CLIQUE_KNN_K = 0  # restore (the harness also restores, but be explicit)
         t_clq = time.time() - tb
         row["clique_k6"] = rec_c
         row["t_clique_s"] = round(t_clq, 1)

@@ -49,15 +49,25 @@ def config_block(matcher: str, charge: str, dense_wiring: bool,
 class M62Harness:
     """One shared scorer. Import once; call `score_pair` per (query, candidate)."""
 
-    def __init__(self, matcher: str = "on", charge: str = "off"):
+    def __init__(self, matcher: str = "on", charge: str = "off", clique_k: int = 0):
         #: `on` applies FE.MATCHER_FLAGS (the shipped M19 matcher); `off` leaves them default.
         self.matcher = matcher
         self.charge = charge
+        #: [D5] the material-clique KNN K, set AND restored INSIDE the harness so the
+        #: tool never mutates P.MATERIAL_CLIQUE_KNN_K outside the snapshot/restore lifecycle.
+        self.clique_k = int(clique_k)
         self._mods: Dict[str, Any] = {}
 
     def _apply_flags(self) -> Dict[str, Any]:
         import parameters as P
         from matching import placement_frontend as FE
+        #: [D4] SNAPSHOT THE PRE-CALL FLAG STATE FIRST.  The previous order mutated P
+        #: (and called FE.matcher_flags, which mutates P further) BEFORE capturing
+        #: self._mods, so _restore() "restored" the already-mutated values and the
+        #: harness leaked its flags into subsequent calls.  Capture the pristine state
+        #: before any mutation so _restore() returns the process to exactly where it
+        #: was before this call.
+        self._mods = {n: getattr(P, n, None) for n in _FLAG_NAMES}
         applied = {}
         #: the charge arm (STEP 5b): correspondence on, charge selected
         P.MATCH_CORRESPONDENCE = True
@@ -66,6 +76,10 @@ class M62Harness:
         P.PLACEMENT_SCORE_WEIGHT = 0.0
         applied["MATCH_CORRESPONDENCE"] = True
         applied["MATCH_CORRESPONDENCE_CHARGE"] = self.charge
+        #: [D5] the clique K is a harness-owned flag: set it here (after the pre-call
+        #: snapshot) so _restore returns it to the caller's value, not the armed value.
+        P.MATERIAL_CLIQUE_KNN_K = self.clique_k
+        applied["MATERIAL_CLIQUE_KNN_K"] = self.clique_k
         if self.matcher == "on":
             from matching.placement_bundle import shipped_weight
             w = float(shipped_weight())
@@ -73,7 +87,6 @@ class M62Harness:
             for k, v in fl.items():
                 setattr(P, k, v)
                 applied[k] = v
-        self._mods = {n: getattr(P, n, None) for n in _FLAG_NAMES}
         return applied
 
     def _restore(self) -> None:
@@ -123,7 +136,11 @@ class M62Harness:
                 "n_mapped": len(res.mapping),
                 "node_query": tr.get("node_query"), "node_stored": tr.get("node_stored"),
                 "edge": tr.get("edge"), "place": tr.get("place"),
-                "abstained": cr.get("abstained"),
+                #: [D3] record the ACTUAL abstained counts. The charge_record carries
+                #: "abstained_nodes"/"abstained_kept" (not "abstained"), so the old read
+                #: always returned None even when abstentions existed.
+                "abstained": cr.get("abstained_nodes"),
+                "abstained_kept": cr.get("abstained_kept"),
                 "matcher_changed_mapping": bool(getattr(res, "matcher_used", False)),
             }
             rec.update(config_block(self.matcher, self.charge, dense_wiring_on, applied))

@@ -103,13 +103,15 @@ def main() -> int:
         vals.sort()
         return obs, vals[int(0.025 * n)], vals[int(0.975 * n)]
     a_new = auc_dict(base_rows); a_old = auc_dict(old_rows)
-    obs, lo, hi = paired_ci(a_new, a_old)
+    # [D1] paired_ci(a,b) = mean(b - a). Place effect = baseline - old = paired_ci(a_old, a_new).
+    obs, lo, hi = paired_ci(a_old, a_new)
     print("\nRULE 1 -- place-channel effect (baseline vs old Stage A, paired):")
     print("  AUC delta %+.4f  object-clustered CI [%+.4f, %+.4f]" % (obs, lo, hi))
 
     # ---- rule 2: clique K=6 ship/retire ----
     a_clq = auc_dict(clq_rows)
-    obs2, lo2, hi2 = paired_ci(a_clq, a_new)
+    # [D1] clique effect = clique - baseline = paired_ci(a_new, a_clq).
+    obs2, lo2, hi2 = paired_ci(a_new, a_clq)
     # runtime: mean per-pair time
     tb = [r["t_baseline_s"] for r in m4["rows"] if "t_baseline_s" in r]
     tc = [r["t_clique_s"] for r in m4["rows"] if "t_clique_s" in r]

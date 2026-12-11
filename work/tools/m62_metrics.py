@@ -35,21 +35,46 @@ def _wauc(pairs: List[Dict], key: str) -> Optional[float]:
     vals = [r[key] for r in pairs if r.get(key) is not None]
     if len(vals) != len(pairs):
         return None
+    #: [D6] AVERAGE-RANK TIES.  The old code assigned distinct sequential ranks
+    #: (i+1) to tied scores, which breaks the Mann-Whitney U statistic whenever
+    #: two candidates share a score.  Tied values get the mean of the ranks they
+    #: would occupy -- equivalent to the pairwise (concordant + 0.5*ties)/(n1*n0)
+    #: definition and invariant to permutation.
     srt = sorted(pairs, key=lambda r: r[key])
-    ranks = {id(r): i + 1 for i, r in enumerate(srt)}
+    ranks: Dict[int, float] = {}
+    i = 0
+    n = len(srt)
+    while i < n:
+        j = i
+        v = srt[i][key]
+        while j < n and srt[j][key] == v:
+            j += 1
+        avg = (i + 1 + j) / 2.0  # 1-based average of ranks i+1 .. j
+        for k in range(i, j):
+            ranks[id(srt[k])] = avg
+        i = j
     n1 = sum(lab); n0 = len(lab) - n1
     rsum = sum(ranks[id(r)] for r in pairs if r["is_truth"])
     return (rsum - n1 * (n1 + 1) / 2) / (n1 * n0)
 
 
 def top1(pairs: List[Dict], key: str) -> Tuple[int, int, int, int]:
-    """(hit_rankable, n_rankable, hit_all, n_all)."""
+    """(hit_rankable, n_rankable, hit_all, n_all).
+
+    [D6] TIE-AWARE: a hit counts when the truth is AMONG the candidates sharing
+    the maximum score (a tie at the top is a win, since a tie-break could pick
+    the truth), not only when the first max happens to be the truth.
+    """
     n_all = len(pairs)
-    hit_all = 1 if (pairs and max(pairs, key=lambda r: r[key])["is_truth"]) else 0
+    if not pairs:
+        return 0, 0, 0, 0
+    mx = max(r[key] for r in pairs)
+    top = [r for r in pairs if r[key] == mx]
+    hit = 1 if any(r["is_truth"] for r in top) else 0
     cand = [r for r in pairs if r["is_truth"]]
     if not cand:
-        return 0, 0, hit_all, n_all
-    return (1 if max(pairs, key=lambda r: r[key])["is_truth"] else 0), 1, hit_all, n_all
+        return 0, 0, hit, n_all
+    return hit, 1, hit, n_all
 
 
 def per_group(rows: List[Dict], key: str, cand_count: int = 8) -> List[Dict]:

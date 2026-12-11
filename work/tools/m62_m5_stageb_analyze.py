@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 def main() -> int:
     import m62_metrics as M
-    files = sorted(glob.glob(str(ROOT / "Topology" / "m62_m5_stageb_*.json")))
+    files = sorted(f for f in glob.glob(str(ROOT / "Topology" / "m62_m5_stageb_*.json"))
+                    if not f.endswith("_analysis.json"))  # [D2] exclude the analysis output
     if not files:
         print("no Stage B chunk files found"); return 1
     rows = []
@@ -52,64 +53,94 @@ def main() -> int:
             out.append({"query": q, "cand": c, "is_truth": is_truth_fn(q, c), "score": float(sc)})
         return out
 
-    #: is_truth: same object class
-    def truth(q, c):
-        return q.split("/")[0] == c.split("/")[0]
+    #: [D2] TWO truth definitions: instance identity (q == c) and class identity.
+    def truth_inst(q, c):
+        return q == c
 
-    best_rows = to_rows(best, truth)
-    single_rows = to_rows(single, truth)
+    def truth_class(q, c):
+        return q.split("/")[0] == c.split("/")[0]
 
     def agg(name, rows):
         if not rows:
-            print("  %s: no rows" % name); return None
-        #: group by query (Stage B has 8 candidates per query, no bin)
+            print("  %-22s no rows" % name); return None
         byq = defaultdict(list)
         for r in rows:
             byq[r["query"]].append(r)
-        #: AUC within query
         aucs = []
-        top1 = 0
+        top1_rk = 0
+        n_rankable = 0
+        top1_all = 0
+        n_all = 0
         for q, v in byq.items():
             a = M._wauc(v, "score")
             if a is not None:
                 aucs.append(a)
-            #: top-1: is the truth the max?
             if any(r["is_truth"] for r in v):
-                mx = max(v, key=lambda r: r["score"])
-                if mx["is_truth"]:
-                    top1 += 1
+                n_rankable += 1
+                top1_rk += 1 if M.top1(v, "score")[0] else 0
+            n_all += 1
+            top1_all += 1 if M.top1(v, "score")[2] else 0
         n = len(aucs)
         auc = sum(aucs) / n if n else float("nan")
-        print("  %-12s AUC %.4f (n=%d)  top-1 %d/%d = %.4f"
-              % (name, auc, n, top1, len(byq), top1 / len(byq) if byq else float("nan")))
-        return auc, top1, len(byq)
+        print("  %-22s AUC %.4f (n=%d)  top-1 rankable %d/%d=%.4f  all %d/%d=%.4f"
+              % (name, auc, n, top1_rk, n_rankable,
+                 top1_rk / n_rankable if n_rankable else float("nan"),
+                 top1_all, n_all, top1_all / n_all if n_all else float("nan")))
+        return auc, top1_rk, n_rankable
+
+    def obj_ci(auc_map):
+        """Object-clustered CI on the per-object mean AUC (Stage B: one query per object)."""
+        import random as _rnd
+        byobj = defaultdict(list)
+        for (q, _c), a in auc_map.items():
+            if a is not None:
+                byobj[q.split("/")[0]].append(a)
+        if not byobj:
+            return None
+        obs = sum(sum(v) / len(v) for v in byobj.values()) / len(byobj)
+        _rnd.seed(1234)
+        vals = []
+        for _ in range(20000):
+            s = _rnd.choices(list(byobj.values()), k=len(byobj))
+            vals.append(sum(sum(v) / len(v) for v in s) / len(s))
+        vals.sort()
+        return obs, vals[500], vals[19500]
 
     print("\n== STAGE B (CONFIRM, place wired) ==")
-    b_auc, b_t1, b_n = agg("best-of-4", best_rows)
-    s_auc, s_t1, s_n = agg("single(000)", single_rows)
-
-    #: per-class
-    print("\n== per-class single -> best-of-4 ==")
-    for cls in sorted({r["query"].split("/")[0] for r in best_rows}):
-        def sub(rows, cls=cls):
-            return [r for r in rows if r["query"].split("/")[0] == cls]
-        ba = M._wauc(sub(best_rows), "score") if sub(best_rows) else None
-        #: per-class AUC needs per-query grouping; approximate with the pooled AUC over the class
-        def class_auc(rows):
+    out = {"n_rows": len(rows)}
+    for arm_name, arm_dict in (("best-of-4", best), ("single(000)", single)):
+        print("\n-- %s --" % arm_name)
+        arm_out = {}
+        for lvl_name, fn in (("instance", truth_inst), ("class", truth_class)):
+            arm_rows = to_rows(arm_dict, fn)
+            res = agg("%s / %s" % (arm_name, lvl_name), arm_rows)
+            #: object-clustered CI on the per-object mean AUC
             byq = defaultdict(list)
-            for r in rows:
+            for r in arm_rows:
                 byq[r["query"]].append(r)
-            aucs = [M._wauc(v, "score") for v in byq.values() if M._wauc(v, "score") is not None]
-            return sum(aucs) / len(aucs) if aucs else float("nan")
-        print("  %-7s single %.4f -> best-of-4 %.4f" % (cls, class_auc(sub(single_rows)), class_auc(sub(best_rows))))
+            auc_map = {}
+            for q, v in byq.items():
+                a = M._wauc(v, "score")
+                if a is not None:
+                    for r in v:
+                        auc_map[(q, r["cand"])] = a
+            ci = obj_ci(auc_map)
+            if ci:
+                print("     object-clustered CI [%.4f, %.4f] (obs %.4f)" % (ci[1], ci[2], ci[0]))
+            if res:
+                arm_out[lvl_name] = {"auc": res[0], "top1_rankable": res[1], "n_rankable": res[2],
+                                     "ci": list(ci) if ci else None}
+        out[arm_name] = arm_out
 
-    delta = (b_auc - s_auc) if (b_auc and s_auc) else float("nan")
-    print("\n  delta (best-of-4 - single): %+.4f" % delta)
-    print("  (Stage B KEPT per M62 F7; re-measured here on CONFIRM with place wired)")
+    #: deltas (instance-level is the strict identity; class-level is the M62-reported one)
+    for lvl in ("instance", "class"):
+        b = out["best-of-4"].get(lvl, {}).get("auc")
+        s = out["single(000)"].get(lvl, {}).get("auc")
+        if b is not None and s is not None:
+            out["delta_%s" % lvl] = b - s
+            print("\n  delta (best-of-4 - single), %s: %+.4f" % (lvl, b - s))
+    print("\n  (Stage B KEPT per M62 F7; re-measured here on CONFIRM with place wired)")
 
-    out = {"best_of_4": {"auc": b_auc, "top1": b_t1, "n": b_n},
-           "single": {"auc": s_auc, "top1": s_t1, "n": s_n},
-           "delta": delta, "n_rows": len(rows)}
     json.dump(out, open(str(ROOT / "Topology" / "m62_m5_stageb_analysis.json"), "w"), indent=1)
     print("\nwrote Topology/m62_m5_stageb_analysis.json")
     return 0
