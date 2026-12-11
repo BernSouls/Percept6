@@ -1,0 +1,27 @@
+M63-B Stage C pilot: 24 pairs through the fixed harness
+  free memory before: 3590 MB
+  [6/24] apple/1   N    395.3 s
+  [12/24] apple/1   M    750.9 s
+  [18/24] apple/1   F    1166.0 s
+  [24/24] apple/1   F    1591.3 s
+
+{
+  "abstained_non_null": 24,
+  "elapsed_s": 1591.3,
+  "errors": [],
+  "flag_leaks": [],
+  "free_mem_mb_after": 2109.0,
+  "free_mem_mb_before": 2109.0,
+  "gate_pass": true,
+  "n_pairs": 24,
+  "place_rate": 1.0,
+  "projected_hours_384": 7.07,
+  "query_view_not_in_stored": true,
+  "s_per_pair": 66.3,
+  "score_eq_score_off": 24,
+  "stage": "C-pilot"
+}
+
+Pilot artifact written to /home/user/Percept6/Topology/m63_stagec_pilot.json
+
+*** GATE PASS ***
