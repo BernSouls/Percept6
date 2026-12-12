@@ -1,0 +1,59 @@
+{
+  "d1a_baseline_vs_old": {
+    "hi": 0.005952380952380955,
+    "lo": -0.020833333333333336,
+    "n_qb": 45,
+    "obs": -0.005952380952380954
+  },
+  "d1b_clique_accuracy": {
+    "hi": 0.044642857142857144,
+    "lo": -0.011904761904761899,
+    "n_qb": 45,
+    "obs": 0.014880952380952384
+  },
+  "d1b_clique_speed": {
+    "hi": 8.14721976085353,
+    "lo": 1.320281796864726,
+    "n_objects": 8,
+    "obs": 3.6901107891754688
+  },
+  "d2_baseline": {
+    "absent_truth": 3,
+    "auc_mean_within_query": 0.8952380952380952,
+    "n_all": 384,
+    "n_groups": 48,
+    "n_query_bins": 48,
+    "n_rankable": 45,
+    "n_with_truth": 45,
+    "top1_all": 28,
+    "top1_all_rate": 0.07291666666666667,
+    "top1_rankable": 28,
+    "top1_rankable_rate": 0.6222222222222222
+  },
+  "d2_channel_aucs": {
+    "edge": 0.7936507936507937,
+    "node_query": 0.8603174603174604,
+    "node_stored": 0.8412698412698414,
+    "place": 0.6285714285714287
+  },
+  "d2_mapped_count": {
+    "mean_per_candidate": 876.4192708333334,
+    "n_groups": 48
+  },
+  "d2_object_clustered_ci": {
+    "hi": 0.9494047619047619,
+    "lo": 0.7619047619047619,
+    "mean": 0.8720238095238095,
+    "n_objects": 8
+  },
+  "d2_place_mass": {
+    "mean_group_mass": 2.707735843477576,
+    "n_groups": 48
+  },
+  "denominators": {
+    "all": "all query-bins (absent_truth counted as misses)",
+    "rankable": "query-bins with truth in gallery"
+  },
+  "n_pairs": 384,
+  "stage": "D-analysis"
+}
