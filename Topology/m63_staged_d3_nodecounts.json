@@ -1,0 +1,313 @@
+{
+  "clustering": "16 distinct DEV query graphs (query-graph-only; candidate-independent)",
+  "moves_kernel": {
+    "D14": false,
+    "D18": false,
+    "D21": true,
+    "D23": false
+  },
+  "n_nodes_total_per_arm": {
+    "BASELINE": 42030,
+    "D14": 42030,
+    "D18": 42030,
+    "D21": 41511,
+    "D23": 42030
+  },
+  "n_queries": 16,
+  "node_counts_per_class_totals": {
+    "BASELINE": {
+      "Blob": 4487,
+      "BorderOwnership": 1531,
+      "Boundary": 168,
+      "BoundaryArc": 2813,
+      "CONTOUR_PEAK": 3548,
+      "Color": 422,
+      "ColorBoundary": 1534,
+      "Contour": 641,
+      "ContourFragment": 972,
+      "Corner": 448,
+      "CornerPoint": 451,
+      "CurveComplex": 22,
+      "DENSE_FIELD": 19960,
+      "EndStopped": 571,
+      "IllusoryContour": 47,
+      "Junction": 43,
+      "Orientation": 1584,
+      "OrientationPol": 9,
+      "PEAK_CHAIN": 624,
+      "Polarity": 48,
+      "Position": 285,
+      "RegionShape": 459,
+      "Surface": 627,
+      "Texture": 226,
+      "TextureBoundary": 510
+    },
+    "D14": {
+      "Blob": 4487,
+      "BorderOwnership": 1531,
+      "Boundary": 168,
+      "BoundaryArc": 2813,
+      "CONTOUR_PEAK": 3548,
+      "Color": 422,
+      "ColorBoundary": 1534,
+      "Contour": 641,
+      "ContourFragment": 972,
+      "Corner": 448,
+      "CornerPoint": 451,
+      "CurveComplex": 22,
+      "DENSE_FIELD": 19960,
+      "EndStopped": 571,
+      "IllusoryContour": 47,
+      "Junction": 43,
+      "Orientation": 1584,
+      "OrientationPol": 9,
+      "PEAK_CHAIN": 624,
+      "Polarity": 48,
+      "Position": 285,
+      "RegionShape": 459,
+      "Surface": 627,
+      "Texture": 226,
+      "TextureBoundary": 510
+    },
+    "D18": {
+      "Blob": 4487,
+      "BorderOwnership": 1531,
+      "Boundary": 168,
+      "BoundaryArc": 2813,
+      "CONTOUR_PEAK": 3548,
+      "Color": 422,
+      "ColorBoundary": 1534,
+      "Contour": 641,
+      "ContourFragment": 972,
+      "Corner": 448,
+      "CornerPoint": 451,
+      "CurveComplex": 22,
+      "DENSE_FIELD": 19960,
+      "EndStopped": 571,
+      "IllusoryContour": 47,
+      "Junction": 43,
+      "Orientation": 1584,
+      "OrientationPol": 9,
+      "PEAK_CHAIN": 624,
+      "Polarity": 48,
+      "Position": 285,
+      "RegionShape": 459,
+      "Surface": 627,
+      "Texture": 226,
+      "TextureBoundary": 510
+    },
+    "D21": {
+      "Blob": 4487,
+      "BorderOwnership": 1531,
+      "Boundary": 168,
+      "BoundaryArc": 2813,
+      "CONTOUR_PEAK": 3548,
+      "Color": 422,
+      "ColorBoundary": 1534,
+      "Contour": 464,
+      "ContourFragment": 972,
+      "Corner": 448,
+      "CornerPoint": 451,
+      "CurveComplex": 47,
+      "DENSE_FIELD": 19960,
+      "EndStopped": 571,
+      "IllusoryContour": 47,
+      "Junction": 43,
+      "Orientation": 1217,
+      "OrientationPol": 9,
+      "PEAK_CHAIN": 624,
+      "Polarity": 48,
+      "Position": 285,
+      "RegionShape": 459,
+      "Surface": 627,
+      "Texture": 226,
+      "TextureBoundary": 510
+    },
+    "D23": {
+      "Blob": 4487,
+      "BorderOwnership": 1531,
+      "Boundary": 168,
+      "BoundaryArc": 2813,
+      "CONTOUR_PEAK": 3548,
+      "Color": 422,
+      "ColorBoundary": 1534,
+      "Contour": 641,
+      "ContourFragment": 972,
+      "Corner": 448,
+      "CornerPoint": 451,
+      "CurveComplex": 22,
+      "DENSE_FIELD": 19960,
+      "EndStopped": 571,
+      "IllusoryContour": 47,
+      "Junction": 43,
+      "Orientation": 1584,
+      "OrientationPol": 9,
+      "PEAK_CHAIN": 624,
+      "Polarity": 48,
+      "Position": 285,
+      "RegionShape": 459,
+      "Surface": 627,
+      "Texture": 226,
+      "TextureBoundary": 510
+    }
+  },
+  "null_recalibration": {
+    "D14": "not required -- node structure unchanged (value-only change)",
+    "D18": "not required -- node structure unchanged (value-only change)",
+    "D21": "REQUIRED if shipped ON -- structural change",
+    "D23": "not required -- node structure unchanged (value-only change)"
+  },
+  "stage": "D-D3-nodecounts",
+  "structural_delta_vs_baseline": {
+    "Blob": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "BorderOwnership": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Boundary": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "BoundaryArc": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "CONTOUR_PEAK": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Color": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "ColorBoundary": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Contour": {
+      "D14": 0,
+      "D18": 0,
+      "D21": -177,
+      "D23": 0
+    },
+    "ContourFragment": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Corner": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "CornerPoint": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "CurveComplex": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 25,
+      "D23": 0
+    },
+    "DENSE_FIELD": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "EndStopped": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "IllusoryContour": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Junction": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Orientation": {
+      "D14": 0,
+      "D18": 0,
+      "D21": -367,
+      "D23": 0
+    },
+    "OrientationPol": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "PEAK_CHAIN": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Polarity": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Position": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "RegionShape": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Surface": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "Texture": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    },
+    "TextureBoundary": {
+      "D14": 0,
+      "D18": 0,
+      "D21": 0,
+      "D23": 0
+    }
+  }
+}
