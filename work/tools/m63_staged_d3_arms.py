@@ -114,13 +114,46 @@ def _restore_arm(saved: dict) -> None:
             pass
 
 
+def _apply_harness_flags() -> dict:
+    """Apply the SAME flags M62Harness._apply_flags sets (matcher=on, charge=off), so the
+    D3 scores are commensurable with the baseline rows. Returns the saved state."""
+    saved = {n: getattr(P, n, None) for n in
+             ("MATCH_CORRESPONDENCE", "MATCH_CORRESPONDENCE_CHARGE",
+              "PLACEMENT_SCORE_EVIDENCE", "PLACEMENT_SCORE_WEIGHT", "MATERIAL_CLIQUE_KNN_K")}
+    P.MATCH_CORRESPONDENCE = True
+    P.MATCH_CORRESPONDENCE_CHARGE = "off"
+    P.PLACEMENT_SCORE_EVIDENCE = True
+    P.PLACEMENT_SCORE_WEIGHT = 0.0
+    P.MATERIAL_CLIQUE_KNN_K = 0
+    try:
+        from matching.placement_bundle import shipped_weight
+        fl = FE.matcher_flags(float(shipped_weight()))
+        for k, v in fl.items():
+            setattr(P, k, v)
+            saved[k] = v
+    except Exception:
+        pass
+    return saved
+
+
+def _restore_harness_flags(saved: dict) -> None:
+    for n, v in saved.items():
+        try:
+            setattr(P, n, v)
+        except Exception:
+            pass
+
+
 def _score_pair_arm(qpath: str, cpath: str, score: bool = True, query_only: bool = False) -> dict:
     """Replicate M62Harness.score_pair but capture node counts per class + hash.
 
     With score=False, skips the joint_mcs scoring (graph build only).
     With query_only=True, builds ONLY the query graph (the candidate is irrelevant for
     node counts -- the query graph depends on the query image alone). Fast mode for the
-    node-counts-per-class measurement over the 16 distinct DEV query graphs."""
+    node-counts-per-class measurement over the 16 distinct DEV query graphs.
+
+    When score=True, applies the harness flags (MATCH_CORRESPONDENCE etc.) so the score
+    is commensurable with the baseline rows (matcher=on, charge=off)."""
     FE.apply_recipe()
     FE.clear_cells()
     qimg, qg, _ = FE.cell(qpath, "m63d3")
@@ -132,16 +165,20 @@ def _score_pair_arm(qpath: str, cpath: str, score: bool = True, query_only: bool
     if query_only:
         return rec
     if score:
-        cimg, cg, _ = FE.cell(cpath, "m63d3")
-        a, b = PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph)
-        wiring = None
-        if PJ.join_on():
-            qj = getattr(PJ.places_only(qg.subgraph), "pre_join", None) or qg.subgraph
+        hf = _apply_harness_flags()
+        try:
+            cimg, cg, _ = FE.cell(cpath, "m63d3")
+            a, b = PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph)
+            wiring = None
+            if PJ.join_on():
+                qj = getattr(PJ.places_only(qg.subgraph), "pre_join", None) or qg.subgraph
             cj = getattr(PJ.places_only(cg.subgraph), "pre_join", None) or cg.subgraph
             wiring = (qj, cj)
-        res = J.joint_mcs(a, b, qg.sigs, cg.sigs,
-                          placement_images=(qimg, cimg), dense_wiring=wiring)
-        rec["score"] = float(res.score_shipped)
+            res = J.joint_mcs(a, b, qg.sigs, cg.sigs,
+                              placement_images=(qimg, cimg), dense_wiring=wiring)
+            rec["score"] = float(res.score_shipped)
+        finally:
+            _restore_harness_flags(hf)
     return rec
 
 
