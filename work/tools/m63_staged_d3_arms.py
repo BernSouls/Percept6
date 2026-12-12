@@ -114,36 +114,46 @@ def _restore_arm(saved: dict) -> None:
             pass
 
 
-def _score_pair_arm(qpath: str, cpath: str) -> dict:
-    """Replicate M62Harness.score_pair but capture node counts per class + hash."""
+def _score_pair_arm(qpath: str, cpath: str, score: bool = True) -> dict:
+    """Replicate M62Harness.score_pair but capture node counts per class + hash.
+
+    With score=False, skips the joint_mcs scoring (graph build only) -- fast mode for
+    the node-counts-per-class measurement."""
     FE.apply_recipe()
     FE.clear_cells()
     qimg, qg, _ = FE.cell(qpath, "m63d3")
     cimg, cg, _ = FE.cell(cpath, "m63d3")
-    a, b = PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph)
-    wiring = None
-    if PJ.join_on():
-        qj = getattr(PJ.places_only(qg.subgraph), "pre_join", None) or qg.subgraph
-        cj = getattr(PJ.places_only(cg.subgraph), "pre_join", None) or cg.subgraph
-        wiring = (qj, cj)
-    res = J.joint_mcs(a, b, qg.sigs, cg.sigs,
-                      placement_images=(qimg, cimg), dense_wiring=wiring)
-    return {
-        "score": float(res.score_shipped),
+    rec = {
         "n_nodes": len(qg.sigs),
         "node_counts": _node_counts(qg),
         "graph_hash": _graph_hash(qg),
     }
+    if score:
+        a, b = PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph)
+        wiring = None
+        if PJ.join_on():
+            qj = getattr(PJ.places_only(qg.subgraph), "pre_join", None) or qg.subgraph
+            cj = getattr(PJ.places_only(cg.subgraph), "pre_join", None) or cg.subgraph
+            wiring = (qj, cj)
+        res = J.joint_mcs(a, b, qg.sigs, cg.sigs,
+                          placement_images=(qimg, cimg), dense_wiring=wiring)
+        rec["score"] = float(res.score_shipped)
+    return rec
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arm", required=True, choices=sorted(ARMS))
+    ap.add_argument("--arm", required=True, choices=sorted(ARMS) + ["BASELINE"])
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--end", type=int, default=384)
+    ap.add_argument("--nodecounts-only", action="store_true",
+                    help="graph build only (no joint_mcs scoring) -- fast mode for node counts")
     args = ap.parse_args()
     arm = args.arm
-    flags = ARMS[arm]
+    if arm == "BASELINE":
+        flags = {}
+    else:
+        flags = ARMS[arm]
 
     # build all 384 pairs
     pairs = []
@@ -189,7 +199,7 @@ def main() -> int:
         cp = LB.image_path(CORPUS, p["cand"], view=p["stored_label"])
         saved = _apply_arm(flags)
         try:
-            rec = _score_pair_arm(qp, cp)
+            rec = _score_pair_arm(qp, cp, score=not args.nodecounts_only)
         except Exception as e:
             rec = {"error": "%s: %s" % (type(e).__name__, e)}
         finally:
@@ -197,16 +207,18 @@ def main() -> int:
         row = {k: p[k] for k in ("query", "cand", "bin", "query_view", "stored_label", "is_truth")}
         row["rec"] = rec
         brow = base_rows.get(key)
-        if brow:
+        if brow and not args.nodecounts_only:
             b = brow.get("baseline") or {}
             row["baseline_score"] = b.get("score_off", b.get("score"))
         rows.append(row)
         n_done += 1
         if n_done % 32 == 0 or n_done == len(chunk):
-            print("  [%d/%d] %-9s %-3s  %.0f s  score=%.4f" % (
+            print("  [%d/%d] %-9s %-3s  %.0f s  n_nodes=%s%s" % (
                 n_done, len(chunk), p["query"], p["bin"], time.time() - t0,
-                rec.get("score", float("nan"))), flush=True)
+                rec.get("n_nodes"),
+                ("  score=%.4f" % rec["score"]) if "score" in rec else ""), flush=True)
             _atomic_write(out_path, {"arm": arm, "flags": flags, "rows": rows,
+                                     "nodecounts_only": args.nodecounts_only,
                                      "sec": round(time.time() - t0, 1)})
 
     elapsed = time.time() - t0
