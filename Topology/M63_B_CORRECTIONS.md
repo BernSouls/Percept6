@@ -98,3 +98,20 @@ delta, measured separately on an 8-pair subset per arm.
 - D21: **structural change** — Contour 641→464, CurveComplex 22→47, Orientation 1584→1217,
   total 42030→41511 (−519). `GRAPH_STAGE6_RELATIONS` geometric grouping reorganizes the
   graph. **Null recalibration REQUIRED if D21 ships ON.**
+
+**D3 paired scoring delta (8-pair subset, harness flags applied for commensurability):**
+The first attempt used scores without the harness `MATCH_CORRESPONDENCE` flags, giving a
+spurious identical −0.0119 for D14/D18/D23 (flag-mismatch artifact). After applying the
+harness flags (matcher=on, charge=off), the deltas are real:
+
+| Arm | mean score Δ (vs baseline OFF) | per-pair |
+|---|---|---|
+| D14 | −0.0064 | −0.051 on apple/1, 0.000 on 7/8 |
+| D18 | −0.0064 | −0.051 on apple/1, 0.000 on 7/8 |
+| D21 | −0.0013 | small consistent −0.002 on all 8 |
+| D23 | −0.0064 | −0.051 on apple/1, 0.000 on 7/8 |
+
+D14/D18/D23 are **bit-identical on 7/8 pairs** (value-only, query-specific on apple/1),
+confirming the "arms default OFF and bit-identical" rule. D21's structural change gives a
+small consistent score impact. (8-pair subset — the node-count deliverable is the full
+16-graph measurement; the scoring delta is a representative subset.)
