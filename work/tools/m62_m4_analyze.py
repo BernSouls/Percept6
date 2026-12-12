@@ -86,12 +86,15 @@ def main() -> int:
         g = M.groups(rows, 8)
         return {k: M._wauc(v, "score") for k, v in g.items() if M._wauc(v, "score") is not None}
     def paired_ci(a, b, seed=1234, n=20000):
-        """Object-clustered CI on mean(b - a); a,b keyed by (query, bin) tuple."""
+        """Object-clustered CI on mean(b - a); a,b keyed by (query, bin) tuple.
+
+        [M63-B B2 FIX] cluster by the FULL object id (k[0]="apple/1"), NOT the class
+        (k[0].split("/")[0] -> "apple"). 16 DEV / 32 CONFIRM objects, not 8 classes."""
         import collections as _c
         byobj = _c.defaultdict(list)
         for k in a:
             if k in b:
-                byobj[k[0].split("/")[0]].append((a[k], b[k]))
+                byobj[k[0]].append((a[k], b[k]))
         if not byobj:
             return None, None, None
         obs = sum(sum(bb - aa for aa, bb in o) / len(o) for o in byobj.values()) / len(byobj)

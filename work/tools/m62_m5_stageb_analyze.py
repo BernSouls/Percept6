@@ -89,12 +89,15 @@ def main() -> int:
         return auc, top1_rk, n_rankable
 
     def obj_ci(auc_map):
-        """Object-clustered CI on the per-object mean AUC (Stage B: one query per object)."""
+        """Object-clustered CI on the per-object mean AUC (Stage B: one query per object).
+
+        [M63-B B2 FIX] cluster by the FULL object id (q="apple/1"), NOT the class
+        (q.split("/")[0] -> "apple")."""
         import random as _rnd
         byobj = defaultdict(list)
         for (q, _c), a in auc_map.items():
             if a is not None:
-                byobj[q.split("/")[0]].append(a)
+                byobj[q].append(a)
         if not byobj:
             return None
         obs = sum(sum(v) / len(v) for v in byobj.values()) / len(byobj)
