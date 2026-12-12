@@ -72,10 +72,11 @@ def _paired_auc_by_obj(rows, key_a, key_b):
             b_qb[k] = b
     if not a_qb:
         return {"obs": None, "lo": None, "hi": None, "n_qb": 0}
-    # group (query,bin) observations by object
+    # group (query,bin) observations by FULL object id (not class)
+    #: [M63-B B2 FIX] cluster by full object id k[0]="apple/1", not class "apple".
     byobj = defaultdict(list)
     for k in a_qb:
-        byobj[k[0].split("/")[0]].append(k)
+        byobj[k[0]].append(k)
     obs = sum(sum(b_qb[k] - a_qb[k] for k in o) / len(o) for o in byobj.values()) / len(byobj)
     rng = random.Random(1234)
     olist = list(byobj)
@@ -122,10 +123,11 @@ def main() -> int:
     print("  accuracy: AUC delta (clique - baseline): obs=%.4f  CI=[%.4f, %.4f]  n_qb=%d"
           % (d1b_acc["obs"], d1b_acc["lo"], d1b_acc["hi"], d1b_acc["n_qb"]), flush=True)
     # speed: object-clustered CI on mean(speedup) where speedup = t_baseline/t_clique
+    #: [M63-B B2 FIX] cluster by FULL object id (query), not class.
     sp_by_obj = defaultdict(list)
     for r in rows_paired:
         if r.get("t_baseline_s") and r.get("t_clique_s") and r["t_clique_s"] > 0:
-            sp_by_obj[r["query"].split("/")[0]].append(r["t_baseline_s"] / r["t_clique_s"])
+            sp_by_obj[r["query"]].append(r["t_baseline_s"] / r["t_clique_s"])
     sp_means = {o: statistics.mean(v) for o, v in sp_by_obj.items()}
     import random
     random.seed(1234)
@@ -147,15 +149,18 @@ def main() -> int:
           % (agg["auc_mean"], agg["n_groups"]), flush=True)
     print("  top-1 rankable: %d/%d = %.4f" % (agg["top1_rankable"], agg["n_rankable"],
           agg["top1_rankable_rate"] or 0), flush=True)
-    # top-1 on the ALL denominator (counts absent_truth groups as misses)
+    # top-1 on the ALL denominator: ONE top-1 decision per query-bin (48), not per pair.
+    # [M63-B FIX] The old code summed n_all=len(pairs)=8 per group -> 384 (the PAIR count).
+    # The correct "all" denominator is the number of query-bins: each query-bin is one
+    # top-1 decision; absent_truth query-bins count as misses. 384 is the pair count.
     all_top1 = 0; n_all = 0
     by_qb = defaultdict(list)
     for r in rows_base:
         by_qb[(r["query"], r["bin"])].append(r)
     for (q, b), pairs in by_qb.items():
-        h, _, h_all, n_all_g = M.top1(pairs, "score")
-        all_top1 += h_all; n_all += n_all_g
-    print("  top-1 all-query-bins: %d/%d = %.4f  (denominator includes absent_truth groups)"
+        h, _, h_all, _ = M.top1(pairs, "score")
+        all_top1 += h_all; n_all += 1
+    print("  top-1 all-query-bins: %d/%d = %.4f  (denominator = query-bins, absent_truth counted as misses)"
           % (all_top1, n_all, all_top1 / n_all if n_all else 0), flush=True)
     # absent_truth
     n_with_truth = sum(1 for v in by_qb.values() if any(r["is_truth"] for r in v))
@@ -193,12 +198,13 @@ def main() -> int:
     print("  mean n_mapped per candidate: %.2f  (n_groups=%d)" % (mc_mean, len(mc_vals)), flush=True)
 
     # ---- object-clustered CI on the baseline AUC (overall) ----
+    #: [M63-B B2 FIX] cluster by FULL object id (q="apple/1"), not class "apple".
     print("\n== object-clustered CI on baseline AUC ==", flush=True)
     auc_by_obj = defaultdict(list)
     for (q, b), pairs in by_qb.items():
         a = M._wauc(pairs, "score")
         if a is not None:
-            auc_by_obj[q.split("/")[0]].append(a)
+            auc_by_obj[q].append(a)
     obj_means = {c: statistics.mean(v) for c, v in auc_by_obj.items()}
     rng = __import__("random").Random(1234)
     olist = list(obj_means); vals = []

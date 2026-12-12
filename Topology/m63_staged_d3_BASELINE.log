@@ -3,3 +3,4 @@ M63-B Stage D D3: arm BASELINE, chunk [0:384] = 384 pairs
   free memory before: 3427 MB
   [32/384] apple/2   N    973 s  n_nodes=2375
   [64/384] car/1     M    1952 s  n_nodes=2795
+  [96/384] car/2     F    3549 s  n_nodes=2309

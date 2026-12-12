@@ -121,11 +121,16 @@ def channel_auc(rows: List[Dict], channel: str, cand_count: int = 8) -> Optional
 
 def ci_object(a: Dict[str, float], b: Dict[str, float],
               seed: int = 1234, n: int = 20000) -> Tuple[Optional[float], Optional[float], Optional[float]]:
-    """Object-clustered CI on mean(b - a), resampled over objects. a,b: query -> value."""
+    """Object-clustered CI on mean(b - a), resampled over OBJECTS. a,b: query -> value.
+
+    [M63-B B2 FIX] Cluster by the FULL object id (e.g. "apple/1"), NOT the class
+    (q.split("/")[0] -> "apple"). The old code clustered by class (8 clusters); the
+    correct unit is the object instance (16 DEV / 32 CONFIRM). Every CI computed with
+    the old code is class-clustered and must be relabelled/re-run."""
     byobj: Dict[str, List[Tuple[float, float]]] = collections.defaultdict(list)
     for q in a:
         if q in b:
-            byobj[q.split("/")[0]].append((a[q], b[q]))
+            byobj[q].append((a[q], b[q]))
     if not byobj:
         return None, None, None
     obs = sum(sum(bb - aa for aa, bb in o) / len(o) for o in byobj.values()) / len(byobj)

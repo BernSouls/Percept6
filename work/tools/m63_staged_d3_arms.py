@@ -114,21 +114,25 @@ def _restore_arm(saved: dict) -> None:
             pass
 
 
-def _score_pair_arm(qpath: str, cpath: str, score: bool = True) -> dict:
+def _score_pair_arm(qpath: str, cpath: str, score: bool = True, query_only: bool = False) -> dict:
     """Replicate M62Harness.score_pair but capture node counts per class + hash.
 
-    With score=False, skips the joint_mcs scoring (graph build only) -- fast mode for
-    the node-counts-per-class measurement."""
+    With score=False, skips the joint_mcs scoring (graph build only).
+    With query_only=True, builds ONLY the query graph (the candidate is irrelevant for
+    node counts -- the query graph depends on the query image alone). Fast mode for the
+    node-counts-per-class measurement over the 16 distinct DEV query graphs."""
     FE.apply_recipe()
     FE.clear_cells()
     qimg, qg, _ = FE.cell(qpath, "m63d3")
-    cimg, cg, _ = FE.cell(cpath, "m63d3")
     rec = {
         "n_nodes": len(qg.sigs),
         "node_counts": _node_counts(qg),
         "graph_hash": _graph_hash(qg),
     }
+    if query_only:
+        return rec
     if score:
+        cimg, cg, _ = FE.cell(cpath, "m63d3")
         a, b = PJ.places_only(qg.subgraph), PJ.places_only(cg.subgraph)
         wiring = None
         if PJ.join_on():
@@ -148,6 +152,9 @@ def main() -> int:
     ap.add_argument("--end", type=int, default=384)
     ap.add_argument("--nodecounts-only", action="store_true",
                     help="graph build only (no joint_mcs scoring) -- fast mode for node counts")
+    ap.add_argument("--query-graph-only", action="store_true",
+                    help="build ONLY the query graph (candidate-independent): measures node "
+                         "counts on the 16 distinct DEV query graphs, not 384 pairs")
     args = ap.parse_args()
     arm = args.arm
     if arm == "BASELINE":
@@ -155,18 +162,32 @@ def main() -> int:
     else:
         flags = ARMS[arm]
 
-    # build all 384 pairs
-    pairs = []
-    for q in DEV_SUBSET:
-        for name, label in BINS:
+    # build the work list.
+    # --query-graph-only: the 16 distinct DEV query graphs (one per object). The query
+    #   graph depends on the query image alone (view 066-063, same for all 3 bins x 8
+    #   candidates of an object), so node counts are candidate-independent: 16 graphs,
+    #   not 384 pairs. This is the [M63-B D3 reduction] -- stated, not silent.
+    if args.query_graph_only:
+        pairs = []
+        for q in DEV_SUBSET:
             cands = LB.shortlist(q, N_CAND)
-            for c in cands:
-                pairs.append({"query": q, "cand": c, "bin": name,
-                              "query_view": QUERY_VIEW, "stored_label": label,
-                              "is_truth": LB.object_of(q) == LB.object_of(c)})
+            c = cands[0] if cands else "%s/1" % q
+            pairs.append({"query": q, "cand": c, "bin": "N",
+                          "query_view": QUERY_VIEW, "stored_label": "090-045",
+                          "is_truth": LB.object_of(q) == LB.object_of(c)})
+    else:
+        pairs = []
+        for q in DEV_SUBSET:
+            for name, label in BINS:
+                cands = LB.shortlist(q, N_CAND)
+                for c in cands:
+                    pairs.append({"query": q, "cand": c, "bin": name,
+                                  "query_view": QUERY_VIEW, "stored_label": label,
+                                  "is_truth": LB.object_of(q) == LB.object_of(c)})
     chunk = pairs[args.start:args.end]
     out_path = ROOT / "Topology" / ("m63_staged_d3_%s.json" % arm)
-    print("M63-B Stage D D3: arm %s, chunk [%d:%d] = %d pairs" % (arm, args.start, args.end, len(chunk)), flush=True)
+    print("M63-B Stage D D3: arm %s, %s = %d entries" %
+          (arm, "query-graph-only (16 graphs)" if args.query_graph_only else "chunk [%d:%d]" % (args.start, args.end), len(chunk)), flush=True)
     print("  flags ON: %s" % sorted(flags), flush=True)
     print("  free memory before: %.0f MB" % _free_mem_mb(), flush=True)
 
@@ -182,24 +203,26 @@ def main() -> int:
         try:
             for r in json.load(open(out_path)).get("rows", []):
                 if "error" not in (r.get("rec") or {}):
-                    done_keys.add((r["query"], r["cand"], r["bin"]))
+                    rk = r["query"] if args.query_graph_only else (r["query"], r["cand"], r["bin"])
+                    done_keys.add(rk)
                     rows.append(r)
             if done_keys:
-                print("  RESUME: %d pairs already done, skipping" % len(done_keys), flush=True)
+                print("  RESUME: %d entries already done, skipping" % len(done_keys), flush=True)
         except Exception as e:
             print("  (could not read previous: %s)" % e, flush=True)
 
     t0 = time.time()
     n_done = 0
     for i, p in enumerate(chunk, 1):
-        key = (p["query"], p["cand"], p["bin"])
+        key = p["query"] if args.query_graph_only else (p["query"], p["cand"], p["bin"])
         if key in done_keys:
             continue
         qp = LB.image_path(CORPUS, p["query"], view=p["query_view"])
         cp = LB.image_path(CORPUS, p["cand"], view=p["stored_label"])
         saved = _apply_arm(flags)
         try:
-            rec = _score_pair_arm(qp, cp, score=not args.nodecounts_only)
+            rec = _score_pair_arm(qp, cp, score=not args.nodecounts_only,
+                                  query_only=args.query_graph_only)
         except Exception as e:
             rec = {"error": "%s: %s" % (type(e).__name__, e)}
         finally:

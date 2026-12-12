@@ -111,12 +111,14 @@ def main() -> int:
 
     # ---- object-clustered CI on the overall AUC ----
     #: [D8] bootstrap over OBJECTS: one AUC per query-object, resample the object set.
+    #: [M63-B B2 FIX] cluster by the FULL object id (k[0] = "apple/1"), NOT the class
+    #: (k[0].split("/")[0] -> "apple"). 16 DEV / 32 CONFIRM objects, not 8 classes.
     print("\n== object-clustered CI ==")
     auc_by_obj = collections.defaultdict(list)
     for k, v in g.items():
         a = M._wauc(v, "score")
         if a is not None:
-            auc_by_obj[k[0].split("/")[0]].append(a)
+            auc_by_obj[k[0]].append(a)
     ci_obj = None
     if auc_by_obj:
         obj_means = {c: statistics.mean(v) for c, v in auc_by_obj.items()}
