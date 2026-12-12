@@ -1,0 +1,14 @@
+M63-B Stage E CONFIRM re-measure: chunk [0:256] = 256 pairs (baseline, fixed kernel)
+  free memory before: 3367 MB
+  ~4.7 h projected for this chunk (66 s/pair)
+  [chunk 32/256] apple/5   N    1582 s  score=0.3127010745186289
+  [chunk 64/256] apple/7   M    4051 s  score=0.32288956131999946
+  [chunk 96/256] apple/9   F    6018 s  score=0.29616409046708586
+  [chunk 128/256] car/6     N    8171 s  score=0.29370222064152324
+  [chunk 160/256] car/8     M    10412 s  score=0.2958996252849943
+  [chunk 192/256] car/9     F    12794 s  score=0.29748532820772616
+  [chunk 224/256] cow/7     N    14329 s  score=0.3466111674362495
+  [chunk 256/256] cow/8     M    16650 s  score=0.3457146166428659
+  chunk complete: 256 pairs in 16650 s (65.0 s/pair)
+  free memory after: 1513 MB
+  total rows in m63_stagee_confirm.json: 256
