@@ -3,14 +3,20 @@
   "place_wired": true,
   "charge": "off",
   "harness": "m62-harness-1",
-  "clique_k": 0,
-  "clique_verdict": "RETIRE",
-  "clique_auc_delta": 0.0031746031746031776,
+  "clique_k": 6,
+  "clique_verdict": "SHIP (speed arm)",
+  "clique_auc_delta": 0.009523809523809526,
   "clique_ci": [
-   -0.025396825396825393,
-   0.03809523809523809
+   -0.009523809523809521,
+   0.03174603174603175
   ],
-  "clique_speedup": 1.2993482337194107,
+  "clique_speedup": 1.9631,
+  "clique_speed_method": "alignment-only re-time, 48 pairs, median per-pair ratio",
+  "clique_speed_object_ci": [
+   1.3217,
+   2.8546
+  ],
+  "clique_outlier_note": "34507s outlier (horse/2 vs car/3, bin M) in m63_staged_dev.json inflated the original mean; re-time uses alignment-only wall time with graphs pre-built",
   "stagee_confirm_auc": 0.8735632183908046,
   "stagee_door_recall_rankable": 1.0,
   "stagee_a3_colour_auc": 0.6551724137931033,

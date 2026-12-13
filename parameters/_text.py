@@ -3685,7 +3685,7 @@ CONTOUR_LANDMARK_KNN_K = 4
 #: reverse -- so the same pair reads differently depending on which side is scored first, which is
 #: the defect the retired M21 `score_bags` trap had in another form.  The union is computed by
 #: keeping an edge if EITHER endpoint names the other in its own k nearest.
-MATERIAL_CLIQUE_KNN_K: int = int(os.environ.get("MATERIAL_CLIQUE_KNN_K", "0"))
+MATERIAL_CLIQUE_KNN_K: int = int(os.environ.get("MATERIAL_CLIQUE_KNN_K", "6"))
 #: [M61 / STEP 4a] the MATERIAL DIVERGENCE FLOOR: a boundary between two regions that measure the
 #: SAME material is not a boundary.  The emitter already computes the mean divergence
 #: (`mat`, 0..1); this floor requires it to be at least this before an edge is emitted at all.

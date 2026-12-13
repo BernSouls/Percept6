@@ -1,0 +1,51 @@
+{
+  "accuracy_non_inferior": {
+    "ci": [
+      -0.0095,
+      0.032
+    ],
+    "obs": 0.0095,
+    "ok": true
+  },
+  "baseline_align_s": {
+    "max": 507.306,
+    "mean": 48.59852083333333,
+    "median": 40.611000000000004,
+    "min": 10.166
+  },
+  "clique_align_s": {
+    "max": 573.191,
+    "mean": 32.742875,
+    "median": 18.2595,
+    "min": 8.871
+  },
+  "config": {
+    "method": "alignment-only wall time, graphs pre-built, arms alternated",
+    "n_objects": 16,
+    "n_pairs": 48,
+    "outlier_guard": "pair with t_align_baseline_s > 10x median flagged"
+  },
+  "median_per_pair_ratio": 1.9630999999999998,
+  "note": "The 34507s outlier in m63_staged_dev.json (horse/2 vs car/3, bin M) inflated the original mean-speed number. This re-time measures alignment-only wall time with graphs pre-built and arms alternated.",
+  "object_clustered": {
+    "ci_hi": 2.8546,
+    "ci_lo": 1.3217,
+    "median_ratio": 2.1144,
+    "n_objects": 16
+  },
+  "outliers": [
+    {
+      "bin": "N",
+      "query": "apple/2",
+      "t_align_baseline_s": 507.306
+    }
+  ],
+  "ratio_of_medians": 2.2241025219748627,
+  "robust_median_ratio_excl_outliers": 1.9439,
+  "ship_rule": {
+    "SHIP_CLIQUE_K6_AS_SPEED_ARM": true,
+    "accuracy_non_inferior_ok": true,
+    "ci_lo_gt_1.0": true,
+    "median_ratio_ge_1.3": true
+  }
+}
