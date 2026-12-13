@@ -91,5 +91,5 @@
   "B3": "D14 runtime-bit-identity by measurement. PASS.",
   "B4": "Contour/CurveComplex null movement. DONE."
  },
- "note": "M63-B Stage F re-freeze bundle -- authoritative frozen config + SHA ledger + D1-D23 register"
+ "note": "M63-B Stage F re-freeze bundle -- authoritative frozen config + artifact ledger + D1-D23 register"
 }

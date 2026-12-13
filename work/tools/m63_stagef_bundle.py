@@ -153,7 +153,7 @@ def main() -> int:
         "final_config": final_config,
         "sha256": sha_table,
         "d_register": D_REGISTER,
-        "note": "M63-B Stage F re-freeze bundle -- authoritative frozen config + SHA ledger + D1-D23 register",
+        "note": "M63-B Stage F re-freeze bundle -- authoritative frozen config + artifact ledger + D1-D23 register",
     }
     json.dump(bundle, open(str(ROOT / "Topology" / "m63_stagef_bundle.json"), "w"), indent=1)
     print("M63-B Stage F re-freeze bundle written to Topology/m63_stagef_bundle.json")

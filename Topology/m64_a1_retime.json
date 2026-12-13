@@ -1,0 +1,110 @@
+{
+ "rows": [
+  {
+   "query": "apple/1",
+   "cand": "apple/1",
+   "bin": "N",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": true,
+   "t_align_baseline_s": 30.95,
+   "t_align_clique_s": 23.805,
+   "score_baseline": 0.3123019402782825,
+   "score_clique": 0.3056466429713882,
+   "ratio": 1.3001
+  },
+  {
+   "query": "apple/1",
+   "cand": "apple/1",
+   "bin": "M",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": true,
+   "t_align_baseline_s": 33.19,
+   "t_align_clique_s": 24.693,
+   "score_baseline": 0.3123019402782825,
+   "score_clique": 0.3056466429713882,
+   "ratio": 1.3441
+  },
+  {
+   "query": "apple/1",
+   "cand": "apple/1",
+   "bin": "F",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": true,
+   "t_align_baseline_s": 33.052,
+   "t_align_clique_s": 25.008,
+   "score_baseline": 0.3123019402782825,
+   "score_clique": 0.3056466429713882,
+   "ratio": 1.3217
+  },
+  {
+   "query": "apple/2",
+   "cand": "tomato/2",
+   "bin": "N",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": false,
+   "t_align_baseline_s": 507.306,
+   "t_align_clique_s": 42.938,
+   "score_baseline": 0.30695859775533724,
+   "score_clique": 0.30163392459633154,
+   "ratio": 11.815
+  },
+  {
+   "query": "apple/2",
+   "cand": "apple/6",
+   "bin": "M",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": false,
+   "t_align_baseline_s": 45.232,
+   "t_align_clique_s": 44.372,
+   "score_baseline": 0.34904427456176257,
+   "score_clique": 0.3400775820966779,
+   "ratio": 1.0194
+  },
+  {
+   "query": "apple/2",
+   "cand": "car/4",
+   "bin": "F",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": false,
+   "t_align_baseline_s": 31.658,
+   "t_align_clique_s": 11.09,
+   "score_baseline": 0.26666065510977405,
+   "score_clique": 0.25950128628500824,
+   "ratio": 2.8546
+  },
+  {
+   "query": "car/1",
+   "cand": "car/1",
+   "bin": "N",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": true,
+   "t_align_baseline_s": 34.536,
+   "t_align_clique_s": 20.296,
+   "score_baseline": 0.3443583653501568,
+   "score_clique": 0.3163839327690028,
+   "ratio": 1.7016
+  },
+  {
+   "query": "car/1",
+   "cand": "car/1",
+   "bin": "M",
+   "query_view": "090-022",
+   "stored_label": "000-000",
+   "is_truth": true,
+   "t_align_baseline_s": 34.785,
+   "t_align_clique_s": 20.606,
+   "score_baseline": 0.3443583653501568,
+   "score_clique": 0.3163839327690028,
+   "ratio": 1.6882
+  }
+ ],
+ "sec": 1399.6,
+ "note": "M64-A A1 alignment-only re-timing, arms alternated"
+}

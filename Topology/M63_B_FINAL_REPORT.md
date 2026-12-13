@@ -103,7 +103,7 @@ Not a wiring break — a deliberately-OFF registered arm (D21) with properly gat
 - **D21 is the only structural arm** (node counts −519); if it ships ON, null recalibration is
   REQUIRED. D14/D18/D23 are value-only (bit-identical node counts, score-identical on 7/8 pairs).
 - **P0 chromatic wiring break fixed** with bit-identical OFF path and 5 tests.
-- **Bundle re-frozen** with full D1–D23 register and SHA ledger.
+- **Bundle re-frozen** with full D1–D23 register and artifact ledger.
 
 ## TEST STATUS
 
