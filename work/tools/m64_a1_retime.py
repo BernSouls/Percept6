@@ -7,7 +7,7 @@ The Stage D speed number (3.69x mean speedup) was inflated by ONE outlier pair
     alignment is timed.
   * ARMS ALTERNATED: for each pair, baseline and clique alignments are timed in
     alternating order to cancel systematic drift.
-  * 3 pairs per DEV object (16 objects x 3 = 48 pairs), chosen to span the bins.
+  * 3 pairs per DEV object (16 Stage-D objects x 3 = 48 pairs), spanning the bins.
 
 PRE-REGISTERED DECISION (written before the read):
   Ship clique K=6 as a SPEED arm iff:
@@ -42,9 +42,9 @@ CORPUS = ROOT / "data" / "ETH-80-master"
 OUT = ROOT / "Topology" / "m64_a1_retime.json"
 PAIR_WRITE = 8
 
-#: 3 pairs per DEV object, spanning bins N/M/F where possible
-DEV_OBJS = sorted(k for k, v in json.load(open(ROOT / "Topology" / "m61_split.json"))["split"].items()
-                  if v == "dev")
+#: the 16 DEV objects used in the Stage D read (2 per class x 8 classes); 3 pairs each = 48
+DEV_OBJS = ['apple/1', 'apple/2', 'car/1', 'car/2', 'cow/1', 'cow/2', 'cup/1', 'cup/2',
+            'dog/1', 'dog/2', 'horse/1', 'horse/2', 'pear/1', 'pear/2', 'tomato/1', 'tomato/2']
 
 
 def _atomic_write(path: Path, obj) -> None:
