@@ -1,0 +1,114 @@
+{
+ "DEV": {
+  "off": {
+   "auc": 0.8952380952380952,
+   "top1_rankable": 28,
+   "n_rankable": 45,
+   "top1_all": 28,
+   "n_all": 48,
+   "n_qb": 45
+  },
+  "delete": {
+   "auc": 0.7936507936507938,
+   "top1_rankable": 15,
+   "n_rankable": 45,
+   "top1_all": 15,
+   "n_all": 48,
+   "n_qb": 45
+  },
+  "keep_zero": {
+   "auc": 0.7936507936507935,
+   "top1_rankable": 16,
+   "n_rankable": 45,
+   "top1_all": 16,
+   "n_all": 48,
+   "n_qb": 45
+  },
+  "exclude": {
+   "auc": 0.533333333333333,
+   "top1_rankable": 3,
+   "n_rankable": 45,
+   "top1_all": 3,
+   "n_all": 48,
+   "n_qb": 45
+  },
+  "delta_off_to_delete": {
+   "obs": -0.1015873015873016,
+   "lo": -0.18730158730158727,
+   "hi": -0.02222222222222222,
+   "n_qb": 45,
+   "n_objects": 15
+  },
+  "delta_off_to_keep_zero": {
+   "obs": -0.1015873015873016,
+   "lo": -0.1841269841269841,
+   "hi": -0.009523809523809537,
+   "n_qb": 45,
+   "n_objects": 15
+  },
+  "delta_off_to_exclude": {
+   "obs": -0.3619047619047619,
+   "lo": -0.473015873015873,
+   "hi": -0.24444444444444444,
+   "n_qb": 45,
+   "n_objects": 15
+  },
+  "keep_zero_differs_from_off": true
+ },
+ "CONFIRM": {
+  "off": {
+   "auc": 0.8735632183908046,
+   "top1_rankable": 52,
+   "n_rankable": 87,
+   "top1_all": 52,
+   "n_all": 96,
+   "n_qb": 87
+  },
+  "delete": {
+   "auc": 0.7356321839080459,
+   "top1_rankable": 30,
+   "n_rankable": 87,
+   "top1_all": 30,
+   "n_all": 96,
+   "n_qb": 87
+  },
+  "keep_zero": {
+   "auc": 0.7651888341543512,
+   "top1_rankable": 33,
+   "n_rankable": 87,
+   "top1_all": 33,
+   "n_all": 96,
+   "n_qb": 87
+  },
+  "exclude": {
+   "auc": 0.5829228243021348,
+   "top1_rankable": 17,
+   "n_rankable": 87,
+   "top1_all": 17,
+   "n_all": 96,
+   "n_qb": 87
+  },
+  "delta_off_to_delete": {
+   "obs": -0.13793103448275865,
+   "lo": -0.22167487684729067,
+   "hi": -0.07060755336617405,
+   "n_qb": 87,
+   "n_objects": 29
+  },
+  "delta_off_to_keep_zero": {
+   "obs": -0.10837438423645318,
+   "lo": -0.19376026272577995,
+   "hi": -0.03776683087027915,
+   "n_qb": 87,
+   "n_objects": 29
+  },
+  "delta_off_to_exclude": {
+   "obs": -0.29064039408867,
+   "lo": -0.3793103448275862,
+   "hi": -0.19704433497536944,
+   "n_qb": 87,
+   "n_objects": 29
+  },
+  "keep_zero_differs_from_off": true
+ }
+}
