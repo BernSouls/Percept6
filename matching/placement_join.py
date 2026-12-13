@@ -938,6 +938,47 @@ def dense_pair_credit(
     return float(w * max(0.0, 1.0 - float(d) / (math.pi / 2.0)))
 
 
+def dense_chroma_pair_credit(
+    slot_a: Tuple[float, float], slot_b: Tuple[float, float],
+    place_theta_a: float, place_theta_b: Optional[float] = None,
+) -> float:
+    """[M63 / P0 WIRING FIX] One dense pair's CHROMATIC content credit.
+
+    The chromatic channel (theta_c, coh_c) is carried on the node since M58/F4 and stored on
+    the subgraph as ``chroma_of`` under ``DENSE_FIELD_CHROMA_EMIT`` -- but it was NEVER wired
+    into the place term: ``dense_pair_credit`` reads only the luminance ``content`` (theta, coh).
+    This function is the chromatic analogue: the same axial-agreement arithmetic applied to the
+    node's chromatic orientation, weighted by the chromatic coherence.
+
+    DEFAULT OFF: the caller only computes this when ``DENSE_FIELD_CHROMA_EMIT`` is ON, so the
+    shipped path (flag OFF) is bit-identical -- ``chroma_of`` is empty and this function is
+    never called.
+    """
+    d, w = dense_content_slot_diff(slot_a, slot_b, place_theta_a, place_theta_b)
+    if not (w > 0.0):
+        return 0.0
+    return float(w * max(0.0, 1.0 - float(d) / (math.pi / 2.0)))
+
+
+def dense_chroma_content_slots(subgraph: Any) -> Dict[int, Tuple[float, float]]:
+    """[M63 / P0 WIRING FIX] dense node -> its chromatic (theta_c, coh_c) reading.
+
+    Reads the ``chroma_of`` map that the dense-field build stores on the subgraph when
+    ``DENSE_FIELD_CHROMA_EMIT`` is ON.  Returns an empty dict when the flag is OFF or no node
+    carries a chromatic reading, so the caller's OFF path is bit-identical.
+    """
+    out: Dict[int, Tuple[float, float]] = {}
+    chroma = getattr(subgraph, "chroma_of", None) or {}
+    for d in sorted(_owners(subgraph)):
+        v = chroma.get(int(d))
+        if v is not None:
+            try:
+                out[int(d)] = (float(v[0]), float(v[1]))
+            except (TypeError, ValueError, IndexError):       # pragma: no cover
+                pass
+    return out
+
+
 def dense_slot_diff(va: Any, vb: Any) -> Tuple[float, float, float]:
     """Per-slot difference of two place->dense vectors, in the registered slots."""
     if va is None or vb is None:
@@ -1174,7 +1215,11 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     #: [M57 / PART B] the node's orientation ABOUT ITS PLACE, and its coherence weight, per node
     content_a = dense_content_slots(a)
     content_b = dense_content_slots(b)
-    cands: List[Tuple[float, int, int, int, Tuple[float, float, float], Tuple, float, float]] = []
+    #: [M63 / P0 WIRING FIX] the node's CHROMATIC orientation + coherence, per node.
+    #: Empty when DENSE_FIELD_CHROMA_EMIT is OFF, so the OFF path is bit-identical.
+    chroma_a = dense_chroma_content_slots(a)
+    chroma_b = dense_chroma_content_slots(b)
+    cands: List[Tuple[float, int, int, int, Tuple[float, float, float], Tuple, float, float, float]] = []
     n_places_matched = 0
     for p in sorted(by_a):
         p2 = mapping.get(p)
@@ -1219,8 +1264,18 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
                     _credit_c = dense_pair_credit(_ca, _cb, _tha, _tha_b)
                     _coh_w = min(dense_orientation_weight(_ca[1]),
                                  dense_orientation_weight(_cb[1]))
+                #: [M63 / P0 WIRING FIX] the CHROMATIC content credit: the same axial-agreement
+                #: arithmetic on the node's chromatic (theta_c, coh_c) reading.  -1.0 is the
+                #: sentinel for "no chroma measurement for this pair" (DENSE_FIELD_CHROMA_EMIT OFF,
+                #: or no node carries a chromatic reading).  When the sentinel is present the pair's
+                #: credit is the luminance content credit alone -- the OFF path is bit-identical.
+                _ca_c = chroma_a.get(int(d))
+                _cb_c = chroma_b.get(int(d2))
+                _credit_ch = -1.0
+                if _ca_c is not None and _cb_c is not None:
+                    _credit_ch = dense_chroma_pair_credit(_ca_c, _cb_c, _tha, _tha_b)
                 cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff,
-                              _cb, float(_credit_c), float(_coh_w)))
+                              _cb, float(_credit_c), float(_coh_w), float(_credit_ch)))
     rec["n_places_matched"] = n_places_matched
     rec["n_candidates"] = len(cands)
     if not cands:
@@ -1239,7 +1294,13 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     rec["chance_content"] = float(chance_content)
 
     def _credit(diff: Tuple[float, float, float], credit_c: float = 0.0,
-                coh_w: float = 0.0) -> float:
+                coh_w: float = 0.0, credit_ch: float = -1.0) -> float:
+        #: [M63 / P0 WIRING FIX] when a chromatic credit is measured (credit_ch >= 0), combine
+        #: it with the luminance content credit as a parallel chromatic vote: the mean of the
+        #: two weighted content credits.  When credit_ch is the -1.0 sentinel (flag OFF or no
+        #: chroma reading), the luminance credit is used alone -- the OFF path is bit-identical.
+        if credit_ch >= 0.0 and credit_c > 0.0:
+            credit_c = (credit_c + credit_ch) / 2.0
         return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
 
     # [M56 / PART 1] ties are broken by the UNORDERED pair of dense ids, so the candidate order
@@ -1249,12 +1310,12 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     used_b: set = set()
     place_credit: Dict[int, float] = {p: 0.0 for p in place_mass}
     n_pairs = 0
-    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w in cands:
+    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w, _credit_ch in cands:
         if d in used_a or d2 in used_b:
             continue
         used_a.add(d)
         used_b.add(d2)
-        place_credit[p] = float(place_credit[p]) + _credit(diff, _credit_c, _coh_w)
+        place_credit[p] = float(place_credit[p]) + _credit(diff, _credit_c, _coh_w, _credit_ch)
         n_pairs += 1
     rec["n_dense_pairs"] = int(n_pairs)
     rec["n_places_with_content"] = len(place_mass)
@@ -1277,7 +1338,7 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     #: RECORD ONLY: `place_credit`, `term`, `weighted` and every mass are untouched, so the
     #: shipped number stays bit-identical with or without this block.
     _slot_gaps: Dict[int, List[float]] = {}
-    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w in cands:
+    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w, _credit_ch in cands:
         if p not in _slot_gaps:
             _slot_gaps[p] = [float(x) for x in diff]
     rec["places"] = [[int(p), int(place_mass[p][1]), int(place_mass[p][0]),
