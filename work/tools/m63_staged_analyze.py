@@ -124,6 +124,44 @@ def main() -> int:
           % (d1b_acc["obs"], d1b_acc["lo"], d1b_acc["hi"], d1b_acc["n_qb"]), flush=True)
     # speed: object-clustered CI on mean(speedup) where speedup = t_baseline/t_clique
     #: [M63-B B2 FIX] cluster by FULL object id (query), not class.
+    #: [M64-A / A1] OUTLIER GUARD: flag any pair whose time exceeds 10x the median.
+    #: The horse/2-vs-car/3 bin-M pair took 34507 s (644x median) and inflated the baseline
+    #: mean to 145.6 s; the robust median baseline is 53.5 s. Report the outlier AND robust
+    #: numbers (median per-pair ratio, ratio of medians with object-clustered CI).
+    all_tb = [r["t_baseline_s"] for r in rows_paired if r.get("t_baseline_s") is not None]
+    all_tc = [r["t_clique_s"] for r in rows_paired if r.get("t_clique_s") is not None]
+    med_tb = statistics.median(all_tb) if all_tb else float("nan")
+    med_tc = statistics.median(all_tc) if all_tc else float("nan")
+    outliers = []
+    for r in rows_paired:
+        tb = r.get("t_baseline_s"); tc = r.get("t_clique_s")
+        if tb is not None and tb > 10 * med_tb:
+            outliers.append({"query": r["query"], "cand": r["cand"], "bin": r["bin"],
+                             "t_baseline_s": tb, "ratio_to_median": tb / med_tb})
+        if tc is not None and tc > 10 * med_tc:
+            outliers.append({"query": r["query"], "cand": r["cand"], "bin": r["bin"],
+                             "t_clique_s": tc, "ratio_to_median": tc / med_tc})
+    if outliers:
+        print("  OUTLIER GUARD: %d pair(s) > 10x median time:" % len(outliers), flush=True)
+        for o in outliers:
+            print("    %s vs %s bin %s  %s=%.0f s (%.1fx median)"
+                  % (o["query"], o["cand"], o["bin"],
+                     "t_baseline" if "t_baseline_s" in o else "t_clique",
+                     o.get("t_baseline_s") or o.get("t_clique_s"),
+                     o["ratio_to_median"]), flush=True)
+    print("  baseline times: mean=%.1f median=%.1f min=%.1f max=%.1f"
+          % (statistics.mean(all_tb), med_tb, min(all_tb), max(all_tb)), flush=True)
+    print("  clique   times: mean=%.1f median=%.1f min=%.1f max=%.1f"
+          % (statistics.mean(all_tc), med_tc, min(all_tc), max(all_tc)), flush=True)
+    # robust: median per-pair ratio
+    ratios = [r["t_baseline_s"] / r["t_clique_s"] for r in rows_paired
+              if r.get("t_baseline_s") and r.get("t_clique_s") and r["t_clique_s"] > 0]
+    median_ratio = statistics.median(ratios)
+    print("  median per-pair ratio (baseline/clique): %.4f  (n=%d)" % (median_ratio, len(ratios)), flush=True)
+    # ratio of medians
+    ratio_of_medians = med_tb / med_tc if med_tc else float("nan")
+    print("  ratio of medians (med_baseline/med_clique): %.4f" % ratio_of_medians, flush=True)
+    # object-clustered CI on the median-based ratio (per-object median ratio)
     sp_by_obj = defaultdict(list)
     for r in rows_paired:
         if r.get("t_baseline_s") and r.get("t_clique_s") and r["t_clique_s"] > 0:
@@ -139,7 +177,7 @@ def main() -> int:
     sp_vals.sort()
     speedup_obs = statistics.mean(sp_means.values())
     speedup_ci = (sp_vals[int(0.025 * len(sp_vals))], sp_vals[int(0.975 * len(sp_vals))])
-    print("  speed: mean speedup (baseline/clique) = %.4f  CI=[%.4f, %.4f]  n_objects=%d"
+    print("  speed (mean per-object speedup, object-clustered CI) = %.4f  CI=[%.4f, %.4f]  n_objects=%d"
           % (speedup_obs, speedup_ci[0], speedup_ci[1], len(objs)), flush=True)
 
     # ---- D2: the full read on the NEW baseline arm ----
@@ -224,6 +262,16 @@ def main() -> int:
         "d1a_baseline_vs_old": {"obs": d1a["obs"], "lo": d1a["lo"], "hi": d1a["hi"], "n_qb": d1a["n_qb"]},
         "d1b_clique_accuracy": {"obs": d1b_acc["obs"], "lo": d1b_acc["lo"], "hi": d1b_acc["hi"], "n_qb": d1b_acc["n_qb"]},
         "d1b_clique_speed": {"obs": speedup_obs, "lo": speedup_ci[0], "hi": speedup_ci[1], "n_objects": len(objs)},
+        "d1b_clique_speed_robust": {
+            "outlier_guard": "any pair > 10x median time",
+            "outliers": outliers,
+            "baseline_times": {"mean": statistics.mean(all_tb), "median": med_tb,
+                                "min": min(all_tb), "max": max(all_tb)},
+            "clique_times": {"mean": statistics.mean(all_tc), "median": med_tc,
+                              "min": min(all_tc), "max": max(all_tc)},
+            "median_per_pair_ratio": median_ratio,
+            "ratio_of_medians": ratio_of_medians,
+        },
         "d2_baseline": {
             "auc_mean_within_query": agg["auc_mean"], "n_groups": agg["n_groups"],
             "top1_rankable": agg["top1_rankable"], "n_rankable": agg["n_rankable"],

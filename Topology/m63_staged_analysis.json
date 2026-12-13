@@ -17,6 +17,32 @@
     "n_objects": 16,
     "obs": 3.6901107891754688
   },
+  "d1b_clique_speed_robust": {
+    "baseline_times": {
+      "max": 34506.7,
+      "mean": 145.60026041666666,
+      "median": 53.55,
+      "min": 16.3
+    },
+    "clique_times": {
+      "max": 97.9,
+      "mean": 41.377604166666664,
+      "median": 41.0,
+      "min": 12.3
+    },
+    "median_per_pair_ratio": 1.392158724131384,
+    "outlier_guard": "any pair > 10x median time",
+    "outliers": [
+      {
+        "bin": "M",
+        "cand": "car/3",
+        "query": "horse/2",
+        "ratio_to_median": 644.3828197945845,
+        "t_baseline_s": 34506.7
+      }
+    ],
+    "ratio_of_medians": 1.3060975609756096
+  },
   "d2_baseline": {
     "absent_truth": 3,
     "auc_mean_within_query": 0.8952380952380952,
