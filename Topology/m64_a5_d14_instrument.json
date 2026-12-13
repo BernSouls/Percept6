@@ -1,0 +1,90 @@
+{
+  "d14_elong_none_hits_total": 43281,
+  "d14_site_calls": 46178,
+  "d14_site_none_hits": 41168,
+  "get_elongation_calls_total": 48656,
+  "n_objects": 16,
+  "per_object": [
+    {
+      "n_entity": 0,
+      "query": "apple/1",
+      "sec": 23.9
+    },
+    {
+      "n_entity": 0,
+      "query": "apple/2",
+      "sec": 28.0
+    },
+    {
+      "n_entity": 0,
+      "query": "car/1",
+      "sec": 26.4
+    },
+    {
+      "n_entity": 0,
+      "query": "car/2",
+      "sec": 25.7
+    },
+    {
+      "n_entity": 0,
+      "query": "cow/1",
+      "sec": 31.5
+    },
+    {
+      "n_entity": 0,
+      "query": "cow/2",
+      "sec": 27.8
+    },
+    {
+      "n_entity": 0,
+      "query": "cup/1",
+      "sec": 21.3
+    },
+    {
+      "n_entity": 0,
+      "query": "cup/2",
+      "sec": 20.9
+    },
+    {
+      "n_entity": 0,
+      "query": "dog/1",
+      "sec": 29.1
+    },
+    {
+      "n_entity": 0,
+      "query": "dog/2",
+      "sec": 28.6
+    },
+    {
+      "n_entity": 0,
+      "query": "horse/1",
+      "sec": 32.5
+    },
+    {
+      "n_entity": 0,
+      "query": "horse/2",
+      "sec": 27.3
+    },
+    {
+      "n_entity": 0,
+      "query": "pear/1",
+      "sec": 30.8
+    },
+    {
+      "n_entity": 0,
+      "query": "pear/2",
+      "sec": 31.5
+    },
+    {
+      "n_entity": 0,
+      "query": "tomato/1",
+      "sec": 28.0
+    },
+    {
+      "n_entity": 0,
+      "query": "tomato/2",
+      "sec": 29.9
+    }
+  ],
+  "verdict": "FIRES (41168 hits at D14 site) -- arm is live"
+}
