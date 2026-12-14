@@ -1,0 +1,63 @@
+{
+ "protocol": "DEV 16 queries at cross-view {022,035,045} vs 8-shortlist at 000-000 (M32 gallery)",
+ "note": "cross-view: query and gallery are different images, so the truth is never a self-match",
+ "per_query_view": {
+  "022-000": {
+   "gap_deg": 21.999999999999996,
+   "full_auc": 0.9365079365079366,
+   "per_block_auc": {
+    "ab1": 0.9470899470899473,
+    "ab2": 0.9576719576719578,
+    "L1": 0.6772486772486772
+   },
+   "per_class_auc": {
+    "Blob": 0.8730158730158729,
+    "BoundaryArc": 0.9365079365079366,
+    "CornerPoint": 0.8253968253968254
+   }
+  },
+  "035-045": {
+   "gap_deg": 35.0,
+   "full_auc": 0.9206349206349208,
+   "per_block_auc": {
+    "ab1": 0.8994708994708994,
+    "ab2": 0.9153439153439155,
+    "L1": 0.6666666666666666
+   },
+   "per_class_auc": {
+    "Blob": 0.835978835978836,
+    "BoundaryArc": 0.9365079365079366,
+    "CornerPoint": 0.7407407407407407
+   }
+  },
+  "045-180": {
+   "gap_deg": 45.0,
+   "full_auc": 0.804232804232804,
+   "per_block_auc": {
+    "ab1": 0.8148148148148148,
+    "ab2": 0.783068783068783,
+    "L1": 0.6507936507936507
+   },
+   "per_class_auc": {
+    "Blob": 0.7513227513227513,
+    "BoundaryArc": 0.8201058201058202,
+    "CornerPoint": 0.6031746031746031
+   }
+  }
+ },
+ "per_class_presence": {
+  "Blob": {
+   "fraction_with_colour": 1.0,
+   "mean_colour_magnitude": 0.8913478611632849
+  },
+  "BoundaryArc": {
+   "fraction_with_colour": 1.0,
+   "mean_colour_magnitude": 0.8498099351573052
+  },
+  "CornerPoint": {
+   "fraction_with_colour": 1.0,
+   "mean_colour_magnitude": 0.8908124761185567
+  }
+ },
+ "sec": 10.0
+}
