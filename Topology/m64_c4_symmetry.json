@@ -1,0 +1,484 @@
+{
+ "objects": [
+  {
+   "base_edges": 11412,
+   "base_nodes": 1010,
+   "base_seconds": 35.1,
+   "obj": "apple/1",
+   "tests": {
+    "brightness_0.7": {
+     "node_count_diff": {
+      "BorderOwnership": -16,
+      "CONTOUR_PEAK": -6,
+      "Color": -1,
+      "ColorBoundary": -22,
+      "Contour": 5,
+      "ContourFragment": 3,
+      "Corner": -5,
+      "EndStopped": 1,
+      "IllusoryContour": -2,
+      "Orientation": 2,
+      "PEAK_CHAIN": 4,
+      "Position": 5,
+      "RegionShape": 3,
+      "Surface": -3,
+      "Texture": -5,
+      "TextureBoundary": -1
+     },
+     "normalised_response_residual": 0.154
+    },
+    "brightness_1.3": {
+     "node_count_diff": {
+      "BorderOwnership": 8,
+      "Boundary": 1,
+      "CONTOUR_PEAK": 43,
+      "Color": 1,
+      "ColorBoundary": 36,
+      "Contour": 2,
+      "ContourFragment": -4,
+      "Corner": 2,
+      "EndStopped": 7,
+      "IllusoryContour": 2,
+      "Orientation": -37,
+      "PEAK_CHAIN": 6,
+      "Position": 3,
+      "RegionShape": 4,
+      "Surface": 1,
+      "TextureBoundary": 14
+     },
+     "normalised_response_residual": 0.2369
+    },
+    "contrast_inversion": {
+     "node_count_diff": {
+      "BorderOwnership": -15,
+      "Boundary": -3,
+      "CONTOUR_PEAK": 14,
+      "Color": 4,
+      "ColorBoundary": 5,
+      "Contour": -1,
+      "ContourFragment": -5,
+      "Corner": -5,
+      "EndStopped": 3,
+      "IllusoryContour": -1,
+      "Orientation": -33,
+      "PEAK_CHAIN": 5,
+      "Position": 10,
+      "RegionShape": 3,
+      "Surface": 6,
+      "Texture": -2,
+      "TextureBoundary": 1
+     },
+     "orientation_energy_residual": 0.0628,
+     "polarity_flip_residual": 2.0
+    },
+    "mirror": {
+     "chirality_negate_residual": 7.4286,
+     "node_count_diff": {
+      "BorderOwnership": 2,
+      "CONTOUR_PEAK": 2,
+      "ColorBoundary": 3,
+      "ContourFragment": 2,
+      "IllusoryContour": -3,
+      "Position": 5,
+      "Surface": -2,
+      "Texture": -1,
+      "TextureBoundary": -3
+     },
+     "polarity_preserved_residual": 0.0
+    },
+    "rotate_180": {
+     "n_base_orient": 144,
+     "n_rot_orient": 145,
+     "node_count_diff": {
+      "BorderOwnership": -4,
+      "Boundary": 1,
+      "CONTOUR_PEAK": 2,
+      "ColorBoundary": 2,
+      "Contour": 2,
+      "ContourFragment": 8,
+      "Orientation": 1,
+      "Position": 5,
+      "Surface": 1,
+      "TextureBoundary": -1
+     },
+     "orient_shift_residual": 0.3241
+    },
+    "rotate_270": {
+     "n_base_orient": 144,
+     "n_rot_orient": 144,
+     "node_count_diff": {
+      "BorderOwnership": 2,
+      "Boundary": -1,
+      "ColorBoundary": 3,
+      "Contour": 1,
+      "ContourFragment": 5,
+      "Position": 5,
+      "Surface": -2,
+      "Texture": -1,
+      "TextureBoundary": -2
+     },
+     "orient_shift_residual": 0.9583
+    },
+    "rotate_90": {
+     "n_base_orient": 144,
+     "n_rot_orient": 144,
+     "node_count_diff": {
+      "BorderOwnership": -2,
+      "CONTOUR_PEAK": 2,
+      "ColorBoundary": 1,
+      "ContourFragment": 10,
+      "Position": 4,
+      "Surface": -1,
+      "Texture": -1,
+      "TextureBoundary": -1
+     },
+     "orient_shift_residual": 0.9306
+    },
+    "same_twice": {
+     "base_hash": "5838d47245ea71ab",
+     "edges_equal": true,
+     "hash_equal": true,
+     "nodes_equal": true,
+     "twice_hash": "5838d47245ea71ab"
+    },
+    "translate_2_2": {
+     "node_count_diff": {
+      "BorderOwnership": -17,
+      "CONTOUR_PEAK": -19,
+      "Color": 4,
+      "ColorBoundary": -1,
+      "Contour": -1,
+      "ContourFragment": 9,
+      "Corner": -5,
+      "EndStopped": 47,
+      "IllusoryContour": 8,
+      "Junction": 1,
+      "Orientation": 11,
+      "PEAK_CHAIN": -1,
+      "Position": 8,
+      "Surface": -5,
+      "TextureBoundary": -5
+     },
+     "signature_dist_residual": 0.7168
+    }
+   }
+  },
+  {
+   "base_edges": 3185,
+   "base_nodes": 697,
+   "base_seconds": 27.5,
+   "obj": "car/1",
+   "tests": {
+    "brightness_0.7": {
+     "node_count_diff": {
+      "BorderOwnership": -5,
+      "Boundary": -2,
+      "CONTOUR_PEAK": -1,
+      "Color": -4,
+      "ColorBoundary": -15,
+      "Contour": -1,
+      "ContourFragment": -5,
+      "Corner": -6,
+      "EndStopped": 1,
+      "IllusoryContour": -2,
+      "Junction": 1,
+      "Orientation": 4,
+      "PEAK_CHAIN": 4,
+      "RegionShape": -3,
+      "Surface": 9,
+      "Texture": -1
+     },
+     "normalised_response_residual": 0.1681
+    },
+    "brightness_1.3": {
+     "node_count_diff": {
+      "BorderOwnership": -6,
+      "Boundary": -1,
+      "CONTOUR_PEAK": 1,
+      "Color": -7,
+      "ColorBoundary": 21,
+      "Contour": -1,
+      "ContourFragment": 2,
+      "Corner": -1,
+      "EndStopped": 5,
+      "IllusoryContour": -1,
+      "Orientation": 4,
+      "PEAK_CHAIN": 2,
+      "Position": -1,
+      "RegionShape": -3,
+      "Surface": 1,
+      "Texture": -1,
+      "TextureBoundary": 5
+     },
+     "normalised_response_residual": 0.1534
+    },
+    "contrast_inversion": {
+     "node_count_diff": {
+      "BorderOwnership": 3,
+      "Boundary": -2,
+      "CONTOUR_PEAK": 17,
+      "Color": -4,
+      "ContourFragment": 5,
+      "Corner": 2,
+      "EndStopped": -2,
+      "IllusoryContour": -1,
+      "Orientation": -4,
+      "PEAK_CHAIN": 10,
+      "Position": -1,
+      "RegionShape": 7,
+      "Surface": 15,
+      "Texture": -3,
+      "TextureBoundary": 15
+     },
+     "orientation_energy_residual": 0.1011,
+     "polarity_flip_residual": 2.0
+    },
+    "mirror": {
+     "chirality_negate_residual": 4.0,
+     "node_count_diff": {
+      "BorderOwnership": -4,
+      "Boundary": -1,
+      "CONTOUR_PEAK": 1,
+      "IllusoryContour": -2,
+      "Orientation": 2,
+      "Position": 1,
+      "RegionShape": -1,
+      "Surface": 1,
+      "TextureBoundary": 2
+     },
+     "polarity_preserved_residual": 0.0
+    },
+    "rotate_180": {
+     "n_base_orient": 56,
+     "n_rot_orient": 56,
+     "node_count_diff": {
+      "Boundary": -1,
+      "CONTOUR_PEAK": 1,
+      "ColorBoundary": 1,
+      "ContourFragment": 6,
+      "Position": 1,
+      "Surface": 1
+     },
+     "orient_shift_residual": 0.3929
+    },
+    "rotate_270": {
+     "n_base_orient": 56,
+     "n_rot_orient": 54,
+     "node_count_diff": {
+      "BorderOwnership": -2,
+      "Boundary": -1,
+      "ColorBoundary": -2,
+      "Contour": 2,
+      "IllusoryContour": 1,
+      "Orientation": -2,
+      "Surface": 1,
+      "TextureBoundary": -1
+     },
+     "orient_shift_residual": 0.8889
+    },
+    "rotate_90": {
+     "n_base_orient": 56,
+     "n_rot_orient": 57,
+     "node_count_diff": {
+      "BorderOwnership": -1,
+      "Boundary": -2,
+      "ColorBoundary": -2,
+      "Contour": 2,
+      "IllusoryContour": 1,
+      "Orientation": 1,
+      "Surface": 1
+     },
+     "orient_shift_residual": 0.8596
+    },
+    "same_twice": {
+     "base_hash": "b085837db939f025",
+     "edges_equal": true,
+     "hash_equal": true,
+     "nodes_equal": true,
+     "twice_hash": "b085837db939f025"
+    },
+    "translate_2_2": {
+     "node_count_diff": {
+      "BorderOwnership": -7,
+      "Boundary": 1,
+      "CONTOUR_PEAK": -10,
+      "Color": 3,
+      "ColorBoundary": -1,
+      "ContourFragment": 10,
+      "Corner": -3,
+      "EndStopped": 26,
+      "IllusoryContour": 8,
+      "Orientation": 8,
+      "PEAK_CHAIN": -3,
+      "Position": -5,
+      "RegionShape": -3,
+      "Surface": -4,
+      "Texture": 1,
+      "TextureBoundary": -6
+     },
+     "signature_dist_residual": 0.5667
+    }
+   }
+  },
+  {
+   "base_edges": 1452,
+   "base_nodes": 470,
+   "base_seconds": 21.9,
+   "obj": "cup/1",
+   "tests": {
+    "brightness_0.7": {
+     "node_count_diff": {
+      "Boundary": 2,
+      "CONTOUR_PEAK": 10,
+      "ColorBoundary": 1,
+      "Contour": -1,
+      "ContourFragment": 3,
+      "Corner": 5,
+      "EndStopped": 4,
+      "IllusoryContour": -1,
+      "Orientation": 1,
+      "PEAK_CHAIN": 4,
+      "Position": -3,
+      "RegionShape": 1,
+      "Surface": 3,
+      "Texture": -1,
+      "TextureBoundary": 2
+     },
+     "normalised_response_residual": 0.1641
+    },
+    "brightness_1.3": {
+     "node_count_diff": {
+      "BorderOwnership": -22,
+      "Boundary": 3,
+      "CONTOUR_PEAK": -54,
+      "Color": 7,
+      "ColorBoundary": 1,
+      "Contour": 3,
+      "ContourFragment": -1,
+      "Corner": -4,
+      "EndStopped": 10,
+      "IllusoryContour": -1,
+      "Junction": 1,
+      "Orientation": 10,
+      "PEAK_CHAIN": -5,
+      "Position": 1,
+      "RegionShape": -6,
+      "Surface": -5,
+      "Texture": -2,
+      "TextureBoundary": -5
+     },
+     "normalised_response_residual": 0.4028
+    },
+    "contrast_inversion": {
+     "node_count_diff": {
+      "BorderOwnership": 25,
+      "Boundary": 3,
+      "CONTOUR_PEAK": 48,
+      "Color": 5,
+      "ColorBoundary": 7,
+      "Contour": 4,
+      "ContourFragment": 1,
+      "Corner": 13,
+      "IllusoryContour": -1,
+      "Orientation": 9,
+      "PEAK_CHAIN": 10,
+      "Position": 1,
+      "RegionShape": 4,
+      "Surface": 7,
+      "Texture": -2,
+      "TextureBoundary": 5
+     },
+     "orientation_energy_residual": 0.0092,
+     "polarity_flip_residual": 2.0
+    },
+    "mirror": {
+     "chirality_negate_residual": 5.25,
+     "node_count_diff": {
+      "BorderOwnership": -4,
+      "Boundary": -1,
+      "CONTOUR_PEAK": -3,
+      "ColorBoundary": 1,
+      "Contour": 1,
+      "ContourFragment": -1,
+      "Corner": -1,
+      "Orientation": 1,
+      "Position": 1,
+      "Surface": -1
+     },
+     "polarity_preserved_residual": 0.0
+    },
+    "rotate_180": {
+     "n_base_orient": 41,
+     "n_rot_orient": 42,
+     "node_count_diff": {
+      "BorderOwnership": -3,
+      "CONTOUR_PEAK": -3,
+      "ColorBoundary": 1,
+      "Contour": 1,
+      "ContourFragment": 5,
+      "Corner": 1,
+      "Orientation": 1,
+      "Position": 1,
+      "Surface": 2
+     },
+     "orient_shift_residual": 0.9286
+    },
+    "rotate_270": {
+     "n_base_orient": 41,
+     "n_rot_orient": 42,
+     "node_count_diff": {
+      "BorderOwnership": 2,
+      "Boundary": 1,
+      "CONTOUR_PEAK": -1,
+      "ColorBoundary": 2,
+      "Contour": 1,
+      "ContourFragment": 5,
+      "Orientation": 1,
+      "Position": -1,
+      "Surface": 1,
+      "TextureBoundary": -1
+     },
+     "orient_shift_residual": 1.2143
+    },
+    "rotate_90": {
+     "n_base_orient": 41,
+     "n_rot_orient": 42,
+     "node_count_diff": {
+      "BorderOwnership": -5,
+      "Boundary": 1,
+      "CONTOUR_PEAK": -2,
+      "ColorBoundary": 1,
+      "Contour": 1,
+      "Corner": -1,
+      "Orientation": 1,
+      "Position": 1,
+      "Surface": 2
+     },
+     "orient_shift_residual": 1.2143
+    },
+    "same_twice": {
+     "base_hash": "d9883f8db14c0fb7",
+     "edges_equal": true,
+     "hash_equal": true,
+     "nodes_equal": true,
+     "twice_hash": "d9883f8db14c0fb7"
+    },
+    "translate_2_2": {
+     "node_count_diff": {
+      "BorderOwnership": -8,
+      "Boundary": 2,
+      "CONTOUR_PEAK": -6,
+      "Color": 3,
+      "Contour": 1,
+      "ContourFragment": 15,
+      "EndStopped": 33,
+      "Orientation": 7,
+      "Surface": -1,
+      "TextureBoundary": -2
+     },
+     "signature_dist_residual": 0.7319
+    }
+   }
+  }
+ ]
+}
