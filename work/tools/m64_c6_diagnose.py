@@ -237,8 +237,11 @@ def _real_decomp(a, b, sigs_a, sigs_b, mapping: Dict[int, int]) -> Dict[str, Any
         "edge_mass_a": max(0, int(mass_a)), "edge_mass_b": max(0, int(mass_b)),
         "n_preserved": n_preserved, "n_incomparable": incomparable,
         "n_presence_only": n_presence_only,
-        "per_class": {lt: {**d, "share": node_share[lt]} for lt, d in per_class.items()},
-        "per_kind": {k: {**d, "share": edge_share.get(k, 0.0)} for k, d in per_kind.items()},
+        # JSON-safe keys: per_class is keyed by lens class (may be None when a
+        # node carries no signature) and per_kind by the edge-type key (a tuple
+        # from _edge_type_key).  Both are stringified so the record serializes.
+        "per_class": {str(lt): {**d, "share": node_share[lt]} for lt, d in per_class.items()},
+        "per_kind": {str(k): {**d, "share": edge_share.get(k, 0.0)} for k, d in per_kind.items()},
     }
 
 
@@ -419,7 +422,7 @@ def stage_a(fresh: bool) -> Dict[str, Any]:
               % (len(pairs) * 2 * 40 / 60.0, _free_mb()), flush=True)
         out["a2"] = _a2_fresh(pairs)
     out["sec"] = round(time.time() - t0, 1)
-    (ROOT / "Topology" / "m64_c6_crossclass.json").write_text(json.dumps(out, indent=1))
+    (ROOT / "Topology" / "m64_c6_crossclass.json").write_text(json.dumps(out, indent=1, default=str))
     print("wrote Topology/m64_c6_crossclass.json in %.0f s" % out["sec"])
     return out
 
