@@ -144,18 +144,24 @@ def build(workers: int = 0) -> Dict[str, Any]:
                                "seconds": round(time.time() - t0, 1)})
     _progress({"done": len(jobs), "total": len(jobs), "finished_build": True,
                "seconds": round(time.time() - t0, 1)})
-    # export: reuse M32 cells where they carry content, else the fresh pickle
+    # export: reuse M32 cells where they carry content, else the fresh pickle.
+    # PR.export requires a COMPLETE grid (every key x every view): it reshapes
+    # the per-cell drop/pay/nodes rows to (len(keys), ...).  Pad missing (key,
+    # view) combinations with an empty placeholder so the reshape holds.
     from matching import placement_records as PR
-    cells: List[Tuple[str, str, Dict[str, Any]]] = []
-    keys = sorted({k for k, _ in pairs})
-    views = sorted({v for _, v in pairs})
+    cells_by_kv: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for obj_key, view in pairs:
         if _have_src(obj_key, view):
-            rec = PR.load_cell(SRC, obj_key, view)
+            cells_by_kv[(obj_key, view)] = PR.load_cell(SRC, obj_key, view)
         else:
             with open(_cache_path(obj_key, view), "rb") as fh:
-                rec = pickle.load(fh)
-        cells.append((obj_key, view, rec))
+                cells_by_kv[(obj_key, view)] = pickle.load(fh)
+    keys = sorted({k for k, _ in pairs})
+    views = sorted({v for _, v in pairs})
+    empty = {"places": [], "dropped": {k: 0 for k in PR.DROP_REASONS},
+             "n_payload": 0, "n_all_nodes": 0}
+    cells: List[Tuple[str, str, Dict[str, Any]]] = [
+        (k, v, cells_by_kv.get((k, v), dict(empty))) for k in keys for v in views]
     arrays = PR.export(cells, keys, views)
     PR.save(OUT, arrays)
     info = PR.peek(OUT)
