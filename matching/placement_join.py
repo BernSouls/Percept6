@@ -1113,7 +1113,12 @@ def place_pair_credit(diff: Tuple[float, float, float], credit_c: float,
     if not cnt:
         return 0.0
     position = max(0.0, 1.0 - acc / float(cnt))
-    if not (credit_c > 0.0) or not (chance_content > 1e-12):
+    #: [M64 / PHASE 2.1(c)] the "measured" gate is the pair's COHERENCE WEIGHT, not its credit.
+    #: A measured-but-orthogonal pair (credit_c == 0.0, coherence > 0) is a real chance draw and
+    #: must go through the q arithmetic (q = 0.0 -> position*(1-w)), so its confident-but-null
+    #: content pulls the geometry down toward 0 rather than being silently ignored as if it were
+    #: unmeasured.  Only a genuinely unmeasured pair (coh_weight <= 0) returns the geometry alone.
+    if not (coh_weight > 0.0) or not (chance_content > 1e-12):
         return float(position)           # no measured orientation: geometry alone
     #: THE WEIGHT IS THE PAIR'S OWN COHERENCE, NOT ITS AGREEMENT.  A node's coherence says how
     #: much its orientation means; its agreement with its partner does NOT -- using the agreement
@@ -1241,6 +1246,13 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
             for d2 in ds_b:
                 vb = vec_b[(int(p2), d2)]
                 diff = dense_slot_diff(va, vb)
+                #: [M64 / PHASE 2.1(a)] the place's own theta on side b, initialized
+                #: UNCONDITIONALLY.  It was previously only set inside the anchor `if`
+                #: below, so when any anchor was None the variable was undefined on the
+                #: first iteration (NameError) or carried a STALE value from a previous
+                #: iteration -- both wrong.  It is read unconditionally by the content
+                #: and chromatic credit calls further down, so it must always be defined.
+                _tha_b = float(frame_b.get(int(p2), getattr(vb, "source_theta", 0.0)))
                 #: the bearing re-derived in the PLACE's own frame, per side
                 _da = anc_a.get(int(d))
                 _db = anc_b.get(int(d2))
@@ -1249,7 +1261,6 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
                 if _da is not None and _pa is not None and _db is not None and _pb is not None:
                     _ba = wrap_ax_ang(math.atan2(float(_da[1]) - float(_pa[1]),
                                                  float(_da[0]) - float(_pa[0])) - _tha)
-                    _tha_b = float(frame_b.get(int(p2), getattr(vb, "source_theta", 0.0)))
                     _bb = wrap_ax_ang(math.atan2(float(_db[1]) - float(_pb[1]),
                                                  float(_db[0]) - float(_pb[0])) - _tha_b)
                     diff = (_axial_gap(_ba, _bb), diff[1], diff[2])
@@ -1272,10 +1283,16 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
                 _ca_c = chroma_a.get(int(d))
                 _cb_c = chroma_b.get(int(d2))
                 _credit_ch = -1.0
+                _coh_ch = 0.0
                 if _ca_c is not None and _cb_c is not None:
                     _credit_ch = dense_chroma_pair_credit(_ca_c, _cb_c, _tha, _tha_b)
+                    #: [M64 / PHASE 2.1(b)] the chromatic coherence weight, used to combine the
+                    #: chromatic vote with the luminance vote at the q level.
+                    _coh_ch = min(dense_orientation_weight(_ca_c[1]),
+                                  dense_orientation_weight(_cb_c[1]))
                 cands.append((float(diff[0] + diff[1] + diff[2]), d, d2, p, diff,
-                              _cb, float(_credit_c), float(_coh_w), float(_credit_ch)))
+                              _cb, float(_credit_c), float(_coh_w), float(_credit_ch),
+                              float(_coh_ch)))
     rec["n_places_matched"] = n_places_matched
     rec["n_candidates"] = len(cands)
     if not cands:
@@ -1292,16 +1309,41 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     chance_content = (math.fsum(c[6] for c in cands if c[7] > 0.0) / float(n_content)) if n_content else 0.0
     rec["n_content_pairs"] = n_content
     rec["chance_content"] = float(chance_content)
+    #: [M64 / PHASE 2.1(b)] the CHROMATIC content chance level, tracked INDEPENDENTLY of the
+    #: luminance chance.  A measured chromatic pair (coh_ch > 0) enters this denominator even
+    #: when its luminance credit is 0 (a pure isoluminant chromatic edge), so the chromatic
+    #: channel is not dropped for having no luminance content.
+    n_content_ch = int(sum(1 for c in cands if c[9] > 0.0))
+    chance_content_ch = (math.fsum(c[8] for c in cands if c[9] > 0.0) / float(n_content_ch)) if n_content_ch else 0.0
+    rec["n_content_ch_pairs"] = n_content_ch
+    rec["chance_content_ch"] = float(chance_content_ch)
 
     def _credit(diff: Tuple[float, float, float], credit_c: float = 0.0,
-                coh_w: float = 0.0, credit_ch: float = -1.0) -> float:
-        #: [M63 / P0 WIRING FIX] when a chromatic credit is measured (credit_ch >= 0), combine
-        #: it with the luminance content credit as a parallel chromatic vote: the mean of the
-        #: two weighted content credits.  When credit_ch is the -1.0 sentinel (flag OFF or no
-        #: chroma reading), the luminance credit is used alone -- the OFF path is bit-identical.
-        if credit_ch >= 0.0 and credit_c > 0.0:
-            credit_c = (credit_c + credit_ch) / 2.0
-        return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
+                coh_w: float = 0.0, credit_ch: float = -1.0,
+                coh_ch: float = 0.0) -> float:
+        #: [M64 / PHASE 2.1(b)] combine the luminance and chromatic content votes at the q
+        #: level, each normalized to its OWN chance.  The chromatic channel is NO LONGER dropped
+        #: when the luminance credit is 0 -- a pure isoluminant chromatic edge now votes on its
+        #: own.  Each channel's q = 0.5 * (credit / its own chance); the two q's are combined
+        #: by their coherence weights.  When no chromatic measurement is present (credit_ch is
+        #: the -1.0 sentinel, or coh_ch <= 0) the luminance credit is used alone through the
+        #: UNCHANGED place_pair_credit call -- the OFF path is bit-identical.
+        if not (credit_ch >= 0.0 and coh_ch > 0.0 and chance_content_ch > 1e-12):
+            return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
+        #: both channels measured: normalize each to its own q, combine by coherence weight.
+        w_lum = float(coh_w)
+        w_ch = float(coh_ch)
+        wtot = w_lum + w_ch
+        if wtot <= 0.0:
+            return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
+        q_lum = 0.5 * (credit_c / chance_content) if chance_content > 1e-12 else 0.0
+        q_ch = 0.5 * (credit_ch / chance_content_ch)
+        q_comb = (q_lum * w_lum + q_ch * w_ch) / wtot
+        #: feed the combined q back through place_pair_credit with a unit chance denominator
+        #: (q = 0.5 * credit_eff / 1.0 = credit_eff / 2) and the combined coherence weight, so
+        #: the SAME position+content arithmetic applies and the geometry is unchanged.
+        credit_eff = 2.0 * q_comb
+        return place_pair_credit(diff, credit_eff, chance, 1.0, wtot)
 
     # [M56 / PART 1] ties are broken by the UNORDERED pair of dense ids, so the candidate order
     # -- and with it the greedy one-to-one choice -- is the same whichever side is the query.
@@ -1310,12 +1352,12 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     used_b: set = set()
     place_credit: Dict[int, float] = {p: 0.0 for p in place_mass}
     n_pairs = 0
-    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w, _credit_ch in cands:
+    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w, _credit_ch, _coh_ch in cands:
         if d in used_a or d2 in used_b:
             continue
         used_a.add(d)
         used_b.add(d2)
-        place_credit[p] = float(place_credit[p]) + _credit(diff, _credit_c, _coh_w, _credit_ch)
+        place_credit[p] = float(place_credit[p]) + _credit(diff, _credit_c, _coh_w, _credit_ch, _coh_ch)
         n_pairs += 1
     rec["n_dense_pairs"] = int(n_pairs)
     rec["n_places_with_content"] = len(place_mass)
@@ -1338,7 +1380,7 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
     #: RECORD ONLY: `place_credit`, `term`, `weighted` and every mass are untouched, so the
     #: shipped number stays bit-identical with or without this block.
     _slot_gaps: Dict[int, List[float]] = {}
-    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w, _credit_ch in cands:
+    for _gap, d, d2, p, diff, _cb, _credit_c, _coh_w, _credit_ch, _coh_ch in cands:
         if p not in _slot_gaps:
             _slot_gaps[p] = [float(x) for x in diff]
     rec["places"] = [[int(p), int(place_mass[p][1]), int(place_mass[p][0]),
