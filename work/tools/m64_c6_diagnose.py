@@ -141,133 +141,105 @@ def _a1_aggregate(misses: List[Dict]) -> Dict[str, Any]:
 
 
 # ============================================================================= STAGE A2
-def _instrumented_alignment(sg_a, sg_b, sig_provider) -> Dict[str, Any]:
-    """The shipped node/edge structural alignment, DECOMPOSED per class and per edge kind.
+def _real_decomp(a, b, sigs_a, sigs_b, mapping: Dict[int, int]) -> Dict[str, Any]:
+    """Per-class node credit + per-kind edge credit from the REAL matcher's own functions.
 
-    Reproduces node_structural_alignment / edge_structural_alignment (matching/
-    structural_similarity.py) verbatim, adding per-class / per-kind mass attribution.  The
-    math (weights, Hungarian, edge modulation) is the module's own -- nothing is re-derived.
+    Runs the shipped matcher's credit arithmetic (objective.py: node_similarity_grid,
+    corrected_grid, node_null_levels, edge_chance_levels, corrected_credit, edge_pair_credit)
+    over the mapping the real `joint_mcs` produced, GROUPED by lens class and edge type.  The
+    math is the shipped matcher's -- nothing is re-derived, only attributed.  `a`/`b` are the
+    EXACT graphs the aligner used (the places-only view), so the credit matches the shipped
+    terms.  This replaces the earlier structural_similarity.py replication, which measured an
+    uncalibrated topo_align (~0.013) that is NOT the shipped edge term (0.12-0.24).
     """
-    from matching.structural_similarity import (
-        W_SIZE, W_TYPE, W_ALIGN, EPSILON, _sig_sim, _max_weight_bipartite_matching,
-        _edge_weight, _pair_edge_sim, UNDIRECTED_EDGE_TYPES, _edge_sort_key)
-    from core.hashing import clamp
-    import parameters as P
+    import numpy as np
+    from matching import objective as OB
+    from matching.objective import (node_similarity_grid, corrected_grid, node_null_levels,
+                                    edge_chance_levels, chargeable_types, corrected_credit,
+                                    _edge_type_key)
+    from matching.joint_mcs import edge_key, edge_pair_credit
+    from core.types import UNDIRECTED_EDGE_TYPES
+    from parameters import EPSILON
 
-    # ---- node side -----------------------------------------------------------
-    sigs_a = {n: sig_provider(n) for n in sg_a.nodes if sig_provider(n) is not None}
-    sigs_b = {n: sig_provider(n) for n in sg_b.nodes if sig_provider(n) is not None}
-    len_a, len_b = len(sigs_a), len(sigs_b)
-    if len_a == 0 and len_b == 0:
-        return {"node_score": 1.0, "edge_score": 1.0, "combined": 1.0, "node": {}, "edge": {}}
-    if len_a == 0 or len_b == 0:
-        return {"node_score": 0.0, "edge_score": 0.0, "combined": 0.0, "node": {}, "edge": {}}
+    na = sorted(int(n) for n in a.nodes)
+    nb = sorted(int(n) for n in b.nodes)
+    ka = [(sigs_a.get(n) or (None,))[0] for n in na]
+    kb = [(sigs_b.get(n) or (None,))[0] for n in nb]
+    grid = node_similarity_grid(na, nb, sigs_a, sigs_b)
+    node_chance = node_null_levels(ka, kb)
+    edge_chance = edge_chance_levels(a, b)
+    cc = corrected_grid(grid, ka, kb, node_chance)
+    ia = {n: i for i, n in enumerate(na)}
+    ib = {n: j for j, n in enumerate(nb)}
 
-    size_ratio = min(len_a, len_b) / (max(len_a, len_b) + EPSILON)
-    types_a: Dict[str, int] = defaultdict(int)
-    types_b: Dict[str, int] = defaultdict(int)
-    for lt, _ in sigs_a.values():
-        types_a[lt] += 1
-    for lt, _ in sigs_b.values():
-        types_b[lt] += 1
-    all_types = set(types_a) | set(types_b)
-    type_min_sum = sum(min(types_a[t], types_b[t]) for t in all_types)
-    type_max_sum = sum(max(types_a[t], types_b[t]) for t in all_types)
-    type_overlap = type_min_sum / (type_max_sum + EPSILON) if type_max_sum > 0 else 0.0
+    # ---- per-class node credit (the corrected-grid value of each kept pair, by lens class) --
+    per_class: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"credit": 0.0, "count": 0})
+    node_credit_total = 0.0
+    for u, v in mapping.items():
+        u, v = int(u), int(v)
+        if u in ia and v in ib:
+            c = float(cc[ia[u], ib[v]])
+            if c > 0.0:
+                lt = (sigs_a.get(u) or (None,))[0]
+                per_class[lt]["credit"] += c
+                per_class[lt]["count"] += 1
+                node_credit_total += c
 
-    mapping: Dict[int, int] = {}
-    matched_sig_sum = 0.0
-    per_class: Dict[str, Dict[str, Any]] = {}
-    for lt in sorted(set(types_a) & set(types_b)):
-        list_a = sorted([n for n, (t, _) in sigs_a.items() if t == lt])
-        list_b = sorted([n for n, (t, _) in sigs_b.items() if t == lt])
-        weights = [[_sig_sim(sigs_a[u][1], sigs_b[v][1]) for v in list_b] for u in list_a]
-        assignment = _max_weight_bipartite_matching(weights)
-        csum = 0.0
-        cnt = 0
-        for i_a, i_b in assignment:
-            w = weights[i_a][i_b]
-            if w > 0.0:
-                mapping[list_a[i_a]] = list_b[i_b]
-                csum += w
-                cnt += 1
-        per_class[lt] = {"matched_count": cnt, "sig_sum": csum,
-                         "types_a": types_a[lt], "types_b": types_b[lt]}
-        matched_sig_sum += csum
-    matched_count = len(mapping)
-    sig_alignment = matched_sig_sum / (max(matched_count, 1) + EPSILON) if matched_count > 0 else 0.0
-    node_score = clamp(W_SIZE * size_ratio + W_TYPE * type_overlap + W_ALIGN * sig_alignment, 0.0, 1.0)
+    # ---- per-kind edge credit (replicates edge_credit_and_mass, grouped by edge type) -------
+    charge = chargeable_types(edge_chance)
+    b_und = {(min(x, y), max(x, y), et) for x, y, et in b.edges if et in UNDIRECTED_EDGE_TYPES}
+    b_dir = {(x, y, et) for x, y, et in b.edges if et not in UNDIRECTED_EDGE_TYPES}
+    per_kind: Dict[Any, Dict[str, Any]] = defaultdict(
+        lambda: {"credit": 0.0, "raw": 0.0, "n_preserved": 0, "n_a": 0})
+    edge_credit_total = 0.0
+    raw_total = 0.0
+    n_preserved = 0
+    incomparable = 0
+    n_presence_only = 0
+    for x, y, et in sorted(a.edges, key=edge_key):
+        u, v = mapping.get(x), mapping.get(y)
+        if u is None or v is None:
+            continue
+        if et in UNDIRECTED_EDGE_TYPES:
+            target = (min(u, v), max(u, v), et)
+            present = target in b_und
+        else:
+            target = (u, v, et)
+            present = target in b_dir
+        if not present:
+            continue
+        k = _edge_type_key(et)
+        per_kind[k]["n_a"] += 1
+        if k not in charge:
+            n_presence_only += 1
+            continue
+        raw = edge_pair_credit(a, b, x, y, u, v, et)
+        if raw is None:
+            incomparable += 1
+            continue
+        n_preserved += 1
+        credit = corrected_credit(float(raw), edge_chance.get(k))
+        per_kind[k]["credit"] += credit
+        per_kind[k]["raw"] += float(raw)
+        per_kind[k]["n_preserved"] += 1
+        edge_credit_total += credit
+        raw_total += float(raw)
+    mass_a = sum(1 for e in a.edges if _edge_type_key(e[2]) in charge) - incomparable
+    mass_b = sum(1 for e in b.edges if _edge_type_key(e[2]) in charge) - incomparable
 
-    # per-class mass share of the node score: type term proportional to the class's
-    # min-count, alignment term proportional to the class's matched sig mass.
-    node_mass = {}
-    for lt, d in per_class.items():
-        type_contrib = W_TYPE * (min(types_a[lt], types_b[lt]) / (type_max_sum + EPSILON)) if type_max_sum > 0 else 0.0
-        align_contrib = (W_ALIGN * (d["sig_sum"] / (matched_sig_sum + EPSILON)) * sig_alignment
-                         if matched_sig_sum > 0 else 0.0)
-        node_mass[lt] = {"type_contrib": type_contrib, "align_contrib": align_contrib,
-                         "mass": type_contrib + align_contrib,
-                         "share": (type_contrib + align_contrib) / (node_score + EPSILON)}
-    node_out = {"size_ratio": size_ratio, "type_overlap": type_overlap,
-                "sig_alignment": sig_alignment, "per_class": node_mass,
-                "matched_count": matched_count}
-
-    # ---- edge side -----------------------------------------------------------
-    p_a = getattr(sg_a, "edge_params", None)
-    p_b = getattr(sg_b, "edge_params", None)
-    edges_a, edges_b = sg_a.edges, sg_b.edges
-    ea_len, eb_len = len(edges_a), len(edges_b)
-    if ea_len == 0 and eb_len == 0:
-        edge_score = 1.0
-        edge_out: Dict[str, Any] = {"edge_ratio": 1.0, "binder_overlap": 1.0, "topo_align": 1.0, "per_kind": {}}
-    elif ea_len == 0 or eb_len == 0:
-        edge_score = 0.0
-        edge_out = {"edge_ratio": 0.0, "binder_overlap": 0.0, "topo_align": 0.0, "per_kind": {}}
-    else:
-        edge_ratio = min(ea_len, eb_len) / (max(ea_len, eb_len) + EPSILON)
-        et_a: Dict[Any, int] = defaultdict(int)
-        et_b: Dict[Any, int] = defaultdict(int)
-        for _, _, et in edges_a:
-            et_a[et] += 1
-        for _, _, et in edges_b:
-            et_b[et] += 1
-        all_ets = set(et_a) | set(et_b)
-        et_min_sum = sum(min(et_a[et], et_b[et]) for et in all_ets)
-        et_max_sum = sum(max(et_a[et], et_b[et]) for et in all_ets)
-        binder_overlap = et_min_sum / (et_max_sum + EPSILON) if et_max_sum > 0 else 0.0
-        set_b = set(edges_b)
-        use_weight = bool(getattr(P, "EDGE_MATCH_USE_CONFIDENCE", False))
-        aligned_terms: List[float] = []
-        weight_a = 0.0
-        per_kind: Dict[Any, Dict[str, Any]] = defaultdict(lambda: {"aligned_mass": 0.0, "n_a": 0, "matched": 0})
-        for src, dst, et in sorted(edges_a, key=_edge_sort_key):
-            ew = _edge_weight(p_a, src, dst, et) if use_weight else 1.0
-            weight_a += ew
-            per_kind[et]["n_a"] += 1
-            ms = mapping.get(src)
-            md = mapping.get(dst)
-            if ms is not None and md is not None:
-                if et in UNDIRECTED_EDGE_TYPES:
-                    lo, hi = (ms, md) if ms < md else (md, ms)
-                    is_matched = ((lo, hi, et) in set_b) or ((ms, md, et) in set_b)
-                else:
-                    is_matched = (ms, md, et) in set_b
-                if is_matched:
-                    sim = _pair_edge_sim(src, dst, ms, md, et, p_a, p_b)
-                    aligned_terms.append(ew * sim)
-                    per_kind[et]["aligned_mass"] += ew * sim
-                    per_kind[et]["matched"] += 1
-        denom = max(weight_a, 0.0) + EPSILON if use_weight else max(ea_len, eb_len) + EPSILON
-        topo_align = math.fsum(aligned_terms) / denom
-        edge_score = clamp(W_SIZE * edge_ratio + W_TYPE * binder_overlap + W_ALIGN * topo_align, 0.0, 1.0)
-        edge_out = {"edge_ratio": edge_ratio, "binder_overlap": binder_overlap,
-                    "topo_align": topo_align,
-                    "per_kind": {str(k): {"aligned_mass": v["aligned_mass"], "n_a": v["n_a"],
-                                          "matched": v["matched"]} for k, v in per_kind.items()}}
-    alpha = 0.5  # DEFAULT_ALPHA
-    combined = clamp(alpha * node_score + (1.0 - alpha) * edge_score, 0.0, 1.0)
-    return {"node_score": node_score, "edge_score": edge_score, "combined": combined,
-            "node": node_out, "edge": edge_out}
+    node_share = {lt: d["credit"] / (node_credit_total + EPSILON) for lt, d in per_class.items()}
+    edge_share = {str(k): d["credit"] / (edge_credit_total + EPSILON)
+                  for k, d in per_kind.items() if d["credit"] > 0.0}
+    return {
+        "node_credit_total": node_credit_total,
+        "edge_credit_total": edge_credit_total,
+        "edge_raw_total": raw_total,
+        "edge_mass_a": max(0, int(mass_a)), "edge_mass_b": max(0, int(mass_b)),
+        "n_preserved": n_preserved, "n_incomparable": incomparable,
+        "n_presence_only": n_presence_only,
+        "per_class": {lt: {**d, "share": node_share[lt]} for lt, d in per_class.items()},
+        "per_kind": {k: {**d, "share": edge_share.get(k, 0.0)} for k, d in per_kind.items()},
+    }
 
 
 def _cross_class_pairs() -> List[Dict]:
@@ -306,13 +278,24 @@ def _cross_class_pairs() -> List[Dict]:
 
 
 def _a2_fresh(pairs: List[Dict]) -> List[Dict]:
-    """Instrumented per-class / per-kind decomposition for the cross-class winners."""
+    """Real-matcher per-class / per-kind decomposition for the cross-class winners.
+
+    Runs the SHIPPED matcher path (joint_mcs with the chance_corrected objective + dense
+    wiring, exactly as m58_scorer.score_pair does) so the node_query / node_stored / edge /
+    place terms match Topology/m63_stagee_confirm.json, then attributes the node credit per
+    lens class and the edge credit per edge kind via _real_decomp (the matcher's own
+    functions, grouped).
+    """
     sys.path.insert(0, str(ROOT / "Topology"))
     import guard
     guard.activate()
+    # activate() rebuilds sys.path and drops work/tools; re-add it so m58_scorer (a work/tools
+    # module) is importable.  matching.* is on the ROOT path activate() provides.
+    sys.path.insert(0, str(ROOT / "work" / "tools"))
     import parameters as P
     from matching import placement_frontend as FE
     from matching import placement_join as PJ
+    from matching.joint_mcs import joint_mcs
 
     out = []
     for idx, pr in enumerate(pairs, 1):
@@ -320,51 +303,101 @@ def _a2_fresh(pairs: List[Dict]) -> List[Dict]:
                                   "impostor_score", "truth_score", "q_view", "stored_view")}
         for role, path in (("impostor", pr["impostor_path"]), ("truth", pr["truth_path"])):
             try:
-                FE.apply_recipe()
-                FE.clear_cells()
-                _img, qg, _ = FE.cell(pr["q_path"], "c6a")
-                _img2, cg, _ = FE.cell(path, "c6a")
-                a = PJ.places_only(qg.subgraph)
-                b = PJ.places_only(cg.subgraph)
-                sig_provider = qg.sigs.get
-                dec = _instrumented_alignment(a, b, sig_provider)
-                rec[role + "_decomp"] = dec
-                # shape-aware rejection: the impostor's high-mass classes the truth lacks
-                if role == "impostor":
-                    rec["_imp_classes"] = {lt: d["mass"] for lt, d in dec["node"].get("per_class", {}).items()}
-                else:
-                    rec["_tru_classes"] = {lt: d["mass"] for lt, d in dec["node"].get("per_class", {}).items()}
+                # the REAL matcher path, EXACTLY as M62Harness.score_pair: the aligner works on
+                # the PLACES-ONLY view; the place channel gets the JOINED graphs as dense wiring;
+                # FE.MATCHER_FLAGS are applied so the alignment (and thus the terms) match
+                # Topology/m63_stagee_confirm.json.  MATCH_OBJECTIVE defaults to chance_corrected.
+                saved = {n: getattr(P, n, None) for n in
+                         ("MATCH_CORRESPONDENCE", "MATCH_CORRESPONDENCE_CHARGE",
+                          "PLACEMENT_SCORE_EVIDENCE", "PLACEMENT_SCORE_WEIGHT",
+                          "PLACEMENT_MATCHER_ENABLED", "PLACEMENT_MATCHER_STRICT",
+                          "MATCH_KEEP_DISTINCT", "MATCH_DISTINCT_MARGIN_UNITS",
+                          "MATCH_DISTINCT_SPREAD_FLOOR", "MATERIAL_CLIQUE_KNN_K",
+                          "MATERIAL_DIVERGENCE_FLOOR")}
+                P.MATCH_CORRESPONDENCE = True
+                P.MATCH_CORRESPONDENCE_CHARGE = "off"
+                P.PLACEMENT_SCORE_EVIDENCE = True
+                P.PLACEMENT_SCORE_WEIGHT = 0.0
+                P.MATERIAL_CLIQUE_KNN_K = 0
+                from matching.placement_bundle import shipped_weight
+                for k, v in FE.matcher_flags(float(shipped_weight())).items():
+                    setattr(P, k, v)
+                try:
+                    FE.apply_recipe()
+                    FE.clear_cells()
+                    qi, qg, _ = FE.cell(pr["q_path"], "c6a")
+                    ci, cg, _ = FE.cell(path, "c6a")
+                    a = PJ.places_only(qg.subgraph)
+                    b = PJ.places_only(cg.subgraph)
+                    wiring = None
+                    if PJ.field_on() and PJ.join_on():
+                        qj = getattr(PJ.places_only(qg.subgraph), "pre_join", None) or qg.subgraph
+                        cj = getattr(PJ.places_only(cg.subgraph), "pre_join", None) or cg.subgraph
+                        wiring = (qj, cj)
+                    res = joint_mcs(a, b, qg.sigs, cg.sigs,
+                                    placement_images=(qi, ci), dense_wiring=wiring)
+                    recr = getattr(res, "scorer_record", None) or {}
+                    terms = recr.get("terms", {})
+                    mapping = recr.get("node", {}).get("mapping", {})
+                    edge_info = recr.get("edge", {})
+                    dec = _real_decomp(a, b, qg.sigs, cg.sigs, mapping)
+                    rec[role + "_terms"] = {k: (None if v is None else float(v))
+                                            for k, v in terms.items()}
+                    rec[role + "_score_shipped"] = float(getattr(res, "score_shipped", 0.0))
+                    rec[role + "_decomp"] = dec
+                    rec[role + "_edge_info"] = {
+                        "credit": edge_info.get("credit"), "raw_credit": edge_info.get("raw_credit"),
+                        "mass_a": edge_info.get("mass_a"), "mass_b": edge_info.get("mass_b"),
+                        "n_preserved": edge_info.get("n_preserved")}
+                    if role == "impostor":
+                        rec["_imp_classes"] = {lt: d["credit"] for lt, d in dec["per_class"].items()}
+                    else:
+                        rec["_tru_classes"] = {lt: d["credit"] for lt, d in dec["per_class"].items()}
+                finally:
+                    for n, v in saved.items():
+                        if v is not None:
+                            setattr(P, n, v)
+                    try:
+                        FE.clear_cells()
+                    except Exception:
+                        pass
             except Exception as e:  # noqa: BLE001
                 rec[role + "_error"] = "%s: %s" % (type(e).__name__, e)
-            finally:
-                try:
-                    FE.clear_cells()
-                except Exception:
-                    pass
-        # what a shape-aware rep should have rejected: impostor mass on classes the truth
-        # does not carry (truth mass near zero), plus the impostor's dominant edge kinds.
+        # what a shape-aware rep should have rejected: impostor node credit on classes the
+        # truth does not carry (truth credit near zero), plus the impostor's dominant edge kinds.
         imp_c = rec.get("_imp_classes", {})
         tru_c = rec.get("_tru_classes", {})
         reject = []
-        for lt, mass in sorted(imp_c.items(), key=lambda x: -x[1]):
-            tmass = tru_c.get(lt, 0.0)
-            if mass > 0.0 and tmass < 0.5 * mass:
-                reject.append({"class": lt, "impostor_mass": mass, "truth_mass": tmass,
-                               "reason": "impostor mass not matched by truth"})
-        imp_edge = rec.get("impostor_decomp", {}).get("edge", {}).get("per_kind", {})
-        top_edge = sorted(imp_edge.items(), key=lambda x: -x[1]["aligned_mass"])[:3]
+        for lt, credit in sorted(imp_c.items(), key=lambda x: -x[1]):
+            tcredit = tru_c.get(lt, 0.0)
+            if credit > 0.0 and tcredit < 0.5 * credit:
+                reject.append({"class": lt, "impostor_credit": round(credit, 5),
+                               "truth_credit": round(tcredit, 5),
+                               "reason": "impostor node credit not matched by truth"})
+        imp_edge = rec.get("impostor_decomp", {}).get("per_kind", {})
+        top_edge = sorted(imp_edge.items(), key=lambda x: -x[1]["credit"])[:4]
         rec["shape_aware_reject"] = reject
         rec["impostor_top_edge_kinds"] = [
-            {"kind": k, "aligned_mass": v["aligned_mass"], "n_a": v["n_a"], "matched": v["matched"]}
+            {"kind": str(k), "credit": round(v["credit"], 5), "raw": round(v["raw"], 5),
+             "n_preserved": v["n_preserved"], "n_a": v["n_a"], "share": round(v["share"], 4)}
             for k, v in top_edge]
+        # node-credit similarity between impostor and truth (the discriminative power of nodes)
+        common = set(imp_c) & set(tru_c)
+        if common:
+            diffs = [abs(imp_c[lt] - tru_c[lt]) for lt in common]
+            rec["node_credit_mean_abs_diff"] = round(sum(diffs) / len(diffs), 6)
+            rec["node_credit_max_diff"] = round(max(diffs), 6)
         rec.pop("_imp_classes", None)
         rec.pop("_tru_classes", None)
         out.append(rec)
-        print("  A2 [%d/%d] %s/%s impostor=%s: node=%.4f edge=%.4f combined=%.4f  reject=%d"
+        it = rec.get("impostor_terms", {})
+        print("  A2 [%d/%d] %s/%s impostor=%s: node_q=%.4f node_s=%.4f edge=%.4f place=%s  "
+              "edgeCredit=%.3f reject=%d"
               % (idx, len(pairs), rec["query"], rec["bin"], rec["impostor"],
-                 rec.get("impostor_decomp", {}).get("node_score", float("nan")),
-                 rec.get("impostor_decomp", {}).get("edge_score", float("nan")),
-                 rec.get("impostor_decomp", {}).get("combined", float("nan")),
+                 it.get("node_query", float("nan")), it.get("node_stored", float("nan")),
+                 it.get("edge", float("nan")),
+                 ("%.4f" % it["place"]) if it.get("place") is not None else "-",
+                 rec.get("impostor_decomp", {}).get("edge_credit_total", float("nan")),
                  len(reject)), flush=True)
     return out
 
