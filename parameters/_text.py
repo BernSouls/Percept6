@@ -3836,6 +3836,24 @@ CHROMATIC_BANK_RESCALE: bool = False
 #: to the shipped behaviour until this representation arm is measured.
 CHROMATIC_OPPONENT_LINEARIZED: bool = False
 
+#: [M64 / PHASE 2.2] FEED THE CHROMATIC GABOR BANK THE COLOR-CONSTANCY-CORRECTED
+#: OPPONENT PLANES.
+#:
+#: The chromatic planes handed to the oriented Gabor bank (`_rg_plane` / `_by_plane`,
+#: `perception/observation_2d.py`) are read from the RAW `opponent = opponent_channels(
+#: raw_image)`, even though `color_constancy` already produces a `corrected_rgb` and a
+#: `corrected_opp = opponent_channels(corrected_rgb)` on the very next line.  The corrected
+#: opponent is computed but only consumed by `color_contrast` (the retinex/contrast path),
+#: never by the chromatic Gabor bank that drives isoluminant contour and colour-boundary
+#: nodes.  So the chromatic bank answers a quadrature question on the illuminant-contaminated
+#: encoded opponent, while the luminance bank it is maxed against is on adapted light.
+#:
+#: When ON, the non-linearized chromatic planes read `corrected_opp[..., 1]` / `corrected_opp
+#: [..., 2]` instead of the raw `opponent`, so the chromatic bank runs on the same
+#: illuminant-corrected domain as the luminance bank.  Default OFF: bit-identical to the
+#: shipped tree (the raw planes are used exactly as before).
+CHROMATIC_OPPONENT_COLOR_CONSTANCY: bool = False
+
 #: [M63 / D18 / ARM B] KEEP THE LUMINANCE-ONLY SIMPLE SEPARATE FROM THE COMBINED SIMPLE.
 #:
 #: `simple` is max-combined with the chromatic simple responses so the contour tracer sees
@@ -3925,6 +3943,22 @@ SIMPLE_SNR_FLOOR = 0.1
 # above this classifies the anchor as ON- or OFF-dominant; below, as
 # balanced. Consumed by polarity_lens.PolarityLens._anchor_polarity.
 POLARITY_ON_THRESHOLD = 0.35
+
+#: [M64 / PHASE 2.2] UNIFY THE POLARITY LENS'S RICH PATH WITH THE SUBPIXEL FIELD
+#: QUADRATURE.
+#:
+#: `PolarityLens` reads a polarity for each anchor through TWO paths: the RICH path
+#: (`observation.get_gabor_responses(anchor)`, a per-region Gabor summary at the anchor's
+#: pixel) and the FIELD path (`_field_quadrature_at`, a bilinear sub-pixel sample of the V1
+#: even channel with the ON/OFF halves separated).  The rich path is tried FIRST, so a rich
+#: observation never reaches the sub-pixel field reading even when the field is available --
+#: the two paths can disagree on a node that slides across a pixel boundary, and the rich path
+#: reads one pixel instead of a sub-pixel quadrature.
+#:
+#: When ON, the field sub-pixel quadrature is preferred for EVERY anchor (rich or not), and
+#: `get_gabor_responses` is only the fallback when no field is available.  Default OFF:
+#: bit-identical to the shipped tree (the rich path is tried first, exactly as before).
+POLARITY_RICH_FIELD_UNIFIED: bool = False
 
 # [B.46] Retinal ON/OFF front end (draft: retinal_frontend.py).
 # Difference-of-Gaussians center/surround, then half-wave rectified

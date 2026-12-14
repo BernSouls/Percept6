@@ -1146,8 +1146,16 @@ class Observation2D(Observation):
                 _by_plane = (np.asarray(_lin_b - 0.5 * (_lin_r + _lin_g), dtype=np.float32)
                              / _chroma_div)
             else:
-                _rg_plane = np.asarray(opponent[..., 1], dtype=np.float32) / _chroma_div
-                _by_plane = np.asarray(opponent[..., 2], dtype=np.float32) / _chroma_div
+                #: [M64 / PHASE 2.2] by default the chromatic planes read the RAW opponent
+                #: (`opponent[..., 1]` / `opponent[..., 2]`, from `opponent_channels(raw_image)`).
+                #: With CHROMATIC_OPPONENT_COLOR_CONSTANCY ON they read the color_constancy-
+                #: corrected opponent (`corrected_opp`, computed just above), so the chromatic
+                #: Gabor bank runs on the same illuminant-corrected domain as the luminance bank
+                #: it is maxed against.  Default OFF: bit-identical to the shipped tree.
+                _opp = corrected_opp if bool(
+                    getattr(P, "CHROMATIC_OPPONENT_COLOR_CONSTANCY", False)) else opponent
+                _rg_plane = np.asarray(_opp[..., 1], dtype=np.float32) / _chroma_div
+                _by_plane = np.asarray(_opp[..., 2], dtype=np.float32) / _chroma_div
             _rg_r = compute_responses(bank, _rg_plane)
             _by_r = compute_responses(bank, _by_plane)
             _rg_c = _rg_r["complex"]

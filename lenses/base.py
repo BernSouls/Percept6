@@ -3076,29 +3076,28 @@ class PolarityLens:
         for anchor in sorted(anchor_positions.keys(),
                              key=lambda a: (0, a, "") if isinstance(a, int) else (1, 0, str(a))):
             g = None
-            try:
-                g = observation.get_gabor_responses(anchor)
-            except Exception:
-                g = None
+            #: [M64 / PHASE 2.2] UNIFY THE RICH PATH WITH THE SUB-PIXEL FIELD QUADRATURE.
+            #: By default the rich path (`get_gabor_responses`) is tried first and the
+            #: sub-pixel field quadrature is only the fallback.  With POLARITY_RICH_FIELD_UNIFIED
+            #: ON the field quadrature is preferred for EVERY anchor (rich or not), so both paths
+            #: read the same sub-pixel ON/OFF split; `get_gabor_responses` becomes the fallback
+            #: only when no field is available.  Default OFF: bit-identical (rich path first).
+            _unified = bool(getattr(P, "POLARITY_RICH_FIELD_UNIFIED", False))
+            if _unified:
+                g = self._field_quadrature_at(_field_simple, anchor_positions, anchor)
             if g is None:
-                # [D] The per-region Gabor summary is only on the
-                # RICH observation; the production observation is
-                # rich=False, so this lens used to emit NOTHING.
-                # The FIELD already computes the V1 simple response:
-                # its EVEN channel at the anchor is the local ON/OFF
-                # evidence this slot is about.
+                try:
+                    g = observation.get_gabor_responses(anchor)
+                except Exception:
+                    g = None
+            if g is None and not _unified:
+                # [D] The per-region Gabor summary is only on the RICH observation; the
+                # production observation is rich=False, so this lens used to emit NOTHING.
+                # The FIELD already computes the V1 simple response: its EVEN channel at the
+                # anchor is the local ON/OFF evidence this slot is about.
                 #
                 # [M57 / 3.9] AT THE ANCHOR'S SUB-PIXEL POSITION, AND WITH THE ON/OFF SPLIT.
-                # `_field_even_channel` did two things that made this a rounding of a rounding:
-                #
-                #   * it ROUNDED the anchor to the nearest pixel (`int(round(pos[0]))`), so an
-                #     anchor at x = 10.6 was read at 11 -- and an anchor that slid across the
-                #     rounding boundary read a different pixel;
-                #   * it read ONE pixel of the even (cosine) channel, though the field computes
-                #     the simple response as a quadrature PAIR and the `ON`/`OFF` halves of the
-                #     response are the positive and negative parts of that single value.
-                #
-                # The polarity is a property of the LOCAL QUADRATURE PHASE, so it is now read
+                # The polarity is a property of the LOCAL QUADRATURE PHASE, so it is read
                 # bilinearly at the sub-pixel anchor (the same convention every other sub-pixel
                 # field reader uses -- `PLACEMENT_FRAME_SUBPIXEL`), and the ON and OFF evidence
                 # are separated before they are combined: ON is the summed positive part of the

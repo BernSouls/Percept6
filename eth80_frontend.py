@@ -141,6 +141,14 @@ _FRONTEND_SWITCHES = (
     "OBSERVATION_RETINEX_ON_SPARSE",
     "INTERIOR_TEXTURE_BARRIER",
     "CHROMATIC_ORIENTED_BANK",
+    #: [M64 / PHASE 2.2] the chromatic Gabor bank's opponent source: raw vs the
+    #: color_constancy-corrected opponent.  It changes every chromatic Gabor response and
+    #: therefore the graph, so the cache key must move with it.
+    "CHROMATIC_OPPONENT_COLOR_CONSTANCY",
+    #: [M64 / PHASE 2.2] the polarity lens's rich-vs-field path: it changes the polarity
+    #: value every Polarity node carries, so the graph (and every edge derived from it)
+    #: differs and the cache key must move with it.
+    "POLARITY_RICH_FIELD_UNIFIED",
     #: [M57 / B3.1] the chromatic bank's plane scaling: it multiplies every chromatic Gabor
     #: response, so the graph built under it is a different graph and must key the cache.
     "LEGACY_REPRO_CHROMATIC_BANK_DIV255",
