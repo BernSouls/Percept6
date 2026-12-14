@@ -61,11 +61,17 @@ def test_measured_pair_with_credit_beats_zero():
     assert r == pytest.approx(0.75)
 
 
-# --------------------------------------------------------------------------- 2.1(b)
+# --------------------------------------------------------------------------- 2.1(b) / 2R.2
 def _on_path_credit(diff, credit_c, coh_w, credit_ch, coh_ch,
                     chance_content, chance_content_ch, chance):
-    """Replicates the Phase 2.1(b) ON-path of the ``_credit`` closure so the
-    combination math is testable without a full graph build."""
+    """Replicates the Phase 2.1(b) / 2R.2 ON-path of the ``_credit`` closure so
+    the combination math is testable without a full graph build.
+
+    2R.2 adds: (1) each channel's q is CLIPPED to [0, 1] before combining, so a
+    luminance outlier cannot inflate q_comb when chroma is orthogonal; (2) the
+    weight passed to place_pair_credit is the NORMALIZED MEAN coherence
+    w_eff = 0.5 * (w_lum + w_ch), not w_lum + w_ch (which saturates min(1, w)).
+    """
     if not (credit_ch >= 0.0 and coh_ch > 0.0 and chance_content_ch > 1e-12):
         return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
     w_lum = float(coh_w)
@@ -74,10 +80,82 @@ def _on_path_credit(diff, credit_c, coh_w, credit_ch, coh_ch,
     if wtot <= 0.0:
         return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
     q_lum = 0.5 * (credit_c / chance_content) if chance_content > 1e-12 else 0.0
+    q_lum = min(1.0, max(0.0, q_lum))
     q_ch = 0.5 * (credit_ch / chance_content_ch)
+    q_ch = min(1.0, max(0.0, q_ch))
     q_comb = (q_lum * w_lum + q_ch * w_ch) / wtot
+    w_eff = 0.5 * (w_lum + w_ch)
     credit_eff = 2.0 * q_comb
-    return place_pair_credit(diff, credit_eff, chance, 1.0, wtot)
+    return place_pair_credit(diff, credit_eff, chance, 1.0, w_eff)
+
+
+def test_q_lum_clipped_so_outlier_cannot_inflate_q_comb():
+    """2R.2: an unclipped luminance outlier (q_lum > 1) must NOT inflate q_comb
+    when the chromatic channel is orthogonal (q_ch = 0).
+
+    With credit_c / chance_content = 4.0 (q_lum would be 2.0 unclipped) and
+    chroma orthogonal (credit_ch = 0), the clipped q_lum = 1.0 bounds q_comb;
+    the unclipped version would give q_comb = 2.0 * w_lum / wtot > 1.
+    """
+    diff = (0.0, 0.0, 0.0)           # perfect geometry -> position = 1.0
+    chance = (1.0, 1.0, 1.0)
+    chance_content = 0.5
+    chance_content_ch = 0.5
+    # luminance outlier: credit_c / chance_content = 2.0 / 0.5 = 4.0 -> q_lum = 2.0
+    # chroma orthogonal: credit_ch = 0 -> q_ch = 0
+    on = _on_path_credit(diff, 2.0, 0.5, 0.0, 0.5, chance_content, chance_content_ch, chance)
+    # With clipping: q_lum = 1.0, q_ch = 0, q_comb = 1.0 * 0.5 / 1.0 = 0.5.
+    # place_pair_credit: r = credit_eff / 1.0 = 1.0, q = 0.5 + 0.5*(1-1) = 0.5,
+    # w = min(1, w_eff=0.5) = 0.5 -> 1.0*(1-0.5) + 0.5*0.5 = 0.75.
+    assert on == pytest.approx(0.75), \
+        "unclipped luminance outlier inflated q_comb (expected 0.75, got %r)" % on
+    # The unclipped version would give q_comb = 2.0 * 0.5 / 1.0 = 1.0 -> score 1.0.
+    # Confirm the clipped result is strictly below the unclipped saturation.
+    assert on < 1.0
+
+
+def test_q_ch_clipped_so_chroma_outlier_cannot_inflate_q_comb():
+    """2R.2: a chromatic outlier (q_ch > 1) is also clipped before combining."""
+    diff = (0.0, 0.0, 0.0)
+    chance = (1.0, 1.0, 1.0)
+    chance_content = 0.5
+    chance_content_ch = 0.5
+    # chroma outlier: credit_ch / chance_content_ch = 2.0 / 0.5 = 4.0 -> q_ch = 2.0
+    # luminance orthogonal: credit_c = 0 -> q_lum = 0
+    on = _on_path_credit(diff, 0.0, 0.5, 2.0, 0.5, chance_content, chance_content_ch, chance)
+    # Clipped: q_ch = 1.0, q_lum = 0, q_comb = 0.5. Same symmetric result.
+    assert on == pytest.approx(0.75)
+    assert on < 1.0
+
+
+def test_w_eff_is_normalized_mean_not_sum():
+    """2R.2: the weight passed to place_pair_credit is w_eff = 0.5*(w_lum+w_ch),
+    not w_lum + w_ch.  When w_lum + w_ch > 1.0, the sum saturates min(1.0, w)
+    at 1.0 while w_eff stays below 1.0, so the two produce DIFFERENT scores.
+
+    Case: position = 1 - 0.2/3 = 0.9333 (diff 0.2 on one slot vs chance 1.0,
+    averaged over the three place-frame slots), luminance q_lum = 0.2
+    (credit_c = 0.2, chance_content = 0.5), chroma orthogonal (q_ch = 0),
+    w_lum = w_ch = 0.8 (both measured, so the ON path runs).  wtot = 1.6,
+    w_eff = 0.8 (mean); the sum 1.6 saturates to 1.0.
+
+    q_comb = (0.2*0.8 + 0*0.8)/1.6 = 0.1, credit_eff = 0.2.
+    w_eff = 0.8 -> r = 0.2, q = 0.1 -> 0.9333*(1-0.8) + 0.8*0.1 = 4/15.
+    saturated w = 1.0 -> 0.9333*(1-1) + 1.0*0.1 = 0.1.
+    """
+    diff = (0.2, 0.0, 0.0)           # position = 1 - 0.2/3 = 0.9333
+    chance = (1.0, 1.0, 1.0)
+    chance_content = 0.5
+    chance_content_ch = 0.5
+    on = _on_path_credit(diff, 0.2, 0.8, 0.0, 0.8,
+                         chance_content, chance_content_ch, chance)
+    assert on == pytest.approx(4.0 / 15.0), \
+        "w_eff (mean 0.8) should give 4/15, got %r" % on
+    # The saturated sum weight (1.6 -> min(1, 1.6) = 1.0) gives 0.1.
+    saturated = place_pair_credit(diff, 0.2, chance, 1.0, 1.0)
+    assert saturated == pytest.approx(0.1)
+    assert on > saturated, \
+        "w_eff (mean) must differ from the saturated sum weight"
 
 
 def test_chromatic_credit_not_dropped_when_luminance_is_zero():

@@ -1869,8 +1869,20 @@ def _register_derived_slots() -> None:
             _circ = _i in _cycles
             if _circ:
                 _nb = int(_cycles[_i])
-                _lo, _hi = 0.0, 2.0 * _cr
-                _unit = "radians"
+                _full = 2.0 * _cr
+                #: [M64 / PHASE 2R.3d] BIN-COUNT RANGE vs RADIANT RANGE.  A circular
+                #: slot whose full span (2 * CR) EQUALS its declared cycle length is a
+                #: BIN-COUNT range: the CR is a half-bin-count (e.g. CONTOUR_PEAK.theta,
+                #: CR = 6.0, cycle = 12 -> 12 bins over [0, 12]).  Label it "bin"
+                #: [0.0, <cycle>], NOT "radians [0.0, 12.0]".  A circular slot whose
+                #: full span differs from the cycle length is a true radian range
+                #: (e.g. CR = pi, cycle = 12 -> 12 bins over [0, 2*pi] radians).
+                if abs(_full - _nb) < 1e-9:
+                    _lo, _hi = 0.0, float(_nb)
+                    _unit = "bin"
+                else:
+                    _lo, _hi = 0.0, _full
+                    _unit = "radians"
             else:
                 _nb = max(1, int(round(_cr)))
                 _lo, _hi = 0.0, _cr

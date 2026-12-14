@@ -1727,6 +1727,20 @@ class Pipeline:
                 .union(D_ait)
             )
 
+            # [M64 / PHASE 2R.3b] POST-TIER-3 SURFACE GROUPING.  Surface
+            # detections are emitted by SurfaceLens in the higher tier above and
+            # are absent from the binder's in-step `dets`, so the in-step
+            # `_run_surface_grouping` never emitted edges.  With the flag ON,
+            # re-run the SAME body on the full `D_bind_all` (which now carries
+            # the Surface detections) using the combined node-id map, so the
+            # surface-similarity edges are actually produced.  Default OFF keeps
+            # the shipped path bit-identical.
+            if bool(getattr(P, "EDGE_SURFACE_GROUPING_POST_TIER3", False)):
+                self.binder.run_surface_grouping_post_tier3(
+                    tuple(D_bind_all),
+                    _binder_positions if _binder_positions else None,
+                )
+
             # [B2] Situation windows represent STATES, not the arriving
             # action: the Action-lens detection present in D_bind at step t
             # records a_{t−1} (the action that LED to s_t). Including it

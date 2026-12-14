@@ -980,6 +980,11 @@ class Binder:
         self._step_anchor_positions = None
         self._tier_anchor_positions = None
         self._stage6_higher_all = []
+        #: [M64 / PHASE 2R.3b] cumulative count of SURFACE_GROUPING edge
+        #: candidates the body passed to _process_channel (both the in-step and
+        #: the post-tier-3 invocation), so the post-tier caller can report how
+        #: many candidates the body actually processed.
+        self._surface_grouping_emitted = 0
 
     def finalize_step(self) -> None:
         """Commit the per-step accumulators into the previous-step sets.
@@ -6896,7 +6901,39 @@ class Binder:
             sigs = [c[2] for c in raw]
             if max(sigs) - min(sigs) < P.SURFACE_GROUPING_SPREAD_MIN:
                 return
+        self._surface_grouping_emitted += len(raw)
         self._process_channel(EdgeType.SURFACE_GROUPING, raw)
+
+    def run_surface_grouping_post_tier3(
+        self,
+        dets: Tuple[Detection, ...],
+        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
+    ) -> int:
+        """[M64 / PHASE 2R.3b] Re-run `_run_surface_grouping` AFTER the
+        higher-lens tier has bound its Surface detections.
+
+        The in-step call (inside `step`) runs before the higher tier, so it
+        never saw Surface detections and emitted 0 edges.  This method is
+        called from the pipeline once `D_bind_all` (which includes the
+        higher-tier Surface detections) is assembled.  It assembles the
+        FULL node-id map (V1 + higher-tier nodes minted by `bind_intra_step`)
+        and calls the SAME `_run_surface_grouping` body, so the edge arithmetic
+        is identical -- only the detection set now carries the Surface
+        detections the body needs.
+
+        Returns the number of edge candidates the body processed (0 when it
+        remained a no-op, e.g. no Surface detections or too few anchors).
+        """
+        # The full node-id map: V1 nodes (minted in step) + higher-tier nodes
+        # (minted by bind_intra_step during the higher-lens tier).
+        node_ids: Dict[Detection, int] = {}
+        node_ids.update(getattr(self, "_v1_node_ids", {}) or {})
+        node_ids.update(getattr(self, "_higher_node_ids", {}) or {})
+        # Only keep ids for detections actually present in `dets`.
+        node_ids = {d: n for d, n in node_ids.items() if d in dets}
+        before = self._surface_grouping_emitted
+        self._run_surface_grouping(dets, node_ids, anchor_positions)
+        return self._surface_grouping_emitted - before
 
     # -------------------------------------------------------------------------
     def _run_curvature(
@@ -7031,23 +7068,23 @@ class Binder:
                 curv_rate: Optional[float] = None
                 pi_a, _ext_a = self._footprint(d_i, anchor_positions)
                 pi_b, _ext_b = self._footprint(d_j, anchor_positions)
-                # [M64 / PHASE 2.3] ENDPOINT ANCHOR FALLBACK.  A segment's own anchor is
-                # (entity, segment index), which is NOT a key of the position table, so
-                # `_footprint` returns None for it and the chord was absent on every
-                # CURVATURE edge (chord_w None, curv_rate None).  The entity's own anchor
-                # IS in the position table and is shared by all of its segments, so fall
-                # back to it: the chord then measures the separation between the two
-                # segments' ENTITY anchors (a ruler read once per entity), which is the
-                # best available chord when no lens gives a segment a positioned anchor.
-                if pi_a is None and anchor_positions is not None:
-                    pi_a = anchor_positions.get(entity)
-                if pi_b is None and anchor_positions is not None:
-                    pi_b = anchor_positions.get(entity)
+                # [M64 / PHASE 2R.3a] NO ENTITY-ANCHOR FALLBACK.  A segment's own
+                # anchor is (entity, segment index), which is NOT a key of the
+                # position table; the entity's own position is SHARED by all of its
+                # segments.  The Phase 2.3 fallback (reading the entity's own anchor
+                # for BOTH endpoints) mapped the two segments of one entity to the
+                # IDENTICAL point, fabricating `chord_w = 0.0` (a "ruler read as
+                # zero") on every same-entity CURVATURE edge -- exactly the
+                # fabricated-zero chord the step's own comments (above) forbid.  The
+                # chord is computed ONLY when the two endpoints resolve to DISTINCT
+                # positioned anchors or segment footprints; otherwise chord_w stays
+                # None (absent), never 0.0.
                 if pi_a is not None and pi_b is not None:
                     scale = max(self._step_extraction_scale, 1e-6)
-                    chord_w = _pos_dist(pi_a, pi_b) / scale
-                    if chord_w > 1e-6:
-                        curv_rate = abs(turn) / chord_w
+                    _chord = _pos_dist(pi_a, pi_b) / scale
+                    if _chord > 1e-6:
+                        chord_w = _chord
+                        curv_rate = abs(turn) / _chord
                 ep = _edge_params(
                     "EDGE_CURVATURE",
                     {"signed_turn": turn, "chord_len": chord_w,

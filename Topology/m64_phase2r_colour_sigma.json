@@ -1,0 +1,10 @@
+{
+  "sigma": 0.31561305491994285,
+  "lam_L": 0.25,
+  "n_reference_objects": 16,
+  "n_pool_places": 8361,
+  "pool_source": "16 reserved reference_objects (ETH-80), label-free",
+  "method": "PC.sigma: seeded median pairwise d2 over the pooled ring vectors",
+  "flag_digest": "2fa5a6055ba8017a3bca215d5cd8498c34545bb0f62eb5da88edb441570cdbb0",
+  "kernel_digest": "e41fbd34d35859349efd8e2174dfe16a1ef03bbba83e1bc8f5fa64adf36377cc"
+}

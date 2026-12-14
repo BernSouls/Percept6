@@ -207,6 +207,11 @@ _FRONTEND_SWITCHES = (
                       # under them; the pair cache and the graph cache key move with them.
                       "PLACEMENT_NODE_COLOUR",
                       "PLACEMENT_NODE_COLOUR_W",
+                      #: [M64 / PHASE 2R.1] the L* weight and the label-free sigma of
+                      #: the CIELAB ring distance (PC.similarity_lab).  They change the
+                      #: colour term's score, so the matcher cache key moves with them.
+                      "PLACEMENT_NODE_COLOUR_LAM_L",
+                      "PLACEMENT_NODE_COLOUR_SIGMA",
                       "PLACEMENT_CAP_ADAPTIVE",
                       "PLACEMENT_CAP_DEDUP",
                       "PLACEMENT_M19",
@@ -407,6 +412,10 @@ _FRONTEND_SWITCHES = (
     #: graph could be served across a flip of it.  It changes the recurrent
     #: grouping the graph carries, so the cache key must move with it.
     "RECURRENT_GROUPING_ENABLED",
+    #: [M64 / PHASE 2R.3b] the surface-grouping edge producer re-runs POST-TIER-3
+    #: (after SurfaceLens detections are bound).  It changes the graph's edges,
+    #: so the cache key moves with it.
+    "EDGE_SURFACE_GROUPING_POST_TIER3",
     "EDGE_UNMEASURED_IS_NOT_EVIDENCE",
     "EDGE_UNPARAMETERISED_STRUCTURAL_MATCH",
     "FE_SOFT_GATE_REACH_PX",
@@ -636,6 +645,18 @@ def build_graph(image: np.ndarray, name: str = "",
 
     t_start = time.time()
     n_steps = max(1, int(n_steps))
+    # [M64 / PHASE 2R.3c] ADVANCE THE STEP COUNT FOR RECURRENT GROUPING.  The
+    # contour gain is ONE STEP LAGGED, so the default single presentation
+    # (`n_steps = 1`) cannot settle it.  When `RECURRENT_GROUPING_ENABLED` is
+    # True and the caller left `n_steps` at its 1-step default, advance to the
+    # configured settling count so the recurrent grouping actually settles.
+    # `RECURRENT_GROUPING_ENABLED = False` (or an explicit `n_steps > 1`) is
+    # left untouched, so the OFF path and any caller-chosen multi-step count
+    # stay bit-identical.
+    if n_steps == 1 and bool(getattr(P, "RECURRENT_GROUPING_ENABLED", False)):
+        _rg_steps = int(getattr(P, "RECURRENT_GROUPING_STEPS", 4))
+        if _rg_steps > 1:
+            n_steps = _rg_steps
     t = 0
     cg = ConceptGraph()
     binder = Binder(cg)

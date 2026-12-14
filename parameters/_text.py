@@ -1540,6 +1540,15 @@ MAX_CONTOUR_GAIN_VALUE: float = 1.0
 # image probe that gain actually reduces Orientation emissions.
 RECURRENT_GROUPING_ENABLED: bool = True
 
+#: [M64 / PHASE 2R.3c] THE MULTI-STEP SETTLING COUNT for the recurrent contour
+#: gain.  The contour gain is ONE STEP LAGGED (a contour seen at step t first
+#: influences Orientation at t+1), so a single presentation (`n_steps = 1`,
+#: the `build_graph` default) cannot settle it.  When `build_graph` is called
+#: with `n_steps == 1` and `RECURRENT_GROUPING_ENABLED` is True, the step count
+#: is advanced to this value so the recurrent grouping actually settles.
+#: `RECURRENT_GROUPING_ENABLED = False` at `n_steps = 1` stays bit-identical.
+RECURRENT_GROUPING_STEPS: int = 4
+
 # --- [B5] Contour curvature-sequence signature ---------------------------
 CONTOUR_N_SEQ: int = 20
 CONTOUR_SEQ_LEVELS: int = 9                 # odd: zero sits on the centre level
@@ -1895,6 +1904,16 @@ SURFACE_GROUPING_SPREAD_MIN = 0.05
 SURFACE_GROUPING_RADIUS_MULT = 1.5
 SURFACE_GROUPING_MAX_NORMAL_DEG = 30.0
 SURFACE_GROUPING_MAX_MATERIAL_DIFF = 0.30
+
+#: [M64 / PHASE 2R.3b] RUN THE SURFACE-GROUPING EDGE PRODUCER POST-TIER-3.
+#: Surface detections are emitted by SurfaceLens in the HIGHER-LENS tier, which
+#: the pipeline drives AFTER `binder.step`.  The in-step call to
+#: `_run_surface_grouping` therefore never saw Surface detections and emitted 0
+#: edges (the `dead_edge_zero_mass` entry).  With this flag ON, the pipeline
+#: re-invokes `_run_surface_grouping` once the higher tier has bound its
+#: Surface detections, so the surface-similarity edges are actually produced.
+#: Default OFF keeps the shipped path bit-identical.
+EDGE_SURFACE_GROUPING_POST_TIER3: bool = False
 
 # =============================================================================
 # 13. EXTRACTION: BINDERS (order-1)
@@ -3885,6 +3904,16 @@ CHROMATIC_COMBINED_SIMPLE_RETAINED: bool = False
 #: When ON, both masks are computed against the SAME original-luminance baseline and the
 #: rg-vs-by winner is decided by an explicit magnitude comparison, so both channels compete
 #: symmetrically. Default OFF: bit-identical to the shipped sequential combine.
+#: [M64 / PHASE 2R.3d] D21 RESOLUTION.  M63-B D3 claimed flipping this ON was
+#: "structural" (-519 node delta); M64-A called it the only structural arm
+#: (DEFERRED).  The FRESH c0c census (RECIPE ON) shows it BIT-IDENTICAL (0/0
+#: delta): the -519 was the F5 stale-cache number, not a real graph change.
+#: The ON path IS real code (observation_2d.py ~1163) and runs when the flag is
+#: True, but on the census graphs the symmetric-winner arithmetic produces the
+#: same complex_/phase/simple as the shipped asymmetric path -- the two opponent
+#: channels' winner is decided identically in practice.  RESOLVED: D21 is a
+#: documented bit-identical arm, not a structural defect; the -519 claim is
+#: retired as a stale-cache artifact.
 CHROMATIC_WINNER_SYMMETRIC: bool = False
 
 #: [M57 / B3.3] MEASURE TEXTURE, NOT COLOUR, in the texture-boundary lens.  `TextureBoundaryLens`
@@ -5174,6 +5203,22 @@ PLACEMENT_NODE_DESC_MAXCELLS: int = int(
 # weight`, fixed before any read.
 PLACEMENT_NODE_COLOUR: bool = os.environ.get("PLACEMENT_NODE_COLOUR", "0") != "0"
 PLACEMENT_NODE_COLOUR_W: float = float(os.environ.get("PLACEMENT_NODE_COLOUR_W", "0.10"))
+#: [M64 / PHASE 2R.1] THE CIELAB RING DISTANCE'S LIGHTNESS WEIGHT.  The shipped
+#: colour term scored ring vectors with `np.dot` on unit-normalised (L/100, a/128,
+#: b/128) rows -- the L*-swamping defect M32 fixed in `PC.d2`/`PC.similarity_lab`:
+#: L is 0.4-1.0 while a, b sit near 0.05, so the unit vector's direction is almost
+#: entirely lightness and every pair's cosine pins at >= 0.998.  With
+#: PLACEMENT_NODE_COLOUR ON, the matcher now stores RAW `PC.features` and scores
+#: with `PC.similarity_lab`.  lam_L = 0.0 is PURE CHROMINANCE (lightness excluded
+#: entirely); lam_L = PC.LAMBDA_L (0.25) is the M32 default.  Default 0.0.
+PLACEMENT_NODE_COLOUR_LAM_L: float = float(os.environ.get("PLACEMENT_NODE_COLOUR_LAM_L", "0.0"))
+#: [M64 / PHASE 2R.1] THE KERNEL SIGMA for `PC.similarity_lab`, a DETERMINISTIC
+#: label-free constant: the median pairwise `d2` distance over the pooled ring
+#: vectors of the 16 reserved reference_objects (ETH-80), computed by
+#: `work/tools/m64_phase2r_colour_sigma.py` (sigma = 0.31561305491994285, 8361
+#: pool places).  NOT fitted on DEV/CONFIRM.  See
+#: Topology/m64_phase2r_colour_sigma.json for the provenance.
+PLACEMENT_NODE_COLOUR_SIGMA: float = float(os.environ.get("PLACEMENT_NODE_COLOUR_SIGMA", "0.31561305491994285"))
 #: [M19 / O2] THE ADAPTIVE CAP.  A dense row (grass: median 586 places) is unreachable at a
 #: fixed cap of 24.  On, each row's cap is `clamp(round(k * row_size), base, cap_max)`.
 PLACEMENT_CAP_ADAPTIVE: bool = os.environ.get("PLACEMENT_CAP_ADAPTIVE", "0") != "0"

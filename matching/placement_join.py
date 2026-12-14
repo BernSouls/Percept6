@@ -1336,14 +1336,30 @@ def place_frame_scores(mapping: Dict[int, int], a: Any, b: Any
         wtot = w_lum + w_ch
         if wtot <= 0.0:
             return place_pair_credit(diff, credit_c, chance, chance_content, coh_w)
+        #: [M64 / PHASE 2R.2] CLIP EACH CHANNEL'S q INDIVIDUALLY TO [0, 1] BEFORE
+        #: combining.  An unclipped luminance outlier (r = credit_c / chance_content
+        #: > 2, i.e. q_lum > 1) would inflate q_comb even when the chromatic channel
+        #: is orthogonal (q_ch = 0): the outlier's q_lum alone sets q_comb, and the
+        #: combined reading exceeds what either channel measured.  Clipping each q
+        #: to [0, 1] bounds each channel's contribution to the range the kernel
+        #: can actually score.
         q_lum = 0.5 * (credit_c / chance_content) if chance_content > 1e-12 else 0.0
+        q_lum = min(1.0, max(0.0, q_lum))
         q_ch = 0.5 * (credit_ch / chance_content_ch)
+        q_ch = min(1.0, max(0.0, q_ch))
         q_comb = (q_lum * w_lum + q_ch * w_ch) / wtot
+        #: [M64 / PHASE 2R.2] PASS THE NORMALIZED MEAN COHERENCE w_eff = 0.5 * (w_lum +
+        #: w_ch) AS THE WEIGHT, NOT w_lum + w_ch.  `place_pair_credit` clamps its
+        #: weight to min(1.0, ...), so w_lum + w_ch (which reaches 2.0 when both
+        #: channels are fully coherent) saturates at 1.0 and discards the relative
+        #: weight between the channels.  The mean keeps the weight in [0, 1] and
+        #: preserves the channel balance.
+        w_eff = 0.5 * (w_lum + w_ch)
         #: feed the combined q back through place_pair_credit with a unit chance denominator
         #: (q = 0.5 * credit_eff / 1.0 = credit_eff / 2) and the combined coherence weight, so
         #: the SAME position+content arithmetic applies and the geometry is unchanged.
         credit_eff = 2.0 * q_comb
-        return place_pair_credit(diff, credit_eff, chance, 1.0, wtot)
+        return place_pair_credit(diff, credit_eff, chance, 1.0, w_eff)
 
     # [M56 / PART 1] ties are broken by the UNORDERED pair of dense ids, so the candidate order
     # -- and with it the greedy one-to-one choice -- is the same whichever side is the query.

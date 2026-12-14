@@ -189,7 +189,7 @@ def apply_node_colour(matrix: Sequence[Sequence[float]],
             cb = fb.get(int(v))
             if cb is None or float(row[j]) <= 0.0:
                 continue
-            cos = float(np.dot(ca, cb))
+            cos = _colour_sim(ca, cb)
             row[j] = (1.0 - ww) * float(row[j]) + ww * cos
             used += 1
     FAILURES["colour_cells"] = FAILURES.get("colour_cells", 0) + used
@@ -206,8 +206,29 @@ _COLOUR_CACHE_MAX = 6
 _COLOUR_STATS = {"hits": 0, "misses": 0}
 
 
+def _colour_sim(ca: np.ndarray, cb: np.ndarray) -> float:
+    """One node pair's colour similarity via `PC.similarity_lab` -- NOT the
+    L*-swamping `np.dot` cosine.
+
+    [M64 / PHASE 2R.1] The shipped colour term scored the unit-normalised ring
+    vectors with `np.dot`.  Because the ring vector is (L/100, a/128, b/128) and
+    L is 0.4-1.0 while a, b sit near 0.05, the unit vector's DIRECTION is almost
+    entirely lightness: every pair's cosine pins at >= 0.998 and the channel
+    ranks on the fourth decimal.  M32 fixed this in `PC.d2`/`PC.similarity_lab`
+    (a real distance with a lightness weight `lam_L`); this helper is the
+    matcher's call to that fixed kernel.  The sigma is the deterministic
+    label-free constant `PLACEMENT_NODE_COLOUR_SIGMA` (computed over the 16
+    reserved reference objects), never fitted on DEV/CONFIRM.
+    """
+    import parameters as P
+    from matching import placement_content as PC
+    _sig = float(getattr(P, "PLACEMENT_NODE_COLOUR_SIGMA", 0.31561305491994285))
+    _lam = float(getattr(P, "PLACEMENT_NODE_COLOUR_LAM_L", 0.0))
+    return float(PC.similarity_lab(ca[None, :], cb[None, :], _sig, _lam)[0, 0])
+
+
 def _side_colour(img: Any, side: Any) -> Dict[int, np.ndarray]:
-    """Every node of ``side`` that has a frame and a scale -> its unit CIELAB-ring vector."""
+    """Every node of ``side`` that has a frame and a scale -> its raw CIELAB-ring vector."""
     from matching import placement_content as PC
     if img is None:
         return {}
@@ -240,15 +261,16 @@ def _side_colour(img: Any, side: Any) -> Dict[int, np.ndarray]:
         _COLOUR_CACHE[key] = (side, {})
         _COLOUR_STATS["misses"] += 1
         return {}
-    # [M37 / F1] THE VECTOR THIS CACHE STORES IS THE UNIT VECTOR ITS DOCSTRING PROMISES.
-    # `PC.features` returns the ring means RAW (M32: (L/100, a/128, b/128) per ring), whose norm is
-    # between ~0.4 and ~1.8 and is almost entirely LIGHTNESS.  `np.dot` on two raw rows is
-    # therefore `cos * |a| * |b|`: a colour term that a pair of dark places can never lift above
-    # ~0.2 while a pair of bright places reaches ~1.0 -- the norm, not the hue, decided the score,
-    # which is exactly the defect M32 removed from the door's cosine by normalising inside
-    # `similarity`.  The blend sites keep their `np.dot` and now get a cosine, because every row
-    # entering the cache is normalised here -- ONCE per side, instead of per cell.
-    f = PC.unit(PC.features(img, places))
+    # [M64 / PHASE 2R.1] THE VECTOR THIS CACHE STORES IS THE RAW RING VECTOR, NOT
+    # A UNIT VECTOR.  `PC.features` returns the ring means RAW (M32: (L/100, a/128,
+    # b/128) per ring).  The shipped cache normalised them and the blend scored with
+    # `np.dot` -- the L*-swamping defect: the unit vector's direction is almost
+    # entirely lightness, so every pair's cosine pinned at >= 0.998.  M32 fixed the
+    # kernel (`PC.d2`/`PC.similarity_lab`); the matcher now stores the RAW vector and
+    # scores with `_colour_sim` (PC.similarity_lab), so the distance -- not the
+    # lightness-dominated direction -- carries the signal.  The OFF path
+    # (PLACEMENT_NODE_COLOUR = False) never enters this cache, so it is unchanged.
+    f = PC.features(img, places)
     feats = {u: f[i] for i, u in enumerate(ids)}
     _COLOUR_CACHE[key] = (side, feats)
     _COLOUR_STATS["misses"] += 1
@@ -258,7 +280,7 @@ def _side_colour(img: Any, side: Any) -> Dict[int, np.ndarray]:
 
 
 def _node_colour(img: Any, nodes: Sequence[int], side: Any) -> Dict[int, np.ndarray]:
-    """The unit CIELAB-ring vector of every requested node (one pass per side, cached)."""
+    """The raw CIELAB-ring vector of every requested node (one pass per side, cached)."""
     if img is None:
         return {}
     feats = _side_colour(img, side)
@@ -293,7 +315,9 @@ def _legacy_node_colour(img: Any, nodes: Sequence[int], side: Any) -> Dict[int, 
         places.append({"x": float(p[0]), "y": float(p[1]), "s": float(s), "theta": None})
     if not places:
         return {}
-    f = PC.unit(PC.features(img, places))
+    # [M64 / PHASE 2R.1] RAW ring vector (see _side_colour): the legacy path must
+    # agree with the cache, and both now store raw features scored by _colour_sim.
+    f = PC.features(img, places)
     return {u: f[i] for i, u in enumerate(ids)}
 
 
@@ -881,7 +905,7 @@ def rescore_rows(rows: List[Dict[int, float]],
                     cb = fb.get(int(nodes_b[j]))
                     if cb is None or float(val) <= 0.0:
                         continue
-                    cos = float(np.dot(ca, cb))
+                    cos = _colour_sim(ca, cb)
                     row[j] = (1.0 - ww_col) * float(val) + ww_col * cos
                     used += 1
             FAILURES["colour_cells"] = FAILURES.get("colour_cells", 0) + used
