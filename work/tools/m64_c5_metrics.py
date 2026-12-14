@@ -34,7 +34,7 @@ import eth80_frontend as FE
 import m58_labels as LB
 import parameters as P
 from memory.cores import _sig_similarity
-from core.registries import is_absent, ABSENT
+from core.registries import is_absent, ABSENT, CIRCULAR_CYCLE_LENGTHS
 
 
 def _fast_sig_dist(a, b):
@@ -44,17 +44,46 @@ def _fast_sig_dist(a, b):
     population-EMD similarity is too slow.  Returns 0.0 = identical bins,
     larger = more different.  Same-class CANONICAL signatures only; returns
     a large value for mismatched classes.
+
+    Per-slot circular wrap: when ``CIRCULAR_CYCLE_LENGTHS`` declares a
+    cycle length for the class/slot, the bin distance is wrapped to
+    ``min(abs(a-b), cycle - abs(a-b))``, mirroring the shipped matcher's
+    ``signature_matrix.gaussian_bins_block`` (line 160) so the fast proxy
+    agrees with the real similarity on orientation-like slots (e.g.
+    CONTOUR_PEAK slot 0 is a 12-cycle, so bins 0 and 11 are one apart,
+    not eleven).
     """
     if a is None or b is None:
         return 1.0
-    if getattr(a, "class_", "") != getattr(b, "class_", ""):
+    cls = getattr(a, "class_", "")
+    if cls != getattr(b, "class_", ""):
         return 1.0
-    qa = [v for v in a.quantized if not is_absent(v)]
-    qb = [v for v in b.quantized if not is_absent(v)]
-    if not qa or not qb:
-        return 0.0 if (not qa and not qb) else 1.0
+    cycles = CIRCULAR_CYCLE_LENGTHS.get(cls, {})
+    qa = list(a.quantized)
+    qb = list(b.quantized)
     n = min(len(qa), len(qb))
-    return float(sum(abs(qa[i] - qb[i]) for i in range(n))) / n
+    if n == 0:
+        return 0.0
+    total = 0.0
+    for i in range(n):
+        va, vb = qa[i], qb[i]
+        if is_absent(va) or is_absent(vb):
+            continue
+        d = abs(va - vb)
+        cycle = cycles.get(i)
+        if cycle:
+            d = min(d, float(cycle) - d)
+        total += d
+    # Renormalize by the number of slots actually compared (non-absent on
+    # both sides) so the metric is unchanged when a slot is absent on one
+    # side but not the other.
+    compared = sum(
+        1 for i in range(n)
+        if not (is_absent(qa[i]) or is_absent(qb[i]))
+    )
+    if compared == 0:
+        return 0.0
+    return float(total) / compared
 
 
 def _fast_sig_sim(a, b):
