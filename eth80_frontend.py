@@ -399,6 +399,14 @@ _FRONTEND_SWITCHES = (
     "EDGE_POPULATION_CODING_ENABLED",
     "EDGE_SPECIFICITY_CAP_SAME_SCHEMA",
     "EDGE_TAXONOMY_V2",
+    #: [M64 / PHASE 2.3] the cross-scale identity edge channel: it emits
+    #: EDGE_CROSS_SCALE_IDENTITY edges, so the graph differs and the cache key moves.
+    "EDGE_CROSS_SCALE_IDENTITY_ENABLED",
+    #: [M64 / PHASE 2.3] RECURRENT_GROUPING_ENABLED was read on the build path
+    #: (orchestration/pipeline.py) but declared nowhere in this key, so a cached
+    #: graph could be served across a flip of it.  It changes the recurrent
+    #: grouping the graph carries, so the cache key must move with it.
+    "RECURRENT_GROUPING_ENABLED",
     "EDGE_UNMEASURED_IS_NOT_EVIDENCE",
     "EDGE_UNPARAMETERISED_STRUCTURAL_MATCH",
     "FE_SOFT_GATE_REACH_PX",

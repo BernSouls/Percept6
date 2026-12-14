@@ -1858,6 +1858,16 @@ ACTIVATION_EMISSION_ENABLED: bool = False
 # v2 channel shares MAX_CANDIDATES_PER_CHANNEL exactly as the legacy one
 # does (see diagnostics/_u30_phase2_plan.md).
 EDGE_TAXONOMY_V2: bool = False
+
+#: [M64 / PHASE 2.3] GATE THE CROSS-SCALE IDENTITY EDGE CHANNEL.
+#:
+#: `Binder._run_cross_scale_identity` (Pass 23) emits EDGE_CROSS_SCALE_IDENTITY edges
+#: unconditionally, deriving the fine feature's register phase, octave ratio and drift
+#: from cross-scale signature pairs.  The directive is to verify/gate it: with this flag
+#: OFF (default) the channel is not emitted at all, so the shipped graph is bit-identical
+#: to before; with it ON the channel runs and its contribution can be measured before any
+#: representation change is built on top of it.
+EDGE_CROSS_SCALE_IDENTITY_ENABLED: bool = False
 # [STAGE 7 / PHASE 7] Per-category candidate cap for the v2 channel, read in
 # `Binder._channel_process` callers.  It was read with an undeclared name and
 # an empty-dict fallback (`getattr(P, "V2_MAX_CANDIDATES_PER_CATEGORY", {})`),

@@ -1401,12 +1401,26 @@ class CurveComplexLens(HigherLens):
                     _arc_bins.append(_ABSENT)
                     _arc_vals.append(None)
                 else:
-                    # extreme by |curvature| this position; ties -> the
-                    # member with the longer arc (member_count bin proxy)
-                    _arc_bins.append(
-                        max(_member_curv,
-                            key=lambda m: (abs(m[1][k] - 4.0), m[0]))[1][k])
-                    _arc_vals.append((_arc_bins[-1] / 4.0) - 1.0)
+                    # [M64 / PHASE 2.3] extreme by |curvature| this position; ties
+                    # -> the member with the longer arc (member_count bin proxy).
+                    # ABSENT members are EXCLUDED: `abs(ABSENT - 4.0)` is ~1e9,
+                    # so an unmeasured slot would always win the max and
+                    # fabricate a max-|curvature| reading (and a garbage
+                    # continuous value) where there is no measurement. If every
+                    # member's slot is ABSENT at this position, the position
+                    # has NO measurement -> ABSENT, never a fabricated extreme.
+                    from core.registries import ABSENT as _ABSENT
+                    _measured = [
+                        m for m in _member_curv if m[1][k] != _ABSENT
+                    ]
+                    if not _measured:
+                        _arc_bins.append(_ABSENT)
+                        _arc_vals.append(None)
+                    else:
+                        _arc_bins.append(
+                            max(_measured,
+                                key=lambda m: (abs(m[1][k] - 4.0), m[0]))[1][k])
+                        _arc_vals.append((_arc_bins[-1] / 4.0) - 1.0)
 
             quantized = (
                 (float(n_c_bin), float(n_j_bin),
@@ -1432,7 +1446,7 @@ class CurveComplexLens(HigherLens):
                  float(clamp(_closure, 0.0, 1.0)))
                 + tuple(float(e) for e in template_energies)
                 + tuple(float(v) for v in shape_pop)
-                + tuple(float(v) for v in _arc_vals),
+                + tuple(v if v is None else float(v) for v in _arc_vals),
             )
 
             emitted.append(Detection(

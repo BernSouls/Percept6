@@ -1839,6 +1839,50 @@ POPULATION_SLOTS["PLACE_SIG"] = (
     _slot("rel_spread", "radians", 0.0, 2.0 * math.pi, 8),
 )
 
+
+#: [M64 / PHASE 2.3] REGISTER THE UNREGISTERED SLOTS -- zero fabricated ranges.
+#:
+#: 30 classes declare their slots in `core/slots.py` (SLOT_NAMES) and carry a
+#: constitutional range tuple in CONSTITUTIONAL_RANGES, but had NO entry in
+#: POPULATION_SLOTS (the unit table), so `schema_of(cls).slots` was empty and the
+#: c3 census reported every one of their slots "unregistered".  Their emitters do
+#: NOT read POPULATION_SLOTS (only DENSE_FIELD / JUNCTION / TEXTURE_BOUNDARY /
+#: COLOR_BOUNDARY / SURFACE_PATCH / CURVE_COMPLEX / REGION_SHAPE do, and those are
+#: already registered), so registering them changes NO emitted bin -- it only gives
+#: the unit table an entry.
+#:
+#: Every range here is DERIVED from the audited CONSTITUTIONAL_RANGES table (the
+#: similarity range) and CIRCULAR_CYCLE_LENGTHS (the cycle length): a non-circular
+#: slot takes n_bins = round(range), lo = 0, hi = range; a circular slot takes
+#: n_bins = the declared cycle length and the full-cycle span.  Nothing is invented.
+#: ORIENTATION_RICH / TEXTURE_RICH are left unregistered: they have NO CONSTITUTIONAL_RANGES
+#: entry, so a derived range would be a guess about the unit -- exactly the fabrication
+#: this registration refuses.
+def _register_derived_slots() -> None:
+    for _cls, _rng in list(CONSTITUTIONAL_RANGES.items()):
+        if _cls in POPULATION_SLOTS:
+            continue
+        _cycles = CIRCULAR_CYCLE_LENGTHS.get(_cls, {})
+        _specs = []
+        for _i, _cr in enumerate(_rng):
+            _cr = float(_cr)
+            _circ = _i in _cycles
+            if _circ:
+                _nb = int(_cycles[_i])
+                _lo, _hi = 0.0, 2.0 * _cr
+                _unit = "radians"
+            else:
+                _nb = max(1, int(round(_cr)))
+                _lo, _hi = 0.0, _cr
+                _unit = "bin"
+            _specs.append(_slot("slot_%d" % _i, _unit, _lo, _hi, _nb, circular=_circ))
+        if _specs:
+            POPULATION_SLOTS[_cls] = tuple(_specs)
+
+
+_register_derived_slots()
+
+
 POPULATION_AXES["PLACE_SIG"] = (
     # (a) DENSE CONTENT
     PopAxis("df_theta", 12, circular=True, sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),

@@ -1481,7 +1481,11 @@ class Binder:
             # correspondence.
             self._run_color_opponent_border(all_dets, all_node_ids, pos)
             self._run_line_termination(dets_tuple, node_ids, pos)
-            self._run_cross_scale_identity(dets_tuple, node_ids, pos)
+            # [M64 / PHASE 2.3] EDGE_CROSS_SCALE_IDENTITY is gated: OFF (default)
+            # skips the channel entirely so the shipped graph is bit-identical; ON
+            # emits the cross-scale correspondence edges for measurement.
+            if bool(getattr(P, "EDGE_CROSS_SCALE_IDENTITY_ENABLED", False)):
+                self._run_cross_scale_identity(dets_tuple, node_ids, pos)
             # [M60-C / C3] THE SWITCH IS SPLIT, because it was grouping five
             # relations with three different readiness states and only ONE of
             # them is what C3 needs.
@@ -6679,12 +6683,14 @@ class Binder:
         `d.alpha in normals`) is empty, and this function always returns at `len(anchors) < 2`.
         `peaks_to_position_detections` (perception/contour_peak.py) is defined but never called,
         so the Position rep map is not produced on that route either. The audit directs "fix
-        ordering or retire dead path w/ reason"; the ordering fix is a larger restructuring, so
-        the path is retired here with an explicit guard + counter, preserving the code."""
-        # [D20] DEAD-PATH GUARD: count how often this would have run, then return.
-        self._dead_surface_grouping = getattr(self, "_dead_surface_grouping", 0) + 1
-        return
+        ordering or retire dead path w/ reason".
 
+        [M64 / PHASE 2.3] THE DEAD-PATH GUARD IS REMOVED.  The D20 guard returned before the
+        body could run; with no Surface detections the body's own early returns
+        (`len(colors) < 2 and len(textures) < 2`, `len(anchors) < 2`) already make this a
+        no-op, so the explicit `return` only hid the function's real (and correct) guard
+        logic.  The body now runs; when the higher-tier Surface detections do not arrive in
+        the same step it still returns harmlessly at its own checks."""
         colors: Dict[Any, Tuple[float, float, float]] = {}
         textures: Dict[Any, Tuple[float, float]] = {}
         normals: Dict[Any, Tuple[float, float, float]] = {}
@@ -7025,6 +7031,18 @@ class Binder:
                 curv_rate: Optional[float] = None
                 pi_a, _ext_a = self._footprint(d_i, anchor_positions)
                 pi_b, _ext_b = self._footprint(d_j, anchor_positions)
+                # [M64 / PHASE 2.3] ENDPOINT ANCHOR FALLBACK.  A segment's own anchor is
+                # (entity, segment index), which is NOT a key of the position table, so
+                # `_footprint` returns None for it and the chord was absent on every
+                # CURVATURE edge (chord_w None, curv_rate None).  The entity's own anchor
+                # IS in the position table and is shared by all of its segments, so fall
+                # back to it: the chord then measures the separation between the two
+                # segments' ENTITY anchors (a ruler read once per entity), which is the
+                # best available chord when no lens gives a segment a positioned anchor.
+                if pi_a is None and anchor_positions is not None:
+                    pi_a = anchor_positions.get(entity)
+                if pi_b is None and anchor_positions is not None:
+                    pi_b = anchor_positions.get(entity)
                 if pi_a is not None and pi_b is not None:
                     scale = max(self._step_extraction_scale, 1e-6)
                     chord_w = _pos_dist(pi_a, pi_b) / scale

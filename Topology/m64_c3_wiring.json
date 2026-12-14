@@ -4,7 +4,7 @@
   "dead_edge_zero_mass": 3,
   "dead_producer_nodes": 0,
   "edge_kinds": 34,
-  "flags": 221,
+  "flags": 225,
   "m63_reopened": 2,
   "node_classes": 32,
   "slots": 1167
@@ -380,43 +380,13 @@
  "fabricated_constants": [
   {
    "class": "CONTOUR_PEAK",
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "theta"
   },
   {
    "class": "CONTOUR_PEAK",
-   "range": "unregistered",
-   "slot": "sf"
-  },
-  {
-   "class": "CONTOUR_PEAK",
-   "range": "unregistered",
-   "slot": "curvature"
-  },
-  {
-   "class": "CONTOUR_PEAK",
-   "range": "unregistered",
-   "slot": "bend"
-  },
-  {
-   "class": "CONTOUR_PEAK",
-   "range": "unregistered",
-   "slot": "phase"
-  },
-  {
-   "class": "CONTOUR_PEAK",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "strength"
-  },
-  {
-   "class": "CONTOUR_PEAK",
-   "range": "unregistered",
-   "slot": "coherence"
-  },
-  {
-   "class": "CONTOUR_PEAK",
-   "range": "unregistered",
-   "slot": "endstop"
   },
   {
    "class": "CORNER",
@@ -504,194 +474,19 @@
    "slot": "b"
   },
   {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "degree"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "topo"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "spread"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_sharp_mean"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle0"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle1"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle2"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle3"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle4"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle5"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle6"
-  },
-  {
-   "class": "JUNCTION_CONTENT",
-   "range": "unregistered",
-   "slot": "arm_angle7"
-  },
-  {
-   "class": "ENDSTOPPED_CONTENT",
-   "range": "unregistered",
-   "slot": "theta"
-  },
-  {
-   "class": "ENDSTOPPED_CONTENT",
-   "range": "unregistered",
-   "slot": "sf"
-  },
-  {
    "class": "SURFACE_PATCH_CONTENT",
-   "range": "unregistered",
-   "slot": "shape"
-  },
-  {
-   "class": "SURFACE_PATCH_CONTENT",
-   "range": "unregistered",
-   "slot": "lum"
-  },
-  {
-   "class": "SURFACE_PATCH_CONTENT",
-   "range": "unregistered",
-   "slot": "hue"
-  },
-  {
-   "class": "SURFACE_PATCH_CONTENT",
-   "range": "unregistered",
-   "slot": "sat"
-  },
-  {
-   "class": "SURFACE_PATCH_CONTENT",
-   "range": "unregistered",
-   "slot": "tex"
-  },
-  {
-   "class": "SURFACE_PATCH_CONTENT",
-   "range": "unregistered",
-   "slot": "grad_mag"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "dtheta"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "dlogsf"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "d_contrast"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "d_ori"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "lum_dist"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "conc_a"
-  },
-  {
-   "class": "TEXTURE_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "conc_b"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "dtheta"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "dlogsf"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "d_contrast"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "d_ori"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "lum_dist"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "conc_a"
-  },
-  {
-   "class": "COLOR_BOUNDARY_CONTENT",
-   "range": "unregistered",
-   "slot": "conc_b"
-  },
-  {
-   "class": "COLOR_CONTENT",
-   "range": "unregistered",
+   "range": "radians [0.0, 16.0] n=16",
    "slot": "hue"
   },
   {
    "class": "COLOR_CONTENT",
-   "range": "unregistered",
-   "slot": "sat"
-  },
-  {
-   "class": "COLOR_LEGACY_CONTENT",
-   "range": "unregistered",
+   "range": "radians [0.0, 16.0] n=16",
    "slot": "hue"
   },
   {
    "class": "COLOR_LEGACY_CONTENT",
-   "range": "unregistered",
-   "slot": "sat"
+   "range": "radians [0.0, 16.0] n=16",
+   "slot": "hue"
   },
   {
    "class": "DENSE_FIELD",
@@ -725,423 +520,113 @@
   },
   {
    "class": "BOUNDARY",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "circularity"
   },
   {
    "class": "BOUNDARY",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "complexity"
   },
   {
    "class": "BOUNDARY_ANCHORED",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "circularity"
   },
   {
    "class": "BOUNDARY_ANCHORED",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "complexity"
   },
   {
    "class": "BOUNDARY_ANCHORED",
-   "range": "unregistered",
+   "range": "bin [0.0, 0.0] n=1",
    "slot": "anchor_class"
   },
   {
    "class": "BOUNDARY_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "circularity"
   },
   {
    "class": "BOUNDARY_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "complexity"
   },
   {
    "class": "SIZE",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "radius"
   },
   {
    "class": "SIZE",
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "aspect"
   },
   {
    "class": "POSITION",
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dx"
   },
   {
    "class": "POSITION",
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dy"
   },
   {
    "class": "POSITION",
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dz"
   },
   {
    "class": "RELATIVE_POSITION",
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dx"
   },
   {
    "class": "RELATIVE_POSITION",
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dy"
   },
   {
-   "class": "ONSET",
-   "range": "unregistered",
-   "slot": "recency"
-  },
-  {
-   "class": "ORIENTATION_CONTENT",
-   "range": "unregistered",
-   "slot": "theta"
-  },
-  {
-   "class": "ORIENTATION_CONTENT",
-   "range": "unregistered",
-   "slot": "elongation"
-  },
-  {
    "class": "ORIENTATION_SEGMENT",
-   "range": "unregistered",
-   "slot": "theta"
-  },
-  {
-   "class": "ORIENTATION_SEGMENT",
-   "range": "unregistered",
-   "slot": "arc_len"
-  },
-  {
-   "class": "ORIENTATION_SEGMENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 0.0] n=1",
    "slot": "chain_id"
   },
   {
-   "class": "ORIENTATION_SEGMENT",
-   "range": "unregistered",
-   "slot": "chain_pos"
-  },
-  {
    "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "theta_idx"
   },
   {
    "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
-   "slot": "sf_idx"
-  },
-  {
-   "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
-   "slot": "phase"
-  },
-  {
-   "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
+   "range": "bin [0.0, 15.0] n=15",
    "slot": "contrast"
   },
   {
    "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
-   "slot": "elongation"
-  },
-  {
-   "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "is_complex"
   },
   {
-   "class": "ORIENTATION_GABOR",
-   "range": "unregistered",
-   "slot": "asymmetry"
-  },
-  {
    "class": "ORIENTATION_GABOR_CONTENT",
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "theta_idx"
   },
   {
-   "class": "ORIENTATION_GABOR_CONTENT",
-   "range": "unregistered",
-   "slot": "sf_idx"
-  },
-  {
-   "class": "MOTION",
-   "range": "unregistered",
-   "slot": "vx"
-  },
-  {
-   "class": "MOTION",
-   "range": "unregistered",
-   "slot": "vy"
-  },
-  {
-   "class": "MOTION",
-   "range": "unregistered",
-   "slot": "vz"
-  },
-  {
-   "class": "MOTION",
-   "range": "unregistered",
-   "slot": "speed"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_0"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_1"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_2"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_3"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_4"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_5"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_6"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_energy_7"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "coherence"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "speed"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "transparency"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_primary"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "dir_secondary"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "divergence"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "curl"
-  },
-  {
-   "class": "MOTION_POPULATION",
-   "range": "unregistered",
-   "slot": "shear"
-  },
-  {
-   "class": "MOTION_CONTENT",
-   "range": "unregistered",
-   "slot": "dir_primary"
-  },
-  {
-   "class": "MOTION_CONTENT",
-   "range": "unregistered",
-   "slot": "dir_secondary"
-  },
-  {
-   "class": "MOTION_CONTENT",
-   "range": "unregistered",
-   "slot": "transparency"
-  },
-  {
    "class": "PEAK_CHAIN",
-   "range": "unregistered",
+   "range": "bin [0.0, 15.0] n=15",
    "slot": "n_peaks"
   },
   {
    "class": "PEAK_CHAIN",
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "mean_theta"
   },
   {
    "class": "PEAK_CHAIN",
-   "range": "unregistered",
-   "slot": "theta_var"
-  },
-  {
-   "class": "PEAK_CHAIN",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "closure"
-  },
-  {
-   "class": "PEAK_CHAIN",
-   "range": "unregistered",
-   "slot": "curvature"
-  },
-  {
-   "class": "PEAK_CHAIN",
-   "range": "unregistered",
-   "slot": "length"
-  },
-  {
-   "class": "CONTOUR_CONTENT",
-   "range": "unregistered",
-   "slot": "length"
-  },
-  {
-   "class": "CONTOUR_CONTENT",
-   "range": "unregistered",
-   "slot": "closure"
-  },
-  {
-   "class": "CONTOUR_CONTENT",
-   "range": "unregistered",
-   "slot": "total_turn"
-  },
-  {
-   "class": "CONTOUR_CONTENT",
-   "range": "unregistered",
-   "slot": "corner_count"
-  },
-  {
-   "class": "CONTOUR_CONTENT",
-   "range": "unregistered",
-   "slot": "chirality"
-  },
-  {
-   "class": "ILLUSORY_CONTOUR_CONTENT",
-   "range": "unregistered",
-   "slot": "theta"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv0"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv1"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv2"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv3"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv4"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv5"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv6"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv7"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv8"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv9"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv10"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv11"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv12"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv13"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv14"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "curv15"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "elong"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "sym"
-  },
-  {
-   "class": "REGION_SHAPE_CONTENT",
-   "range": "unregistered",
-   "slot": "fold"
   },
   {
    "class": "ORIENTATION_RICH",
@@ -4530,533 +4015,298 @@
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "E_peak"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "energy_conc"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
-   "slot": "sf_peak_ratio"
-  },
-  {
-   "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "is_2d_peak"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "region_lum_mean"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "region_lum_rms"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "surround_lum_mean"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
-   "slot": "lum_mean_diff"
-  },
-  {
-   "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "boundary_interior_ratio"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "simple_flag"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "on_simple_flag"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "off_simple_flag"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
-   "slot": "cross_scale_phase"
-  },
-  {
-   "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
-   "slot": "dtheta"
-  },
-  {
-   "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
-   "slot": "dlogsf"
-  },
-  {
-   "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_0"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_1"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_2"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_3"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_4"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_5"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_6"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_7"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_8"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_9"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_10"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_11"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_12"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_13"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_14"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_15"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_16"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_17"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_18"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_19"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_20"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_21"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_22"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_23"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_24"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_25"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_26"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_27"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_28"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_29"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_30"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_31"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_32"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_33"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_34"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_35"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_36"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_37"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_38"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_39"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_40"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_41"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_42"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_43"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_44"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "orient_conc"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "sf_centroid"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "roughness"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "contrast_energy"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "extent"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "closure"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template0"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template1"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template2"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template3"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template4"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template5"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template6"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "template7"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape0"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape1"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape2"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape3"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape4"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape5"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape6"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape7"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape8"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape9"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape10"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "shape11"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv0"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv1"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv2"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv3"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv4"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv5"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv6"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv7"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv8"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv9"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv10"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv11"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv12"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv13"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv14"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv15"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv16"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv17"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv18"
-  },
-  {
-   "class": "CURVE_COMPLEX_CONTENT",
-   "range": "unregistered",
-   "slot": "arc_curv19"
   }
  ],
  "flags": [
@@ -5188,6 +4438,16 @@
   {
    "default": true,
    "flag": "CHROMATIC_ORIENTED_BANK",
+   "in_key": true
+  },
+  {
+   "default": false,
+   "flag": "CHROMATIC_OPPONENT_COLOR_CONSTANCY",
+   "in_key": true
+  },
+  {
+   "default": false,
+   "flag": "POLARITY_RICH_FIELD_UNIFIED",
    "in_key": true
   },
   {
@@ -5981,6 +5241,16 @@
    "in_key": true
   },
   {
+   "default": false,
+   "flag": "EDGE_CROSS_SCALE_IDENTITY_ENABLED",
+   "in_key": true
+  },
+  {
+   "default": true,
+   "flag": "RECURRENT_GROUPING_ENABLED",
+   "in_key": true
+  },
+  {
    "default": true,
    "flag": "EDGE_UNMEASURED_IS_NOT_EVIDENCE",
    "in_key": true
@@ -6555,49 +5825,49 @@
   {
    "class": "CONTOUR_PEAK",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "theta"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 4.0] n=4",
    "slot": "sf"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "curvature"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "bend"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 4,
-   "range": "unregistered",
+   "range": "radians [0.0, 4.0] n=4",
    "slot": "phase"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "strength"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "coherence"
   },
   {
    "class": "CONTOUR_PEAK",
    "index": 7,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "endstop"
   },
   {
@@ -7827,229 +7097,229 @@
   {
    "class": "JUNCTION_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 6.0] n=6",
    "slot": "degree"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "topo"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "spread"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_sharp_mean"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle0"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle1"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle2"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 7,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle3"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 8,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle4"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 9,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle5"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 10,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle6"
   },
   {
    "class": "JUNCTION_CONTENT",
    "index": 11,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arm_angle7"
   },
   {
    "class": "ENDSTOPPED_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "theta"
   },
   {
    "class": "ENDSTOPPED_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "sf"
   },
   {
    "class": "SURFACE_PATCH_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape"
   },
   {
    "class": "SURFACE_PATCH_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "lum"
   },
   {
    "class": "SURFACE_PATCH_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "radians [0.0, 16.0] n=16",
    "slot": "hue"
   },
   {
    "class": "SURFACE_PATCH_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "sat"
   },
   {
    "class": "SURFACE_PATCH_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "tex"
   },
   {
    "class": "SURFACE_PATCH_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "grad_mag"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "dtheta"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dlogsf"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "d_contrast"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "d_ori"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "lum_dist"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "conc_a"
   },
   {
    "class": "TEXTURE_BOUNDARY_CONTENT",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "conc_b"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "dtheta"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dlogsf"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "d_contrast"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "d_ori"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "lum_dist"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "conc_a"
   },
   {
    "class": "COLOR_BOUNDARY_CONTENT",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "conc_b"
   },
   {
    "class": "COLOR_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 16.0] n=16",
    "slot": "hue"
   },
   {
    "class": "COLOR_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "sat"
   },
   {
    "class": "COLOR_LEGACY_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 16.0] n=16",
    "slot": "hue"
   },
   {
    "class": "COLOR_LEGACY_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "sat"
   },
   {
@@ -8355,505 +7625,505 @@
   {
    "class": "BOUNDARY",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "circularity"
   },
   {
    "class": "BOUNDARY",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "complexity"
   },
   {
    "class": "BOUNDARY_ANCHORED",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "circularity"
   },
   {
    "class": "BOUNDARY_ANCHORED",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "complexity"
   },
   {
    "class": "BOUNDARY_ANCHORED",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 0.0] n=1",
    "slot": "anchor_class"
   },
   {
    "class": "BOUNDARY_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "circularity"
   },
   {
    "class": "BOUNDARY_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "complexity"
   },
   {
    "class": "SIZE",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "radius"
   },
   {
    "class": "SIZE",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 10.0] n=10",
    "slot": "aspect"
   },
   {
    "class": "POSITION",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dx"
   },
   {
    "class": "POSITION",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dy"
   },
   {
    "class": "POSITION",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dz"
   },
   {
    "class": "RELATIVE_POSITION",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dx"
   },
   {
    "class": "RELATIVE_POSITION",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 16.0] n=16",
    "slot": "dy"
   },
   {
    "class": "ONSET",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 20.0] n=20",
    "slot": "recency"
   },
   {
    "class": "ORIENTATION_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "theta"
   },
   {
    "class": "ORIENTATION_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 5.0] n=5",
    "slot": "elongation"
   },
   {
    "class": "ORIENTATION_SEGMENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "theta"
   },
   {
    "class": "ORIENTATION_SEGMENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "arc_len"
   },
   {
    "class": "ORIENTATION_SEGMENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 0.0] n=1",
    "slot": "chain_id"
   },
   {
    "class": "ORIENTATION_SEGMENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "chain_pos"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "theta_idx"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 4.0] n=4",
    "slot": "sf_idx"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 2,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "phase"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 15.0] n=15",
    "slot": "contrast"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 4.0] n=4",
    "slot": "elongation"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "is_complex"
   },
   {
    "class": "ORIENTATION_GABOR",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "asymmetry"
   },
   {
    "class": "ORIENTATION_GABOR_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "theta_idx"
   },
   {
    "class": "ORIENTATION_GABOR_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 4.0] n=4",
    "slot": "sf_idx"
   },
   {
    "class": "MOTION",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 20.0] n=20",
    "slot": "vx"
   },
   {
    "class": "MOTION",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "vy"
   },
   {
    "class": "MOTION",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "vz"
   },
   {
    "class": "MOTION",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "speed"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_0"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_1"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_2"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_3"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_4"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_5"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_6"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 7,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "dir_energy_7"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 8,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "coherence"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 9,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "speed"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 10,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "transparency"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 11,
-   "range": "unregistered",
+   "range": "radians [0.0, 8.0] n=8",
    "slot": "dir_primary"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 12,
-   "range": "unregistered",
+   "range": "radians [0.0, 8.0] n=8",
    "slot": "dir_secondary"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 13,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "divergence"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 14,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curl"
   },
   {
    "class": "MOTION_POPULATION",
    "index": 15,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shear"
   },
   {
    "class": "MOTION_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 8.0] n=8",
    "slot": "dir_primary"
   },
   {
    "class": "MOTION_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "radians [0.0, 8.0] n=8",
    "slot": "dir_secondary"
   },
   {
    "class": "MOTION_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "transparency"
   },
   {
    "class": "PEAK_CHAIN",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 15.0] n=15",
    "slot": "n_peaks"
   },
   {
    "class": "PEAK_CHAIN",
    "index": 1,
-   "range": "unregistered",
+   "range": "radians [0.0, 12.0] n=12",
    "slot": "mean_theta"
   },
   {
    "class": "PEAK_CHAIN",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "theta_var"
   },
   {
    "class": "PEAK_CHAIN",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "closure"
   },
   {
    "class": "PEAK_CHAIN",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "curvature"
   },
   {
    "class": "PEAK_CHAIN",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 7.0] n=7",
    "slot": "length"
   },
   {
    "class": "CONTOUR_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "length"
   },
   {
    "class": "CONTOUR_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 2.0] n=2",
    "slot": "closure"
   },
   {
    "class": "CONTOUR_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "total_turn"
   },
   {
    "class": "CONTOUR_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "corner_count"
   },
   {
    "class": "CONTOUR_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "chirality"
   },
   {
    "class": "ILLUSORY_CONTOUR_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "radians [0.0, 24.0] n=24",
    "slot": "theta"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv0"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv1"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv2"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv3"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv4"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv5"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv6"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 7,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv7"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 8,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv8"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 9,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv9"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 10,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv10"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 11,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv11"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 12,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv12"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 13,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv13"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 14,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv14"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 15,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "curv15"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 16,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "elong"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 17,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "sym"
   },
   {
    "class": "REGION_SHAPE_CONTENT",
    "index": 18,
-   "range": "unregistered",
+   "range": "bin [0.0, 6.0] n=6",
    "slot": "fold"
   },
   {
@@ -12921,637 +12191,637 @@
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "E_peak"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "energy_conc"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 2.0] n=2",
    "slot": "sf_peak_ratio"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "is_2d_peak"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "region_lum_mean"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "region_lum_rms"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "surround_lum_mean"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 7,
-   "range": "unregistered",
+   "range": "bin [0.0, 2.0] n=2",
    "slot": "lum_mean_diff"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 8,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "boundary_interior_ratio"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 9,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "simple_flag"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 10,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "on_simple_flag"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 11,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "off_simple_flag"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 12,
-   "range": "unregistered",
+   "range": "bin [0.0, 6.283185307179586] n=6",
    "slot": "cross_scale_phase"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 13,
-   "range": "unregistered",
+   "range": "bin [0.0, 3.141592653589793] n=3",
    "slot": "dtheta"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 14,
-   "range": "unregistered",
+   "range": "bin [0.0, 2.0] n=2",
    "slot": "dlogsf"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 15,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_0"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 16,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_1"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 17,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_2"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 18,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_3"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 19,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_4"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 20,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_5"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 21,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_6"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 22,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_7"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 23,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_8"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 24,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_9"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 25,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_10"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 26,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_11"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 27,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_12"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 28,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_13"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 29,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_14"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 30,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_15"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 31,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_16"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 32,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_17"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 33,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_18"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 34,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_19"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 35,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_20"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 36,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_21"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 37,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_22"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 38,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_23"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 39,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_24"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 40,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_25"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 41,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_26"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 42,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_27"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 43,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_28"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 44,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_29"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 45,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_30"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 46,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_31"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 47,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_32"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 48,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_33"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 49,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_34"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 50,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_35"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 51,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_36"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 52,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_37"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 53,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_38"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 54,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_39"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 55,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_40"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 56,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_41"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 57,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_42"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 58,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_43"
   },
   {
    "class": "ORIENTATION_RICH_CONTENT",
    "index": 59,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "hist_44"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "orient_conc"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "sf_centroid"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "roughness"
   },
   {
    "class": "TEXTURE_RICH_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 1.0] n=1",
    "slot": "contrast_energy"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 0,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "extent"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 1,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "closure"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 2,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template0"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 3,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template1"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 4,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template2"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 5,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template3"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 6,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template4"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 7,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template5"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 8,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template6"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 9,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "template7"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 10,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape0"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 11,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape1"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 12,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape2"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 13,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape3"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 14,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape4"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 15,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape5"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 16,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape6"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 17,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape7"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 18,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape8"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 19,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape9"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 20,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape10"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 21,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "shape11"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 22,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv0"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 23,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv1"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 24,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv2"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 25,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv3"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 26,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv4"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 27,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv5"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 28,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv6"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 29,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv7"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 30,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv8"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 31,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv9"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 32,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv10"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 33,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv11"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 34,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv12"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 35,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv13"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 36,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv14"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 37,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv15"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 38,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv16"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 39,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv17"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 40,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv18"
   },
   {
    "class": "CURVE_COMPLEX_CONTENT",
    "index": 41,
-   "range": "unregistered",
+   "range": "bin [0.0, 8.0] n=8",
    "slot": "arc_curv19"
   }
  ]
