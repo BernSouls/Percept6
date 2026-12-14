@@ -329,7 +329,105 @@ _FRONTEND_SWITCHES = (
                       # must never be served across the switch: measured, the ON run was
                       # served the OFF graphs (identical similarities, 1.3 s against 15.8 s)
                       # until this name was here.
-                      "PLACEMENT_GRADED_POPULATIONS")
+                      "PLACEMENT_GRADED_POPULATIONS",
+    # [M64-C / C0] CACHE-KEY COMPLETENESS.  The five arm flags below (and the
+    # other run-time toggles the C0 scan found) are read on the graph-build
+    # path via `getattr(P, "NAME", default)`, so `PERCEPT_SET`/`run_config`
+    # can flip them WITHOUT a source edit.  The source digest does NOT move
+    # when a run-time override changes a value, so each such name MUST be in
+    # this tuple or the graph cache key stays fixed and a cached graph built
+    # under one value is served under another -- the F5 defect that made the
+    # clique (and every arm) unmeasurable.  The five arm flags are the F5
+    # defect; the rest are the other `getattr` toggles the C0 scan found on
+    # the graph-build closure.  (Fixed source constants read as `P.NAME` are
+    # NOT here -- changing one needs a source edit, which the source digest
+    # already covers; they are on the test's exemption list instead.)
+    "ORIENTATION_ELONG_ABSENT_EMIT",
+    "CHROMATIC_OPPONENT_LINEARIZED",
+    "CHROMATIC_COMBINED_SIMPLE_RETAINED",
+    "CHROMATIC_WINNER_SYMMETRIC",
+    "DENSE_FIELD_CHROMA_EMIT",
+    "ACTIVATION_EMISSION_ENABLED",
+    "BINOCULAR_DISPARITY_FROM_Z",
+    "BOUNDARY_COMPLEXITY_PARTICIPATION",
+    "BO_CALIBRATION_INTERCEPT",
+    "BO_CALIBRATION_SLOPE",
+    "BO_COLOR_WEIGHT",
+    "BO_CUE_SCALE",
+    "BO_CURVATURE_WEIGHT",
+    "BO_FRAGMENT_OWNERSHIP_ENABLED",
+    "BO_GRAVITY_SCALE",
+    "BO_GRAVITY_WEIGHT",
+    "BO_RICHNESS_FALLBACK",
+    "BO_SIGNED_EDGE_ENABLED",
+    "BO_SURROUND_PROBES",
+    "BO_TEXTURE_BIN_MAX",
+    "BO_TEXTURE_WEIGHT",
+    "CHAIN_ANCHOR_OFFSET",
+    "COCIRCULAR_MAX_PATH_ANGLE",
+    "CONTACT_R_MED_BOOTSTRAP",
+    "CONTENT_CELL_ENERGY_FLOOR",
+    "CONTENT_CELL_ENERGY_FRAC",
+    "CONTENT_KEYPOINT_SEP_PX",
+    "CONTENT_NODE_MAX_PER_KIND",
+    "CONTENT_WINDOW_ENERGY_FRAC",
+    "CONTENT_WINDOW_MAX_PX",
+    "CONTOUR_COS_POWER",
+    "CONTOUR_LANDMARK_KNN_K",
+    "CONTOUR_MAX_SEEDS",
+    "CONTOUR_MAX_TRACING_STEPS",
+    "CONTOUR_MIN_LENGTH",
+    "CONTOUR_SEQ_LEVELS",
+    "CONTOUR_SIGMA_DIST",
+    "CONTOUR_SIGMA_THETA",
+    "CONTOUR_STRENGTH_THRESHOLD",
+    "CORNER_ANCHOR_OFFSET",
+    "CURVE_COMPLEX_PARALLEL_TOL_RAD",
+    "EDGE_CROSS_FAMILY_PRIOR",
+    "EDGE_LOOKUP_KEY_IS_NOT_A_MEASURED_AXIS",
+    "EDGE_MIX_GAMMA",
+    "EDGE_MIX_MAX_MODES",
+    "EDGE_MIX_MERGE_TOL",
+    "EDGE_POPULATION_CODING_ENABLED",
+    "EDGE_SPECIFICITY_CAP_SAME_SCHEMA",
+    "EDGE_TAXONOMY_V2",
+    "EDGE_UNMEASURED_IS_NOT_EVIDENCE",
+    "EDGE_UNPARAMETERISED_STRUCTURAL_MATCH",
+    "FE_SOFT_GATE_REACH_PX",
+    "FIELD_DIVISIVE_THETA_SELECTIVE",
+    "FRONT_END_REF_DIAGONAL_PX",
+    "GABOR_N_SF",
+    "GABOR_N_THETA",
+    "INTERIOR_EDGE_NOISE_K",
+    "INTERIOR_EDGE_SCALE_PCT",
+    "JUNCTION_FAMILY_SPLIT",
+    "JUNCTION_MAX_GAP",
+    "KAPPA_CONTOUR_CONTINUITY",
+    "KAPPA_JUNCTION_RADIUS",
+    "L4_CORNER_DEDUP_PX",
+    "L4_CORNER_TURN_DEG",
+    "LENS_POOL_NORMALIZE",
+    "LENS_POOL_PRIOR_MASS",
+    "MATCHER_POP_DIST_AGG",
+    "MATCHER_POP_DIST_COVERAGE_FLOOR",
+    "MATCHER_USE_POPULATION_DISTANCE",
+    "MAX_M_PREV_SIZE",
+    "ORIENTATION_RICH_MARGINAL_BINS",
+    "ORIENTATION_SPINE_EXTRA",
+    "ORIENTATION_SPINE_WIRED",
+    "PEAK_ANCHOR_BASE",
+    "PLACE_LAYER_LENSES",
+    "POP_ORIENTATION_SIGMA_BINS",
+    "SPINE_IDENTITY_UNIFIED",
+    "TARJAN_CADENCE",
+    "TEXTURE_CALIBRATION",
+    "TEXTURE_MIN_WINDOW",
+    "T_JUNCTION_MAX_GAP",
+    "V2_MAX_CANDIDATES_PER_CATEGORY",
+    "VECTOR_ADDRESS_DIM",
+    "VECTOR_ADDRESS_MAX_K",
+    "VECTOR_ADDRESS_SELF_WEIGHT",
+    "W_SEQ")
 
 _log = logging.getLogger("eth80_frontend")
 
