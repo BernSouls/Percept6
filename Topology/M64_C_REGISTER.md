@@ -113,6 +113,18 @@ earlier 365→356 pooled orientation-node count is the same value-level shift.
 re-confirming NOT-A-BUG (max is associative; ON symmetric-winner == OFF
 sequential-winner for complex_/phase/simple).
 
+## Git-recovery note (this session)
+
+The sandbox reset the local branch to the clone point (`e87f3f8`) mid-session,
+dropping the C0/C0c commits from local history while keeping the working-tree
+files. The remote still held the pushed C0c tip (`dd763cb`). Recovery: fetched
+`origin/arena/d3dc82c4-percept6`, saved the C2/C3 diff as a patch,
+`git reset --hard dd763cb`, re-applied the patch, re-committed C2 (`3b68633`)
+and C3 (`7f65e3d`), and pushed (`dd763cb..ca71de3`). The `.venv` and the
+gitignored ETH-80 corpus were also wiped by the reset; both were restored
+(venv from `requirements.txt` + pytest; corpus via `Topology/fetch_corpus.py
+--fetch` from codeload.github.com, verified 3280 images + 3280 masks).
+
 ## Rules
 
 - R1 DEV only for decisions; CONFIRM once in C9 if approved.
