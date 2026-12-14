@@ -408,7 +408,10 @@ def _stability_for_class(g_base, g_pert, cls, cap=10):
 def stage_e():
     print("C5 stage E: stability under noise/blur/illuminant/±10°", flush=True)
     t0 = time.time()
-    objs = ['cup/1']
+    # Phase 1.2: expanded beyond cup/1 to all DEV objects so stability is
+    # measured per-class across the full ETH-80 DEV set (cup/1 alone was
+    # insufficient to characterize per-class stability).
+    objs = list(DEV_OBJS)
     results = {"objects": {}, "perturbations": list(PERTURBATIONS),
                "note": "identity = base graph vs itself (determinism verified in C4); "
                        "stability under each perturbation"}
@@ -417,12 +420,18 @@ def stage_e():
         g_base, _ = _build(_img(obj, "000-000"), "e_base_%s" % obj)
         classes = sorted({_class_of(g_base, n) for n in g_base.sigs})
         row = {"n_nodes": len(g_base.sigs), "classes": {}}
+        # Phase 1.2 efficiency fix: build each perturbation graph ONCE per
+        # object and reuse it for every class.  The previous code rebuilt the
+        # identical perturbation graph once per class (~n_classes x redundant
+        # builds).  The stability values are unchanged -- same graphs, same
+        # _stability_for_class calls -- only the redundant rebuilds are gone.
+        pert_graphs = {pname: _build(fn(_img(obj, "000-000")), "e_%s_%s" % (pname, obj))[0]
+                       for pname, fn in PERTURBATIONS.items()}
         for cls in classes:
             # identity: base vs base (determinism is covered by C4)
             row["classes"][cls] = {"identity": 1.0}
-            for pname, fn in PERTURBATIONS.items():
-                g_p, _ = _build(fn(_img(obj, "000-000")), "e_%s_%s" % (pname, obj))
-                row["classes"][cls][pname] = _stability_for_class(g_base, g_p, cls)
+            for pname in PERTURBATIONS:
+                row["classes"][cls][pname] = _stability_for_class(g_base, pert_graphs[pname], cls)
         results["objects"][obj] = row
         print("    %s done (%d classes)" % (obj, len(classes)), flush=True)
     Path("Topology/m64_c5_stability.json").write_text(json.dumps(results, indent=1))
