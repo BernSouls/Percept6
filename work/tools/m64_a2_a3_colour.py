@@ -305,8 +305,21 @@ def a3_door_record(records: Dict[Tuple[str, str], Dict],
             recall_per_class[cl][S]["n"] += 1
             recall_per_class[cl][S]["hits"] += int(rank_of_truth < S)
 
-    # the corrected 8-candidate door record: 87/96 @ S=8 (from CONFIRM 8-candidate)
-    # recompute recall@8 over the 8-candidate CONFIRM bins
+    # the corrected 8-candidate DOOR record: 87/96 = 0.906 @ S=8.  The door is
+    # the FULL bag (all arms), not the colour arm alone -- the full-door numbers
+    # come from the Stage E CONFIRM analysis (m63_stagee_analysis.json): 87/87
+    # rankable hits + 9 absent-truth bins counted as misses = 87/96.  The
+    # colour-arm-only 8-candidate recall is kept as a SUPPLEMENTARY number,
+    # clearly labelled -- it is NOT the door record.
+    stagee = json.load(open(str(ROOT / "Topology" / "m63_stagee_analysis.json")))
+    dr8 = stagee.get("door_recall", {}).get("8", {})
+    both = stagee.get("door_recall_both_denominators", {})
+    door_hits = int(dr8.get("hit", 0))
+    door_rankable = int(both.get("rankable_n_qb", dr8.get("tot", 0)))
+    door_all = int(both.get("all_n_qb", 0))
+    absent_truth = int(both.get("absent_truth", 0))
+
+    # supplementary: colour-arm-ONLY recall@8 over the 8-candidate CONFIRM bins
     conf_scored = []
     for r in conf:
         qf = _colour_feat(records[(r["query"], r["query_view"])], edges)
@@ -314,23 +327,34 @@ def a3_door_record(records: Dict[Tuple[str, str], Dict],
         conf_scored.append({"query": r["query"], "bin": r["bin"], "cand": r["cand"],
                             "is_truth": r["is_truth"], "score": _colour_score(qf, gf)})
     by_qb = M.groups(conf_scored, 8)
-    door8_hits = 0
-    door8_n = 0
-    absent_truth = 0
+    colour_arm8_hits = 0
+    colour_arm8_n = 0
+    colour_arm_absent = 0
     for (q, b), pairs in by_qb.items():
         has_truth = any(p["is_truth"] for p in pairs)
         if not has_truth:
-            absent_truth += 1
+            colour_arm_absent += 1
         h, rk, _, _ = M.top1(pairs, "score")
-        door8_n += 1
-        door8_hits += h
+        colour_arm8_n += 1
+        colour_arm8_hits += h
 
-    out = {"door_8candidate_recall8": {
-        "hits": door8_hits, "n": door8_n,
-        "rate": door8_hits / door8_n if door8_n else None,
+    out = {"door_record": {
+        "hits": door_hits, "n": door_all,
+        "rate": door_hits / door_all if door_all else None,
+        "rankable_bins": door_rankable,
         "absent_truth_bins": absent_truth,
-        "rankable_bins": door8_n - absent_truth,
-        "note": "87/96 = 0.906 @ S=8 (9 absent-truth bins counted as misses)"},
+        "note": "87/96 = 0.906 @ S=8 -- full door (all arms); 9 absent-truth "
+                "bins counted as misses (the old 87/87 was rankable-only)"},
+        "door_recall_rankable": {
+            "hits": door_hits, "n": door_rankable,
+            "rate": door_hits / door_rankable if door_rankable else None,
+            "note": "rankable-only denominator (the misleading 87/87=1.0)"},
+        "colour_arm_only_8candidate_recall8": {
+            "hits": colour_arm8_hits, "n": colour_arm8_n,
+            "rate": colour_arm8_hits / colour_arm8_n if colour_arm8_n else None,
+            "absent_truth_bins": colour_arm_absent,
+            "note": "SUPPLEMENTARY: colour arm alone on 8-candidate bins -- "
+                    "NOT the door record"},
         "recall_overall": {}, "recall_per_class": {}}
     for S in (8, 12, 16, 32):
         d = recall_overall[S]
@@ -344,9 +368,16 @@ def a3_door_record(records: Dict[Tuple[str, str], Dict],
                 "hits": d["hits"], "n": d["n"],
                 "rate": d["hits"] / d["n"] if d["n"] else None}
     print("\n== A3 door record ==", flush=True)
-    print("  8-candidate recall@8: %d/%d = %.4f (%d absent-truth bins, %d rankable)"
-          % (door8_hits, door8_n, door8_hits / door8_n if door8_n else 0,
-             absent_truth, door8_n - absent_truth), flush=True)
+    print("  DOOR (full bag) recall@8: %d/%d = %.4f (%d rankable, %d absent-truth "
+          "bins counted as misses)"
+          % (door_hits, door_all, door_hits / door_all if door_all else 0,
+             door_rankable, absent_truth), flush=True)
+    print("  rankable-only (old, misleading): %d/%d = %.4f"
+          % (door_hits, door_rankable,
+             door_hits / door_rankable if door_rankable else 0), flush=True)
+    print("  SUPPLEMENTARY colour-arm-only @8: %d/%d = %.4f (NOT the door record)"
+          % (colour_arm8_hits, colour_arm8_n,
+             colour_arm8_hits / colour_arm8_n if colour_arm8_n else 0), flush=True)
     for S in (8, 12, 16, 32):
         d = out["recall_overall"][str(S)]
         print("  ALL-objects recall@%d: %d/%d = %.4f"
