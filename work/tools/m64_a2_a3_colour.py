@@ -42,10 +42,13 @@ def _load_records() -> Dict[Tuple[str, str], Dict[str, Any]]:
     if os.path.exists(M32_NPZ):
         for k, v in PR.load_cells(M32_NPZ, ["000-000"]).items():
             out[k] = v
-    # m64_a2: the 663 needed DEV/CONFIRM cells (overrides M32 where both exist)
+    # m64_a2: the 663 needed DEV/CONFIRM cells.  Skip the grid-padding empty
+    # placeholders (no places / no content) so they do NOT overwrite the real
+    # M32 000-000 gallery records loaded above.
     if os.path.exists(A2_NPZ):
         for k, v in PR.load_cells(A2_NPZ).items():
-            out[k] = v
+            if v.get("places") and any(p.get("content") for p in v["places"]):
+                out[k] = v
     return out
 
 

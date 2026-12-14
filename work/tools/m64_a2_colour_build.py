@@ -52,14 +52,15 @@ def _cache_path(obj_key: str, view: str) -> str:
 
 
 def needed_pairs() -> List[Tuple[str, str]]:
-    """The 663 (obj, view) pairs DEV + CONFIRM read, query and stored."""
+    """The (obj, view) pairs DEV + CONFIRM + Stage B read, query and stored."""
     rows: List[Dict[str, Any]] = []
-    for f in ("Topology/m62_m4_dev.json", "Topology/m62_m5_confirm.json"):
+    for f in ("Topology/m62_m4_dev.json", "Topology/m62_m5_confirm.json",
+              "Topology/m62_m5_stageb_a.json"):
         rows.extend(json.load(open(os.path.join(ROOT, f)))["rows"])
     need = set()
     for r in rows:
         need.add((r["query"], r["query_view"]))
-        need.add((r["cand"], r["stored_label"]))
+        need.add((r["cand"], r.get("stored_label", r.get("stored_view", ""))))
     return sorted(need)
 
 
