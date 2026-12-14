@@ -92,6 +92,11 @@ def _build_one(config: str, obj: str, flags: Dict[str, bool]) -> Dict[str, Any]:
     for k, v in flags.items():
         setattr(P, k, v)
 
+    # Phase 1.2(a): apply the shipped recipe so the census is authoritative
+    # under RECIPE ON (the harness/matcher default).  The recipe reads the
+    # flags just set above.
+    PFE.apply_recipe()
+
     try:
         img = np.asarray(__import__("PIL.Image", fromlist=["Image"]).open(
             _image_path(obj)).convert("RGB"), dtype=np.uint8)

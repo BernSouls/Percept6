@@ -55,6 +55,9 @@ def _img(obj: str) -> np.ndarray:
 
 
 def _build(img: np.ndarray, tag: str) -> FE.ImageGraph:
+    # Phase 1.2(a): apply the shipped recipe so the symmetry measurements are
+    # authoritative under RECIPE ON (harness/matcher default).
+    PFE.apply_recipe()
     PFE.clear_cells()
     return FE.build_graph(img, "m64c4_%s" % tag)
 

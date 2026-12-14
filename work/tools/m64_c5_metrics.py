@@ -31,6 +31,7 @@ from PIL import Image
 from scipy import ndimage
 
 import eth80_frontend as FE
+import matching.placement_frontend as PFE
 import m58_labels as LB
 import parameters as P
 from memory.cores import _sig_similarity
@@ -128,6 +129,9 @@ def _mask(obj, view="000-000"):
 
 def _build(img, name):
     trace = {}
+    # Phase 1.2(a): apply the shipped recipe so the metrics are authoritative
+    # under RECIPE ON (harness/matcher default).
+    PFE.apply_recipe()
     g = FE.build_graph(img, name, trace=trace)
     positions = {}
     sp = trace.get("step_positions", {})
