@@ -1,61 +1,79 @@
 {
  "objects": {
   "apple/1": {
-   "n_nodes": 1010,
+   "n_nodes": 1606,
    "boundary_pr": {
-    "n_boundary_nodes": 371,
-    "precision": 0.0916,
+    "n_boundary_nodes": 430,
+    "precision": 0.1953,
     "recall": 0.1548,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 188,
+     "ground": 75,
+     "unpositioned": 0,
+     "figure_share": 0.7148
+    },
     "Boundary": {
-     "figure": 14,
+     "figure": 15,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9333
+     "figure_share": 0.9375
+    },
+    "BoundaryArc": {
+     "figure": 171,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.9884
     },
     "Color": {
-     "figure": 21,
-     "ground": 5,
+     "figure": 31,
+     "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.8077
+     "figure_share": 0.9394
     },
     "ContourFragment": {
-     "figure": 83,
-     "ground": 4,
-     "unpositioned": 0,
-     "figure_share": 0.954
-    },
-    "Orientation": {
-     "figure": 137,
-     "ground": 7,
-     "unpositioned": 0,
-     "figure_share": 0.9514
-    },
-    "Position": {
-     "figure": 10,
+     "figure": 88,
      "ground": 3,
      "unpositioned": 0,
-     "figure_share": 0.7692
+     "figure_share": 0.967
     },
-    "Texture": {
-     "figure": 13,
+    "CornerPoint": {
+     "figure": 49,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
+    },
+    "Orientation": {
+     "figure": 163,
+     "ground": 8,
+     "unpositioned": 0,
+     "figure_share": 0.9532
+    },
+    "Position": {
+     "figure": 20,
+     "ground": 1,
+     "unpositioned": 0,
+     "figure_share": 0.9524
+    },
+    "Texture": {
+     "figure": 20,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.9091
     },
     "BorderOwnership": {
      "figure": 111,
-     "ground": 0,
+     "ground": 2,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.9823
     },
     "Surface": {
-     "figure": 44,
+     "figure": 45,
      "ground": 3,
      "unpositioned": 0,
-     "figure_share": 0.9362
+     "figure_share": 0.9375
     },
     "CONTOUR_PEAK": {
      "figure": 235,
@@ -64,7 +82,7 @@
      "figure_share": 0.9792
     },
     "Contour": {
-     "figure": 40,
+     "figure": 94,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -88,10 +106,10 @@
      "figure_share": 0.9333
     },
     "ColorBoundary": {
-     "figure": 78,
+     "figure": 77,
      "ground": 7,
      "unpositioned": 0,
-     "figure_share": 0.9176
+     "figure_share": 0.9167
     },
     "EndStopped": {
      "figure": 7,
@@ -112,7 +130,7 @@
      "figure_share": 0.9688
     },
     "TextureBoundary": {
-     "figure": 33,
+     "figure": 32,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -132,55 +150,73 @@
    }
   },
   "apple/2": {
-   "n_nodes": 895,
+   "n_nodes": 1384,
    "boundary_pr": {
-    "n_boundary_nodes": 314,
-    "precision": 0.0955,
-    "recall": 0.1569,
+    "n_boundary_nodes": 337,
+    "precision": 0.2641,
+    "recall": 0.172,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 209,
+     "ground": 38,
+     "unpositioned": 0,
+     "figure_share": 0.8462
+    },
     "Boundary": {
-     "figure": 14,
+     "figure": 15,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9333
+     "figure_share": 0.9375
+    },
+    "BoundaryArc": {
+     "figure": 136,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Color": {
-     "figure": 17,
-     "ground": 4,
+     "figure": 30,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.8095
+     "figure_share": 0.9677
     },
     "ContourFragment": {
-     "figure": 70,
+     "figure": 72,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.973
+    },
+    "CornerPoint": {
+     "figure": 39,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 107,
+     "figure": 124,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
     "Position": {
-     "figure": 12,
-     "ground": 4,
+     "figure": 23,
+     "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.75
+     "figure_share": 0.92
     },
     "Texture": {
-     "figure": 11,
-     "ground": 0,
+     "figure": 18,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.9474
     },
     "BorderOwnership": {
-     "figure": 98,
+     "figure": 97,
      "ground": 5,
      "unpositioned": 0,
-     "figure_share": 0.9515
+     "figure_share": 0.951
     },
     "Surface": {
      "figure": 36,
@@ -195,7 +231,7 @@
      "figure_share": 0.9623
     },
     "Contour": {
-     "figure": 27,
+     "figure": 50,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -219,10 +255,10 @@
      "figure_share": 0.9767
     },
     "ColorBoundary": {
-     "figure": 63,
+     "figure": 62,
      "ground": 7,
      "unpositioned": 0,
-     "figure_share": 0.9
+     "figure_share": 0.8986
     },
     "EndStopped": {
      "figure": 9,
@@ -243,10 +279,10 @@
      "figure_share": 0.931
     },
     "TextureBoundary": {
-     "figure": 28,
+     "figure": 25,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9655
+     "figure_share": 0.9615
     },
     "IllusoryContour": {
      "figure": 3,
@@ -263,25 +299,37 @@
    }
   },
   "car/1": {
-   "n_nodes": 697,
+   "n_nodes": 1300,
    "boundary_pr": {
-    "n_boundary_nodes": 281,
-    "precision": 0.1174,
-    "recall": 0.2062,
+    "n_boundary_nodes": 275,
+    "precision": 0.0982,
+    "recall": 0.1812,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 286,
+     "ground": 14,
+     "unpositioned": 0,
+     "figure_share": 0.9533
+    },
     "Boundary": {
-     "figure": 9,
+     "figure": 8,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
-    "Color": {
-     "figure": 21,
-     "ground": 5,
+    "BoundaryArc": {
+     "figure": 257,
+     "ground": 3,
      "unpositioned": 0,
-     "figure_share": 0.8077
+     "figure_share": 0.9885
+    },
+    "Color": {
+     "figure": 31,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "ContourFragment": {
      "figure": 55,
@@ -289,47 +337,47 @@
      "unpositioned": 0,
      "figure_share": 1.0
     },
+    "CornerPoint": {
+     "figure": 9,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
     "Orientation": {
-     "figure": 55,
+     "figure": 81,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9821
+     "figure_share": 0.9878
     },
     "Position": {
-     "figure": 19,
-     "ground": 2,
+     "figure": 26,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.9048
+     "figure_share": 1.0
     },
     "Texture": {
-     "figure": 6,
+     "figure": 10,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
     "BorderOwnership": {
      "figure": 68,
-     "ground": 20,
+     "ground": 21,
      "unpositioned": 0,
-     "figure_share": 0.7727
+     "figure_share": 0.764
     },
     "Surface": {
      "figure": 19,
-     "ground": 9,
+     "ground": 10,
      "unpositioned": 0,
-     "figure_share": 0.6786
+     "figure_share": 0.6552
     },
     "CONTOUR_PEAK": {
      "figure": 112,
      "ground": 51,
      "unpositioned": 0,
      "figure_share": 0.6871
-    },
-    "Contour": {
-     "figure": 9,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
     },
     "Corner": {
      "figure": 15,
@@ -350,10 +398,10 @@
      "figure_share": 0.72
     },
     "ColorBoundary": {
-     "figure": 88,
+     "figure": 89,
      "ground": 12,
      "unpositioned": 0,
-     "figure_share": 0.88
+     "figure_share": 0.8812
     },
     "EndStopped": {
      "figure": 22,
@@ -374,19 +422,13 @@
      "figure_share": 0.7619
     },
     "TextureBoundary": {
-     "figure": 13,
+     "figure": 15,
      "ground": 7,
      "unpositioned": 0,
-     "figure_share": 0.65
+     "figure_share": 0.6818
     },
     "IllusoryContour": {
      "figure": 5,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
-    },
-    "CurveComplex": {
-     "figure": 1,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -394,25 +436,37 @@
    }
   },
   "car/2": {
-   "n_nodes": 827,
+   "n_nodes": 1423,
    "boundary_pr": {
-    "n_boundary_nodes": 331,
-    "precision": 0.0937,
-    "recall": 0.1853,
+    "n_boundary_nodes": 322,
+    "precision": 0.0963,
+    "recall": 0.1558,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 357,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
     "Boundary": {
      "figure": 7,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
-    "Color": {
-     "figure": 20,
-     "ground": 3,
+    "BoundaryArc": {
+     "figure": 180,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.8696
+     "figure_share": 1.0
+    },
+    "Color": {
+     "figure": 27,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "ContourFragment": {
      "figure": 64,
@@ -420,11 +474,17 @@
      "unpositioned": 0,
      "figure_share": 1.0
     },
-    "Orientation": {
-     "figure": 84,
-     "ground": 5,
+    "CornerPoint": {
+     "figure": 35,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.9438
+     "figure_share": 1.0
+    },
+    "Orientation": {
+     "figure": 109,
+     "ground": 4,
+     "unpositioned": 0,
+     "figure_share": 0.9646
     },
     "OrientationPol": {
      "figure": 1,
@@ -433,28 +493,28 @@
      "figure_share": 1.0
     },
     "Position": {
-     "figure": 17,
-     "ground": 2,
+     "figure": 24,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.8947
+     "figure_share": 1.0
     },
     "Texture": {
-     "figure": 9,
+     "figure": 13,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
     "BorderOwnership": {
-     "figure": 71,
-     "ground": 21,
+     "figure": 72,
+     "ground": 22,
      "unpositioned": 0,
-     "figure_share": 0.7717
+     "figure_share": 0.766
     },
     "Surface": {
-     "figure": 27,
-     "ground": 18,
+     "figure": 26,
+     "ground": 15,
      "unpositioned": 0,
-     "figure_share": 0.6
+     "figure_share": 0.6341
     },
     "CONTOUR_PEAK": {
      "figure": 121,
@@ -463,10 +523,10 @@
      "figure_share": 0.6875
     },
     "Contour": {
-     "figure": 18,
-     "ground": 2,
+     "figure": 8,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9
+     "figure_share": 0.8889
     },
     "Corner": {
      "figure": 16,
@@ -531,37 +591,55 @@
    }
   },
   "cow/1": {
-   "n_nodes": 887,
+   "n_nodes": 1262,
    "boundary_pr": {
-    "n_boundary_nodes": 302,
-    "precision": 0.2086,
-    "recall": 0.3386,
+    "n_boundary_nodes": 275,
+    "precision": 0.2327,
+    "recall": 0.3108,
     "tol_px": 2.0
    },
    "figure_ground": {
-    "Boundary": {
-     "figure": 7,
-     "ground": 3,
+    "Blob": {
+     "figure": 184,
+     "ground": 21,
      "unpositioned": 0,
-     "figure_share": 0.7
+     "figure_share": 0.8976
+    },
+    "Boundary": {
+     "figure": 11,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
+    "BoundaryArc": {
+     "figure": 144,
+     "ground": 25,
+     "unpositioned": 0,
+     "figure_share": 0.8521
     },
     "Color": {
-     "figure": 15,
-     "ground": 1,
+     "figure": 20,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.9375
+     "figure_share": 1.0
     },
     "ContourFragment": {
-     "figure": 47,
-     "ground": 16,
+     "figure": 62,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.746
+     "figure_share": 1.0
+    },
+    "CornerPoint": {
+     "figure": 6,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 88,
-     "ground": 6,
+     "figure": 100,
+     "ground": 8,
      "unpositioned": 0,
-     "figure_share": 0.9362
+     "figure_share": 0.9259
     },
     "OrientationPol": {
      "figure": 1,
@@ -570,40 +648,34 @@
      "figure_share": 1.0
     },
     "Position": {
-     "figure": 12,
-     "ground": 7,
+     "figure": 23,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.6316
+     "figure_share": 1.0
     },
     "Texture": {
-     "figure": 7,
-     "ground": 2,
+     "figure": 12,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.7778
+     "figure_share": 1.0
     },
     "BorderOwnership": {
      "figure": 40,
-     "ground": 58,
+     "ground": 55,
      "unpositioned": 0,
-     "figure_share": 0.4082
+     "figure_share": 0.4211
     },
     "Surface": {
-     "figure": 13,
+     "figure": 12,
      "ground": 31,
      "unpositioned": 0,
-     "figure_share": 0.2955
+     "figure_share": 0.2791
     },
     "CONTOUR_PEAK": {
      "figure": 69,
      "ground": 168,
      "unpositioned": 0,
      "figure_share": 0.2911
-    },
-    "Contour": {
-     "figure": 19,
-     "ground": 5,
-     "unpositioned": 0,
-     "figure_share": 0.7917
     },
     "Corner": {
      "figure": 8,
@@ -658,77 +730,89 @@
      "ground": 1,
      "unpositioned": 0,
      "figure_share": 0.75
-    },
-    "CurveComplex": {
-     "figure": 2,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
     }
    }
   },
   "cow/2": {
-   "n_nodes": 717,
+   "n_nodes": 1093,
    "boundary_pr": {
-    "n_boundary_nodes": 270,
-    "precision": 0.2407,
-    "recall": 0.3307,
+    "n_boundary_nodes": 280,
+    "precision": 0.2893,
+    "recall": 0.3444,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 139,
+     "ground": 43,
+     "unpositioned": 0,
+     "figure_share": 0.7637
+    },
     "Boundary": {
      "figure": 6,
      "ground": 2,
      "unpositioned": 0,
      "figure_share": 0.75
     },
+    "BoundaryArc": {
+     "figure": 145,
+     "ground": 5,
+     "unpositioned": 0,
+     "figure_share": 0.9667
+    },
     "Color": {
      "figure": 15,
-     "ground": 5,
+     "ground": 10,
      "unpositioned": 0,
-     "figure_share": 0.75
+     "figure_share": 0.6
     },
     "ContourFragment": {
-     "figure": 34,
-     "ground": 21,
+     "figure": 38,
+     "ground": 17,
      "unpositioned": 0,
-     "figure_share": 0.6182
+     "figure_share": 0.6909
+    },
+    "CornerPoint": {
+     "figure": 13,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.8667
     },
     "Orientation": {
-     "figure": 44,
-     "ground": 5,
+     "figure": 51,
+     "ground": 8,
      "unpositioned": 0,
-     "figure_share": 0.898
+     "figure_share": 0.8644
     },
     "OrientationPol": {
-     "figure": 1,
-     "ground": 0,
+     "figure": 0,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.0
     },
     "Position": {
-     "figure": 14,
-     "ground": 4,
+     "figure": 15,
+     "ground": 6,
      "unpositioned": 0,
-     "figure_share": 0.7778
+     "figure_share": 0.7143
     },
     "Texture": {
      "figure": 4,
-     "ground": 3,
+     "ground": 6,
      "unpositioned": 0,
-     "figure_share": 0.5714
+     "figure_share": 0.4
     },
     "BorderOwnership": {
-     "figure": 24,
-     "ground": 64,
+     "figure": 22,
+     "ground": 66,
      "unpositioned": 0,
-     "figure_share": 0.2727
+     "figure_share": 0.25
     },
     "Surface": {
-     "figure": 12,
-     "ground": 26,
+     "figure": 11,
+     "ground": 25,
      "unpositioned": 0,
-     "figure_share": 0.3158
+     "figure_share": 0.3056
     },
     "CONTOUR_PEAK": {
      "figure": 48,
@@ -737,16 +821,16 @@
      "figure_share": 0.2567
     },
     "Contour": {
-     "figure": 12,
+     "figure": 21,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.8571
+     "figure_share": 0.913
     },
     "Corner": {
      "figure": 4,
-     "ground": 21,
+     "ground": 22,
      "unpositioned": 0,
-     "figure_share": 0.16
+     "figure_share": 0.1538
     },
     "Junction": {
      "figure": 1,
@@ -761,10 +845,10 @@
      "figure_share": 0.2857
     },
     "ColorBoundary": {
-     "figure": 67,
+     "figure": 66,
      "ground": 14,
      "unpositioned": 0,
-     "figure_share": 0.8272
+     "figure_share": 0.825
     },
     "EndStopped": {
      "figure": 15,
@@ -785,10 +869,10 @@
      "figure_share": 0.375
     },
     "TextureBoundary": {
-     "figure": 9,
+     "figure": 11,
      "ground": 15,
      "unpositioned": 0,
-     "figure_share": 0.375
+     "figure_share": 0.4231
     },
     "IllusoryContour": {
      "figure": 2,
@@ -797,7 +881,7 @@
      "figure_share": 1.0
     },
     "CurveComplex": {
-     "figure": 2,
+     "figure": 1,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -805,61 +889,79 @@
    }
   },
   "cup/1": {
-   "n_nodes": 470,
+   "n_nodes": 1364,
    "boundary_pr": {
-    "n_boundary_nodes": 171,
-    "precision": 0.3275,
-    "recall": 0.2874,
+    "n_boundary_nodes": 187,
+    "precision": 0.6043,
+    "recall": 0.3462,
     "tol_px": 2.0
    },
    "figure_ground": {
-    "Boundary": {
-     "figure": 9,
-     "ground": 1,
+    "Blob": {
+     "figure": 282,
+     "ground": 143,
      "unpositioned": 0,
-     "figure_share": 0.9
+     "figure_share": 0.6635
+    },
+    "Boundary": {
+     "figure": 12,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
+    "BoundaryArc": {
+     "figure": 219,
+     "ground": 78,
+     "unpositioned": 0,
+     "figure_share": 0.7374
     },
     "Color": {
-     "figure": 10,
-     "ground": 9,
+     "figure": 43,
+     "ground": 7,
      "unpositioned": 0,
-     "figure_share": 0.5263
+     "figure_share": 0.86
     },
     "ContourFragment": {
-     "figure": 42,
-     "ground": 9,
+     "figure": 54,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.8235
+     "figure_share": 1.0
+    },
+    "CornerPoint": {
+     "figure": 59,
+     "ground": 47,
+     "unpositioned": 0,
+     "figure_share": 0.5566
     },
     "Orientation": {
-     "figure": 32,
-     "ground": 9,
+     "figure": 38,
+     "ground": 15,
      "unpositioned": 0,
-     "figure_share": 0.7805
+     "figure_share": 0.717
     },
     "Position": {
-     "figure": 11,
-     "ground": 12,
+     "figure": 18,
+     "ground": 8,
      "unpositioned": 0,
-     "figure_share": 0.4783
+     "figure_share": 0.6923
     },
     "Texture": {
-     "figure": 10,
-     "ground": 1,
+     "figure": 14,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.9091
+     "figure_share": 1.0
     },
     "BorderOwnership": {
-     "figure": 29,
-     "ground": 28,
+     "figure": 28,
+     "ground": 29,
      "unpositioned": 0,
-     "figure_share": 0.5088
+     "figure_share": 0.4912
     },
     "Surface": {
-     "figure": 13,
-     "ground": 4,
+     "figure": 15,
+     "ground": 3,
      "unpositioned": 0,
-     "figure_share": 0.7647
+     "figure_share": 0.8333
     },
     "CONTOUR_PEAK": {
      "figure": 73,
@@ -868,10 +970,10 @@
      "figure_share": 0.6239
     },
     "Contour": {
-     "figure": 8,
-     "ground": 2,
+     "figure": 13,
+     "ground": 8,
      "unpositioned": 0,
-     "figure_share": 0.8
+     "figure_share": 0.619
     },
     "Corner": {
      "figure": 5,
@@ -936,61 +1038,79 @@
    }
   },
   "cup/2": {
-   "n_nodes": 509,
+   "n_nodes": 1317,
    "boundary_pr": {
-    "n_boundary_nodes": 204,
-    "precision": 0.2843,
-    "recall": 0.3598,
+    "n_boundary_nodes": 219,
+    "precision": 0.516,
+    "recall": 0.3996,
     "tol_px": 2.0
    },
    "figure_ground": {
-    "Boundary": {
-     "figure": 10,
-     "ground": 2,
+    "Blob": {
+     "figure": 272,
+     "ground": 98,
      "unpositioned": 0,
-     "figure_share": 0.8333
+     "figure_share": 0.7351
+    },
+    "Boundary": {
+     "figure": 12,
+     "ground": 1,
+     "unpositioned": 0,
+     "figure_share": 0.9231
+    },
+    "BoundaryArc": {
+     "figure": 236,
+     "ground": 70,
+     "unpositioned": 0,
+     "figure_share": 0.7712
     },
     "Color": {
-     "figure": 10,
-     "ground": 5,
-     "unpositioned": 0,
-     "figure_share": 0.6667
-    },
-    "ContourFragment": {
-     "figure": 45,
+     "figure": 36,
      "ground": 6,
      "unpositioned": 0,
-     "figure_share": 0.8824
+     "figure_share": 0.8571
+    },
+    "ContourFragment": {
+     "figure": 47,
+     "ground": 5,
+     "unpositioned": 0,
+     "figure_share": 0.9038
+    },
+    "CornerPoint": {
+     "figure": 55,
+     "ground": 12,
+     "unpositioned": 0,
+     "figure_share": 0.8209
     },
     "Orientation": {
-     "figure": 35,
-     "ground": 7,
+     "figure": 40,
+     "ground": 9,
      "unpositioned": 0,
-     "figure_share": 0.8333
+     "figure_share": 0.8163
     },
     "Position": {
-     "figure": 10,
-     "ground": 8,
+     "figure": 20,
+     "ground": 3,
      "unpositioned": 0,
-     "figure_share": 0.5556
+     "figure_share": 0.8696
     },
     "Texture": {
-     "figure": 9,
-     "ground": 0,
+     "figure": 16,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.9412
     },
     "BorderOwnership": {
-     "figure": 25,
-     "ground": 38,
+     "figure": 23,
+     "ground": 40,
      "unpositioned": 0,
-     "figure_share": 0.3968
+     "figure_share": 0.3651
     },
     "Surface": {
-     "figure": 10,
-     "ground": 8,
+     "figure": 11,
+     "ground": 10,
      "unpositioned": 0,
-     "figure_share": 0.5556
+     "figure_share": 0.5238
     },
     "CONTOUR_PEAK": {
      "figure": 55,
@@ -999,10 +1119,10 @@
      "figure_share": 0.4365
     },
     "Contour": {
-     "figure": 8,
-     "ground": 2,
+     "figure": 19,
+     "ground": 5,
      "unpositioned": 0,
-     "figure_share": 0.8
+     "figure_share": 0.7917
     },
     "Corner": {
      "figure": 4,
@@ -1053,10 +1173,10 @@
      "figure_share": 0.6154
     },
     "TextureBoundary": {
-     "figure": 8,
+     "figure": 7,
      "ground": 8,
      "unpositioned": 0,
-     "figure_share": 0.5
+     "figure_share": 0.4667
     },
     "CurveComplex": {
      "figure": 1,
@@ -1067,61 +1187,79 @@
    }
   },
   "dog/1": {
-   "n_nodes": 737,
+   "n_nodes": 1153,
    "boundary_pr": {
-    "n_boundary_nodes": 255,
-    "precision": 0.1765,
-    "recall": 0.3237,
+    "n_boundary_nodes": 259,
+    "precision": 0.2201,
+    "recall": 0.3304,
     "tol_px": 2.0
    },
    "figure_ground": {
-    "Boundary": {
-     "figure": 3,
-     "ground": 1,
+    "Blob": {
+     "figure": 212,
+     "ground": 48,
      "unpositioned": 0,
-     "figure_share": 0.75
+     "figure_share": 0.8154
+    },
+    "Boundary": {
+     "figure": 5,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
+    "BoundaryArc": {
+     "figure": 102,
+     "ground": 24,
+     "unpositioned": 0,
+     "figure_share": 0.8095
     },
     "Color": {
-     "figure": 16,
-     "ground": 8,
+     "figure": 22,
+     "ground": 6,
      "unpositioned": 0,
-     "figure_share": 0.6667
+     "figure_share": 0.7857
     },
     "ContourFragment": {
-     "figure": 24,
-     "ground": 11,
+     "figure": 31,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.6857
+     "figure_share": 0.8857
+    },
+    "CornerPoint": {
+     "figure": 13,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 24,
-     "ground": 2,
+     "figure": 27,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.9231
+     "figure_share": 0.871
     },
     "Position": {
-     "figure": 5,
-     "ground": 12,
+     "figure": 12,
+     "ground": 10,
      "unpositioned": 0,
-     "figure_share": 0.2941
+     "figure_share": 0.5455
     },
     "Texture": {
-     "figure": 3,
+     "figure": 5,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.75
+     "figure_share": 0.8333
     },
     "BorderOwnership": {
-     "figure": 32,
-     "ground": 69,
+     "figure": 31,
+     "ground": 71,
      "unpositioned": 0,
-     "figure_share": 0.3168
+     "figure_share": 0.3039
     },
     "Surface": {
      "figure": 13,
-     "ground": 32,
+     "ground": 29,
      "unpositioned": 0,
-     "figure_share": 0.2889
+     "figure_share": 0.3095
     },
     "CONTOUR_PEAK": {
      "figure": 51,
@@ -1130,10 +1268,10 @@
      "figure_share": 0.2297
     },
     "Contour": {
-     "figure": 6,
-     "ground": 0,
+     "figure": 7,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.875
     },
     "Corner": {
      "figure": 9,
@@ -1198,73 +1336,85 @@
    }
   },
   "dog/2": {
-   "n_nodes": 754,
+   "n_nodes": 1193,
    "boundary_pr": {
-    "n_boundary_nodes": 266,
-    "precision": 0.2444,
-    "recall": 0.3514,
+    "n_boundary_nodes": 261,
+    "precision": 0.2682,
+    "recall": 0.3401,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 197,
+     "ground": 62,
+     "unpositioned": 0,
+     "figure_share": 0.7606
+    },
     "Boundary": {
-     "figure": 6,
+     "figure": 5,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.75
+     "figure_share": 0.7143
     },
-    "Color": {
-     "figure": 12,
+    "BoundaryArc": {
+     "figure": 139,
      "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.75
+     "figure_share": 0.972
+    },
+    "Color": {
+     "figure": 18,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.9
     },
     "ContourFragment": {
      "figure": 28,
-     "ground": 11,
+     "ground": 10,
      "unpositioned": 0,
-     "figure_share": 0.7179
+     "figure_share": 0.7368
+    },
+    "CornerPoint": {
+     "figure": 22,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 29,
+     "figure": 38,
      "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.8788
+     "figure_share": 0.9048
     },
     "Position": {
-     "figure": 13,
-     "ground": 4,
-     "unpositioned": 0,
-     "figure_share": 0.7647
-    },
-    "Texture": {
-     "figure": 3,
+     "figure": 20,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.6
+     "figure_share": 0.9091
+    },
+    "Texture": {
+     "figure": 6,
+     "ground": 1,
+     "unpositioned": 0,
+     "figure_share": 0.8571
     },
     "BorderOwnership": {
-     "figure": 44,
+     "figure": 45,
      "ground": 57,
      "unpositioned": 0,
-     "figure_share": 0.4356
+     "figure_share": 0.4412
     },
     "Surface": {
-     "figure": 15,
-     "ground": 26,
+     "figure": 14,
+     "ground": 28,
      "unpositioned": 0,
-     "figure_share": 0.3659
+     "figure_share": 0.3333
     },
     "CONTOUR_PEAK": {
      "figure": 72,
      "ground": 134,
      "unpositioned": 0,
      "figure_share": 0.3495
-    },
-    "Contour": {
-     "figure": 4,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
     },
     "Corner": {
      "figure": 14,
@@ -1285,10 +1435,10 @@
      "figure_share": 0.359
     },
     "ColorBoundary": {
-     "figure": 48,
+     "figure": 49,
      "ground": 29,
      "unpositioned": 0,
-     "figure_share": 0.6234
+     "figure_share": 0.6282
     },
     "EndStopped": {
      "figure": 42,
@@ -1309,19 +1459,13 @@
      "figure_share": 0.3125
     },
     "TextureBoundary": {
-     "figure": 19,
-     "ground": 18,
+     "figure": 17,
+     "ground": 19,
      "unpositioned": 0,
-     "figure_share": 0.5135
+     "figure_share": 0.4722
     },
     "IllusoryContour": {
      "figure": 8,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
-    },
-    "CurveComplex": {
-     "figure": 1,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -1329,25 +1473,37 @@
    }
   },
   "horse/1": {
-   "n_nodes": 775,
+   "n_nodes": 1233,
    "boundary_pr": {
-    "n_boundary_nodes": 265,
-    "precision": 0.2113,
-    "recall": 0.3863,
+    "n_boundary_nodes": 274,
+    "precision": 0.2993,
+    "recall": 0.3888,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 217,
+     "ground": 64,
+     "unpositioned": 0,
+     "figure_share": 0.7722
+    },
     "Boundary": {
      "figure": 6,
      "ground": 1,
      "unpositioned": 0,
      "figure_share": 0.8571
     },
-    "Color": {
-     "figure": 11,
-     "ground": 8,
+    "BoundaryArc": {
+     "figure": 81,
+     "ground": 71,
      "unpositioned": 0,
-     "figure_share": 0.5789
+     "figure_share": 0.5329
+    },
+    "Color": {
+     "figure": 17,
+     "ground": 4,
+     "unpositioned": 0,
+     "figure_share": 0.8095
     },
     "ContourFragment": {
      "figure": 29,
@@ -1355,35 +1511,41 @@
      "unpositioned": 0,
      "figure_share": 0.8529
     },
-    "Orientation": {
-     "figure": 25,
-     "ground": 4,
+    "CornerPoint": {
+     "figure": 14,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.8621
+     "figure_share": 1.0
+    },
+    "Orientation": {
+     "figure": 30,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.9375
     },
     "Position": {
-     "figure": 4,
-     "ground": 10,
+     "figure": 8,
+     "ground": 8,
      "unpositioned": 0,
-     "figure_share": 0.2857
+     "figure_share": 0.5
     },
     "Texture": {
-     "figure": 4,
+     "figure": 5,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.8
+     "figure_share": 0.8333
     },
     "BorderOwnership": {
      "figure": 41,
-     "ground": 63,
+     "ground": 62,
      "unpositioned": 0,
-     "figure_share": 0.3942
+     "figure_share": 0.3981
     },
     "Surface": {
-     "figure": 13,
-     "ground": 36,
+     "figure": 12,
+     "ground": 32,
      "unpositioned": 0,
-     "figure_share": 0.2653
+     "figure_share": 0.2727
     },
     "CONTOUR_PEAK": {
      "figure": 55,
@@ -1392,16 +1554,16 @@
      "figure_share": 0.2546
     },
     "Contour": {
-     "figure": 5,
+     "figure": 13,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.8333
+     "figure_share": 0.9286
     },
     "Corner": {
      "figure": 10,
-     "ground": 29,
+     "ground": 28,
      "unpositioned": 0,
-     "figure_share": 0.2564
+     "figure_share": 0.2632
     },
     "Junction": {
      "figure": 2,
@@ -1416,10 +1578,10 @@
      "figure_share": 0.234
     },
     "ColorBoundary": {
-     "figure": 49,
-     "ground": 28,
+     "figure": 48,
+     "ground": 30,
      "unpositioned": 0,
-     "figure_share": 0.6364
+     "figure_share": 0.6154
     },
     "EndStopped": {
      "figure": 31,
@@ -1440,10 +1602,10 @@
      "figure_share": 0.2973
     },
     "TextureBoundary": {
-     "figure": 19,
+     "figure": 20,
      "ground": 18,
      "unpositioned": 0,
-     "figure_share": 0.5135
+     "figure_share": 0.5263
     },
     "IllusoryContour": {
      "figure": 5,
@@ -1460,73 +1622,85 @@
    }
   },
   "horse/2": {
-   "n_nodes": 750,
+   "n_nodes": 1182,
    "boundary_pr": {
-    "n_boundary_nodes": 271,
-    "precision": 0.155,
-    "recall": 0.3724,
+    "n_boundary_nodes": 264,
+    "precision": 0.2008,
+    "recall": 0.3878,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 237,
+     "ground": 28,
+     "unpositioned": 0,
+     "figure_share": 0.8943
+    },
     "Boundary": {
      "figure": 6,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
+    "BoundaryArc": {
+     "figure": 148,
+     "ground": 7,
+     "unpositioned": 0,
+     "figure_share": 0.9548
+    },
     "Color": {
-     "figure": 10,
-     "ground": 3,
-     "unpositioned": 0,
-     "figure_share": 0.7692
-    },
-    "ContourFragment": {
-     "figure": 24,
-     "ground": 10,
-     "unpositioned": 0,
-     "figure_share": 0.7059
-    },
-    "Orientation": {
-     "figure": 34,
-     "ground": 4,
-     "unpositioned": 0,
-     "figure_share": 0.8947
-    },
-    "Position": {
-     "figure": 11,
-     "ground": 3,
-     "unpositioned": 0,
-     "figure_share": 0.7857
-    },
-    "Texture": {
-     "figure": 4,
+     "figure": 13,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.8
+     "figure_share": 0.9286
+    },
+    "ContourFragment": {
+     "figure": 27,
+     "ground": 8,
+     "unpositioned": 0,
+     "figure_share": 0.7714
+    },
+    "CornerPoint": {
+     "figure": 12,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
+    "Orientation": {
+     "figure": 41,
+     "ground": 4,
+     "unpositioned": 0,
+     "figure_share": 0.9111
+    },
+    "Position": {
+     "figure": 15,
+     "ground": 1,
+     "unpositioned": 0,
+     "figure_share": 0.9375
+    },
+    "Texture": {
+     "figure": 6,
+     "ground": 1,
+     "unpositioned": 0,
+     "figure_share": 0.8571
     },
     "BorderOwnership": {
-     "figure": 39,
+     "figure": 40,
      "ground": 64,
      "unpositioned": 0,
-     "figure_share": 0.3786
+     "figure_share": 0.3846
     },
     "Surface": {
      "figure": 11,
-     "ground": 31,
+     "ground": 27,
      "unpositioned": 0,
-     "figure_share": 0.2619
+     "figure_share": 0.2895
     },
     "CONTOUR_PEAK": {
      "figure": 69,
      "ground": 163,
      "unpositioned": 0,
      "figure_share": 0.2974
-    },
-    "Contour": {
-     "figure": 9,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
     },
     "Corner": {
      "figure": 9,
@@ -1548,9 +1722,9 @@
     },
     "ColorBoundary": {
      "figure": 38,
-     "ground": 60,
+     "ground": 61,
      "unpositioned": 0,
-     "figure_share": 0.3878
+     "figure_share": 0.3838
     },
     "EndStopped": {
      "figure": 16,
@@ -1572,7 +1746,7 @@
     },
     "TextureBoundary": {
      "figure": 0,
-     "ground": 21,
+     "ground": 20,
      "unpositioned": 0,
      "figure_share": 0.0
     },
@@ -1581,71 +1755,83 @@
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
-    },
-    "CurveComplex": {
-     "figure": 1,
-     "ground": 0,
-     "unpositioned": 0,
-     "figure_share": 1.0
     }
    }
   },
   "pear/1": {
-   "n_nodes": 905,
+   "n_nodes": 1386,
    "boundary_pr": {
-    "n_boundary_nodes": 337,
-    "precision": 0.1039,
-    "recall": 0.314,
+    "n_boundary_nodes": 339,
+    "precision": 0.2153,
+    "recall": 0.3198,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 230,
+     "ground": 62,
+     "unpositioned": 0,
+     "figure_share": 0.7877
+    },
     "Boundary": {
      "figure": 8,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
-    "Color": {
-     "figure": 15,
+    "BoundaryArc": {
+     "figure": 142,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.8824
+     "figure_share": 0.9861
+    },
+    "Color": {
+     "figure": 20,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "ContourFragment": {
-     "figure": 56,
-     "ground": 2,
+     "figure": 65,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.9655
+     "figure_share": 1.0
+    },
+    "CornerPoint": {
+     "figure": 20,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 65,
+     "figure": 78,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9848
+     "figure_share": 0.9873
     },
     "Position": {
-     "figure": 14,
-     "ground": 3,
+     "figure": 21,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.8235
+     "figure_share": 1.0
     },
     "Texture": {
-     "figure": 7,
+     "figure": 11,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
     "BorderOwnership": {
-     "figure": 75,
-     "ground": 39,
+     "figure": 74,
+     "ground": 38,
      "unpositioned": 0,
-     "figure_share": 0.6579
+     "figure_share": 0.6607
     },
     "Surface": {
-     "figure": 29,
-     "ground": 18,
+     "figure": 27,
+     "ground": 21,
      "unpositioned": 0,
-     "figure_share": 0.617
+     "figure_share": 0.5625
     },
     "CONTOUR_PEAK": {
      "figure": 150,
@@ -1655,15 +1841,15 @@
     },
     "Contour": {
      "figure": 19,
-     "ground": 1,
+     "ground": 0,
      "unpositioned": 0,
-     "figure_share": 0.95
+     "figure_share": 1.0
     },
     "Corner": {
-     "figure": 31,
-     "ground": 18,
+     "figure": 30,
+     "ground": 17,
      "unpositioned": 0,
-     "figure_share": 0.6327
+     "figure_share": 0.6383
     },
     "Junction": {
      "figure": 1,
@@ -1678,10 +1864,10 @@
      "figure_share": 0.5745
     },
     "ColorBoundary": {
-     "figure": 80,
-     "ground": 17,
+     "figure": 79,
+     "ground": 16,
      "unpositioned": 0,
-     "figure_share": 0.8247
+     "figure_share": 0.8316
     },
     "EndStopped": {
      "figure": 9,
@@ -1702,10 +1888,10 @@
      "figure_share": 0.5833
     },
     "TextureBoundary": {
-     "figure": 32,
-     "ground": 8,
+     "figure": 33,
+     "ground": 7,
      "unpositioned": 0,
-     "figure_share": 0.8
+     "figure_share": 0.825
     },
     "CurveComplex": {
      "figure": 1,
@@ -1716,37 +1902,55 @@
    }
   },
   "pear/2": {
-   "n_nodes": 1019,
+   "n_nodes": 1476,
    "boundary_pr": {
-    "n_boundary_nodes": 373,
-    "precision": 0.1448,
-    "recall": 0.4704,
+    "n_boundary_nodes": 406,
+    "precision": 0.266,
+    "recall": 0.4836,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 222,
+     "ground": 33,
+     "unpositioned": 0,
+     "figure_share": 0.8706
+    },
     "Boundary": {
-     "figure": 9,
+     "figure": 10,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
-    "Color": {
-     "figure": 15,
-     "ground": 9,
+    "BoundaryArc": {
+     "figure": 121,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.625
+     "figure_share": 0.968
+    },
+    "Color": {
+     "figure": 26,
+     "ground": 2,
+     "unpositioned": 0,
+     "figure_share": 0.9286
     },
     "ContourFragment": {
-     "figure": 70,
-     "ground": 7,
+     "figure": 83,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.9091
+     "figure_share": 0.954
+    },
+    "CornerPoint": {
+     "figure": 23,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 71,
-     "ground": 3,
+     "figure": 80,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.9595
+     "figure_share": 0.9524
     },
     "OrientationPol": {
      "figure": 1,
@@ -1755,16 +1959,16 @@
      "figure_share": 1.0
     },
     "Position": {
-     "figure": 5,
-     "ground": 10,
+     "figure": 15,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.3333
+     "figure_share": 0.7895
     },
     "Texture": {
-     "figure": 11,
-     "ground": 0,
+     "figure": 13,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.9286
     },
     "BorderOwnership": {
      "figure": 52,
@@ -1773,10 +1977,10 @@
      "figure_share": 0.4444
     },
     "Surface": {
-     "figure": 24,
-     "ground": 29,
+     "figure": 22,
+     "ground": 32,
      "unpositioned": 0,
-     "figure_share": 0.4528
+     "figure_share": 0.4074
     },
     "CONTOUR_PEAK": {
      "figure": 126,
@@ -1785,10 +1989,10 @@
      "figure_share": 0.433
     },
     "Contour": {
-     "figure": 23,
-     "ground": 2,
+     "figure": 41,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.92
+     "figure_share": 0.9111
     },
     "Corner": {
      "figure": 22,
@@ -1809,10 +2013,10 @@
      "figure_share": 0.4444
     },
     "ColorBoundary": {
-     "figure": 82,
-     "ground": 25,
+     "figure": 83,
+     "ground": 26,
      "unpositioned": 0,
-     "figure_share": 0.7664
+     "figure_share": 0.7615
     },
     "EndStopped": {
      "figure": 14,
@@ -1839,7 +2043,7 @@
      "figure_share": 0.6053
     },
     "CurveComplex": {
-     "figure": 3,
+     "figure": 2,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
@@ -1847,61 +2051,79 @@
    }
   },
   "tomato/1": {
-   "n_nodes": 1133,
+   "n_nodes": 1746,
    "boundary_pr": {
-    "n_boundary_nodes": 451,
-    "precision": 0.0732,
+    "n_boundary_nodes": 532,
+    "precision": 0.1429,
     "recall": 0.1449,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 296,
+     "ground": 29,
+     "unpositioned": 0,
+     "figure_share": 0.9108
+    },
     "Boundary": {
      "figure": 14,
-     "ground": 1,
-     "unpositioned": 0,
-     "figure_share": 0.9333
-    },
-    "Color": {
-     "figure": 23,
-     "ground": 6,
-     "unpositioned": 0,
-     "figure_share": 0.7931
-    },
-    "ContourFragment": {
-     "figure": 118,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.9833
+     "figure_share": 0.875
     },
-    "Orientation": {
-     "figure": 132,
-     "ground": 11,
-     "unpositioned": 0,
-     "figure_share": 0.9231
-    },
-    "Position": {
-     "figure": 12,
-     "ground": 4,
-     "unpositioned": 0,
-     "figure_share": 0.75
-    },
-    "Texture": {
-     "figure": 15,
+    "BoundaryArc": {
+     "figure": 125,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
-    "BorderOwnership": {
+    "Color": {
+     "figure": 32,
+     "ground": 5,
+     "unpositioned": 0,
+     "figure_share": 0.8649
+    },
+    "ContourFragment": {
      "figure": 116,
+     "ground": 9,
+     "unpositioned": 0,
+     "figure_share": 0.928
+    },
+    "CornerPoint": {
+     "figure": 19,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
+    "Orientation": {
+     "figure": 164,
+     "ground": 15,
+     "unpositioned": 0,
+     "figure_share": 0.9162
+    },
+    "Position": {
+     "figure": 17,
+     "ground": 3,
+     "unpositioned": 0,
+     "figure_share": 0.85
+    },
+    "Texture": {
+     "figure": 21,
+     "ground": 1,
+     "unpositioned": 0,
+     "figure_share": 0.9545
+    },
+    "BorderOwnership": {
+     "figure": 120,
      "ground": 0,
      "unpositioned": 0,
      "figure_share": 1.0
     },
     "Surface": {
-     "figure": 35,
+     "figure": 43,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9722
+     "figure_share": 0.9773
     },
     "CONTOUR_PEAK": {
      "figure": 265,
@@ -1910,10 +2132,10 @@
      "figure_share": 0.9888
     },
     "Contour": {
-     "figure": 34,
+     "figure": 104,
      "ground": 3,
      "unpositioned": 0,
-     "figure_share": 0.9189
+     "figure_share": 0.972
     },
     "Corner": {
      "figure": 42,
@@ -1934,10 +2156,10 @@
      "figure_share": 0.9762
     },
     "ColorBoundary": {
-     "figure": 113,
+     "figure": 114,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.9826
+     "figure_share": 0.9828
     },
     "EndStopped": {
      "figure": 25,
@@ -1978,37 +2200,55 @@
    }
   },
   "tomato/2": {
-   "n_nodes": 1128,
+   "n_nodes": 1661,
    "boundary_pr": {
-    "n_boundary_nodes": 429,
-    "precision": 0.0839,
-    "recall": 0.1541,
+    "n_boundary_nodes": 498,
+    "precision": 0.1867,
+    "recall": 0.1657,
     "tol_px": 2.0
    },
    "figure_ground": {
+    "Blob": {
+     "figure": 245,
+     "ground": 31,
+     "unpositioned": 0,
+     "figure_share": 0.8877
+    },
     "Boundary": {
-     "figure": 12,
+     "figure": 14,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
+    },
+    "BoundaryArc": {
+     "figure": 113,
      "ground": 1,
      "unpositioned": 0,
-     "figure_share": 0.9231
+     "figure_share": 0.9912
     },
     "Color": {
-     "figure": 16,
-     "ground": 6,
-     "unpositioned": 0,
-     "figure_share": 0.7273
-    },
-    "ContourFragment": {
-     "figure": 108,
+     "figure": 28,
      "ground": 2,
      "unpositioned": 0,
-     "figure_share": 0.9818
+     "figure_share": 0.9333
+    },
+    "ContourFragment": {
+     "figure": 106,
+     "ground": 5,
+     "unpositioned": 0,
+     "figure_share": 0.955
+    },
+    "CornerPoint": {
+     "figure": 22,
+     "ground": 0,
+     "unpositioned": 0,
+     "figure_share": 1.0
     },
     "Orientation": {
-     "figure": 127,
-     "ground": 8,
+     "figure": 158,
+     "ground": 9,
      "unpositioned": 0,
-     "figure_share": 0.9407
+     "figure_share": 0.9461
     },
     "OrientationPol": {
      "figure": 2,
@@ -2017,22 +2257,22 @@
      "figure_share": 1.0
     },
     "Position": {
-     "figure": 8,
-     "ground": 8,
+     "figure": 18,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.5
+     "figure_share": 0.8182
     },
     "Texture": {
-     "figure": 13,
-     "ground": 0,
+     "figure": 19,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.95
     },
     "BorderOwnership": {
-     "figure": 103,
+     "figure": 105,
      "ground": 12,
      "unpositioned": 0,
-     "figure_share": 0.8957
+     "figure_share": 0.8974
     },
     "Surface": {
      "figure": 40,
@@ -2047,16 +2287,16 @@
      "figure_share": 0.8853
     },
     "Contour": {
-     "figure": 23,
-     "ground": 7,
+     "figure": 89,
+     "ground": 5,
      "unpositioned": 0,
-     "figure_share": 0.7667
+     "figure_share": 0.9468
     },
     "Corner": {
-     "figure": 35,
+     "figure": 34,
      "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.8974
+     "figure_share": 0.8947
     },
     "Junction": {
      "figure": 2,
@@ -2071,10 +2311,10 @@
      "figure_share": 0.9167
     },
     "ColorBoundary": {
-     "figure": 101,
-     "ground": 16,
+     "figure": 102,
+     "ground": 18,
      "unpositioned": 0,
-     "figure_share": 0.8632
+     "figure_share": 0.85
     },
     "EndStopped": {
      "figure": 31,
@@ -2095,10 +2335,10 @@
      "figure_share": 0.9167
     },
     "TextureBoundary": {
-     "figure": 39,
-     "ground": 5,
+     "figure": 38,
+     "ground": 4,
      "unpositioned": 0,
-     "figure_share": 0.8864
+     "figure_share": 0.9048
     },
     "IllusoryContour": {
      "figure": 6,
@@ -2107,30 +2347,46 @@
      "figure_share": 1.0
     },
     "CurveComplex": {
-     "figure": 3,
-     "ground": 0,
+     "figure": 2,
+     "ground": 1,
      "unpositioned": 0,
-     "figure_share": 1.0
+     "figure_share": 0.6667
     }
    }
   }
  },
  "class_auc": {
+  "Blob": {
+   "n_true": 4015,
+   "n_imp": 8000,
+   "auc": 0.5635,
+   "saturation": 0.2349,
+   "true_mean": 0.4836,
+   "imp_mean": 0.4225
+  },
   "BorderOwnership": {
    "n_true": 4015,
    "n_imp": 8000,
-   "auc": 0.5262,
-   "saturation": 0.0854,
-   "true_mean": 0.3705,
-   "imp_mean": 0.3478
+   "auc": 0.5294,
+   "saturation": 0.0958,
+   "true_mean": 0.3729,
+   "imp_mean": 0.3474
   },
   "Boundary": {
-   "n_true": 1985,
+   "n_true": 2365,
    "n_imp": 8000,
-   "auc": 0.496,
-   "saturation": -0.0144,
-   "true_mean": 0.547,
-   "imp_mean": 0.5511
+   "auc": 0.4914,
+   "saturation": -0.0307,
+   "true_mean": 0.5432,
+   "imp_mean": 0.5517
+  },
+  "BoundaryArc": {
+   "n_true": 4015,
+   "n_imp": 8000,
+   "auc": 0.5416,
+   "saturation": 0.1328,
+   "true_mean": 0.4694,
+   "imp_mean": 0.436
   },
   "CONTOUR_PEAK": {
    "n_true": 4015,
@@ -2141,52 +2397,60 @@
    "imp_mean": 0.6523
   },
   "Color": {
-   "n_true": 4007,
+   "n_true": 4011,
    "n_imp": 8000,
-   "auc": 0.5777,
-   "saturation": 0.2642,
-   "true_mean": 0.6359,
-   "imp_mean": 0.5835
+   "auc": 0.5817,
+   "saturation": 0.2789,
+   "true_mean": 0.6348,
+   "imp_mean": 0.5783
   },
   "ColorBoundary": {
    "n_true": 4015,
    "n_imp": 8000,
-   "auc": 0.609,
-   "saturation": 0.4543,
-   "true_mean": 0.808,
-   "imp_mean": 0.7556
+   "auc": 0.6149,
+   "saturation": 0.4782,
+   "true_mean": 0.8075,
+   "imp_mean": 0.7518
   },
   "Contour": {
-   "n_true": 4005,
+   "n_true": 4009,
    "n_imp": 8000,
-   "auc": 0.5193,
-   "saturation": 0.0321,
-   "true_mean": 0.8449,
-   "imp_mean": 0.8427
+   "auc": 0.5706,
+   "saturation": 0.2433,
+   "true_mean": 0.8631,
+   "imp_mean": 0.8505
   },
   "ContourFragment": {
    "n_true": 4015,
    "n_imp": 8000,
-   "auc": 0.5247,
-   "saturation": 0.0849,
-   "true_mean": 0.3699,
-   "imp_mean": 0.3523
+   "auc": 0.521,
+   "saturation": 0.0707,
+   "true_mean": 0.3769,
+   "imp_mean": 0.3621
   },
   "Corner": {
    "n_true": 4007,
    "n_imp": 8000,
-   "auc": 0.4934,
-   "saturation": -0.0264,
-   "true_mean": 0.4708,
+   "auc": 0.4941,
+   "saturation": -0.0235,
+   "true_mean": 0.4714,
    "imp_mean": 0.4762
   },
+  "CornerPoint": {
+   "n_true": 4012,
+   "n_imp": 8000,
+   "auc": 0.5447,
+   "saturation": 0.1591,
+   "true_mean": 0.4137,
+   "imp_mean": 0.3725
+  },
   "CurveComplex": {
-   "n_true": 44,
-   "n_imp": 223,
-   "auc": 0.4774,
-   "saturation": -0.0617,
-   "true_mean": 0.9066,
-   "imp_mean": 0.9102
+   "n_true": 27,
+   "n_imp": 101,
+   "auc": 0.4285,
+   "saturation": -0.2911,
+   "true_mean": 0.9331,
+   "imp_mean": 0.9459
   },
   "EndStopped": {
    "n_true": 4012,
@@ -2205,20 +2469,20 @@
    "imp_mean": 0.3796
   },
   "Junction": {
-   "n_true": 108,
+   "n_true": 110,
    "n_imp": 531,
-   "auc": 0.5119,
-   "saturation": 0.0036,
-   "true_mean": 0.5378,
-   "imp_mean": 0.5373
+   "auc": 0.5258,
+   "saturation": 0.064,
+   "true_mean": 0.5264,
+   "imp_mean": 0.5162
   },
   "Orientation": {
    "n_true": 4015,
    "n_imp": 8000,
-   "auc": 0.5167,
-   "saturation": 0.0385,
-   "true_mean": 0.2112,
-   "imp_mean": 0.2022
+   "auc": 0.5214,
+   "saturation": 0.0561,
+   "true_mean": 0.2188,
+   "imp_mean": 0.2054
   },
   "OrientationPol": {
    "n_true": 5,
@@ -2239,50 +2503,50 @@
   "Polarity": {
    "n_true": 144,
    "n_imp": 1080,
-   "auc": 0.5078,
-   "saturation": 0.0476,
-   "true_mean": 0.2845,
-   "imp_mean": 0.2654
+   "auc": 0.5095,
+   "saturation": 0.0501,
+   "true_mean": 0.2861,
+   "imp_mean": 0.2661
   },
   "Position": {
-   "n_true": 4001,
+   "n_true": 4008,
    "n_imp": 8000,
-   "auc": 0.4971,
-   "saturation": -0.0077,
-   "true_mean": 0.4117,
-   "imp_mean": 0.414
+   "auc": 0.4756,
+   "saturation": -0.0785,
+   "true_mean": 0.4183,
+   "imp_mean": 0.4412
   },
   "RegionShape": {
    "n_true": 4010,
    "n_imp": 8000,
    "auc": 0.5466,
-   "saturation": 0.1619,
-   "true_mean": 0.6962,
-   "imp_mean": 0.6798
+   "saturation": 0.1626,
+   "true_mean": 0.6955,
+   "imp_mean": 0.6789
   },
   "Surface": {
    "n_true": 4012,
    "n_imp": 8000,
    "auc": 0.5819,
-   "saturation": 0.2971,
-   "true_mean": 0.5675,
-   "imp_mean": 0.5057
+   "saturation": 0.2979,
+   "true_mean": 0.5679,
+   "imp_mean": 0.5061
   },
   "Texture": {
-   "n_true": 1433,
+   "n_true": 3652,
    "n_imp": 8000,
-   "auc": 0.4958,
-   "saturation": -0.0063,
-   "true_mean": 0.4629,
-   "imp_mean": 0.4647
+   "auc": 0.4871,
+   "saturation": -0.0384,
+   "true_mean": 0.4709,
+   "imp_mean": 0.4822
   },
   "TextureBoundary": {
    "n_true": 4010,
    "n_imp": 8000,
-   "auc": 0.4497,
-   "saturation": -0.2252,
-   "true_mean": 0.742,
-   "imp_mean": 0.7712
+   "auc": 0.4403,
+   "saturation": -0.2499,
+   "true_mean": 0.7349,
+   "imp_mean": 0.7681
   }
  },
  "tolerance_px": 2.0
