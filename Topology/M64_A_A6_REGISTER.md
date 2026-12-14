@@ -13,6 +13,7 @@ diverge, the JSON wins and the divergence is flagged.
 | **D10** | **DONE — keep_zero DIFFERS from off** (M61 "tie" VOID, now RESOLVED). | DEV: off AUC 0.8952 vs keep_zero 0.7937, delta −0.1016, object-clustered CI [−0.1841, −0.0095], n_obj=15. CONFIRM: off 0.8736 vs keep_zero 0.7652, delta −0.1084, CI [−0.1938, −0.0378], n_obj=29. Source: `Topology/m64_a4_charge.json`. Test `tests/test_m63_d10_keep_zero.py` pins the contract. |
 | **D14** | **FIXED; runtime bit-identity verified.** | `ORIENTATION_ELONG_ABSENT_EMIT` arm is value-only: node count identical to BASELINE (42030), score-identical on 7/8 pairs (−0.051 on apple/1 only). B3 measurement PASS (`Topology/m63_b3_d14_bitidentity.json`). Test `tests/test_m63_d14_elongation_arm.py` (FAIL on pre-fix code). |
 | **D23** | **NOT-A-BUG.** | `CHROMATIC_WINNER_SYMMETRIC`. max is associative: OFF sequential (L→rg→by) and ON symmetric winner produce identical complex_/phase/simple. 3 proofs in `tests/test_m64_a5_d23.py`. Value-only (node count identical to baseline 42030). |
+| **D21** | **DEFERRED.** | `CHROMATIC_WINNER_SYMMETRIC` — the ONLY structural arm remaining. Structural behaviour pinned by `tests/test_m63_d21_chromatic_winner.py` (FAILS on old code, 2 passed). Measuring it needs ~2.5 h null recalibration + ~7 h paired DEV read (~9.5 h, 2-core). User deferred 2026-12-03: not worth the compute now; the arm stays OFF (bit-identical default). |
 
 ## 2. Number reconciliation (report prose vs analysis JSON)
 
@@ -36,7 +37,7 @@ diverge, the JSON wins and the divergence is flagged.
 | Overall AUC | 0.8736 | 0.8736 | MATCH |
 | Per-bin AUC N/M/F | 0.9409 / 0.8867 / 0.7931 | same | MATCH |
 | Door recall rankable S=8 | 87/87 = 1.0 | 87/87 = 1.0 | MATCH (but see A3: rankable-only) |
-| "A3 colour baseline" (place channel) | 0.6552 | place channel AUC 0.6552 | **MISLABELED** — rename to "place channel AUC" (A2). The real colour-histogram baseline is A2/A3, pending. |
+| "A3 colour baseline" (place channel) | 0.6552 | place channel AUC 0.6552 | **RENAMED** — now "place channel AUC" everywhere (A2). The real colour-histogram baseline is A2 (DONE): DEV AUC 0.9429 / CONFIRM 0.9376. Source: `Topology/m64_a2_a3_colour.json`. |
 | Channel AUCs | node_query 0.7718 / node_stored 0.7438 / edge 0.7931 / place 0.6552 | same | MATCH |
 | Object-clustered CI | [0.8227, 0.9195], n_objects=29 | [0.8227, 0.9195], n_objects=29 | MATCH |
 | Paired delta vs old M5 | −0.0000, CI [−0.0004, +0.0003], n=32 | −2.14e-05, CI [−0.0004, +0.0003], n=32 | MATCH (−0.0000 is rounding of −2.1e-05) |
