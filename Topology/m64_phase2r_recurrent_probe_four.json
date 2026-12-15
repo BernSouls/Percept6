@@ -1,7 +1,7 @@
 {
  "arm": "four",
- "checkpoint_seconds": 565.41,
- "completed_pairs": 52,
+ "checkpoint_seconds": 557.34,
+ "completed_pairs": 56,
  "n_steps": 4,
  "phase2r": {
   "CHROMATIC_OPPONENT_COLOR_CONSTANCY": true,
@@ -687,6 +687,58 @@
    "score": 0.3547209229878285,
    "stored_label": "090-090",
    "total_s": 109.2787
+  },
+  {
+   "alignment_s": 37.8043,
+   "bin": "M",
+   "cand": "pear/2",
+   "graph_or_cache_s": 169.2907,
+   "is_truth": true,
+   "n_mapped": 1018,
+   "query": "pear/2",
+   "query_view": "066-063",
+   "score": 0.4207120852759324,
+   "stored_label": "090-090",
+   "total_s": 207.095
+  },
+  {
+   "alignment_s": 30.0046,
+   "bin": "M",
+   "cand": "apple/7",
+   "graph_or_cache_s": 51.7378,
+   "is_truth": false,
+   "n_mapped": 697,
+   "query": "pear/2",
+   "query_view": "066-063",
+   "score": 0.31140645601525885,
+   "stored_label": "090-090",
+   "total_s": 81.7424
+  },
+  {
+   "alignment_s": 53.8676,
+   "bin": "F",
+   "cand": "pear/2",
+   "graph_or_cache_s": 99.9431,
+   "is_truth": true,
+   "n_mapped": 1028,
+   "query": "pear/2",
+   "query_view": "066-063",
+   "score": 0.42495271045003313,
+   "stored_label": "045-000",
+   "total_s": 153.8107
+  },
+  {
+   "alignment_s": 40.5463,
+   "bin": "F",
+   "cand": "apple/7",
+   "graph_or_cache_s": 74.1376,
+   "is_truth": false,
+   "n_mapped": 931,
+   "query": "pear/2",
+   "query_view": "066-063",
+   "score": 0.3532242417659788,
+   "stored_label": "045-000",
+   "total_s": 114.6839
   }
  ],
  "schema": "m64-phase2r-recurrent-probe-v1",
