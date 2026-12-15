@@ -1,0 +1,481 @@
+{
+ "plan_digest": "2c85246707e101cc20db8a2e482bfb3ec912c939a93c8471c080e04295a82cd9",
+ "schema": "m64-phase2b-gate-summary-v1",
+ "summary": {
+  "arms": {
+   "baseline": {
+    "n_groups": 48,
+    "n_pairs": 192,
+    "objective_terms": {
+     "edge": {
+      "auc_mean": 0.7499999999999999,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7291666666666665,
+        "gap_mean": 0.004587643608242598,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.6874999999999999,
+        "gap_mean": -0.021776610541039215,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.8333333333333333,
+        "gap_mean": 0.013651578779814133,
+        "n_groups": 16
+       }
+      }
+     },
+     "node_query": {
+      "auc_mean": 0.8333333333333334,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.8749999999999999,
+        "gap_mean": -0.0013826133792107925,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.8124999999999999,
+        "gap_mean": 0.019362428370651576,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.8125,
+        "gap_mean": 0.047115654552886424,
+        "n_groups": 16
+       }
+      }
+     },
+     "node_stored": {
+      "auc_mean": 0.8194444444444443,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.75,
+        "gap_mean": -0.005427107885456493,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.7916666666666667,
+        "gap_mean": 0.021196586000968295,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.9166666666666665,
+        "gap_mean": 0.04279332664485705,
+        "n_groups": 16
+       }
+      }
+     },
+     "place": {
+      "auc_mean": 0.625,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.6041666666666665,
+        "gap_mean": -0.005258259436742348,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.6041666666666667,
+        "gap_mean": -0.009341001691969632,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.6666666666666666,
+        "gap_mean": -0.0013889207761730617,
+        "n_groups": 16
+       }
+      }
+     }
+    },
+    "score": {
+     "auc_mean": 0.8680555555555555,
+     "gap_mean": 0.02096729750432187,
+     "n_groups": 48,
+     "top1_rate": 0.7291666666666666
+    },
+    "score_shipped": {
+     "auc_mean": 0.861111111111111,
+     "gap_mean": 0.019154254245042607,
+     "n_groups": 48,
+     "top1_rate": 0.7083333333333334
+    }
+   },
+   "phase2r": {
+    "channels": {
+     "BOUNDARY": {
+      "auc_mean": 0.763888888888889,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7083333333333333,
+        "gap_mean": 0.0055695565747888795,
+        "n_groups": 16,
+        "top1_rate": 0.5625
+       },
+       "M": {
+        "auc_mean": 0.7083333333333334,
+        "gap_mean": 0.0013845128875466378,
+        "n_groups": 16,
+        "top1_rate": 0.375
+       },
+       "N": {
+        "auc_mean": 0.875,
+        "gap_mean": 0.033682192601846905,
+        "n_groups": 16,
+        "top1_rate": 0.75
+       }
+      },
+      "top1_rate": 0.5625
+     },
+     "COLOUR": {
+      "auc_mean": 0.8124999999999999,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.6875,
+        "gap_mean": 0.011836304109562101,
+        "n_groups": 16,
+        "top1_rate": 0.4375
+       },
+       "M": {
+        "auc_mean": 0.8541666666666665,
+        "gap_mean": 0.023450572175094785,
+        "n_groups": 16,
+        "top1_rate": 0.5625
+       },
+       "N": {
+        "auc_mean": 0.8958333333333331,
+        "gap_mean": 0.03715126885236787,
+        "n_groups": 16,
+        "top1_rate": 0.6875
+       }
+      },
+      "top1_rate": 0.5625
+     },
+     "STRUCTURE": {
+      "auc_mean": 0.7916666666666666,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7708333333333333,
+        "gap_mean": 0.005736922573617048,
+        "n_groups": 16,
+        "top1_rate": 0.5625
+       },
+       "M": {
+        "auc_mean": 0.7500000000000001,
+        "gap_mean": 0.01737737462335658,
+        "n_groups": 16,
+        "top1_rate": 0.5625
+       },
+       "N": {
+        "auc_mean": 0.8541666666666666,
+        "gap_mean": 0.04849989943396536,
+        "n_groups": 16,
+        "top1_rate": 0.75
+       }
+      },
+      "top1_rate": 0.625
+     },
+     "SURFACE": {
+      "auc_mean": 0.8263888888888888,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7708333333333333,
+        "gap_mean": 0.009291397280329475,
+        "n_groups": 16,
+        "top1_rate": 0.5
+       },
+       "M": {
+        "auc_mean": 0.8541666666666666,
+        "gap_mean": 0.017122717746612726,
+        "n_groups": 16,
+        "top1_rate": 0.75
+       },
+       "N": {
+        "auc_mean": 0.8541666666666666,
+        "gap_mean": 0.026576255021720747,
+        "n_groups": 16,
+        "top1_rate": 0.6875
+       }
+      },
+      "top1_rate": 0.6458333333333334
+     },
+     "SURFACE_CORE": {
+      "auc_mean": 0.8125,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7291666666666665,
+        "gap_mean": 0.007034544756111004,
+        "n_groups": 16,
+        "top1_rate": 0.5
+       },
+       "M": {
+        "auc_mean": 0.875,
+        "gap_mean": 0.016807090715873208,
+        "n_groups": 16,
+        "top1_rate": 0.75
+       },
+       "N": {
+        "auc_mean": 0.8333333333333333,
+        "gap_mean": 0.025056871979375863,
+        "n_groups": 16,
+        "top1_rate": 0.625
+       }
+      },
+      "top1_rate": 0.625
+     },
+     "SURFACE_NO_DENSE": {
+      "auc_mean": 0.8263888888888888,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7708333333333333,
+        "gap_mean": 0.009291397280329475,
+        "n_groups": 16,
+        "top1_rate": 0.5
+       },
+       "M": {
+        "auc_mean": 0.8541666666666666,
+        "gap_mean": 0.017122717746612726,
+        "n_groups": 16,
+        "top1_rate": 0.75
+       },
+       "N": {
+        "auc_mean": 0.8541666666666666,
+        "gap_mean": 0.026576255021720747,
+        "n_groups": 16,
+        "top1_rate": 0.6875
+       }
+      },
+      "top1_rate": 0.6458333333333334
+     },
+     "SURFACE_NO_TB": {
+      "auc_mean": 0.8125,
+      "n_groups": 48,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7291666666666665,
+        "gap_mean": 0.007034544756111004,
+        "n_groups": 16,
+        "top1_rate": 0.5
+       },
+       "M": {
+        "auc_mean": 0.875,
+        "gap_mean": 0.016807090715873208,
+        "n_groups": 16,
+        "top1_rate": 0.75
+       },
+       "N": {
+        "auc_mean": 0.8333333333333333,
+        "gap_mean": 0.025056871979375863,
+        "n_groups": 16,
+        "top1_rate": 0.625
+       }
+      },
+      "top1_rate": 0.625
+     }
+    },
+    "coverage_by_channel_bin": {
+     "BOUNDARY": {
+      "F": 0.6887171589616686,
+      "M": 0.6629908759565617,
+      "N": 0.6809910672085759
+     },
+     "COLOUR": {
+      "F": 0.7556820269848968,
+      "M": 0.7577548346443219,
+      "N": 0.7666333729818745
+     },
+     "STRUCTURE": {
+      "F": 0.7003342689439013,
+      "M": 0.6921955647596371,
+      "N": 0.6983006617628829
+     },
+     "SURFACE": {
+      "F": 0.6474432302253735,
+      "M": 0.6396263739123669,
+      "N": 0.6253120050299465
+     }
+    },
+    "f_truth_tail": {
+     "mean": {
+      "Blob": 0.7914997131591164,
+      "BorderOwnership": 0.6687356824652433,
+      "Boundary": 0.7193969321551941,
+      "BoundaryArc": 0.8213287065593459,
+      "CONTOUR_PEAK": 0.4072273792768216,
+      "Color": 0.6628978884031035,
+      "ColorBoundary": 0.6067857756526933,
+      "Contour": 0.7303722744844677,
+      "ContourFragment": 0.5507256423154244,
+      "Corner": 0.5730107018788393,
+      "CornerPoint": 0.545040571468564,
+      "CurveComplex": 0.4158848322351733,
+      "EndStopped": 0.9337179332717735,
+      "IllusoryContour": 0.31874978667524834,
+      "Junction": 0.2729589177825521,
+      "Orientation": 0.6760530181920005,
+      "PEAK_CHAIN": 0.4993197137706096,
+      "Polarity": 0.6519006231328776,
+      "Position": 0.5750663799591581,
+      "RegionShape": 0.3599383428989285,
+      "Surface": 0.5754389755854253,
+      "Texture": 0.7998390868750807,
+      "TextureBoundary": 0.6241179802947889
+     },
+     "n": 16,
+     "p_neg": {
+      "Blob": 0.0,
+      "BorderOwnership": 0.0,
+      "Boundary": 0.0,
+      "BoundaryArc": 0.0,
+      "CONTOUR_PEAK": 0.0,
+      "Color": 0.0,
+      "ColorBoundary": 0.0,
+      "Contour": 0.0,
+      "ContourFragment": 0.0,
+      "Corner": 0.0,
+      "CornerPoint": 0.0,
+      "CurveComplex": 0.0,
+      "EndStopped": 0.0,
+      "IllusoryContour": 0.0,
+      "Junction": 0.0,
+      "Orientation": 0.0,
+      "PEAK_CHAIN": 0.0,
+      "Polarity": 0.0,
+      "Position": 0.0,
+      "RegionShape": 0.0,
+      "Surface": 0.0,
+      "Texture": 0.0,
+      "TextureBoundary": 0.0
+     },
+     "p_tail": {
+      "Blob": 0.0,
+      "BorderOwnership": 0.0,
+      "Boundary": 0.0,
+      "BoundaryArc": 0.0,
+      "CONTOUR_PEAK": 0.0,
+      "Color": 0.0,
+      "ColorBoundary": 0.0,
+      "Contour": 0.0,
+      "ContourFragment": 0.0,
+      "Corner": 0.0,
+      "CornerPoint": 0.0,
+      "CurveComplex": 0.0,
+      "EndStopped": 0.0,
+      "IllusoryContour": 0.0,
+      "Junction": 0.0,
+      "Orientation": 0.0,
+      "PEAK_CHAIN": 0.0,
+      "Polarity": 0.0,
+      "Position": 0.0,
+      "RegionShape": 0.0,
+      "Surface": 0.0,
+      "Texture": 0.0,
+      "TextureBoundary": 0.0
+     }
+    },
+    "n_groups": 48,
+    "n_pairs": 192,
+    "objective_terms": {
+     "edge": {
+      "auc_mean": 0.784722222222222,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.7708333333333333,
+        "gap_mean": 0.017410851886773878,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.7291666666666666,
+        "gap_mean": -0.021510372732888507,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.8541666666666665,
+        "gap_mean": 0.0189706840021805,
+        "n_groups": 16
+       }
+      }
+     },
+     "node_query": {
+      "auc_mean": 0.8333333333333334,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.75,
+        "gap_mean": -0.0019522047306682541,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.8333333333333333,
+        "gap_mean": 0.015910357486987155,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.9166666666666666,
+        "gap_mean": 0.06069049454917134,
+        "n_groups": 16
+       }
+      }
+     },
+     "node_stored": {
+      "auc_mean": 0.7638888888888888,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.75,
+        "gap_mean": 0.0030142725965558517,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.75,
+        "gap_mean": 0.022006704500268662,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.7916666666666666,
+        "gap_mean": 0.020730997298397974,
+        "n_groups": 16
+       }
+      }
+     },
+     "place": {
+      "auc_mean": 0.673611111111111,
+      "per_bin": {
+       "F": {
+        "auc_mean": 0.6041666666666666,
+        "gap_mean": -0.0008207928429597687,
+        "n_groups": 16
+       },
+       "M": {
+        "auc_mean": 0.7083333333333333,
+        "gap_mean": -0.005199475552302192,
+        "n_groups": 16
+       },
+       "N": {
+        "auc_mean": 0.7083333333333333,
+        "gap_mean": -0.003002812221035059,
+        "n_groups": 16
+       }
+      }
+     }
+    },
+    "score": {
+     "auc_mean": 0.8541666666666665,
+     "gap_mean": 0.023654893349632788,
+     "n_groups": 48,
+     "top1_rate": 0.6666666666666666
+    },
+    "score_shipped": {
+     "auc_mean": 0.8541666666666665,
+     "gap_mean": 0.0216567831416918,
+     "n_groups": 48,
+     "top1_rate": 0.6666666666666666
+    }
+   }
+  }
+ }
+}
