@@ -152,22 +152,90 @@ def _raw_aligned_values(ga, gb, dense: bool = False) -> Dict[str, List[float]]:
     return out
 
 
-#: [M64 / STEP 0B] THE RECURRENT-GROUPING SWITCHES KEY THE NULL TOO.  The digest below used
-#: to hash only names starting with MATCH_/PLACEMENT_/KP_/FE_ (plus
-#: EDGE_SURFACE_GROUPING_POST_TIER3).  `RECURRENT_GROUPING_ENABLED` /
-#: `RECURRENT_GROUPING_STEPS` change the graph `build_graph` emits (the step count it settles at),
-#: so a null calibrated at four presentations was stamped with the SAME digest as one calibrated
-#: at a single presentation -- the profile looked fresh while describing a different graph.  Both
-#: names are now folded in, so the Step 0 one-step default invalidates the four-step stamps loudly.
+#: [M64 / STEP 0B] THE GRAPH-PRODUCING SWITCHES KEY THE NULL TOO.  The digest below used to
+#: hash only names starting with MATCH_/PLACEMENT_/KP_/FE_ (plus EDGE_SURFACE_GROUPING_POST_TIER3).
+#: A null is a property of the GRAPH the front end emits, so every switch that decides what
+#: `build_graph` emits has to be folded in -- not a hand-picked handful: if a new switch lands in
+#: `eth80_frontend._FRONTEND_SWITCHES` and changes the graph, the digest MUST move with it or a
+#: profile calibrated on one graph gets stamped fresh while describing another.  Hashing the whole
+#: tuple (plus the named extras that are not in it) makes that true by construction.
 DIGEST_EXTRA_NAMES = ("EDGE_SURFACE_GROUPING_POST_TIER3", "RECURRENT_GROUPING_ENABLED",
-                      "RECURRENT_GROUPING_STEPS")
+                      "RECURRENT_GROUPING_STEPS", "CHROMATIC_OPPONENT_COLOR_CONSTANCY",
+                      "POLARITY_RICH_FIELD_UNIFIED", "PLACEMENT_NODE_COLOUR",
+                      "PLACEMENT_NODE_COLOUR_LAM_L", "PLACEMENT_NODE_COLOUR_W",
+                      "PLACEMENT_NODE_COLOUR_SIGMA",
+                      "PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN",
+                      "PLACEMENT_DOOR_DENSE_WIRING", "MATCH_OBJECTIVE",
+                      "PLACEMENT_MATCHER_ENABLED", "PLACEMENT_SCORE_EVIDENCE",
+                      "PLACEMENT_SCORE_WEIGHT")
+
+
+#: [M64 / STEP 0B] EVERY LENS CLASS THIS TREE CAN EMIT.  An uncalibrated class is only meaningful
+#: if the reader can see WHICH classes were looked for and found zero times -- the old profile listed
+#: only classes that happened to appear in `seen_classes` (the signatures present on the 36 pairs),
+#: so a lens that simply never fired on those 36 images (`Onset`: it is emitted only at t>=1 of a
+#: recurrent build, and the one-step graph has no t>=1; `OrientationPol`, the junction family aliases
+#: `T`/`Y`/`L`/`Arrow`, the dense chromatic class `DENSE_FIELD_CHROMA`, `SurfaceFragment`) was
+#: ABSENT from both lists, not declared uncalibrated.  The list below is derived from the tree's own
+#: declarations -- the V1 lens names, the higher-tier lens declaration order + families, the keypoint
+#: classes, the dense classes, the junction family extensions and the place/derived class names --
+#: so it cannot drift from what the lenses actually emit.
+def declared_lens_classes() -> List[str]:
+    names = set()
+    try:
+        from lenses.base import _LENS_NAMES
+        names.update(str(x) for x in _LENS_NAMES)
+    except Exception:                                        # pragma: no cover
+        pass
+    try:
+        from lenses.derived_common import HIGHER_LENS_NAMES, LENS_INPUT_DECLARATIONS, JUNCTION_FAMILY_KINDS
+        names.update(str(x) for x in HIGHER_LENS_NAMES)
+        for d in LENS_INPUT_DECLARATIONS:
+            names.add(str(d.produces))
+            for a in getattr(d, "also_produces", ()) or ():
+                names.add(str(a))
+        names.update(str(x) for x in JUNCTION_FAMILY_KINDS)
+    except Exception:                                        # pragma: no cover
+        pass
+    try:
+        from core.junction_families import JUNCTION_FAMILY_EXTENSIONS
+        names.update(str(x) for x in JUNCTION_FAMILY_EXTENSIONS)
+    except Exception:                                        # pragma: no cover
+        pass
+    try:
+        from core.keypoint_classes import KEYPOINT_CLASSES
+        names.update(str(x) for x in KEYPOINT_CLASSES)
+    except Exception:                                        # pragma: no cover
+        pass
+    try:
+        from core.registries import DENSE_FIELD_CHROMA_CLASS
+        names.add(str(DENSE_FIELD_CHROMA_CLASS))
+    except Exception:                                        # pragma: no cover
+        pass
+    names.update(("DENSE_FIELD", "ContourFragment", "ColorBoundary", "SurfaceFragment",
+                  "PEAK_CHAIN", "CONTOUR_PEAK"))
+    #: `Keypoint` is the fallback name for an unknown keypoint kind, never an emitted class on the
+    #: ETH-80 path; `Motion`, `Size`, `EffectPresent`, `Action` are non-visual lanes that emit no
+    #: node on this corpus.  They are DECLARED here (name every class that cannot be calibrated),
+    #: which is the contract: "a profile must name every class it cannot calibrate".
+    return sorted(n for n in names if n)
+
+
+def _digest_names() -> List[str]:
+    import parameters as P
+    try:
+        import eth80_frontend as _EF
+        front = tuple(getattr(_EF, "_FRONTEND_SWITCHES", ()) or ())
+    except Exception:                                        # pragma: no cover - import cycle
+        front = ()
+    return sorted({n for n in dir(P)
+                   if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_"))}
+                  | set(front) | set(DIGEST_EXTRA_NAMES))
 
 
 def flag_digest() -> str:
     import parameters as P
-    names = sorted(({n for n in dir(P)
-                     if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_"))}
-                    | set(DIGEST_EXTRA_NAMES)))
+    names = _digest_names()
     h = hashlib.sha256()
     for n in names:
         h.update(("%s=%r;" % (n, getattr(P, n, None))).encode())
@@ -243,16 +311,23 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False,
     P.PLACEMENT_MATCHER_ENABLED = False
     P.PLACEMENT_SCORE_EVIDENCE = False
     #: [M64 / PHASE 2B] re-measure the nulls under the Phase 2R lens config so the profile
-    #: matches the graph the matcher consumes (4-step RECURRENT_GROUPING build emits Onset at
-    #: t>=1; the 1-step profile that lacked Onset raised KeyError on every matched pair).
+    #: matches the graph the matcher consumes (the one-PRESENTATION default is the shipped
+    #: build; `RECURRENT_GROUPING_ENABLED=False` keeps `build_graph` at n_steps=1).
+    #: NOTE: [M64 / STEP 0B] the digest is taken AFTER `FE.apply_recipe()` -- the recipe sets
+    #: `PLACEMENT_FRAME_KEYPOINT_SIGMA`, `PLACEMENT_FRAME_FALLBACK`, `PLACEMENT_M15_PLACES`,
+    #: `FE_KEYPOINTS`, `FE_PLACE_LAYER`, `FE_SUBPIXEL_*`, `PLACEMENT_FRAME_KEYPOINT` and
+    #: `KP_GRADED_*` (all MATCH_/PLACEMENT_/KP_/FE_ names now folded into `flag_digest`), so a
+    #: digest computed before the recipe would describe a parameter state no graph is built under.
     if phase2r:
         P.PLACEMENT_NODE_COLOUR = True
+        P.PLACEMENT_NODE_COLOUR_LAM_L = 0.0
         P.CHROMATIC_OPPONENT_COLOR_CONSTANCY = True
         P.POLARITY_RICH_FIELD_UNIFIED = True
         # Phase 2R profiles must be built from the same post-tier-3 grouping kernel as
         # the graphs consumed by the matcher. This switch affects emitted graph content,
         # so it belongs in the provenance digest above.
         P.EDGE_SURFACE_GROUPING_POST_TIER3 = True
+        P.RECURRENT_GROUPING_ENABLED = False
     FE.apply_recipe()
     digest = flag_digest()
 
@@ -336,7 +411,14 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False,
     #: `seen_classes` is every class present in the pairs' signatures -- with dense on that is the
     #: JOINED view's class set, the one the aligner can be asked for.  A class seen but never
     #: selected on an unrelated pair is recorded as uncalibrated, not given a fabricated null.
-    uncal = sorted(seen_classes - set(means))
+    #: [M64 / STEP 0B] UNEMITTED DECLARED CLASSES ARE NAMED, NOT OMITTED.  `seen_classes` is what
+    #: fired on the 36 pairs; a declared class that never fired there is not "missing from the
+    #: profile" (which made the loader accept a profile that could KeyError on a later pair), it is
+    #: UNCALIBRATED with samples = 0 and chance = 1.0 (zero credit).  Verified absent from the
+    #: one-step graph by a direct census (`work/tools/m64_class_census.py`): Onset, OrientationPol,
+    #: T, Y, L, Arrow, DENSE_FIELD_CHROMA, SurfaceFragment.
+    declared = declared_lens_classes()
+    uncal = sorted((seen_classes | set(declared)) - set(means))
     prof = {
         "schema": (SCHEMA_DENSE if dense else SCHEMA), "seed": SEED,
         "phase2r": bool(phase2r),
@@ -354,6 +436,8 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False,
         "reference_pairs": pairs,
         "null_by_lens_class": means,
         "uncalibrated_lens_classes": uncal,
+        #: the full declared class set the calibration accounted for (calibrated + uncalibrated)
+        "declared_lens_classes": declared,
         #: [PART 1a] the loader requires the counts to cover EXACTLY the calibrated and
         #: uncalibrated classes, so an uncalibrated class is recorded with count 0 rather than
         #: left out -- "we looked and it was never selected" is a fact, not a missing key.
