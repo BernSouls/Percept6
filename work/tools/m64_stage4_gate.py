@@ -550,6 +550,67 @@ def analyse(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "colour_lab": _summ_groups(ok, lambda r: (r.get("colour_lab") or {}).get("score")),
     }
 
+    # EXACT fused ablations (analytic re-fuse from the stored per-channel records)
+    def _refuse(r: Dict[str, Any], replace: Optional[Dict[str, Tuple[Optional[float], Optional[float]]]] = None,
+                null_override: Optional[Dict[str, float]] = None,
+                raw_override: Optional[Dict[str, float]] = None) -> Optional[float]:
+        """Re-fuse the stored seg pair with optional channel score/preclip replacements.
+
+        Uses the recorded fused reliabilities and the fusion constants; this is the same
+        arithmetic `fused_pair_score` ran (pair_score) so a replacement channel is fused
+        exactly as the real path would fuse it.
+        """
+        from matching import channel_fusion as CF
+        seg = r.get("seg") or {}
+        f = seg.get("fused") or {}
+        chans = seg.get("channels") or {}
+        rels = dict(f.get("reliabilities") or {})
+        if not rels:
+            return None
+        fk = CG.fusion_kwargs()
+        nulls = CG.channel_nulls()
+        raw = CG.channel_raw_nulls()
+        if null_override:
+            nulls.update(null_override)
+        if raw_override:
+            raw.update(raw_override)
+        scores = {ch: float((chans.get(ch) or {}).get("score") or 0.0) for ch in CG.CHANNELS}
+        pre = {ch: float((chans.get(ch) or {}).get("preclip") or 0.0) for ch in CG.CHANNELS}
+        if replace:
+            for ch, (sc, pc) in replace.items():
+                if sc is not None:
+                    scores[ch] = float(sc)
+                if pc is not None:
+                    pre[ch] = float(pc)
+        out = CF.pair_score(scores, nulls, rels, preclip_scores=pre, raw_nulls=raw,
+                            weights=CG.channel_priors(), beta=fk["beta"], lam=fk["lam"],
+                            p=fk["p"], gamma=fk["gamma"],
+                            eta_bind=(CG.binding_weight() if bool(getattr(__import__("parameters"), "MATCH_CHANNEL_BINDING", False)) else 0.0),
+                            kappa_bind=(f.get("kappa_bind") if f.get("kappa_bind") is not None else None),
+                            delta=fk["delta"])
+        return float(out["score"])
+
+    prof = CG.load_channel_null_profile()
+    lab_null = prof.get("null_colour_lab")
+    lab_raw = prof.get("raw_null_colour_lab")
+    if isinstance(lab_null, dict):
+        lab_null = lab_null.get("COLOUR")
+    if isinstance(lab_raw, dict):
+        lab_raw = lab_raw.get("COLOUR")
+    fused_abl: Dict[str, Any] = {}
+    fused_abl["seg_default_recheck"] = _summ_groups(ok, lambda r: _refuse(r))
+    fused_abl["colour_lab_fused"] = _summ_groups(
+        ok, lambda r: _refuse(r,
+                              replace={"COLOUR": ((r.get("colour_lab") or {}).get("score"),
+                                                  (r.get("colour_lab") or {}).get("preclip"))},
+                              null_override=({"COLOUR": float(lab_null)} if lab_null is not None else None),
+                              raw_override=({"COLOUR": float(lab_raw)} if lab_raw is not None else None)))
+    fused_abl["surface_nodense_fused_whatif"] = _summ_groups(
+        ok, lambda r: _refuse(r,
+                              replace={"SURFACE": ((r.get("surface_nodense") or {}).get("score"),
+                                                   (r.get("surface_nodense") or {}).get("preclip"))}))
+    out["fused_ablations"] = fused_abl
+
     # BINDING sweep (analytic)
     out["binding_sweep"] = {
         ("eta_%.2f" % eta): _summ_groups(ok, lambda r, e=eta: _score_with_binding(r, e))
