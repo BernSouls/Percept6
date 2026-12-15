@@ -297,6 +297,7 @@ def build_profile(pairs: List[Dict[str, Any]], digest: str,
         "pairs": per_pair,
         "flag_digest": digest,
         "kernel_digest": kernel,
+        "channel_kernel_digest": channel_kernel_digest(),
         "leakage": ("references are the M58 reserved residual objects and are EXCLUDED from "
                     "the headline decision set; DEV and FRESH contribute nothing"),
         "how_uncalibrated_is_scored": (
@@ -325,10 +326,29 @@ def _plan_digest(pl: List[Tuple[str, str]]) -> str:
     return hashlib.sha256(json.dumps([list(p) for p in pl], sort_keys=True).encode()).hexdigest()
 
 
+def channel_kernel_digest() -> str:
+    """sha256 over the channel code that produced the per-channel scores.
+
+    The M58 `kernel_digest` hashes the signature/similarity kernel; the channel score is ALSO
+    a property of the channel partition, the k-NN edge builder, the aligner wiring and the
+    fusion arithmetic (`matching/channel_graphs.py`, `matching/channel_fusion.py`).  Hashing
+    those sources into the profile means a code change to the channel layer invalidates a
+    stored channel null instead of silently describing a different computation.
+    """
+    here = ROOT / "matching"
+    h = hashlib.sha256()
+    for rel in ("channel_graphs.py", "channel_fusion.py"):
+        f = here / rel
+        h.update(rel.encode())
+        h.update(f.read_bytes() if f.exists() else b"<missing>")
+    return h.hexdigest()
+
+
 def provenance() -> Dict[str, Any]:
     CAL = _cal()
     return {"plan_digest": _plan_digest(plan()), "flag_digest": CAL.flag_digest(),
-            "kernel_digest": CAL.kernel_digest()}
+            "kernel_digest": CAL.kernel_digest(),
+            "channel_kernel_digest": channel_kernel_digest()}
 
 
 def main(args: argparse.Namespace) -> int:
@@ -345,10 +365,11 @@ def main(args: argparse.Namespace) -> int:
         if not OUT.is_file():
             raise FileNotFoundError("no stored channel null profile to verify: %s" % OUT)
         old = json.loads(OUT.read_text(encoding="utf-8"))
-        if old.get("flag_digest") != prov["flag_digest"]:
-            print("VERIFY: flag_digest DIFFERS -- the stored profile was calibrated under "
-                  "different switches; regenerate it", flush=True)
-            return 2
+        for k in ("flag_digest", "kernel_digest", "channel_kernel_digest"):
+            if old.get(k) != prov[k]:
+                print("VERIFY: %s DIFFERS -- the stored profile was calibrated under a "
+                      "different %s; regenerate it" % (k, k), flush=True)
+                return 2
         pairs: List[Dict[str, Any]] = []
         for i, (ka, kb) in enumerate(pl):
             rec = _worker_task((i, ka, kb))
@@ -379,13 +400,14 @@ def main(args: argparse.Namespace) -> int:
     data = _read_progress()
     if data.get("pairs") and data.get("plan_digest") not in (None, prov["plan_digest"]):
         raise SystemExit("stored rows belong to a different pair plan; refusing to merge")
-    for k in ("flag_digest", "kernel_digest"):
+    for k in ("flag_digest", "kernel_digest", "channel_kernel_digest"):
         if data.get("pairs") and data.get(k) not in (None, prov[k]):
             raise SystemExit("stored rows were measured under a different %s; refusing to "
                              "merge (remove %s to recalibrate)" % (k, PROGRESS))
     data["plan_digest"] = prov["plan_digest"]
     data["flag_digest"] = prov["flag_digest"]
     data["kernel_digest"] = prov["kernel_digest"]
+    data["channel_kernel_digest"] = prov["channel_kernel_digest"]
     data["schema"] = PROGRESS_SCHEMA
     data["config"] = cfg
     rows: List[Dict[str, Any]] = list(data.get("pairs") or [])

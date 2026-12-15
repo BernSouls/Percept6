@@ -398,5 +398,6 @@ def test_stored_channel_null_profile_is_present_and_consistent_when_installed():
     for ch in uncal:
         assert int(counts[ch]) == 0
     assert len(prof["flag_digest"]) == 64 and len(prof["kernel_digest"]) == 64
+    assert len(prof.get("channel_kernel_digest", "")) == 64
     assert len(prof["reference_objects"]) == 16
     assert len(prof["reference_pairs"]) == 36
