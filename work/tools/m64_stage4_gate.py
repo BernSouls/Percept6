@@ -138,7 +138,9 @@ def configure(phase2r: bool, tag: str = "m64-s4", *, clear: bool = True) -> Dict
     w = float(shipped_weight())
     for k, v in FE.matcher_flags(w).items():
         setattr(P, k, v)
-    P.PLACEMENT_SCORE_WEIGHT = 0.0
+    #: NOTE: matcher_flags sets PLACEMENT_SCORE_WEIGHT = the shipped weight (0.375) LAST; it
+    #: must stay there -- zeroing it would change the front-end switch digest and every graph
+    #: cache entry would miss.
     FE.apply_recipe()
     #: the Stage 3/4 channel switches: this gate reads the OFF-default, equal-prior reading
     P.MATCH_SEGREGATED_CHANNELS = False
