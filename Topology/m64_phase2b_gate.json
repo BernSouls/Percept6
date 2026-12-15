@@ -599,6 +599,98 @@
     "node_stored": 0.4326180122702615,
     "place": 0.3465775905542752
    }
+  },
+  {
+   "alignment_s": 43.93,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "dog/1",
+   "graph_or_cache_s": 34.039,
+   "is_truth": false,
+   "n_mapped": 1025,
+   "pair_s": 77.97,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.3230436469062987,
+   "score_shipped": 0.3455780064438237,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.1907701911888043,
+    "node_query": 0.427395645569466,
+    "node_stored": 0.40251491587913485,
+    "place": 0.3616312731378896
+   }
+  },
+  {
+   "alignment_s": 37.969,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "pear/6",
+   "graph_or_cache_s": 34.732,
+   "is_truth": false,
+   "n_mapped": 721,
+   "pair_s": 72.701,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.24960842097503885,
+   "score_shipped": 0.26920083259480315,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.10110938328470122,
+    "node_query": 0.2876433957711326,
+    "node_stored": 0.3418847218308319,
+    "place": 0.3461658294925469
+   }
+  },
+  {
+   "alignment_s": 56.363,
+   "arm": "baseline",
+   "bin": "M",
+   "cand": "car/1",
+   "graph_or_cache_s": 33.318,
+   "is_truth": true,
+   "n_mapped": 843,
+   "pair_s": 89.685,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.3297933419840585,
+   "score_shipped": 0.35264237379208935,
+   "stored_label": "090-090",
+   "terms": {
+    "edge": 0.25313296154389003,
+    "node_query": 0.3341615140143933,
+    "node_stored": 0.4826777424652348,
+    "place": 0.3405972771448392
+   }
+  },
+  {
+   "alignment_s": 43.501,
+   "arm": "baseline",
+   "bin": "M",
+   "cand": "car/6",
+   "graph_or_cache_s": 29.756,
+   "is_truth": false,
+   "n_mapped": 767,
+   "pair_s": 73.268,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.32754856141030414,
+   "score_shipped": 0.35079037423078463,
+   "stored_label": "090-090",
+   "terms": {
+    "edge": 0.1878466497761711,
+    "node_query": 0.31913413906836113,
+    "node_stored": 0.5191724094788087,
+    "place": 0.37700829859979745
+   }
   }
  ],
  "schema": "m64-phase2b-gate-v1"
