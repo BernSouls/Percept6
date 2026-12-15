@@ -1,0 +1,70 @@
+{
+ "arm": "four",
+ "checkpoint_seconds": 363.15,
+ "completed_pairs": 4,
+ "n_steps": 4,
+ "phase2r": {
+  "CHROMATIC_OPPONENT_COLOR_CONSTANCY": true,
+  "EDGE_SURFACE_GROUPING_POST_TIER3": true,
+  "PLACEMENT_NODE_COLOUR": true,
+  "PLACEMENT_NODE_COLOUR_LAM_L": 0.0,
+  "POLARITY_RICH_FIELD_UNIFIED": true
+ },
+ "plan_digest": "daf2ecbd0878063099231793cbc669936cd6aba963a14d261d3dac87f23b9398",
+ "rows": [
+  {
+   "alignment_s": 15.8498,
+   "bin": "N",
+   "cand": "apple/1",
+   "graph_or_cache_s": 114.0801,
+   "is_truth": true,
+   "n_mapped": 804,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.37757137595238754,
+   "stored_label": "090-045",
+   "total_s": 129.9298
+  },
+  {
+   "alignment_s": 20.9474,
+   "bin": "N",
+   "cand": "apple/2",
+   "graph_or_cache_s": 59.5287,
+   "is_truth": false,
+   "n_mapped": 774,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.37108867503449083,
+   "stored_label": "090-045",
+   "total_s": 80.4761
+  },
+  {
+   "alignment_s": 15.7431,
+   "bin": "M",
+   "cand": "apple/1",
+   "graph_or_cache_s": 57.5147,
+   "is_truth": true,
+   "n_mapped": 764,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.359087309901506,
+   "stored_label": "090-090",
+   "total_s": 73.2577
+  },
+  {
+   "alignment_s": 19.3477,
+   "bin": "M",
+   "cand": "apple/2",
+   "graph_or_cache_s": 60.1318,
+   "is_truth": false,
+   "n_mapped": 794,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.38554951879770105,
+   "stored_label": "090-090",
+   "total_s": 79.4795
+  }
+ ],
+ "schema": "m64-phase2r-recurrent-probe-v1",
+ "total_pairs": 64
+}
