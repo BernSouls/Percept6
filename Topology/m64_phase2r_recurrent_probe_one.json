@@ -1,0 +1,122 @@
+{
+ "arm": "one",
+ "checkpoint_seconds": 497.58,
+ "completed_pairs": 8,
+ "n_steps": 1,
+ "phase2r": {
+  "CHROMATIC_OPPONENT_COLOR_CONSTANCY": true,
+  "EDGE_SURFACE_GROUPING_POST_TIER3": true,
+  "PLACEMENT_NODE_COLOUR": true,
+  "PLACEMENT_NODE_COLOUR_LAM_L": 0.0,
+  "POLARITY_RICH_FIELD_UNIFIED": true
+ },
+ "plan_digest": "daf2ecbd0878063099231793cbc669936cd6aba963a14d261d3dac87f23b9398",
+ "rows": [
+  {
+   "alignment_s": 16.1988,
+   "bin": "N",
+   "cand": "apple/1",
+   "graph_or_cache_s": 53.6855,
+   "is_truth": true,
+   "n_mapped": 817,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.37898245133836617,
+   "stored_label": "090-045",
+   "total_s": 69.8843
+  },
+  {
+   "alignment_s": 23.9066,
+   "bin": "N",
+   "cand": "apple/2",
+   "graph_or_cache_s": 27.0438,
+   "is_truth": false,
+   "n_mapped": 802,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.3659209758387869,
+   "stored_label": "090-045",
+   "total_s": 50.9504
+  },
+  {
+   "alignment_s": 16.1994,
+   "bin": "M",
+   "cand": "apple/1",
+   "graph_or_cache_s": 24.9775,
+   "is_truth": true,
+   "n_mapped": 774,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.35783637555970826,
+   "stored_label": "090-090",
+   "total_s": 41.1769
+  },
+  {
+   "alignment_s": 19.5105,
+   "bin": "M",
+   "cand": "apple/2",
+   "graph_or_cache_s": 26.0358,
+   "is_truth": false,
+   "n_mapped": 813,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.38719360477787973,
+   "stored_label": "090-090",
+   "total_s": 45.5463
+  },
+  {
+   "alignment_s": 28.0467,
+   "bin": "M",
+   "cand": "apple/2",
+   "graph_or_cache_s": 32.2787,
+   "is_truth": true,
+   "n_mapped": 900,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.3976752416305833,
+   "stored_label": "090-090",
+   "total_s": 60.3254
+  },
+  {
+   "alignment_s": 32.1014,
+   "bin": "M",
+   "cand": "apple/10",
+   "graph_or_cache_s": 34.5062,
+   "is_truth": false,
+   "n_mapped": 860,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.3245818307948885,
+   "stored_label": "090-090",
+   "total_s": 66.6076
+  },
+  {
+   "alignment_s": 41.8098,
+   "bin": "F",
+   "cand": "apple/2",
+   "graph_or_cache_s": 30.8177,
+   "is_truth": true,
+   "n_mapped": 969,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.3937218953889042,
+   "stored_label": "045-000",
+   "total_s": 72.6275
+  },
+  {
+   "alignment_s": 51.0641,
+   "bin": "F",
+   "cand": "apple/10",
+   "graph_or_cache_s": 39.3867,
+   "is_truth": false,
+   "n_mapped": 902,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.32013146077532567,
+   "stored_label": "045-000",
+   "total_s": 90.4508
+  }
+ ],
+ "schema": "m64-phase2r-recurrent-probe-v1",
+ "total_pairs": 64
+}
