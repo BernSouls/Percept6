@@ -20,28 +20,28 @@ spatial relation.  This module never writes into a graph; `channel_subgraphs` bu
   * CHANNEL-LOCAL spatial k-NN edges (`k = MATCH_CHANNEL_KNN_K`, default 12, within
     `MATCH_CHANNEL_KNN_RADIUS_SCALES` = 4.0 of the source node's own scale unit) computed
     ONLY among genuinely anchored channel nodes (a node is anchored iff it has a usable
-    (x, y) entry in `anchor_of_node`).  The kept set is the UNION OF BOTH DIRECTIONS
-    (u names v in its own k nearest OR v names u), so the edge set is symmetric; a pair the
-    native graph ALREADY connects is not duplicated -- the native edge and its parameters
-    win.  A node with no anchor receives NO k-NN edge and is left out of the k-NN
-    population; it keeps its native intra-channel edges.
+    (x, y) entry in `anchor_of_node`).  The selector is the tree's own
+    `placement_edges.select_targets`: a per-SOURCE directed list, k nearest targets within
+    the radius of the source's scale, ordered by (distance, canonical key).  A pair the
+    native graph ALREADY connects in EITHER direction is NOT duplicated -- the native edge
+    and its parameters win.  A node with no anchor receives NO k-NN edge and is left out of
+    the k-NN population; it keeps its native intra-channel edges.
 
 THE CHANNEL-LOCAL k-NN EDGE.  Carried as ``EdgeType.SOURCE_FRAME_PLACEMENT`` with the
 vector in the SOURCE node's own frame (`placement_edges.placement_vector_from`), quantised
 through the join's own `EDGE_DENSE_PLACEMENT` bins (`placement_join._dense_edge_params`).
-The source's frame and scale come from what the graph genuinely carries:
-  * the join's own dense frame (`dense_own_frames[node] = (theta, support_px)`) when the
-    node is a dense node;
-  * else the keypoint's own frame/scale from the signature (CornerPoint/Blob/BoundaryArc:
-    slot 2 is the detected sigma; the continuous theta is the slot-0 bin centre via
-    `placement.debin_theta`);
-  * else NO frame exists for the node and it cannot SOURCE an edge (a spatial relation in
-    an unmeasured frame is not a measurement) -- it may still be a TARGET (the target's
-    position is all a vector needs).  A node with no measured scale is sourced in the graph's
-    own length unit: the median nearest-neighbour spacing sigma over the channel's anchored
-    positions.
-For a dense node whose signature carries no theta slot, the dense frame (theta, support) is
-the measured frame; for a non-dense node with no measured theta the node does not source.
+Frame and scale are read from the tree's OWN measured providers (`channel_frames`), never
+invented:
+  * `placement_edges.node_frames_keypoint_then_field` (the keypoint estimator, and the
+    field fallback the recipe selects) when the pixels are handed over;
+  * the join's own dense frame (`subgraph.dense_own_frames[node][0]`) for dense nodes;
+  * the measured orientation a signature itself carries: `GABOR_RESPONSE` slot 0 is the
+    Gabor bank index (step pi/12) and the keypoint signatures (CornerPoint/Blob/
+    BoundaryArc) carry the floored theta bin over pi (12 bins, bin centre (q+0.5)*pi/12);
+  * scale is `placement_edges.scale_map(subgraph)` (the channel's own median nearest-
+    neighbour spacing over its anchored positions).  A node with none of these frames
+    cannot SOURCE an edge (a spatial relation in an unmeasured frame is not a
+    measurement); it may still be a TARGET (the target's position is all a vector needs).
 
 CROSS-CHANNEL BINDING (`CrossChannelBridge`).  Edges of the graph whose endpoints sit in
 DIFFERENT channels (or whose class is outside the partition) are never scored inside a
@@ -330,6 +330,29 @@ def _edge_name(et: Any) -> str:
     return str(getattr(et, "name", et))
 
 
+#: [M45-style] the aligner asks the same (x, y, u, v, et) edge question far more often than
+#: there are edges -- the monolith memoises its `edge_sim`, so every per-channel aligner must
+#: too (BOUNDARY measured 240 s unmemoised vs 27 s memoised on one pair).
+def memoized_edge_pair_credit(sub_a: Any, sub_b: Any) -> Any:
+    from functools import lru_cache
+    import matching.joint_mcs as J
+
+    def _edge_weight(graph: Any, x: int, y: int, et: Any) -> float:
+        ep = J._lookup_edge_params(getattr(graph, "edge_params", None), x, y, et)
+        return float(getattr(ep, "confidence", 1.0)) if ep is not None else 1.0
+
+    def _align_edge_weight(x: int, y: int, et: Any) -> float:
+        return _edge_weight(sub_a, x, y, et)
+
+    @lru_cache(maxsize=None)
+    def edge_sim(x: int, y: int, u: int, v: int, et: Any) -> Any:
+        return J.edge_pair_credit(sub_a, sub_b, x, y, u, v, et,
+                                  edge_weight_fn=_align_edge_weight)
+
+    edge_sim._align_edge_weight = _align_edge_weight            # type: ignore[attr-defined]
+    return edge_sim
+
+
 def _native_channel_edges(subgraph: Any, classes: Mapping[int, str]
                           ) -> Tuple[frozenset, Dict[Any, Any], Dict[Any, float]]:
     """The channel's native edges (BOTH endpoints in the same channel) and their payloads."""
@@ -454,8 +477,11 @@ def channel_knn_edges(subgraph: Any, sigs: Any, nodes: Sequence[int], *,
         return {}
     node_set = set(int(n) for n in nodes)
     anchors = getattr(subgraph, "anchor_of_node", None) or {}
-    pos = {n: (float(anchors[n][0]), float(anchors[n][1]))
-           for n in sorted(node_set) if n in anchors and _anchor_xy(anchors[n]) is not None}
+    pos: Dict[int, Tuple[float, float]] = {}
+    for n in sorted(node_set):
+        xy = _anchor_xy(anchors.get(n))
+        if xy is not None:
+            pos[n] = xy
     if len(pos) < 2:
         return {}
     scales = PE.scale_map(subgraph, fallback=None)
@@ -471,10 +497,13 @@ def channel_knn_edges(subgraph: Any, sigs: Any, nodes: Sequence[int], *,
         return {}
     own = getattr(subgraph, "dense_own_frames", None) or {}
     proxy = PJ._Proxy(pos, own)
-    native = set()
+    #: a pair the native graph ALREADY connects in EITHER direction keeps the native edge
+    #: (and its parameters): the channel k-NN never overwrites or duplicates one.
+    native: set = set()
     for x, y, et in subgraph.edges:
         if getattr(et, "name", "") == "SOURCE_FRAME_PLACEMENT":
             native.add((int(x), int(y)))
+            native.add((int(y), int(x)))
     out: Dict[Tuple[int, int, Any], Tuple[Any, Any]] = {}
     for u in sorted(targets):
         th = frames.get(int(u))
@@ -701,22 +730,37 @@ def bridge_kappa(mapping: Mapping[int, int],
     sides -> kappa 1.0 (nothing to bind, nothing lost).
     """
     from matching.joint_mcs import edge_pair_credit
+    from core.types import UNDIRECTED_EDGE_TYPES
 
     mp = {int(u): int(v) for u, v in mapping.items()}
     rev = {v: u for u, v in mp.items()}
 
-    def _kind_index(br: CrossChannelBridge) -> Dict[str, Dict[Tuple[int, int], Any]]:
-        out: Dict[str, Dict[Tuple[int, int], Any]] = {}
+    def _kind_index(br: CrossChannelBridge) -> Tuple[Dict[str, set], Dict[str, set]]:
+        """(directed set, undirected set) per kind, with the tree's own orientation rule:
+        an undirected relation is present in either endpoint order, a directed one only in its
+        stored order (the exact rule `matching.objective` applies to edge presence)."""
+        dir_s: Dict[str, set] = {}
+        und_s: Dict[str, set] = {}
         for k, es in br.by_kind.items():
-            d: Dict[Tuple[int, int], Any] = {}
+            d: set = set()
+            u: set = set()
             for x, y, et in es:
-                d[(int(x), int(y))] = et
-                d.setdefault((int(y), int(x)), et)
-            out[k] = d
-        return out
+                xi, yi = int(x), int(y)
+                if et in UNDIRECTED_EDGE_TYPES:
+                    u.add((min(xi, yi), max(xi, yi), et))
+                else:
+                    d.add((xi, yi, et))
+            dir_s[k] = d
+            und_s[k] = u
+        return dir_s, und_s
 
-    b_idx = _kind_index(bridge_b)
-    a_idx = _kind_index(bridge_a)
+    def _present(et: Any, u: int, v: int, dir_s: set, und_s: set) -> bool:
+        if et in UNDIRECTED_EDGE_TYPES:
+            return (min(u, v), max(u, v), et) in und_s
+        return (u, v, et) in dir_s
+
+    b_dir, b_und = _kind_index(bridge_b)
+    a_dir, a_und = _kind_index(bridge_a)
     kinds = sorted(set(bridge_a.by_kind) | set(bridge_b.by_kind))
     total_mass = 0
     total_credit = 0.0
@@ -734,7 +778,7 @@ def bridge_kappa(mapping: Mapping[int, int],
             if u is None or v is None:
                 continue
             na += 1
-            if (u, v) not in b_idx.get(k, {}) and (v, u) not in b_idx.get(k, {}):
+            if not _present(et, u, v, b_dir.get(k, set()), b_und.get(k, set())):
                 continue
             got = edge_pair_credit(graph_a, graph_b, int(x), int(y), int(u), int(v), et)
             if got is None:
@@ -746,7 +790,7 @@ def bridge_kappa(mapping: Mapping[int, int],
             if u is None or v is None:
                 continue
             nb += 1
-            if (u, v) not in a_idx.get(k, {}) and (v, u) not in a_idx.get(k, {}):
+            if not _present(et, u, v, a_dir.get(k, set()), a_und.get(k, set())):
                 continue
             got = edge_pair_credit(graph_b, graph_a, int(x), int(y), int(u), int(v), et)
             if got is None:
@@ -892,7 +936,14 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     ka = [(sigs_a.get(n) or (None,))[0] for n in na]
     kb = [(sigs_b.get(n) or (None,))[0] for n in nb]
     if node_chance is None:
-        node_chance = OBJ.node_null_levels(ka, kb)
+        try:
+            node_chance = OBJ.node_null_levels(ka, kb)
+        except KeyError:
+            #: a shared class the frozen per-class profile does not account for is
+            #: UNCALIBRATED: it gets the documented sentinel null 1.0 (zero chance-corrected
+            #: credit), never a fabricated baseline.  The profile's own uncalibrated classes
+            #: already come back with this value; only an undeclared class lands here.
+            node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
     cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
 
     edges_a = sorted(sub_a.edges, key=J.edge_key)
@@ -905,15 +956,8 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     def _align_edge_weight(x, y, et):
         return _edge_weight(sub_a, x, y, et)
 
-    #: [M45-style] the aligner asks the SAME (x, y, u, v, et) edge question thousands of
-    #: times; the monolith memoises `edge_sim` and so must the channel path (measured on
-    #: BOUNDARY: 240 s unmemoised vs ~18 s for the whole monolith).
-    from functools import lru_cache
-
-    @lru_cache(maxsize=None)
-    def edge_sim(x, y, u, v, et):
-        return J.edge_pair_credit(sub_a, sub_b, x, y, u, v, et,
-                                  edge_weight_fn=_align_edge_weight)
+    edge_sim = memoized_edge_pair_credit(sub_a, sub_b)
+    _align_edge_weight = edge_sim._align_edge_weight
 
     #: the unmatched price (the monolith's own arithmetic; MATCH_UNMATCHED_COST_DERIVED off
     #: by default leaves the declared constant).
@@ -968,8 +1012,12 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     sc["edge_coverage"] = float(al.edge_coverage())
     sc["rounds_used"] = int(al.rounds_used)
     sc["mapping"] = mapping
-    sc["abstained_nodes"] = tuple(getattr(al, "abstained_nodes", ()) or ())
-    sc["kept_distinct_nodes"] = tuple(getattr(al, "kept_distinct_nodes", ()) or ())
+    try:
+        sc["abstained_nodes"] = tuple(getattr(al, "abstained_nodes", ()) or ())
+        sc["kept_distinct_nodes"] = tuple(getattr(al, "kept_distinct_nodes", ()) or ())
+    except AttributeError:                                      # pragma: no cover
+        sc["abstained_nodes"] = ()
+        sc["kept_distinct_nodes"] = ()
     return sc
 
 
@@ -1034,7 +1082,14 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
     if grid is None:
         grid = _node_grid(sub_a, sub_b, na, nb, sigs_a, sigs_b, channel)
     if node_chance is None:
-        node_chance = OBJ.node_null_levels(ka, kb)
+        try:
+            node_chance = OBJ.node_null_levels(ka, kb)
+        except KeyError:
+            #: a shared class the frozen per-class profile does not account for is
+            #: UNCALIBRATED: it gets the documented sentinel null 1.0 (zero chance-corrected
+            #: credit), never a fabricated baseline.  The profile's own uncalibrated classes
+            #: already come back with this value; only an undeclared class lands here.
+            node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
     cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
     ug = OBJ.unclipped_corrected_grid(grid, ka, kb, node_chance)
     ia = {n: i for i, n in enumerate(na)}
@@ -1122,10 +1177,15 @@ CHANNEL_NULL_SCHEMA = "m64-channel-null-v1"
 
 
 def channel_null_profile_path():
-    """The channel null profile: the shipped file, or the MATCH_CHANNEL_NULL_PROFILE override."""
+    """The channel null profile: the shipped file, or the MATCH_CHANNEL_NULL_PROFILE override.
+
+    The override is read from the ENVIRONMENT, not from the parameter table: it is a file
+    pointer, not a switch that changes any measurement, so it must not fold into the
+    provenance digest.
+    """
     import os
     from pathlib import Path
-    override = str(_flag("MATCH_CHANNEL_NULL_PROFILE", "") or "")
+    override = str(os.environ.get("MATCH_CHANNEL_NULL_PROFILE", "") or "")
     if override:
         return Path(override)
     return Path(__file__).with_name("channel_null_profile.json")

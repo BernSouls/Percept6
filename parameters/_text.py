@@ -5540,7 +5540,3 @@ MATCH_CHANNEL_MIN_PAIR_EVALS: int = int(os.environ.get("MATCH_CHANNEL_MIN_PAIR_E
 #: pair_score and take the best view (v*(G) = argmax_v); the cohort contrast runs ONCE at
 #: object level over {(G_i, v*(G_i))}.  Never pool max_v inside a channel before fusion.
 MATCH_MULTIVIEW: bool = os.environ.get("MATCH_MULTIVIEW", "0") != "0"
-#: Optional override of the channel null profile path (empty = the shipped
-#: `matching/channel_null_profile.json`).  Read at call time; a profile calibrated under a
-#: different flag set is a different profile, which is why the profile carries its digest.
-MATCH_CHANNEL_NULL_PROFILE: str = os.environ.get("MATCH_CHANNEL_NULL_PROFILE", "")

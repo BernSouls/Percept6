@@ -225,6 +225,12 @@ class JointMCS:
     #: unless `MATCH_CORRESPONDENCE_CHARGE` selects a charge AND the layer abstained on something,
     #: so the shipped path carries `None` and nothing downstream can read a phantom.
     charge_record: Any = None
+    #: [M64 / STAGE 3] THE SEGREGATED-CHANNEL RECORD.  Present only when
+    #: `MATCH_SEGREGATED_CHANNELS` is on and `joint_mcs` took the per-channel path: the
+    #: `channel_graphs.score_channel_pair` record (per-channel s_c / x_c / mapping, the
+    #: fused pair score, the bridge kappa, the presence map).  `None` on every shipped
+    #: path, where this field is never written and the score is the monolithic one.
+    channel_record: Any = None
     @property
     def mean_graded_edge_similarity(self):
         return self.graded_edge_similarity_sum / self.graded_edges if self.graded_edges else None
@@ -1546,6 +1552,54 @@ def _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None,
                      _ret.get("charge_record") or {})
 
 
+def _segmented_channel_joint_mcs(a, b, sigs_a, sigs_b, placement_images=None,
+                                 dense_wiring=None):
+    """[M64 / STAGE 3] THE SEGREGATED-CHANNEL PAIR SCORE.
+
+    `MATCH_SEGREGATED_CHANNELS` ON: the two graphs are partitioned by the four-channel
+    partition (`channel_graphs.channel_subgraphs`), each channel is aligned INDEPENDENTLY
+    (the better of the two alignment directions by channel score), every channel is scored
+    by the chance-corrected objective restricted to its own nodes/edges, and the four
+    channel scores are fused by `channel_fusion.pair_score` against the reserved-reference
+    channel nulls (`channel_null_profile.json`).
+
+    Returns a `JointMCS` whose `score` and `score_shipped` are the FUSED channel score,
+    whose `mapping` is the union of the per-channel mappings (the channels are disjoint
+    node partitions, so the union is one-to-one), and whose `channel_record` is the full
+    per-channel + fused + bridge record.  The monolithic terms (`matched_edges`, node/edge
+    credit) are left at their zero defaults: they are not defined for a fused score and a
+    zero cannot be mistaken for a measurement.  This branch is only entered when the flag
+    is on; with it off `joint_mcs` runs its historical path, bit for bit.
+    """
+    from matching import channel_graphs as CG
+
+    img_a = img_b = None
+    if placement_images:
+        img_a = placement_images[0] if len(placement_images) >= 1 else None
+        img_b = placement_images[1] if len(placement_images) >= 2 else None
+    #: THE JOINED VIEW IS THE ONE THE PARTITION READS.  DENSE_FIELD is a SURFACE member and
+    #: the channel null profile is calibrated on the joined graph, so when the caller hands
+    #: the dense wiring over (`dense_wiring = (joined_a, joined_b)`) the channels are cut from
+    #: those graphs; a caller without a join is partitioned as handed over.
+    ga = gb = None
+    if dense_wiring is not None:
+        ga, gb = dense_wiring[0], dense_wiring[1]
+    if ga is None:
+        ga = a
+    if gb is None:
+        gb = b
+    rec = CG.score_channel_pair(ga, gb, sigs_a, sigs_b, images=(img_a, img_b))
+    fused = float(rec["fused"]["score"])
+    mapping: Dict[int, int] = {}
+    for ch in CG.CHANNELS:
+        c = rec["channels"].get(ch) or {}
+        for u, v in (c.get("mapping") or {}).items():
+            mapping[int(u)] = int(v)
+    return JointMCS(fused, mapping, 0, 0, 0.0, 0, False, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    fused, 0.0, 0.0, 0.0, 0, 0.0, None, None, None,
+                    channel_record=rec)
+
+
 def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
               placement_images=None, dense_wiring=None):
     """Symmetric score: retain the better of both directional heuristic solves.
@@ -1557,6 +1611,13 @@ def joint_mcs(a, b, sigs_a, sigs_b, addrs_a=None, addrs_b=None, address_k=None,
     [B2] ``addrs_a``/``addrs_b`` are the per-graph vector addresses (a side
     structure beside the graph).  They seed the alignment only.
     """
+    #: [M64 / STAGE 3] THE SEGREGATED-CHANNEL PATH.  Read at call time; default OFF, in
+    #: which case this block does not exist for the computation and the two directional
+    #: solves below are the whole of `joint_mcs`, bit for bit.
+    if bool(getattr(P, "MATCH_SEGREGATED_CHANNELS", False)):
+        return _segmented_channel_joint_mcs(a, b, sigs_a, sigs_b,
+                                            placement_images=placement_images,
+                                            dense_wiring=dense_wiring)
     forward = _directional_joint_mcs(a, b, sigs_a, sigs_b, addrs_a, addrs_b,
                                      address_k, placement_images, dense_wiring)
     reverse = _directional_joint_mcs(
