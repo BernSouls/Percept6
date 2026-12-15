@@ -5473,3 +5473,74 @@ FE_CONTENT_PLACES: bool = os.environ.get("FE_CONTENT_PLACES", "0") != "0"
 #: to add and this flag is deliberately inert.  Kept named so the audit's claim has
 #: a visible verdict rather than a silent absence.
 FE_SPINE_KIND_GATE: bool = os.environ.get("FE_SPINE_KIND_GATE", "0") != "0"
+
+# =============================================================================
+# [M64 / STAGE 3] SEGREGATED CHANNELS -- opt-in, default OFF, bit-identical when off.
+# =============================================================================
+#: THE CHANNEL PARTITION'S MASTER SWITCH.  OFF: every joint_mcs call is bit-identical
+#: to the pre-Stage-3 code.  ON: the monolithic alignment is replaced by four
+#: per-channel alignments (BOUNDARY / COLOUR / SURFACE / STRUCTURE) whose scores are
+#: fused by matching.channel_fusion (null-corrected positive evidence, bound to a
+#: single [0,1] pair score).  All slicing/routing lives in matching/channel_graphs.py;
+#: the graph builders are untouched (A3: no coordinates are invented for folded
+#: attribute nodes).
+MATCH_SEGREGATED_CHANNELS: bool = os.environ.get("MATCH_SEGREGATED_CHANNELS", "0") != "0"
+#: The channel-local spatial k-NN: k = 12 nearest GENUINELY ANCHORED nodes of the same
+#: channel within 4*sigma (sigma = the graph's median NN spacing over its anchored nodes).
+#: Edges are carried as SOURCE_FRAME_PLACEMENT with the vector in the source node's own
+#: frame (the tree's own comparison path), undirected union-of-both-directions.
+MATCH_CHANNEL_KNN_K: int = int(os.environ.get("MATCH_CHANNEL_KNN_K", "12"))
+MATCH_CHANNEL_KNN_RADIUS_SCALES: float = float(
+    os.environ.get("MATCH_CHANNEL_KNN_RADIUS_SCALES", "4.0"))
+#: DENSE_FIELD ablation inside SURFACE: ON (default) = shipped partition (DENSE_FIELD is a
+#: SURFACE member); OFF = DENSE_FIELD nodes drop out of the channel partition altogether
+#: (a SURFACE ablation measured against SURFACE; the channel itself is NEVER a 5th channel).
+MATCH_CHANNEL_DENSE_FIELD: bool = os.environ.get("MATCH_CHANNEL_DENSE_FIELD", "1") != "0"
+#: An anchored COLOUR node is coloured in the chromatic (a*, b*) plane: the COLOUR channel's
+#: node similarity uses the raw CIELAB ring content read through `PC.similarity_lab` at the
+#: label-free sigma (`PLACEMENT_NODE_COLOUR_SIGMA`, 0.31561305491994285) with
+#: `PLACEMENT_NODE_COLOUR_LAM_L` = 0.0 (pure chrominance), replacing the class kernel's
+#: lightness-dominated signature for those nodes.  OFF (default): COLOUR is scored by the
+#: registered signature kernel like every other channel.
+MATCH_CHANNEL_COLOUR_LAB: bool = os.environ.get("MATCH_CHANNEL_COLOUR_LAB", "0") != "0"
+#: The cross-channel BINDING edges (CrossChannelBridge: BORDER_OWNERSHIP_EDGE,
+#: TEXTURE_BOUNDARY_EDGE, cross-channel SOURCE_FRAME_PLACEMENT, CURVE_CONTAINMENT /
+#: PART_CONTAINMENT, SURFACE_GROUPING -- the edges that cross the channel partition).  They
+#: are never scored inside a channel; the bridge measures them kappa in [0,1] (how much of
+#: the induced cross-channel structure a mapped pair preserves) and pair_score applies
+#: (1 - eta) + eta * kappa.  ON = eta_bind is read from MATCH_CHANNEL_BINDING_WEIGHT;
+#: OFF (default) = eta_bind 0.0, the bridge is computed for the record only.
+MATCH_CHANNEL_BINDING: bool = os.environ.get("MATCH_CHANNEL_BINDING", "0") != "0"
+#: eta_bind, in [0,1]: how much of the pair score the cross-channel binding factor carries.
+#: 0.0 (default) = the intrinsic fused score alone.
+MATCH_CHANNEL_BINDING_WEIGHT: float = float(
+    os.environ.get("MATCH_CHANNEL_BINDING_WEIGHT", "0.0"))
+#: The query-cohort contrast tie-breaker: after per-candidate pair_score, ONE weight vector
+#: is computed over the query's whole candidate cohort (channel_fusion.cohort_score) and
+#: every candidate is re-fused under it.  OFF (default): pair_score's own priors only.
+MATCH_COHORT_CONTRAST: bool = os.environ.get("MATCH_COHORT_CONTRAST", "0") != "0"
+#: The per-channel prior weights (mean-1 normalised inside pair_score).  Read as a mapping
+#: by channel_graphs.channel_priors(); all four equal until a read says otherwise.
+MATCH_CHANNEL_WEIGHTS: str = os.environ.get("MATCH_CHANNEL_WEIGHTS", "1,1,1,1")
+#: The channel fusion constants, declared here so the digest moves with them (channel_fusion's
+#: own DEFAULT_* are the same values; pair_score is CALLED with these).
+MATCH_CHANNEL_FUSION_BETA: float = float(os.environ.get("MATCH_CHANNEL_FUSION_BETA", "0.55"))
+MATCH_CHANNEL_FUSION_LAMBDA: float = float(os.environ.get("MATCH_CHANNEL_FUSION_LAMBDA", "0.60"))
+MATCH_CHANNEL_FUSION_P: float = float(os.environ.get("MATCH_CHANNEL_FUSION_P", "3.0"))
+MATCH_CHANNEL_GAMMA: float = float(os.environ.get("MATCH_CHANNEL_GAMMA", "0.0"))
+MATCH_CHANNEL_NEG_DELTA: float = float(os.environ.get("MATCH_CHANNEL_NEG_DELTA", "0.08"))
+#: The per-channel aligner budget: a channel is a SMALLER graph than the monolith, so the
+#: budget the monolith spends on the whole graph is divided by the number of non-empty
+#: channels on the pair (never below MATCH_CHANNEL_MIN_PAIR_EVALS).  0 = no division
+#: (each channel gets the full MATCH_ALIGN_MAX_PAIR_EVALS, the conservative default until
+#: the pilot measures a division's effect).
+MATCH_CHANNEL_BUDGET_DIVIDE: bool = os.environ.get("MATCH_CHANNEL_BUDGET_DIVIDE", "0") != "0"
+MATCH_CHANNEL_MIN_PAIR_EVALS: int = int(os.environ.get("MATCH_CHANNEL_MIN_PAIR_EVALS", "10000"))
+#: The multi-view wrapper: score every stored view of a gallery object through the SAME
+#: pair_score and take the best view (v*(G) = argmax_v); the cohort contrast runs ONCE at
+#: object level over {(G_i, v*(G_i))}.  Never pool max_v inside a channel before fusion.
+MATCH_MULTIVIEW: bool = os.environ.get("MATCH_MULTIVIEW", "0") != "0"
+#: Optional override of the channel null profile path (empty = the shipped
+#: `matching/channel_null_profile.json`).  Read at call time; a profile calibrated under a
+#: different flag set is a different profile, which is why the profile carries its digest.
+MATCH_CHANNEL_NULL_PROFILE: str = os.environ.get("MATCH_CHANNEL_NULL_PROFILE", "")

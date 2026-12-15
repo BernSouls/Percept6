@@ -237,3 +237,25 @@ def cohort_score(gallery: Sequence[Mapping[str, Any]],
                     "active_channels": list(fused["active_channels"])})
     return {"weights": w_tilde, "spread": cw["spread"],
             "active_channels": cw["active_channels"], "scores": out}
+
+
+# --------------------------------------------------------------------------- multi-view
+def multiview_best(view_results: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """POST-FUSION multi-view aggregation: the OBJECT's score is the MAX over its stored views.
+
+    Each entry of ``view_results`` is a per-view result from :func:`pair_score` (or any
+    mapping with a ``score`` key).  The view is chosen by the FUSED score -- never by a
+    per-channel max_v, which would fuse a different view in every channel -- and the chosen
+    view's record is returned beside its index.  An empty list (an object with no stored
+    view) is a wiring error, not a 0.0 score, and raises ``ValueError``.
+    """
+    if not view_results:
+        raise ValueError("multiview_best needs at least one stored view")
+    best_i = 0
+    best_v = -float("inf")
+    for i, rec in enumerate(view_results):
+        v = _unit(float(rec.get("score", 0.0)), "view score")
+        if v > best_v:
+            best_v, best_i = v, i
+    return {"score": float(best_v), "view_index": int(best_i),
+            "n_views": len(view_results), "view": dict(view_results[best_i])}

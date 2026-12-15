@@ -143,3 +143,22 @@ def test_cohort_score_absent_channel_is_omitted_by_reliability_zero():
     assert "COLOUR" not in res["weights"]
     assert res["scores"][0]["active_channels"] == ["BOUNDARY"]
     assert res["scores"][0]["score"] > res["scores"][1]["score"]
+
+
+# --------------------------------------------------------------------------- multi-view
+def test_multiview_best_takes_the_max_of_the_fused_view_scores():
+    from matching.channel_fusion import multiview_best
+    views = [
+        pair_score({"BOUNDARY": 0.4, "SURFACE": 0.2}, {"BOUNDARY": 0.1, "SURFACE": 0.1},
+                   {"BOUNDARY": 1.0, "SURFACE": 1.0}),
+        pair_score({"BOUNDARY": 0.9, "SURFACE": 0.8}, {"BOUNDARY": 0.1, "SURFACE": 0.1},
+                   {"BOUNDARY": 1.0, "SURFACE": 1.0}),
+        pair_score({"BOUNDARY": 0.5, "SURFACE": 0.5}, {"BOUNDARY": 0.1, "SURFACE": 0.1},
+                   {"BOUNDARY": 1.0, "SURFACE": 1.0}),
+    ]
+    out = multiview_best(views)
+    assert out["view_index"] == 1
+    assert out["score"] == pytest.approx(views[1]["score"])
+    assert out["n_views"] == 3
+    with pytest.raises(ValueError):
+        multiview_best([])
