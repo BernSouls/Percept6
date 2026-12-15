@@ -1,0 +1,145 @@
+{
+ "n_unique_images": 151,
+ "plan_digest": "2c85246707e101cc20db8a2e482bfb3ec912c939a93c8471c080e04295a82cd9",
+ "rows": [
+  {
+   "alignment_s": 47.469,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "apple/5",
+   "graph_or_cache_s": 82.412,
+   "is_truth": false,
+   "n_mapped": 882,
+   "pair_s": 129.899,
+   "pid": 62079,
+   "place_measured": true,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.35966983702225147,
+   "score_shipped": 0.3805760617345652,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.17527402558830826,
+    "node_query": 0.5615329056448629,
+    "node_stored": 0.42576044907384786,
+    "place": 0.3597368666312418
+   }
+  },
+  {
+   "alignment_s": 44.487,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "apple/1",
+   "graph_or_cache_s": 85.673,
+   "is_truth": true,
+   "n_mapped": 892,
+   "pair_s": 130.19,
+   "pid": 62082,
+   "place_measured": true,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.3462815723623016,
+   "score_shipped": 0.363602502594706,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.1404701626522623,
+    "node_query": 0.5556644480434147,
+    "node_stored": 0.4155037395776051,
+    "place": 0.3427716601055418
+   }
+  },
+  {
+   "alignment_s": 45.714,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "apple/7",
+   "graph_or_cache_s": 48.349,
+   "is_truth": false,
+   "n_mapped": 863,
+   "pair_s": 94.064,
+   "pid": 62079,
+   "place_measured": true,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.3568269936627717,
+   "score_shipped": 0.3770957277892926,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.16579031598671684,
+    "node_query": 0.4428631483162922,
+    "node_stored": 0.5649056196034548,
+    "place": 0.33482382725070675
+   }
+  },
+  {
+   "alignment_s": 46.697,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "apple/8",
+   "graph_or_cache_s": 47.979,
+   "is_truth": false,
+   "n_mapped": 881,
+   "pair_s": 94.676,
+   "pid": 62082,
+   "place_measured": true,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.36288504758604473,
+   "score_shipped": 0.3821215495611203,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.2269639489102004,
+    "node_query": 0.40227872575692797,
+    "node_stored": 0.5520673019834708,
+    "place": 0.3471762215938821
+   }
+  },
+  {
+   "alignment_s": 40.225,
+   "arm": "baseline",
+   "bin": "M",
+   "cand": "apple/1",
+   "graph_or_cache_s": 72.699,
+   "is_truth": true,
+   "n_mapped": 793,
+   "pair_s": 112.924,
+   "pid": 62079,
+   "place_measured": true,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.3383121838911699,
+   "score_shipped": 0.3572283951590122,
+   "stored_label": "090-090",
+   "terms": {
+    "edge": 0.08836483140921943,
+    "node_query": 0.4992569519457573,
+    "node_stored": 0.4932750714155316,
+    "place": 0.34801672586554044
+   }
+  },
+  {
+   "alignment_s": 51.878,
+   "arm": "baseline",
+   "bin": "M",
+   "cand": "apple/5",
+   "graph_or_cache_s": 74.911,
+   "is_truth": false,
+   "n_mapped": 822,
+   "pair_s": 126.79,
+   "pid": 62082,
+   "place_measured": true,
+   "query": "apple/1",
+   "query_view": "066-063",
+   "score": 0.34297203167798807,
+   "score_shipped": 0.36400870347788533,
+   "stored_label": "090-090",
+   "terms": {
+    "edge": 0.1881216750199331,
+    "node_query": 0.5071882378444674,
+    "node_stored": 0.4384854486543802,
+    "place": 0.32223945239276064
+   }
+  }
+ ],
+ "schema": "m64-phase2b-gate-v1"
+}
