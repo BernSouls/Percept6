@@ -1,0 +1,1772 @@
+{
+ "aligner_view": "joined",
+ "channel_kernel_digest": "7ca7b7d7964ba54062a9e1f7428837998f0291f22cef2ecd323932444b54a0c2",
+ "estimator": "per-channel mean over the seeded 36-pair UNRELATED plan of the channel's OWN symmetric aligner score `s_c` (the chance-corrected objective restricted to the channel's nodes/edges); raw_null is the mean of the pre-clip channel score `x_c`; a channel never measured is listed uncalibrated (sentinel null 1.0), never given a fabricated baseline",
+ "flag_digest": "b693b0c22d69ccd8da0b754e41c4851b343285d3c9d4513e253b6ee2ff87d2fe",
+ "how_uncalibrated_is_scored": "null = 1.0 (and raw null 1.0): positive_evidence is zero by construction, so an uncalibrated channel contributes no invented positive evidence",
+ "kernel_digest": "a49ed22aa4b5a9f5cf720cda28505b772614bbe9dba625a226f293b9e1e4746b",
+ "leakage": "references are the M58 reserved residual objects and are EXCLUDED from the headline decision set; DEV and FRESH contribute nothing",
+ "null_by_channel": {
+  "BOUNDARY": 0.30158800199139946,
+  "COLOUR": 0.31860240670713924,
+  "STRUCTURE": 0.35186280266747727,
+  "SURFACE": 0.2156291504539231
+ },
+ "pairs": [
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 865,
+     "n_b": 978,
+     "n_mapped": 685,
+     "preclip": 0.3674100501251891,
+     "present": true,
+     "score": 0.3726609700173786
+    },
+    "COLOUR": {
+     "n_a": 101,
+     "n_b": 100,
+     "n_mapped": 90,
+     "preclip": 0.5480197805570457,
+     "present": true,
+     "score": 0.5612614640115875
+    },
+    "STRUCTURE": {
+     "n_a": 492,
+     "n_b": 421,
+     "n_mapped": 335,
+     "preclip": 0.4172962300240775,
+     "present": true,
+     "score": 0.4193563100638173
+    },
+    "SURFACE": {
+     "n_a": 1116,
+     "n_b": 1654,
+     "n_mapped": 873,
+     "preclip": 0.2776258132322499,
+     "present": true,
+     "score": 0.28002651810552054
+    }
+   },
+   "pair": [
+    "apple/6",
+    "apple/8"
+   ],
+   "pair_index": 0
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 605,
+     "n_b": 664,
+     "n_mapped": 367,
+     "preclip": 0.269000999107871,
+     "present": true,
+     "score": 0.27129933993643046
+    },
+    "COLOUR": {
+     "n_a": 99,
+     "n_b": 110,
+     "n_mapped": 75,
+     "preclip": 0.4130680308932761,
+     "present": true,
+     "score": 0.420730403428705
+    },
+    "STRUCTURE": {
+     "n_a": 367,
+     "n_b": 361,
+     "n_mapped": 219,
+     "preclip": 0.3437702533243913,
+     "present": true,
+     "score": 0.3464156772721814
+    },
+    "SURFACE": {
+     "n_a": 1443,
+     "n_b": 1027,
+     "n_mapped": 762,
+     "preclip": 0.2716713514552418,
+     "present": true,
+     "score": 0.27295743541199957
+    }
+   },
+   "pair": [
+    "car/5",
+    "car/7"
+   ],
+   "pair_index": 1
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 626,
+     "n_b": 622,
+     "n_mapped": 484,
+     "preclip": 0.37198653541858534,
+     "present": true,
+     "score": 0.3804329174327384
+    },
+    "COLOUR": {
+     "n_a": 111,
+     "n_b": 109,
+     "n_mapped": 91,
+     "preclip": 0.4504176038083679,
+     "present": true,
+     "score": 0.46232992598397615
+    },
+    "STRUCTURE": {
+     "n_a": 293,
+     "n_b": 358,
+     "n_mapped": 247,
+     "preclip": 0.4149871619530485,
+     "present": true,
+     "score": 0.41853115003783276
+    },
+    "SURFACE": {
+     "n_a": 890,
+     "n_b": 860,
+     "n_mapped": 690,
+     "preclip": 0.3555347394186552,
+     "present": true,
+     "score": 0.35917355210961305
+    }
+   },
+   "pair": [
+    "cow/10",
+    "cow/6"
+   ],
+   "pair_index": 2
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 688,
+     "n_b": 947,
+     "n_mapped": 436,
+     "preclip": 0.2744744924530254,
+     "present": true,
+     "score": 0.2779612790519423
+    },
+    "COLOUR": {
+     "n_a": 81,
+     "n_b": 155,
+     "n_mapped": 26,
+     "preclip": 0.08550259651179669,
+     "present": true,
+     "score": 0.08560718662067157
+    },
+    "STRUCTURE": {
+     "n_a": 441,
+     "n_b": 396,
+     "n_mapped": 265,
+     "preclip": 0.384454688475986,
+     "present": true,
+     "score": 0.3919997426158203
+    },
+    "SURFACE": {
+     "n_a": 1426,
+     "n_b": 1412,
+     "n_mapped": 455,
+     "preclip": 0.08962357784439239,
+     "present": true,
+     "score": 0.09008599017854341
+    }
+   },
+   "pair": [
+    "cup/5",
+    "cup/8"
+   ],
+   "pair_index": 3
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 749,
+     "n_b": 693,
+     "n_mapped": 524,
+     "preclip": 0.33850714549568445,
+     "present": true,
+     "score": 0.34448002674674183
+    },
+    "COLOUR": {
+     "n_a": 114,
+     "n_b": 108,
+     "n_mapped": 88,
+     "preclip": 0.5363915292696896,
+     "present": true,
+     "score": 0.5400196385476684
+    },
+    "STRUCTURE": {
+     "n_a": 450,
+     "n_b": 438,
+     "n_mapped": 353,
+     "preclip": 0.43990788572431766,
+     "present": true,
+     "score": 0.44170975434513227
+    },
+    "SURFACE": {
+     "n_a": 647,
+     "n_b": 597,
+     "n_mapped": 470,
+     "preclip": 0.3478889240911353,
+     "present": true,
+     "score": 0.35051111177310684
+    }
+   },
+   "pair": [
+    "dog/10",
+    "dog/9"
+   ],
+   "pair_index": 4
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 628,
+     "n_b": 579,
+     "n_mapped": 426,
+     "preclip": 0.34932652421678695,
+     "present": true,
+     "score": 0.354477123522366
+    },
+    "COLOUR": {
+     "n_a": 95,
+     "n_b": 83,
+     "n_mapped": 45,
+     "preclip": 0.21406748037987836,
+     "present": true,
+     "score": 0.2153856249261461
+    },
+    "STRUCTURE": {
+     "n_a": 298,
+     "n_b": 220,
+     "n_mapped": 174,
+     "preclip": 0.383069089445383,
+     "present": true,
+     "score": 0.38581383335824077
+    },
+    "SURFACE": {
+     "n_a": 684,
+     "n_b": 808,
+     "n_mapped": 399,
+     "preclip": 0.20414737242641437,
+     "present": true,
+     "score": 0.20590979648941965
+    }
+   },
+   "pair": [
+    "horse/5",
+    "horse/6"
+   ],
+   "pair_index": 5
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 797,
+     "n_b": 725,
+     "n_mapped": 574,
+     "preclip": 0.3880074707406731,
+     "present": true,
+     "score": 0.39282486299306013
+    },
+    "COLOUR": {
+     "n_a": 112,
+     "n_b": 104,
+     "n_mapped": 99,
+     "preclip": 0.521944898468325,
+     "present": true,
+     "score": 0.551251884940371
+    },
+    "STRUCTURE": {
+     "n_a": 300,
+     "n_b": 260,
+     "n_mapped": 222,
+     "preclip": 0.46050151463852185,
+     "present": true,
+     "score": 0.4710488936567197
+    },
+    "SURFACE": {
+     "n_a": 830,
+     "n_b": 780,
+     "n_mapped": 609,
+     "preclip": 0.3464580549952385,
+     "present": true,
+     "score": 0.35106763682226266
+    }
+   },
+   "pair": [
+    "pear/5",
+    "pear/6"
+   ],
+   "pair_index": 6
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 959,
+     "n_b": 1014,
+     "n_mapped": 761,
+     "preclip": 0.3864698013785848,
+     "present": true,
+     "score": 0.3947463706773382
+    },
+    "COLOUR": {
+     "n_a": 153,
+     "n_b": 149,
+     "n_mapped": 142,
+     "preclip": 0.6035864261737216,
+     "present": true,
+     "score": 0.6339520748592592
+    },
+    "STRUCTURE": {
+     "n_a": 387,
+     "n_b": 404,
+     "n_mapped": 323,
+     "preclip": 0.4365298486471181,
+     "present": true,
+     "score": 0.43810364189457357
+    },
+    "SURFACE": {
+     "n_a": 1210,
+     "n_b": 1276,
+     "n_mapped": 990,
+     "preclip": 0.4012658418959895,
+     "present": true,
+     "score": 0.4040372177252473
+    }
+   },
+   "pair": [
+    "tomato/10",
+    "tomato/7"
+   ],
+   "pair_index": 7
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 978,
+     "n_b": 605,
+     "n_mapped": 390,
+     "preclip": 0.23275239481309085,
+     "present": true,
+     "score": 0.23389931960974567
+    },
+    "COLOUR": {
+     "n_a": 100,
+     "n_b": 99,
+     "n_mapped": 48,
+     "preclip": 0.17740087406564364,
+     "present": true,
+     "score": 0.18889390310625534
+    },
+    "STRUCTURE": {
+     "n_a": 421,
+     "n_b": 367,
+     "n_mapped": 215,
+     "preclip": 0.2859794377031282,
+     "present": true,
+     "score": 0.28922396106725506
+    },
+    "SURFACE": {
+     "n_a": 1654,
+     "n_b": 1443,
+     "n_mapped": 620,
+     "preclip": 0.13849330318665162,
+     "present": true,
+     "score": 0.13879210507644194
+    }
+   },
+   "pair": [
+    "apple/8",
+    "car/5"
+   ],
+   "pair_index": 8
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 978,
+     "n_b": 622,
+     "n_mapped": 466,
+     "preclip": 0.265809800058138,
+     "present": true,
+     "score": 0.26682529346401423
+    },
+    "COLOUR": {
+     "n_a": 100,
+     "n_b": 109,
+     "n_mapped": 79,
+     "preclip": 0.38031075959292604,
+     "present": true,
+     "score": 0.3896834837687944
+    },
+    "STRUCTURE": {
+     "n_a": 421,
+     "n_b": 358,
+     "n_mapped": 288,
+     "preclip": 0.4076342264910537,
+     "present": true,
+     "score": 0.41023763228524274
+    },
+    "SURFACE": {
+     "n_a": 1654,
+     "n_b": 860,
+     "n_mapped": 560,
+     "preclip": 0.18662399865176427,
+     "present": true,
+     "score": 0.18748415302625612
+    }
+   },
+   "pair": [
+    "apple/8",
+    "cow/6"
+   ],
+   "pair_index": 9
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 978,
+     "n_b": 947,
+     "n_mapped": 713,
+     "preclip": 0.3789226172714603,
+     "present": true,
+     "score": 0.38566339130248856
+    },
+    "COLOUR": {
+     "n_a": 100,
+     "n_b": 155,
+     "n_mapped": 90,
+     "preclip": 0.3605138828913766,
+     "present": true,
+     "score": 0.3819286105738797
+    },
+    "STRUCTURE": {
+     "n_a": 421,
+     "n_b": 396,
+     "n_mapped": 235,
+     "preclip": 0.30205123046931,
+     "present": true,
+     "score": 0.3058491426049422
+    },
+    "SURFACE": {
+     "n_a": 1654,
+     "n_b": 1412,
+     "n_mapped": 842,
+     "preclip": 0.2199369403228761,
+     "present": true,
+     "score": 0.22210865181482095
+    }
+   },
+   "pair": [
+    "apple/8",
+    "cup/8"
+   ],
+   "pair_index": 10
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 978,
+     "n_b": 749,
+     "n_mapped": 545,
+     "preclip": 0.2704545676985923,
+     "present": true,
+     "score": 0.2714046696395806
+    },
+    "COLOUR": {
+     "n_a": 100,
+     "n_b": 114,
+     "n_mapped": 53,
+     "preclip": 0.22873712655656472,
+     "present": true,
+     "score": 0.23147733101626874
+    },
+    "STRUCTURE": {
+     "n_a": 421,
+     "n_b": 450,
+     "n_mapped": 286,
+     "preclip": 0.3605961764509929,
+     "present": true,
+     "score": 0.36270983837333665
+    },
+    "SURFACE": {
+     "n_a": 1654,
+     "n_b": 647,
+     "n_mapped": 370,
+     "preclip": 0.13634198672872663,
+     "present": true,
+     "score": 0.13663167520526837
+    }
+   },
+   "pair": [
+    "apple/8",
+    "dog/10"
+   ],
+   "pair_index": 11
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 978,
+     "n_b": 579,
+     "n_mapped": 436,
+     "preclip": 0.2666963319450461,
+     "present": true,
+     "score": 0.27014799735728046
+    },
+    "COLOUR": {
+     "n_a": 100,
+     "n_b": 83,
+     "n_mapped": 48,
+     "preclip": 0.2347824748860913,
+     "present": true,
+     "score": 0.2374129413387467
+    },
+    "STRUCTURE": {
+     "n_a": 421,
+     "n_b": 220,
+     "n_mapped": 180,
+     "preclip": 0.3232922264429818,
+     "present": true,
+     "score": 0.3262996422682405
+    },
+    "SURFACE": {
+     "n_a": 1654,
+     "n_b": 808,
+     "n_mapped": 464,
+     "preclip": 0.16258525426690348,
+     "present": true,
+     "score": 0.1628582357416933
+    }
+   },
+   "pair": [
+    "apple/8",
+    "horse/6"
+   ],
+   "pair_index": 12
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 865,
+     "n_b": 725,
+     "n_mapped": 532,
+     "preclip": 0.29356129759641547,
+     "present": true,
+     "score": 0.29474368011204627
+    },
+    "COLOUR": {
+     "n_a": 101,
+     "n_b": 104,
+     "n_mapped": 78,
+     "preclip": 0.38436873802765864,
+     "present": true,
+     "score": 0.39195108619702007
+    },
+    "STRUCTURE": {
+     "n_a": 492,
+     "n_b": 260,
+     "n_mapped": 209,
+     "preclip": 0.3077242372622761,
+     "present": true,
+     "score": 0.3098051810185109
+    },
+    "SURFACE": {
+     "n_a": 1116,
+     "n_b": 780,
+     "n_mapped": 393,
+     "preclip": 0.15835383734834296,
+     "present": true,
+     "score": 0.15890052501511578
+    }
+   },
+   "pair": [
+    "apple/6",
+    "pear/6"
+   ],
+   "pair_index": 13
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 978,
+     "n_b": 1014,
+     "n_mapped": 746,
+     "preclip": 0.35984556708350285,
+     "present": true,
+     "score": 0.36797645713130994
+    },
+    "COLOUR": {
+     "n_a": 100,
+     "n_b": 149,
+     "n_mapped": 87,
+     "preclip": 0.33989369931142094,
+     "present": true,
+     "score": 0.35138919802135327
+    },
+    "STRUCTURE": {
+     "n_a": 421,
+     "n_b": 404,
+     "n_mapped": 290,
+     "preclip": 0.3686412450380223,
+     "present": true,
+     "score": 0.37016920577618556
+    },
+    "SURFACE": {
+     "n_a": 1654,
+     "n_b": 1276,
+     "n_mapped": 889,
+     "preclip": 0.25562563960105833,
+     "present": true,
+     "score": 0.25702080720213805
+    }
+   },
+   "pair": [
+    "apple/8",
+    "tomato/7"
+   ],
+   "pair_index": 14
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 664,
+     "n_b": 622,
+     "n_mapped": 395,
+     "preclip": 0.25778315763729026,
+     "present": true,
+     "score": 0.25929209994949337
+    },
+    "COLOUR": {
+     "n_a": 110,
+     "n_b": 109,
+     "n_mapped": 71,
+     "preclip": 0.29986933038721103,
+     "present": true,
+     "score": 0.30299074073885196
+    },
+    "STRUCTURE": {
+     "n_a": 361,
+     "n_b": 358,
+     "n_mapped": 244,
+     "preclip": 0.3610820518344841,
+     "present": true,
+     "score": 0.3630019726322236
+    },
+    "SURFACE": {
+     "n_a": 1027,
+     "n_b": 860,
+     "n_mapped": 508,
+     "preclip": 0.19908932049250275,
+     "present": true,
+     "score": 0.19993373628045266
+    }
+   },
+   "pair": [
+    "car/7",
+    "cow/6"
+   ],
+   "pair_index": 15
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 605,
+     "n_b": 688,
+     "n_mapped": 310,
+     "preclip": 0.20860402345242499,
+     "present": true,
+     "score": 0.21099616426082815
+    },
+    "COLOUR": {
+     "n_a": 99,
+     "n_b": 81,
+     "n_mapped": 47,
+     "preclip": 0.26745037634659,
+     "present": true,
+     "score": 0.26836717501685653
+    },
+    "STRUCTURE": {
+     "n_a": 367,
+     "n_b": 441,
+     "n_mapped": 165,
+     "preclip": 0.20393311364211283,
+     "present": true,
+     "score": 0.207927073841325
+    },
+    "SURFACE": {
+     "n_a": 1443,
+     "n_b": 1426,
+     "n_mapped": 771,
+     "preclip": 0.2170343802563799,
+     "present": true,
+     "score": 0.2178479627132921
+    }
+   },
+   "pair": [
+    "car/5",
+    "cup/5"
+   ],
+   "pair_index": 16
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 605,
+     "n_b": 693,
+     "n_mapped": 342,
+     "preclip": 0.22534218107956375,
+     "present": true,
+     "score": 0.2270107100087568
+    },
+    "COLOUR": {
+     "n_a": 99,
+     "n_b": 108,
+     "n_mapped": 65,
+     "preclip": 0.3216822316565334,
+     "present": true,
+     "score": 0.3270618602403761
+    },
+    "STRUCTURE": {
+     "n_a": 367,
+     "n_b": 438,
+     "n_mapped": 210,
+     "preclip": 0.2589227911124028,
+     "present": true,
+     "score": 0.2599929919052384
+    },
+    "SURFACE": {
+     "n_a": 1443,
+     "n_b": 597,
+     "n_mapped": 455,
+     "preclip": 0.21598311160302408,
+     "present": true,
+     "score": 0.21651698280829798
+    }
+   },
+   "pair": [
+    "car/5",
+    "dog/9"
+   ],
+   "pair_index": 17
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 605,
+     "n_b": 579,
+     "n_mapped": 363,
+     "preclip": 0.29791133017503924,
+     "present": true,
+     "score": 0.30347471089455985
+    },
+    "COLOUR": {
+     "n_a": 99,
+     "n_b": 83,
+     "n_mapped": 70,
+     "preclip": 0.3697333526189168,
+     "present": true,
+     "score": 0.37415984298207733
+    },
+    "STRUCTURE": {
+     "n_a": 367,
+     "n_b": 220,
+     "n_mapped": 173,
+     "preclip": 0.3254710236512399,
+     "present": true,
+     "score": 0.3280931557271581
+    },
+    "SURFACE": {
+     "n_a": 1443,
+     "n_b": 808,
+     "n_mapped": 592,
+     "preclip": 0.2310899231667883,
+     "present": true,
+     "score": 0.23186503446839593
+    }
+   },
+   "pair": [
+    "car/5",
+    "horse/6"
+   ],
+   "pair_index": 18
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 664,
+     "n_b": 797,
+     "n_mapped": 451,
+     "preclip": 0.2718087964416163,
+     "present": true,
+     "score": 0.27707645488692334
+    },
+    "COLOUR": {
+     "n_a": 110,
+     "n_b": 112,
+     "n_mapped": 51,
+     "preclip": 0.2175539679583681,
+     "present": true,
+     "score": 0.22115311595051113
+    },
+    "STRUCTURE": {
+     "n_a": 361,
+     "n_b": 300,
+     "n_mapped": 234,
+     "preclip": 0.38879829501346674,
+     "present": true,
+     "score": 0.3943854350173583
+    },
+    "SURFACE": {
+     "n_a": 1027,
+     "n_b": 830,
+     "n_mapped": 462,
+     "preclip": 0.15617818920963208,
+     "present": true,
+     "score": 0.15716981249677028
+    }
+   },
+   "pair": [
+    "car/7",
+    "pear/5"
+   ],
+   "pair_index": 19
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 664,
+     "n_b": 1014,
+     "n_mapped": 498,
+     "preclip": 0.2665416086256997,
+     "present": true,
+     "score": 0.269229205009536
+    },
+    "COLOUR": {
+     "n_a": 110,
+     "n_b": 149,
+     "n_mapped": 35,
+     "preclip": 0.10422096939896779,
+     "present": true,
+     "score": 0.10467508890747691
+    },
+    "STRUCTURE": {
+     "n_a": 361,
+     "n_b": 404,
+     "n_mapped": 264,
+     "preclip": 0.3660755154645779,
+     "present": true,
+     "score": 0.3688953029187551
+    },
+    "SURFACE": {
+     "n_a": 1027,
+     "n_b": 1276,
+     "n_mapped": 501,
+     "preclip": 0.15336016299381622,
+     "present": true,
+     "score": 0.15383228274325647
+    }
+   },
+   "pair": [
+    "car/7",
+    "tomato/7"
+   ],
+   "pair_index": 20
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 622,
+     "n_b": 947,
+     "n_mapped": 461,
+     "preclip": 0.27198401686083334,
+     "present": true,
+     "score": 0.27319787583268873
+    },
+    "COLOUR": {
+     "n_a": 109,
+     "n_b": 155,
+     "n_mapped": 76,
+     "preclip": 0.2920473546974129,
+     "present": true,
+     "score": 0.29561458931879453
+    },
+    "STRUCTURE": {
+     "n_a": 358,
+     "n_b": 396,
+     "n_mapped": 201,
+     "preclip": 0.27247005864845303,
+     "present": true,
+     "score": 0.2742378588715994
+    },
+    "SURFACE": {
+     "n_a": 860,
+     "n_b": 1412,
+     "n_mapped": 642,
+     "preclip": 0.23012006020736764,
+     "present": true,
+     "score": 0.23179254968228724
+    }
+   },
+   "pair": [
+    "cow/6",
+    "cup/8"
+   ],
+   "pair_index": 21
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 626,
+     "n_b": 749,
+     "n_mapped": 484,
+     "preclip": 0.31921827036014533,
+     "present": true,
+     "score": 0.32593605742064824
+    },
+    "COLOUR": {
+     "n_a": 111,
+     "n_b": 114,
+     "n_mapped": 72,
+     "preclip": 0.3603598404650829,
+     "present": true,
+     "score": 0.3622244090000369
+    },
+    "STRUCTURE": {
+     "n_a": 293,
+     "n_b": 450,
+     "n_mapped": 269,
+     "preclip": 0.412929092596225,
+     "present": true,
+     "score": 0.4151161733068574
+    },
+    "SURFACE": {
+     "n_a": 890,
+     "n_b": 647,
+     "n_mapped": 493,
+     "preclip": 0.28570891442143326,
+     "present": true,
+     "score": 0.2881964600740077
+    }
+   },
+   "pair": [
+    "cow/10",
+    "dog/10"
+   ],
+   "pair_index": 22
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 622,
+     "n_b": 628,
+     "n_mapped": 447,
+     "preclip": 0.35311871165206704,
+     "present": true,
+     "score": 0.3627591720247703
+    },
+    "COLOUR": {
+     "n_a": 109,
+     "n_b": 95,
+     "n_mapped": 68,
+     "preclip": 0.2990171768728149,
+     "present": true,
+     "score": 0.3065907457690291
+    },
+    "STRUCTURE": {
+     "n_a": 358,
+     "n_b": 298,
+     "n_mapped": 240,
+     "preclip": 0.4107570229878665,
+     "present": true,
+     "score": 0.41786198703075206
+    },
+    "SURFACE": {
+     "n_a": 860,
+     "n_b": 684,
+     "n_mapped": 494,
+     "preclip": 0.26818897417857,
+     "present": true,
+     "score": 0.2711505134913117
+    }
+   },
+   "pair": [
+    "cow/6",
+    "horse/5"
+   ],
+   "pair_index": 23
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 622,
+     "n_b": 797,
+     "n_mapped": 442,
+     "preclip": 0.27785881229451587,
+     "present": true,
+     "score": 0.2850049958879442
+    },
+    "COLOUR": {
+     "n_a": 109,
+     "n_b": 112,
+     "n_mapped": 81,
+     "preclip": 0.36414055502276743,
+     "present": true,
+     "score": 0.37568304258473706
+    },
+    "STRUCTURE": {
+     "n_a": 358,
+     "n_b": 300,
+     "n_mapped": 208,
+     "preclip": 0.3298982095556875,
+     "present": true,
+     "score": 0.3329037524008479
+    },
+    "SURFACE": {
+     "n_a": 860,
+     "n_b": 830,
+     "n_mapped": 453,
+     "preclip": 0.21290489705818874,
+     "present": true,
+     "score": 0.21494277723540692
+    }
+   },
+   "pair": [
+    "cow/6",
+    "pear/5"
+   ],
+   "pair_index": 24
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 622,
+     "n_b": 1014,
+     "n_mapped": 474,
+     "preclip": 0.2636670061473994,
+     "present": true,
+     "score": 0.2646178334192272
+    },
+    "COLOUR": {
+     "n_a": 109,
+     "n_b": 149,
+     "n_mapped": 72,
+     "preclip": 0.22798124789273141,
+     "present": true,
+     "score": 0.23742748094001562
+    },
+    "STRUCTURE": {
+     "n_a": 358,
+     "n_b": 404,
+     "n_mapped": 311,
+     "preclip": 0.4408477619895006,
+     "present": true,
+     "score": 0.4423375179806235
+    },
+    "SURFACE": {
+     "n_a": 860,
+     "n_b": 1276,
+     "n_mapped": 480,
+     "preclip": 0.170106227059589,
+     "present": true,
+     "score": 0.17057604504169974
+    }
+   },
+   "pair": [
+    "cow/6",
+    "tomato/7"
+   ],
+   "pair_index": 25
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 947,
+     "n_b": 693,
+     "n_mapped": 536,
+     "preclip": 0.28057923673801616,
+     "present": true,
+     "score": 0.2814080580198091
+    },
+    "COLOUR": {
+     "n_a": 155,
+     "n_b": 108,
+     "n_mapped": 60,
+     "preclip": 0.22104169808993976,
+     "present": true,
+     "score": 0.22264036489455896
+    },
+    "STRUCTURE": {
+     "n_a": 396,
+     "n_b": 438,
+     "n_mapped": 233,
+     "preclip": 0.26487548211768924,
+     "present": true,
+     "score": 0.26768317761579613
+    },
+    "SURFACE": {
+     "n_a": 1412,
+     "n_b": 597,
+     "n_mapped": 418,
+     "preclip": 0.19148335807339312,
+     "present": true,
+     "score": 0.19204706990790466
+    }
+   },
+   "pair": [
+    "cup/8",
+    "dog/9"
+   ],
+   "pair_index": 26
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 688,
+     "n_b": 579,
+     "n_mapped": 312,
+     "preclip": 0.2500341428935969,
+     "present": true,
+     "score": 0.2538074566724087
+    },
+    "COLOUR": {
+     "n_a": 81,
+     "n_b": 83,
+     "n_mapped": 48,
+     "preclip": 0.31657288678647205,
+     "present": true,
+     "score": 0.3203949664126822
+    },
+    "STRUCTURE": {
+     "n_a": 441,
+     "n_b": 220,
+     "n_mapped": 160,
+     "preclip": 0.30012646436747403,
+     "present": true,
+     "score": 0.3025192952736708
+    },
+    "SURFACE": {
+     "n_a": 1426,
+     "n_b": 808,
+     "n_mapped": 545,
+     "preclip": 0.20383390496853313,
+     "present": true,
+     "score": 0.20457820146162264
+    }
+   },
+   "pair": [
+    "cup/5",
+    "horse/6"
+   ],
+   "pair_index": 27
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 947,
+     "n_b": 725,
+     "n_mapped": 594,
+     "preclip": 0.33059993655670966,
+     "present": true,
+     "score": 0.3336025505941014
+    },
+    "COLOUR": {
+     "n_a": 155,
+     "n_b": 104,
+     "n_mapped": 71,
+     "preclip": 0.24500118706324595,
+     "present": true,
+     "score": 0.2533624696431507
+    },
+    "STRUCTURE": {
+     "n_a": 396,
+     "n_b": 260,
+     "n_mapped": 210,
+     "preclip": 0.3659552208836853,
+     "present": true,
+     "score": 0.3734662517153769
+    },
+    "SURFACE": {
+     "n_a": 1412,
+     "n_b": 780,
+     "n_mapped": 532,
+     "preclip": 0.16371519083772257,
+     "present": true,
+     "score": 0.16542819064314604
+    }
+   },
+   "pair": [
+    "cup/8",
+    "pear/6"
+   ],
+   "pair_index": 28
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 947,
+     "n_b": 959,
+     "n_mapped": 705,
+     "preclip": 0.3598742239986597,
+     "present": true,
+     "score": 0.36822162408726516
+    },
+    "COLOUR": {
+     "n_a": 155,
+     "n_b": 153,
+     "n_mapped": 114,
+     "preclip": 0.32081660813641494,
+     "present": true,
+     "score": 0.3520219422716285
+    },
+    "STRUCTURE": {
+     "n_a": 396,
+     "n_b": 387,
+     "n_mapped": 213,
+     "preclip": 0.2676574128677695,
+     "present": true,
+     "score": 0.2693623585456233
+    },
+    "SURFACE": {
+     "n_a": 1412,
+     "n_b": 1210,
+     "n_mapped": 686,
+     "preclip": 0.20004128123302264,
+     "present": true,
+     "score": 0.20249991156133249
+    }
+   },
+   "pair": [
+    "cup/8",
+    "tomato/10"
+   ],
+   "pair_index": 29
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 749,
+     "n_b": 628,
+     "n_mapped": 466,
+     "preclip": 0.3096329858475378,
+     "present": true,
+     "score": 0.3193474611398584
+    },
+    "COLOUR": {
+     "n_a": 114,
+     "n_b": 95,
+     "n_mapped": 94,
+     "preclip": 0.5777885670931252,
+     "present": true,
+     "score": 0.5830815047978154
+    },
+    "STRUCTURE": {
+     "n_a": 450,
+     "n_b": 298,
+     "n_mapped": 260,
+     "preclip": 0.39712740467686425,
+     "present": true,
+     "score": 0.4000085294838697
+    },
+    "SURFACE": {
+     "n_a": 647,
+     "n_b": 684,
+     "n_mapped": 486,
+     "preclip": 0.342320247650668,
+     "present": true,
+     "score": 0.3461789870684815
+    }
+   },
+   "pair": [
+    "dog/10",
+    "horse/5"
+   ],
+   "pair_index": 30
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 693,
+     "n_b": 725,
+     "n_mapped": 464,
+     "preclip": 0.26373321108911113,
+     "present": true,
+     "score": 0.26767044803343837
+    },
+    "COLOUR": {
+     "n_a": 108,
+     "n_b": 104,
+     "n_mapped": 60,
+     "preclip": 0.2546201718162722,
+     "present": true,
+     "score": 0.25755194751805827
+    },
+    "STRUCTURE": {
+     "n_a": 438,
+     "n_b": 260,
+     "n_mapped": 175,
+     "preclip": 0.2550701916964346,
+     "present": true,
+     "score": 0.2591597750464479
+    },
+    "SURFACE": {
+     "n_a": 597,
+     "n_b": 780,
+     "n_mapped": 278,
+     "preclip": 0.1368296115121648,
+     "present": true,
+     "score": 0.13768484127787925
+    }
+   },
+   "pair": [
+    "dog/9",
+    "pear/6"
+   ],
+   "pair_index": 31
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 693,
+     "n_b": 1014,
+     "n_mapped": 557,
+     "preclip": 0.28040442274345617,
+     "present": true,
+     "score": 0.281251755186145
+    },
+    "COLOUR": {
+     "n_a": 108,
+     "n_b": 149,
+     "n_mapped": 45,
+     "preclip": 0.16293691155447945,
+     "present": true,
+     "score": 0.16536350599058436
+    },
+    "STRUCTURE": {
+     "n_a": 438,
+     "n_b": 404,
+     "n_mapped": 345,
+     "preclip": 0.4417730508802205,
+     "present": true,
+     "score": 0.4438818539115649
+    },
+    "SURFACE": {
+     "n_a": 597,
+     "n_b": 1276,
+     "n_mapped": 343,
+     "preclip": 0.14375635257466554,
+     "present": true,
+     "score": 0.14411433048786987
+    }
+   },
+   "pair": [
+    "dog/9",
+    "tomato/7"
+   ],
+   "pair_index": 32
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 628,
+     "n_b": 797,
+     "n_mapped": 426,
+     "preclip": 0.2705401918565642,
+     "present": true,
+     "score": 0.2748444531886544
+    },
+    "COLOUR": {
+     "n_a": 95,
+     "n_b": 112,
+     "n_mapped": 41,
+     "preclip": 0.17413289739964644,
+     "present": true,
+     "score": 0.1759528249068758
+    },
+    "STRUCTURE": {
+     "n_a": 298,
+     "n_b": 300,
+     "n_mapped": 170,
+     "preclip": 0.3076774510344035,
+     "present": true,
+     "score": 0.31287704711574205
+    },
+    "SURFACE": {
+     "n_a": 684,
+     "n_b": 830,
+     "n_mapped": 296,
+     "preclip": 0.15209526175840693,
+     "present": true,
+     "score": 0.15294657441453108
+    }
+   },
+   "pair": [
+    "horse/5",
+    "pear/5"
+   ],
+   "pair_index": 33
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 628,
+     "n_b": 959,
+     "n_mapped": 408,
+     "preclip": 0.22198004937794377,
+     "present": true,
+     "score": 0.22250882960613874
+    },
+    "COLOUR": {
+     "n_a": 95,
+     "n_b": 153,
+     "n_mapped": 26,
+     "preclip": 0.0999241796943766,
+     "present": true,
+     "score": 0.10260224022461965
+    },
+    "STRUCTURE": {
+     "n_a": 298,
+     "n_b": 387,
+     "n_mapped": 190,
+     "preclip": 0.29120299575033853,
+     "present": true,
+     "score": 0.29265230051548424
+    },
+    "SURFACE": {
+     "n_a": 684,
+     "n_b": 1210,
+     "n_mapped": 322,
+     "preclip": 0.1151742930618402,
+     "present": true,
+     "score": 0.11544630539324229
+    }
+   },
+   "pair": [
+    "horse/5",
+    "tomato/10"
+   ],
+   "pair_index": 34
+  },
+  {
+   "channels": {
+    "BOUNDARY": {
+     "n_a": 725,
+     "n_b": 1014,
+     "n_mapped": 598,
+     "preclip": 0.31545063035471743,
+     "present": true,
+     "score": 0.31636645657272505
+    },
+    "COLOUR": {
+     "n_a": 104,
+     "n_b": 149,
+     "n_mapped": 69,
+     "preclip": 0.20981633641479566,
+     "present": true,
+     "score": 0.21749202600757356
+    },
+    "STRUCTURE": {
+     "n_a": 260,
+     "n_b": 404,
+     "n_mapped": 173,
+     "preclip": 0.25177642815153284,
+     "present": true,
+     "score": 0.2534234785348356
+    },
+    "SURFACE": {
+     "n_a": 780,
+     "n_b": 1276,
+     "n_mapped": 453,
+     "preclip": 0.16984539396647955,
+     "present": true,
+     "score": 0.1703354353925964
+    }
+   },
+   "pair": [
+    "pear/6",
+    "tomato/7"
+   ],
+   "pair_index": 35
+  }
+ ],
+ "partition_digest": {
+  "binding_kinds": [
+   "BORDER_OWNERSHIP_EDGE",
+   "TEXTURE_BOUNDARY_EDGE",
+   "SOURCE_FRAME_PLACEMENT",
+   "CURVE_CONTAINMENT",
+   "PART_CONTAINMENT",
+   "SURFACE_GROUPING"
+  ],
+  "channel_classes": {
+   "BOUNDARY": [
+    "CONTOUR_PEAK",
+    "PEAK_CHAIN",
+    "Contour",
+    "ContourFragment",
+    "BorderOwnership",
+    "Boundary",
+    "BoundaryArc",
+    "Corner",
+    "CornerPoint",
+    "Junction",
+    "T",
+    "Y",
+    "L",
+    "Arrow",
+    "EndStopped",
+    "IllusoryContour"
+   ],
+   "COLOUR": [
+    "Color",
+    "ColorBoundary",
+    "Onset",
+    "DENSE_FIELD_CHROMA"
+   ],
+   "STRUCTURE": [
+    "RegionShape",
+    "CurveComplex",
+    "Position",
+    "Blob"
+   ],
+   "SURFACE": [
+    "Surface",
+    "SurfaceFragment",
+    "Texture",
+    "TextureBoundary",
+    "Orientation",
+    "OrientationPol",
+    "Polarity",
+    "DENSE_FIELD"
+   ]
+  },
+  "channels": [
+   "BOUNDARY",
+   "COLOUR",
+   "SURFACE",
+   "STRUCTURE"
+  ],
+  "surface_ablations": {
+   "SURFACE_CORE": [
+    "Surface",
+    "SurfaceFragment",
+    "Texture",
+    "Orientation",
+    "OrientationPol",
+    "Polarity"
+   ],
+   "SURFACE_NO_DENSE": [
+    "Surface",
+    "SurfaceFragment",
+    "Texture",
+    "TextureBoundary",
+    "Orientation",
+    "OrientationPol",
+    "Polarity"
+   ],
+   "SURFACE_NO_TB": [
+    "Surface",
+    "SurfaceFragment",
+    "Texture",
+    "Orientation",
+    "OrientationPol",
+    "Polarity",
+    "DENSE_FIELD"
+   ]
+  },
+  "unpartitioned": [
+   "EffectPresent",
+   "Keypoint",
+   "Motion",
+   "Size"
+  ]
+ },
+ "phase2r": true,
+ "raw_null_by_channel": {
+  "BOUNDARY": 0.29749701504404313,
+  "COLOUR": 0.31071427079888747,
+  "STRUCTURE": 0.34863506919480663,
+  "SURFACE": 0.21419543588193968
+ },
+ "raw_null_note": {
+  "BOUNDARY": "mean pre-clip channel score over the plan",
+  "COLOUR": "mean pre-clip channel score over the plan",
+  "STRUCTURE": "mean pre-clip channel score over the plan",
+  "SURFACE": "mean pre-clip channel score over the plan"
+ },
+ "reference_objects": [
+  "apple/6",
+  "apple/8",
+  "car/5",
+  "car/7",
+  "cow/10",
+  "cow/6",
+  "cup/5",
+  "cup/8",
+  "dog/10",
+  "dog/9",
+  "horse/5",
+  "horse/6",
+  "pear/5",
+  "pear/6",
+  "tomato/10",
+  "tomato/7"
+ ],
+ "reference_pairs": [
+  [
+   "apple/6",
+   "apple/8"
+  ],
+  [
+   "car/5",
+   "car/7"
+  ],
+  [
+   "cow/10",
+   "cow/6"
+  ],
+  [
+   "cup/5",
+   "cup/8"
+  ],
+  [
+   "dog/10",
+   "dog/9"
+  ],
+  [
+   "horse/5",
+   "horse/6"
+  ],
+  [
+   "pear/5",
+   "pear/6"
+  ],
+  [
+   "tomato/10",
+   "tomato/7"
+  ],
+  [
+   "apple/8",
+   "car/5"
+  ],
+  [
+   "apple/8",
+   "cow/6"
+  ],
+  [
+   "apple/8",
+   "cup/8"
+  ],
+  [
+   "apple/8",
+   "dog/10"
+  ],
+  [
+   "apple/8",
+   "horse/6"
+  ],
+  [
+   "apple/6",
+   "pear/6"
+  ],
+  [
+   "apple/8",
+   "tomato/7"
+  ],
+  [
+   "car/7",
+   "cow/6"
+  ],
+  [
+   "car/5",
+   "cup/5"
+  ],
+  [
+   "car/5",
+   "dog/9"
+  ],
+  [
+   "car/5",
+   "horse/6"
+  ],
+  [
+   "car/7",
+   "pear/5"
+  ],
+  [
+   "car/7",
+   "tomato/7"
+  ],
+  [
+   "cow/6",
+   "cup/8"
+  ],
+  [
+   "cow/10",
+   "dog/10"
+  ],
+  [
+   "cow/6",
+   "horse/5"
+  ],
+  [
+   "cow/6",
+   "pear/5"
+  ],
+  [
+   "cow/6",
+   "tomato/7"
+  ],
+  [
+   "cup/8",
+   "dog/9"
+  ],
+  [
+   "cup/5",
+   "horse/6"
+  ],
+  [
+   "cup/8",
+   "pear/6"
+  ],
+  [
+   "cup/8",
+   "tomato/10"
+  ],
+  [
+   "dog/10",
+   "horse/5"
+  ],
+  [
+   "dog/9",
+   "pear/6"
+  ],
+  [
+   "dog/9",
+   "tomato/7"
+  ],
+  [
+   "horse/5",
+   "pear/5"
+  ],
+  [
+   "horse/5",
+   "tomato/10"
+  ],
+  [
+   "pear/6",
+   "tomato/7"
+  ]
+ ],
+ "reference_view": "000-000",
+ "samples_by_channel": {
+  "BOUNDARY": 36,
+  "COLOUR": 36,
+  "STRUCTURE": 36,
+  "SURFACE": 36
+ },
+ "schema": "m64-channel-null-v1",
+ "seed": 20261203,
+ "uncalibrated_channels": []
+}
