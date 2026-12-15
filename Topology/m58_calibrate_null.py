@@ -152,10 +152,22 @@ def _raw_aligned_values(ga, gb, dense: bool = False) -> Dict[str, List[float]]:
     return out
 
 
+#: [M64 / STEP 0B] THE RECURRENT-GROUPING SWITCHES KEY THE NULL TOO.  The digest below used
+#: to hash only names starting with MATCH_/PLACEMENT_/KP_/FE_ (plus
+#: EDGE_SURFACE_GROUPING_POST_TIER3).  `RECURRENT_GROUPING_ENABLED` /
+#: `RECURRENT_GROUPING_STEPS` change the graph `build_graph` emits (the step count it settles at),
+#: so a null calibrated at four presentations was stamped with the SAME digest as one calibrated
+#: at a single presentation -- the profile looked fresh while describing a different graph.  Both
+#: names are now folded in, so the Step 0 one-step default invalidates the four-step stamps loudly.
+DIGEST_EXTRA_NAMES = ("EDGE_SURFACE_GROUPING_POST_TIER3", "RECURRENT_GROUPING_ENABLED",
+                      "RECURRENT_GROUPING_STEPS")
+
+
 def flag_digest() -> str:
     import parameters as P
-    names = sorted(n for n in dir(P) if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_"))
-                   or n == "EDGE_SURFACE_GROUPING_POST_TIER3")
+    names = sorted(({n for n in dir(P)
+                     if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_"))}
+                    | set(DIGEST_EXTRA_NAMES)))
     h = hashlib.sha256()
     for n in names:
         h.update(("%s=%r;" % (n, getattr(P, n, None))).encode())
