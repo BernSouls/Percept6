@@ -714,6 +714,52 @@
     "node_stored": 0.41000333812707396,
     "place": 0.309886658784866
    }
+  },
+  {
+   "alignment_s": 23.802,
+   "arm": "baseline",
+   "bin": "M",
+   "cand": "pear/6",
+   "graph_or_cache_s": 30.744,
+   "is_truth": false,
+   "n_mapped": 699,
+   "pair_s": 54.573,
+   "pid": 91972,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.22883694969560225,
+   "score_shipped": 0.24944171659583297,
+   "stored_label": "090-090",
+   "terms": {
+    "edge": 0.07246356047143984,
+    "node_query": 0.3094349676122107,
+    "node_stored": 0.2673552124012095,
+    "place": 0.3485131258984719
+   }
+  },
+  {
+   "alignment_s": 34.384,
+   "arm": "baseline",
+   "bin": "N",
+   "cand": "car/1",
+   "graph_or_cache_s": 26.928,
+   "is_truth": true,
+   "n_mapped": 958,
+   "pair_s": 61.339,
+   "pid": 91975,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.3328193606592456,
+   "score_shipped": 0.3575462169933639,
+   "stored_label": "090-045",
+   "terms": {
+    "edge": 0.22624348004796865,
+    "node_query": 0.4492807474742713,
+    "node_stored": 0.39435494180777386,
+    "place": 0.3603056986434418
+   }
   }
  ],
  "schema": "m64-phase2b-gate-v1"
