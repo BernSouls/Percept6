@@ -71,3 +71,28 @@ def test_declared_lens_classes_include_the_unemitted_ones():
                  "DENSE_FIELD_CHROMA", "SurfaceFragment", "ColorBoundary",
                  "TextureBoundary", "Blob", "BoundaryArc", "CurveComplex"):
         assert name in declared, name
+
+
+def test_stored_profiles_name_every_declared_class_with_explicit_uncalibrated_entries():
+    """Both stored node-null profiles account for the full declared class set.
+
+    Every declared lens class appears in exactly one of `null_by_lens_class` (calibrated) or
+    `uncalibrated_lens_classes` (samples = 0, chance = 1.0).  `samples_by_lens_class` covers the
+    union, with 0 recorded for an uncalibrated class, so the loader never sees a missing key.
+    """
+    declared = set(CAL.declared_lens_classes())
+    for name in ("objective_node_null_m58.json", "objective_node_null_m58_joined.json"):
+        prof = json.loads((ROOT / "matching" / name).read_text(encoding="utf-8"))
+        cal = set(prof["null_by_lens_class"])
+        uncal = set(prof["uncalibrated_lens_classes"])
+        assert not (cal & uncal), "%s: a class is both calibrated and uncalibrated" % name
+        assert declared <= (cal | uncal), (
+            "%s: declared classes absent from the profile: %r"
+            % (name, sorted(declared - (cal | uncal))))
+        counts = prof["samples_by_lens_class"]
+        assert set(counts) == cal | uncal, name
+        for u in uncal:
+            assert counts[u] == 0, "%s: uncalibrated %s has samples %r" % (name, u, counts[u])
+        for c in cal:
+            assert counts[c] > 0, "%s: calibrated %s has no samples" % (name, c)
+        assert len(prof["flag_digest"]) == 64 and len(prof["kernel_digest"]) == 64
