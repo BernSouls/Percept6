@@ -450,6 +450,13 @@ def score_pair(row: Dict[str, Any], arm: str) -> Dict[str, Any]:
     rec = {"score_shipped": float(res.score_shipped), "score": float(res.score),
            "n_mapped": len(res.mapping), "graph_or_cache_s": round(t_graph, 3),
            "alignment_s": round(t_align, 3)}
+    #: the objective's own measured terms (node_query / node_stored / edge / place).  The `place`
+    #: term is the DENSE content path -- the only way the dense layer enters the shipped score --
+    #: so it is reported beside the sparse per-channel terms.
+    sr = getattr(res, "scorer_record", None) or {}
+    tr = sr.get("terms") or {}
+    rec["terms"] = {k: (None if v is None else float(v)) for k, v in tr.items()}
+    rec["place_measured"] = sr.get("terms", {}).get("place") is not None
     if arm == "phase2r":
         rec.update(default_channel_record(a, b, qg.sigs, cg.sigs, res))
     return rec
@@ -542,6 +549,31 @@ def summarise(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         for r in sub:
             by_qb[(r["query"], r["bin"])].append(r)
         agg: Dict[str, Any] = {"n_pairs": len(sub), "n_groups": len(by_qb)}
+        TERM_KEYS = ("node_query", "node_stored", "edge", "place")
+        term_agg: Dict[str, Any] = {}
+        for tk in TERM_KEYS:
+            per_bin_t: Dict[str, Any] = {}
+            for b in BINS:
+                qb = {k: v for k, v in by_qb.items() if k[1] == b}
+                aucs, gaps = [], []
+                for g in qb.values():
+                    if len(g) != 1 + N_IMPOSTORS:
+                        continue
+                    get = (lambda r, t=tk: (r.get("terms") or {}).get(t))
+                    a_ = _wauc(g, get)
+                    if a_ is not None:
+                        aucs.append(a_)
+                    gp = _gap(g, get)
+                    if gp is not None:
+                        gaps.append(gp)
+                per_bin_t[b] = {"auc_mean": (sum(aucs) / len(aucs)) if aucs else None,
+                                "gap_mean": (sum(gaps) / len(gaps)) if gaps else None,
+                                "n_groups": len(aucs)}
+            all_a = [per_bin_t[b]["auc_mean"] for b in BINS
+                     if per_bin_t[b]["auc_mean"] is not None]
+            term_agg[tk] = {"per_bin": per_bin_t,
+                            "auc_mean": (sum(all_a) / len(all_a)) if all_a else None}
+        agg["objective_terms"] = term_agg
         for key in ("score_shipped", "score"):
             aucs, t1s, gaps = [], [], []
             for g in by_qb.values():
