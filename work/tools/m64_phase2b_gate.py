@@ -456,6 +456,36 @@ def score_pair(row: Dict[str, Any], arm: str) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# worker pool (each process keeps its own FE cell memo; arm switches clear it)
+# ---------------------------------------------------------------------------------------------
+_WORKER_ARM: Optional[str] = None
+
+
+def _worker_task(task: Tuple[str, Dict[str, Any]]) -> Dict[str, Any]:
+    global _WORKER_ARM
+    arm, r = task
+    if arm != _WORKER_ARM:
+        configure(arm)
+        _WORKER_ARM = arm
+    rec = dict(r)
+    rec["arm"] = arm
+    t0 = time.perf_counter()
+    try:
+        rec.update(score_pair(r, arm))
+    except Exception as exc:
+        rec["error"] = "%s: %s" % (type(exc).__name__, exc)
+    rec["pair_s"] = round(time.perf_counter() - t0, 3)
+    rec["pid"] = os.getpid()
+    #: keep RSS bounded: drop the pair's cells/side cache before the next task
+    try:
+        from matching import placement_frontend as _FE
+        _FE.clear_cells()
+    except Exception:
+        pass
+    return rec
+
+
+# ---------------------------------------------------------------------------------------------
 # metrics
 # ---------------------------------------------------------------------------------------------
 def _wauc(pairs: List[Dict[str, Any]], get) -> Optional[float]:
@@ -621,6 +651,8 @@ def main() -> int:
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--analyse", action="store_true")
     ap.add_argument("--arm", choices=("baseline", "phase2r"), default=None)
+    ap.add_argument("--workers", type=int, default=1,
+                    help="scoring processes (2 fits in 4 GB; each holds 1 pair's graphs)")
     a = ap.parse_args()
 
     rows_plan = plan()
@@ -652,30 +684,48 @@ def main() -> int:
     print("plan=%d pairs (%d unique images) todo=%d  batch=%d"
           % (len(rows_plan), data["n_unique_images"], len(todo), a.batch_size), flush=True)
 
+    #: group the todo list by arm so a worker does not clear its cell memo on every task
+    todo.sort(key=lambda t: (0 if t[0] == "baseline" else 1,
+                             t[1]["query"], t[1]["bin"], t[1]["cand"]))
     batch = todo[:max(1, a.batch_size)]
     t_all = time.perf_counter()
-    cur_arm = None
-    for i, (arm, r) in enumerate(batch, 1):
-        if arm != cur_arm:
-            arm_cfg = configure(arm)
-            cur_arm = arm
-            print("ARM", arm, arm_cfg, flush=True)
-        rec = dict(r)
-        rec["arm"] = arm
-        t0 = time.perf_counter()
-        try:
-            rec.update(score_pair(r, arm))
-        except Exception as exc:
-            rec["error"] = "%s: %s" % (type(exc).__name__, exc)
-        rec["pair_s"] = round(time.perf_counter() - t0, 3)
-        rows.append(rec)
-        data["rows"] = rows
-        _atomic_write(data)
-        print("  [%d/%d] %s %s vs %s bin=%s %.1fs %s"
-              % (i, len(batch), arm, r["query"], r["cand"], r["bin"], rec["pair_s"],
-                 ("ERROR " + rec["error"]) if "error" in rec else
-                 "score=%.4f mapped=%d" % (rec.get("score_shipped", 0.0), rec.get("n_mapped", 0))),
-              flush=True)
+    if a.workers > 1:
+        import concurrent.futures as _cf
+        import multiprocessing as _mp
+        #: spawn: each worker starts from the same clean import state (the parent's parsed
+        #: switches must not leak in through fork)
+        ctx = _mp.get_context("spawn")
+        with _cf.ProcessPoolExecutor(max_workers=a.workers, mp_context=ctx) as ex:
+            futs = {ex.submit(_worker_task, t): t for t in batch}
+            for i, fut in enumerate(_cf.as_completed(futs), 1):
+                rec = fut.result()
+                rows.append(rec)
+                data["rows"] = rows
+                _atomic_write(data)
+                print("  [%d/%d] %s %s vs %s bin=%s %.1fs %s"
+                      % (i, len(batch), rec["arm"], rec["query"], rec["cand"], rec["bin"],
+                         rec["pair_s"],
+                         ("ERROR " + rec["error"]) if "error" in rec else
+                         "score=%.4f mapped=%d" % (rec.get("score_shipped", 0.0),
+                                                    rec.get("n_mapped", 0))),
+                      flush=True)
+    else:
+        cur_arm = None
+        for i, (arm, r) in enumerate(batch, 1):
+            if arm != cur_arm:
+                arm_cfg = configure(arm)
+                cur_arm = arm
+                print("ARM", arm, arm_cfg, flush=True)
+            rec = _worker_task((arm, r))
+            rows.append(rec)
+            data["rows"] = rows
+            _atomic_write(data)
+            print("  [%d/%d] %s %s vs %s bin=%s %.1fs %s"
+                  % (i, len(batch), arm, r["query"], r["cand"], r["bin"], rec["pair_s"],
+                     ("ERROR " + rec["error"]) if "error" in rec else
+                     "score=%.4f mapped=%d" % (rec.get("score_shipped", 0.0),
+                                                rec.get("n_mapped", 0))),
+                  flush=True)
     print("batch done in %.1fs; total rows=%d" % (time.perf_counter() - t_all, len(rows)),
           flush=True)
     return 0
