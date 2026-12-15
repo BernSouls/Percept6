@@ -346,6 +346,29 @@
     "node_stored": 0.3006021861433012,
     "place": 0.3359218222393388
    }
+  },
+  {
+   "alignment_s": 40.366,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "tomato/2",
+   "graph_or_cache_s": 38.232,
+   "is_truth": false,
+   "n_mapped": 875,
+   "pair_s": 78.598,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.28836523143782444,
+   "score_shipped": 0.3108310794503251,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.1165819439858437,
+    "node_query": 0.34937064123716005,
+    "node_stored": 0.46253887220268536,
+    "place": 0.3148328603756114
+   }
   }
  ],
  "schema": "m64-phase2b-gate-v1"
