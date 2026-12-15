@@ -212,7 +212,9 @@ def _plan(refs: List[str]) -> List[Tuple[str, str]]:
     return plan
 
 
-def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> int:
+def main(verify: bool = False, dense: bool = False, phase2r: bool = False,
+         batch_size: int = 8, max_pairs: int | None = None,
+         resume: bool = False) -> int:
     import parameters as P
     from matching import placement_frontend as FE
 
@@ -243,11 +245,54 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
     digest = flag_digest()
 
     plan = _plan(refs)
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    if max_pairs is not None and max_pairs < 1:
+        raise ValueError("max_pairs must be positive")
+    plan_digest = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+    progress_path = ROOT / "Topology" / "results" / (
+        "m58_null_progress_%s_%s.json" %
+        ("joined" if dense else "places", "phase2r" if phase2r else "baseline"))
+    progress_path.parent.mkdir(parents=True, exist_ok=True)
 
     samples: Dict[str, List[float]] = defaultdict(list)
     seen_classes = set()
-    pairs = []
-    for idx, (ka, kb) in enumerate(plan, 1):
+    pairs: List[List[str]] = []
+    if resume:
+        if not progress_path.is_file():
+            raise FileNotFoundError("no resumable calibration checkpoint: %s" % progress_path)
+        saved = json.loads(progress_path.read_text(encoding="utf-8"))
+        expected = {"plan_digest": plan_digest, "flag_digest": digest,
+                    "kernel_digest": kernel_digest(), "dense": bool(dense),
+                    "phase2r": bool(phase2r)}
+        mismatches = [k for k, v in expected.items() if saved.get(k) != v]
+        if mismatches:
+            raise ValueError("calibration checkpoint provenance mismatch: " +
+                             ", ".join(mismatches))
+        pairs = list(saved.get("pairs", []))
+        if pairs != [list(p) for p in plan[:len(pairs)]]:
+            raise ValueError("calibration checkpoint pair order does not match seeded plan")
+        samples.update({k: [float(x) for x in v]
+                        for k, v in saved.get("samples", {}).items()})
+        seen_classes.update(str(x) for x in saved.get("seen_classes", []))
+    elif progress_path.exists():
+        raise FileExistsError("checkpoint exists; pass --resume or remove it explicitly: %s" %
+                              progress_path)
+
+    def save_progress() -> None:
+        record = {"schema": "m58-null-progress-v1", "plan_digest": plan_digest,
+                  "flag_digest": digest, "kernel_digest": kernel_digest(),
+                  "dense": bool(dense), "phase2r": bool(phase2r),
+                  "pairs": pairs, "samples": dict(samples),
+                  "seen_classes": sorted(seen_classes)}
+        tmp = progress_path.with_suffix(progress_path.suffix + ".tmp")
+        tmp.write_text(json.dumps(record, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(progress_path)
+
+    start = len(pairs)
+    stop = min(len(plan), start + max_pairs) if max_pairs is not None else len(plan)
+    for plan_idx in range(start, stop):
+        ka, kb = plan[plan_idx]
         pairs.append([ka, kb])
         pa, pb = _stored(*ka.split("/")), _stored(*kb.split("/"))
         _ia, ga, _ = FE.cell(pa, "corepair")
@@ -258,13 +303,21 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
                     seen_classes.add(str(entry[0]))
         for lens, vals in _raw_aligned_values(ga, gb, dense=dense).items():
             samples[lens].extend(vals)
-        #: [M64 / PHASE 2B] With the 4-step build each cell is ~62 s; the disk cache is
-        #: keyed by the full switch digest so it cannot serve a stale graph, so the per-pair
-        #: clear is redundant for correctness and only forces 72 rebuilds of 16 unique images.
-        #: Skip it on the Phase 2R recalibration (the config is fixed for the whole run).
+        #: Cache keys include the full switch digest. Within a chunk, retaining FE cells
+        #: avoids rebuilding repeated views; across chunks the disk graph cache is reused.
         if not phase2r:
             FE.clear_cells()
-        print("calibrated %03d/%03d %s x %s" % (idx, len(plan), ka, kb), flush=True)
+        done = plan_idx + 1
+        print("calibrated %03d/%03d %s x %s" % (done, len(plan), ka, kb), flush=True)
+        if done % batch_size == 0 or done == stop:
+            save_progress()
+            print("checkpointed %03d/%03d -> %s" %
+                  (done, len(plan), progress_path), flush=True)
+
+    if stop < len(plan):
+        print("partial calibration saved; resume with --resume (completed %d/%d pairs)" %
+              (stop, len(plan)), flush=True)
+        return 0
 
     means = {k: math.fsum(sorted(v)) / len(v)
              for k, v in sorted(samples.items()) if v}
@@ -326,6 +379,7 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
                  "same" if old.get("flag_digest") == digest else "DIFFERS"))
         for b in bad:
             print("   MISMATCH", b)
+        progress_path.unlink(missing_ok=True)
         return 0 if (not bad and worst <= 1e-9) else 1
 
     #: Output provenance is view-specific: places-only results write OUT, while joined
@@ -334,6 +388,7 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
     # places-only view must never overwrite the joined/DENSE_FIELD calibration file.
     dest = OUT_DENSE if dense else OUT
     dest.write_text(json.dumps(prof, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    progress_path.unlink(missing_ok=True)
     print("wrote %s: %d calibrated, uncalibrated %s" % (dest.name, len(means), uncal))
     for k in sorted(means):
         print("  %-30s null=%.6f n=%d" % (k, means[k], len(samples[k])))
@@ -341,5 +396,20 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
 
 
 if __name__ == "__main__":
-    sys.exit(main(verify="--verify" in sys.argv, dense="--dense" in sys.argv,
-                  phase2r="--phase2r" in sys.argv))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--dense", action="store_true",
+                        help="calibrate the joined graph, including DENSE_FIELD")
+    parser.add_argument("--phase2r", action="store_true",
+                        help="apply the Phase 2R frontend and color settings")
+    parser.add_argument("--batch-size", type=int, default=8,
+                        help="atomically checkpoint after this many pairs (default: 8)")
+    parser.add_argument("--max-pairs", type=int,
+                        help="process at most this many pairs in this invocation")
+    parser.add_argument("--resume", action="store_true",
+                        help="resume only from a matching provenance checkpoint")
+    args = parser.parse_args()
+    sys.exit(main(verify=args.verify, dense=args.dense, phase2r=args.phase2r,
+                  batch_size=args.batch_size, max_pairs=args.max_pairs,
+                  resume=args.resume))
