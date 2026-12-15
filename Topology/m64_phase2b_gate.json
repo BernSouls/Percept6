@@ -806,6 +806,29 @@
     "node_stored": 0.38119538645790885,
     "place": 0.33299439969671796
    }
+  },
+  {
+   "alignment_s": 27.3,
+   "arm": "baseline",
+   "bin": "N",
+   "cand": "pear/6",
+   "graph_or_cache_s": 27.607,
+   "is_truth": false,
+   "n_mapped": 667,
+   "pair_s": 54.908,
+   "pid": 91972,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.24278483755052604,
+   "score_shipped": 0.25996047174527737,
+   "stored_label": "090-045",
+   "terms": {
+    "edge": 0.0756975362961486,
+    "node_query": 0.2629467192521448,
+    "node_stored": 0.31381182232059246,
+    "place": 0.3873858091122237
+   }
   }
  ],
  "schema": "m64-phase2b-gate-v1"
