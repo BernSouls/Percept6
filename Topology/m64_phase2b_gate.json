@@ -484,6 +484,121 @@
     "node_stored": 0.507544200248612,
     "place": 0.39156729419095826
    }
+  },
+  {
+   "alignment_s": 45.375,
+   "arm": "baseline",
+   "bin": "N",
+   "cand": "apple/6",
+   "graph_or_cache_s": 37.143,
+   "is_truth": false,
+   "n_mapped": 954,
+   "pair_s": 82.519,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.2996722247282624,
+   "score_shipped": 0.3201431186475078,
+   "stored_label": "090-045",
+   "terms": {
+    "edge": 0.10140287478810851,
+    "node_query": 0.33196734611450524,
+    "node_stored": 0.5125641996900874,
+    "place": 0.3346380539973299
+   }
+  },
+  {
+   "alignment_s": 31.261,
+   "arm": "baseline",
+   "bin": "N",
+   "cand": "car/4",
+   "graph_or_cache_s": 29.65,
+   "is_truth": false,
+   "n_mapped": 662,
+   "pair_s": 60.912,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.25359835010844023,
+   "score_shipped": 0.2737441883885961,
+   "stored_label": "090-045",
+   "terms": {
+    "edge": 0.09905171026358048,
+    "node_query": 0.32270043133276277,
+    "node_stored": 0.32538066747340033,
+    "place": 0.34784394448464073
+   }
+  },
+  {
+   "alignment_s": 38.771,
+   "arm": "baseline",
+   "bin": "N",
+   "cand": "tomato/2",
+   "graph_or_cache_s": 31.548,
+   "is_truth": false,
+   "n_mapped": 891,
+   "pair_s": 70.319,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "apple/2",
+   "query_view": "066-063",
+   "score": 0.33195383034731324,
+   "score_shipped": 0.3517014444011986,
+   "stored_label": "090-045",
+   "terms": {
+    "edge": 0.16861947777593125,
+    "node_query": 0.407071818604608,
+    "node_stored": 0.46590113458235033,
+    "place": 0.3652133466419049
+   }
+  },
+  {
+   "alignment_s": 34.164,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "car/1",
+   "graph_or_cache_s": 53.763,
+   "is_truth": true,
+   "n_mapped": 1067,
+   "pair_s": 87.927,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.35243771791383255,
+   "score_shipped": 0.3726518801402103,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.2224592287364513,
+    "node_query": 0.4484152285766607,
+    "node_stored": 0.4683590909667274,
+    "place": 0.3513739722810017
+   }
+  },
+  {
+   "alignment_s": 40.527,
+   "arm": "baseline",
+   "bin": "F",
+   "cand": "car/6",
+   "graph_or_cache_s": 35.083,
+   "is_truth": false,
+   "n_mapped": 1080,
+   "pair_s": 75.61,
+   "pid": 76896,
+   "place_measured": true,
+   "query": "car/1",
+   "query_view": "066-063",
+   "score": 0.3541308684109174,
+   "score_shipped": 0.37633558141508816,
+   "stored_label": "045-000",
+   "terms": {
+    "edge": 0.28283211136107006,
+    "node_query": 0.44331461147474593,
+    "node_stored": 0.4326180122702615,
+    "place": 0.3465775905542752
+   }
   }
  ],
  "schema": "m64-phase2b-gate-v1"
