@@ -1,7 +1,7 @@
 {
  "arm": "four",
- "checkpoint_seconds": 478.99,
- "completed_pairs": 12,
+ "checkpoint_seconds": 461.91,
+ "completed_pairs": 16,
  "n_steps": 4,
  "phase2r": {
   "CHROMATIC_OPPONENT_COLOR_CONSTANCY": true,
@@ -167,6 +167,58 @@
    "score": 0.2770026492917841,
    "stored_label": "090-045",
    "total_s": 83.701
+  },
+  {
+   "alignment_s": 41.0061,
+   "bin": "N",
+   "cand": "car/2",
+   "graph_or_cache_s": 151.2138,
+   "is_truth": true,
+   "n_mapped": 912,
+   "query": "car/2",
+   "query_view": "066-063",
+   "score": 0.3486382926061228,
+   "stored_label": "090-045",
+   "total_s": 192.2199
+  },
+  {
+   "alignment_s": 22.8425,
+   "bin": "N",
+   "cand": "apple/4",
+   "graph_or_cache_s": 65.499,
+   "is_truth": false,
+   "n_mapped": 723,
+   "query": "car/2",
+   "query_view": "066-063",
+   "score": 0.2558787718724795,
+   "stored_label": "090-045",
+   "total_s": 88.3415
+  },
+  {
+   "alignment_s": 40.7991,
+   "bin": "M",
+   "cand": "car/2",
+   "graph_or_cache_s": 61.9866,
+   "is_truth": true,
+   "n_mapped": 784,
+   "query": "car/2",
+   "query_view": "066-063",
+   "score": 0.33293706325251465,
+   "stored_label": "090-090",
+   "total_s": 102.7857
+  },
+  {
+   "alignment_s": 19.9082,
+   "bin": "M",
+   "cand": "apple/4",
+   "graph_or_cache_s": 58.6446,
+   "is_truth": false,
+   "n_mapped": 632,
+   "query": "car/2",
+   "query_view": "066-063",
+   "score": 0.24591042760121082,
+   "stored_label": "090-090",
+   "total_s": 78.5528
   }
  ],
  "schema": "m64-phase2r-recurrent-probe-v1",
