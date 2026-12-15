@@ -19,6 +19,7 @@ from core.graph_types import Subgraph                                           
 from core.schema import EdgeParams                                                # noqa: E402
 from core.types import EdgeType, TypedSignature                                   # noqa: E402
 from matching import channel_graphs as CG                                         # noqa: E402
+import parameters as P                                                            # noqa: E402
 
 
 def _sig(cls: str, rel: str = "CONTEXT", q: tuple = (0.0, 0.5), theta: float = 0.25):
@@ -261,6 +262,28 @@ def test_bridge_records_cross_channel_edges_only_for_binding_kinds():
     assert br.kinds_present() == {"BORDER_OWNERSHIP_EDGE": 1, "CURVE_CONTAINMENT": 1}
 
 
+def test_bridge_ignores_edges_touching_unpartitioned_nodes():
+    """[Stage 4.1 fix 1.1] An edge to an unpartitioned class (EffectPresent, Keypoint,
+    Motion, Size) is never aligned by any channel and must NOT enter CrossChannelBridge:
+    it would inflate kind mass and drag bridge_kappa toward 0."""
+    # node 1 Boundary (BOUNDARY), node 3 Surface (SURFACE), node 9 EffectPresent (no channel)
+    classes = {1: "Boundary", 3: "Surface", 9: "EffectPresent"}
+    sigs = {n: _pair_sig(c) for n, c in classes.items()}
+    e_cross = (1, 3, EdgeType.BORDER_OWNERSHIP_EDGE)        # genuine cross-channel binding
+    e_unpart_a = (1, 9, EdgeType.BORDER_OWNERSHIP_EDGE)     # touches unpartitioned node
+    e_unpart_b = (9, 3, EdgeType.CURVE_CONTAINMENT)         # touches unpartitioned node
+    sub = _sub(classes, classes=classes, edges=(e_cross, e_unpart_a, e_unpart_b))
+    br = CG.bridge_for(sub, sigs)
+    assert br.cross_edges == [(1, 3, EdgeType.BORDER_OWNERSHIP_EDGE)]
+    assert br.kinds_present() == {"BORDER_OWNERSHIP_EDGE": 1}
+    assert br.n_cross == 1
+    # kappa over a mapping that preserves nothing: only the genuine crossing counts as mass
+    k = CG.bridge_kappa({}, br, sub, br, sub)
+    assert k["mass"] == 2                                 # 1 A side + 1 B side (same bridge)
+    for name, rec in k["by_kind"].items():
+        assert rec["mass"] == 2, name
+
+
 def test_bridge_kappa_is_one_when_nothing_to_bind_and_zero_when_lost():
     # no cross edges on either side -> kappa 1.0 (nothing to bind, nothing lost)
     classes = {1: "Blob"}
@@ -401,3 +424,99 @@ def test_stored_channel_null_profile_is_present_and_consistent_when_installed():
     assert len(prof.get("channel_kernel_digest", "")) == 64
     assert len(prof["reference_objects"]) == 16
     assert len(prof["reference_pairs"]) == 36
+
+
+# ---------------------------------------------------------------------------------------------
+# [Stage 4.1 fix 1.4] colour patch class gate + raw edge sum over the full mapping
+# ---------------------------------------------------------------------------------------------
+def test_colour_patch_is_class_gated_on_cross_class_cells():
+    """The raw-CIELAB patch must respect the class kernel's gate: a `Color` vs
+    `DENSE_FIELD_CHROMA` cell (different classes, same COLOUR channel) stays 0.0, only
+    same-class cells take the ring similarity; and a same-class cell takes a value the
+    class kernel would not have produced (proving the patch actually ran)."""
+    import numpy as np
+    img = np.zeros((40, 40, 3), dtype=np.uint8)
+    img[:, :, 0] = 180          # a flat reddish image -> a well-defined ring colour
+    sigs_a = {1: _pair_sig("Color"), 2: _pair_sig("DENSE_FIELD_CHROMA")}
+    sigs_b = {10: _pair_sig("Color"), 20: _pair_sig("DENSE_FIELD_CHROMA")}
+    anchors_a = {1: (10.0, 10.0), 2: (25.0, 25.0)}
+    anchors_b = {10: (12.0, 12.0), 20: (26.0, 26.0)}
+    a = _sub({1, 2}, anchors=anchors_a, classes=None)
+    object.__setattr__(a, "sigs", sigs_a)
+    b = _sub({10, 20}, anchors=anchors_b, classes=None)
+    object.__setattr__(b, "sigs", sigs_b)
+    grid = np.zeros((2, 2), dtype=np.float64)
+    out = CG._colour_patch(grid, a, b, [1, 2], [10, 20], sigs_a, sigs_b, (img, img))
+    # same-class cells patched (the flat image gives a high ring similarity)
+    assert float(out[0, 0]) > 0.0
+    assert float(out[1, 1]) > 0.0
+    # cross-class cells stay gated at 0.0
+    assert float(out[0, 1]) == 0.0
+    assert float(out[1, 0]) == 0.0
+
+
+def test_channel_score_preclip_edge_sum_reads_the_full_mapping():
+    """[Stage 4.1 fix 1.4b] The pre-clip edge sum reads the FULL mapping (like the node
+    pre-clip sum), not only the pairs whose clipped node credit was positive.
+
+    Two Boundary nodes each side with a below-null node similarity (clipped credit 0) and
+    one preserved chargeable edge: the clipped score is 0, but the PRE-CLIP edge term must
+    still count the edge ((raw - ch)/(1 - ch) over max(mass_a, mass_b)), so preclip > 0.
+    The old code looked endpoints up in `kept` (empty here) and read 0 for the edge term.
+    """
+    sigs_a = {1: _pair_sig("Boundary", q=(0.0, 0.0), theta=0.2),
+              2: _pair_sig("Boundary", q=(0.0, 0.0), theta=0.2)}
+    sigs_b = {10: _pair_sig("Boundary", q=(2.0, 0.5), theta=0.9),
+              20: _pair_sig("Boundary", q=(2.0, 0.5), theta=0.9)}
+    e = (1, 2, EdgeType.BORDER_OWNERSHIP_EDGE)
+    eb = (10, 20, EdgeType.BORDER_OWNERSHIP_EDGE)
+    params_a = {e: EdgeParams(class_="BORDER_OWNERSHIP_EDGE", quantized=(2.0,))}
+    params_b = {eb: EdgeParams(class_="BORDER_OWNERSHIP_EDGE", quantized=(2.0,))}
+    a = _sub({1, 2}, edges=(e,), params=params_a, classes={1: "Boundary", 2: "Boundary"})
+    b = _sub({10, 20}, edges=(eb,), params=params_b, classes={10: "Boundary", 20: "Boundary"})
+    object.__setattr__(b, "sigs", sigs_b)
+    grid = CG._node_grid(a, b, [1, 2], [10, 20], sigs_a, sigs_b, "BOUNDARY")
+    assert float(grid[0, 0]) == 0.0                 # class kernel: below any chance
+    from matching import objective as OBJ
+    ekey = OBJ._edge_type_key(EdgeType.BORDER_OWNERSHIP_EDGE)
+    sc = CG.channel_score(a, b, sigs_a, sigs_b, {1: 10, 2: 20}, channel="BOUNDARY",
+                          grid=grid, node_chance={"Boundary": 0.05},
+                          edge_chance={ekey: 0.2})
+    assert sc["node_credit"] == 0.0
+    assert sc["score"] == 0.0
+    assert sc["edge_mass_a"] == 1 and sc["edge_mass_b"] == 1
+    # node preclip terms are (0 - 0.05)/(1 - 0.05) = -0.0526 each side; the edge term is
+    # (1.0 - 0.2)/(1 - 0.2) / 1 = 1.0 -> measured mean over 3 terms = 0.2982...
+    node_term = -0.05 / 0.95
+    assert sc["preclip"] == pytest.approx((node_term + node_term + 1.0) / 3.0, abs=1e-9)
+
+
+def test_channel_nulls_select_the_colour_lab_null_when_the_lab_switch_is_on():
+    """[Stage 4.1 fix 1.5] With MATCH_CHANNEL_COLOUR_LAB ON the COLOUR kernel is the
+    raw-CIELAB grid, so channel_nulls()/channel_raw_nulls() must select the lab-calibrated
+    COLOUR null (never evaluate the lab grid against the kernel null)."""
+    prof = {
+        "schema": CG.CHANNEL_NULL_SCHEMA,
+        "null_by_channel": {c: 0.25 for c in CG.CHANNELS},
+        "raw_null_by_channel": {c: 0.24 for c in CG.CHANNELS},
+        "samples_by_channel": {c: 7 for c in CG.CHANNELS},
+        "uncalibrated_channels": [],
+        "null_colour_lab": 0.40,
+        "raw_null_colour_lab": 0.39,
+    }
+    old = getattr(P, "MATCH_CHANNEL_COLOUR_LAB", False)
+    try:
+        P.MATCH_CHANNEL_COLOUR_LAB = False
+        assert CG.channel_nulls(prof)["COLOUR"] == 0.25
+        assert CG.channel_raw_nulls(prof)["COLOUR"] == 0.24
+        P.MATCH_CHANNEL_COLOUR_LAB = True
+        assert CG.channel_nulls(prof)["COLOUR"] == 0.40
+        assert CG.channel_raw_nulls(prof)["COLOUR"] == 0.39
+        assert CG.channel_nulls(prof)["BOUNDARY"] == 0.25       # other channels untouched
+        # a profile without lab nulls must NOT reuse the kernel null for the lab grid
+        nolab = {k: v for k, v in prof.items()
+                 if k not in ("null_colour_lab", "raw_null_colour_lab")}
+        assert CG.channel_nulls(nolab)["COLOUR"] == 1.0
+        assert CG.channel_raw_nulls(nolab)["COLOUR"] == 1.0
+    finally:
+        P.MATCH_CHANNEL_COLOUR_LAB = old

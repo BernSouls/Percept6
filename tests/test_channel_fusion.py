@@ -145,6 +145,28 @@ def test_cohort_score_absent_channel_is_omitted_by_reliability_zero():
     assert res["scores"][0]["score"] > res["scores"][1]["score"]
 
 
+def test_cohort_score_preserves_pair_level_binding_and_contradiction_factors():
+    """[Stage 4.1 fix 1.2] The pair score is fuse_utilities * contradiction_factor *
+    binding_factor; the cohort re-fusion reuses the same utilities, so it MUST carry
+    both factors through -- otherwise MATCH_COHORT_CONTRAST=True silently wipes out
+    MATCH_CHANNEL_BINDING (eta_bind * kappa) and MATCH_CHANNEL_GAMMA (the negative
+    evidence tail)."""
+    priors = {c: 1.0 for c in CHANNELS}
+    base = {"utilities": {c: 0.5 for c in CHANNELS},
+            "reliabilities": {c: 1.0 for c in CHANNELS}}
+    gallery = [dict(base, contradiction_factor=0.5, binding_factor=0.8),
+               dict(base, contradiction_factor=1.0, binding_factor=1.0),
+               dict(base)]                              # absent factors default to 1.0
+    res = cohort_score(gallery, priors)
+    plain = fuse_utilities(base["utilities"], res["weights"],
+                           active=tuple(CHANNELS))["score"]
+    assert res["scores"][0]["score"] == pytest.approx(plain * 0.5 * 0.8)
+    assert res["scores"][0]["contradiction_factor"] == pytest.approx(0.5)
+    assert res["scores"][0]["binding_factor"] == pytest.approx(0.8)
+    assert res["scores"][1]["score"] == pytest.approx(plain)
+    assert res["scores"][2]["score"] == pytest.approx(plain)
+
+
 # --------------------------------------------------------------------------- multi-view
 def test_multiview_best_takes_the_max_of_the_fused_view_scores():
     from matching.channel_fusion import multiview_best

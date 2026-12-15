@@ -114,7 +114,12 @@ def configure() -> Dict[str, Any]:
     P.MATCH_CORRESPONDENCE_CHARGE = "off"
     P.PLACEMENT_SCORE_EVIDENCE = True
     P.PLACEMENT_SCORE_WEIGHT = 0.0
-    P.MATERIAL_CLIQUE_KNN_K = 0
+    #: [M64 / STAGE 4.1] THE SHIPPED CLIQUE K.  The Stage 4 read evaluates the shipped
+    #: baseline at MATERIAL_CLIQUE_KNN_K = 6 (the shipped default), and the clique prunes
+    #: TEXTURE_BOUNDARY / BORDER_OWNERSHIP candidates in COLOUR + SURFACE (measured: COLOUR
+    #: channel edges 526 -> 471 on apple/1), so a null calibrated on K=0 graphs would not
+    #: be the null of the graphs the Stage 4 evaluation reads.
+    P.MATERIAL_CLIQUE_KNN_K = 6
     P.MATCH_OBJECTIVE = "chance_corrected"
     from matching.placement_bundle import shipped_weight as _sw
     for k, v in FE.matcher_flags(float(_sw())).items():
@@ -166,6 +171,28 @@ def score_pair(ka: str, kb: str) -> Dict[str, Any]:
             "n_mapped": int(rec.get("n_mapped", 0) or 0),
             "direction": rec.get("direction"),
         }
+    #: [M64 / STAGE 4.1 fix 1.5] THE COLOUR-LAB KERNEL.  MATCH_CHANNEL_COLOUR_LAB swaps the
+    #: COLOUR channel's node grid for the matcher's raw-CIELAB ring similarity -- a
+    #: DIFFERENT kernel, so its null is measured here, on the same 36 reserved pairs, in
+    #: the same pass (the COLOUR channel is ~100 nodes: a couple of seconds).
+    import parameters as _P
+    sa, sb = subs_a["COLOUR"], subs_b["COLOUR"]
+    if (len(getattr(sa, "nodes", ()) or ()) > 0
+            and len(getattr(sb, "nodes", ()) or ()) > 0):
+        _old_lab = bool(getattr(_P, "MATCH_CHANNEL_COLOUR_LAB", False))
+        try:
+            _P.MATCH_CHANNEL_COLOUR_LAB = True
+            rec = CG.align_channel_symmetric(sa, sb, ga.sigs, gb.sigs, "COLOUR",
+                                             images=(img_a, img_b))
+            out["COLOUR_LAB"] = {
+                "present": bool(rec.get("score") is not None),
+                "score": (None if rec.get("score") is None else float(rec["score"])),
+                "preclip": (None if rec.get("preclip") is None else float(rec["preclip"])),
+                "n_a": int(len(sa.nodes)), "n_b": int(len(sb.nodes)),
+                "n_mapped": int(rec.get("n_mapped", 0) or 0),
+            }
+        finally:
+            _P.MATCH_CHANNEL_COLOUR_LAB = _old_lab
     return {"channels": out, "graph_s": round(t_graph, 3),
             "align_s": round(time.perf_counter() - t0, 3)}
 
@@ -252,9 +279,28 @@ def aggregate(pairs: List[Dict[str, Any]]) -> Dict[str, Any]:
         else:
             raw_by_channel[ch] = float(mu)
             raw_note[ch] = "no pre-clip sample; the clipped null stands in"
-    return {"null_by_channel": null_by_channel, "raw_null_by_channel": raw_by_channel,
-            "samples_by_channel": counts, "uncalibrated_channels": sorted(uncal),
-            "raw_null_note": raw_note}
+    out = {"null_by_channel": null_by_channel, "raw_null_by_channel": raw_by_channel,
+           "samples_by_channel": counts, "uncalibrated_channels": sorted(uncal),
+           "raw_null_note": raw_note}
+    #: [M64 / STAGE 4.1 fix 1.5] the COLOUR channel's null under MATCH_CHANNEL_COLOUR_LAB
+    lab_scores: List[float] = []
+    lab_pre: List[float] = []
+    for r in ordered:
+        if "error" in r:
+            continue
+        c = (r.get("channels") or {}).get("COLOUR_LAB") or {}
+        if c.get("present") and c.get("score") is not None:
+            lab_scores.append(float(c["score"]))
+            if c.get("preclip") is not None:
+                lab_pre.append(float(c["preclip"]))
+    if lab_scores:
+        mu_lab = _mean(lab_scores)
+        if 0.0 <= mu_lab < 1.0:
+            out["null_colour_lab"] = float(mu_lab)
+            out["samples_colour_lab"] = len(lab_scores)
+            rm = _mean(lab_pre) if lab_pre else float("nan")
+            out["raw_null_colour_lab"] = float(rm if (0.0 < rm < 1.0) else mu_lab)
+    return out
 
 
 def build_profile(pairs: List[Dict[str, Any]], digest: str,
@@ -273,6 +319,10 @@ def build_profile(pairs: List[Dict[str, Any]], digest: str,
                               if k in ("present", "score", "preclip", "n_a", "n_b",
                                        "n_mapped")}
                          for ch in CHANNELS},
+            "colour_lab": {k: (None if v is None else v)
+                           for k, v in (chans.get("COLOUR_LAB") or {}).items()
+                           if k in ("present", "score", "preclip", "n_a", "n_b",
+                                    "n_mapped")},
         })
     return {
         "schema": SCHEMA,
@@ -294,6 +344,9 @@ def build_profile(pairs: List[Dict[str, Any]], digest: str,
         "raw_null_note": agg["raw_null_note"],
         "uncalibrated_channels": agg["uncalibrated_channels"],
         "samples_by_channel": agg["samples_by_channel"],
+        "null_colour_lab": agg.get("null_colour_lab"),
+        "raw_null_colour_lab": agg.get("raw_null_colour_lab"),
+        "samples_colour_lab": agg.get("samples_colour_lab", 0),
         "pairs": per_pair,
         "flag_digest": digest,
         "kernel_digest": kernel,
@@ -391,8 +444,10 @@ def main(args: argparse.Namespace) -> int:
                     "ERROR " + rec["error"] if "error" in rec else "ok"), flush=True)
         agg = aggregate(pairs)
         worst, bad = 0.0, []
+        checked = 0
         for ch, v in sorted(agg["null_by_channel"].items()):
             a_ = old.get("null_by_channel", {}).get(ch)
+            checked += 1
             if a_ is None:
                 bad.append((ch, a_, v))
                 continue
@@ -400,8 +455,22 @@ def main(args: argparse.Namespace) -> int:
             worst = max(worst, d)
             if d > 1e-9:
                 bad.append((ch, a_, v, d))
-        print("VERIFY: %d/%d channels agree to 1e-9; worst %.3e"
-              % (len(agg["null_by_channel"]) - len(bad), len(agg["null_by_channel"]), worst))
+        #: [M64 / STAGE 4.1 fix 1.5] the COLOUR-lab nulls travel with the profile too
+        for key in ("null_colour_lab", "raw_null_colour_lab"):
+            v = agg.get(key)
+            if v is None:
+                continue
+            checked += 1
+            a_ = old.get(key)
+            if a_ is None:
+                bad.append((key, a_, v))
+                continue
+            d = abs(float(a_) - float(v))
+            worst = max(worst, d)
+            if d > 1e-9:
+                bad.append((key, a_, v, d))
+        print("VERIFY: %d/%d values agree to 1e-9; worst %.3e"
+              % (checked - len(bad), checked, worst))
         for b in bad:
             print("   MISMATCH", b)
         return 0 if (not bad and worst <= 1e-9) else 1

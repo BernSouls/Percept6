@@ -686,7 +686,12 @@ class CrossChannelBridge:
             xi, yi = int(x), int(y)
             cx = self.channel_of_node.get(xi)
             cy = self.channel_of_node.get(yi)
-            if cx is not None and cy is not None and cx == cy:
+            #: [M64 / STAGE 4.1 fix 1.1] BOTH endpoints must belong to a PARTITIONED
+            #: channel: an edge touching an unpartitioned node (EffectPresent, Keypoint,
+            #: Motion, Size) is never aligned by any channel, so it is not a channel
+            #: binding either -- it must not inflate `mass_k` or drag kappa toward 0.
+            #: Only a genuine CROSS-channel edge (cx != cy, both present) is binding.
+            if cx is None or cy is None or cx == cy:
                 continue
             nm = _edge_name(et)
             if nm not in name_set:
@@ -890,15 +895,41 @@ def _colour_patch(grid: Any, sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequ
     if not fa or not fb:
         return grid
     out = np.array(grid, dtype=np.float64, copy=True)
+    #: [M64 / STAGE 4.1 fix 1.4] CLASS-GATED PATCH, VECTORIZED.  The class kernel's grid
+    #: is gated to same-class cells (cross-class similarity is 0.0); the colour patch
+    #: must respect the SAME gate -- otherwise a COLOUR pair such as `Color` vs
+    #: `DENSE_FIELD_CHROMA` gets a raw-CIELAB similarity the class kernel never assigned,
+    #: and the chance-corrected grid (whose per-class null is undefined across classes)
+    #: sees a value it was never calibrated for.  Group the anchored nodes by class and
+    #: evaluate ONE `similarity_lab` matrix per shared class instead of a Python
+    #: double loop over every cell.
+    def _cls(sigs: Any, n: int) -> str:
+        entry = sigs.get(n) if sigs is not None else None
+        if entry is None:
+            return ""
+        if isinstance(entry, (tuple, list)) and len(entry) >= 1:
+            return str(entry[0])
+        return str(getattr(entry, "class_", "") or "")
+
+    ia_by_cls: Dict[str, List[int]] = {}
     for i, u in enumerate(na):
-        ca = fa.get(int(u))
-        if ca is None:
-            continue
-        for j, v in enumerate(nb):
-            cb = fb.get(int(v))
-            if cb is None:
-                continue
-            out[i, j] = float(PC.similarity_lab(ca[None, :], cb[None, :], sig, lam)[0, 0])
+        if int(u) in fa:
+            ia_by_cls.setdefault(_cls(sigs_a, int(u)), []).append(i)
+    ib_by_cls: Dict[str, List[int]] = {}
+    for j, v in enumerate(nb):
+        if int(v) in fb:
+            ib_by_cls.setdefault(_cls(sigs_b, int(v)), []).append(j)
+    for c in sorted(set(ia_by_cls) & set(ib_by_cls)):
+        ia = ia_by_cls[c]
+        ib = ib_by_cls[c]
+        A = np.asarray([fa[int(na[i])] for i in ia], dtype=np.float64)
+        B = np.asarray([fb[int(nb[j])] for j in ib], dtype=np.float64)
+        S = np.asarray(PC.similarity_lab(A, B, sig, lam), dtype=np.float64)
+        if S.ndim != 2:                                        # pragma: no cover - defensive
+            S = np.atleast_2d(S)
+        for r, i in enumerate(ia):
+            for t, j in enumerate(ib):
+                out[i, j] = float(S[r, t])
     return out
 
 
@@ -1133,8 +1164,15 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
              if et in UNDIRECTED_EDGE_TYPES}
     b_dir = {(x, y, et) for x, y, et in sub_b.edges if et not in UNDIRECTED_EDGE_TYPES}
     raw_edge_sum = 0.0
+    #: [M64 / STAGE 4.1 fix 1.4b] THE PRE-CLIP EDGE SUM READS THE FULL MAPPING.  The node
+    #: pre-clip sum (`raw_sum`) already reads every mapped pair (clipped or not), but the
+    #: edge pre-clip sum looked the endpoints up in `kept` -- the mapping restricted to
+    #: pairs whose CLIPPED node credit was > 0 -- so a matched pair that the clip zeroed
+    #: was skipped here too and its preserved edges never entered `raw_edge_sum`.  The
+    #: pre-clip value is the un-clipped reading of the same score: it must read the same
+    #: aligned mapping the node term reads.
     for x, y, et in sorted(sub_a.edges, key=edge_key):
-        u, v = kept.get(int(x)), kept.get(int(y))
+        u, v = mapping.get(int(x)), mapping.get(int(y))
         if u is None or v is None:
             continue
         if et in UNDIRECTED_EDGE_TYPES:
@@ -1233,12 +1271,41 @@ def load_channel_null_profile(path: Optional[Any] = None) -> Dict[str, Any]:
     for ch in uncal:
         if int(counts.get(ch, 0)) != 0:
             raise ValueError("uncalibrated channel %s has nonzero sample count" % ch)
+    #: [M64 / STAGE 4.1 fix 1.5] OPTIONAL COLOUR-LAB CHANNEL NULLS.  When present they
+    #: must be plain numbers in [0,1) (or a mapping whose COLOUR entry is), never a
+    #: malformed value that would silently become a fabricated baseline.
+    for key in ("null_colour_lab", "raw_null_colour_lab"):
+        if key in prof and prof[key] is not None:
+            v = prof[key]
+            if isinstance(v, Mapping):
+                v = v.get("COLOUR")
+            if not (isinstance(v, (int, float)) and 0.0 <= float(v) < 1.0):
+                raise ValueError("invalid %s in channel null profile %s: %r" % (key, p, prof[key]))
     _PROFILE_CACHE["entry"] = (stamp, prof)
     return prof
 
 
+def _colour_lab_override(prof: Mapping[str, Any], key: str) -> Optional[float]:
+    """The COLOUR-channel null calibrated under MATCH_CHANNEL_COLOUR_LAB=True, if the
+    profile carries one (a float or a {"COLOUR": value} mapping).  The raw-CIELAB grid
+    is a different COLOUR kernel, so the kernel-calibrated COLOUR null must never be
+    applied to it -- and this is only used when the switch is on."""
+    v = prof.get(key)
+    if isinstance(v, Mapping):
+        v = v.get("COLOUR")
+    if v is None:
+        return None
+    return float(v)
+
+
 def channel_nulls(profile: Optional[Mapping[str, Any]] = None) -> Dict[str, float]:
-    """channel -> its null mu_c from the profile (uncalibrated -> sentinel 1.0)."""
+    """channel -> its null mu_c from the profile (uncalibrated -> sentinel 1.0).
+
+    [M64 / STAGE 4.1 fix 1.5] When `MATCH_CHANNEL_COLOUR_LAB` is ON the COLOUR channel is
+    scored on the raw-CIELAB grid (a different kernel), so its null comes from
+    `null_colour_lab` (calibrated on the same reserved pairs with the flag ON); if the
+    profile has no lab null the kernel null is NOT silently reused for the lab grid."
+    """
     prof = dict(profile) if profile is not None else load_channel_null_profile()
     vals = prof.get("null_by_channel") or {}
     uncal = set(prof.get("uncalibrated_channels") or ())
@@ -1250,6 +1317,13 @@ def channel_nulls(profile: Optional[Mapping[str, Any]] = None) -> Dict[str, floa
             out[ch] = 1.0
         else:
             raise KeyError("channel null profile lacks channel %r" % (ch,))
+    if colour_lab_enabled():
+        lab = _colour_lab_override(prof, "null_colour_lab")
+        if lab is not None:
+            out["COLOUR"] = lab
+        elif "COLOUR" in out:
+            #: never evaluate the lab kernel against the kernel-calibrated null
+            out["COLOUR"] = 1.0
     return out
 
 
@@ -1260,8 +1334,16 @@ def channel_raw_nulls(profile: Optional[Mapping[str, Any]] = None) -> Dict[str, 
     prof = dict(profile) if profile is not None else load_channel_null_profile()
     raw = prof.get("raw_null_by_channel")
     if isinstance(raw, dict) and set(CHANNELS) <= set(raw) | set(prof.get("uncalibrated_channels") or ()):
-        return {ch: float(raw[ch]) for ch in CHANNELS if ch in raw}
-    return channel_nulls(prof)
+        out = {ch: float(raw[ch]) for ch in CHANNELS if ch in raw}
+    else:
+        out = channel_nulls(prof)
+    if colour_lab_enabled():
+        lab_raw = _colour_lab_override(prof, "raw_null_colour_lab")
+        if lab_raw is not None:
+            out["COLOUR"] = lab_raw
+        elif "COLOUR" in out:
+            out["COLOUR"] = 1.0
+    return out
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1395,8 +1477,13 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
     gallery = []
     for c in candidate_results:
         f = c.get("fused") or c
+        #: [M64 / STAGE 4.1 fix 1.2] pass the pair-level factors through to the cohort
+        #: re-fusion: without them cohort contrast would wipe out the binding and
+        #: negative-evidence (gamma) factors that `pair_score` already applied.
         gallery.append({"utilities": dict(f.get("utilities") or {}),
-                        "reliabilities": dict(f.get("reliabilities") or {})})
+                        "reliabilities": dict(f.get("reliabilities") or {}),
+                        "contradiction_factor": float(f.get("contradiction_factor", 1.0)),
+                        "binding_factor": float(f.get("binding_factor", 1.0))})
     if not cohort_contrast_enabled():
         return {"weights": {k: float(v) for k, v in pr.items()},
                 "spread": {}, "active_channels": sorted(CHANNELS),
@@ -1411,7 +1498,10 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
 def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
                          gallery_views: Sequence[Tuple[Any, Any, Any]], *,
                          nulls: Optional[Mapping[str, float]] = None,
-                         knn: bool = True) -> Dict[str, Any]:
+                         raw_nulls: Optional[Mapping[str, float]] = None,
+                         knn: bool = True,
+                         dense_field: Optional[bool] = None,
+                         bind: bool = True) -> Dict[str, Any]:
     """Score ONE gallery OBJECT from several stored views: max over views (post-fusion).
 
     ``gallery_views`` is [(subgraph, sigs, image), ...] for the object's stored views.  Every
@@ -1419,6 +1509,10 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
     pair_score); the OBJECT's score is the MAX over views of the fused view score, and the
     chosen view is the argmax.  max_v is NEVER taken per channel before fusion.  With
     MATCH_MULTIVIEW OFF, only the first view is scored (the single-view path).
+
+    [M64 / STAGE 4.1 fix 1.3] ``dense_field``, ``raw_nulls`` and ``bind`` are forwarded to
+    `score_channel_pair` -- omitting them silently ran every view with the SURFACE
+    ablation default and no raw nulls (so gamma/binding had nothing to read).
     """
     views = list(gallery_views)
     if not views:
@@ -1429,7 +1523,8 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
     best = None
     for i, (sg, sigs, img) in enumerate(use):
         r = score_channel_pair(query_graph, sg, query_sigs, sigs,
-                               images=(query_image, img), knn=knn, nulls=nulls)
+                               images=(query_image, img), knn=knn, nulls=nulls,
+                               raw_nulls=raw_nulls, dense_field=dense_field, bind=bind)
         recs.append(r)
         s = float(r["fused"]["score"])
         if best is None or s > best:
@@ -1437,3 +1532,47 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
     return {"score": float(best if best is not None else 0.0),
             "view_index": int(best_i), "views": recs,
             "applied": bool(multiview_enabled())}
+
+
+def multiview_cohort_score(query_graph: Any, query_sigs: Any, query_image: Any,
+                           gallery_objects_views: Sequence[Sequence[Tuple[Any, Any, Any]]],
+                           *, nulls: Optional[Mapping[str, float]] = None,
+                           raw_nulls: Optional[Mapping[str, float]] = None,
+                           knn: bool = True,
+                           dense_field: Optional[bool] = None,
+                           bind: bool = True,
+                           priors: Optional[Mapping[str, float]] = None
+                           ) -> Dict[str, Any]:
+    """OBJECT-level multi-view + cohort contrast in one call (the Stage 4 protocol).
+
+    Two distinct levels, IN THIS ORDER, never fused into one:
+      1. per gallery OBJECT G_i: POST-FUSION view selection
+         `v*(G_i) = argmax_v S_pair(Q, G_v)` via `multiview_pair_score` -- the argmax is
+         over the FUSED four-channel score, never a per-channel max_v;
+      2. ONCE at object level: `cohort_refuse` over the chosen best-view fused records
+         `{(G_i, v*(G_i))}` -- one cohort weight vector w_tilde(Q) shared by every object.
+
+    ``gallery_objects_views[i]`` is [(subgraph, sigs, image), ...] for gallery object i.
+    Returns {"objects": [...], "cohort": cohort_refuse record, "applied_multiview": bool}.
+    Each object entry carries {"view_index", "pair_score", "record", "views"}:
+    ``pair_score`` is the object's best-view fused score, ``record`` the chosen view's
+    `score_channel_pair` record (so cohort and per-channel diagnostics can be read).
+    """
+    mv_on = bool(multiview_enabled())
+    objects = []
+    for i, views in enumerate(gallery_objects_views):
+        mv = multiview_pair_score(query_graph, query_sigs, query_image, views,
+                                  nulls=nulls, raw_nulls=raw_nulls, knn=knn,
+                                  dense_field=dense_field, bind=bind)
+        recs = mv.get("views") or []
+        vi = mv.get("view_index")
+        chosen = recs[vi] if (vi is not None and 0 <= int(vi) < len(recs)) else None
+        objects.append({"object_index": int(i), "view_index": vi,
+                        "pair_score": float(mv.get("score", 0.0)),
+                        "record": chosen, "views": recs})
+    cohort = cohort_refuse([{"fused": o["record"]["fused"]} if o["record"] is not None
+                            else {"fused": {"score": 0.0}} for o in objects],
+                           priors=priors)
+    for o, s in zip(objects, cohort.get("scores") or []):
+        o["cohort_score"] = float(s.get("score", 0.0))
+    return {"objects": objects, "cohort": cohort, "applied_multiview": mv_on}

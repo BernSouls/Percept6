@@ -231,9 +231,19 @@ def cohort_score(gallery: Sequence[Mapping[str, Any]],
                  for c in CHANNELS}
         active = [c for c in CHANNELS if rels[c] > 0.0]
         fused = fuse_utilities(utils, w_tilde, beta=beta, lam=lam, p=p, active=active)
-        out.append({"score": float(fused["score"]),
+        #: [M64 / STAGE 4.1 fix 1.2] PRESERVE THE PAIR-LEVEL FACTORS.  The pair score is
+        #: fuse_utilities(...) * contradiction_factor * binding_factor; the cohort
+        #: re-fusion reuses the SAME utilities, so dropping the factors here would
+        #: silently undo `MATCH_CHANNEL_BINDING` (eta_bind * kappa) and
+        #: `MATCH_CHANNEL_GAMMA` (negative-evidence tail) whenever cohort contrast is on.
+        #: Absent factors default to 1.0 so a caller that never set them is unchanged.
+        cf = _unit(g.get("contradiction_factor", 1.0), "contradiction_factor")
+        bf = _unit(g.get("binding_factor", 1.0), "binding_factor")
+        out.append({"score": float(fused["score"]) * cf * bf,
                     "soft_or": float(fused["soft_or"]),
                     "holder_p": float(fused["holder_p"]),
+                    "contradiction_factor": cf,
+                    "binding_factor": bf,
                     "active_channels": list(fused["active_channels"])})
     return {"weights": w_tilde, "spread": cw["spread"],
             "active_channels": cw["active_channels"], "scores": out}

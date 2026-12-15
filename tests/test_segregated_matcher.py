@@ -237,3 +237,65 @@ def test_multiview_pair_score_on_takes_the_max_over_the_fused_view_scores(monkey
     assert out["view_index"] == 1
     assert out["score"] == pytest.approx(0.7)
     assert len(out["views"]) == 3
+
+
+def test_multiview_pair_score_forwards_dense_field_raw_nulls_and_bind(monkeypatch):
+    """[Stage 4.1 fix 1.3] dense_field / raw_nulls / bind reach score_channel_pair."""
+    seen = {}
+
+    def fake_score(query_graph, gallery_graph, query_sigs, gallery_sigs, **kw):
+        seen.update(kw)
+        return {"fused": {"score": 0.3}, "channels": {}, "bridge": None, "presence": {}}
+
+    monkeypatch.setattr(CG, "score_channel_pair", fake_score)
+    old = P.MATCH_MULTIVIEW
+    P.MATCH_MULTIVIEW = True
+    try:
+        CG.multiview_pair_score(object(), {}, None, [(object(), {}, None)],
+                                dense_field=False, raw_nulls={"COLOUR": 0.2}, bind=False)
+    finally:
+        P.MATCH_MULTIVIEW = old
+    assert seen.get("dense_field") is False
+    assert seen.get("raw_nulls") == {"COLOUR": 0.2}
+    assert seen.get("bind") is False
+
+
+def test_multiview_cohort_score_selects_view_per_object_post_fusion_then_cohort(monkeypatch):
+    """[Stage 4.1 fix 1.3] OBJECT-level protocol: v*(G_i) = argmax_v S_pair(Q, G_v)
+    per object (POST-FUSION, never per channel), then ONE cohort_refuse over the chosen
+    best views.  Fake score_channel_pair returns the view's own fused score."""
+    calls = []
+
+    def fake_score(query_graph, gallery_graph, query_sigs, gallery_sigs, **kw):
+        val = float(getattr(gallery_graph, "val", 0.0))
+        calls.append(val)
+        fused = {"score": val,
+                 "utilities": {"BOUNDARY": val, "COLOUR": 0.1,
+                               "SURFACE": 0.1, "STRUCTURE": 0.1},
+                 "reliabilities": {c: 1.0 for c in CG.CHANNELS},
+                 "contradiction_factor": 1.0, "binding_factor": 1.0}
+        return {"fused": fused, "channels": {}, "bridge": None, "presence": {}}
+
+    monkeypatch.setattr(CG, "score_channel_pair", fake_score)
+    old_mv, old_cc = P.MATCH_MULTIVIEW, P.MATCH_COHORT_CONTRAST
+    P.MATCH_MULTIVIEW = True
+    P.MATCH_COHORT_CONTRAST = False
+    try:
+        def V(x):
+            return (type("V", (), {"val": x})(), {}, None)
+        objects = [
+            [V(0.2), V(0.7), V(0.5)],      # object 0: best view index 1 (0.7)
+            [V(0.9), V(0.1)],              # object 1: best view index 0 (0.9)
+        ]
+        out = CG.multiview_cohort_score(object(), {}, None, objects)
+    finally:
+        P.MATCH_MULTIVIEW, P.MATCH_COHORT_CONTRAST = old_mv, old_cc
+    assert out["applied_multiview"] is True
+    assert [o["view_index"] for o in out["objects"]] == [1, 0]
+    assert [o["pair_score"] for o in out["objects"]] == [pytest.approx(0.7), pytest.approx(0.9)]
+    # every view of every object was scored exactly once (5 calls)
+    assert sorted(calls) == [0.1, 0.2, 0.5, 0.7, 0.9]
+    # cohort ran ONCE at object level over the two chosen views
+    assert out["cohort"]["applied"] is False
+    assert len(out["cohort"]["scores"]) == 2
+    assert out["objects"][1]["cohort_score"] >= out["objects"][0]["cohort_score"]
