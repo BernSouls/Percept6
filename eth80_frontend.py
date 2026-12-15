@@ -412,6 +412,13 @@ _FRONTEND_SWITCHES = (
     #: graph could be served across a flip of it.  It changes the recurrent
     #: grouping the graph carries, so the cache key must move with it.
     "RECURRENT_GROUPING_ENABLED",
+    #: [M64 / STEP 0B] RECURRENT_GROUPING_STEPS is read on the build path
+    #: (`build_graph` advances `n_steps` to it when a caller leaves `n_steps=1`
+    #: and recurrent grouping is on).  A `PERCEPT_SET` flip of it changes the
+    #: emitted graph, so it must key the cache; the c0 completeness scan flagged
+    #: the missing name.  Default 4 with RECURRENT_GROUPING_ENABLED False leaves
+    #: the shipped one-presentation graph unchanged (bit-identical).
+    "RECURRENT_GROUPING_STEPS",
     #: [M64 / PHASE 2R.3b] the surface-grouping edge producer re-runs POST-TIER-3
     #: (after SurfaceLens detections are bound).  It changes the graph's edges,
     #: so the cache key moves with it.

@@ -4,6 +4,14 @@ This module is intentionally independent of the graph builder. Callers provide
 per-channel alignment scores, reserved-reference nulls, and channel reliability;
 empty/abstained channels are omitted by reliability zero. The monolithic matcher
 remains unchanged unless its opt-in switch is enabled by the caller.
+
+RELIABILITY SEMANTICS (pinned here and in tests): `r_c = 0.0` means the channel is
+TRULY ABSENT / UNMEASURED on that graph pair -- e.g. achromatic `COLOUR` where the
+image carries no chroma, or an empty channel subgraph. A PRESENT channel that simply
+failed to match (its score at or below the reserved-reference null, `s_c <= mu_0`)
+MUST keep `r_c > 0`: it earns zero positive utility (`e_c^+ = 0`) but the channel was
+measured, so it stays in the fused denominators and can carry negative evidence when
+`gamma > 0`.
 """
 from __future__ import annotations
 
@@ -16,6 +24,12 @@ DEFAULT_LAMBDA = 0.60
 DEFAULT_P = 3.0
 DEFAULT_GAMMA = 0.0
 DEFAULT_ETA_BIND = 0.0
+#: [M64 / STEP 0B] THE NEUTRAL DEADBAND ON NEGATIVE EVIDENCE.  A below-null raw
+#: score within 8 % of the null is measurement noise, not contradiction: a foreshortened
+#: view legitimately reads slightly below the unrelated-pair null.  `negative_evidence`
+#: therefore applies `delta_c = 0.08` before scaling to [0, 1], so a truth pair that dips
+#: a few percent under its null does not get charged as a contradiction.
+DEFAULT_DELTA = 0.08
 
 
 def _unit(value: float, name: str) -> float:
@@ -26,18 +40,32 @@ def _unit(value: float, name: str) -> float:
 
 
 def positive_evidence(score: float, null: float) -> float:
-    """Null-corrected positive evidence, clipped to [0,1]."""
+    """Null-corrected positive evidence, clipped to [0,1].
+
+    A score at or below the null earns exactly 0.0 -- it is a present-but-unmatched
+    channel, NOT an abstention (see module docstring: its reliability stays > 0).
+    """
     s, mu = _unit(score, "score"), _unit(null, "null")
     return max(0.0, min(1.0, (s - mu) / max(1.0 - mu, 1e-12)))
 
 
-def negative_evidence(preclip_score: float, raw_null: float) -> float:
-    """Below-null tail magnitude from the *unclipped* chance-corrected score."""
+def negative_evidence(preclip_score: float, raw_null: float,
+                      delta: float = DEFAULT_DELTA) -> float:
+    """Below-null tail magnitude from the *unclipped* chance-corrected score.
+
+    Applies the neutral deadband ``delta``: a raw score within ``delta`` of the
+    null (relative) is measurement noise and reads exactly 0.0; beyond that the
+    tail is rescaled to [0, 1] by ``((mu - s)/mu - delta) / (1 - delta)``.
+    """
     s = float(preclip_score)
     mu = _unit(raw_null, "raw_null")
+    d = _unit(delta, "delta")
     if not math.isfinite(s):
         raise ValueError("preclip_score must be finite")
-    return max(0.0, min(1.0, (mu - s) / max(mu, 1e-12)))
+    rel = (mu - s) / max(mu, 1e-12)
+    if d >= 1.0:
+        return 0.0 if rel <= d else 1.0
+    return max(0.0, min(1.0, (rel - d) / (1.0 - d)))
 
 
 def normalized_soft_or(values: Mapping[str, float], *, beta: float = DEFAULT_BETA,
@@ -99,8 +127,13 @@ def pair_score(scores: Mapping[str, float], nulls: Mapping[str, float],
                beta: float = DEFAULT_BETA, lam: float = DEFAULT_LAMBDA,
                p: float = DEFAULT_P, gamma: float = DEFAULT_GAMMA,
                eta_bind: float = DEFAULT_ETA_BIND,
-               kappa_bind: float | None = None) -> Dict[str, Any]:
-    """Compute the intrinsic pair score and optional contradiction/binding factors."""
+               kappa_bind: float | None = None,
+               delta: float = DEFAULT_DELTA) -> Dict[str, Any]:
+    """Compute the intrinsic pair score and optional contradiction/binding factors.
+
+    ``reliabilities[c]`` is 0.0 ONLY for a truly absent/unmeasured channel; a present
+    channel whose score is at or below its null keeps ``r_c > 0`` with ``e_c^+ = 0``.
+    """
     if not math.isfinite(float(gamma)) or float(gamma) < 0.0:
         raise ValueError("gamma must be finite and non-negative")
     eta = _unit(eta_bind, "eta_bind")
@@ -121,7 +154,7 @@ def pair_score(scores: Mapping[str, float], nulls: Mapping[str, float],
     if preclip_scores is not None and raw_nulls is not None:
         for c in active:
             negatives[c] = negative_evidence(preclip_scores.get(c, raw_nulls.get(c, 0.0)),
-                                               raw_nulls.get(c, 0.0))
+                                               raw_nulls.get(c, 0.0), delta=delta)
     contradiction_mass = math.fsum(rels[c] * max(0.0, float(prior.get(c, 0.0))) *
                                    negatives.get(c, 0.0) for c in active)
     contradiction_factor = math.exp(-float(gamma) * contradiction_mass)
@@ -154,8 +187,8 @@ def cohort_weights(gallery: Sequence[Mapping[str, Any]],
     spread: Dict[str, float] = {}
     raw: Dict[str, float] = {}
     for c in active:
-        vals = [ _unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
-                 for g in gallery ]
+        vals = [_unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
+                for g in gallery]
         if vals and max(vals) >= gate:
             mean = math.fsum(vals) / len(vals)
             sigma = math.sqrt(math.fsum((x - mean) ** 2 for x in vals) / len(vals))
@@ -169,3 +202,38 @@ def cohort_weights(gallery: Sequence[Mapping[str, Any]],
         total = float(len(active))
     normalized = {c: raw[c] / total for c in active} if total > 0.0 else {}
     return {"weights": normalized, "spread": spread, "active_channels": active}
+
+
+def cohort_score(gallery: Sequence[Mapping[str, Any]],
+                 priors: Mapping[str, float], *,
+                 beta: float = DEFAULT_BETA, lam: float = DEFAULT_LAMBDA,
+                 p: float = DEFAULT_P,
+                 signal_gate: float = 0.25, shrink_floor: float = 0.20) -> Dict[str, Any]:
+    """Query-cohort reweighted score ``S_cohort(Q, G_i)`` for each gallery entry.
+
+    ``gallery`` carries, per candidate ``G_i``, the per-channel ``utilities`` and
+    ``reliabilities`` maps returned by :func:`pair_score` for the SAME query ``Q``.
+    The cohort weights ``w_tilde_c(Q)`` are computed once by :func:`cohort_weights`
+    and then used as the weights of :func:`fuse_utilities` for EVERY gallery entry,
+    so the comparison across the cohort is on one weight vector. Entries with all
+    reliabilities zero score 0.0 (no active channels). An all-impostor cohort
+    (every utility below the signal gate) reduces ``w_tilde`` to the normalized
+    priors and the score falls back to the plain prior-weighted fusion.
+    """
+    cw = cohort_weights(gallery, priors, signal_gate=signal_gate,
+                        shrink_floor=shrink_floor)
+    w_tilde = cw["weights"]
+    out: List[Dict[str, Any]] = []
+    for g in gallery:
+        rels = {c: _unit(g.get("reliabilities", {}).get(c, 0.0), c + " reliability")
+                for c in CHANNELS}
+        utils = {c: _unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
+                 for c in CHANNELS}
+        active = [c for c in CHANNELS if rels[c] > 0.0]
+        fused = fuse_utilities(utils, w_tilde, beta=beta, lam=lam, p=p, active=active)
+        out.append({"score": float(fused["score"]),
+                    "soft_or": float(fused["soft_or"]),
+                    "holder_p": float(fused["holder_p"]),
+                    "active_channels": list(fused["active_channels"])})
+    return {"weights": w_tilde, "spread": cw["spread"],
+            "active_channels": cw["active_channels"], "scores": out}

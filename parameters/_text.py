@@ -1538,7 +1538,18 @@ MAX_CONTOUR_GAIN_VALUE: float = 1.0
 # [Phase B] Step 9. Flipped True at the end of Step 9, after validating the
 # threading against a flag-off V1 baseline (20/20 gate) and confirming on the
 # image probe that gain actually reduces Orientation emissions.
-RECURRENT_GROUPING_ENABLED: bool = True
+#: [M64 / STEP 0B] THE STEP 0 PAIRED PROBE (64 DEV rows, 16 objects, N/M/F)
+#: measured the one-presentation graph against the four-presentation settling
+#: graph on the same Phase 2R front end: AUC 0.8906 / Top-1 0.875 for BOTH,
+#: at 71.86 s vs 115.54 s per pair (runtime ratio 1.61x; the graph build alone
+#: 36.6 s vs 80.6 s).  The four-step settling bought no measured accuracy and
+#: cost 2.2x the graph build, so the shipped default is now the ONE-STEP
+#: composition: `RECURRENT_GROUPING_ENABLED = False` at `n_steps = 1` leaves
+#: `build_graph`'s step count at 1 (no advance to `RECURRENT_GROUPING_STEPS`).
+#: An explicit `n_steps=4` call (or setting this flag True) still runs the
+#: four-step settling route, so the multi-step path stays testable.
+#: Evidence: Topology/m64_phase2r_recurrent_probe_summary.json
+RECURRENT_GROUPING_ENABLED: bool = False
 
 #: [M64 / PHASE 2R.3c] THE MULTI-STEP SETTLING COUNT for the recurrent contour
 #: gain.  The contour gain is ONE STEP LAGGED (a contour seen at step t first
@@ -1547,6 +1558,8 @@ RECURRENT_GROUPING_ENABLED: bool = True
 #: with `n_steps == 1` and `RECURRENT_GROUPING_ENABLED` is True, the step count
 #: is advanced to this value so the recurrent grouping actually settles.
 #: `RECURRENT_GROUPING_ENABLED = False` at `n_steps = 1` stays bit-identical.
+#: [M64 / STEP 0B] still 4 so the multi-step route is reachable: an explicit
+#: `n_steps=4`, or flipping `RECURRENT_GROUPING_ENABLED` True, runs it.
 RECURRENT_GROUPING_STEPS: int = 4
 
 # --- [B5] Contour curvature-sequence signature ---------------------------
