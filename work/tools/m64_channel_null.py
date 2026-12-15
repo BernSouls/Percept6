@@ -371,12 +371,24 @@ def main(args: argparse.Namespace) -> int:
                       "different %s; regenerate it" % (k, k), flush=True)
                 return 2
         pairs: List[Dict[str, Any]] = []
-        for i, (ka, kb) in enumerate(pl):
-            rec = _worker_task((i, ka, kb))
-            pairs.append(rec)
-            print("  verify %03d/%03d %s x %s %s" % (
-                i + 1, len(pl), ka, kb, "ERROR " + rec["error"] if "error" in rec else "ok"),
-                flush=True)
+        items = [(i, ka, kb) for i, (ka, kb) in enumerate(pl)]
+        if args.workers > 1:
+            import concurrent.futures as _cf
+            import multiprocessing as _mp
+            ctx = _mp.get_context("spawn")
+            with _cf.ProcessPoolExecutor(max_workers=args.workers, mp_context=ctx) as ex:
+                for n, rec in enumerate(ex.map(_worker_task, items), 1):
+                    pairs.append(rec)
+                    print("  verify %03d/%03d %s x %s %s" % (
+                        n, len(pl), rec["pair"][0], rec["pair"][1],
+                        "ERROR " + rec["error"] if "error" in rec else "ok"), flush=True)
+        else:
+            for i, (ka, kb) in enumerate(pl):
+                rec = _worker_task((i, ka, kb))
+                pairs.append(rec)
+                print("  verify %03d/%03d %s x %s %s" % (
+                    i + 1, len(pl), ka, kb,
+                    "ERROR " + rec["error"] if "error" in rec else "ok"), flush=True)
         agg = aggregate(pairs)
         worst, bad = 0.0, []
         for ch, v in sorted(agg["null_by_channel"].items()):
