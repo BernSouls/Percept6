@@ -336,6 +336,8 @@ def build_profile(pairs: List[Dict[str, Any]], digest: str,
                       "baseline"),
         "reference_view": "000-000",
         "aligner_view": "joined",
+        #: [M64 / STAGE 4.1] the shipped material-clique K the graphs were built at
+        "material_clique_knn_k": int(__import__("parameters").MATERIAL_CLIQUE_KNN_K),
         "reference_objects": reference_objects(),
         "reference_pairs": [list(r["pair"]) for r in ordered],
         "partition_digest": partition_digest(),
