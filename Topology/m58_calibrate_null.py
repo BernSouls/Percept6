@@ -211,7 +211,7 @@ def _plan(refs: List[str]) -> List[Tuple[str, str]]:
     return plan
 
 
-def main(verify: bool = False, dense: bool = False) -> int:
+def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> int:
     import parameters as P
     from matching import placement_frontend as FE
 
@@ -227,6 +227,13 @@ def main(verify: bool = False, dense: bool = False) -> int:
     P.MATCH_OBJECTIVE = "pooled_dice"
     P.PLACEMENT_MATCHER_ENABLED = False
     P.PLACEMENT_SCORE_EVIDENCE = False
+    #: [M64 / PHASE 2B] re-measure the nulls under the Phase 2R lens config so the profile
+    #: matches the graph the matcher consumes (4-step RECURRENT_GROUPING build emits Onset at
+    #: t>=1; the 1-step profile that lacked Onset raised KeyError on every matched pair).
+    if phase2r:
+        P.PLACEMENT_NODE_COLOUR = True
+        P.CHROMATIC_OPPONENT_COLOR_CONSTANCY = True
+        P.POLARITY_RICH_FIELD_UNIFIED = True
     FE.apply_recipe()
     digest = flag_digest()
 
@@ -246,7 +253,12 @@ def main(verify: bool = False, dense: bool = False) -> int:
                     seen_classes.add(str(entry[0]))
         for lens, vals in _raw_aligned_values(ga, gb, dense=dense).items():
             samples[lens].extend(vals)
-        FE.clear_cells()
+        #: [M64 / PHASE 2B] With the 4-step build each cell is ~62 s; the disk cache is
+        #: keyed by the full switch digest so it cannot serve a stale graph, so the per-pair
+        #: clear is redundant for correctness and only forces 72 rebuilds of 16 unique images.
+        #: Skip it on the Phase 2R recalibration (the config is fixed for the whole run).
+        if not phase2r:
+            FE.clear_cells()
         print("calibrated %03d/%03d %s x %s" % (idx, len(plan), ka, kb), flush=True)
 
     means = {k: math.fsum(sorted(v)) / len(v)
@@ -257,6 +269,7 @@ def main(verify: bool = False, dense: bool = False) -> int:
     uncal = sorted(seen_classes - set(means))
     prof = {
         "schema": (SCHEMA_DENSE if dense else SCHEMA), "seed": SEED,
+        "phase2r": bool(phase2r),
         "estimator": ("mean of per-direction means of raw node similarities selected by the real "
                       "one-to-one aligner over seeded UNRELATED pairs OF THE RESERVED OBJECTS "
                       "ONLY; a lens class with no selected unrelated match is explicitly "
@@ -310,7 +323,13 @@ def main(verify: bool = False, dense: bool = False) -> int:
             print("   MISMATCH", b)
         return 0 if (not bad and worst <= 1e-9) else 1
 
-    dest = OUT_DENSE if dense else OUT
+    #: [M64 / PHASE 2B] The Phase 2R recalibration is calibrated on the PLACES_ONLY view
+    #: -- the exact node set the matcher's `pair_chance_levels` queries (the harness hands
+    #: `joint_mcs` the `places_only` subgraphs, so dense-only classes are never requested and
+    #: a joined-view calibration only wastes alignment time on nodes the matcher never reads).
+    #: It is written to the canonical profile file (OUT_DENSE) so every consumer keeps reading
+    #: one null source; `aligner_view` and `phase2r` record what it actually is.
+    dest = OUT_DENSE if (dense or phase2r) else OUT
     dest.write_text(json.dumps(prof, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print("wrote %s: %d calibrated, uncalibrated %s" % (dest.name, len(means), uncal))
     for k in sorted(means):
@@ -319,4 +338,5 @@ def main(verify: bool = False, dense: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(verify="--verify" in sys.argv, dense="--dense" in sys.argv))
+    sys.exit(main(verify="--verify" in sys.argv, dense="--dense" in sys.argv,
+                  phase2r="--phase2r" in sys.argv))
