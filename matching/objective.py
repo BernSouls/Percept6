@@ -142,6 +142,16 @@ def load_node_null_profile(path: Optional[Path] = None,
         profile = json.load(fh)
     if profile.get("schema") not in NODE_NULL_SCHEMAS:
         raise ValueError(f"unsupported node-null schema in {p}: {profile.get('schema')!r}")
+    # M58 uses separate empirical profiles for the sparse places-only graph and the
+    # joined graph that includes DENSE_FIELD. Reject stale/misnamed profiles rather than
+    # silently pretending a places-only calibration covers dense nodes.
+    if profile.get("schema", "").startswith("m58-"):
+        expected_view = "joined" if joined else "places_only"
+        actual_view = profile.get("aligner_view")
+        if actual_view != expected_view:
+            raise ValueError(
+                f"node-null profile view mismatch in {p}: expected {expected_view!r}, "
+                f"found {actual_view!r}; recalibrate with the matching graph view")
     values = profile.get("null_by_lens_class")
     counts = profile.get("samples_by_lens_class")
     uncalibrated = profile.get("uncalibrated_lens_classes", [])

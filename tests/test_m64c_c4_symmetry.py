@@ -25,21 +25,26 @@ sys.path[:0] = [str(ROOT), str(ROOT / "work" / "tools")]
 
 import numpy as np
 from PIL import Image
+import pytest
 
 import m64_c4_symmetry as C
 import m58_labels as LB
 
 
+def _image(obj):
+    path = LB.image_path("data/ETH-80-master", obj, view="000-000")
+    return np.asarray(Image.open(path).convert("RGB"), dtype=np.uint8)
+
+
 def _graph(obj):
-    img = np.asarray(
-        Image.open(LB.image_path("data/ETH-80-master", obj, view="000-000")).convert("RGB"),
-        dtype=np.uint8,
-    )
+    img = _image(obj)
     return C._build(img, "guard_%s" % obj)
 
 
 def test_c4_determinism_same_twice():
     """Building the same image twice yields an identical graph."""
+    if not Path("data/ETH-80-master").exists():
+        pytest.skip("ETH-80 corpus is not present in this checkout")
     g1 = _graph("apple/1")
     g2 = _graph("apple/1")
     assert len(g1.sigs) == len(g2.sigs)
@@ -49,10 +54,9 @@ def test_c4_determinism_same_twice():
 
 def test_c4_mirror_preserves_polarity():
     """A left-right mirror preserves ON/OFF polarity exactly."""
-    img = np.asarray(
-        Image.open(LB.image_path("data/ETH-80-master", "apple/1", view="000-000")).convert("RGB"),
-        dtype=np.uint8,
-    )
+    if not Path("data/ETH-80-master").exists():
+        pytest.skip("ETH-80 corpus is not present in this checkout")
+    img = _image("apple/1")
     g_base = C._build(img, "guard_base")
     g_mir = C._build(C._mirror(img), "guard_mir")
     base_pol = C._slot_values(g_base, "Polarity", "signed")

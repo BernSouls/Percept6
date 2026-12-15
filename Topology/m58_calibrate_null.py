@@ -154,7 +154,8 @@ def _raw_aligned_values(ga, gb, dense: bool = False) -> Dict[str, List[float]]:
 
 def flag_digest() -> str:
     import parameters as P
-    names = sorted(n for n in dir(P) if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_")))
+    names = sorted(n for n in dir(P) if n.startswith(("MATCH_", "PLACEMENT_", "KP_", "FE_"))
+                   or n == "EDGE_SURFACE_GROUPING_POST_TIER3")
     h = hashlib.sha256()
     for n in names:
         h.update(("%s=%r;" % (n, getattr(P, n, None))).encode())
@@ -234,6 +235,10 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
         P.PLACEMENT_NODE_COLOUR = True
         P.CHROMATIC_OPPONENT_COLOR_CONSTANCY = True
         P.POLARITY_RICH_FIELD_UNIFIED = True
+        # Phase 2R profiles must be built from the same post-tier-3 grouping kernel as
+        # the graphs consumed by the matcher. This switch affects emitted graph content,
+        # so it belongs in the provenance digest above.
+        P.EDGE_SURFACE_GROUPING_POST_TIER3 = True
     FE.apply_recipe()
     digest = flag_digest()
 
@@ -323,13 +328,11 @@ def main(verify: bool = False, dense: bool = False, phase2r: bool = False) -> in
             print("   MISMATCH", b)
         return 0 if (not bad and worst <= 1e-9) else 1
 
-    #: [M64 / PHASE 2B] The Phase 2R recalibration is calibrated on the PLACES_ONLY view
-    #: -- the exact node set the matcher's `pair_chance_levels` queries (the harness hands
-    #: `joint_mcs` the `places_only` subgraphs, so dense-only classes are never requested and
-    #: a joined-view calibration only wastes alignment time on nodes the matcher never reads).
-    #: It is written to the canonical profile file (OUT_DENSE) so every consumer keeps reading
-    #: one null source; `aligner_view` and `phase2r` record what it actually is.
-    dest = OUT_DENSE if (dense or phase2r) else OUT
+    #: Output provenance is view-specific: places-only results write OUT, while joined
+    #: results write OUT_DENSE. The phase2r flag never changes the destination by itself.
+    # The output path encodes the graph view, not the phase flag. Phase 2R in the
+    # places-only view must never overwrite the joined/DENSE_FIELD calibration file.
+    dest = OUT_DENSE if dense else OUT
     dest.write_text(json.dumps(prof, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print("wrote %s: %d calibrated, uncalibrated %s" % (dest.name, len(means), uncal))
     for k in sorted(means):
