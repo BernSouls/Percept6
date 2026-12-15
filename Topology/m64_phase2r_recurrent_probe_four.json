@@ -1,7 +1,7 @@
 {
  "arm": "four",
- "checkpoint_seconds": 557.34,
- "completed_pairs": 56,
+ "checkpoint_seconds": 525.8,
+ "completed_pairs": 60,
  "n_steps": 4,
  "phase2r": {
   "CHROMATIC_OPPONENT_COLOR_CONSTANCY": true,
@@ -739,6 +739,58 @@
    "score": 0.3532242417659788,
    "stored_label": "045-000",
    "total_s": 114.6839
+  },
+  {
+   "alignment_s": 51.125,
+   "bin": "F",
+   "cand": "tomato/1",
+   "graph_or_cache_s": 211.1181,
+   "is_truth": true,
+   "n_mapped": 1221,
+   "query": "tomato/1",
+   "query_view": "066-063",
+   "score": 0.4041641227402038,
+   "stored_label": "045-000",
+   "total_s": 262.2431
+  },
+  {
+   "alignment_s": 48.9786,
+   "bin": "F",
+   "cand": "apple/10",
+   "graph_or_cache_s": 2.7916,
+   "is_truth": false,
+   "n_mapped": 1118,
+   "query": "tomato/1",
+   "query_view": "066-063",
+   "score": 0.3221140381184347,
+   "stored_label": "045-000",
+   "total_s": 51.7702
+  },
+  {
+   "alignment_s": 28.572,
+   "bin": "N",
+   "cand": "tomato/1",
+   "graph_or_cache_s": 66.9348,
+   "is_truth": true,
+   "n_mapped": 1018,
+   "query": "tomato/1",
+   "query_view": "066-063",
+   "score": 0.347386181252348,
+   "stored_label": "090-045",
+   "total_s": 95.5069
+  },
+  {
+   "alignment_s": 32.2739,
+   "bin": "N",
+   "cand": "apple/10",
+   "graph_or_cache_s": 83.9997,
+   "is_truth": false,
+   "n_mapped": 949,
+   "query": "tomato/1",
+   "query_view": "066-063",
+   "score": 0.2989904107490076,
+   "stored_label": "090-045",
+   "total_s": 116.2736
   }
  ],
  "schema": "m64-phase2r-recurrent-probe-v1",
