@@ -595,10 +595,12 @@ def _relational_agreement(
                 if _has_ja and _tjn(_ag(u), _ag(w), junc_a, index=tj_a):
                     _append(_w_edge_u * occlusion_credit)
                     denominator += _w_edge_u
-                else:
+                elif unmapped_credit != 0.0:
                     _append(_w_edge_u * unmapped_credit)
                     if not checkable:
                         denominator += _w_edge_u
+                elif not checkable:
+                    denominator += _w_edge_u
                 continue
             denominator += float(_ewf(u, w, et)) if _uw else 1.0
             if und:
@@ -611,7 +613,7 @@ def _relational_agreement(
                     ok = (lo, hi, et) in b_und
                 if not ok:
                     # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = bool(compat & _bcget((lo, hi), _empty))
+                    ok = not compat.isdisjoint(_bcget((lo, hi), _empty))
             else:
                 key = (v, mw) if outward else (mw, v)
                 if _rset is not None:
@@ -621,7 +623,7 @@ def _relational_agreement(
                 else:
                     ok = ((v, mw, et) if outward else (mw, v, et)) in b_dir
                 if not ok:
-                    ok = bool(compat & _bcget(key, _empty))
+                    ok = not compat.isdisjoint(_bcget(key, _empty))
             if ok:
                 if und:
                     # the endpoints are canonical on BOTH sides, so the edge
@@ -681,10 +683,12 @@ def _relational_agreement(
                 if _has_jb and _tjn(_bg(v), _bg(x), junc_b, index=tj_b):
                     _append(_w_edge_v * occlusion_credit)
                     denominator += _w_edge_v
-                else:
+                elif unmapped_credit != 0.0:
                     _append(_w_edge_v * unmapped_credit)
                     if not checkable:
                         denominator += _w_edge_v
+                elif not checkable:
+                    denominator += _w_edge_v
                 continue
             denominator += float(_ewf(v, x, et)) if _uw else 1.0
             if und:
@@ -697,7 +701,7 @@ def _relational_agreement(
                     ok = (lo, hi, et) in a_und
                 if not ok:
                     # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = bool(compat & _acget((lo, hi), _empty))
+                    ok = not compat.isdisjoint(_acget((lo, hi), _empty))
             else:
                 # the image of the v-side edge v->x (outward=True means v is
                 # the source) is u->ux.
@@ -709,7 +713,7 @@ def _relational_agreement(
                 else:
                     ok = ((u, ux, et) if outward else (ux, u, et)) in a_dir
                 if not ok:
-                    ok = bool(compat & _acget(key, _empty))
+                    ok = not compat.isdisjoint(_acget(key, _empty))
             if ok:
                 if und:
                     a1, a2 = (u, ux) if u < ux else (ux, u)
@@ -1446,6 +1450,10 @@ def global_consistency_alignment(
             edge_weight_fn=edge_weight_fn, pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
         )
 
+    # [M65 / S5 Step 2] the flag is constant for the whole alignment (a parameter read, not
+    # state): hoisted out of the ~378k `_quality` calls that asked for it per pair.
+    _deg0 = _degree0_neutral()
+
     def _quality(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int],
                  beta: float) -> float:
         """The pair quality: the appearance term plus the structure term.
@@ -1468,7 +1476,7 @@ def global_consistency_alignment(
              else matrix[idx_a[u]][idx_b[v]])
         if s <= 0.0:
             return 0.0
-        if _degree0_neutral() and not inc_a.get(u) and not inc_b.get(v):
+        if _deg0 and not inc_a.get(u) and not inc_b.get(v):
             return float(s)
         rel = _rel(u, v, mp, rv)
         return s * (1.0 - beta) + beta * rel
