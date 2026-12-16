@@ -1,0 +1,64 @@
+{
+ "schema": "m65-s5-freeze-v1",
+ "frozen_at": "2026-12-16T22:30:00Z",
+ "frozen_before_confirm": true,
+ "frozen": {
+  "MATCH_S5_SWAP_BUDGET_SHARE": 0.10,
+  "MATCH_S5_CHANNEL_RELIABILITY": true,
+  "MATCH_S5_CHANNEL_RELIABILITY_ALPHA": 0.5,
+  "MATCH_S5_CHANNEL_RELIABILITY_FLOOR": 0.05,
+  "MATCH_COHORT_CONTRAST": false,
+  "MATCH_SEGREGATED_CHANNELS": true,
+  "MATCH_CHANNEL_DENSE_FIELD": true,
+  "MATCH_CHANNEL_COLOUR_LAB": false,
+  "MATCH_CHANNEL_BINDING": false,
+  "MATCH_CHANNEL_BINDING_WEIGHT": 0.0,
+  "MATCH_CHANNEL_GAMMA": 0.0,
+  "MATCH_CHANNEL_WEIGHTS": "1,1,1,1",
+  "MATCH_MULTIVIEW": true,
+  "MATERIAL_CLIQUE_KNN_K": 6
+ },
+ "stage4_settled_arch": {
+  "Phase2R": true,
+  "MATERIAL_CLIQUE_KNN_K": 6,
+  "MATCH_SEGREGATED_CHANNELS": true,
+  "MATCH_CHANNEL_DENSE_FIELD": true,
+  "MATCH_MULTIVIEW": true,
+  "channel_null_profile": "matching/channel_null_profile_s5.json",
+  "note": "Stage 4 settled configuration (Topology/m64_stage4_frozen.json) is carried unchanged; the Stage 5 switches are layered on top. The Stage 5 nulls are a SEPARATE profile calibrated under MATCH_S5_SWAP_BUDGET_SHARE=0.10 on the same 16 reserved objects (36 pairs, verify 4/4 @1e-9, Topology/results/m65_s5_channel_null_verify.log); the Stage 4 frozen profile is never rewritten."
+ },
+ "rationale": {
+  "swap_budget_share": {
+   "value": 0.10,
+   "why": "Aligner mechanism fix: the swap pass now spends at most 10% of the pair budget, so the assignment refinement converges instead of the budget being consumed in sweep 0 of round 1. DEV: budget_exhausted 0/192 on all four channels (Stage 4: SURFACE 192/192, BOUNDARY 91/192, STRUCTURE 67/192), t_align median 16.2s / sum 3277.8s vs Stage 4 sum 8038.4s (~2.2x faster). DEV AUC 0.9028 / top-1 0.7917 (Stage 4: 0.8958 / 0.7708). Probe: SURFACE 10.49s .373718 -> 5.31s .375343; BOUNDARY 26.58s .377754 -> 4.71s .377635 (Topology/m65_s5_step3_probe.json)."
+  },
+  "channel_reliability": {
+   "value": true,
+   "alpha": 0.5,
+   "floor": 0.05,
+   "definition": "per-pair label-free r_c = max(floor, positive_evidence(s_c, mu_c) ** alpha) for a PRESENT channel; absent channel r_c = 0.0; a present channel at/below its null has positive evidence 0.0 and r_c = floor (never 0, so it keeps its slot in the fused denominators). Pinned by tests/test_m65_s5_reliability_cohort.py.",
+   "why": "Per-channel robustness under reliability weighting: DEV 0.9028 / 0.7917 with reliability ON (analytic re-fusion of the stored S5 rows; reliability OFF aligner+nulls only gives DEV 0.8889 / 0.7708, MV best-of-4 0.9167 / 0.8750 vs ON 0.9375 / 0.9375). DEV bins AUC N 0.9583 / M 0.9167 / F 0.8333; per-channel standalone DEV AUC BOUNDARY 0.8056, COLOUR 0.8542, SURFACE 0.9097, STRUCTURE 0.8681."
+  },
+  "cohort_contrast": {
+   "value": false,
+   "why": "DEFERRED CLEANLY TO STAGE 6 FOR A FAIR LIVE TRIAL. The DEV cohort re-score was neutral (Topology/m65_s5_dev_summary.json: gate 0.10/floor 0.05 and gate 0.25/floor 0.20 both give the same DEV 0.9028 / 0.7917; MV best-of-4 0.9375 / 0.9375) for two reasons that are artefacts of the wiring, not evidence against cohort contrast: (1) multiplying r_c into utilities[c] (which is positive_evidence ** 1.5 under the Stage 4 fusion) compressed the SURFACE utilities below the 0.10 signal_gate -- median 0.0391, p90 0.0816 across the 192 DEV rows in Topology/m65_s5_dev.json (on the stored rows: upper median 0.039054, mean of the two middle values 0.038677; p90 index floor(0.9*192) 0.081561, floor(0.9*191) 0.081287) -- so the cohort spread for SURFACE was zeroed; (2) `_cohort_rescore_mv` ran the cohort re-score per single view, not object-level `multiview_cohort_score`. The Stage 6 plan puts a live confuser-relative cohort beside reliability, reading the un-shrunk positive_evidence(s_c, mu_c) and running object-level multiview_cohort_score."
+  },
+  "stage4_carried": "Every other switch is the Stage 4 settled architecture (Topology/m64_stage4_frozen.json): Phase 2R ON, MATERIAL_CLIQUE_KNN_K=6, MATCH_SEGREGATED_CHANNELS=True, MATCH_CHANNEL_DENSE_FIELD=True, MATCH_MULTIVIEW=True, gamma 0, binding off, equal priors, colour kernel."
+ },
+ "confirm_protocol": {
+  "tool": "work/tools/m65_s5_confirm.py",
+  "plan": "64 (query, cand) pairs = 16 CONFIRM objects x (truth + 3 shortlist impostors), query view 066-063; same protocol as Topology/m64_stage4_confirm.json (m64_stage4_confirm.py)",
+  "views": ["090-045", "090-090", "045-000", "000-000", "066-117", "066-243"],
+  "one_look": true,
+  "comparison_baseline": {
+   "stage4_confirm": {
+    "single_view_3bin": {"auc": 0.9306, "top1": 0.875},
+    "best_of_4": {"auc": 0.9792, "top1": 0.9375, "chosen_view": "066-117", "n_chosen": 33},
+    "000000_alone": {"auc": 0.8333, "top1": 0.6875},
+    "066117_alone": {"auc": 0.9792, "top1": 0.9375},
+    "budget_exhausted": "Stage 4 CONFIRM was the Stage 4 aligner (no swap-share switch); the Stage 5 arm is expected to show 0 exhaustions on every channel"
+   }
+  }
+ },
+ "zero_leakage": "No nulls, weights, alphas, floors, gates, shares or thresholds were fitted on DEV or CONFIRM. The Stage 5 channel nulls come from the 16 reserved reference objects (Topology/m58_null_reserved.json, 36-pair plan; matching/channel_null_profile_s5.json, verify 1e-9 log Topology/results/m65_s5_channel_null_verify.log). Reliability alpha 0.5 / floor 0.05 and swap share 0.10 were chosen in Step 1/3 analytic probes on the DEV rows and the reserved probe pair, never on CONFIRM. The CONFIRM split is untouched until this one look."
+}
