@@ -205,11 +205,8 @@ def _task_dev(row: Dict[str, Any]) -> Dict[str, Any]:
         rec["error"] = "%s: %s" % (type(exc).__name__, exc)
     rec["pair_s"] = round(time.perf_counter() - t0, 2)
     rec["pid"] = os.getpid()
-    try:
-        from matching import placement_frontend as _FE
-        _FE.clear_cells()
-    except Exception:
-        pass
+    #: NO per-pair FE.clear_cells(): the worker keeps its cell/pack memo across pairs
+    #: (same policy as the Stage 4 multi-view tool; the memo caps at SA.CELLS_MAX/PACK_MAX).
     return rec
 
 
@@ -222,11 +219,6 @@ def _task_mv(row: Dict[str, Any]) -> Dict[str, Any]:
         rec["error"] = "%s: %s" % (type(exc).__name__, exc)
     rec["pair_s"] = round(time.perf_counter() - t0, 2)
     rec["pid"] = os.getpid()
-    try:
-        from matching import placement_frontend as _FE
-        _FE.clear_cells()
-    except Exception:
-        pass
     return rec
 
 
@@ -515,6 +507,7 @@ def analyse_mv() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("kind", choices=("dev", "mv"))
+    ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--max-pairs", type=int, default=None)
     ap.add_argument("--resume", action="store_true")
