@@ -607,23 +607,25 @@ def _relational_agreement(
                 lo, hi = (v, mw) if v < mw else (mw, v)
                 if _rset is not None:
                     ok = (lo, hi) in _rset
-                elif _b_und_t is not None:
-                    ok = (lo, hi) in _b_und_t.get(et, _empty)
                 else:
-                    ok = (lo, hi, et) in b_und
-                if not ok:
-                    # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = not compat.isdisjoint(_bcget((lo, hi), _empty))
+                    if _b_und_t is not None:
+                        ok = (lo, hi) in _b_und_t.get(et, _empty)
+                    else:
+                        ok = (lo, hi, et) in b_und
+                    if not ok:
+                        # [A9] a relation of a COMPATIBLE class preserves it
+                        ok = not compat.isdisjoint(_bcget((lo, hi), _empty))
             else:
                 key = (v, mw) if outward else (mw, v)
                 if _rset is not None:
                     ok = key in _rset
-                elif _b_dir_t is not None:
-                    ok = key in _b_dir_t.get(et, _empty)
                 else:
-                    ok = ((v, mw, et) if outward else (mw, v, et)) in b_dir
-                if not ok:
-                    ok = not compat.isdisjoint(_bcget(key, _empty))
+                    if _b_dir_t is not None:
+                        ok = key in _b_dir_t.get(et, _empty)
+                    else:
+                        ok = ((v, mw, et) if outward else (mw, v, et)) in b_dir
+                    if not ok:
+                        ok = not compat.isdisjoint(_bcget(key, _empty))
             if ok:
                 if und:
                     # the endpoints are canonical on BOTH sides, so the edge
@@ -695,25 +697,27 @@ def _relational_agreement(
                 lo, hi = (u, ux) if u < ux else (ux, u)
                 if _rset is not None:
                     ok = (lo, hi) in _rset
-                elif _a_und_t is not None:
-                    ok = (lo, hi) in _a_und_t.get(et, _empty)
                 else:
-                    ok = (lo, hi, et) in a_und
-                if not ok:
-                    # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = not compat.isdisjoint(_acget((lo, hi), _empty))
+                    if _a_und_t is not None:
+                        ok = (lo, hi) in _a_und_t.get(et, _empty)
+                    else:
+                        ok = (lo, hi, et) in a_und
+                    if not ok:
+                        # [A9] a relation of a COMPATIBLE class preserves it
+                        ok = not compat.isdisjoint(_acget((lo, hi), _empty))
             else:
                 # the image of the v-side edge v->x (outward=True means v is
                 # the source) is u->ux.
                 key = (u, ux) if outward else (ux, u)
                 if _rset is not None:
                     ok = key in _rset
-                elif _a_dir_t is not None:
-                    ok = key in _a_dir_t.get(et, _empty)
                 else:
-                    ok = ((u, ux, et) if outward else (ux, u, et)) in a_dir
-                if not ok:
-                    ok = not compat.isdisjoint(_acget(key, _empty))
+                    if _a_dir_t is not None:
+                        ok = key in _a_dir_t.get(et, _empty)
+                    else:
+                        ok = ((u, ux, et) if outward else (ux, u, et)) in a_dir
+                    if not ok:
+                        ok = not compat.isdisjoint(_acget(key, _empty))
             if ok:
                 if und:
                     a1, a2 = (u, ux) if u < ux else (ux, u)
@@ -1386,8 +1390,59 @@ def global_consistency_alignment(
     # reads a pre-bound frozenset (membership hashes two ints).  Same sets, same membership
     # answer, and a relation whose type has no edges on the other side carries the empty set
     # (identical to the old `.get(et, _EMPTY_PAIRS)` miss).
-    def _pre(inc: Any, nodes: Sequence[int], t_und: Dict[Any, frozenset],
-             t_dir: Dict[Any, frozenset]) -> Dict[int, Tuple]:
+    def _fuse(t_dir: Dict[Any, frozenset], t_und: Dict[Any, frozenset]
+              ) -> Dict[Any, Tuple[frozenset, frozenset]]:
+        """Per relation type: (directed pair keys, undirected pair keys) that preserve it.
+
+        [M65 / S5 Step 2] The hot loop checks `key in exact_set or compat & classes[pair]`.
+        Both halves are pure functions of the relation TYPE and the static target graph, so the
+        union is resolved HERE, once per alignment: `key in fused_set` is one frozenset
+        membership (hashes two ints) where the old check paid a dict.get plus a frozenset
+        intersection PER RELATION on every evaluation -- 40 M `isdisjoint` calls on one BOUNDARY
+        pair, measured.  The union is exactly the pairs the two-step test accepted, with each
+        orientation keyed as the old code keyed `classes`: directed pairs as stored `(s, d)`,
+        undirected pairs canonical `(min, max)`.  The pair -> class map is rebuilt from the same
+        edge-type tables the exact sets came from (a directed and an undirected relation on the
+        same endpoints live in separate maps because their keys mean different things).
+        """
+        _cls_d: Dict[Tuple[int, int], set] = {}
+        for _et, _pairs in t_dir.items():
+            _cn = _edge_class_name(_et)
+            for _pair in _pairs:
+                _cls_d.setdefault(_pair, set()).add(_cn)
+        _cls_u: Dict[Tuple[int, int], set] = {}
+        for _et, _pairs in t_und.items():
+            _cn = _edge_class_name(_et)
+            for _pair in _pairs:
+                _k = (_pair[0], _pair[1]) if _pair[0] < _pair[1] else (_pair[1], _pair[0])
+                _cls_u.setdefault(_k, set()).add(_cn)
+        _items_d = list(_cls_d.items())
+        _items_u = list(_cls_u.items())
+        out: Dict[Any, Tuple[frozenset, frozenset]] = {}
+        for _et in list(t_dir) + list(t_und):
+            if _et in out:
+                continue
+            _compat = _compatible_classes(_et)
+            _ex_d = t_dir.get(_et) or _EMPTY_PAIRS
+            _ex_u = t_und.get(_et) or _EMPTY_PAIRS
+            if not _compat:
+                out[_et] = (_ex_d, _ex_u)
+                continue
+            _acc_d = set(_ex_d)
+            _acc_u = set(_ex_u)
+            if _items_d:
+                for _pair, _cls in _items_d:
+                    if not _compat.isdisjoint(_cls):
+                        _acc_d.add(_pair)
+            if _items_u:
+                for _pair, _cls in _items_u:
+                    if not _compat.isdisjoint(_cls):
+                        _acc_u.add(_pair)
+            out[_et] = (frozenset(_acc_d), frozenset(_acc_u))
+        return out
+
+    def _pre(inc: Any, nodes: Sequence[int],
+             fused: Dict[Any, Tuple[frozenset, frozenset]]) -> Dict[int, Tuple]:
         out: Dict[int, Tuple] = {}
         for _n in nodes:
             _e = inc.get(_n)
@@ -1395,9 +1450,9 @@ def global_consistency_alignment(
                 _rows = []
                 for (_w, _et, _o) in _e:
                     _und = _undirected_of(_et)
-                    _rs = (t_und if _und else t_dir).get(_et)
-                    _rows.append((_w, _et, _o, _und, _compatible_classes(_et),
-                                  _rs if _rs is not None else _EMPTY_PAIRS))
+                    _f = fused.get(_et)
+                    _rs = (_f[1] if _und else _f[0]) if _f is not None else _EMPTY_PAIRS
+                    _rows.append((_w, _et, _o, _und, _compatible_classes(_et), _rs))
                 out[int(_n)] = tuple(_rows)
         return out
 
@@ -1409,8 +1464,10 @@ def global_consistency_alignment(
         return {_k: frozenset(_v) for _k, _v in _acc.items()}
 
     _idx = (_by_type(a_dir), _by_type(a_und), _by_type(b_dir), _by_type(b_und))
-    _pre_a = _pre(inc_a, nodes_a, _idx[2], _idx[3])
-    _pre_b = _pre(inc_b, nodes_b, _idx[0], _idx[1])
+    _fuse_b = _fuse(_idx[2], _idx[3])
+    _fuse_a = _fuse(_idx[0], _idx[1])
+    _pre_a = _pre(inc_a, nodes_a, _fuse_b)
+    _pre_b = _pre(inc_b, nodes_b, _fuse_a)
 
     # [M65 / S5 Step 2] the neighbour ids per node, once: `_rel_ctx` maps them through the
     # current mapping with `map(mp.get, ...)` instead of a generator re-walking the incidence
