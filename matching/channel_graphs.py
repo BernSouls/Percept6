@@ -1237,13 +1237,31 @@ def channel_null_profile_path():
     The override is read from the ENVIRONMENT, not from the parameter table: it is a file
     pointer, not a switch that changes any measurement, so it must not fold into the
     provenance digest.
+
+    [M65 / STAGE 5] THE STAGE 5 PROFILE.  The Stage 5 aligner switch
+    (`MATCH_S5_SWAP_BUDGET_SHARE > 0`) changes the per-channel scores the nulls are means of,
+    so it gets a SEPARATE profile (`channel_null_profile_s5.json`) calibrated under that
+    switch on the same 16 reserved objects; Stage 4's frozen `channel_null_profile.json` is
+    never rewritten.  With the Stage 5 switch OFF (the default) the Stage 4 path is returned
+    exactly as before, and `MATCH_CHANNEL_NULL_PROFILE` still overrides both.
     """
     import os
     from pathlib import Path
     override = str(os.environ.get("MATCH_CHANNEL_NULL_PROFILE", "") or "")
     if override:
         return Path(override)
-    return Path(__file__).with_name("channel_null_profile.json")
+    base = Path(__file__).with_name("channel_null_profile.json")
+    try:
+        import parameters as _P
+        _share = float(getattr(_P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0) or 0.0)
+    except Exception:                                          # pragma: no cover - defensive
+        _share = 0.0
+    if _share > 0.0:
+        #: the S5 path is returned whether or not the file exists: a missing S5 profile is a
+        #: wiring error (the loader raises FileNotFoundError), NEVER a silent reuse of the
+        #: Stage 4 nulls against scores the Stage 5 aligner produced.
+        return Path(__file__).with_name("channel_null_profile_s5.json")
+    return base
 
 
 _PROFILE_CACHE: Dict[str, Any] = {}
