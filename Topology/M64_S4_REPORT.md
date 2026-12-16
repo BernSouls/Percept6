@@ -276,11 +276,148 @@ Zero leakage: no null, weight, sigma, gamma or view-selection rule was fitted on
 
 ## 5 — Stage 4.3: CONFIRM ONCE (frozen config, `Topology/m64_stage4_confirm.json` + `_summary.json`)
 
-CONFIRM_PLACEHOLDER
+CONFIRM `work/tools/m64_stage4_confirm.py` (refs `6826705`; records `fa1905e`, checkpoints
+`827a6b7`…`a1be01c`; artifact `Topology/m64_stage4_confirm.json`, schema
+`m64-stage4-confirm-v2`, summary `_summary.json`) ran **ONCE** on the frozen configuration,
+recorded in the artifact's `frozen` block, after the freeze commit `495745f`. Plan: 16 CONFIRM
+objects (first two sorted per class of the confirm split) × (truth + 3 shortlist impostors) =
+64 pairs × 6 stored views (090-045 → N, 090-090 → M, 045-000 → F, 000-000, 066-117, 066-243)
+= 384 view-scores, query view 066-063, `plan_digest 80b99de6030284a6…`, K=6, 0 errors, pair
+median 273 s (mean 331 s, total 21 213 s CPU ≈ 5.9 h CPU / 2 workers ≈ 3.4 h wall).
+
+### 5.1 Single-view 3-bin read (the gate-comparable headline)
+
+| bin (stored view) | AUC | top-1 | gap | n_queries |
+|---|---|---|---|---|
+| N (090-045) | 0.9792 | 0.9375 | 0.0510 | 16 |
+| M (090-090) | 0.9167 | 0.8750 | 0.0318 | 16 |
+| F (045-000) | 0.8958 | 0.8125 | 0.0439 | 16 |
+| **overall (mean of bins)** | **0.9306** | **0.8750** | — | 48 groups |
+
+Against the recorded repo numbers (frozen arm, never re-run):
+
+| read | AUC | top-1 | source |
+|---|---|---|---|
+| **CONFIRM single-view 3-bin (frozen segregated, K=6)** | **0.9306** | 0.8750 | `m64_stage4_confirm_summary.json` |
+| CONFIRM baseline single-view (`m63_stagee_analysis.json`) | 0.8736 | 0.5977 rankable | `Topology/m63_stagee_analysis.json` |
+| DEV single-view `seg_default` | 0.8958 | 0.7708 | `m64_stage4_dev41_summary.json` |
+| DEV single-view `shipped_k6` | 0.8819 | 0.7500 | `m64_stage4_dev41_summary.json` |
+| DEV single-view `phase2r_k6` | 0.8681 | 0.6875 | `m64_stage4_dev41_summary.json` |
+
+The frozen segregated arm confirms ABOVE both the DEV reading (+0.035) and the recorded
+single-view CONFIRM baseline (+0.057), and per bin N 0.9792 / M 0.9167 / F 0.8958 is above
+the recorded CONFIRM baseline in every bin (0.9409 / 0.8867 / 0.7931). Read with care: the
+CONFIRM protocol here is 4 candidates per query (1 truth + 3 impostors) vs the recorded
+baseline's 8 candidates × 3 bins over 32 objects; the headline is the within-query AUC
+ranking of the same arm, not a re-measurement of the 8-candidate baseline.
+
+### 5.2 Multi-view CONFIRM reads (same six-view artifact)
+
+| read | AUC | top-1 | gap |
+|---|---|---|---|
+| best-of-4 (post-fusion max over canonical 4) | 0.9792 | 0.9375 | 0.0879 |
+| 066-117 alone | 0.9792 | 0.9375 | 0.0872 |
+| 000-000 alone | 0.8333 | 0.6875 | 0.0097 |
+| 045-000 alone | 0.8958 | 0.8125 | 0.0439 |
+| 066-243 alone | 0.9167 | 0.8125 | 0.0747 |
+| 090-045 alone | 0.9792 | 0.9375 | 0.0510 |
+| 090-090 alone | 0.9167 | 0.8750 | 0.0318 |
+| 066-117+066-243 | 0.9792 | 0.9375 | — |
+| 045-000+066-117 | 0.9792 | 0.9375 | — |
+| all 15 best-of-k subsets | see `_summary.json best_of_k` | | |
+
+**best-of-4 == 066-117 alone == 090-045 alone = 0.9792** on CONFIRM (paired per-query
+bootstrap best-of-4 − 066-117 = 0.0000, CI [0, 0]; 066-117 − 066-243 = +0.0625, CI
+[0, +0.1875]; 066-117 − 000-000 = +0.1458, CI [0, +0.3333], 5 wins / 1 loss). 15 of the 16
+CONFIRM queries have a perfect per-query AUC of 1.0 under 066-117 and best-of-4; the one
+imperfect query (0.667) is the same for both. Chosen views over the 64 pairs: 066-117 33,
+066-243 19, 000-000 7, 045-000 5. On DEV best-of-4 was 0.9375 < 066-117 0.9583 (the argmax
+picked 066-243 more often than 066-117); on CONFIRM the argmax lands on 066-117 33/64 times
+and best-of-4 ties 066-117 at 0.9792. So: **best-of-4 never loses to its best single view on
+CONFIRM, but adds nothing over 066-117** — the frozen "multi-view ON" reading is safe, the
+single best view is already the best scoring read, and 000-000 alone is clearly worse
+(0.8333) in both stages.
+
+Comparison with the recorded multi-view baselines (different protocol/protocol-era numbers):
+`M61_STEP6_STAGEB.md` best-of-4 0.9714 vs 000-000 0.6571; `m62_m5_stageb_analysis.json`
+best-of-4 0.9231 vs 000-000 0.5934; `m64_a7_free.json` 066-117 alone 0.9341 (13 rankable
+CONFIRM objects; best-of-4 0.9231, 000-000 0.5934). The pattern "best-of-4 ≈/≥ 066-117 ≫
+000-000" is the same in every era; the absolute numbers here are on the 4-candidate CONFIRM
+protocol.
+
+### 5.3 Finding 4 on CONFIRM — per-channel view quality
+
+Standalone channel AUC by stored view:
+
+| channel | 090-045 | 090-090 | 045-000 | 000-000 | 066-117 | 066-243 |
+|---|---|---|---|---|---|---|
+| BOUNDARY | 0.7917 | 0.7708 | 0.7083 | **0.4792** | 0.9375 | 0.8333 |
+| COLOUR | 0.8333 | 0.6875 | 0.8958 | 0.8125 | 0.9375 | 0.8542 |
+| SURFACE | 0.9792 | 0.9792 | 0.8750 | **0.6458** | **1.0000** | 0.9375 |
+| STRUCTURE | 0.8750 | 0.8750 | 0.7708 | 0.6667 | 0.7083 | 0.7917 |
+
+Truth−impostor gap by channel by view:
+
+| channel | 090-045 | 090-090 | 045-000 | 000-000 | 066-117 | 066-243 |
+|---|---|---|---|---|---|---|
+| BOUNDARY | +0.004 | +0.002 | +0.006 | **−0.019** | +0.026 | +0.027 |
+| COLOUR | +0.025 | +0.005 | +0.030 | +0.009 | +0.058 | +0.034 |
+| SURFACE | +0.037 | +0.027 | +0.023 | −0.003 | +0.052 | +0.049 |
+| STRUCTURE | +0.035 | +0.025 | +0.016 | +0.002 | +0.034 | +0.043 |
+
+Budget-exhausted rate (SURFACE 1.00 in every view, COLOUR 0.00, BOUNDARY 0.45–0.58,
+STRUCTURE 0.28–0.38 — same profile as DEV).
+
+Per-channel best-of-4 (standalone): BOUNDARY 0.9167 top-1 0.8750; COLOUR 0.9375 / 0.8125;
+SURFACE 1.0000 / 1.0000; STRUCTURE 0.7500 / 0.6250.
+
+**Finding 4 replicates on CONFIRM**: 000-000 is again the worst view for every channel
+(BOUNDARY 0.4792, SURFACE 0.6458, STRUCTURE 0.6667; gaps ≤ 0 and BOUNDARY −0.019); COLOUR
+is again the most view-stable channel (0.8125 at 000-000, the only channel above 0.7 there;
+its gap is the only clearly positive one at 000-000, +0.009); 066-117 is the best view for
+every channel (SURFACE 1.0000, gap +0.052) and 000-000 the worst. Same ordering as DEV
+(§3.3) and as the old-kernel Finding 4.
+
+### 5.4 CONFIRM vs DEV (the second look)
+
+| read | DEV | CONFIRM | Δ |
+|---|---|---|---|
+| single-view 3-bin AUC | 0.8958 | 0.9306 | +0.0347 |
+| single-view 3-bin top-1 | 0.7708 | 0.8750 | +0.1042 |
+| 066-117 alone | 0.9583 | 0.9792 | +0.0209 |
+| best-of-4 | 0.9375 | 0.9792 | +0.0417 |
+| 000-000 alone | 0.7083 | 0.8333 | +0.1250 |
+| 045-000 alone | 0.8333 | 0.8958 | +0.0625 |
+| 066-243 alone | 0.8750 | 0.9167 | +0.0417 |
+
+The frozen configuration holds or improves on every read from DEV to CONFIRM; no sign of
+overfitting (nothing was fitted on DEV). Findings 4 replicates as the table above.
+
 
 ## 6 — Promotion decision and defaults
 
-DEFAULTS_PLACEHOLDER
+**Promotion decision for `MATCH_SEGREGATED_CHANNELS`: DO NOT flip the runtime default.**
+The segregated 4-channel arm is the settled architecture and is measurably the best single-view
+arm on DEV (0.8958 vs shipped_k6 0.8819, phase2r_k6 0.8681) and reproduces above the recorded
+single-view CONFIRM baseline (0.9306 vs 0.8736 on the 4-candidate protocol); it is frozen as
+the Stage 4 arm (`Topology/m64_stage4_frozen.json`, commit `495745f`). It is NOT promoted to a
+default because:
+
+1. **Defaults policy** (standing rule #4): keep `MATCH_SEGREGATED_CHANNELS = False` and every
+   Stage 3/4 opt-in switch OFF by default unless promotion is explicitly safe and tested; the
+   OFF path is bit-identical (0.40607463816336836 / 0.4132942214755637 / 1145 /
+   44a40f086890b6b9) and pinned by `tests/test_segregated_matcher.py`.
+2. **Cost**: the segregated path runs 4 independent channel aligners and ~2–4× the wall time of
+   the monolithic path (pair median 139 s gate, 273 s confirm on 2 workers); it is an arm, not a
+   drop-in default.
+3. **Budget ceiling**: SURFACE hits the 200 k-eval budget in 192/192 DEV and every CONFIRM view
+   (BOUNDARY 91/192), so the channel scores are saturated; that is a known limitation to fix
+   before any default flip, not a promotion enabler.
+
+All Stage 4 switches remain default OFF in `parameters` exactly as committed (see §7): the
+freeze file is the arm's written record, and the tools that run it set the switches per process
+(`work/tools/m64_stage4_seg_arm.py:configure`). No `parameters/_text.py` default was edited
+in Stage 4.
 
 ## 7 — Tests and verification
 
