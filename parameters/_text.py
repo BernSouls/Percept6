@@ -5540,3 +5540,38 @@ MATCH_CHANNEL_MIN_PAIR_EVALS: int = int(os.environ.get("MATCH_CHANNEL_MIN_PAIR_E
 #: pair_score and take the best view (v*(G) = argmax_v); the cohort contrast runs ONCE at
 #: object level over {(G_i, v*(G_i))}.  Never pool max_v inside a channel before fusion.
 MATCH_MULTIVIEW: bool = os.environ.get("MATCH_MULTIVIEW", "0") != "0"
+
+# =====================================================================================
+# [M65 / STAGE 5] STEP 1 -- LABEL-FREE PER-PAIR CHANNEL RELIABILITY + COHORT GATE
+# =====================================================================================
+# `fused_pair_score` keeps reliability = 1.0 for every PRESENT channel, so a degraded or
+# foreshortened stream (low above-null evidence) outvotes a clean one with equal 1,1,1,1
+# weight.  On the Stage 4 DEV artifact a label-free execution/sharpness reliability --
+#   r_c = max(floor, positive_evidence(s_c, mu_c) ** alpha)
+# -- measured analytically on the SAVED Stage 4 DEV 192 + MV DEV 64x4 rows (zero aligner
+# replay, zero null change): DEV 3-bin AUC 0.8958 -> 0.9028, top-1 0.7708 -> 0.7917;
+# MV best-of-4 AUC 0.9375 (same), top-1 0.8750 -> 0.9375.  It reads ONLY the channel's own
+# score against its calibrated null and falls back to a fixed floor: no labels, no fitted
+# weights, no per-view constants.
+#
+# DEFAULT OFF.  With the flag off `fused_pair_score` computes the shipped reliability exactly
+# (present -> 1.0) and every Stage 4 score is bit-identical.
+MATCH_S5_CHANNEL_RELIABILITY: bool = os.environ.get("MATCH_S5_CHANNEL_RELIABILITY", "0") != "0"
+#: Exponent on the channel's positive evidence (0.5 = square root; one fitted-free value
+#: pre-registered from the analytic read above).
+MATCH_S5_CHANNEL_RELIABILITY_ALPHA: float = float(
+    os.environ.get("MATCH_S5_CHANNEL_RELIABILITY_ALPHA", "0.5"))
+#: Floor of the reliability factor, so a present-but-weak channel keeps r_c > 0 and stays
+#: in the fused denominators (the module's reliability semantics: 0 is only for ABSENT).
+MATCH_S5_CHANNEL_RELIABILITY_FLOOR: float = float(
+    os.environ.get("MATCH_S5_CHANNEL_RELIABILITY_FLOOR", "0.05"))
+
+#: The COHORT gate (`channel_fusion.cohort_weights`): the Stage 4 defaults (0.25 / 0.20) shut
+#: off 35/48 DEV groups because the median group max utility is 0.2012.  On the DEV utility
+#: distribution only (pre-registered from the analytic read, not fitted on CONFIRM): 0.10 / 0.05
+#: shuts 2/48 DEV groups and measured DEV 3-bin AUC 0.8958 -> 0.9028, top-1 0.7708 -> 0.7917,
+#: MV unchanged.  Defaults equal the Stage 4 values, so OFF is bit-identical.
+MATCH_COHORT_SIGNAL_GATE: float = float(
+    os.environ.get("MATCH_COHORT_SIGNAL_GATE", "0.25"))
+MATCH_COHORT_SHRINK_FLOOR: float = float(
+    os.environ.get("MATCH_COHORT_SHRINK_FLOOR", "0.20"))

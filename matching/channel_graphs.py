@@ -212,6 +212,23 @@ def cohort_contrast_enabled() -> bool:
     return bool(_flag("MATCH_COHORT_CONTRAST", False))
 
 
+def channel_reliability_enabled() -> bool:
+    """[M65 / STAGE 5] Label-free per-pair channel reliability (default OFF)."""
+    return bool(_flag("MATCH_S5_CHANNEL_RELIABILITY", False))
+
+
+def channel_reliability_params() -> Dict[str, float]:
+    """The Stage 5 reliability constants (alpha on positive evidence, floor)."""
+    return {"alpha": float(_flag("MATCH_S5_CHANNEL_RELIABILITY_ALPHA", 0.5)),
+            "floor": float(_flag("MATCH_S5_CHANNEL_RELIABILITY_FLOOR", 0.05))}
+
+
+def cohort_gate_params() -> Dict[str, float]:
+    """The cohort gate thresholds (Stage 4 defaults 0.25 / 0.20 when unset)."""
+    return {"signal_gate": float(_flag("MATCH_COHORT_SIGNAL_GATE", 0.25)),
+            "shrink_floor": float(_flag("MATCH_COHORT_SHRINK_FLOOR", 0.20))}
+
+
 def multiview_enabled() -> bool:
     return bool(_flag("MATCH_MULTIVIEW", False))
 
@@ -1377,6 +1394,8 @@ def fused_pair_score(channel_results: Mapping[str, Mapping[str, Any]],
     else:
         nulls_ = channel_nulls()
     fk = fusion_kwargs()
+    _rel_on = channel_reliability_enabled()
+    _rel_p = channel_reliability_params() if _rel_on else None
     rel: Dict[str, float] = {}
     scores: Dict[str, float] = {}
     preclip: Dict[str, float] = {}
@@ -1385,12 +1404,24 @@ def fused_pair_score(channel_results: Mapping[str, Mapping[str, Any]],
         na = int(r.get("n_a", 0) or 0)
         nb = int(r.get("n_b", 0) or 0)
         present = bool(r.get("present", (na > 0 and nb > 0)))
-        rel[ch] = 1.0 if present else 0.0
         if present:
             scores[ch] = float(r.get("score") if r.get("score") is not None else 0.0)
             preclip[ch] = float(r.get("preclip") if r.get("preclip") is not None
                                 else 0.0)
+            if _rel_on:
+                #: [M65 / STAGE 5] LABEL-FREE PER-PAIR RELIABILITY.  A present channel whose
+                #: score is at/below its calibrated null (or only weakly above it) down-weights
+                #: toward the floor instead of outvoting a clean stream at equal 1,1,1,1.  It
+                #: reads only the channel's own score against its reserved null -- no labels,
+                #: no fitted weights -- and the floor keeps a present channel in the fused
+                #: denominators (reliability 0 stays reserved for ABSENT/unmeasured).
+                _ev = CF.positive_evidence(scores[ch], float(nulls_.get(ch, 1.0)))
+                rel[ch] = max(float(_rel_p["floor"]),
+                              float(_ev) ** float(_rel_p["alpha"]))
+            else:
+                rel[ch] = 1.0
         else:
+            rel[ch] = 0.0
             scores[ch] = 0.0
             preclip[ch] = 0.0
     eta = binding_weight() if binding_enabled() else 0.0
@@ -1490,7 +1521,9 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
                 "scores": [{"score": float((c.get("fused") or c).get("score", 0.0)),
                             "active_channels": list(CHANNELS)} for c in candidate_results],
                 "applied": False}
-    out = CF.cohort_score(gallery, pr, beta=fk["beta"], lam=fk["lam"], p=fk["p"])
+    cg = cohort_gate_params()
+    out = CF.cohort_score(gallery, pr, beta=fk["beta"], lam=fk["lam"], p=fk["p"],
+                          signal_gate=cg["signal_gate"], shrink_floor=cg["shrink_floor"])
     out["applied"] = True
     return out
 
