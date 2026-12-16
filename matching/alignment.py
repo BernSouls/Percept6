@@ -503,8 +503,16 @@ def _relational_agreement(
     # without weights default to 1.0, so this reduces to the old behaviour.
     use_weight = bool(getattr(P, "EDGE_MATCH_USE_CONFIDENCE", False)) and edge_weight_fn is not None
 
-    def _ew(a1, a2, et):
-        return float(edge_weight_fn(a1, a2, et)) if use_weight else 1.0
+    # [M65 / S5 Step 2] the weight is 1.0 whenever EDGE_MATCH_USE_CONFIDENCE is off (the
+    # shipped configuration): the `_ew` wrapper was called ~43 M times returning the literal.
+    # The same expression is inlined at its call sites; values and evaluation order identical.
+    _uw = use_weight
+    _ewf = edge_weight_fn
+    _fsum = math.fsum
+    _tjn = _t_junction_near_nodes
+    _empty = _EMPTY_PAIRS
+    _mget = mapping.get
+    _rget = rev.get
 
     anchors_a = getattr(inc_a, "anchors", None) or {}
     anchors_b = getattr(inc_b, "anchors", None) or {}
@@ -545,16 +553,31 @@ def _relational_agreement(
     if not edges_u or not edges_v:
         return 0.0
     _neg = False
+    _ag = anchors_a.get
+    _bg = anchors_b.get
+    _has_ja = bool(junc_a)
+    _has_jb = bool(junc_b)
+    _bcget = b_classes.get
+    _acget = a_classes.get
     if edges_u:
         terms = []
+        _append = terms.append
         denominator = 0
         for _rel_u in edges_u:
-            w, et, outward = _rel_u[0], _rel_u[1], _rel_u[2]
-            # [M37 / Part 3] ONE undirected test per relation: the code asked twice (once to pick
-            # the index, once to canonicalise the endpoints), and the second answer cannot differ.
-            und = _rel_u[3] if len(_rel_u) > 3 else _undirected_of(et)
-            compat = _rel_u[4] if len(_rel_u) > 4 else _compatible_classes(et)
-            mw = mapping.get(w)
+            # [M65 / S5 Step 2] the precomputed relation is a 6-tuple carrying the RESOLVED
+            # per-type endpoint set from the other side's index (built once per alignment by
+            # `global_consistency_alignment`), so the hot loop hashes no edge type and does no
+            # dict.get per relation.  A 5-/3-tuple (direct callers and the structural-similarity
+            # reader) takes the unpack fallback below, bit-identical to the old code.
+            try:
+                w, et, outward, und, compat, _rset = _rel_u
+            except ValueError:
+                w, et, outward = _rel_u[0], _rel_u[1], _rel_u[2]
+                # [M37 / Part 3] ONE undirected test per relation.
+                und = _rel_u[3] if len(_rel_u) > 3 else _undirected_of(et)
+                compat = _rel_u[4] if len(_rel_u) > 4 else _compatible_classes(et)
+                _rset = None
+            mw = _mget(w)
             if cand_u is not None:
                 if w == cand_u:
                     # the candidate's own relation: its partner IS the
@@ -567,36 +590,38 @@ def _relational_agreement(
             if mw is None:
                 # [A5] an unmapped partner is not a contradiction when the
                 # relation is occluded by a T-junction.
-                # [D11] T-junction credit and denominator weighted by _ew on BOTH sides, so
-                # agree_u and agree_v stay symmetric for edge weights != 1.0 (old: += 1 here
-                # vs += _ew in agree_v, breaking query/stored symmetry).
-                _w_edge_u = _ew(u, w, et)
-                if _t_junction_near_nodes(anchors_a.get(u), anchors_a.get(w),
-                                          junc_a, index=tj_a):
-                    terms.append(_w_edge_u * occlusion_credit)
+                # [D11] T-junction credit and denominator weighted by _ew on BOTH sides.
+                _w_edge_u = float(_ewf(u, w, et)) if _uw else 1.0
+                if _has_ja and _tjn(_ag(u), _ag(w), junc_a, index=tj_a):
+                    _append(_w_edge_u * occlusion_credit)
                     denominator += _w_edge_u
                 else:
-                    terms.append(_w_edge_u * unmapped_credit)
+                    _append(_w_edge_u * unmapped_credit)
                     if not checkable:
                         denominator += _w_edge_u
                 continue
-            denominator += _ew(u, w, et)
+            denominator += float(_ewf(u, w, et)) if _uw else 1.0
             if und:
                 lo, hi = (v, mw) if v < mw else (mw, v)
-                ok = ((lo, hi) in _b_und_t.get(et, _EMPTY_PAIRS) if _b_und_t is not None
-                      else (lo, hi, et) in b_und)
+                if _rset is not None:
+                    ok = (lo, hi) in _rset
+                elif _b_und_t is not None:
+                    ok = (lo, hi) in _b_und_t.get(et, _empty)
+                else:
+                    ok = (lo, hi, et) in b_und
                 if not ok:
                     # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = bool(compat & b_classes.get((lo, hi), _EMPTY_PAIRS))
+                    ok = bool(compat & _bcget((lo, hi), _empty))
             else:
-                if _b_dir_t is not None:
-                    key = (v, mw) if outward else (mw, v)
-                    ok = key in _b_dir_t.get(et, _EMPTY_PAIRS)
+                key = (v, mw) if outward else (mw, v)
+                if _rset is not None:
+                    ok = key in _rset
+                elif _b_dir_t is not None:
+                    ok = key in _b_dir_t.get(et, _empty)
                 else:
-                    key = (v, mw) if outward else (mw, v)
                     ok = ((v, mw, et) if outward else (mw, v, et)) in b_dir
                 if not ok:
-                    ok = bool(compat & b_classes.get(key, _EMPTY_PAIRS))
+                    ok = bool(compat & _bcget(key, _empty))
             if ok:
                 if und:
                     # the endpoints are canonical on BOTH sides, so the edge
@@ -607,7 +632,7 @@ def _relational_agreement(
                     a1, a2 = (u, w) if outward else (w, u)
                     b1, b2 = (v, mw) if outward else (mw, v)
                 if edge_similarity is None:
-                    terms.append(_ew(a1, a2, et))
+                    _append(float(_ewf(a1, a2, et)) if _uw else 1.0)
                 else:
                     got = edge_similarity(a1, a2, b1, b2, et)
                     if got is None:
@@ -615,12 +640,12 @@ def _relational_agreement(
                         # ontology, so they are NOT COMPARED -- no credit and
                         # no charge (the "score it 0" reading made an absent
                         # counterpart look like evidence AGAINST the pair).
-                        denominator -= _ew(a1, a2, et)
+                        denominator -= float(_ewf(a1, a2, et)) if _uw else 1.0
                         continue
                     if got < 0.0:
                         _neg = True                      # a negative term can win the minimum
-                    terms.append(_ew(a1, a2, et) * got)
-        agree_u = (math.fsum(terms) / denominator) if denominator else 0.0
+                    _append((float(_ewf(a1, a2, et)) if _uw else 1.0) * got)
+        agree_u = (_fsum(terms) / denominator) if denominator else 0.0
         # [M37 / Part 3] EARLY TERMINATION.  The return value is min(agree_u, agree_v), so a side
         # that agrees on NOTHING ends the evaluation: 0.0 is the answer whatever the v side would
         # have said.  Guarded by the sign contract -- every term is a weight, a credit or a
@@ -634,12 +659,17 @@ def _relational_agreement(
 
     if edges_v:
         terms = []
+        _append = terms.append
         denominator = 0
         for _rel_v in edges_v:
-            x, et, outward = _rel_v[0], _rel_v[1], _rel_v[2]
-            und = _rel_v[3] if len(_rel_v) > 3 else _undirected_of(et)
-            compat = _rel_v[4] if len(_rel_v) > 4 else _compatible_classes(et)
-            ux = rev.get(x)
+            try:
+                x, et, outward, und, compat, _rset = _rel_v
+            except ValueError:
+                x, et, outward = _rel_v[0], _rel_v[1], _rel_v[2]
+                und = _rel_v[3] if len(_rel_v) > 3 else _undirected_of(et)
+                compat = _rel_v[4] if len(_rel_v) > 4 else _compatible_classes(et)
+                _rset = None
+            ux = _rget(x)
             if cand_u is not None:
                 if x == cand_v:
                     ux = cand_u
@@ -647,35 +677,39 @@ def _relational_agreement(
                     ux = None
             if ux is None:
                 # [D11] symmetric with agree_u: weight the T-junction credit by _ew too.
-                _w_edge_v = _ew(v, x, et)
-                if _t_junction_near_nodes(anchors_b.get(v), anchors_b.get(x),
-                                          junc_b, index=tj_b):
-                    terms.append(_w_edge_v * occlusion_credit)
+                _w_edge_v = float(_ewf(v, x, et)) if _uw else 1.0
+                if _has_jb and _tjn(_bg(v), _bg(x), junc_b, index=tj_b):
+                    _append(_w_edge_v * occlusion_credit)
                     denominator += _w_edge_v
                 else:
-                    terms.append(_w_edge_v * unmapped_credit)
+                    _append(_w_edge_v * unmapped_credit)
                     if not checkable:
                         denominator += _w_edge_v
                 continue
-            denominator += _ew(v, x, et)
+            denominator += float(_ewf(v, x, et)) if _uw else 1.0
             if und:
                 lo, hi = (u, ux) if u < ux else (ux, u)
-                ok = ((lo, hi) in _a_und_t.get(et, _EMPTY_PAIRS) if _a_und_t is not None
-                      else (lo, hi, et) in a_und)
+                if _rset is not None:
+                    ok = (lo, hi) in _rset
+                elif _a_und_t is not None:
+                    ok = (lo, hi) in _a_und_t.get(et, _empty)
+                else:
+                    ok = (lo, hi, et) in a_und
                 if not ok:
                     # [A9] a relation of a COMPATIBLE class preserves it
-                    ok = bool(compat & a_classes.get((lo, hi), _EMPTY_PAIRS))
+                    ok = bool(compat & _acget((lo, hi), _empty))
             else:
                 # the image of the v-side edge v->x (outward=True means v is
                 # the source) is u->ux.
-                if _a_dir_t is not None:
-                    key = (u, ux) if outward else (ux, u)
-                    ok = key in _a_dir_t.get(et, _EMPTY_PAIRS)
+                key = (u, ux) if outward else (ux, u)
+                if _rset is not None:
+                    ok = key in _rset
+                elif _a_dir_t is not None:
+                    ok = key in _a_dir_t.get(et, _empty)
                 else:
-                    key = (u, ux) if outward else (ux, u)
                     ok = ((u, ux, et) if outward else (ux, u, et)) in a_dir
                 if not ok:
-                    ok = bool(compat & a_classes.get(key, _EMPTY_PAIRS))
+                    ok = bool(compat & _acget(key, _empty))
             if ok:
                 if und:
                     a1, a2 = (u, ux) if u < ux else (ux, u)
@@ -684,16 +718,16 @@ def _relational_agreement(
                     a1, a2 = (u, ux) if outward else (ux, u)
                     b1, b2 = (v, x) if outward else (x, v)
                 if edge_similarity is None:
-                    terms.append(_ew(a1, a2, et))
+                    _append(float(_ewf(a1, a2, et)) if _uw else 1.0)
                 else:
                     got = edge_similarity(a1, a2, b1, b2, et)
                     if got is None:
                         # [B7] INCOMPARABLE -- not compared at all (no credit,
                         # no charge); see the u side.
-                        denominator -= _ew(a1, a2, et)
+                        denominator -= float(_ewf(a1, a2, et)) if _uw else 1.0
                         continue
-                    terms.append(_ew(a1, a2, et) * got)
-        agree_v = (math.fsum(terms) / denominator) if denominator else 0.0
+                    _append((float(_ewf(a1, a2, et)) if _uw else 1.0) * got)
+        agree_v = (_fsum(terms) / denominator) if denominator else 0.0
     else:
         agree_v = 0.0
     return min(agree_u, agree_v)
@@ -1339,16 +1373,28 @@ def global_consistency_alignment(
     # lookups against the ~70 us evaluation it stands in for.
     _rel_cache: Dict[Tuple, float] = {}
 
-    # [M37 / Part 3] EACH NODE'S RELATIONS, ONCE.  (image, edge type, outward, undirected) per
-    # relation, so the 236k relational evaluations of a pair do not each re-read the incidence and
-    # re-ask `_undirected_of` -- a pure function of the edge type the schema fixes at import.
-    def _pre(inc: Any, nodes: Sequence[int]) -> Dict[int, Tuple]:
+    # [M37 / Part 3] EACH NODE'S RELATIONS, ONCE.  (image, edge type, outward, undirected,
+    # compatible classes, target per-type endpoint set) per relation, so the 236k relational
+    # evaluations of a pair do not each re-read the incidence and re-ask `_undirected_of`.
+    # [M65 / S5 Step 2] The TARGET per-type set is resolved HERE, once per relation, instead of
+    # a `_b_und_t.get(et)` / `_a_dir_t.get(et)` lookup per evaluation: that lookup hashed the
+    # EdgeType member -- ~15 M enum hashes per BOUNDARY pair, measured -- where the hot loop now
+    # reads a pre-bound frozenset (membership hashes two ints).  Same sets, same membership
+    # answer, and a relation whose type has no edges on the other side carries the empty set
+    # (identical to the old `.get(et, _EMPTY_PAIRS)` miss).
+    def _pre(inc: Any, nodes: Sequence[int], t_und: Dict[Any, frozenset],
+             t_dir: Dict[Any, frozenset]) -> Dict[int, Tuple]:
         out: Dict[int, Tuple] = {}
         for _n in nodes:
             _e = inc.get(_n)
             if _e:
-                out[int(_n)] = tuple((_w, _et, _o, _undirected_of(_et), _compatible_classes(_et))
-                                     for (_w, _et, _o) in _e)
+                _rows = []
+                for (_w, _et, _o) in _e:
+                    _und = _undirected_of(_et)
+                    _rs = (t_und if _und else t_dir).get(_et)
+                    _rows.append((_w, _et, _o, _und, _compatible_classes(_et),
+                                  _rs if _rs is not None else _EMPTY_PAIRS))
+                out[int(_n)] = tuple(_rows)
         return out
 
     def _by_type(edges: Any) -> Dict[Any, frozenset]:
@@ -1358,13 +1404,21 @@ def global_consistency_alignment(
             _acc.setdefault(_et, set()).add((_s, _d))
         return {_k: frozenset(_v) for _k, _v in _acc.items()}
 
-    _pre_a = _pre(inc_a, nodes_a)
-    _pre_b = _pre(inc_b, nodes_b)
     _idx = (_by_type(a_dir), _by_type(a_und), _by_type(b_dir), _by_type(b_und))
+    _pre_a = _pre(inc_a, nodes_a, _idx[2], _idx[3])
+    _pre_b = _pre(inc_b, nodes_b, _idx[0], _idx[1])
+
+    # [M65 / S5 Step 2] the neighbour ids per node, once: `_rel_ctx` maps them through the
+    # current mapping with `map(mp.get, ...)` instead of a generator re-walking the incidence
+    # tuple on every cache lookup (56 M genexpr iterations per BOUNDARY pair, measured).
+    _nb_a: Dict[int, Tuple] = {int(_n): tuple(_r[0] for _r in _e)
+                               for _n, _e in inc_a.items()}
+    _nb_b: Dict[int, Tuple] = {int(_v): tuple(_r[0] for _r in _e)
+                               for _v, _e in inc_b.items()}
 
     def _rel_ctx(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int]) -> Tuple:
-        ka = tuple(mp.get(w) for (w, _e, _o) in (inc_a.get(u) or ()))
-        kb = tuple(rv.get(x) for (x, _e, _o) in (inc_b.get(v) or ()))
+        ka = tuple(map(mp.get, _nb_a.get(u, ())))
+        kb = tuple(map(rv.get, _nb_b.get(v, ())))
         return (u, v, ka, kb)
 
     def _rel(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int],
