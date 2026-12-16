@@ -407,9 +407,10 @@ default because:
    Stage 3/4 opt-in switch OFF by default unless promotion is explicitly safe and tested; the
    OFF path is bit-identical (0.40607463816336836 / 0.4132942214755637 / 1145 /
    44a40f086890b6b9) and pinned by `tests/test_segregated_matcher.py`.
-2. **Cost**: the segregated path runs 4 independent channel aligners and ~2–4× the wall time of
-   the monolithic path (pair median 139 s gate, 273 s confirm on 2 workers); it is an arm, not a
-   drop-in default.
+2. **Cost**: the segregated path runs 4 independent channel aligners (fwd+rev each) and costs
+   ~2× the monolithic aligner on the same joined graphs (DEV gate: seg aligner median 35.4 s
+   vs 17.8 s monolithic Phase 2R; full pair median 273 s for the 6-view CONFIRM on 2 workers);
+   it is an arm, not a drop-in default.
 3. **Budget ceiling**: SURFACE hits the 200 k-eval budget in 192/192 DEV and every CONFIRM view
    (BOUNDARY 91/192), so the channel scores are saturated; that is a known limitation to fix
    before any default flip, not a promotion enabler.
