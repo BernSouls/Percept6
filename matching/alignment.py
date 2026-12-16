@@ -1640,6 +1640,18 @@ def global_consistency_alignment(
     def _swap_pass(mp: Dict[int, int], beta: float) -> Tuple[Dict[int, int], bool]:
         """The coupled swap search: accept a swap only on a strict gain."""
         exhausted = False
+        # [M65 / S5 Step 3] THE SWAP-PASS BUDGET SHARE.  On SURFACE/BOUNDARY the swap
+        # candidate list is 10-30x the pair budget, so sweep 0 of round 1 consumed the WHOLE
+        # `max_pair_evals` budget and the assignment refinement never ran.  With a positive
+        # share the swap pass may spend at most `share * max_pair_evals` across the whole
+        # alignment (checked against the global `pair_evals`, so a `pair_evals` already past
+        # the cap stops the pass immediately) and the rest is reserved for refinement.
+        # share <= 0.0 (the default) is OFF: this block is a no-op and the shipped swap pass
+        # runs exactly as before.
+        _swap_cap: Optional[int] = None
+        _share = float(getattr(P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0) or 0.0)
+        if _share > 0.0 and max_pair_evals is not None:
+            _swap_cap = int(max_pair_evals * _share)
         # [M37 / Part 3] the reverse map, maintained as swaps are accepted (see `_swap_delta`).
         rv = {v: u for u, v in mp.items()}
         _injective = (len(rv) == len(mp))
@@ -1648,6 +1660,10 @@ def global_consistency_alignment(
             for (u1, u2) in _swap_candidates(mp):
                 if max_pair_evals is not None and pair_evals >= max_pair_evals:
                     exhausted = True
+                    break
+                if _swap_cap is not None and pair_evals >= _swap_cap:
+                    # the share is spent: leave the rest of the budget to the refinement
+                    # (NOT `exhausted`: the budget itself is not exhausted, the pass stops)
                     break
                 v1 = mp.get(u1)
                 v2 = mp.get(u2)

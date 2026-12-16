@@ -1,0 +1,421 @@
+{
+ "bakeoff_arms": {
+  "pooled24": {
+   "auc": 0.9166666666666666,
+   "gap_mean": 0.02250275,
+   "per_query": {
+    "apple/1": {
+     "auc": 1.0,
+     "gap": 0.031214,
+     "impostors": {
+      "apple/5": 0.254623,
+      "apple/7": 0.28858,
+      "apple/8": 0.30951
+     },
+     "top1": 1,
+     "truth": 0.340724
+    },
+    "apple/2": {
+     "auc": 1.0,
+     "gap": 0.042271,
+     "impostors": {
+      "apple/6": 0.278005,
+      "car/4": 0.216739,
+      "tomato/2": 0.273099
+     },
+     "top1": 1,
+     "truth": 0.320275
+    },
+    "car/1": {
+     "auc": 0.6666666666666666,
+     "gap": -0.008661,
+     "impostors": {
+      "car/6": 0.280527,
+      "dog/1": 0.252846,
+      "pear/6": 0.217574
+     },
+     "top1": 0,
+     "truth": 0.271866
+    },
+    "car/2": {
+     "auc": 1.0,
+     "gap": 0.025187,
+     "impostors": {
+      "car/10": 0.237358,
+      "car/8": 0.262401,
+      "cow/5": 0.234517
+     },
+     "top1": 1,
+     "truth": 0.287588
+    }
+   },
+   "t_sum_channel_align": 242.4,
+   "top1": 0.75
+  },
+  "pooled32": {
+   "auc": 0.9166666666666666,
+   "gap_mean": 0.023869500000000002,
+   "per_query": {
+    "apple/1": {
+     "auc": 1.0,
+     "gap": 0.040463,
+     "impostors": {
+      "apple/5": 0.265269,
+      "apple/7": 0.287854,
+      "apple/8": 0.315147
+     },
+     "top1": 1,
+     "truth": 0.355609
+    },
+    "apple/2": {
+     "auc": 1.0,
+     "gap": 0.044246,
+     "impostors": {
+      "apple/6": 0.287809,
+      "car/4": 0.230011,
+      "tomato/2": 0.289354
+     },
+     "top1": 1,
+     "truth": 0.3336
+    },
+    "car/1": {
+     "auc": 0.6666666666666666,
+     "gap": -0.014773,
+     "impostors": {
+      "car/6": 0.293335,
+      "dog/1": 0.2598,
+      "pear/6": 0.22303
+     },
+     "top1": 0,
+     "truth": 0.278562
+    },
+    "car/2": {
+     "auc": 1.0,
+     "gap": 0.025542,
+     "impostors": {
+      "car/10": 0.232946,
+      "car/8": 0.262036,
+      "cow/5": 0.234709
+     },
+     "top1": 1,
+     "truth": 0.287578
+    }
+   },
+   "t_sum_channel_align": 256.7,
+   "top1": 0.75
+  },
+  "raw_dense": {
+   "auc": 1.0,
+   "gap_mean": 0.03810175,
+   "per_query": {
+    "apple/1": {
+     "auc": 1.0,
+     "gap": 0.003971,
+     "impostors": {
+      "apple/5": 0.244047,
+      "apple/7": 0.297259,
+      "apple/8": 0.321631
+     },
+     "top1": 1,
+     "truth": 0.325602
+    },
+    "apple/2": {
+     "auc": 1.0,
+     "gap": 0.109452,
+     "impostors": {
+      "apple/6": 0.264266,
+      "car/4": 0.173051,
+      "tomato/2": 0.247567
+     },
+     "top1": 1,
+     "truth": 0.373718
+    },
+    "car/1": {
+     "auc": 1.0,
+     "gap": 0.002685,
+     "impostors": {
+      "car/6": 0.273957,
+      "dog/1": 0.227886,
+      "pear/6": 0.219574
+     },
+     "top1": 1,
+     "truth": 0.276642
+    },
+    "car/2": {
+     "auc": 1.0,
+     "gap": 0.036299,
+     "impostors": {
+      "car/10": 0.206575,
+      "car/8": 0.24459,
+      "cow/5": 0.221037
+     },
+     "top1": 1,
+     "truth": 0.280888
+    }
+   },
+   "t_sum_channel_align": 351.4,
+   "top1": 1.0
+  },
+  "raw_topk5": {
+   "auc": 1.0,
+   "gap_mean": 0.0382965,
+   "per_query": {
+    "apple/1": {
+     "auc": 1.0,
+     "gap": 0.005453,
+     "impostors": {
+      "apple/5": 0.24229,
+      "apple/7": 0.293713,
+      "apple/8": 0.317868
+     },
+     "top1": 1,
+     "truth": 0.323321
+    },
+    "apple/2": {
+     "auc": 1.0,
+     "gap": 0.110161,
+     "impostors": {
+      "apple/6": 0.260181,
+      "car/4": 0.17228,
+      "tomato/2": 0.245098
+     },
+     "top1": 1,
+     "truth": 0.370342
+    },
+    "car/1": {
+     "auc": 1.0,
+     "gap": 0.002282,
+     "impostors": {
+      "car/6": 0.271438,
+      "dog/1": 0.224939,
+      "pear/6": 0.216561
+     },
+     "top1": 1,
+     "truth": 0.27372
+    },
+    "car/2": {
+     "auc": 1.0,
+     "gap": 0.03529,
+     "impostors": {
+      "car/10": 0.206313,
+      "car/8": 0.243873,
+      "cow/5": 0.220435
+     },
+     "top1": 1,
+     "truth": 0.279163
+    }
+   },
+   "t_sum_channel_align": 294.5,
+   "top1": 1.0
+  }
+ },
+ "decisions": {
+  "patch_pooling": "REJECTED: loses discrimination on the 16-row slice (AUC 1.000->0.917, top1 1.000->0.750; car/1 truth 0.2766 -> 0.2719 with impostor car/6 0.2805 at R=22/stride 24) and no longer faster after Step 2",
+  "raw_topk5_cands": "NEUTRAL: same AUC/top1, gap +0.0381 -> +0.0383, t 351 -> 294 s; kept as a prototype only, not wired (the sparse cands path is budget-bound, not matrix-bound: BOUNDARY fwd 27.06 s sparse vs 27.13 s dense)",
+  "swap_budget_share_0.10": "ADOPTED as MATCH_S5_SWAP_BUDGET_SHARE (default 0.0 = OFF, bit-identical): probe SURFACE 0.373718->0.375343 at 5.3 s vs 10.5 s; BOUNDARY 0.377754->0.377635 at 4.7 s vs 26.6 s; 4-candidate group gap 0.1095->0.1107 at 42.6 s vs 106.8 s; refinement converges in 3 rounds with budget_exhausted False on every channel"
+ },
+ "probe_pair": {
+  "note": "SURFACE channel, symmetric align, Stage 4 settled arm (SA.configure())",
+  "query": "apple/2@066-063",
+  "stored_view": "066-117"
+ },
+ "schema": "m65-s5-step3-probe-v1",
+ "slice": {
+  "n_rows": 16,
+  "queries": [
+   "apple/1",
+   "apple/2",
+   "car/1",
+   "car/2"
+  ],
+  "rows": [
+   [
+    "apple/1",
+    "apple/1",
+    true
+   ],
+   [
+    "apple/1",
+    "apple/5",
+    false
+   ],
+   [
+    "apple/1",
+    "apple/7",
+    false
+   ],
+   [
+    "apple/1",
+    "apple/8",
+    false
+   ],
+   [
+    "apple/2",
+    "apple/2",
+    true
+   ],
+   [
+    "apple/2",
+    "tomato/2",
+    false
+   ],
+   [
+    "apple/2",
+    "apple/6",
+    false
+   ],
+   [
+    "apple/2",
+    "car/4",
+    false
+   ],
+   [
+    "car/1",
+    "car/1",
+    true
+   ],
+   [
+    "car/1",
+    "car/6",
+    false
+   ],
+   [
+    "car/1",
+    "dog/1",
+    false
+   ],
+   [
+    "car/1",
+    "pear/6",
+    false
+   ],
+   [
+    "car/2",
+    "car/2",
+    true
+   ],
+   [
+    "car/2",
+    "car/8",
+    false
+   ],
+   [
+    "car/2",
+    "cow/5",
+    false
+   ],
+   [
+    "car/2",
+    "car/10",
+    false
+   ]
+  ],
+  "stored_view": "066-117"
+ },
+ "swap_share_probe": {
+  "apple2_group_surface_symmetric": {
+   "share_0.0_off": {
+    "apple/2": 0.373718,
+    "apple/6": 0.264266,
+    "car/4": 0.173051,
+    "t_s": 106.8,
+    "tomato/2": 0.247567,
+    "truth_minus_best_impostor": 0.109452
+   },
+   "share_0.10": {
+    "apple/2": 0.375343,
+    "apple/6": 0.264619,
+    "car/4": 0.17329,
+    "t_s": 42.6,
+    "tomato/2": 0.247566,
+    "truth_minus_best_impostor": 0.110724
+   }
+  },
+  "description": "alignment._swap_pass consumes the FULL 200k pair budget in sweep 0 of round 1 on SURFACE/BOUNDARY (candidate list 11,175 vs budget 200,000); capping the swap pass at share*budget lets assignment refinement run to convergence (3 rounds, not exhausted)",
+  "forward_scores_probe_pair": {
+   "BOUNDARY": {
+    "share_0.0_off": {
+     "exhausted": true,
+     "rounds": 1,
+     "score": 0.377753534,
+     "t_s": 26.6
+    },
+    "share_0.10": {
+     "exhausted": false,
+     "rounds": 3,
+     "score": 0.377635187,
+     "t_s": 4.7
+    }
+   },
+   "COLOUR": {
+    "share_0.0_off": {
+     "exhausted": false,
+     "rounds": 3,
+     "score": 0.474028,
+     "t_s": 1.36
+    },
+    "share_0.10": {
+     "exhausted": false,
+     "rounds": 3,
+     "score": 0.476561,
+     "t_s": 0.39
+    }
+   },
+   "STRUCTURE": {
+    "share_0.0_off": {
+     "exhausted": false,
+     "rounds": 3,
+     "score": 0.458482,
+     "t_s": 2.0
+    },
+    "share_0.10": {
+     "exhausted": false,
+     "rounds": 3,
+     "score": 0.456533,
+     "t_s": 0.56
+    }
+   },
+   "SURFACE": {
+    "share_0.0_off": {
+     "exhausted": true,
+     "rounds": 1,
+     "score": 0.373718173,
+     "t_s": 10.5
+    },
+    "share_0.10": {
+     "exhausted": false,
+     "rounds": 3,
+     "score": 0.375343177,
+     "t_s": 5.3
+    },
+    "unlimited_budget_reference": {
+     "rounds": 3,
+     "score": 0.37537,
+     "t_s": 176.0
+    }
+   }
+  },
+  "share_sweep_probe_forward": {
+   "BOUNDARY": {
+    "0.05": 0.37605,
+    "0.10": 0.377635,
+    "0.20": 0.377183
+   },
+   "COLOUR": {
+    "0.05": 0.477921,
+    "0.10": 0.476561,
+    "0.25": 0.474028
+   },
+   "STRUCTURE": {
+    "0.10": 0.456533,
+    "0.25": 0.457282,
+    "0.50": 0.458517
+   },
+   "SURFACE": {
+    "0.05": 0.375343,
+    "0.10": 0.375343,
+    "0.20": 0.375343
+   }
+  }
+ }
+}

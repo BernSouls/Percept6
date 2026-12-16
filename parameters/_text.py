@@ -5575,3 +5575,24 @@ MATCH_COHORT_SIGNAL_GATE: float = float(
     os.environ.get("MATCH_COHORT_SIGNAL_GATE", "0.25"))
 MATCH_COHORT_SHRINK_FLOOR: float = float(
     os.environ.get("MATCH_COHORT_SHRINK_FLOOR", "0.20"))
+
+# =====================================================================================
+# [M65 / STAGE 5] STEP 3 -- THE SWAP-PASS BUDGET SHARE (SURFACE/BOUNDARY COLD-START FIX)
+# =====================================================================================
+# `alignment._swap_pass` runs its coupled-swap sweeps BEFORE the next assignment
+# refinement round.  On the SURFACE and BOUNDARY channels its candidate list is 10-30x
+# the pair budget (probe pair: 11,175 swap candidates vs 200,000 evals), so sweep 0 of
+# round 1 consumes the WHOLE `MATCH_ALIGN_MAX_PAIR_EVALS` budget: the assignment
+# refinement (rounds 2..N) never runs and the alignment returns a 1-round mapping with
+# `budget_exhausted=True`.  Measured on the probe pair (apple/2 066-063 vs 066-117,
+# Stage 4 config, forward direction):
+#   SURFACE  0.373718 (1 round, exhausted, 9.2 s) -> 0.375343 (3 rounds, converged, 5.3 s)
+#   BOUNDARY 0.377754 (1 round, exhausted, 30.0 s) -> 0.377635 (3 rounds, converged, 5.1 s)
+#   COLOUR   0.474028 -> 0.476561;  STRUCTURE 0.458482 -> 0.456533
+# and on the 4-candidate apple/2 group the truth-minus-best-impostor gap on SURFACE moves
+# 0.1095 -> 0.1107 at 0.10.  The swap pass may spend at most `share` of the pair budget
+# across the WHOLE alignment (the rest is reserved for the assignment refinement).
+# A share of 0.0 (the default) is OFF = the shipped unlimited swap pass and every Stage 4
+# score is bit-identical.
+MATCH_S5_SWAP_BUDGET_SHARE: float = float(
+    os.environ.get("MATCH_S5_SWAP_BUDGET_SHARE", "0.0"))
