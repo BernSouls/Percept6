@@ -428,7 +428,8 @@ in Stage 4.
   (`parameters/_text.py` L5487); the OFF path is the historical two-direction solve with
   `channel_record = None` (pinned by `tests/test_segregated_matcher.py`), OFF baseline
   score 0.40607463816336836 / score_shipped 0.4132942214755637 / n_mapped 1145 /
-  mapping_sha 44a40f086890b6b9 unchanged from Stage 3 (`M64_S3_REPORT.md` §3).
+  mapping_sha 44a40f086890b6b9 unchanged from Stage 3 (`M64_S3_REPORT.md` §3) and re-verified
+  at the report commit (`/tmp/off_baseline.py`: identical to the last digit).
 - All Stage 4 flags default OFF/inert in `parameters`: MATCH_SEGREGATED_CHANNELS False,
   MATCH_CHANNEL_DENSE_FIELD True (ablation toggle inside SURFACE), MATCH_CHANNEL_COLOUR_LAB
   False, MATCH_CHANNEL_BINDING False (0.0), MATCH_COHORT_CONTRAST False,
