@@ -2562,6 +2562,39 @@
           "query": "car/2",
           "score": 0.013584568215772723,
           "wall_s": 21.542
+        },
+        {
+          "cand": "car/2",
+          "channels": {
+            "BOUNDARY": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.26249981130173045,
+              "swap_evals": 100000
+            },
+            "COLOUR": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.29927235666980573,
+              "swap_evals": 33481
+            },
+            "STRUCTURE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.41520362579455833,
+              "swap_evals": 100000
+            },
+            "SURFACE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.24801144348019635,
+              "swap_evals": 100000
+            }
+          },
+          "is_truth": true,
+          "query": "car/2",
+          "score": 0.023096044446819,
+          "wall_s": 22.076
         }
       ],
       "share": 0.5
