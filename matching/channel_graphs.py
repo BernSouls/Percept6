@@ -1127,6 +1127,7 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     _align_edge_weight = edge_sim._align_edge_weight
     if s6_features:
         from matching.feature_evidence import load_feature_evidence_profile
+        from core.types import UNDIRECTED_EDGE_TYPES
         profile = load_feature_evidence_profile()
         #: [M66 / A2 + A3] PER-GRAPH DISPATCH.  The A fn reads graph A, the B fn reads
         #: graph B -- the old single fn was hard-bound to `sub_a` and was evaluated at
@@ -1134,11 +1135,40 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
         #: Confidence no longer multiplies in: the reported `channel_score` edge credit
         #: is unweighted `edge_pair_credit` times min(wA, wB), so the solver objective
         #: now uses the SAME pair rule (A3).
+        #:
+        #: [M66 perf fix] PRECOMPUTED O(1) WEIGHT TABLES.  `_relational_agreement` calls
+        #: `edge_weight_fn` / `edge_weight_fn_b` millions of times per pair (every
+        #: relation of every candidate pair, both directions) -- calling `_s6_edge_weight`
+        #: there rebuilt string motif keys and ran `exp(mean(log(...)))` per call and put
+        #: the pair at 133-334 s of align time.  The full per-edge table is built ONCE
+        #: here (O(E), touching the LRU context exactly twice per pair so packing/scoring
+        #: cannot thrash it), and the hot loop becomes a tuple dict lookup.  Undirected
+        #: edges are keyed in BOTH endpoint orientations because the incidence may hand
+        #: back either one; a key that still misses (a directed edge stored in the
+        #: opposite orientation, a relation the graph does not declare) falls back to the
+        #: exact `_s6_edge_weight` computation, so semantics are unchanged.
+        def _weight_table(graph: Any, graph_sigs: Any, edges: Any) -> Dict[Tuple, float]:
+            table: Dict[Tuple, float] = {}
+            for e in edges:
+                x, y, et = int(e[0]), int(e[1]), e[2]
+                w = _s6_edge_weight(profile, channel, graph, x, y, et, graph_sigs)
+                table[(x, y, et)] = w
+                if et in UNDIRECTED_EDGE_TYPES:
+                    table[(y, x, et)] = w
+            return table
+
+        _wt_a = _weight_table(sub_a, sigs_a, edges_a)
+        _wt_b = _weight_table(sub_b, sigs_b, edges_b)
+
         def edge_weight_fn(x, y, et):
-            return _s6_edge_weight(profile, channel, sub_a, x, y, et, sigs_a)
+            w = _wt_a.get((x, y, et))
+            return (_s6_edge_weight(profile, channel, sub_a, x, y, et, sigs_a)
+                    if w is None else w)
 
         def edge_weight_fn_b(x, y, et):
-            return _s6_edge_weight(profile, channel, sub_b, x, y, et, sigs_b)
+            w = _wt_b.get((x, y, et))
+            return (_s6_edge_weight(profile, channel, sub_b, x, y, et, sigs_b)
+                    if w is None else w)
     else:
         edge_weight_fn = _align_edge_weight
 
@@ -1947,12 +1977,17 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
     #: `recs` stays parallel to the KEPT views, so `view_index` indexes `views` exactly
     #: as before; `pruned_from` records the original count for the speedup report.
     pruned_from = len(use)
+    #: [M66 prune fix] `kept` maps each scored position back to the ORIGINAL index in
+    #: `views` (None when nothing was pruned, i.e. identity).  `view_index` must always
+    #: be that original index -- the docstring contract -- never the index inside the
+    #: pruned `use` list.
+    kept = None
     if (bool(_flag("MATCH_S6_PRUNE", False)) and len(use) > 1
             and int(_flag("MATCH_S6_PRUNE_VIEWS", 2)) < len(use)):
         k = max(1, int(_flag("MATCH_S6_PRUNE_VIEWS", 2)))
         order = cheap_view_rank(query_image, [img for _, _, img in use])
-        keep = sorted(order[:k])
-        use = [use[i] for i in keep]
+        kept = sorted(order[:k])
+        use = [use[i] for i in kept]
     recs = []
     best_i = 0
     best = None
@@ -1963,9 +1998,13 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
         recs.append(r)
         s = float(r["fused"]["score"])
         if best is None or s > best:
-            best, best_i = s, i
+            best, best_i = s, (kept[i] if kept is not None else i)
     return {"score": float(best if best is not None else 0.0),
             "view_index": int(best_i), "views": recs,
+            #: original-view indices parallel to `views`, so a caller indexing the rec
+            #: list by `view_index` can still find the chosen record after a prune
+            "view_indices": (list(kept) if kept is not None
+                             else list(range(len(recs)))),
             "applied": bool(multiview_enabled()),
             "pruned_from": int(pruned_from), "views_scored": len(recs)}
 
@@ -2002,7 +2041,17 @@ def multiview_cohort_score(query_graph: Any, query_sigs: Any, query_image: Any,
                                   dense_field=dense_field, bind=bind)
         recs = mv.get("views") or []
         vi = mv.get("view_index")
-        chosen = recs[vi] if (vi is not None and 0 <= int(vi) < len(recs)) else None
+        #: [M66 prune fix] `view_index` is the ORIGINAL view index; `recs` is parallel
+        #: to the KEPT views (and to `view_indices`), so locate the chosen record by
+        #: identity in that mapping instead of assuming the two index spaces match.
+        pos = None
+        if vi is not None:
+            idx_map = mv.get("view_indices")
+            if idx_map is not None and int(vi) in [int(x) for x in idx_map]:
+                pos = [int(x) for x in idx_map].index(int(vi))
+            elif 0 <= int(vi) < len(recs):
+                pos = int(vi)
+        chosen = recs[pos] if pos is not None else None
         objects.append({"object_index": int(i), "view_index": vi,
                         "pair_score": float(mv.get("score", 0.0)),
                         "record": chosen, "views": recs})

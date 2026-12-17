@@ -121,15 +121,44 @@ def similarity(distance: float, tau: float = 1.0) -> float:
     return math.exp(-((d / t) ** 2))
 
 
+#: [M66 tau-collapse fix] gate constants for :func:`select_tau` -- see its docstring.
+TAU_MIN_SEP = 0.04           #: a tightened feature must separate by a real absolute margin
+TAU_CHANCE_MARGIN = 0.05     #: ... and its positives must stay above the impostor mean
+TAU_POS_KEEP = 0.5           #: ... keeping at least half their base mean (rotated-view
+#:                              non-collapse: fit positives already average M/F views)
+TAU_IMPOSTOR_CEILING = 0.90  #: a widened feature must leave impostors below this
+TAU_WIDEN_MIN_GAIN = 0.01    #: ... and the gap must grow by at least this (or 10% of
+#:                              the base gap, whichever is larger)
+
+
 def select_tau(positive_distances: Sequence[float], negative_distances: Sequence[float],
                *, base_tau: float = 1.0) -> dict[str, Any]:
-    """Choose a strict-separation-improving tolerance; reject anti-discriminative widening.
+    """Choose a tolerance by GATED margin separation; never a trivial ``cell^4`` win.
 
-    Candidate scales are bounded to [0.5, 3.0].  [M66 / A6] ANY widening
-    ``tau > base_tau`` that raises the impostor mean similarity is rejected -- even when
-    ``base_tau < tau <= 1.0``: the previous ``tau > 1.0`` guard let a base below 1
-    widen into the hole.  Distances must be on the SAME scale the score reads (cell
-    deviances for `_node_grid` taus, see :func:`cell_deviance`)."""
+    Candidate scales are bounded to [0.5, 3.0].  Distances must be on the SAME scale
+    the score reads (cell deviances for `_node_grid` taus, see :func:`cell_deviance`).
+
+    [M66 tau-collapse fix] The old selector maximised the raw margin alone, and
+    ``cell^4`` (tau 0.5) MECHANICALLY widens ``pos_mean - neg_mean`` whenever both
+    means sit in roughly [0.63, 1.0] (the derivative of ``c^4`` exceeds 1 there) --
+    so 23/25 broad classes and 67% of patterns slammed to 0.5 and rotated-view true
+    matches were crushed below `node_chance`.  Rank/ROC scores cannot discriminate
+    candidates either (any tau is a monotone map of the deviance, so AUC is tau-
+    invariant); the selector therefore keeps the raw margin as its score but makes
+    every candidate EARN the move through the gates below:
+
+    * tightening ``tau < base`` needs a real absolute margin (``TAU_MIN_SEP``) AND
+      non-collapse: positives must stay above ``neg_mean + TAU_CHANCE_MARGIN`` and
+      keep at least ``TAU_POS_KEEP`` of their base mean (fit positives already
+      average over the rotated M/F views, so this pins rotated-view survival);
+    * widening ``tau > base`` is refused from a base below 1 (``[M66 / A6]`` a
+      tightened base must not widen back into the hole), and from ``base >= 1``
+      only with impostors under ``TAU_IMPOSTOR_CEILING`` and a gap gain of at least
+      ``max(TAU_WIDEN_MIN_GAIN, 0.10 * sep0)`` -- pos improving substantially
+      faster than neg;
+    * exact ties keep the incumbent, so the base wins unless a candidate strictly
+      beats it.
+    """
     pos = [float(x) for x in positive_distances]
     neg = [float(x) for x in negative_distances]
     if not pos or not neg or any(not math.isfinite(x) or x < 0 for x in pos + neg):
@@ -142,18 +171,31 @@ def select_tau(positive_distances: Sequence[float], negative_distances: Sequence
     sep0 = pos0 - neg0
     candidates = sorted({max(TAU_MIN, min(TAU_MAX, base * k))
                          for k in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0)})
-    best = (sep0, base, pos0, neg0)
+    best_tau, best_sep = base, sep0
     for tau in candidates:
+        if tau == base:
+            continue
         p, n = mean(pos, tau), mean(neg, tau)
         sep = p - n
-        if tau > base and n > neg0 + 1e-12:
-            continue
-        if sep > best[0] + 1e-12:
-            best = (sep, tau, p, n)
-    accepted = best[1] != base
-    return {"tau": float(best[1]), "accepted": accepted,
-            "separation_base": float(sep0), "separation_selected": float(best[0]),
-            "positive_mean": float(best[2]), "impostor_mean": float(best[3]),
+        if tau < base:
+            if sep < sep0 + 1e-12 or sep < TAU_MIN_SEP:
+                continue
+            if p < max(neg0 + TAU_CHANCE_MARGIN, TAU_POS_KEEP * pos0):
+                continue
+        else:
+            if base < 1.0:
+                continue
+            if n > TAU_IMPOSTOR_CEILING:
+                continue
+            if sep < sep0 + max(TAU_WIDEN_MIN_GAIN, 0.10 * sep0):
+                continue
+        if sep > best_sep + 1e-12:
+            best_tau, best_sep = tau, sep
+    accepted = best_tau != base
+    p_best, n_best = mean(pos, best_tau), mean(neg, best_tau)
+    return {"tau": float(best_tau), "accepted": accepted,
+            "separation_base": float(sep0), "separation_selected": float(best_sep),
+            "positive_mean": float(p_best), "impostor_mean": float(n_best),
             "reason": "strict_separation_gain" if accepted else "no_strict_gain"}
 
 
@@ -384,7 +426,15 @@ class FeatureEvidenceProfile:
         return float(math.exp(math.fsum(math.log(max(W_FLOOR, x)) for x in vals) / len(vals)))
 
 
-_PROFILE_CACHE: dict[tuple[str, int], FeatureEvidenceProfile] = {}
+#: [M66 profile-cache fix] a MULTI-ENTRY LRU: `route_profile` alternates the full
+#: profile and 16 strict-LOO profiles row by row, and the old `.clear()`-on-miss
+#: re-parsed a ~15 MB JSON on EVERY switch (per-worker RAM churn and the slow
+#: full<->LOO ping-pong).  The harness can only ever hold full + 16 LOO = 17 paths,
+#: so a 32-entry LRU keeps them all resident; the (path, mtime) stamp still
+#: invalidates a re-learned file.
+from collections import OrderedDict as _OrderedDict
+_PROFILE_CACHE: "OrderedDict[tuple[str, int], FeatureEvidenceProfile]" = _OrderedDict()
+_PROFILE_CACHE_MAX = 32
 
 
 def load_feature_evidence_profile(path: Optional[str | os.PathLike[str]] = None) -> FeatureEvidenceProfile:
@@ -398,10 +448,13 @@ def load_feature_evidence_profile(path: Optional[str | os.PathLike[str]] = None)
     except OSError as exc:
         raise FileNotFoundError("Stage 6 feature profile missing: %s" % p) from exc
     cached = _PROFILE_CACHE.get(stamp)
-    if cached is None:
-        cached = FeatureEvidenceProfile.load(p)
-        _PROFILE_CACHE.clear()
-        _PROFILE_CACHE[stamp] = cached
+    if cached is not None:
+        _PROFILE_CACHE.move_to_end(stamp)
+        return cached
+    cached = FeatureEvidenceProfile.load(p)
+    _PROFILE_CACHE[stamp] = cached
+    while len(_PROFILE_CACHE) > _PROFILE_CACHE_MAX:
+        _PROFILE_CACHE.popitem(last=False)
     return cached
 
 

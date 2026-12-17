@@ -16,7 +16,9 @@ PROTOCOL (Topology/M66_S6_PLAN.md §0):
     three Stage-4 stored labels (N=090-045, M=090-090, F=045-000) for the truth pair and
     for 3 FIT-only shortlist impostors per query (32 x 4 x 3 = 384 pairs).
 
-WHAT IS LEARNED (provenance stored beside every term):
+WHAT IS LEARNED (stored as COMPACT scalars -- one float per tau/weight entry -- with
+the aggregate provenance summarised once in `provenance.entry_summary` and the
+manifest; the per-entry dicts of the first profile were ~15 MB of re-parsed bloat):
   * tau (broad class, per channel; pattern key, per channel): `select_tau` on cell
     DEVIANCES of ALIGNED same-class node pairs only -- kept mapping cells with
     grid > 0, plus the per-row best same-class grid > 0 cell for rows the matcher
@@ -513,7 +515,9 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
     TOUCHING that object (query or candidate side) before any count/distance is read
     -- the Leave-One-Object-Out rule."""
     import numpy as np
-    from matching.feature_evidence import estimate_weight
+    from matching.feature_evidence import (estimate_weight, TAU_MIN_SEP,
+                                           TAU_CHANCE_MARGIN, TAU_POS_KEEP,
+                                           TAU_IMPOSTOR_CEILING, TAU_WIDEN_MIN_GAIN)
 
     arrays, pair_meta, counts, class_of, pat_of, missing = _load_all(rows)
     if missing:
@@ -579,16 +583,31 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
 
     sim_broad: Dict[str, Dict[str, Any]] = {}
     sim_pat: Dict[str, Dict[str, Any]] = {}
+    #: [M66 compact-profile fix] per-entry provenance dicts (~15 MB of llr/mean/
+    #: reason fields, re-parsed on every full<->LOO switch) are collapsed to ONE
+    #: float per entry; the aggregate story moves into `entry_summary` below.
+    tau_values: Dict[str, int] = {}
+    tau_reasons: Dict[str, int] = {}
+
+    def _store_tau(container: Dict[str, Dict[str, Any]], ch_: str, key: str,
+                   pos: List[float], neg: List[float]) -> None:
+        out = _entry_tau(pos, neg)
+        tk = repr(float(out["tau"]))
+        tau_values[tk] = tau_values.get(tk, 0) + 1
+        rk = str(out["reason"])
+        tau_reasons[rk] = tau_reasons.get(rk, 0) + 1
+        container.setdefault(ch_, {})[key] = float(out["tau"])
+
     for (ch_, name), vals in sorted(broad_groups.items()):
         pos = [d for t, d in vals if t]
         neg = [d for t, d in vals if not t]
         if pos and neg:
-            sim_broad.setdefault(ch_, {})[name] = _entry_tau(pos, neg)
+            _store_tau(sim_broad, ch_, name, pos, neg)
     for (ch_, pk), vals in sorted(pat_groups.items()):
         pos = [d for t, d in vals if t]
         neg = [d for t, d in vals if not t]
         if pos and neg:
-            sim_pat.setdefault(ch_, {})[pk] = _entry_tau(pos, neg)
+            _store_tau(sim_pat, ch_, pk, pos, neg)
 
     # -------- weights: counts over the kept pairs.
     # w_place / w_continuity are declared NEUTRAL BY ABSENCE (M66 audit fix 2b): the
@@ -602,6 +621,16 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
     w_node: Dict[str, Dict[str, Any]] = {}
     w_edge: Dict[str, Dict[str, Any]] = {}
     w_motif: Dict[str, Dict[str, Any]] = {}
+    weight_regimes: Dict[str, Dict[str, int]] = {"w_node": {}, "w_edge": {},
+                                                 "w_motif": {}}
+
+    def _store_weight(family: str, container: Dict[str, Dict[str, Any]],
+                      ch_: str, key: str, res: Dict[str, Any]) -> None:
+        #: [M66 compact-profile fix] one float per entry; the regime histogram
+        #: (positive / neutral / negative counts) keeps the audit story.
+        reg = str(res.get("regime", "neutral"))
+        weight_regimes[family][reg] = weight_regimes[family].get(reg, 0) + 1
+        container.setdefault(ch_, {})[key] = float(res["weight"])
 
     def _tally(keys, ch_, field, total_field):
         tot = sum(counts[k]["channels"][ch_][total_field] for k in keys)
@@ -615,8 +644,9 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
         node_pos, n_pos = _tally(truth_keys, ch_, "node_by_class", "n_kept")
         node_neg, n_neg = _tally(neg_keys, ch_, "node_by_class", "n_kept")
         for c in sorted(set(node_pos) | set(node_neg)):
-            w_node.setdefault(ch_, {})[c] = estimate_weight(
-                node_pos.get(c, 0), node_neg.get(c, 0), n_pos, n_neg)
+            _store_weight("w_node", w_node, ch_, c,
+                          estimate_weight(node_pos.get(c, 0), node_neg.get(c, 0),
+                                          n_pos, n_neg))
         #: [M66 audit fix 2a] PATTERN-level w_node (plan: pattern keys resolve before
         #: broad class keys in node_weight).  Same kept-node denominators as the class
         #: level; keys below the declared support stay unlearned -> neutral 1.0.
@@ -625,18 +655,21 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
         for p in sorted(set(pat_pos) | set(pat_neg)):
             if pat_pos.get(p, 0) + pat_neg.get(p, 0) < MIN_NODE_PATTERN_SUPPORT:
                 continue
-            w_node.setdefault(ch_, {})[p] = estimate_weight(
-                pat_pos.get(p, 0), pat_neg.get(p, 0), pat_n_pos, pat_n_neg)
+            _store_weight("w_node", w_node, ch_, p,
+                          estimate_weight(pat_pos.get(p, 0), pat_neg.get(p, 0),
+                                          pat_n_pos, pat_n_neg))
         e_pos, e_pt = _tally(truth_keys, ch_, "edge_by_type", "edge_total")
         e_neg, e_nt = _tally(neg_keys, ch_, "edge_by_type", "edge_total")
         for et in sorted(set(e_pos) | set(e_neg)):
-            w_edge.setdefault(ch_, {})[et] = estimate_weight(
-                e_pos.get(et, 0), e_neg.get(et, 0), e_pt, e_nt)
+            _store_weight("w_edge", w_edge, ch_, et,
+                          estimate_weight(e_pos.get(et, 0), e_neg.get(et, 0),
+                                          e_pt, e_nt))
         m_pos, m_pt = _tally(truth_keys, ch_, "motif_by_key", "motif_total")
         m_neg, m_nt = _tally(neg_keys, ch_, "motif_by_key", "motif_total")
         for mk in sorted(set(m_pos) | set(m_neg)):
-            w_motif.setdefault(ch_, {})[mk] = estimate_weight(
-                m_pos.get(mk, 0), m_neg.get(mk, 0), m_pt, m_nt)
+            _store_weight("w_motif", w_motif, ch_, mk,
+                          estimate_weight(m_pos.get(mk, 0), m_neg.get(mk, 0),
+                                          m_pt, m_nt))
 
     fit_ids_local = sorted({m["query"] for m in keep_pairs}
                            | {m["cand"] for m in keep_pairs})
@@ -668,6 +701,26 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
             "min_node_pattern_support": MIN_NODE_PATTERN_SUPPORT,
             "w_place_w_continuity": "neutral by absence, not fitted (M66 audit fix 2b)",
             "alignment_arm": "stage5-settled, all MATCH_S6_* OFF at count time",
+            #: [M66 compact-profile fix] one float per entry; the per-entry llr/mean/
+            #: reason dicts are summarised here instead of stored ~47k times.
+            "entry_format": "compact scalar (tau / weight floats)",
+            "entry_summary": {
+                "tau_values": dict(sorted(tau_values.items(),
+                                          key=lambda kv: float(kv[0]))),
+                "tau_reasons": dict(sorted(tau_reasons.items())),
+                "weight_regimes": {f: dict(sorted(r.items()))
+                                   for f, r in sorted(weight_regimes.items())},
+                "n_broad": sum(len(v) for v in sim_broad.values()),
+                "n_patterns": sum(len(v) for v in sim_pat.values()),
+                "n_weights": {f: sum(len(v) for v in w.values())
+                              for f, w in (("w_node", w_node), ("w_edge", w_edge),
+                                           ("w_motif", w_motif))},
+                "tau_gates": {"min_sep": TAU_MIN_SEP,
+                              "chance_margin": TAU_CHANCE_MARGIN,
+                              "pos_keep": TAU_POS_KEEP,
+                              "impostor_ceiling": TAU_IMPOSTOR_CEILING,
+                              "widen_min_gain": TAU_WIDEN_MIN_GAIN},
+            },
         },
     }
     _validate(profile)
@@ -855,6 +908,11 @@ def cmd_fit(args: argparse.Namespace) -> int:
         "confirm_audit": confirm_impostor_audit(),
         "guard": guard,
         "n_fixture_pairs": len(rows),
+        #: [M66 compact-profile fix] the aggregate provenance story lives in the
+        #: profile (`provenance.entry_summary`) and is mirrored here for readers
+        #: that only open the manifest.
+        "entry_format": out["full"]["provenance"].get("entry_format"),
+        "entry_summary": out["full"]["provenance"].get("entry_summary"),
     }
     MANIFEST_OUT.write_text(json.dumps(manifest, indent=1, sort_keys=True))
     print("wrote %s" % MANIFEST_OUT.relative_to(ROOT))

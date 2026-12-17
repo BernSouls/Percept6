@@ -18,9 +18,14 @@ LOO-corrected one for diagnosis (the acceptance number is LOO-corrected).
 ARMS (each scored on the same plan; S5 baseline numbers are frozen artifacts, not
 rerun): `full` (all four mechanisms), `nofeature`, `noswap`, `nocohort` on DEV, and
 `full` vs `noprune` on MV (prune is a view-list mechanism; it is a no-op on the
-single-view DEV rows, so the DEV prune ablation is the MV one).  Every S6 arm reads
-the ONE calibrated `matching/channel_null_profile_s6.json` -- holding the nulls
-fixed is what makes the ablation deltas attributable to the mechanism under test.
+single-view DEV rows, so the DEV prune ablation is the MV one).  `full`/`noswap`/
+`nocohort` read the ONE calibrated `matching/channel_null_profile_s6.json`; the
+FE-off `nofeature` arm borrows the Stage-5 nulls under the explicit
+`MATCH_S6_PROBE_ALLOW_BASE_NULLS=1` hatch (the S6 nulls are FE-on -- see
+`apply_arm`), and `noswap`'s swap-on/off calibration delta is declared on its rows
+as `null_profile_note`.  `nocohort` does NOT re-align: its per-pair `seg` rows are
+copied from `full` (identical alignments) and only `_finalise` runs without the
+live cohort.
 Cohort is applied LIVE at group completion (plan 2.1): one `cohort_refuse` vector
 per query group over raw-evidence records, stored as `final_score` on each row.
 
@@ -122,11 +127,47 @@ def arm_flags(arm: str) -> Dict[str, Any]:
     return flags
 
 
+#: [M66 null-routing fix] the ONE calibrated S6 null profile was measured with
+#: MATCH_S6_FEATURE_EVIDENCE=ON and MATCH_S6_SWAP_COUNTER=ON together.  The
+#: `nofeature` arm turns FE OFF while keeping the 0.10 swap counter, so reading the
+#: S6 nulls there would score a FE-off arm against FE-on baselines; it borrows the
+#: Stage-5 nulls through the EXPLICIT probe-only hatch instead (B5's declared
+#: escape), never silently.  `noswap` keeps FE ON and therefore legitimately reads
+#: the S6 profile -- the swap-on/off calibration delta is recorded on every row as
+#: `null_profile_note` rather than hidden.
+S5_NULL_PROFILE = ROOT / "matching" / "channel_null_profile_s5.json"
+BASE_NULL_ARMS = frozenset({"nofeature"})
+_base_nulls_env = False
+
+
 def apply_arm(arm: str) -> Dict[str, Any]:
+    global _base_nulls_env
     flags = arm_flags(arm)
     for k, v in flags.items():
         setattr(P, k, v)
+    if arm in BASE_NULL_ARMS:
+        os.environ["MATCH_S6_PROBE_ALLOW_BASE_NULLS"] = "1"
+        os.environ["MATCH_CHANNEL_NULL_PROFILE"] = str(S5_NULL_PROFILE)
+        _base_nulls_env = True
+    elif _base_nulls_env:
+        os.environ.pop("MATCH_S6_PROBE_ALLOW_BASE_NULLS", None)
+        os.environ.pop("MATCH_CHANNEL_NULL_PROFILE", None)
+        _base_nulls_env = False
     return flags
+
+
+def null_routing(arm: str) -> Dict[str, str]:
+    """The null profile path this arm reads + any declared calibration note."""
+    path = str(CG.channel_null_profile_path())
+    note = ""
+    if arm == "nofeature":
+        note = ("FE-off arm borrows channel_null_profile_s5.json under explicit "
+                "MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)")
+    elif arm == "noswap":
+        note = ("channel_null_profile_s6.json was calibrated with "
+                "MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared "
+                "calibration mismatch, not re-calibrated")
+    return {"null_profile_path": path, **({"null_profile_note": note} if note else {})}
 
 
 def route_profile(cand: str) -> str:
@@ -153,6 +194,7 @@ def _score_dev_row(row: Dict[str, Any], arm: str) -> Dict[str, Any]:
     rec = S5.score_dev_row(row)
     rec["arm"] = arm
     rec["profile"] = profile
+    rec.update(null_routing(arm))     # [M66 null-routing fix] declared, not silent
     if arm == "full" and row["cand"] in OVERLAP:
         #: diagnosis score: the same pair under the FULL (non-LOO) profile.
         P.MATCH_S6_FEATURE_PROFILE = str(FEATURE_FULL)
@@ -173,6 +215,7 @@ def _score_mv_row(row: Dict[str, Any], arm: str) -> Dict[str, Any]:
     rec: Dict[str, Any] = dict(row)
     rec["arm"] = arm
     rec["profile"] = profile
+    rec.update(null_routing(arm))     # [M66 null-routing fix] declared, not silent
     nulls = CG.channel_nulls()
     raws = CG.channel_raw_nulls()
     #: [M66 / 2.3] coarse-to-fine: rank the stored views by the cheap histogram cue
@@ -324,16 +367,24 @@ def run(kind: str, args: argparse.Namespace) -> int:
         raise SystemExit("stored rows belong to a different plan digest; refusing to merge")
     done = {_key(kind, r) for r in (data.get("rows") or []) if "error" not in r}
     rows: List[Dict[str, Any]] = list(data.get("rows") or [])
+    #: [M66 nocohort-reuse fix] `nocohort` shares its per-pair alignments with
+    #: `full` byte-for-byte (only the live cohort differs at `_finalise`), so it
+    #: must NOT re-align the plan: phase 1 scores the other arms, phase 2 below
+    #: copies `full`'s completed rows and only re-runs `_finalise` without cohort.
+    reuse_nocohort = kind == "dev" and "nocohort" in arms
+    score_arms = tuple(a for a in arms
+                       if not (reuse_nocohort and a == "nocohort"))
     todo: List[Tuple[str, Dict[str, Any]]] = []
     for row in plan:                       # row-major so arms share pack memos
-        for arm in arms:
+        for arm in score_arms:
             if _key(kind, dict(row, arm=arm)) not in done:
                 todo.append((arm, row))
     if args.max_pairs is not None:
         todo = todo[:args.max_pairs]
-    print("S6 %s: plan=%d arms=%s done=%d todo=%d workers=%d"
-          % (kind, len(plan), ",".join(arms), len(done), len(todo), args.workers),
-          flush=True)
+    print("S6 %s: plan=%d arms=%s done=%d todo=%d%s workers=%d"
+          % (kind, len(plan), ",".join(arms), len(done), len(todo),
+             " (nocohort reuses full)" if reuse_nocohort else "",
+             args.workers), flush=True)
 
     def _save() -> None:
         rows.sort(key=lambda r: _key(kind, r))
@@ -385,6 +436,32 @@ def run(kind: str, args: argparse.Namespace) -> int:
                       flush=True)
     else:
         _save()
+    if reuse_nocohort:
+        #: phase 2: copy every completed `full` row into a `nocohort` row (same
+        #: seg / seg_raw / profile -- identical alignments) and let the finalise
+        #: pass below store plain per-pair scores without the live cohort.
+        full_by_key = {_key("dev", r): r for r in rows if r.get("arm") == "full"}
+        copied = skipped = 0
+        for row in plan:
+            k = _key("dev", dict(row, arm="nocohort"))
+            if k in done:
+                continue
+            src = full_by_key.get(_key("dev", dict(row, arm="full")))
+            if src is None or "error" in src:
+                skipped += 1            # full not scored yet (or failed): retry later
+                continue
+            rec = dict(src)
+            rec["arm"] = "nocohort"
+            rec["reused_from"] = "full"
+            rec["pair_s"] = 0.0
+            rec["pid"] = os.getpid()
+            rows.append(rec)
+            copied += 1
+        if copied or skipped:
+            print("  nocohort reuse: copied %d full rows, %d awaiting full"
+                  % (copied, skipped), flush=True)
+        if copied:
+            _save()
     for arm in arms:
         _finalise(kind, arm, rows)
     _save()
@@ -441,6 +518,12 @@ def analyse(kind: str) -> int:
                         n_exh[ch] += 1
         out["arms"][arm] = {
             "flags": arm_flags(arm), "n_rows": len(a_rows), "pair_score": summary,
+            #: [M66 null-routing fix] which null profile the arm actually read and
+            #: any declared calibration mismatch (noswap) / probe borrow (nofeature)
+            "null_profiles": sorted({r.get("null_profile_path") for r in a_rows
+                                     if r.get("null_profile_path")}),
+            "null_notes": sorted({r.get("null_profile_note") for r in a_rows
+                                  if r.get("null_profile_note")}),
             "budget_exhausted": {ch: "%d/%d" % (n_exh[ch], n_tot[ch]) for ch in n_tot},
             "t_align": {"median": sorted(t_align)[len(t_align) // 2] if t_align else None,
                         "sum": round(sum(t_align), 1)},
