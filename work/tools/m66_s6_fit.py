@@ -699,6 +699,9 @@ def _checkpoint(done: int, total: int, t_start: float, digest: str) -> None:
     fit continues.
     """
     import subprocess
+    #: done = ACTUAL fragment count on disk (correct under --limit and resume alike;
+    #: the naive len(rows)-len(todo)+i formula counted untouched rows as done)
+    done = len(list(ROWS_DIR.glob("*.npz")))
     payload = {
         "schema": "m66-s6-fit-progress-v1",
         "plan_digest": digest,
@@ -719,8 +722,11 @@ def _checkpoint(done: int, total: int, t_start: float, digest: str) -> None:
                                 cwd=ROOT, capture_output=True, text=True,
                                 timeout=30).stdout.strip()
         subprocess.run(["git", "add", rel], cwd=ROOT, check=True, timeout=30)
+        #: path-scoped commit: ONLY the checkpoint enters the commit, even if other
+        #: paths happen to be staged in the index when the fit fires
         subprocess.run(["git", "commit", "-m",
-                        "M66 fit progress: %d/%d rows (checkpoint)" % (done, total)],
+                        "M66 fit progress: %d/%d rows (checkpoint)" % (done, total),
+                        "--", rel],
                        cwd=ROOT, check=True, timeout=30)
         if branch and branch != "HEAD":
             subprocess.run(["git", "push", "origin", branch],
