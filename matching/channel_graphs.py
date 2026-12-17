@@ -1873,6 +1873,52 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
     return out
 
 
+
+def cheap_view_rank(query_image: Any, view_images: Sequence[Any]) -> List[int]:
+    """Indices of ``view_images`` ranked by a cheap colour-histogram similarity to
+    ``query_image`` (best first, ties broken by index).
+
+    [M66 / 2.3] THE COARSE CUE.  Pure image work on the already-loaded pixels: a
+    per-channel Bhattacharyya coefficient over the 256-bin RGB histograms, averaged
+    across channels.  No graph is built and no channel is aligned here -- that is the
+    point of the prune.  Any unreadable image falls back to the identity order (the
+    caller then scores every view: the score can only hold, never silently drop).
+    """
+    n = len(view_images)
+
+    def _norm_hist(img: Any) -> Optional[List[float]]:
+        try:
+            hist = img.convert("RGB").histogram()
+        except Exception:
+            return None
+        out: List[float] = []
+        for c in range(3):
+            seg = hist[c * 256:(c + 1) * 256]
+            total = float(sum(seg)) or 1.0
+            out.extend((v / total) for v in seg)
+        return out
+
+    q = _norm_hist(query_image)
+    if q is None:
+        return list(range(n))
+    scores: List[Tuple[float, int]] = []
+    for i, img in enumerate(view_images):
+        h = _norm_hist(img)
+        if h is None:
+            scores.append((-1.0, i))
+            continue
+        coef = 0.0
+        for c in range(3):
+            base = c * 256
+            s = 0.0
+            for b in range(256):
+                s += math.sqrt(max(0.0, q[base + b]) * max(0.0, h[base + b]))
+            coef += s
+        scores.append((coef / 3.0, i))
+    scores.sort(key=lambda t: (-t[0], t[1]))
+    return [i for _, i in scores]
+
+
 def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
                          gallery_views: Sequence[Tuple[Any, Any, Any]], *,
                          nulls: Optional[Mapping[str, float]] = None,
@@ -1896,6 +1942,17 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
     if not views:
         return {"score": 0.0, "view_index": None, "views": [], "applied": False}
     use = views if multiview_enabled() else views[:1]
+    #: [M66 / 2.3] coarse-to-fine VIEW prune: rank the already-loaded stored views by
+    #: the cheap histogram cue and score only the top MATCH_S6_PRUNE_VIEWS of them.
+    #: `recs` stays parallel to the KEPT views, so `view_index` indexes `views` exactly
+    #: as before; `pruned_from` records the original count for the speedup report.
+    pruned_from = len(use)
+    if (bool(_flag("MATCH_S6_PRUNE", False)) and len(use) > 1
+            and int(_flag("MATCH_S6_PRUNE_VIEWS", 2)) < len(use)):
+        k = max(1, int(_flag("MATCH_S6_PRUNE_VIEWS", 2)))
+        order = cheap_view_rank(query_image, [img for _, _, img in use])
+        keep = sorted(order[:k])
+        use = [use[i] for i in keep]
     recs = []
     best_i = 0
     best = None
@@ -1909,7 +1966,8 @@ def multiview_pair_score(query_graph: Any, query_sigs: Any, query_image: Any,
             best, best_i = s, i
     return {"score": float(best if best is not None else 0.0),
             "view_index": int(best_i), "views": recs,
-            "applied": bool(multiview_enabled())}
+            "applied": bool(multiview_enabled()),
+            "pruned_from": int(pruned_from), "views_scored": len(recs)}
 
 
 def multiview_cohort_score(query_graph: Any, query_sigs: Any, query_image: Any,

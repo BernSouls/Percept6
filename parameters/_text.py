@@ -5612,3 +5612,9 @@ MATCH_S6_COHORT_RAW_EVIDENCE: bool = os.environ.get("MATCH_S6_COHORT_RAW_EVIDENC
     "1", "true", "yes", "on")
 MATCH_S6_PRUNE: bool = os.environ.get("MATCH_S6_PRUNE", "0").strip().lower() in (
     "1", "true", "yes", "on")
+#: [M66 / 2.3] coarse-to-fine VIEW pruning: under MATCH_S6_PRUNE the multi-view path
+#: scores only the top MATCH_S6_PRUNE_VIEWS stored views ranked by a cheap colour-
+#: histogram cue computed from the already-loaded images (no graph work).  The
+#: declared DEV-only selection grid is {1, 2, 3} against the full 4; the default 2
+#: is written down before the S6 DEV sweep, never tuned on conf16.
+MATCH_S6_PRUNE_VIEWS: int = int(os.environ.get("MATCH_S6_PRUNE_VIEWS", "2"))
