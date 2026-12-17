@@ -350,13 +350,56 @@ def _edge_name(et: Any) -> str:
 #: [M45-style] the aligner asks the same (x, y, u, v, et) edge question far more often than
 #: there are edges -- the monolith memoises its `edge_sim`, so every per-channel aligner must
 #: too (BOUNDARY measured 240 s unmemoised vs 27 s memoised on one pair).
-def memoized_edge_pair_credit(sub_a: Any, sub_b: Any) -> Any:
+_S6_EDGE_CONTEXTS: Dict[int, Any] = {}
+
+
+def _s6_edge_weight(profile: Any, channel: str, graph: Any, x: int, y: int, et: Any,
+                    sigs: Any) -> float:
+    import itertools
+    import matching.joint_mcs as J
+    from matching.feature_evidence import pattern_key
+    ep = J._lookup_edge_params(getattr(graph, "edge_params", None), int(x), int(y), et)
+    gid = id(graph)
+    ctx = _S6_EDGE_CONTEXTS.get(gid)
+    if ctx is None or ctx["graph"] is not graph:
+        adjacency: Dict[int, set] = {}
+        for a, b, _type in getattr(graph, "edges", ()) or ():
+            adjacency.setdefault(int(a), set()).add(int(b))
+            adjacency.setdefault(int(b), set()).add(int(a))
+        patterns = {int(n): pattern_key(e[1]) for n, e in sigs.items()
+                    if e and len(e) > 1 and e[1] is not None}
+        ctx = {"graph": graph, "adjacency": adjacency, "patterns": patterns, "motifs": {}}
+        if len(_S6_EDGE_CONTEXTS) >= 32:
+            _S6_EDGE_CONTEXTS.clear()
+        _S6_EDGE_CONTEXTS[gid] = ctx
+    edge_key = (min(int(x), int(y)), max(int(x), int(y)))
+    motif_keys = ctx["motifs"].get(edge_key)
+    if motif_keys is None:
+        endpoints = {int(x), int(y)}
+        neighbors = sorted((ctx["adjacency"].get(int(x), set()) |
+                            ctx["adjacency"].get(int(y), set())) - endpoints)
+        patterns = ctx["patterns"]
+        motif_keys = []
+        for size in (2, 3, 4):
+            for extra in itertools.combinations(neighbors, size - 2):
+                ids = sorted(endpoints | set(extra))
+                if all(n in patterns for n in ids):
+                    motif_keys.append("motif%d:" % size + "|".join(sorted(patterns[n] for n in ids)))
+        motif_keys = tuple(motif_keys)
+        ctx["motifs"][edge_key] = motif_keys
+    return profile.edge_weight(channel, et, ep, motif_keys)
+
+
+def memoized_edge_pair_credit(sub_a: Any, sub_b: Any, learned_weight_fn=None) -> Any:
     from functools import lru_cache
     import matching.joint_mcs as J
 
     def _edge_weight(graph: Any, x: int, y: int, et: Any) -> float:
         ep = J._lookup_edge_params(getattr(graph, "edge_params", None), x, y, et)
-        return float(getattr(ep, "confidence", 1.0)) if ep is not None else 1.0
+        confidence = float(getattr(ep, "confidence", 1.0)) if ep is not None else 1.0
+        learned = (float(learned_weight_fn(graph, x, y, et, ep))
+                   if learned_weight_fn is not None else 1.0)
+        return confidence * learned
 
     def _align_edge_weight(x: int, y: int, et: Any) -> float:
         return _edge_weight(sub_a, x, y, et)
@@ -866,24 +909,21 @@ def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
             and len(images) == 2 and images[0] is not None and images[1] is not None):
         grid = _colour_patch(grid, sub_a, sub_b, na, nb, sigs_a, sigs_b, images)
     if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
-        import hashlib
-        from matching.feature_evidence import load_feature_evidence_profile, similarity
+        from matching.feature_evidence import load_feature_evidence_profile, pattern_key, similarity
         prof = load_feature_evidence_profile()
         for i, u in enumerate(na):
             sa = (sigs_a.get(u) or (None, None))[1]
             ca = str(ka[i])
-            qa = getattr(sa, "quantized", ()) or ()
-            pat_a = "pattern:" + hashlib.sha1(repr((ca, tuple(qa))).encode()).hexdigest()[:16]
+            pat_a = pattern_key(sa)
             for j, v in enumerate(nb):
                 if ia[i] != ib[j] or grid[i, j] <= 0.0:
                     continue
                 sb = (sigs_b.get(v) or (None, None))[1]
                 cb = str(kb[j])
-                qb = getattr(sb, "quantized", ()) or ()
-                pat_b = "pattern:" + hashlib.sha1(repr((cb, tuple(qb))).encode()).hexdigest()[:16]
-                # Same-class signatures share a tolerance key; recurring quantized patterns
-                # override the broad class entry when the FIT profile has one.
-                tau = prof.tau(channel, pat_a if pat_a == pat_b else ca, default=1.0)
+                pat_b = pattern_key(sb)
+                # Pattern evidence from either endpoint applies, even when the quantized
+                # signatures differ; prefer A deterministically, then B, then broad class.
+                tau = prof.tau_for_pair(channel, pat_a, pat_b, ca, default=1.0)
                 base = min(1.0, max(1e-300, float(grid[i, j])))
                 distance = math.sqrt(-math.log(base))
                 grid[i, j] = similarity(distance, tau)
@@ -1018,9 +1058,13 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
         from matching.feature_evidence import load_feature_evidence_profile
         prof = load_feature_evidence_profile()
-        wa = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in ka])
-        wb = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in kb])
-        cc = cc * np.minimum(wa[:, None], wb[None, :])
+        wa = np.asarray([prof.node_weight(channel, (sigs_a.get(n) or (None, None))[1],
+                                           broad_key=str(k)) for n, k in zip(na, ka)])
+        wb = np.asarray([prof.node_weight(channel, (sigs_b.get(n) or (None, None))[1],
+                                           broad_key=str(k)) for n, k in zip(nb, kb)])
+        node_scale = max(float(np.max(wa)) if wa.size else 1.0,
+                         float(np.max(wb)) if wb.size else 1.0, 1e-12)
+        cc = cc * (np.minimum(wa[:, None], wb[None, :]) / node_scale)
 
     edges_a = sorted(sub_a.edges, key=J.edge_key)
     edges_b = sorted(sub_b.edges, key=J.edge_key)
@@ -1032,7 +1076,15 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     def _align_edge_weight(x, y, et):
         return _edge_weight(sub_a, x, y, et)
 
-    edge_sim = memoized_edge_pair_credit(sub_a, sub_b)
+    learned_edge_weight_fn = None
+    s6_features = bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False))
+    if s6_features:
+        from matching.feature_evidence import load_feature_evidence_profile
+        profile = load_feature_evidence_profile()
+        def learned_edge_weight_fn(graph, x, y, et, ep):
+            sigs = sigs_a if graph is sub_a else sigs_b
+            return _s6_edge_weight(profile, channel, graph, x, y, et, sigs)
+    edge_sim = memoized_edge_pair_credit(sub_a, sub_b, learned_edge_weight_fn)
     _align_edge_weight = edge_sim._align_edge_weight
 
     #: the unmatched price (the monolith's own arithmetic; MATCH_UNMATCHED_COST_DERIVED off
@@ -1059,10 +1111,16 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
         #: the channel is aligned on its OWN grid; the monolith's placement-side rescoring
         #: is not part of a per-channel alignment, and its strict guard would otherwise
         #: raise on the absent side.  Suspended here and restored in `finally`.
-        for _nm in ("PLACEMENT_MATCHER_ENABLED", "PLACEMENT_MATCHER_STRICT"):
+        _names = ["PLACEMENT_MATCHER_ENABLED", "PLACEMENT_MATCHER_STRICT"]
+        if s6_features:
+            # Learned edge weights enter as a normalized weighted relation average; this does
+            # not alter the [0,1] range of relational agreement or the beta blend.
+            _names.append("EDGE_MATCH_USE_CONFIDENCE")
+        for _nm in _names:
             if hasattr(P, _nm):
                 _saved[_nm] = getattr(P, _nm)
-                setattr(P, _nm, False)
+                setattr(P, _nm, True if (_nm == "EDGE_MATCH_USE_CONFIDENCE" and s6_features)
+                        else False)
         al = global_consistency_alignment(
             na, nb, lambda u, v: 0.0,
             edges_a=edges_a, edges_b=edges_b,
@@ -1171,9 +1229,13 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
     if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
         from matching.feature_evidence import load_feature_evidence_profile
         prof = load_feature_evidence_profile()
-        wa_pair = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in ka])
-        wb_pair = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in kb])
-        pair_w = np.minimum(wa_pair[:, None], wb_pair[None, :])
+        wa_pair = np.asarray([prof.node_weight(channel, (sigs_a.get(n) or (None, None))[1],
+                                                broad_key=str(k)) for n, k in zip(na, ka)])
+        wb_pair = np.asarray([prof.node_weight(channel, (sigs_b.get(n) or (None, None))[1],
+                                                broad_key=str(k)) for n, k in zip(nb, kb)])
+        node_scale = max(float(np.max(wa_pair)) if wa_pair.size else 1.0,
+                         float(np.max(wb_pair)) if wb_pair.size else 1.0, 1e-12)
+        pair_w = np.minimum(wa_pair[:, None], wb_pair[None, :]) / node_scale
         cc = cc * pair_w
         ug = ug * pair_w
     ia = {n: i for i, n in enumerate(na)}
@@ -1196,20 +1258,66 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
             n_raw += 1
     if edge_chance is None:
         edge_chance = OBJ.edge_chance_levels(sub_a, sub_b)
-    e = OBJ.edge_credit_and_mass(sub_a, sub_b, kept, edge_chance)
-    e_credit, mass_a, mass_b = float(e["credit"]), int(e["mass_a"]), int(e["mass_b"])
+    from core.types import UNDIRECTED_EDGE_TYPES
+    from matching import joint_mcs as J
     weighted_nodes = bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False))
     if weighted_nodes:
         from matching.feature_evidence import load_feature_evidence_profile
         prof = load_feature_evidence_profile()
-        wa = [prof.weight("w_node", channel, str(k), default=1.0) for k in ka]
-        wb = [prof.weight("w_node", channel, str(k), default=1.0) for k in kb]
-        node_mass_a, node_mass_b = math.fsum(wa), math.fsum(wb)
+        from matching.objective import _edge_type_key, chargeable_types
+        charge = chargeable_types(edge_chance)
+        edge_weights_a = {tuple(e): _s6_edge_weight(prof, channel, sub_a, e[0], e[1], e[2], sigs_a)
+                          for e in sub_a.edges if _edge_type_key(e[2]) in charge}
+        edge_weights_b = {
+            ((min(e[0], e[1]), max(e[0], e[1]), e[2]) if e[2] in UNDIRECTED_EDGE_TYPES
+             else tuple(e)): _s6_edge_weight(prof, channel, sub_b, e[0], e[1], e[2], sigs_b)
+            for e in sub_b.edges if _edge_type_key(e[2]) in charge}
+        edge_scale = max(max(edge_weights_a.values(), default=1.0),
+                         max(edge_weights_b.values(), default=1.0), 1e-12)
+        mass_a = math.fsum(w / edge_scale for w in edge_weights_a.values())
+        mass_b = math.fsum(w / edge_scale for w in edge_weights_b.values())
+        b_und_score = {(min(x, y), max(x, y), et) for x, y, et in sub_b.edges
+                       if et in UNDIRECTED_EDGE_TYPES}
+        b_dir_score = {(x, y, et) for x, y, et in sub_b.edges
+                       if et not in UNDIRECTED_EDGE_TYPES}
+        e_credit = 0.0
+        for (x, y, et), wa_edge in edge_weights_a.items():
+            u, v = kept.get(int(x)), kept.get(int(y))
+            if u is None or v is None:
+                continue
+            target = ((min(u, v), max(u, v), et) if et in UNDIRECTED_EDGE_TYPES
+                      else (u, v, et))
+            present = (target in b_und_score if et in UNDIRECTED_EDGE_TYPES
+                       else target in b_dir_score)
+            if not present:
+                continue
+            got = J.edge_pair_credit(sub_a, sub_b, int(x), int(y), int(u), int(v), et)
+            ch = edge_chance.get(_edge_type_key(et))
+            if got is None or ch is None or float(ch) >= 1.0 - OBJ._ONE_EPS:
+                continue
+            wb_edge = edge_weights_b.get(tuple(target), wa_edge)
+            e_credit += OBJ.corrected_credit(float(got), ch) * min(wa_edge, wb_edge) / edge_scale
+    else:
+        e = OBJ.edge_credit_and_mass(sub_a, sub_b, kept, edge_chance)
+        e_credit, mass_a, mass_b = float(e["credit"]), int(e["mass_a"]), int(e["mass_b"])
+    if weighted_nodes:
+        from matching.feature_evidence import load_feature_evidence_profile
+        prof = load_feature_evidence_profile()
+        wa = [prof.node_weight(channel, (sigs_a.get(n) or (None, None))[1],
+                               broad_key=str(k)) for n, k in zip(na, ka)]
+        wb = [prof.node_weight(channel, (sigs_b.get(n) or (None, None))[1],
+                               broad_key=str(k)) for n, k in zip(nb, kb)]
+        node_scale = max(max(wa, default=1.0), max(wb, default=1.0), 1e-12)
+        node_mass_a, node_mass_b = math.fsum(wa) / node_scale, math.fsum(wb) / node_scale
     else:
         node_mass_a, node_mass_b = float(len(na)), float(len(nb))
+    edge_term = (max(0.0, min(e_credit / max(mass_a, mass_b), 1.0))
+                 if weighted_nodes and max(mass_a, mass_b) > 0 else
+                 (None if weighted_nodes else OBJ.edge_coverage(e_credit, mass_a, mass_b)))
+    if weighted_nodes and max(mass_a, mass_b) <= 0:
+        edge_term = None
     terms: List[Optional[float]] = [
-        node_credit / node_mass_a, node_credit / node_mass_b,
-        OBJ.edge_coverage(e_credit, mass_a, mass_b),
+        node_credit / node_mass_a, node_credit / node_mass_b, edge_term,
     ]
     score = OBJ.measured_mean(terms)
     #: THE PRE-CLIP READING OF THE SAME SCORE.  Every term is the same arithmetic with the
@@ -1249,7 +1357,16 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
         ch = edge_chance.get(_edge_type_key(et))
         if ch is None or float(ch) >= 1.0 - OBJ._ONE_EPS:
             continue
-        raw_edge_sum += (float(got) - float(ch)) / (1.0 - float(ch))
+        raw_credit = (float(got) - float(ch)) / (1.0 - float(ch))
+        if weighted_nodes:
+            ea_key = (int(x), int(y), et)
+            eb_key = ((min(u, v), max(u, v), et) if et in UNDIRECTED_EDGE_TYPES
+                      else (int(u), int(v), et))
+            wa_edge = edge_weights_a.get(ea_key, 0.0)
+            wb_edge = edge_weights_b.get(eb_key, wa_edge)
+            raw_edge_sum += raw_credit * min(wa_edge, wb_edge) / edge_scale
+        else:
+            raw_edge_sum += raw_credit
     #: edge term measured iff the clipped one was measured (same mass rule)
     pre_terms: List[Optional[float]] = []
     if n_raw > 0:
@@ -1263,7 +1380,8 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
         "preclip": (None if preclip is None else float(preclip)),
         "node_credit": float(node_credit), "edge_credit": float(e_credit),
         "mass_a": int(len(na)), "mass_b": int(len(nb)),
-        "edge_mass_a": int(mass_a), "edge_mass_b": int(mass_b),
+        "edge_mass_a": (float(mass_a) if weighted_nodes else int(mass_a)),
+        "edge_mass_b": (float(mass_b) if weighted_nodes else int(mass_b)),
         "n_mapped": int(len(kept)), "n_matched_pairs": int(len(mapping)),
         "measured_terms": int(len([t for t in terms if t is not None])),
     })
@@ -1301,11 +1419,6 @@ def channel_null_profile_path():
         _share = float(getattr(_P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0) or 0.0)
     except Exception:                                          # pragma: no cover - defensive
         _share = 0.0
-    if _share > 0.0:
-        #: the S5 path is returned whether or not the file exists: a missing S5 profile is a
-        #: wiring error (the loader raises FileNotFoundError), NEVER a silent reuse of the
-        #: Stage 4 nulls against scores the Stage 5 aligner produced.
-        return Path(__file__).with_name("channel_null_profile_s5.json")
     try:
         _s6_feature = bool(getattr(_P, "MATCH_S6_FEATURE_EVIDENCE", False))
         _s6_swap = (bool(getattr(_P, "MATCH_S6_SWAP_COUNTER", False))
@@ -1313,8 +1426,14 @@ def channel_null_profile_path():
     except Exception:                                          # pragma: no cover - defensive
         _s6_feature = _s6_swap = False
     if _s6_feature or _s6_swap:
-        #: Like S5, S6 score-changing arms must never silently borrow a lower-stage null file.
+        #: S6 score-changing arms take precedence over the frozen S5 switch and never borrow
+        #: a lower-stage null profile. Missing S6 calibration must fail closed in the loader.
         return Path(__file__).with_name("channel_null_profile_s6.json")
+    if _share > 0.0:
+        #: the S5 path is returned whether or not the file exists: a missing S5 profile is a
+        #: wiring error (the loader raises FileNotFoundError), NEVER a silent reuse of the
+        #: Stage 4 nulls against scores the Stage 5 aligner produced.
+        return Path(__file__).with_name("channel_null_profile_s5.json")
     return base
 
 

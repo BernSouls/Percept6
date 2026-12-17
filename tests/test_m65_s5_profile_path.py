@@ -52,7 +52,7 @@ def test_share_on_selects_the_s5_profile():
 
 
 def test_s6_score_changing_switch_selects_s6_profile_and_never_falls_back():
-    P.MATCH_S5_SWAP_BUDGET_SHARE = 0.0
+    P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
     P.MATCH_S6_FEATURE_EVIDENCE = True
     p = CG.channel_null_profile_path()
     assert p.name == "channel_null_profile_s6.json"

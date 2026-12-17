@@ -32,6 +32,14 @@ def raw_distance(a: Sequence[float], b: Sequence[float]) -> float:
     return math.sqrt(math.fsum(ds) / len(ds))
 
 
+def pattern_key(signature: Any) -> str:
+    """Stable key for a recurring canonical quantized node pattern."""
+    import hashlib
+    klass = str(getattr(signature, "class_", "") or "")
+    quantized = tuple(getattr(signature, "quantized", ()) or ())
+    return "pattern:" + hashlib.sha1(repr((klass, quantized)).encode()).hexdigest()[:16]
+
+
 def similarity(distance: float, tau: float = 1.0) -> float:
     """Gaussian tolerance kernel with explicit raw-distance / tau separation."""
     d, t = float(distance), float(tau)
@@ -127,15 +135,68 @@ class FeatureEvidenceProfile:
             raise FileNotFoundError("Stage 6 feature profile missing: %s" % target) from exc
         return cls.from_dict(data)
 
+    def has_tau(self, channel: str, key: str) -> bool:
+        sim = self.data.get("similarity", {})
+        return key in sim.get("patterns", {}).get(channel, {})
+
     def tau(self, channel: str, key: str, *, default: float = 1.0) -> float:
         sim = self.data.get("similarity", {})
         # Pattern-specific entries precede broad signature/slot defaults.
-        return float(sim.get("patterns", {}).get(channel, {}).get(key,
-                     sim.get("broad", {}).get(channel, {}).get(key, {}).get("tau", default)))
+        entry = sim.get("patterns", {}).get(channel, {}).get(key)
+        if entry is not None:
+            return float(entry.get("tau", default) if isinstance(entry, Mapping) else entry)
+        broad = sim.get("broad", {}).get(channel, {}).get(key, {})
+        return float(broad.get("tau", default) if isinstance(broad, Mapping) else broad)
+
+    def tau_for_pair(self, channel: str, pattern_a: str, pattern_b: str,
+                     broad_key: str, *, default: float = 1.0) -> float:
+        """Use a learned pattern entry from either endpoint, then fall back to broad class."""
+        patterns = self.data.get("similarity", {}).get("patterns", {}).get(channel, {})
+        for key in (pattern_a, pattern_b):
+            if key in patterns:
+                entry = patterns[key]
+                return float(entry.get("tau", default) if isinstance(entry, Mapping) else entry)
+        return self.tau(channel, broad_key, default=default)
+
+    def has_weight(self, family: str, channel: str, key: str) -> bool:
+        return key in self.data.get("weights", {}).get(family, {}).get(channel, {})
 
     def weight(self, family: str, channel: str, key: str, *, default: float = 1.0) -> float:
         weights = self.data.get("weights", {})
-        return float(weights.get(family, {}).get(channel, {}).get(key, default))
+        entry = weights.get(family, {}).get(channel, {}).get(key, default)
+        return float(entry.get("weight", default) if isinstance(entry, Mapping) else entry)
+
+    def node_weight(self, channel: str, signature: Any, *, broad_key: str = "",
+                    default: float = 1.0) -> float:
+        if signature is not None:
+            pkey = pattern_key(signature)
+            if self.has_weight("w_node", channel, pkey):
+                return self.weight("w_node", channel, pkey, default=default)
+        klass = str(getattr(signature, "class_", "") or broad_key)
+        return self.weight("w_node", channel, klass, default=default)
+
+    def edge_weight(self, channel: str, edge_type: Any, edge_params: Any = None,
+                    motif_key: str | Sequence[str] = "") -> float:
+        """Combine learned edge/place/motif/continuity terms as a bounded geometric mean."""
+        et = str(getattr(edge_type, "name", edge_type))
+        rel = str(getattr(edge_params, "class_", "") or et)
+        quantized = tuple(getattr(edge_params, "quantized", ()) or ())
+        geom = "geometry:" + rel + ":" + repr(quantized)
+        vals = []
+        motif_keys = ((motif_key,) if isinstance(motif_key, str) else tuple(motif_key))
+        candidates = (("w_edge", et), ("w_edge", rel), ("w_edge", geom),
+                      ("w_place", rel), ("w_place", geom)) + tuple(
+                          ("w_motif", key) for key in motif_keys)
+        if "CONTINUITY" in et.upper() or "CONTINUITY" in rel.upper():
+            candidates += (("w_continuity", et), ("w_continuity", rel))
+        for family, key in candidates:
+            if key and self.has_weight(family, channel, key):
+                vals.append(self.weight(family, channel, key))
+        if not vals:
+            return 1.0
+        # Geometric composition prevents multiplying several bounded factors into an
+        # unbounded objective scale; alignment's weighted relation average stays in [0,1].
+        return float(math.exp(math.fsum(math.log(max(W_FLOOR, x)) for x in vals) / len(vals)))
 
 
 _PROFILE_CACHE: dict[tuple[str, int], FeatureEvidenceProfile] = {}

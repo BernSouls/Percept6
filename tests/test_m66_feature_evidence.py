@@ -35,6 +35,66 @@ def test_measurement_tolerance_and_weight_are_separate():
     assert out["raw_distance"] == 1.0 and out["tau"] == 1.5 and out["weight"] == 1.25
     assert out["weighted_similarity"] == pytest.approx(math.exp(-(1 / 1.5) ** 2) * 1.25)
     assert _profile().tau("COLOUR", "motif:spot") == 2.0  # pattern overrides broad
+    assert _profile().weight("w_motif", "COLOUR", "motif:spot") == 2.5
+    from core.types import TypedSignature
+    sig = TypedSignature("CANONICAL", class_="Blob", quantized=(1.,))
+    pdata = dict(_profile().data)
+    from matching.feature_evidence import pattern_key
+    pdata["weights"] = {"w_node": {"COLOUR": {"Blob": .5,
+                                                  pattern_key(sig): 2.5}}}
+    prof = FeatureEvidenceProfile.from_dict(pdata)
+    assert prof.node_weight("COLOUR", sig) == 2.5
+    assert prof.node_weight("COLOUR", TypedSignature("CANONICAL", class_="Blob",
+                                                       quantized=(2.,))) == .5
+
+
+def test_nonidentical_quantized_pattern_uses_pattern_tau_in_node_grid(monkeypatch, tmp_path):
+    import json
+    from types import SimpleNamespace
+    import parameters as P
+    import matching.channel_graphs as CG
+    from core.types import TypedSignature
+    from matching.feature_evidence import pattern_key
+    a_sig = TypedSignature("CANONICAL", class_="DENSE_FIELD_CHROMA", quantized=(1., 1.))
+    b_sig = TypedSignature("CANONICAL", class_="DENSE_FIELD_CHROMA", quantized=(1., 2.))
+    assert a_sig.quantized != b_sig.quantized
+    pattern_b = pattern_key(b_sig)
+    profile = {"schema": "m66-feature-evidence-v1", "learned_on": "fit32",
+        "fit_object_ids": ["apple/3"],
+        "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+        "similarity": {"broad": {"COLOUR": {"DENSE_FIELD_CHROMA": {"tau": 1.0}}},
+                       "patterns": {"COLOUR": {pattern_b: {"tau": 2.0}}},
+                       "weights": {}}, "weights": {}}
+    path = tmp_path / "profile.json"; path.write_text(json.dumps(profile))
+    old = (P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE)
+    a = SimpleNamespace(nodes=[0], edges=[]); b = SimpleNamespace(nodes=[1], edges=[])
+    sa, sb = {0: ("DENSE_FIELD_CHROMA", a_sig)}, {1: ("DENSE_FIELD_CHROMA", b_sig)}
+    try:
+        P.MATCH_S6_FEATURE_EVIDENCE = False
+        base = CG._node_grid(a, b, [0], [1], sa, sb, "COLOUR")[0, 0]
+        P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = True, str(path)
+        tuned = CG._node_grid(a, b, [0], [1], sa, sb, "COLOUR")[0, 0]
+    finally:
+        P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = old
+    assert 0.0 < base < 1.0
+    assert tuned > base
+
+
+def test_edge_weight_combines_edge_place_motif_and_continuity_families():
+    data = dict(_profile().data)
+    data["weights"] = {
+        "w_edge": {"SURFACE": {"BOUNDARY_SUCCESSOR": 2.0, "ContourRel": 2.0}},
+        "w_place": {"SURFACE": {"ContourRel": 2.0}},
+        "w_motif": {"SURFACE": {"motif3:a|b|c": 2.0}},
+        "w_continuity": {"SURFACE": {"BOUNDARY_SUCCESSOR": 2.0}},
+    }
+    prof = FeatureEvidenceProfile.from_dict(data)
+    from types import SimpleNamespace
+    got = prof.edge_weight("SURFACE", "BOUNDARY_SUCCESSOR",
+                           SimpleNamespace(class_="ContourRel", quantized=(1, 2)),
+                           ["motif3:a|b|c"])
+    assert got == pytest.approx(2.0)
 
 
 def test_tau_widens_only_when_positive_minus_impostor_strictly_improves():
@@ -86,6 +146,35 @@ def test_channel_score_normalizes_weighted_node_credit_by_weighted_mass(monkeypa
         P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = old
     assert rec["score"] == pytest.approx(1.0)
     assert rec["preclip"] == pytest.approx(1.0)
+
+
+def test_weighted_edge_mass_and_credit_remain_bounded(monkeypatch, tmp_path):
+    import json
+    from types import SimpleNamespace
+    import numpy as np
+    import parameters as P
+    from matching.channel_graphs import channel_score
+    profile = {"schema": "m66-feature-evidence-v1", "learned_on": "fit32",
+        "fit_object_ids": ["apple/3"],
+        "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+        "similarity": {"broad": {}, "patterns": {}},
+        "weights": {"w_edge": {"SURFACE": {"BOUNDARY_SUCCESSOR": 3.0}}}}
+    path = tmp_path / "profile.json"; path.write_text(json.dumps(profile))
+    old = (P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE)
+    P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = True, str(path)
+    a = SimpleNamespace(nodes=[0, 1], edges=[(0, 1, "BOUNDARY_SUCCESSOR")], edge_params={})
+    b = SimpleNamespace(nodes=[2, 3], edges=[(2, 3, "BOUNDARY_SUCCESSOR")], edge_params={})
+    sa = {0: ("Blob", None), 1: ("Blob", None)}
+    sb = {2: ("Blob", None), 3: ("Blob", None)}
+    try:
+        rec = channel_score(a, b, sa, sb, {0: 2, 1: 3}, channel="SURFACE",
+                            grid=np.ones((2, 2)), node_chance={"Blob": .2},
+                            edge_chance={(1, 0, "BOUNDARY_SUCCESSOR"): .2})
+    finally:
+        P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = old
+    assert 0.0 <= rec["score"] <= 1.0
+    assert rec["edge_credit"] <= max(rec["edge_mass_a"], rec["edge_mass_b"]) + 1e-12
 
 
 def test_profile_refuses_res16_conf16_and_wrong_schema():
