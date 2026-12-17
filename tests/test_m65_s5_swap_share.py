@@ -100,6 +100,20 @@ def test_share_stops_the_swap_pass_from_eating_the_whole_budget():
     assert set(on.mapping.values()) <= set(range(1000, 1060))
 
 
+def test_s6_dedicated_swap_counter_counts_only_swap_candidates(monkeypatch):
+    """S6 share caps swap candidates independently of cumulative pair_evals."""
+    monkeypatch.setattr(P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0, raising=False)
+    monkeypatch.setattr(P, "MATCH_S6_SWAP_COUNTER", True, raising=False)
+    monkeypatch.setattr(P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.10, raising=False)
+    na, nb, ea, eb, sim = _world()
+    result = global_consistency_alignment(
+        na, nb, lambda u, v: 0.0, edges_a=ea, edges_b=eb,
+        systematicity_weight=0.5, rounds=4, max_pair_evals=600, sim=sim)
+    assert 0 < result.swap_evals <= 60
+    # The independent absolute max_pair_evals guard can still stop refinement; the
+    # Stage 6 share assertion is specifically about swap-candidate counts.
+
+
 def test_share_never_overspends_the_budget_and_is_deterministic():
     a = _run(0.10, budget=600)
     b = _run(0.10, budget=600)

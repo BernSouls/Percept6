@@ -5596,3 +5596,19 @@ MATCH_COHORT_SHRINK_FLOOR: float = float(
 # score is bit-identical.
 MATCH_S5_SWAP_BUDGET_SHARE: float = float(
     os.environ.get("MATCH_S5_SWAP_BUDGET_SHARE", "0.0"))
+
+# M66 / Stage 6 controls. Dedicated swap accounting is independent of the frozen S5
+# cumulative-pair-evaluation cap. All controls remain inert unless explicitly enabled.
+MATCH_S6_SWAP_COUNTER: bool = os.environ.get("MATCH_S6_SWAP_COUNTER", "0").strip().lower() in (
+    "1", "true", "yes", "on")
+MATCH_S6_SWAP_BUDGET_SHARE: float = float(
+    os.environ.get("MATCH_S6_SWAP_BUDGET_SHARE", "0.0"))
+MATCH_S6_FEATURE_EVIDENCE: bool = os.environ.get("MATCH_S6_FEATURE_EVIDENCE", "0").strip().lower() in (
+    "1", "true", "yes", "on")
+MATCH_S6_FEATURE_PROFILE: str = os.environ.get("MATCH_S6_FEATURE_PROFILE", "")
+MATCH_S6_COHORT_LIVE: bool = os.environ.get("MATCH_S6_COHORT_LIVE", "0").strip().lower() in (
+    "1", "true", "yes", "on")
+MATCH_S6_COHORT_RAW_EVIDENCE: bool = os.environ.get("MATCH_S6_COHORT_RAW_EVIDENCE", "0").strip().lower() in (
+    "1", "true", "yes", "on")
+MATCH_S6_PRUNE: bool = os.environ.get("MATCH_S6_PRUNE", "0").strip().lower() in (
+    "1", "true", "yes", "on")

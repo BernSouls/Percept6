@@ -142,6 +142,8 @@ class Alignment:
     unmatched_b: Tuple[int, ...] = ()
     rounds_used: int = 0
     budget_exhausted: bool = False
+    #: Stage 6: number of swap-candidate evaluations, separate from relational pair_evals.
+    swap_evals: int = 0
     #: [M61 / STEP 5b] the A-nodes the CORRESPONDENCE LAYER ABSTAINED on.  An abstention is the
     #: ABSENCE OF A MEASUREMENT, not evidence about the object: the scoring charge for these
     #: nodes is decided by `MATCH_CORRESPONDENCE_CHARGE` and, under `exclude`, they leave the
@@ -1182,6 +1184,7 @@ def global_consistency_alignment(
     else:
         sparse_rows = None
     pair_evals = 0
+    swap_evals = 0
     if cands is None and sim is None:
         sim = [[0.0] * len(nodes_b) for _ in nodes_a]
         for i, u in enumerate(nodes_a):
@@ -1639,17 +1642,16 @@ def global_consistency_alignment(
 
     def _swap_pass(mp: Dict[int, int], beta: float) -> Tuple[Dict[int, int], bool]:
         """The coupled swap search: accept a swap only on a strict gain."""
+        nonlocal swap_evals
         exhausted = False
-        # [M65 / S5 Step 3] THE SWAP-PASS BUDGET SHARE.  On SURFACE/BOUNDARY the swap
-        # candidate list is 10-30x the pair budget, so sweep 0 of round 1 consumed the WHOLE
-        # `max_pair_evals` budget and the assignment refinement never ran.  With a positive
-        # share the swap pass may spend at most `share * max_pair_evals` across the whole
-        # alignment (checked against the global `pair_evals`, so a `pair_evals` already past
-        # the cap stops the pass immediately) and the rest is reserved for refinement.
-        # share <= 0.0 (the default) is OFF: this block is a no-op and the shipped swap pass
-        # runs exactly as before.
+        # Stage 5's cumulative pair_evals budget remains unchanged when the dedicated
+        # Stage 6 counter is OFF. Stage 6 instead limits the number of swap candidates
+        # actually evaluated; the global max_pair_evals guard below remains an absolute cap.
         _swap_cap: Optional[int] = None
-        _share = float(getattr(P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0) or 0.0)
+        _s6_counter = bool(getattr(P, "MATCH_S6_SWAP_COUNTER", False))
+        _share = (float(getattr(P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0) or 0.0)
+                  if _s6_counter else
+                  float(getattr(P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0) or 0.0))
         if _share > 0.0 and max_pair_evals is not None:
             _swap_cap = int(max_pair_evals * _share)
         # [M37 / Part 3] the reverse map, maintained as swaps are accepted (see `_swap_delta`).
@@ -1661,14 +1663,16 @@ def global_consistency_alignment(
                 if max_pair_evals is not None and pair_evals >= max_pair_evals:
                     exhausted = True
                     break
-                if _swap_cap is not None and pair_evals >= _swap_cap:
-                    # the share is spent: leave the rest of the budget to the refinement
-                    # (NOT `exhausted`: the budget itself is not exhausted, the pass stops)
+                if _swap_cap is not None and (swap_evals if _s6_counter else pair_evals) >= _swap_cap:
+                    # The dedicated S6 share counts swap-candidate evaluations only;
+                    # the historical S5 cumulative pair_evals check is preserved verbatim.
                     break
                 v1 = mp.get(u1)
                 v2 = mp.get(u2)
                 if v1 is None or v2 is None or v1 == v2:
                     continue
+                if _s6_counter:
+                    swap_evals += 1
                 if _swap_delta(mp, u1, u2, v1, v2, beta,
                                rv=(rv if _injective else None)) > _EPS:
                     mp[u1] = v2
@@ -1911,6 +1915,7 @@ def global_consistency_alignment(
         unmatched_b=unmatched_b,
         rounds_used=rounds_used,
         budget_exhausted=budget_exhausted,
+        swap_evals=swap_evals,
         abstained_nodes=_abstained_nodes_out,
         kept_distinct_nodes=_kept_distinct_out,
     )
