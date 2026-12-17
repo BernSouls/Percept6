@@ -1732,6 +1732,39 @@
           "query": "apple/1",
           "score": 0.1296785036614294,
           "wall_s": 40.408
+        },
+        {
+          "cand": "apple/2",
+          "channels": {
+            "BOUNDARY": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.372983612356264,
+              "swap_evals": 70000
+            },
+            "COLOUR": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.4381682700581106,
+              "swap_evals": 39035
+            },
+            "STRUCTURE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.4490223624676119,
+              "swap_evals": 70000
+            },
+            "SURFACE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.32570524325966527,
+              "swap_evals": 70000
+            }
+          },
+          "is_truth": true,
+          "query": "apple/2",
+          "score": 0.10059186909375209,
+          "wall_s": 44.541
         }
       ],
       "share": 0.35
