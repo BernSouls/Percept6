@@ -459,6 +459,30 @@ def analyse(kind: str) -> int:
               % (n_raw, json.dumps(out["raw_vs_loo"]["loo_corrected"]["overall"]),
                  json.dumps(out["raw_vs_loo"]["raw_full_profile"]["overall"])),
               flush=True)
+        #: [M66 audit fix 3 / plan 2.1] CHECK the declared signal_gate against the
+        #: RAW positive-evidence distribution: the gate must sit at/below each
+        #: channel's raw median (the Stage-5 failure was the compressed median
+        #: 0.0391 < gate 0.10 zeroing SURFACE -- raw utilities must not repeat it).
+        gate = float(REQUIRED_COHORT_GATES["signal_gate"])
+        gate_check: Dict[str, Any] = {}
+        for ch in CG.CHANNELS:
+            vals = sorted(float(v) for v in (
+                ((r.get("seg") or {}).get("fused") or {}).get("raw_utilities", {}).get(ch)
+                for r in full_rows)
+                if v is not None)
+            if not vals:
+                continue
+            med = vals[len(vals) // 2]
+            p90 = vals[min(len(vals) - 1, int(0.9 * len(vals)))]
+            gate_check[ch] = {"raw_median": round(med, 4), "raw_p90": round(p90, 4),
+                              "signal_gate": gate,
+                              "gate_at_or_below_median": bool(med >= gate)}
+        out["raw_evidence_gate_check"] = gate_check
+        bad = [ch for ch, d in gate_check.items() if not d["gate_at_or_below_median"]]
+        print("S6 raw-evidence gate check (signal_gate=%.2f): %s%s"
+              % (gate, json.dumps(gate_check),
+                 ("  <-- WARNING channels gated above their raw median: %s" % bad)
+                 if bad else ""), flush=True)
     if kind == "mv":
         pruned = {r.get("arm"): sum(len(r.get("pruned_views") or [])
                                     for r in rows if r.get("arm") == arm)

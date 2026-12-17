@@ -219,6 +219,40 @@ class _MotifRecorder:
         return 1.0
 
 
+def _aligned_tau_cells(grid: Any, ka: List[str], kb: List[str],
+                       kept: Dict[int, int], ia: Dict[int, int], ib: Dict[int, int],
+                       jj_by_cls: Dict[str, List[int]]
+                       ) -> Dict[str, List[Tuple[int, int]]]:
+    """[M66 audit fix 1] class -> sampled (i, j) cells for `select_tau`.
+
+    ONLY aligned/matched cells: kept mapping cells with the same class on both ends
+    and `grid > 0`, plus for every A-row the matcher left unmatched that row's best
+    same-class cell when it is `> 0`.  `grid == 0` cells (deviance clamp 26.28) are
+    never returned.  Pure function -- unit-pinned by
+    `tests/test_m66_fit_sampling.py`.
+    """
+    out: Dict[str, List[Tuple[int, int]]] = {}
+    for u, v in sorted(kept.items()):
+        if u not in ia or v not in ib:
+            continue
+        i, j = ia[u], ib[v]
+        if ka[i] != kb[j] or float(grid[i, j]) <= 0.0:
+            continue
+        out.setdefault(ka[i], []).append((i, j))
+    matched_i = {i for cells in out.values() for i, _ in cells}
+    for i in range(len(ka)):
+        if i in matched_i:
+            continue
+        best_j, best_g = None, 0.0
+        for j in jj_by_cls.get(ka[i], ()):
+            g = float(grid[i, j])
+            if g > best_g:
+                best_j, best_g = j, g
+        if best_j is not None and best_g > 0.0:
+            out.setdefault(ka[i], []).append((i, best_j))
+    return out
+
+
 def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
     """One fixture pair -> tau rows (npz payload) + count tallies + local id tables.
 
@@ -329,25 +363,7 @@ def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
         # unmatched, that row's best same-class cell when it is >0.  grid==0 is
         # NEVER sampled.  Labels stay pair-level (aggregate reads is_truth from the
         # plan): truth pairs contribute positives, impostor pairs negatives.
-        kept_cells: Dict[str, List[Tuple[int, int]]] = {}
-        for u, v in sorted(kept.items()):
-            if u not in ia or v not in ib:
-                continue
-            i, j = ia[u], ib[v]
-            if ka[i] != kb[j] or float(grid[i, j]) <= 0.0:
-                continue
-            kept_cells.setdefault(ka[i], []).append((i, j))
-        matched_i = {i for cells in kept_cells.values() for i, _ in cells}
-        for i in range(len(na)):
-            if i in matched_i:
-                continue
-            best_j, best_g = None, 0.0
-            for j in jj_by_cls.get(ka[i], ()):
-                g = float(grid[i, j])
-                if g > best_g:
-                    best_j, best_g = j, g
-            if best_j is not None and best_g > 0.0:
-                kept_cells.setdefault(ka[i], []).append((i, best_j))
+        kept_cells = _aligned_tau_cells(grid, ka, kb, kept, ia, ib, jj_by_cls)
         for k in sorted(kept_cells):
             cells = kept_cells[k]
             if len(cells) > TAU_CAP_PER_CLASS:
