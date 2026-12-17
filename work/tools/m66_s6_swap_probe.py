@@ -5,6 +5,7 @@ conf16 are read; this script does not make a DEV/freeze decision and is not the 
 """
 from __future__ import annotations
 import json, os, sys, time
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "work" / "tools")]
@@ -15,8 +16,28 @@ import parameters as P
 SHARES = (0.05, 0.10, 0.20, 0.35, 0.50)
 OUT = ROOT / "Topology" / "m66_s6_swap_probe.json"
 
-def main():
+def _worker_init(share: float):
     S5.configure_s5()
+    P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
+    P.MATCH_S6_SWAP_COUNTER = True
+    P.MATCH_S6_SWAP_BUDGET_SHARE = float(share)
+    os.environ["MATCH_CHANNEL_NULL_PROFILE"] = str(ROOT / "matching/channel_null_profile_s5.json")
+
+
+def _worker(row):
+    started = time.perf_counter()
+    scored = S5.score_dev_row(dict(row))
+    seg = scored["seg"]
+    return {"query": row["query"], "cand": row["cand"],
+            "is_truth": row["is_truth"], "score": seg["fused"]["score"],
+            "channels": {c: {"score": v.get("score"),
+                             "budget_exhausted": v.get("budget_exhausted"),
+                             "rounds_used": v.get("rounds_used")}
+                         for c, v in seg["channels"].items()},
+            "wall_s": round(time.perf_counter() - started, 3)}
+
+
+def main():
     # The change is an alignment budget probe; use the already-calibrated S5 nulls temporarily.
     os.environ["MATCH_CHANNEL_NULL_PROFILE"] = str(ROOT / "matching/channel_null_profile_s5.json")
     plan = S5.dev_plan()
@@ -29,33 +50,28 @@ def main():
     rows = [r for r in plan if r["bin"] == "N" and r["query"] in queries]
     if len(rows) != 16:
         raise RuntimeError("expected fixed 4-query x 4-candidate slice; got %d" % len(rows))
-    results = []
+    saved = json.loads(OUT.read_text()) if OUT.exists() else {"completed": []}
+    completed = {float(a["share"]): list(a["rows"]) for a in saved.get("completed", [])}
     for share in SHARES:
-        P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
-        P.MATCH_S6_SWAP_COUNTER = True
-        P.MATCH_S6_SWAP_BUDGET_SHARE = share
-        arm = []
-        for row in rows:
-            t0 = time.perf_counter()
-            scored = S5.score_dev_row(dict(row))
-            seg = scored["seg"]
-            arm.append({"query": row["query"], "cand": row["cand"],
-                        "is_truth": row["is_truth"], "score": seg["fused"]["score"],
-                        "channels": {c: {"score": v.get("score"),
-                                         "budget_exhausted": v.get("budget_exhausted"),
-                                         "rounds_used": v.get("rounds_used")}
-                                     for c, v in seg["channels"].items()},
-                        "wall_s": round(time.perf_counter() - t0, 3)})
-            # Persist each completed pair: a stopped probe can resume without losing work.
-            current = {"schema": "m66-s6-swap-probe-v1", "shares": list(SHARES),
-                       "slice": {"bin": "N", "queries": queries, "rows_per_query": 4},
-                       "completed": results + [{"share": share, "rows": arm}],
-                       "status": "running"}
-            OUT.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
-        results.append({"share": share, "rows": arm})
+        arm = completed.setdefault(share, [])
+        done = {(r["query"], r["cand"]) for r in arm}
+        pending = [r for r in rows if (r["query"], r["cand"]) not in done]
+        with ProcessPoolExecutor(max_workers=2, initializer=_worker_init,
+                                 initargs=(share,)) as pool:
+            futures = [pool.submit(_worker, row) for row in pending]
+            for future in as_completed(futures):
+                arm.append(future.result())
+                payload = {"schema": "m66-s6-swap-probe-v1", "shares": list(SHARES),
+                           "slice": {"bin": "N", "queries": queries, "rows_per_query": 4},
+                           "completed": [{"share": s, "rows": completed[s]}
+                                         for s in SHARES if completed.get(s)],
+                           "status": "running"}
+                OUT.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        arm.sort(key=lambda r: (r["query"], r["cand"]))
     OUT.write_text(json.dumps({"schema": "m66-s6-swap-probe-v1", "shares": list(SHARES),
                               "slice": {"bin": "N", "queries": queries, "rows_per_query": 4},
-                              "completed": results, "status": "complete",
+                              "completed": [{"share": s, "rows": completed[s]} for s in SHARES],
+                              "status": "complete",
                               "note": "Stage 5 null profile used for probe only; recalibrate S6 if score-moving."},
                              indent=2, sort_keys=True) + "\n")
     print("probe complete", OUT)
