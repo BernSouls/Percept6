@@ -235,7 +235,12 @@ def _finalise(kind: str, arm: str, rows: List[Dict[str, Any]],
     """Apply the LIVE cohort once per complete query group (plan 2.1) and store
     `final_score` on every row of the group.  Idempotent; `only` restricts the
     group keys touched (used by the run loop so each save costs O(group), not O(rows))."""
-    flags = arm_flags(arm)
+    flags = apply_arm(arm)
+    #: apply_arm is REQUIRED here: `CG.cohort_refuse` reads P.MATCH_S6_COHORT_LIVE /
+    #: MATCH_S6_COHORT_RAW_EVIDENCE / the gate flags at call time, and the parent
+    #: process otherwise sits on configure_s5's Stage-5 state (contrast on, raw off)
+    #: -- which would silently run the compressed analytic cohort instead of the S6
+    #: live RAW path this harness exists to measure.
     live = bool(flags["MATCH_S6_COHORT_LIVE"])
     expected = 1 + S5.N_IMPOSTORS
     groups: Dict[Tuple, List[Dict[str, Any]]] = {}
