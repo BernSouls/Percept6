@@ -286,3 +286,59 @@ CONFIRM ONCE protocol (`work/tools/m66_s6_confirm.py`) and `Topology/M66_S6_CONF
 res16 used for chance calibration ONLY; conf16 100 % untouched until the Stage 6 freeze; every
 learned weight/tolerance from the FIT 32 (17 already seen as CONFIRM impostors, 15 untouched);
 no target leakage from `conf_c` impostor IDs; DEV-only for evaluation with LOO where shared.
+
+---
+
+## 4 — IMPLEMENTATION AUDIT UPDATE (post-plan execution notes; no fitting/calibration performed)
+
+The following corrections were completed before any FIT or null calibration:
+
+- Pattern tolerance lookup now checks a learned pattern entry from **either endpoint** of a
+  same-class node pair before falling back to the broad class entry. The previous `pat_a ==
+  pat_b` guard was wrong because differing quantized signatures are precisely where a learned
+  tolerance must act. Regression: `tests/test_m66_feature_evidence.py::
+  test_nonidentical_quantized_pattern_uses_pattern_tau_in_node_grid`.
+- `w_node` resolves pattern-specific keys before broad signature-class keys in both
+  `align_channel` and `channel_score`. The node pair weight is `min(wA,wB)` normalized by the
+  maximum node weight across both sides; weighted masses use the same normalization. This keeps
+  the aligner's node grid in [0,1], keeps `unmatched_cost` on the same scale, and leaves
+  `systematicity_weight` a convex blend of bounded node and relation evidence.
+- `w_edge`, `w_place`, `w_motif` (connected endpoint motifs of size 2–4), and `w_continuity`
+  now feed both the alignment's normalized weighted relation agreement and channel-score edge
+  credit/mass. Edge families combine with a bounded geometric mean; edge credit is multiplied
+  by the normalized min side weight and mass is normalized by the largest edge-family weight.
+  Tests assert weighted score remains in [0,1] and the pre-clip uses the same weighted masses
+  (with its existing negative-evidence range preserved).
+- Profile loading rejects any fit object outside the declared FIT32 whitelist, rejects
+  res16/conf16 fit flags, and rejects learned weights/tolerances outside the declared clamps.
+  All Stage 6 switches remain OFF; `MATCH_CHANNEL_DENSE_FIELD=True` is unchanged.
+- Dedicated swap counter corrected after the first sweep showed identical results at all shares:
+  S6 now counts relational pair evaluations *inside* `_swap_delta` (not one per candidate),
+  aborts an unfinished swap atomically when the share cap is met, and leaves Stage 5's
+  cumulative `pair_evals` path unchanged when S6 is OFF. `Alignment.swap_evals` is exported to
+  the Stage 6 probe artifacts.
+
+### 4.1 Corrected fast swap-share sweep (16 rows; four N-bin queries)
+
+The first sweep (`m66_s6_swap_probe_summary.json`) was diagnostic only: shares all tied because
+candidate-count accounting did not reserve relation-evaluation budget. It is superseded by the
+corrected, per-relation-evaluation sweep in `Topology/m66_s6_swap_probe_v2.json` and its summary
+`Topology/m66_s6_swap_probe_summary_v2.json`:
+
+| S6 share | AUC / top-1 (16 rows; 4 queries) | budget-exhausted B/C/S/St | swap-evals B/C/S/St |
+|---:|---:|---:|---:|
+| 0.05 | .9167 / .75 | 0/16 each | 160,000 / 154,654 / 160,000 / 160,000 |
+| 0.10 | .9167 / .75 | 0/16 each | 320,000 / 294,353 / 320,000 / 320,000 |
+| 0.20 | .9167 / .75 | 0/16 each | 640,000 / 486,243 / 640,000 / 634,279 |
+| 0.35 | .9167 / .75 | 0/16 each | 1,101,186 / 640,050 / 1,120,000 / 1,084,279 |
+| 0.50 | .9167 / .75 | 0/16 each | 1,501,579 / 717,517 / 1,600,000 / 1,506,531 |
+
+Stage 5's frozen 0.10 baseline on the same slice is also .9167 / .75. The old apple/1
+BOUNDARY/SURFACE/STRUCTURE budget exhaustions are absent (0/16 all channels) at every corrected
+share. All ranking reads tie on this small four-query slice. **0.05 is only a provisional
+compute-minimal probe setting, not a frozen selection**; the first share arm ran cold and wall
+time cannot be compared with later cache-warm arms. The full Stage 6 DEV/MV selection remains
+pending.
+
+No `m66_s6_fit.py` has been built or run; no feature profile has been learned; no Stage 6 null
+profile has been calibrated; no Stage 6 DEV or CONFIRM has been launched.
