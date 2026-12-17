@@ -74,8 +74,12 @@ def configure() -> Dict[str, Any]:
     P.MATCH_S5_SWAP_BUDGET_SHARE = float(SHARE)
     P.MATCH_S5_CHANNEL_RELIABILITY = False   # reliability is a fusion step, not s_c
     P.MATCH_COHORT_CONTRAST = False
-    P.MATCH_COHORT_SIGNAL_GATE = 0.25
-    P.MATCH_COHORT_SHRINK_FLOOR = 0.20
+    #: [M66 audit fix 3] mirror the declared DEV arm's raw-evidence cohort gates
+    #: (plan: signal_gate 0.10 / shrink_floor 0.05) instead of the unchecked
+    #: Stage-4 defaults 0.25 / 0.20 -- the gates do not move s_c, but the profile's
+    #: flag digest should describe the arm it was calibrated under.
+    P.MATCH_COHORT_SIGNAL_GATE = 0.10
+    P.MATCH_COHORT_SHRINK_FLOOR = 0.05
     #: THE DECLARED STAGE-6 ARM (see module docstring)
     P.MATCH_S6_FEATURE_EVIDENCE = True
     P.MATCH_S6_FEATURE_PROFILE = str(FEATURE_PROFILE)

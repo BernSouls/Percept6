@@ -125,10 +125,25 @@ def test_tau_is_clamped_and_impostor_similarity_must_not_increase_when_widening(
 
 
 def test_jeffreys_wilson_weight_is_clamped_and_significance_gated():
+    """[M66 audit fix 2] THREE-way gate: significantly positive -> exp(LLR) in the
+    clamps; significantly impostor-skewed -> below 1.0 (floored at 0.05); anything
+    else (ubiquitous non-discriminative, sparse) -> NEUTRAL 1.0, never the floor."""
     strong = estimate_weight(90, 10, 100, 100)
     assert strong["wilson_lcb_beats_chance"] and .05 <= strong["weight"] <= 3.0
+    assert strong["weight"] > 1.0 and strong["regime"] == "positive"
+    # non-discriminative: both rates equal -> neutral, NOT floor (the collapse fix)
     weak = estimate_weight(50, 50, 100, 100)
-    assert not weak["wilson_lcb_beats_chance"] and weak["weight"] == .05
+    assert not weak["wilson_lcb_beats_chance"] and not weak["wilson_ucb_below_chance"]
+    assert weak["weight"] == 1.0 and weak["regime"] == "neutral"
+    # significantly impostor-skewed: below 1.0, graded by LLR, floored at 0.05
+    harmful = estimate_weight(10, 90, 100, 100)
+    assert harmful["wilson_ucb_below_chance"] and harmful["regime"] == "negative"
+    assert .05 <= harmful["weight"] < 1.0
+    extreme = estimate_weight(0, 50, 100, 100)
+    assert extreme["wilson_ucb_below_chance"] and extreme["weight"] == .05
+    # sparse / no evidence either way: absence of evidence -> neutral
+    sparse = estimate_weight(1, 0, 5, 5)
+    assert not sparse["wilson_lcb_beats_chance"] and sparse["weight"] == 1.0
 
 
 def test_channel_score_normalizes_weighted_node_credit_by_weighted_mass(monkeypatch, tmp_path):
@@ -280,24 +295,35 @@ def test_edge_weight_does_not_double_count_rel_eq_et():
     assert mixed != pytest.approx((2.0 * 2.0 * 0.5) ** (1.0 / 3.0))
 
 
-def test_missing_weight_default_is_floor_inside_a_fit_family():
-    """[B4] an unseen key in a family that WAS fit takes the floor, not 1.0."""
+def test_missing_weight_default_is_neutral_inside_a_fit_family():
+    """[M66 audit fix 2 -- supersedes B4's floor default] an unseen key is NEUTRAL
+    (1.0): absence of evidence, not evidence of harm.  The old floor default sent
+    every unseen motif through edge_weight's geometric mean at 0.05 and dragged
+    almost every edge to ~0.06; only learned entries with significant impostor
+    skew may sit below 1.0."""
     prof = _profile()
-    assert prof.missing_weight_default("w_node", "COLOUR") == 0.05   # family fit
+    assert prof.missing_weight_default("w_node", "COLOUR") == 1.0   # family fit
     assert prof.missing_weight_default("w_node", "STRUCTURE") == 1.0  # family not fit
     from core.types import TypedSignature
     novel = TypedSignature("CANONICAL", class_="IllusoryContour", quantized=(7.,))
-    assert prof.node_weight("COLOUR", novel) == 0.05
+    assert prof.node_weight("COLOUR", novel) == 1.0
     from types import SimpleNamespace
     data = dict(_profile().data)
     data["weights"] = {"w_edge": {"SURFACE": {"BOUNDARY_SUCCESSOR": 2.0}}}
     p2 = FeatureEvidenceProfile.from_dict(data)
     unseen = p2.edge_weight("SURFACE", "NOVEL_EDGE_TYPE",
                             SimpleNamespace(quantized=()), "")
-    assert unseen == 0.05                        # measured family, unseen key -> floor
+    assert unseen == 1.0                        # measured family, unseen key -> neutral
     data["weights"] = {}
     p3 = FeatureEvidenceProfile.from_dict(data)
     assert p3.edge_weight("SURFACE", "ANY", SimpleNamespace(quantized=()), "") == 1.0
+    # a LEARNED impostor-skewed motif entry (significant negative skew, floored by
+    # estimate_weight) may still sit below 1.0 -- that is the only legal low path
+    data["weights"] = {"w_motif": {"SURFACE": {"rare:hash": .05}}}
+    p4 = FeatureEvidenceProfile.from_dict(data)
+    learned_low = p4.edge_weight("SURFACE", "SOME_TYPE",
+                                 SimpleNamespace(quantized=()), "rare:hash")
+    assert .05 <= learned_low < 1.0
 
 
 def test_pattern_key_is_canonical_across_numeric_representations():

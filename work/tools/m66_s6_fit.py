@@ -18,14 +18,22 @@ PROTOCOL (Topology/M66_S6_PLAN.md §0):
 
 WHAT IS LEARNED (provenance stored beside every term):
   * tau (broad class, per channel; pattern key, per channel): `select_tau` on cell
-    DEVIANCES of same-class node pairs -- positives from truth pairs, negatives from
-    impostor pairs -- anti-collapse rule and [0.5, 3.0] band included (A6).  Base tau
-    is 1.0 (the kernel's own scale: similarity(cell_deviance, 1.0) == cell).
-  * w_node[channel][class], w_edge[channel][et], w_motif[channel][key]:
-    `estimate_weight` (Jeffreys LLR + Wilson LCB gate, clamps [0.05, 3.0]) over matched
-    node pairs / preserved chargeable edges / motif occurrences in truth vs impostor
-    alignments -- the counts mirror `channel_score`'s own S6 credit gates exactly
-    (kept = matched with cc > 0; chargeable preserved edges; both sides' motif keys).
+    DEVIANCES of ALIGNED same-class node pairs only -- kept mapping cells with
+    grid > 0, plus the per-row best same-class grid > 0 cell for rows the matcher
+    left unmatched; grid == 0 cells (deviance clamp 26.28) are NEVER sampled (M66
+    audit fix 1).  Positives come from truth pairs, negatives from impostor pairs;
+    anti-collapse rule and [0.5, 3.0] band included (A6).  Base tau is 1.0 (the
+    kernel's own scale: similarity(cell_deviance, 1.0) == cell).
+  * w_node[channel][pattern_key] (min support MIN_NODE_PATTERN_SUPPORT) AND
+    w_node[channel][class], w_edge[channel][et], w_motif[channel][key]:
+    `estimate_weight` -- a THREE-way Wilson gate (M66 audit fix 2): Wilson LCB beats
+    chance -> exp(LLR) in clamps [0.05, 3.0]; Wilson UCB below chance (significant
+    impostor skew, enough support) -> exp(LLR) < 1 floored at 0.05; anything else
+    (ubiquitous non-discriminative classes, sparse keys) -> NEUTRAL 1.0, so neither
+    a ubiquitous class nor an unseen motif can drag `edge_weight` to ~0.06.  Counts
+    mirror `channel_score`'s own S6 credit gates exactly (kept = matched with cc > 0;
+    chargeable preserved edges; both sides' motif keys).  w_place / w_continuity are
+    neutral by absence (not fitted; declared in provenance).
   * Alignments are measured with ALL Stage 6 switches OFF (the frozen Stage-5 settled
     arm): the counts describe the pre-profile pipeline the profile then reweights.
 
@@ -35,8 +43,11 @@ fixture pair TOUCHING that object removed (query side or candidate side), manife
 candidate is in the overlap to that candidate's LOO profile; every other pair reads
 the full profile (whose candidates are, by construction, never in FIT32).
 
-Fragments are cached per pair under `work/cache/m66_s6_fit/` (NOT in git) and the run
-is resumable: re-running `fit` skips completed pairs.
+Fragments are cached per pair under `work/cache/m66_s6_fit/` (NOT in git; the whole
+`work/cache/` tree is gitignored) and the run is resumable: re-running `fit` skips
+completed pairs.  Every 16 completed rows the tool writes and PUSHES a small status
+checkpoint (`Topology/m66_s6_fit_progress.json`) so a multi-hour run leaves a pushed
+trail without any binary entering git (M66 audit fix 3).
 
 Usage:
   python work/tools/m66_s6_fit.py fit     [--workers 2] [--limit N]
@@ -77,7 +88,14 @@ N_IMPOSTORS = 3
 #: Deterministic (sorted-node order), plenty for separation means, keeps the fragment
 #: cache small enough to hold in memory across the 16 LOO re-aggregations.
 TAU_CAP_PER_CLASS = 400
+#: [M66 audit fix 2a] a node PATTERN must recur at least this many times across kept
+#: nodes (truth + impostor) before it earns a learned w_node entry.  Ultra-rare
+#: patterns stay unseen -> neutral 1.0 instead of becoming significance noise.
+MIN_NODE_PATTERN_SUPPORT = 10
 CG_CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+#: Small pushed checkpoint for multi-hour runs (M66 audit fix 3): the row fragments
+#: live in gitignored work/cache; this JSON is what actually reaches the remote.
+PROGRESS_OUT = ROOT / "Topology" / "m66_s6_fit_progress.json"
 
 
 def _fit_pool() -> Tuple[str, ...]:
@@ -204,8 +222,15 @@ class _MotifRecorder:
 def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
     """One fixture pair -> tau rows (npz payload) + count tallies + local id tables.
 
-    Runs the FROZEN Stage-5 arm with every Stage 6 switch OFF: the counts describe the
+    Runs the FROZEN Stage-5 arm with every Stage 6 switch OFF (forced below, so the
+    provenance claim is true regardless of ambient env): the counts describe the
     pre-profile pipeline the learned profile then reweights.
+
+    [M66 audit fix 1] tau rows are sampled ONLY from aligned/matched cells -- kept
+    mapping cells with grid > 0 on both ends of the same class, plus the per-row best
+    same-class cell for rows the matcher left unmatched.  The old Cartesian
+    |A_c| x |B_c| dump fed the ~97% grid == 0 cells (deviance clamp 26.28) into
+    select_tau's lists and drowned the true viewpoint variation.
     """
     import numpy as np
     import parameters as P
@@ -216,8 +241,14 @@ def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
 
     if not SA.configured():
         S5.configure_s5()
+    #: every Stage 6 switch OFF at count time (M66 audit: provenance truthfulness)
     P.MATCH_S6_FEATURE_EVIDENCE = False
+    P.MATCH_S6_FEATURE_PROFILE = ""
     P.MATCH_S6_SWAP_COUNTER = False
+    P.MATCH_S6_SWAP_BUDGET_SHARE = 0.0
+    P.MATCH_S6_COHORT_LIVE = False
+    P.MATCH_S6_COHORT_RAW_EVIDENCE = False
+    P.MATCH_S6_PRUNE = False
 
     qp = SA.pack(SA.image_path(row["query"], row["query_view"]))
     cp = SA.pack(SA.image_path(row["cand"], row["stored_label"]))
@@ -249,8 +280,9 @@ def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
         na = sorted(int(n) for n in sub_a.nodes)
         nb = sorted(int(n) for n in sub_b.nodes)
         ch_counts: Dict[str, Any] = {
-            "n_kept": 0, "node_by_class": {}, "edge_total": 0,
-            "edge_by_type": {}, "motif_total": 0, "motif_by_key": {},
+            "n_kept": 0, "node_by_class": {}, "node_by_pattern": {},
+            "edge_total": 0, "edge_by_type": {},
+            "motif_total": 0, "motif_by_key": {},
         }
         if not na or not nb:
             counts["channels"][ch] = ch_counts
@@ -262,27 +294,11 @@ def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
         chance = _node_chance(ka, kb)
         cc = OBJ.corrected_grid(grid, ka, kb, chance)
 
-        # ---- tau rows: same-class node pairs on the SCORING scale (cell deviance)
-        ii_by_cls: Dict[str, List[int]] = {}
-        for i, k in enumerate(ka):
-            ii_by_cls.setdefault(k, []).append(i)
+        #: B-side rows by class -- input to the aligned tau sampler that runs just
+        #: after the alignment block (M66 audit fix 1 replaced the old Cartesian dump)
         jj_by_cls: Dict[str, List[int]] = {}
         for j, k in enumerate(kb):
             jj_by_cls.setdefault(k, []).append(j)
-        for k in sorted(set(ka) & set(jj_by_cls)):
-            cells = [(i, j) for i in ii_by_cls[k] for j in jj_by_cls[k]]
-            if len(cells) > TAU_CAP_PER_CLASS:
-                step = max(1, len(cells) // TAU_CAP_PER_CLASS)
-                cells = cells[::step][:TAU_CAP_PER_CLASS]
-            cid = _cls_id(ch, k)
-            for i, j in cells:
-                tau_ch.append(ch)
-                tau_cls.append(cid)
-                tau_pa.append(_pat_id(
-                    pattern_key((sigs_a.get(na[i]) or (None, None))[1])))
-                tau_pb.append(_pat_id(
-                    pattern_key((sigs_b.get(nb[j]) or (None, None))[1])))
-                tau_dev.append(cell_deviance(float(grid[i, j])))
 
         # ---- alignment (Stage-5 arm, S6 off) + the score's own credit gates
         align = CG.align_channel_symmetric(sub_a, sub_b, sigs_a, sigs_b, ch,
@@ -299,6 +315,53 @@ def pair_stats(row: Dict[str, Any]) -> Dict[str, Any]:
                 ch_counts["n_kept"] += 1
                 ch_counts["node_by_class"][name] = \
                     ch_counts["node_by_class"].get(name, 0) + 1
+                #: [M66 audit fix 2a] pattern-level node tally (pattern_key) over the
+                #: SAME kept-node population as the broad class tally; aggregate()
+                #: fits w_node on both levels (plan: pattern keys before broad keys).
+                pname = pattern_key((sigs_a.get(u) or (None, None))[1])
+                ch_counts["node_by_pattern"][pname] = \
+                    ch_counts["node_by_pattern"].get(pname, 0) + 1
+
+        # ---- tau rows: ONLY aligned/matched cells (M66 audit fix 1).  The old
+        # Cartesian |A_c|x|B_c| dump fed ~97% grid==0 cells (deviance clamp 26.28)
+        # into select_tau and drowned true viewpoint variation.  Samples: kept
+        # mapping cells (same class, grid>0) plus, for A-rows the matcher left
+        # unmatched, that row's best same-class cell when it is >0.  grid==0 is
+        # NEVER sampled.  Labels stay pair-level (aggregate reads is_truth from the
+        # plan): truth pairs contribute positives, impostor pairs negatives.
+        kept_cells: Dict[str, List[Tuple[int, int]]] = {}
+        for u, v in sorted(kept.items()):
+            if u not in ia or v not in ib:
+                continue
+            i, j = ia[u], ib[v]
+            if ka[i] != kb[j] or float(grid[i, j]) <= 0.0:
+                continue
+            kept_cells.setdefault(ka[i], []).append((i, j))
+        matched_i = {i for cells in kept_cells.values() for i, _ in cells}
+        for i in range(len(na)):
+            if i in matched_i:
+                continue
+            best_j, best_g = None, 0.0
+            for j in jj_by_cls.get(ka[i], ()):
+                g = float(grid[i, j])
+                if g > best_g:
+                    best_j, best_g = j, g
+            if best_j is not None and best_g > 0.0:
+                kept_cells.setdefault(ka[i], []).append((i, best_j))
+        for k in sorted(kept_cells):
+            cells = kept_cells[k]
+            if len(cells) > TAU_CAP_PER_CLASS:
+                step = max(1, len(cells) // TAU_CAP_PER_CLASS)
+                cells = cells[::step][:TAU_CAP_PER_CLASS]
+            cid = _cls_id(ch, k)
+            for i, j in cells:
+                tau_ch.append(ch)
+                tau_cls.append(cid)
+                tau_pa.append(_pat_id(
+                    pattern_key((sigs_a.get(na[i]) or (None, None))[1])))
+                tau_pb.append(_pat_id(
+                    pattern_key((sigs_b.get(nb[j]) or (None, None))[1])))
+                tau_dev.append(cell_deviance(float(grid[i, j])))
 
         # ---- preserved chargeable edges + motif occurrences (channel_score S6 gates)
         from matching.objective import _edge_type_key, chargeable_types
@@ -511,7 +574,12 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
         if pos and neg:
             sim_pat.setdefault(ch_, {})[pk] = _entry_tau(pos, neg)
 
-    # -------- weights: counts over the kept pairs
+    # -------- weights: counts over the kept pairs.
+    # w_place / w_continuity are declared NEUTRAL BY ABSENCE (M66 audit fix 2b): the
+    # fixture counts edge TYPES (edge_by_type), not per-relation geometry keys, and
+    # `edge_weight` skips keys the profile never saw -- an unlearned family therefore
+    # contributes nothing (neutral) instead of a 0.05 default dragging the geometric
+    # mean.  Fitting them is a declared follow-up, never a silent floor.
     keep_keys = {m["key"] for m in keep_pairs}
     truth_keys = {m["key"] for m in keep_pairs if m["is_truth"]}
     neg_keys = keep_keys - truth_keys
@@ -533,6 +601,16 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
         for c in sorted(set(node_pos) | set(node_neg)):
             w_node.setdefault(ch_, {})[c] = estimate_weight(
                 node_pos.get(c, 0), node_neg.get(c, 0), n_pos, n_neg)
+        #: [M66 audit fix 2a] PATTERN-level w_node (plan: pattern keys resolve before
+        #: broad class keys in node_weight).  Same kept-node denominators as the class
+        #: level; keys below the declared support stay unlearned -> neutral 1.0.
+        pat_pos, pat_n_pos = _tally(truth_keys, ch_, "node_by_pattern", "n_kept")
+        pat_neg, pat_n_neg = _tally(neg_keys, ch_, "node_by_pattern", "n_kept")
+        for p in sorted(set(pat_pos) | set(pat_neg)):
+            if pat_pos.get(p, 0) + pat_neg.get(p, 0) < MIN_NODE_PATTERN_SUPPORT:
+                continue
+            w_node.setdefault(ch_, {})[p] = estimate_weight(
+                pat_pos.get(p, 0), pat_neg.get(p, 0), pat_n_pos, pat_n_neg)
         e_pos, e_pt = _tally(truth_keys, ch_, "edge_by_type", "edge_total")
         e_neg, e_nt = _tally(neg_keys, ch_, "edge_by_type", "edge_total")
         for et in sorted(set(e_pos) | set(e_neg)):
@@ -562,9 +640,17 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
             "n_pairs_truth": sum(1 for m in keep_pairs if m["is_truth"]),
             "excluded_object": exclude,
             "tau_cap_per_class": TAU_CAP_PER_CLASS,
+            "tau_sampling": "aligned kept cells (same class, grid>0) + per-row best "
+                            "same-class grid>0 for unmatched rows; grid==0 cells "
+                            "never sampled (M66 audit fix 1)",
             "base_tau": 1.0,
             "w_clamps": [0.05, 3.0],
             "tau_band": [0.5, 3.0],
+            "weight_gate": "three-way Wilson (M66 audit fix 2): LCB beats chance -> "
+                           "exp(LLR) in clamps; UCB below chance -> exp(LLR) < 1 "
+                           "(floored); otherwise neutral 1.0",
+            "min_node_pattern_support": MIN_NODE_PATTERN_SUPPORT,
+            "w_place_w_continuity": "neutral by absence, not fitted (M66 audit fix 2b)",
             "alignment_arm": "stage5-settled, all MATCH_S6_* OFF at count time",
         },
     }
@@ -604,6 +690,46 @@ def cmd_audit(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _checkpoint(done: int, total: int, t_start: float, digest: str) -> None:
+    """[M66 audit fix 3] push a small JSON progress checkpoint every batch.
+
+    Row fragments (npz + counts JSON) stay in gitignored work/cache; ONLY this
+    status file reaches origin, so a multi-hour run leaves a pushed trail without
+    bloating git with binaries.  Best-effort: any git failure is reported and the
+    fit continues.
+    """
+    import subprocess
+    payload = {
+        "schema": "m66-s6-fit-progress-v1",
+        "plan_digest": digest,
+        "rows_done": int(done),
+        "rows_total": int(total),
+        "elapsed_s": round(time.time() - t_start, 1),
+        "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "note": "fragments (npz + counts JSON) live in gitignored work/cache; this "
+                "checkpoint is the pushed status only (M66 audit fix 3)",
+    }
+    tmp = PROGRESS_OUT.with_suffix(PROGRESS_OUT.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n",
+                   encoding="utf-8")
+    os.replace(tmp, PROGRESS_OUT)
+    try:
+        rel = str(PROGRESS_OUT.relative_to(ROOT))
+        branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                                cwd=ROOT, capture_output=True, text=True,
+                                timeout=30).stdout.strip()
+        subprocess.run(["git", "add", rel], cwd=ROOT, check=True, timeout=30)
+        subprocess.run(["git", "commit", "-m",
+                        "M66 fit progress: %d/%d rows (checkpoint)" % (done, total)],
+                       cwd=ROOT, check=True, timeout=30)
+        if branch and branch != "HEAD":
+            subprocess.run(["git", "push", "origin", branch],
+                           cwd=ROOT, check=True, timeout=60)
+        print("  checkpoint pushed: %s (%d/%d)" % (rel, done, total), flush=True)
+    except Exception as exc:                                # never abort the fit
+        print("  checkpoint git push failed (fit continues): %s" % exc, flush=True)
+
+
 def cmd_fit(args: argparse.Namespace) -> int:
     rows = fit_plan()
     guard = assert_fit_only(rows)
@@ -613,6 +739,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     todo = rows[:int(args.limit)] if args.limit else rows
     results: List[Dict[str, Any]] = []
     t_start = time.time()
+    digest = plan_digest(rows)
     if args.workers > 1:
         import concurrent.futures as cf
         import multiprocessing as mp
@@ -627,6 +754,9 @@ def cmd_fit(args: argparse.Namespace) -> int:
                 if i % 8 == 0 or i == len(todo):
                     print("  %d/%d rows (%.0fs elapsed)"
                           % (i, len(todo), time.time() - t_start))
+                if i % 16 == 0 or i == len(todo):
+                    _checkpoint((len(rows) - len(todo)) + i, len(rows),
+                                t_start, digest)
     else:
         for i, r in enumerate(todo, 1):
             res = _task(r)
@@ -636,6 +766,9 @@ def cmd_fit(args: argparse.Namespace) -> int:
             if i % 4 == 0 or i == len(todo):
                 print("  %d/%d rows (%.0fs elapsed)"
                       % (i, len(todo), time.time() - t_start))
+            if i % 16 == 0 or i == len(todo):
+                _checkpoint((len(rows) - len(todo)) + i, len(rows),
+                            t_start, digest)
     errors = [r for r in results if r.get("error")]
     if errors:
         print("REFUSED: %d rows failed; re-run `fit` (resume skips completed pairs)"

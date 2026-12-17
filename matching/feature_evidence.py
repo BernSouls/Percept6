@@ -157,9 +157,37 @@ def select_tau(positive_distances: Sequence[float], negative_distances: Sequence
             "reason": "strict_separation_gain" if accepted else "no_strict_gain"}
 
 
+def _ucb_below_chance(pos_count: int, neg_count: int, n_pos: int, n_neg: int,
+                      z: Optional[float] = None) -> bool:
+    """RULE K2-LCB mirror: Wilson-UPPER(p_pos) - Wilson-LOWER(p_neg) < 0.
+
+    [M66 audit fix 2] The negative gate of the weight test: with enough support on
+    both sides, the feature occurs significantly MORE among impostors than among
+    truth -- the only situation in which a learned weight may drop below 1.0.
+    """
+    from memory.distributions import _wilson_bound, _LCB_Z
+    if z is None:
+        z = _LCB_Z
+    up = _wilson_bound(pos_count / float(max(1, n_pos)), max(1, n_pos), z, upper=True)
+    ln = _wilson_bound(neg_count / float(max(1, n_neg)), max(1, n_neg), z, upper=False)
+    return (up - ln) < 0.0
+
+
 def estimate_weight(pos_count: int, neg_count: int, n_pos: int, n_neg: int,
                     *, w_floor: float = W_FLOOR, w_max: float = W_MAX) -> dict[str, Any]:
-    """Jeffreys LLR + Wilson LCB gate; absent significant evidence gets the floor."""
+    """Jeffreys LLR with a THREE-way Wilson gate: positive -> exp(LLR), significantly
+    impostor-skewed -> exp(LLR) below 1.0 (floored), otherwise NEUTRAL 1.0.
+
+    [M66 audit fix 2] The old two-way rule clamped every non-significant key to the
+    floor.  That collapsed two very different populations into 0.05: (a) ubiquitous
+    broad classes whose truth and impostor rates are BOTH ~1.0 (e.g. a single-class
+    channel) -- non-discriminative, hence neutral; (b) sparse keys whose counts are
+    too small to say anything -- absence of evidence, also neutral.  A floor now
+    requires evidence of harm: Wilson-UPPER(p_pos) < Wilson-LOWER(p_neg) with the
+    support that implies.  Only genuinely impostor-skewed learned entries sit below
+    1.0, so `edge_weight`'s geometric mean can no longer be dragged to ~0.06 by
+    neutral or unseen motif factors.
+    """
     from memory.distributions import _llr_from_counts, _lcb_beats_chance
     vals = (int(pos_count), int(neg_count), int(n_pos), int(n_neg))
     if any(x < 0 for x in vals) or vals[0] > vals[2] or vals[1] > vals[3]:
@@ -169,10 +197,19 @@ def estimate_weight(pos_count: int, neg_count: int, n_pos: int, n_neg: int,
         raise ValueError("invalid weight clamps")
     llr = float(_llr_from_counts(*vals))
     beats = bool(_lcb_beats_chance(*vals))
-    # Monotone, bounded transform: neutral LLR maps to 1; evidence is capped by w_max.
-    raw = math.exp(max(-20.0, min(math.log(hi), llr)))
-    weight = min(hi, max(lo, raw)) if beats else lo
+    harms = bool(_ucb_below_chance(*vals))
+    if beats:
+        # Monotone, bounded transform: neutral LLR maps to 1; evidence is capped by w_max.
+        raw = math.exp(max(-20.0, min(math.log(hi), llr)))
+        weight, regime = min(hi, max(lo, raw)), "positive"
+    elif harms:
+        #: significantly impostor-skewed: exp(LLR) < 1, clamped to the floor
+        raw = math.exp(max(-20.0, llr))
+        weight, regime = min(hi, max(lo, raw)), "negative"
+    else:
+        weight, regime = 1.0, "neutral"
     return {"weight": float(weight), "llr": llr, "wilson_lcb_beats_chance": beats,
+            "wilson_ucb_below_chance": harms, "regime": regime,
             "pos_count": vals[0], "neg_count": vals[1], "n_pos": vals[2], "n_neg": vals[3],
             "w_floor": lo, "w_max": hi}
 
@@ -282,16 +319,15 @@ class FeatureEvidenceProfile:
         return key in self.data.get("weights", {}).get(family, {}).get(channel, {})
 
     def missing_weight_default(self, family: str, channel: str) -> float:
-        """Default for a key the profile NEVER saw, per (family, channel).
+        """Neutral 1.0 for a key the profile NEVER saw, per (family, channel).
 
-        [M66 / B4] A key missing from a family that WAS fit for this channel gets the
-        FLOOR (no positive evidence -- the same treatment as a key whose Wilson LCB
-        failed), so a novel impostor feature can no longer out-score a measured-neutral
-        truth feature 20x.  A family never fit for this channel keeps the neutral 1.0
-        (the mechanism is simply not engaged).
+        [M66 audit fix 2 -- supersedes the B4 floor default] An unseen key is a key
+        the fixture never measured: absence of evidence, not evidence of harm.  The
+        old floor default sent every unseen motif through `edge_weight`'s geometric
+        mean at 0.05 and dragged almost every edge to ~0.06.  Only LEARNED entries
+        with significant impostor skew (see `estimate_weight`) may sit below 1.0.
         """
-        block = self.data.get("weights", {}).get(family, {}).get(channel)
-        return W_FLOOR if block else 1.0
+        return 1.0
 
     def weight(self, family: str, channel: str, key: str, *, default: float = 1.0) -> float:
         weights = self.data.get("weights", {})
@@ -338,8 +374,9 @@ class FeatureEvidenceProfile:
             if self.has_weight(family, channel, key):
                 vals.append(self.weight(family, channel, key))
         if not vals:
-            #: [M66 / B4] an edge whose whole key set is unseen in a family that WAS fit
-            #: takes the floor, never the 1.0 that out-scored measured-neutral weights.
+            #: [M66 audit fix 2] an edge whose whole key set is unseen is NEUTRAL (1.0)
+            #: -- the old B4 floor default here was what dragged the geometric mean
+            #: down on unseen motifs.
             return min(self.missing_weight_default(f, channel)
                        for f in families_seen) if families_seen else 1.0
         # Geometric composition prevents multiplying several bounded factors into an

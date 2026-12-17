@@ -131,6 +131,12 @@ FeatureWeightScorer  (applies a profile to raw quantities WITHOUT collapsing the
   native k-NN edges, SOURCE_FRAME_PLACEMENT relations, the distance/angle/orientation
   geometry fields) learn a relation tolerance `tau_rel[relation]` for the relation feature
   distance.
+- **Sampling population (mandatory — Phase 2 fit-tool audit, fix 1):** `tau` is fit on
+  cell deviances of ALIGNED same-class node pairs only — kept mapping cells with
+  `grid > 0`, plus the per-row best same-class `grid > 0` cell for rows the matcher
+  left unmatched. `grid == 0` cells (deviance clamp 26.28) are NEVER sampled: the
+  original Cartesian `|A_c| × |B_c|` dump mixed ~97% unrelated cross-pairs into the
+  positives and drowned true viewpoint variation.
 - **Anti-collapse rule (mandatory):** a learned `tau` is accepted **only if the FIT
   positive − impostor separation strictly increases** at that `tau` vs the current kernel
   (paired comparison on the FIT fixture; a widening that flattens every pair — makes
@@ -152,18 +158,31 @@ FeatureWeightScorer  (applies a profile to raw quantities WITHOUT collapsing the
   connected motifs in the channel subgraph) — a matched motif carries `w_motif[key]` per
   occurrence in the score.
 - **Continuity level:** `w_continuity` for ordering/continuity features (view/ordering pairs).
-- **Weight estimation (Jeffreys LLR + Wilson LCB), using the tree's own functions:**
+- **Weight estimation (Jeffreys LLR + Wilson, THREE-way gate — amended by the Phase 2
+  fit-tool audit; the original two-way "else floor" rule is withdrawn):**
   for each feature family key `k` count over the FIT fixture its positive count `pos_k`,
   negative count `neg_k`, `n_pos`, `n_neg` and compute
   `LLR = memory/distributions.py::_llr_from_counts(pos_k, neg_k, n_pos, n_neg)` (Jeffreys-
-  smoothed log-likelihood ratio) and `_lcb_beats_chance(pos_k, neg_k, n_pos, n_neg)` (Wilson
-  LCB rule K2-LCB; z = 1.645 conventional, never swept). The raw weight is `LLR` (or a
-  bounded monotone transform), and a key receives a non-prior weight ONLY when the Wilson LCB
-  beats chance; otherwise it is clamped to the floor. All learned weights are **clamped to
-  `[w_floor, w_max]`** (declared constants — e.g. `w_floor = 0.05`, `w_max = 3.0` — never
-  chosen on DEV/CONFIRM; `w_max` prevents any single family from dominating, `w_floor`
-  prevents a family from being zeroed by a small FIT count). The profile stores the raw
-  counts so any weight can be recomputed.
+  smoothed log-likelihood ratio) and the two Wilson rules (z = 1.645 conventional, never
+  swept): `_lcb_beats_chance` (LCB positive) and its mirror `_ucb_below_chance`
+  (UCB below chance — significant impostor skew). The gate is:
+  (a) LCB beats chance → `exp(LLR)` clamped to `[w_floor, w_max]` (positive evidence);
+  (b) UCB below chance (enough support on both sides) → `exp(LLR) < 1`, floored at
+  `w_floor` — ONLY genuinely impostor-skewed learned entries may sit below 1.0;
+  (c) otherwise → **neutral 1.0**: a ubiquitous non-discriminative class (truth and
+  impostor rates both ≈ 1.0) or a sparse key is absence of evidence, not evidence of
+  harm. The old rule clamped (c) to the floor, which collapsed single-class channels
+  to 0.05 and dragged `edge_weight`'s geometric mean to ~0.06 over neutral/unseen
+  motif factors; `missing_weight_default` (unseen key) is neutral 1.0 for the same
+  reason. `w_node` is fit at BOTH levels — `pattern_key` entries (declared minimum
+  support `MIN_NODE_PATTERN_SUPPORT = 10` kept-node occurrences; rarer patterns stay
+  unlearned → neutral) and broad class entries. `w_place` / `w_continuity` are
+  **neutral by absence** (not fitted — the fixture counts edge types, not per-relation
+  geometry keys; fitting them is a declared follow-up, never a silent floor). All
+  learned weights are **clamped to `[w_floor, w_max]`** (declared constants — e.g.
+  `w_floor = 0.05`, `w_max = 3.0` — never chosen on DEV/CONFIRM; `w_max` prevents any
+  single family from dominating, `w_floor` prevents a family from being zeroed by a
+  small FIT count). The profile stores the raw counts so any weight can be recomputed.
 
 ### 1.2.C Where the profile must be wired (BOTH sides — non-negotiable)
 
@@ -359,7 +378,7 @@ Every verified audit bug A1–A9, B1–B11, C1–C11, D1–D15 was fixed BEFORE 
 | C4–C9 grid/score/cost/masses, B5 fail-closed nulls (`MATCH_S6_PROBE_ALLOW_BASE_NULLS`, stage `m66-s6`, explicit-nulls refusal), B6 present-key raw in `cohort_refuse`, B7 LRU/lock/degree-guard/class-motif edge contexts, A8 weighted `mass_a`/`mass_b` | `a0e1453` (`matching/channel_graphs.py`) | done + tests |
 | A5 raw-evidence cohort (`raw_utilities` strict, measured-entry filter, raw re-fusion) | `a0e1453` (`matching/channel_fusion.py`) | done + tests |
 | B3 symmetric gating | documented + pinned (C5/B3 tests) | done (decision: weights gate positive and negative evidence in score AND preclip) |
-| B9 probe headers (env→S5 profile under S6) | pending | Phase 2: probes set `MATCH_S6_PROBE_ALLOW_BASE_NULLS=1` and point at the S6 profile |
+| B9 probe headers (env→S5 profile under S6) | `0943748` | done: probes set `MATCH_S6_PROBE_ALLOW_BASE_NULLS=1` and push to `arena/d8442001-percept6` |
 | D9 | this note | shipped quirk found & preserved: the S6-off branch of the derived `unmatched_cost` collects B-side **node ids** (`float(v)` over `enumerate(nb)`) instead of cell values — latent in Stage 4/5 (only reachable with `MATCH_UNMATCHED_COST_DERIVED=True`, which is OFF by default); bit-identity forbids touching it off-S6, and `tests/test_m66_s6_fixes.py::test_derived_unmatched_cost_reads_weighted_cells_under_s6` pins the shipped expression verbatim |
 | D14/D15 | `a0e1453` | tests done; fitting/calibration/DEV/CONFIRM = Phase 2 |
 
@@ -371,10 +390,29 @@ bit-identity of the synthetic probe pair proven by stash-diff against `558f329`
 `0→100,1→101,2→102`, score/preclip 1.0, masses 3/3, edge masses 2/2, fused 1.0,
 direction `forward`; only diff = new `pair_evals`/`swap_rel_calls` fields).
 
-**Phase 2 (NOT yet started):** build `work/tools/m66_s6_fit.py` (fit32 ONLY →
-`matching/feature_evidence_s6.json` + leakage manifest); calibrate
-`matching/channel_null_profile_s6.json` on res16 with `--verify 1e-9`; fix the B9 probe
-headers; full DEV + Multi-View DEV with strict LOO for the 16 `FIT32 ∩ DEV-impostor`
-objects; verify each mechanism (`swap`, `feature_evidence`, `raw_cohort`,
-`MATCH_S6_PRUNE`) lifts DEV over Stage 5 (DEV 0.9028/0.7917, MV 0.9375/0.9375) before
-conf16 CONFIRM ONCE. All `MATCH_S6_*` switches stay OFF by default.
+### 4.3 Phase 2 fit-tool audit-fix record (fit PAUSED before any 384-pair result was kept)
+
+An audit of `work/tools/m66_s6_fit.py` (written at `aed6b45`, tuple-key crash fixed at
+`87366fd`) found three defects that would have corrupted `feature_evidence_s6.json`. The
+fit was PAUSED, ALL row fragments discarded (the tau payload format changed), and the
+fixes landed BEFORE the fit restarted:
+
+| # | Defect | Fix | Where |
+|---|---|---|---|
+| 1 | tau rows dumped the full Cartesian `\|A_c\|×\|B_c\|` same-class product including `grid==0` cells (deviance clamp 26.28) — ~97% unrelated cross-pairs drowned true viewpoint variation and broke `select_tau` | sample ONLY aligned cells: kept mapping cells (same class, `grid>0`) + per-row best same-class `grid>0` for unmatched rows; `grid==0` never sampled | `pair_stats`, plan §1.2.A |
+| 2 | (a) no pattern-level `w_node` (§4.2 already promised pattern-before-class resolution); (b) the two-way weight gate clamped every non-significant key to `w_floor=0.05` — ubiquitous classes (rates ≈1.0 on both sides) and sparse keys collapsed, and `missing_weight_default`'s floor sent unseen motifs through `edge_weight`'s geometric mean, dragging edges to ~0.06; (c) `w_place`/`w_continuity` silently absent | (a) fit `node_by_pattern` with `MIN_NODE_PATTERN_SUPPORT=10`; (b) THREE-way Wilson gate: positive → `exp(LLR)` in clamps; significantly impostor-skewed (`_ucb_below_chance`, Wilson mirror) → `exp(LLR)<1` floored; else NEUTRAL 1.0; `missing_weight_default` → 1.0; (c) declared neutral-by-absence in provenance | `m66_s6_fit.py`, `feature_evidence.py`, plan §1.2.B, tests updated |
+| 3 | multi-hour run pushed no progress; DEV cohort gates could silently fall back to the Stage-4 defaults 0.25/0.20 | fit pushes `Topology/m66_s6_fit_progress.json` every 16 rows (small JSON only; `work/cache/` gitignored); `m66_s6_dev.py` asserts `signal_gate=0.10 / shrink_floor=0.05` on the raw-evidence distribution at startup and records them; the S6 null is calibrated under the same gates | `_checkpoint`, `.gitignore`, `require_gates()`, `m66_s6_channel_null.py` |
+
+Smoke evidence (2-pair fragment→aggregate): no `26.28` clamp in the tau payload (max
+deviance 1.65), broad taus within [0.5, 1.0], weight regimes mostly neutral with
+`< 1.0` only where the Wilson UCB says impostor-skewed, ZERO broad-class floor
+collapses, `json.dumps` + `from_dict` round-trip OK.
+
+**Phase 2 status:** fit tool + audit fixes DONE (`aed6b45`, `87366fd`, this section);
+B9 probe headers DONE (`0943748`); null tool written (`d3aebc8`, not yet run); DEV/MV
+ablation tool written (`m66_s6_dev.py`, smoke-tested, not yet run). Remaining: finish
+the 384-pair fit → commit profile + 16 LOO + manifest; calibrate
+`matching/channel_null_profile_s6.json` on res16 with `--verify 1e-9`; full DEV + MV DEV
+with strict LOO; verify each mechanism (`swap`, `feature_evidence`, `raw_cohort`,
+`MATCH_S6_PRUNE`) against Stage 5 (DEV 0.9028/0.7917, MV 0.9375/0.9375); CONFIRM ONCE.
+All `MATCH_S6_*` switches stay OFF by default.

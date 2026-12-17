@@ -11,6 +11,10 @@ data/ETH-80-master/
 
 # Generated graph caches / binary results (text results are kept).
 Topology/cache/
+# M66 fit fragments (npz + per-pair counts JSON) are working state for the
+# resumable 384-pair run, not evidence -- only the small Topology progress
+# checkpoint is pushed (M66 audit fix 3: never bloat git with row fragments).
+work/cache/
 *.pkl
 *.npz
 # ... except the Mission-27 place-record export, which is committed ON PURPOSE (25.7 MB, budget
