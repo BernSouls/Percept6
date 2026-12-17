@@ -93,7 +93,7 @@
   "n_fit32_in_confirm_impostors": 17,
   "read": "pair ids only (query/cand/is_truth -- no scores)"
  },
- "created": "2026-12-17T22:30:30Z",
+ "created": "2026-12-17T23:23:57Z",
  "dev16_used_for_fit": false,
  "dev_impostor_overlap": [
   "apple/7",
@@ -113,6 +113,53 @@
   "pear/3",
   "pear/8"
  ],
+ "entry_format": "compact scalar (tau / weight floats)",
+ "entry_summary": {
+  "n_broad": 25,
+  "n_patterns": 34028,
+  "n_weights": {
+   "w_edge": 27,
+   "w_motif": 233,
+   "w_node": 12731
+  },
+  "tau_gates": {
+   "chance_margin": 0.05,
+   "impostor_ceiling": 0.9,
+   "min_sep": 0.04,
+   "pos_keep": 0.5,
+   "widen_min_gain": 0.01
+  },
+  "tau_reasons": {
+   "no_strict_gain": 30921,
+   "strict_separation_gain": 3132
+  },
+  "tau_values": {
+   "0.5": 357,
+   "0.75": 1366,
+   "1.0": 30921,
+   "1.25": 602,
+   "1.5": 585,
+   "2.0": 218,
+   "3.0": 4
+  },
+  "weight_regimes": {
+   "w_edge": {
+    "negative": 9,
+    "neutral": 12,
+    "positive": 6
+   },
+   "w_motif": {
+    "negative": 73,
+    "neutral": 107,
+    "positive": 53
+   },
+   "w_node": {
+    "negative": 17,
+    "neutral": 12627,
+    "positive": 87
+   }
+  }
+ },
  "fit_objects": [
   "apple/3",
   "apple/4",
