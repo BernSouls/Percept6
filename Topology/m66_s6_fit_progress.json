@@ -1,9 +1,9 @@
 {
- "elapsed_s": 5445.7,
+ "elapsed_s": 0.0,
  "note": "fragments (npz + counts JSON) live in gitignored work/cache; this checkpoint is the pushed status only (M66 audit fix 3)",
  "plan_digest": "83f14989528afd1d181e36d016fc3f05eb79b377525d633321b75483f8b53b94",
  "rows_done": 384,
  "rows_total": 384,
  "schema": "m66-s6-fit-progress-v1",
- "updated_utc": "2026-12-17T22:28:32Z"
+ "updated_utc": "2026-12-17T23:22:07Z"
 }
