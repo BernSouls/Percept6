@@ -2,6 +2,12 @@
 
 Uses Stage 5's calibrated nulls only as a temporary probe reference. No scores from res16 or
 conf16 are read; this script does not make a DEV/freeze decision and is not the full DEV gate.
+
+[M66 / B9] Under an S6 score-changing arm the shared loader refuses to borrow a lower-stage
+null profile, so this probe sets the EXPLICIT probe-only escape
+`MATCH_S6_PROBE_ALLOW_BASE_NULLS=1` beside the Stage 5 pointer -- a deliberate, recorded
+override for a diagnostic run, never a path a scored gate can take silently.  Once
+`matching/channel_null_profile_s6.json` is calibrated the gate reads it without any flag.
 """
 from __future__ import annotations
 import json, os, sys, time, subprocess
@@ -22,6 +28,7 @@ def _worker_init(share: float):
     P.MATCH_S6_SWAP_COUNTER = True
     P.MATCH_S6_SWAP_BUDGET_SHARE = float(share)
     os.environ["MATCH_CHANNEL_NULL_PROFILE"] = str(ROOT / "matching/channel_null_profile_s5.json")
+    os.environ["MATCH_S6_PROBE_ALLOW_BASE_NULLS"] = "1"   # [B9] explicit probe-only escape
 
 
 def _worker(row):
@@ -44,12 +51,14 @@ def _push_checkpoint(share: float, n: int, status: str = "running"):
     subprocess.run(["git", "-c", "user.name=Arena Agent", "-c", "user.email=agent@arena.ai",
                     "commit", "-m", f"M66 S6 swap probe checkpoint: share {share:.2f}, {n}/16 {status}"],
                    cwd=ROOT, check=True)
-    subprocess.run(["git", "push", "origin", "arena/2d9c01ff-percept6"], cwd=ROOT, check=True)
+    subprocess.run(["git", "push", "origin", "arena/d8442001-percept6"], cwd=ROOT, check=True)
 
 
 def main():
-    # The change is an alignment budget probe; use the already-calibrated S5 nulls temporarily.
+    # The change is an alignment budget probe; use the already-calibrated S5 nulls temporarily
+    # under the explicit B9 probe-only escape (see module docstring).
     os.environ["MATCH_CHANNEL_NULL_PROFILE"] = str(ROOT / "matching/channel_null_profile_s5.json")
+    os.environ["MATCH_S6_PROBE_ALLOW_BASE_NULLS"] = "1"
     plan = S5.dev_plan()
     queries = []
     for row in plan:
