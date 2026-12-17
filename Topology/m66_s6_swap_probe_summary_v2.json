@@ -1,0 +1,192 @@
+{
+  "arms": [
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "count": 0,
+          "total": 16
+        },
+        "COLOUR": {
+          "count": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "count": 0,
+          "total": 16
+        },
+        "SURFACE": {
+          "count": 0,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "n_queries": 4,
+        "top1": 0.75
+      },
+      "share": 0.05,
+      "swap_evals_by_channel": {
+        "BOUNDARY": 160000,
+        "COLOUR": 154654,
+        "STRUCTURE": 160000,
+        "SURFACE": 160000
+      },
+      "swap_evals_total": 634654,
+      "wall_s_total_cache_confounded": 1011.9430000000002
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "count": 0,
+          "total": 16
+        },
+        "COLOUR": {
+          "count": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "count": 0,
+          "total": 16
+        },
+        "SURFACE": {
+          "count": 0,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "n_queries": 4,
+        "top1": 0.75
+      },
+      "share": 0.1,
+      "swap_evals_by_channel": {
+        "BOUNDARY": 320000,
+        "COLOUR": 294353,
+        "STRUCTURE": 320000,
+        "SURFACE": 320000
+      },
+      "swap_evals_total": 1254353,
+      "wall_s_total_cache_confounded": 329.4120000000001
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "count": 0,
+          "total": 16
+        },
+        "COLOUR": {
+          "count": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "count": 0,
+          "total": 16
+        },
+        "SURFACE": {
+          "count": 0,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "n_queries": 4,
+        "top1": 0.75
+      },
+      "share": 0.2,
+      "swap_evals_by_channel": {
+        "BOUNDARY": 640000,
+        "COLOUR": 486243,
+        "STRUCTURE": 634279,
+        "SURFACE": 640000
+      },
+      "swap_evals_total": 2400522,
+      "wall_s_total_cache_confounded": 391.974
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "count": 0,
+          "total": 16
+        },
+        "COLOUR": {
+          "count": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "count": 0,
+          "total": 16
+        },
+        "SURFACE": {
+          "count": 0,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "n_queries": 4,
+        "top1": 0.75
+      },
+      "share": 0.35,
+      "swap_evals_by_channel": {
+        "BOUNDARY": 1101186,
+        "COLOUR": 640050,
+        "STRUCTURE": 1084279,
+        "SURFACE": 1120000
+      },
+      "swap_evals_total": 3945515,
+      "wall_s_total_cache_confounded": 450.6539999999999
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "count": 0,
+          "total": 16
+        },
+        "COLOUR": {
+          "count": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "count": 0,
+          "total": 16
+        },
+        "SURFACE": {
+          "count": 0,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "n_queries": 4,
+        "top1": 0.75
+      },
+      "share": 0.5,
+      "swap_evals_by_channel": {
+        "BOUNDARY": 1501579,
+        "COLOUR": 717517,
+        "STRUCTURE": 1506531,
+        "SURFACE": 1600000
+      },
+      "swap_evals_total": 5325627,
+      "wall_s_total_cache_confounded": 545.499
+    }
+  ],
+  "conclusion": "All five shares have AUC 0.9167 and top-1 0.75 (3/4), exactly matching the Stage 5 frozen baseline on this 4-query/16-row N-bin slice. Budget exhaustion is 0/16 in every channel at every share, including the previously exhausted apple/1. The dedicated share now caps swap-pass relational evaluations, rather than swap candidates; non-swap refinement uses the remaining absolute pair budget. At 0.05 most channels hit the 10,000-evaluation share cap per alignment, with COLOUR below it; larger shares spend more swap evaluations without a measurable ranking improvement on this small slice. Use 0.05 as the provisional compute-minimal DEV-slice setting, not a final frozen selection; the single-view slice is small, has only four queries, and 0.05 arm ran cold while later arms reused graph cache, so wall time is not comparable.",
+  "schema": "m66-s6-swap-probe-summary-v2",
+  "slice": {
+    "bin": "N",
+    "queries": [
+      "apple/1",
+      "apple/2",
+      "car/1",
+      "car/2"
+    ],
+    "rows_per_query": 4
+  },
+  "source": "corrected dedicated relation-evaluation counter; Topology/m66_s6_swap_probe_v2.json",
+  "stage5_frozen_share_0.10_baseline": {
+    "auc": 0.9166666666666666,
+    "n_queries": 4,
+    "top1": 0.75
+  }
+}
