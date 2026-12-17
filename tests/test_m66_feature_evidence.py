@@ -185,3 +185,9 @@ def test_profile_refuses_res16_conf16_and_wrong_schema():
     with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)
     d = _profile().data.copy(); d["schema"] = "bad"
     with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)
+    d = _profile().data.copy(); d["fit_object_ids"] = ["apple/5"]
+    with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)  # conf16 object
+    d = _profile().data.copy(); d["weights"]["w_node"]["COLOUR"]["Blob"] = 4.0
+    with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)
+    d = _profile().data.copy(); d["similarity"]["broad"]["COLOUR"]["Blob"]["tau"] = 4.0
+    with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)

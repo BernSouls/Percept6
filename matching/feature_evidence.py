@@ -15,6 +15,12 @@ from typing import Any, Mapping, Optional, Sequence
 SCHEMA = "m66-feature-evidence-v1"
 W_FLOOR, W_MAX = 0.05, 3.0
 TAU_MIN, TAU_MAX = 0.5, 3.0
+FIT32_OBJECT_IDS = frozenset(
+    f"{cls}/{n}" for cls, ids in {
+        "apple": (3, 4, 7, 9), "car": (3, 4, 8, 9), "cow": (3, 4, 8, 9),
+        "cup": (3, 4, 7, 9), "dog": (3, 4, 7, 8), "horse": (3, 4, 8, 9),
+        "pear": (3, 4, 8, 9), "tomato": (3, 4, 8, 9),
+    }.items() for n in ids)
 
 
 def raw_distance(a: Sequence[float], b: Sequence[float]) -> float:
@@ -116,10 +122,28 @@ class FeatureEvidenceProfile:
         manifest = data.get("fit_manifest") or {}
         if manifest.get("res16_used_for_fit") is not False or manifest.get("conf16_used_for_fit") is not False:
             raise ValueError("fit manifest violates res16/conf16 isolation")
-        if set(manifest.get("query_objects", [])) - set(data.get("fit_object_ids", [])):
+        fit_ids = set(data.get("fit_object_ids", []))
+        if not fit_ids or fit_ids - FIT32_OBJECT_IDS:
+            raise ValueError("fit object ids must be a non-empty subset of the declared fit32 pool")
+        if set(manifest.get("query_objects", [])) - fit_ids:
             raise ValueError("non-FIT query id in fit manifest")
-        if set(manifest.get("cand_objects", [])) - set(data.get("fit_object_ids", [])):
+        if set(manifest.get("cand_objects", [])) - fit_ids:
             raise ValueError("non-FIT candidate id in fit manifest")
+        # Refuse profiles whose learned entries escape the declared clamps. Both levels may
+        # store a scalar or a provenance object carrying the scalar under `tau` / `weight`.
+        for levels in (data.get("similarity", {}).get("broad", {}),
+                       data.get("similarity", {}).get("patterns", {})):
+            for by_key in levels.values():
+                for entry in by_key.values():
+                    val = entry.get("tau") if isinstance(entry, Mapping) else entry
+                    if val is not None and not TAU_MIN <= float(val) <= TAU_MAX:
+                        raise ValueError("profile tau outside declared clamps")
+        for by_channel in data.get("weights", {}).values():
+            for by_key in by_channel.values():
+                for entry in by_key.values():
+                    val = entry.get("weight") if isinstance(entry, Mapping) else entry
+                    if val is not None and not W_FLOOR <= float(val) <= W_MAX:
+                        raise ValueError("profile weight outside declared clamps")
         return cls(dict(data))
 
     @classmethod
