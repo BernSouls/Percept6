@@ -5,6 +5,11 @@ per-channel alignment scores, reserved-reference nulls, and channel reliability;
 empty/abstained channels are omitted by reliability zero. The monolithic matcher
 remains unchanged unless its opt-in switch is enabled by the caller.
 
+[M66 / STAGE 6] RAW-EVIDENCE COHORT.  With `raw_evidence=True` both the cohort
+weight spread AND the re-fusion read the un-shrunk `positive_evidence` (`raw_utilities`);
+`raw_utilities` is required on every entry (no silent fallback to `utilities`), and
+entries with no measured channel are excluded from the spread.
+
 RELIABILITY SEMANTICS (pinned here and in tests): `r_c = 0.0` means the channel is
 TRULY ABSENT / UNMEASURED on that graph pair -- e.g. achromatic `COLOUR` where the
 image carries no chroma, or an empty channel subgraph. A PRESENT channel that simply
@@ -185,16 +190,34 @@ def cohort_weights(gallery: Sequence[Mapping[str, Any]],
     """
     gate = _unit(signal_gate, "signal_gate")
     floor = _unit(shrink_floor, "shrink_floor")
+    #: [M66 / A5 + B6] raw-evidence mode reads `raw_utilities` STRICTLY (no silent
+    #: fallback to the reliability-shrunk `utilities` that cancelled the raw spread),
+    #: and entries with NO measured channel at all (an object with no stored view)
+    #: are excluded from the spread instead of injecting phantom zeros.
+    if raw_evidence:
+        missing = [i for i, g in enumerate(gallery) if "raw_utilities" not in g]
+        if missing:
+            raise ValueError(
+                "raw_evidence cohort requires raw_utilities on every gallery entry "
+                "(missing at %s); refusing the silent raw_utilities->utilities "
+                "fallback" % missing)
+    measured = gallery
+    if raw_evidence:
+        measured = [g for g in gallery if any(
+            _unit(g.get("reliabilities", {}).get(c, 0.0), c + " reliability") > 0.0
+            for c in CHANNELS)] or gallery
     active = [c for c in CHANNELS if any(
         _unit(g.get("reliabilities", {}).get(c, 0.0), c + " reliability") > 0.0
         for g in gallery)]
     spread: Dict[str, float] = {}
     raw: Dict[str, float] = {}
     for c in active:
-        source = "raw_utilities" if raw_evidence else "utilities"
-        vals = [_unit(g.get(source, g.get("utilities", {})).get(c, 0.0),
-                      c + (" raw utility" if raw_evidence else " utility"))
-                for g in gallery]
+        if raw_evidence:
+            vals = [_unit(g["raw_utilities"].get(c, 0.0), c + " raw utility")
+                    for g in measured]
+        else:
+            vals = [_unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
+                    for g in measured]
         if vals and max(vals) >= gate:
             mean = math.fsum(vals) / len(vals)
             sigma = math.sqrt(math.fsum((x - mean) ** 2 for x in vals) / len(vals))
@@ -234,8 +257,19 @@ def cohort_score(gallery: Sequence[Mapping[str, Any]],
     for g in gallery:
         rels = {c: _unit(g.get("reliabilities", {}).get(c, 0.0), c + " reliability")
                 for c in CHANNELS}
-        utils = {c: _unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
-                 for c in CHANNELS}
+        if raw_evidence:
+            #: [M66 / A5] THE FIX: fuse the UN-CRUSHED raw utilities.  Re-fusing
+            #: `utilities = r * e+` here (as the old code did) cancelled the raw spread
+            #: the weights were computed from -- with p=3, (0.05*e+)^3 stayed
+            #: negligible and no channel could ever move the final score.
+            if "raw_utilities" not in g:
+                raise ValueError("raw_evidence cohort requires raw_utilities on every "
+                                 "gallery entry; refusing the silent fallback")
+            utils = {c: _unit(g["raw_utilities"].get(c, 0.0), c + " raw utility")
+                     for c in CHANNELS}
+        else:
+            utils = {c: _unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
+                     for c in CHANNELS}
         active = [c for c in CHANNELS if rels[c] > 0.0]
         fused = fuse_utilities(utils, w_tilde, beta=beta, lam=lam, p=p, active=active)
         #: [M64 / STAGE 4.1 fix 1.2] PRESERVE THE PAIR-LEVEL FACTORS.  The pair score is

@@ -9,7 +9,9 @@ PINNED HERE:
   * OFF (the default): `channel_null_profile_path()` is the Stage 4 file, exactly as before;
   * ON: the S5 file is the path -- and when the S5 file is MISSING the loader raises (a missing
     Stage 5 profile is a wiring error, never a silent reuse of Stage 4 nulls);
-  * the env override `MATCH_CHANNEL_NULL_PROFILE` still wins over both.
+  * the env override `MATCH_CHANNEL_NULL_PROFILE` still wins over both (Stage 4/5;
+    under an S6 arm it must point at `channel_null_profile_s6.json` or set
+    `MATCH_S6_PROBE_ALLOW_BASE_NULLS=1` -- see tests/test_m66_s6_fixes.py).
 """
 from __future__ import annotations
 
@@ -63,9 +65,13 @@ def test_s6_score_changing_switch_selects_s6_profile_and_never_falls_back():
 
 
 def test_env_override_still_wins(monkeypatch, tmp_path):
+    """[M65 intent, M66/B5 scope] Stage 4/5 (S6 arm OFF): the env override wins over
+    the Stage 5 path selection.  Under an S6 arm the SAME override pointing at a
+    lower-stage file must REFUSE (fail-closed) -- that contract is pinned in
+    tests/test_m66_s6_fixes.py::test_s6_arm_refuses_lower_stage_env_override."""
     P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
-    P.MATCH_S6_FEATURE_EVIDENCE = True
-    P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
+    P.MATCH_S6_FEATURE_EVIDENCE = False
+    P.MATCH_S6_SWAP_COUNTER = False
     target = tmp_path / "custom.json"
     monkeypatch.setenv("MATCH_CHANNEL_NULL_PROFILE", str(target))
     assert CG.channel_null_profile_path() == target

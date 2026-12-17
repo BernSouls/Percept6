@@ -151,7 +151,15 @@ class Alignment:
     rounds_used: int = 0
     budget_exhausted: bool = False
     #: Stage 6: number of swap-candidate evaluations, separate from relational pair_evals.
+    #: [M66 / B8 + C1] Counts only relational-agreement COMPUTATIONS made inside swap
+    #: deltas (cache misses); a cache hit is not an evaluation.  `pair_evals` keeps the
+    #: shipped cumulative semantics (every `_rel` question, hits included).
     swap_evals: int = 0
+    #: [M66 / C1] every `_rel` call made inside the swap phase, cache hits included, so
+    #: a test can pin `swap_evals <= swap_rel_calls` (strict when the cache hit).
+    swap_rel_calls: int = 0
+    #: [M66 / C2] the alignment's final cumulative pair_evals (the S5 budget counter).
+    pair_evals: int = 0
     #: [M61 / STEP 5b] the A-nodes the CORRESPONDENCE LAYER ABSTAINED on.  An abstention is the
     #: ABSENCE OF A MEASUREMENT, not evidence about the object: the scoring charge for these
     #: nodes is decided by `MATCH_CORRESPONDENCE_CHARGE` and, under `exclude`, they leave the
@@ -465,6 +473,7 @@ def _relational_agreement(
     checkable: bool = False,
     candidate: Optional[Tuple[int, int]] = None,
     edge_weight_fn=None,
+    edge_weight_fn_b=None,
     pre_a: Optional[Dict[int, Tuple]] = None,
     pre_b: Optional[Dict[int, Tuple]] = None,
     idx: Optional[Tuple] = None,
@@ -518,6 +527,14 @@ def _relational_agreement(
     # The same expression is inlined at its call sites; values and evaluation order identical.
     _uw = use_weight
     _ewf = edge_weight_fn
+    #: [M66 / A2] The B-SIDE weight function.  When present (Stage 6), the v-side walk
+    #: reads GRAPH B's own learned edge weights at B's node ids -- the shipped single fn
+    #: is bound to graph A, so the old code evaluated A's edge_params at B's ids (a
+    #: value decided by accidental node-id collisions) in the denominator while the
+    #: numerator used A ids: numerator and denominator keyed on different graphs.  With
+    #: fn present both numerators also take the min(w_a, w_b) pair rule `channel_score`
+    #: reports (A3).  None keeps the shipped single-fn behaviour bit-identical (S5).
+    _ewfb = edge_weight_fn_b if _uw else None
     _fsum = math.fsum
     _tjn = _t_junction_near_nodes
     _empty = _EMPTY_PAIRS
@@ -646,7 +663,12 @@ def _relational_agreement(
                     a1, a2 = (u, w) if outward else (w, u)
                     b1, b2 = (v, mw) if outward else (mw, v)
                 if edge_similarity is None:
-                    _append(float(_ewf(a1, a2, et)) if _uw else 1.0)
+                    if _ewfb is None:
+                        _append(float(_ewf(a1, a2, et)) if _uw else 1.0)
+                    else:
+                        #: [A3] min(w_a, w_b): the pair rule `channel_score` reports.
+                        _append(min(float(_ewf(a1, a2, et)),
+                                    float(_ewfb(b1, b2, et))))
                 else:
                     got = edge_similarity(a1, a2, b1, b2, et)
                     if got is None:
@@ -654,11 +676,17 @@ def _relational_agreement(
                         # ontology, so they are NOT COMPARED -- no credit and
                         # no charge (the "score it 0" reading made an absent
                         # counterpart look like evidence AGAINST the pair).
+                        #: [A3] the incomparable edge leaves the mass exactly as it
+                        #: entered it (channel_score's mass rule).
                         denominator -= float(_ewf(a1, a2, et)) if _uw else 1.0
                         continue
                     if got < 0.0:
                         _neg = True                      # a negative term can win the minimum
-                    _append((float(_ewf(a1, a2, et)) if _uw else 1.0) * got)
+                    if _ewfb is None:
+                        _append((float(_ewf(a1, a2, et)) if _uw else 1.0) * got)
+                    else:
+                        _append(min(float(_ewf(a1, a2, et)),
+                                    float(_ewfb(b1, b2, et))) * got)
         agree_u = (_fsum(terms) / denominator) if denominator else 0.0
         # [M37 / Part 3] EARLY TERMINATION.  The return value is min(agree_u, agree_v), so a side
         # that agrees on NOTHING ends the evaluation: 0.0 is the answer whatever the v side would
@@ -691,7 +719,12 @@ def _relational_agreement(
                     ux = None
             if ux is None:
                 # [D11] symmetric with agree_u: weight the T-junction credit by _ew too.
-                _w_edge_v = float(_ewf(v, x, et)) if _uw else 1.0
+                # [M66 / A2] the v side's own weight comes from GRAPH B when the B fn
+                # is wired, never from graph A evaluated at B's ids.
+                if _ewfb is not None:
+                    _w_edge_v = float(_ewfb(v, x, et))
+                else:
+                    _w_edge_v = float(_ewf(v, x, et)) if _uw else 1.0
                 if _has_jb and _tjn(_bg(v), _bg(x), junc_b, index=tj_b):
                     _append(_w_edge_v * occlusion_credit)
                     denominator += _w_edge_v
@@ -702,7 +735,10 @@ def _relational_agreement(
                 elif not checkable:
                     denominator += _w_edge_v
                 continue
-            denominator += float(_ewf(v, x, et)) if _uw else 1.0
+            if _ewfb is not None:
+                denominator += float(_ewfb(v, x, et))
+            else:
+                denominator += float(_ewf(v, x, et)) if _uw else 1.0
             if und:
                 lo, hi = (u, ux) if u < ux else (ux, u)
                 if _rset is not None:
@@ -736,15 +772,29 @@ def _relational_agreement(
                     a1, a2 = (u, ux) if outward else (ux, u)
                     b1, b2 = (v, x) if outward else (x, v)
                 if edge_similarity is None:
-                    _append(float(_ewf(a1, a2, et)) if _uw else 1.0)
+                    if _ewfb is None:
+                        _append(float(_ewf(a1, a2, et)) if _uw else 1.0)
+                    else:
+                        #: [A2/A3] the v-side relation carries GRAPH B's weight, paired
+                        #: with the A-side image weight by the min rule.
+                        _append(min(float(_ewfb(v, x, et)),
+                                    float(_ewf(a1, a2, et))))
                 else:
                     got = edge_similarity(a1, a2, b1, b2, et)
                     if got is None:
                         # [B7] INCOMPARABLE -- not compared at all (no credit,
                         # no charge); see the u side.
-                        denominator -= float(_ewf(a1, a2, et)) if _uw else 1.0
+                        if _ewfb is None:
+                            denominator -= float(_ewf(a1, a2, et)) if _uw else 1.0
+                        else:
+                            #: the mass leaves exactly as it entered (own-side weight).
+                            denominator -= float(_ewfb(v, x, et))
                         continue
-                    _append((float(_ewf(a1, a2, et)) if _uw else 1.0) * got)
+                    if _ewfb is None:
+                        _append((float(_ewf(a1, a2, et)) if _uw else 1.0) * got)
+                    else:
+                        _append(min(float(_ewfb(v, x, et)),
+                                    float(_ewf(a1, a2, et))) * got)
         agree_v = (_fsum(terms) / denominator) if denominator else 0.0
     else:
         agree_v = 0.0
@@ -1125,6 +1175,8 @@ def global_consistency_alignment(
     addrs_b: Optional[Dict[int, Any]] = None,
     address_k: Optional[int] = None,
     edge_weight_fn=None,
+    edge_weight_fn_b=None,
+    pair_weight_fn=None,
     placement_payloads_a: Optional[Dict[Any, Any]] = None,
     placement_payloads_b: Optional[Dict[Any, Any]] = None,
     placement_tolerance: Optional[float] = None,
@@ -1168,6 +1220,15 @@ def global_consistency_alignment(
 
     `unmatched_cost == 0.0` recovers the classic "any positive similarity may
     match" behaviour; raising it makes unmatched an explicit, priced decision.
+
+    [M66] `edge_weight_fn_b` is the B-side relational weight function (Stage 6); the
+    v-side walk reads it at B's node ids instead of evaluating the A-bound fn there.
+    `pair_weight_fn(u, v)` scales the RELATIONAL term of every pair quality by the
+    caller's learned node-pair weight f: the caller hands `sim` ALREADY scaled by the
+    same f, so `q = f*cc*(1-beta) + beta*f*rel = f*(cc*(1-beta) + beta*rel)` -- the
+    convex blend and the unmatched-cost decisions keep their shipped scale while the
+    objective weights every pair by f.  Both default to None and leave the shipped
+    path bit-identical.
     """
     nodes_a = sorted(set(nodes_a))
     nodes_b = sorted(set(nodes_b))
@@ -1193,7 +1254,10 @@ def global_consistency_alignment(
         sparse_rows = None
     pair_evals = 0
     swap_evals = 0
+    swap_rel_calls = 0
     s6_in_swap_pass = False
+    _pwf = pair_weight_fn
+    swap_pass_index = 0
     s6_swap_eval_cap: Optional[int] = None
     s6_counter_enabled = bool(getattr(P, "MATCH_S6_SWAP_COUNTER", False))
     if cands is None and sim is None:
@@ -1498,34 +1562,49 @@ def global_consistency_alignment(
 
     def _rel(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int],
              candidate=None) -> float:
-        """One charged relational-agreement evaluation."""
-        nonlocal pair_evals, swap_evals
-        if s6_counter_enabled and s6_in_swap_pass:
+        """One charged relational-agreement evaluation.
+
+        [M66 / B8 + C1] `pair_evals` counts EVERY question (cache hits included) --
+        the shipped S5 budget semantics, unchanged.  `swap_evals` counts only swap-phase
+        COMPUTATIONS (cache misses / uncached candidate evals), so a cache hit can no
+        longer burn the Stage 6 share budget; `swap_rel_calls` counts the swap-phase
+        questions so the two semantics stay comparable in tests.
+        """
+        nonlocal pair_evals, swap_evals, swap_rel_calls
+        _in_swap = s6_counter_enabled and s6_in_swap_pass
+        if _in_swap:
+            swap_rel_calls += 1
             if max_pair_evals is not None and pair_evals >= max_pair_evals:
                 raise _S6SwapPairLimit
             if s6_swap_eval_cap is not None and swap_evals >= s6_swap_eval_cap:
                 raise _S6SwapShareLimit
-            swap_evals += 1
         pair_evals += 1
         if candidate is None and _REL_CACHE_ON:
             key = _rel_ctx(u, v, mp, rv)
             hit = _rel_cache.get(key)
             if hit is not None:
-                return hit
+                return hit                      # [B8] a cache hit is not an evaluation
             val = _relational_agreement(
                 u, v, mp, inc_a, inc_b, b_dir, b_und, a_dir, a_und, rv,
                 edge_similarity, checkable=True, candidate=None,
-                edge_weight_fn=edge_weight_fn, pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
+                edge_weight_fn=edge_weight_fn, edge_weight_fn_b=edge_weight_fn_b,
+                pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
             )
+            if _in_swap:
+                swap_evals += 1
             if len(_rel_cache) > 400000:
                 _rel_cache.clear()
             _rel_cache[key] = val
             return val
-        return _relational_agreement(
+        val = _relational_agreement(
             u, v, mp, inc_a, inc_b, b_dir, b_und, a_dir, a_und, rv,
             edge_similarity, checkable=True, candidate=candidate,
-            edge_weight_fn=edge_weight_fn, pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
+            edge_weight_fn=edge_weight_fn, edge_weight_fn_b=edge_weight_fn_b,
+            pre_a=_pre_a, pre_b=_pre_b, idx=_idx,
         )
+        if _in_swap:
+            swap_evals += 1
+        return val
 
     # [M65 / S5 Step 2] the flag is constant for the whole alignment (a parameter read, not
     # state): hoisted out of the ~378k `_quality` calls that asked for it per pair.
@@ -1556,6 +1635,8 @@ def global_consistency_alignment(
         if _deg0 and not inc_a.get(u) and not inc_b.get(v):
             return float(s)
         rel = _rel(u, v, mp, rv)
+        if _pwf is not None:
+            rel = _pwf(u, v) * rel
         return s * (1.0 - beta) + beta * rel
 
     def _objective(mp: Dict[int, int], beta: float) -> float:
@@ -1675,9 +1756,20 @@ def global_consistency_alignment(
         # [M37 / Part 3] the reverse map, maintained as swaps are accepted (see `_swap_delta`).
         rv = {v: u for u, v in mp.items()}
         _injective = (len(rv) == len(mp))
+        cands = _swap_candidates(mp)
+        if _s6_counter and cands:
+            #: [M66 / B8] the share cap truncates this sorted (u1, u2) list mid-loop, so
+            #: a fixed start order always abandons the HIGH node ids first.  Rotate the
+            #: start per pass (deterministic) so the truncation point moves and no id
+            #: band is systematically starved.  Stage 5 (counter off) keeps the exact
+            #: shipped order.
+            nonlocal swap_pass_index
+            _off = swap_pass_index % len(cands)
+            swap_pass_index += 1
+            cands = cands[_off:] + cands[:_off]
         for _sweep in range(4):
             improved = False
-            for (u1, u2) in _swap_candidates(mp):
+            for (u1, u2) in cands:
                 if max_pair_evals is not None and pair_evals >= max_pair_evals:
                     exhausted = True
                     break
@@ -1833,7 +1925,10 @@ def global_consistency_alignment(
                 # [A2] the candidate is evaluated in the world it induces
                 u = nodes_a[i]
                 v = nodes_b[j]
-                return _rel(u, v, _mapping, _rev, candidate=(u, v))
+                val = _rel(u, v, _mapping, _rev, candidate=(u, v))
+                #: [M66] the matrix cell already carries f; scaling rel by the same f
+                #: keeps q = f*(cc*(1-beta) + beta*rel) -- one weight, both terms.
+                return _pwf(u, v) * val if _pwf is not None else val
 
             if conjunction and anneal:
                 # Pre-registered schedule: beta_k = (k+1)/(rounds-1),
@@ -1909,8 +2004,10 @@ def global_consistency_alignment(
                 continue
             if has_edges:
                 rel = _rel(u, v, filtered, rev_filtered)
+                if _pwf is not None:
+                    rel = _pwf(u, v) * rel
             else:
-                rel = 1.0
+                rel = _pwf(u, v) if _pwf is not None else 1.0
             # [M15 / item 6] the SAME rule in the prune: a degree-0 pair is not
             # dropped for having no relations to check.
             if _degree0_neutral() and not inc_a.get(u) and not inc_b.get(v):
@@ -1945,6 +2042,8 @@ def global_consistency_alignment(
         rounds_used=rounds_used,
         budget_exhausted=budget_exhausted,
         swap_evals=swap_evals,
+        swap_rel_calls=swap_rel_calls,
+        pair_evals=pair_evals,
         abstained_nodes=_abstained_nodes_out,
         kept_distinct_nodes=_kept_distinct_out,
     )

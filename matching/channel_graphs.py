@@ -103,6 +103,8 @@ a channel before fusion (that would fuse a different view per channel).
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 CHANNELS: Tuple[str, ...] = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
@@ -350,14 +352,24 @@ def _edge_name(et: Any) -> str:
 #: [M45-style] the aligner asks the same (x, y, u, v, et) edge question far more often than
 #: there are edges -- the monolith memoises its `edge_sim`, so every per-channel aligner must
 #: too (BOUNDARY measured 240 s unmemoised vs 27 s memoised on one pair).
-_S6_EDGE_CONTEXTS: Dict[int, Any] = {}
+#:
+#: [M66 / B7] The cache is a bounded LRU (eviction removes the LEAST RECENTLY USED graph
+#: context instead of `.clear()`-ing all 32 entries, which thrashed on alternating pairs),
+#: guarded by a lock for mutation, and motif enumeration is bounded: a node whose combined
+#: neighbourhood exceeds `_S6_MOTIF_MAX_NEIGHBORS` gets no motif keys (absence is neutral),
+#: so the O(deg^2) size-4 walk cannot blow up on a dense k-NN node.  Motif keys are built
+#: from broad signature CLASSES (not per-view quantized pattern hashes), so the same
+#: physical motif survives a rotated stored view.
+_S6_EDGE_CONTEXTS: "OrderedDict[int, Any]" = OrderedDict()
+_S6_EDGE_CONTEXT_LOCK = threading.Lock()
+_S6_EDGE_CONTEXT_MAX = 16
+_S6_MOTIF_MAX_NEIGHBORS = 24
 
 
 def _s6_edge_weight(profile: Any, channel: str, graph: Any, x: int, y: int, et: Any,
                     sigs: Any) -> float:
     import itertools
     import matching.joint_mcs as J
-    from matching.feature_evidence import pattern_key
     ep = J._lookup_edge_params(getattr(graph, "edge_params", None), int(x), int(y), et)
     gid = id(graph)
     ctx = _S6_EDGE_CONTEXTS.get(gid)
@@ -366,26 +378,37 @@ def _s6_edge_weight(profile: Any, channel: str, graph: Any, x: int, y: int, et: 
         for a, b, _type in getattr(graph, "edges", ()) or ():
             adjacency.setdefault(int(a), set()).add(int(b))
             adjacency.setdefault(int(b), set()).add(int(a))
-        patterns = {int(n): pattern_key(e[1]) for n, e in sigs.items()
-                    if e and len(e) > 1 and e[1] is not None}
+        patterns: Dict[int, str] = {}
+        for n, e in sigs.items():
+            if not e:
+                continue
+            cls = (e[0] if isinstance(e, (tuple, list)) and len(e) >= 1
+                   else getattr(e, "class_", ""))
+            if cls:
+                patterns[int(n)] = str(cls)
         ctx = {"graph": graph, "adjacency": adjacency, "patterns": patterns, "motifs": {}}
-        if len(_S6_EDGE_CONTEXTS) >= 32:
-            _S6_EDGE_CONTEXTS.clear()
-        _S6_EDGE_CONTEXTS[gid] = ctx
+        with _S6_EDGE_CONTEXT_LOCK:
+            if len(_S6_EDGE_CONTEXTS) >= _S6_EDGE_CONTEXT_MAX:
+                _S6_EDGE_CONTEXTS.popitem(last=False)      # LRU eviction, never a full clear
+            _S6_EDGE_CONTEXTS[gid] = ctx
     edge_key = (min(int(x), int(y)), max(int(x), int(y)))
     motif_keys = ctx["motifs"].get(edge_key)
     if motif_keys is None:
         endpoints = {int(x), int(y)}
         neighbors = sorted((ctx["adjacency"].get(int(x), set()) |
                             ctx["adjacency"].get(int(y), set())) - endpoints)
-        patterns = ctx["patterns"]
-        motif_keys = []
-        for size in (2, 3, 4):
-            for extra in itertools.combinations(neighbors, size - 2):
-                ids = sorted(endpoints | set(extra))
-                if all(n in patterns for n in ids):
-                    motif_keys.append("motif%d:" % size + "|".join(sorted(patterns[n] for n in ids)))
-        motif_keys = tuple(motif_keys)
+        if len(neighbors) > _S6_MOTIF_MAX_NEIGHBORS:
+            motif_keys = ()                                # [B7] bounded degree: no walk
+        else:
+            patterns = ctx["patterns"]
+            motif_keys = []
+            for size in (2, 3, 4):
+                for extra in itertools.combinations(neighbors, size - 2):
+                    ids = sorted(endpoints | set(extra))
+                    if all(n in patterns for n in ids):
+                        motif_keys.append("motif%d:" % size +
+                                          "|".join(sorted(patterns[n] for n in ids)))
+            motif_keys = tuple(motif_keys)
         ctx["motifs"][edge_key] = motif_keys
     return profile.edge_weight(channel, et, ep, motif_keys)
 
@@ -909,7 +932,17 @@ def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
             and len(images) == 2 and images[0] is not None and images[1] is not None):
         grid = _colour_patch(grid, sub_a, sub_b, na, nb, sigs_a, sigs_b, images)
     if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
-        from matching.feature_evidence import load_feature_evidence_profile, pattern_key, similarity
+        import core.types as T
+        if getattr(T, "_SIMILARITY_IMPL", None) is not getattr(T, "_similarity_gaussian", None):
+            #: [M66 / A1] FAIL LOUDLY: the tau remap inverts a Gaussian cell
+            #: (`similarity(cell_deviance(cell), tau) == cell**(1/tau**2)`), which is
+            #: meaningless on the linear-mode kernel.  Fit and score both read this guard.
+            raise RuntimeError(
+                "MATCH_S6_FEATURE_EVIDENCE requires SIMILARITY_MODE='gaussian': the "
+                "tau remap inverts a Gaussian cell and is invalid under the linear "
+                "similarity implementation")
+        from matching.feature_evidence import (load_feature_evidence_profile, pattern_key,
+                                               cell_deviance, similarity)
         prof = load_feature_evidence_profile()
         for i, u in enumerate(na):
             sa = (sigs_a.get(u) or (None, None))[1]
@@ -919,14 +952,16 @@ def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
                 if ia[i] != ib[j] or grid[i, j] <= 0.0:
                     continue
                 sb = (sigs_b.get(v) or (None, None))[1]
-                cb = str(kb[j])
                 pat_b = pattern_key(sb)
-                # Pattern evidence from either endpoint applies, even when the quantized
-                # signatures differ; prefer A deterministically, then B, then broad class.
+                #: [M66 / A4] COMMUTATIVE: tau_for_pair(a, b) == tau_for_pair(b, a)
+                #: (strict min of the learned pattern taus, then broad class), so
+                #: grid(A, B) == grid(B, A) cell-for-cell and `align_channel_symmetric`
+                #: cannot let the looser direction win.
                 tau = prof.tau_for_pair(channel, pat_a, pat_b, ca, default=1.0)
-                base = min(1.0, max(1e-300, float(grid[i, j])))
-                distance = math.sqrt(-math.log(base))
-                grid[i, j] = similarity(distance, tau)
+                #: [M66 / A1] the deviance is the SCORING-SCALE quantity `select_tau`
+                #: is fitted on (mixture cells included: fit reads the same cell and
+                #: converts it with the same function).
+                grid[i, j] = similarity(cell_deviance(grid[i, j]), tau)
     return grid
 
 
@@ -1055,16 +1090,27 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
             #: already come back with this value; only an undeclared class lands here.
             node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
     cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
-    if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
+    s6_features = bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False))
+    pair_weight_fn = None
+    if s6_features:
         from matching.feature_evidence import load_feature_evidence_profile
         prof = load_feature_evidence_profile()
         wa = np.asarray([prof.node_weight(channel, (sigs_a.get(n) or (None, None))[1],
                                            broad_key=str(k)) for n, k in zip(na, ka)])
         wb = np.asarray([prof.node_weight(channel, (sigs_b.get(n) or (None, None))[1],
                                            broad_key=str(k)) for n, k in zip(nb, kb)])
-        node_scale = max(float(np.max(wa)) if wa.size else 1.0,
-                         float(np.max(wb)) if wb.size else 1.0, 1e-12)
-        cc = cc * (np.minimum(wa[:, None], wb[None, :]) / node_scale)
+        #: [M66 / B1] FIXED reference scale: the pair factor is min(wA, wB) with NO
+        #: max(A, B) normalisation.  One 3.0 outlier weight in B can no longer shrink
+        #: every normal 1.0 node of A to 1/3 (worst 1/60), and because the factor is a
+        #: pure function of the pair's own weights it is comparable across candidates.
+        pair_w = np.minimum(wa[:, None], wb[None, :])
+        cc = cc * pair_w
+        _ia = {n: i for i, n in enumerate(na)}
+        _ib = {n: j for j, n in enumerate(nb)}
+
+        def pair_weight_fn(u, v):
+            """f(u, v) = min(wA, wB): the SAME factor the grid cell was scaled by."""
+            return float(min(wa[_ia[int(u)]], wb[_ib[int(v)]]))
 
     edges_a = sorted(sub_a.edges, key=J.edge_key)
     edges_b = sorted(sub_b.edges, key=J.edge_key)
@@ -1076,16 +1122,25 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     def _align_edge_weight(x, y, et):
         return _edge_weight(sub_a, x, y, et)
 
-    learned_edge_weight_fn = None
-    s6_features = bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False))
+    edge_weight_fn_b = None
+    edge_sim = memoized_edge_pair_credit(sub_a, sub_b, None)
+    _align_edge_weight = edge_sim._align_edge_weight
     if s6_features:
         from matching.feature_evidence import load_feature_evidence_profile
         profile = load_feature_evidence_profile()
-        def learned_edge_weight_fn(graph, x, y, et, ep):
-            sigs = sigs_a if graph is sub_a else sigs_b
-            return _s6_edge_weight(profile, channel, graph, x, y, et, sigs)
-    edge_sim = memoized_edge_pair_credit(sub_a, sub_b, learned_edge_weight_fn)
-    _align_edge_weight = edge_sim._align_edge_weight
+        #: [M66 / A2 + A3] PER-GRAPH DISPATCH.  The A fn reads graph A, the B fn reads
+        #: graph B -- the old single fn was hard-bound to `sub_a` and was evaluated at
+        #: B's node ids in the v-side walk (a value decided by accidental id collisions).
+        #: Confidence no longer multiplies in: the reported `channel_score` edge credit
+        #: is unweighted `edge_pair_credit` times min(wA, wB), so the solver objective
+        #: now uses the SAME pair rule (A3).
+        def edge_weight_fn(x, y, et):
+            return _s6_edge_weight(profile, channel, sub_a, x, y, et, sigs_a)
+
+        def edge_weight_fn_b(x, y, et):
+            return _s6_edge_weight(profile, channel, sub_b, x, y, et, sigs_b)
+    else:
+        edge_weight_fn = _align_edge_weight
 
     #: the unmatched price (the monolith's own arithmetic; MATCH_UNMATCHED_COST_DERIVED off
     #: by default leaves the declared constant).
@@ -1094,8 +1149,16 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
         iso_w = (min(float(_flag("MATCH_ISOLATED_NODE_WEIGHT", 1.0)), 0.5)
                  if bool(_flag("MATCH_EXCLUDE_ISOLATED_FROM_CORRESPONDENCE", False))
                  else float(_flag("MATCH_ISOLATED_NODE_WEIGHT", 1.0)))
-        pos = [float(v) for i, u in enumerate(na) for j, v in enumerate(nb)
-               if float(grid[i, j]) > 0.0]
+        if s6_features:
+            #: [M66 / B2] the derived price is read from the WEIGHTED corrected cells --
+            #: the exact scale of the matrix the aligner gates -- so a shrunken cell
+            #: cannot fall below an unweighted floor.  S5 (S6 off) keeps the shipped
+            #: raw-grid arithmetic bit-identically.
+            pos = [float(cc[i, j]) for i in range(len(na)) for j in range(len(nb))
+                   if float(cc[i, j]) > 0.0]
+        else:
+            pos = [float(v) for i, u in enumerate(na) for j, v in enumerate(nb)
+                   if float(grid[i, j]) > 0.0]
         unmatched_cost = ((math.fsum(pos) / len(pos))
                           * (1.0 - float(P.MATCH_SYSTEMATICITY_WEIGHT)) * iso_w
                           if pos else 0.0)
@@ -1133,7 +1196,9 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
             edge_similarity=edge_sim,
             anchors_a=getattr(sub_a, "anchor_of_node", None) or None,
             anchors_b=getattr(sub_b, "anchor_of_node", None) or None,
-            edge_weight_fn=_align_edge_weight,
+            edge_weight_fn=edge_weight_fn,
+            edge_weight_fn_b=edge_weight_fn_b,
+            pair_weight_fn=pair_weight_fn,
         )
     finally:
         for _nm, _v in _saved.items():
@@ -1234,9 +1299,9 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
                                                 broad_key=str(k)) for n, k in zip(na, ka)])
         wb_pair = np.asarray([prof.node_weight(channel, (sigs_b.get(n) or (None, None))[1],
                                                 broad_key=str(k)) for n, k in zip(nb, kb)])
-        node_scale = max(float(np.max(wa_pair)) if wa_pair.size else 1.0,
-                         float(np.max(wb_pair)) if wb_pair.size else 1.0, 1e-12)
-        pair_w = np.minimum(wa_pair[:, None], wb_pair[None, :]) / node_scale
+        #: [M66 / B1] fixed reference (1.0): min(wA, wB) with no max(A, B) shrink, the
+        #: exact factor `align_channel` scales the solver grid by (A3 coherence).
+        pair_w = np.minimum(wa_pair[:, None], wb_pair[None, :])
         cc = cc * pair_w
         ug = ug * pair_w
     ia = {n: i for i, n in enumerate(na)}
@@ -1273,8 +1338,10 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
             ((min(e[0], e[1]), max(e[0], e[1]), e[2]) if e[2] in UNDIRECTED_EDGE_TYPES
              else tuple(e)): _s6_edge_weight(prof, channel, sub_b, e[0], e[1], e[2], sigs_b)
             for e in sub_b.edges if _edge_type_key(e[2]) in charge}
-        edge_scale = max(max(edge_weights_a.values(), default=1.0),
-                         max(edge_weights_b.values(), default=1.0), 1e-12)
+        #: [M66 / B1] FIXED reference: masses are the raw learned weights, comparable
+        #: across candidates (the edge term credit/max(mass_a, mass_b) is scale-invariant,
+        #: so the score value is unchanged; only the reported masses stop drifting).
+        edge_scale = 1.0
         mass_a = math.fsum(w / edge_scale for w in edge_weights_a.values())
         mass_b = math.fsum(w / edge_scale for w in edge_weights_b.values())
         b_und_score = {(min(x, y), max(x, y), et) for x, y, et in sub_b.edges
@@ -1308,8 +1375,9 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
                                broad_key=str(k)) for n, k in zip(na, ka)]
         wb = [prof.node_weight(channel, (sigs_b.get(n) or (None, None))[1],
                                broad_key=str(k)) for n, k in zip(nb, kb)]
-        node_scale = max(max(wa, default=1.0), max(wb, default=1.0), 1e-12)
-        node_mass_a, node_mass_b = math.fsum(wa) / node_scale, math.fsum(wb) / node_scale
+        #: [M66 / B1 + A8] the masses ARE the divisors the terms below divide by, on
+        #: the fixed reference scale -- reported verbatim in `mass_a` / `mass_b`.
+        node_mass_a, node_mass_b = math.fsum(wa), math.fsum(wb)
     else:
         node_mass_a, node_mass_b = float(len(na)), float(len(nb))
     edge_term = (max(0.0, min(e_credit / max(mass_a, mass_b), 1.0))
@@ -1380,7 +1448,8 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
         "score": float(max(0.0, min(1.0, score))),
         "preclip": (None if preclip is None else float(preclip)),
         "node_credit": float(node_credit), "edge_credit": float(e_credit),
-        "mass_a": int(len(na)), "mass_b": int(len(nb)),
+        "mass_a": (float(node_mass_a) if weighted_nodes else int(len(na))),
+        "mass_b": (float(node_mass_b) if weighted_nodes else int(len(nb))),
         "edge_mass_a": (float(mass_a) if weighted_nodes else int(mass_a)),
         "edge_mass_b": (float(mass_b) if weighted_nodes else int(mass_b)),
         "n_mapped": int(len(kept)), "n_matched_pairs": int(len(mapping)),
@@ -1393,6 +1462,31 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
 # the channel null profile (reserved reference objects only)
 # ---------------------------------------------------------------------------------------------
 CHANNEL_NULL_SCHEMA = "m64-channel-null-v1"
+
+
+def s6_score_changing_enabled() -> bool:
+    """True when a Stage 6 arm changes the per-channel scores the nulls are means of.
+
+    [M66 / B5] `MATCH_S6_FEATURE_EVIDENCE` (learned tolerances/weights in the grid and
+    score) and the dedicated swap counter with a positive share (different aligner
+    mappings) both move channel scores and therefore REQUIRE the S6 null profile.
+    The cohort switches re-fuse already-scored channels and do not change s_c.
+    """
+    try:
+        import parameters as _P
+        if bool(getattr(_P, "MATCH_S6_FEATURE_EVIDENCE", False)):
+            return True
+        return (bool(getattr(_P, "MATCH_S6_SWAP_COUNTER", False))
+                and float(getattr(_P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0) or 0.0) > 0.0)
+    except Exception:                                          # pragma: no cover - defensive
+        return False
+
+
+def s6_probe_nulls_allowed() -> bool:
+    """The EXPLICIT probe-only escape hatch for borrowing lower-stage nulls (B5)."""
+    import os
+    return str(os.environ.get("MATCH_S6_PROBE_ALLOW_BASE_NULLS", "") or "").strip() \
+        .lower() not in ("", "0", "false", "off")
 
 
 def channel_null_profile_path():
@@ -1412,8 +1506,6 @@ def channel_null_profile_path():
     import os
     from pathlib import Path
     override = str(os.environ.get("MATCH_CHANNEL_NULL_PROFILE", "") or "")
-    if override:
-        return Path(override)
     base = Path(__file__).with_name("channel_null_profile.json")
     try:
         import parameters as _P
@@ -1427,9 +1519,25 @@ def channel_null_profile_path():
     except Exception:                                          # pragma: no cover - defensive
         _s6_feature = _s6_swap = False
     if _s6_feature or _s6_swap:
-        #: S6 score-changing arms take precedence over the frozen S5 switch and never borrow
-        #: a lower-stage null profile. Missing S6 calibration must fail closed in the loader.
+        #: [M66 / B5] FAIL CLOSED.  A score-changing S6 arm can never silently borrow a
+        #: lower-stage null profile: the env override is honoured only when it points at
+        #: the dedicated S6 file or the EXPLICIT probe-only flag
+        #: `MATCH_S6_PROBE_ALLOW_BASE_NULLS` is set; otherwise this raises instead of
+        #: returning a path whose nulls were calibrated for different scores.
+        if override:
+            if (s6_probe_nulls_allowed()
+                    or Path(override).name == "channel_null_profile_s6.json"):
+                return Path(override)
+            raise ValueError(
+                "Stage 6 score-changing arm is ON and MATCH_CHANNEL_NULL_PROFILE=%r "
+                "would borrow a lower-stage null profile; point it at "
+                "channel_null_profile_s6.json or set MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 "
+                "for a probe-only run" % override)
+        #: Missing S6 calibration must fail closed in the loader (FileNotFoundError),
+        #: never a silent reuse of the Stage 4/5 nulls against S6 scores.
         return Path(__file__).with_name("channel_null_profile_s6.json")
+    if override:
+        return Path(override)
     if _share > 0.0:
         #: the S5 path is returned whether or not the file exists: a missing S5 profile is a
         #: wiring error (the loader raises FileNotFoundError), NEVER a silent reuse of the
@@ -1461,6 +1569,16 @@ def load_channel_null_profile(path: Optional[Any] = None) -> Dict[str, Any]:
     if prof.get("schema") != CHANNEL_NULL_SCHEMA:
         raise ValueError("unsupported channel null schema in %s: %r"
                          % (p, prof.get("schema")))
+    if s6_score_changing_enabled() and not s6_probe_nulls_allowed():
+        #: [M66 / B5] an S6 arm may only read a profile that DECLARES itself Stage 6:
+        #: copying the frozen S5 file under the S6 name (or pointing the env override
+        #: at it) is refused instead of silently calibrating against wrong scores.
+        if prof.get("stage") != "m66-s6":
+            raise ValueError(
+                "Stage 6 score-changing arm is ON but %s declares stage=%r, not "
+                "'m66-s6'; refusing to score S6 arms against a lower-stage null "
+                "profile (set MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 for a probe-only "
+                "run)" % (p, prof.get("stage")))
     vals = prof.get("null_by_channel")
     counts = prof.get("samples_by_channel")
     uncal = prof.get("uncalibrated_channels", [])
@@ -1575,6 +1693,30 @@ def fused_pair_score(channel_results: Mapping[str, Mapping[str, Any]],
     kappa_bind = bind["kappa"]; off, eta = 0.0 (factor 1.0).
     """
     from matching import channel_fusion as CF
+
+    if ((nulls is not None or raw_nulls is not None)
+            and s6_score_changing_enabled() and not s6_probe_nulls_allowed()):
+        #: [M66 / B5] explicit `nulls=` must be the S6 profile's own values under an S6
+        #: arm -- this is the bypass the audit found (a caller could hand the aligner S6
+        #: scores and Stage 5 nulls in one call).  Probe runs opt out explicitly.
+        def _mismatch(got, want):
+            return [ch for ch in CHANNELS
+                    if ch not in got or not math.isfinite(float(got[ch]))
+                    or abs(float(got[ch]) - float(want[ch])) > 1e-12]
+        if nulls is not None:
+            bad = _mismatch(nulls, channel_nulls())
+            if bad:
+                raise ValueError(
+                    "Stage 6 arm is ON but explicit nulls differ from "
+                    "channel_null_profile_s6.json for %s; refusing (set "
+                    "MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 for a probe-only run)" % bad)
+        if raw_nulls is not None:
+            bad = _mismatch(raw_nulls, channel_raw_nulls())
+            if bad:
+                raise ValueError(
+                    "Stage 6 arm is ON but explicit raw nulls differ from "
+                    "channel_null_profile_s6.json for %s; refusing (set "
+                    "MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 for a probe-only run)" % bad)
 
     _prof = None
     if nulls is None or raw_nulls is None:
@@ -1697,20 +1839,26 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
 
     fk = fusion_kwargs()
     pr = dict(priors) if priors is not None else channel_priors()
+    import parameters as _P
+    _s6_live = bool(getattr(_P, "MATCH_S6_COHORT_LIVE", False))
+    _raw_evidence = bool(getattr(_P, "MATCH_S6_COHORT_RAW_EVIDENCE", False))
     gallery = []
     for c in candidate_results:
         f = c.get("fused") or c
         #: [M64 / STAGE 4.1 fix 1.2] pass the pair-level factors through to the cohort
         #: re-fusion: without them cohort contrast would wipe out the binding and
         #: negative-evidence (gamma) factors that `pair_score` already applied.
-        gallery.append({"utilities": dict(f.get("utilities") or {}),
-                        "raw_utilities": dict(f.get("raw_utilities") or f.get("utilities") or {}),
-                        "reliabilities": dict(f.get("reliabilities") or {}),
-                        "contradiction_factor": float(f.get("contradiction_factor", 1.0)),
-                        "binding_factor": float(f.get("binding_factor", 1.0))})
-    import parameters as _P
-    _s6_live = bool(getattr(_P, "MATCH_S6_COHORT_LIVE", False))
-    _raw_evidence = bool(getattr(_P, "MATCH_S6_COHORT_RAW_EVIDENCE", False))
+        entry = {"utilities": dict(f.get("utilities") or {}),
+                 "reliabilities": dict(f.get("reliabilities") or {}),
+                 "contradiction_factor": float(f.get("contradiction_factor", 1.0)),
+                 "binding_factor": float(f.get("binding_factor", 1.0))}
+        if "raw_utilities" in f:
+            #: [M66 / B6] present-ness is preserved, never fabricated: raw-evidence mode
+            #: (`channel_fusion.cohort_weights` / `cohort_score`) raises when the key is
+            #: absent instead of silently falling back to the shrunk `utilities`.  The
+            #: check lives there so it fires only when the cohort actually RUNS.
+            entry["raw_utilities"] = dict(f.get("raw_utilities") or {})
+        gallery.append(entry)
     if not (cohort_contrast_enabled() or _s6_live):
         return {"weights": {k: float(v) for k, v in pr.items()},
                 "spread": {}, "active_channels": sorted(CHANNELS),
@@ -1800,9 +1948,16 @@ def multiview_cohort_score(query_graph: Any, query_sigs: Any, query_image: Any,
         objects.append({"object_index": int(i), "view_index": vi,
                         "pair_score": float(mv.get("score", 0.0)),
                         "record": chosen, "views": recs})
-    cohort = cohort_refuse([{"fused": o["record"]["fused"]} if o["record"] is not None
-                            else {"fused": {"score": 0.0}} for o in objects],
-                           priors=priors)
+    cohort = cohort_refuse(
+        [{"fused": o["record"]["fused"]} if o["record"] is not None
+         #: [M66 / B6] an object with NO stored view contributes explicit empty maps
+         #: (no active channels), never a bare score that raw-evidence mode would
+         #: reject or that would inject phantom zeros into the cohort spread.
+         else {"fused": {"score": 0.0, "utilities": {}, "raw_utilities": {},
+                         "reliabilities": {}, "contradiction_factor": 1.0,
+                         "binding_factor": 1.0}}
+         for o in objects],
+        priors=priors)
     for o, s in zip(objects, cohort.get("scores") or []):
         o["cohort_score"] = float(s.get("score", 0.0))
     return {"objects": objects, "cohort": cohort, "applied_multiview": mv_on}
