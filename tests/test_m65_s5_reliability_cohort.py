@@ -34,7 +34,8 @@ from matching import channel_fusion as CF                                    # n
 def _restore():
     names = ("MATCH_S5_CHANNEL_RELIABILITY", "MATCH_S5_CHANNEL_RELIABILITY_ALPHA",
              "MATCH_S5_CHANNEL_RELIABILITY_FLOOR", "MATCH_COHORT_CONTRAST",
-             "MATCH_COHORT_SIGNAL_GATE", "MATCH_COHORT_SHRINK_FLOOR")
+             "MATCH_COHORT_SIGNAL_GATE", "MATCH_COHORT_SHRINK_FLOOR",
+             "MATCH_S6_COHORT_LIVE", "MATCH_S6_COHORT_RAW_EVIDENCE")
     old = {n: getattr(P, n) for n in names}
     try:
         yield
@@ -209,6 +210,23 @@ def test_cohort_shrink_floor_moves_the_weights():
     g2 = [dict(c["fused"]) for c in gallery]
     ref = CF.cohort_weights(g2, priors, signal_gate=0.10, shrink_floor=0.80)
     assert hi["weights"]["SURFACE"] == pytest.approx(ref["weights"]["SURFACE"], abs=1e-15)
+
+
+def test_s6_cohort_uses_raw_positive_evidence_for_spread():
+    """Stage 6 cohort reads raw e+, not the reliability-compressed r*e+ utility."""
+    P.MATCH_COHORT_CONTRAST = False
+    P.MATCH_S6_COHORT_LIVE = True
+    P.MATCH_S6_COHORT_RAW_EVIDENCE = True
+    P.MATCH_COHORT_SIGNAL_GATE = 0.10
+    P.MATCH_COHORT_SHRINK_FLOOR = 0.05
+    rows = _gallery({"a": 0.10, "b": 0.20, "c": 0.60, "d": 0.90})
+    for row in rows:
+        f = row["fused"]
+        f["reliabilities"]["SURFACE"] = 0.05
+        f["utilities"] = {"SURFACE": 0.05 * f["raw_utilities"]["SURFACE"]}
+    out = CG.cohort_refuse(rows)
+    assert out["applied"] is True
+    assert out["spread"]["SURFACE"] > 0.10
 
 
 def test_cohort_refuse_off_does_not_touch_scores():

@@ -140,6 +140,7 @@ def pair_score(scores: Mapping[str, float], nulls: Mapping[str, float],
     kappa = 1.0 if kappa_bind is None else _unit(kappa_bind, "kappa_bind")
     prior = weights or {c: 1.0 for c in CHANNELS}
     utilities: Dict[str, float] = {}
+    raw_utilities: Dict[str, float] = {}
     active = []
     rels: Dict[str, float] = {}
     for c in CHANNELS:
@@ -148,7 +149,8 @@ def pair_score(scores: Mapping[str, float], nulls: Mapping[str, float],
         if r <= 0.0:
             continue
         active.append(c)
-        utilities[c] = r * positive_evidence(scores.get(c, 0.0), nulls.get(c, 0.0))
+        raw_utilities[c] = positive_evidence(scores.get(c, 0.0), nulls.get(c, 0.0))
+        utilities[c] = r * raw_utilities[c]
     fused = fuse_utilities(utilities, prior, beta=beta, lam=lam, p=p, active=active)
     negatives: Dict[str, float] = {}
     if preclip_scores is not None and raw_nulls is not None:
@@ -160,7 +162,8 @@ def pair_score(scores: Mapping[str, float], nulls: Mapping[str, float],
     contradiction_factor = math.exp(-float(gamma) * contradiction_mass)
     binding_factor = (1.0 - eta) + eta * kappa
     fused["score"] *= contradiction_factor * binding_factor
-    fused.update({"utilities": utilities, "reliabilities": rels,
+    fused.update({"utilities": utilities, "raw_utilities": raw_utilities,
+                  "reliabilities": rels,
                   "negative_evidence": negatives,
                   "contradiction_mass": contradiction_mass,
                   "contradiction_factor": contradiction_factor,
@@ -172,7 +175,8 @@ def pair_score(scores: Mapping[str, float], nulls: Mapping[str, float],
 def cohort_weights(gallery: Sequence[Mapping[str, Any]],
                    priors: Mapping[str, float], *,
                    signal_gate: float = 0.25,
-                   shrink_floor: float = 0.20) -> Dict[str, Any]:
+                   shrink_floor: float = 0.20,
+                   raw_evidence: bool = False) -> Dict[str, Any]:
     """Signal-gated query-cohort channel weights for an explicitly separate tie-breaker.
 
     Each gallery entry has `utilities` and `reliabilities` maps as returned by
@@ -187,7 +191,9 @@ def cohort_weights(gallery: Sequence[Mapping[str, Any]],
     spread: Dict[str, float] = {}
     raw: Dict[str, float] = {}
     for c in active:
-        vals = [_unit(g.get("utilities", {}).get(c, 0.0), c + " utility")
+        source = "raw_utilities" if raw_evidence else "utilities"
+        vals = [_unit(g.get(source, g.get("utilities", {})).get(c, 0.0),
+                      c + (" raw utility" if raw_evidence else " utility"))
                 for g in gallery]
         if vals and max(vals) >= gate:
             mean = math.fsum(vals) / len(vals)
@@ -208,7 +214,8 @@ def cohort_score(gallery: Sequence[Mapping[str, Any]],
                  priors: Mapping[str, float], *,
                  beta: float = DEFAULT_BETA, lam: float = DEFAULT_LAMBDA,
                  p: float = DEFAULT_P,
-                 signal_gate: float = 0.25, shrink_floor: float = 0.20) -> Dict[str, Any]:
+                 signal_gate: float = 0.25, shrink_floor: float = 0.20,
+                 raw_evidence: bool = False) -> Dict[str, Any]:
     """Query-cohort reweighted score ``S_cohort(Q, G_i)`` for each gallery entry.
 
     ``gallery`` carries, per candidate ``G_i``, the per-channel ``utilities`` and
@@ -221,7 +228,7 @@ def cohort_score(gallery: Sequence[Mapping[str, Any]],
     priors and the score falls back to the plain prior-weighted fusion.
     """
     cw = cohort_weights(gallery, priors, signal_gate=signal_gate,
-                        shrink_floor=shrink_floor)
+                        shrink_floor=shrink_floor, raw_evidence=raw_evidence)
     w_tilde = cw["weights"]
     out: List[Dict[str, Any]] = []
     for g in gallery:

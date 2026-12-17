@@ -1530,10 +1530,14 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
         #: re-fusion: without them cohort contrast would wipe out the binding and
         #: negative-evidence (gamma) factors that `pair_score` already applied.
         gallery.append({"utilities": dict(f.get("utilities") or {}),
+                        "raw_utilities": dict(f.get("raw_utilities") or f.get("utilities") or {}),
                         "reliabilities": dict(f.get("reliabilities") or {}),
                         "contradiction_factor": float(f.get("contradiction_factor", 1.0)),
                         "binding_factor": float(f.get("binding_factor", 1.0))})
-    if not cohort_contrast_enabled():
+    import parameters as _P
+    _s6_live = bool(getattr(_P, "MATCH_S6_COHORT_LIVE", False))
+    _raw_evidence = bool(getattr(_P, "MATCH_S6_COHORT_RAW_EVIDENCE", False))
+    if not (cohort_contrast_enabled() or _s6_live):
         return {"weights": {k: float(v) for k, v in pr.items()},
                 "spread": {}, "active_channels": sorted(CHANNELS),
                 "scores": [{"score": float((c.get("fused") or c).get("score", 0.0)),
@@ -1541,7 +1545,8 @@ def cohort_refuse(candidate_results: Sequence[Mapping[str, Any]],
                 "applied": False}
     cg = cohort_gate_params()
     out = CF.cohort_score(gallery, pr, beta=fk["beta"], lam=fk["lam"], p=fk["p"],
-                          signal_gate=cg["signal_gate"], shrink_floor=cg["shrink_floor"])
+                          signal_gate=cg["signal_gate"], shrink_floor=cg["shrink_floor"],
+                          raw_evidence=_raw_evidence)
     out["applied"] = True
     return out
 
