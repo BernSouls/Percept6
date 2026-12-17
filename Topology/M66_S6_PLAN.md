@@ -299,16 +299,24 @@ The following corrections were completed before any FIT or null calibration:
   tolerance must act. Regression: `tests/test_m66_feature_evidence.py::
   test_nonidentical_quantized_pattern_uses_pattern_tau_in_node_grid`.
 - `w_node` resolves pattern-specific keys before broad signature-class keys in both
-  `align_channel` and `channel_score`. The node pair weight is `min(wA,wB)` normalized by the
-  maximum node weight across both sides; weighted masses use the same normalization. This keeps
-  the aligner's node grid in [0,1], keeps `unmatched_cost` on the same scale, and leaves
-  `systematicity_weight` a convex blend of bounded node and relation evidence.
+  `align_channel` and `channel_score`. The node pair weight is `min(wA,wB)` on a FIXED 1.0
+  reference — **no `max(A,B)` normalization** (audit C8/B1: one 3.0 outlier weight in B must
+  not shrink every normal 1.0 node of A). The factor is a pure function of the pair's own
+  weights, so it is comparable across candidates; `mass_a`/`mass_b` ARE the weighted divisors
+  (`math.fsum` of the side's node weights, A8), keeping `systematicity_weight` a convex blend
+  on one scale and `unmatched_cost` aligned with the matrix the aligner gates (B2: the derived
+  price reads the weighted corrected cells under S6; the shipped raw arithmetic is preserved
+  bit-identically when S6 is off).
 - `w_edge`, `w_place`, `w_motif` (connected endpoint motifs of size 2–4), and `w_continuity`
-  now feed both the alignment's normalized weighted relation agreement and channel-score edge
-  credit/mass. Edge families combine with a bounded geometric mean; edge credit is multiplied
-  by the normalized min side weight and mass is normalized by the largest edge-family weight.
-  Tests assert weighted score remains in [0,1] and the pre-clip uses the same weighted masses
-  (with its existing negative-evidence range preserved).
+  now feed both the alignment's weighted relation agreement and channel-score edge credit/mass.
+  Edge families combine with a bounded geometric mean (A7 dedup of `(family, key)`); per-graph
+  `edge_weight_fn`/`edge_weight_fn_b` dispatch so the B-side walk reads GRAPH B's weights at
+  B's ids (A2/A3 — the old single fn was hard-bound to `sub_a`); numerators take the same
+  `min(wA,wB)` pair rule the grid was scaled by; `edge_scale=1.0` and the edge mass is the
+  actual sum of pair edge weights (the reported divisor). Tests assert weighted score remains
+  in [0,1] and the pre-clip uses the same weighted masses (B3: symmetric gating documented
+  and pinned — weights scale positive AND negative evidence in both the clipped score and
+  the preclip).
 - Profile loading rejects any fit object outside the declared FIT32 whitelist, rejects
   res16/conf16 fit flags, and rejects learned weights/tolerances outside the declared clamps.
   All Stage 6 switches remain OFF; `MATCH_CHANNEL_DENSE_FIELD=True` is unchanged.
@@ -340,5 +348,33 @@ compute-minimal probe setting, not a frozen selection**; the first share arm ran
 time cannot be compared with later cache-warm arms. The full Stage 6 DEV/MV selection remains
 pending.
 
-No `m66_s6_fit.py` has been built or run; no feature profile has been learned; no Stage 6 null
-profile has been calibrated; no Stage 6 DEV or CONFIRM has been launched.
+### 4.2 Phase 1 audit-fix record (commits `dbe5ce8` + `a0e1453`; no fitting/calibration performed)
+
+Every verified audit bug A1–A9, B1–B11, C1–C11, D1–D15 was fixed BEFORE any fit tool exists:
+
+| Area | Fixed in | Status |
+|---|---|---|
+| A1 `_node_grid` tau/deviance guard, A4 commutative `tau_for_pair`, A6 `select_tau`, A7 `edge_weight` dedup, A9 manifest checks, B4 floor default, B10 `pattern_key` | `dbe5ce8` (`matching/feature_evidence.py`) | done + `tests/test_m66_feature_evidence.py` (16) |
+| A2/A3 B-side relational weights + `min(wa,wb)` numerators, B1/B2 wiring (`edge_weight_fn_b`, `pair_weight_fn`), B8 swap counters, C1/C2 share-cap semantics + atomic abort | `a0e1453` (`matching/alignment.py`) | done + `tests/test_m66_s6_fixes.py` |
+| C4–C9 grid/score/cost/masses, B5 fail-closed nulls (`MATCH_S6_PROBE_ALLOW_BASE_NULLS`, stage `m66-s6`, explicit-nulls refusal), B6 present-key raw in `cohort_refuse`, B7 LRU/lock/degree-guard/class-motif edge contexts, A8 weighted `mass_a`/`mass_b` | `a0e1453` (`matching/channel_graphs.py`) | done + tests |
+| A5 raw-evidence cohort (`raw_utilities` strict, measured-entry filter, raw re-fusion) | `a0e1453` (`matching/channel_fusion.py`) | done + tests |
+| B3 symmetric gating | documented + pinned (C5/B3 tests) | done (decision: weights gate positive and negative evidence in score AND preclip) |
+| B9 probe headers (env→S5 profile under S6) | pending | Phase 2: probes set `MATCH_S6_PROBE_ALLOW_BASE_NULLS=1` and point at the S6 profile |
+| D9 | this note | shipped quirk found & preserved: the S6-off branch of the derived `unmatched_cost` collects B-side **node ids** (`float(v)` over `enumerate(nb)`) instead of cell values — latent in Stage 4/5 (only reachable with `MATCH_UNMATCHED_COST_DERIVED=True`, which is OFF by default); bit-identity forbids touching it off-S6, and `tests/test_m66_s6_fixes.py::test_derived_unmatched_cost_reads_weighted_cells_under_s6` pins the shipped expression verbatim |
+| D14/D15 | `a0e1453` | tests done; fitting/calibration/DEV/CONFIRM = Phase 2 |
+
+Verification at `a0e1453`: full suite `83F/836P/100s/29E`, `comm -13` vs the pristine
+`558f329` baseline failure list = **empty** (112 pre-existing names unchanged);
+`tests/test_m66_s6_fixes.py` 18 passed; related suites 102 passed / 8 skipped; S6-OFF
+bit-identity of the synthetic probe pair proven by stash-diff against `558f329`
+(goldens in `/tmp/bitid_new.json`: grid `[[1,1,0],[1,1,0],[0,0,1]]`, mapping
+`0→100,1→101,2→102`, score/preclip 1.0, masses 3/3, edge masses 2/2, fused 1.0,
+direction `forward`; only diff = new `pair_evals`/`swap_rel_calls` fields).
+
+**Phase 2 (NOT yet started):** build `work/tools/m66_s6_fit.py` (fit32 ONLY →
+`matching/feature_evidence_s6.json` + leakage manifest); calibrate
+`matching/channel_null_profile_s6.json` on res16 with `--verify 1e-9`; fix the B9 probe
+headers; full DEV + Multi-View DEV with strict LOO for the 16 `FIT32 ∩ DEV-impostor`
+objects; verify each mechanism (`swap`, `feature_evidence`, `raw_cohort`,
+`MATCH_S6_PRUNE`) lifts DEV over Stage 5 (DEV 0.9028/0.7917, MV 0.9375/0.9375) before
+conf16 CONFIRM ONCE. All `MATCH_S6_*` switches stay OFF by default.
