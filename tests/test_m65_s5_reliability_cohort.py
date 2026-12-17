@@ -35,7 +35,8 @@ def _restore():
     names = ("MATCH_S5_CHANNEL_RELIABILITY", "MATCH_S5_CHANNEL_RELIABILITY_ALPHA",
              "MATCH_S5_CHANNEL_RELIABILITY_FLOOR", "MATCH_COHORT_CONTRAST",
              "MATCH_COHORT_SIGNAL_GATE", "MATCH_COHORT_SHRINK_FLOOR",
-             "MATCH_S6_COHORT_LIVE", "MATCH_S6_COHORT_RAW_EVIDENCE")
+             "MATCH_S6_COHORT_LIVE", "MATCH_S6_COHORT_RAW_EVIDENCE",
+             "MATCH_MULTIVIEW")
     old = {n: getattr(P, n) for n in names}
     try:
         yield
@@ -227,6 +228,30 @@ def test_s6_cohort_uses_raw_positive_evidence_for_spread():
     out = CG.cohort_refuse(rows)
     assert out["applied"] is True
     assert out["spread"]["SURFACE"] > 0.10
+
+
+def test_s6_live_cohort_is_applied_once_after_multiview_best_selection(monkeypatch):
+    P.MATCH_COHORT_CONTRAST = False
+    P.MATCH_S6_COHORT_LIVE = True
+    P.MATCH_S6_COHORT_RAW_EVIDENCE = True
+    P.MATCH_MULTIVIEW = True
+    calls = []
+    def fake_mv(_qg, _qs, _qi, views, **_kwargs):
+        idx = int(views[0][0])
+        fused = {"score": 0.6 + idx * .01,
+                 "utilities": {"SURFACE": 0.05 * (idx + 1)},
+                 "raw_utilities": {"SURFACE": .2 + .2 * idx},
+                 "reliabilities": {"SURFACE": 1.0}}
+        recs = [{"fused": fused}, {"fused": {**fused, "score": fused["score"] - .1}}]
+        return {"score": fused["score"], "view_index": 0, "views": recs}
+    monkeypatch.setattr(CG, "multiview_pair_score", fake_mv)
+    gallery = [[(0, None, None), (1, None, None)], [(2, None, None), (3, None, None)]]
+    out = CG.multiview_cohort_score(None, None, None, gallery,
+                                    priors={c: 1.0 for c in CG.CHANNELS})
+    assert len(out["objects"]) == 2 and out["cohort"]["applied"] is True
+    assert out["cohort"]["spread"]["SURFACE"] > 0.0
+    assert [o["view_index"] for o in out["objects"]] == [0, 0]
+    assert len(out["cohort"]["scores"]) == 2
 
 
 def test_cohort_refuse_off_does_not_touch_scores():
