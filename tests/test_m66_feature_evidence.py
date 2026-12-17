@@ -19,7 +19,8 @@ def _profile():
         "schema": "m66-feature-evidence-v1", "learned_on": "fit32",
         "fit_object_ids": ["apple/3", "apple/4"],
         "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/4"],
-                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False,
+                         "dev_impostor_overlap": [], "loo": False},
         "similarity": {"broad": {"COLOUR": {"Blob": {"tau": 1.5}}},
                        "patterns": {"COLOUR": {"motif:spot": 2.0}}},
         "weights": {"w_node": {"COLOUR": {"Blob": 1.25}},
@@ -32,7 +33,7 @@ def test_measurement_tolerance_and_weight_are_separate():
     assert similarity(2.0, 2.0) == pytest.approx(math.exp(-1))
     scorer = FeatureWeightScorer(_profile())
     out = scorer.score("COLOUR", "Blob", 1.0)
-    assert out["raw_distance"] == 1.0 and out["tau"] == 1.5 and out["weight"] == 1.25
+    assert out["deviance"] == 1.0 and out["tau"] == 1.5 and out["weight"] == 1.25
     assert out["weighted_similarity"] == pytest.approx(math.exp(-(1 / 1.5) ** 2) * 1.25)
     assert _profile().tau("COLOUR", "motif:spot") == 2.0  # pattern overrides broad
     assert _profile().weight("w_motif", "COLOUR", "motif:spot") == 2.5
@@ -62,7 +63,8 @@ def test_nonidentical_quantized_pattern_uses_pattern_tau_in_node_grid(monkeypatc
     profile = {"schema": "m66-feature-evidence-v1", "learned_on": "fit32",
         "fit_object_ids": ["apple/3"],
         "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
-                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False,
+                         "dev_impostor_overlap": [], "loo": False},
         "similarity": {"broad": {"COLOUR": {"DENSE_FIELD_CHROMA": {"tau": 1.0}}},
                        "patterns": {"COLOUR": {pattern_b: {"tau": 2.0}}},
                        "weights": {}}, "weights": {}}
@@ -97,11 +99,22 @@ def test_edge_weight_combines_edge_place_motif_and_continuity_families():
     assert got == pytest.approx(2.0)
 
 
-def test_tau_widens_only_when_positive_minus_impostor_strictly_improves():
-    good = select_tau([0.1, 0.2, 0.2], [1.5, 1.8, 2.0], base_tau=0.5)
-    assert good["accepted"] and good["tau"] > 0.5
+def test_tau_narrows_only_when_positive_minus_impostor_strictly_improves():
+    good = select_tau([0.1, 0.15, 0.2], [0.3, 0.4, 1.2], base_tau=1.0)
+    assert good["accepted"] and good["tau"] < 1.0
     bad = select_tau([1.0, 1.1], [0.05, 0.1], base_tau=1.0)
     assert bad["accepted"] is False and bad["tau"] == 1.0
+
+
+def test_select_tau_rejects_base_below_one_widening_that_raises_impostors():
+    """[C7 / A6] base_tau < 1: a widening into (base, 1.0] that raises the impostor
+    mean is rejected even though the old `tau > 1.0` guard let it through."""
+    r = select_tau([0.6, 0.6, 0.6], [3.0, 3.0, 3.0], base_tau=0.6)
+    assert r["tau"] <= 0.6 + 1e-15
+    assert r["accepted"] is False
+    # the same widening would have been accepted by the hole: separation improves
+    sep_wide = (similarity(0.6, 0.75) - similarity(3.0, 0.75))
+    assert sep_wide > r["separation_base"]
 
 
 def test_tau_is_clamped_and_impostor_similarity_must_not_increase_when_widening():
@@ -128,7 +141,8 @@ def test_channel_score_normalizes_weighted_node_credit_by_weighted_mass(monkeypa
         "schema": "m66-feature-evidence-v1", "learned_on": "fit32",
         "fit_object_ids": ["apple/3"],
         "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
-                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False,
+                         "dev_impostor_overlap": [], "loo": False},
         "similarity": {"broad": {}, "patterns": {}},
         "weights": {"w_node": {"SURFACE": {"Blob": 3.0}}},
     }
@@ -157,7 +171,8 @@ def test_weighted_edge_mass_and_credit_remain_bounded(monkeypatch, tmp_path):
     profile = {"schema": "m66-feature-evidence-v1", "learned_on": "fit32",
         "fit_object_ids": ["apple/3"],
         "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
-                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False,
+                         "dev_impostor_overlap": [], "loo": False},
         "similarity": {"broad": {}, "patterns": {}},
         "weights": {"w_edge": {"SURFACE": {"BOUNDARY_SUCCESSOR": 3.0}}}}
     path = tmp_path / "profile.json"; path.write_text(json.dumps(profile))
@@ -191,3 +206,131 @@ def test_profile_refuses_res16_conf16_and_wrong_schema():
     with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)
     d = _profile().data.copy(); d["similarity"]["broad"]["COLOUR"]["Blob"]["tau"] = 4.0
     with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)
+
+
+def test_tau_for_pair_is_commutative_and_strict():
+    """[C3 / A4] tau_for_pair(a, b) == tau_for_pair(b, a); the stricter learned tau wins."""
+    data = dict(_profile().data)
+    data["similarity"] = {"broad": {"SURFACE": {"Blob": {"tau": 1.0}}},
+                          "patterns": {"SURFACE": {"pat-loose": {"tau": 2.5},
+                                                   "pat-strict": {"tau": 0.5}}}}
+    prof = FeatureEvidenceProfile.from_dict(data)
+    fwd = prof.tau_for_pair("SURFACE", "pat-loose", "pat-strict", "Blob")
+    rev = prof.tau_for_pair("SURFACE", "pat-strict", "pat-loose", "Blob")
+    assert fwd == rev == 0.5                      # strict min, in BOTH orders
+    one = prof.tau_for_pair("SURFACE", "pat-loose", "pat-missing", "Blob")
+    one_rev = prof.tau_for_pair("SURFACE", "pat-missing", "pat-loose", "Blob")
+    assert one == one_rev == 2.5                  # single learned endpoint applies
+    none = prof.tau_for_pair("SURFACE", "x", "y", "Blob")
+    assert none == 1.0                            # broad-class fallback
+
+
+def test_node_grid_tau_is_symmetric_across_directions(tmp_path):
+    """[C3] _node_grid(A, B) and _node_grid(B, A) carry the same tau per cell pair."""
+    import json
+    from types import SimpleNamespace
+    import parameters as P
+    import matching.channel_graphs as CG
+    from core.types import TypedSignature
+    from matching.feature_evidence import pattern_key
+    a_sig = TypedSignature("CANONICAL", class_="DENSE_FIELD_CHROMA", quantized=(1., 1.))
+    b_sig = TypedSignature("CANONICAL", class_="DENSE_FIELD_CHROMA", quantized=(1., 2.))
+    profile = {"schema": "m66-feature-evidence-v1", "learned_on": "fit32",
+        "fit_object_ids": ["apple/3"],
+        "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False,
+                         "dev_impostor_overlap": [], "loo": False},
+        "similarity": {"broad": {"COLOUR": {"DENSE_FIELD_CHROMA": {"tau": 1.0}}},
+                       "patterns": {"COLOUR": {pattern_key(a_sig): {"tau": 2.0},
+                                               pattern_key(b_sig): {"tau": 0.5}}}},
+        "weights": {}}
+    path = tmp_path / "profile.json"; path.write_text(json.dumps(profile))
+    old = (P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE)
+    a = SimpleNamespace(nodes=[0], edges=[]); b = SimpleNamespace(nodes=[1], edges=[])
+    sa, sb = {0: ("DENSE_FIELD_CHROMA", a_sig)}, {1: ("DENSE_FIELD_CHROMA", b_sig)}
+    try:
+        P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = True, str(path)
+        fwd = CG._node_grid(a, b, [0], [1], sa, sb, "COLOUR")[0, 0]
+        rev = CG._node_grid(b, a, [1], [0], sb, sa, "COLOUR")[0, 0]
+    finally:
+        P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = old
+    assert fwd == rev                              # commutative tau -> identical cell
+    # strict min(2.0, 0.5) = 0.5 narrows the cell below the tau=1 kernel
+    assert 0.0 < fwd < 1.0
+
+
+def test_edge_weight_does_not_double_count_rel_eq_et():
+    """[A7] edge params without their own class make rel == et; w_edge must count once."""
+    from types import SimpleNamespace
+    data = dict(_profile().data)
+    data["weights"] = {"w_edge": {"SURFACE": {"BOUNDARY_SUCCESSOR": 2.0}},
+                       "w_place": {}}
+    prof = FeatureEvidenceProfile.from_dict(data)
+    # no class_ on the params -> rel falls back to et; the old code appended w_edge twice
+    got = prof.edge_weight("SURFACE", "BOUNDARY_SUCCESSOR",
+                           SimpleNamespace(quantized=()), "")
+    assert got == pytest.approx(2.0)
+    # a second family at a different value: dedup gives the 2-entry geometric mean
+    # (2.0 * 0.5)**0.5 = 1.0; the old double count gave (2*2*0.5)**(1/3) = 2**(1/3)
+    data["weights"]["w_place"] = {"SURFACE": {"BOUNDARY_SUCCESSOR": 0.5}}
+    prof2 = FeatureEvidenceProfile.from_dict(data)
+    mixed = prof2.edge_weight("SURFACE", "BOUNDARY_SUCCESSOR",
+                              SimpleNamespace(quantized=()), "")
+    assert mixed == pytest.approx(1.0)
+    assert mixed != pytest.approx((2.0 * 2.0 * 0.5) ** (1.0 / 3.0))
+
+
+def test_missing_weight_default_is_floor_inside_a_fit_family():
+    """[B4] an unseen key in a family that WAS fit takes the floor, not 1.0."""
+    prof = _profile()
+    assert prof.missing_weight_default("w_node", "COLOUR") == 0.05   # family fit
+    assert prof.missing_weight_default("w_node", "STRUCTURE") == 1.0  # family not fit
+    from core.types import TypedSignature
+    novel = TypedSignature("CANONICAL", class_="IllusoryContour", quantized=(7.,))
+    assert prof.node_weight("COLOUR", novel) == 0.05
+    from types import SimpleNamespace
+    data = dict(_profile().data)
+    data["weights"] = {"w_edge": {"SURFACE": {"BOUNDARY_SUCCESSOR": 2.0}}}
+    p2 = FeatureEvidenceProfile.from_dict(data)
+    unseen = p2.edge_weight("SURFACE", "NOVEL_EDGE_TYPE",
+                            SimpleNamespace(quantized=()), "")
+    assert unseen == 0.05                        # measured family, unseen key -> floor
+    data["weights"] = {}
+    p3 = FeatureEvidenceProfile.from_dict(data)
+    assert p3.edge_weight("SURFACE", "ANY", SimpleNamespace(quantized=()), "") == 1.0
+
+
+def test_pattern_key_is_canonical_across_numeric_representations():
+    """[B10] python floats, ints and numpy scalars hash to the same pattern key."""
+    import numpy as np
+    from core.types import TypedSignature
+    a = TypedSignature("CANONICAL", class_="Blob", quantized=(1.0, 2.0, -0.0))
+    b = TypedSignature("CANONICAL", class_="Blob", quantized=(np.float64(1.0), 2, 0.0))
+    from matching.feature_evidence import pattern_key
+    assert pattern_key(a) == pattern_key(b)
+    c = TypedSignature("CANONICAL", class_="Blob", quantized=(1.0, 2.5))
+    assert pattern_key(a) != pattern_key(c)
+
+
+def test_manifest_requires_dev_impostor_overlap_and_loo():
+    """[A9 / D9] a profile fit on FIT32 must declare its DEV-impostor overlap + LOO."""
+    base = dict(_profile().data)
+    m = dict(base["fit_manifest"]); del m["dev_impostor_overlap"]
+    d = dict(base); d["fit_manifest"] = m
+    with pytest.raises(ValueError, match="dev_impostor_overlap"):
+        FeatureEvidenceProfile.from_dict(d)
+    m = dict(base["fit_manifest"]); m["dev_impostor_overlap"] = ["apple/4"]; m["loo"] = False
+    d = dict(base); d["fit_manifest"] = m
+    with pytest.raises(ValueError, match="loo"):
+        FeatureEvidenceProfile.from_dict(d)
+    m = dict(base["fit_manifest"]); m["dev_impostor_overlap"] = ["apple/5"]
+    d = dict(base); d["fit_manifest"] = m
+    with pytest.raises(ValueError, match="outside"):
+        FeatureEvidenceProfile.from_dict(d)
+    from matching.feature_evidence import DEV_IMPOSTOR_OVERLAP, FIT32_OBJECT_IDS
+    assert len(DEV_IMPOSTOR_OVERLAP) == 16
+    assert DEV_IMPOSTOR_OVERLAP <= FIT32_OBJECT_IDS
+    m = dict(base["fit_manifest"]); m["dev_impostor_overlap"] = sorted(DEV_IMPOSTOR_OVERLAP)
+    m["loo"] = True
+    d = dict(base); d["fit_manifest"] = m; d["fit_object_ids"] = sorted(FIT32_OBJECT_IDS)
+    FeatureEvidenceProfile.from_dict(d)          # accepted

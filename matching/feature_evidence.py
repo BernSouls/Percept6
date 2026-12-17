@@ -21,10 +21,25 @@ FIT32_OBJECT_IDS = frozenset(
         "cup": (3, 4, 7, 9), "dog": (3, 4, 7, 8), "horse": (3, 4, 8, 9),
         "pear": (3, 4, 8, 9), "tomato": (3, 4, 8, 9),
     }.items() for n in ids)
+#: [M66 / A9] FIT32 objects that appear as SHORTLIST IMPOSTORS in the DEV plan
+#: (computed from `Topology/m54_k1_door_shortlists.json`): apple/7; car/3,4,8,9;
+#: cow/3,4,9; cup/4,7; dog/4,7; horse/4,9; pear/3,8.  Any DEV pair whose candidate is
+#: in this set must be evaluated Leave-One-Out against a profile fit on FIT32.
+DEV_IMPOSTOR_OVERLAP = frozenset(
+    f"{cls}/{n}" for cls, ids in {
+        "apple": (7,), "car": (3, 4, 8, 9), "cow": (3, 4, 9), "cup": (4, 7),
+        "dog": (4, 7), "horse": (4, 9), "pear": (3, 8),
+    }.items() for n in ids)
 
 
 def raw_distance(a: Sequence[float], b: Sequence[float]) -> float:
-    """Euclidean distance over finite numeric feature vectors; dimension mismatch is refused."""
+    """Euclidean distance over finite numeric feature vectors; dimension mismatch is refused.
+
+    [M66 / A1] THIS IS A MEASUREMENT, NOT THE TOLERANCE SCALE.  `select_tau` and
+    :func:`similarity` operate on the SCORING-SCALE deviance (see :func:`cell_deviance`)
+    when a tau is applied to `_node_grid` cells; `raw_distance` stays available as the
+    raw measurement primitive and is never fed to `select_tau` by the grid path.
+    """
     if len(a) != len(b):
         raise ValueError("feature vector dimensions differ")
     if not a:
@@ -38,16 +53,68 @@ def raw_distance(a: Sequence[float], b: Sequence[float]) -> float:
     return math.sqrt(math.fsum(ds) / len(ds))
 
 
+def _canonical_value(v: Any) -> Any:
+    """Canonical JSON-able form of one quantized slot value (B10).
+
+    NumPy scalars become Python numbers, every number becomes a float rounded to 9
+    decimals (so ``1`` / ``1.0`` / ``np.float64(1.0)`` hash identically across
+    environments), ``-0.0`` normalises to ``0.0``, and anything else is its ``str``.
+    """
+    if hasattr(v, "item") and not isinstance(v, (str, bytes)):
+        try:
+            v = v.item()
+        except Exception:                                      # pragma: no cover - defensive
+            pass
+    if isinstance(v, bool):
+        return "bool:%d" % int(v)
+    if isinstance(v, (int, float)):
+        f = float(v)
+        if not math.isfinite(f):
+            return "num:" + repr(f)
+        f = round(f, 9)
+        return 0.0 if f == 0.0 else f
+    return str(v)
+
+
+def cell_deviance(cell: float) -> float:
+    """The scoring-scale deviance ``sqrt(-log(clamped cell))`` of a similarity cell.
+
+    [M66 / A1] This is the quantity `select_tau` and :func:`similarity` are fitted on
+    when a tau is applied in `_node_grid`: a pure Gaussian cell ``exp(-d^2)`` maps to
+    ``d`` exactly, and applying ``similarity(deviance, tau)`` returns ``cell^(1/tau^2)``.
+    Fit time and score time therefore read the SAME blended cell value (mixture cells
+    included) and convert it with this one function, so tau lives on one scale.
+    """
+    c = float(cell)
+    if not math.isfinite(c) or c < 0.0:
+        raise ValueError("cell must be finite >= 0, got %r" % (cell,))
+    c = min(1.0, max(1e-300, c))
+    return math.sqrt(-math.log(c))
+
+
 def pattern_key(signature: Any) -> str:
-    """Stable key for a recurring canonical quantized node pattern."""
+    """Stable key for a recurring canonical quantized node pattern.
+
+    [M66 / B10] The hash is taken over a CANONICAL form (numpy scalars -> Python
+    numbers, numbers rounded, ``-0.0`` normalised), so the same physical pattern
+    produces the same key across environments and storage paths.
+    """
     import hashlib
+    import json
     klass = str(getattr(signature, "class_", "") or "")
-    quantized = tuple(getattr(signature, "quantized", ()) or ())
-    return "pattern:" + hashlib.sha1(repr((klass, quantized)).encode()).hexdigest()[:16]
+    quantized = list(getattr(signature, "quantized", ()) or ())
+    payload = json.dumps([klass, [_canonical_value(v) for v in quantized]],
+                         separators=(",", ":"), ensure_ascii=True)
+    return "pattern:" + hashlib.sha1(payload.encode()).hexdigest()[:16]
 
 
 def similarity(distance: float, tau: float = 1.0) -> float:
-    """Gaussian tolerance kernel with explicit raw-distance / tau separation."""
+    """Gaussian tolerance kernel with explicit raw-distance / tau separation.
+
+    [M66 / A1] When the tau is applied to a `_node_grid` cell, ``distance`` is the
+    SCORING-SCALE deviance from :func:`cell_deviance` (fit time feeds the same
+    deviance into :func:`select_tau`), so score and fit operate on one quantity.
+    """
     d, t = float(distance), float(tau)
     if not (math.isfinite(d) and d >= 0 and math.isfinite(t) and t > 0):
         raise ValueError("distance must be finite >= 0 and tau finite > 0")
@@ -58,9 +125,11 @@ def select_tau(positive_distances: Sequence[float], negative_distances: Sequence
                *, base_tau: float = 1.0) -> dict[str, Any]:
     """Choose a strict-separation-improving tolerance; reject anti-discriminative widening.
 
-    Candidate scales are bounded to [0.5, 3.0]. A scale above 1 is eligible only if the
-    positive-minus-impostor mean similarity strictly increases. If impostor similarity rises,
-    the selected tolerance is capped at 1.0 (strict features stay strict)."""
+    Candidate scales are bounded to [0.5, 3.0].  [M66 / A6] ANY widening
+    ``tau > base_tau`` that raises the impostor mean similarity is rejected -- even when
+    ``base_tau < tau <= 1.0``: the previous ``tau > 1.0`` guard let a base below 1
+    widen into the hole.  Distances must be on the SAME scale the score reads (cell
+    deviances for `_node_grid` taus, see :func:`cell_deviance`)."""
     pos = [float(x) for x in positive_distances]
     neg = [float(x) for x in negative_distances]
     if not pos or not neg or any(not math.isfinite(x) or x < 0 for x in pos + neg):
@@ -77,7 +146,7 @@ def select_tau(positive_distances: Sequence[float], negative_distances: Sequence
     for tau in candidates:
         p, n = mean(pos, tau), mean(neg, tau)
         sep = p - n
-        if tau > base and n > neg0 + 1e-12 and tau > 1.0:
+        if tau > base and n > neg0 + 1e-12:
             continue
         if sep > best[0] + 1e-12:
             best = (sep, tau, p, n)
@@ -129,6 +198,21 @@ class FeatureEvidenceProfile:
             raise ValueError("non-FIT query id in fit manifest")
         if set(manifest.get("cand_objects", [])) - fit_ids:
             raise ValueError("non-FIT candidate id in fit manifest")
+        #: [M66 / A9 + D9] THE DEV IMPOSTOR OVERLAP MUST BE DECLARED.  16 FIT32 objects
+        #: appear as shortlist impostors in the DEV plan; a profile fit on them is
+        #: transductive for those DEV pairs unless evaluation runs Leave-One-Out.  The
+        #: fit tool must record the overlap and declare LOO; a manifest that omits the
+        #: overlap key, lists an id outside fit_ids, or claims a non-empty overlap
+        #: without LOO is refused here (the plan's own audit list, kept in sync by
+        #: `DEV_IMPOSTOR_OVERLAP` below).
+        if "dev_impostor_overlap" not in manifest:
+            raise ValueError("fit manifest must declare dev_impostor_overlap "
+                             "(may be an empty list)")
+        overlap = set(manifest.get("dev_impostor_overlap") or ())
+        if overlap - fit_ids:
+            raise ValueError("dev_impostor_overlap ids outside the fit32 pool")
+        if overlap and manifest.get("loo") is not True:
+            raise ValueError("non-empty dev_impostor_overlap requires loo: true")
         # Refuse profiles whose learned entries escape the declared clamps. Both levels may
         # store a scalar or a provenance object carrying the scalar under `tau` / `weight`.
         for levels in (data.get("similarity", {}).get("broad", {}),
@@ -174,16 +258,40 @@ class FeatureEvidenceProfile:
 
     def tau_for_pair(self, channel: str, pattern_a: str, pattern_b: str,
                      broad_key: str, *, default: float = 1.0) -> float:
-        """Use a learned pattern entry from either endpoint, then fall back to broad class."""
+        """COMMUTATIVE pair tolerance: the stricter of the two learned pattern taus.
+
+        [M66 / A4] ``tau_for_pair(a, b) == tau_for_pair(b, a)`` always: when both
+        endpoints carry a learned pattern entry the STRICTER (smaller) tau wins, when
+        only one does that entry applies, and with neither the broad class entry is the
+        fallback (symmetric because `_node_grid` only reads same-class cells).  Under
+        `align_channel_symmetric` (``max(fwd, rev)``) an order-dependent lookup let the
+        looser direction win and defeated a learned strict tolerance.
+        """
         patterns = self.data.get("similarity", {}).get("patterns", {}).get(channel, {})
+        found = []
         for key in (pattern_a, pattern_b):
             if key in patterns:
                 entry = patterns[key]
-                return float(entry.get("tau", default) if isinstance(entry, Mapping) else entry)
+                found.append(float(entry.get("tau", default) if isinstance(entry, Mapping)
+                                   else entry))
+        if found:
+            return min(found)
         return self.tau(channel, broad_key, default=default)
 
     def has_weight(self, family: str, channel: str, key: str) -> bool:
         return key in self.data.get("weights", {}).get(family, {}).get(channel, {})
+
+    def missing_weight_default(self, family: str, channel: str) -> float:
+        """Default for a key the profile NEVER saw, per (family, channel).
+
+        [M66 / B4] A key missing from a family that WAS fit for this channel gets the
+        FLOOR (no positive evidence -- the same treatment as a key whose Wilson LCB
+        failed), so a novel impostor feature can no longer out-score a measured-neutral
+        truth feature 20x.  A family never fit for this channel keeps the neutral 1.0
+        (the mechanism is simply not engaged).
+        """
+        block = self.data.get("weights", {}).get(family, {}).get(channel)
+        return W_FLOOR if block else 1.0
 
     def weight(self, family: str, channel: str, key: str, *, default: float = 1.0) -> float:
         weights = self.data.get("weights", {})
@@ -191,13 +299,15 @@ class FeatureEvidenceProfile:
         return float(entry.get("weight", default) if isinstance(entry, Mapping) else entry)
 
     def node_weight(self, channel: str, signature: Any, *, broad_key: str = "",
-                    default: float = 1.0) -> float:
+                    default: Optional[float] = None) -> float:
+        dflt = (self.missing_weight_default("w_node", channel)
+                if default is None else float(default))
         if signature is not None:
             pkey = pattern_key(signature)
             if self.has_weight("w_node", channel, pkey):
-                return self.weight("w_node", channel, pkey, default=default)
+                return self.weight("w_node", channel, pkey, default=dflt)
         klass = str(getattr(signature, "class_", "") or broad_key)
-        return self.weight("w_node", channel, klass, default=default)
+        return self.weight("w_node", channel, klass, default=dflt)
 
     def edge_weight(self, channel: str, edge_type: Any, edge_params: Any = None,
                     motif_key: str | Sequence[str] = "") -> float:
@@ -213,11 +323,25 @@ class FeatureEvidenceProfile:
                           ("w_motif", key) for key in motif_keys)
         if "CONTINUITY" in et.upper() or "CONTINUITY" in rel.upper():
             candidates += (("w_continuity", et), ("w_continuity", rel))
+        #: [M66 / A7] DEDUP (family, key): when the edge params carry no class of their
+        #: own, `rel == et` and the SAME w_edge entry used to be appended twice into the
+        #: geometric mean -- silently squaring one learned weight against the others.
+        seen = set()
+        families_seen = set()
         for family, key in candidates:
-            if key and self.has_weight(family, channel, key):
+            if not key:
+                continue
+            families_seen.add(family)
+            if (family, key) in seen:
+                continue
+            seen.add((family, key))
+            if self.has_weight(family, channel, key):
                 vals.append(self.weight(family, channel, key))
         if not vals:
-            return 1.0
+            #: [M66 / B4] an edge whose whole key set is unseen in a family that WAS fit
+            #: takes the floor, never the 1.0 that out-scored measured-neutral weights.
+            return min(self.missing_weight_default(f, channel)
+                       for f in families_seen) if families_seen else 1.0
         # Geometric composition prevents multiplying several bounded factors into an
         # unbounded objective scale; alignment's weighted relation average stays in [0,1].
         return float(math.exp(math.fsum(math.log(max(W_FLOOR, x)) for x in vals) / len(vals)))
@@ -245,13 +369,25 @@ def load_feature_evidence_profile(path: Optional[str | os.PathLike[str]] = None)
 
 
 class FeatureWeightScorer:
-    """Thin hot-path facade; distance, tolerance, and learned weight remain independently read."""
+    """Thin hot-path facade; deviance, tolerance, and learned weight remain independently read.
+
+    [M66 / A1] ``distance`` is the SCORING-SCALE deviance (:func:`cell_deviance`), the
+    exact quantity `_node_grid` derives from a base cell and `select_tau` is fitted on
+    -- not an unrelated raw Euclidean distance.  :meth:`score_from_cell` converts a
+    similarity cell with the same function the grid uses, so the units can never drift
+    apart between fit time and score time.
+    """
     def __init__(self, profile: FeatureEvidenceProfile):
         self.profile = profile
 
-    def score(self, channel: str, key: str, distance: float, *, family: str = "w_node") -> dict:
+    def score(self, channel: str, key: str, deviance: float, *, family: str = "w_node") -> dict:
         tau = self.profile.tau(channel, key)
-        weight = self.profile.weight(family, channel, key)
-        return {"raw_distance": float(distance), "tau": tau,
-                "similarity": similarity(distance, tau), "weight": weight,
-                "weighted_similarity": similarity(distance, tau) * weight}
+        weight = self.profile.weight(family, channel, key, default=1.0)
+        return {"deviance": float(deviance), "tau": tau,
+                "similarity": similarity(deviance, tau), "weight": weight,
+                "weighted_similarity": similarity(deviance, tau) * weight}
+
+    def score_from_cell(self, channel: str, key: str, cell: float,
+                        *, family: str = "w_node") -> dict:
+        """Score a raw similarity CELL through the grid's own deviance conversion."""
+        return self.score(channel, key, cell_deviance(cell), family=family)
