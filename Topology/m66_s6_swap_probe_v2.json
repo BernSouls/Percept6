@@ -2201,39 +2201,6 @@
           "wall_s": 43.184
         },
         {
-          "cand": "apple/8",
-          "channels": {
-            "BOUNDARY": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.35162690383402095,
-              "swap_evals": 100000
-            },
-            "COLOUR": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.5372409934226198,
-              "swap_evals": 100000
-            },
-            "STRUCTURE": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.40792825083518497,
-              "swap_evals": 100000
-            },
-            "SURFACE": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.34447060815852676,
-              "swap_evals": 100000
-            }
-          },
-          "is_truth": false,
-          "query": "apple/1",
-          "score": 0.15660484238940459,
-          "wall_s": 40.627
-        },
-        {
           "cand": "apple/7",
           "channels": {
             "BOUNDARY": {
@@ -2265,6 +2232,39 @@
           "query": "apple/1",
           "score": 0.12966026076136827,
           "wall_s": 52.427
+        },
+        {
+          "cand": "apple/8",
+          "channels": {
+            "BOUNDARY": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.35162690383402095,
+              "swap_evals": 100000
+            },
+            "COLOUR": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.5372409934226198,
+              "swap_evals": 100000
+            },
+            "STRUCTURE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.40792825083518497,
+              "swap_evals": 100000
+            },
+            "SURFACE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.34447060815852676,
+              "swap_evals": 100000
+            }
+          },
+          "is_truth": false,
+          "query": "apple/1",
+          "score": 0.15660484238940459,
+          "wall_s": 40.627
         },
         {
           "cand": "apple/2",
@@ -2300,37 +2300,37 @@
           "wall_s": 57.956
         },
         {
-          "cand": "tomato/2",
+          "cand": "apple/6",
           "channels": {
             "BOUNDARY": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.31726982408751486,
+              "score": 0.32661565328911774,
               "swap_evals": 100000
             },
             "COLOUR": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.38353485866263376,
-              "swap_evals": 75056
+              "score": 0.34936632064694395,
+              "swap_evals": 59160
             },
             "STRUCTURE": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.3327802862459634,
-              "swap_evals": 100000
+              "score": 0.26357443216338766,
+              "swap_evals": 72252
             },
             "SURFACE": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.23845472374199972,
+              "score": 0.286657059698101,
               "swap_evals": 100000
             }
           },
           "is_truth": false,
           "query": "apple/2",
-          "score": 0.03792742273418113,
-          "wall_s": 56.825
+          "score": 0.03127744790706857,
+          "wall_s": 63.658
         },
         {
           "cand": "car/4",
@@ -2366,6 +2366,39 @@
           "wall_s": 20.109
         },
         {
+          "cand": "tomato/2",
+          "channels": {
+            "BOUNDARY": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.31726982408751486,
+              "swap_evals": 100000
+            },
+            "COLOUR": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.38353485866263376,
+              "swap_evals": 75056
+            },
+            "STRUCTURE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.3327802862459634,
+              "swap_evals": 100000
+            },
+            "SURFACE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.23845472374199972,
+              "swap_evals": 100000
+            }
+          },
+          "is_truth": false,
+          "query": "apple/2",
+          "score": 0.03792742273418113,
+          "wall_s": 56.825
+        },
+        {
           "cand": "car/1",
           "channels": {
             "BOUNDARY": {
@@ -2397,39 +2430,6 @@
           "query": "car/1",
           "score": 0.028895960621936497,
           "wall_s": 27.153
-        },
-        {
-          "cand": "apple/6",
-          "channels": {
-            "BOUNDARY": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.32661565328911774,
-              "swap_evals": 100000
-            },
-            "COLOUR": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.34936632064694395,
-              "swap_evals": 59160
-            },
-            "STRUCTURE": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.26357443216338766,
-              "swap_evals": 72252
-            },
-            "SURFACE": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.286657059698101,
-              "swap_evals": 100000
-            }
-          },
-          "is_truth": false,
-          "query": "apple/2",
-          "score": 0.03127744790706857,
-          "wall_s": 63.658
         },
         {
           "cand": "car/6",
@@ -2465,39 +2465,6 @@
           "wall_s": 22.816
         },
         {
-          "cand": "pear/6",
-          "channels": {
-            "BOUNDARY": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.22538625283894861,
-              "swap_evals": 93895
-            },
-            "COLOUR": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.27520889104723567,
-              "swap_evals": 21361
-            },
-            "STRUCTURE": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.18297638989220025,
-              "swap_evals": 34279
-            },
-            "SURFACE": {
-              "budget_exhausted": false,
-              "rounds_used": 3,
-              "score": 0.20060936746668104,
-              "swap_evals": 100000
-            }
-          },
-          "is_truth": false,
-          "query": "car/1",
-          "score": 5.1588215655786314e-05,
-          "wall_s": 18.382
-        },
-        {
           "cand": "dog/1",
           "channels": {
             "BOUNDARY": {
@@ -2531,37 +2498,70 @@
           "wall_s": 27.935
         },
         {
-          "cand": "car/8",
+          "cand": "pear/6",
           "channels": {
             "BOUNDARY": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.27058237457882117,
-              "swap_evals": 80509
+              "score": 0.22538625283894861,
+              "swap_evals": 93895
             },
             "COLOUR": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.24342329240000246,
-              "swap_evals": 13185
+              "score": 0.27520889104723567,
+              "swap_evals": 21361
             },
             "STRUCTURE": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.40003931827695194,
+              "score": 0.18297638989220025,
+              "swap_evals": 34279
+            },
+            "SURFACE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.20060936746668104,
+              "swap_evals": 100000
+            }
+          },
+          "is_truth": false,
+          "query": "car/1",
+          "score": 5.1588215655786314e-05,
+          "wall_s": 18.382
+        },
+        {
+          "cand": "car/10",
+          "channels": {
+            "BOUNDARY": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.26883236758383605,
+              "swap_evals": 92912
+            },
+            "COLOUR": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.17968112591646335,
+              "swap_evals": 18996
+            },
+            "STRUCTURE": {
+              "budget_exhausted": false,
+              "rounds_used": 3,
+              "score": 0.40716426591159843,
               "swap_evals": 100000
             },
             "SURFACE": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.22827339046871667,
+              "score": 0.2179251961908544,
               "swap_evals": 100000
             }
           },
           "is_truth": false,
           "query": "car/2",
-          "score": 0.013584568215772723,
-          "wall_s": 21.542
+          "score": 0.015857473405841305,
+          "wall_s": 15.399
         },
         {
           "cand": "car/2",
@@ -2597,37 +2597,37 @@
           "wall_s": 22.076
         },
         {
-          "cand": "car/10",
+          "cand": "car/8",
           "channels": {
             "BOUNDARY": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.26883236758383605,
-              "swap_evals": 92912
+              "score": 0.27058237457882117,
+              "swap_evals": 80509
             },
             "COLOUR": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.17968112591646335,
-              "swap_evals": 18996
+              "score": 0.24342329240000246,
+              "swap_evals": 13185
             },
             "STRUCTURE": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.40716426591159843,
+              "score": 0.40003931827695194,
               "swap_evals": 100000
             },
             "SURFACE": {
               "budget_exhausted": false,
               "rounds_used": 3,
-              "score": 0.2179251961908544,
+              "score": 0.22827339046871667,
               "swap_evals": 100000
             }
           },
           "is_truth": false,
           "query": "car/2",
-          "score": 0.015857473405841305,
-          "wall_s": 15.399
+          "score": 0.013584568215772723,
+          "wall_s": 21.542
         },
         {
           "cand": "cow/5",
@@ -2666,6 +2666,7 @@
       "share": 0.5
     }
   ],
+  "note": "Stage 5 null profile used for probe only; recalibrate S6 if score-moving.",
   "schema": "m66-s6-swap-probe-v1",
   "shares": [
     0.05,
@@ -2684,5 +2685,5 @@
     ],
     "rows_per_query": 4
   },
-  "status": "running"
+  "status": "complete"
 }
