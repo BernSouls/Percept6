@@ -138,6 +138,27 @@ class FeatureEvidenceProfile:
         return float(weights.get(family, {}).get(channel, {}).get(key, default))
 
 
+_PROFILE_CACHE: dict[tuple[str, int], FeatureEvidenceProfile] = {}
+
+
+def load_feature_evidence_profile(path: Optional[str | os.PathLike[str]] = None) -> FeatureEvidenceProfile:
+    import parameters as P
+    target = path or getattr(P, "MATCH_S6_FEATURE_PROFILE", "")
+    if not target:
+        target = Path(__file__).with_name("feature_evidence_s6.json")
+    p = Path(target)
+    try:
+        stamp = (str(p.resolve()), p.stat().st_mtime_ns)
+    except OSError as exc:
+        raise FileNotFoundError("Stage 6 feature profile missing: %s" % p) from exc
+    cached = _PROFILE_CACHE.get(stamp)
+    if cached is None:
+        cached = FeatureEvidenceProfile.load(p)
+        _PROFILE_CACHE.clear()
+        _PROFILE_CACHE[stamp] = cached
+    return cached
+
+
 class FeatureWeightScorer:
     """Thin hot-path facade; distance, tolerance, and learned weight remain independently read."""
     def __init__(self, profile: FeatureEvidenceProfile):

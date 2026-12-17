@@ -58,6 +58,36 @@ def test_jeffreys_wilson_weight_is_clamped_and_significance_gated():
     assert not weak["wilson_lcb_beats_chance"] and weak["weight"] == .05
 
 
+def test_channel_score_normalizes_weighted_node_credit_by_weighted_mass(monkeypatch, tmp_path):
+    import json
+    from types import SimpleNamespace
+    import numpy as np
+    import parameters as P
+    from matching.channel_graphs import channel_score
+    profile = {
+        "schema": "m66-feature-evidence-v1", "learned_on": "fit32",
+        "fit_object_ids": ["apple/3"],
+        "fit_manifest": {"query_objects": ["apple/3"], "cand_objects": ["apple/3"],
+                         "res16_used_for_fit": False, "conf16_used_for_fit": False},
+        "similarity": {"broad": {}, "patterns": {}},
+        "weights": {"w_node": {"SURFACE": {"Blob": 3.0}}},
+    }
+    path = tmp_path / "profile.json"
+    path.write_text(json.dumps(profile))
+    old = (P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE)
+    P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = True, str(path)
+    try:
+        a = SimpleNamespace(nodes=[0], edges=[])
+        b = SimpleNamespace(nodes=[1], edges=[])
+        rec = channel_score(a, b, {0: ("Blob", None)}, {1: ("Blob", None)},
+                            {0: 1}, channel="SURFACE", grid=np.array([[1.0]]),
+                            node_chance={"Blob": 0.2}, edge_chance={})
+    finally:
+        P.MATCH_S6_FEATURE_EVIDENCE, P.MATCH_S6_FEATURE_PROFILE = old
+    assert rec["score"] == pytest.approx(1.0)
+    assert rec["preclip"] == pytest.approx(1.0)
+
+
 def test_profile_refuses_res16_conf16_and_wrong_schema():
     d = _profile().data.copy(); d["learned_on"] = "res16"
     with pytest.raises(ValueError): FeatureEvidenceProfile.from_dict(d)

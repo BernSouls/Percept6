@@ -865,6 +865,28 @@ def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
     if (channel == "COLOUR" and colour_lab_enabled() and images is not None
             and len(images) == 2 and images[0] is not None and images[1] is not None):
         grid = _colour_patch(grid, sub_a, sub_b, na, nb, sigs_a, sigs_b, images)
+    if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
+        import hashlib
+        from matching.feature_evidence import load_feature_evidence_profile, similarity
+        prof = load_feature_evidence_profile()
+        for i, u in enumerate(na):
+            sa = (sigs_a.get(u) or (None, None))[1]
+            ca = str(ka[i])
+            qa = getattr(sa, "quantized", ()) or ()
+            pat_a = "pattern:" + hashlib.sha1(repr((ca, tuple(qa))).encode()).hexdigest()[:16]
+            for j, v in enumerate(nb):
+                if ia[i] != ib[j] or grid[i, j] <= 0.0:
+                    continue
+                sb = (sigs_b.get(v) or (None, None))[1]
+                cb = str(kb[j])
+                qb = getattr(sb, "quantized", ()) or ()
+                pat_b = "pattern:" + hashlib.sha1(repr((cb, tuple(qb))).encode()).hexdigest()[:16]
+                # Same-class signatures share a tolerance key; recurring quantized patterns
+                # override the broad class entry when the FIT profile has one.
+                tau = prof.tau(channel, pat_a if pat_a == pat_b else ca, default=1.0)
+                base = min(1.0, max(1e-300, float(grid[i, j])))
+                distance = math.sqrt(-math.log(base))
+                grid[i, j] = similarity(distance, tau)
     return grid
 
 
@@ -993,6 +1015,12 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
             #: already come back with this value; only an undeclared class lands here.
             node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
     cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
+    if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
+        from matching.feature_evidence import load_feature_evidence_profile
+        prof = load_feature_evidence_profile()
+        wa = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in ka])
+        wb = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in kb])
+        cc = cc * np.minimum(wa[:, None], wb[None, :])
 
     edges_a = sorted(sub_a.edges, key=J.edge_key)
     edges_b = sorted(sub_b.edges, key=J.edge_key)
@@ -1140,6 +1168,14 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
             node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
     cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
     ug = OBJ.unclipped_corrected_grid(grid, ka, kb, node_chance)
+    if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
+        from matching.feature_evidence import load_feature_evidence_profile
+        prof = load_feature_evidence_profile()
+        wa_pair = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in ka])
+        wb_pair = np.asarray([prof.weight("w_node", channel, str(k), default=1.0) for k in kb])
+        pair_w = np.minimum(wa_pair[:, None], wb_pair[None, :])
+        cc = cc * pair_w
+        ug = ug * pair_w
     ia = {n: i for i, n in enumerate(na)}
     ib = {n: j for j, n in enumerate(nb)}
     node_credit = 0.0
@@ -1162,8 +1198,17 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
         edge_chance = OBJ.edge_chance_levels(sub_a, sub_b)
     e = OBJ.edge_credit_and_mass(sub_a, sub_b, kept, edge_chance)
     e_credit, mass_a, mass_b = float(e["credit"]), int(e["mass_a"]), int(e["mass_b"])
+    weighted_nodes = bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False))
+    if weighted_nodes:
+        from matching.feature_evidence import load_feature_evidence_profile
+        prof = load_feature_evidence_profile()
+        wa = [prof.weight("w_node", channel, str(k), default=1.0) for k in ka]
+        wb = [prof.weight("w_node", channel, str(k), default=1.0) for k in kb]
+        node_mass_a, node_mass_b = math.fsum(wa), math.fsum(wb)
+    else:
+        node_mass_a, node_mass_b = float(len(na)), float(len(nb))
     terms: List[Optional[float]] = [
-        node_credit / len(na), node_credit / len(nb),
+        node_credit / node_mass_a, node_credit / node_mass_b,
         OBJ.edge_coverage(e_credit, mass_a, mass_b),
     ]
     score = OBJ.measured_mean(terms)
@@ -1208,8 +1253,8 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
     #: edge term measured iff the clipped one was measured (same mass rule)
     pre_terms: List[Optional[float]] = []
     if n_raw > 0:
-        pre_terms.append(raw_sum / len(na))
-        pre_terms.append(raw_sum / len(nb))
+        pre_terms.append(raw_sum / node_mass_a)
+        pre_terms.append(raw_sum / node_mass_b)
     if max(mass_a, mass_b) > 0:
         pre_terms.append(raw_edge_sum / float(max(mass_a, mass_b)))
     preclip = OBJ.measured_mean(pre_terms) if pre_terms else None
