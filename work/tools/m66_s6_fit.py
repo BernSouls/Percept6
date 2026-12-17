@@ -455,7 +455,7 @@ def aggregate(rows: List[Dict[str, Any]], manifest_base: Dict[str, Any],
             glob_cls.setdefault((ch_, name), len(glob_cls))
         for pk in pat_of[m["key"]]:
             glob_pat.setdefault(pk, len(glob_pat))
-    glob_cls_name = {v: k for k, v in glob_cls.items()}
+    glob_cls_name = {v: k[1] for k, v in glob_cls.items()}
     glob_pat_name = {v: k for k, v in glob_pat.items()}
 
     # per-pair local id remap (ids are per-pair; global ids are rebuilt here)
