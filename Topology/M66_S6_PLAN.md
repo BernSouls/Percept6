@@ -235,8 +235,9 @@ seed / earlier rounds eats the swap-pass share. Stage 6 adds a **dedicated `swap
 counter** under a Stage 6 switch (default OFF; the Stage 5 `_swap_cap` cumulative check is left
 untouched), charging only the swap pass's own evaluations against `share * max_pair_evals`.
 With the switch ON, re-sweep the share `0.05 .. 0.50` on DEV (a declared grid; report the
-whole curve, not a cherry-picked point); Stage 5's share 0.10 remains the frozen default value
-of the re-swept range's lower anchor.
+whole curve, not a cherry-picked point). Stage 5's `MATCH_S5_SWAP_BUDGET_SHARE=0.10` and its
+cumulative `pair_evals` check stay exactly as frozen (the Stage 6 counter is a separate switch,
+default OFF).
 
 ### 2.3 Coarse-to-fine candidate / view pruning
 
