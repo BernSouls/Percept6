@@ -4,7 +4,7 @@ Uses Stage 5's calibrated nulls only as a temporary probe reference. No scores f
 conf16 are read; this script does not make a DEV/freeze decision and is not the full DEV gate.
 """
 from __future__ import annotations
-import json, os, sys, time
+import json, os, sys, time, subprocess
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +37,15 @@ def _worker(row):
             "wall_s": round(time.perf_counter() - started, 3)}
 
 
+def _push_checkpoint(share: float, n: int, status: str = "running"):
+    rel = str(OUT.relative_to(ROOT))
+    subprocess.run(["git", "add", rel], cwd=ROOT, check=True)
+    subprocess.run(["git", "-c", "user.name=Arena Agent", "-c", "user.email=agent@arena.ai",
+                    "commit", "-m", f"M66 S6 swap probe checkpoint: share {share:.2f}, {n}/16 {status}"],
+                   cwd=ROOT, check=True)
+    subprocess.run(["git", "push", "origin", "arena/2d9c01ff-percept6"], cwd=ROOT, check=True)
+
+
 def main():
     # The change is an alignment budget probe; use the already-calibrated S5 nulls temporarily.
     os.environ["MATCH_CHANNEL_NULL_PROFILE"] = str(ROOT / "matching/channel_null_profile_s5.json")
@@ -67,6 +76,7 @@ def main():
                                          for s in SHARES if completed.get(s)],
                            "status": "running"}
                 OUT.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+                _push_checkpoint(share, len(arm))
         arm.sort(key=lambda r: (r["query"], r["cand"]))
     OUT.write_text(json.dumps({"schema": "m66-s6-swap-probe-v1", "shares": list(SHARES),
                               "slice": {"bin": "N", "queries": queries, "rows_per_query": 4},
@@ -74,6 +84,7 @@ def main():
                               "status": "complete",
                               "note": "Stage 5 null profile used for probe only; recalibrate S6 if score-moving."},
                              indent=2, sort_keys=True) + "\n")
+    _push_checkpoint(SHARES[-1], 16, "complete")
     print("probe complete", OUT)
 
 if __name__ == "__main__":
