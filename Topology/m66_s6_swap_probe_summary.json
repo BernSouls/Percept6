@@ -1,0 +1,182 @@
+{
+  "arms": [
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "n": 8,
+          "total": 16
+        },
+        "COLOUR": {
+          "n": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "n": 12,
+          "total": 16
+        },
+        "SURFACE": {
+          "n": 16,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "queries": 4,
+        "top1": 0.75
+      },
+      "rounds_mean_by_channel": {
+        "BOUNDARY": 2.3125,
+        "COLOUR": 3.0,
+        "STRUCTURE": 2.375,
+        "SURFACE": 1.0
+      },
+      "share": 0.05
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "n": 8,
+          "total": 16
+        },
+        "COLOUR": {
+          "n": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "n": 12,
+          "total": 16
+        },
+        "SURFACE": {
+          "n": 16,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "queries": 4,
+        "top1": 0.75
+      },
+      "rounds_mean_by_channel": {
+        "BOUNDARY": 2.3125,
+        "COLOUR": 3.0,
+        "STRUCTURE": 2.375,
+        "SURFACE": 1.0
+      },
+      "share": 0.1
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "n": 8,
+          "total": 16
+        },
+        "COLOUR": {
+          "n": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "n": 12,
+          "total": 16
+        },
+        "SURFACE": {
+          "n": 16,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "queries": 4,
+        "top1": 0.75
+      },
+      "rounds_mean_by_channel": {
+        "BOUNDARY": 2.3125,
+        "COLOUR": 3.0,
+        "STRUCTURE": 2.375,
+        "SURFACE": 1.0
+      },
+      "share": 0.2
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "n": 8,
+          "total": 16
+        },
+        "COLOUR": {
+          "n": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "n": 12,
+          "total": 16
+        },
+        "SURFACE": {
+          "n": 16,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "queries": 4,
+        "top1": 0.75
+      },
+      "rounds_mean_by_channel": {
+        "BOUNDARY": 2.3125,
+        "COLOUR": 3.0,
+        "STRUCTURE": 2.375,
+        "SURFACE": 1.0
+      },
+      "share": 0.35
+    },
+    {
+      "budget_exhausted_by_channel": {
+        "BOUNDARY": {
+          "n": 8,
+          "total": 16
+        },
+        "COLOUR": {
+          "n": 0,
+          "total": 16
+        },
+        "STRUCTURE": {
+          "n": 12,
+          "total": 16
+        },
+        "SURFACE": {
+          "n": 16,
+          "total": 16
+        }
+      },
+      "ranking": {
+        "auc": 0.9166666666666666,
+        "queries": 4,
+        "top1": 0.75
+      },
+      "rounds_mean_by_channel": {
+        "BOUNDARY": 2.3125,
+        "COLOUR": 3.0,
+        "STRUCTURE": 2.375,
+        "SURFACE": 1.0
+      },
+      "share": 0.5
+    }
+  ],
+  "interpretation": "All five dedicated-share arms produce identical ranking metrics and identical exhaustion counts on this 16-row slice. Every share arm still exhausts the total pair_evals budget on many channels; the share parameter is not binding before the absolute global cap. This is an inconclusive grid, not a selected share. The current serialized probe lacks per-channel swap_evals telemetry, so exact swap-vs-refinement evaluation counts must be added before repeating a share sweep.",
+  "schema": "m66-s6-swap-probe-summary-v1",
+  "slice": {
+    "bin": "N",
+    "queries": [
+      "apple/1",
+      "apple/2",
+      "car/1",
+      "car/2"
+    ],
+    "rows_per_query": 4
+  },
+  "source": "Topology/m66_s6_swap_probe.json and stored Stage 5 DEV rows",
+  "stage5_s5_baseline": {
+    "auc": 0.9166666666666666,
+    "queries": 4,
+    "top1": 0.75
+  }
+}
