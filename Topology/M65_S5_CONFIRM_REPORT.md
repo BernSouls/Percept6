@@ -135,6 +135,12 @@ Reliabilities all 1.0 (OFF path); null profile path
 
 - New unit tests: `tests/test_m65_s5_reliability_cohort.py` — 9 pinned tests (see §1).
 - Targeted suite: **76 passed, 1 skipped** (11 files, see §1).
+- Full `pytest -q tests/` (154 files, background run): **894 passed, 99 failed, 15 skipped,
+  2 errors**. Every failure is in a pre-existing legacy test file unrelated to this phase
+  (largest groups: `test_m39_dense.py` 11, `test_m31_wire.py` 7 + 2 errors, `test_m37_mission.py`
+  6, `test_m24_core.py` 6, `test_m56_objective.py` 5, `test_m40_content_match.py` 5; the known
+  `test_m61_step5b_charge` failure is unchanged). None of the 11 Stage 4/5 files failed; the only
+  file added in this phase (`tests/test_m65_s5_reliability_cohort.py`) passes 9/9.
 - No Stage 5 math changed in this phase: `git diff 2d856c4 -- matching parameters perception
   lenses dynamics` is empty.
 - All Stage 5 switches default OFF in `parameters/_text.py` (share 0.0, reliability False,
