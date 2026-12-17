@@ -706,6 +706,9 @@ def cmd_audit(_args: argparse.Namespace) -> int:
     return 0
 
 
+_LAST_CHECKPOINT_DONE: int | None = None
+
+
 def _checkpoint(done: int, total: int, t_start: float, digest: str) -> None:
     """[M66 audit fix 3] push a small JSON progress checkpoint every batch.
 
@@ -718,6 +721,10 @@ def _checkpoint(done: int, total: int, t_start: float, digest: str) -> None:
     #: done = ACTUAL fragment count on disk (correct under --limit and resume alike;
     #: the naive len(rows)-len(todo)+i formula counted untouched rows as done)
     done = len(list(ROWS_DIR.glob("*.npz")))
+    global _LAST_CHECKPOINT_DONE
+    if done == _LAST_CHECKPOINT_DONE:
+        return                       # cached replay / no new fragments: never spam
+    _LAST_CHECKPOINT_DONE = done
     payload = {
         "schema": "m66-s6-fit-progress-v1",
         "plan_digest": digest,
