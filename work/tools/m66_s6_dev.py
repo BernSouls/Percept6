@@ -479,8 +479,10 @@ def analyse(kind: str) -> int:
                 continue
             med = vals[len(vals) // 2]
             p90 = vals[min(len(vals) - 1, int(0.9 * len(vals)))]
+            n_below = sum(1 for v in vals if v < gate)
             gate_check[ch] = {"raw_median": round(med, 4), "raw_p90": round(p90, 4),
                               "signal_gate": gate,
+                              "gated_out_fraction": round(n_below / len(vals), 4),
                               "gate_at_or_below_median": bool(med >= gate)}
         out["raw_evidence_gate_check"] = gate_check
         bad = [ch for ch, d in gate_check.items() if not d["gate_at_or_below_median"]]
