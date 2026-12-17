@@ -27,11 +27,15 @@ import matching.channel_graphs as CG                                         # n
 
 @pytest.fixture(autouse=True)
 def _restore(monkeypatch):
-    old = P.MATCH_S5_SWAP_BUDGET_SHARE
+    old = {n: getattr(P, n) for n in ("MATCH_S5_SWAP_BUDGET_SHARE",
+                                      "MATCH_S6_FEATURE_EVIDENCE",
+                                      "MATCH_S6_SWAP_COUNTER",
+                                      "MATCH_S6_SWAP_BUDGET_SHARE")}
     try:
         yield
     finally:
-        P.MATCH_S5_SWAP_BUDGET_SHARE = old
+        for n, v in old.items():
+            setattr(P, n, v)
         monkeypatch.delenv("MATCH_CHANNEL_NULL_PROFILE", raising=False)
 
 
@@ -47,7 +51,20 @@ def test_share_on_selects_the_s5_profile():
     assert p.name == "channel_null_profile_s5.json"
 
 
+def test_s6_score_changing_switch_selects_s6_profile_and_never_falls_back():
+    P.MATCH_S5_SWAP_BUDGET_SHARE = 0.0
+    P.MATCH_S6_FEATURE_EVIDENCE = True
+    p = CG.channel_null_profile_path()
+    assert p.name == "channel_null_profile_s6.json"
+    if p.exists():
+        pytest.skip("S6 profile exists; missing-profile contract is checked separately")
+    with pytest.raises(FileNotFoundError):
+        CG.load_channel_null_profile()
+
+
 def test_env_override_still_wins(monkeypatch, tmp_path):
+    P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
+    P.MATCH_S6_FEATURE_EVIDENCE = True
     P.MATCH_S5_SWAP_BUDGET_SHARE = 0.10
     target = tmp_path / "custom.json"
     monkeypatch.setenv("MATCH_CHANNEL_NULL_PROFILE", str(target))

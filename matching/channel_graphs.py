@@ -1261,6 +1261,15 @@ def channel_null_profile_path():
         #: wiring error (the loader raises FileNotFoundError), NEVER a silent reuse of the
         #: Stage 4 nulls against scores the Stage 5 aligner produced.
         return Path(__file__).with_name("channel_null_profile_s5.json")
+    try:
+        _s6_feature = bool(getattr(_P, "MATCH_S6_FEATURE_EVIDENCE", False))
+        _s6_swap = (bool(getattr(_P, "MATCH_S6_SWAP_COUNTER", False))
+                    and float(getattr(_P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0) or 0.0) > 0.0)
+    except Exception:                                          # pragma: no cover - defensive
+        _s6_feature = _s6_swap = False
+    if _s6_feature or _s6_swap:
+        #: Like S5, S6 score-changing arms must never silently borrow a lower-stage null file.
+        return Path(__file__).with_name("channel_null_profile_s6.json")
     return base
 
 
