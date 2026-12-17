@@ -90,6 +90,14 @@ from matching.structural_similarity import (
 )
 import parameters as P
 
+
+class _S6SwapShareLimit(Exception):
+    """Internal signal: the dedicated S6 swap-pass relation-evaluation share is spent."""
+
+
+class _S6SwapPairLimit(Exception):
+    """Internal signal: the absolute alignment pair-evaluation budget is spent mid-swap."""
+
 #: (u, v) -> similarity in [0, 1]. 0.0 means "not comparable".
 SimFn = Callable[[int, int], float]
 #: node -> list of (neighbour, edge_type, outward). `outward` True when the
@@ -1185,6 +1193,9 @@ def global_consistency_alignment(
         sparse_rows = None
     pair_evals = 0
     swap_evals = 0
+    s6_in_swap_pass = False
+    s6_swap_eval_cap: Optional[int] = None
+    s6_counter_enabled = bool(getattr(P, "MATCH_S6_SWAP_COUNTER", False))
     if cands is None and sim is None:
         sim = [[0.0] * len(nodes_b) for _ in nodes_a]
         for i, u in enumerate(nodes_a):
@@ -1488,7 +1499,13 @@ def global_consistency_alignment(
     def _rel(u: int, v: int, mp: Dict[int, int], rv: Dict[int, int],
              candidate=None) -> float:
         """One charged relational-agreement evaluation."""
-        nonlocal pair_evals
+        nonlocal pair_evals, swap_evals
+        if s6_counter_enabled and s6_in_swap_pass:
+            if max_pair_evals is not None and pair_evals >= max_pair_evals:
+                raise _S6SwapPairLimit
+            if s6_swap_eval_cap is not None and swap_evals >= s6_swap_eval_cap:
+                raise _S6SwapShareLimit
+            swap_evals += 1
         pair_evals += 1
         if candidate is None and _REL_CACHE_ON:
             key = _rel_ctx(u, v, mp, rv)
@@ -1642,18 +1659,19 @@ def global_consistency_alignment(
 
     def _swap_pass(mp: Dict[int, int], beta: float) -> Tuple[Dict[int, int], bool]:
         """The coupled swap search: accept a swap only on a strict gain."""
-        nonlocal swap_evals
+        nonlocal swap_evals, s6_in_swap_pass, s6_swap_eval_cap
         exhausted = False
         # Stage 5's cumulative pair_evals budget remains unchanged when the dedicated
-        # Stage 6 counter is OFF. Stage 6 instead limits the number of swap candidates
-        # actually evaluated; the global max_pair_evals guard below remains an absolute cap.
+        # Stage 6 counter is OFF. Stage 6 counts relational pair evaluations made INSIDE
+        # swap deltas (not candidate swaps), so expensive swaps cannot evade the share.
         _swap_cap: Optional[int] = None
-        _s6_counter = bool(getattr(P, "MATCH_S6_SWAP_COUNTER", False))
+        _s6_counter = s6_counter_enabled
         _share = (float(getattr(P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0) or 0.0)
                   if _s6_counter else
                   float(getattr(P, "MATCH_S5_SWAP_BUDGET_SHARE", 0.0) or 0.0))
         if _share > 0.0 and max_pair_evals is not None:
             _swap_cap = int(max_pair_evals * _share)
+        s6_swap_eval_cap = _swap_cap if _s6_counter else None
         # [M37 / Part 3] the reverse map, maintained as swaps are accepted (see `_swap_delta`).
         rv = {v: u for u, v in mp.items()}
         _injective = (len(rv) == len(mp))
@@ -1663,18 +1681,29 @@ def global_consistency_alignment(
                 if max_pair_evals is not None and pair_evals >= max_pair_evals:
                     exhausted = True
                     break
-                if _swap_cap is not None and (swap_evals if _s6_counter else pair_evals) >= _swap_cap:
-                    # The dedicated S6 share counts swap-candidate evaluations only;
-                    # the historical S5 cumulative pair_evals check is preserved verbatim.
+                if _swap_cap is not None and not _s6_counter and pair_evals >= _swap_cap:
+                    # Historical S5 cumulative pair_evals check is preserved verbatim.
+                    break
+                if _swap_cap is not None and _s6_counter and swap_evals >= _swap_cap:
                     break
                 v1 = mp.get(u1)
                 v2 = mp.get(u2)
                 if v1 is None or v2 is None or v1 == v2:
                     continue
-                if _s6_counter:
-                    swap_evals += 1
-                if _swap_delta(mp, u1, u2, v1, v2, beta,
-                               rv=(rv if _injective else None)) > _EPS:
+                try:
+                    if _s6_counter:
+                        s6_in_swap_pass = True
+                    delta = _swap_delta(mp, u1, u2, v1, v2, beta,
+                                        rv=(rv if _injective else None))
+                except _S6SwapShareLimit:
+                    # The unfinished candidate is discarded; no mapping change is committed.
+                    break
+                except _S6SwapPairLimit:
+                    exhausted = True
+                    break
+                finally:
+                    s6_in_swap_pass = False
+                if delta > _EPS:
                     mp[u1] = v2
                     mp[u2] = v1
                     if _injective:

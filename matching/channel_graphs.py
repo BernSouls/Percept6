@@ -1142,6 +1142,7 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     sc = channel_score(sub_a, sub_b, sigs_a, sigs_b, mapping, channel=channel,
                        grid=grid, node_chance=node_chance)
     sc["budget_exhausted"] = bool(al.budget_exhausted)
+    sc["swap_evals"] = int(getattr(al, "swap_evals", 0))
     sc["node_coverage"] = float(al.node_coverage)
     sc["edge_coverage"] = float(al.edge_coverage())
     sc["rounds_used"] = int(al.rounds_used)

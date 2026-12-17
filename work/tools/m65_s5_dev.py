@@ -138,7 +138,7 @@ def _slim_seg(rec: Dict[str, Any]) -> Dict[str, Any]:
         c = rec.get("channels", {}).get(ch) or {}
         out_ch[ch] = {k: c.get(k) for k in
                       ("score", "preclip", "n_a", "n_b", "n_mapped", "direction",
-                       "budget_exhausted", "rounds_used", "node_coverage", "edge_coverage",
+                       "budget_exhausted", "rounds_used", "swap_evals", "node_coverage", "edge_coverage",
                        "empty", "present")}
     br = rec.get("bridge") or None
     bridge = None

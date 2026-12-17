@@ -14,7 +14,7 @@ import m64_stage4_seg_arm as SA
 import parameters as P
 
 SHARES = (0.05, 0.10, 0.20, 0.35, 0.50)
-OUT = ROOT / "Topology" / "m66_s6_swap_probe.json"
+OUT = ROOT / "Topology" / "m66_s6_swap_probe_v2.json"
 
 def _worker_init(share: float):
     S5.configure_s5()
@@ -32,6 +32,7 @@ def _worker(row):
             "is_truth": row["is_truth"], "score": seg["fused"]["score"],
             "channels": {c: {"score": v.get("score"),
                              "budget_exhausted": v.get("budget_exhausted"),
+                             "swap_evals": v.get("swap_evals"),
                              "rounds_used": v.get("rounds_used")}
                          for c, v in seg["channels"].items()},
             "wall_s": round(time.perf_counter() - started, 3)}
