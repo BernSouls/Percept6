@@ -396,6 +396,19 @@ def run(kind: str, args: argparse.Namespace) -> int:
                             if path.is_file() else {})
     if data.get("plan_digest") not in (None, digest):
         raise SystemExit("stored rows belong to a different plan digest; refusing to merge")
+    #: [M66 Step 0] code-digest key: every stored row must have been scored
+    #: under THIS code + active profile/null.  Missing key = differ, so rows
+    #: restored from before the fix are refused, never silently merged.
+    _cdigest = FEV.code_digest()
+    _stale = [r for r in (data.get("rows") or [])
+              if r.get("code_digest") != _cdigest]
+    if _stale:
+        raise SystemExit(
+            "REFUSED: %d stored row(s) keyed to a different code digest "
+            "(e.g. %s keyed %s != current %s); move them to "
+            "Topology/invalid_pre_fix/ and re-run"
+            % (len(_stale), _key(kind, _stale[0]),
+               _stale[0].get("code_digest"), _cdigest))
     done = {_key(kind, r) for r in (data.get("rows") or []) if "error" not in r}
     rows: List[Dict[str, Any]] = list(data.get("rows") or [])
     #: [M66 nocohort-reuse fix] `nocohort` shares its per-pair alignments with
@@ -419,7 +432,12 @@ def run(kind: str, args: argparse.Namespace) -> int:
 
     def _save() -> None:
         rows.sort(key=lambda r: _key(kind, r))
+        #: [M66 Step 0] stamp every row + the file with the digest it was
+        #: scored under, so a later --resume can refuse mismatches.
+        for r in rows:
+            r["code_digest"] = _cdigest
         data.update({"schema": schema, "plan_digest": digest,
+                     "code_digest": _cdigest,
                      "s6_base": dict(S6_BASE), "cohort_gates": dict(cohort_gates),
                      "arms": {a: arm_flags(a) for a in arms}, "rows": rows})
         tmp = path.with_suffix(path.suffix + ".tmp")

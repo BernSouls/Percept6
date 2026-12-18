@@ -121,6 +121,47 @@ def similarity(distance: float, tau: float = 1.0) -> float:
     return math.exp(-((d / t) ** 2))
 
 
+#: [M66 Step 0] files whose bytes key every cached fit fragment and every DEV row.
+_CODE_DIGEST_FILES = ("alignment.py", "channel_graphs.py",
+                      "channel_fusion.py", "feature_evidence.py")
+#: The ACTIVE profile + null; both are deliberately ABSENT during Step 3's fit
+#: (renamed `*.STALE_pre_fix` in Step 0), and that absence is part of the key.
+_CODE_DIGEST_STATE = ("feature_evidence_s6.json", "channel_null_profile_s6.json")
+_code_digest_cache: Optional[str] = None
+
+
+def code_digest(base: Optional[Path] = None, *, refresh: bool = False) -> str:
+    """[M66 Step 0] sha256 over scorer code bytes + active profile/null content.
+
+    Fit fragments and DEV rows are keyed by this digest so `--resume` and the
+    aggregate REFUSE anything computed under different code or a different
+    profile/null -- stale is never reusable, never silently merged.
+
+    Cached per process (workers and the parent each pin one digest for a run).
+    ``base`` (tests) points at a directory holding the same file names and
+    bypasses the cache; ``refresh=True`` recomputes the default.  Missing state
+    files hash as ``b"<absent>"``; a missing CODE file raises (fail loud).
+    """
+    global _code_digest_cache
+    if base is None and _code_digest_cache is not None and not refresh:
+        return _code_digest_cache
+    import hashlib
+    root = Path(base) if base is not None else Path(__file__).resolve().parent
+    h = hashlib.sha256()
+    for name in _CODE_DIGEST_FILES:
+        h.update(name.encode())
+        h.update((root / name).read_bytes())
+    for name in _CODE_DIGEST_STATE:
+        p = root / name
+        h.update(name.encode())
+        h.update(hashlib.sha256(p.read_bytes()).hexdigest().encode()
+                 if p.is_file() else b"<absent>")
+    dig = h.hexdigest()
+    if base is None:
+        _code_digest_cache = dig
+    return dig
+
+
 #: [M66 tau-collapse fix] gate constants for :func:`select_tau` -- see its docstring.
 TAU_MIN_SEP = 0.04           #: a tightened feature must separate by a real absolute margin
 TAU_CHANCE_MARGIN = 0.05     #: ... and its positives must stay above the impostor mean

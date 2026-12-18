@@ -1260,6 +1260,13 @@ def global_consistency_alignment(
     swap_pass_index = 0
     s6_swap_eval_cap: Optional[int] = None
     s6_counter_enabled = bool(getattr(P, "MATCH_S6_SWAP_COUNTER", False))
+    if s6_counter_enabled and float(getattr(P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0) or 0.0) <= 0.0:
+        #: [M66 Step 0] counter ON with a non-positive share would run the swap
+        #: pass with NO share cap (silently uncapped) -- refuse instead.
+        raise ValueError(
+            "MATCH_S6_SWAP_COUNTER=True requires MATCH_S6_SWAP_BUDGET_SHARE > 0 "
+            "(share=%r would run the S6 swap pass uncapped)"
+            % (getattr(P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0),))
     if cands is None and sim is None:
         sim = [[0.0] * len(nodes_b) for _ in nodes_a]
         for i, u in enumerate(nodes_a):

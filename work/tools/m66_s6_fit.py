@@ -430,14 +430,26 @@ def _row_key(row: Dict[str, Any]) -> str:
 
 
 def _task(row: Dict[str, Any]) -> Dict[str, Any]:
+    from matching.feature_evidence import code_digest
     t0 = time.perf_counter()
     key = _row_key(row)
     npz_path = ROWS_DIR / (key + ".npz")
     js_path = ROWS_DIR / (key + ".counts.json")
+    digest = code_digest()
     if npz_path.exists() and js_path.exists():
-        return {"key": key, "cached": True, "pair_s": 0.0}
+        #: [M66 Step 0] cache is keyed by the code/profile/null digest: a
+        #: fragment written under anything else is STALE and not reusable.
+        try:
+            stored = json.loads(js_path.read_text(encoding="utf-8")).get("code_digest")
+        except Exception:
+            stored = None
+        if stored == digest:
+            return {"key": key, "cached": True, "pair_s": 0.0}
+        print("  stale fragment %s (digest %s != current %s): recomputing"
+              % (key, stored, digest), flush=True)
     try:
         out = pair_stats(row)
+        out["counts"]["code_digest"] = digest
         import numpy as np
         tmp_npz = Path(str(npz_path) + ".tmp")
         with open(tmp_npz, "wb") as fh:
@@ -466,6 +478,7 @@ def _task(row: Dict[str, Any]) -> Dict[str, Any]:
 def _load_all(rows: List[Dict[str, Any]]):
     """Flat tau table with per-pair row ranges + counts, in plan order."""
     import numpy as np
+    from matching.feature_evidence import code_digest
     chunks = {k: [] for k in ("ch", "cls", "pa", "pb", "dev")}
     pair_meta: List[Dict[str, Any]] = []
     counts: Dict[str, Dict[str, Any]] = {}
@@ -485,6 +498,12 @@ def _load_all(rows: List[Dict[str, Any]]):
             for k in ("ch", "cls", "pa", "pb", "dev"):
                 chunks[k].append(z[k])
         doc = json.loads(js_path.read_text())
+        stored = doc.pop("code_digest", None)
+        if stored != code_digest():
+            raise SystemExit(
+                "REFUSED: fragment %s keyed to digest %s != current %s "
+                "(code/profile/null changed; clear %s and re-run fit)"
+                % (key, stored, code_digest(), ROWS_DIR))
         class_of[key] = doc.pop("class_table", {})
         pat_of[key] = doc.pop("pat_table", {})
         pair_meta.append({"key": key, "query": row["query"], "cand": row["cand"],
