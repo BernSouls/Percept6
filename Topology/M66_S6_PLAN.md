@@ -449,7 +449,7 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
 - Commits: quarantine `4023c79`; guards + `tests/test_m66_step0_guards.py` (16 tests)
   `395918c`. Battery at this point: 100 tests (99 passed + 1 pre-existing S5 skip).
 
-### Step 1 — swap-pass structure (`alignment.py`) — NEXT
+### Step 1 — swap-pass structure (`alignment.py`) (DONE)
 
 - Move `_swap_candidates(mp)` INSIDE `for _sweep in range(4):` so candidates are
   recomputed every sweep on both paths. When `_s6_counter` is False keep the Stage-5
@@ -464,6 +464,23 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
   (b) a test proves cap-binding swap candidates span all 4 node-id quartiles (none
   <10%); (c) an `alloff` arm in `m66_s6_dev.py` reproduces the 8 stored Stage-5 DEV
   rows to 1e-9 with identical mappings.
+- **Status (commit `c755edf`):** all three criteria green. The priority order is
+  `_swap_priority_order` — descending raw-gain proxy
+  `raw(u1,v2)+raw(u2,v1)-raw(u1,v1)-raw(u2,v2)` over four matrix lookups (zero `_rel`),
+  tie-break `(u1, u2)`; `swap_pass_index` removed. `swap_capped` fires only on
+  share-cap truncation (S5 `pair_evals >= swap_cap` break, S6 `_S6SwapShareLimit`),
+  never on plain `max_pair_evals` exhaustion; ids ride `Alignment` only under the
+  counter (off-DEV-row, compactness), the three counters ride every channel record via
+  `_slim_seg`. Golden: 96 rows frozen from an `a2f4cbb` worktree, current code 0/96 —
+  and the pre-Step-1 hoisted code differs on 25/96, so the golden has teeth. Quartile
+  test: counter-on run with binding share cap (cap 80 of budget 10 000), all four
+  node-id quartiles ≥ 10%. `alloff` arm (all S6 off, `MATCH_COHORT_CONTRAST` restored,
+  FE-off rows skip `route_profile`) reproduces the 8 fastest stored Stage-5 DEV rows —
+  whole `seg` tree, floats to 1e-9, `t_align` excluded as wall-clock. Regression check:
+  all 28 suite failures that look new vs the Phase-1 `558f329` baseline fail at
+  PRISTINE `558f329` in today's environment too (baseline was captured before the
+  ETH-80 mirror fetch; pins were recorded on the canonical corpus, and the placement
+  bundle was already stale at the base) → zero new failures from this branch.
 
 ### Step 2 — chance-corrected tau (`channel_graphs.py` / `objective.py`)
 
