@@ -1238,6 +1238,13 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
                        grid=grid, node_chance=node_chance)
     sc["budget_exhausted"] = bool(al.budget_exhausted)
     sc["swap_evals"] = int(getattr(al, "swap_evals", 0))
+    #: [M66 / Step 1] the swap-share diagnostics ride every channel record (and,
+    #: through `_slim_seg`, every DEV/MV row): `swap_capped` is the SHARE cap
+    #: truncating the candidate search -- a plain `max_pair_evals` exhaustion is
+    #: `budget_exhausted`, never a capped swap search.
+    sc["swap_capped"] = bool(getattr(al, "swap_capped", False))
+    sc["swap_cand_total"] = int(getattr(al, "swap_cand_total", 0))
+    sc["swap_cand_evaluated"] = int(getattr(al, "swap_cand_evaluated", 0))
     sc["node_coverage"] = float(al.node_coverage)
     sc["edge_coverage"] = float(al.edge_coverage())
     sc["rounds_used"] = int(al.rounds_used)

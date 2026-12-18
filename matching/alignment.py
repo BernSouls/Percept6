@@ -76,6 +76,7 @@ from typing import (
     Dict,
     Iterable,
     List,
+    Mapping,
     Optional,
     Sequence,
     Set,
@@ -169,6 +170,21 @@ class Alignment:
     #: node credit, with their incident edges measured.  Distinct from `abstained_nodes` -- a row
     #: is one or the other, never both.
     kept_distinct_nodes: Tuple[int, ...] = ()
+    #: [M66 / Step 1] swap-share diagnostics, exported on the Alignment (and, from
+    #: `align_channel`, onto every DEV row).  `swap_capped` is True ONLY when the swap
+    #: SHARE cap truncated the search -- the S5 `pair_evals >= swap_cap` break or the
+    #: S6 `_S6SwapShareLimit` -- never for a plain `max_pair_evals` exhaustion (that
+    #: is `budget_exhausted`).  `swap_cand_total` counts the candidates OFFERED
+    #: (summed per sweep, `_swap_candidates(mp)` recomputed inside every sweep),
+    #: `swap_cand_evaluated` the candidates whose delta was actually computed.
+    swap_capped: bool = False
+    swap_cand_total: int = 0
+    swap_cand_evaluated: int = 0
+    #: [M66 / Step 1] the (u1, u2) of each EVALUATED candidate, in evaluation order --
+    #: the prefix a binding share cap kept.  Recorded under the S6 counter only (the
+    #: capped path a quartile-coverage test audits); the all-OFF path pays nothing
+    #: for it, so production rows keep the three counters above and this stays ().
+    swap_cand_evaluated_ids: Tuple[Tuple[int, int], ...] = ()
 
     def edge_coverage(self) -> float:
         """The CONJUNCTIVE edge coverage: the MIN of the two directions.
@@ -1151,6 +1167,38 @@ def _degree0_neutral() -> bool:
     return bool(getattr(P, "MATCH_DEGREE0_PAIR_USES_APPEARANCE", False))
 
 
+def _swap_priority_order(cands: Sequence[Tuple[int, int]],
+                         mp: Mapping[int, int],
+                         raw: Callable[[int, int], float]) -> List[Tuple[int, int]]:
+    """[M66 / Step 1] the S6 counter's deterministic swap-candidate priority.
+
+    Replaces the old `swap_pass_index % len(cands)` rotation: candidates are sorted
+    by DESCENDING raw-gain proxy
+
+        proxy(u1, u2) = raw(u1, v2) + raw(u2, v1) - raw(u1, v1) - raw(u2, v2),
+
+    where (v1, v2) is the current pairing -- exactly what the swap would gain on the
+    base cells alone.  A binding share cap therefore spends itself on the candidates
+    whose CURRENT pairing the raw evidence violates worst, instead of starving a
+    fixed node-id band (rotation) that the cap's cutoff could wipe out entirely.
+
+    The proxy is four matrix lookups: ZERO `_rel` / `_quality` calls, so it never
+    touches the pair-evaluation budget or the relational cache.  Ties break on
+    (u1, u2), so the order is a pure function of (cands, mp, raw) -- reproducible
+    across runs.  Candidates the search would skip anyway (unmapped, or already
+    cross-wired) proxy to -inf and sort last.
+    """
+    def _proxy(c: Tuple[int, int]) -> float:
+        u1, u2 = c
+        v1 = mp.get(u1)
+        v2 = mp.get(u2)
+        if v1 is None or v2 is None or v1 == v2:
+            return -math.inf
+        return (raw(u1, v2) + raw(u2, v1)) - (raw(u1, v1) + raw(u2, v2))
+
+    return sorted(cands, key=lambda c: (-_proxy(c), c[0], c[1]))
+
+
 def global_consistency_alignment(
     nodes_a: Sequence[int],
     nodes_b: Sequence[int],
@@ -1257,7 +1305,14 @@ def global_consistency_alignment(
     swap_rel_calls = 0
     s6_in_swap_pass = False
     _pwf = pair_weight_fn
-    swap_pass_index = 0
+    #: [M66 / Step 1] candidate-iteration diagnostics accumulated across every swap
+    #: pass of this alignment (see the `Alignment` field comments): `swap_capped` is
+    #: sticky once a share cap truncates a pass; the id list is recorded under the
+    #: S6 counter only, so the all-OFF path never grows it.
+    swap_capped = False
+    swap_cand_total = 0
+    swap_cand_evaluated = 0
+    _swap_cand_ids: List[Tuple[int, int]] = []
     s6_swap_eval_cap: Optional[int] = None
     s6_counter_enabled = bool(getattr(P, "MATCH_S6_SWAP_COUNTER", False))
     if s6_counter_enabled and float(getattr(P, "MATCH_S6_SWAP_BUDGET_SHARE", 0.0) or 0.0) <= 0.0:
@@ -1746,8 +1801,16 @@ def global_consistency_alignment(
         return delta
 
     def _swap_pass(mp: Dict[int, int], beta: float) -> Tuple[Dict[int, int], bool]:
-        """The coupled swap search: accept a swap only on a strict gain."""
+        """The coupled swap search: accept a swap only on a strict gain.
+
+        [M66 / Step 1] `_swap_candidates(mp)` is recomputed INSIDE every sweep on
+        both paths -- the Stage-5 shipped shape, restored: each sweep re-derives the
+        candidates from the CURRENT mapping.  Under the S6 counter the iteration
+        order is `_swap_priority_order` (deterministic raw-gain proxy, zero `_rel`);
+        with the counter OFF the shipped sorted order runs verbatim.
+        """
         nonlocal swap_evals, s6_in_swap_pass, s6_swap_eval_cap
+        nonlocal swap_capped, swap_cand_total, swap_cand_evaluated, _swap_cand_ids
         exhausted = False
         # Stage 5's cumulative pair_evals budget remains unchanged when the dedicated
         # Stage 6 counter is OFF. Stage 6 counts relational pair evaluations made INSIDE
@@ -1763,27 +1826,33 @@ def global_consistency_alignment(
         # [M37 / Part 3] the reverse map, maintained as swaps are accepted (see `_swap_delta`).
         rv = {v: u for u, v in mp.items()}
         _injective = (len(rv) == len(mp))
-        cands = _swap_candidates(mp)
-        if _s6_counter and cands:
-            #: [M66 / B8] the share cap truncates this sorted (u1, u2) list mid-loop, so
-            #: a fixed start order always abandons the HIGH node ids first.  Rotate the
-            #: start per pass (deterministic) so the truncation point moves and no id
-            #: band is systematically starved.  Stage 5 (counter off) keeps the exact
-            #: shipped order.
-            nonlocal swap_pass_index
-            _off = swap_pass_index % len(cands)
-            swap_pass_index += 1
-            cands = cands[_off:] + cands[:_off]
+
+        def _raw(u: int, v: int) -> float:
+            """[Step 1] the raw cell, read exactly as `_quality` reads it: the same
+            dense/sparse rectangle, four lookups per proxy, and never a relational
+            question (the priority order must not touch the pair-eval budget)."""
+            return float(matrix[idx_a[u]].get(idx_b[v], 0.0) if _sparse
+                         else matrix[idx_a[u]][idx_b[v]])
+
         for _sweep in range(4):
             improved = False
+            #: [M66 / Step 1] candidates are re-derived from the CURRENT mapping
+            #: inside every sweep (both paths -- the shipped Stage-5 shape).
+            cands = _swap_candidates(mp)
+            if _s6_counter and cands:
+                cands = _swap_priority_order(cands, mp, _raw)
+            swap_cand_total += len(cands)
             for (u1, u2) in cands:
                 if max_pair_evals is not None and pair_evals >= max_pair_evals:
                     exhausted = True
                     break
                 if _swap_cap is not None and not _s6_counter and pair_evals >= _swap_cap:
-                    # Historical S5 cumulative pair_evals check is preserved verbatim.
+                    # Historical S5 cumulative pair_evals check is preserved verbatim:
+                    # the share is spent -- record the truncation and stop.
+                    swap_capped = True
                     break
                 if _swap_cap is not None and _s6_counter and swap_evals >= _swap_cap:
+                    swap_capped = True
                     break
                 v1 = mp.get(u1)
                 v2 = mp.get(u2)
@@ -1796,12 +1865,17 @@ def global_consistency_alignment(
                                         rv=(rv if _injective else None))
                 except _S6SwapShareLimit:
                     # The unfinished candidate is discarded; no mapping change is committed.
+                    # [Step 1] the SHARE cap fired mid-delta: the search is capped.
+                    swap_capped = True
                     break
                 except _S6SwapPairLimit:
                     exhausted = True
                     break
                 finally:
                     s6_in_swap_pass = False
+                swap_cand_evaluated += 1
+                if _s6_counter:
+                    _swap_cand_ids.append((u1, u2))
                 if delta > _EPS:
                     mp[u1] = v2
                     mp[u2] = v1
@@ -2051,6 +2125,10 @@ def global_consistency_alignment(
         swap_evals=swap_evals,
         swap_rel_calls=swap_rel_calls,
         pair_evals=pair_evals,
+        swap_capped=swap_capped,
+        swap_cand_total=swap_cand_total,
+        swap_cand_evaluated=swap_cand_evaluated,
+        swap_cand_evaluated_ids=tuple(_swap_cand_ids),
         abstained_nodes=_abstained_nodes_out,
         kept_distinct_nodes=_kept_distinct_out,
     )

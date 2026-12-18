@@ -139,6 +139,10 @@ def _slim_seg(rec: Dict[str, Any]) -> Dict[str, Any]:
         out_ch[ch] = {k: c.get(k) for k in
                       ("score", "preclip", "n_a", "n_b", "n_mapped", "direction",
                        "budget_exhausted", "rounds_used", "swap_evals", "node_coverage", "edge_coverage",
+                       #: [M66 / Step 1] swap-share diagnostics (share cap only --
+                       #: never a plain budget exhaustion); absent on records that
+                       #: predate them, so stored rows stay comparable key-for-key.
+                       "swap_capped", "swap_cand_total", "swap_cand_evaluated",
                        "empty", "present")}
     br = rec.get("bridge") or None
     bridge = None

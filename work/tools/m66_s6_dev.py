@@ -93,8 +93,20 @@ ARMS: Dict[str, Dict[str, Any]] = {
     "noswap": {"MATCH_S6_SWAP_COUNTER": False},
     "nocohort": {"MATCH_S6_COHORT_LIVE": False, "MATCH_S6_COHORT_RAW_EVIDENCE": False},
     "noprune": {"MATCH_S6_PRUNE": False},
+    #: [M66 / Step 1] EVERY Stage-6 switch off -- the arm must reproduce the
+    #: settled Stage-5 rows bit-for-bit (feature evidence off, the dedicated
+    #: swap counter off so the shipped S5 share path runs, live/raw cohort off
+    #: with the Stage-5 analytic-cohort flag restored, view pruning off).  It
+    #: reads the Stage-5 nulls through the normal share routing (share > 0 ->
+    #: channel_null_profile_s5.json), never the S6 probe hatch.
+    "alloff": {"MATCH_S6_FEATURE_EVIDENCE": False,
+               "MATCH_S6_SWAP_COUNTER": False,
+               "MATCH_S6_COHORT_LIVE": False,
+               "MATCH_S6_COHORT_RAW_EVIDENCE": False,
+               "MATCH_COHORT_CONTRAST": True,
+               "MATCH_S6_PRUNE": False},
 }
-DEV_ARMS = ("full", "nofeature", "noswap", "nocohort")
+DEV_ARMS = ("alloff", "full", "nofeature", "noswap", "nocohort")
 MV_ARMS = ("full", "noprune")
 
 #: Frozen Stage 5 baselines (Topology/m65_s5_*_summary.json): DEV (auc, top1), MV best4.
@@ -190,7 +202,14 @@ def route_profile(cand: str) -> str:
 # --------------------------------------------------------------------------- scoring
 def _score_dev_row(row: Dict[str, Any], arm: str) -> Dict[str, Any]:
     apply_arm(arm)
-    profile = route_profile(row["cand"])
+    #: [M66 / Step 1] an FE-off arm never READS a profile, so it must never route
+    #: (or fail on) one: `route_profile` raises FileNotFoundError on the fitted
+    #: files, which the `alloff` arm legitimately does not need -- the flag was
+    #: just applied by `apply_arm`, so read it back instead of re-deriving.
+    if bool(getattr(P, "MATCH_S6_FEATURE_EVIDENCE", False)):
+        profile = route_profile(row["cand"])
+    else:
+        profile = ""
     rec = S5.score_dev_row(row)
     rec["arm"] = arm
     rec["profile"] = profile
@@ -211,7 +230,11 @@ def _load_rgb(path: str):
 
 def _score_mv_row(row: Dict[str, Any], arm: str) -> Dict[str, Any]:
     apply_arm(arm)
-    profile = route_profile(row["cand"])
+    #: [M66 / Step 1] FE-off arms never read a profile -- see `_score_dev_row`.
+    if bool(getattr(P, "MATCH_S6_FEATURE_EVIDENCE", False)):
+        profile = route_profile(row["cand"])
+    else:
+        profile = ""
     rec: Dict[str, Any] = dict(row)
     rec["arm"] = arm
     rec["profile"] = profile
