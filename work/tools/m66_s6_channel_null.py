@@ -136,9 +136,15 @@ def main(args: argparse.Namespace) -> int:
             raise FileNotFoundError("no S6 channel null profile to verify: %s" % OUT)
         old = json.loads(OUT.read_text(encoding="utf-8"))
         for k in digest_keys:
-            if old.get(k) != prov[k]:
+            #: the profile writes the feature digest under `s6_feature_profile_digest`
+            #: (the m65 `build_profile` keys the other digests plainly); reading the
+            #: plain name here returned None and always reported a false mismatch.
+            stored = old.get("s6_feature_profile_digest"
+                             if k == "feature_profile_digest" else k)
+            if stored != prov[k]:
                 print("VERIFY: %s DIFFERS -- the stored S6 profile was calibrated under a "
-                      "different %s; regenerate it" % (k, k), flush=True)
+                      "different %s (stored=%r); regenerate it"
+                      % (k, k, str(stored)[:16]), flush=True)
                 return 2
         items = [(i, ka, kb) for i, (ka, kb) in enumerate(pl)]
         pairs: List[Dict[str, Any]] = []
