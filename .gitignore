@@ -62,3 +62,7 @@ Topology/m61_r3_pairs.json
 
 # M64: node-null calibration checkpoints are working state (resumable), not evidence
 Topology/results/m58_null_progress_*.json
+
+# M66 foundation audit (Step 0): pre-fix artifacts quarantined on disk, never pushed
+# (their bytes remain in git history under the original paths)
+*.STALE_pre_fix
