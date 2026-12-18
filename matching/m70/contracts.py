@@ -1,0 +1,441 @@
+"""[M70] Typed immutable contracts: Place, PlaceReadouts, GeometryEdge,
+ChannelGeometry, SharedAlignment, Evidence.
+
+Every type is a frozen dataclass with tuple-coerced, finite-float fields, a
+``schema`` version string, JSON-safe ``to_dict()`` / ``from_dict()`` round-trips
+(typed: wrong/missing schema refuses), and the Directed Frame Rule baked into
+construction: every angle is normalized to canonical ``[0, 2*pi)`` at build time,
+so a frame bearing can never silently become an undirected mod-pi axis.
+
+Storage contract (Item 2 reads these fields, never pixel-grid internals):
+  * ``Place.anchor`` / ``Place.centroid`` are pixels of the view image and come
+    strictly from eth80_frontend / placement_frontend outputs (never masks);
+  * ``Place.r_norm`` (r/extent) and ``Place.theta`` are the scale-normalized
+    object-centered polar coordinates in the Place's DIRECTED frame;
+  * ``Place.curvature_norm`` is the scale-normalized curvature of the supporting
+    contour/ridge at the anchor;
+  * readouts are four separable slots per Place (``PlaceReadouts``), one per
+    channel, with no cross-channel mixing.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any, Dict, Mapping, Tuple
+
+from matching.m70 import CHANNELS, enabled  # noqa: F401  (package re-export anchor)
+
+TWO_PI = 2.0 * math.pi
+
+#: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
+SCHEMA_PLACE = "m70-place-v1"
+SCHEMA_READOUTS = "m70-readouts-v1"
+SCHEMA_EDGE = "m70-geometry-edge-v1"
+SCHEMA_GEOMETRY = "m70-channel-geometry-v1"
+SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
+SCHEMA_EVIDENCE = "m70-evidence-v1"
+
+#: Landmark families the master map may declare (Item 2 fills the extractor).
+LANDMARK_FAMILIES = ("corner", "junction", "blob", "peak", "sample")
+
+
+def _finite(x: Any, name: str) -> float:
+    v = float(x)
+    if not math.isfinite(v):
+        raise ValueError("%s must be finite, got %r" % (name, x))
+    return v
+
+
+def _mod2pi(x: Any, name: str) -> float:
+    """Directed-angle normalization: canonical [0, 2*pi). Never fold to pi."""
+    return _finite(x, name) % TWO_PI
+
+
+def _f2(v: Any, name: str) -> Tuple[float, float]:
+    seq = tuple(v)
+    if len(seq) != 2:
+        raise ValueError("%s must be a 2-vector, got %r" % (name, v))
+    return (_finite(seq[0], name), _finite(seq[1], name))
+
+
+def _flist(v: Any, name: str) -> Tuple[float, ...]:
+    if v is None:
+        return ()
+    if isinstance(v, (str, bytes)):
+        raise ValueError("%s must be a sequence of floats, got %r" % (name, type(v)))
+    return tuple(_finite(x, name) for x in v)
+
+
+def _schema(d: Mapping[str, Any], want: str) -> None:
+    got = d.get("schema")
+    if got != want:
+        raise ValueError("schema mismatch: expected %r, got %r" % (want, got))
+
+
+@dataclass(frozen=True)
+class Place:
+    """One local Patch-Place in one view (Item 2's unit of shared identity)."""
+    place_id: str
+    view_id: str                    # f"{object_id}:{view_index}"
+    object_id: str
+    landmark: str                   # one of LANDMARK_FAMILIES
+    anchor: Tuple[float, float]     # pixel (x, y) in the view image
+    centroid: Tuple[float, float]   # perception-derived object centroid (pixel)
+    extent: float                   # active-object extent scale (px), > 0
+    frame_angle: float              # DIRECTED frame axis, canonical [0, 2*pi)
+    r_norm: float                   # object-centered radius, r/extent, >= 0
+    theta: float                    # object-centered angle in the directed frame, [0, 2*pi)
+    curvature_norm: float           # scale-normalized supporting curvature
+    n_rings: int                    # polar rings in the patch support
+    n_sectors: int                  # angular sectors per ring
+
+    def __post_init__(self) -> None:
+        for name in ("place_id", "view_id", "object_id"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        if self.landmark not in LANDMARK_FAMILIES:
+            raise ValueError("landmark %r not in %r" % (self.landmark, LANDMARK_FAMILIES))
+        object.__setattr__(self, "anchor", _f2(self.anchor, "anchor"))
+        object.__setattr__(self, "centroid", _f2(self.centroid, "centroid"))
+        ext = _finite(self.extent, "extent")
+        if ext <= 0.0:
+            raise ValueError("extent must be > 0, got %r" % (ext,))
+        object.__setattr__(self, "extent", ext)
+        object.__setattr__(self, "frame_angle", _mod2pi(self.frame_angle, "frame_angle"))
+        r = _finite(self.r_norm, "r_norm")
+        if r < 0.0:
+            raise ValueError("r_norm must be >= 0, got %r" % (r,))
+        object.__setattr__(self, "r_norm", r)
+        object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
+        object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
+                                                           "curvature_norm"))
+        for name in ("n_rings", "n_sectors"):
+            n = int(getattr(self, name))
+            if n < 1:
+                raise ValueError("%s must be >= 1, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, n)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
+            "object_id": self.object_id, "landmark": self.landmark,
+            "anchor": list(self.anchor), "centroid": list(self.centroid),
+            "extent": self.extent, "frame_angle": self.frame_angle,
+            "r_norm": self.r_norm, "theta": self.theta,
+            "curvature_norm": self.curvature_norm,
+            "n_rings": self.n_rings, "n_sectors": self.n_sectors,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Place":
+        _schema(d, SCHEMA_PLACE)
+        return cls(place_id=d["place_id"], view_id=d["view_id"], object_id=d["object_id"],
+                   landmark=d["landmark"], anchor=tuple(d["anchor"]),
+                   centroid=tuple(d["centroid"]), extent=d["extent"],
+                   frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
+                   curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
+                   n_sectors=int(d["n_sectors"]))
+
+
+@dataclass(frozen=True)
+class PlaceReadouts:
+    """The four separable per-Place channel readout vectors (Item 2 defines dims)."""
+    place_id: str
+    boundary: Tuple[float, ...]
+    colour: Tuple[float, ...]
+    surface: Tuple[float, ...]
+    structure: Tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.place_id, str) or not self.place_id:
+            raise ValueError("place_id must be a non-empty string")
+        object.__setattr__(self, "boundary", _flist(self.boundary, "boundary"))
+        object.__setattr__(self, "colour", _flist(self.colour, "colour"))
+        object.__setattr__(self, "surface", _flist(self.surface, "surface"))
+        object.__setattr__(self, "structure", _flist(self.structure, "structure"))
+
+    def channel(self, name: str) -> Tuple[float, ...]:
+        """The one separable readout vector for ``name`` (no cross-channel view)."""
+        if name not in CHANNELS:
+            raise KeyError("unknown channel %r" % (name,))
+        return getattr(self, name.lower())
+
+    @property
+    def dims(self) -> Dict[str, int]:
+        return {c: len(getattr(self, c.lower())) for c in CHANNELS}
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_READOUTS, "place_id": self.place_id,
+                **{c.lower(): list(getattr(self, c.lower())) for c in CHANNELS}}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
+        _schema(d, SCHEMA_READOUTS)
+        return cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
+                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
+                   structure=tuple(d.get("structure", ())))
+
+
+@dataclass(frozen=True)
+class GeometryEdge:
+    """One typed continuity relation between two Places of the SAME view.
+
+    All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
+    the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
+    (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
+    (r/extent, never floored), ``scale_ratio`` is the continuous log-scale ratio.
+    """
+    a: str
+    b: str
+    kind: str                      # channel-specific typed relation (see ChannelGeometry)
+    weight: float                  # graded, continuous in [0, 1]
+    bearing: float                 # signed mod-2pi bearing of b in a's frame
+    distance: float                # continuous normalized distance, >= 0
+    scale_ratio: float             # log(r_b / r_a), any sign
+    extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
+
+    def __post_init__(self) -> None:
+        for name in ("a", "b", "kind"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        w = _finite(self.weight, "weight")
+        if not (0.0 <= w <= 1.0):
+            raise ValueError("weight must be in [0, 1], got %r" % (w,))
+        object.__setattr__(self, "weight", w)
+        object.__setattr__(self, "bearing", _mod2pi(self.bearing, "bearing"))
+        d = _finite(self.distance, "distance")
+        if d < 0.0:
+            raise ValueError("distance must be >= 0, got %r" % (d,))
+        object.__setattr__(self, "distance", d)
+        object.__setattr__(self, "scale_ratio", _finite(self.scale_ratio, "scale_ratio"))
+        extra = tuple(self.extra or ())
+        for pair in extra:
+            if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
+                raise ValueError("extra entries must be (name, float): %r" % (pair,))
+        object.__setattr__(self, "extra",
+                           tuple((str(k), _finite(v, "extra.%s" % k))
+                                 for k, v in extra))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
+                "weight": self.weight, "bearing": self.bearing,
+                "distance": self.distance, "scale_ratio": self.scale_ratio,
+                "extra": [list(p) for p in self.extra]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "GeometryEdge":
+        _schema(d, SCHEMA_EDGE)
+        return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
+                   bearing=d["bearing"], distance=d["distance"],
+                   scale_ratio=d["scale_ratio"],
+                   extra=tuple(tuple(p) for p in d.get("extra", ())))
+
+
+@dataclass(frozen=True)
+class ChannelGeometry:
+    """One channel's continuity graph over a view's shared Place IDs.
+
+    The four graphs built for a view MUST carry byte-identical ``place_ids``
+    sets (the Item-3 gate -- see :func:`assert_shared_place_ids`) while keeping
+    distinct typed edges.
+    """
+    channel: str
+    view_id: str
+    place_ids: Tuple[str, ...]      # canonical: sorted, unique
+    edges: Tuple[GeometryEdge, ...]
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        if not isinstance(self.view_id, str) or not self.view_id:
+            raise ValueError("view_id must be a non-empty string")
+        ids = tuple(sorted(set(self.place_ids)))
+        if not ids:
+            raise ValueError("place_ids must be non-empty")
+        object.__setattr__(self, "place_ids", ids)
+        edges = tuple(self.edges)
+        known = set(ids)
+        for e in edges:
+            if not isinstance(e, GeometryEdge):
+                raise ValueError("edges must be GeometryEdge instances: %r" % (e,))
+            if e.a not in known or e.b not in known:
+                raise ValueError(
+                    "edge %s->%s references a Place outside place_ids (%s)"
+                    % (e.a, e.b, self.channel))
+        object.__setattr__(self, "edges", edges)
+
+    @property
+    def edge_types(self) -> Tuple[str, ...]:
+        return tuple(sorted({e.kind for e in self.edges}))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_GEOMETRY, "channel": self.channel,
+                "view_id": self.view_id, "place_ids": list(self.place_ids),
+                "edges": [e.to_dict() for e in self.edges]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ChannelGeometry":
+        _schema(d, SCHEMA_GEOMETRY)
+        return cls(channel=d["channel"], view_id=d["view_id"],
+                   place_ids=tuple(d["place_ids"]),
+                   edges=tuple(GeometryEdge.from_dict(e) for e in d.get("edges", ())))
+
+
+def assert_shared_place_ids(geoms: Mapping[str, ChannelGeometry]) -> None:
+    """The Item-3 gate: four channel graphs over one identical Place-ID set."""
+    if set(geoms) != set(CHANNELS):
+        raise ValueError("expected geometries for exactly %r, got %r"
+                         % (CHANNELS, sorted(geoms)))
+    ref = None
+    ref_ch = None
+    for ch in CHANNELS:
+        g = geoms[ch]
+        if g.channel != ch:
+            raise ValueError("geometry %r filed under key %r" % (g.channel, ch))
+        if ref is None:
+            ref, ref_ch = g.place_ids, ch
+        elif g.place_ids != ref:
+            only_here = set(g.place_ids) - set(ref)
+            only_ref = set(ref) - set(g.place_ids)
+            raise ValueError(
+                "Place-ID sets differ: %s vs %s (only in %s: %s; only in %s: %s)"
+                % (ref_ch, ch, ch, sorted(only_here), ref_ch, sorted(only_ref)))
+
+
+@dataclass(frozen=True)
+class SharedAlignment:
+    """THE one shared Place A -> Place B correspondence for a view pair.
+
+    Pose carries anisotropic x/y scale and bounded tilt so 45-90 degree
+    out-of-plane ETH-80 views are representable without a rigid-2D rejection.
+    ``channel_scores`` are evaluated at THIS SAME pair (per channel, no
+    per-channel re-alignment).
+    """
+    query_view: str
+    stored_view: str
+    pairs: Tuple[Tuple[str, str], ...]      # (place_a, place_b), sorted by a, one-to-one
+    rotation: float                         # canonical [0, 2*pi)
+    scale_x: float                          # > 0
+    scale_y: float                          # > 0
+    translation: Tuple[float, float]
+    tilt_deg: float                         # out-of-plane tilt, [-90, 90]
+    combined_score: float                   # shared-reference score, finite
+    channel_scores: Tuple[Tuple[str, float], ...]   # sorted by channel, finite
+
+    def __post_init__(self) -> None:
+        for name in ("query_view", "stored_view"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v:
+                raise ValueError("%s must be a non-empty string" % name)
+        pairs = tuple(tuple(p) for p in self.pairs)
+        seen = set()
+        last = None
+        for p in pairs:
+            if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
+                raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
+            if p[0] in seen:
+                raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
+            seen.add(p[0])
+            if last is not None and p[0] < last:
+                raise ValueError("pairs must be sorted by query place")
+            last = p[0]
+        object.__setattr__(self, "pairs", pairs)
+        object.__setattr__(self, "rotation", _mod2pi(self.rotation, "rotation"))
+        for name in ("scale_x", "scale_y"):
+            s = _finite(getattr(self, name), name)
+            if s <= 0.0:
+                raise ValueError("%s must be > 0, got %r" % (name, getattr(self, name)))
+            object.__setattr__(self, name, s)
+        object.__setattr__(self, "translation", _f2(self.translation, "translation"))
+        tilt = _finite(self.tilt_deg, "tilt_deg")
+        if not (-90.0 <= tilt <= 90.0):
+            raise ValueError("tilt_deg must be in [-90, 90], got %r" % (tilt,))
+        object.__setattr__(self, "tilt_deg", tilt)
+        object.__setattr__(self, "combined_score", _finite(self.combined_score,
+                                                           "combined_score"))
+        scores = tuple((str(c), _finite(s, "channel_score")) for c, s in
+                       tuple(self.channel_scores or ()))
+        got = [c for c, _ in scores]
+        if len(set(got)) != len(got) or any(c not in CHANNELS for c in got):
+            raise ValueError("channel_scores must be unique M70 channels: %r" % (got,))
+        object.__setattr__(self, "channel_scores", tuple(sorted(scores)))
+
+    @property
+    def place_pairs(self) -> Tuple[Tuple[str, str], ...]:
+        return self.pairs
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_ALIGNMENT, "query_view": self.query_view,
+                "stored_view": self.stored_view,
+                "pairs": [list(p) for p in self.pairs],
+                "rotation": self.rotation, "scale_x": self.scale_x,
+                "scale_y": self.scale_y, "translation": list(self.translation),
+                "tilt_deg": self.tilt_deg, "combined_score": self.combined_score,
+                "channel_scores": [list(s) for s in self.channel_scores]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "SharedAlignment":
+        _schema(d, SCHEMA_ALIGNMENT)
+        return cls(query_view=d["query_view"], stored_view=d["stored_view"],
+                   pairs=tuple(tuple(p) for p in d["pairs"]),
+                   rotation=d["rotation"], scale_x=d["scale_x"], scale_y=d["scale_y"],
+                   translation=tuple(d["translation"]), tilt_deg=d["tilt_deg"],
+                   combined_score=d["combined_score"],
+                   channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """One calibrated per-(channel, class, relation) log-likelihood-ratio entry.
+
+    ``support`` is the count of DISTINCT FIT objects backing the curve (the
+    >= 4 gate); ``chance`` is the res16-calibrated zero-signal LLR (== 0.0 at
+    chance) that divisive normalization and weak-channel protection read.
+    """
+    channel: str
+    class_: str                       # broad lens/node class the curve covers
+    relation: str                     # "" for pure readout/node relations
+    log_lr: float                     # calibrated LLR, finite
+    chance: float                     # res16 zero-signal LLR, == 0.0 at chance
+    support: int                      # distinct FIT objects backing this entry, >= 0
+    curve_digest: str                 # digest of the calibration curve of origin
+
+    def __post_init__(self) -> None:
+        if self.channel not in CHANNELS:
+            raise ValueError("channel %r not in %r" % (self.channel, CHANNELS))
+        for name in ("class_", "relation", "curve_digest"):
+            v = getattr(self, name)
+            if not isinstance(v, str):
+                raise ValueError("%s must be a string" % name)
+        if not self.class_:
+            raise ValueError("class_ must be non-empty")
+        object.__setattr__(self, "log_lr", _finite(self.log_lr, "log_lr"))
+        chance = _finite(self.chance, "chance")
+        if chance != 0.0:
+            raise ValueError("chance must be exactly 0.0 (res16 zero-signal), got %r"
+                             % (chance,))
+        object.__setattr__(self, "chance", chance)
+        support = int(self.support)
+        if support < 0:
+            raise ValueError("support must be >= 0, got %r" % (self.support,))
+        object.__setattr__(self, "support", support)
+
+    @property
+    def calibrated(self) -> bool:
+        """The >= 4 distinct-FIT-objects floor before departing neutral."""
+        return self.support >= 4
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"schema": SCHEMA_EVIDENCE, "channel": self.channel,
+                "class_": self.class_, "relation": self.relation,
+                "log_lr": self.log_lr, "chance": self.chance,
+                "support": self.support, "curve_digest": self.curve_digest}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Evidence":
+        _schema(d, SCHEMA_EVIDENCE)
+        return cls(channel=d["channel"], class_=d["class_"], relation=d.get("relation", ""),
+                   log_lr=d["log_lr"], chance=d["chance"], support=int(d["support"]),
+                   curve_digest=d["curve_digest"])

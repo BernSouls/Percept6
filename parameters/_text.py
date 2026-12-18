@@ -5618,3 +5618,12 @@ MATCH_S6_PRUNE: bool = os.environ.get("MATCH_S6_PRUNE", "0").strip().lower() in 
 #: declared DEV-only selection grid is {1, 2, 3} against the full 4; the default 2
 #: is written down before the S6 DEV sweep, never tuned on conf16.
 MATCH_S6_PRUNE_VIEWS: int = int(os.environ.get("MATCH_S6_PRUNE_VIEWS", "2"))
+
+# M70 controls. The master switch gates the whole shared-Place architecture (one shared
+# Place map, one shared Place-to-Place correspondence, four separable per-channel
+# readout/continuity geometries over the same Place IDs). Default OFF: with it False no
+# M70 code path may run, Stage 4/5 behaviour stays bit-identical (alloff golden 0/96),
+# and the name auto-folds into `m58_calibrate_null.flag_digest()` (MATCH_* prefix) so
+# every cached artifact stamped with that digest goes stale the moment it flips.
+MATCH_M70_ENABLED: bool = os.environ.get("MATCH_M70_ENABLED", "0").strip().lower() in (
+    "1", "true", "yes", "on")
