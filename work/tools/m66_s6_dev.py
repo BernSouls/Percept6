@@ -346,6 +346,37 @@ def _key(kind: str, r: Dict[str, Any]) -> Tuple:
     return (str(r.get("arm")), str(r["query"]), str(r["cand"]))
 
 
+_CKPT_EVERY = 16
+_last_ckpt_n = -1
+
+
+def _git_checkpoint(path: Path, n_rows: int) -> None:
+    """[M66 push rule] path-scoped progress commit+push every `_CKPT_EVERY` rows.
+
+    Multi-hour runs must keep `origin/arena/d8442001-percept6` current with SMALL
+    JSON only (never .npz / caches).  A no-op when nothing changed (git reports
+    'nothing to commit') and never fatal: a network hiccup must not kill the run.
+    """
+    global _last_ckpt_n
+    if n_rows <= 0 or n_rows == _last_ckpt_n or n_rows % _CKPT_EVERY:
+        return
+    _last_ckpt_n = n_rows
+    import subprocess
+    rel = str(path.relative_to(ROOT))
+    try:
+        subprocess.run(["git", "add", "--", rel], cwd=str(ROOT), check=False,
+                       capture_output=True, timeout=30)
+        msg = "M66 %s progress: %d rows (checkpoint)" % (path.stem, n_rows)
+        c = subprocess.run(["git", "commit", "-m", msg, "--", rel], cwd=str(ROOT),
+                           capture_output=True, timeout=30)
+        if c.returncode == 0:
+            subprocess.run(["git", "push", "origin", "HEAD"], cwd=str(ROOT),
+                           check=False, capture_output=True, timeout=60)
+            print("  checkpoint pushed: %s (%d rows)" % (rel, n_rows), flush=True)
+    except Exception as exc:                                # pragma: no cover
+        print("  checkpoint skipped (%s)" % exc, flush=True)
+
+
 def run(kind: str, args: argparse.Namespace) -> int:
     import concurrent.futures as _cf
     import multiprocessing as _mp
@@ -395,6 +426,7 @@ def run(kind: str, args: argparse.Namespace) -> int:
         tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n",
                        encoding="utf-8")
         os.replace(tmp, path)
+        _git_checkpoint(path, len(rows))   # [M66 push rule] every 16 rows, small JSON
 
     for arm in arms:                       # resume: re-apply live cohort to loaded rows
         _finalise(kind, arm, rows)
