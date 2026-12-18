@@ -16,29 +16,38 @@ different cohorts is comparable.
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from matching.m70 import _require_enabled
-from matching.m70.contracts import CHANNELS, READOUT_SCALES, PlaceMap
+from matching.m70.contracts import (CHANNELS, READOUT_SCALES,
+                                    READOUT_TEMPERATURE, PlaceMap)
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
            "place_features", "chamfer_distance", "coarse_gate",
-           "PRE_GATE_TOP_M", "POOL_TAU", "PRE_GATE_KQ"]
+           "PRE_GATE_TOP_M", "POOL_TAU", "PRE_GATE_KQ",
+           "STAGE1_CUTOFF", "STAGE1_KEEP"]
 
 #: [Item 5 gate] top-M survivors of the coarse pre-gate (plan: top-3 on
 #: 100% of FIT cohorts).
 PRE_GATE_TOP_M: int = 3
+#: [audit 2C / Finding T] the chamfer stage scores the three VIEW-ROBUST
+#: channels only: STRUCTURE (r_norm, theta) is object-centered LAYOUT, and
+#: a "layout-independent bag-of-places" pre-gate that mixed it in was an
+#: honest-doc bug.  Excluded here; the correspondence still scores all four.
+FEATURE_CHANNELS: Tuple[str, ...] = ("BOUNDARY", "COLOUR", "SURFACE")
 #: log-sum-exp temperature for soft view pooling (evidence units); tau -> 0
 #: is max-pooling, tau -> inf is the plain mean of EVIDENCE (never of raw
 #: coordinate graphs).
 POOL_TAU: float = 0.25
-#: [fitted on fit32, 2026-12-17] query subsample size for the chamfer
-#: stage: linspace kq in {44, 45} both give 32/32 top-3 object recall on
-#: the fit32 2-view cohorts; kq40 -> 31, kq50 -> 31 (declared operating
-#: point, DEV measures generalization honestly).
-PRE_GATE_KQ: int = 45
+#: [audit 2C] chamfer query subsample: None = ALL query Places.  The
+#: old integer kq=45 overfit one fit32 view pair (kq40 -> 31/32, kq44/45
+#: -> 32/32, kq50 -> 31/32) AND sliced salience order.  Using every Place
+#: is order-independent; tests/test_m70_retrieval.py asserts recall is
+#: stable across subset sizes {32, 45, 64, None} instead of trusting one
+#: brittle integer.
+PRE_GATE_KQ: Optional[int] = None
 #: stage-1 (global summary) engages only above this many candidates; at or
 #: below it the chamfer runs on everything (it costs milliseconds).
 STAGE1_CUTOFF: int = 64
@@ -50,22 +59,31 @@ STAGE1_KEEP: int = 32
 def global_summary(pm: PlaceMap) -> np.ndarray:
     """Cheap per-view descriptor, L2-normalized, block-balanced.
 
-    Six blocks chosen for VIEW ROBUSTNESS and validated on the fit32 gate
-    (v1 channel-means + polar occupancy = 11/32 top-3: occupancy and anchor
-    placement move with the viewpoint; v2 adding stds/fam/shape = 13/32;
-    fam+shape blocks measurably hurt and are gone):
+    STAGE-1 ONLY: this runs above ``STAGE1_CUTOFF`` candidates (the fit32 /
+    dev16 gates at <= 64 stored views bypass it, so their 32/32 + 16/16
+    results are stage-2 chamfer results; stage-1 recall itself is pinned by
+    the forced-cutoff test in tests/test_m70_retrieval.py).
+
+    Six blocks (audit 2D reconciliation -- hue/texture were reported dropped
+    in the Item-5 milestone but were never removed here; they stay as COARSE
+    prefilter features, disqualified by the fusion ladder only for fine
+    ranking where their same-object cosines go negative):
 
     1. pooled sector-colour a*b histogram (10x10) over ALL 24 sector pairs
        of every Place (3600 samples -- the object's colour distribution, not
        its anchor layout);
     2. anchor-Lab a*b histogram (8x8, fixed [-60, 80] range);
-    3. dense-chroma circular hue histogram (8 bins, coherence-weighted) +
-       mean coherence -- the opponent-hue signature, mask-free;
+    3. dense-chroma AXIAL hue histogram (8 bins over [0, pi),
+       coherence-weighted) + mean coherence -- the opponent-hue signature,
+       mask-free (Finding G: axial theta, double-angle decoded);
     4. per-channel MEAN readouts / frozen fit32 scales (absolute identity);
     5. per-channel STD readouts / scales (texture/colour spread -- separates
        uniform tomato from mottled apple at equal mean colour);
-    6. texture hists: roughness (6) + activity (6) over all Places.
+    6. texture hists: roughness (6 bins over [0, 50] -- the clip range of
+       the std/mean activity ratio, audit 2D: the old (0, 3) range stuffed
+       every value >= 3 into one bin) + activity (6 bins over [0, 3]).
 
+    fam+shape blocks measurably hurt in the v2 ladder (13/32) and are gone.
     Each block is L2-normalized before concatenation so 117-dim blocks
     cannot drown the histograms; ranking then uses per-dim cohort
     z-scored cosine (pre_gate), which validated well above raw cosine.
@@ -85,12 +103,15 @@ def global_summary(pm: PlaceMap) -> np.ndarray:
     h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
                               range=[(-60.0, 80.0), (-60.0, 80.0)])
     blocks.append(h2.ravel())
-    #: 3. chroma hue (circular) + coherence (colour [48:51] = cos, sin, coh)
+    #: 3. chroma hue (AXIAL, colour [48:51] = cos 2t, sin 2t, coh)
     cos_t = mats["COLOUR"][:, 48]
     sin_t = mats["COLOUR"][:, 49]
     coh_c = np.clip(mats["COLOUR"][:, 50], 0.0, None)
-    hue = (np.arctan2(sin_t, cos_t) + math.pi)          # [0, 2pi)
-    hh, _ = np.histogram(hue, bins=8, range=(0.0, 2.0 * math.pi),
+    #: [Finding G] decode the double-angle back to theta in [0, pi) and
+    #: histogram THERE: the old [0, 2pi) range on a half-circle input left
+    #: 4 of 8 bins permanently empty.
+    hue = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
+    hh, _ = np.histogram(hue, bins=8, range=(0.0, math.pi),
                          weights=coh_c)
     blocks.append(np.concatenate([hh, [float(coh_c.mean())]]))
     #: 4/5. per-channel means and stds / frozen scales
@@ -101,8 +122,10 @@ def global_summary(pm: PlaceMap) -> np.ndarray:
         stds.append(mats[ch].std(axis=0) / sd)
     blocks.append(np.concatenate(means))
     blocks.append(np.concatenate(stds))
-    #: 6. texture hists (surface: roughness [24], activity [26])
-    rh, _ = np.histogram(mats["SURFACE"][:, 24], bins=6, range=(0.0, 3.0))
+    #: 6. texture hists (surface: roughness [24] clipped to [0, 50] by the
+    #: placemap -- audit 2D: the old (0, 3) range collapsed it to a single
+    #: bin; activity [26] keeps (0, 3))
+    rh, _ = np.histogram(mats["SURFACE"][:, 24], bins=6, range=(0.0, 50.0))
     ah, _ = np.histogram(mats["SURFACE"][:, 26], bins=6, range=(0.0, 3.0))
     blocks.append(np.concatenate([rh.astype(np.float64),
                                   ah.astype(np.float64)]))
@@ -120,7 +143,12 @@ def divisive_normalize(scores: np.ndarray) -> np.ndarray:
     """[Item 5] raw / (cohort mean |score| + eps): every score becomes
     relative to its cohort context.  The divisor is always POSITIVE, so
     ordering is untouched even when similarities straddle zero (z-cosines
-    can), and mean(|normalized|) is exactly 1 up to eps."""
+    can), and mean(|normalized|) is exactly 1 up to eps.
+
+    [Finding V] RANKING ONLY.  These cohort-relative numbers must NEVER be
+    fed raw into the fixed ``chance == 0.0`` LLR calibration (Evidence):
+    their scale depends on the candidate cohort, while the zero-signal LLR
+    contract requires an absolute, cohort-independent evidence scale."""
     s = np.asarray(scores, dtype=np.float64)
     if not s.size:
         return s
@@ -182,23 +210,42 @@ def soft_pool(values: Sequence[float], tau: float = POOL_TAU) -> float:
 
 
 def place_features(pm: PlaceMap) -> np.ndarray:
-    """(n_places, D) scale-normalized per-Place readout features for the
-    chamfer stage: one row per Place, every channel divided by the frozen
-    fit32 scales (absolute identity intact)."""
+    """(n_places, D) per-Place readout features for the chamfer stage.
+
+    [audit 2C] each channel block is divided by the frozen fit32 scales
+    AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
+    mean squared contribution equals ``mean(z^2) / T_ch`` -- exactly the
+    per-channel term ``_score()`` uses.  Without it COLOUR (54 dims)
+    drowned STRUCTURE (5 dims), and 27/28 BOUNDARY dims sitting on the
+    0.05 SD floor inflated that block further.
+
+    [Finding T] only :data:`FEATURE_CHANNELS` participate: STRUCTURE is
+    object-centered layout (r_norm, theta) and does not belong in a
+    layout-independent pre-gate.
+    """
     _require_enabled("m70.place_features")
-    return np.concatenate(
-        [np.asarray([getattr(r, ch.lower()) for r in pm.readouts],
-                    dtype=np.float64)
-         / np.asarray(READOUT_SCALES[ch]) for ch in CHANNELS], axis=1)
+    blocks = []
+    for ch in FEATURE_CHANNELS:
+        z = (np.asarray([getattr(r, ch.lower()) for r in pm.readouts],
+                        dtype=np.float64)
+             / np.asarray(READOUT_SCALES[ch]))
+        blocks.append(z / math.sqrt(z.shape[1] * READOUT_TEMPERATURE[ch]))
+    return np.concatenate(blocks, axis=1)
 
 
 def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
                      kq: int = PRE_GATE_KQ) -> float:
-    """Layout-independent bag-of-places distance: mean over a linspace
-    subsample of query Places of the nearest candidate-Place feature
-    distance.  Handles view-dependent anchor layout (global means scored
-    only 11-23/32 on fit32) because local readouts match wherever they
-    landed.  O(kq * n_c * D) -- milliseconds per pair."""
+    """Layout-independent bag-of-places distance: mean over the query
+    Places of the nearest candidate-Place feature distance (one-sided
+    query->candidate).  Handles view-dependent anchor layout (global means
+    scored only 11-23/32 on fit32) because local readouts match wherever
+    they landed.  O(kq * n_c * D) -- milliseconds per pair.
+
+    [Finding V ledger] the SYMMETRIC variant (mean of both directions) was
+    measured on fit32 and REJECTED: candidate->query adds a layout-coverage
+    term that is noise across viewpoint changes (recall 32 -> 23 with the
+    3-channel features), so the cheap mutual form stays out.
+    """
     q = np.asarray(q_feats, dtype=np.float64)
     c = np.asarray(c_feats, dtype=np.float64)
     if not len(q) or not len(c):
@@ -211,26 +258,42 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
 
 def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
                 top_m: int = PRE_GATE_TOP_M,
-                kq: int = PRE_GATE_KQ) -> Tuple[np.ndarray, np.ndarray]:
+                kq: Optional[int] = PRE_GATE_KQ,
+                cand_summaries: Optional[np.ndarray] = None
+                ) -> Tuple[np.ndarray, np.ndarray]:
     """The Item-5 coarse pre-gate: rank stored candidates WITHOUT running
-    the shared correspondence, return (top indices best-first, distances
-    for every chamfer-evaluated candidate).
+    the shared correspondence, return ``(top indices best-first, scores
+    aligned to cand_pms)``.
+
+    [audit 2B] scores ALWAYS have length ``len(cand_pms)``: stage-1
+    gated-out entries are set cleanly below every survivor (``min -
+    1``), so callers can align scores back to candidate IDs without an
+    index shuffle.  ``cand_summaries`` accepts precomputed
+    :func:`global_summary` rows so a multi-query sweep is not
+    O(Q * C * summary).
 
     Stage 1 (only above STAGE1_CUTOFF candidates): global-summary ranking
-    forwards the best STAGE1_KEEP to stage 2 -- gated-out candidates are
-    simply absent from `distances` and callers must rank them below every
-    survivor.  Stage 2: chamfer distance on place features, divisively
+    forwards the best STAGE1_KEEP to stage 2.  Stage 2: chamfer distance
+    on place features (all query Places by default), divisively
     normalized (1/(1+d) / cohort mean) so scores are cohort-relative.
     """
     _require_enabled("m70.coarse_gate")
-    if not len(cand_pms):
+    n_cand = len(cand_pms)
+    if not n_cand:
         return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
-    keep = np.arange(len(cand_pms))
-    if len(cand_pms) > int(STAGE1_CUTOFF):
+    keep = np.arange(n_cand)
+    if n_cand > int(STAGE1_CUTOFF):
         q_sum = global_summary(query_pm)
-        c_sum = np.vstack([global_summary(p) for p in cand_pms])
+        if cand_summaries is None:
+            c_sum = np.vstack([global_summary(p) for p in cand_pms])
+        else:
+            c_sum = np.atleast_2d(np.asarray(cand_summaries,
+                                             dtype=np.float64))
+            if c_sum.shape[0] != n_cand:
+                raise ValueError("cand_summaries rows %d != candidates %d"
+                                 % (c_sum.shape[0], n_cand))
         stage1, _ = pre_gate(q_sum, c_sum, top_m=max(int(STAGE1_KEEP), 1))
-        keep = np.sort(stage1)
+        keep = np.sort(np.asarray(stage1, dtype=int))
     qf = place_features(query_pm)
     dists = np.array([chamfer_distance(qf, place_features(cand_pms[j]), kq)
                       for j in keep])
@@ -238,4 +301,8 @@ def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
     top = keep[order[:max(int(top_m), 0)]]
     sims = 1.0 / (1.0 + dists)
     normed = divisive_normalize(sims)
-    return np.asarray(top, dtype=int), normed
+    #: [audit 2B] align to ALL candidates; gated-out strictly below every
+    #: survivor (finite sentinel, AUC-honest: dropped truths stay visible).
+    scores = np.full(n_cand, float(np.min(normed) - 1.0))
+    scores[keep] = normed
+    return np.asarray(top, dtype=int), scores

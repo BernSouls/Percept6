@@ -90,17 +90,34 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
+_NORMED_CACHE: Dict[Tuple[int, str], Tuple[Any, np.ndarray]] = {}
+
+
 def _normed(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
     """[AUDIT 2] FIXED physical-scale normalization: division by
     contracts.READOUT_SCALES only.  NO per-view mean/std subtraction -- each
     view's own centering erases absolute colour/texture identity across
     images (red vs green becomes "both average") and would make cross-image
     readout vectors incomparable.  The same units apply to every view/object,
-    so absolute L*, a*, b*, roughness, contrast and curvature survive."""
+    so absolute L*, a*, b*, roughness, contrast and curvature survive.
+
+    [Finding L] memoized per ``(id(readouts), channel)``: the cross-view
+    gate used to rebuild (and re-divide) the full n x dim matrix for EVERY
+    single (i, j) pair score.  The cached matrix is READ-ONLY (callers only
+    index it); the strong reference keeps ``id`` stable for the entry's
+    lifetime."""
+    key = (id(readouts), channel)
+    hit = _NORMED_CACHE.get(key)
+    if hit is not None and hit[0] is readouts:
+        return hit[1]
     from matching.m70.contracts import READOUT_SCALES
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
                      dtype=np.float64)
-    return mat / np.asarray(READOUT_SCALES[channel], dtype=np.float64)
+    mat = mat / np.asarray(READOUT_SCALES[channel], dtype=np.float64)
+    if len(_NORMED_CACHE) >= 64:
+        _NORMED_CACHE.clear()
+    _NORMED_CACHE[key] = (readouts, mat)
+    return mat
 
 
 def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0) -> float:
@@ -118,14 +135,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     """The four typed continuity graphs for one view (fail-closed on the flag)."""
     _require_enabled("m70.build_channel_geometries")
     from matching import placement_frontend as PF
-    from matching.m70.placemap import _rgb_to_lab, smoothed_grey_grad
+    from matching.m70.placemap import (_rgb_to_lab, dense_field_for,
+                                       smoothed_grey_grad)
 
     img, g, _side = PF.cell(path)
     extra = PF.cell_extra(path)
     field = extra.get("field")
     if field is None:
-        from perception.local_difference import dense_field
-        field = dense_field(img)
+        field = dense_field_for(path, img)     #: [audit 1D] memoized
     nodes = list(getattr(field, "nodes", ()))
     dense_xy = (np.asarray([(float(n.x), float(n.y)) for n in nodes],
                            dtype=np.float64).reshape(-1, 2)
@@ -157,14 +174,20 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         normal_ax = math.atan2(float(gy[iy, ix]), float(gx[iy, ix])) % math.pi
         tang[i] = (normal_ax + math.pi / 2.0) % math.pi
 
-    #: nearest dense node's axial theta per place (shading/normal continuity).
+    #: nearest dense node's axial theta per place (shading/normal
+    #: continuity) + its orientation COHERENCE (flat isotropic regions
+    #: have near-random normals -- their shading edges must not weigh as
+    #: much as ones on coherent structure; [audit 1D]).
     near_th = np.zeros(n)
+    near_coh = np.zeros(n)
     if len(dense_xy):
         d = np.hypot(anchors[:, None, 0] - dense_xy[None, :, 0],
                      anchors[:, None, 1] - dense_xy[None, :, 1])
         k = np.argmin(d, axis=1)
         for i in range(n):
-            near_th[i] = float(nodes[int(k[i])].theta)
+            node = nodes[int(k[i])]
+            near_th[i] = float(node.theta)
+            near_coh[i] = float(getattr(node, "coh", 0.0) or 0.0)
 
     z_bnd = _normed(pm.readouts, "BOUNDARY")
     z_col = _normed(pm.readouts, "COLOUR")
@@ -212,11 +235,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             chord = math.atan2(dy, dx)
             _emit_boundary(out["BOUNDARY"], i, j, gap_n, bearing, dist,
                            chord, tang, corner, junc, rs, thetas, fams,
-                           z_bnd, z_str)
+                           z_bnd)
             _emit_colour(out["COLOUR"], i, j, gap_n, bearing, dist, anchors,
                          labs, L_map, A_map, B_map, z_col, med_dE)
             _emit_surface(out["SURFACE"], i, j, gap_n, bearing, dist, z_srf,
-                          rough, act, near_th, med_rgh, med_acd)
+                          rough, act, near_th, near_coh, med_rgh, med_acd)
             _emit_structure(out["STRUCTURE"], i, j, gap_n, bearing, dist, rs,
                             thetas, z_str)
 
@@ -250,7 +273,7 @@ def _push(out, w, i, j, kind, bearing, dist, scale_ratio, *, extra=()) -> None:
 
 
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
-                   rs, thetas, fams, z_bnd, z_str) -> None:
+                   rs, thetas, fams, z_bnd) -> None:
     ta, tb = tang[i], tang[j]
     col = math.cos(chord - ta) ** 2 + math.cos(chord - tb) ** 2   # 0..2
     mutual = math.cos(ta - tb) ** 2
@@ -282,7 +305,11 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
     if (abs(rs[i] - rs[j]) <= 0.06 and mutual >= 0.5
             and abs(_wrap_signed_pi(thetas[i], thetas[j])) >= math.pi / 2
             and fams[i] == fams[j]):
-        _push(out, _agr(z_str, i, j, READOUT_TEMPERATURE["STRUCTURE"]) * decay, i, j, "symmetry_axis", bearing,
+        #: [Finding I] BOUNDARY's OWN readout agreement (agr_b), never the
+        #: STRUCTURE readouts: a cross-channel leak here would let the
+        #: anti-circularity guard (EVAL_CHANNELS excludes STRUCTURE) be
+        #: undermined from inside the BOUNDARY graph.
+        _push(out, agr_b * decay, i, j, "symmetry_axis", bearing,
               dist, 0.0, extra=(("d_r", rs[j] - rs[i]), ("gap_n", gap_n)))
 
 
@@ -317,17 +344,22 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
           extra=(("delta_e", dE), ("gap_n", gap_n)))
 
 
-def _sample_lab(L_map, A_map, B_map, x, y) -> np.ndarray:
-    from matching.m70.placemap import _sample
-    xs = np.asarray([x])
-    ys = np.asarray([y])
-    return np.array([float(_sample(L_map, xs, ys)[0]),
-                     float(_sample(A_map, xs, ys)[0]),
-                     float(_sample(B_map, xs, ys)[0])])
+def _sample_lab(L_map, A_map, B_map, x, y) -> Tuple[float, float, float]:
+    """[audit 1D] lightly smoothed (3x3 box) Lab read at (x, y) -- a single
+    pixel made colour_continues/contrast_step hinge on sensor noise.
+    [Finding L] returns a plain tuple: this runs O(n^2) times inside the
+    edge builder, so per-call ``np.array`` allocations are avoided."""
+    from matching.m70.placemap import _box_mean
+    h, w = L_map.shape[:2]
+    ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
+    iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
+    return (_box_mean(L_map, ix, iy),
+            _box_mean(A_map, ix, iy),
+            _box_mean(B_map, ix, iy))
 
 
-def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act, near_th,
-                  thr_rgh, thr_acd) -> None:
+def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
+                  near_th, near_coh, thr_rgh, thr_acd) -> None:
     agr = _agr(z_srf, i, j, READOUT_TEMPERATURE["SURFACE"])
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
@@ -341,7 +373,12 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act, near_th,
                                 ("gap_n", gap_n)))
         return
     agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
-    w = agr * decay * (0.5 + 0.5 * agree)
+    #: [audit 1D] weight shading_continuity / texture_consistent by the
+    #: local orientation coherence of BOTH endpoints: flat isotropic
+    #: regions (random normals) would otherwise emit as many confident
+    #: shading edges as genuinely structured ones.
+    local = 0.5 + 0.5 * min(near_coh[i], near_coh[j])
+    w = agr * decay * (0.5 + 0.5 * agree) * local
     kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
     _push(out, w, i, j, kind, bearing, dist, 0.0,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))

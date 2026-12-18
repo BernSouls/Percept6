@@ -53,7 +53,10 @@ READOUT_DIMS: Dict[str, int] = {
 #: These are the FROZEN per-dim population standard deviations of the fit32
 #: readouts (all 32 FIT objects, stored 000-000 + query 090-022 views,
 #: n = 9600 Places, label-free -- no outcomes/chance/null involved), derived
-#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.  Any
+#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.
+#: [2026-12-18 re-fit] recomputed after the axial-chroma / extent-
+#: scaled BOUNDARY / curvature-cap fixes (work/tools/m70_fit_readouts.py):
+#: n = 9600 = 32 FIT objects x 3 fit views x first 100 Places.  Any
 #: population MEAN is deliberately absent: pairwise differences cancel it, so
 #: centering would change nothing while a per-view mean would destroy
 #: identity.  Same constants for every view/object -> absolute L*, a*, b*,
@@ -61,22 +64,10 @@ READOUT_DIMS: Dict[str, int] = {
 #: images, and mismatched objects land at agreement ~e^-1 instead of the
 #: saturated ~0.85 a within-view unit produced.
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (0.05,) * 27 + (0.5514,),
-    "COLOUR": (9.7324, 29.3391, 10.0463, 29.7543, 10.4368, 30.1548,
-               10.7474, 30.6067, 10.7599, 30.6399, 10.4435, 30.277,
-               10.0313, 29.7983, 9.7968, 29.4738, 8.9831, 27.5841,
-               9.5892, 29.0881, 10.6759, 30.7535, 11.1951, 31.0639,
-               11.1516, 31.0443, 10.6564, 30.759, 9.6092, 29.1836,
-               8.975, 27.5638, 8.0929, 25.2207, 9.1269, 27.9639,
-               10.736, 30.9941, 11.4593, 30.8416, 11.4422, 30.8541,
-               10.7395, 31.1065, 9.1259, 28.0606, 8.119, 25.2038,
-               0.6732, 0.3352, 0.1922, 21.341, 10.1136, 29.6316),
-    "SURFACE": (0.1617, 0.1642, 0.171, 0.1724, 0.1728, 0.1695, 0.1654,
-                0.1615, 0.1595, 0.1619, 0.1644, 0.1603, 0.161, 0.1655,
-                0.1633, 0.1567, 0.1485, 0.1566, 0.1651, 0.1623, 0.1627,
-                0.1637, 0.1573, 0.1509, 0.2782, 0.2363, 0.05, 0.1005,
-                0.4771, 0.3667),
-    "STRUCTURE": (0.1352, 0.7337, 0.6786, 0.05, 0.204),
+    "BOUNDARY": (3.0374, 3.1918, 3.3516, 3.3111, 3.3189, 3.3867, 3.2632, 3.0636, 2.6646, 2.7822, 3.0843, 2.9343, 3.0062, 2.8623, 2.7843, 2.5731, 2.3439, 2.6526, 3.1172, 3.1270, 3.0931, 2.9460, 2.6233, 2.3909, 0.0500, 0.0500, 0.0500, 0.5333),
+    "COLOUR": (10.4304, 30.4737, 10.7397, 30.9090, 11.1229, 31.4476, 11.4641, 31.9804, 11.4730, 31.9978, 11.1766, 31.5355, 10.7041, 30.9386, 10.4650, 30.5918, 9.7680, 28.9336, 10.3055, 30.3669, 11.3155, 32.1592, 11.7828, 32.7501, 11.8017, 32.7366, 11.3456, 32.0796, 10.3299, 30.3865, 9.7225, 28.8164, 8.8950, 26.5317, 9.8150, 29.1539, 11.3362, 32.4587, 12.0143, 32.5147, 11.9821, 32.5394, 11.4209, 32.4535, 9.8735, 29.2990, 8.9173, 26.5674, 0.7559, 0.6455, 0.1887, 20.3317, 10.6514, 30.5311),
+    "SURFACE": (0.1605, 0.1637, 0.1713, 0.1718, 0.1713, 0.1691, 0.1645, 0.1597, 0.1553, 0.1596, 0.1633, 0.1564, 0.1565, 0.1623, 0.1610, 0.1522, 0.1460, 0.1537, 0.1634, 0.1634, 0.1635, 0.1638, 0.1570, 0.1483, 0.2787, 0.2395, 0.0500, 0.0990, 0.4734, 0.3669),
+    "STRUCTURE": (0.1368, 0.7320, 0.6782, 0.0500, 0.2049),
 }
 for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
     if len(READOUT_SCALES.get(_ch, ())) != _dim:
@@ -89,11 +80,12 @@ for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
 #: 000-000 vs query 090-022): T_ch = mean random-pair distance, so a random
 #: pair scores e^-1 on average per channel instead of saturating near 0.90
 #: (smooth objects used to give BOUNDARY ~0.90 to everything, drowning a
-#: 0.17 STRUCTURE collapse).  Frozen 2026-12-17; no outcomes/chance/null
+#: 0.17 STRUCTURE collapse).  Frozen 2026-12-17, RE-FIT 2026-12-18 (seed
+#: 20261217) after the axial-chroma / extent-scaled BOUNDARY / curvature-
+#: cap fixes -- same method, fixed readouts.  No outcomes/chance/null
 #: involved -- pure distance statistics of the fit32 split.
 READOUT_TEMPERATURE: Dict[str, float] = {
-    "BOUNDARY": 0.2684, "COLOUR": 1.7457, "SURFACE": 1.9314,
-    "STRUCTURE": 1.5848,
+    "BOUNDARY": 1.8792, "COLOUR": 1.5641, "SURFACE": 1.9753, "STRUCTURE": 1.5776,
 }
 for _ch in READOUT_DIMS:
     if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
@@ -236,9 +228,17 @@ class PlaceReadouts:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceReadouts":
         _schema(d, SCHEMA_READOUTS)
-        return cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
-                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
-                   structure=tuple(d.get("structure", ())))
+        out = cls(place_id=d["place_id"], boundary=tuple(d.get("boundary", ())),
+                  colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
+                  structure=tuple(d.get("structure", ())))
+        #: [Finding B] deserialization must not silently default missing /
+        #: short vectors to (): the channel contract is READOUT_DIMS.
+        bad = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS
+               if len(getattr(out, ch.lower())) != READOUT_DIMS[ch]}
+        if bad:
+            raise ValueError("PlaceReadouts dims violate READOUT_DIMS: %r "
+                             "(expected %r)" % (bad, READOUT_DIMS))
+        return out
 
 
 @dataclass(frozen=True)
@@ -395,13 +395,19 @@ class SharedAlignment:
                 raise ValueError("%s must be a non-empty string" % name)
         pairs = tuple(tuple(p) for p in self.pairs)
         seen = set()
+        seen_b = set()
         last = None
         for p in pairs:
             if len(p) != 2 or not all(isinstance(s, str) and s for s in p):
                 raise ValueError("pairs entries must be (place_id, place_id): %r" % (p,))
             if p[0] in seen:
                 raise ValueError("duplicate query place in shared pairs: %r" % (p[0],))
+            #: [Finding A] one-to-one means BOTH sides: a duplicate stored
+            #: place would silently alias two query Places onto one target.
+            if p[1] in seen_b:
+                raise ValueError("duplicate stored place in shared pairs: %r" % (p[1],))
             seen.add(p[0])
+            seen_b.add(p[1])
             if last is not None and p[0] < last:
                 raise ValueError("pairs must be sorted by query place")
             last = p[0]

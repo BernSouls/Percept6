@@ -44,8 +44,13 @@ def _place(**over):
 
 
 def _readouts():
-    return C.PlaceReadouts(place_id="v0:p7", boundary=(0.1, 0.2), colour=(1.0, -0.5),
-                           surface=(0.0, 0.75), structure=(0.5,))
+    #: contract-length vectors (from_dict enforces READOUT_DIMS -- Finding B)
+    d = C.READOUT_DIMS
+    return C.PlaceReadouts(place_id="v0:p7",
+                           boundary=tuple(0.1 for _ in range(d["BOUNDARY"])),
+                           colour=tuple(1.0 for _ in range(d["COLOUR"])),
+                           surface=tuple(0.0 for _ in range(d["SURFACE"])),
+                           structure=tuple(0.5 for _ in range(d["STRUCTURE"])))
 
 
 def _edge(**over):
@@ -186,8 +191,8 @@ def test_geometry_edge_applies_the_directed_frame_rule_to_bearing():
 
 def test_readouts_keep_four_separable_slots():
     r = _readouts()
-    assert r.channel("BOUNDARY") == (0.1, 0.2)
-    assert r.dims == {"BOUNDARY": 2, "COLOUR": 2, "SURFACE": 2, "STRUCTURE": 1}
+    assert r.channel("BOUNDARY") == (0.1,) * C.READOUT_DIMS["BOUNDARY"]
+    assert r.dims == dict(C.READOUT_DIMS)
     with pytest.raises(KeyError):
         r.channel("BRIDGE")
     with pytest.raises(ValueError):
@@ -271,9 +276,12 @@ def test_m70_code_digest_moves_with_package_bytes(tmp_path):
     assert D.m70_code_digest(tmp_path) != base
 
 
-def test_provenance_carries_three_digests_and_verify_refuses_stale(tmp_path):
+def test_provenance_carries_four_digests_and_verify_refuses_stale(tmp_path):
     prov = D.provenance()
-    assert sorted(prov) == ["flag_digest", "kernel_digest", "m70_code_digest"]
+    #: [Finding S] + frontend_digest: the perception/placement closure M70
+    #: builds from, hashed WITHOUT touching the frozen kernel_digest.
+    assert sorted(prov) == ["flag_digest", "frontend_digest", "kernel_digest",
+                            "m70_code_digest"]
     assert all(len(v) == 64 for v in prov.values())
     #: verify against the same root it was stamped with -> passes
     (tmp_path / "m.py").write_text("v = 1\n")
@@ -285,6 +293,13 @@ def test_provenance_carries_three_digests_and_verify_refuses_stale(tmp_path):
     (tmp_path / "m.py").write_text("v = 2\n")
     with pytest.raises(ValueError, match="stale M70 payload"):
         D.verify(stamped, root=tmp_path)
+    #: the frontend closure moves on its own source bytes too
+    fe = tmp_path / "perception" / "local_difference.py"
+    fe.parent.mkdir()
+    fe.write_text("v = 1\n")
+    stamped2 = D.provenance(root=tmp_path)
+    assert stamped2["frontend_digest"] != stamped["frontend_digest"]
+    D.verify(stamped2, root=tmp_path)
 
 
 def test_contracts_are_frozen():

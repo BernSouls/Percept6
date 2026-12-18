@@ -112,3 +112,94 @@ def test_pregate_top3_recall_is_100pct_on_fit_cohorts(m70_on, fit32_maps):
             pytest.fail("coarse gate dropped %s (top3 objects=%s)"
                         % (truth, got_obj))
     assert hits == 32, "top-3 recall %d/32" % hits
+
+
+def test_chamfer_recall_is_stable_across_query_subset_sizes(m70_on,
+                                                             fit32_maps):
+    """[audit 2C] recall@3 must not collapse under the chamfer query
+    subsample, and the declared default (kq=None, ALL query Places) must
+    hold the binding 32/32 gate.
+
+    The Item-5 integer kq=45 overfit one fit32 pair (kq40 -> 31/32, kq50 ->
+    31/32) and sliced salience order, so no integer is the operating point.
+    Honest measured ladder on the fixed readouts (2026-12-18, 3-channel
+    features): kq32 -> 28, kq45 -> 30, kq64 -> 32, kq=None -> 32 --
+    subsampling degrades GRACEFULLY (fewer samples, fewer hits) instead of
+    flipping brittly, and the bars below pin exactly that shape: the
+    default and the large subsample at 32, the small ones at their
+    measured floors, spread <= 4.
+    """
+    query, stored, objs = fit32_maps
+    cand_pms = [p for view in ("000-000", "045-000") for p in stored[view]]
+    n_obj = len(objs)
+    results = {}
+    for kq in (32, 45, 64, None):
+        hits = 0
+        for i, truth in enumerate(objs):
+            top, _normed = RT.coarse_gate(query[i], cand_pms, top_m=3, kq=kq)
+            got_obj = sorted({objs[int(j) % n_obj] for j in top})
+            if truth in got_obj:
+                hits += 1
+        results[kq] = hits
+    assert results[None] == 32, "default (all places) recall: %s" % results
+    assert results[64] == 32, "kq64 must match the default: %s" % results
+    assert results[45] >= 30, "kq45 collapsed: %s" % results
+    assert results[32] >= 28, "kq32 collapsed: %s" % results
+    assert max(results.values()) - min(results.values()) <= 4, (
+        "subset-size spread too wide: %s" % results)
+
+
+def test_forced_stage1_summary_gate_keeps_truth_and_aligns(m70_on,
+                                                           fit32_maps):
+    """[audit 2B] stage-1 (global summary) forwarding on the fit32 cohorts
+    with STAGE1_CUTOFF forced to 32 (the production path above 64 stored
+    views, where the summary gate engages -- the 64-candidate gate test
+    bypasses it).
+
+    Checks: (a) truth survives stage-1 -> chamfer top-3 at high recall;
+    (b) stage-2 scores are aligned to ``cand_pms`` (gated-out candidates
+    rank strictly below every survivor -- audit 2B's index-alignment
+    contract); (c) precomputed ``cand_summaries`` give identical tops.
+    """
+    query, stored, objs = fit32_maps
+    cand_pms = [p for view in ("000-000", "045-000") for p in stored[view]]
+    n_obj = len(objs)
+    old_cutoff, old_keep = RT.STAGE1_CUTOFF, RT.STAGE1_KEEP
+    RT.STAGE1_CUTOFF, RT.STAGE1_KEEP = 32, 32
+    try:
+        hits, gate_ranks = 0, []
+        for i, truth in enumerate(objs):
+            csum = np.vstack([RT.global_summary(p) for p in cand_pms])
+            top, scores = RT.coarse_gate(query[i], cand_pms, top_m=3,
+                                         kq=None, cand_summaries=csum)
+            assert len(scores) == len(cand_pms), (
+                "scores not aligned to candidates: %d vs %d"
+                % (len(scores), len(cand_pms)))
+            keep = {int(j) for j in top}
+            outside = [scores[j] for j in range(len(cand_pms))
+                       if j not in keep]
+            if outside:
+                floor = min(outside)
+                for j in keep:
+                    assert scores[j] > floor, (
+                        "gated candidate ranked with survivors: "
+                        "kept=%d score=%s floor=%s" % (j, scores[j], floor))
+            got_obj = sorted({objs[int(j) % n_obj] for j in top})
+            if truth in got_obj:
+                hits += 1
+            order = np.argsort(-np.asarray(scores))
+            truth_idx = [j for j, p in enumerate(cand_pms)
+                         if int(j) % n_obj == objs.index(truth)]
+            gate_ranks.append(min(int(np.where(order == j)[0][0]) + 1
+                                  for j in truth_idx))
+            if i < 4:
+                top2, _ = RT.coarse_gate(query[i], cand_pms, top_m=3,
+                                         kq=None)
+                assert np.array_equal(top, top2), (
+                    "cand_summaries changed the gate: %s vs %s"
+                    % (top, top2))
+        assert hits >= 30, (
+            "forced stage-1 recall %d/32 (truth stage-1 ranks p50=%d "
+            "max=%d)" % (hits, int(np.median(gate_ranks)), max(gate_ranks)))
+    finally:
+        RT.STAGE1_CUTOFF, RT.STAGE1_KEEP = old_cutoff, old_keep

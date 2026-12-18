@@ -87,16 +87,29 @@ def test_directed_frame_prefers_coherent_polarity_near_the_centroid():
 
 
 def test_chroma_and_fold_slots_are_circularly_encoded():
-    from core.types import TypedSignature
-    th = 5.9                                             # near the 2pi seam
-    sig = TypedSignature("CANONICAL", class_="DENSE_FIELD_CHROMA",
-                         quantized=(1.0, 1.0))
-    node = type("N", (), {"chroma": (th, 0.7)})()
-    cos, sin, coh = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]), [node],
-                                             0.5, 0.5)
-    assert cos == pytest.approx(math.cos(th))
-    assert sin == pytest.approx(math.sin(th))            # no wrap to zero
-    assert coh == pytest.approx(0.7)
+    """[Finding G] chroma is AXIAL in [0, pi) (local_difference emits
+    0.5*atan2 % pi); the stored encoding must be the double angle
+    (cos 2th, sin 2th) or the 0/pi seam fakes a sign flip."""
+    for th in (0.05, 1.0, math.pi - 0.05, math.pi - 1e-9):
+        node = type("N", (), {"chroma": (th, 0.7)})()
+        cos, sin, coh = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]),
+                                                 [node], 0.5, 0.5)
+        assert cos == pytest.approx(math.cos(2.0 * th))
+        assert sin == pytest.approx(math.sin(2.0 * th))
+        assert coh == pytest.approx(0.7)
+    #: axial seam wraparound: 0.05 and pi - 0.05 are 0.1 rad apart as
+    #: orientation LINES (doubled-angle dot = cos 0.2 > 0.9).  The old
+    #: single-angle encoding gave dot ~ -1 there -- a false flip.
+    a = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]),
+                                 [type("N", (), {"chroma": (0.05, 1.0)})()],
+                                 0.5, 0.5)
+    b = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]),
+                                 [type("N", (), {"chroma": (math.pi - 0.05,
+                                                            1.0)})()],
+                                 0.5, 0.5)
+    assert a[0] * b[0] + a[1] * b[1] == pytest.approx(math.cos(0.2))
+    assert a[0] * b[0] + a[1] * b[1] > 0.9
+    #: absent sentinel
     assert PM._nearest_dense_chroma(np.zeros((0, 2)), [], 0.0, 0.0) == (0.0, 0.0, 0.0)
     assert PM._family("t") == "junction"
     assert PM._family("Y") == "junction"
@@ -214,8 +227,10 @@ def test_master_map_gates_on_two_views_of_one_fit_object(m70_on):
     assert PM.count_variation([len(m.places) for m in maps]) <= \
         PM.COUNT_VARIATION_MAX + 1e-12
     #: provenance keys stay coherent while M70 code is live
+    #: (2026-12-18: + frontend_digest, Finding S)
     prov = D.provenance()
-    assert sorted(prov) == ["flag_digest", "kernel_digest", "m70_code_digest"]
+    assert sorted(prov) == ["flag_digest", "frontend_digest", "kernel_digest",
+                            "m70_code_digest"]
 
 
 def PLACE_IDS_OK(pm) -> bool:

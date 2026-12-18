@@ -32,6 +32,11 @@ DIGEST_EXTRA_NAMES: Tuple[str, ...] = (
     "PLACEMENT_DENSE_JOIN", "PLACEMENT_DOOR_DENSE_WIRING", "MATCH_OBJECTIVE",
     "PLACEMENT_MATCHER_ENABLED", "PLACEMENT_SCORE_EVIDENCE",
     "PLACEMENT_SCORE_WEIGHT",
+    #: [Finding S] graph-deciding parameters outside the prefix rules:
+    #: DENSE_NORMALISER picks the local-difference normalisation (emitted
+    #: activity values), VIEWGRAPH_DROP_CLASSES prunes lens classes out of
+    #: the view graph -- both move what a null/profile describes.
+    "DENSE_NORMALISER", "VIEWGRAPH_DROP_CLASSES",
 )
 
 #: [parity with m58.kernel_digest] the files a null/feature profile is a

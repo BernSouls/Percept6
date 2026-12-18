@@ -167,7 +167,10 @@ DIGEST_EXTRA_NAMES = ("EDGE_SURFACE_GROUPING_POST_TIER3", "RECURRENT_GROUPING_EN
                       "PLACEMENT_DENSE_FIELD", "PLACEMENT_DENSE_JOIN",
                       "PLACEMENT_DOOR_DENSE_WIRING", "MATCH_OBJECTIVE",
                       "PLACEMENT_MATCHER_ENABLED", "PLACEMENT_SCORE_EVIDENCE",
-                      "PLACEMENT_SCORE_WEIGHT")
+                      "PLACEMENT_SCORE_WEIGHT",
+                      # [Finding S] parity with matching/core_digests.py:
+                      # graph-deciding parameters outside the prefix rules.
+                      "DENSE_NORMALISER", "VIEWGRAPH_DROP_CLASSES")
 
 
 #: [M64 / STEP 0B] EVERY LENS CLASS THIS TREE CAN EMIT.  An uncalibrated class is only meaningful

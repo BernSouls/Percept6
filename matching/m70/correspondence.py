@@ -43,6 +43,12 @@ STRUCT_FLOOR: float = 0.5                      # _score pose-collapse penalty
 GATE_FRAC: float = 1.5                         # x support radius (axis-scaled)
 REFINE_ROUNDS: int = 2
 TOPO_LAMBDA: float = 0.35                      # continuity weight in rescoring
+#: [audit 1A] smooth missing-endpoint handling: a channel's effective
+#: topology weight grows with its number of COMPARABLE typed edges
+#: (edges whose target endpoint is matched), so a channel with no usable
+#: edge evidence falls back to the node readout instead of being dragged
+#: to zero by unmatched endpoints.
+EDGE_SMOOTH: float = 10.0
 COARSE_KEEP: int = 600
 #: cross-family bridge proposals per place (sparse, but not landmark-locked).
 BRIDGE_SAMPLE: int = 50
@@ -202,6 +208,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
 
     best: Dict[str, Any] = None
+    families: List[Dict[str, Any]] = []
     for (r_bin, bx, by), votes in cand_cells:
         rot = (r_bin + 0.5) * ROT_BIN
         A = _rot_scale(rot, sx, sy)
@@ -209,8 +216,17 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
                               geoms_a=geoms_a, geoms_b=geoms_b)
         if len(pairs) < 3:                                          # pragma: no cover
+            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                             "n": len(pairs), "combined": 0.0})
             continue
+        if float(np.linalg.det(A)) <= 0.0:
+            families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                             "n": len(pairs), "combined": 0.0})
+            continue                        #: [audit 1C] mirror flip
         score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A)
+        families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
+                         "n": len(pairs),
+                         "combined": float(score["combined"])})
         if best is None or score["combined"] > best["score"]:
             best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
                     "scores": score, "votes": float(votes), "rot": rot}
@@ -240,6 +256,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "family_votes": best["votes"],
         "topology": {ch: float(best["scores"]["topology"][ch])
                      for ch in CHANNELS},
+        #: [audit 1A] node + typed summaries exposed for Item-6 LLR
+        #: calibration (blend weights both; never max()).
+        "scores": best["scores"],
+        #: every evaluated pose family (diagnostics / Item-6 analysis).
+        "families": families,
     }
 
 
@@ -305,14 +326,19 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
     ids_a, ids_b = pm_a.place_ids, pm_b.place_ids
     pairs: List[Tuple[int, int]] = []
     for _ in range(max(int(REFINE_ROUNDS), 0)):
-        sv = np.linalg.svd(A, compute_uv=False)
-        gate_axis = (GATE_FRAC * pm_a.support_radius
-                     * np.array([max(float(sv[0]), 1e-6),
-                                 max(float(sv[1]), 1e-6)]))
+        #: [audit 1C] exact inverse-affine gate: the OLD code divided B's
+        #: (x, y) deltas by the SVD-sorted singular values, which swaps
+        #: horizontal/vertical axes whenever sy > sx (or the pose is
+        #: rotated).  ||inv(A) (pb - pred)|| is the true distance in A's
+        #: own frame; singular A (det ~ 0) keeps the previous pairs.
+        det = float(np.linalg.det(A))
+        if not np.isfinite(det) or abs(det) < 1e-9:
+            break
+        A_inv = np.linalg.inv(A)
         pred = _warp(pa_xy, A, t, ca)
-        delta = (np.abs(pred[:, None, :] - pb_xy[None, :, :])
-                 / gate_axis[None, None, :])
-        dnorm = np.sqrt((delta ** 2).sum(axis=2))       # <=1 inside the gate
+        delta = (pb_xy[None, :, :] - pred[:, None, :]) @ A_inv.T
+        dnorm = (np.sqrt((delta ** 2).sum(axis=2))
+                 / (GATE_FRAC * max(float(pm_a.support_radius), 1e-9)))
         rot, ratio = _pose_ratio(A, pm_a, pm_b)
         #: previous round's match as place-id pairs (round-0: empty)
         prev_ids = {str(ids_a[int(i)]): str(ids_b[int(j)])
@@ -355,8 +381,16 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
         X = np.hstack([pa_xy[ii] - ca, np.ones((len(ii), 1))])
         Y = pb_xy[jj]
         sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
-        A = sol[:2, :].T
-        t = sol[2, :]
+        A_new = sol[:2, :].T
+        t_new = sol[2, :]
+        #: [audit 1C] a negative determinant is a MIRROR flip -- ETH-80
+        #: views are never reflections of each other -- and a non-finite
+        #: fit is degenerate; both reject the step and keep the last
+        #: valid affine + its pairs.
+        if (not np.isfinite(A_new).all() or not np.isfinite(t_new).all()
+                or float(np.linalg.det(A_new)) <= 0.0):
+            break
+        A, t = A_new, t_new
     return pairs, A, t
 
 
@@ -375,6 +409,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
     few lucky pairs among 150 Places cannot masquerade as a high-quality
     match (4/150 coverage caps a channel at 0.16 even with perfect
     agreement).
+
+    [audit 1A] node and typed terms are returned separately (``node`` /
+    ``topology``) and blended with TOPO_LAMBDA (scaled by comparable-edge
+    support) -- never max().  ``topology`` is the salience-REALISED typed
+    agreement (sum of agreements / sum of asserted edge weights), which
+    keeps light-edge channels from being capped by their own weights.
     """
     n_a = max(len(pm_a.places), 1)
     n_b = max(len(pm_b.places), 1)
@@ -396,6 +436,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
             for i, j in pairs]))
 
     typed = {ch: 0.0 for ch in CHANNELS}
+    edge_n = {ch: 0 for ch in CHANNELS}
     idx_a = _typed_indexes(geoms_a)
     idx_b = _typed_indexes(geoms_b)
     if idx_a is not None and idx_b is not None and pairs:
@@ -404,51 +445,91 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
         for ch in CHANNELS:
             a_out, b_out = idx_a[ch], idx_b[ch]
             tot = 0.0
+            ceil = 0.0
             n_edges = 0
             for i, j in pairs:
                 pid = str(pm_a.place_ids[int(i)])
                 pjd = str(pm_b.place_ids[int(j)])
                 for ea in a_out.get(pid, ()):
-                    best = 0.0
                     x = match_ids.get(ea.b)
-                    if x is not None:
-                        #: corresponding B edge leaves the matched partner j
-                        #: toward the matched target x (typed, not ID-set)
-                        for eb in b_out.get(pjd, ()):
-                            if eb.b != x:
-                                continue
-                            ag = _edge_agreement(ea, eb, rot=rot, ratio=ratio)
-                            if ag > best:
-                                best = ag
+                    if x is None:
+                        #: [audit 1A] unmatched target endpoint: no
+                        #: corresponding B edge can exist -- no signal,
+                        #: so it is SKIPPED instead of counting 0.
+                        continue
+                    best = 0.0
+                    #: corresponding B edge leaves the matched partner j
+                    #: toward the matched target x (typed, not ID-set)
+                    for eb in b_out.get(pjd, ()):
+                        if eb.b != x:
+                            continue
+                        ag = _edge_agreement(ea, eb, rot=rot, ratio=ratio)
+                        if ag > best:
+                            best = ag
+                    #: matched target with no B edge stays 0 -- a genuine
+                    #: typed mismatch (A asserts continuity, B has none).
                     tot += best
+                    #: SALIENCE CEILING: _edge_agreement multiplies by
+                    #: min(w_a, w_b), so even a perfect agreement on light
+                    #: edges tops out near the edge weight.  Dividing by
+                    #: the asserted salience w_a converts the raw product
+                    #: into "fraction realised", which is comparable across
+                    #: channels and -- unlike the raw product -- actually
+                    #: separates same-object from cross-object matches
+                    #: (measured: raw typed ~0.05 for BOTH; realised
+                    #: ~0.2 same vs ~0.14 cross on fit pairs).
+                    ceil += float(ea.weight)
                     n_edges += 1
-            typed[ch] = tot / max(n_edges, 1)
+            typed[ch] = tot / max(ceil, 1e-9)
+            edge_n[ch] = n_edges
 
-    by_channel = {ch: max(means[ch], typed[ch]) * coverage
-                  for ch in CHANNELS}
+    #: [audit 1A] node readout similarity and typed edge agreement are
+    #: COMBINED (never max()): max() discarded the typed term whenever it
+    #: fell below the node term -- which was nearly always, since
+    #: unmatched endpoints used to be counted as 0.  The blend weight is
+    #: TOPO_LAMBDA scaled smoothly by comparable-edge support, so a
+    #: channel with no usable edges scores on its node readout alone.
+    by_channel: Dict[str, float] = {}
+    blended: Dict[str, float] = {}
+    for ch in CHANNELS:
+        lam = (TOPO_LAMBDA * edge_n[ch] / (edge_n[ch] + EDGE_SMOOTH)
+               if idx_a is not None and idx_b is not None else 0.0)
+        blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
+        by_channel[ch] = blended[ch] * coverage
     final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
     #: antipodal pose) must not be averaged away by three saturated generic
     #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
     #: (at struct = 0), so an inverted match cannot outscore an upright one
     #: on uniform smooth objects.
-    struct = by_channel["STRUCTURE"]
+    #: [Finding P] the floor tests the PRE-coverage blend: coverage already
+    #: lives in by_channel, so a pose-valid match at 50% coverage used to
+    #: be damped as if its STRUCTURE had collapsed.
+    struct = blended["STRUCTURE"]
     if struct < STRUCT_FLOOR:
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
-    return {"by_channel": by_channel, "topology": typed,
+    return {"by_channel": by_channel, "node": dict(means),
+            "topology": typed, "edge_n": dict(edge_n),
             "coverage": coverage, "combined": final}
 
 
 def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
-    """(rotation, sx, sy) from a 2x2 affine via the polar decomposition."""
+    """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
+
+    [audit 1C] the axis scales come from ``sqrt(A^T A)`` (the symmetric
+    polar factor), whose diagonal is the scale along A's OWN x/y axes --
+    no SVD-descending-order swap and NO 90-degree rotation jump when the
+    y-scale exceeds the x-scale (the old swap block misreported upright
+    tall objects as ``rot = 90 degrees``).
+    """
     U, S, Vt = np.linalg.svd(A)
     D = np.diag([1.0, 1.0 if np.linalg.det(U @ Vt) >= 0 else -1.0])
     R = U @ D @ Vt
     rot = math.atan2(R[1, 0], R[0, 0]) % TWO_PI
-    sx, sy = float(S[0]), float(S[1])
-    if sy > sx:
-        sx, sy = sy, sx
-        rot = (rot + math.pi / 2) % TWO_PI
+    P = Vt.T @ (S[:, None] * Vt)               # sqrt(A^T A), symmetric
+    sx, sy = float(P[0, 0]), float(P[1, 1])
+    if sx <= 0.0 or sy <= 0.0:                 # pragma: no cover
+        sx, sy = max(sx, 1e-3), max(sy, 1e-3)
     return rot, max(sx, 1e-3), max(sy, 1e-3)
 
 
@@ -465,13 +546,16 @@ def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
 
 
 def _bearing_agreement(bearing_a: float, bearing_b: float, rot: float) -> float:
-    """Wrapped angular agreement of frame-relative bearings.  Under a pure
-    global rotation the frames rotate with the places and the bearings are
-    invariant; the rot-shifted variant is also tested so image-relative
-    conventions agree too -- the better of the two wins."""
-    d1 = abs(_wrap_signed_pi(bearing_a, bearing_b))
-    d2 = abs(_wrap_signed_pi(bearing_a + rot, bearing_b))
-    d = min(d1, d2)
+    """Wrapped angular agreement of frame-relative bearings.
+
+    [audit 1A] Place-frame bearings are already rotation-invariant (the
+    frame rotates with the place under a global rotation), so only the
+    direct wrapped difference is compared.  The old ``min(d1, d2)`` with a
+    ``bearing_a + rot`` shift was a loophole: a wrong bearing could pass by
+    matching under the shifted convention.  ``rot`` is accepted for call
+    compatibility and explicitly unused.
+    """
+    d = abs(_wrap_signed_pi(bearing_a, bearing_b))
     return float(math.exp(-((d / BEARING_TOL) ** 2)))
 
 
@@ -487,9 +571,15 @@ def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
     return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
 
 
-def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]) -> float:
+def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]
+                     ) -> float:
     """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
-    keys; keys present on one side only are skipped (1.0 when none shared)."""
+    keys; keys present on one side only are skipped.
+
+    [Finding Q] zero shared keys never AWARDS a free 1.0:
+    * both sides keyless -> 1.0 (genuinely nothing to compare: neutral skip);
+    * evidence asserted on at least one side but nothing comparable on the
+      other -> 0.0 (the extra structure cannot be confirmed)."""
     vals: List[float] = []
     for k, v in extra_a.items():
         w = extra_b.get(k)
@@ -500,7 +590,11 @@ def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]) -> fl
         else:
             tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
             vals.append(math.exp(-(((float(v) - float(w)) / tol) ** 2)))
-    return float(sum(vals) / len(vals)) if vals else 1.0
+    if vals:
+        return float(sum(vals) / len(vals))
+    if not extra_a and not extra_b:
+        return 1.0
+    return 0.0
 
 
 def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *, rot: float,

@@ -27,6 +27,7 @@ vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -191,6 +192,15 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
 
 # ------------------------------------------------------------------ sampling
 
+def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:
+    """Mean of the 3x3 box centred on (ix, iy), edge-clamped -- the light
+    local smoothing [audit 1D] for anchor-point Lab reads."""
+    h, w = arr.shape[:2]
+    x0, x1 = max(int(ix) - 1, 0), min(int(ix) + 2, w)
+    y0, y1 = max(int(iy) - 1, 0), min(int(iy) + 2, h)
+    return float(arr[y0:y1, x0:x1].mean())
+
+
 def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     """Bilinear sample of a 2-D array at (xs, ys), edge-clamped."""
     h, w = arr.shape[:2]
@@ -266,8 +276,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     extra = PF.cell_extra(path)
     field = extra.get("field")
     if field is None:
-        from perception.local_difference import dense_field
-        field = dense_field(img)
+        field = dense_field_for(path, img)
     nodes = getattr(field, "nodes", ())
     maps = dict(getattr(field, "maps", {}) or {})
 
@@ -407,13 +416,26 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         ix = int(round(np.clip(x, 0, gw - 1)))
         iy = int(round(np.clip(y, 0, gh - 1)))
         kbar = (gxx_map[iy, ix] + gyy_map[iy, ix]) / 2.0
-        curv_norm = float(np.clip(kbar * extent, -100.0, 100.0))
+        #: [Finding E] population-tight cap: curvature_norm has fit32 SD
+        #: ~0.55, so the old +/-100 clip let a single 180-sigma outlier
+        #: dominate the channel kernel.  +/-5 (~9 sigma) passes the whole
+        #: real population through unchanged and bounds garbage.
+        curv_norm = float(np.clip(kbar * extent, -5.0, 5.0))
         pid = "%s:p%03d" % (view_id, idx)
+        #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
+        #: frame_angle may fall back to gradient polarity near the centroid.
+        #: Overwriting theta with phi there corrupted STRUCTURE's
+        #: (cos theta, sin theta) plus radial_layout/bilateral_symmetry.
+        dx_c, dy_c = x - float(centroid[0]), y - float(centroid[1])
+        if dx_c == 0.0 and dy_c == 0.0:
+            theta = phi                        #: exact-centre degenerate
+        else:
+            theta = math.atan2(dy_c, dx_c) % TWO_PI
         place = Place(place_id=pid, view_id=view_id, object_id=object_id,
                       landmark=fam, anchor=(x, y),
                       centroid=(float(centroid[0]), float(centroid[1])),
                       extent=extent, frame_angle=phi, r_norm=r_norm,
-                      theta=phi, curvature_norm=curv_norm,
+                      theta=theta, curvature_norm=curv_norm,
                       n_rings=N_RINGS, n_sectors=N_SECTORS)
         reads.append(_readouts_for(
             place=place, grey=grey, grad_mag=grad_mag,
@@ -451,7 +473,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # BOUNDARY: 24 sector gradient densities + corner + junction +
     # border-ownership presence + the stored scale-normalized curvature.
     boundary = np.zeros(BOUNDARY_DIM, dtype=np.float64)
-    boundary[:n24] = _sample(grad_mag, xs, ys)
+    #: [Finding E] scale-normalized contrast: raw per-pixel gradient
+    #: magnitude scales as 1/extent (the same object blurred over 2x the
+    #: pixels halves it), so it is multiplied by extent -- dimensionless
+    #: and consistent with curvature_norm's extent scaling in slot 27.
+    boundary[:n24] = _sample(grad_mag, xs, ys) * float(place.extent)
     near_ids = [gids[k] for k in np.flatnonzero(
         _near_mask(graph_pts, x0, y0, support_r))]
     flags = _graph_flags(g, near_ids)
@@ -471,8 +497,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     ix = int(round(np.clip(x0, 0, w - 1)))
     iy = int(round(np.clip(y0, 0, h - 1)))
     colour[n48:n48 + 3] = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
-    colour[n48 + 3:n48 + 6] = (float(L[iy, ix]), float(A[iy, ix]),
-                               float(B[iy, ix]))
+    #: [audit 1D] lightly smoothed (3x3 box) anchor Lab: a single pixel
+    #: is noisy for colour_continues/contrast_step decisions downstream.
+    colour[n48 + 3:n48 + 6] = (_box_mean(L, ix, iy),
+                               _box_mean(A, ix, iy),
+                               _box_mean(B, ix, iy))
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + contrast + fold.
     surface = np.zeros(SURFACE_DIM, dtype=np.float64)
@@ -531,6 +560,13 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
 
     (The DIRECTIONAL figure side is carried by each Place's directed frame --
     the outward radial axis -- rather than by these presence slots.)
+
+    [Finding F] ``corner`` reads ``class_ in {CORNER, CORNERPOINT}`` from
+    the signature slots; those classes come from ``lenses.corner_lens``
+    (wired in orchestration/pipeline Phase-1), NOT from the Contour/Curve
+    lenses.  When the corner lens contributes nothing near a Place the
+    fraction is a legitimate 0 (the slot stays: the contract dims are
+    frozen at BOUNDARY 28).
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0}
     for u in near_ids:
@@ -553,9 +589,16 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
 
 def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
                           y: float) -> Tuple[float, float, float]:
-    """[AUDIT 3] circular encoding of the nearest node's chromatic frame:
-    (cos theta_c, sin theta_c, coherence) -- theta_c spans [0, 2pi), so raw
-    radians would wrap; (0, 0, 0) when no chroma exists (absent sentinel)."""
+    """[Finding G] AXIAL chroma, double-angle circular encoding:
+    ``(cos 2*theta_c, sin 2*theta_c, coherence)``.
+
+    ``perception/local_difference`` emits ``theta_c_c`` as an axial angle in
+    ``[0, pi)`` (``0.5 * atan2(...) % pi`` -- an orientation LINE has no
+    head).  Encoding it with ``(cos theta, sin theta)`` treated it as a
+    directed angle: the 0/pi seam produced a false sign flip, and the hue
+    histogram downstream could only ever fill half its bins.  The doubled
+    angle lives on the 2*pi-periodic double cover, so the seam is smooth.
+    ``(0, 0, 0)`` when no chroma exists (absent sentinel)."""
     if not len(dense_pts) or not len(nodes):
         return (0.0, 0.0, 0.0)
     d = np.hypot(dense_pts[:, 0] - x, dense_pts[:, 1] - y)
@@ -564,10 +607,31 @@ def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
     if ch is None:
         return (0.0, 0.0, 0.0)
     th = float(ch[0])
-    return (math.cos(th), math.sin(th), float(ch[1]))
+    return (math.cos(2.0 * th), math.sin(2.0 * th), float(ch[1]))
 
 
 # --------------------------------------------------------------------- gates
+
+#: [audit 1D] memoized dense_field fallbacks: cold runs used to
+#: recompute dense_field(img) once per entry point (build_place_map,
+#: active_anchors, build_channel_geometries) for the SAME view.  Keyed by
+#: the real image path; tiny LRU (fields are large).
+_FIELD_CACHE: Dict[str, Any] = {}
+
+
+def dense_field_for(path: str, img) -> Any:
+    """dense_field(img), computed at most once per image path per process."""
+    key = os.path.realpath(str(path))
+    hit = _FIELD_CACHE.get(key)
+    if hit is not None:
+        return hit
+    from perception.local_difference import dense_field
+    field = dense_field(img)
+    if len(_FIELD_CACHE) >= 8:
+        _FIELD_CACHE.pop(next(iter(_FIELD_CACHE)))
+    _FIELD_CACHE[key] = field
+    return field
+
 
 def active_anchors(path: str) -> np.ndarray:
     """The coverage population: in-core graph + dense-field anchors (no mask)."""
@@ -575,8 +639,7 @@ def active_anchors(path: str) -> np.ndarray:
     img, g, _side = PF.cell(path)
     field = PF.cell_extra(path).get("field")
     if field is None:
-        from perception.local_difference import dense_field
-        field = dense_field(img)
+        field = dense_field_for(path, img)
     anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
     graph_pts = np.asarray([(float(a[0]), float(a[1]))
                             for a in anchors_u.values()], dtype=np.float64)
