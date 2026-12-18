@@ -908,12 +908,18 @@ def bridge_kappa(mapping: Mapping[int, int],
 # the per-channel aligner (Stage 3.2)
 # ---------------------------------------------------------------------------------------------
 def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
-               sigs_a: Any, sigs_b: Any, channel: str, images: Any = None
+               sigs_a: Any, sigs_b: Any, channel: str, images: Any = None,
+               *, return_tau: bool = False
                ) -> Any:
     """The RAW (pre-null) |A| x |B| node-similarity grid for one channel.
 
     The registered class kernel with the kind gate (`_pair_sim_grid` semantics), optionally
     patched for COLOUR by the matcher's own `_colour_sim` when MATCH_CHANNEL_COLOUR_LAB is on.
+
+    [M70 / Phase 0] ``return_tau=True`` also returns the per-cell tau matrix the
+    feature-evidence transform used (None when that transform is off), so chance
+    correction can push the null through the exact same map -- see
+    ``objective.corrected_grid(..., tau_grid=...)``.  The grid itself is unchanged.
     """
     import numpy as np
     from memory.cores import _sig_similarity
@@ -931,6 +937,7 @@ def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
     if (channel == "COLOUR" and colour_lab_enabled() and images is not None
             and len(images) == 2 and images[0] is not None and images[1] is not None):
         grid = _colour_patch(grid, sub_a, sub_b, na, nb, sigs_a, sigs_b, images)
+    tau_out = None
     if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
         import core.types as T
         if getattr(T, "_SIMILARITY_IMPL", None) is not getattr(T, "_similarity_gaussian", None):
@@ -944,24 +951,30 @@ def _node_grid(sub_a: Any, sub_b: Any, na: Sequence[int], nb: Sequence[int],
         from matching.feature_evidence import (load_feature_evidence_profile, pattern_key,
                                                cell_deviance, similarity)
         prof = load_feature_evidence_profile()
+        #: [M70 / Phase 0] hoisted OUT of the (i, j) loop: `pattern_key` is a sha1 over
+        #: a JSON payload, so hashing per CELL was O(|A| x |B|) hashes of the same
+        #: |B| descriptors.  Each side is hashed once per node now.
+        pats_b = [pattern_key((sigs_b.get(v) or (None, None))[1]) for v in nb]
+        tau_out = np.ones(grid.shape, dtype=np.float64)
         for i, u in enumerate(na):
             sa = (sigs_a.get(u) or (None, None))[1]
             ca = str(ka[i])
             pat_a = pattern_key(sa)
-            for j, v in enumerate(nb):
+            for j in range(len(nb)):
                 if ia[i] != ib[j] or grid[i, j] <= 0.0:
                     continue
-                sb = (sigs_b.get(v) or (None, None))[1]
-                pat_b = pattern_key(sb)
                 #: [M66 / A4] COMMUTATIVE: tau_for_pair(a, b) == tau_for_pair(b, a)
                 #: (strict min of the learned pattern taus, then broad class), so
                 #: grid(A, B) == grid(B, A) cell-for-cell and `align_channel_symmetric`
                 #: cannot let the looser direction win.
-                tau = prof.tau_for_pair(channel, pat_a, pat_b, ca, default=1.0)
+                tau = prof.tau_for_pair(channel, pat_a, pats_b[j], ca, default=1.0)
                 #: [M66 / A1] the deviance is the SCORING-SCALE quantity `select_tau`
                 #: is fitted on (mixture cells included: fit reads the same cell and
                 #: converts it with the same function).
                 grid[i, j] = similarity(cell_deviance(grid[i, j]), tau)
+                tau_out[i, j] = tau
+    if return_tau:
+        return grid, tau_out
     return grid
 
 
@@ -1077,7 +1090,8 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
     if not na or not nb:
         return {"channel": channel, "mapping": {}, "score": None, "preclip": None,
                 "n_a": len(na), "n_b": len(nb), "empty": True, "present": False}
-    grid = _node_grid(sub_a, sub_b, na, nb, sigs_a, sigs_b, channel, images=images)
+    grid, tau_grid = _node_grid(sub_a, sub_b, na, nb, sigs_a, sigs_b, channel,
+                                images=images, return_tau=True)
     ka = [(sigs_a.get(n) or (None,))[0] for n in na]
     kb = [(sigs_b.get(n) or (None,))[0] for n in nb]
     if node_chance is None:
@@ -1089,7 +1103,9 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
             #: credit), never a fabricated baseline.  The profile's own uncalibrated classes
             #: already come back with this value; only an undeclared class lands here.
             node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
-    cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
+    #: [M70 / Phase 0] `tau_grid` is None unless the FE transform ran; with it, the
+    #: per-class null is tau-mapped per cell so at-chance earns exactly 0.0.
+    cc = OBJ.corrected_grid(grid, ka, kb, node_chance, tau_grid=tau_grid)
     s6_features = bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False))
     pair_weight_fn = None
     if s6_features:
@@ -1235,7 +1251,7 @@ def align_channel(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, channel: str
             setattr(P, _nm, _v)
     mapping = {int(u): int(v) for u, v in dict(al.mapping).items()}
     sc = channel_score(sub_a, sub_b, sigs_a, sigs_b, mapping, channel=channel,
-                       grid=grid, node_chance=node_chance)
+                       grid=grid, node_chance=node_chance, tau_grid=tau_grid)
     sc["budget_exhausted"] = bool(al.budget_exhausted)
     sc["swap_evals"] = int(getattr(al, "swap_evals", 0))
     #: [M66 / Step 1] the swap-share diagnostics ride every channel record (and,
@@ -1294,7 +1310,8 @@ def align_channel_symmetric(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any, ch
 def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
                   mapping: Mapping[int, int], *, channel: str = "",
                   grid: Any = None, node_chance: Optional[Mapping[Any, float]] = None,
-                  edge_chance: Optional[Mapping[Any, Any]] = None) -> Dict[str, Any]:
+                  edge_chance: Optional[Mapping[Any, Any]] = None,
+                  tau_grid: Any = None) -> Dict[str, Any]:
     """The chance-corrected objective restricted to one channel's own node/edge sets.
 
     Mirrors `matching.objective.chance_corrected_objective`:
@@ -1317,7 +1334,10 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
     ka = [(sigs_a.get(n) or (None,))[0] for n in na]
     kb = [(sigs_b.get(n) or (None,))[0] for n in nb]
     if grid is None:
-        grid = _node_grid(sub_a, sub_b, na, nb, sigs_a, sigs_b, channel)
+        grid, _own_tau = _node_grid(sub_a, sub_b, na, nb, sigs_a, sigs_b, channel,
+                                    return_tau=True)
+        if tau_grid is None:
+            tau_grid = _own_tau
     if node_chance is None:
         try:
             node_chance = OBJ.node_null_levels(ka, kb)
@@ -1327,8 +1347,11 @@ def channel_score(sub_a: Any, sub_b: Any, sigs_a: Any, sigs_b: Any,
             #: credit), never a fabricated baseline.  The profile's own uncalibrated classes
             #: already come back with this value; only an undeclared class lands here.
             node_chance = {str(k): 1.0 for k in sorted(set(ka) & set(kb))}
-    cc = OBJ.corrected_grid(grid, ka, kb, node_chance)
-    ug = OBJ.unclipped_corrected_grid(grid, ka, kb, node_chance)
+    #: [M70 / Phase 0] `tau_grid` is None unless the FE transform ran (or the caller
+    #: handed one with its grid); with it, chance is tau-mapped per cell -> at-chance
+    #: earns exactly 0.0.  None keeps the shipped Stage-5 arithmetic byte-for-byte.
+    cc = OBJ.corrected_grid(grid, ka, kb, node_chance, tau_grid=tau_grid)
+    ug = OBJ.unclipped_corrected_grid(grid, ka, kb, node_chance, tau_grid=tau_grid)
     if bool(_flag("MATCH_S6_FEATURE_EVIDENCE", False)):
         from matching.feature_evidence import load_feature_evidence_profile
         prof = load_feature_evidence_profile()

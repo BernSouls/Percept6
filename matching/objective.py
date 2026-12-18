@@ -212,8 +212,70 @@ def class_blocks(kinds_a: Sequence[Any], kinds_b: Sequence[Any]
     return {k: (ca[k], cb[k]) for k in sorted(set(ca) & set(cb), key=str)}
 
 
+#: [M70 / Phase 0] memo for `_chance_on_tau_scale`: the distinct (chance, tau) pairs
+#: are few (one null per class x the profile's small tau table), so the exact scalar
+#: map stays O(distinct pairs) instead of O(cells).
+_CHANCE_SCALE_MEMO: Dict[Tuple[float, float], float] = {}
+
+
+def _chance_on_tau_scale(ch: float, tau: float) -> float:
+    """Raw-scale chance pushed through the EXACT tau map `_node_grid` applies to cells.
+
+    [M70 / Phase 0] This is ``similarity(cell_deviance(ch), tau)`` computed with the
+    SAME scalar functions in the SAME order as the grid's own transform, so a cell
+    whose raw similarity equals its chance corrects to EXACTLY 0.0 for every tau --
+    no ULP drift between two implementations of one formula.  ``ch <= 0`` maps to
+    0.0 (the limit; ``cell_deviance`` would clamp to 1e-300 and leave a ~1e-34
+    residue that is not exactly zero).
+    """
+    if ch <= 0.0:
+        return 0.0
+    if ch >= 1.0:
+        return 1.0
+    key = (float(ch), float(tau))
+    hit = _CHANCE_SCALE_MEMO.get(key)
+    if hit is None:
+        from matching.feature_evidence import cell_deviance, similarity
+        hit = float(similarity(cell_deviance(ch), tau))
+        if len(_CHANCE_SCALE_MEMO) > 8192:
+            _CHANCE_SCALE_MEMO.clear()
+        _CHANCE_SCALE_MEMO[key] = hit
+    return hit
+
+
+def _block_chance(ch: float, tau_slice: Optional["np.ndarray"],
+                  chance_slice: Optional["np.ndarray"],
+                  shape: Tuple[int, ...]) -> Tuple["np.ndarray", "np.ndarray"]:
+    """One class block's chance ON THE GRID'S SCALE + the unusable-baseline mask.
+
+    ``chance_slice`` (per-cell raw chance) overrides the class scalar; ``tau_slice``
+    then pushes every distinct (chance, tau) pair through :func:`_chance_on_tau_scale`
+    -- the exact `_node_grid` map -- so chance and cells live on one scale.
+    """
+    if chance_slice is None:
+        cells = np.full(shape, float(ch), dtype=np.float64)
+        if tau_slice is not None:
+            t = np.asarray(tau_slice, dtype=np.float64)
+            out = np.empty(shape, dtype=np.float64)
+            for tv in np.unique(t):
+                out[t == tv] = _chance_on_tau_scale(float(ch), float(tv))
+            cells = out
+    else:
+        cells = np.asarray(chance_slice, dtype=np.float64).reshape(shape)
+        if tau_slice is not None:
+            t = np.asarray(tau_slice, dtype=np.float64).reshape(shape)
+            pairs = np.stack([cells.ravel(), t.ravel()], axis=1)
+            uniq, inv = np.unique(pairs, axis=0, return_inverse=True)
+            vals = np.array([_chance_on_tau_scale(float(a), float(b)) for a, b in uniq],
+                            dtype=np.float64)
+            cells = vals[inv].reshape(shape)
+    return cells, cells >= 1.0 - _ONE_EPS
+
+
 def corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence[Any],
-                   null_by_class: Dict[Any, float]) -> "np.ndarray":
+                   null_by_class: Dict[Any, float], *,
+                   tau_grid: Optional["np.ndarray"] = None,
+                   chance_grid: Optional["np.ndarray"] = None) -> "np.ndarray":
     """``clip((sim - unrelated_aligner_null_c) / (1 - null_c), 0, 1)`` per shared class.
 
     The baseline is a frozen empirical profile of matched similarities from unrelated stored
@@ -221,6 +283,13 @@ def corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence
     uncalibrated receives the sentinel null 1 and therefore zero credit; a class missing from
     both profile lists is an error. This avoids inventing an empirical baseline for classes the
     unrelated aligner never matched.
+
+    [M70 / Phase 0] ``tau_grid`` (from ``_node_grid(..., return_tau=True)``) pushes the
+    per-class null through the SAME per-cell tau map the grid cells went through, so an
+    at-chance cell earns exactly 0.0 for every tau in [0.5, 3.0], symmetrically
+    A->B == B->A.  ``chance_grid`` supplies a per-cell raw-scale chance instead of the
+    class scalar (it too is tau-mapped when ``tau_grid`` is given).  BOTH default to
+    None: that is the shipped Stage-5 arithmetic, byte-for-byte.
     """
     out = np.zeros(grid.shape, dtype=np.float64)
     for k, (ia, ib) in class_blocks(kinds_a, kinds_b).items():
@@ -233,14 +302,26 @@ def corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence
         if ch >= 1.0 - _ONE_EPS:
             continue
         blk = grid[np.ix_(ia, ib)]
-        vals = np.clip((blk - ch) / (1.0 - ch), 0.0, 1.0)
+        if tau_grid is None and chance_grid is None:
+            vals = np.clip((blk - ch) / (1.0 - ch), 0.0, 1.0)
+        else:
+            ch_cells, bad = _block_chance(
+                ch,
+                None if tau_grid is None else np.asarray(tau_grid)[np.ix_(ia, ib)],
+                None if chance_grid is None else np.asarray(chance_grid)[np.ix_(ia, ib)],
+                blk.shape)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                vals = np.clip((blk - ch_cells) / (1.0 - ch_cells), 0.0, 1.0)
+            vals[bad] = 0.0          # an unusable per-cell baseline earns zero credit
         vals[vals <= _AT_CHANCE_EPS] = 0.0
         out[np.ix_(ia, ib)] = vals
     return out
 
 
 def unclipped_corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b: Sequence[Any],
-                             null_by_class: Dict[Any, float]) -> "np.ndarray":
+                             null_by_class: Dict[Any, float], *,
+                             tau_grid: Optional["np.ndarray"] = None,
+                             chance_grid: Optional["np.ndarray"] = None) -> "np.ndarray":
     """The PRE-CLIP chance-corrected grid for the 5d classifier (R3.a / F3).
 
     ``corrected_grid`` CLIPS every cell to [0, 1] and zeroes at-chance, which makes below-null
@@ -258,6 +339,11 @@ def unclipped_corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b
 
     The shipped ``corrected_grid`` is UNCHANGED -- the alignment keeps scoring exactly as shipped;
     this grid is carried alongside for the 5d decision only.
+
+    [M70 / Phase 0] ``tau_grid`` / ``chance_grid`` mean the same thing here as in
+    :func:`corrected_grid`: chance is pushed through the exact per-cell tau map, so an
+    at-chance cell is EXACTLY 0.0 (still unclipped, still can go negative, still NaN
+    where no usable baseline exists).  Both default to None = shipped arithmetic.
     """
     out = np.full(grid.shape, np.nan, dtype=np.float64)
     for k, (ia, ib) in class_blocks(kinds_a, kinds_b).items():
@@ -269,7 +355,18 @@ def unclipped_corrected_grid(grid: "np.ndarray", kinds_a: Sequence[Any], kinds_b
         if ch is None or ch >= 1.0 - _ONE_EPS:
             continue  # no usable null -> masked (NaN), never a fabricated baseline
         blk = grid[np.ix_(ia, ib)]
-        out[np.ix_(ia, ib)] = (blk - ch) / (1.0 - ch)
+        if tau_grid is None and chance_grid is None:
+            out[np.ix_(ia, ib)] = (blk - ch) / (1.0 - ch)
+        else:
+            ch_cells, bad = _block_chance(
+                ch,
+                None if tau_grid is None else np.asarray(tau_grid)[np.ix_(ia, ib)],
+                None if chance_grid is None else np.asarray(chance_grid)[np.ix_(ia, ib)],
+                blk.shape)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                res = (blk - ch_cells) / (1.0 - ch_cells)
+            res[bad] = np.nan       # unusable per-cell baseline -> masked, never fabricated
+            out[np.ix_(ia, ib)] = res
     return out
 
 
