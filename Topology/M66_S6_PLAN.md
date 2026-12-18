@@ -421,6 +421,9 @@ All `MATCH_S6_*` switches stay OFF by default.
 
 ## 5. Foundation-audit directive: Steps 0–5 (supersedes the Phase-2 remaining order)
 
+> **Status:** Steps 0–2 DONE (guards, swap order, chance-corrected tau); Steps 3–5
+> SKIPPED — superseded by M70 (see *Transition to M70* at the end of this section).
+
 A foundation audit paused the DEV/MV/CONFIRM pipeline until Steps 0–4 pass. CONFIRM
 (`conf16`) is never read, tuned on, or run at any point; it stays a one-shot run at the
 end.
@@ -486,7 +489,7 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
   it fails at base in a subset context and passes in isolation on both trees →
   zero genuine new failures from this branch.
 
-### Step 2 — chance-corrected tau (`channel_graphs.py` / `objective.py`)
+### Step 2 — chance-corrected tau (`channel_graphs.py` / `objective.py`) (DONE)
 
 - `_node_grid` returns the per-cell tau matrix; transform `node_chance` with the exact
   `similarity(cell_deviance(chance), tau_ij)` in `corrected_grid` /
@@ -498,8 +501,28 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
 - Done when: an at-chance cell earns exactly 0.0 at every tau in [0.5, 3.0],
   symmetrically (A→B == B→A). During the Step 3 refit, drop tau entries that fail
   chance-corrected-credit separation improvement under LOO-on-FIT.
+- **Done — `1396c08`**: shipped exactly the above. Keyword-only
+  `tau_grid`/`chance_grid` on `corrected_grid`/`unclipped_corrected_grid`; per-cell
+  chance pushed through `_chance_on_tau_scale`, the same scalar
+  `similarity(cell_deviance(ch), tau)` in the same order `_node_grid` uses (at-chance
+  == exact 0.0 for all 7 profile taus, A→B == B→A, both grids); `_node_grid(...,
+  return_tau=True)` (FE off → `None`, default return unchanged);
+  `pattern_key` hoisted once per node out of the `(i, j)` loops; `align_channel` and
+  `channel_score` thread the tau grid. `tests/test_m66_step2_tau_chance.py` = 35
+  tests; battery = 95 fast affected tests + `test_m66_s6_alloff` 3/3 (396 s) → the
+  Stage-5 alloff path stayed bit-identical. The "drop tau entries during the Step 3
+  refit" clause is moot: Step 3's refit is superseded by M70 (below).
 
-### Step 3 — object-level evidence + 384-row regeneration
+### Step 3 — object-level evidence + 384-row regeneration (SKIPPED — superseded by M70)
+
+> **Why skipped:** M70 replaces the disconnected-channel architecture these steps
+> would have refit (shared Place map + one shared correspondence + per-channel
+> readout/continuity geometries + freshly calibrated LLR evidence curves), so there
+> is no 34k-hash `pattern_tau` regeneration, no Step-4 fusion variant bake-off, and
+> no 5-arm S6 DEV sweep. The `*.STALE_pre_fix` profiles stay stale by design.
+> Steps 0–2 (guards, swap order, chance-corrected tau) stand as the fixed Stage-6
+> foundation. Kept below for reference.
+
 
 - Count evidence per DISTINCT FIT object (all families: w_node broad+pattern, w_edge,
   w_motif, tau groups) across the 32 reused query views; ≥4 distinct FIT objects plus
@@ -517,7 +540,7 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
   of `w_node` is non-neutral and LOO tau leaves ~nothing active, keep Layer 1 OFF —
   no forcing noise.
 
-### Step 4 — fusion variants (`channel_fusion.py`)
+### Step 4 — fusion variants (`channel_fusion.py`) (SKIPPED — superseded by M70)
 
 - Evaluate V0 (S5 reliability, no cohort), V1 (S5 compressed `r·e+`), V2 (current raw
   spread + raw fusion), V3 (raw spread, S5-shrunk fusion), V4 (V3 × cohort-mean
@@ -528,7 +551,7 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
   (V2 fails this). Winner = mean truth-minus-best-impostor margin, AUC ≥ V0,
   ties → simplest.
 
-### Step 5 — recalibration + fixed DEV arms (only after 0–4 pass)
+### Step 5 — recalibration + fixed DEV arms (only after 0–4 pass) (SKIPPED — superseded by M70)
 
 - Recalibrate `matching/channel_null_profile_s6.json` on res16 (`--verify 1e-9`) vs the
   finalized feature-profile digest; `nofeature` stays on the S5-null probe escape and
@@ -540,6 +563,31 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
   bins/cands, 95% CIs): AUC / top-1 deltas vs S5 and `alloff`, mean
   truth-minus-best-impostor margin, raw-vs-LOO delta on the 60 FIT-impostor DEV rows,
   and `swap_capped` rates.
+
+### Transition to M70 (next)
+
+M70 (flag `MATCH_M70_ENABLED`, default False) supersedes the Step 3–5
+architecture: **ONE** shared Place map (~100–200 local Patch-Places per view),
+**ONE** shared Place-to-Place correspondence, **FOUR** separable per-channel
+readout & continuity geometries (boundary/colour/surface/structure) over those
+exact same Place IDs. Build order (each gated): (1) typed immutable contracts +
+serialization round-trips + `flag_digest`/`kernel_digest` coverage; (2) master
+map — salient landmarks + non-redundant active-structure sampling, polar-ring ×
+sector patch support, the Directed Frame Rule (signed mod-2π bearings only),
+scale-normalized object-centered storage, ≥90 % anchor coverage, per-object
+Place-count variation ≤ ±20 %; (3) four channel continuity graphs on identical
+Place IDs (replacing uniform 12-NN / `mod π` / `floor(d)`) with typed edges,
+cross-view Place discrimination ≥80 % of tested FIT objects; (4) one shared
+correspondence — pose-family voting with 3D-tilt tolerance, combined similarity
+refinement, per-channel scores at the SAME shared pair, median ≤ 2 s;
+(5) coarse pre-gate (top-3 on 100 % of FIT cohorts), soft view pooling,
+per-channel/class/relation LLR curves on `fit32` with strict 21-object LOO,
+`res16`-only zero-signal calibration (chance == 0.0), divisive normalization;
+(6) quarantine unused modules to `legacy/` only after 1–5 pass (thin re-export
+shims, `eth80_frontend` digests untouched); (7) DEV last — baselines 0.9028 AUC /
+0.7917 Top-1 (MV 0.9375 / 0.9375), 2,000-resample object bootstrap, checkpoints
+`Topology/m70_*.json` every 16 rows, `--workers 1`, never revert failing checks,
+**no CONFIRM**.
 
 ### Additional tests (accumulate across Steps 0–5)
 
