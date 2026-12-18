@@ -49,8 +49,192 @@
  "rows": [
   {
    "arm": "full",
+   "bin": "F",
+   "cand": "apple/1",
+   "is_truth": true,
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 108.76,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 287.43462874697184,
+     "kappa": 0.12973273157625467,
+     "mass": 4597,
+     "n_checkable": 2165
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.12236683214812827,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 771,
+      "n_mapped": 437,
+      "node_coverage": 0.6512667660208644,
+      "preclip": 0.3090315692289904,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3122348753445378,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.26452599388379205,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 108,
+      "n_mapped": 66,
+      "node_coverage": 0.7415730337078652,
+      "preclip": 0.44417240165019406,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4508060113136693,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1401662049861496,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 383,
+      "n_mapped": 233,
+      "node_coverage": 0.6753623188405797,
+      "preclip": 0.3841334973568396,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.38726122402842883,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07296948006760115,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1563,
+      "n_mapped": 1107,
+      "node_coverage": 0.7192982456140351,
+      "preclip": 0.29655012847061685,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.29842574803054595,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.0778202554472975,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3090315692289904,
+      "COLOUR": 0.44417240165019406,
+      "STRUCTURE": 0.3841334973568396,
+      "SURFACE": 0.29655012847061685
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.015108472537581873,
+      "COLOUR": 0.24621246456561735,
+      "STRUCTURE": 0.05475167791375155,
+      "SURFACE": 0.11510286897770881
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.12291652670646805,
+      "COLOUR": 0.49619800943334846,
+      "STRUCTURE": 0.23399076459072385,
+      "SURFACE": 0.33926813728628985
+     },
+     "score": 0.08614419842466899,
+     "scores": {
+      "BOUNDARY": 0.3122348753445378,
+      "COLOUR": 0.4508060113136693,
+      "STRUCTURE": 0.38726122402842883,
+      "SURFACE": 0.29842574803054595
+     },
+     "soft_or": 0.09863011289072622,
+     "utilities": {
+      "BOUNDARY": 0.0018570809681596214,
+      "COLOUR": 0.12217013481513818,
+      "STRUCTURE": 0.012811386977663774,
+      "SURFACE": 0.039050735954375144
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3090315692289904,
+     "COLOUR": 0.44417240165019406,
+     "STRUCTURE": 0.3841334973568396,
+     "SURFACE": 0.29655012847061685
+    },
+    "preclip": {
+     "BOUNDARY": 0.3090315692289904,
+     "COLOUR": 0.44417240165019406,
+     "STRUCTURE": 0.3841334973568396,
+     "SURFACE": 0.29655012847061685
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 771,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 108,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 383,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1563,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.08614419842466899,
+    "t_align": 100.492
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "full",
    "bin": "M",
    "cand": "apple/1",
+   "cohort_applied": true,
+   "final_score": 0.24375911542632422,
    "is_truth": true,
    "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
    "pair_s": 114.13,
@@ -58,6 +242,7 @@
    "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
    "query": "apple/1",
    "query_view": "066-063",
+   "raw_final_score": 0.24379485637131915,
    "seg": {
     "bridge": {
      "credit": 259.69899833406566,
@@ -416,6 +601,373 @@
   },
   {
    "arm": "full",
+   "bin": "F",
+   "cand": "apple/5",
+   "is_truth": false,
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 127.31,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 322.31146486579706,
+     "kappa": 0.1386434717153817,
+     "mass": 4586,
+     "n_checkable": 2243
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.18912091613337825,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 818,
+      "n_mapped": 448,
+      "node_coverage": 0.6450683945284377,
+      "preclip": 0.3148994551765942,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.31998421668509697,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.3333333333333333,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 94,
+      "n_mapped": 66,
+      "node_coverage": 0.8048780487804879,
+      "preclip": 0.4745306190486971,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4869305508082344,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.1533907427341227,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 358,
+      "n_mapped": 230,
+      "node_coverage": 0.6917293233082706,
+      "preclip": 0.3833817772964499,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3886719197323118,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.0659351145038168,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1544,
+      "n_mapped": 1140,
+      "node_coverage": 0.7453416149068323,
+      "preclip": 0.3130354069821618,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3148053616912799,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.10237031398602764,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3148994551765942,
+      "COLOUR": 0.4745306190486971,
+      "STRUCTURE": 0.3833817772964499,
+      "SURFACE": 0.3130354069821618
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.026205663069821163,
+      "COLOUR": 0.29579463071321993,
+      "STRUCTURE": 0.056927903410424745,
+      "SURFACE": 0.1357625113390822
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.1618816328983037,
+      "COLOUR": 0.5438700494725003,
+      "STRUCTURE": 0.23859569025953664,
+      "SURFACE": 0.3684596468259207
+     },
+     "score": 0.11240642459402478,
+     "scores": {
+      "BOUNDARY": 0.31998421668509697,
+      "COLOUR": 0.4869305508082344,
+      "STRUCTURE": 0.3886719197323118,
+      "SURFACE": 0.3148053616912799
+     },
+     "soft_or": 0.12746059050602046,
+     "utilities": {
+      "BOUNDARY": 0.004242215528925424,
+      "COLOUR": 0.16087384043969888,
+      "STRUCTURE": 0.013582752409238522,
+      "SURFACE": 0.050023006980198285
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3148994551765942,
+     "COLOUR": 0.4745306190486971,
+     "STRUCTURE": 0.3833817772964499,
+     "SURFACE": 0.3130354069821618
+    },
+    "preclip": {
+     "BOUNDARY": 0.3148994551765942,
+     "COLOUR": 0.4745306190486971,
+     "STRUCTURE": 0.3833817772964499,
+     "SURFACE": 0.3130354069821618
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 818,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 94,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 358,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1544,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.11240642459402478,
+    "t_align": 100.654
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "full",
+   "bin": "M",
+   "cand": "apple/5",
+   "cohort_applied": true,
+   "final_score": 0.1140119203216557,
+   "is_truth": false,
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 122.42,
+   "pid": 414201,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "raw_final_score": 0.11402291304947013,
+   "seg": {
+    "bridge": {
+     "credit": 209.66818852809328,
+     "kappa": 0.10789664064754065,
+     "mass": 3975,
+     "n_checkable": 1915
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.2360930501372634,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 644,
+      "n_mapped": 408,
+      "node_coverage": 0.671604938271605,
+      "preclip": 0.3204451839320842,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.32605594139575705,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.12314225053078556,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 88,
+      "n_mapped": 54,
+      "node_coverage": 0.6835443037974683,
+      "preclip": 0.3443844482089213,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3539649142282389,
+      "swap_evals": 3174
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.16676737160120847,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 375,
+      "n_mapped": 245,
+      "node_coverage": 0.718475073313783,
+      "preclip": 0.4140115396693856,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4188643045439937,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.06832120135266809,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1330,
+      "n_mapped": 862,
+      "node_coverage": 0.60597539543058,
+      "preclip": 0.22135245413137725,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.22299639210945174,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.02850853613940233,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3204451839320842,
+      "COLOUR": 0.3443844482089213,
+      "STRUCTURE": 0.4140115396693856,
+      "SURFACE": 0.22135245413137725
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.034900477636943934,
+      "COLOUR": 0.11329474622824384,
+      "STRUCTURE": 0.10350452333752524,
+      "SURFACE": 0.019963658178476625
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.1868166952842918,
+      "COLOUR": 0.3365928493421152,
+      "STRUCTURE": 0.32172118882275264,
+      "SURFACE": 0.14129281007353708
+     },
+     "score": 0.03538955246682768,
+     "scores": {
+      "BOUNDARY": 0.32605594139575705,
+      "COLOUR": 0.3539649142282389,
+      "STRUCTURE": 0.4188643045439937,
+      "SURFACE": 0.22299639210945174
+     },
+     "soft_or": 0.04571107695796569,
+     "utilities": {
+      "BOUNDARY": 0.006519991895977195,
+      "COLOUR": 0.03813420144845645,
+      "STRUCTURE": 0.033299598296680964,
+      "SURFACE": 0.002820721363384513
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3204451839320842,
+     "COLOUR": 0.3443844482089213,
+     "STRUCTURE": 0.4140115396693856,
+     "SURFACE": 0.22135245413137725
+    },
+    "preclip": {
+     "BOUNDARY": 0.3204451839320842,
+     "COLOUR": 0.3443844482089213,
+     "STRUCTURE": 0.4140115396693856,
+     "SURFACE": 0.22135245413137725
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 644,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 88,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 375,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1330,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.03538955246682768,
+    "t_align": 97.219
+   },
+   "stored_label": "090-090"
+  },
+  {
+   "arm": "full",
    "bin": "N",
    "cand": "apple/5",
    "cohort_applied": true,
@@ -598,6 +1150,713 @@
     "t_align": 97.159
    },
    "stored_label": "090-045"
+  },
+  {
+   "arm": "full",
+   "bin": "F",
+   "cand": "apple/7",
+   "is_truth": false,
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 264.17,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6_loo/apple_7.json",
+   "profile_raw": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 258.24106944937637,
+     "kappa": 0.12227553616717675,
+     "mass": 3878,
+     "n_checkable": 2126
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.10485282418456643,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 777,
+      "n_mapped": 443,
+      "node_coverage": 0.6572700296735905,
+      "preclip": 0.317160537103845,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.32079227679003225,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.303125,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 87,
+      "n_mapped": 67,
+      "node_coverage": 0.8535031847133758,
+      "preclip": 0.48675127603504187,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.5011973391656973,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.09965635738831616,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 430,
+      "n_mapped": 257,
+      "node_coverage": 0.6974219810040706,
+      "preclip": 0.3974055393757192,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.39982690364663503,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.05970860296161023,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 2005,
+      "n_mapped": 1238,
+      "node_coverage": 0.7034090909090909,
+      "preclip": 0.31144284426394486,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.31290033590510047,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.11239526960954396,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.317160537103845,
+      "COLOUR": 0.48675127603504187,
+      "STRUCTURE": 0.3974055393757192,
+      "SURFACE": 0.31144284426394486
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.02736281908500852,
+      "COLOUR": 0.3153762857496484,
+      "STRUCTURE": 0.07413626403880832,
+      "SURFACE": 0.13335969816858542
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.16541710638567136,
+      "COLOUR": 0.5615837299545352,
+      "STRUCTURE": 0.27227975326639386,
+      "SURFACE": 0.36518447142312255
+     },
+     "score": 0.12312123909711895,
+     "scores": {
+      "BOUNDARY": 0.32079227679003225,
+      "COLOUR": 0.5011973391656973,
+      "STRUCTURE": 0.39982690364663503,
+      "SURFACE": 0.31290033590510047
+     },
+     "soft_or": 0.1392101933284814,
+     "utilities": {
+      "BOUNDARY": 0.004526278355596733,
+      "COLOUR": 0.17711019089049487,
+      "STRUCTURE": 0.02018580368057896,
+      "SURFACE": 0.04870089088484203
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.317160537103845,
+     "COLOUR": 0.48675127603504187,
+     "STRUCTURE": 0.3974055393757192,
+     "SURFACE": 0.31144284426394486
+    },
+    "preclip": {
+     "BOUNDARY": 0.317160537103845,
+     "COLOUR": 0.48675127603504187,
+     "STRUCTURE": 0.3974055393757192,
+     "SURFACE": 0.31144284426394486
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 777,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 87,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 430,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 2005,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.12312123909711895,
+    "t_align": 120.73
+   },
+   "seg_raw": {
+    "bridge": {
+     "credit": 256.3050398021713,
+     "kappa": 0.12282140097178527,
+     "mass": 3878,
+     "n_checkable": 2117
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.10533015115354018,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 777,
+      "n_mapped": 443,
+      "node_coverage": 0.6572700296735905,
+      "preclip": 0.3173734934383515,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.321014847482367,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.325,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 87,
+      "n_mapped": 67,
+      "node_coverage": 0.8535031847133758,
+      "preclip": 0.4896868069476225,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.5043384981734126,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.11065292096219931,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 430,
+      "n_mapped": 258,
+      "node_coverage": 0.7001356852103121,
+      "preclip": 0.39668330419977305,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4008268043955312,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.05835880741593553,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 2005,
+      "n_mapped": 1234,
+      "node_coverage": 0.7011363636363637,
+      "preclip": 0.3111428548891396,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.31251157489631587,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.11465150043556713,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3173734934383515,
+      "COLOUR": 0.4896868069476225,
+      "STRUCTURE": 0.39668330419977305,
+      "SURFACE": 0.3111428548891396
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.027681544157396834,
+      "COLOUR": 0.3196876339355542,
+      "STRUCTURE": 0.07567877210621148,
+      "SURFACE": 0.13286935306204664
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.16637771532689358,
+      "COLOUR": 0.5654092623361897,
+      "STRUCTURE": 0.2750977500929651,
+      "SURFACE": 0.3645124868396783
+     },
+     "score": 0.12536565161030655,
+     "scores": {
+      "BOUNDARY": 0.321014847482367,
+      "COLOUR": 0.5043384981734126,
+      "STRUCTURE": 0.4008268043955312,
+      "SURFACE": 0.31251157489631587
+     },
+     "soft_or": 0.14143687837241573,
+     "utilities": {
+      "BOUNDARY": 0.004605592073628205,
+      "COLOUR": 0.18075434928150355,
+      "STRUCTURE": 0.020819059936217025,
+      "SURFACE": 0.04843253830942584
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3173734934383515,
+     "COLOUR": 0.4896868069476225,
+     "STRUCTURE": 0.39668330419977305,
+     "SURFACE": 0.3111428548891396
+    },
+    "preclip": {
+     "BOUNDARY": 0.3173734934383515,
+     "COLOUR": 0.4896868069476225,
+     "STRUCTURE": 0.39668330419977305,
+     "SURFACE": 0.3111428548891396
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 777,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 87,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 430,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 2005,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.12536565161030655,
+    "t_align": 118.417
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "full",
+   "bin": "M",
+   "cand": "apple/7",
+   "cohort_applied": true,
+   "final_score": 0.1915639043367677,
+   "is_truth": false,
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 231.8,
+   "pid": 414201,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6_loo/apple_7.json",
+   "profile_raw": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "raw_final_score": 0.1962342127290087,
+   "seg": {
+    "bridge": {
+     "credit": 203.29834465618916,
+     "kappa": 0.11701015386070394,
+     "mass": 4142,
+     "n_checkable": 1757
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1528732042473454,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 612,
+      "n_mapped": 349,
+      "node_coverage": 0.5900253592561285,
+      "preclip": 0.2936584163069022,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.2972206475933707,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.26963906581740976,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 60,
+      "n_mapped": 54,
+      "node_coverage": 0.8307692307692308,
+      "preclip": 0.4280881816159696,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4425356383291572,
+      "swap_evals": 14227
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1414033208355651,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 401,
+      "n_mapped": 236,
+      "node_coverage": 0.6666666666666666,
+      "preclip": 0.37783413526299964,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3826333052710968,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07272632890365449,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1523,
+      "n_mapped": 1087,
+      "node_coverage": 0.7156023699802502,
+      "preclip": 0.30534419578427624,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3073939908565229,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.07316181589504393,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.2936584163069022,
+      "COLOUR": 0.4280881816159696,
+      "STRUCTURE": 0.37783413526299964,
+      "SURFACE": 0.30534419578427624
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.23486109474449016,
+      "STRUCTURE": 0.04761236731082253,
+      "SURFACE": 0.12641453317396525
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.05,
+      "COLOUR": 0.48462469473241887,
+      "STRUCTURE": 0.21820258319007713,
+      "SURFACE": 0.3555482149778919
+     },
+     "score": 0.08185256577942754,
+     "scores": {
+      "BOUNDARY": 0.2972206475933707,
+      "COLOUR": 0.4425356383291572,
+      "STRUCTURE": 0.3826333052710968,
+      "SURFACE": 0.3073939908565229
+     },
+     "soft_or": 0.09488869060600295,
+     "utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.11381948634507025,
+      "STRUCTURE": 0.010389141539016261,
+      "SURFACE": 0.04494646161726685
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.2936584163069022,
+     "COLOUR": 0.4280881816159696,
+     "STRUCTURE": 0.37783413526299964,
+     "SURFACE": 0.30534419578427624
+    },
+    "preclip": {
+     "BOUNDARY": 0.2936584163069022,
+     "COLOUR": 0.4280881816159696,
+     "STRUCTURE": 0.37783413526299964,
+     "SURFACE": 0.30534419578427624
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 612,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 60,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 401,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1523,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.08185256577942754,
+    "t_align": 105.827
+   },
+   "seg_raw": {
+    "bridge": {
+     "credit": 204.6316779895225,
+     "kappa": 0.11583700052119332,
+     "mass": 4142,
+     "n_checkable": 1773
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1528732042473454,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 612,
+      "n_mapped": 352,
+      "node_coverage": 0.5950972104818258,
+      "preclip": 0.2933538980688216,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.2969351893110807,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.2781316348195329,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 60,
+      "n_mapped": 54,
+      "node_coverage": 0.8307692307692308,
+      "preclip": 0.43340475064819256,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4480205057921809,
+      "swap_evals": 8963
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1414033208355651,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 401,
+      "n_mapped": 236,
+      "node_coverage": 0.6666666666666666,
+      "preclip": 0.37758308474397606,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.38238204432902645,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07153239202657807,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1523,
+      "n_mapped": 1086,
+      "node_coverage": 0.7149440421329822,
+      "preclip": 0.3059172444678602,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.30798652038454916,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.0765425570804367,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.2933538980688216,
+      "COLOUR": 0.43340475064819256,
+      "STRUCTURE": 0.37758308474397606,
+      "SURFACE": 0.3059172444678602
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.24238926295519175,
+      "STRUCTURE": 0.04722475680988564,
+      "SURFACE": 0.1271618919573364
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.05,
+      "COLOUR": 0.49233044081713223,
+      "STRUCTURE": 0.21731257858183367,
+      "SURFACE": 0.3565976611776028
+     },
+     "score": 0.08516672682827325,
+     "scores": {
+      "BOUNDARY": 0.2969351893110807,
+      "COLOUR": 0.4480205057921809,
+      "STRUCTURE": 0.38238204432902645,
+      "SURFACE": 0.30798652038454916
+     },
+     "soft_or": 0.09810298145002808,
+     "utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.11933561268006934,
+      "STRUCTURE": 0.010262533675256258,
+      "SURFACE": 0.04534563326290518
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.2933538980688216,
+     "COLOUR": 0.43340475064819256,
+     "STRUCTURE": 0.37758308474397606,
+     "SURFACE": 0.3059172444678602
+    },
+    "preclip": {
+     "BOUNDARY": 0.2933538980688216,
+     "COLOUR": 0.43340475064819256,
+     "STRUCTURE": 0.37758308474397606,
+     "SURFACE": 0.3059172444678602
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 612,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 60,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 401,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1523,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.08516672682827325,
+    "t_align": 103.684
+   },
+   "stored_label": "090-090"
   },
   {
    "arm": "full",
@@ -953,6 +2212,191 @@
     "t_align": 127.702
    },
    "stored_label": "090-045"
+  },
+  {
+   "arm": "full",
+   "bin": "M",
+   "cand": "apple/8",
+   "cohort_applied": true,
+   "final_score": 0.22662022392128744,
+   "is_truth": false,
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 123.09,
+   "pid": 414198,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "raw_final_score": 0.22665172845864823,
+   "seg": {
+    "bridge": {
+     "credit": 284.87434714379486,
+     "kappa": 0.13764802998923698,
+     "mass": 3903,
+     "n_checkable": 1944
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.23899033297529537,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 657,
+      "n_mapped": 419,
+      "node_coverage": 0.6824104234527687,
+      "preclip": 0.33829992326691505,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.34453821018545056,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.2146690518783542,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 83,
+      "n_mapped": 64,
+      "node_coverage": 0.8366013071895425,
+      "preclip": 0.453205757090862,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4642290782123504,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.15497076023391812,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 362,
+      "n_mapped": 238,
+      "node_coverage": 0.7115097159940209,
+      "preclip": 0.40078819453437414,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.40631866372960174,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07638606085287102,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1450,
+      "n_mapped": 1058,
+      "node_coverage": 0.7136593591905565,
+      "preclip": 0.3024727311994986,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.30435611037911575,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.08684696119527438,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.33829992326691505,
+      "COLOUR": 0.453205757090862,
+      "STRUCTURE": 0.40078819453437414,
+      "SURFACE": 0.3024727311994986
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.06136740549748508,
+      "COLOUR": 0.2646360830391738,
+      "STRUCTURE": 0.08415085029717083,
+      "SURFACE": 0.12258284791570513
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.24772445478290003,
+      "COLOUR": 0.5144279182151508,
+      "STRUCTURE": 0.29008765967750305,
+      "SURFACE": 0.35011833416104493
+     },
+     "score": 0.10061379608718576,
+     "scores": {
+      "BOUNDARY": 0.34453821018545056,
+      "COLOUR": 0.4642290782123504,
+      "STRUCTURE": 0.40631866372960174,
+      "SURFACE": 0.30435611037911575
+     },
+     "soft_or": 0.12126404842505285,
+     "utilities": {
+      "BOUNDARY": 0.015202207068305634,
+      "COLOUR": 0.13613618928245394,
+      "STRUCTURE": 0.0244111232225782,
+      "SURFACE": 0.042918502508963396
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.33829992326691505,
+     "COLOUR": 0.453205757090862,
+     "STRUCTURE": 0.40078819453437414,
+     "SURFACE": 0.3024727311994986
+    },
+    "preclip": {
+     "BOUNDARY": 0.33829992326691505,
+     "COLOUR": 0.453205757090862,
+     "STRUCTURE": 0.40078819453437414,
+     "SURFACE": 0.3024727311994986
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 657,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 83,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 362,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1450,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.10061379608718576,
+    "t_align": 99.435
+   },
+   "stored_label": "090-090"
   },
   {
    "arm": "full",
@@ -1324,8 +2768,193 @@
   },
   {
    "arm": "nofeature",
+   "bin": "F",
+   "cand": "apple/1",
+   "is_truth": true,
+   "null_profile_note": "FE-off arm borrows channel_null_profile_s5.json under explicit MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s5.json",
+   "pair_s": 20.12,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 261.23886146213175,
+     "kappa": 0.11743466801826678,
+     "mass": 4597,
+     "n_checkable": 2178
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1286730175768147,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 771,
+      "n_mapped": 436,
+      "node_coverage": 0.6497764530551415,
+      "preclip": 0.311627135752278,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.31483459414785897,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.2706422018348624,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 108,
+      "n_mapped": 66,
+      "node_coverage": 0.7415730337078652,
+      "preclip": 0.4434174870148581,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4511403467158093,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1362880886426593,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 383,
+      "n_mapped": 235,
+      "node_coverage": 0.6811594202898551,
+      "preclip": 0.3864598523853265,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.38986094092774976,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.07485833581866985,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1563,
+      "n_mapped": 1122,
+      "node_coverage": 0.7290448343079922,
+      "preclip": 0.30103804240561044,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3029670036773696,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.0769234588177111,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.3009338691964171,
+      "COLOUR": 0.27397559091874135,
+      "STRUCTURE": 0.3505590128308092,
+      "SURFACE": 0.2099818846429757
+     },
+     "preclip": {
+      "BOUNDARY": 0.311627135752278,
+      "COLOUR": 0.4434174870148581,
+      "STRUCTURE": 0.3864598523853265,
+      "SURFACE": 0.30103804240561044
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.019884706666396263,
+      "COLOUR": 0.24402038496372264,
+      "STRUCTURE": 0.06051655019226821,
+      "SURFACE": 0.1176999833635108
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.14101314359447584,
+      "COLOUR": 0.4939841950545813,
+      "STRUCTURE": 0.24600111827442617,
+      "SURFACE": 0.3430743117219807
+     },
+     "score": 0.08615703057816396,
+     "scores": {
+      "BOUNDARY": 0.31483459414785897,
+      "COLOUR": 0.4511403467158093,
+      "STRUCTURE": 0.38986094092774976,
+      "SURFACE": 0.3029670036773696
+     },
+     "soft_or": 0.10000738821884324,
+     "utilities": {
+      "BOUNDARY": 0.002804004996482567,
+      "COLOUR": 0.12054221344321359,
+      "STRUCTURE": 0.014887139021408419,
+      "SURFACE": 0.040379840782125045
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.311627135752278,
+     "COLOUR": 0.4434174870148581,
+     "STRUCTURE": 0.3864598523853265,
+     "SURFACE": 0.30103804240561044
+    },
+    "preclip": {
+     "BOUNDARY": 0.311627135752278,
+     "COLOUR": 0.4434174870148581,
+     "STRUCTURE": 0.3864598523853265,
+     "SURFACE": 0.30103804240561044
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 771,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 108,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 383,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1563,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.2969548536681908,
+     "COLOUR": 0.2698702664790922,
+     "STRUCTURE": 0.34698156897625393,
+     "SURFACE": 0.2089283074258446
+    },
+    "score": 0.08615703057816396,
+    "t_align": 20.108
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "nofeature",
    "bin": "M",
    "cand": "apple/1",
+   "cohort_applied": true,
+   "final_score": 0.2501903526841585,
    "is_truth": true,
    "null_profile_note": "FE-off arm borrows channel_null_profile_s5.json under explicit MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)",
    "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s5.json",
@@ -1692,6 +3321,374 @@
   },
   {
    "arm": "nofeature",
+   "bin": "F",
+   "cand": "apple/5",
+   "is_truth": false,
+   "null_profile_note": "FE-off arm borrows channel_null_profile_s5.json under explicit MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s5.json",
+   "pair_s": 19.1,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 315.2607750319859,
+     "kappa": 0.13423211016003658,
+     "mass": 4586,
+     "n_checkable": 2263
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1921522398113843,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 818,
+      "n_mapped": 442,
+      "node_coverage": 0.6364290856731462,
+      "preclip": 0.3154563146662854,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3203700474454373,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.4182590233545648,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 94,
+      "n_mapped": 67,
+      "node_coverage": 0.8170731707317073,
+      "preclip": 0.4937447244231157,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.5059737081508954,
+      "swap_evals": 15701
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.15931108719052745,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 358,
+      "n_mapped": 231,
+      "node_coverage": 0.6947368421052632,
+      "preclip": 0.3877823858171719,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.39274828940702894,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.0693702290076336,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1544,
+      "n_mapped": 1151,
+      "node_coverage": 0.7525335076822491,
+      "preclip": 0.3181511533455612,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.31991130442965715,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.11471473244780282,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.3009338691964171,
+      "COLOUR": 0.27397559091874135,
+      "STRUCTURE": 0.3505590128308092,
+      "SURFACE": 0.2099818846429757
+     },
+     "preclip": {
+      "BOUNDARY": 0.3154563146662854,
+      "COLOUR": 0.4937447244231157,
+      "STRUCTURE": 0.3877823858171719,
+      "SURFACE": 0.3181511533455612
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.02780306095887967,
+      "COLOUR": 0.3195458917500226,
+      "STRUCTURE": 0.06496244833593892,
+      "SURFACE": 0.13914797350817992
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.16674249895836296,
+      "COLOUR": 0.5652839036714407,
+      "STRUCTURE": 0.25487732016783865,
+      "SURFACE": 0.3730254327900176
+     },
+     "score": 0.125237555082788,
+     "scores": {
+      "BOUNDARY": 0.3203700474454373,
+      "COLOUR": 0.5059737081508954,
+      "STRUCTURE": 0.39274828940702894,
+      "SURFACE": 0.31991130442965715
+     },
+     "soft_or": 0.14102178903526577,
+     "utilities": {
+      "BOUNDARY": 0.0046359518629752955,
+      "COLOUR": 0.1806341490906244,
+      "STRUCTURE": 0.01655745474340578,
+      "SURFACE": 0.05190573303974272
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3154563146662854,
+     "COLOUR": 0.4937447244231157,
+     "STRUCTURE": 0.3877823858171719,
+     "SURFACE": 0.3181511533455612
+    },
+    "preclip": {
+     "BOUNDARY": 0.3154563146662854,
+     "COLOUR": 0.4937447244231157,
+     "STRUCTURE": 0.3877823858171719,
+     "SURFACE": 0.3181511533455612
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 818,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 94,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 358,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1544,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.2969548536681908,
+     "COLOUR": 0.2698702664790922,
+     "STRUCTURE": 0.34698156897625393,
+     "SURFACE": 0.2089283074258446
+    },
+    "score": 0.125237555082788,
+    "t_align": 19.092
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "nofeature",
+   "bin": "M",
+   "cand": "apple/5",
+   "cohort_applied": true,
+   "final_score": 0.11220878612903301,
+   "is_truth": false,
+   "null_profile_note": "FE-off arm borrows channel_null_profile_s5.json under explicit MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s5.json",
+   "pair_s": 24.47,
+   "pid": 414198,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 220.53958575622937,
+     "kappa": 0.11233911741793455,
+     "mass": 3975,
+     "n_checkable": 1934
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.24606270770119926,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 644,
+      "n_mapped": 411,
+      "node_coverage": 0.6765432098765433,
+      "preclip": 0.3229670766754028,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.32911903030328776,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.12314225053078556,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 88,
+      "n_mapped": 54,
+      "node_coverage": 0.6835443037974683,
+      "preclip": 0.34360644023169734,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3531368975817372,
+      "swap_evals": 3174
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1933534743202417,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 375,
+      "n_mapped": 248,
+      "node_coverage": 0.7272727272727273,
+      "preclip": 0.4079376756752344,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4163072953952914,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.06786266979996561,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1330,
+      "n_mapped": 869,
+      "node_coverage": 0.610896309314587,
+      "preclip": 0.2244307996725529,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.22595193456895768,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.027217122720665708,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.3009338691964171,
+      "COLOUR": 0.27397559091874135,
+      "STRUCTURE": 0.3505590128308092,
+      "SURFACE": 0.2099818846429757
+     },
+     "preclip": {
+      "BOUNDARY": 0.3229670766754028,
+      "COLOUR": 0.34360644023169734,
+      "STRUCTURE": 0.4079376756752344,
+      "SURFACE": 0.2244307996725529
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.04031830447066795,
+      "COLOUR": 0.10903394661781395,
+      "STRUCTURE": 0.1012382708567077,
+      "SURFACE": 0.020214789528927198
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.20079418435469676,
+      "COLOUR": 0.33020288705251194,
+      "STRUCTURE": 0.3181796204295739,
+      "SURFACE": 0.14217872389681657
+     },
+     "score": 0.03425320421154016,
+     "scores": {
+      "BOUNDARY": 0.32911903030328776,
+      "COLOUR": 0.3531368975817372,
+      "STRUCTURE": 0.4163072953952914,
+      "SURFACE": 0.22595193456895768
+     },
+     "soft_or": 0.04480732644785185,
+     "utilities": {
+      "BOUNDARY": 0.008095681060752095,
+      "COLOUR": 0.03600332395993164,
+      "STRUCTURE": 0.032211954594133646,
+      "SURFACE": 0.002874112979065599
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3229670766754028,
+     "COLOUR": 0.34360644023169734,
+     "STRUCTURE": 0.4079376756752344,
+     "SURFACE": 0.2244307996725529
+    },
+    "preclip": {
+     "BOUNDARY": 0.3229670766754028,
+     "COLOUR": 0.34360644023169734,
+     "STRUCTURE": 0.4079376756752344,
+     "SURFACE": 0.2244307996725529
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 644,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 88,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 375,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1330,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.2969548536681908,
+     "COLOUR": 0.2698702664790922,
+     "STRUCTURE": 0.34698156897625393,
+     "SURFACE": 0.2089283074258446
+    },
+    "score": 0.03425320421154016,
+    "t_align": 21.497
+   },
+   "stored_label": "090-090"
+  },
+  {
+   "arm": "nofeature",
    "bin": "N",
    "cand": "apple/5",
    "cohort_applied": true,
@@ -1874,6 +3871,191 @@
     "t_align": 19.972
    },
    "stored_label": "090-045"
+  },
+  {
+   "arm": "nofeature",
+   "bin": "M",
+   "cand": "apple/7",
+   "cohort_applied": true,
+   "final_score": 0.19691407167400482,
+   "is_truth": false,
+   "null_profile_note": "FE-off arm borrows channel_null_profile_s5.json under explicit MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s5.json",
+   "pair_s": 24.3,
+   "pid": 414198,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6_loo/apple_7.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 217.11595021983894,
+     "kappa": 0.12240072336040203,
+     "mass": 4142,
+     "n_checkable": 1768
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.15412242348532168,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 612,
+      "n_mapped": 352,
+      "node_coverage": 0.5950972104818258,
+      "preclip": 0.2972267321861834,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3007031241127553,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.2781316348195329,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 60,
+      "n_mapped": 54,
+      "node_coverage": 0.8307692307692308,
+      "preclip": 0.43266065585843444,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.44731883293838987,
+      "swap_evals": 8963
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1472951258703803,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 401,
+      "n_mapped": 237,
+      "node_coverage": 0.6694915254237288,
+      "preclip": 0.3820838204537966,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.38659892014087566,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.07293397009966777,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1523,
+      "n_mapped": 1099,
+      "node_coverage": 0.7235023041474654,
+      "preclip": 0.30905104027469554,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3109854846734278,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.0749716004007435,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.3009338691964171,
+      "COLOUR": 0.27397559091874135,
+      "STRUCTURE": 0.3505590128308092,
+      "SURFACE": 0.2099818846429757
+     },
+     "preclip": {
+      "BOUNDARY": 0.2972267321861834,
+      "COLOUR": 0.43266065585843444,
+      "STRUCTURE": 0.3820838204537966,
+      "SURFACE": 0.30905104027469554
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.23875676885162062,
+      "STRUCTURE": 0.05549373695546786,
+      "SURFACE": 0.1278497265658353
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.05,
+      "COLOUR": 0.48862743358475136,
+      "STRUCTURE": 0.23557108684103797,
+      "SURFACE": 0.35756080121545103
+     },
+     "score": 0.0842965162735308,
+     "scores": {
+      "BOUNDARY": 0.3007031241127553,
+      "COLOUR": 0.44731883293838987,
+      "STRUCTURE": 0.38659892014087566,
+      "SURFACE": 0.3109854846734278
+     },
+     "soft_or": 0.09828389008271173,
+     "utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.11666310721495508,
+      "STRUCTURE": 0.013072719927470238,
+      "SURFACE": 0.045714050666056404
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.2972267321861834,
+     "COLOUR": 0.43266065585843444,
+     "STRUCTURE": 0.3820838204537966,
+     "SURFACE": 0.30905104027469554
+    },
+    "preclip": {
+     "BOUNDARY": 0.2972267321861834,
+     "COLOUR": 0.43266065585843444,
+     "STRUCTURE": 0.3820838204537966,
+     "SURFACE": 0.30905104027469554
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 612,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 60,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 401,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1523,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.2969548536681908,
+     "COLOUR": 0.2698702664790922,
+     "STRUCTURE": 0.34698156897625393,
+     "SURFACE": 0.2089283074258446
+    },
+    "score": 0.0842965162735308,
+    "t_align": 21.221
+   },
+   "stored_label": "090-090"
   },
   {
    "arm": "nofeature",
@@ -2062,6 +4244,191 @@
   },
   {
    "arm": "nofeature",
+   "bin": "M",
+   "cand": "apple/8",
+   "cohort_applied": true,
+   "final_score": 0.23349680294491523,
+   "is_truth": false,
+   "null_profile_note": "FE-off arm borrows channel_null_profile_s5.json under explicit MATCH_S6_PROBE_ALLOW_BASE_NULLS=1 (the S6 nulls are FE-on)",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s5.json",
+   "pair_s": 21.55,
+   "pid": 414201,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 264.6646328122884,
+     "kappa": 0.12694169403059435,
+     "mass": 3903,
+     "n_checkable": 1976
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.25,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 657,
+      "n_mapped": 419,
+      "node_coverage": 0.6824104234527687,
+      "preclip": 0.34006601852907153,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.34717614173342554,
+      "swap_evals": 20000
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.27549194991055453,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 83,
+      "n_mapped": 64,
+      "node_coverage": 0.8366013071895425,
+      "preclip": 0.4589869158512048,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4721592814385262,
+      "swap_evals": 20000
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1442495126705653,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 362,
+      "n_mapped": 240,
+      "node_coverage": 0.7174887892376681,
+      "preclip": 0.40098869970320483,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4047965552683614,
+      "swap_evals": 20000
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.07731688870789459,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1450,
+      "n_mapped": 1063,
+      "node_coverage": 0.7170320404721754,
+      "preclip": 0.3047873529330688,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.30668664266955054,
+      "swap_evals": 20000
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.09083968796760808,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.3009338691964171,
+      "COLOUR": 0.27397559091874135,
+      "STRUCTURE": 0.3505590128308092,
+      "SURFACE": 0.2099818846429757
+     },
+     "preclip": {
+      "BOUNDARY": 0.34006601852907153,
+      "COLOUR": 0.4589869158512048,
+      "STRUCTURE": 0.40098869970320483,
+      "SURFACE": 0.3047873529330688
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.06614863816081677,
+      "COLOUR": 0.2729711123219324,
+      "STRUCTURE": 0.0835141968386765,
+      "SURFACE": 0.12240827918594259
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.2571937755094722,
+      "COLOUR": 0.5224663743456917,
+      "STRUCTURE": 0.28898822958500664,
+      "SURFACE": 0.34986894572960114
+     },
+     "score": 0.104723176935256,
+     "scores": {
+      "BOUNDARY": 0.34717614173342554,
+      "COLOUR": 0.4721592814385262,
+      "STRUCTURE": 0.4047965552683614,
+      "SURFACE": 0.30668664266955054
+     },
+     "soft_or": 0.12554841038672787,
+     "utilities": {
+      "BOUNDARY": 0.017013017993390413,
+      "COLOUR": 0.14261822735595056,
+      "STRUCTURE": 0.024134619889622882,
+      "SURFACE": 0.042826855587360414
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.34006601852907153,
+     "COLOUR": 0.4589869158512048,
+     "STRUCTURE": 0.40098869970320483,
+     "SURFACE": 0.3047873529330688
+    },
+    "preclip": {
+     "BOUNDARY": 0.34006601852907153,
+     "COLOUR": 0.4589869158512048,
+     "STRUCTURE": 0.40098869970320483,
+     "SURFACE": 0.3047873529330688
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 657,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 83,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 362,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1450,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.2969548536681908,
+     "COLOUR": 0.2698702664790922,
+     "STRUCTURE": 0.34698156897625393,
+     "SURFACE": 0.2089283074258446
+    },
+    "score": 0.104723176935256,
+    "t_align": 18.59
+   },
+   "stored_label": "090-090"
+  },
+  {
+   "arm": "nofeature",
    "bin": "N",
    "cand": "apple/8",
    "cohort_applied": true,
@@ -2247,8 +4614,193 @@
   },
   {
    "arm": "noswap",
+   "bin": "F",
+   "cand": "apple/1",
+   "is_truth": true,
+   "null_profile_note": "channel_null_profile_s6.json was calibrated with MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared calibration mismatch, not re-calibrated",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 78.1,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 287.5001543277793,
+     "kappa": 0.12964002794200957,
+     "mass": 4597,
+     "n_checkable": 2167
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.12236683214812827,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 771,
+      "n_mapped": 437,
+      "node_coverage": 0.6512667660208644,
+      "preclip": 0.30931136681497,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3122839219462696,
+      "swap_evals": 0
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.24311926605504589,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 108,
+      "n_mapped": 66,
+      "node_coverage": 0.7415730337078652,
+      "preclip": 0.43964024364435944,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.44621052142745143,
+      "swap_evals": 0
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.13130193905817175,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 383,
+      "n_mapped": 233,
+      "node_coverage": 0.6753623188405797,
+      "preclip": 0.38022014542885013,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.38311475606933526,
+      "swap_evals": 0
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07296948006760115,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1563,
+      "n_mapped": 1107,
+      "node_coverage": 0.7192982456140351,
+      "preclip": 0.29655012847061685,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.29842574803054595,
+      "swap_evals": 0
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.07493668956600867,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.30931136681497,
+      "COLOUR": 0.43964024364435944,
+      "STRUCTURE": 0.38022014542885013,
+      "SURFACE": 0.29655012847061685
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.015178708117672744,
+      "COLOUR": 0.2399049975015081,
+      "STRUCTURE": 0.04835508276649187,
+      "SURFACE": 0.11510286897770881
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.1232018998135692,
+      "COLOUR": 0.48980097744033557,
+      "STRUCTURE": 0.21989789168268956,
+      "SURFACE": 0.33926813728628985
+     },
+     "score": 0.08292123788596106,
+     "scores": {
+      "BOUNDARY": 0.3122839219462696,
+      "COLOUR": 0.44621052142745143,
+      "STRUCTURE": 0.38311475606933526,
+      "SURFACE": 0.29842574803054595
+     },
+     "soft_or": 0.09489806036588963,
+     "utilities": {
+      "BOUNDARY": 0.001870045676812927,
+      "COLOUR": 0.11750570226905993,
+      "STRUCTURE": 0.010633180752493518,
+      "SURFACE": 0.039050735954375144
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.30931136681497,
+     "COLOUR": 0.43964024364435944,
+     "STRUCTURE": 0.38022014542885013,
+     "SURFACE": 0.29655012847061685
+    },
+    "preclip": {
+     "BOUNDARY": 0.30931136681497,
+     "COLOUR": 0.43964024364435944,
+     "STRUCTURE": 0.38022014542885013,
+     "SURFACE": 0.29655012847061685
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 771,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 108,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 383,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1563,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.08292123788596106,
+    "t_align": 78.086
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "noswap",
    "bin": "M",
    "cand": "apple/1",
+   "cohort_applied": true,
+   "final_score": 0.2453918707847198,
    "is_truth": true,
    "null_profile_note": "channel_null_profile_s6.json was calibrated with MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared calibration mismatch, not re-calibrated",
    "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
@@ -2615,6 +5167,374 @@
   },
   {
    "arm": "noswap",
+   "bin": "F",
+   "cand": "apple/5",
+   "is_truth": false,
+   "null_profile_note": "channel_null_profile_s6.json was calibrated with MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared calibration mismatch, not re-calibrated",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 78.45,
+   "pid": 441328,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 315.3881616164334,
+     "kappa": 0.13441574253761082,
+     "mass": 4586,
+     "n_checkable": 2261
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.19063657797238126,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 818,
+      "n_mapped": 448,
+      "node_coverage": 0.6450683945284377,
+      "preclip": 0.3148097688384524,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3197978994153807,
+      "swap_evals": 0
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.32908704883227174,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 94,
+      "n_mapped": 66,
+      "node_coverage": 0.8048780487804879,
+      "preclip": 0.47279955850439315,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.48624713904682787,
+      "swap_evals": 0
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1496232508073197,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 358,
+      "n_mapped": 231,
+      "node_coverage": 0.6947368421052632,
+      "preclip": 0.38229214289804864,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3873969731404006,
+      "swap_evals": 0
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.0659351145038168,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1544,
+      "n_mapped": 1140,
+      "node_coverage": 0.7453416149068323,
+      "preclip": 0.3130354069821618,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3148053616912799,
+      "swap_evals": 0
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.10189533628953235,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3148097688384524,
+      "COLOUR": 0.47279955850439315,
+      "STRUCTURE": 0.38229214289804864,
+      "SURFACE": 0.3130354069821618
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.02593885352425809,
+      "COLOUR": 0.29485662469361706,
+      "STRUCTURE": 0.05496109279876934,
+      "SURFACE": 0.1357625113390822
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.16105543618350202,
+      "COLOUR": 0.5430070208511277,
+      "STRUCTURE": 0.234437822884383,
+      "SURFACE": 0.3684596468259207
+     },
+     "score": 0.11179783453504881,
+     "scores": {
+      "BOUNDARY": 0.3197978994153807,
+      "COLOUR": 0.48624713904682787,
+      "STRUCTURE": 0.3873969731404006,
+      "SURFACE": 0.3148053616912799
+     },
+     "soft_or": 0.1266515819033235,
+     "utilities": {
+      "BOUNDARY": 0.0041775933684493555,
+      "COLOUR": 0.16010921735310008,
+      "STRUCTURE": 0.012884958939090025,
+      "SURFACE": 0.050023006980198285
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3148097688384524,
+     "COLOUR": 0.47279955850439315,
+     "STRUCTURE": 0.38229214289804864,
+     "SURFACE": 0.3130354069821618
+    },
+    "preclip": {
+     "BOUNDARY": 0.3148097688384524,
+     "COLOUR": 0.47279955850439315,
+     "STRUCTURE": 0.38229214289804864,
+     "SURFACE": 0.3130354069821618
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 818,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 94,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 358,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1544,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.11179783453504881,
+    "t_align": 78.439
+   },
+   "stored_label": "045-000"
+  },
+  {
+   "arm": "noswap",
+   "bin": "M",
+   "cand": "apple/5",
+   "cohort_applied": true,
+   "final_score": 0.11307373443850455,
+   "is_truth": false,
+   "null_profile_note": "channel_null_profile_s6.json was calibrated with MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared calibration mismatch, not re-calibrated",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 73.06,
+   "pid": 414198,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 211.98614693192235,
+     "kappa": 0.10911699530711269,
+     "mass": 3975,
+     "n_checkable": 1913
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.2360930501372634,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 644,
+      "n_mapped": 408,
+      "node_coverage": 0.671604938271605,
+      "preclip": 0.3204451839320842,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.32605594139575705,
+      "swap_evals": 0
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.12314225053078556,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 88,
+      "n_mapped": 54,
+      "node_coverage": 0.6835443037974683,
+      "preclip": 0.3443844482089213,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3539649142282389,
+      "swap_evals": 0
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.16495468277945619,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 375,
+      "n_mapped": 245,
+      "node_coverage": 0.718475073313783,
+      "preclip": 0.41166862379243896,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4171636199685637,
+      "swap_evals": 0
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.06832120135266809,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1330,
+      "n_mapped": 862,
+      "node_coverage": 0.60597539543058,
+      "preclip": 0.22135245413137725,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.22299639210945174,
+      "swap_evals": 0
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.028089306200474746,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3204451839320842,
+      "COLOUR": 0.3443844482089213,
+      "STRUCTURE": 0.41166862379243896,
+      "SURFACE": 0.22135245413137725
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.034900477636943934,
+      "COLOUR": 0.11329474622824384,
+      "STRUCTURE": 0.10088094326659834,
+      "SURFACE": 0.019963658178476625
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.1868166952842918,
+      "COLOUR": 0.3365928493421152,
+      "STRUCTURE": 0.31761760541033984,
+      "SURFACE": 0.14129281007353708
+     },
+     "score": 0.034856915466161126,
+     "scores": {
+      "BOUNDARY": 0.32605594139575705,
+      "COLOUR": 0.3539649142282389,
+      "STRUCTURE": 0.4171636199685637,
+      "SURFACE": 0.22299639210945174
+     },
+     "soft_or": 0.0450083293646907,
+     "utilities": {
+      "BOUNDARY": 0.006519991895977195,
+      "COLOUR": 0.03813420144845645,
+      "STRUCTURE": 0.03204156363187331,
+      "SURFACE": 0.002820721363384513
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3204451839320842,
+     "COLOUR": 0.3443844482089213,
+     "STRUCTURE": 0.41166862379243896,
+     "SURFACE": 0.22135245413137725
+    },
+    "preclip": {
+     "BOUNDARY": 0.3204451839320842,
+     "COLOUR": 0.3443844482089213,
+     "STRUCTURE": 0.41166862379243896,
+     "SURFACE": 0.22135245413137725
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 644,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 88,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 375,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1330,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.034856915466161126,
+    "t_align": 73.049
+   },
+   "stored_label": "090-090"
+  },
+  {
+   "arm": "noswap",
    "bin": "N",
    "cand": "apple/5",
    "cohort_applied": true,
@@ -2800,6 +5720,191 @@
   },
   {
    "arm": "noswap",
+   "bin": "M",
+   "cand": "apple/7",
+   "cohort_applied": true,
+   "final_score": 0.1990718812687464,
+   "is_truth": false,
+   "null_profile_note": "channel_null_profile_s6.json was calibrated with MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared calibration mismatch, not re-calibrated",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 86.63,
+   "pid": 414198,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6_loo/apple_7.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 199.28330833081827,
+     "kappa": 0.11390805017800813,
+     "mass": 4142,
+     "n_checkable": 1781
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.1519362898188632,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 612,
+      "n_mapped": 349,
+      "node_coverage": 0.5900253592561285,
+      "preclip": 0.2938441924049107,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.2972193120324021,
+      "swap_evals": 0
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.2632696390658174,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 60,
+      "n_mapped": 55,
+      "node_coverage": 0.8461538461538461,
+      "preclip": 0.43671854413364275,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4511660008468304,
+      "swap_evals": 0
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.15479378682378148,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 401,
+      "n_mapped": 237,
+      "node_coverage": 0.6694915254237288,
+      "preclip": 0.3775418267316213,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3829464816320048,
+      "swap_evals": 0
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07272632890365449,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1523,
+      "n_mapped": 1087,
+      "node_coverage": 0.7156023699802502,
+      "preclip": 0.30534419578427624,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.3073939908565229,
+      "swap_evals": 0
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.07845950886731877,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.2938441924049107,
+      "COLOUR": 0.43671854413364275,
+      "STRUCTURE": 0.3775418267316213,
+      "SURFACE": 0.30534419578427624
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.2467065625138355,
+      "STRUCTURE": 0.048095492324734,
+      "SURFACE": 0.12641453317396525
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.05,
+      "COLOUR": 0.49669564374356606,
+      "STRUCTURE": 0.2193068451388009,
+      "SURFACE": 0.3555482149778919
+     },
+     "score": 0.08700377626553402,
+     "scores": {
+      "BOUNDARY": 0.2972193120324021,
+      "COLOUR": 0.4511660008468304,
+      "STRUCTURE": 0.3829464816320048,
+      "SURFACE": 0.3073939908565229
+     },
+     "soft_or": 0.09982017736285691,
+     "utilities": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.12253807488357184,
+      "STRUCTURE": 0.010547670687134827,
+      "SURFACE": 0.04494646161726685
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.2938441924049107,
+     "COLOUR": 0.43671854413364275,
+     "STRUCTURE": 0.3775418267316213,
+     "SURFACE": 0.30534419578427624
+    },
+    "preclip": {
+     "BOUNDARY": 0.2938441924049107,
+     "COLOUR": 0.43671854413364275,
+     "STRUCTURE": 0.3775418267316213,
+     "SURFACE": 0.30534419578427624
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 612,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 60,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 401,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1523,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.08700377626553402,
+    "t_align": 86.612
+   },
+   "stored_label": "090-090"
+  },
+  {
+   "arm": "noswap",
    "bin": "N",
    "cand": "apple/7",
    "cohort_applied": true,
@@ -2982,6 +6087,191 @@
     "t_align": 100.011
    },
    "stored_label": "090-045"
+  },
+  {
+   "arm": "noswap",
+   "bin": "M",
+   "cand": "apple/8",
+   "cohort_applied": true,
+   "final_score": 0.22618909823787758,
+   "is_truth": false,
+   "null_profile_note": "channel_null_profile_s6.json was calibrated with MATCH_S6_SWAP_COUNTER=ON; the noswap arm runs it OFF -- declared calibration mismatch, not re-calibrated",
+   "null_profile_path": "/home/user/Percept6/matching/channel_null_profile_s6.json",
+   "pair_s": 77.0,
+   "pid": 414201,
+   "profile": "/home/user/Percept6/matching/feature_evidence_s6.json",
+   "query": "apple/1",
+   "query_view": "066-063",
+   "seg": {
+    "bridge": {
+     "credit": 282.5147526897059,
+     "kappa": 0.136291818656498,
+     "mass": 3903,
+     "n_checkable": 1950
+    },
+    "channels": {
+     "BOUNDARY": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.23684210526315788,
+      "empty": null,
+      "n_a": 571,
+      "n_b": 657,
+      "n_mapped": 419,
+      "node_coverage": 0.6824104234527687,
+      "preclip": 0.3383006322538343,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.34465992987293337,
+      "swap_evals": 0
+     },
+     "COLOUR": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.2146690518783542,
+      "empty": null,
+      "n_a": 70,
+      "n_b": 83,
+      "n_mapped": 64,
+      "node_coverage": 0.8366013071895425,
+      "preclip": 0.453205757090862,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4642290782123504,
+      "swap_evals": 0
+     },
+     "STRUCTURE": {
+      "budget_exhausted": false,
+      "direction": "reverse",
+      "edge_coverage": 0.15253411306042886,
+      "empty": null,
+      "n_a": 307,
+      "n_b": 362,
+      "n_mapped": 238,
+      "node_coverage": 0.7115097159940209,
+      "preclip": 0.3973651448378956,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.4037421492402295,
+      "swap_evals": 0
+     },
+     "SURFACE": {
+      "budget_exhausted": false,
+      "direction": "forward",
+      "edge_coverage": 0.07638606085287102,
+      "empty": null,
+      "n_a": 1515,
+      "n_b": 1450,
+      "n_mapped": 1058,
+      "node_coverage": 0.7136593591905565,
+      "preclip": 0.3024727311994986,
+      "present": null,
+      "rounds_used": 3,
+      "score": 0.30435611037911575,
+      "swap_evals": 0
+     }
+    },
+    "fused": {
+     "active_channels": [
+      "BOUNDARY",
+      "COLOUR",
+      "STRUCTURE",
+      "SURFACE"
+     ],
+     "binding_factor": 1.0,
+     "contradiction_factor": 1.0,
+     "contradiction_mass": 0.0,
+     "holder_p": 0.08681600231245294,
+     "kappa_bind": null,
+     "negative_evidence": {
+      "BOUNDARY": 0.0,
+      "COLOUR": 0.0,
+      "STRUCTURE": 0.0,
+      "SURFACE": 0.0
+     },
+     "nulls": {
+      "BOUNDARY": 0.30168439317627677,
+      "COLOUR": 0.27142070826383663,
+      "STRUCTURE": 0.3517695174330473,
+      "SURFACE": 0.20716857657912227
+     },
+     "preclip": {
+      "BOUNDARY": 0.3383006322538343,
+      "COLOUR": 0.453205757090862,
+      "STRUCTURE": 0.3973651448378956,
+      "SURFACE": 0.3024727311994986
+     },
+     "raw_utilities": {
+      "BOUNDARY": 0.06154171019051128,
+      "COLOUR": 0.2646360830391738,
+      "STRUCTURE": 0.0801761614192745,
+      "SURFACE": 0.12258284791570513
+     },
+     "reliabilities": {
+      "BOUNDARY": 0.24807601695954262,
+      "COLOUR": 0.5144279182151508,
+      "STRUCTURE": 0.28315395356461914,
+      "SURFACE": 0.35011833416104493
+     },
+     "score": 0.10025732039922178,
+     "scores": {
+      "BOUNDARY": 0.34465992987293337,
+      "COLOUR": 0.4642290782123504,
+      "STRUCTURE": 0.4037421492402295,
+      "SURFACE": 0.30435611037911575
+     },
+     "soft_or": 0.12041929752937502,
+     "utilities": {
+      "BOUNDARY": 0.015267022340940533,
+      "COLOUR": 0.13613618928245394,
+      "STRUCTURE": 0.02270219708750266,
+      "SURFACE": 0.042918502508963396
+     }
+    },
+    "fused_preclip": {
+     "BOUNDARY": 0.3383006322538343,
+     "COLOUR": 0.453205757090862,
+     "STRUCTURE": 0.3973651448378956,
+     "SURFACE": 0.3024727311994986
+    },
+    "preclip": {
+     "BOUNDARY": 0.3383006322538343,
+     "COLOUR": 0.453205757090862,
+     "STRUCTURE": 0.3973651448378956,
+     "SURFACE": 0.3024727311994986
+    },
+    "presence": {
+     "BOUNDARY": {
+      "n_nodes_a": 571,
+      "n_nodes_b": 657,
+      "present": true
+     },
+     "COLOUR": {
+      "n_nodes_a": 70,
+      "n_nodes_b": 83,
+      "present": true
+     },
+     "STRUCTURE": {
+      "n_nodes_a": 307,
+      "n_nodes_b": 362,
+      "present": true
+     },
+     "SURFACE": {
+      "n_nodes_a": 1515,
+      "n_nodes_b": 1450,
+      "present": true
+     }
+    },
+    "raw_nulls": {
+     "BOUNDARY": 0.29759840032754137,
+     "COLOUR": 0.2672172886504444,
+     "STRUCTURE": 0.3483125479909576,
+     "SURFACE": 0.20612737849967414
+    },
+    "score": 0.10025732039922178,
+    "t_align": 76.988
+   },
+   "stored_label": "090-090"
   },
   {
    "arm": "noswap",
