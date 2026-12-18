@@ -36,6 +36,69 @@ SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
 SCHEMA_PLACEMAP = "m70-place-map-v1"
 
+#: [AUDIT 2/3] The canonical readout layout: 3 polar rings x 8 sectors = 24
+#: sector cells per channel vector.  READOUT_DIMS lives here (the contract,
+#: not the builder): BOUNDARY 24 + corner/junction/border-own/curvature;
+#: COLOUR 48 (a*, b*) pairs + 3 circular chroma (cos/sin theta_c, coh) +
+#: anchor (L, a*, b*); SURFACE 24 + roughness/isotropy/contrast/coh +
+#: 2 circular fold slots (mean cos2phi, mean sin2phi); STRUCTURE 5.
+READOUT_DIMS: Dict[str, int] = {
+    "BOUNDARY": 28, "COLOUR": 54, "SURFACE": 30, "STRUCTURE": 5,
+}
+
+#: [AUDIT 2] FIXED cross-image scales for readout comparison -- division
+#: only, NO per-view mean/std subtraction (a per-view z-score erases
+#: absolute colour/texture identity: red vs green becomes "both average").
+#:
+#: These are the FROZEN per-dim population standard deviations of the fit32
+#: readouts (all 32 FIT objects, stored 000-000 + query 090-022 views,
+#: n = 9600 Places, label-free -- no outcomes/chance/null involved), derived
+#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.  Any
+#: population MEAN is deliberately absent: pairwise differences cancel it, so
+#: centering would change nothing while a per-view mean would destroy
+#: identity.  Same constants for every view/object -> absolute L*, a*, b*,
+#: roughness, contrast and curvature deviations stay comparable across
+#: images, and mismatched objects land at agreement ~e^-1 instead of the
+#: saturated ~0.85 a within-view unit produced.
+READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
+    "BOUNDARY": (0.05,) * 27 + (0.5514,),
+    "COLOUR": (9.7324, 29.3391, 10.0463, 29.7543, 10.4368, 30.1548,
+               10.7474, 30.6067, 10.7599, 30.6399, 10.4435, 30.277,
+               10.0313, 29.7983, 9.7968, 29.4738, 8.9831, 27.5841,
+               9.5892, 29.0881, 10.6759, 30.7535, 11.1951, 31.0639,
+               11.1516, 31.0443, 10.6564, 30.759, 9.6092, 29.1836,
+               8.975, 27.5638, 8.0929, 25.2207, 9.1269, 27.9639,
+               10.736, 30.9941, 11.4593, 30.8416, 11.4422, 30.8541,
+               10.7395, 31.1065, 9.1259, 28.0606, 8.119, 25.2038,
+               0.6732, 0.3352, 0.1922, 21.341, 10.1136, 29.6316),
+    "SURFACE": (0.1617, 0.1642, 0.171, 0.1724, 0.1728, 0.1695, 0.1654,
+                0.1615, 0.1595, 0.1619, 0.1644, 0.1603, 0.161, 0.1655,
+                0.1633, 0.1567, 0.1485, 0.1566, 0.1651, 0.1623, 0.1627,
+                0.1637, 0.1573, 0.1509, 0.2782, 0.2363, 0.05, 0.1005,
+                0.4771, 0.3667),
+    "STRUCTURE": (0.1352, 0.7337, 0.6786, 0.05, 0.204),
+}
+for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
+    if len(READOUT_SCALES.get(_ch, ())) != _dim:
+        raise ImportError("READOUT_SCALES[%s] length %d != READOUT_DIMS %d"
+                          % (_ch, len(READOUT_SCALES.get(_ch, ())), _dim))
+
+#: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE for the
+#: pre-LLR agreement kernel exp(-mean(dz^2) / T_ch).  Fitted label-free on
+#: fit32 (32 objects x 400 seeded random cross-view pairs each, stored
+#: 000-000 vs query 090-022): T_ch = mean random-pair distance, so a random
+#: pair scores e^-1 on average per channel instead of saturating near 0.90
+#: (smooth objects used to give BOUNDARY ~0.90 to everything, drowning a
+#: 0.17 STRUCTURE collapse).  Frozen 2026-12-17; no outcomes/chance/null
+#: involved -- pure distance statistics of the fit32 split.
+READOUT_TEMPERATURE: Dict[str, float] = {
+    "BOUNDARY": 0.2684, "COLOUR": 1.7457, "SURFACE": 1.9314,
+    "STRUCTURE": 1.5848,
+}
+for _ch in READOUT_DIMS:
+    if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
+        raise ImportError("READOUT_TEMPERATURE[%s] must be > 0" % _ch)
+
 #: Landmark families the master map may declare (Item 2 fills the extractor).
 LANDMARK_FAMILIES = ("corner", "junction", "blob", "peak", "sample")
 

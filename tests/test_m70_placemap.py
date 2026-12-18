@@ -54,12 +54,55 @@ def test_build_fails_closed_without_the_flag():
         P.MATCH_M70_ENABLED = old
 
 
-def test_readout_dims_are_pinned():
-    assert PM.READOUT_DIMS == {"BOUNDARY": 28, "COLOUR": 53,
-                               "SURFACE": 29, "STRUCTURE": 5}
+def test_readout_dims_and_scales_are_pinned():
+    #: [AUDIT 3] COLOUR carries the circular chroma triplet; SURFACE the two
+    #: circular fold slots.
+    assert PM.READOUT_DIMS == {"BOUNDARY": 28, "COLOUR": 54,
+                               "SURFACE": 30, "STRUCTURE": 5}
+    for ch, dim in PM.READOUT_DIMS.items():
+        assert len(PM.READOUT_SCALES[ch]) == dim, ch
+        assert all(s > 0.0 for s in PM.READOUT_SCALES[ch]), ch
     assert PM.N_RINGS * PM.N_SECTORS == 24
     assert 0.10 <= PM.SUPPORT_FRAC <= 0.15                  # spec: 10-15% extent
     assert PM.PLACE_MIN == 100 and PM.PLACE_MAX == 200
+
+
+def test_directed_frame_prefers_coherent_polarity_near_the_centroid():
+    #: inside the unstable-radius zone with a coherent polarity -> polarity
+    got = PM._directed_frame(5.1, 5.0, 5.0, 5.0, r_norm=0.05,
+                             polarity=1.0, coherence=0.8)
+    assert got == pytest.approx(1.0)
+    #: low coherence inside the zone falls back to the radial axis
+    got = PM._directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.05,
+                             polarity=1.0, coherence=0.1)
+    assert got == pytest.approx(0.0)
+    #: outside the zone the outward radial always wins (polarity ignored)
+    got = PM._directed_frame(10.0, 5.0, 5.0, 5.0, r_norm=0.4,
+                             polarity=1.0, coherence=0.9)
+    assert got == pytest.approx(0.0)
+    #: degenerate radial at the centroid falls back to polarity
+    got = PM._directed_frame(5.0, 5.0, 5.0, 5.0, r_norm=0.0,
+                             polarity=2.5, coherence=0.0)
+    assert got == pytest.approx(2.5)
+
+
+def test_chroma_and_fold_slots_are_circularly_encoded():
+    from core.types import TypedSignature
+    th = 5.9                                             # near the 2pi seam
+    sig = TypedSignature("CANONICAL", class_="DENSE_FIELD_CHROMA",
+                         quantized=(1.0, 1.0))
+    node = type("N", (), {"chroma": (th, 0.7)})()
+    cos, sin, coh = PM._nearest_dense_chroma(np.array([[0.0, 0.0]]), [node],
+                                             0.5, 0.5)
+    assert cos == pytest.approx(math.cos(th))
+    assert sin == pytest.approx(math.sin(th))            # no wrap to zero
+    assert coh == pytest.approx(0.7)
+    assert PM._nearest_dense_chroma(np.zeros((0, 2)), [], 0.0, 0.0) == (0.0, 0.0, 0.0)
+    assert PM._family("t") == "junction"
+    assert PM._family("Y") == "junction"
+    assert PM._family("Arrow") == "junction"
+    assert PM._family("RegionShape") == "blob"
+    assert PM._family("region_shape") == "blob"
 
 
 def test_object_frame_is_median_based_and_robust():

@@ -14,14 +14,15 @@ fallback; the gradient-polarity / border-ownership upgrade hook is
 ``_directed_frame``).  Storage is scale-normalized: ``r_norm = r / extent`` and
 ``curvature_norm = k * extent``.
 
-Readout layout (fixed; ``READOUT_DIMS`` pins the four separable vectors):
+Readout layout (fixed; ``contracts.READOUT_DIMS`` pins the four separable
+vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
   BOUNDARY  24 sector gradient densities + corner + junction + border-ownership
-            presence + scale-normalized curvature            = 28
-  COLOUR    24 x (L*, a*) sector pairs wait no: a*, b*) 48 + nearest dense
-            chroma (theta, coh) + anchor Lab                 = 53
-  SURFACE   24 sector dense-activity samples + roughness + isotropy +
-            dense contrast + axial-fold (mean coh, phase)    = 29
-  STRUCTURE (r_norm, cos theta, sin theta) + local extent + elongation = 5
+            presence + scale-normalized curvature                       = 28
+  COLOUR    48 sector (a*, b*) pairs + circular chroma (cos/sin theta_c, coh)
+            + anchor Lab (L, a*, b*)                                    = 54
+  SURFACE   24 sector dense-activity + roughness + isotropy + dense
+            contrast + mean coh + circular fold (mean cos2phi, sin2phi) = 30
+  STRUCTURE (r_norm, cos theta, sin theta) + local extent + elongation  = 5
 """
 from __future__ import annotations
 
@@ -31,7 +32,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import _require_enabled
-from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
+from matching.m70.contracts import (READOUT_DIMS, READOUT_SCALES,  # noqa: F401
+                                    Place, PlaceMap, PlaceReadouts)
 
 TWO_PI = 2.0 * math.pi
 
@@ -62,20 +64,33 @@ SECTOR_CENTERS: Tuple[float, ...] = tuple(
 RING_RADII: Tuple[float, ...] = tuple(
     (i + 0.5) / N_RINGS for i in range(N_RINGS))                    # ring centers, /R
 
-BOUNDARY_DIM: int = N_RINGS * N_SECTORS + 4                          # 28
-COLOUR_DIM: int = N_RINGS * N_SECTORS * 2 + 5                        # 53
-SURFACE_DIM: int = N_RINGS * N_SECTORS + 5                           # 29
-STRUCTURE_DIM: int = 5
-READOUT_DIMS: Dict[str, int] = {
-    "BOUNDARY": BOUNDARY_DIM, "COLOUR": COLOUR_DIM,
-    "SURFACE": SURFACE_DIM, "STRUCTURE": STRUCTURE_DIM,
-}
+#: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
+#: truth (COLOUR includes the circular chroma triplet; SURFACE the two
+#: circular fold slots).
+BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 28
+COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 54
+SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 30
+STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 5
+
+#: [AUDIT 3] scale-proportional smoothing + polarity framing.
+#: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
+#: the patch support (1/8 -> true contour curvature, not 1-px noise).
+SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
+#: directed-frame upgrade: below this object-centered radius the radial axis
+#: is a short lever (unstable across views); use gradient polarity when the
+#: local structure-tensor coherence clears this floor, else fall back.
+RADIAL_R_NORM_MAX: float = 0.12
+POLARITY_COHERENCE_MIN: float = 0.30
 
 #: sig class -> landmark family (uppercased).  Everything else samples.
+#: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
+#: "sample" filler -- they used to fall through the map.
 _FAMILY_BY_CLASS: Dict[str, str] = {
     "CORNER": "corner", "CORNERPOINT": "corner",
-    "JUNCTION": "junction",
+    "JUNCTION": "junction", "T": "junction", "Y": "junction",
+    "L": "junction", "ARROW": "junction",
     "BLOB": "blob", "COLOR": "blob", "REGION_SHAPE": "blob",
+    "REGIONSHAPE": "blob",
     "CONTOUR_PEAK": "peak", "PEAK_CHAIN": "peak",
     "ENDSTOPPED": "peak", "POLARITY": "peak",
 }
@@ -107,18 +122,70 @@ def object_frame(points: np.ndarray) -> Tuple[np.ndarray, float, float]:
     return c, extent, p90 * OBJECT_CORE_FRAC
 
 
-def _directed_frame(ax: float, ay: float, cx: float, cy: float) -> float:
+def smoothed_grey_grad(img, support_r):
+    """[AUDIT 3] linear grey Gaussian-smoothed at sigma = support_r/8 ->
+    (grey, grey_sm, gx, gy, grad_mag): gradients/Hessians that reflect true
+    contour structure rather than 1-px noise.  scipy is used here, inside
+    matching/m70/ -- perception/ is never edited.  Shared with continuity's
+    tangent field so both modules read the same smoothed structure."""
+    from scipy.ndimage import gaussian_filter
+    from perception.filters import linear_grey
+    grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
+    sigma = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+    sm = gaussian_filter(grey, sigma=sigma)
+    gy, gx = np.gradient(sm)
+    return grey, sm, gx, gy, np.hypot(gx, gy)
+
+
+def _polarity_and_coherence(gx, gy, x, y, half_win):
+    """[AUDIT 3] directed mean-gradient polarity + structure-tensor coherence
+    in a box around (x, y).  Returns (angle in [0, 2pi) or None, coherence).
+    The MEAN gradient is a signed vector -- never a mod-pi axis."""
+    h, w = gx.shape
+    ix0 = max(0, int(math.floor(x - half_win)))
+    ix1 = min(w, int(math.ceil(x + half_win)) + 1)
+    iy0 = max(0, int(math.floor(y - half_win)))
+    iy1 = min(h, int(math.ceil(y + half_win)) + 1)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return None, 0.0
+    wx = gx[iy0:iy1, ix0:ix1].ravel()
+    wy = gy[iy0:iy1, ix0:ix1].ravel()
+    if not len(wx):
+        return None, 0.0
+    mx = float(wx.mean())
+    my = float(wy.mean())
+    l11 = float((wx * wx).mean())
+    l22 = float((wy * wy).mean())
+    l12 = float((wx * wy).mean())
+    tr = l11 + l22
+    if tr <= 1e-12:
+        return None, 0.0
+    disc = math.sqrt(max((l11 - l22) ** 2 + 4.0 * l12 * l12, 0.0))
+    coherence = float(min(max(disc / tr, 0.0), 1.0))
+    if mx == 0.0 and my == 0.0:
+        return None, coherence
+    return math.atan2(my, mx) % TWO_PI, coherence
+
+
+def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
+                    r_norm: float = 1.0, polarity: Any = None,
+                    coherence: Any = None) -> float:
     """The Place's DIRECTED frame axis, canonical [0, 2*pi).
 
-    Current source: the outward radial vector from the perception-derived
-    centroid (spec-listed, orientation-free).  Upgrade hook: gradient polarity,
-    then border-ownership side, before falling back to radial -- any replacement
-    MUST still return a directed [0, 2*pi) angle (Directed Frame Rule: never a
-    mod-pi axis).
+    [AUDIT 3] Near the object centroid (r_norm < RADIAL_R_NORM_MAX) the
+    outward radial is a short lever -- atan2(dy, dx) flips under sub-support
+    translation.  There gradient POLARITY wins when the local structure
+    coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
+    radial axis; a degenerate radial falls back to polarity, else 0.  Any
+    replacement must still return a directed [0, 2*pi) angle -- never mod pi.
     """
+    if (r_norm < RADIAL_R_NORM_MAX and polarity is not None
+            and coherence is not None
+            and coherence >= POLARITY_COHERENCE_MIN):
+        return float(polarity) % TWO_PI
     dx, dy = float(ax) - float(cx), float(ay) - float(cy)
     if dx == 0.0 and dy == 0.0:
-        return 0.0                      # degenerate anchor at the centroid
+        return (float(polarity) % TWO_PI) if polarity is not None else 0.0
     return math.atan2(dy, dx) % TWO_PI
 
 
@@ -228,11 +295,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
 
     # --- per-view measurement fields ---------------------------------------
     arr = np.asarray(img)
-    from perception.filters import linear_grey
-    grey = np.asarray(linear_grey(arr), dtype=np.float64)
-    gy, gx = np.gradient(grey)                      # (dg/dy, dg/dx)
-    grad_mag = np.hypot(gx, gy)
-    gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx  (array, numpy 2)
+    #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
+    #: sigma = support_r/8 grey, not raw 1-px noise.
+    grey, grey_sm, gx, gy, grad_mag = smoothed_grey_grad(img, support_r)
+    gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx on smoothed grey
     gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
     gxy_map = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
     L_map, A_map, B_map = _rgb_to_lab(arr)
@@ -330,8 +396,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     for idx, i in enumerate(accepted):
         x, y = xs[i], ys[i]
         fam = cands[i][3]
-        phi = _directed_frame(x, y, float(centroid[0]), float(centroid[1]))
         r_norm = float(math.hypot(x - centroid[0], y - centroid[1]) / extent)
+        #: [AUDIT 3] polarity framing near the centroid, radial elsewhere
+        polarity, coherence = _polarity_and_coherence(gx, gy, x, y, support_r)
+        phi = _directed_frame(x, y, float(centroid[0]), float(centroid[1]),
+                              r_norm=r_norm, polarity=polarity,
+                              coherence=coherence)
         #: scale-normalized curvature of the supporting structure at the anchor
         #: (mean Hessian principal response x extent; dimensionless, bounded).
         ix = int(round(np.clip(x, 0, gw - 1)))
@@ -391,7 +461,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[n24 + 3] = place.curvature_norm
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
-    # nearest dense chroma (theta, coh) + the anchor's own Lab (L,a,b).
+    # nearest dense chroma CIRCULARLY encoded (cos/sin theta_c, coh; zeros
+    # when absent) + the anchor's own Lab (L,a,b).
     colour = np.zeros(COLOUR_DIM, dtype=np.float64)
     n48 = n24 * 2
     colour[0:n48:2] = _sample(A, xs, ys)
@@ -399,8 +470,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     h, w = grey.shape
     ix = int(round(np.clip(x0, 0, w - 1)))
     iy = int(round(np.clip(y0, 0, h - 1)))
-    colour[n48:n48 + 2] = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
-    colour[n48 + 2:n48 + 5] = (float(L[iy, ix]), float(A[iy, ix]), float(B[iy, ix]))
+    colour[n48:n48 + 3] = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
+    colour[n48 + 3:n48 + 6] = (float(L[iy, ix]), float(A[iy, ix]),
+                               float(B[iy, ix]))
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + contrast + fold.
     surface = np.zeros(SURFACE_DIM, dtype=np.float64)
@@ -413,6 +485,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     thetas = [float(n.theta) for n, nd in zip(nodes, near_d) if nd]
     cohs = [float(n.coh) for n, nd in zip(nodes, near_d) if nd]
     if thetas:
+        #: [AUDIT 3] axial fold phase CIRCULAR: the mean of (cos 2phi, sin
+        #: 2phi) over nearby dense orientations -- no wrap-around at the
+        #: 0/pi seam (raw radians averaged across it would).
         c2 = float(np.mean(np.cos(2.0 * np.asarray(thetas))))
         s2 = float(np.mean(np.sin(2.0 * np.asarray(thetas))))
         strength = math.hypot(c2, s2)                    # axial vector strength
@@ -420,9 +495,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         acts = [float(n.activity) for n, nd in zip(nodes, near_d) if nd]
         surface[n24 + 2] = float(np.mean(acts)) if acts else 0.0
         surface[n24 + 3] = float(np.mean(cohs))
-        surface[n24 + 4] = math.atan2(s2, c2) % math.pi   # axial fold phase
+        surface[n24 + 4] = c2                             # mean cos(2*phi)
+        surface[n24 + 5] = s2                             # mean sin(2*phi)
     else:
         surface[n24 + 1] = 1.0                            # no structure: isotropic
+        #: fold slots stay 0.0 -- the absent sentinel (no direction claimed)
 
     # STRUCTURE: normalized object-centered position + local extent + elongation.
     structure = np.zeros(STRUCTURE_DIM, dtype=np.float64)
@@ -475,15 +552,19 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
 
 
 def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
-                          y: float) -> Tuple[float, float]:
+                          y: float) -> Tuple[float, float, float]:
+    """[AUDIT 3] circular encoding of the nearest node's chromatic frame:
+    (cos theta_c, sin theta_c, coherence) -- theta_c spans [0, 2pi), so raw
+    radians would wrap; (0, 0, 0) when no chroma exists (absent sentinel)."""
     if not len(dense_pts) or not len(nodes):
-        return (0.0, 0.0)
+        return (0.0, 0.0, 0.0)
     d = np.hypot(dense_pts[:, 0] - x, dense_pts[:, 1] - y)
     k = int(np.argmin(d))
     ch = getattr(nodes[k], "chroma", None)
     if ch is None:
-        return (0.0, 0.0)
-    return (float(ch[0]), float(ch[1]))
+        return (0.0, 0.0, 0.0)
+    th = float(ch[0])
+    return (math.cos(th), math.sin(th), float(ch[1]))
 
 
 # --------------------------------------------------------------------- gates

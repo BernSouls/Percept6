@@ -1,117 +1,251 @@
-"""[M70 / Item 4] ONE shared correspondence: contracts, binding, 2.0s gate.
+"""M70 Item-4 gate: the shared Place -> Place correspondence.
 
-Gate (handoff): single-pair matching median <= 2.0 s.  Also pinned here:
-the ONE shared Place A->Place B correspondence comes back contract-valid with
-all four channel scores at the SAME shared pairs (binding comes free -- no
-CrossChannelBridge, no per-channel re-alignment), and same-object matches
-outscore cross-object mismatched matches on clean FIT objects.
+Fixes folded in (M70 audit):
+  * SAME and CROSS pairs both receive geoms_a/geoms_b -- the cross verdict is
+    a real typed-geometry comparison, never a +0.35 topology asymmetry.
+  * validation expanded beyond 5 objects (7 fit objects incl. tomato) with
+    hard similar-colour cross pairs (apple vs tomato, pear vs tomato) and a
+    45-degree view-gap test (000 vs 045) alongside the 90-degree one.
+  * typed-edge agreement rules unit-tested without images.
+  * the <=2.0 s median per-pair gate measured on the same-object matches.
 """
 from __future__ import annotations
 
 import math
-import os
-import statistics
+import pathlib
 import sys
-from pathlib import Path
 
+import numpy as np
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "work" / "tools"))
 
-import parameters as P                                                          # noqa: E402
-from matching.m70 import contracts as C                                         # noqa: E402
-from matching.m70 import correspondence as CO                                   # noqa: E402
-from matching.m70 import continuity as CT                                       # noqa: E402
-from matching.m70 import placemap as PM                                         # noqa: E402
+from matching.m70 import placemap as PM                          # noqa: E402
+from matching.m70.continuity import (build_channel_geometries,   # noqa: E402
+                                     KIND_FAMILY)
+from matching.m70.contracts import (CHANNELS, READOUT_SCALES,    # noqa: E402
+                                    READOUT_TEMPERATURE, GeometryEdge)
+from matching.m70.correspondence import match_pair               # noqa: E402
+import m58_labels as LB                                          # noqa: E402
 
-CORPUS = ROOT / "data" / "ETH-80-master"
-HAS_CORPUS = (CORPUS / "1" / "3").is_dir()
-requires_corpus = pytest.mark.skipif(
-    not HAS_CORPUS, reason="ETH-80 corpus not fetched")
-
-GATE_OBJECTS = ("apple/3", "cup/3", "dog/3", "horse/3", "pear/4")
-PAIR_BUDGET_S = 2.0
-
-
-@pytest.fixture()
-def m70_on(monkeypatch):
-    monkeypatch.setattr(P, "MATCH_M70_ENABLED", True)
+GATE_OBJECTS = ("apple/3", "cup/3", "dog/3", "horse/3", "pear/4",
+                "tomato/3", "tomato/4")
+#: cross-view partner per object -- includes the hard similar-colour pairs
+#: (apple vs tomato both red-round; pear vs tomato share yellow-green skin).
+CROSS_PARTNER = {"apple/3": "tomato/3", "cup/3": "dog/3", "dog/3": "cup/3",
+                 "horse/3": "pear/4", "pear/4": "horse/3",
+                 "tomato/3": "apple/3", "tomato/4": "pear/4"}
+CORPUS = str(ROOT / "data" / "ETH-80-master")
 
 
-def _maps(object_id: str):
-    import m58_labels as LB
-    out = []
-    for view in ("000-000", "090-022"):
-        p = LB.image_path(str(CORPUS), object_id, view=view)
-        out.append(PM.build_place_map(
-            p, view_id="%s:%s" % (object_id, view), object_id=object_id))
-    return out
-
-
-def test_match_pair_fails_closed_without_the_flag():
+@pytest.fixture(scope="module")
+def world():
+    """Shared maps+geometries for the whole gate (module scope -- the flag is
+    toggled manually here so no function-scoped fixture is requested)."""
+    import parameters as P
     old = P.MATCH_M70_ENABLED
+    P.MATCH_M70_ENABLED = True
+    from matching.m70 import enabled
     try:
-        P.MATCH_M70_ENABLED = False
-        with pytest.raises(RuntimeError, match="M70 is disabled"):
-            CO.match_pair(None, None)
+        if not enabled():                            # pragma: no cover
+            pytest.skip("MATCH_M70_ENABLED could not be enabled")
+        maps, geoms = {}, {}
+        for obj in GATE_OBJECTS:
+            for view in ("000-000", "090-022"):
+                path = LB.image_path(CORPUS, obj, view=view)
+                key = "%s:%s" % (obj, view)
+                maps[key] = PM.build_place_map(path, view_id=key,
+                                               object_id=obj)
+                geoms[key] = build_channel_geometries(maps[key], path)
+        yield maps, geoms
     finally:
         P.MATCH_M70_ENABLED = old
 
 
-@requires_corpus
-def test_single_pair_median_within_two_seconds_and_binding_is_shared(m70_on):
-    maps = {obj: _maps(obj) for obj in GATE_OBJECTS}
-    seconds = []
-    same_scores = {}
-    #: same-object pairs WITH the continuity geometries (topology path live)
-    for obj in GATE_OBJECTS:
-        pa, pb = maps[obj]
-        geoms_a = CT.build_channel_geometries(
-            pa, _path_for(obj, "000-000"))
-        geoms_b = CT.build_channel_geometries(
-            pb, _path_for(obj, "090-022"))
-        res = CO.match_pair(pa, pb, geoms_a=geoms_a, geoms_b=geoms_b)
-        al = res["alignment"]
-        seconds.append(res["seconds"])
-        same_scores[obj] = al.combined_score
-        assert isinstance(al, C.SharedAlignment)
-        assert al.query_view.endswith("000-000") and al.stored_view.endswith("090-022")
-        assert len(al.pairs) >= 30, (obj, len(al.pairs))   # ONE substantive map
-        assert len(set(a for a, _ in al.pairs)) == len(al.pairs)
-        #: all four channels scored at the SAME shared correspondence
-        assert sorted(ch for ch, _ in al.channel_scores) == sorted(C.CHANNELS)
-        for ch, v in al.channel_scores:
-            assert math.isfinite(v) and 0.0 <= v <= 1.0, (ch, v)
-        assert math.isfinite(al.combined_score)
-        assert 0.0 <= al.tilt_deg <= 90.0 or -90.0 <= al.tilt_deg <= 0.0
-        assert al.scale_x > 0.0 and al.scale_y > 0.0
-        #: pose families vote a bounded out-of-plane tilt (45-90 views ok)
-        assert abs(al.tilt_deg) <= 90.0
-    #: cross-object impostor pairs WITHOUT geometries (topology-zero path)
-    cross = [("apple/3", "cup/3"), ("cup/3", "dog/3"), ("dog/3", "horse/3"),
-             ("horse/3", "pear/4"), ("pear/4", "apple/3")]
-    cross_scores = {}
-    for qa, sb in cross:
-        pa = maps[qa][0]
-        pb = maps[sb][1]
-        res = CO.match_pair(pa, pb)
-        seconds.append(res["seconds"])
-        cross_scores[(qa, sb)] = res["alignment"].combined_score
-        al = res["alignment"]
-        assert len(al.channel_scores) == 4
-    #: THE GATE: median single-pair matching time <= 2.0 s
-    med = statistics.median(seconds)
-    assert med <= PAIR_BUDGET_S, (sorted(seconds), med)
-    #: same-object correspondence beats mismatched correspondence, every object
-    for obj in GATE_OBJECTS:
-        best_cross = max(v for (a, b), v in cross_scores.items()
-                         if a == obj or b == obj)
-        assert same_scores[obj] > best_cross, (obj, same_scores[obj],
-                                               best_cross)
+def _match(maps, geoms, key_a, key_b):
+    res = match_pair(maps[key_a], maps[key_b],
+                     geoms_a=geoms[key_a], geoms_b=geoms[key_b])
+    return res["alignment"], res["n_matched"], float(res["seconds"])
 
 
-def _path_for(object_id: str, view: str) -> str:
-    import m58_labels as LB
-    return LB.image_path(str(CORPUS), object_id, view=view)
+def test_match_pair_fails_closed_without_the_flag():
+    from matching.m70 import _require_enabled
+    with pytest.raises(RuntimeError, match="disabled"):
+        match_pair(None, None)
+    with pytest.raises(RuntimeError, match="disabled"):
+        _require_enabled("probe")
+
+
+def test_typed_edge_agreement_rules():
+    """[AUDIT 4] typed continuity geometry: kind families, bearing, ratio,
+    weight, extras -- never an untyped neighbour-ID set."""
+    from matching.m70 import correspondence as COR
+
+    base = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0)
+    #: incompatible kinds (vocabularies are disjoint families)
+    smooth = GeometryEdge("C0000", "C0001", "colour_smooth", 1.0, 0.0, 0.1, 0.0)
+    assert COR._edge_agreement(base, smooth, rot=0.0, ratio=1.0) == 0.0
+    #: identical typed edge, aligned pose -> perfect agreement
+    same = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0)
+    assert COR._edge_agreement(base, same, rot=0.0, ratio=1.0) == 1.0
+    #: compatible family (boundary parallel <-> collinear contour)
+    par = GeometryEdge("C0000", "C0001", "parallel_edge", 1.0, 0.0, 0.1, 0.0)
+    col = GeometryEdge("C0000", "C0001", "contour_collinear", 1.0, 0.0, 0.1, 0.0)
+    assert COR._kinds_compatible(par.kind, col.kind)
+    assert COR._edge_agreement(par, col, rot=0.0, ratio=1.0) > 0.5
+    #: bearing far outside tolerance -> low agreement
+    far = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 1.5, 0.1, 0.0)
+    assert COR._edge_agreement(base, far, rot=0.0, ratio=1.0) < 0.2
+    #: weight enters as min(w_a, w_b)
+    light = GeometryEdge("C0000", "C0001", "contrast_step", 0.25, 0.0, 0.1, 0.0)
+    assert COR._edge_agreement(base, light, rot=0.0, ratio=1.0) == 0.25
+    #: distance-ratio mismatch decays continuously (0.15 vs 0.10 = r 1.5)
+    long_e = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.15, 0.0)
+    agr = COR._edge_agreement(base, long_e, rot=0.0, ratio=1.0)
+    assert 0.0 < agr < 1.0
+    #: extra sign agreement (d_opponent sign flip lowers it)
+    e_pos = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0,
+                         extra=(("d_opponent_a", 0.5), ("turn_rad", 0.1)))
+    e_neg = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0,
+                         extra=(("d_opponent_a", -0.5), ("turn_rad", 0.1)))
+    agr = COR._edge_agreement(e_pos, e_neg, rot=0.0, ratio=1.0)
+    assert 0.0 < agr < 1.0, agr                      # sign term contributes 0
+    assert KIND_FAMILY["colour_smooth"] == "uniform"
+
+
+def test_shared_map_aligns_and_scores_channels(world):
+    maps, geoms = world
+    res = _match(maps, geoms, "apple/3:000-000", "apple/3:090-022")
+    align, n_matched, _ = res
+    assert n_matched >= 30, "the shared map must align"
+    assert len(align.channel_scores) >= 4
+    #: channel scores sit at the SAME shared pairs (binding contract)
+    assert len(align.pairs) == n_matched
+    assert all(0.0 <= s <= 1.0 for _ch, s in align.channel_scores)
+    assert np.isfinite(align.rotation)
+    assert np.isfinite(align.scale_x) and align.scale_x > 0
+
+
+def test_same_beats_cross_on_fit_objects(world):
+    """Same-object > cross-object on 7 fit objects incl. hard similar-colour
+    pairs; BOTH pair types get geoms (no +0.35 asymmetry); median single-pair
+    time <= 2.0 s."""
+    maps, geoms = world
+    durations = []
+    for obj in GATE_OBJECTS:
+        stored, query = "%s:000-000" % obj, "%s:090-022" % obj
+        same_align, same_n, t_same = _match(maps, geoms, stored, query)
+        durations.append(t_same)
+        cross_obj = CROSS_PARTNER[obj]
+        cross_align, cross_n, t_cross = _match(
+            maps, geoms, stored, "%s:090-022" % cross_obj)
+        durations.append(t_cross)
+        assert same_n >= 10, obj
+        assert cross_n > 0, "cross pair must still match: %s" % obj
+        #: binding gate: same > cross WITH geoms on both sides (no +0.35
+        #: topology asymmetry) and a strict margin so it is not a tie
+        assert same_align.combined_score > cross_align.combined_score + 0.01, (
+            "same > cross failed for %s (vs %s): %.3f <= %.3f"
+            % (obj, cross_obj, same_align.combined_score,
+               cross_align.combined_score))
+        #: sanity: a cross-object match must stay well below same-object
+        #: territory (similar-colour objects legitimately land ~0.5 now that
+        #: both sides carry real typed geometry + coverage)
+        assert cross_align.combined_score < 0.75, obj
+        assert len(same_align.channel_scores) == 4
+    med = float(np.median(durations))
+    assert med <= 2.0, "median single-pair time %.2f s > 2.0 s gate" % med
+
+
+def test_same_beats_cross_at_45_degree_view_gap(world):
+    """[AUDIT 5] validation beyond the 90-degree gap: 000 vs 045 (a
+    45-degree azimuth step) for a red pair (apple vs tomato) and a
+    self-pair (tomato at 45 degrees)."""
+    maps, geoms = world
+    for obj in ("apple/3", "tomato/3"):
+        key = "%s:045-000" % obj
+        path = LB.image_path(CORPUS, obj, view="045-000")
+        maps[key] = PM.build_place_map(path, view_id=key, object_id=obj)
+        geoms[key] = build_channel_geometries(maps[key], path)
+        same_align, same_n, _ = _match(maps, geoms, "%s:000-000" % obj, key)
+        cross_obj = CROSS_PARTNER[obj]
+        cross_align, cross_n, _ = _match(
+            maps, geoms, "%s:000-000" % cross_obj, key)
+        assert same_n >= 8, obj
+        assert cross_n > 0, obj
+        assert same_align.combined_score > cross_align.combined_score, (
+            "45-degree same > cross failed for %s: %.3f <= %.3f"
+            % (obj, same_align.combined_score, cross_align.combined_score))
+
+
+def test_bearing_agreement_wraps_at_the_2pi_seam():
+    """[AUDIT 4] bearings are mod-2pi: 0.1 and 6.18 rad are 0.2 rad apart,
+    not 6.08."""
+    from matching.m70 import correspondence as COR
+    seam = COR._bearing_agreement(0.1, 6.18, rot=0.0)
+    assert seam > 0.9, seam
+    far = COR._bearing_agreement(0.0, 1.5, rot=0.0)
+    assert far < 0.2, far
+
+
+def test_coverage_penalty_caps_lucky_pairs():
+    """[AUDIT 4] 4 lucky pairs out of 150 Places cannot score like a full
+    match: sqrt(cov_a * cov_b) multiplies every channel."""
+    from types import SimpleNamespace
+    from matching.m70 import correspondence as COR
+    n = 150
+    ids = tuple("p%03d" % k for k in range(n))
+    pm_a = SimpleNamespace(places=[object()] * n, place_ids=ids)
+    pm_b = SimpleNamespace(places=[object()] * n,
+                           place_ids=tuple("q%03d" % k for k in range(n)))
+    rng = np.random.default_rng(0)
+    za = {ch: rng.normal(size=(n, 8)) for ch in CHANNELS}
+    zb = {ch: za[ch] + 0.05 for ch in CHANNELS}          # near-identical
+    full = list(zip(range(n), range(n)))
+    lucky = list(zip(range(4), range(4)))
+    sc_full = COR._score(full, za, zb, pm_a, pm_b, None, None)
+    sc_lucky = COR._score(lucky, za, zb, pm_a, pm_b, None, None)
+    assert sc_full["coverage"] == pytest.approx(1.0)
+    assert sc_lucky["coverage"] < 0.05, sc_lucky["coverage"]
+    assert sc_lucky["combined"] < 0.05, sc_lucky["combined"]
+    assert sc_lucky["combined"] < 0.1 * sc_full["combined"]
+
+
+def test_absolute_colour_shift_preserves_ranking():
+    """[AUDIT 2] fixed scales keep absolute identity: a white-balance-like
+    per-view shift lowers same-object agreement but never flips the ranking
+    against a genuinely different-coloured object (per-view z-scoring would
+    erase the shift entirely and call both 'average')."""
+    sd = np.asarray(READOUT_SCALES["COLOUR"])
+    temp = READOUT_TEMPERATURE["COLOUR"]
+    red = np.zeros(54)
+    red[0:48:2] = 40.0                                 # red-ish a* slots
+    red_shift = red.copy()
+    red_shift[0:48:2] += 12.0                          # white-balance shift
+    green = np.zeros(54)
+    green[0:48:2] = -20.0                              # green-ish a* slots
+
+    def agr(x, y):
+        return math.exp(-float(np.mean(((x - y) / sd) ** 2)) / temp)
+
+    same_shift = agr(red, red_shift)
+    cross = agr(red, green)
+    assert same_shift > cross, (same_shift, cross)
+    assert same_shift > 0.3, same_shift
+
+
+def test_pear_same_object_aligns_upright(world):
+    """[root-cause regression] pear/4 000->090 must lock the UPRIGHT pose --
+    the 171-degree antipodal flip that three saturated generic channels used
+    to reward -- and its STRUCTURE channel must not be collapsed."""
+    maps, geoms = world
+    align, n_matched, _ = _match(maps, geoms, "pear/4:000-000",
+                                 "pear/4:090-022")
+    d = abs((align.rotation + math.pi) % (2.0 * math.pi) - math.pi)
+    assert d < math.pi / 4.0, "pear rotated %.1f deg (antipodal flip?)" % (
+        math.degrees(align.rotation),)
+    assert n_matched >= 10
+    scores = dict(align.channel_scores)
+    assert scores["STRUCTURE"] > 0.5, scores

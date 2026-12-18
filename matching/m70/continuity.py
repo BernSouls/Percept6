@@ -30,8 +30,9 @@ from typing import Any, Dict, List, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import _require_enabled
-from matching.m70.contracts import (CHANNELS, ChannelGeometry, GeometryEdge,
-                                    PlaceMap, PlaceReadouts)
+from matching.m70.contracts import (CHANNELS, READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    PlaceReadouts)
 
 TWO_PI = 2.0 * math.pi
 
@@ -43,12 +44,32 @@ KINDS_BY_CHANNEL: Dict[str, Tuple[str, ...]] = {
                 "texture_boundary"),
     "STRUCTURE": ("part_offset", "radial_layout", "bilateral_symmetry"),
 }
+#: [AUDIT 4] kind -> compatibility family: two typed edges correspond when
+#: their kinds are equal OR sit in the same family (contour edges may pair
+#: with parallel/cocircular continuations; a step never pairs with a smooth).
+KIND_FAMILY: Dict[str, str] = {
+    "contour_collinear": "contour", "contour_cocircular": "contour",
+    "parallel_edge": "contour",
+    "corner_turn": "vertex", "junction_link": "vertex",
+    "symmetry_axis": "axis",
+    "colour_smooth": "uniform", "colour_continues": "uniform",
+    "contrast_step": "step",
+    "texture_consistent": "planar", "shading_continuity": "planar",
+    "fold_step": "discontinuity", "texture_boundary": "discontinuity",
+    "radial_layout": "layout", "part_offset": "layout",
+    "bilateral_symmetry": "mirror",
+}
 #: per-place outgoing cap (channel-scored -- NOT a uniform k-NN).
 TOP_K: int = 8
 W_MIN: float = 0.05
 #: designation + sampling for the cross-view discrimination gate.
 DISC_SAMPLES: int = 40
 DISC_RANDOMS: int = 10
+#: [AUDIT 5] STRUCTURE (r_norm, theta) is EXCLUDED from the discrimination
+#: verdict: the positives are designated by exactly those object-centered
+#: coordinates, so scoring with STRUCTURE would be circular.  The other three
+#: separable channels carry the test.
+EVAL_CHANNELS: Tuple[str, ...] = ("BOUNDARY", "COLOUR", "SURFACE")
 #: step-branch thresholds are the pairwise 75th percentile of the view
 #: (deterministic, view-internal -- not a tuned constant).
 STEP_PERCENTILE: float = 75.0
@@ -69,19 +90,27 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
-def _zscore(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
-    """Per-view z-normalization of one channel's readout vectors."""
+def _normed(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
+    """[AUDIT 2] FIXED physical-scale normalization: division by
+    contracts.READOUT_SCALES only.  NO per-view mean/std subtraction -- each
+    view's own centering erases absolute colour/texture identity across
+    images (red vs green becomes "both average") and would make cross-image
+    readout vectors incomparable.  The same units apply to every view/object,
+    so absolute L*, a*, b*, roughness, contrast and curvature survive."""
+    from matching.m70.contracts import READOUT_SCALES
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
                      dtype=np.float64)
-    mu = mat.mean(axis=0)
-    sd = mat.std(axis=0)
-    sd = np.where(sd < 1e-9, 1.0, sd)
-    return (mat - mu) / sd
+    return mat / np.asarray(READOUT_SCALES[channel], dtype=np.float64)
 
 
-def _agr(z: np.ndarray, i: int, j: int) -> float:
-    """Readout agreement in (0, 1]: exp(-mean squared z-difference)."""
-    return float(math.exp(-float(np.mean((z[i] - z[j]) ** 2))))
+def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0) -> float:
+    """Readout agreement in (0, 1]: exp(-mean squared difference / temp).
+
+    `temp` is the fit32-calibrated per-channel temperature
+    (contracts.READOUT_TEMPERATURE): it re-centres random-pair agreement at
+    e^-1 so smooth/generic patches stop saturating near 0.90 and a genuine
+    mismatch keeps a visible distance."""
+    return float(math.exp(-float(np.mean((z[i] - z[j]) ** 2)) / float(temp)))
 
 
 def build_channel_geometries(pm: PlaceMap, path: str, *,
@@ -89,7 +118,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     """The four typed continuity graphs for one view (fail-closed on the flag)."""
     _require_enabled("m70.build_channel_geometries")
     from matching import placement_frontend as PF
-    from matching.m70.placemap import _rgb_to_lab
+    from matching.m70.placemap import _rgb_to_lab, smoothed_grey_grad
 
     img, g, _side = PF.cell(path)
     extra = PF.cell_extra(path)
@@ -103,9 +132,9 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if nodes else np.zeros((0, 2)))
 
     arr = np.asarray(img)
-    from perception.filters import linear_grey
-    grey = np.asarray(linear_grey(arr), dtype=np.float64)
-    gy, gx = np.gradient(grey)
+    #: [AUDIT 3] tangents read the SAME scale-proportional smoothed grey the
+    #: map builder's gradients/Hessians use (no 1-px noise).
+    grey, _sm, gx, gy, _mag = smoothed_grey_grad(img, pm.support_radius)
     L_map, A_map, B_map = _rgb_to_lab(arr)
 
     n = len(pm.places)
@@ -137,10 +166,10 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         for i in range(n):
             near_th[i] = float(nodes[int(k[i])].theta)
 
-    z_bnd = _zscore(pm.readouts, "BOUNDARY")
-    z_col = _zscore(pm.readouts, "COLOUR")
-    z_srf = _zscore(pm.readouts, "SURFACE")
-    z_str = _zscore(pm.readouts, "STRUCTURE")
+    z_bnd = _normed(pm.readouts, "BOUNDARY")
+    z_col = _normed(pm.readouts, "COLOUR")
+    z_srf = _normed(pm.readouts, "SURFACE")
+    z_str = _normed(pm.readouts, "STRUCTURE")
     labs = np.asarray([r.colour[-3:] for r in pm.readouts], dtype=np.float64)
     rough = np.asarray([r.surface[24] for r in pm.readouts])
     act = np.asarray([r.surface[26] for r in pm.readouts])
@@ -227,7 +256,7 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
     mutual = math.cos(ta - tb) ** 2
     turn = _axial_diff(ta, tb)
     decay = math.exp(-gap_n)
-    agr_b = _agr(z_bnd, i, j)
+    agr_b = _agr(z_bnd, i, j, READOUT_TEMPERATURE["BOUNDARY"])
     if corner[i] >= 0.25 or corner[j] >= 0.25:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist, 0.0,
@@ -253,13 +282,13 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
     if (abs(rs[i] - rs[j]) <= 0.06 and mutual >= 0.5
             and abs(_wrap_signed_pi(thetas[i], thetas[j])) >= math.pi / 2
             and fams[i] == fams[j]):
-        _push(out, _agr(z_str, i, j) * decay, i, j, "symmetry_axis", bearing,
+        _push(out, _agr(z_str, i, j, READOUT_TEMPERATURE["STRUCTURE"]) * decay, i, j, "symmetry_axis", bearing,
               dist, 0.0, extra=(("d_r", rs[j] - rs[i]), ("gap_n", gap_n)))
 
 
 def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE) -> None:
-    agr = _agr(z_col, i, j)
+    agr = _agr(z_col, i, j, READOUT_TEMPERATURE["COLOUR"])
     dE = float(np.linalg.norm(labs[i] - labs[j]))
     decay = math.exp(-gap_n)
     if dE > thr_dE:
@@ -299,7 +328,7 @@ def _sample_lab(L_map, A_map, B_map, x, y) -> np.ndarray:
 
 def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act, near_th,
                   thr_rgh, thr_acd) -> None:
-    agr = _agr(z_srf, i, j)
+    agr = _agr(z_srf, i, j, READOUT_TEMPERATURE["SURFACE"])
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
         _push(out, min(agr * decay * 1.5, 1.0), i, j, "texture_boundary",
@@ -319,7 +348,7 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act, near_th,
 
 
 def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str) -> None:
-    agr = _agr(z_str, i, j)
+    agr = _agr(z_str, i, j, READOUT_TEMPERATURE["STRUCTURE"])
     decay = math.exp(-gap_n)
     d_r = float(rs[j] - rs[i])
     d_th = _wrap_signed_pi(thetas[i], thetas[j])
@@ -344,11 +373,12 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int
     """Per-channel standardized readout similarity for one cross-view pair."""
     ra = pm_a.readouts[i]
     rb = pm_b.readouts[j]
-    za = {ch: _zscore(pm_a.readouts, ch)[i] for ch in CHANNELS}
-    zb = {ch: _zscore(pm_b.readouts, ch)[j] for ch in CHANNELS}
+    za = {ch: _normed(pm_a.readouts, ch)[i] for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}
     for ch in CHANNELS:
-        out[ch] = float(math.exp(-float(np.mean((za[ch] - zb[ch]) ** 2))))
+        out[ch] = float(math.exp(
+            -float(np.mean((za[ch] - zb[ch]) ** 2)) / READOUT_TEMPERATURE[ch]))
     out["combined"] = float(np.mean([out[ch] for ch in CHANNELS]))
     return out
 
@@ -362,10 +392,18 @@ def cross_view_discrimination(pm_a: PlaceMap, pm_b: PlaceMap, *,
     Positives are designated WITHOUT the similarity signal under test: each
     sampled Place's partner is the other-view Place with the closest
     scale-normalized object-centered layout (|dr| + angular distance, same
-    landmark family preferred).  Random mismatches are seeded draws.  The
-    object PASSES when its mean positive score exceeds its mean random score.
+    landmark family preferred).  Because the designation uses (r_norm, theta),
+    the VERDICT scores only :data:`EVAL_CHANNELS` (BOUNDARY/COLOUR/SURFACE)
+    -- STRUCTURE's own inputs would be circular.  Random mismatches are seeded
+    draws.  The object PASSES when its mean positive score exceeds its mean
+    random score.
     """
     _require_enabled("m70.cross_view_discrimination")
+
+    def _eval(i: int, j: int) -> float:
+        s = place_channel_scores(pm_a, int(i), pm_b, j)
+        return float(np.mean([s[ch] for ch in EVAL_CHANNELS]))
+
     rng = np.random.default_rng(seed)
     n_a, n_b = len(pm_a.places), len(pm_b.places)
     k = min(int(n_sample), n_a)
@@ -382,11 +420,9 @@ def cross_view_discrimination(pm_a: PlaceMap, pm_b: PlaceMap, *,
                 cost += 0.15
             costs.append(cost)
         j_star = int(np.argmin(costs))
-        pos = place_channel_scores(pm_a, int(i), pm_b, j_star)["combined"]
+        pos = _eval(int(i), j_star)
         picks = rng.choice(n_b, size=min(int(n_random), n_b), replace=False)
-        rnd = float(np.mean([
-            place_channel_scores(pm_a, int(i), pm_b, int(p))["combined"]
-            for p in picks]))
+        rnd = float(np.mean([_eval(int(i), int(p)) for p in picks]))
         pos_scores.append(pos)
         rnd_scores.append(rnd)
     mean_pos = float(np.mean(pos_scores))

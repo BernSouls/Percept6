@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import math
 import time
+from collections import defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from matching.m70 import _require_enabled
-from matching.m70.continuity import _wrap, _zscore, W_MIN
-from matching.m70.contracts import (CHANNELS, ChannelGeometry, PlaceMap,
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN)
+from matching.m70.contracts import (CHANNELS, READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
 TWO_PI = 2.0 * math.pi
@@ -30,14 +33,31 @@ TWO_PI = 2.0 * math.pi
 #: pose-family voting.
 ROT_BIN: float = TWO_PI / 24.0                 # 15 degrees
 TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
-TOP_FAMILIES: int = 3
+#: [root-cause fix] more families evaluated + an always-included upright
+#: seed so a split/low-vote rot=0 peak can never be dropped while a noise
+#: cell (or an antipodal cell that concentrates on generic channels) wins
+#: the raw Hough sum.
+TOP_FAMILIES: int = 5
+STRUCT_FLOOR: float = 0.5                      # _score pose-collapse penalty
 #: refinement.
-GATE_FRAC: float = 1.5                         # x support radius
+GATE_FRAC: float = 1.5                         # x support radius (axis-scaled)
 REFINE_ROUNDS: int = 2
 TOPO_LAMBDA: float = 0.35                      # continuity weight in rescoring
 COARSE_KEEP: int = 600
 #: cross-family bridge proposals per place (sparse, but not landmark-locked).
 BRIDGE_SAMPLE: int = 50
+#: [AUDIT 4] typed-geometry comparison + coverage + refine costs.
+BEARING_TOL: float = math.pi / 3.0             # angular slack, radians
+RATIO_TOL: float = math.log(1.5)               # multiplicative ratio slack
+FEAT_LAMBDA: float = 0.5                       # place-feature credit in refine
+TOPO_COST_LAMBDA: float = 0.3                  # typed-topology credit in refine
+#: edge-extra keys whose SIGN must agree between corresponding edges.
+SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b", "continue_dir"})
+#: edge-extra magnitude tolerances (units of each key).
+EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
+    "turn_rad": math.pi / 4.0, "normal_agree": 0.25, "gap_n": 1.0,
+    "delta_e": 30.0, "step": 1.0, "d_r": 0.10, "d_theta": math.pi / 4.0,
+}
 
 
 def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap) -> Tuple[float, float]:
@@ -70,33 +90,66 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag."""
     _require_enabled("m70.match_pair")
     t0 = time.perf_counter()
-    za = {ch: _zscore(pm_a.readouts, ch) for ch in CHANNELS}
-    zb = {ch: _zscore(pm_b.readouts, ch) for ch in CHANNELS}
+    za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
     pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
     ca = np.median(pa_xy, axis=0)
     cb = np.median(pb_xy, axis=0)
     rs_a = np.asarray([p.r_norm for p in pm_a.places])
     rs_b = np.asarray([p.r_norm for p in pm_b.places])
-    th_a = np.asarray([p.theta for p in pm_a.places])
-    th_b = np.asarray([p.theta for p in pm_b.places])
     fam_a = [p.landmark for p in pm_a.places]
     fam_b = [p.landmark for p in pm_b.places]
     n_a, n_b = len(pm_a.places), len(pm_b.places)
-    gate = GATE_FRAC * pm_a.support_radius
     sx, sy = _global_scale(pm_a, pm_b)
 
     # --- combined separable similarity (cached pairwise) --------------------
     def comb(i: int, j: int) -> float:
-        return float(np.mean([
-            math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2)))
-            for ch in CHANNELS]))
+        """GEOMETRIC mean of temperature-scaled channel agreements.
+
+        [root-cause fix] The arithmetic mean let three saturated generic
+        channels (BOUNDARY/COLOUR on smooth green objects) drown a STRUCTURE
+        collapse, flattening the proposal weights so the pose Hough had no
+        signal and a noise/antipodal cell won.  exp(-mean_c(d_c / T_c))
+        penalises any-channel disagreement, restoring true-pair dominance in
+        the vote."""
+        return float(math.exp(-float(np.mean([
+            float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
+            / READOUT_TEMPERATURE[ch] for ch in CHANNELS]))))
 
     # --- sparse proposals ---------------------------------------------------
     fam_b_idx: Dict[str, List[int]] = {}
     for j, f in enumerate(fam_b):
         fam_b_idx.setdefault(f, []).append(j)
-    bridges = fam_b_idx.get("sample", [])[:BRIDGE_SAMPLE]
+
+    def _stratified(ids: List[int], k: int) -> List[int]:
+        """[root-cause fix] round-robin over a 4x4 grid of B's anchor bbox --
+        the old `[:BRIDGE_SAMPLE]` took the first k in salience order, which
+        clustered in one map region and starved proposals elsewhere."""
+        if len(ids) <= k:
+            return list(ids)
+        xy = pb_xy[np.asarray(ids, dtype=int)]
+        lo = pb_xy.min(axis=0)
+        span = np.maximum(pb_xy.max(axis=0) - lo, 1e-6)
+        g = np.clip(((xy - lo) / span * 4.0).astype(int), 0, 3)
+        buckets: Dict[Tuple[int, int], List[int]] = {}
+        for slot, j in enumerate(ids):
+            buckets.setdefault((int(g[slot, 0]), int(g[slot, 1])),
+                               []).append(int(j))
+        out: List[int] = []
+        while len(out) < k:
+            grew = False
+            for key in sorted(buckets):
+                if buckets[key]:
+                    out.append(buckets[key].pop(0))
+                    grew = True
+                    if len(out) >= k:
+                        break
+            if not grew:
+                break
+        return out
+
+    bridges = _stratified(fam_b_idx.get("sample", []), BRIDGE_SAMPLE)
     prop: List[Tuple[float, int, int]] = []        # coarse, i, j
     for i in range(n_a):
         cands = list(fam_b_idx.get(fam_a[i], ()))
@@ -114,9 +167,24 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
 
     # --- vote pose families (rotation x translation, global aniso scale) ----
     bin_t = max(TRANS_BIN_FRAC * pm_a.support_radius, 1e-6)
+    #: [root-cause fix] vote rotation from ANGLE-SIDE positions warped by the
+    #: same model the affine uses (A_mat = R @ diag(sx, sy)): the old frame-
+    #: angle difference th_b - th_a ignored the anisotropic scale, so true
+    #: upright pairs spread across quadrants and smeared the 0-degree Hough
+    #: peak below the noise floor.  Near-centroid levers (unstable angles)
+    #: are skipped, mirroring the placemap r_norm guard.
+    cb = pb_xy.mean(axis=0)
+    va_s = (pa_xy - ca) * np.array([sx, sy])       # A offsets -> B aspect
+    vb_o = pb_xy - cb
+    ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
+    ang_b = np.arctan2(vb_o[:, 1], vb_o[:, 0])
+    lever_min = 0.15 * pm_a.support_radius
     cells: Dict[Tuple[int, int, int], float] = {}
     for coarse, i, j in prop:
-        rot = _wrap(float(th_b[j] - th_a[i]))
+        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min
+                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min):
+            continue
+        rot = _wrap(float(ang_b[j] - ang_a[i]))
         r_bin = int(rot / ROT_BIN) % 24
         A0 = _rot_scale(float(rot), sx, sy)
         pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
@@ -125,16 +193,24 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         key = (r_bin, tb[0], tb[1])
         cells[key] = cells.get(key, 0.0) + coarse
     top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
+    #: [root-cause fix] ALWAYS evaluate an upright (rot ~ 0) hypothesis
+    #: centred on the two centroids, so a split/low-vote 0-degree peak is
+    #: never dropped in favour of an antipodal or noise cell.
+    seed_key = (0, int(math.floor(cb[0] / bin_t)), int(math.floor(cb[1] / bin_t)))
+    cand_cells = list(top_cells)
+    if seed_key not in [key for key, _v in cand_cells]:
+        cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
 
     best: Dict[str, Any] = None
-    for (r_bin, bx, by), votes in top_cells:
+    for (r_bin, bx, by), votes in cand_cells:
         rot = (r_bin + 0.5) * ROT_BIN
         A = _rot_scale(rot, sx, sy)
         t0v = np.array([(bx + 0.5) * bin_t, (by + 0.5) * bin_t])
-        pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, gate, pb_xy)
+        pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
+                              geoms_a=geoms_a, geoms_b=geoms_b)
         if len(pairs) < 3:                                          # pragma: no cover
             continue
-        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b)
+        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A)
         if best is None or score["combined"] > best["score"]:
             best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
                     "scores": score, "votes": float(votes), "rot": rot}
@@ -172,27 +248,106 @@ def _rot_scale(rot: float, sx: float, sy: float) -> np.ndarray:
     return np.array([[c * sx, -s * sy], [s * sx, c * sy]])
 
 
-def _refine(pm_a, pm_b, A, t, ca, gate, pb_xy
+def _place_feature(i: int, j: int, za, zb) -> float:
+    """[0, 1] temperature-scaled readout agreement between places i and j --
+    the Place-feature term of the refinement cost (not bare proximity)."""
+    return float(np.mean([
+        math.exp(-float(np.mean((za[ch][int(i)] - zb[ch][int(j)]) ** 2))
+                 / READOUT_TEMPERATURE[ch])
+        for ch in CHANNELS]))
+
+
+def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
+                   ids_a, ids_b, idx_a, idx_b, rot: float,
+                   ratio: float) -> float:
+    """[0, 1] typed-edge consistency of a CANDIDATE pair (i, j) under the
+    previous-round match: A edges i->t must have compatible B edges j->M(t)
+    (kind family, pose-aware bearing, distance ratio, weight, extras)."""
+    if idx_a is None or idx_b is None or not match_ids:
+        return 0.0
+    pid, pjd = str(ids_a[int(i)]), str(ids_b[int(j)])
+    tot = 0.0
+    n = 0
+    for ch in CHANNELS:
+        for ea in idx_a[ch].get(pid, ()):
+            x = match_ids.get(ea.b)
+            best = 0.0
+            if x is not None:
+                for eb in idx_b[ch].get(pjd, ()):
+                    if eb.b != x:
+                        continue
+                    ag = _edge_agreement(ea, eb, rot=rot, ratio=ratio)
+                    if ag > best:
+                        best = ag
+            tot += best
+            n += 1
+    return tot / max(n, 1)
+
+
+def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
-    """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times."""
+    """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
+
+    [AUDIT 4] The gate is ANISOTROPIC: each round re-derives the pose scale
+    (sx, sy) from the current affine and carries it into B's pixel frame
+    (gate = GATE_FRAC * support_r * sv, axis-wise) -- an out-of-plane view's
+    compression axis is matched instead of being cut by a scalar A-frame
+    radius.  The assignment cost is NOT unweighted nearest Euclidean: inside
+    the gate it subtracts the place-feature agreement and the local typed
+    edge consistency (FEAT_LAMBDA / TOPO_COST_LAMBDA), so refinement follows
+    structure, not just proximity.
+    """
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
+    idx_a = _typed_indexes(geoms_a)
+    idx_b = _typed_indexes(geoms_b)
+    ids_a, ids_b = pm_a.place_ids, pm_b.place_ids
     pairs: List[Tuple[int, int]] = []
     for _ in range(max(int(REFINE_ROUNDS), 0)):
+        sv = np.linalg.svd(A, compute_uv=False)
+        gate_axis = (GATE_FRAC * pm_a.support_radius
+                     * np.array([max(float(sv[0]), 1e-6),
+                                 max(float(sv[1]), 1e-6)]))
         pred = _warp(pa_xy, A, t, ca)
-        d = np.hypot(pred[:, None, 0] - pb_xy[None, :, 0],
-                     pred[:, None, 1] - pb_xy[None, :, 1])
-        d = np.where(d <= gate, d, np.inf)
-        pairs: List[Tuple[int, int]] = []
+        delta = (np.abs(pred[:, None, :] - pb_xy[None, :, :])
+                 / gate_axis[None, None, :])
+        dnorm = np.sqrt((delta ** 2).sum(axis=2))       # <=1 inside the gate
+        rot, ratio = _pose_ratio(A, pm_a, pm_b)
+        #: previous round's match as place-id pairs (round-0: empty)
+        prev_ids = {str(ids_a[int(i)]): str(ids_b[int(j)])
+                    for i, j in pairs}
+        pairs = []
         used_b = set()
-        order = np.argsort(d.min(axis=1))
+        order = np.argsort(dnorm.min(axis=1))
         for i in order:
-            row = d[int(i)]
+            row = dnorm[int(i)]
             if not np.isfinite(row).any():
                 continue
-            j = int(np.argmin(row))
-            if np.isfinite(row[j]) and j not in used_b:
-                pairs.append((int(i), j))
-                used_b.add(j)
+            #: stage 1: anisotropic distance + place-feature over the bridge
+            #: sample (cheap); stage 2: typed-topology re-ranks the top 3 --
+            #: keeps the <=2 s per-pair gate while making the assignment
+            #: structure-aware instead of unweighted nearest Euclidean.
+            stage1: List[Tuple[float, int]] = []
+            for jj in np.argsort(row)[:BRIDGE_SAMPLE]:
+                j = int(jj)
+                if not np.isfinite(row[j]) or row[j] > 1.0 or j in used_b:
+                    continue                              # outside anisotropic gate
+                c = (float(row[j])
+                     - FEAT_LAMBDA * _place_feature(int(i), j, za, zb))
+                stage1.append((c, j))
+            if not stage1:
+                continue
+            stage1.sort()
+            scored = [(c - (TOPO_COST_LAMBDA
+                            * _pair_topology(int(i), j, prev_ids, ids_a,
+                                             ids_b, idx_a, idx_b, rot, ratio)),
+                       j)
+                      for c, j in stage1[:3]]
+            best_c, best_j = min(scored)
+            if best_j is not None:
+                pairs.append((int(i), best_j))
+                used_b.add(best_j)
         if len(pairs) < 3:                                          # pragma: no cover
             break
         ii = np.asarray([p[0] for p in pairs])
@@ -205,47 +360,83 @@ def _refine(pm_a, pm_b, A, t, ca, gate, pb_xy
     return pairs, A, t
 
 
-def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b
+def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
            ) -> Dict[str, Any]:
-    """Combined separable similarity + continuity agreement at the SAME pairs."""
-    by_channel = {ch: [] for ch in CHANNELS}
-    for i, j in pairs:
+    """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
+    the SAME pairs, coverage-balanced.
+
+    Typed topology: a matched A edge (i -> t) is compared against the B edge
+    leaving j toward the matched partner M(t) -- kind family, bearing
+    consistency mod 2pi (pose-aware), continuous distance-ratio agreement,
+    lighter weight and extra-structure terms (sign/contrast/turn).  Never an
+    untyped neighbour-ID set.
+
+    Coverage: every channel score is multiplied by sqrt(cov_a * cov_b), so a
+    few lucky pairs among 150 Places cannot masquerade as a high-quality
+    match (4/150 coverage caps a channel at 0.16 even with perfect
+    agreement).
+    """
+    n_a = max(len(pm_a.places), 1)
+    n_b = max(len(pm_b.places), 1)
+    match_ab = {int(i): int(j) for i, j in pairs}
+    match_ids = {str(pm_a.place_ids[int(i)]): str(pm_b.place_ids[int(j)])
+                 for i, j in pairs}
+    cov_a = len(match_ab) / n_a
+    cov_b = len(set(match_ab.values())) / n_b
+    coverage = math.sqrt(cov_a * cov_b)
+
+    means: Dict[str, float] = {}
+    for ch in CHANNELS:
+        if not pairs:
+            means[ch] = 0.0
+            continue
+        means[ch] = float(np.mean([
+            math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
+                     / READOUT_TEMPERATURE[ch])
+            for i, j in pairs]))
+
+    typed = {ch: 0.0 for ch in CHANNELS}
+    idx_a = _typed_indexes(geoms_a)
+    idx_b = _typed_indexes(geoms_b)
+    if idx_a is not None and idx_b is not None and pairs:
+        rot, ratio = (_pose_ratio(a_matrix, pm_a, pm_b) if a_matrix is not None
+                      else (0.0, 1.0))
         for ch in CHANNELS:
-            by_channel[ch].append(
-                math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2))))
-    means = {ch: float(np.mean(v)) for ch, v in by_channel.items()}
-    topo = {ch: 0.0 for ch in CHANNELS}
-    if geoms_a and geoms_b:
-        match_ab = {i: j for i, j in pairs}
-        out_a = {ch: {} for ch in CHANNELS}
-        out_b = {ch: {} for ch in CHANNELS}
-        for ch in CHANNELS:
-            for e in geoms_a[ch].edges:
-                if e.weight >= W_MIN:
-                    out_a[ch].setdefault(e.a, set()).add(e.b)
-            for e in geoms_b[ch].edges:
-                if e.weight >= W_MIN:
-                    out_b[ch].setdefault(e.a, set()).add(e.b)
-        ida = {p: k for k, p in enumerate(pm_a.place_ids)}
-        for ch in CHANNELS:
-            vals = []
+            a_out, b_out = idx_a[ch], idx_b[ch]
+            tot = 0.0
+            n_edges = 0
             for i, j in pairs:
-                na = out_a[ch].get(pm_a.place_ids[i], set())
-                nb = out_b[ch].get(pm_b.place_ids[j], set())
-                if not na and not nb:
-                    continue
-                agreed = 0
-                for x in na:
-                    i2 = ida.get(x)
-                    if i2 is not None and i2 in match_ab:
-                        x2 = pm_b.place_ids[match_ab[i2]]
-                        if x2 in nb:
-                            agreed += 1
-                vals.append(agreed / max(len(na), len(nb), 1))
-            topo[ch] = float(np.mean(vals)) if vals else 0.0
-    blended = {ch: means[ch] + TOPO_LAMBDA * topo[ch] for ch in CHANNELS}
-    final = float(np.mean(list(blended.values())))
-    return {"by_channel": means, "topology": topo, "combined": final}
+                pid = str(pm_a.place_ids[int(i)])
+                pjd = str(pm_b.place_ids[int(j)])
+                for ea in a_out.get(pid, ()):
+                    best = 0.0
+                    x = match_ids.get(ea.b)
+                    if x is not None:
+                        #: corresponding B edge leaves the matched partner j
+                        #: toward the matched target x (typed, not ID-set)
+                        for eb in b_out.get(pjd, ()):
+                            if eb.b != x:
+                                continue
+                            ag = _edge_agreement(ea, eb, rot=rot, ratio=ratio)
+                            if ag > best:
+                                best = ag
+                    tot += best
+                    n_edges += 1
+            typed[ch] = tot / max(n_edges, 1)
+
+    by_channel = {ch: max(means[ch], typed[ch]) * coverage
+                  for ch in CHANNELS}
+    final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
+    #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
+    #: antipodal pose) must not be averaged away by three saturated generic
+    #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
+    #: (at struct = 0), so an inverted match cannot outscore an upright one
+    #: on uniform smooth objects.
+    struct = by_channel["STRUCTURE"]
+    if struct < STRUCT_FLOOR:
+        final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
+    return {"by_channel": by_channel, "topology": typed,
+            "coverage": coverage, "combined": final}
 
 
 def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
@@ -259,3 +450,93 @@ def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
         sx, sy = sy, sx
         rot = (rot + math.pi / 2) % TWO_PI
     return rot, max(sx, 1e-3), max(sy, 1e-3)
+
+
+# --------------------------------------------------------------------------
+# [AUDIT 4] typed continuity-geometry comparison (kind / bearing / distance
+# ratio / weight / extra structure).  Never an untyped neighbour-ID set.
+# --------------------------------------------------------------------------
+
+def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
+    if kind_a == kind_b:
+        return True
+    fa = KIND_FAMILY.get(kind_a)
+    return fa is not None and fa == KIND_FAMILY.get(kind_b)
+
+
+def _bearing_agreement(bearing_a: float, bearing_b: float, rot: float) -> float:
+    """Wrapped angular agreement of frame-relative bearings.  Under a pure
+    global rotation the frames rotate with the places and the bearings are
+    invariant; the rot-shifted variant is also tested so image-relative
+    conventions agree too -- the better of the two wins."""
+    d1 = abs(_wrap_signed_pi(bearing_a, bearing_b))
+    d2 = abs(_wrap_signed_pi(bearing_a + rot, bearing_b))
+    d = min(d1, d2)
+    return float(math.exp(-((d / BEARING_TOL) ** 2)))
+
+
+def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
+    """Continuous distance-ratio agreement: under the anisotropic pose a
+    corresponding edge's normalized length scales by `ratio`
+    (= g * extent_a / extent_b)."""
+    if dist_a <= 0.0 or ratio <= 0.0:
+        return 1.0
+    r = float(dist_b) / (float(dist_a) * float(ratio))
+    if r <= 0.0:
+        return 0.0
+    return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
+
+
+def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]) -> float:
+    """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
+    keys; keys present on one side only are skipped (1.0 when none shared)."""
+    vals: List[float] = []
+    for k, v in extra_a.items():
+        w = extra_b.get(k)
+        if w is None:
+            continue
+        if k in SIGNED_EDGE_KEYS:
+            vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0) else 0.0)
+        else:
+            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            vals.append(math.exp(-(((float(v) - float(w)) / tol) ** 2)))
+    return float(sum(vals) / len(vals)) if vals else 1.0
+
+
+def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *, rot: float,
+                    ratio: float) -> float:
+    """[0, 1] agreement of two typed continuity edges: compatible kind,
+    bearing consistency mod 2pi, continuous distance-ratio agreement, the
+    lighter weight, and the extra-structure terms."""
+    if not _kinds_compatible(ea.kind, eb.kind):
+        return 0.0
+    return (_bearing_agreement(ea.bearing, eb.bearing, rot)
+            * _ratio_agreement(ea.distance, eb.distance, ratio)
+            * min(float(ea.weight), float(eb.weight))
+            #: GeometryEdge.extra is a tuple of (name, value) pairs
+            * _extra_agreement(dict(ea.extra), dict(eb.extra)))
+
+
+def _typed_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
+    """channel -> (source place-id -> out-edges); endpoints are the string
+    place IDs the contract pins (None-safe)."""
+    if geoms is None:
+        return None
+    out: Dict[str, Dict[str, List[GeometryEdge]]] = {}
+    for ch in CHANNELS:
+        m: Dict[str, List[GeometryEdge]] = defaultdict(list)
+        for e in geoms[ch].edges:
+            m[e.a].append(e)
+        out[ch] = m
+    return out
+
+
+def _pose_ratio(a_matrix: np.ndarray, pm_a: PlaceMap,
+                pm_b: PlaceMap) -> Tuple[float, float]:
+    """(rot, ratio): global rotation + expected normalized distance ratio
+    dist_b/dist_a under the anisotropic pose (g * extent_a / extent_b)."""
+    rot = _decompose(a_matrix)[0]
+    sv = np.linalg.svd(a_matrix, compute_uv=False)
+    g = float(0.5 * (sv[0] + sv[1]))
+    ratio = max(g * pm_a.extent, 1e-9) / max(pm_b.extent, 1e-9)
+    return rot, ratio
