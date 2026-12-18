@@ -1,0 +1,398 @@
+"""[M70 / Item 3] Four channel continuity graphs over identical Place IDs.
+
+Replaces placement_join's uniform 12-NN channel graphs (and their mod-pi /
+floor(distance) frame bugs) with four TYPED, channel-specific continuity
+geometries built over one view's shared Place map:
+
+  BOUNDARY  contour_collinear / contour_cocircular / corner_turn /
+            junction_link / parallel_edge / symmetry_axis -- weights decay
+            continuously with gap length and implied turning angle.
+  COLOUR    colour_smooth / colour_continues (which opponent chromaticity
+            continues along the chord) / contrast_step (signed a*, b* jump).
+  SURFACE   texture_consistent / shading_continuity (axial normal agreement)
+            / fold_step / texture_boundary (graded roughness/activity steps).
+  STRUCTURE part_offset (long-range normalized offsets) / radial_layout /
+            bilateral_symmetry.
+
+Every edge obeys the Directed Frame Rule: ``bearing`` is the signed mod-2pi
+bearing of b measured in a's directed frame; ``distance`` is the continuous
+normalized gap |pb-pa|/extent (never floored); ``scale_ratio`` is the
+continuous log support-radius ratio (0 within one map -- every Place shares
+the map's support; the formula is the cross-map one).  The four kind
+vocabularies are pairwise disjoint (the distinct-typed-edges gate), and every
+graph carries exactly the map's Place IDs (``contracts.assert_shared_place_ids``).
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import _require_enabled
+from matching.m70.contracts import (CHANNELS, ChannelGeometry, GeometryEdge,
+                                    PlaceMap, PlaceReadouts)
+
+TWO_PI = 2.0 * math.pi
+
+KINDS_BY_CHANNEL: Dict[str, Tuple[str, ...]] = {
+    "BOUNDARY": ("contour_collinear", "contour_cocircular", "corner_turn",
+                 "junction_link", "parallel_edge", "symmetry_axis"),
+    "COLOUR": ("colour_smooth", "colour_continues", "contrast_step"),
+    "SURFACE": ("texture_consistent", "shading_continuity", "fold_step",
+                "texture_boundary"),
+    "STRUCTURE": ("part_offset", "radial_layout", "bilateral_symmetry"),
+}
+#: per-place outgoing cap (channel-scored -- NOT a uniform k-NN).
+TOP_K: int = 8
+W_MIN: float = 0.05
+#: designation + sampling for the cross-view discrimination gate.
+DISC_SAMPLES: int = 40
+DISC_RANDOMS: int = 10
+#: step-branch thresholds are the pairwise 75th percentile of the view
+#: (deterministic, view-internal -- not a tuned constant).
+STEP_PERCENTILE: float = 75.0
+
+
+def _wrap(a: float) -> float:
+    return a % TWO_PI
+
+
+def _axial_diff(a: float, b: float) -> float:
+    """Axial (mod pi) distance between two orientations, in [0, pi/2]."""
+    d = abs(a - b) % math.pi
+    return min(d, math.pi - d)
+
+
+def _wrap_signed_pi(a: float, b: float) -> float:
+    """Signed (b - a) folded to (-pi, pi]."""
+    return (b - a + math.pi) % TWO_PI - math.pi
+
+
+def _zscore(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
+    """Per-view z-normalization of one channel's readout vectors."""
+    mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
+                     dtype=np.float64)
+    mu = mat.mean(axis=0)
+    sd = mat.std(axis=0)
+    sd = np.where(sd < 1e-9, 1.0, sd)
+    return (mat - mu) / sd
+
+
+def _agr(z: np.ndarray, i: int, j: int) -> float:
+    """Readout agreement in (0, 1]: exp(-mean squared z-difference)."""
+    return float(math.exp(-float(np.mean((z[i] - z[j]) ** 2))))
+
+
+def build_channel_geometries(pm: PlaceMap, path: str, *,
+                             top_k: int = TOP_K) -> Dict[str, ChannelGeometry]:
+    """The four typed continuity graphs for one view (fail-closed on the flag)."""
+    _require_enabled("m70.build_channel_geometries")
+    from matching import placement_frontend as PF
+    from matching.m70.placemap import _rgb_to_lab
+
+    img, g, _side = PF.cell(path)
+    extra = PF.cell_extra(path)
+    field = extra.get("field")
+    if field is None:
+        from perception.local_difference import dense_field
+        field = dense_field(img)
+    nodes = list(getattr(field, "nodes", ()))
+    dense_xy = (np.asarray([(float(n.x), float(n.y)) for n in nodes],
+                           dtype=np.float64).reshape(-1, 2)
+                if nodes else np.zeros((0, 2)))
+
+    arr = np.asarray(img)
+    from perception.filters import linear_grey
+    grey = np.asarray(linear_grey(arr), dtype=np.float64)
+    gy, gx = np.gradient(grey)
+    L_map, A_map, B_map = _rgb_to_lab(arr)
+
+    n = len(pm.places)
+    ids = pm.place_ids
+    anchors = np.asarray([p.anchor for p in pm.places], dtype=np.float64)
+    extents = pm.extent
+    supports = pm.support_radius
+    frames = np.asarray([p.frame_angle for p in pm.places])
+    rs = np.asarray([p.r_norm for p in pm.places])
+    thetas = np.asarray([p.theta for p in pm.places])
+    fams = [p.landmark for p in pm.places]
+
+    #: per-place axial TANGENT: the image gradient at the anchor is the edge
+    #: normal; its perpendicular is the tangent (axial [0, pi)).
+    tang = np.zeros(n)
+    gh, gw = grey.shape
+    for i, (x, y) in enumerate(anchors):
+        ix = int(round(np.clip(x, 0, gw - 1)))
+        iy = int(round(np.clip(y, 0, gh - 1)))
+        normal_ax = math.atan2(float(gy[iy, ix]), float(gx[iy, ix])) % math.pi
+        tang[i] = (normal_ax + math.pi / 2.0) % math.pi
+
+    #: nearest dense node's axial theta per place (shading/normal continuity).
+    near_th = np.zeros(n)
+    if len(dense_xy):
+        d = np.hypot(anchors[:, None, 0] - dense_xy[None, :, 0],
+                     anchors[:, None, 1] - dense_xy[None, :, 1])
+        k = np.argmin(d, axis=1)
+        for i in range(n):
+            near_th[i] = float(nodes[int(k[i])].theta)
+
+    z_bnd = _zscore(pm.readouts, "BOUNDARY")
+    z_col = _zscore(pm.readouts, "COLOUR")
+    z_srf = _zscore(pm.readouts, "SURFACE")
+    z_str = _zscore(pm.readouts, "STRUCTURE")
+    labs = np.asarray([r.colour[-3:] for r in pm.readouts], dtype=np.float64)
+    rough = np.asarray([r.surface[24] for r in pm.readouts])
+    act = np.asarray([r.surface[26] for r in pm.readouts])
+    corner = np.asarray([r.boundary[24] for r in pm.readouts])
+    junc = np.asarray([r.boundary[25] for r in pm.readouts])
+
+    #: step-branch thresholds: pairwise 75th percentile within this view.
+    pair_i, pair_j = np.triu_indices(n, k=1)
+    if len(pair_i):
+        dE = np.linalg.norm(labs[pair_i] - labs[pair_j], axis=1)
+        med_dE = float(np.percentile(dE, STEP_PERCENTILE))
+        rgh = np.abs(rough[pair_i] - rough[pair_j])
+        med_rgh = float(np.percentile(rgh, STEP_PERCENTILE))
+        acd = np.abs(act[pair_i] - act[pair_j])
+        med_acd = float(np.percentile(acd, STEP_PERCENTILE))
+    else:                                                     # pragma: no cover
+        med_dE, med_rgh, med_acd = 1.0, 1e-9, 1e-9
+    med_dE = max(med_dE, 1e-6)
+    med_rgh = max(med_rgh, 1e-9)
+    med_acd = max(med_acd, 1e-9)
+
+    #: raw directed tuples per channel: (w, i, j, kind, bearing, dist, sr, extra)
+    out: Dict[str, List[Tuple[float, int, int, str, float, float, float,
+                              Tuple[Tuple[str, float], ...]]]] = {
+        ch: [] for ch in CHANNELS}
+    for i in range(n):
+        xi, yi = anchors[i]
+        for j in range(n):
+            if i == j:
+                continue
+            xj, yj = anchors[j]
+            dx, dy = xj - xi, yj - yi
+            gap_px = math.hypot(dx, dy)
+            if gap_px <= 0.0:                               # pragma: no cover
+                continue
+            bearing = _wrap(math.atan2(dy, dx) - frames[i])
+            dist = gap_px / extents
+            scale_ratio = math.log(supports / supports)      # 0 within one map
+            gap_n = gap_px / supports
+            chord = math.atan2(dy, dx)
+            _emit_boundary(out["BOUNDARY"], i, j, gap_n, bearing, dist,
+                           chord, tang, corner, junc, rs, thetas, fams,
+                           z_bnd, z_str)
+            _emit_colour(out["COLOUR"], i, j, gap_n, bearing, dist, anchors,
+                         labs, L_map, A_map, B_map, z_col, med_dE)
+            _emit_surface(out["SURFACE"], i, j, gap_n, bearing, dist, z_srf,
+                          rough, act, near_th, med_rgh, med_acd)
+            _emit_structure(out["STRUCTURE"], i, j, gap_n, bearing, dist, rs,
+                            thetas, z_str)
+
+    geoms: Dict[str, ChannelGeometry] = {}
+    for ch in CHANNELS:
+        by_src: Dict[int, List[Tuple[float, int, int, str, float, float, float,
+                                     Tuple[Tuple[str, float], ...]]]] = {}
+        for row in out[ch]:
+            if row[0] >= W_MIN:
+                by_src.setdefault(row[1], []).append(row)
+        kept: List[GeometryEdge] = []
+        for a in sorted(by_src):
+            rows = sorted(by_src[a], key=lambda t: (-t[0], t[2], t[3]))
+            for w, ia, ib, kind, bearing, dist, scale_ratio, extra in \
+                    rows[:max(int(top_k), 1)]:
+                kept.append(GeometryEdge(
+                    a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
+                    distance=dist, scale_ratio=scale_ratio, extra=extra))
+        kept.sort(key=lambda e: (e.a, e.b, e.kind))
+        geoms[ch] = ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                    place_ids=ids, edges=tuple(kept))
+    return geoms
+
+
+# ------------------------------------------------------------------ emitters
+
+def _push(out, w, i, j, kind, bearing, dist, scale_ratio, *, extra=()) -> None:
+    out.append((float(min(max(w, 0.0), 1.0)), int(i), int(j), str(kind),
+                float(bearing), float(dist), float(scale_ratio),
+                tuple((str(k), float(v)) for k, v in extra)))
+
+
+def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
+                   rs, thetas, fams, z_bnd, z_str) -> None:
+    ta, tb = tang[i], tang[j]
+    col = math.cos(chord - ta) ** 2 + math.cos(chord - tb) ** 2   # 0..2
+    mutual = math.cos(ta - tb) ** 2
+    turn = _axial_diff(ta, tb)
+    decay = math.exp(-gap_n)
+    agr_b = _agr(z_bnd, i, j)
+    if corner[i] >= 0.25 or corner[j] >= 0.25:
+        _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
+              "corner_turn", bearing, dist, 0.0,
+              extra=(("turn_rad", turn), ("gap_n", gap_n)))
+        return
+    if junc[i] >= 0.25 or junc[j] >= 0.25:
+        _push(out, agr_b * decay, i, j, "junction_link", bearing, dist, 0.0,
+              extra=(("gap_n", gap_n),))
+        return
+    if col >= 1.2:
+        _push(out, agr_b * decay, i, j, "contour_collinear", bearing, dist,
+              0.0, extra=(("turn_rad", turn), ("gap_n", gap_n)))
+        return
+    if mutual >= 0.6:
+        _push(out, agr_b * decay * mutual, i, j, "contour_cocircular", bearing,
+              dist, 0.0, extra=(("turn_rad", turn), ("gap_n", gap_n)))
+        return
+    sin_chord = math.sin(chord - ta) ** 2
+    if sin_chord >= 0.7 and mutual >= 0.4:
+        _push(out, agr_b * decay * sin_chord, i, j, "parallel_edge", bearing,
+              dist, 0.0, extra=(("gap_n", gap_n),))
+        return
+    if (abs(rs[i] - rs[j]) <= 0.06 and mutual >= 0.5
+            and abs(_wrap_signed_pi(thetas[i], thetas[j])) >= math.pi / 2
+            and fams[i] == fams[j]):
+        _push(out, _agr(z_str, i, j) * decay, i, j, "symmetry_axis", bearing,
+              dist, 0.0, extra=(("d_r", rs[j] - rs[i]), ("gap_n", gap_n)))
+
+
+def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
+                 B_map, z_col, thr_dE) -> None:
+    agr = _agr(z_col, i, j)
+    dE = float(np.linalg.norm(labs[i] - labs[j]))
+    decay = math.exp(-gap_n)
+    if dE > thr_dE:
+        step = 1.0 - math.exp(-dE / thr_dE)
+        _push(out, agr * (0.5 + 0.5 * decay) * step, i, j, "contrast_step",
+              bearing, dist, 0.0,
+              extra=(("delta_e", dE),
+                     ("d_opponent_a", labs[j][1] - labs[i][1]),
+                     ("d_opponent_b", labs[j][2] - labs[i][2]),
+                     ("gap_n", gap_n)))
+        return
+    xi, yi = anchors[i]
+    xj, yj = anchors[j]
+    mid_lab = np.mean([_sample_lab(L_map, A_map, B_map,
+                                   xi + f * (xj - xi), yi + f * (yj - yi))
+                       for f in (0.25, 0.5, 0.75)], axis=0)
+    d_mid_a = float(np.linalg.norm(mid_lab - labs[i]))
+    d_mid_b = float(np.linalg.norm(mid_lab - labs[j]))
+    if abs(d_mid_a - d_mid_b) > 0.5 * thr_dE:
+        continue_dir = 1.0 if d_mid_a < d_mid_b else -1.0
+        _push(out, agr * decay, i, j, "colour_continues", bearing, dist, 0.0,
+              extra=(("continue_dir", continue_dir), ("delta_e", dE),
+                     ("gap_n", gap_n)))
+        return
+    _push(out, agr * decay, i, j, "colour_smooth", bearing, dist, 0.0,
+          extra=(("delta_e", dE), ("gap_n", gap_n)))
+
+
+def _sample_lab(L_map, A_map, B_map, x, y) -> np.ndarray:
+    from matching.m70.placemap import _sample
+    xs = np.asarray([x])
+    ys = np.asarray([y])
+    return np.array([float(_sample(L_map, xs, ys)[0]),
+                     float(_sample(A_map, xs, ys)[0]),
+                     float(_sample(B_map, xs, ys)[0])])
+
+
+def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act, near_th,
+                  thr_rgh, thr_acd) -> None:
+    agr = _agr(z_srf, i, j)
+    decay = math.exp(-gap_n)
+    if abs(rough[i] - rough[j]) > thr_rgh:
+        _push(out, min(agr * decay * 1.5, 1.0), i, j, "texture_boundary",
+              bearing, dist, 0.0,
+              extra=(("step", abs(rough[i] - rough[j])), ("gap_n", gap_n)))
+        return
+    if abs(act[i] - act[j]) > thr_acd:
+        _push(out, min(agr * decay * 1.5, 1.0), i, j, "fold_step", bearing,
+              dist, 0.0, extra=(("step", abs(act[i] - act[j])),
+                                ("gap_n", gap_n)))
+        return
+    agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
+    w = agr * decay * (0.5 + 0.5 * agree)
+    kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
+    _push(out, w, i, j, kind, bearing, dist, 0.0,
+          extra=(("normal_agree", agree), ("gap_n", gap_n)))
+
+
+def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str) -> None:
+    agr = _agr(z_str, i, j)
+    decay = math.exp(-gap_n)
+    d_r = float(rs[j] - rs[i])
+    d_th = _wrap_signed_pi(thetas[i], thetas[j])
+    if (abs(d_r) <= 0.05 and abs(abs(d_th) - math.pi) <= math.pi / 3
+            and agr >= 0.5):
+        _push(out, agr * decay, i, j, "bilateral_symmetry", bearing, dist, 0.0,
+              extra=(("d_r", d_r), ("d_theta", d_th)))
+        return
+    if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
+        _push(out, agr * decay, i, j, "radial_layout", bearing, dist, 0.0,
+              extra=(("d_r", d_r), ("d_theta", d_th)))
+        return
+    if gap_n >= 1.0 and agr >= 0.5:
+        _push(out, agr * decay, i, j, "part_offset", bearing, dist, 0.0,
+              extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
+
+
+# ------------------------------------------------------- cross-view gate
+
+def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int
+                         ) -> Dict[str, float]:
+    """Per-channel standardized readout similarity for one cross-view pair."""
+    ra = pm_a.readouts[i]
+    rb = pm_b.readouts[j]
+    za = {ch: _zscore(pm_a.readouts, ch)[i] for ch in CHANNELS}
+    zb = {ch: _zscore(pm_b.readouts, ch)[j] for ch in CHANNELS}
+    out: Dict[str, float] = {}
+    for ch in CHANNELS:
+        out[ch] = float(math.exp(-float(np.mean((za[ch] - zb[ch]) ** 2))))
+    out["combined"] = float(np.mean([out[ch] for ch in CHANNELS]))
+    return out
+
+
+def cross_view_discrimination(pm_a: PlaceMap, pm_b: PlaceMap, *,
+                              n_sample: int = DISC_SAMPLES,
+                              n_random: int = DISC_RANDOMS,
+                              seed: int = 0) -> Dict[str, Any]:
+    """Same-object matching Places vs random mismatched Places.
+
+    Positives are designated WITHOUT the similarity signal under test: each
+    sampled Place's partner is the other-view Place with the closest
+    scale-normalized object-centered layout (|dr| + angular distance, same
+    landmark family preferred).  Random mismatches are seeded draws.  The
+    object PASSES when its mean positive score exceeds its mean random score.
+    """
+    _require_enabled("m70.cross_view_discrimination")
+    rng = np.random.default_rng(seed)
+    n_a, n_b = len(pm_a.places), len(pm_b.places)
+    k = min(int(n_sample), n_a)
+    idx = rng.choice(n_a, size=k, replace=False)
+    pos_scores: List[float] = []
+    rnd_scores: List[float] = []
+    for i in idx:
+        pa = pm_a.places[int(i)]
+        costs = []
+        for pb in pm_b.places:
+            dth = abs(_wrap_signed_pi(pa.theta, pb.theta)) / math.pi
+            cost = abs(pb.r_norm - pa.r_norm) + 0.25 * dth
+            if pb.landmark != pa.landmark:
+                cost += 0.15
+            costs.append(cost)
+        j_star = int(np.argmin(costs))
+        pos = place_channel_scores(pm_a, int(i), pm_b, j_star)["combined"]
+        picks = rng.choice(n_b, size=min(int(n_random), n_b), replace=False)
+        rnd = float(np.mean([
+            place_channel_scores(pm_a, int(i), pm_b, int(p))["combined"]
+            for p in picks]))
+        pos_scores.append(pos)
+        rnd_scores.append(rnd)
+    mean_pos = float(np.mean(pos_scores))
+    mean_rnd = float(np.mean(rnd_scores))
+    return {
+        "object_a": pm_a.object_id, "object_b": pm_b.object_id,
+        "n_sampled": int(k), "mean_positive": mean_pos,
+        "mean_random": mean_rnd, "pass": bool(mean_pos > mean_rnd),
+    }
