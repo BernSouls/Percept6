@@ -477,10 +477,14 @@ root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
   node-id quartiles ≥ 10%. `alloff` arm (all S6 off, `MATCH_COHORT_CONTRAST` restored,
   FE-off rows skip `route_profile`) reproduces the 8 fastest stored Stage-5 DEV rows —
   whole `seg` tree, floats to 1e-9, `t_align` excluded as wall-clock. Regression check:
-  all 28 suite failures that look new vs the Phase-1 `558f329` baseline fail at
-  PRISTINE `558f329` in today's environment too (baseline was captured before the
-  ETH-80 mirror fetch; pins were recorded on the canonical corpus, and the placement
-  bundle was already stale at the base) → zero new failures from this branch.
+  the Phase-1 `558f329` baseline names predate the ETH-80 mirror fetch (corpus-absent
+  skips hid the pin failures; pins were recorded on the canonical corpus; the placement
+  bundle was already stale at the base), so the authoritative check is a FULL suite at
+  pristine `558f329` in today's environment: 100 failures vs 101 here, every base
+  failure reproduced here (superset), the single extra
+  (`m48_side_pool::test_the_stored_payload_returns_the_same_reading`) is order-flaky —
+  it fails at base in a subset context and passes in isolation on both trees →
+  zero genuine new failures from this branch.
 
 ### Step 2 — chance-corrected tau (`channel_graphs.py` / `objective.py`)
 
