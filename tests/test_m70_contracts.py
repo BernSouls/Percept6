@@ -111,18 +111,47 @@ def test_require_enabled_fails_closed_when_the_flag_is_off():
 
 
 def test_flag_folds_into_flag_digest():
-    from Topology import m58_calibrate_null as CAL
     old = P.MATCH_M70_ENABLED
     try:
         P.MATCH_M70_ENABLED = False
-        off = CAL.flag_digest()
+        off = D.flag_digest()
         P.MATCH_M70_ENABLED = True
-        on = CAL.flag_digest()
+        on = D.flag_digest()
         assert off != on, "MATCH_M70_ENABLED must fold into flag_digest"
         P.MATCH_M70_ENABLED = False
-        assert CAL.flag_digest() == off
+        assert D.flag_digest() == off
     finally:
         P.MATCH_M70_ENABLED = old
+
+
+def test_m70_and_core_digests_have_no_topology_imports():
+    """The recursive extension of m24's TestNoTopologyImport to matching/m70
+    (that walker is non-recursive) -- core stays core."""
+    import ast as _ast
+    targets = sorted((Path(ROOT) / "matching" / "m70").glob("*.py")) + [
+        Path(ROOT) / "matching" / "core_digests.py"]
+    assert targets, "m70 package not found"
+    for path in targets:
+        tree = _ast.parse(path.read_text(encoding="utf-8"))
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, _ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            for name in names:
+                assert name != "Topology" and not name.startswith("Topology."), \
+                    (path, name)
+
+
+def test_core_digests_parity_with_the_m58_calibrator():
+    """matching/ must never import Topology -- so the core digests are a
+    byte-parity reimplementation, pinned here against the calibrator itself."""
+    from matching.core_digests import flag_digest, kernel_digest
+    from Topology import m58_calibrate_null as CAL
+    assert flag_digest() == CAL.flag_digest()
+    assert kernel_digest() == CAL.kernel_digest()
 
 
 @pytest.mark.parametrize("fn", [lambda: _place(), lambda: _readouts(), lambda: _edge(),
