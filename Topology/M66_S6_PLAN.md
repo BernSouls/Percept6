@@ -416,3 +416,125 @@ the 384-pair fit → commit profile + 16 LOO + manifest; calibrate
 with strict LOO; verify each mechanism (`swap`, `feature_evidence`, `raw_cohort`,
 `MATCH_S6_PRUNE`) against Stage 5 (DEV 0.9028/0.7917, MV 0.9375/0.9375); CONFIRM ONCE.
 All `MATCH_S6_*` switches stay OFF by default.
+
+---
+
+## 5. Foundation-audit directive: Steps 0–5 (supersedes the Phase-2 remaining order)
+
+A foundation audit paused the DEV/MV/CONFIRM pipeline until Steps 0–4 pass. CONFIRM
+(`conf16`) is never read, tuned on, or run at any point; it stays a one-shot run at the
+end.
+
+**Discipline (applies to every step):** commit+push EVERY code edit, test, plan update,
+and 16-row checkpoint (`Topology/m66_s6_fit_progress.json`, `Topology/m66_s6_dev.json`,
+`Topology/m66_s6_multiview_dev.json`); large `.npz`/cache fragments stay gitignored;
+profiles stay compact (~1–2 MB, never uncompacted >5 MB); on any failed check fix the
+root cause — no silent reverts; `--workers 1` when RSS approaches ~2 GB.
+
+### Step 0 — quarantine + fail-closed keying (DONE)
+
+- Pre-fix DEV output (46 rows, invalid) moved to `Topology/invalid_pre_fix/` with a
+  README; S6 profile/LOO/null artifacts renamed `*.STALE_pre_fix` (fail-closed loaders:
+  a missing profile/null raises FileNotFoundError, never a lower-stage fallback).
+- `feature_evidence.code_digest()` keys cached fit fragments and every DEV row on the
+  bytes of `alignment.py` + `channel_graphs.py` + `channel_fusion.py` +
+  `feature_evidence.py` plus the ACTIVE `feature_evidence_s6.json` /
+  `channel_null_profile_s6.json` content (absence is part of the key). Fit `_task`
+  cache-hits only on an exact match (stale/missing → recompute + re-stamp);
+  `_load_all` SystemExits REFUSED on any mismatched fragment; `m66_s6_dev.run()` refuses
+  any stored row whose `code_digest` differs (missing key = differ) and `_save` stamps
+  every row + the file.
+- `global_consistency_alignment` raises ValueError when `MATCH_S6_SWAP_COUNTER` is on
+  with `MATCH_S6_SWAP_BUDGET_SHARE <= 0` (would run the swap pass silently uncapped).
+- Commits: quarantine `4023c79`; guards + `tests/test_m66_step0_guards.py` (16 tests)
+  `395918c`. Battery at this point: 100 tests (99 passed + 1 pre-existing S5 skip).
+
+### Step 1 — swap-pass structure (`alignment.py`) — NEXT
+
+- Move `_swap_candidates(mp)` INSIDE `for _sweep in range(4):` so candidates are
+  recomputed every sweep on both paths. When `_s6_counter` is False keep the Stage-5
+  order verbatim (bit-identity). When True, replace `swap_pass_index % len(cands)`
+  rotation with a deterministic priority ordering: a cheap violation proxy costing ZERO
+  `_rel` calls.
+- Export `swap_capped` / `swap_cand_total` / `swap_cand_evaluated` on `Alignment` and
+  on DEV rows.
+- Done when: (a) golden `tests/golden/m66_alloff_a2f4cbb.json` produced from a clean
+  temp worktree of `a2f4cbb` (world generator in §5.1) over 16 seeds × 3 sizes ×
+  share {0.0, 0.10} → **0/96 differ** on mapping / `rounds_used` / `budget_exhausted`;
+  (b) a test proves cap-binding swap candidates span all 4 node-id quartiles (none
+  <10%); (c) an `alloff` arm in `m66_s6_dev.py` reproduces the 8 stored Stage-5 DEV
+  rows to 1e-9 with identical mappings.
+
+### Step 2 — chance-corrected tau (`channel_graphs.py` / `objective.py`)
+
+- `_node_grid` returns the per-cell tau matrix; transform `node_chance` with the exact
+  `similarity(cell_deviance(chance), tau_ij)` in `corrected_grid` /
+  `unclipped_corrected_grid` / `align_channel` / `channel_score` (optional
+  `tau_grid=None` / `chance_grid=None` in `matching/objective.py`; S5 stays
+  bit-identical). `select_tau` optimizes chance-corrected credit (clamped ≥0).
+- Speedup: precompute `pattern_key` once per node outside the `(i, j)` loops
+  (`channel_graphs.py:955`) + vectorize the tau/power transform.
+- Done when: an at-chance cell earns exactly 0.0 at every tau in [0.5, 3.0],
+  symmetrically (A→B == B→A). During the Step 3 refit, drop tau entries that fail
+  chance-corrected-credit separation improvement under LOO-on-FIT.
+
+### Step 3 — object-level evidence + 384-row regeneration
+
+- Count evidence per DISTINCT FIT object (all families: w_node broad+pattern, w_edge,
+  w_motif, tau groups) across the 32 reused query views; ≥4 distinct FIT objects plus
+  Wilson/bootstrap over objects before departing 1.0. Sidecar
+  `matching/feature_evidence_s6_counts.json.gz`.
+- Clear stale fragments; regenerate all **384** rows under the fixed aligner (push a
+  checkpoint every 16 rows), storing per-channel `score` / `preclip` / mapping size /
+  `swap_capped`.
+- LOO profiles for **all 21** FIT32∩(DEV∪CONFIRM-overlap) objects: the 16
+  `DEV_IMPOSTOR_OVERLAP` plus `apple/4`, `apple/9`, `cow/8`, `pear/9`, `tomato/8`.
+  Declare `confirm_impostor_overlap` + `requires_loo_routing: true` in the manifest and
+  validator; refuse full-profile scoring of overlap candidates without an explicit
+  diagnostic flag; implement CONFIRM LOO routing in code only — do NOT run CONFIRM.
+- Layer 1 decision: report the exact non-neutral share after object-level fit; if <~1%
+  of `w_node` is non-neutral and LOO tau leaves ~nothing active, keep Layer 1 OFF —
+  no forcing noise.
+
+### Step 4 — fusion variants (`channel_fusion.py`)
+
+- Evaluate V0 (S5 reliability, no cohort), V1 (S5 compressed `r·e+`), V2 (current raw
+  spread + raw fusion), V3 (raw spread, S5-shrunk fusion), V4 (V3 × cohort-mean
+  reliability), V5 (exact S5 `pair_score` when no channel clears `signal_gate`; else
+  fuse raw ± reliability weights) on the **96 FIT cohorts** (32 queries × 3 bins,
+  object-level bootstrap).
+- Hard constraint: no channel clearing `signal_gate` ⇒ EXACT Stage-5 `pair_score`
+  (V2 fails this). Winner = mean truth-minus-best-impostor margin, AUC ≥ V0,
+  ties → simplest.
+
+### Step 5 — recalibration + fixed DEV arms (only after 0–4 pass)
+
+- Recalibrate `matching/channel_null_profile_s6.json` on res16 (`--verify 1e-9`) vs the
+  finalized feature-profile digest; `nofeature` stays on the S5-null probe escape and
+  logs the measured null shift.
+- Run the fixed DEV arms (`alloff`, `full`, `nofeature`, `noswap`, `nocohort` —
+  `nocohort` reuses `full` alignments), pushing `Topology/m66_s6_dev.json` every 16
+  rows; `--workers 1` if RSS nears ~2 GB.
+- Report with a 2,000-resample object-level paired bootstrap (16 DEV objects, all
+  bins/cands, 95% CIs): AUC / top-1 deltas vs S5 and `alloff`, mean
+  truth-minus-best-impostor margin, raw-vs-LOO delta on the 60 FIT-impostor DEV rows,
+  and `swap_capped` rates.
+
+### Additional tests (accumulate across Steps 0–5)
+
+golden a2f4cbb all-OFF identity 0/96 · at-chance cell 0.0 at all tau [0.5, 3.0]
+symmetric · object-level ≥4 floor · all 21 LOO routes · `--resume` digest refusal ·
+swap quartile coverage under cap · no-signal cohort = exact S5 score · pruned
+`view_index` → original `views` · full pytest with zero new failures vs `558f329`.
+
+### §5.1 appendix world generator (for the Step-1 golden; NOT in the repo)
+
+`world(n, seed, ties)` with `rng = random.Random(seed)`, nodes `range(n)` /
+`range(1000, 1000+n)`, chain + skip-2 edges labelled `"CLS"`,
+`sim[i][ordb[i]] = base (0.9 + 0.02*rng.random())` plus up to `ties` tie cells at
+`ordb[(i + 1 + rng.randrange(1, 6)) % n]`; call
+`global_consistency_alignment(na, nb, lambda u, v: 0.0, edges_a=ea, edges_b=eb,
+systematicity_weight=0.5, rounds=4, max_pair_evals=budget, sim=sim)`.
+Configs: seeds 0..15 × `(n, ties, budget)` in
+`((40, 2, 3000), (80, 3, 20000), (120, 4, 80000))`;
+`P.MATCH_S5_SWAP_BUDGET_SHARE in (0.0, 0.10)` → 96 rows.
