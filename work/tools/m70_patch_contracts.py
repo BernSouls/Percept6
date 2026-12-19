@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """Patch contracts.READOUT_SCALES / READOUT_TEMPERATURE from the freshly
 re-fit /tmp JSONs (audit MUST-FIX 2).  Run AFTER work/tools/m70_fit_readouts.py
-and BEFORE m70_warm.py (contracts bytes feed m70_code_digest)."""
+and BEFORE m70_warm.py (contracts bytes feed m70_code_digest).
+
+[v2 Batch1] reads /tmp/m70_fit_readouts_meta.json written by
+m70_fit_readouts.py, validates exact channel dims + finiteness + > 0 BEFORE
+touching contracts.py, and writes the REAL run metadata into the contracts
+note (pool_mode, frame_mode, all_places, views, n_total) instead of a
+hardcoded "first 100 Places" note.
+"""
 from __future__ import annotations
 
 import json
@@ -11,44 +18,107 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = ROOT / "matching" / "m70" / "contracts.py"
+DIMS = {"BOUNDARY": 28, "COLOUR": 54, "SURFACE": 30, "STRUCTURE": 5}
+SD_PATH = "/tmp/m70_fit32_sds.json"
+TEMP_PATH = "/tmp/m70_temperatures.json"
+META_PATH = "/tmp/m70_fit_readouts_meta.json"
 
-sds = json.load(open("/tmp/m70_fit32_sds.json"))
-temps = json.load(open("/tmp/m70_temperatures.json"))
-src = CONTRACTS.read_text()
+_OLD_NOTE_RE = re.compile(
+    r"#: \[[^\n]*re-fit\][^\n]*\n(?:#: [^\n]*\n)*")
 
-# ---- READOUT_SCALES dict literal ---------------------------------------
-start = src.index("READOUT_SCALES: Dict[str, Tuple[float, ...]] = {")
-end = src.index("}\n", start) + 1
-lines = ["READOUT_SCALES: Dict[str, Tuple[float, ...]] = {"]
-for ch in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"):
-    vals = ", ".join("%.4f" % v for v in sds[ch])
-    lines.append('    "%s": (%s),' % (ch, vals))
-lines.append("}")
-new_scales = "\n".join(lines)
-src = src[:start] + new_scales + src[end:]
 
-# ---- READOUT_TEMPERATURE dict literal ----------------------------------
-start = src.index("READOUT_TEMPERATURE: Dict[str, float] = {")
-end = src.index("}\n", start) + 1
-row = ", ".join('"%s": %.4f' % (ch, temps[ch])
-                for ch in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"))
-new_temp = ("READOUT_TEMPERATURE: Dict[str, float] = {\n    " + row + ",\n}")
-src = src[:start] + new_temp + src[end:]
+def validate_meta(sds, temps, meta):
+    """Raise ValueError on any bad scale/temperature/meta payload."""
+    if not isinstance(meta, dict):
+        raise ValueError("missing readouts metadata (run m70_fit_readouts.py)")
+    for k in ("n_total", "pool_mode", "frame_mode", "all_places", "views"):
+        if k not in meta:
+            raise ValueError("readouts metadata missing %r" % (k,))
+    if int(meta["n_total"]) <= 0:
+        raise ValueError("readouts metadata n_total must be > 0")
+    if set(sds) != set(DIMS):
+        raise ValueError("scales channels %r != %r" % (sorted(sds),
+                                                       sorted(DIMS)))
+    if set(temps) != set(DIMS):
+        raise ValueError("temps channels %r != %r" % (sorted(temps),
+                                                      sorted(DIMS)))
+    for ch, dim in DIMS.items():
+        vals = sds[ch]
+        if not isinstance(vals, list) or len(vals) != dim:
+            raise ValueError("READOUT_SCALES[%s] length %r != %d"
+                             % (ch, len(vals) if isinstance(vals, list)
+                                else None, dim))
+        for v in vals:
+            f = float(v)
+            if not (f == f and abs(f) != float("inf")) or f <= 0.0:
+                raise ValueError("READOUT_SCALES[%s] non-finite or <= 0: %r"
+                                 % (ch, v))
+        t = float(temps[ch])
+        if not (t == t and abs(t) != float("inf")) or t <= 0.0:
+            raise ValueError("READOUT_TEMPERATURE[%s] must be finite > 0: %r"
+                             % (ch, temps[ch]))
+    return True
 
-# ---- docstring date / n note -------------------------------------------
-src = src.replace(
-    "#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.",
-    "#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.\n"
-    "#: [2026-12-18 re-fit] recomputed after the axial-chroma / extent-\n"
-    "#: scaled BOUNDARY / curvature-cap fixes (work/tools/m70_fit_readouts.py):\n"
-    "#: n = 9600 = 32 FIT objects x 3 fit views x first 100 Places.")
 
-CONTRACTS.write_text(src)
-print("contracts patched:")
-print(new_scales[:400], "...")
-print(new_temp)
-# validate import + dims
-sys.path.insert(0, str(ROOT))
-import ast
-ast.parse(src)
-print("AST OK")
+def note_lines(meta):
+    views = ", ".join(str(v) for v in meta["views"])
+    per_view = meta.get("n_per_view", "?")
+    return (
+        "#: [%s re-fit] recomputed by work/tools/m70_fit_readouts.py:\n"
+        "#: pool_mode=%s, frame_mode=%s, all_places=%s, n_per_view=%s,\n"
+        "#: views=(%s), n_total=%d (%d views).\n"
+        % ("2026-12-19", meta["pool_mode"], meta["frame_mode"],
+           bool(meta["all_places"]), per_view, views,
+           int(meta["n_total"]), int(meta.get("n_views", 0))))
+
+
+def patch_text(src, sds, temps, meta):
+    """Return patched contracts.py source text."""
+    validate_meta(sds, temps, meta)
+    start = src.index("READOUT_SCALES: Dict[str, Tuple[float, ...]] = {")
+    end = src.index("}\n", start) + 1
+    lines = ["READOUT_SCALES: Dict[str, Tuple[float, ...]] = {"]
+    for ch in DIMS:
+        vals = ", ".join("%.4f" % float(v) for v in sds[ch])
+        lines.append('    "%s": (%s),' % (ch, vals))
+    lines.append("}")
+    src = src[:start] + "\n".join(lines) + src[end:]
+
+    start = src.index("READOUT_TEMPERATURE: Dict[str, float] = {")
+    end = src.index("}\n", start) + 1
+    row = ", ".join('"%s": %.4f' % (ch, float(temps[ch])) for ch in DIMS)
+    new_temp = ("READOUT_TEMPERATURE: Dict[str, float] = {\n    " + row
+                + ",\n}\n")
+    src = src[:start] + new_temp + src[end:]
+
+    #: replace any previous re-fit note block, then append the real one
+    src = _OLD_NOTE_RE.sub("", src)
+    anchor = "#: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.\n"
+    pos = src.index(anchor) + len(anchor)
+    src = src[:pos] + note_lines(meta) + src[pos:]
+    return src
+
+
+def main() -> int:
+    try:
+        sds = json.load(open(SD_PATH))
+        temps = json.load(open(TEMP_PATH))
+        meta = json.load(open(META_PATH))
+    except Exception as e:
+        raise SystemExit("missing/bad refit JSONs (%s) -- run "
+                         "work/tools/m70_fit_readouts.py first" % (e,))
+    src = CONTRACTS.read_text(encoding="utf-8")
+    new_src = patch_text(src, sds, temps, meta)
+    CONTRACTS.write_text(new_src, encoding="utf-8")
+    print("contracts patched:")
+    print(new_src[new_src.index("READOUT_SCALES"):][:400], "...")
+    print(note_lines(meta))
+    sys.path.insert(0, str(ROOT))
+    import ast
+    ast.parse(new_src)
+    print("AST OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -180,6 +180,21 @@ def main() -> None:
     print("\n# ---- READOUT_TEMPERATURE (paste) ----")
     print("    " + ", ".join('"%s": %.4f' % (ch, temps[ch])
                              for ch in CHANNELS) + ",")
+    meta = {
+        "n_total": int(allv.shape[0]),
+        "n_views": len(built),
+        "obj_count": len(objs),
+        "views": list(SD_VIEWS),
+        "pool_mode": cfg["pool_mode"],
+        "frame_mode": cfg["frame_mode"],
+        "all_places": bool(cfg["all_places"]),
+        "n_per_view": ("all" if n_per_view is None else int(n_per_view)),
+        "channels": list(CHANNELS),
+        "temp_seed": TEMP_SEED,
+        "n_temp_pairs": N_TEMP_PAIRS,
+        "sd_floor": SD_FLOOR,
+    }
+    json.dump(meta, open("/tmp/m70_fit_readouts_meta.json", "w"), indent=1)
     print("\nn=%d  temps=%s  %.1fs" % (allv.shape[0],
                                        {k: round(v, 4) for k, v in temps.items()},
                                        time.time() - t0))

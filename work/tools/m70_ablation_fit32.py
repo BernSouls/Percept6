@@ -43,28 +43,49 @@ CACHE = ROOT / "work" / "cache" / "m70" / "llr_fit_stats.json"
 ROUND = ("apple", "tomato")
 
 
-def score_pairs(pairs, selection="blended", coverage_mode="multiply"):
-    """Raw combined score per pair under one variant."""
+def score_pairs(pairs, selection="blended", coverage_mode="multiply",
+                cfg=None):
+    """Raw combined score per pair under one variant.
+
+    [v2] ``cfg`` carries the ablation flags (pool/frame/vote/edge/kind/
+    refine) via FIT.match_cfg; vsim is never active for raw ablations.
+    """
+    cfg = cfg or dict(FIT.ABLATION_DEFAULTS)
+    kw = FIT.match_cfg(cfg, None)
+    kw.update(vsim=None, vsim_mode="fixed", selection=selection,
+              coverage_mode=coverage_mode)
     out = []
     t0 = time.time()
     for k, (oa, va, ob, vb) in enumerate(pairs):
-        pa = MC.load_map(LB.image_path(CORPUS, oa, view=va),
-                         "%s:%s" % (oa, va), oa)
-        pb = MC.load_map(LB.image_path(CORPUS, ob, view=vb),
-                         "%s:%s" % (ob, vb), ob)
-        _, ga = MC.load_geoms(LB.image_path(CORPUS, oa, view=va),
-                              "%s:%s" % (oa, va), oa)
-        _, gb = MC.load_geoms(LB.image_path(CORPUS, ob, view=vb),
-                              "%s:%s" % (ob, vb), ob)
-        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb,
-                            selection=selection,
-                            coverage_mode=coverage_mode)
+        pa = FIT.load_map(LB.image_path(CORPUS, oa, view=va),
+                          "%s:%s" % (oa, va), oa, cfg)
+        pb = FIT.load_map(LB.image_path(CORPUS, ob, view=vb),
+                          "%s:%s" % (ob, vb), ob, cfg)
+        _, ga = FIT.load_geoms(LB.image_path(CORPUS, oa, view=va),
+                               "%s:%s" % (oa, va), oa, cfg)
+        _, gb = FIT.load_geoms(LB.image_path(CORPUS, ob, view=vb),
+                               "%s:%s" % (ob, vb), ob, cfg)
+        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb, **kw)
         out.append(float(res["scores"]["combined"]))
         if (k + 1) % 24 == 0:
             print("  %s %d/%d (%.0fs)" % (selection + "/" + coverage_mode,
                                           k + 1, len(pairs),
                                           time.time() - t0), flush=True)
     return out
+
+
+def cache_matches_defaults(stats):
+    """True only if the llr_fit stats cache was built with shipped defaults
+    (same ablation flags + raw node/topology feature source)."""
+    want_ab = {k: bool(v) if k == "vsim_profile" else v
+               for k, v in FIT.ABLATION_DEFAULTS.items()}
+    want_ab.pop("vsim_profile", None)
+    ab = stats.get("ablation")
+    if not isinstance(ab, dict):
+        return False
+    ab = {k: v for k, v in ab.items() if k != "vsim_profile"}
+    return (ab == want_ab
+            and stats.get("feature_source") == "raw_node_topology")
 
 
 def subset_mask(pairs, labs):
@@ -82,21 +103,27 @@ def main() -> int:
     labs = [True] * len(same) + [False] * len(cross)
     assert len(pairs) == 192, len(pairs)
 
-    if not CACHE.exists():
-        print("ERROR: run m70_llr_fit.py first (stats cache missing):",
-              CACHE, flush=True)
-        return 2
-    stats = json.loads(CACHE.read_text())
-    assert stats.get("pairs") == [list(p) for p in pairs], \
-        "stats cache pairs differ -- rerun m70_llr_fit --refit"
+    out_path = FIT.parse_out(sys.argv[1:], default=OUT)
+    stats = None
+    if CACHE.exists():
+        try:
+            st = json.loads(CACHE.read_text())
+            if st.get("pairs") == [list(p) for p in pairs] \
+                    and cache_matches_defaults(st):
+                stats = st
+            else:
+                print("NOTE: llr_fit stats cache is not a shipped-default "
+                      "run (ablation/feature_source mismatch) -- not "
+                      "reused; recomputing variant (a) live", flush=True)
+        except Exception as e:
+            print("NOTE: llr_fit stats cache unreadable (%s) -- "
+                  "recomputing variant (a) live" % (e,), flush=True)
+    else:
+        print("NOTE: llr_fit stats cache missing -- recomputing variant (a) "
+              "live (run m70_llr_fit.py --refit to cache it)", flush=True)
     shipped = ([float(v) for v in stats["combined"]]
-               if "combined" in stats else None)
+               if stats is not None and "combined" in stats else None)
     if shipped is None:
-        #: P0-4 stats cache stores node/edge arrays; raw combined is not
-        #: stored -- recompute (a) live so all three variants are measured
-        #: under the SAME code path.
-        print("stats cache has no combined field -- scoring variant (a) live",
-              flush=True)
         shipped = score_pairs(pairs)
 
     variants = {
@@ -104,6 +131,16 @@ def main() -> int:
         "b_geom_first": score_pairs(pairs, selection="geom_first"),
         "c_blend_cov_sep": score_pairs(pairs, coverage_mode="separate"),
     }
+    #: [v2 Batch1] fit32 comparison of the new opt-in knobs (one at a time
+    #: against shipped defaults)
+    v2_knobs = (("vote_mode", "per_channel"),
+                ("edge_weight_mode", "geometry_only"),
+                ("kind_mode", "soft"),
+                ("refine_mode", "ls"))
+    for key, alt in v2_knobs:
+        cfg = dict(FIT.ABLATION_DEFAULTS)
+        cfg[key] = alt
+        variants["v2_%s_%s" % (key, alt)] = score_pairs(pairs, cfg=cfg)
     mask = subset_mask(pairs, labs)
     same_l = [i for i, x in enumerate(labs) if x]
     cross_l = [i for i, x in enumerate(labs) if not x]
@@ -115,7 +152,9 @@ def main() -> int:
                      "score, same-vs-cross AUC; variants are pure "
                      "match_pair knobs (no tuning)" % FIT.SEED),
         "variants": {},
+        "v2_knobs": {k: v for k, v in v2_knobs},
         "round_objects": sorted(ROUND),
+        "stats_cache_reused": stats is not None,
     }
     for name, vals in variants.items():
         a_all = FIT.auc([vals[i] for i in same_l], [vals[i] for i in cross_l])
@@ -132,11 +171,12 @@ def main() -> int:
               % (name, a_all, a_round if a_round else float("nan")),
               flush=True)
 
-    tmp = OUT.with_suffix(".tmp")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     import os
-    os.replace(tmp, OUT)
-    print("wrote", OUT, flush=True)
+    os.replace(tmp, out_path)
+    print("wrote", out_path, flush=True)
     return 0
 
 

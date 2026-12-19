@@ -7,6 +7,7 @@ border ownership, fovea region isolation, OFF fail-closed, digest coverage.
 """
 from __future__ import annotations
 
+import json
 import math
 import shutil
 import sys
@@ -944,3 +945,129 @@ def test_llr_fit_out_flag_and_per_flag_validation():
         FIT.parse_ablation(["--pool-mode", "soft"])
     with pytest.raises(SystemExit):
         FIT.parse_ablation(["--kind-mode", "area"])
+
+# ---------------------------------------------------- v2 Batch1 audit tests
+def test_dev_eval_out_flag_sha1_tag_and_vsim_validation(tmp_path):
+    import m70_dev_eval as DE
+    old_cfg = dict(DE.CFG)
+    old_paths = dict(DE.PATHS)
+    try:
+        p = tmp_path / "arm1.json"
+        DE._parse_cfg(["--out", str(p), "--llr-profile",
+                       "Topology/custom.json"])
+        assert DE.PATHS["out"] == p
+        assert DE.PATHS["llr_profile"] == ROOT / "Topology" / "custom.json"
+        #: mode != fixed without vsim-profile fails loudly
+        with pytest.raises(SystemExit, match="requires --vsim-profile"):
+            DE.validate_vsim_cfg({"vsim_mode": "learned_static",
+                                  "vsim_profile": None})
+        assert DE.validate_vsim_cfg({"vsim_mode": "fixed",
+                                     "vsim_profile": None})
+        assert DE.validate_vsim_cfg({"vsim_mode": "learned_static",
+                                     "vsim_profile": "x.json"})
+        #: file_sha1 changes when a profile is refit in place
+        f = tmp_path / "profile.json"
+        f.write_text('{"v": 1}')
+        h1 = DE.file_sha1(f)
+        assert h1 and len(h1) == 40
+        f.write_text('{"v": 2}')
+        assert DE.file_sha1(f) != h1
+        assert DE.file_sha1(None) is None
+        assert DE.file_sha1(tmp_path / "missing.json") is None
+    finally:
+        DE.CFG.clear()
+        DE.CFG.update(old_cfg)
+        DE.PATHS.clear()
+        DE.PATHS.update(old_paths)
+
+
+def test_dev_diag_code_digest_stamp_and_cli_hash(tmp_path):
+    import m70_dev_diag as DD
+    saved = (dict(DD.CFG), DD.VSIM, DD.FEATURE_SOURCE, DD.PROFILE,
+             DD.OUT, DD.CACHE_DIR)
+    try:
+        DD._configure(["--out", str(tmp_path / "diag.json"),
+                       "--vote-mode", "per_channel"])
+        assert DD.CFG["vote_mode"] == "per_channel"
+        assert DD.OUT == tmp_path / "diag.json"
+        assert DD.CACHE_DIR != DD.DEFAULT_CACHE_DIR
+        assert DD.CACHE_DIR.name.startswith("diag_")
+        with pytest.raises(SystemExit, match="requires --vsim-profile"):
+            DD._configure(["--vsim-mode", "learned_static"])
+        #: cached query JSON is refused when code_digest differs
+        c = tmp_path / "q.json"
+        good = {"cache_v": DD.CACHE_V, "code_digest": "abc",
+                "feature_source": "raw_node_topology", "query": ["o", "v"]}
+        c.write_text(json.dumps(good))
+        assert DD.load_query_cache(c, "abc", "raw_node_topology") == good
+        with pytest.raises(SystemExit, match="stale"):
+            DD.load_query_cache(c, "different-digest",
+                                "raw_node_topology")
+        with pytest.raises(SystemExit, match="stale"):
+            DD.load_query_cache(c, "abc", "vsim_node+vsim_edge")
+        old = dict(good, cache_v=2)
+        c.write_text(json.dumps(old))
+        with pytest.raises(SystemExit, match="stale"):
+            DD.load_query_cache(c, "abc", "raw_node_topology")
+    finally:
+        (cfg, DD.VSIM, DD.FEATURE_SOURCE, DD.PROFILE, DD.OUT,
+         DD.CACHE_DIR) = saved
+        DD.CFG.clear()
+        DD.CFG.update(cfg)
+
+
+def test_patch_contracts_validates_and_writes_real_metadata():
+    import m70_patch_contracts as PC
+    import ast
+    sds = {"BOUNDARY": [0.1] * 28, "COLOUR": [0.1] * 54,
+           "SURFACE": [0.1] * 30, "STRUCTURE": [0.1] * 5}
+    temps = {"BOUNDARY": 0.5, "COLOUR": 1.0, "SURFACE": 0.8,
+             "STRUCTURE": 0.6}
+    meta = {"n_total": 1234, "n_views": 96, "views": ["090-022", "000-000"],
+            "pool_mode": "area", "frame_mode": "polarity_gated",
+            "all_places": True, "n_per_view": "all"}
+    assert PC.validate_meta(sds, temps, meta) is True
+    with pytest.raises(ValueError, match="n_total"):
+        PC.validate_meta(sds, temps, dict(meta, n_total=0))
+    with pytest.raises(ValueError, match="metadata missing"):
+        PC.validate_meta(sds, temps, {"n_total": 5})
+    bad = dict(sds, BOUNDARY=[0.1] * 27)
+    with pytest.raises(ValueError, match="length"):
+        PC.validate_meta(bad, temps, meta)
+    with pytest.raises(ValueError, match="non-finite or <= 0"):
+        PC.validate_meta(dict(sds, STRUCTURE=[0.1, 0.1, 0.1, 0.1, 0.0]),
+                         temps, meta)
+    with pytest.raises(ValueError, match="finite > 0"):
+        PC.validate_meta(sds, dict(temps, COLOUR=-0.5), meta)
+    with pytest.raises(ValueError, match="non-finite or <= 0"):
+        PC.validate_meta(dict(sds, SURFACE=[0.1] * 29 + [float("nan")]),
+                         temps, meta)
+    src = (ROOT / "matching" / "m70" / "contracts.py").read_text(
+        encoding="utf-8")
+    new_src = PC.patch_text(src, sds, temps, meta)
+    ast.parse(new_src)
+    assert "pool_mode=area, frame_mode=polarity_gated, all_places=True" \
+        in new_src
+    assert "n_total=1234 (96 views)" in new_src
+    assert "first 100 Places" not in new_src
+    assert '"BOUNDARY": (0.1000,' in new_src
+    assert '"BOUNDARY": 0.5000' in new_src
+    #: patching twice replaces the old note instead of duplicating it
+    again = PC.patch_text(new_src, sds, temps, meta)
+    assert again.count("re-fit] recomputed") == 1
+
+
+def test_ablation_fit32_stats_cache_default_check():
+    import m70_ablation_fit32 as AB
+    import m70_llr_fit as FIT
+    ok = {"ablation": {k: (bool(v) if k == "vsim_profile" else v)
+                       for k, v in FIT.ABLATION_DEFAULTS.items()},
+          "feature_source": "raw_node_topology"}
+    assert AB.cache_matches_defaults(ok)
+    assert not AB.cache_matches_defaults(
+        dict(ok, feature_source="vsim_node+vsim_edge"))
+    bad = dict(ok)
+    bad["ablation"] = dict(ok["ablation"], vote_mode="per_channel")
+    assert not AB.cache_matches_defaults(bad)
+    assert not AB.cache_matches_defaults({})
+    assert not AB.cache_matches_defaults({"ablation": "x"})

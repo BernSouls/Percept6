@@ -41,15 +41,61 @@ P.MATCH_M70_ENABLED = True
 
 import m58_labels as LB                                           # noqa: E402
 import m70_cache as MC                                            # noqa: E402
+import m70_dev_eval as DE                                         # noqa: E402
 from m70_dev_eval import (CORPUS, M65_QUERY, STORED_VIEWS,        # noqa: E402
                           dev16, query_sets)
+import m70_llr_fit as FIT                                         # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
 from matching.m70 import correspondence as CP                     # noqa: E402
+from matching.m70 import digests as MG                            # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
 
-CACHE_DIR = ROOT / "work" / "cache" / "m70" / "diag"
-PROFILE = ROOT / "Topology" / "m70_llr_profile.json"
-OUT = ROOT / "Topology" / "m70_dev_diag.json"
+DEFAULT_CACHE_DIR = ROOT / "work" / "cache" / "m70" / "diag"
+DEFAULT_PROFILE = ROOT / "Topology" / "m70_llr_profile.json"
+DEFAULT_OUT = ROOT / "Topology" / "m70_dev_diag.json"
+CACHE_DIR = DEFAULT_CACHE_DIR
+PROFILE = DEFAULT_PROFILE
+OUT = DEFAULT_OUT
+#: [v2 Batch1] ablation config / vsim / feature source (set by _configure)
+CFG = dict(FIT.ABLATION_DEFAULTS)
+VSIM = None
+FEATURE_SOURCE = "raw_node_topology"
+CACHE_V = 3
+
+
+def _configure(argv):
+    """Parse ablation flags + --llr-profile + --out; hash non-default cache
+    dirs and validate vsim mode/profile pairing."""
+    global CFG, VSIM, FEATURE_SOURCE, PROFILE, OUT, CACHE_DIR
+    CFG = FIT.parse_ablation(argv)
+    if CFG["vsim_mode"] != "fixed" and not CFG["vsim_profile"]:
+        raise SystemExit("--vsim-mode %s requires --vsim-profile <path>"
+                         % CFG["vsim_mode"])
+    if CFG.get("vsim_profile"):
+        vp = Path(CFG["vsim_profile"])
+        CFG["vsim_profile"] = str(vp if vp.is_absolute() else ROOT / vp)
+    for i, a in enumerate(argv):
+        if a == "--llr-profile" and i + 1 < len(argv):
+            p = Path(argv[i + 1])
+            PROFILE = p if p.is_absolute() else ROOT / p
+    OUT = FIT.parse_out(argv, default=DEFAULT_OUT)
+    VSIM = FIT.load_vsim(CFG)
+    FEATURE_SOURCE = DE.active_feature_source(VSIM, CFG["vsim_mode"])
+    is_default = (json.loads(FIT.ablation_key(CFG, CFG.get("vsim_profile")))
+                  == {k: bool(v) if k == "vsim_profile" else v
+                      for k, v in FIT.ABLATION_DEFAULTS.items()})
+    if is_default:
+        CACHE_DIR = DEFAULT_CACHE_DIR
+    else:
+        import hashlib
+        key = (FIT.ablation_key(CFG, CFG.get("vsim_profile"))
+               + "|" + FEATURE_SOURCE)
+        h = hashlib.sha1(key.encode()).hexdigest()[:10]
+        CACHE_DIR = (ROOT / "work" / "cache" / "m70"
+                     / ("diag_%s" % h))
+    print("diag: profile=%s feature_source=%s cache=%s ablation=%s"
+          % (PROFILE, FEATURE_SOURCE, CACHE_DIR.name,
+             json.dumps(CFG, sort_keys=True)), flush=True)
 GEOM = CAL.GEOM_CHANNEL
 RANDOM = {"top1_in_top3": 1.0 / 3.0, "within_top3_auc": 0.5,
           "auc_full_at_gate3": 0.9333, "top1_full": 5.33 / 16.0}
@@ -89,17 +135,24 @@ def build_cache():
     for suite, queries in query_sets(dev).items():
         for obj, view in queries:
             cpath = CACHE_DIR / (_slug(obj, view) + ".json")
+            code_digest = MG.m70_code_digest()
             if cpath.exists():
                 try:
                     old_payload = json.loads(cpath.read_text())
-                    #: cache v2: P0-4 re-scored (a) + P0-6 alt variants
-                    if old_payload.get("cache_v") == 2:
+                    #: [v2 Batch1] cache is reusable ONLY when the full
+                    #: m70_code_digest matches and the cache version is 3;
+                    #: old-code scores are never silently reused.
+                    if (old_payload.get("cache_v") == CACHE_V
+                            and old_payload.get("code_digest") == code_digest
+                            and old_payload.get("feature_source")
+                            == FEATURE_SOURCE):
                         continue
                 except Exception:
                     pass
             t0 = time.time()
             qkey = "%s@%s" % (obj, view)
-            qpm = MC.load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+            qpm = FIT.load_map(LB.image_path(CORPUS, obj, view=view), qkey,
+                               obj, CFG)
             top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
             gate_order, seen = [], set()
             for j in top:
@@ -111,16 +164,18 @@ def build_cache():
                 if o not in seen:
                     gate_order.append(o)
             selected = gate_order[:3]
-            _, ga = MC.load_geoms(LB.image_path(CORPUS, obj, view=view),
-                                  qkey, obj)
+            _, ga = FIT.load_geoms(LB.image_path(CORPUS, obj, view=view),
+                                   qkey, obj, CFG)
             pairs = {}
             for o in selected:
                 for sv in STORED_VIEWS:
-                    cp = MC.load_map(LB.image_path(CORPUS, o, view=sv),
-                                     "%s:%s" % (o, sv), o)
-                    _, gb = MC.load_geoms(LB.image_path(CORPUS, o, view=sv),
-                                          "%s:%s" % (o, sv), o)
-                    res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb)
+                    cp = FIT.load_map(LB.image_path(CORPUS, o, view=sv),
+                                      "%s:%s" % (o, sv), o, CFG)
+                    _, gb = FIT.load_geoms(LB.image_path(CORPUS, o, view=sv),
+                                           "%s:%s" % (o, sv), o, CFG)
+                    kw = FIT.match_cfg(CFG, VSIM)
+                    res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb,
+                                        **kw)
                     #: [P0-6] ablation variants on the SAME pair:
                     #: (b) geometry+typed-first selection (real re-run --
                     #: the chosen pairs differ), (c) coverage reported
@@ -131,7 +186,7 @@ def build_cache():
                     #: coverage > 0 whenever pairs is non-empty).  Saves
                     #: a third of the match_pair runtime.
                     res_b = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb,
-                                          selection="geom_first")
+                                          selection="geom_first", **kw)
                     sc0 = res["scores"]
                     cov0 = float(sc0["coverage"])
                     if cov0 > 0.0:
@@ -156,7 +211,9 @@ def build_cache():
                                 "cov_sep": cov_sep},
                         "global_scale": list(res["global_scale"]),
                         "seconds": round(float(res["seconds"]), 3)}
-            payload = {"cache_v": 2, "suite": suite, "query": [obj, view],
+            payload = {"cache_v": CACHE_V, "code_digest": code_digest,
+                       "feature_source": FEATURE_SOURCE,
+                       "suite": suite, "query": [obj, view],
                        "gate": [float(x) for x in gscores],
                        "gate_order": gate_order, "selected": selected,
                        "pairs": pairs}
@@ -169,17 +226,43 @@ def build_cache():
           len(list(CACHE_DIR.glob('*.json')))), flush=True)
 
 
+def load_query_cache(cpath, code_digest, feature_source=None):
+    """Load one cached diag query JSON and REFUSE it unless cache_v, the
+    full m70_code_digest and the feature_source match exactly."""
+    rec = json.loads(Path(cpath).read_text())
+    if feature_source is None:
+        feature_source = FEATURE_SOURCE
+    if (rec.get("cache_v") != CACHE_V
+            or rec.get("code_digest") != code_digest
+            or rec.get("feature_source") != feature_source):
+        raise SystemExit(
+            "diag cache %s is stale (cache_v/code_digest/feature_source "
+            "mismatch) -- rerun m70_dev_diag.py without --analyse"
+            % (cpath,))
+    return rec
+
+
 def load_suite(suite, dev):
     rows = []
+    code_digest = MG.m70_code_digest()
     for obj, view in query_sets(dev)[suite]:
         cpath = CACHE_DIR / (_slug(obj, view) + ".json")
-        rows.append(json.loads(cpath.read_text()))
+        rows.append(load_query_cache(cpath, code_digest))
     return rows
 
 
 # ------------------------------------------------------------------- scorers
 def _llr(key, v, curves):
     return curves[key].score(v)
+
+
+def _feat(s, rel, ch):
+    """Node/edge feature for LLR scoring: vsim outputs when vsim is active,
+    otherwise the raw fixed-kernel values."""
+    if (CFG["vsim_mode"] != "fixed" and "vsim_node_mod" in s
+            and "vsim_edge" in s):
+        return float(s["vsim_node_mod" if rel == "node" else "vsim_edge"][ch])
+    return float(s["node" if rel == "node" else "topology"][ch])
 
 
 def scorer_functions(curves):
@@ -204,20 +287,22 @@ def scorer_functions(curves):
         sx, sy = p["global_scale"]
         if kind == "node":
             return float(np.mean([_llr(CAL.curve_key(c, "node"),
-                                       s["node"][c], curves)
+                                       _feat(s, "node", c), curves)
                                   for c in CHANNELS]))
         if kind == "edge":
             return float(np.mean([_llr(CAL.curve_key(c, "edge"),
-                                       s["topology"][c], curves)
+                                       _feat(s, "edge", c), curves)
                                   for c in CHANNELS]))
         if kind == "fused":                       # GEOM excluded
             return float(np.mean(
-                [_llr(CAL.curve_key(c, "node"), s["node"][c], curves)
-                 + _llr(CAL.curve_key(c, "edge"), s["topology"][c], curves)
+                [_llr(CAL.curve_key(c, "node"), _feat(s, "node", c), curves)
+                 + _llr(CAL.curve_key(c, "edge"), _feat(s, "edge", c), curves)
                  for c in CHANNELS]))
         if kind == "ch":
-            return (_llr(CAL.curve_key(ch, "node"), s["node"][ch], curves)
-                    + _llr(CAL.curve_key(ch, "edge"), s["topology"][ch], curves))
+            return (_llr(CAL.curve_key(ch, "node"), _feat(s, "node", ch),
+                         curves)
+                    + _llr(CAL.curve_key(ch, "edge"), _feat(s, "edge", ch),
+                           curves))
         if kind == "geom":
             #: [GEOM polarity] curve fit on matchness = 1 - mismatch
             g = 1.0 - min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
@@ -367,14 +452,16 @@ def miss_detail(rec, scorers, curves):
             s = p["scores"]
             if kind == "fused":
                 vals.append(float(np.mean(
-                    [_llr(CAL.curve_key(c, "node"), s["node"][c], curves)
-                     + _llr(CAL.curve_key(c, "edge"), s["topology"][c], curves)
+                    [_llr(CAL.curve_key(c, "node"), _feat(s, "node", c),
+                          curves)
+                     + _llr(CAL.curve_key(c, "edge"), _feat(s, "edge", c),
+                            curves)
                      for c in CHANNELS])))
             elif kind == "ch":
-                vals.append(_llr(CAL.curve_key(ch, "node"), s["node"][ch],
-                                 curves)
+                vals.append(_llr(CAL.curve_key(ch, "node"),
+                                 _feat(s, "node", ch), curves)
                             + _llr(CAL.curve_key(ch, "edge"),
-                                   s["topology"][ch], curves))
+                                   _feat(s, "edge", ch), curves))
         return round(float(RT.soft_pool(vals)), 4)
 
     def block(o):
@@ -392,10 +479,12 @@ def miss_detail(rec, scorers, curves):
 # ---------------------------------------------------------------------- main
 def main() -> int:
     global dev_cache
+    _configure(sys.argv[1:])
     dev_cache = dev16()
     if "--analyse" not in sys.argv:
         build_cache()
-    curves, _ = CAL.load_profile(PROFILE)
+    curves, prof_extra = CAL.load_profile(PROFILE)
+    DE.check_profile_source(prof_extra, VSIM, CFG["vsim_mode"])
     rows_by_suite = {s: load_suite(s, dev_cache)
                      for s in ("m65_protocol_query", "m61_multiview_query")}
     scorers = scorer_functions(curves)
@@ -469,7 +558,11 @@ def main() -> int:
                      {c: round(v, 3) for c, v in x["llr_by_channel"].items()},
                      {c: round(v, 3) for c, v in x["raw_by_channel"].items()}))
 
-    payload = {"schema": "m70-dev-diag-v2",
+    payload = {"schema": "m70-dev-diag-v3",
+               "ablation_cfg": dict(CFG),
+               "feature_source": FEATURE_SOURCE,
+               "llr_profile": str(PROFILE),
+               "code_digest": MG.m70_code_digest(),
                "protocol": ("dev16 x 4 STORED_VIEWS; gate selects top-3 "
                             "objects; cached match_pair raw scores "
                             "(work/cache/m70/diag, cache_v2 = P0-4 rescored "
@@ -494,6 +587,7 @@ def main() -> int:
                "miss_detail": details,
                "n_cached_queries": sum(len(r) for r in rows_by_suite.values()),
                "n_pairs": sum(len(r) * 12 for r in rows_by_suite.values())}
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n")
     os.replace(tmp, OUT)

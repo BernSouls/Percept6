@@ -76,7 +76,7 @@ ALLOWED = {
     "vsim_mode": ("fixed", "learned_static", "structure_modulated"),
 }
 #: mutable path knobs (not part of CFG so ABLATION_DEFAULTS stays equal)
-PATHS = {"llr_profile": PROFILE}
+PATHS = {"llr_profile": PROFILE, "out": OUT}
 
 
 def _parse_cfg(argv):
@@ -98,12 +98,23 @@ def _parse_cfg(argv):
                     CFG[key] = v
                 i += 2
                 continue
-            if key == "llr_profile":
+            if key in ("llr_profile", "out"):
                 p = Path(v)
-                PATHS["llr_profile"] = p if p.is_absolute() else ROOT / p
+                PATHS[key] = p if p.is_absolute() else ROOT / p
                 i += 2
                 continue
         i += 1
+
+
+def file_sha1(path):
+    """SHA-1 of a file for cache tags (None when absent/unset)."""
+    import hashlib
+    if not path:
+        return None
+    p = Path(path)
+    if not p.exists():
+        return None
+    return hashlib.sha1(p.read_bytes()).hexdigest()
 
 
 def active_feature_source(vsim, mode):
@@ -656,10 +667,21 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
     return summ
 
 
+def validate_vsim_cfg(cfg=None):
+    """Fail loudly when a non-fixed vsim mode has no profile to load."""
+    cfg = CFG if cfg is None else cfg
+    if cfg["vsim_mode"] != "fixed" and not cfg["vsim_profile"]:
+        raise SystemExit("--vsim-mode %s requires --vsim-profile <path>"
+                         % cfg["vsim_mode"])
+    return True
+
+
 def main() -> int:
     _parse_cfg(sys.argv[1:])
+    validate_vsim_cfg()
     dev = dev16()
     profile_path = PATHS["llr_profile"]
+    out_path = PATHS["out"]
     curves, prof_extra = CAL.load_profile(profile_path)
     vsim = None
     if CFG["vsim_profile"]:
@@ -677,6 +699,10 @@ def main() -> int:
     #: never mix rows.
     partial_tag = {"ablation_cfg": dict(CFG),
                    "llr_profile": str(profile_path),
+                   "llr_profile_sha1": file_sha1(profile_path),
+                   "vsim_profile": str(CFG["vsim_profile"])
+                   if CFG["vsim_profile"] else None,
+                   "vsim_profile_sha1": file_sha1(CFG["vsim_profile"]),
                    "feature_source": active_src}
     print("dev_eval: llr_profile=%s feature_source=%s ablation=%s"
           % (prof_label, active_src, json.dumps(CFG, sort_keys=True)),
@@ -781,10 +807,11 @@ def main() -> int:
 
     out["alloff"] = alloff_check()
     out["seconds"] = round(time.time() - t_all, 1)
-    tmp = OUT.with_suffix(".tmp")
+    tmp = out_path.with_suffix(".tmp")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
-    os.replace(tmp, OUT)
-    print("wrote", OUT, "alloff:", out["alloff"], flush=True)
+    os.replace(tmp, out_path)
+    print("wrote", out_path, "alloff:", out["alloff"], flush=True)
     return 0
 
 
