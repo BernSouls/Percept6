@@ -42,10 +42,10 @@ def _place(x=10.0, y=10.0):
 
 
 def test_v21_contract_dims_and_roundtrip():
-    assert C.READOUT_DIMS == {"BOUNDARY": 30, "COLOUR": 57,
+    assert C.READOUT_DIMS == {"BOUNDARY": 31, "COLOUR": 57,
                               "SURFACE": 30, "STRUCTURE": 5}
     r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.1 for _ in range(30)),
+                        boundary=tuple(0.1 for _ in range(31)),
                         colour=tuple(0.1 for _ in range(57)),
                         surface=tuple(0.1 for _ in range(30)),
                         structure=tuple(0.1 for _ in range(5)))
@@ -58,14 +58,14 @@ def test_v21_contract_dims_and_roundtrip():
     #: readouts refit dims agree with the contract
     src = (ROOT / "work" / "tools" / "m70_fit_readouts.py").read_text(
         encoding="utf-8")
-    assert '"BOUNDARY": 30, "COLOUR": 57' in src
+    assert '"BOUNDARY": 31, "COLOUR": 57' in src
 
 
 def test_colour_anchor_lab_slice_excludes_coarse_dims():
     assert CT._COLOUR_ANCHOR == slice(51, 54)
     assert CT._COLOUR_ANCHOR.stop <= 54
     r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.0 for _ in range(30)),
+                        boundary=tuple(0.0 for _ in range(31)),
                         colour=tuple(float(i) for i in range(57)),
                         surface=tuple(0.0 for _ in range(30)),
                         structure=tuple(0.0 for _ in range(5)))
@@ -88,21 +88,22 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
                                          quantized=(0.0, 7.0, 0.0, 7.0)))
     g = SimpleNamespace(sigs=sigs)
     flags = PM._graph_flags(g, list(range(1, 8)))
-    n = 7.0
-    assert flags["t_junction"] == pytest.approx(1.0 / n)
-    assert flags["vertex_junction"] == pytest.approx(3.0 / n)
+    import math
+    assert flags["t_junction"] == pytest.approx(1.0 - math.exp(-1.0))
+    assert flags["vertex_junction"] == pytest.approx(1.0 - math.exp(-3.0))
     #: backward-compatible counts: JunctionLens k="Corner" stays a junction,
     #: CornerLens class_="CORNER" is the corner family.
-    assert flags["junction"] == pytest.approx(5.0 / n)
-    assert flags["corner"] == pytest.approx(1.0 / n)
+    assert flags["junction"] == pytest.approx(1.0 - math.exp(-5.0))
+    assert flags["corner"] == pytest.approx(1.0 - math.exp(-1.0))
+    assert flags["termination"] == 0.0
     #: synthetic fallback: generic k + subtype in class_ still works
     g2 = SimpleNamespace(sigs={
         1: ("JUNCTION", SimpleNamespace(class_="T", quantized=())),
         2: ("JUNCTION", SimpleNamespace(class_="ARROW", quantized=())),
     })
     f2 = PM._graph_flags(g2, [1, 2])
-    assert f2["t_junction"] == pytest.approx(0.5)
-    assert f2["vertex_junction"] == pytest.approx(0.5)
+    assert f2["t_junction"] == pytest.approx(1.0 - math.exp(-1.0))
+    assert f2["vertex_junction"] == pytest.approx(1.0 - math.exp(-1.0))
     #: wired into BOUNDARY readout slots 28/29
     place = _place()
     zero = np.zeros((20, 20))
@@ -111,9 +112,9 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
         L=zero, A=zero, B=zero, act_map=None, g=g, gids=list(range(1, 8)),
         nodes=[], graph_pts=np.tile([10.0, 10.0], (7, 1)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    assert len(r.boundary) == 30
-    assert r.boundary[28] == pytest.approx(1.0 / n)
-    assert r.boundary[29] == pytest.approx(3.0 / n)
+    assert len(r.boundary) == 31
+    assert r.boundary[28] == pytest.approx(1.0 - math.exp(-1.0))
+    assert r.boundary[29] == pytest.approx(1.0 - math.exp(-3.0))
 
 
 def test_bend_sign_zero_is_neutral_not_c_curve():

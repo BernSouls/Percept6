@@ -87,6 +87,7 @@ def test_physical_scale_floors_are_installed_and_validated():
             assert C.READOUT_SCALES[ch][slot] >= floor - 1e-12
     assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.25)
     assert C.READOUT_SCALES["BOUNDARY"][25] == pytest.approx(0.25)
+    assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.25)
     assert C.READOUT_SCALES["BOUNDARY"][26] == pytest.approx(0.50)
     assert C.READOUT_SCALES["SURFACE"][26] == pytest.approx(0.25)
     assert C.READOUT_SCALES["STRUCTURE"][3] == pytest.approx(0.25)
@@ -203,8 +204,9 @@ def test_bilateral_symmetry_fires_on_mirrored_points():
     out = []
     CT._emit_structure(out, 0, 1, 0.3, 0.0, 0.1,
                        rs=np.array([0.5, 0.5]),
-                       thetas=np.array([0.4, 0.4 + math.pi]),
-                       z_str=z, kernel_mode="per_dim")
+                       thetas=np.array([0.5, -0.5]),
+                       z_str=z, kernel_mode="per_dim",
+                       mirror_alpha=0.0)
     assert out and out[0][3] == "bilateral_symmetry"
     #: duplicate weak symmetry_axis is gone from BOUNDARY
     assert "symmetry_axis" not in CT.KINDS_BY_CHANNEL["BOUNDARY"]
@@ -298,7 +300,7 @@ def test_opponent_deadband_and_part_offset_survival():
     big_a = {"d_opponent_a": 5.0, "d_opponent_b": 5.0}
     big_b = {"d_opponent_a": -5.0, "d_opponent_b": -5.0}
     assert COR._extra_agreement(big_a, big_b) == 0.0
-    #: part_offset at gap_n = 5 survives W_MIN thanks to exp(-gap_n / 3)
+    #: part_offset at gap_n = 5 survives W_MIN thanks to exp(-gap_n / 4)
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
     z[:] = 0.5
     out = []
@@ -308,7 +310,7 @@ def test_opponent_deadband_and_part_offset_survival():
                        z_str=z, kernel_mode="per_dim")
     assert out and out[0][3] == "part_offset"
     assert out[0][0] >= CT.W_MIN
-    assert out[0][0] == pytest.approx(math.exp(-5.0 / 3.0), rel=0.05)
+    assert out[0][0] == pytest.approx(math.exp(-5.0 / 4.0), rel=0.05)
 
 
 def test_chamfer_distance_per_dim_kernel_and_legacy_selectable():

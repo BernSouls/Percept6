@@ -19,11 +19,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = ROOT / "matching" / "m70" / "contracts.py"
-DIMS = {"BOUNDARY": 30, "COLOUR": 57, "SURFACE": 30, "STRUCTURE": 5}
+DIMS = {"BOUNDARY": 31, "COLOUR": 57, "SURFACE": 30, "STRUCTURE": 5}
 #: [v2.1] physical minimum scale per (channel, slot); kept in sync with
 #: contracts.READOUT_SCALE_FLOORS and m70_fit_readouts.SCALE_FLOORS.
 SCALE_FLOORS = {
-    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25},
+    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
+                 30: 0.25},
     "COLOUR": {},
     "SURFACE": {26: 0.25},
     "STRUCTURE": {3: 0.25},

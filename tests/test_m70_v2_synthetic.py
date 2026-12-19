@@ -1021,8 +1021,7 @@ def test_dev_diag_code_digest_stamp_and_cli_hash(tmp_path):
 def test_patch_contracts_validates_and_writes_real_metadata():
     import m70_patch_contracts as PC
     import ast
-    sds = {"BOUNDARY": [0.5] * 30, "COLOUR": [0.5] * 57,
-           "SURFACE": [0.5] * 30, "STRUCTURE": [0.5] * 5}
+    sds = {ch: [0.5] * C.READOUT_DIMS[ch] for ch in CHANNELS}
     temps = {"BOUNDARY": 0.5, "COLOUR": 1.0, "SURFACE": 0.8,
              "STRUCTURE": 0.6}
     meta = {"n_total": 1234, "n_views": 96, "views": ["090-022", "000-000"],
@@ -1040,7 +1039,7 @@ def test_patch_contracts_validates_and_writes_real_metadata():
     low_own[26] = 0.10
     with pytest.raises(ValueError, match="below physical floor"):
         PC.validate_meta(dict(sds, BOUNDARY=low_own), temps, meta)
-    bad = dict(sds, BOUNDARY=[0.5] * 29)
+    bad = dict(sds, BOUNDARY=[0.5] * (C.READOUT_DIMS["BOUNDARY"] - 1))
     with pytest.raises(ValueError, match="length"):
         PC.validate_meta(bad, temps, meta)
     with pytest.raises(ValueError, match="non-finite or <= 0"):
@@ -1049,7 +1048,8 @@ def test_patch_contracts_validates_and_writes_real_metadata():
     with pytest.raises(ValueError, match="finite > 0"):
         PC.validate_meta(sds, dict(temps, COLOUR=-0.5), meta)
     with pytest.raises(ValueError, match="non-finite or <= 0"):
-        PC.validate_meta(dict(sds, SURFACE=[0.5] * 29 + [float("nan")]),
+        PC.validate_meta(dict(sds, SURFACE=[0.5] * (C.READOUT_DIMS["SURFACE"] - 1)
+                              + [float("nan")]),
                          temps, meta)
     src = (ROOT / "matching" / "m70" / "contracts.py").read_text(
         encoding="utf-8")

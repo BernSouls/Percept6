@@ -51,10 +51,21 @@ CURV_MIN: float = 0.05
 #: [v2.1] minimum gradient coherence for contour / parallel / cocircular
 #: edges (flat patches with gx = gy = 0 never collide at tang = pi/2).
 TANGENT_COH_MIN: float = 0.05
+#: [v2.2] mutual tangent alignment: a V-shape (e.g. +-30 deg about the
+#: chord) passes per-endpoint chord alignment but fails mutual alignment.
+COLLINEAR_TURN_MAX: float = math.radians(35.0)
+#: [v2.2] bounded flag trigger for the saturated-presence encoding
+#: (1 - exp(-count) >= 0.30 means at least one nearby detection).
+FLAG_PRESENT_MIN: float = 0.30
+#: [v2.2] STRUCTURE distance bands (gap / extent) so long-range part_offset
+#: edges (>= 0.5 extent) survive TOP_K by reserving slots per band.
+STRUCTURE_BANDS: Tuple[Tuple[float, float], ...] = (
+    (0.0, 0.25), (0.25, 0.50), (0.50, float("inf")))
+STRUCTURE_BAND_MIN: int = 2
 
 KINDS_BY_CHANNEL: Dict[str, Tuple[str, ...]] = {
     "BOUNDARY": ("contour_collinear", "contour_cocircular", "corner_turn",
-                 "junction_link", "parallel_edge"),
+                 "junction_link", "parallel_edge", "termination"),
     "COLOUR": ("colour_smooth", "colour_continues", "contrast_step"),
     "SURFACE": ("texture_consistent", "shading_continuity", "fold_step",
                 "texture_boundary"),
@@ -67,7 +78,7 @@ KINDS_BY_CHANNEL: Dict[str, Tuple[str, ...]] = {
 #: bilateral symmetry cue lives ONLY in STRUCTURE (never double-counted).
 KIND_FAMILY: Dict[str, str] = {
     "contour_collinear": "contour", "contour_cocircular": "contour",
-    "parallel_edge": "contour",
+    "parallel_edge": "contour", "termination": "contour",
     "corner_turn": "vertex", "junction_link": "vertex",
     "colour_smooth": "uniform", "colour_continues": "uniform",
     "contrast_step": "step",
@@ -291,6 +302,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     act = np.asarray([r.surface[26] for r in pm.readouts])
     corner = np.asarray([r.boundary[24] for r in pm.readouts])
     junc = np.asarray([r.boundary[25] for r in pm.readouts])
+    term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
+                       for r in pm.readouts], dtype=np.float64)
+    #: [v2.2] true bilateral mirror axis of the view (principal axis of the
+    #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
+    mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
 
     #: [v2.1] step-branch thresholds: ABSOLUTE physical/noise-floor minimums
     #: (the view-internal 75th percentile is only an adaptive upper part).
@@ -332,7 +348,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             chord = math.atan2(dy, dx)
             _emit_boundary(out["BOUNDARY"], i, j, gap_n, bearing, dist,
                            chord, tang, coh_place, corner, junc, curv,
-                           z_bnd, kernel_mode)
+                           z_bnd, kernel_mode, term=term)
             _emit_colour(out["COLOUR"], i, j, gap_n, bearing, dist, anchors,
                          labs, L_map, A_map, B_map, z_col, med_dE,
                          kernel_mode)
@@ -340,7 +356,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                           rough, act, near_th, near_coh, med_rgh, med_acd,
                           kernel_mode)
             _emit_structure(out["STRUCTURE"], i, j, gap_n, bearing, dist, rs,
-                            thetas, z_str, kernel_mode)
+                            thetas, z_str, kernel_mode,
+                            mirror_alpha=mirror_alpha)
 
     geoms: Dict[str, ChannelGeometry] = {}
     for ch in CHANNELS:
@@ -362,8 +379,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     per_kind[t[3]] = ck + 1
                     capped.append(t)
                 rows = capped
-            for w, ia, ib, kind, bearing, dist, extra in \
-                    rows[:max(int(top_k), 1)]:
+            cap = max(int(top_k), 1)
+            if ch == "STRUCTURE":
+                rows = _select_structure_rows(rows, cap)
+            else:
+                rows = rows[:cap]
+            for w, ia, ib, kind, bearing, dist, extra in rows:
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
                     distance=dist, extra=extra))
@@ -393,6 +414,46 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
 
 
 # ------------------------------------------------------------------ emitters
+
+def _structure_band(dist: float) -> int:
+    """[v2.2] STRUCTURE distance band index: near / mid / far (>= 0.5 extent)."""
+    for k, (lo, hi) in enumerate(STRUCTURE_BANDS):
+        if lo <= float(dist) < hi:
+            return k
+    return len(STRUCTURE_BANDS) - 1
+
+
+def _select_structure_rows(rows: Sequence[Any], top_k: int) -> List[Any]:
+    """[v2.2] Stratified STRUCTURE selection: reserve up to
+    STRUCTURE_BAND_MIN rows per distance band (near / mid / far >= 0.5
+    extent) BEFORE filling the remaining slots by weight, so long-range
+    part_offset edges survive TOP_K = 8.  Rows are weight-sorted on entry.
+    """
+    if top_k <= 0 or not rows:
+        return []
+    reserve: List[Any] = []
+    used = [False] * len(rows)
+    counts = [0] * len(STRUCTURE_BANDS)
+    for b in range(len(STRUCTURE_BANDS)):
+        if len(reserve) >= top_k:
+            break
+        for k, row in enumerate(rows):
+            if used[k] or _structure_band(float(row[5])) != b:
+                continue
+            reserve.append(row)
+            used[k] = True
+            counts[b] += 1
+            if counts[b] >= STRUCTURE_BAND_MIN or len(reserve) >= top_k:
+                break
+    out = list(reserve)
+    for k, row in enumerate(rows):
+        if len(out) >= top_k:
+            break
+        if not used[k]:
+            out.append(row)
+            used[k] = True
+    return out
+
 
 def _push(out, w, i, j, kind, bearing, dist, *, extra=()) -> None:
     out.append((float(min(max(w, 0.0), 1.0)), int(i), int(j), str(kind),
@@ -431,6 +492,8 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
         out *= sc * sc
     elif kind == "junction_link":
         out *= 0.7
+    elif kind == "termination":
+        out *= 0.7
     elif "normal_agree" in extra:
         na = min(1.0, max(0.0, float(extra["normal_agree"])))
         out *= 0.5 + 0.5 * na
@@ -438,7 +501,8 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 
 
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
-                   junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE) -> None:
+                   junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
+                   term=None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
@@ -461,9 +525,14 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
     agr_b = _agr(z_bnd, i, j, READOUT_TEMPERATURE["BOUNDARY"], kernel_mode)
     g_coh = min(float(coh[i]), float(coh[j]))
     if g_coh >= TANGENT_COH_MIN:
-        if min(ca, cb) >= 0.25 and col >= 1.2:
-            _push(out, agr_b * decay * g_coh, i, j, "contour_collinear",
-                  bearing, dist,
+        #: [v2.2] Field-Hayes-Hess good continuation needs the TWO tangents
+        #: to agree with each other (turn <= 35 deg), not only with the chord;
+        #: V-shapes are rejected.  Weight carries cos(turn)^2 so it matches
+        #: geometry_only_weight exactly.
+        if (min(ca, cb) >= 0.25 and col >= 1.2
+                and turn <= COLLINEAR_TURN_MAX):
+            _push(out, agr_b * decay * g_coh * mutual, i, j,
+                  "contour_collinear", bearing, dist,
                   extra=(("turn_rad", turn), ("gap_n", gap_n)))
             return
         if mutual >= 0.6:
@@ -487,12 +556,17 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                   "parallel_edge", bearing, dist,
                   extra=(("sin_chord", sin_chord), ("gap_n", gap_n)))
             return
-    if corner[i] >= 0.25 or corner[j] >= 0.25:
+    if term is not None and (term[i] >= FLAG_PRESENT_MIN
+                             or term[j] >= FLAG_PRESENT_MIN):
+        _push(out, decay * 0.7, i, j, "termination", bearing, dist,
+              extra=(("gap_n", gap_n),))
+        return
+    if corner[i] >= FLAG_PRESENT_MIN or corner[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist,
               extra=(("turn_rad", turn), ("gap_n", gap_n)))
         return
-    if junc[i] >= 0.25 or junc[j] >= 0.25:
+    if junc[i] >= FLAG_PRESENT_MIN or junc[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay, i, j, "junction_link", bearing, dist,
               extra=(("gap_n", gap_n),))
 
@@ -513,12 +587,15 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
         #: cleanly so the two are distinguishable (0.4 .. 1.0).
         chroma_share = dAB / (dL + dAB + 1e-9)
         step_w = step * (0.4 + 0.6 * chroma_share)
-        _push(out, agr * (0.5 + 0.5 * decay) * step_w, i, j, "contrast_step",
+        #: [v2.2] STEP weight = step strength x gap decay, NOT full-patch
+        #: endpoint agreement agr (a step is defined by dissimilarity).
+        _push(out, decay * step_w, i, j, "contrast_step",
               bearing, dist,
               extra=(("delta_e", dE),
                      ("d_l", dL),
                      ("d_chroma", dAB),
                      ("chroma_share", chroma_share),
+                     ("step_strength", step),
                      ("d_opponent_a", labs[j][1] - labs[i][1]),
                      ("d_opponent_b", labs[j][2] - labs[i][2]),
                      ("gap_n", gap_n)))
@@ -560,14 +637,20 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
     agr = _agr(z_srf, i, j, READOUT_TEMPERATURE["SURFACE"], kernel_mode)
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
-        _push(out, min(agr * decay * 1.5, 1.0), i, j, "texture_boundary",
+        dr = abs(rough[i] - rough[j])
+        strength = 1.0 - math.exp(-dr / thr_rgh)
+        #: [v2.2] step strength x gap decay, same rule as COLOUR; no 1.5x.
+        _push(out, decay * strength, i, j, "texture_boundary",
               bearing, dist,
-              extra=(("step", abs(rough[i] - rough[j])), ("gap_n", gap_n)))
+              extra=(("step", dr), ("step_strength", strength),
+                     ("gap_n", gap_n)))
         return
     if abs(act[i] - act[j]) > thr_acd:
-        _push(out, min(agr * decay * 1.5, 1.0), i, j, "fold_step", bearing,
-              dist, extra=(("step", abs(act[i] - act[j])),
-                                ("gap_n", gap_n)))
+        da = abs(act[i] - act[j])
+        strength = 1.0 - math.exp(-da / thr_acd)
+        _push(out, decay * strength, i, j, "fold_step", bearing,
+              dist, extra=(("step", da), ("step_strength", strength),
+                           ("gap_n", gap_n)))
         return
     agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
     #: [audit 1D] weight shading_continuity / texture_consistent by the
@@ -581,34 +664,62 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))
 
 
+def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> float:
+    """[v2.2] Estimated object mirror axis alpha in [0, pi).
+
+    Principal axis (major eigenvector) of the centroid-relative Place cloud;
+    reflection about the line through the centroid at angle alpha leaves a
+    bilateral shape approximately invariant.  Deterministic, label-free.
+    """
+    pts = np.asarray(anchors, dtype=np.float64).reshape(-1, 2)
+    if len(pts) < 2:
+        return 0.0
+    c = np.asarray([float(centroid[0]), float(centroid[1])],
+                   dtype=np.float64)
+    q = pts - c
+    cov = np.cov(q.T)
+    try:
+        ev, evec = np.linalg.eigh(cov)
+    except np.linalg.LinAlgError:                         # pragma: no cover
+        return 0.0
+    v = evec[:, int(np.argmax(ev))]
+    if abs(float(v[0])) + abs(float(v[1])) <= 1e-12:
+        return 0.0
+    return float(math.atan2(float(v[1]), float(v[0])) % math.pi)
+
+
 def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
-                    kernel_mode: str = KERNEL_MODE) -> None:
+                    kernel_mode: str = KERNEL_MODE, *,
+                    mirror_alpha: float = 0.0) -> None:
     agr = _agr(z_str, i, j, READOUT_TEMPERATURE["STRUCTURE"], kernel_mode)
     decay = math.exp(-gap_n)
     d_r = float(rs[j] - rs[i])
     d_th = _wrap_signed_pi(thetas[i], thetas[j])
     #: [v2.1] bilateral symmetry compares REFLECTION-INVARIANT shape
-    #: descriptors ONLY: (r_norm, local extent, elongation) = slots 0, 3, 4.
-    #: The old agr also compared (cos theta, sin theta) against theta+pi,
-    #: which differ by ~2 for every mirror pair -> agr <= ~0.36 -> the kind
-    #: almost never fired.  Slots 1..2 are excluded here.
+    #: descriptors ONLY: (r_norm, local landmark density, elongation) = 0,3,4.
+    #: [v2.2] REAL bilateral mirror symmetry about the estimated object axis
+    #: alpha: theta_i + theta_j == 2*alpha (mod 2*pi), NOT the old 180-deg
+    #: point-reflection check abs(d_th) == pi (which is a rotation).
     a3 = z_str[i][[0, 3, 4]]
     b3 = z_str[j][[0, 3, 4]]
     sym = dim_agreement(a3, b3, READOUT_TEMPERATURE["STRUCTURE"],
                         kernel_mode)
-    if (abs(d_r) <= 0.05 and abs(abs(d_th) - math.pi) <= math.pi / 3
+    mirror_err = abs((float(thetas[i]) + float(thetas[j])
+                      - 2.0 * float(mirror_alpha) + math.pi) % TWO_PI - math.pi)
+    if (abs(d_r) <= 0.05 and mirror_err <= math.pi / 6
             and sym >= 0.5):
         _push(out, sym * decay, i, j, "bilateral_symmetry", bearing, dist,
-              extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
+              extra=(("d_r", d_r), ("d_theta", d_th),
+                     ("mirror_err", mirror_err), ("gap_n", gap_n)))
         return
     if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
         _push(out, agr * decay, i, j, "radial_layout", bearing, dist,
               extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
         return
     if gap_n >= 1.0 and agr >= 0.5:
-        #: [v2.1] slow part_offset decay (gap_n / 3) so genuine object-part
-        #: offsets spanning 38%-100% of extent survive W_MIN = 0.05.
-        _push(out, agr * math.exp(-gap_n / 3.0), i, j, "part_offset",
+        #: [v2.2] slower part_offset decay (gap_n / 4) so edges reaching
+        #: >= 50% (and up to 100%) of object extent survive W_MIN = 0.05.
+        _push(out, agr * math.exp(-gap_n / 4.0), i, j, "part_offset",
               bearing, dist,
               extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
 

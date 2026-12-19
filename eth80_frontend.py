@@ -475,6 +475,10 @@ class ImageGraph:
     sigs: Dict[int, Tuple[str, Any]]
     #: node id -> observation anchor it was first bound from
     node_anchor: Dict[int, Any]
+    #: [v2.2] node id -> (x, y) position recorded for EVERY graph node
+    #: (including higher-tier detections that have no `anchor_of_node` entry).
+    #: Read-only side-car: never mutates `subgraph.anchor_of_node`.
+    node_positions: Dict[int, Tuple[float, float]] = field(default_factory=dict)
     #: per-lens detection counts: raw V1, after surround suppression, higher
     det_counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
     #: binder channel diagnostics (candidates / emitted / dropped per type)
@@ -880,6 +884,7 @@ def build_graph(image: np.ndarray, name: str = "",
         subgraph = index(s_t)
         diag = binder.get_diagnostics()
         channels_by_step.append(_channel_snapshot(binder))
+        node_positions = cg.pattern_node_position_map()
         if trace is not None:
             trace.update({
                 "obs": obs, "cg": cg, "binder": binder, "t": t,
@@ -887,6 +892,7 @@ def build_graph(image: np.ndarray, name: str = "",
                 "anchor_positions": anchor_positions,
                 "binder_positions": binder_positions,
                 "step_positions": dict(binder._step_anchor_positions or {}),
+                "node_positions": node_positions,
                 "D_v1": D_v1, "tier_dets": tier_dets,
                 "v1_node_ids": dict(binder._v1_node_ids),
                 "higher_node_ids": dict(binder._higher_node_ids),
@@ -923,6 +929,7 @@ def build_graph(image: np.ndarray, name: str = "",
         sigs=sigs,
         node_anchor={n: anchor_map.get(n) for n in subgraph.nodes
                      if n in anchor_map},
+        node_positions=node_positions,
         det_counts=counts,
         binder_diag=binder_diag,
         skipped_lenses=skipped,

@@ -21,10 +21,11 @@ bit-identical to the shipped ETH-80 path.
 
 Readout layout (fixed; ``contracts.READOUT_DIMS`` pins the four separable
 vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
-  BOUNDARY  24 sector gradient densities + corner + junction + SIGNED
-            figure-side border ownership + scale-normalized signed
-            isophote curvature + T-junction (occlusion) fraction +
-            3D-vertex (Y/L/ARROW) fraction                               = 30
+  BOUNDARY  24 sector gradient densities + corner presence + junction
+            presence + SIGNED figure-side border ownership + scale-
+            normalized signed isophote curvature + T-junction (occlusion)
+            presence + 3D-vertex (Y/L/ARROW) presence + contour termination
+            presence                                                    = 31
   COLOUR    48 sector (a*, b*) pairs + circular chroma (cos 2theta, sin
             2theta, coh) + anchor Lab (L, a*, b*) + coarse low-frequency
             colour (L* mean, L* contrast, coarse chroma mean)           = 57
@@ -83,7 +84,7 @@ RING_RADII: Tuple[float, ...] = tuple(
 #: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
 #: truth (COLOUR includes the circular chroma triplet; SURFACE the two
 #: circular fold slots).
-BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 30
+BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 31
 COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 57
 SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 30
 STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 5
@@ -104,6 +105,9 @@ RADIAL_BLEND_HI: float = 0.24
 #: [v2.1] signed isophote curvature floor: below this structure-tensor
 #: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
 CURVATURE_COHERENCE_MIN: float = 0.15
+#: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
+#: a weak gradient cannot support a reliable curvature claim either.
+CURVATURE_GRAD_MIN: float = 0.5
 #: [v2.1] roughness denominator floor: flat zero-activity patches report
 #: ~0, never 50.0 from dividing by 1e-6.
 RGH_FLOOR: float = 0.05
@@ -178,7 +182,8 @@ def object_frame(points: np.ndarray,
 
 def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
                        gyy: float, coherence: float, extent: float,
-                       *, coherence_min: float = CURVATURE_COHERENCE_MIN
+                       *, coherence_min: float = CURVATURE_COHERENCE_MIN,
+                       grad_min: float = CURVATURE_GRAD_MIN
                        ) -> float:
     """[v2.1] Signed isophote curvature, scale-normalized and bounded.
 
@@ -189,7 +194,7 @@ def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
     has the same sign at both ends, an S-curve opposite signs.
     """
     g2 = float(gx) * float(gx) + float(gy) * float(gy)
-    if coherence < coherence_min or g2 <= 1e-12:
+    if coherence < coherence_min or g2 <= max(float(grad_min), 0.0) ** 2:
         return 0.0
     num = -((float(gy) ** 2) * float(gxx)
             - 2.0 * float(gx) * float(gy) * float(gxy)
@@ -388,6 +393,16 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     gids = sorted(int(u) for u in anchors_u)
     graph_pts = np.asarray([(float(anchors_u[u][0]), float(anchors_u[u][1]))
                             for u in gids], dtype=np.float64)
+    #: [v2.2] READ-ONLY side-car: positions of higher-tier detections that
+    #: are present in the graph/node_positions but have no anchor_of_node entry
+    #: (border ownership, contour peaks, corners, junctions, end-stopped,
+    #: colour/texture boundaries, region shape).  anchor_of_node is untouched.
+    _sc_ids, _sc_pts = _sidecar_positions(g)
+    _anchor_set = set(gids)
+    _keep_sc = [k for k, u in enumerate(_sc_ids) if u not in _anchor_set]
+    side_ids = [_sc_ids[k] for k in _keep_sc]
+    side_pts = (_sc_pts[_keep_sc] if _keep_sc
+                else np.zeros((0, 2), dtype=np.float64))
     dense_pts = np.asarray([(float(n.x), float(n.y)) for n in nodes],
                            dtype=np.float64).reshape(-1, 2)
     if len(graph_pts) == 0:
@@ -402,6 +417,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             keep_d = _in_region(dense_pts, region)
             dense_pts = dense_pts[keep_d]
             nodes = [n for n, k in zip(nodes, keep_d) if k]
+        if len(side_pts):
+            keep_s = _in_region(side_pts, region)
+            side_ids = [u for u, k in zip(side_ids, keep_s) if k]
+            side_pts = side_pts[keep_s]
         if len(graph_pts) == 0:
             raise ValueError("view %r region has no perception anchors"
                              % (view_id,))
@@ -461,6 +480,17 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         fam = "peak" if (p90_act is not None and act >= p90_act) else "sample"
         sal = _FAMILY_PRIORITY[fam] - 3.0 + 1.0 + act / act_scale   # dense vs graph
         cands.append((float(n.x), float(n.y), sal, fam, "dense"))
+    #: [v2.2] higher-tier side-car detections become candidates too (where
+    #: appropriate: only inside the active object core).
+    for u, (sx, sy) in zip(side_ids, side_pts):
+        if math.hypot(float(sx) - centroid[0], float(sy) - centroid[1]) > core_r:
+            continue
+        s = g.sigs.get(int(u))
+        cls = (getattr(s[1], "class_", "") if s and len(s) > 1 and s[1]
+               is not None else "")
+        fam = _family(cls)
+        cands.append((float(sx), float(sy), _FAMILY_PRIORITY[fam], fam,
+                      "sidecar"))
     if len(cands) < PLACE_MIN:
         raise ValueError("view %r has only %d in-core candidates (< %d)"
                          % (view_id, len(cands), PLACE_MIN))
@@ -581,7 +611,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
             g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
             dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode,
-            coarse_L=coarse_L, coarse_chroma=coarse_chroma))
+            coarse_L=coarse_L, coarse_chroma=coarse_chroma,
+            side_ids=side_ids, side_pts=side_pts))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -619,7 +650,8 @@ def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point",
-                  coarse_L=None, coarse_chroma=None) -> PlaceReadouts:
+                  coarse_L=None, coarse_chroma=None,
+                  side_ids=None, side_pts=None) -> PlaceReadouts:
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).
@@ -648,6 +680,10 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[:n24] = _pool(grad_mag) * float(place.extent)
     near_ids = [gids[k] for k in np.flatnonzero(
         _near_mask(graph_pts, x0, y0, support_r))]
+    if side_pts is not None and len(side_pts) and side_ids:
+        near_ids.extend(u for u, k in zip(side_ids,
+                                          _near_mask(side_pts, x0, y0,
+                                                     support_r)) if k)
     flags = _graph_flags(g, near_ids)
     boundary[n24] = flags["corner"]
     boundary[n24 + 1] = flags["junction"]
@@ -657,6 +693,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: 3D-vertex / corner-in-depth cue (kept alongside the all-junction slot).
     boundary[n24 + 4] = flags["t_junction"]
     boundary[n24 + 5] = flags["vertex_junction"]
+    #: [v2.2] end-stopped contour termination presence.
+    boundary[n24 + 6] = flags["termination"]
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
@@ -744,9 +782,45 @@ def _near_mask(pts: np.ndarray, x: float, y: float, r: float) -> np.ndarray:
     return np.hypot(pts[:, 0] - x, pts[:, 1] - y) <= r
 
 
+def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
+    """[v2.2] Higher-tier detection positions as a READ-ONLY side-car.
+
+    Reads ``g.node_positions`` (every graph node's minted (x, y), populated by
+    ``eth80_frontend.build_graph`` from the ConceptGraph position map).  Never
+    touches ``g.subgraph.anchor_of_node`` or any Stage 4/5 output.  Returns
+    ``(sorted node ids, (N, 2) points)`` for every node with a finite
+    position; an empty list/array when the graph carries no side-car.
+    """
+    raw = getattr(g, "node_positions", None) or {}
+    ids: List[int] = []
+    pts: List[Tuple[float, float]] = []
+    for u in sorted(raw, key=lambda k: int(k)):
+        p = raw[u]
+        try:
+            x, y = float(p[0]), float(p[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(x) and math.isfinite(y):
+            ids.append(int(u))
+            pts.append((x, y))
+    arr = (np.asarray(pts, dtype=np.float64).reshape(-1, 2) if pts
+           else np.zeros((0, 2), dtype=np.float64))
+    return ids, arr
+
+
+def _presence(count: int) -> float:
+    """[v2.2] Bounded saturated presence in [0, 1): 1 - exp(-count).
+
+    Replaces the sparse-landmark fraction count/all_nodes, whose denominator
+    was dominated by the dense field (a single corner read ~0.008 and never
+    reached the old 0.25 trigger).
+    """
+    return float(1.0 - math.exp(-max(int(count), 0)))
+
+
 def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
-    """corner/junction fractions + T/3D-vertex split + SIGNED border
-ownership (M6).
+    """Bounded corner/junction/termination presence + T/3D-vertex presence
++ SIGNED border ownership (M6).
 
     ``border_own`` is the strength-weighted MEAN signed ownership scalar of
     nearby BORDER_OWNERSHIP detections, decoded exactly as
@@ -777,7 +851,7 @@ ownership (M6).
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
               "bo_w": 0.0, "bo_sum": 0.0,
-              "t_junction": 0, "vertex_junction": 0}
+              "t_junction": 0, "vertex_junction": 0, "termination": 0}
     for u in near_ids:
         s = g.sigs.get(int(u))
         if s is None:
@@ -806,6 +880,10 @@ ownership (M6).
             counts["t_junction"] += 1
         elif subtype in ("Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
             counts["vertex_junction"] += 1
+        #: [v2.2] end-stopped / contour-termination cue (optional kind).
+        if cls in ("ENDSTOPPED", "ENDSTOPPEDCELL") or raw_k in (
+                "ENDSTOPPED", "ENDSTOPPEDCELL", "ENDSTOP"):
+            counts["termination"] += 1
         if cls == "BORDER_OWNERSHIP":
             q = tuple(getattr(s[1], "quantized", ()) or ())
             if len(q) >= 2:
@@ -814,12 +892,12 @@ ownership (M6).
                             if len(q) >= 4 else 1.0)
                 counts["bo_sum"] += signed * strength
                 counts["bo_w"] += strength
-    n = max(counts["n"], 1)
     bw = counts["bo_w"]
-    return {"corner": counts["corner"] / n,
-            "junction": counts["junction"] / n,
-            "t_junction": counts["t_junction"] / n,
-            "vertex_junction": counts["vertex_junction"] / n,
+    return {"corner": _presence(counts["corner"]),
+            "junction": _presence(counts["junction"]),
+            "t_junction": _presence(counts["t_junction"]),
+            "vertex_junction": _presence(counts["vertex_junction"]),
+            "termination": _presence(counts["termination"]),
             "border_own": (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0}
 
 
