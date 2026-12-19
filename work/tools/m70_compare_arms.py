@@ -152,7 +152,7 @@ def build_rows(arms, baseline=None):
             if w3 is not None and w3g is not None:
                 dg = _paired_ci(w3, w3g)
             db = None
-            if base_idx is not None and base_idx != i:
+            if base_idx is not None:
                 bdoc = arms[base_idx][1]
                 bsd = bdoc["suites"].get(sname) or {}
                 bprim = primary_for(bdoc)
@@ -167,6 +167,9 @@ def build_rows(arms, baseline=None):
                 "w3_auc": sd.get("within_top3_auc"),
                 "full_auc": sd.get("auc_full_reference"),
                 "delta_vs_gate": dg["delta"] if dg else None,
+                "gate_ci": dg,
+                "baseline_ci": db,
+                "gate": (sd.get("scorers_table") or {}).get("gate") or {},
                 "delta_vs_baseline": db["delta"] if db else None,
                 "mean_vote_conflict": sd.get("mean_vote_conflict"),
                 "mean_co_present_frac": sd.get("mean_co_present_frac"),
@@ -181,22 +184,29 @@ def _fmt(v, spec="%.4f"):
 
 
 def to_markdown(rows):
-    hdr = ("| arm | suite | top1 | top3 | w3_auc | full_auc | "
-           "delta_vs_gate | delta_vs_baseline | mean_vote_conflict | "
-           "mean_co_present_frac | runtime_s |")
-    sep = "|" + "---|" * 11
-    lines = [hdr, sep]
+    def ci(rec):
+        if rec is None:
+            return "-"
+        return "%+.4f [%+.4f, %+.4f]" % (rec["delta"], *rec["ci95"])
+
+    lines = [
+        "Deltas are paired within_top3_auc differences (2,000 resamples; 95% CIs).",
+        "",
+        "| arm | suite | top-1 | within_top3_auc | full AUC (random baseline 0.9333) | "
+        "coarse_gate top-1 | coarse_gate within_top3_auc | "
+        "coarse_gate full AUC (random baseline 0.9333) | delta_vs_gate | "
+        "delta_vs_baseline | mean_vote_conflict | mean_co_present_frac | runtime_s |",
+        "|" + "---|" * 13,
+    ]
     for r in rows:
-        lines.append(
-            "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |"
-            % (r["arm"], r["suite"], _fmt(r["top1"], "%d"),
-               _fmt(r["top3"], "%d"), _fmt(r["w3_auc"]),
-               _fmt(r["full_auc"]),
-               _fmt(r["delta_vs_gate"], "%+.4f"),
-               _fmt(r["delta_vs_baseline"], "%+.4f"),
-               _fmt(r["mean_vote_conflict"]),
-               _fmt(r["mean_co_present_frac"]),
-               _fmt(r["runtime_s"], "%.1f")))
+        gate = r["gate"]
+        values = (r["arm"], r["suite"], _fmt(r["top1"], "%d"),
+                  _fmt(r["w3_auc"]), _fmt(r["full_auc"]),
+                  _fmt(gate.get("top1"), "%d"), _fmt(gate.get("within_top3_auc")),
+                  _fmt(gate.get("auc_full_reference")), ci(r["gate_ci"]),
+                  ci(r["baseline_ci"]), _fmt(r["mean_vote_conflict"]),
+                  _fmt(r["mean_co_present_frac"]), _fmt(r["runtime_s"], "%.1f"))
+        lines.append("| " + " | ".join(values) + " |")
     return "\n".join(lines) + "\n"
 
 

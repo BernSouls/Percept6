@@ -13,7 +13,7 @@ exec 9>"$cache/v2-run.lock"
 flock -n 9
 # Retry any previously committed but not yet pushed batch before computing.
 git push origin "$branch"
-run() { "$py" -u "work/tools/$@"; }
+run() { local tool=$1; shift; "$py" -u "work/tools/$tool" "$@"; }
 checkpoint() {
     local id=$1 artifact=$2
     shift 2
