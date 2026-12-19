@@ -36,15 +36,20 @@ CACHE_DIR = ROOT / "work" / "cache" / "m70"
 ENVELOPE = "__m70_cache_v1__"
 
 
-def _key(path: str, tag: str, view_id: str, object_id: str) -> Path:
+def _key(path: str, tag: str, view_id: str, object_id: str,
+         extra: str = "") -> Path:
     #: realpath so relative ("data/...") and absolute invocations of the
     #: same file map to ONE cache entry (the data tree is a symlink).
     #: [P0-7] view_id + object_id join the key payload: two view_ids on one
     #: image path must never resolve to the same entry.
+    #: [v2] ``extra`` folds build knobs (region / pool_mode / frame_mode)
+    #: into the key so a fovea or area-pooled map never collides with the
+    #: full-view point-pooled map.
     real = os.path.realpath(path)
     st = os.stat(real)
-    h = hashlib.sha1(("%s|%d|%s|%s|%s"
-                      % (real, st.st_mtime_ns, tag, view_id, object_id)).encode())
+    h = hashlib.sha1(("%s|%d|%s|%s|%s|%s"
+                      % (real, st.st_mtime_ns, tag, view_id, object_id,
+                         extra)).encode())
     return CACHE_DIR / ("%s_%s.pkl" % (tag, h.hexdigest()[:16]))
 
 
@@ -53,7 +58,12 @@ def _legacy_keys(path: str, tag: str) -> list:
     here still must pass provenance before it is trusted."""
     out = []
     st = os.stat(path)
-    for variant in (path, os.path.relpath(os.path.abspath(path), str(ROOT))):
+    variants = [path]
+    try:
+        variants.append(os.path.relpath(os.path.abspath(path), str(ROOT)))
+    except ValueError:
+        pass                      #: [v2] other drive on Windows: no relpath
+    for variant in variants:
         h = hashlib.sha1(("%s|%d|%s" % (variant, st.st_mtime_ns, tag)).encode())
         out.append(CACHE_DIR / ("%s_%s.pkl" % (tag, h.hexdigest()[:16])))
     return out
@@ -62,14 +72,15 @@ def _legacy_keys(path: str, tag: str) -> list:
 _KINDS = ("map", "geoms", "code")
 
 
-def _stamp(obj, kind: str, view_id: str, object_id: str):
+def _stamp(obj, kind: str, view_id: str, object_id: str, extra: str = ""):
     from matching.m70.digests import provenance
     return {ENVELOPE: True, "kind": kind,
             "view_id": view_id, "object_id": object_id,   #: [P0-7] identity
+            "extra": extra,                               #: [v2] build knobs
             "provenance": provenance(kind=kind), "payload": obj}
 
 
-def _unwrap(raw, view_id: str, object_id: str):
+def _unwrap(raw, view_id: str, object_id: str, extra: str = ""):
     """(payload, True) when the envelope verifies; (None, False) otherwise
     (legacy unstamped pickle, unknown/missing kind, identity mismatch, OR
     stale digests -- all are rebuilds, never serves)."""
@@ -82,6 +93,8 @@ def _unwrap(raw, view_id: str, object_id: str):
     #: being requested -- a key collision or copied file rebuilds.
     if raw.get("view_id") != view_id or raw.get("object_id") != object_id:
         return None, False
+    if raw.get("extra", "") != extra:
+        return None, False
     from matching.m70.digests import verify
     try:
         verify(raw["provenance"], kind=kind)
@@ -90,11 +103,13 @@ def _unwrap(raw, view_id: str, object_id: str):
     return raw.get("payload"), True
 
 
-def _load_any(path: str, tag: str, view_id: str, object_id: str):
+def _load_any(path: str, tag: str, view_id: str, object_id: str,
+              extra: str = ""):
     """Verified payload or None.  Legacy unstamped, identity-mismatched and
     stale-envelope entries are all MISSES (rebuild), never served."""
-    key = _key(path, tag, view_id, object_id)
-    for c in [key] + [k for k in _legacy_keys(path, tag) if k != key]:
+    key = _key(path, tag, view_id, object_id, extra)
+    legacy = [k for k in _legacy_keys(path, tag) if k != key] if not extra else []
+    for c in [key] + legacy:
         if not c.exists():
             continue
         try:
@@ -102,24 +117,36 @@ def _load_any(path: str, tag: str, view_id: str, object_id: str):
                 raw = pickle.load(fh)
         except Exception:
             continue                       # corrupt -> rebuild
-        payload, ok = _unwrap(raw, view_id, object_id)
+        payload, ok = _unwrap(raw, view_id, object_id, extra)
         if ok:
             return payload
     return None
 
 
 def _save(path: str, tag: str, obj, kind: str,
-          view_id: str, object_id: str) -> Path:
-    key = _key(path, tag, view_id, object_id)
+          view_id: str, object_id: str, extra: str = "") -> Path:
+    key = _key(path, tag, view_id, object_id, extra)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = key.with_suffix(".tmp")
     with open(tmp, "wb") as fh:
-        pickle.dump(_stamp(obj, kind, view_id, object_id), fh, protocol=4)
+        pickle.dump(_stamp(obj, kind, view_id, object_id, extra), fh, protocol=4)
     os.replace(tmp, key)
     return key
 
 
-def load_map(img_path: str, view_id: str, object_id: str):
+def _build_tag(region=None, pool_mode: str = "point",
+               frame_mode: str = "radial") -> str:
+    """Stable cache-key suffix for build knobs (empty for shipped defaults)."""
+    region_s = ("" if region is None
+                else "%.6g,%.6g,%.6g" % tuple(float(x) for x in region))
+    if not region_s and pool_mode == "point" and frame_mode == "radial":
+        return ""
+    return "region=%s;pool=%s;frame=%s" % (region_s, pool_mode, frame_mode)
+
+
+def load_map(img_path: str, view_id: str, object_id: str, *,
+             region=None, pool_mode: str = "point",
+             frame_mode: str = "radial"):
     """PlaceMap for img_path, built once and pickled thereafter (verified)."""
     from matching.m70 import _require_enabled, placemap as PM
     _require_enabled("m70_cache.load_map")           #: [Finding U] hits too
@@ -130,26 +157,34 @@ def load_map(img_path: str, view_id: str, object_id: str):
     #: misses and rebuilds.  Guarded above: OFF never reaches here.
     from matching import placement_frontend as PF
     PF._recipe_once()
-    hit = _load_any(img_path, "map", view_id, object_id)
+    extra = _build_tag(region, pool_mode, frame_mode)
+    hit = _load_any(img_path, "map", view_id, object_id, extra)
     if hit is not None:
         return hit
-    pm = PM.build_place_map(img_path, view_id=view_id, object_id=object_id)
-    _save(img_path, "map", pm, kind="map", view_id=view_id, object_id=object_id)
+    pm = PM.build_place_map(img_path, view_id=view_id, object_id=object_id,
+                            region=region, pool_mode=pool_mode,
+                            frame_mode=frame_mode)
+    _save(img_path, "map", pm, kind="map", view_id=view_id, object_id=object_id,
+          extra=extra)
     return pm
 
 
-def load_geoms(img_path: str, view_id: str, object_id: str):
+def load_geoms(img_path: str, view_id: str, object_id: str, *,
+               region=None, pool_mode: str = "point",
+               frame_mode: str = "radial"):
     """(PlaceMap, geometries) for img_path with both sides cached (verified)."""
     from matching.m70 import _require_enabled
     from matching.m70.continuity import build_channel_geometries
     _require_enabled("m70_cache.load_geoms")         #: [Finding U] hits too
     from matching import placement_frontend as PF
     PF._recipe_once()              #: [recipe flag flip] same as load_map
-    pm = load_map(img_path, view_id, object_id)
-    hit = _load_any(img_path, "geoms", view_id, object_id)
+    extra = _build_tag(region, pool_mode, frame_mode)
+    pm = load_map(img_path, view_id, object_id, region=region,
+                  pool_mode=pool_mode, frame_mode=frame_mode)
+    hit = _load_any(img_path, "geoms", view_id, object_id, extra)
     if hit is not None:
         return pm, hit
     geoms = build_channel_geometries(pm, img_path)
     _save(img_path, "geoms", geoms, kind="geoms",
-          view_id=view_id, object_id=object_id)
+          view_id=view_id, object_id=object_id, extra=extra)
     return pm, geoms
