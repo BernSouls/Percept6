@@ -78,6 +78,14 @@ LOO_OBJECTS: Tuple[str, ...] = (
 GEOM_CHANNEL = "GEOM"
 
 
+def _cook_recipe() -> None:
+    """Apply the shipped PF recipe BEFORE any provenance stamp (the first
+    PF use flips 8 recipe attrs and would otherwise move flag_digest
+    between the stamping run and a later verify)."""
+    from matching import placement_frontend as PF
+    PF._recipe_once()
+
+
 def _pava_non_decreasing(y: Sequence[float],
                          w: Sequence[float]) -> List[float]:
     """Weighted pool-adjacent-violators isotonic regression (non-decreasing).
@@ -325,6 +333,7 @@ def save_profile(path: Path, curves: Mapping[str, LLRCurve], *,
     """Atomic save stamped with kind='code' provenance (P0-9: ``root`` is
     the package root; the frontend closure hashes the real repo root)."""
     _require_enabled("m70.calibration.save_profile")
+    _cook_recipe()
     payload = {"schema": SCHEMA,
                "chance": 0.0,
                "curves": {k: c.as_dict() for k, c in curves.items()},
@@ -342,6 +351,7 @@ def load_profile(path: Path, root: Optional[Path] = None
                  ) -> Tuple[Dict[str, LLRCurve], Dict[str, object]]:
     """Verified load: schema + digests checked, stale refused (fail loud)."""
     _require_enabled("m70.calibration.load_profile")
+    _cook_recipe()
     import json
     data = json.loads(path.read_text())
     if data.get("schema") != SCHEMA:
