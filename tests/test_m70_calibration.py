@@ -14,17 +14,19 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import parameters as P                                        # noqa: E402
-_ORIG_M70 = bool(getattr(P, "MATCH_M70_ENABLED", False))
-P.MATCH_M70_ENABLED = True
 
 from matching.m70 import calibration as CAL                   # noqa: E402
 from matching.m70 import _require_enabled                     # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _restore_flag():
+def _m70_on():
+    #: per-test ON only -- never at import time (collection-time flips
+    #: leak into other modules' fail-closed tests).
+    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
+    P.MATCH_M70_ENABLED = True
     yield
-    P.MATCH_M70_ENABLED = _ORIG_M70
+    P.MATCH_M70_ENABLED = old
 
 
 def _signal_pair_values(n_same=40, n_cross=40, seed=7):

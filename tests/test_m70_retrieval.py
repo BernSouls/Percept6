@@ -143,22 +143,21 @@ def test_chamfer_recall_is_stable_across_query_subset_sizes(m70_on,
                                                              fit32_maps):
     """[audit 2C] recall must not depend on the chamfer query subsample.
 
-    Honest measured ladder on the V1 four-channel balanced features
-    (2026-12-18, current content -- see FEATURE_CHANNELS ledger):
+    Honest measured ladder on the V1 four-channel balanced features,
+    FRESH post-recipe content (warm stamps flag 0e68, 2026-12-19 --
+    see FEATURE_CHANNELS ledger; triple-confirmed: probe run1, probe
+    run2, this test):
 
-      * top-3: kq32 -> 31, kq45 -> 31, kq64 -> 31, kq=None -> 31 --
-        ZERO spread: the single miss is the same known borderline
-        ``cup/9`` at every subset size, so no integer (or None) is an
-        operating point at all -- that is the stability audit 2C asked
-        for, bought by including STRUCTURE honestly (documented, not
-        claimed layout-independent).
-      * top-6: kq32 -> 31, kq45 -> 32, kq64 -> 32, kq=None -> 31 --
-        cup/9 sits at rank 4-7; the mid subsamples pull it into top-6,
-        the default and kq32 leave it just outside (rank 7).
+      * top-3: kq32 -> 30 (misses car/3, cup/9), kq45 -> 30 (misses
+        cup/7, cup/9), kq64 -> 31, kq=None -> 31 (miss cup/9).
+      * top-6: 31 at EVERY kq -- ``cup/9`` sits at rank 7 on current
+        content (the known Finding-E/G borderline), so it never enters
+        top-6; kq32/45 additionally lose car/3/cup/7 above rank 6.
 
-    Supersedes the pre-Finding-E/G ladder (29/30/32/32 at top-3) that was
-    measured on content the axial-chroma + extent-scaled-BOUNDARY fixes
-    replaced.
+    Supersedes BOTH earlier ladders: the pre-Finding-E/G one
+    (29/30/32/32 top-3) and the pre-warm {31,31,31,31}/{31,32,32,31}
+    pins, which were measured on stale pre-recipe stamps (flag 0d14)
+    -- zero-spread-at-31 is withdrawn: it held only on stale content.
     """
     query, stored, objs = fit32_maps
     cand_pms = [p for view in ("000-000", "045-000") for p in stored[view]]
@@ -175,10 +174,10 @@ def test_chamfer_recall_is_stable_across_query_subset_sizes(m70_on,
                 hits6 += 1
         results3[kq] = hits3
         results6[kq] = hits6
-    assert results3 == {32: 31, 45: 31, 64: 31, None: 31}, (
-        "top-3 ladder moved (expected zero spread at 31): %s" % results3)
-    assert results6 == {32: 31, 45: 32, 64: 32, None: 31}, (
-        "top-6 ladder moved: %s" % results6)
+    assert results3 == {32: 30, 45: 30, 64: 31, None: 31}, (
+        "top-3 ladder moved (fresh post-recipe content): %s" % results3)
+    assert results6 == {32: 31, 45: 31, 64: 31, None: 31}, (
+        "top-6 ladder moved (cup/9 rank-7 miss at every kq): %s" % results6)
 
 
 def test_forced_stage1_summary_gate_keeps_truth_and_aligns(m70_on,

@@ -1,0 +1,172 @@
+{
+ "alloff": {
+  "error": "M70 is disabled (parameters.MATCH_M70_ENABLED is False): m70_cache.load_map",
+  "golden_alloff": "tests/test_m66_s6_alloff.py (suite)",
+  "off_refuses": true
+ },
+ "baselines_note": "S5 baselines (DEV AUC 0.9028 / Top-1 0.7917, MV 0.9375/0.9375) are truth+3 stored-label ROW protocols; this eval is the 64-view library object-level protocol (same as the 2E gate) -- compared honestly as a different protocol.",
+ "profile": "Topology/m70_llr_profile.json",
+ "profile_fit": {
+  "fit_objects": [
+   "apple/3",
+   "apple/4",
+   "apple/7",
+   "apple/9",
+   "car/3",
+   "car/4",
+   "car/8",
+   "car/9",
+   "cow/3",
+   "cow/4",
+   "cow/8",
+   "cow/9",
+   "cup/3",
+   "cup/4",
+   "cup/7",
+   "cup/9",
+   "dog/3",
+   "dog/4",
+   "dog/7",
+   "dog/8",
+   "horse/3",
+   "horse/4",
+   "horse/8",
+   "horse/9",
+   "pear/3",
+   "pear/4",
+   "pear/8",
+   "pear/9",
+   "tomato/3",
+   "tomato/4",
+   "tomato/8",
+   "tomato/9"
+  ],
+  "n_cross": 96,
+  "n_same": 96,
+  "seed": 20261217,
+  "views": [
+   "090-022",
+   "000-000",
+   "045-000"
+  ]
+ },
+ "protocol": "dev16 x 4 STORED_VIEWS library (64 candidate views); coarse_gate -> top-3 objects (PRE_GATE_TOP_M) -> match_pair on each selected object's 4 stored views -> Item-6 fit32 LLR Evidence -> soft_pool(POOL_TAU) object pooling; unscored objects rank below scored ones in gate order",
+ "schema": "m70-dev-eval-v1",
+ "seconds": 2829.2,
+ "stored_views": [
+  "000-000",
+  "045-000",
+  "066-117",
+  "066-243"
+ ],
+ "suites": {
+  "m61_multiview_query": {
+   "auc": 0.9583,
+   "errors": [],
+   "gate_recall_top3": 16,
+   "misses": [],
+   "n": 16,
+   "p50_rank": 1.0,
+   "per_channel": {
+    "BOUNDARY": {
+     "auc": 0.9437,
+     "n": 16,
+     "top1": 6,
+     "top3": 16
+    },
+    "COLOUR": {
+     "auc": 0.9542,
+     "n": 16,
+     "top1": 8,
+     "top3": 16
+    },
+    "GEOM": {
+     "auc": 0.9292,
+     "n": 16,
+     "top1": 4,
+     "top3": 16
+    },
+    "STRUCTURE": {
+     "auc": 0.95,
+     "n": 16,
+     "top1": 7,
+     "top3": 16
+    },
+    "SURFACE": {
+     "auc": 0.9479,
+     "n": 16,
+     "top1": 7,
+     "top3": 16
+    },
+    "fused": {
+     "auc": 0.9583,
+     "n": 16,
+     "top1": 9,
+     "top3": 16
+    }
+   },
+   "runtime": {
+    "n_pairs": 192,
+    "per_pair_median_s": 0.891,
+    "total_s": 510.4
+   },
+   "top1": 9,
+   "top3": 16,
+   "wall_s": 515.9
+  },
+  "m65_protocol_query": {
+   "auc": 0.9583,
+   "errors": [],
+   "gate_recall_top3": 16,
+   "misses": [],
+   "n": 16,
+   "p50_rank": 1.5,
+   "per_channel": {
+    "BOUNDARY": {
+     "auc": 0.9417,
+     "n": 16,
+     "top1": 6,
+     "top3": 16
+    },
+    "COLOUR": {
+     "auc": 0.9604,
+     "n": 16,
+     "top1": 8,
+     "top3": 16
+    },
+    "GEOM": {
+     "auc": 0.9188,
+     "n": 16,
+     "top1": 4,
+     "top3": 16
+    },
+    "STRUCTURE": {
+     "auc": 0.9688,
+     "n": 16,
+     "top1": 9,
+     "top3": 16
+    },
+    "SURFACE": {
+     "auc": 0.9479,
+     "n": 16,
+     "top1": 7,
+     "top3": 16
+    },
+    "fused": {
+     "auc": 0.9583,
+     "n": 16,
+     "top1": 8,
+     "top3": 16
+    }
+   },
+   "runtime": {
+    "n_pairs": 192,
+    "per_pair_median_s": 0.898,
+    "total_s": 2307.9
+   },
+   "top1": 8,
+   "top3": 16,
+   "wall_s": 2313.3
+  }
+ }
+}
