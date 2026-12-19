@@ -475,7 +475,14 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     raw = float(np.mean([
         VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
                               params, "COLOUR") for i, j in pairs]))
-    assert sc["node"]["COLOUR"] == pytest.approx(raw, abs=1e-9)
+    #: [v2 fix] raw ``node`` stays the shipped exp kernel; vsim unmodulated
+    #: agreement is exposed separately as ``vsim_node``.
+    raw_plain = float(np.mean([
+        math.exp(-float(np.mean((za["COLOUR"][i] - zb["COLOUR"][j]) ** 2))
+                 / COR.READOUT_TEMPERATURE["COLOUR"]) for i, j in pairs]))
+    assert sc["node"]["COLOUR"] == pytest.approx(raw_plain, abs=1e-9)
+    assert sc["vsim_node"]["COLOUR"] == pytest.approx(raw, abs=1e-9)
+    assert sc["vsim_node_mod"]["COLOUR"] != pytest.approx(raw, abs=1e-9)
     conf = 0.5 * (float(np.mean(list(sc["co_present_frac"].values())))
                   + float(np.mean(list(sc["topology"].values()))))
     assert conf != pytest.approx(0.5, abs=1e-6)
@@ -546,3 +553,301 @@ def test_every_m70_module_is_covered_by_the_code_digest(tmp_path):
     #: provenance(kind='code') carries the whole-package digest
     prov = D.provenance(pkg, kind="code", repo_root=pkg)
     assert "m70_code_digest" in prov and "variable_similarity.py" not in prov
+
+
+# ---------------------------------------------------- v2 polish audit tests
+def _copy_map_with_readouts(pm, readouts):
+    return C.PlaceMap(view_id=pm.view_id, object_id=pm.object_id,
+                      centroid=pm.centroid, extent=pm.extent,
+                      support_radius=pm.support_radius, places=pm.places,
+                      readouts=tuple(readouts))
+
+
+def test_independent_per_channel_vote_unaffected_by_vetoing_channels():
+    """[v2 fix] per-channel votes use ONLY their own channel term: a
+    vetoing channel (other channels favouring a rotated alignment) must not
+    flip BOUNDARY's own vote cell or change it between variants."""
+    n = 8
+    pm_a = _placemap("o/1:0", "o/1", n=n, seed=11)
+    pm_b0 = _placemap("o/1:1", "o/1", n=n, seed=11)
+    #: BOUNDARY identical (identity alignment wins), all other channels are
+    #: shifted -> they strongly favour a rotated pairing.
+    shift1 = []
+    shift2 = []
+    for i in range(n):
+        shift1.append(C.PlaceReadouts(
+            place_id=pm_b0.readouts[i].place_id,
+            boundary=pm_a.readouts[i].boundary,
+            colour=pm_a.readouts[(i + 1) % n].colour,
+            surface=pm_a.readouts[(i + 1) % n].surface,
+            structure=pm_a.readouts[(i + 1) % n].structure))
+        shift2.append(C.PlaceReadouts(
+            place_id=pm_b0.readouts[i].place_id,
+            boundary=pm_a.readouts[i].boundary,
+            colour=pm_a.readouts[(i + 3) % n].colour,
+            surface=pm_a.readouts[(i + 3) % n].surface,
+            structure=pm_a.readouts[(i + 3) % n].structure))
+    r1 = COR.match_pair(pm_a, _copy_map_with_readouts(pm_b0, shift1),
+                        vote_mode="per_channel")
+    r2 = COR.match_pair(pm_a, _copy_map_with_readouts(pm_b0, shift2),
+                        vote_mode="per_channel")
+    v1, v2 = r1["channel_votes"], r2["channel_votes"]
+    assert v1["BOUNDARY"] is not None and v1["BOUNDARY"][0] == 0
+    assert v2["BOUNDARY"] == v1["BOUNDARY"]
+    #: at least one vetoing channel votes a different rotation family
+    assert any(ch != "BOUNDARY" and v1[ch] is not None
+               and v1[ch][0] != 0 for ch in CHANNELS)
+    assert 0.0 <= r1["vote_conflict"] <= 1.0
+    assert r1["vote_conflict"] > 0.0
+
+
+def test_refine_rollback_keeps_pairs_and_affine_in_sync(monkeypatch):
+    """[v2 fix] a rejected affine step restores the previous round's pairs
+    so the returned pairs always correspond to the returned (A, t)."""
+    pm_a = _placemap("o/1:0", "o/1", n=8, seed=13)
+    pm_b = _placemap("o/1:1", "o/1", n=8, seed=13)
+    A = np.eye(2)
+    t = np.asarray(pm_b.centroid, dtype=np.float64)   # same frame, zero offset
+    ca = np.asarray(pm_a.centroid)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    orig_rounds = COR.REFINE_ROUNDS
+    orig_robust = COR._robust_affine
+    try:
+        monkeypatch.setattr(COR, "REFINE_ROUNDS", 1)
+        p1, A1, t1 = COR._refine(pm_a, pm_b, A, t, ca, pb_xy)
+        assert len(p1) >= 3
+        calls = {"n": 0}
+
+        def fake_robust(X, Y):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return orig_robust(X, Y)
+            return np.diag([-1.0, 1.0]), np.zeros(2)     # mirror flip: det < 0
+
+        monkeypatch.setattr(COR, "REFINE_ROUNDS", 2)
+        monkeypatch.setattr(COR, "_robust_affine", fake_robust)
+        p2, A2, t2 = COR._refine(pm_a, pm_b, A, t, ca, pb_xy)
+        assert calls["n"] == 2
+        assert p2 == p1
+        assert np.allclose(A2, A1) and np.allclose(t2, t1)
+    finally:
+        monkeypatch.setattr(COR, "REFINE_ROUNDS", orig_rounds)
+        monkeypatch.setattr(COR, "_robust_affine", orig_robust)
+
+
+def test_edge_terms_are_real_four_component_dict_not_composite_label():
+    """[v2 fix] _score exposes bearing / distance_ratio / extra /
+    co_present_frac; edge_similarity consumes that real 4-term dict and
+    never mislabels composite typed agreement as 'extra'."""
+    pm_a = _placemap("o/1:0", "o/1", n=6, seed=5)
+    pm_b = _placemap("o/1:1", "o/1", n=6, seed=6, offset=(2.0, -1.0))
+
+    def _geoms(pm, kind="contour_collinear", bearing=0.05):
+        ids = pm.place_ids
+        es = tuple(C.GeometryEdge(a=ids[k], b=ids[(k + 1) % len(ids)],
+                                  kind=kind, weight=0.8, bearing=bearing,
+                                  distance=0.2, extra=(("gap_n", 0.5),))
+                   for k in range(len(ids)))
+        return {ch: C.ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                      place_ids=ids,
+                                      edges=es if ch == "BOUNDARY" else ())
+                for ch in CHANNELS}
+    #: bearing differs so the composite typed agreement < 1 while the real
+    #: 'extra' term (structure extras) stays 1.0 -- proves they are not the
+    #: same mislabeled quantity
+    ga, gb = _geoms(pm_a, bearing=0.05), _geoms(pm_b, bearing=1.0)
+    params = VS.default_params()
+    res = COR.match_pair(pm_a, pm_b, geoms_a=ga, geoms_b=gb, vsim=params,
+                         vsim_mode="learned_static")
+    sc = res["scores"]
+    assert set(sc["edge_terms"]) == set(CHANNELS)
+    for ch in CHANNELS:
+        assert set(sc["edge_terms"][ch]) == {
+            "bearing", "distance_ratio", "extra", "co_present_frac"}
+        t = sc["edge_terms"][ch]
+        assert all(math.isfinite(float(v)) and 0.0 <= float(v) <= 1.0
+                   for v in t.values())
+        assert sc["vsim_edge"][ch] == pytest.approx(
+            VS.edge_similarity(t, params), abs=1e-9)
+    #: a channel with no typed edges reports zeros (no fake composite term)
+    for ch in CHANNELS:
+        if not ga[ch].edges:
+            t = sc["edge_terms"][ch]
+            assert t == {"bearing": 0.0, "distance_ratio": 0.0,
+                         "extra": 0.0, "co_present_frac": 0.0}
+    #: BOUNDARY's real composite typed agreement is separate from 'extra'
+    assert 0.0 < sc["topology"]["BOUNDARY"] < 1.0
+    assert sc["edge_terms"]["BOUNDARY"]["bearing"] < 1.0
+    assert sc["edge_terms"]["BOUNDARY"]["extra"] == pytest.approx(1.0)
+    assert sc["edge_terms"]["BOUNDARY"]["extra"] != pytest.approx(
+        sc["topology"]["BOUNDARY"], abs=1e-9)
+
+
+def test_vsim_outputs_exposed_separately_and_raw_node_untouched():
+    pm_a = _placemap("o/1:0", "o/1", n=8, seed=5)
+    pm_b = _placemap("o/1:1", "o/1", n=8, seed=6, offset=(3.0, -2.0))
+    base = VS.default_params()
+    #: non-uniform tolerance so vsim node similarity differs numerically
+    #: from the shipped raw node kernel
+    params = VS.VariableSimilarity(
+        weights=base.weights,
+        tolerances={ch: tuple(0.5 for _ in base.tolerances[ch])
+                    for ch in CHANNELS},
+        edge_weights=base.edge_weights, edge_tolerances=base.edge_tolerances,
+        channel_weights=base.channel_weights, mode="learned_static")
+    mod = VS.VariableSimilarity(
+        weights=base.weights, tolerances=params.tolerances,
+        edge_weights=base.edge_weights, edge_tolerances=base.edge_tolerances,
+        channel_weights=base.channel_weights, mode="structure_modulated",
+        structure_gain=0.5, min_scale=0.8, max_scale=1.2)
+    za = {ch: CT._normed(pm_a.readouts, ch) for ch in CHANNELS}
+    zb = {ch: CT._normed(pm_b.readouts, ch) for ch in CHANNELS}
+    pairs = [(k, k) for k in range(len(pm_a.places))]
+    fixed = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+                       vsim=None, vsim_mode="fixed")
+    static = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+                        vsim=params, vsim_mode="learned_static")
+    geo = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+                     vsim=mod, vsim_mode="structure_modulated")
+    assert "vsim_node" not in fixed
+    for s in (static, geo):
+        for k in ("vsim_node", "vsim_node_mod", "vsim_edge"):
+            assert k in s and set(s[k]) == set(CHANNELS)
+        #: raw node/topology stay untouched by vsim activation
+        assert s["node"] == pytest.approx(fixed["node"], abs=1e-12)
+        assert s["topology"] == pytest.approx(fixed["topology"], abs=1e-12)
+        #: vsim_node is exposed separately from raw node
+        assert s["vsim_node"] != pytest.approx(fixed["node"], abs=1e-6)
+    #: learned_static: unmodulated == tolerance-modulated vsim node
+    assert static["vsim_node_mod"] == pytest.approx(static["vsim_node"],
+                                                     abs=1e-12)
+    #: structure_modulated: unmodulated vsim_node unchanged by modulation
+    assert geo["vsim_node"] == pytest.approx(static["vsim_node"], abs=1e-12)
+    #: match_pair exposes the same keys when vsim is active
+    r = COR.match_pair(pm_a, pm_b, vsim=params, vsim_mode="learned_static")
+    for k in ("vsim_node", "vsim_node_mod", "vsim_edge"):
+        assert k in r["scores"]
+    assert "vsim_node" not in COR.match_pair(
+        pm_a, pm_b, vsim_mode="fixed")["scores"]
+
+
+def test_dev_eval_view_evidence_uses_vsim_scores_when_requested():
+    import m70_dev_eval as DE
+
+    class _Id:
+        def score(self, x):
+            return float(x)
+    keys = [CAL.curve_key(ch, r) for ch in CHANNELS
+            for r in ("node", "edge")]
+    keys.append(CAL.curve_key(CAL.GEOM_CHANNEL, "geom"))
+    curves = {k: _Id() for k in keys}
+    sc = {
+        "node": {ch: 0.1 for ch in CHANNELS},
+        "topology": {ch: 0.2 for ch in CHANNELS},
+        "vsim_node": {ch: 0.3 for ch in CHANNELS},
+        "vsim_node_mod": {ch: 0.7 for ch in CHANNELS},
+        "vsim_edge": {ch: 0.4 for ch in CHANNELS},
+        "combined": 0.6,
+    }
+    res = {"scores": sc, "global_scale": (1.0, 1.0)}
+    raw = DE.view_evidence(res, curves)
+    for ch in CHANNELS:
+        assert raw[ch] == pytest.approx(0.3, abs=1e-12)
+    assert raw["vsim_node"] == pytest.approx(0.3)
+    assert raw["vsim_edge"] == pytest.approx(0.4)
+    assert raw["vsim_combined"] == pytest.approx(0.6)
+    vs = DE.view_evidence(res, curves, use_vsim=True)
+    for ch in CHANNELS:
+        assert vs[ch] == pytest.approx(0.7 + 0.4, abs=1e-12)
+    #: without vsim scores use_vsim falls back to raw node/topology
+    raw_res = {"scores": {"node": sc["node"], "topology": sc["topology"]},
+               "global_scale": (1.0, 1.0)}
+    fb = DE.view_evidence(raw_res, curves, use_vsim=True)
+    for ch in CHANNELS:
+        assert fb[ch] == pytest.approx(0.1 + 0.2, abs=1e-12)
+
+
+def test_coarse_gate_region_restricts_query_places():
+    reg = (50.0, 50.0, 120.0)
+    full = _placemap("o/1:0", "o/1", n=4, seed=7,
+                     extra=[(900.0, 900.0), (950.0, 20.0)])
+    only = _placemap("o/1:0", "o/1", n=4, seed=7)
+    cands = [_placemap("o/2:0", "o/2", n=4, seed=7, offset=(1.0, 1.0)),
+             _placemap("o/2:1", "o/2", n=4, seed=8, offset=(6.0, 3.0))]
+    #: region= keeps exactly the in-region query Places
+    assert np.allclose(RT.place_features(full, region=reg),
+                       RT.place_features(only))
+    t_reg, s_reg = RT.coarse_gate(full, cands, top_m=2, region=reg)
+    t_only, s_only = RT.coarse_gate(only, cands, top_m=2)
+    t_full, s_full = RT.coarse_gate(full, cands, top_m=2)
+    assert list(t_reg) == list(t_only)
+    assert np.allclose(s_reg, s_only)
+    assert not np.allclose(s_reg, s_full) or list(t_reg) != list(t_full)
+
+
+def test_border_ownership_opposite_detections_cancel_to_zero():
+    def _bo_graph(entries):
+        sigs = {}
+        for k, (bin_index, strength_bin) in enumerate(entries, 1):
+            sigs[k] = ("BORDER_OWNERSHIP", SimpleNamespace(
+                class_="BORDER_OWNERSHIP",
+                quantized=(0.0, float(bin_index), 0.0, float(strength_bin))))
+        return SimpleNamespace(sigs=sigs)
+
+    #: opposite figure side at equal strength (bin 7 = +0.875, bin 0 = -0.875)
+    b = PM._graph_flags(_bo_graph([(7, 7), (0, 7)]), [1, 2])["border_own"]
+    assert b == pytest.approx(0.0, abs=1e-12)
+    #: opposite travel direction across the same physical boundary produces
+    #: the same opposite-signed pair -> also cancels to exactly 0.0
+    b2 = PM._graph_flags(_bo_graph([(0, 7), (7, 7)]), [1, 2])["border_own"]
+    assert b2 == pytest.approx(0.0, abs=1e-12)
+    #: agreeing detections do NOT cancel; strength weights dominate
+    b3 = PM._graph_flags(_bo_graph([(7, 7), (7, 3)]), [1, 2])["border_own"]
+    assert b3 > 0.5
+    b4 = PM._graph_flags(_bo_graph([(7, 7), (0, 1)]), [1, 2])["border_own"]
+    assert b4 > 0.0
+
+
+def test_arena_ablation_cli_defaults_match_shipped_modes():
+    import m70_llr_fit as FIT
+    import m70_dev_eval as DE
+    import m70_fit_readouts as FR
+    #: shared defaults equal dev_eval CFG and match_pair signature defaults
+    assert FIT.ABLATION_DEFAULTS == DE.CFG
+    cfg = FIT.parse_ablation(["--vote-mode", "per_channel",
+                              "--edge-weight-mode", "geometry_only",
+                              "--pool-mode", "area",
+                              "--frame-mode", "polarity_gated",
+                              "--refine-mode", "ls", "--kind-mode", "soft",
+                              "--vsim-profile", "p.json",
+                              "--vsim-mode", "structure_modulated"])
+    assert cfg["vote_mode"] == "per_channel"
+    assert cfg["edge_weight_mode"] == "geometry_only"
+    assert cfg["pool_mode"] == "area"
+    assert cfg["refine_mode"] == "ls"
+    assert cfg["kind_mode"] == "soft"
+    assert cfg["vsim_mode"] == "structure_modulated"
+    assert cfg["vsim_profile"] == "p.json"
+    with pytest.raises(SystemExit):
+        FIT.parse_ablation(["--vote-mode", "bogus"])
+
+    class _P:
+        mode = "learned_static"
+    assert FIT.feature_source(dict(FIT.ABLATION_DEFAULTS), None) == \
+        "raw_node_topology"
+    c2 = dict(FIT.ABLATION_DEFAULTS, vsim_mode="learned_static")
+    assert FIT.feature_source(c2, _P()) == "vsim_node+vsim_edge"
+    c3 = dict(FIT.ABLATION_DEFAULTS, vsim_mode="structure_modulated")
+    assert FIT.feature_source(c3, _P()) == "vsim_node_mod+vsim_edge"
+    #: readouts refit CLI
+    rc = FR._parse(["--pool-mode", "area", "--frame-mode", "polarity_gated",
+                    "--all-places"])
+    assert rc == {"pool_mode": "area", "frame_mode": "polarity_gated",
+                  "all_places": True}
+    with pytest.raises(SystemExit):
+        FR._parse(["--pool-mode", "bogus"])
+
+
+def test_continuity_emit_mode_validates_and_hard_is_default():
+    with pytest.raises(ValueError, match="unknown emit_mode"):
+        CT.build_channel_geometries(None, "unused", emit_mode="bogus")

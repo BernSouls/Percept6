@@ -56,6 +56,82 @@ VIEWS = ("090-022", "000-000", "045-000")
 SEED = 20261217
 OUT = ROOT / "Topology" / "m70_llr_profile.json"
 
+#: [v2 Arena] ablation CLI defaults (shipped defaults).  Shared with
+#: m70_fit_vsim.py so every refit tool accepts the same flags.
+ABLATION_DEFAULTS = {
+    "pool_mode": "point", "frame_mode": "radial",
+    "vote_mode": "joint", "edge_weight_mode": "coupled",
+    "refine_mode": "robust", "kind_mode": "strict",
+    "vsim_mode": "fixed", "vsim_profile": None,
+}
+_VALUES = {"point", "area", "radial", "polarity_gated", "joint",
+           "per_channel", "coupled", "geometry_only", "robust", "ls",
+           "strict", "soft", "fixed", "learned_static",
+           "structure_modulated"}
+
+
+def parse_ablation(argv):
+    """Parse the v2 ablation flags (``--name value``) into a cfg dict."""
+    cfg = dict(ABLATION_DEFAULTS)
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--"):
+            k = a[2:].replace("-", "_")
+            if k in cfg and i + 1 < len(argv):
+                v = argv[i + 1]
+                if k == "vsim_profile":
+                    cfg[k] = None if v == "none" else v
+                else:
+                    if v not in _VALUES:
+                        raise SystemExit("bad value for %s: %r" % (a, v))
+                    cfg[k] = v
+                i += 2
+                continue
+        i += 1
+    return cfg
+
+
+def ablation_key(cfg):
+    return json.dumps(
+        {k: (bool(cfg[k]) if k == "vsim_profile" else cfg[k])
+         for k in sorted(ABLATION_DEFAULTS)}, sort_keys=True)
+
+
+def load_vsim(cfg):
+    if not cfg.get("vsim_profile"):
+        return None
+    import m70_fit_vsim as VS
+    prof, _ = VS.load_profile(cfg["vsim_profile"])
+    if cfg["vsim_mode"] == "fixed":
+        cfg["vsim_mode"] = prof.mode
+    return prof
+
+
+def feature_source(cfg, vsim):
+    if vsim is None or cfg["vsim_mode"] == "fixed":
+        return "raw_node_topology"
+    if cfg["vsim_mode"] == "structure_modulated":
+        return "vsim_node_mod+vsim_edge"
+    return "vsim_node+vsim_edge"
+
+
+def load_map(path, key, obj, cfg):
+    return MC.load_map(path, key, obj, pool_mode=cfg["pool_mode"],
+                       frame_mode=cfg["frame_mode"])
+
+
+def load_geoms(path, key, obj, cfg):
+    return MC.load_geoms(path, key, obj, pool_mode=cfg["pool_mode"],
+                         frame_mode=cfg["frame_mode"])
+
+
+def match_cfg(cfg, vsim):
+    return dict(vote_mode=cfg["vote_mode"],
+                edge_weight_mode=cfg["edge_weight_mode"],
+                refine_mode=cfg["refine_mode"], kind_mode=cfg["kind_mode"],
+                vsim=vsim, vsim_mode=cfg["vsim_mode"])
+
 
 def fit_objects():
     m = json.loads((ROOT / "Topology" / "m66_s6_fit_manifest.json").read_text())
@@ -90,22 +166,37 @@ def cross_pairs(objs, rng):
     return out
 
 
-def stats_for(pairs):
-    """Run the shared correspondence once per pair; return raw stats."""
+def stats_for(pairs, cfg=None, vsim=None, feature="raw_node_topology"):
+    """Run the shared correspondence once per pair; return raw stats.
+
+    [v2] when a vsim profile is active the LLR curves can be fit on the
+    explicit vsim outputs (``vsim_node_mod`` + ``vsim_edge``, or
+    ``vsim_node`` + ``vsim_edge`` for learned_static); raw ``node`` /
+    ``topology`` stay untouched for the default ``fixed`` path.
+    """
+    cfg = cfg or dict(ABLATION_DEFAULTS)
     node = {ch: [] for ch in CHANNELS}
     edge = {ch: [] for ch in CHANNELS}
     geom = []
     t0 = time.time()
+    use_vsim = feature != "raw_node_topology"
     for k, (oa, va, ob, vb) in enumerate(pairs):
-        pa = MC.load_map(LB.image_path(CORPUS, oa, view=va), "%s:%s" % (oa, va), oa)
-        pb = MC.load_map(LB.image_path(CORPUS, ob, view=vb), "%s:%s" % (ob, vb), ob)
-        _, ga = MC.load_geoms(LB.image_path(CORPUS, oa, view=va), "%s:%s" % (oa, va), oa)
-        _, gb = MC.load_geoms(LB.image_path(CORPUS, ob, view=vb), "%s:%s" % (ob, vb), ob)
-        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb)
+        pa = load_map(LB.image_path(CORPUS, oa, view=va), "%s:%s" % (oa, va), oa, cfg)
+        pb = load_map(LB.image_path(CORPUS, ob, view=vb), "%s:%s" % (ob, vb), ob, cfg)
+        _, ga = load_geoms(LB.image_path(CORPUS, oa, view=va), "%s:%s" % (oa, va), oa, cfg)
+        _, gb = load_geoms(LB.image_path(CORPUS, ob, view=vb), "%s:%s" % (ob, vb), ob, cfg)
+        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb,
+                            **match_cfg(cfg, vsim))
         sc = res["scores"]
+        if use_vsim:
+            nkey = ("vsim_node_mod"
+                    if feature == "vsim_node_mod+vsim_edge" else "vsim_node")
+            ns, es = sc[nkey], sc["vsim_edge"]
+        else:
+            ns, es = sc["node"], sc["topology"]
         for ch in CHANNELS:
-            node[ch].append(float(sc["node"][ch]))
-            edge[ch].append(float(sc["topology"][ch]))
+            node[ch].append(float(ns[ch]))
+            edge[ch].append(float(es[ch]))
         sx, sy = res["global_scale"]
         geom.append(float(min(1.0, abs(math.log(sx / sy)) / math.log(2.0))))
         if (k + 1) % 24 == 0:
@@ -259,13 +350,30 @@ def cmd_fit() -> int:
     rng16 = np.random.default_rng(SEED + 1)
     r_pairs = cross_pairs(unseen, rng16)[:48]
 
-    CACHE = ROOT / "work" / "cache" / "m70" / "llr_fit_stats.json"
+    #: [v2 Arena] ablation flags + optional vsim profile.
+    cfg = parse_ablation(sys.argv[1:])
+    vsim = load_vsim(cfg)
+    akey = ablation_key(cfg)
+    feature = feature_source(cfg, vsim)
+    is_default = (json.loads(akey) == {k: bool(v) if k == "vsim_profile"
+                                      else v
+                                      for k, v in ABLATION_DEFAULTS.items()})
+    if is_default:
+        CACHE = ROOT / "work" / "cache" / "m70" / "llr_fit_stats.json"
+    else:
+        import hashlib
+        h = hashlib.sha1(akey.encode()).hexdigest()[:10]
+        CACHE = (ROOT / "work" / "cache" / "m70"
+                 / ("llr_fit_stats_%s.json" % h))
+    print("ablation:", akey, "features:", feature, flush=True)
     node = edge = geom = r_node = r_edge = r_geom = None
     if "--refit" not in sys.argv and CACHE.exists():
         try:
             c = json.loads(CACHE.read_text())
             if c.get("pairs") == [list(p) for p in pairs] \
-                    and c.get("r_pairs") == [list(p) for p in r_pairs]:
+                    and c.get("r_pairs") == [list(p) for p in r_pairs] \
+                    and c.get("ablation") == akey \
+                    and c.get("feature_source") == feature:
                 node, edge, geom = c["node"], c["edge"], c["geom"]
                 r_node, r_edge, r_geom = c["r_node"], c["r_edge"], c["r_geom"]
                 print("stats: cache hit (%s)" % CACHE.name, flush=True)
@@ -273,14 +381,15 @@ def cmd_fit() -> int:
             print("stats cache unusable: %s" % e, flush=True)
     if node is None:
         t0 = time.time()
-        node, edge, geom = stats_for(pairs)
-        r_node, r_edge, r_geom = stats_for(r_pairs)
+        node, edge, geom = stats_for(pairs, cfg, vsim, feature)
+        r_node, r_edge, r_geom = stats_for(r_pairs, cfg, vsim, feature)
         print("stats: %.0fs (cached -> %s)" % (time.time() - t0, CACHE),
               flush=True)
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps(
             {"pairs": [list(p) for p in pairs],
              "r_pairs": [list(p) for p in r_pairs],
+             "ablation": akey, "feature_source": feature,
              "node": node, "edge": edge, "geom": geom,
              "r_node": r_node, "r_edge": r_edge, "r_geom": r_geom}))
     #: [GEOM polarity bugfix] the raw stat is aspect MISMATCH (0 = same,
@@ -329,7 +438,10 @@ def cmd_fit() -> int:
 
     CAL.save_profile(OUT, curves, extra={
         "fit": {"n_same": len(same), "n_cross": len(cross), "seed": SEED,
-                "views": list(VIEWS), "fit_objects": objs},
+                "views": list(VIEWS), "fit_objects": objs,
+                "ablation": json.loads(akey), "feature_source": feature},
+        "ablation": json.loads(akey),
+        "feature_source": feature,
         "channel_weights": weights,
         "channel_weights_method": (
             "clip0(mean same (node+edge) - mean cross (node+edge)) per "
@@ -342,7 +454,13 @@ def cmd_fit() -> int:
                     "disclosed, no cross-fitting claimed"),
             "M11": ("READOUT_SCALES used the first [:100] salience-ranked "
                     "Places per view while runtime matching uses up to 200 "
-                    "Places -- subset mismatch, disclosed"),
+                    "Places -- subset mismatch, disclosed; "
+                    "m70_fit_readouts.py --all-places refits on ALL Places"),
+            "discrimination": ("4-channel 32-object discrimination incl. "
+                               "STRUCTURE is the LOO-21 per-channel AUC set "
+                               "above (keys <ch>:node / <ch>:edge); the old "
+                               "5-object cross_view_discrimination stays a "
+                               "fast smoke test only"),
         },
         "loo21": loo,
         "res16_unseen": {"n_pairs": n_r, "n_objects": len(unseen),
@@ -371,6 +489,7 @@ def cmd_verify() -> int:
     assert "fused" in loo and "fused_weighted" in loo, sorted(loo)
     notes = extra.get("notes") or {}
     assert "M10" in notes and "M11" in notes, sorted(notes)
+    assert "ablation" in extra and "feature_source" in extra, sorted(extra)
     print("verify OK: %d curves, chance all 0.0, res16 unseen n=%s"
           % (len(curves), unseen.get("n_pairs")))
     print("  channel_weights:", json.dumps(w, sort_keys=True))

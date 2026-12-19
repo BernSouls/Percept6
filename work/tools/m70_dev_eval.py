@@ -17,7 +17,8 @@ rank below scored ones in gate order), per-channel vs fused, runtime,
 misses, gate recall (truth inside the selected top-3), and an OFF-mode
 fail-closed regression check.
 
-Resumable: Topology/m70_dev_eval.partial.json (atomic, never fatal).
+Resumable: work/cache/m70/m70_dev_eval.partial.json (gitignored, atomic,
+never fatal).
 Writes Topology/m70_dev_eval.json.
 """
 from __future__ import annotations
@@ -99,19 +100,32 @@ def query_sets(dev):
 
 
 # ------------------------------------------------------------------ evidence
-def view_evidence(res, curves, weights=None):
+def view_evidence(res, curves, weights=None, use_vsim=False):
     """Raw match stats -> calibrated evidence scalars (raw stays raw:
     Evidence consumes the agreement, never a cohort-normalised score).
 
     [Req-5] ``fused_w`` applies the fit32 per-channel weights (transparent,
     stored in the profile) as a normalised weighted mean; ``fused`` stays
     the unweighted shipped mean.  GEOM stays out of both.
+
+    [v2] with ``use_vsim=True`` and vsim scores present, the LLR curves are
+    scored on the compound's explicit vsim outputs: ``vsim_node_mod``
+    (tolerance-modulated node similarity) and ``vsim_edge`` (4-term edge
+    similarity), while the raw ``node``/``topology`` are left untouched.
+    ``vsim_node`` / ``vsim_edge`` / ``vsim_combined`` are also returned as
+    raw diagnostic rows.
     """
     sc = res["scores"]
+    has_vsim = ("vsim_node" in sc and "vsim_node_mod" in sc
+                and "vsim_edge" in sc)
+    node_src = (sc["vsim_node_mod"] if (use_vsim and has_vsim)
+                else sc["node"])
+    edge_src = (sc["vsim_edge"] if (use_vsim and has_vsim)
+                else sc["topology"])
     per_ch = {}
     for ch in CHANNELS:
-        n = curves[CAL.curve_key(ch, "node")].score(sc["node"][ch])
-        e = curves[CAL.curve_key(ch, "edge")].score(sc["topology"][ch])
+        n = curves[CAL.curve_key(ch, "node")].score(node_src[ch])
+        e = curves[CAL.curve_key(ch, "edge")].score(edge_src[ch])
         per_ch[ch] = float(n + e)
     sx, sy = res["global_scale"]
     #: [GEOM polarity] raw stat = aspect MISMATCH; the calibrated curve is
@@ -120,13 +134,20 @@ def view_evidence(res, curves, weights=None):
     per_ch[CAL.GEOM_CHANNEL] = curves[CAL.curve_key(CAL.GEOM_CHANNEL,
                                                     "geom")].score(g)
     #: fused = mean over the FOUR channels' evidence.  GEOM is reported as
-    #: its own row but stays out of the channel fusion: its LOO-21 AUC
-    #: (0.3664) shows the aspect term does not generalise -- recorded as
-    #: a diagnostic, not averaged into the product score.
+    #: its own row but stays out of the channel fusion: after the Phase-B
+    #: GEOM polarity fix its LOO-21 AUC is ~0.52 (the old 0.3664 was the
+    #: polarity bug) and it still does not beat the four channels -- kept
+    #: as a diagnostic, not averaged into the product score.
     per_ch["fused"] = float(np.mean([per_ch[ch] for ch in CHANNELS]))
     w = {ch: float((weights or {}).get(ch, 1.0)) for ch in CHANNELS}
     tw = sum(w.values()) or 1.0
     per_ch["fused_w"] = float(sum(w[ch] * per_ch[ch] for ch in CHANNELS) / tw)
+    if has_vsim:
+        per_ch["vsim_node"] = float(np.mean([sc["vsim_node"][ch]
+                                             for ch in CHANNELS]))
+        per_ch["vsim_edge"] = float(np.mean([sc["vsim_edge"][ch]
+                                             for ch in CHANNELS]))
+        per_ch["vsim_combined"] = float(sc["combined"])
     return per_ch
 
 
@@ -187,7 +208,9 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
     t0 = time.time()
     #: [audit] query geoms are per-QUERY: build once, not per pair.
     _, ga = _load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+    use_vsim = bool(vsim is not None and CFG["vsim_mode"] != "fixed")
     pair_s, view_ev, raw_view = [], [], {}
+    conflict_s, copres_s = [], []
     for o in selected:
         evs, rws = [], []
         for sv in STORED_VIEWS:
@@ -202,17 +225,30 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
                 refine_mode=CFG["refine_mode"], kind_mode=CFG["kind_mode"],
                 vsim=vsim, vsim_mode=CFG["vsim_mode"])
             pair_s.append(float(res["seconds"]))
-            evs.append(view_evidence(res, curves, weights))
+            evs.append(view_evidence(res, curves, weights,
+                                     use_vsim=use_vsim))
             rws.append(float(res["scores"]["combined"]))
+            conflict_s.append(float(res.get("vote_conflict", 0.0)))
+            cpf = res["scores"].get("co_present_frac") or {}
+            if cpf:
+                copres_s.append(float(np.mean(list(cpf.values()))))
         view_ev.append((o, evs))
         raw_view[o] = rws
 
-    pooled, pooled_ch = {}, {ch: {} for ch in list(CHANNELS) + [CAL.GEOM_CHANNEL,
-                                                                "fused"]}
+    ch_keys = list(CHANNELS) + [CAL.GEOM_CHANNEL, "fused"]
+    for _o, evs in view_ev:
+        for e in evs:
+            for k in e:
+                if k not in ch_keys:
+                    ch_keys.append(k)          #: vsim_node / vsim_edge / vsim_combined
+    pooled, pooled_ch = {}, {k: {} for k in ch_keys}
     for o, evs in view_ev:
         pooled[o] = float(RT.soft_pool([e["fused"] for e in evs]))
-        for ch in pooled_ch:
-            pooled_ch[ch][o] = float(RT.soft_pool([e[ch] for e in evs]))
+        for k in pooled_ch:
+            if all(k in e for e in evs):
+                pooled_ch[k][o] = float(RT.soft_pool([e[k] for e in evs]))
+            elif k == "fused":
+                pooled_ch[k][o] = pooled[o]
 
     #: [C4] every side-by-side scorer's object scores (soft/mean/sum view
     #: pooling x unweighted/fit32-weighted LLR + raw + gate baseline)
@@ -270,6 +306,8 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
     w3 = within_top3(pooled)
     per_ch = {}
     for ch, sc in pooled_ch.items():
+        if not sc:
+            continue
         r, a, _ = rank_metrics(sc, obj, gate_order)
         per_ch[ch] = {"rank": r, "auc": a, "within_top3_auc": within_top3(sc)}
     return {"key": qkey, "gate_hit": gate_hit, "rank": truth_rank,
@@ -277,6 +315,11 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             "per_channel": per_ch,
             "gate_order": list(gate_order), "selected": list(selected),
             "diagnostic_only": ["gate_plus_llr"],
+            "use_vsim_features": use_vsim,
+            "mean_vote_conflict": round(float(np.mean(conflict_s)), 4)
+            if conflict_s else None,
+            "mean_co_present_frac": round(float(np.mean(copres_s)), 4)
+            if copres_s else None,
             "scorers": {k: {o: float(v) for o, v in d.items()}
                         for k, d in scorers.items()},
             "seconds": round(time.time() - t0, 1),
@@ -417,7 +460,14 @@ def summarise(results, suite=None):
     aucs = [r["auc"] for r in results if r["auc"] is not None]
     allpair = [s for r in results for s in r["pair_seconds"]]
     per_ch = {}
-    for ch in list(CHANNELS) + [CAL.GEOM_CHANNEL, "fused"]:
+    ch_names = list(CHANNELS) + [CAL.GEOM_CHANNEL, "fused"]
+    for r in results:
+        for k in r.get("per_channel", {}):
+            if k not in ch_names:
+                ch_names.append(k)              #: vsim_node / vsim_edge / vsim_combined
+    for ch in ch_names:
+        if not all(ch in r.get("per_channel", {}) for r in results):
+            continue
         rr = [r["per_channel"][ch]["rank"] for r in results
               if r["per_channel"][ch]["rank"] is not None]
         aa = [r["per_channel"][ch]["auc"] for r in results
@@ -452,6 +502,16 @@ def summarise(results, suite=None):
                     "n_pairs": len(allpair),
                     "per_pair_median_s": round(statistics.median(allpair), 3)
                     if allpair else None},
+        "mean_vote_conflict": round(float(np.mean([
+            r["mean_vote_conflict"] for r in results
+            if r.get("mean_vote_conflict") is not None])), 4)
+        if any(r.get("mean_vote_conflict") is not None for r in results)
+        else None,
+        "mean_co_present_frac": round(float(np.mean([
+            r["mean_co_present_frac"] for r in results
+            if r.get("mean_co_present_frac") is not None])), 4)
+        if any(r.get("mean_co_present_frac") is not None for r in results)
+        else None,
         #: [C4] side-by-side scorers + [S4.8] paired-bootstrap deltas vs gate
         "scorers_table": scorer_table(results),
         "deltas_vs_gate": deltas_vs_gate(results),

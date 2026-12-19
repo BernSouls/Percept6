@@ -159,8 +159,20 @@ def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0) -> float:
 
 
 def build_channel_geometries(pm: PlaceMap, path: str, *,
-                             top_k: int = TOP_K) -> Dict[str, ChannelGeometry]:
-    """The four typed continuity graphs for one view (fail-closed on the flag)."""
+                             top_k: int = TOP_K,
+                             emit_mode: str = "hard"
+                             ) -> Dict[str, ChannelGeometry]:
+    """The four typed continuity graphs for one view (fail-closed on the flag).
+
+    ``emit_mode`` (opt-in, default ``"hard"``):
+      * ``"hard"`` -- each source Place keeps its ``top_k`` strongest edges
+        (shipped behaviour);
+      * ``"top2"`` -- at most TWO edges of each distinct kind per source,
+        still capped at ``top_k`` edges total, so a second near-tie kind
+        can survive without bloating the graph beyond ``TOP_K``.
+    """
+    if emit_mode not in ("hard", "top2"):
+        raise ValueError("unknown emit_mode %r" % (emit_mode,))
     _require_enabled("m70.build_channel_geometries")
     from matching import placement_frontend as PF
     from matching.m70.placemap import (_rgb_to_lab, dense_field_for,
@@ -280,6 +292,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         kept: List[GeometryEdge] = []
         for a in sorted(by_src):
             rows = sorted(by_src[a], key=lambda t: (-t[0], t[2], t[3]))
+            if emit_mode == "top2":
+                per_kind: Dict[str, int] = {}
+                capped = []
+                for t in rows:
+                    ck = per_kind.get(t[3], 0)
+                    if ck >= 2:
+                        continue
+                    per_kind[t[3]] = ck + 1
+                    capped.append(t)
+                rows = capped
             for w, ia, ib, kind, bearing, dist, extra in \
                     rows[:max(int(top_k), 1)]:
                 kept.append(GeometryEdge(

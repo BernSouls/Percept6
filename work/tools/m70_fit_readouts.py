@@ -10,10 +10,20 @@ readouts):
   of ALL 32 FIT objects x all three fit views ({090-022, 000-000,
   045-000} = 96 views), first 100 Places per view (n = 9600, guaranteed
   >= PLACE_MIN), floor 0.05.  Label-free: no outcomes/chance/null.
+  [M11 / v2] ``--all-places`` uses ALL Places of each view instead of the
+  first-100 salience subset -- runtime matching uses up to 200 Places per
+  view, so the all-Places refit closes the subset mismatch.  Default stays
+  first-100 for backward comparability; Arena should refit with
+  ``--all-places`` and paste the new literals.
 * TEMPERATURES -- per channel, T_ch = mean over 400 seeded random
   cross-view place pairs per object (query 090-022 vs stored 000-000,
   seed 20261217) of mean((z_a - z_b)^2) with z = raw / the new SCALES, so
   a random pair scores e^-1 on average per channel.
+
+[v2 Arena] CLI flags: --pool-mode point|hybrid, --frame-mode
+radial|polarity_gated, --all-places (off by default).  Map building is
+passed the same pool_mode/frame_mode as runtime tools so the refit is
+apples-to-apples.
 
 Builds DIRECTLY (no m70_cache writes): contracts.py is part of
 m70_code_digest, so every cached entry stamped before the scale patch is
@@ -52,22 +62,52 @@ N_TEMP_PAIRS = 400
 TEMP_SEED = 20261217
 SD_FLOOR = 0.05
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+POOL_MODES = ("point", "area")
+FRAME_MODES = ("radial", "polarity_gated")
+
+
+def _parse(argv):
+    cfg = {"pool_mode": "point", "frame_mode": "radial", "all_places": False}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--pool-mode", "--frame-mode") and i + 1 < len(argv):
+            key = a[2:].replace("-", "_")
+            v = argv[i + 1]
+            allowed = POOL_MODES if key == "pool_mode" else FRAME_MODES
+            if v not in allowed:
+                raise SystemExit("bad value for %s: %r" % (a, v))
+            cfg[key] = v
+            i += 2
+            continue
+        if a == "--all-places":
+            cfg["all_places"] = True
+        i += 1
+    return cfg
 
 
 def _build(job):
-    obj, view = job
+    obj, view, pool_mode, frame_mode = job
     from matching.m70 import placemap as PM
     path = LB.image_path(CORPUS, obj, view=view)
     pm = PM.build_place_map(path, view_id="%s:%s" % (obj, view),
-                            object_id=obj)
+                            object_id=obj, pool_mode=pool_mode,
+                            frame_mode=frame_mode)
     return obj, view, pm
 
 
 def main() -> None:
+    cfg = _parse(sys.argv[1:])
+    n_per_view = None if cfg["all_places"] else N_PER_VIEW
+    print("readouts refit: pool_mode=%s frame_mode=%s places=%s"
+          % (cfg["pool_mode"], cfg["frame_mode"],
+             "ALL" if n_per_view is None else "first-%d" % n_per_view),
+          flush=True)
     fit = json.load(open(ROOT / "Topology" / "m66_s6_fit_manifest.json"))
     objs = fit["fit_objects"]
     assert len(objs) == 32, len(objs)
-    jobs = [(o, v) for o in objs for v in SD_VIEWS]
+    jobs = [(o, v, cfg["pool_mode"], cfg["frame_mode"])
+            for o in objs for v in SD_VIEWS]
     t0 = time.time()
     built = {}
     with Pool(3) as pool:
@@ -81,21 +121,28 @@ def main() -> None:
     #: dump raw readouts so a later stats bug never costs another build
     raw = {("%s:%s" % k): [[float(v) for ch in CHANNELS
                             for v in getattr(r, ch.lower())]
-                           for r in pm.readouts[:N_PER_VIEW]]
+                           for r in (pm.readouts if n_per_view is None
+                                     else pm.readouts[:n_per_view])]
            for k, pm in built.items()}
     json.dump(raw, open("/tmp/m70_fit32_readouts.json", "w"))
     print("readouts dumped: %d views" % len(raw), flush=True)
 
     # ---- scales ----------------------------------------------------------
     mats = []
+    n_total = 0
     for key in sorted(built):
-        r = built[key].readouts[:N_PER_VIEW]
-        assert len(r) >= N_PER_VIEW, (key, len(r))
+        r = (built[key].readouts if n_per_view is None
+             else built[key].readouts[:n_per_view])
+        if n_per_view is not None:
+            assert len(r) >= n_per_view, (key, len(r))
+        assert len(r) > 0, key
+        n_total += len(r)
         mats.append(np.asarray([[v for ch in CHANNELS
                                  for v in getattr(x, ch.lower())]
                                 for x in r], dtype=np.float64))
-    allv = np.concatenate(mats, axis=0)           # (9600, 117) channel-major
-    assert allv.shape[0] == 96 * N_PER_VIEW, allv.shape
+    allv = np.concatenate(mats, axis=0)           # (n_total, 117) channel-major
+    if n_per_view is not None:
+        assert allv.shape[0] == 96 * n_per_view, allv.shape
     sds = {}
     off = 0
     dims = {"BOUNDARY": 28, "COLOUR": 54, "SURFACE": 30, "STRUCTURE": 5}

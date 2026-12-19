@@ -238,7 +238,8 @@ def soft_pool(values: Sequence[float], tau: float = POOL_TAU) -> float:
     return float(m + t * math.log(float(np.mean(np.exp((v - m) / t)))))
 
 
-def place_features(pm: PlaceMap) -> np.ndarray:
+def place_features(pm: PlaceMap,
+                   region: Optional[Sequence[float]] = None) -> np.ndarray:
     """(n_places, D) per-Place readout features for the chamfer stage.
 
     [audit 2C] each channel block is divided by the frozen fit32 scales
@@ -254,9 +255,18 @@ def place_features(pm: PlaceMap) -> np.ndarray:
     the honest claim is narrower (bag of local readout vectors).
     """
     _require_enabled("m70.place_features")
+    readouts = list(pm.readouts)
+    if region is not None:
+        #: [v2 fovea] restrict the query Places to the ROI.
+        keep = _in_region(np.asarray([p.anchor for p in pm.places],
+                                     dtype=np.float64), region)
+        if not keep.any():
+            raise ValueError("region contains no Places for %r"
+                             % (pm.view_id,))
+        readouts = [r for r, k in zip(readouts, keep) if k]
     blocks = []
     for ch in FEATURE_CHANNELS:
-        z = (np.asarray([getattr(r, ch.lower()) for r in pm.readouts],
+        z = (np.asarray([getattr(r, ch.lower()) for r in readouts],
                         dtype=np.float64)
              / np.asarray(READOUT_SCALES[ch]))
         blocks.append(z / math.sqrt(z.shape[1] * READOUT_TEMPERATURE[ch]))
@@ -294,7 +304,8 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
 def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
                 top_m: int = PRE_GATE_TOP_M,
                 kq: Optional[int] = PRE_GATE_KQ,
-                cand_summaries: Optional[np.ndarray] = None
+                cand_summaries: Optional[np.ndarray] = None,
+                region: Optional[Sequence[float]] = None
                 ) -> Tuple[np.ndarray, np.ndarray]:
     """The Item-5 coarse pre-gate: rank stored candidates WITHOUT running
     the shared correspondence, return ``(top indices best-first, scores
@@ -318,7 +329,7 @@ def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
         return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
     keep = np.arange(n_cand)
     if n_cand > int(STAGE1_CUTOFF):
-        q_sum = global_summary(query_pm)
+        q_sum = global_summary(query_pm, region=region)
         if cand_summaries is None:
             c_sum = np.vstack([global_summary(p) for p in cand_pms])
         else:
@@ -329,7 +340,9 @@ def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
                                  % (c_sum.shape[0], n_cand))
         stage1, _ = pre_gate(q_sum, c_sum, top_m=max(int(STAGE1_KEEP), 1))
         keep = np.sort(np.asarray(stage1, dtype=int))
-    qf = place_features(query_pm)
+    #: [v2 fovea] region restricts only the query Places (candidates are
+    #: expected to be built with the same ROI when foveated).
+    qf = place_features(query_pm, region=region)
     dists = np.array([chamfer_distance(qf, place_features(cand_pms[j]), kq)
                       for j in keep])
     #: [v2 determinism] explicit stable tie-break keyed on candidate index

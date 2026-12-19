@@ -18,7 +18,17 @@ pairs sit above cross pairs in every column:
     channel AUC; channel reliabilities = reliability_from_auc(LOO AUCs),
     bounded and normalised (no hardcoded channel exemption);
   * zero-signal contract: with no positives / no negatives / < MIN_SUPPORT
-    objects the fitter returns the exact uniform model (chance == 0.0).
+    objects the fitter returns the exact uniform model (chance == 0.0);
+    the fitted profile is also scored on res16 TRUE-UNSEEN cross pairs
+    (residual minus the 16 objects overlapping fit32) below;
+  * [v2 Arena] the same ablation CLI flags as m70_dev_eval/m70_llr_fit
+    (--pool-mode --frame-mode --vote-mode --edge-weight-mode --refine-mode
+    --kind-mode --vsim-profile --vsim-mode) select the correspondence that
+    extracts the feature_mse; the stats cache is keyed by pairs + flags;
+  * [v2 discrimination] 4-channel 32-object LOO-21 AUC (including
+    STRUCTURE) is reported per channel AND fused (uniform mean of the
+    four channel scores under the fold params).  The old 5-object
+    cross_view_discrimination test stays a fast smoke test only.
 
 Contract notes (v1):
   * ``edge_weights`` / ``edge_tolerances`` are UNIFORM PLACEHOLDERS v1 -- the
@@ -27,9 +37,9 @@ Contract notes (v1):
   * zero-signal / res16: ``fit_variable_similarity`` returns the exact
     uniform model when there are no positives, no negatives, or fewer than
     MIN_SUPPORT distinct objects, and the stored profile stores chance == 0.0.
-    The fitted model should still be scored on the res16 true-unseen cross
-    pairs by Arena as a chance check (not computed here because it needs
-    ETH-80).
+    ``cmd_fit`` also scores the fitted profile on res16 TRUE-UNSEEN cross
+    pairs (residual minus the 16 fit32-overlap objects) and stores the
+    per-channel + fused distribution under ``res16_unseen``.
 
 Writes Topology/m70_vsim_profile.json (kind='code' provenance).  FIT32 ONLY
 -- never DEV, never CONFIRM.  Requires ETH-80 and the m70 map cache.
@@ -65,20 +75,23 @@ OUT = ROOT / "Topology" / "m70_vsim_profile.json"
 SCHEMA = "m70-vsim-profile-v1"
 
 
-def _pair_features(pairs):
+def _pair_features(pairs, cfg=None):
     """Per-pair feature matrix (n, len(FEATURE_LAYOUT)) = -mean squared diff."""
+    cfg = cfg or dict(FIT.ABLATION_DEFAULTS)
+    kw = FIT.match_cfg(cfg, None)
+    kw.update(vsim=None, vsim_mode="fixed", diagnostics=True)
     rows, extra = [], []
     t0 = time.time()
     for k, (oa, va, ob, vb) in enumerate(pairs):
-        pa = MC.load_map(LB.image_path(CORPUS, oa, view=va),
-                         "%s:%s" % (oa, va), oa)
-        pb = MC.load_map(LB.image_path(CORPUS, ob, view=vb),
-                         "%s:%s" % (ob, vb), ob)
-        _, ga = MC.load_geoms(LB.image_path(CORPUS, oa, view=va),
-                              "%s:%s" % (oa, va), oa)
-        _, gb = MC.load_geoms(LB.image_path(CORPUS, ob, view=vb),
-                              "%s:%s" % (ob, vb), ob)
-        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb, diagnostics=True)
+        pa = FIT.load_map(LB.image_path(CORPUS, oa, view=va),
+                          "%s:%s" % (oa, va), oa, cfg)
+        pb = FIT.load_map(LB.image_path(CORPUS, ob, view=vb),
+                          "%s:%s" % (ob, vb), ob, cfg)
+        _, ga = FIT.load_geoms(LB.image_path(CORPUS, oa, view=va),
+                               "%s:%s" % (oa, va), oa, cfg)
+        _, gb = FIT.load_geoms(LB.image_path(CORPUS, ob, view=vb),
+                               "%s:%s" % (ob, vb), ob, cfg)
+        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb, **kw)
         sc = res["scores"]
         row = []
         for ch in CHANNELS:
@@ -111,23 +124,29 @@ def fit(X, labels, oa, ob, held_list):
     params = VS.fit_variable_similarity(X, labels, list(oa) + list(ob))
     loo_aucs = {}
     per_curve = {}
+    ys = {ch: [] for ch in CHANNELS}
+    cs = {ch: [] for ch in CHANNELS}
+    yf, cf = [], []          #: [v2] fused = uniform mean over the 4 channels
+    for held in held_list:
+        keep = [i for i, (a, b) in enumerate(zip(oa, ob))
+                if held not in (a, b)]
+        here = [i for i in range(len(oa)) if i not in set(keep)]
+        if not here:
+            continue
+        fold = VS.fit_variable_similarity(
+            X[keep], [labels[i] for i in keep],
+            [oa[i] for i in keep] + [ob[i] for i in keep])
+        for i in here:
+            ss = [_channel_score(X[i], fold, ch) for ch in CHANNELS]
+            for ch, s in zip(CHANNELS, ss):
+                (ys[ch] if labels[i] else cs[ch]).append(s)
+            (yf if labels[i] else cf).append(float(np.mean(ss)))
     for ch in CHANNELS:
-        ys, cs = [], []
-        for held in held_list:
-            keep = [i for i, (a, b) in enumerate(zip(oa, ob))
-                    if held not in (a, b)]
-            here = [i for i in range(len(oa)) if i not in set(keep)]
-            if not here:
-                continue
-            fold = VS.fit_variable_similarity(
-                X[keep], [labels[i] for i in keep],
-                [oa[i] for i in keep] + [ob[i] for i in keep])
-            for i in here:
-                s = _channel_score(X[i], fold, ch)
-                (ys if labels[i] else cs).append(s)
-        a = FIT.auc(ys, cs)
+        a = FIT.auc(ys[ch], cs[ch])
         per_curve[ch] = round(float(a), 4) if a is not None else None
         loo_aucs[ch] = float(a) if a is not None else 0.5
+    af = FIT.auc(yf, cf)
+    per_curve["fused"] = round(float(af), 4) if af is not None else None
     reliab = VS.reliability_from_auc(loo_aucs)
     params = VS.VariableSimilarity(
         weights=params.weights, tolerances=params.tolerances,
@@ -172,16 +191,94 @@ def cmd_fit() -> int:
     ob = [p[2] for p in pairs]
     print("vsim fit: same=%d cross=%d (seed %d)"
           % (len(same), len(cross), FIT.SEED), flush=True)
-    X, _edges = _pair_features(pairs)
+    #: [v2 Arena] ablation flags (fit-relevant ones key the stats cache).
+    cfg = FIT.parse_ablation(sys.argv[1:])
+    if cfg.get("vsim_profile"):
+        print("note: --vsim-profile accepted for CLI parity; fit_vsim fits "
+              "raw feature_mse and does not consume a profile", flush=True)
+    fit_key = json.dumps({k: cfg[k] for k in
+                          ("pool_mode", "frame_mode", "vote_mode",
+                           "edge_weight_mode", "refine_mode", "kind_mode")},
+                         sort_keys=True)
+    print("ablation:", fit_key, flush=True)
+
+    #: res16 TRUE-UNSEEN cross pairs (residual minus fit32 overlap 16)
+    r16 = FIT.res16_objects()
+    fit_set = set(objs)
+    unseen = sorted(set(r16) - fit_set)
+    assert len(set(r16) & fit_set) == 16, "res16/fit32 overlap must be 16"
+    r_pairs = FIT.cross_pairs(unseen, np.random.default_rng(FIT.SEED + 1))[:48]
+
+    CACHE = ROOT / "work" / "cache" / "m70" / "vsim_fit_stats.json"
+    X = rX = None
+    if "--refit" not in sys.argv and CACHE.exists():
+        try:
+            c = json.loads(CACHE.read_text())
+            if c.get("pairs") == [list(p) for p in pairs] \
+                    and c.get("r_pairs") == [list(p) for p in r_pairs] \
+                    and c.get("ablation") == fit_key:
+                X = np.asarray(c["X"], dtype=np.float64)
+                rX = np.asarray(c["r_X"], dtype=np.float64)
+                print("stats: cache hit (%s)" % CACHE.name, flush=True)
+        except Exception as e:                      # pragma: no cover
+            print("stats cache unusable: %s" % e, flush=True)
+    if X is None:
+        t0 = time.time()
+        X, _edges = _pair_features(pairs, cfg)
+        rX, _redges = _pair_features(r_pairs, cfg)
+        print("stats: %.0fs (cached -> %s)" % (time.time() - t0, CACHE),
+              flush=True)
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        CACHE.write_text(json.dumps(
+            {"pairs": [list(p) for p in pairs],
+             "r_pairs": [list(p) for p in r_pairs],
+             "ablation": fit_key,
+             "X": X.tolist(), "r_X": rX.tolist()}))
     params, loo_aucs, per_curve, reliab = fit(X, labs, oa, ob,
                                               CAL.LOO_OBJECTS)
     print("channel_weights:", json.dumps(reliab, sort_keys=True), flush=True)
-    print("LOO-21 per-channel AUC:", json.dumps(per_curve, sort_keys=True),
-          flush=True)
+    print("LOO-21 AUC (4 channels + fused):",
+          json.dumps(per_curve, sort_keys=True), flush=True)
+
+    #: res16 TRUE-UNSEEN zero-signal check: fitted profile on unseen cross
+    #: pairs (no positives exist -> distribution must be centred near the
+    #: neutral midpoint; recorded as the empirical chance check).
+    res16_ch = {}
+    for ch in CHANNELS:
+        vals = np.asarray([_channel_score(rX[i], params, ch)
+                           for i in range(len(r_pairs))], dtype=np.float64)
+        res16_ch[ch] = {"mean": round(float(vals.mean()), 4),
+                        "std": round(float(vals.std()), 4),
+                        "median": round(float(np.median(vals)), 4),
+                        "n": int(vals.size)}
+    fvals = np.asarray([float(np.mean([_channel_score(rX[i], params, ch)
+                                       for ch in CHANNELS]))
+                        for i in range(len(r_pairs))], dtype=np.float64)
+    res16 = {"n_pairs": len(r_pairs), "n_objects": len(unseen),
+             "overlap16_excluded": True, "chance": 0.0,
+             "objects_source": "Topology/m58_null_reserved.json residual "
+                               "minus fit32 overlap (16)",
+             "per_channel": res16_ch,
+             "fused": {"mean": round(float(fvals.mean()), 4),
+                       "std": round(float(fvals.std()), 4),
+                       "median": round(float(np.median(fvals)), 4),
+                       "n": int(fvals.size)}}
+    print("res16 TRUE-UNSEEN cross pairs (n=%d, %d objects):"
+          % (len(r_pairs), len(unseen)), flush=True)
+    for ch in sorted(res16_ch):
+        r = res16_ch[ch]
+        print("  %-10s mean=%8.4f std=%8.4f median=%8.4f"
+              % (ch, r["mean"], r["std"], r["median"]), flush=True)
+
     save_profile(OUT, params, {
         "fit": {"n_same": len(same), "n_cross": len(cross),
-                "seed": FIT.SEED, "fit_objects": objs},
+                "seed": FIT.SEED, "fit_objects": objs,
+                "ablation": json.loads(fit_key),
+                "feature_source": "feature_mse negated (diagnostics=True)"},
+        "ablation": json.loads(fit_key),
+        "feature_source": "feature_mse negated (diagnostics=True)",
         "loo21_auc": per_curve,
+        "res16_unseen": res16,
         "notes": {
             "features": "feature_mse negated; per-dim mean squared z-diff "
                         "on matched Places (fit32 only)",
@@ -190,8 +287,14 @@ def cmd_fit() -> int:
                            "all 1.0 (neutral) until a later fit32 fit",
             "zero_signal": "fit returns exact uniform on no positives / no "
                            "negatives / < MIN_SUPPORT objects; chance==0.0 "
-                           "stored; res16 true-unseen chance check left to "
-                           "Arena (needs ETH-80)",
+                           "stored; res16_unseen scores the fitted profile "
+                           "on true-unseen cross pairs (distribution only)",
+            "discrimination": "4-channel 32-object discrimination incl. "
+                              "STRUCTURE = LOO-21 per-channel AUCs plus "
+                              "fused (uniform mean of the 4 channel scores "
+                              "under fold params); old 5-object "
+                              "cross_view_discrimination stays a fast smoke "
+                              "test",
             "weights": "smoothed Cohen's d, shrunk toward uniform; bounded "
                        "[%g, %g]" % (VS.WEIGHT_MIN, VS.WEIGHT_MAX),
             "tolerances": "bounded [%g, %g]" % (VS.TOL_MIN, VS.TOL_MAX),
@@ -206,11 +309,21 @@ def cmd_fit() -> int:
 
 def cmd_verify() -> int:
     params, doc = load_profile(OUT)
-    assert set(doc.get("loo21_auc") or {}) == set(CHANNELS)
+    la = doc.get("loo21_auc") or {}
+    assert set(la) == set(CHANNELS) | {"fused"}, sorted(la)
     assert all(0.0 <= v <= VS.CHANNEL_WEIGHT_MAX
                for v in params.channel_weights.values())
+    unseen = doc.get("res16_unseen") or {}
+    assert unseen.get("n_pairs", 0) > 0 and unseen.get("overlap16_excluded"), \
+        unseen
+    assert set(unseen.get("per_channel") or {}) == set(CHANNELS)
+    assert math.isfinite(unseen["fused"]["mean"])
+    assert "ablation" in doc and "feature_source" in doc, sorted(doc)
+    notes = doc.get("notes") or {}
+    assert "discrimination" in notes, sorted(notes)
     print("verify OK: vsim mode=%s channel_weights=%s"
           % (params.mode, json.dumps(params.channel_weights, sort_keys=True)))
+    print("  LOO-21 AUC:", json.dumps(la, sort_keys=True))
     return 0
 
 

@@ -71,11 +71,12 @@ read, written or referenced. `parameters.MATCH_M70_ENABLED` still defaults to
 | Global-structure modulation | `channel_similarity(..., confidence=...)` + `modulation_scale` | tolerance widens/narrows by a bounded scale inside `[min_scale, max_scale]` (default `[0.75, 1.25]`); gain 0 / other modes -> exactly 1.0; config driven by independent relational evidence (`typed` + `co_present_frac`), never node readouts; raw `node`/`topology` stay unmodulated for LLR |
 | Reliability-aware fusion | `reliability_from_auc`, `robust_fuse_channels` | Tukey downweighting on residuals; reliabilities from fit32 LOO AUCs, never a hardcoded channel exemption |
 | Explicit co-presence signal | `_score` (`edge_similarity` terms) | `co_present_frac` enters as a term when vsim is active; fixed mode keeps old behaviour |
-| Per-channel pose voting | `correspondence.match_pair` | `vote_mode="joint"` (default) / `"per_channel"`; reports `channel_votes`, `vote_conflict`; still ONE `SharedAlignment` |
+| Per-channel pose voting | `correspondence.match_pair` | `vote_mode="joint"` (default) / `"per_channel"`; each channel votes independently (`fam_bonus * exp(-(dr/0.25)^2) * ch_comb`, no joint `comb` veto), reports `channel_votes`, `vote_conflict`; still ONE `SharedAlignment` |
 | Edge weight decoupling | `_score` | `edge_weight_mode="coupled"` (default) / `"geometry_only"` (drops readout-embedded salience weight) |
 | Soft typed edge kind | `continuity.kind_affinity`, `_edge_agreement` | `kind_mode="strict"` (default) / `"soft"`; fixed physical-geometry matrix, no classifier |
 | Robust refinement | `_refine`, `_robust_affine`, `_affine_within_bounds` | `refine_mode="robust"` (default: Huber IRLS + cond `<= 4.0`, shear `<= 60 deg`) / `"ls"` |
-| Diagnostics for fitting | `match_pair(..., diagnostics=True)` | per-dim `feature_mse`, `edge_terms` |
+| Diagnostics for fitting | `match_pair(..., diagnostics=True)` | per-dim `feature_mse`; `edge_terms[ch]` (always present) has the real `bearing` / `distance_ratio` / `extra` means + `co_present_frac`; explicit `vsim_node` / `vsim_node_mod` / `vsim_edge` in `scores` when vsim is active, raw `node` / `topology` untouched |
+| Soft emitter top-2 (opt-in) | `continuity.build_channel_geometries(..., emit_mode=...)` | default `"hard"` (top_k strongest per source); `"top2"` keeps at most 2 edges per distinct kind per source, still capped at `TOP_K` total (never bloats the graph) |
 
 Design commitments kept: no black-box model, no per-view z-scoring, one shared
 `PlaceMap` and one `SharedAlignment`, raw agreements stay in `[0, 1]`, LLR
@@ -109,6 +110,87 @@ normalisation stays ranking-only, `matching/m70` imports no `Topology`.
    marks `edge_weights` / `edge_tolerances` as uniform placeholders v1 and
    records the zero-signal / res16 note.
 
+## 2c. Polish/completion pass (items 1–6 + 4-channel discrimination)
+
+1. **vsim wired into LLR eval** — `matching/m70/correspondence.py::_score`
+   now exposes `vsim_node` (unmodulated vsim node similarity),
+   `vsim_node_mod` (tolerance-modulated, equal to unmodulated for
+   `learned_static`), and `vsim_edge` (4-term edge similarity) inside
+   `res["scores"]` whenever vsim is active. Raw `node` and `topology`
+   stay the untouched shipped kernels in every mode. `m70_dev_eval.py`
+   passes `use_vsim` into `view_evidence` so `llr_*` / `llrw_*` are scored
+   on `vsim_node_mod` + `vsim_edge` when a vsim profile is active, reports
+   `vsim_node` / `vsim_edge` / `vsim_combined` rows, and logs mean
+   `vote_conflict` and mean `co_present_frac` per query and suite.
+   `m70_llr_fit.py --vsim-profile ... --vsim-mode ...` fits the LLR curves
+   on the same vsim features (`feature_source` recorded in the profile).
+   The stale `GEOM (0.3664)` comment was corrected (post polarity-fix LOO-21
+   is ~0.52; GEOM still stays out of fusion).
+2. **True independent per-channel voting** — `cells_ch[ch][key] += base *
+   ch_comb` with `base = fam_bonus * exp(-(dr/0.25)^2)`; the joint
+   all-channel `coarse`/`comb` no longer pre-suppresses a dissenting
+   channel. Every channel still converges to ONE `SharedAlignment`.
+3. **Real `edge_similarity` terms** — `_edge_parts` splits affinity,
+   bearing, distance-ratio and extra agreement; `_score` accumulates
+   per-channel means and feeds the single dict `{bearing, distance_ratio,
+   extra, co_present_frac}` to `VS.edge_similarity`. The composite `typed`
+   agreement is no longer mislabeled as `"extra"`.
+4. **`_refine` rollback** — `prev_pairs = list(pairs)` saved before each
+   round; a round with `< 3` pairs or a rejected affine (`det <= 0`,
+   non-finite, `not _affine_within_bounds`) restores `pairs = prev_pairs`
+   before `break`, so returned pairs always match the returned `(A, t)`.
+5. **Complete Arena tooling** — all ablation flags (`--pool-mode
+   --frame-mode --vote-mode --edge-weight-mode --refine-mode --kind-mode
+   --vsim-profile --vsim-mode`, defaults = shipped modes) accepted by
+   `m70_llr_fit.py` and `m70_fit_vsim.py` (shared parser in
+   `m70_llr_fit.py`). `m70_fit_vsim.py` has a `feature_mse` stats cache
+   keyed by pairs + fit-relevant flags (`work/cache/m70/vsim_fit_stats.json`,
+   `--refit` to bypass), fused LOO-21 AUC (uniform mean over the 4 channels
+   under fold params) alongside per-channel AUCs, and a `res16_unseen`
+   true-unseen cross-pair distribution block matching `m70_llr_fit.py`.
+   `m70_llr_fit.py` stats cache payloads are keyed by pairs + ablation +
+   feature source (non-default runs use a separate cache file).
+   `m70_fit_readouts.py` accepts `--pool-mode` / `--frame-mode` and
+   `--all-places` (refits `READOUT_SCALES` on ALL Places instead of the
+   `[:100]` salience subset, closing M11; default stays first-100 for
+   comparability). `retrieval.coarse_gate(..., region=None)` restricts
+   query Places (and the stage-1 query summary) to the ROI; `place_features`
+   accepts the same `region`.
+6. **Border-ownership sign + emitters** — verified against
+   `perception/ownership.py` (`combine_ownership_logodds` doc: owner on the
+   LEFT of travel) and `lenses/v2.py` (`ContourLens` uses the same signed
+   scalar with neighbour side `cross = tangent x d`): the producer walks
+   chains in TRAVEL order and emits `+` when the figure is on the left.
+   Two nearby detections with opposite figure side, or opposite travel
+   direction across the same physical boundary, produce opposite signed
+   values; `placemap._graph_flags` averages by strength and they cancel to
+   0.0 by design (synthetic test added). Emitters stay hard by default;
+   `emit_mode="top2"` is opt-in and capped at `TOP_K` (see table).
+7. **4-channel 32-object discrimination** — recorded as LOO-21 per-channel
+   AUC over all 4 channels (incl. `STRUCTURE`) plus fused in
+   `m70_llr_fit.py` (`loo21`) and `m70_fit_vsim.py` (`loo21_auc` with
+   `"fused"`). The old 5-object `cross_view_discrimination` stays a fast
+   smoke test only.
+
+## 2d. Intentional non-changes (do NOT "fix" these)
+
+- **`comb` (geometric) vs `_score`/LLR (additive)**: `comb` weights a
+  proposal in the Hough vote and MUST veto a collapsed channel
+  (`exp(-mean_c d_c/T_c)`); `_score` / LLR pool complementary evidence
+  arithmetically in probability/log-likelihood space. Different roles, kept
+  separate on purpose (see the M13 note in `correspondence.py`).
+- **`global_summary` cohort z-scoring**: unchanged; it is stage-1
+  ranking-only, computed over the candidate cohort, and never enters the
+  calibrated evidence score.
+- **Gate-as-feature reranking**: NOT built into the core matcher.
+  `gate_plus_llr` stays a bounded `[0,1]` reference diagnostic in
+  `m70_dev_eval.py` only; the core matcher emits one raw score.
+- **Hard emitters by default**: `continuity.py` emits `top_k` strongest
+  edges per source (`emit_mode="hard"`). Soft `top2` is opt-in and still
+  capped at `TOP_K`; it is not the default and not a graph-bloat risk.
+- **`edge_weights` / `edge_tolerances`** in the vsim profile remain uniform
+  placeholders v1 (documented in the profile notes).
+
 ## 3. Invalidation — what Arena MUST rebuild
 
 Because readout slot 26 changed semantics and `SCHEMA_READOUTS` /
@@ -121,7 +203,8 @@ Because readout slot 26 changed semantics and `SCHEMA_READOUTS` /
   (`work/tools/m70_fit_readouts.py`) and pasted back into
   `matching/m70/contracts.py`;
 - `Topology/m70_llr_profile.json` is stale: re-run `m70_llr_fit.py --refit`;
-- `Topology/m70_vsim_profile.json` does not exist yet: run `m70_fit_vsim.py`;
+- `Topology/m70_vsim_profile.json` does not exist yet: run `m70_fit_vsim.py`
+  (res16_unseen and fused LOO-21 are now part of that profile);
 - `work/cache/m70/diag/` cached raw scores are old-code scores: delete that
   directory before `m70_dev_diag.py`;
 - `Topology/m70_dev_eval.json` / `m70_dev_diag.json` / `m70_ablation_fit32.json`
@@ -136,16 +219,28 @@ Run from the repo root. Never touch `CONFIRM`.
 python -c "import os; assert os.path.isdir('data/ETH-80-master/1/3')"
 
 # 1. re-fit frozen readout scales for the new signed-ownership readout,
-#    update READOUT_SCALES / READOUT_TEMPERATURE in matching/m70/contracts.py
-python work/tools/m70_fit_readouts.py
+#    update READOUT_SCALES / READOUT_TEMPERATURE in matching/m70/contracts.py.
+#    --all-places closes M11 (uses ALL Places, not the [:100] salience subset);
+#    pass --pool-mode area / --frame-mode polarity_gated if you paste those
+#    ablation contracts instead of the defaults.
+python work/tools/m70_fit_readouts.py --all-places
 
 # 2. rebuild caches by running the LLR fit (cold build ~70 min), then verify
 python work/tools/m70_llr_fit.py --refit
 python work/tools/m70_llr_fit.py --verify
 
-# 3. fit per-feature variable similarity on fit32 + LOO-21
+# 3. fit per-feature variable similarity on fit32 + per-channel/fused LOO-21
+#    + res16 true-unseen check (stats cached by pairs + ablation flags;
+#    add --refit to bypass the feature_mse stats cache)
 python work/tools/m70_fit_vsim.py
 python work/tools/m70_fit_vsim.py --verify
+
+#    optional LLR curve refit on the vsim features (writes the profile from
+#    the vsim_node_mod/vsim_edge or vsim_node/vsim_edge feature source):
+python work/tools/m70_llr_fit.py --refit \
+    --vsim-profile Topology/m70_vsim_profile.json \
+    --vsim-mode structure_modulated
+python work/tools/m70_llr_fit.py --verify
 
 # 4. fit32 ablations (clear diag cache first: it stores old-code raw scores)
 python work/tools/m70_ablation_fit32.py
@@ -172,6 +267,21 @@ python work/tools/m70_dev_eval.py --frame-mode polarity_gated
 #    robust vs plain LS refinement:
 python work/tools/m70_dev_eval.py --refine-mode ls
 
+#    apple-to-apples refits under ablation flags (same CLI on both tools):
+#      --pool-mode point|area --frame-mode radial|polarity_gated
+#      --vote-mode joint|per_channel
+#      --edge-weight-mode coupled|geometry_only
+#      --refine-mode robust|ls --kind-mode strict|soft
+#      --vsim-profile <path> --vsim-mode fixed|learned_static|structure_modulated
+python work/tools/m70_llr_fit.py --refit --vote-mode per_channel \
+    --edge-weight-mode geometry_only --kind-mode soft
+python work/tools/m70_fit_vsim.py --pool-mode area --frame-mode polarity_gated
+
+#    border ownership: verify the signed readout is live in BOUNDARY slot 26
+#    (opposite detections cancel to 0 by design; see perception/ownership.py)
+#    continuity emitters are HARD by default; emit_mode="top2" is opt-in and
+#    still capped at TOP_K (no Arena command needs it unless ablating).
+
 # 6. full M70 test ladder (synthetic + corpus)
 python -m pytest tests/test_m70_*.py -q
 ```
@@ -183,9 +293,14 @@ JSON aside between arms if you want to keep every table.
 ## 5. Checks run in this branch (no ETH-80)
 
 - `python -m py_compile` on all changed/added Python files: passed.
-- `tests/test_m70_v2_synthetic.py` (18 tests, synthetic only): passed
+- `tests/test_m70_v2_synthetic.py` (27 tests, synthetic only): passed
   (includes `_channel_score` same-vs-cross separation, node/dense length
-  mismatch, dense-grid LLR monotonicity, and tolerance-modulation checks).
+  mismatch, dense-grid LLR monotonicity, tolerance-modulation checks,
+  independent per-channel voting under a vetoing channel, `_refine`
+  rollback sync, real 4-term `edge_terms`, vsim output exposure vs raw
+  node, `view_evidence` vsim wiring, `coarse_gate(region=...)`, opposite
+  border-ownership cancellation, ablation CLI defaults and `emit_mode`
+  validation).
 - `tests/test_m70_contracts.py`, `test_m70_calibration.py`,
   `test_m70_cache_identity.py`, `test_m70_llr_fit.py`: 42 passed, 1 pre-existing
   environment failure (`kernel_digest` parity vs the m58 calibrator on this
@@ -208,11 +323,13 @@ JSON aside between arms if you want to keep every table.
   now share the same temperature-and-tolerance kernel. The exact calibration
   should still be checked against LOO-21 before trusting `learned_static`
   over `fixed`.
-- Edge weights/tolerances are uniform placeholders v1 (not fitted yet); the
-  res16 true-unseen chance check for the fitted vsim model is left to Arena.
+- Edge weights/tolerances are uniform placeholders v1 (not fitted yet);
+  `m70_fit_vsim.py` now computes the `res16_unseen` true-unseen distribution
+  block (needs ETH-80; `[not run — needs ETH-80]` here).
 - `vote_conflict` and per-channel voting add compute; measure runtime in step 5.
 - `edge_weight_mode="geometry_only"` uses uniform edge weights rather than
   recomputing geometry-only weights, so it ablates the readout coupling
   cleanly but is not a drop-in re-builder of the edge weights.
 - `[not run — needs ETH-80]` all metric claims, cache rebuilds, refits, DEV/MV
-  numbers and tie-variation reproduction.
+  numbers, `m70_fit_readouts.py --all-places` refit, `m70_fit_vsim.py` res16
+  numbers, and tie-variation reproduction.

@@ -21,6 +21,19 @@ cannot drift again. The signed scalar is the edge-level FIGURE-GROUND signal:
 `signed_dir > 0` means the detection's entity (its `alpha`) is the figure side
 of the boundary, `< 0` means the named neighbour in `rho` ("neighbor") is.
 
+SIGN + TRAVEL-ORDER NOTE. The producer `fragment_ownership_records`
+(perception/fragment_ownership.py) walks each chain in TRAVEL order
+(closed chains reordered by `order_ring_positions`), rotates the tangent
++90 deg to get the LEFT normal, and emits `signed > 0` when the figure is
+on that left side (equivalently: this detection's entity `alpha` is the
+figure). `lenses/v2.py` ContourLens consumes the SAME scalar with the same
+convention (neighbour side `cross = t x d` against `signed`). Two nearby
+detections with opposite figure side, or with opposite travel direction
+across the same physical boundary, therefore produce OPPOSITE signed
+values; combining them by the strength-weighted mean in
+`matching/m70/placemap.py::_graph_flags` cancels them to 0.0 (conflicting /
+ambiguous ownership -- intentionally neutral, never a guessed side).
+
 SIGNED EDGE VOCABULARY. A border belongs to exactly one of its two flank
 owners. We expose `figure_ground_pair` so the binder can emit the relation as
 a SIGNED edge: positive coupling binds the border to the figure it owns and
