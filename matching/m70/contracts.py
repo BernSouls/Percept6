@@ -28,13 +28,21 @@ from matching.m70 import CHANNELS, enabled  # noqa: F401  (package re-export anc
 TWO_PI = 2.0 * math.pi
 
 #: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
-SCHEMA_PLACE = "m70-place-v2"        #: [v2] optional 3D extension slots
-SCHEMA_READOUTS = "m70-readouts-v2"   #: [v2] signed border ownership (slot 26)
+SCHEMA_PLACE = "m70-place-v3"        #: [v2.1] signed isophote curvature_norm
+SCHEMA_READOUTS = "m70-readouts-v3"   #: [v2.1] per-dim kernel + absolute step floors
 SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
-SCHEMA_GEOMETRY = "m70-channel-geometry-v1"
+SCHEMA_GEOMETRY = "m70-channel-geometry-v2"  #: [v2.1] reciprocity + curvature extras
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
-SCHEMA_PLACEMAP = "m70-place-map-v1"
+SCHEMA_PLACEMAP = "m70-place-map-v2"
+
+#: [v2.1] Fixed-mode agreement kernel selectable in every entry point.
+#: ``per_dim`` (DEFAULT): mean_d exp(-dz_d^2 / T_ch) -- one outlier
+#: dimension can no longer collapse the whole channel to 0; identical to
+#: variable_similarity's kernel.  ``legacy``: exp(-mean_d dz_d^2 / T_ch) --
+#: kept only for ablation / old-number comparison.
+KERNEL_MODES: Tuple[str, ...] = ("per_dim", "legacy")
+KERNEL_MODE: str = "per_dim"
 
 #: [AUDIT 2/3] The canonical readout layout: 3 polar rings x 8 sectors = 24
 #: sector cells per channel vector.  READOUT_DIMS lives here (the contract,
@@ -69,21 +77,41 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
     "SURFACE": (0.1605, 0.1637, 0.1713, 0.1718, 0.1713, 0.1691, 0.1645, 0.1597, 0.1553, 0.1596, 0.1633, 0.1564, 0.1565, 0.1623, 0.1610, 0.1522, 0.1460, 0.1537, 0.1634, 0.1634, 0.1635, 0.1638, 0.1570, 0.1483, 0.2787, 0.2395, 0.0500, 0.0990, 0.4734, 0.3669),
     "STRUCTURE": (0.1368, 0.7320, 0.6782, 0.0500, 0.2049),
 }
+#: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
+#: flag slots must NEVER collapse to the old 0.05 generic floor: a 0.05
+#: scale on a [0, 1] corner fraction turns a single flag mismatch into
+#: dz = 20 (exp(-400/T) = 0).  Floors: [0, 1] corner/junction fractions
+#: -> 0.25; [-1, 1] signed border ownership -> 0.5; mean activity and
+#: local extent (bounded physical quantities) -> 0.25.  The 0.05 floor is
+#: kept ONLY for genuinely continuous small-scale dims.  m70_fit_readouts
+#: applies these floors and m70_patch_contracts validates them.
+READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
+    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50},
+    "COLOUR": {},
+    "SURFACE": {26: 0.25},
+    "STRUCTURE": {3: 0.25},
+}
+SD_FLOOR: float = 0.05
+#: [v2.1] slots above carry their physical floor (not the old 0.05).
+for _ch, _dims in READOUT_SCALE_FLOORS.items():
+    _vals = list(READOUT_SCALES[_ch])
+    for _slot, _floor in _dims.items():
+        _vals[_slot] = _floor
+    READOUT_SCALES[_ch] = tuple(_vals)
+
 for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
     if len(READOUT_SCALES.get(_ch, ())) != _dim:
         raise ImportError("READOUT_SCALES[%s] length %d != READOUT_DIMS %d"
                           % (_ch, len(READOUT_SCALES.get(_ch, ())), _dim))
 
-#: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE for the
-#: pre-LLR agreement kernel exp(-mean(dz^2) / T_ch).  Fitted label-free on
-#: fit32 (32 objects x 400 seeded random cross-view pairs each, stored
-#: 000-000 vs query 090-022): T_ch = mean random-pair distance, so a random
-#: pair scores e^-1 on average per channel instead of saturating near 0.90
-#: (smooth objects used to give BOUNDARY ~0.90 to everything, drowning a
-#: 0.17 STRUCTURE collapse).  Frozen 2026-12-17, RE-FIT 2026-12-18 (seed
-#: 20261217) after the axial-chroma / extent-scaled BOUNDARY / curvature-
-#: cap fixes -- same method, fixed readouts.  No outcomes/chance/null
-#: involved -- pure distance statistics of the fit32 split.
+#: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE.
+#: [v2.1] Calibrated for the DEFAULT per-dim kernel
+#: mean_d exp(-dz_d^2 / T_ch): m70_fit_readouts solves T_ch by bisection
+#: so the mean random-pair per-dim agreement equals e^-1 (the legacy
+#: exp(-mean dz^2/T) has the same e^-1 target at T = mean random-pair
+#: dz^2).  Fitted label-free on fit32 (32 objects x 400 seeded random
+#: cross-view pairs each, stored 000-000 vs query 090-022).  No outcomes/
+#: chance/null involved -- pure distance statistics of the fit32 split.
 READOUT_TEMPERATURE: Dict[str, float] = {
     "BOUNDARY": 1.8792, "COLOUR": 1.5641, "SURFACE": 1.9753, "STRUCTURE": 1.5776,
 }

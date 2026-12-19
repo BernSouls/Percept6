@@ -476,11 +476,13 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     raw = float(np.mean([
         VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
                               params, "COLOUR") for i, j in pairs]))
-    #: [v2 fix] raw ``node`` stays the shipped exp kernel; vsim unmodulated
-    #: agreement is exposed separately as ``vsim_node``.
+    #: [v2.1] raw ``node`` uses the default bounded per-dim kernel
+    #: mean_d exp(-dz_d^2 / T); vsim unmodulated agreement is exposed
+    #: separately as ``vsim_node``.
     raw_plain = float(np.mean([
-        math.exp(-float(np.mean((za["COLOUR"][i] - zb["COLOUR"][j]) ** 2))
-                 / COR.READOUT_TEMPERATURE["COLOUR"]) for i, j in pairs]))
+        float(np.mean(np.exp(
+            -((za["COLOUR"][i] - zb["COLOUR"][j]) ** 2)
+            / COR.READOUT_TEMPERATURE["COLOUR"]))) for i, j in pairs]))
     assert sc["node"]["COLOUR"] == pytest.approx(raw_plain, abs=1e-9)
     assert sc["vsim_node"]["COLOUR"] == pytest.approx(raw, abs=1e-9)
     assert sc["vsim_node_mod"]["COLOUR"] != pytest.approx(raw, abs=1e-9)
@@ -1019,28 +1021,35 @@ def test_dev_diag_code_digest_stamp_and_cli_hash(tmp_path):
 def test_patch_contracts_validates_and_writes_real_metadata():
     import m70_patch_contracts as PC
     import ast
-    sds = {"BOUNDARY": [0.1] * 28, "COLOUR": [0.1] * 54,
-           "SURFACE": [0.1] * 30, "STRUCTURE": [0.1] * 5}
+    sds = {"BOUNDARY": [0.5] * 28, "COLOUR": [0.5] * 54,
+           "SURFACE": [0.5] * 30, "STRUCTURE": [0.5] * 5}
     temps = {"BOUNDARY": 0.5, "COLOUR": 1.0, "SURFACE": 0.8,
              "STRUCTURE": 0.6}
     meta = {"n_total": 1234, "n_views": 96, "views": ["090-022", "000-000"],
             "pool_mode": "area", "frame_mode": "polarity_gated",
-            "all_places": True, "n_per_view": "all"}
+            "all_places": True, "n_per_view": "all", "kernel": "per_dim"}
     assert PC.validate_meta(sds, temps, meta) is True
     with pytest.raises(ValueError, match="n_total"):
         PC.validate_meta(sds, temps, dict(meta, n_total=0))
     with pytest.raises(ValueError, match="metadata missing"):
         PC.validate_meta(sds, temps, {"n_total": 5})
-    bad = dict(sds, BOUNDARY=[0.1] * 27)
+    with pytest.raises(ValueError, match="kernel"):
+        PC.validate_meta(sds, temps, dict(meta, kernel="legacy"))
+    #: [v2.1] physical scale floors are enforced per slot
+    low_own = list(sds["BOUNDARY"])
+    low_own[26] = 0.10
+    with pytest.raises(ValueError, match="below physical floor"):
+        PC.validate_meta(dict(sds, BOUNDARY=low_own), temps, meta)
+    bad = dict(sds, BOUNDARY=[0.5] * 27)
     with pytest.raises(ValueError, match="length"):
         PC.validate_meta(bad, temps, meta)
     with pytest.raises(ValueError, match="non-finite or <= 0"):
-        PC.validate_meta(dict(sds, STRUCTURE=[0.1, 0.1, 0.1, 0.1, 0.0]),
+        PC.validate_meta(dict(sds, STRUCTURE=[0.5, 0.5, 0.5, 0.5, 0.0]),
                          temps, meta)
     with pytest.raises(ValueError, match="finite > 0"):
         PC.validate_meta(sds, dict(temps, COLOUR=-0.5), meta)
     with pytest.raises(ValueError, match="non-finite or <= 0"):
-        PC.validate_meta(dict(sds, SURFACE=[0.1] * 29 + [float("nan")]),
+        PC.validate_meta(dict(sds, SURFACE=[0.5] * 29 + [float("nan")]),
                          temps, meta)
     src = (ROOT / "matching" / "m70" / "contracts.py").read_text(
         encoding="utf-8")
@@ -1050,7 +1059,7 @@ def test_patch_contracts_validates_and_writes_real_metadata():
         in new_src
     assert "n_total=1234 (96 views)" in new_src
     assert "first 100 Places" not in new_src
-    assert '"BOUNDARY": (0.1000,' in new_src
+    assert '"BOUNDARY": (0.5000,' in new_src
     assert '"BOUNDARY": 0.5000' in new_src
     #: patching twice replaces the old note instead of duplicating it
     again = PC.patch_text(new_src, sds, temps, meta)

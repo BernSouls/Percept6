@@ -94,6 +94,15 @@ SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
 #: local structure-tensor coherence clears this floor, else fall back.
 RADIAL_R_NORM_MAX: float = 0.12
 POLARITY_COHERENCE_MIN: float = 0.30
+#: [v2.1] signed isophote curvature floor: below this structure-tensor
+#: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
+CURVATURE_COHERENCE_MIN: float = 0.15
+#: [v2.1] roughness denominator floor: flat zero-activity patches report
+#: ~0, never 50.0 from dividing by 1e-6.
+RGH_FLOOR: float = 0.05
+#: [v2.1] axial-vector shrinkage pseudo-count: a single noisy dense node
+#: cannot force isotropy to 0.0.
+ISOTROPY_SHRINK: float = 3.0
 
 #: sig class -> landmark family (uppercased).  Everything else samples.
 #: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
@@ -158,6 +167,28 @@ def object_frame(points: np.ndarray,
     p90 = float(np.percentile(r, 90))
     extent = max(2.0 * p90, 8.0)
     return c, extent, p90 * OBJECT_CORE_FRAC
+
+
+def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
+                       gyy: float, coherence: float, extent: float,
+                       *, coherence_min: float = CURVATURE_COHERENCE_MIN
+                       ) -> float:
+    """[v2.1] Signed isophote curvature, scale-normalized and bounded.
+
+    kappa = -(gy^2*gxx - 2*gx*gy*gxy + gx^2*gyy) / (gx^2 + gy^2)^(3/2)
+    scaled by ``extent`` and clipped to [-5, 5].  Returns 0.0 when the
+    gradient magnitude or local coherence is below the floor (no claim on
+    flat patches).  Concave and convex bends get opposite signs; a C-curve
+    has the same sign at both ends, an S-curve opposite signs.
+    """
+    g2 = float(gx) * float(gx) + float(gy) * float(gy)
+    if coherence < coherence_min or g2 <= 1e-12:
+        return 0.0
+    num = -((float(gy) ** 2) * float(gxx)
+            - 2.0 * float(gx) * float(gy) * float(gxy)
+            + (float(gx) ** 2) * float(gyy))
+    kappa = num / (g2 ** 1.5 + 1e-12)
+    return float(np.clip(kappa * float(extent), -5.0, 5.0))
 
 
 def smoothed_grey_grad(img, support_r):
@@ -492,12 +523,17 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         #: (mean Hessian principal response x extent; dimensionless, bounded).
         ix = int(round(np.clip(x, 0, gw - 1)))
         iy = int(round(np.clip(y, 0, gh - 1)))
-        kbar = (gxx_map[iy, ix] + gyy_map[iy, ix]) / 2.0
-        #: [Finding E] population-tight cap: curvature_norm has fit32 SD
-        #: ~0.55, so the old +/-100 clip let a single 180-sigma outlier
-        #: dominate the channel kernel.  +/-5 (~9 sigma) passes the whole
-        #: real population through unchanged and bounds garbage.
-        curv_norm = float(np.clip(kbar * extent, -5.0, 5.0))
+        #: [v2.1] REAL signed isophote curvature (replaces the Laplacian
+        #: trace, which mixed edge contrast/width with curvature):
+        #:   kappa = -(gy^2*gxx - 2*gx*gy*gxy + gx^2*gyy) / |grad|^3
+        #: gated to 0.0 where gradient magnitude or local coherence is below
+        #: the floor, scaled by extent, clipped to [-5, 5].  Distinguishes
+        #: convex/concave contour bends; same sign on a C-curve, opposite
+        #: sign on an S-curve.
+        curv_norm = isophote_curvature(
+            float(gx[iy, ix]), float(gy[iy, ix]),
+            float(gxx_map[iy, ix]), float(gxy_map[iy, ix]),
+            float(gyy_map[iy, ix]), float(coherence), float(extent))
         pid = "%s:p%03d" % (view_id, idx)
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
@@ -613,8 +649,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     if act_map is not None:
         surface[:n24] = _pool(act_map)
         mean = float(surface[:n24].mean())
-        surface[n24] = float(np.clip(surface[:n24].std() / (abs(mean) + 1e-6),
-                                     0.0, 50.0))
+        surface[n24] = float(np.clip(surface[:n24].std()
+                                     / (abs(mean) + RGH_FLOOR), 0.0, 50.0))
     near_d = _near_mask(dense_pts, x0, y0, support_r)
     thetas = [float(n.theta) for n, nd in zip(nodes, near_d) if nd]
     cohs = [float(n.coh) for n, nd in zip(nodes, near_d) if nd]
@@ -625,6 +661,10 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         c2 = float(np.mean(np.cos(2.0 * np.asarray(thetas))))
         s2 = float(np.mean(np.sin(2.0 * np.asarray(thetas))))
         strength = math.hypot(c2, s2)                    # axial vector strength
+        #: [v2.1] shrink by n/(n + ISOTROPY_SHRINK): one noisy node cannot
+        #: force isotropy to 0.0.
+        n_th = float(len(thetas))
+        strength *= n_th / (n_th + ISOTROPY_SHRINK)
         surface[n24 + 1] = float(np.clip(1.0 - strength, 0.0, 1.0))   # isotropy
         acts = [float(n.activity) for n, nd in zip(nodes, near_d) if nd]
         surface[n24 + 2] = float(np.mean(acts)) if acts else 0.0

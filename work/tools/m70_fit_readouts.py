@@ -9,16 +9,24 @@ readouts):
 * SCALES -- per-dim population standard deviation over the fit32 readouts
   of ALL 32 FIT objects x all three fit views ({090-022, 000-000,
   045-000} = 96 views), first 100 Places per view (n = 9600, guaranteed
-  >= PLACE_MIN), floor 0.05.  Label-free: no outcomes/chance/null.
-  [M11 / v2] ``--all-places`` uses ALL Places of each view instead of the
-  first-100 salience subset -- runtime matching uses up to 200 Places per
-  view, so the all-Places refit closes the subset mismatch.  Default stays
-  first-100 for backward comparability; Arena should refit with
-  ``--all-places`` and paste the new literals.
-* TEMPERATURES -- per channel, T_ch = mean over 400 seeded random
-  cross-view place pairs per object (query 090-022 vs stored 000-000,
-  seed 20261217) of mean((z_a - z_b)^2) with z = raw / the new SCALES, so
-  a random pair scores e^-1 on average per channel.
+  >= PLACE_MIN), generic floor 0.05.  [v2.1] bounded/sparse flag slots use
+  EXPLICIT physical floors instead (contracts.READOUT_SCALE_FLOORS):
+  BOUNDARY 24/25 corner/junction -> 0.25, BOUNDARY 26 signed ownership ->
+  0.5, SURFACE 26 mean activity -> 0.25, STRUCTURE 3 local extent -> 0.25.
+  Label-free: no outcomes/chance/null.  [M11 / v2] ``--all-places`` uses
+  ALL Places of each view instead of the first-100 salience subset --
+  runtime matching uses up to 200 Places per view, so the all-Places
+  refit closes the subset mismatch.  Default stays first-100 for backward
+  comparability; Arena should refit with ``--all-places`` and paste the
+  new literals.
+* TEMPERATURES -- [v2.1] calibrated for the DEFAULT per-dim kernel
+  mean_d exp(-dz_d^2 / T_ch): per channel, T_ch is solved by bisection so
+  the mean over 400 seeded random cross-view place pairs per object
+  (query 090-022 vs stored 000-000, seed 20261217) of mean_d
+  exp(-dz_d^2 / T_ch) equals e^-1 (the random-pair agreement stays
+  calibrated at e^-1).  z = raw / the new SCALES.  The legacy
+  exp(-mean dz^2/T) would use T_legacy = mean random-pair dz^2; it is
+  also written to /tmp/m70_temperatures_legacy.json for reference.
 
 [v2 Arena] CLI flags: --pool-mode point|area, --frame-mode
 radial|polarity_gated, --all-places (off by default).  Map building is
@@ -61,6 +69,15 @@ N_PER_VIEW = 100                         # first-100 -> n = 96 * 100 = 9600
 N_TEMP_PAIRS = 400
 TEMP_SEED = 20261217
 SD_FLOOR = 0.05
+#: [v2.1] explicit physical floors for bounded/sparse slots (kept in sync
+#: with contracts.READOUT_SCALE_FLOORS; m70_patch_contracts validates both).
+SCALE_FLOORS = {
+    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50},
+    "COLOUR": {},
+    "SURFACE": {26: 0.25},
+    "STRUCTURE": {3: 0.25},
+}
+TEMP_TARGET = math.exp(-1.0)
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 POOL_MODES = ("point", "area")
 FRAME_MODES = ("radial", "polarity_gated")
@@ -150,11 +167,15 @@ def main() -> None:
         d = dims[ch]
         col = allv[:, off:off + d]
         off += d
-        sds[ch] = [float(max(float(np.std(col[:, k])), SD_FLOOR))
+        floors = SCALE_FLOORS.get(ch, {})
+        sds[ch] = [float(max(float(np.std(col[:, k])),
+                             float(floors.get(k, SD_FLOOR))))
                    for k in range(d)]
     json.dump(sds, open("/tmp/m70_fit32_sds.json", "w"), indent=1)
 
     # ---- temperatures (random same-object cross-view pairs) --------------
+    #: [v2.1] accumulate PER-DIMENSION squared z-differences; solve T so
+    #: the mean per-dim kernel agreement mean_d exp(-dz_d^2/T) == e^-1.
     rng = np.random.default_rng(TEMP_SEED)
     acc = {ch: [] for ch in CHANNELS}
     for o in objs:
@@ -168,9 +189,37 @@ def main() -> None:
                             dtype=np.float64)[iq] / sd
             zs = np.asarray([getattr(r, ch.lower()) for r in s],
                             dtype=np.float64)[is_] / sd
-            acc[ch].extend(np.mean((zq - zs) ** 2, axis=1).tolist())
-    temps = {ch: float(np.mean(acc[ch])) for ch in CHANNELS}
+            acc[ch].append((zq - zs) ** 2)
+    temps = {}
+    temps_legacy = {}
+    for ch in CHANNELS:
+        D = np.concatenate(acc[ch], axis=0)          # (N_pairs, dim)
+        temps_legacy[ch] = float(D.mean())
+        target = TEMP_TARGET
+
+        def _mean_agr(T: float) -> float:
+            return float(np.mean(np.exp(-D / max(T, 1e-12))))
+
+        lo, hi = 1e-4, 1e4
+        if _mean_agr(lo) > target:
+            T_star = lo
+        elif _mean_agr(hi) < target:
+            T_star = hi
+        else:
+            for _ in range(80):                     # monotone in T
+                mid = math.sqrt(lo * hi)
+                if _mean_agr(mid) < target:
+                    lo = mid
+                else:
+                    hi = mid
+            T_star = math.sqrt(lo * hi)
+        temps[ch] = float(T_star)
+        print("  T[%s] per_dim=%.4f (mean agr=%.4f) legacy=%.4f"
+              % (ch, temps[ch], _mean_agr(temps[ch]), temps_legacy[ch]),
+              flush=True)
     json.dump(temps, open("/tmp/m70_temperatures.json", "w"), indent=1)
+    json.dump(temps_legacy, open("/tmp/m70_temperatures_legacy.json", "w"),
+              indent=1)
 
     # ---- paste-ready literals -------------------------------------------
     print("\n# ---- READOUT_SCALES (paste) ----")
@@ -193,6 +242,12 @@ def main() -> None:
         "temp_seed": TEMP_SEED,
         "n_temp_pairs": N_TEMP_PAIRS,
         "sd_floor": SD_FLOOR,
+        "scale_floors": {k: {str(s): f for s, f in v.items()}
+                         for k, v in SCALE_FLOORS.items()},
+        "kernel": "per_dim",
+        "temperature_target": TEMP_TARGET,
+        "temperature_method": "bisection so mean random-pair mean_d "
+                               "exp(-dz_d^2/T) == e^-1",
     }
     json.dump(meta, open("/tmp/m70_fit_readouts_meta.json", "w"), indent=1)
     print("\nn=%d  temps=%s  %.1fs" % (allv.shape[0],

@@ -26,8 +26,10 @@ from matching.m70 import variable_similarity as VS
 from matching.m70.placemap import _in_region
 from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
                                      _wrap_signed_pi, W_MIN,
-                                     geometry_only_weight, kind_affinity)
-from matching.m70.contracts import (CHANNELS, READOUT_TEMPERATURE,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
 
@@ -70,12 +72,19 @@ MAX_SHEAR_DEG: float = 60.0
 #: Huber IRLS parameters (robust refinement downweights outlier pairs).
 IRLS_ITERS: int = 3
 IRLS_DELTA: float = 1.345
-SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b", "continue_dir"})
+SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b",
+                              "continue_dir", "bend_sign"})
 #: edge-extra magnitude tolerances (units of each key).
 EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
     "turn_rad": math.pi / 4.0, "normal_agree": 0.25, "gap_n": 1.0,
-    "delta_e": 30.0, "step": 1.0, "d_r": 0.10, "d_theta": math.pi / 4.0,
+    "delta_e": 30.0, "d_l": 30.0, "d_chroma": 30.0, "step": 1.0,
+    "chroma_share": 0.5, "curv_agree": 1.0, "sin_chord": 1.0,
+    "d_r": 0.10, "d_theta": math.pi / 4.0,
 }
+#: [v2.1] d_opponent_a/b neutral deadband: a near-achromatic jump (|v| < 1.0
+#: Lab unit or |w| < 1.0) scores 0.5 instead of flipping sign to a hard 0.0
+#: that would destroy the whole edge product.
+OPPONENT_DEADBAND: float = 1.0
 
 
 def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap,
@@ -122,6 +131,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                vsim_mode: str = "fixed",
                diagnostics: bool = False,
                region: Optional[Sequence[float]] = None,
+               kernel_mode: str = KERNEL_MODE,
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
 
@@ -148,6 +158,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown kind_mode %r" % (kind_mode,))
     if vsim_mode not in VS.VSIM_MODES:
         raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     t0 = time.perf_counter()
     za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
@@ -201,9 +213,14 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         * ``_place_feature`` averages per-dim z-differences: a plain
           feature mean, no probabilistic claim.
         No other averaging rule is introduced anywhere in Phase A."""
-        return float(math.exp(-float(np.mean([
-            float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
-            / READOUT_TEMPERATURE[ch] for ch in CHANNELS]))))
+        if kernel_mode == "legacy":
+            return float(math.exp(-float(np.mean([
+                float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
+                / READOUT_TEMPERATURE[ch] for ch in CHANNELS]))))
+        return float(np.mean([
+            dim_agreement(za[ch][i], zb[ch][j], READOUT_TEMPERATURE[ch],
+                          "per_dim")
+            for ch in CHANNELS]))
 
     # --- sparse proposals ---------------------------------------------------
     fam_b_idx: Dict[str, List[int]] = {}
@@ -300,9 +317,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
                     * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
             for ch in CHANNELS:
-                ch_comb = float(math.exp(-float(np.mean(
-                    (za[ch][i] - zb[ch][j]) ** 2))
-                    / READOUT_TEMPERATURE[ch]))
+                ch_comb = dim_agreement(za[ch][i], zb[ch][j],
+                                        READOUT_TEMPERATURE[ch], kernel_mode)
                 cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
                                      + base * ch_comb)
     top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
@@ -335,7 +351,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
                               geoms_a=geoms_a, geoms_b=geoms_b,
                               selection=selection, refine_mode=refine_mode,
-                              kind_mode=kind_mode)
+                              kind_mode=kind_mode, kernel_mode=kernel_mode)
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
@@ -347,7 +363,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
                        coverage_mode=coverage_mode,
                        edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
-                       vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics)
+                       vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
+                       kernel_mode=kernel_mode)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -393,7 +410,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         #: [v2] selectable knobs reported for auditability
         "vote_mode": vote_mode, "edge_weight_mode": edge_weight_mode,
         "refine_mode": refine_mode, "kind_mode": kind_mode,
-        "vsim_mode": vsim_mode,
+        "vsim_mode": vsim_mode, "kernel_mode": kernel_mode,
         #: [v2 / section 4.2] per-channel voting verdict
         "channel_votes": {ch: (list(channel_top.get(ch))
                                if channel_top.get(ch) is not None else None)
@@ -422,12 +439,13 @@ def _rot_scale(rot: float, sx: float, sy: float) -> np.ndarray:
     return np.array([[c * sx, -s * sy], [s * sx, c * sy]])
 
 
-def _place_feature(i: int, j: int, za, zb) -> float:
+def _place_feature(i: int, j: int, za, zb,
+                   kernel_mode: str = KERNEL_MODE) -> float:
     """[0, 1] temperature-scaled readout agreement between places i and j --
     the Place-feature term of the refinement cost (not bare proximity)."""
     return float(np.mean([
-        math.exp(-float(np.mean((za[ch][int(i)] - zb[ch][int(j)]) ** 2))
-                 / READOUT_TEMPERATURE[ch])
+        dim_agreement(za[ch][int(i)], zb[ch][int(j)],
+                      READOUT_TEMPERATURE[ch], kernel_mode)
         for ch in CHANNELS]))
 
 
@@ -514,7 +532,7 @@ def _robust_affine(X: np.ndarray, Y: np.ndarray
 
 def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             selection: str = "blended", refine_mode: str = "robust",
-            kind_mode: str = "strict"
+            kind_mode: str = "strict", kernel_mode: str = KERNEL_MODE
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -569,7 +587,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                 j = int(jj)
                 if not np.isfinite(row[j]) or row[j] > 1.0 or j in used_b:
                     continue                              # outside anisotropic gate
-                feat = _place_feature(int(i), j, za, zb)
+                feat = _place_feature(int(i), j, za, zb, kernel_mode)
                 if selection == "geom_first":
                     #: [P0-6b] geometry (+ typed edges in stage 2) decides;
                     #: the readout is a pure lexicographic tie-break only
@@ -624,7 +642,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            kind_mode: str = "strict",
            vsim: Optional[VS.VariableSimilarity] = None,
            vsim_mode: str = "fixed",
-           diagnostics: bool = False
+           diagnostics: bool = False,
+           kernel_mode: str = KERNEL_MODE
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -667,8 +686,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         #: [v2 fix] raw ``node`` stays the UNTOUCHED shipped kernel value in
         #: every mode; vsim node similarity is exposed separately below.
         means[ch] = float(np.mean([
-            math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
-                     / READOUT_TEMPERATURE[ch])
+            dim_agreement(za[ch][i], zb[ch][j], READOUT_TEMPERATURE[ch],
+                          kernel_mode)
             for i, j in pairs]))
         if vsim_active:
             #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled
@@ -854,6 +873,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "coverage_mode": coverage_mode,
            "edge_weight_mode": edge_weight_mode,
            "kind_mode": kind_mode, "vsim_mode": vsim_mode,
+           "kernel_mode": kernel_mode,
            "edge_terms": edge_terms,
            "modulated": bool(vsim_active
                             and vsim_mode == "structure_modulated")}
@@ -954,7 +974,16 @@ def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]
         w = extra_b.get(k)
         if w is None:
             continue
-        if k in SIGNED_EDGE_KEYS:
+        if k in ("d_opponent_a", "d_opponent_b"):
+            #: [v2.1] neutral deadband: near-achromatic noise never flips
+            #: sign to a hard 0.0 that destroys the whole edge product.
+            if abs(float(v)) < OPPONENT_DEADBAND or \
+                    abs(float(w)) < OPPONENT_DEADBAND:
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0)
+                            else 0.0)
+        elif k in SIGNED_EDGE_KEYS:
             vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0) else 0.0)
         else:
             tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)

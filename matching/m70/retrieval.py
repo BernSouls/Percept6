@@ -21,7 +21,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import _require_enabled
-from matching.m70.contracts import (CHANNELS, READOUT_SCALES,
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_DIMS, READOUT_SCALES,
                                     READOUT_TEMPERATURE, PlaceMap)
 from matching.m70.placemap import _in_region
 
@@ -239,21 +240,30 @@ def soft_pool(values: Sequence[float], tau: float = POOL_TAU) -> float:
 
 
 def place_features(pm: PlaceMap,
-                   region: Optional[Sequence[float]] = None) -> np.ndarray:
+                   region: Optional[Sequence[float]] = None,
+                   kernel_mode: str = KERNEL_MODE) -> np.ndarray:
     """(n_places, D) per-Place readout features for the chamfer stage.
 
     [audit 2C] each channel block is divided by the frozen fit32 scales
     AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
-    mean squared contribution equals ``mean(z^2) / T_ch`` -- exactly the
-    per-channel term ``_score()`` uses.  Without it COLOUR (54 dims)
-    drowned STRUCTURE (5 dims) and the high-dim blocks dominated the
-    distance.
+    mean squared contribution equals ``mean(z^2) / T_ch``.  Without it
+    COLOUR (54 dims) drowned STRUCTURE (5 dims) and the high-dim blocks
+    dominated the distance.
+
+    [v2.1 kernel consistency] ``kernel_mode`` matches the correspondence
+    kernel: the stored vector is always the divided scale vector; for
+    ``per_dim`` chamfer_distance converts a squared component back to
+    ``dz_d^2 / T_ch = dim_ch * dv_d^2`` and uses the bounded
+    ``mean_d exp(-dz_d^2 / T_ch)`` per channel (so one outlier dim cannot
+    dominate the distance either); ``legacy`` keeps the L2 chamfer.
 
     [Finding T / V1] ``FEATURE_CHANNELS`` = all four channels (see the
     constant's ledger): STRUCTURE's object-centered polar descriptors are
     included, so this vector is NOT claimed to be layout-independent --
     the honest claim is narrower (bag of local readout vectors).
     """
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     _require_enabled("m70.place_features")
     readouts = list(pm.readouts)
     if region is not None:
@@ -274,10 +284,15 @@ def place_features(pm: PlaceMap,
 
 
 def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
-                     kq: Optional[int] = PRE_GATE_KQ) -> float:
+                     kq: Optional[int] = PRE_GATE_KQ,
+                     kernel_mode: str = KERNEL_MODE) -> float:
     """Mean over the query Places of the nearest candidate-Place feature
     distance (one-sided query->candidate).  O(kq * n_c * D) per pair --
     milliseconds.
+
+    [v2.1] ``per_dim`` (default): distance = 1 - mean_ch mean_d
+    exp(-dz_d^2 / T_ch), consistent with ``_score`` / ``_agr``;
+    ``legacy``: the old sqrt-L2 chamfer.
 
     NOT layout-independent by claim: the feature vector is the four-channel
     balanced readout (see :data:`FEATURE_CHANNELS`), so this is a bag-of-
@@ -295,17 +310,34 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
     c = np.asarray(c_feats, dtype=np.float64)
     if not len(q) or not len(c):
         return float("inf")
+    if kernel_mode not in KERNEL_MODES:
+        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if kq is not None and len(q) > int(kq):
         q = q[np.linspace(0, len(q) - 1, int(kq)).astype(int)]
-    d2 = ((q[:, None, :] - c[None, :, :]) ** 2).sum(-1)
-    return float(np.sqrt(d2.min(axis=1)).mean())
+    if kernel_mode == "legacy":
+        d2 = ((q[:, None, :] - c[None, :, :]) ** 2).sum(-1)
+        return float(np.sqrt(d2.min(axis=1)).mean())
+    diff2 = (q[:, None, :] - c[None, :, :]) ** 2
+    slices: List[Tuple[int, int, int]] = []
+    off = 0
+    for ch in FEATURE_CHANNELS:
+        dim = READOUT_DIMS[ch]
+        slices.append((off, off + dim, dim))
+        off += dim
+    sim = np.zeros(diff2.shape[:2], dtype=np.float64)
+    for s, e, dim in slices:
+        #: stored v_d = z_d / sqrt(dim * T_ch) -> dz_d^2 / T_ch = dim * dv_d^2
+        sim += np.exp(-diff2[:, :, s:e] * float(dim)).mean(axis=2)
+    sim /= float(len(slices))
+    return float((1.0 - sim.max(axis=1)).mean())
 
 
 def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
                 top_m: int = PRE_GATE_TOP_M,
                 kq: Optional[int] = PRE_GATE_KQ,
                 cand_summaries: Optional[np.ndarray] = None,
-                region: Optional[Sequence[float]] = None
+                region: Optional[Sequence[float]] = None,
+                kernel_mode: str = KERNEL_MODE
                 ) -> Tuple[np.ndarray, np.ndarray]:
     """The Item-5 coarse pre-gate: rank stored candidates WITHOUT running
     the shared correspondence, return ``(top indices best-first, scores
@@ -342,9 +374,10 @@ def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
         keep = np.sort(np.asarray(stage1, dtype=int))
     #: [v2 fovea] region restricts only the query Places (candidates are
     #: expected to be built with the same ROI when foveated).
-    qf = place_features(query_pm, region=region)
-    dists = np.array([chamfer_distance(qf, place_features(cand_pms[j]), kq)
-                      for j in keep])
+    qf = place_features(query_pm, region=region, kernel_mode=kernel_mode)
+    dists = np.array([chamfer_distance(
+        qf, place_features(cand_pms[j], kernel_mode=kernel_mode), kq,
+        kernel_mode=kernel_mode) for j in keep])
     #: [v2 determinism] explicit stable tie-break keyed on candidate index
     #: (after 1e-12 quantization of the distance) -- kills run-to-run tie
     #: flips from last-ULP summation differences on identical content.

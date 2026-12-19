@@ -20,6 +20,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = ROOT / "matching" / "m70" / "contracts.py"
 DIMS = {"BOUNDARY": 28, "COLOUR": 54, "SURFACE": 30, "STRUCTURE": 5}
+#: [v2.1] physical minimum scale per (channel, slot); kept in sync with
+#: contracts.READOUT_SCALE_FLOORS and m70_fit_readouts.SCALE_FLOORS.
+SCALE_FLOORS = {
+    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50},
+    "COLOUR": {},
+    "SURFACE": {26: 0.25},
+    "STRUCTURE": {3: 0.25},
+}
 SD_PATH = "/tmp/m70_fit32_sds.json"
 TEMP_PATH = "/tmp/m70_temperatures.json"
 META_PATH = "/tmp/m70_fit_readouts_meta.json"
@@ -32,9 +40,13 @@ def validate_meta(sds, temps, meta):
     """Raise ValueError on any bad scale/temperature/meta payload."""
     if not isinstance(meta, dict):
         raise ValueError("missing readouts metadata (run m70_fit_readouts.py)")
-    for k in ("n_total", "pool_mode", "frame_mode", "all_places", "views"):
+    for k in ("n_total", "pool_mode", "frame_mode", "all_places", "views",
+              "kernel"):
         if k not in meta:
             raise ValueError("readouts metadata missing %r" % (k,))
+    if meta.get("kernel") != "per_dim":
+        raise ValueError("readouts metadata kernel %r != 'per_dim'"
+                         % (meta.get("kernel"),))
     if int(meta["n_total"]) <= 0:
         raise ValueError("readouts metadata n_total must be > 0")
     if set(sds) != set(DIMS):
@@ -49,11 +61,17 @@ def validate_meta(sds, temps, meta):
             raise ValueError("READOUT_SCALES[%s] length %r != %d"
                              % (ch, len(vals) if isinstance(vals, list)
                                 else None, dim))
-        for v in vals:
+        floors = SCALE_FLOORS.get(ch, {})
+        for k, v in enumerate(vals):
             f = float(v)
             if not (f == f and abs(f) != float("inf")) or f <= 0.0:
                 raise ValueError("READOUT_SCALES[%s] non-finite or <= 0: %r"
                                  % (ch, v))
+            floor = float(floors.get(k, 0.0))
+            if f < floor - 1e-12:
+                raise ValueError(
+                    "READOUT_SCALES[%s][%d] = %.4f below physical floor %.4f"
+                    % (ch, k, f, floor))
         t = float(temps[ch])
         if not (t == t and abs(t) != float("inf")) or t <= 0.0:
             raise ValueError("READOUT_TEMPERATURE[%s] must be finite > 0: %r"
@@ -67,7 +85,8 @@ def note_lines(meta):
     return (
         "#: [%s re-fit] recomputed by work/tools/m70_fit_readouts.py:\n"
         "#: pool_mode=%s, frame_mode=%s, all_places=%s, n_per_view=%s,\n"
-        "#: views=(%s), n_total=%d (%d views).\n"
+        "#: views=(%s), n_total=%d (%d views), kernel=per_dim\n"
+        "#: (T solved for random-pair mean per-dim agreement == e^-1).\n"
         % (meta.get("date") or datetime.date.today().isoformat(),
            meta["pool_mode"], meta["frame_mode"],
            bool(meta["all_places"]), per_view, views,
