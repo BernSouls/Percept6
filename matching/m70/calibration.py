@@ -76,11 +76,15 @@ def _cook_recipe() -> None:
 
 
 @dataclass(frozen=True)
-class Evidence:
-    """A calibrated LLR curve for one (channel, relation).
+class LLRCurve:
+    """A calibrated LLR curve for one (channel, relation)
+    (exported as ``Evidence`` for backward compatibility -- distinct from
+    contracts.Evidence, the per-pair record).
 
     ``llr[i]`` is log p(stat in bin i | same) / p(stat in bin i | cross);
-    ``support[i]`` counts distinct fit objects behind bin i.  ``chance``
+    ``support[i]`` counts distinct fit objects behind bin i -- NOTE:
+    a pair's bin collects BOTH endpoints (objs_a and objs_b), so one
+    physical pair can contribute two objects to the same bin.  ``chance``
     is frozen at 0.0 (zero-signal contract).
     """
     channel: str
@@ -94,12 +98,12 @@ class Evidence:
     def __post_init__(self) -> None:
         if self.chance != 0.0:
             raise ValueError(
-                "Evidence.chance must be frozen at exactly 0.0 "
+                "LLRCurve.chance must be frozen at exactly 0.0 "
                 "(zero-signal contract), got %r" % (self.chance,))
         if len(self.llr) != NBINS or len(self.support) != NBINS:
-            raise ValueError("Evidence llr/support must have %d bins" % NBINS)
+            raise ValueError("LLRCurve llr/support must have %d bins" % NBINS)
         if len(self.edges) != NBINS + 1:
-            raise ValueError("Evidence edges must have %d values" % (NBINS + 1,))
+            raise ValueError("LLRCurve edges must have %d values" % (NBINS + 1,))
 
     def score(self, value: float) -> float:
         """Calibrated LLR for a raw agreement in [0, 1].  Bins below the
@@ -120,7 +124,7 @@ class Evidence:
 
     @classmethod
     def neutral(cls, channel: str, relation: str,
-                provenance: Optional[Mapping[str, str]] = None) -> "Evidence":
+                provenance: Optional[Mapping[str, str]] = None) -> "LLRCurve":
         """The zero-signal curve: exact zeros everywhere, chance 0.0."""
         return cls(channel=channel, relation=relation, edges=EDGES,
                    llr=(0.0,) * NBINS, support=(0,) * NBINS, chance=0.0,
@@ -133,7 +137,7 @@ class Evidence:
                 "provenance": dict(self.provenance)}
 
     @classmethod
-    def from_dict(cls, d: Mapping[str, object]) -> "Evidence":
+    def from_dict(cls, d: Mapping[str, object]) -> "LLRCurve":
         return cls(channel=str(d["channel"]), relation=str(d["relation"]),
                    edges=tuple(float(x) for x in d["edges"]),  # type: ignore
                    llr=tuple(float(x) for x in d["llr"]),      # type: ignore
@@ -142,10 +146,14 @@ class Evidence:
                    provenance=dict(d.get("provenance") or {}))  # type: ignore
 
 
+#: Backward-compatible alias (contracts.Evidence is a different record).
+Evidence = LLRCurve
+
+
 def fit_evidence(values: Sequence[float], labels: Sequence[bool],
                  objs_a: Sequence[str], objs_b: Sequence[str],
                  channel: str, relation: str, *,
-                 root: Optional[Path] = None) -> Evidence:
+                 root: Optional[Path] = None) -> LLRCurve:
     """Fit one class-conditional LLR curve on fit32 pairs.
 
     ``values`` are raw agreements in [0, 1]; ``labels[i]`` True = same
@@ -161,7 +169,7 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     lab = np.asarray(labels, dtype=bool)
     if not lab.any() or lab.all():
         #: zero-signal: nothing to contrast against -> neutral, exactly 0.0
-        return Evidence.neutral(channel, relation, prov)
+        return LLRCurve.neutral(channel, relation, prov)
 
     same = np.zeros(NBINS, dtype=np.float64)
     cross = np.zeros(NBINS, dtype=np.float64)
@@ -176,12 +184,12 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     n_same = float(same.sum())
     n_cross = float(cross.sum())
     if n_same == 0.0 or n_cross == 0.0:          # pragma: no cover - above
-        return Evidence.neutral(channel, relation, prov)
+        return LLRCurve.neutral(channel, relation, prov)
     p_same = (same + ALPHA) / (n_same + ALPHA * NBINS)
     p_cross = (cross + ALPHA) / (n_cross + ALPHA * NBINS)
     llr = np.log(p_same) - np.log(p_cross)
     support = tuple(len(s) for s in objs_per_bin)
-    return Evidence(channel=channel, relation=relation, edges=EDGES,
+    return LLRCurve(channel=channel, relation=relation, edges=EDGES,
                     llr=tuple(float(x) for x in llr), support=support,
                     chance=0.0, provenance=prov)
 
@@ -189,7 +197,7 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
 def fit_loo_evidence(values: Sequence[float], labels: Sequence[bool],
                      objs_a: Sequence[str], objs_b: Sequence[str],
                      channel: str, relation: str, held_out: str, *,
-                     root: Optional[Path] = None) -> Evidence:
+                     root: Optional[Path] = None) -> LLRCurve:
     """Object-level LOO fit: drop every pair touching ``held_out``."""
     _require_enabled("m70.calibration.fit_loo_evidence")
     keep = [i for i, (a, b) in enumerate(zip(objs_a, objs_b))
@@ -206,7 +214,7 @@ def fit_loo_evidence(values: Sequence[float], labels: Sequence[bool],
 SCHEMA = "m70-llr-profile-v1"
 
 
-def save_profile(path: Path, curves: Mapping[str, Evidence],
+def save_profile(path: Path, curves: Mapping[str, LLRCurve],
                  extra: Optional[Mapping[str, object]] = None, *,
                  root: Optional[Path] = None) -> None:
     """Atomic save stamped with kind='code' provenance."""
@@ -224,7 +232,7 @@ def save_profile(path: Path, curves: Mapping[str, Evidence],
 
 
 def load_profile(path: Path, root: Optional[Path] = None
-                 ) -> Tuple[Dict[str, Evidence], Dict[str, object]]:
+                 ) -> Tuple[Dict[str, LLRCurve], Dict[str, object]]:
     """Load + verify; a stale stamp (code moved on) raises ValueError."""
     _require_enabled("m70.calibration.load_profile")
     _cook_recipe()
@@ -232,7 +240,7 @@ def load_profile(path: Path, root: Optional[Path] = None
     if data.get("schema") != SCHEMA:
         raise ValueError("unexpected M70 profile schema %r" % (data.get("schema"),))
     MG.verify(data.get("provenance") or {}, root=root, kind="code")
-    curves = {k: Evidence.from_dict(v) for k, v in data.get("curves", {}).items()}
+    curves = {k: LLRCurve.from_dict(v) for k, v in data.get("curves", {}).items()}
     extra = {k: v for k, v in data.items()
              if k not in ("schema", "curves", "provenance")}
     return curves, extra

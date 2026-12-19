@@ -129,10 +129,13 @@ def fit_all(node, edge, geom, labs, oa, ob, root=None):
 
 
 def fused_values(node, edge, geom):
+    """IDENTICAL to m70_dev_eval.view_evidence's fused: mean over the FOUR
+    channels of (node_llr + edge_llr).  GEOM is excluded (its LOO-21 AUC
+    is 0.3664 -- diagnostic-only)."""
     out = []
     for i in range(len(geom)):
-        vals = [node[ch][i] for ch in CHANNELS] + [edge[ch][i] for ch in CHANNELS]
-        out.append(float(np.mean(vals + [geom[i]])))
+        out.append(float(np.mean([node[ch][i] + edge[ch][i]
+                                  for ch in CHANNELS])))
     return out
 
 
@@ -196,28 +199,72 @@ def cmd_fit() -> int:
     ob = [p[2] for p in pairs]
     print("same=%d cross=%d (seed %d)" % (len(same), len(cross), SEED), flush=True)
 
-    t0 = time.time()
-    node, edge, geom = stats_for(pairs)
-    print("stats: %.0fs" % (time.time() - t0), flush=True)
+    #: res16 TRUE-UNSEEN cross pairs (residual minus the 16 objects that
+    #: overlap fit32) -- scored by the FITTED fit32 curves below.  The
+    #: empty-positive (cross-only fit -> neutral) contract is a unit test
+    #: in tests/test_m70_calibration.py, not this check.
+    r16 = res16_objects()
+    fit_set = set(objs)
+    unseen = sorted(set(r16) - fit_set)
+    assert len(set(r16) & fit_set) == 16, "res16/fit32 overlap must be 16"
+    rng16 = np.random.default_rng(SEED + 1)
+    r_pairs = cross_pairs(unseen, rng16)[:48]
+
+    CACHE = ROOT / "work" / "cache" / "m70" / "llr_fit_stats.json"
+    node = edge = geom = r_node = r_edge = r_geom = None
+    if "--refit" not in sys.argv and CACHE.exists():
+        try:
+            c = json.loads(CACHE.read_text())
+            if c.get("pairs") == [list(p) for p in pairs] \
+                    and c.get("r_pairs") == [list(p) for p in r_pairs]:
+                node, edge, geom = c["node"], c["edge"], c["geom"]
+                r_node, r_edge, r_geom = c["r_node"], c["r_edge"], c["r_geom"]
+                print("stats: cache hit (%s)" % CACHE.name, flush=True)
+        except Exception as e:                      # pragma: no cover
+            print("stats cache unusable: %s" % e, flush=True)
+    if node is None:
+        t0 = time.time()
+        node, edge, geom = stats_for(pairs)
+        r_node, r_edge, r_geom = stats_for(r_pairs)
+        print("stats: %.0fs (cached -> %s)" % (time.time() - t0, CACHE),
+              flush=True)
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        CACHE.write_text(json.dumps(
+            {"pairs": [list(p) for p in pairs],
+             "r_pairs": [list(p) for p in r_pairs],
+             "node": node, "edge": edge, "geom": geom,
+             "r_node": r_node, "r_edge": r_edge, "r_geom": r_geom}))
     curves = fit_all(node, edge, geom, labs, oa, ob)
     for k, ev in curves.items():
         print("curve %-22s max|llr|=%.4f chance=%s" % (k, ev.max_abs, ev.chance),
               flush=True)
 
-    # ---- res16 zero-signal: cross-only, must be EXACTLY neutral ----
-    r16 = res16_objects()
-    rng16 = np.random.default_rng(SEED + 1)
-    r_pairs = cross_pairs(r16, rng16)[:48]
-    r_node, r_edge, r_geom = stats_for(r_pairs)
-    r_labs = [False] * len(r_pairs)
-    r_oa = [p[0] for p in r_pairs]
-    r_ob = [p[2] for p in r_pairs]
-    r_curves = fit_all(r_node, r_edge, r_geom, r_labs, r_oa, r_ob)
-    null_max = max(ev.max_abs for ev in r_curves.values())
-    null_chance = {ev.chance for ev in r_curves.values()}
-    assert null_max == 0.0 and null_chance == {0.0}, (null_max, null_chance)
-    print("res16 zero-signal: max|llr|=%.1f chance=%s (n=%d cross-only)"
-          % (null_max, null_chance, len(r_pairs)), flush=True)
+    # ---- score the FITTED curves on true-unseen res16 cross pairs ----
+    def _arr(d, e, g, key):
+        ch, rel = key.split(":")
+        return d[ch] if rel == "node" else (e[ch] if rel == "edge" else g)
+    res16_report = {}
+    n_r = len(r_pairs)
+    for k, ev in curves.items():
+        vals = [ev.score(v) for v in _arr(r_node, r_edge, r_geom, k)]
+        assert all(math.isfinite(v) for v in vals)
+        res16_report[k] = {"mean": round(float(np.mean(vals)), 4),
+                           "std": round(float(np.std(vals)), 4),
+                           "median": round(float(np.median(vals)), 4),
+                           "n": n_r, "chance": ev.chance}
+    fused_r = [float(np.mean([curves[CAL.curve_key(ch, "node")].score(r_node[ch][i])
+                              + curves[CAL.curve_key(ch, "edge")].score(r_edge[ch][i])
+                              for ch in CHANNELS])) for i in range(n_r)]
+    res16_report["fused_4ch"] = {"mean": round(float(np.mean(fused_r)), 4),
+                                 "std": round(float(np.std(fused_r)), 4),
+                                 "median": round(float(np.median(fused_r)), 4),
+                                 "n": n_r, "chance": 0.0}
+    print("res16 TRUE-UNSEEN cross pairs (n=%d, %d objects, overlap16 excluded),"
+          " fitted-curve LLR:" % (n_r, len(unseen)), flush=True)
+    for k in sorted(res16_report):
+        r = res16_report[k]
+        print("  %-22s mean=%8.4f std=%8.4f median=%8.4f"
+              % (k, r["mean"], r["std"], r["median"]), flush=True)
 
     # ---- LOO-21 ----
     loo = loo_report(node, edge, geom, labs, oa, ob, CAL.LOO_OBJECTS)
@@ -226,9 +273,12 @@ def cmd_fit() -> int:
         "fit": {"n_same": len(same), "n_cross": len(cross), "seed": SEED,
                 "views": list(VIEWS), "fit_objects": objs},
         "loo21": loo,
-        "res16_null": {"max_abs_llr": null_max, "chance": 0.0,
-                       "n_pairs": len(r_pairs), "objects_source":
-                           "Topology/m58_null_reserved.json residual"},
+        "res16_unseen": {"n_pairs": n_r, "n_objects": len(unseen),
+                         "overlap16_excluded": True,
+                         "objects_source":
+                             "Topology/m58_null_reserved.json residual minus "
+                             "fit32 overlap (16)",
+                         "per_curve": res16_report},
     })
     print("wrote", OUT, flush=True)
     return 0
@@ -238,12 +288,14 @@ def cmd_verify() -> int:
     curves, extra = CAL.load_profile(OUT)
     assert all(ev.chance == 0.0 for ev in curves.values())
     assert len(curves) == 2 * len(CHANNELS) + 1, sorted(curves)
-    null = extra.get("res16_null") or {}
-    assert null.get("max_abs_llr") == 0.0, null
-    assert null.get("chance") == 0.0, null
+    unseen = extra.get("res16_unseen") or {}
+    assert unseen.get("n_pairs", 0) > 0 and unseen.get("overlap16_excluded"), \
+        unseen
+    for k, r in (unseen.get("per_curve") or {}).items():
+        assert math.isfinite(r["mean"]) and r["chance"] == 0.0, (k, r)
     loo = extra.get("loo21") or {}
-    print("verify OK: %d curves, chance all 0.0, res16 null exact"
-          % len(curves))
+    print("verify OK: %d curves, chance all 0.0, res16 unseen n=%s"
+          % (len(curves), unseen.get("n_pairs")))
     for k in sorted(loo):
         print("  LOO %-22s mean_auc=%.4f n=%d"
               % (k, loo[k]["mean_auc"], loo[k]["n"]))

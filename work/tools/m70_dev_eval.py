@@ -134,13 +134,14 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
     gate_hit = obj in selected
 
     t0 = time.time()
+    #: [audit] query geoms are per-QUERY: build once, not per pair.
+    _, ga = MC.load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     pair_s, view_ev = [], []
     for o in selected:
         evs = []
         for sv in STORED_VIEWS:
             cp = MC.load_map(LB.image_path(CORPUS, o, view=sv),
                              "%s:%s" % (o, sv), o)
-            _, ga = MC.load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
             _, gb = MC.load_geoms(LB.image_path(CORPUS, o, view=sv),
                                "%s:%s" % (o, sv), o)
             res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb)
@@ -156,12 +157,25 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
             pooled_ch[ch][o] = float(RT.soft_pool([e[ch] for e in evs]))
 
     truth_rank, truth_auc, n_scored = rank_metrics(pooled, obj, gate_order)
+    def within_top3(scores):
+        """[audit] AUC among the gate-selected objects only -- the honest
+        number: with gate recall 16/16 the full AUC carries a0.9333
+        random baseline (13 unscored rank below the3 survivors)."""
+        if obj not in scores:
+            return None
+        t = scores[obj]
+        imps = [scores[o] for o in selected if o != obj and o in scores]
+        if not imps:
+            return None
+        return float(np.mean([(t > x) + 0.5 * (t == x) for x in imps]))
+    w3 = within_top3(pooled)
     per_ch = {}
     for ch, sc in pooled_ch.items():
         r, a, _ = rank_metrics(sc, obj, gate_order)
-        per_ch[ch] = {"rank": r, "auc": a}
+        per_ch[ch] = {"rank": r, "auc": a, "within_top3_auc": within_top3(sc)}
     return {"key": qkey, "gate_hit": gate_hit, "rank": truth_rank,
-            "auc": truth_auc, "n_scored": n_scored, "per_channel": per_ch,
+            "auc": truth_auc, "within_top3_auc": w3, "n_scored": n_scored,
+            "per_channel": per_ch,
             "seconds": round(time.time() - t0, 1),
             "pair_seconds": pair_s}
 
@@ -176,14 +190,27 @@ def summarise(results):
               if r["per_channel"][ch]["rank"] is not None]
         aa = [r["per_channel"][ch]["auc"] for r in results
               if r["per_channel"][ch]["auc"] is not None]
+        ww = [r["per_channel"][ch]["within_top3_auc"] for r in results
+              if r["per_channel"][ch].get("within_top3_auc") is not None]
         per_ch[ch] = {"top1": sum(x == 1 for x in rr), "top3": sum(x <= 3 for x in rr),
-                      "auc": round(float(np.mean(aa)), 4) if aa else None,
+                      "within_top3_auc": round(float(np.mean(ww)), 4)
+                      if ww else None,
+                      "auc_full_reference": round(float(np.mean(aa)), 4)
+                      if aa else None,
                       "n": len(rr)}
+    w3s = [r["within_top3_auc"] for r in results
+           if r.get("within_top3_auc") is not None]
     out = {
         "n": len(results),
         "top1": sum(x == 1 for x in ranks),
         "top3": sum(x <= 3 for x in ranks),
-        "auc": round(float(np.mean(aucs)), 4) if aucs else None,
+        #: [audit] headline metrics: top-1 + within-top-3 AUC.  Full AUC
+        #: is kept for reference ONLY: with gate_top_m=3 its random
+        #: baseline is 0.9333 (13 unscored objects rank below the3).
+        "within_top3_auc": round(float(np.mean(w3s)), 4) if w3s else None,
+        "within_top3_n": len(w3s),
+        "auc_full_reference": round(float(np.mean(aucs)), 4) if aucs else None,
+        "auc_full_random_baseline": 0.9333,
         "gate_recall_top3": sum(r["gate_hit"] for r in results),
         "p50_rank": float(np.median(ranks)) if ranks else None,
         "misses": sorted(r["key"] for r in results
@@ -289,11 +316,14 @@ def main() -> int:
         except Exception:
             pass
         s = out["suites"][name]
-        print("%s: top1 %d/%d top3 %d/%d auc=%s gate=%d misses=%s "
+        print("%s: top1 %d/%d top3 %d/%d within_top3_auc=%s "
+              "auc_full=%s (baseline 0.9333) gate=%d misses=%s "
               "(%.0fs, %d pairs)"
-              % (name, s["top1"], s["n"], s["top3"], s["n"], s["auc"],
-                 s["gate_recall_top3"], s["misses"], s["runtime"]["total_s"],
-                 s["runtime"]["n_pairs"]), flush=True)
+              % (name, s["top1"], s["n"], s["top3"], s["n"],
+                 s["within_top3_auc"], s["auc_full_reference"],
+                 s["gate_recall_top3"], s["misses"],
+                 s["runtime"]["total_s"], s["runtime"]["n_pairs"]),
+              flush=True)
 
     out["alloff"] = alloff_check()
     out["seconds"] = round(time.time() - t_all, 1)
