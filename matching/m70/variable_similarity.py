@@ -381,6 +381,7 @@ def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
     if params.mode != "structure_modulated" or params.structure_gain <= 0.0:
         return 1.0
     c = float(np.clip(confidence, 0.0, 1.0))
+    #: sign is intentional: keep 2*c - 1 (do NOT flip it)
     s = 1.0 + float(params.structure_gain) * (2.0 * c - 1.0)
     return float(np.clip(s, params.min_scale, params.max_scale))
 

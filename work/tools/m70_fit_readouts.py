@@ -20,7 +20,7 @@ readouts):
   seed 20261217) of mean((z_a - z_b)^2) with z = raw / the new SCALES, so
   a random pair scores e^-1 on average per channel.
 
-[v2 Arena] CLI flags: --pool-mode point|hybrid, --frame-mode
+[v2 Arena] CLI flags: --pool-mode point|area, --frame-mode
 radial|polarity_gated, --all-places (off by default).  Map building is
 passed the same pool_mode/frame_mode as runtime tools so the refit is
 apples-to-apples.

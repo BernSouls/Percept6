@@ -64,13 +64,70 @@ CFG = {
 }
 CLI_LIST = ("pool_mode", "frame_mode", "vote_mode", "edge_weight_mode",
             "refine_mode", "kind_mode", "vsim_mode", "vsim_profile")
+#: [v2 fix] per-flag allowed values; unknown values fail loudly (SystemExit)
+#: instead of silently doing nothing.
+ALLOWED = {
+    "pool_mode": ("point", "area"),
+    "frame_mode": ("radial", "polarity_gated"),
+    "vote_mode": ("joint", "per_channel"),
+    "edge_weight_mode": ("coupled", "geometry_only"),
+    "refine_mode": ("robust", "ls"),
+    "kind_mode": ("strict", "soft"),
+    "vsim_mode": ("fixed", "learned_static", "structure_modulated"),
+}
+#: mutable path knobs (not part of CFG so ABLATION_DEFAULTS stays equal)
+PATHS = {"llr_profile": PROFILE}
 
 
 def _parse_cfg(argv):
-    for i, a in enumerate(argv):
-        if a.startswith("--") and a[2:] in CLI_LIST and i + 1 < len(argv):
+    """Parse ``--flag value`` options.  Accepts hyphen AND underscore spellings
+    (``--vote-mode`` and ``--vote_mode``)."""
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith("--") and i + 1 < len(argv):
+            key = a[2:].replace("-", "_")
             v = argv[i + 1]
-            CFG[a[2:]] = None if v == "none" else v
+            if key in CLI_LIST:
+                if key == "vsim_profile":
+                    CFG[key] = None if v == "none" else v
+                else:
+                    if v not in ALLOWED[key]:
+                        raise SystemExit("bad value for %s: %r (allowed %s)"
+                                         % (a, v, ", ".join(ALLOWED[key])))
+                    CFG[key] = v
+                i += 2
+                continue
+            if key == "llr_profile":
+                p = Path(v)
+                PATHS["llr_profile"] = p if p.is_absolute() else ROOT / p
+                i += 2
+                continue
+        i += 1
+
+
+def active_feature_source(vsim, mode):
+    """Feature source the active evaluation will consume in view_evidence."""
+    if vsim is None or mode == "fixed":
+        return "raw_node_topology"
+    if mode == "structure_modulated":
+        return "vsim_node_mod+vsim_edge"
+    return "vsim_node+vsim_edge"
+
+
+def check_profile_source(prof_extra, vsim, mode):
+    """Fail loudly when the LLR profile was fit on different features than
+    the active vsim mode consumes.  Legacy profiles without the key were fit
+    on raw node/topology and are only valid for the raw path."""
+    active = active_feature_source(vsim, mode)
+    prof_src = (prof_extra or {}).get("feature_source", "raw_node_topology")
+    if prof_src != active:
+        raise ValueError(
+            "LLR profile feature_source=%r does not match active %r "
+            "(vsim_mode=%r); refit with m70_llr_fit.py --out <profile> "
+            "--vsim-profile ... --vsim-mode %s"
+            % (prof_src, active, mode, mode))
+    return active
 
 
 def dev16() -> list:
@@ -270,6 +327,9 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
         for how in ("soft", "mean", "sum"):
             scorers["llr_%s" % how][o] = _pool([e["fused"] for e in evs], how)
             scorers["llrw_%s" % how][o] = _pool([e["fused_w"] for e in evs], how)
+        if all("vsim_combined" in e for e in evs):
+            scorers.setdefault("vsim_combined", {})[o] = _pool(
+                [e["vsim_combined"] for e in evs], "soft")
     #: gate: best stored-view gate score per object (all 64 candidates
     #: scored by coarse_gate; specs are view-major, M7)
     for o in dev:
@@ -333,6 +393,15 @@ SCORER_ORDER = ["gate", "raw_combined",
                 "llrw_soft", "llrw_mean", "llrw_sum",
                 "gate_plus_llr"]
 
+
+def _scorer_names(results):
+    """Active scorer order: adds vsim_combined before gate_plus_llr when the
+    rows carry it (vsim active), so paired bootstrap deltas include it."""
+    names = list(SCORER_ORDER)
+    if any("vsim_combined" in (r.get("scorers") or {}) for r in results):
+        names.insert(names.index("gate_plus_llr"), "vsim_combined")
+    return names
+
 #: [C4] reference misses of the shipped fused-LLR scorer AT 97a4e5c (the
 #: audit run) -- flipped-miss reporting compares against these.
 REF_MISSES = {
@@ -367,7 +436,9 @@ def paired_bootstrap_ci(a, b, n_resample=2000, seed=20261217):
 
 def _w3(r, name):
     """Within-top-3 AUC of one scorer on one query row (None if absent)."""
-    sc = r["scorers"][name]
+    sc = (r.get("scorers") or {}).get(name)
+    if sc is None:
+        return None
     truth = r["key"].split("@")[0]
     if truth not in sc:
         return None
@@ -380,7 +451,9 @@ def _w3(r, name):
 
 
 def _top1(r, name):
-    sc = r["scorers"][name]
+    sc = (r.get("scorers") or {}).get(name)
+    if sc is None:
+        return 0
     truth = r["key"].split("@")[0]
     scored = {o: sc[o] for o in r["selected"] if o in sc}
     if not scored:
@@ -393,7 +466,9 @@ def scorer_table(results):
     """[C4] top-1 / within_top3_auc / full AUC (labeled, baseline 0.9333)
     for every side-by-side scorer, per suite."""
     out = {}
-    for name in SCORER_ORDER:
+    for name in _scorer_names(results):
+        if not all(name in (r.get("scorers") or {}) for r in results):
+            continue
         w3s, aucs, misses = [], [], []
         top1 = 0
         for r in results:
@@ -423,8 +498,10 @@ def deltas_vs_gate(results):
     """[S4.8 + C4] paired-bootstrap deltas of every scorer vs the gate
     baseline on top-1 and within_top3_auc (object-level, 2000 resamples)."""
     out = {}
-    for name in SCORER_ORDER:
-        if name == "gate":
+    for name in _scorer_names(results):
+        if name in ("gate", "gate_plus_llr"):
+            continue
+        if not all(name in (r.get("scorers") or {}) for r in results):
             continue
         w_s, w_g, t_s, t_g = [], [], [], []
         for r in results:
@@ -521,6 +598,9 @@ def summarise(results, suite=None):
                         "llr_mean": "arithmetic mean over 4 stored views",
                         "llr_sum": "unnormalised sum over 4 stored views",
                         "llrw_*": "same pools with fit32 channel weights",
+                        "vsim_combined": ("vsim fused raw similarity "
+                                          "(combined), soft-pooled views; "
+                                          "present only when vsim is active"),
                         "gate_plus_llr": ("REFERENCE DIAGNOSTIC ONLY: "
                                           "bounded [0,1] mean of min-max "
                                           "scaled gate + llr_soft over the "
@@ -547,7 +627,7 @@ def alloff_check() -> dict:
 
 
 def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
-              vsim=None):
+              vsim=None, tag=None):
     t_wall = time.time()
     for i, (o, v) in enumerate(queries):
         key = "%s@%s" % (o, v)
@@ -561,7 +641,8 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
         if (i + 1) % 16 == 0:                       # 16-row checkpoint
             try:
                 tmp = PARTIAL.with_suffix(".tmp")
-                tmp.write_text(json.dumps({"suite": name, "rows": state},
+                tmp.write_text(json.dumps({"suite": name, "tag": tag,
+                                           "rows": state},
                                           indent=1, sort_keys=True))
                 os.replace(tmp, PARTIAL)
             except Exception:
@@ -578,13 +659,28 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
 def main() -> int:
     _parse_cfg(sys.argv[1:])
     dev = dev16()
-    curves, prof_extra = CAL.load_profile(PROFILE)
+    profile_path = PATHS["llr_profile"]
+    curves, prof_extra = CAL.load_profile(profile_path)
     vsim = None
     if CFG["vsim_profile"]:
         from m70_fit_vsim import load_profile as _load_vsim
         vsim, _ = _load_vsim(CFG["vsim_profile"])
         if CFG["vsim_mode"] == "fixed":
             CFG["vsim_mode"] = vsim.mode
+    active_src = check_profile_source(prof_extra, vsim, CFG["vsim_mode"])
+    try:
+        prof_label = str(Path(profile_path).relative_to(ROOT))
+    except ValueError:
+        prof_label = str(profile_path)
+    #: [P1 fix] PARTIAL rows are only resumable for the EXACT same arm
+    #: (ablation cfg + llr profile + feature source); back-to-back arms
+    #: never mix rows.
+    partial_tag = {"ablation_cfg": dict(CFG),
+                   "llr_profile": str(profile_path),
+                   "feature_source": active_src}
+    print("dev_eval: llr_profile=%s feature_source=%s ablation=%s"
+          % (prof_label, active_src, json.dumps(CFG, sort_keys=True)),
+          flush=True)
     stored = {v: [] for v in STORED_VIEWS}
     for o in dev:
         for v in STORED_VIEWS:
@@ -609,7 +705,8 @@ def main() -> int:
                      "object pooling; unscored objects rank below scored "
                      "ones in gate order"),
         "stored_views": list(STORED_VIEWS),
-        "profile": str(PROFILE.relative_to(ROOT)),
+        "profile": prof_label,
+        "feature_source": active_src,
         "profile_fit": prof_extra.get("fit"),
         "ablation_cfg": {k: v for k, v in CFG.items()},
         "diagnostic_only": ["gate_plus_llr"],
@@ -630,16 +727,21 @@ def main() -> int:
         if PARTIAL.exists():
             try:
                 prev = json.loads(PARTIAL.read_text())
-                if prev.get("suite") == name:
+                if (prev.get("suite") == name
+                        and prev.get("tag") == partial_tag):
                     state = prev.get("rows") or {}
+                elif prev.get("suite") == name:
+                    print("  partial cache tag mismatch -> fresh suite "
+                          "(old arm rows ignored)", flush=True)
             except Exception:
                 state = {}
         out["suites"][name] = run_suite(name, queries, dev, cand_pms,
                                         curves, state, weights=weights,
-                                        vsim=vsim)
+                                        vsim=vsim, tag=partial_tag)
         try:
             tmp = PARTIAL.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"suite": name, "rows": state},
+            tmp.write_text(json.dumps({"suite": name, "tag": partial_tag,
+                                       "rows": state},
                                       indent=1, sort_keys=True))
             os.replace(tmp, PARTIAL)
         except Exception:
@@ -657,7 +759,12 @@ def main() -> int:
         st = s.get("scorers_table") or {}
         if st:
             print("  side-by-side (%s):" % name)
-            for nm in SCORER_ORDER:
+            order = list(SCORER_ORDER)
+            if "vsim_combined" in st:
+                order.insert(order.index("gate_plus_llr"), "vsim_combined")
+            for nm in order:
+                if nm not in st:
+                    continue
                 t = st[nm]
                 d = (s.get("deltas_vs_gate") or {}).get(nm) or {}
                 wd = d.get("within_top3_auc_vs_gate") or {}

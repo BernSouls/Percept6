@@ -851,3 +851,96 @@ def test_arena_ablation_cli_defaults_match_shipped_modes():
 def test_continuity_emit_mode_validates_and_hard_is_default():
     with pytest.raises(ValueError, match="unknown emit_mode"):
         CT.build_channel_geometries(None, "unused", emit_mode="bogus")
+
+# ---------------------------------------------- late P0/P1/P2 audit tests
+def test_explicit_vsim_mode_overrides_learned_static_profile_mode():
+    """[P0 fix] an explicit vsim_mode wins over the mode stored in the
+    profile: a learned_static profile run with structure_modulated really
+    modulates vsim_node_mod instead of silently returning 1.0 scale."""
+    pm_a = _placemap("o/1:0", "o/1", n=8, seed=5)
+    pm_b = _placemap("o/1:1", "o/1", n=8, seed=6, offset=(3.0, -2.0))
+    base = VS.default_params()
+    profile_like = VS.VariableSimilarity(
+        weights=base.weights, tolerances=base.tolerances,
+        edge_weights=base.edge_weights, edge_tolerances=base.edge_tolerances,
+        channel_weights=base.channel_weights, mode="learned_static",
+        structure_gain=0.5, min_scale=0.8, max_scale=1.2)
+
+    def _geoms(pm):
+        ids = pm.place_ids
+        es = tuple(C.GeometryEdge(a=ids[k], b=ids[(k + 1) % len(ids)],
+                                  kind="contour_collinear", weight=0.8,
+                                  bearing=0.0, distance=0.2)
+                   for k in range(len(ids)))
+        return {ch: C.ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                      place_ids=ids,
+                                      edges=es if ch == "BOUNDARY" else ())
+                for ch in CHANNELS}
+    ga, gb = _geoms(pm_a), _geoms(pm_b)
+    res = COR.match_pair(pm_a, pm_b, geoms_a=ga, geoms_b=gb,
+                         vsim=profile_like, vsim_mode="structure_modulated")
+    sc = res["scores"]
+    assert sc["modulated"] is True
+    assert sc["vsim_mode"] == "structure_modulated"
+    conf = 0.5 * (float(np.mean(list(sc["co_present_frac"].values())))
+                  + float(np.mean(list(sc["topology"].values()))))
+    assert conf != pytest.approx(0.5, abs=1e-6)
+    assert any(sc["vsim_node_mod"][ch] != pytest.approx(
+        sc["vsim_node"][ch], abs=1e-9) for ch in CHANNELS)
+    #: the profile object itself is not mutated in place
+    assert profile_like.mode == "learned_static"
+
+
+def test_dev_eval_cli_validation_and_profile_source_check(monkeypatch):
+    import m70_dev_eval as DE
+    old_cfg = dict(DE.CFG)
+    old_paths = dict(DE.PATHS)
+    try:
+        DE._parse_cfg(["--vote-mode", "per_channel",
+                       "--pool_mode", "area",
+                       "--frame-mode", "polarity_gated",
+                       "--llr-profile", "Topology/custom.json"])
+        assert DE.CFG["vote_mode"] == "per_channel"
+        assert DE.CFG["pool_mode"] == "area"
+        assert DE.CFG["frame_mode"] == "polarity_gated"
+        assert DE.PATHS["llr_profile"] == ROOT / "Topology" / "custom.json"
+        with pytest.raises(SystemExit):
+            DE._parse_cfg(["--vote-mode", "bogus"])
+        with pytest.raises(SystemExit):
+            DE._parse_cfg(["--pool-mode", "soft"])
+    finally:
+        DE.CFG.clear()
+        DE.CFG.update(old_cfg)
+        DE.PATHS.clear()
+        DE.PATHS.update(old_paths)
+
+    class _V:
+        mode = "learned_static"
+    v = _V()
+    #: legacy profile without feature_source == raw node/topology
+    assert DE.check_profile_source({}, None, "fixed") == "raw_node_topology"
+    with pytest.raises(ValueError, match="feature_source"):
+        DE.check_profile_source({}, v, "learned_static")
+    with pytest.raises(ValueError, match="feature_source"):
+        DE.check_profile_source({"feature_source": "raw_node_topology"},
+                                v, "structure_modulated")
+    assert DE.check_profile_source(
+        {"feature_source": "vsim_node+vsim_edge"},
+        v, "learned_static") == "vsim_node+vsim_edge"
+    #: vsim_combined joins the scorer order before gate_plus_llr
+    rows = [{"scorers": {"gate": {}, "vsim_combined": {}}}]
+    names = DE._scorer_names(rows)
+    assert "vsim_combined" in names
+    assert names.index("vsim_combined") < names.index("gate_plus_llr")
+    assert "vsim_combined" not in DE._scorer_names([{"scorers": {}}])
+
+
+def test_llr_fit_out_flag_and_per_flag_validation():
+    import m70_llr_fit as FIT
+    assert FIT.parse_out([]) == FIT.OUT
+    assert FIT.parse_out(["--out", "Topology/x.json"]) == \
+        ROOT / "Topology" / "x.json"
+    with pytest.raises(SystemExit):
+        FIT.parse_ablation(["--pool-mode", "soft"])
+    with pytest.raises(SystemExit):
+        FIT.parse_ablation(["--kind-mode", "area"])

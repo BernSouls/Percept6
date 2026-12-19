@@ -209,7 +209,17 @@ def cmd_fit() -> int:
     assert len(set(r16) & fit_set) == 16, "res16/fit32 overlap must be 16"
     r_pairs = FIT.cross_pairs(unseen, np.random.default_rng(FIT.SEED + 1))[:48]
 
-    CACHE = ROOT / "work" / "cache" / "m70" / "vsim_fit_stats.json"
+    #: [P2 fix] non-default ablation flags hash the stats cache like
+    #: m70_llr_fit.py (default keeps the un-hashed name).
+    fit_cfg = json.loads(fit_key)
+    is_default = (fit_cfg == {k: FIT.ABLATION_DEFAULTS[k] for k in fit_cfg})
+    if is_default:
+        CACHE = ROOT / "work" / "cache" / "m70" / "vsim_fit_stats.json"
+    else:
+        import hashlib
+        h = hashlib.sha1(fit_key.encode()).hexdigest()[:10]
+        CACHE = (ROOT / "work" / "cache" / "m70"
+                 / ("vsim_fit_stats_%s.json" % h))
     X = rX = None
     if "--refit" not in sys.argv and CACHE.exists():
         try:
@@ -240,9 +250,9 @@ def cmd_fit() -> int:
     print("LOO-21 AUC (4 channels + fused):",
           json.dumps(per_curve, sort_keys=True), flush=True)
 
-    #: res16 TRUE-UNSEEN zero-signal check: fitted profile on unseen cross
-    #: pairs (no positives exist -> distribution must be centred near the
-    #: neutral midpoint; recorded as the empirical chance check).
+    #: res16 TRUE-UNSEEN check: fitted profile on unseen cross pairs.  These
+    #: are RAW [0, 1] vsim similarities (NOT 0-centred LLRs), so there is no
+    #: "chance == 0.0" claim here -- only the empirical distribution.
     res16_ch = {}
     for ch in CHANNELS:
         vals = np.asarray([_channel_score(rX[i], params, ch)
@@ -255,7 +265,9 @@ def cmd_fit() -> int:
                                        for ch in CHANNELS]))
                         for i in range(len(r_pairs))], dtype=np.float64)
     res16 = {"n_pairs": len(r_pairs), "n_objects": len(unseen),
-             "overlap16_excluded": True, "chance": 0.0,
+             "overlap16_excluded": True,
+             "scale": "raw [0, 1] vsim similarity distribution "
+                      "(NOT a 0-centred LLR; no chance==0.0 claim)",
              "objects_source": "Topology/m58_null_reserved.json residual "
                                "minus fit32 overlap (16)",
              "per_channel": res16_ch,
@@ -287,8 +299,10 @@ def cmd_fit() -> int:
                            "all 1.0 (neutral) until a later fit32 fit",
             "zero_signal": "fit returns exact uniform on no positives / no "
                            "negatives / < MIN_SUPPORT objects; chance==0.0 "
-                           "stored; res16_unseen scores the fitted profile "
-                           "on true-unseen cross pairs (distribution only)",
+                           "stored (the profile-level zero-signal contract); "
+                           "res16_unseen scores the fitted profile on "
+                           "true-unseen cross pairs and reports RAW [0, 1] "
+                           "similarity statistics only (not a 0-centred LLR)",
             "discrimination": "4-channel 32-object discrimination incl. "
                               "STRUCTURE = LOO-21 per-channel AUCs plus "
                               "fused (uniform mean of the 4 channel scores "
@@ -316,6 +330,8 @@ def cmd_verify() -> int:
     unseen = doc.get("res16_unseen") or {}
     assert unseen.get("n_pairs", 0) > 0 and unseen.get("overlap16_excluded"), \
         unseen
+    assert "chance" not in unseen and "raw [0, 1]" in unseen.get("scale", ""), \
+        "res16_unseen is a raw similarity distribution, not a 0-centred LLR"
     assert set(unseen.get("per_channel") or {}) == set(CHANNELS)
     assert math.isfinite(unseen["fused"]["mean"])
     assert "ablation" in doc and "feature_source" in doc, sorted(doc)

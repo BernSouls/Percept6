@@ -64,27 +64,36 @@ ABLATION_DEFAULTS = {
     "refine_mode": "robust", "kind_mode": "strict",
     "vsim_mode": "fixed", "vsim_profile": None,
 }
-_VALUES = {"point", "area", "radial", "polarity_gated", "joint",
-           "per_channel", "coupled", "geometry_only", "robust", "ls",
-           "strict", "soft", "fixed", "learned_static",
-           "structure_modulated"}
+#: [P2 fix] per-flag allowed values (validated loudly).
+ABLATION_ALLOWED = {
+    "pool_mode": ("point", "area"),
+    "frame_mode": ("radial", "polarity_gated"),
+    "vote_mode": ("joint", "per_channel"),
+    "edge_weight_mode": ("coupled", "geometry_only"),
+    "refine_mode": ("robust", "ls"),
+    "kind_mode": ("strict", "soft"),
+    "vsim_mode": ("fixed", "learned_static", "structure_modulated"),
+}
 
 
 def parse_ablation(argv):
-    """Parse the v2 ablation flags (``--name value``) into a cfg dict."""
+    """Parse the v2 ablation flags (``--name value`` or ``--name_value``) into
+    a cfg dict; values are validated per flag."""
     cfg = dict(ABLATION_DEFAULTS)
     i = 0
     while i < len(argv):
         a = argv[i]
         if a.startswith("--"):
             k = a[2:].replace("-", "_")
-            if k in cfg and i + 1 < len(argv):
+            if k in ABLATION_DEFAULTS and i + 1 < len(argv):
                 v = argv[i + 1]
                 if k == "vsim_profile":
                     cfg[k] = None if v == "none" else v
                 else:
-                    if v not in _VALUES:
-                        raise SystemExit("bad value for %s: %r" % (a, v))
+                    if v not in ABLATION_ALLOWED[k]:
+                        raise SystemExit(
+                            "bad value for %s: %r (allowed %s)"
+                            % (a, v, ", ".join(ABLATION_ALLOWED[k])))
                     cfg[k] = v
                 i += 2
                 continue
@@ -92,10 +101,28 @@ def parse_ablation(argv):
     return cfg
 
 
-def ablation_key(cfg):
-    return json.dumps(
-        {k: (bool(cfg[k]) if k == "vsim_profile" else cfg[k])
-         for k in sorted(ABLATION_DEFAULTS)}, sort_keys=True)
+def ablation_key(cfg, profile_path=None):
+    """Stable ablation key.  Includes the vsim profile CONTENT digest so
+    two different profiles with the same mode never share a stats cache."""
+    import hashlib
+    d = {k: (bool(cfg[k]) if k == "vsim_profile" else cfg[k])
+         for k in sorted(ABLATION_DEFAULTS)}
+    if profile_path:
+        p = Path(profile_path)
+        d["vsim_profile_sha1"] = (hashlib.sha1(p.read_bytes()).hexdigest()
+                                   if p.exists() else "missing")
+    return json.dumps(d, sort_keys=True)
+
+
+def parse_out(argv, default=None):
+    """``--out <path>`` target profile path (default: OUT)."""
+    out = Path(default) if default is not None else OUT
+    for i, a in enumerate(argv):
+        if a == "--out" and i + 1 < len(argv):
+            out = Path(argv[i + 1])
+            if not out.is_absolute():
+                out = ROOT / out
+    return out
 
 
 def load_vsim(cfg):
@@ -353,8 +380,9 @@ def cmd_fit() -> int:
     #: [v2 Arena] ablation flags + optional vsim profile.
     cfg = parse_ablation(sys.argv[1:])
     vsim = load_vsim(cfg)
-    akey = ablation_key(cfg)
+    akey = ablation_key(cfg, cfg.get("vsim_profile"))
     feature = feature_source(cfg, vsim)
+    out_path = parse_out(sys.argv[1:])
     is_default = (json.loads(akey) == {k: bool(v) if k == "vsim_profile"
                                       else v
                                       for k, v in ABLATION_DEFAULTS.items()})
@@ -436,7 +464,7 @@ def cmd_fit() -> int:
     # ---- LOO-21 ----
     loo = loo_report(node, edge, geom, labs, oa, ob, CAL.LOO_OBJECTS)
 
-    CAL.save_profile(OUT, curves, extra={
+    CAL.save_profile(out_path, curves, extra={
         "fit": {"n_same": len(same), "n_cross": len(cross), "seed": SEED,
                 "views": list(VIEWS), "fit_objects": objs,
                 "ablation": json.loads(akey), "feature_source": feature},
@@ -470,12 +498,13 @@ def cmd_fit() -> int:
                              "fit32 overlap (16)",
                          "per_curve": res16_report},
     })
-    print("wrote", OUT, flush=True)
+    print("wrote", out_path, flush=True)
     return 0
 
 
 def cmd_verify() -> int:
-    curves, extra = CAL.load_profile(OUT)
+    out_path = parse_out(sys.argv[1:])
+    curves, extra = CAL.load_profile(out_path)
     assert all(ev.chance == 0.0 for ev in curves.values())
     assert len(curves) == 2 * len(CHANNELS) + 1, sorted(curves)
     unseen = extra.get("res16_unseen") or {}

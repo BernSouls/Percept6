@@ -186,8 +186,12 @@ normalisation stays ranking-only, `matching/m70` imports no `Topology`.
   `gate_plus_llr` stays a bounded `[0,1]` reference diagnostic in
   `m70_dev_eval.py` only; the core matcher emits one raw score.
 - **Hard emitters by default**: `continuity.py` emits `top_k` strongest
-  edges per source (`emit_mode="hard"`). Soft `top2` is opt-in and still
-  capped at `TOP_K`; it is not the default and not a graph-bloat risk.
+  edges per source (`emit_mode="hard"`). Soft `top2` is opt-in, Python-only
+  (per-kind cap of 2, still capped at `TOP_K`); it is not wired into
+  `m70_cache._build_tag` or CLI, is not the default and not a graph-bloat
+  risk.
+- **`modulation_scale` sign**: keeps `1 + gain * (2*c - 1)`; do NOT flip it
+  unless explicitly told to.
 - **`edge_weights` / `edge_tolerances`** in the vsim profile remain uniform
   placeholders v1 (documented in the profile notes).
 
@@ -235,12 +239,15 @@ python work/tools/m70_llr_fit.py --verify
 python work/tools/m70_fit_vsim.py
 python work/tools/m70_fit_vsim.py --verify
 
-#    optional LLR curve refit on the vsim features (writes the profile from
-#    the vsim_node_mod/vsim_edge or vsim_node/vsim_edge feature source):
+#    optional LLR curve refit on the vsim features.  IMPORTANT: write it to
+#    Topology/m70_llr_profile_vsim.json (--out) so the raw baseline profile
+#    Topology/m70_llr_profile.json is NOT overwritten:
 python work/tools/m70_llr_fit.py --refit \
+    --out Topology/m70_llr_profile_vsim.json \
     --vsim-profile Topology/m70_vsim_profile.json \
     --vsim-mode structure_modulated
-python work/tools/m70_llr_fit.py --verify
+python work/tools/m70_llr_fit.py --verify \
+    --out Topology/m70_llr_profile_vsim.json
 
 # 4. fit32 ablations (clear diag cache first: it stores old-code raw scores)
 python work/tools/m70_ablation_fit32.py
@@ -250,10 +257,14 @@ python work/tools/m70_dev_diag.py
 # 5. DEV + MV DEV evaluation with 2,000-resample paired bootstrap CIs
 #    baseline / shipped modes:
 python work/tools/m70_dev_eval.py
-#    variable similarity + global-structure modulation:
+#    variable similarity + global-structure modulation (dev_eval fails loudly
+#    if the LLR profile's feature_source does not match the active mode; use
+#    the vsim-refit profile with --llr-profile):
 python work/tools/m70_dev_eval.py --vsim-profile Topology/m70_vsim_profile.json \
+    --llr-profile Topology/m70_llr_profile_vsim.json \
     --vsim-mode learned_static
 python work/tools/m70_dev_eval.py --vsim-profile Topology/m70_vsim_profile.json \
+    --llr-profile Topology/m70_llr_profile_vsim.json \
     --vsim-mode structure_modulated
 #    per-channel voting:
 python work/tools/m70_dev_eval.py --vote-mode per_channel
@@ -287,13 +298,52 @@ python -m pytest tests/test_m70_*.py -q
 ```
 
 Each `m70_dev_eval.py` run writes `Topology/m70_dev_eval.json` with
-`ablation_cfg`, `delta_vs_gate` CIs and `diagnostic_only` markers; copy the
-JSON aside between arms if you want to keep every table.
+`ablation_cfg`, `feature_source`, `delta_vs_gate` CIs and `diagnostic_only`
+markers; copy the JSON aside between arms if you want to keep every table.
+The resumable partial cache (`work/cache/m70/m70_dev_eval.partial.json`)
+carries a tag of `ablation_cfg` + `llr_profile` + `feature_source` and is
+only resumed on an EXACT tag match, so back-to-back arms never mix rows.
+`vsim_combined` joins the side-by-side scorer table and bootstrap deltas
+when vsim is active.  The optional vsim LLR refit uses `--out
+Topology/m70_llr_profile_vsim.json`; the raw baseline
+`Topology/m70_llr_profile.json` stays untouched.
+
+## 4b. Late P0/P1/P2 fixes
+
+1. **P0 explicit vsim_mode now effective**: `correspondence.match_pair`
+   replaces the profile's stored mode with the explicit `vsim_mode`
+   (`dataclasses.replace(vsim, mode=vsim_mode)`) when they differ, so a
+   `learned_static` profile run with `--vsim-mode structure_modulated`
+   really modulates (`_dim_scale` / `modulation_scale` no longer return 1.0
+   while reporting `modulated=True`). Regression test added.
+2. **P1 partial cache tag**: `m70_dev_eval.py` PARTIAL JSON stores
+   `tag = {ablation_cfg, llr_profile, feature_source}` and only resumes on
+   exact equality (old/other-arm rows are ignored with a log line).
+3. **P1 profile path isolation + mismatch check**: `m70_llr_fit.py --out
+   <path>` (default `Topology/m70_llr_profile.json`; `--verify --out` too)
+   and `m70_dev_eval.py --llr-profile <path>` (default the same).
+   `m70_dev_eval.py` checks the profile's `feature_source` against the
+   active use_vsim/vsim_mode (legacy key-less profiles count as
+   `raw_node_topology`) and fails loudly on mismatch. Non-default LLR stats
+   caches also include the vsim profile content digest.
+4. **P2 polish**: `vsim_combined` added to scorer table + paired bootstrap
+   deltas when present; per-flag allowed values validated in both
+   `m70_dev_eval._parse_cfg` and `m70_llr_fit.parse_ablation` (and
+   hyphen/underscore spellings both accepted — previously `--vote-mode`
+   was silently ignored by dev_eval because it compared underscores only);
+   non-default `m70_fit_vsim.py` stats cache hashed like the LLR cache;
+   `res16_unseen` in the vsim profile no longer claims `chance: 0.0` (it
+   is a raw `[0,1]` similarity distribution, not a 0-centred LLR);
+   `m70_fit_readouts.py` docstring says `point|area`.
+   `modulation_scale` keeps the intentional `2*c - 1` sign (do not flip it,
+   unless explicitly requested). `emit_mode="top2"` stays an opt-in
+   Python-only flag (per-kind cap of 2, still capped at `TOP_K`); it is not
+   wired into `m70_cache._build_tag` or any CLI.
 
 ## 5. Checks run in this branch (no ETH-80)
 
 - `python -m py_compile` on all changed/added Python files: passed.
-- `tests/test_m70_v2_synthetic.py` (27 tests, synthetic only): passed
+- `tests/test_m70_v2_synthetic.py` (30 tests, synthetic only): passed
   (includes `_channel_score` same-vs-cross separation, node/dense length
   mismatch, dense-grid LLR monotonicity, tolerance-modulation checks,
   independent per-channel voting under a vetoing channel, `_refine`

@@ -161,6 +161,14 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     fam_b = [p.landmark for p in pm_b.places]
     n_a, n_b = len(pm_a.places), len(pm_b.places)
     sx, sy = _global_scale(pm_a, pm_b, region=region)
+    if vsim is not None and vsim_mode != "fixed" and vsim.mode != vsim_mode:
+        #: [P0 fix] the EXPLICIT vsim_mode wins over the mode stored in the
+        #: profile.  Without this, a learned_static profile passed with
+        #: vsim_mode="structure_modulated" left params.mode="learned_static",
+        #: so _dim_scale / modulation_scale silently returned 1.0 while
+        #: scores reported modulated=True (silent no-op).
+        from dataclasses import replace as _dc_replace
+        vsim = _dc_replace(vsim, mode=vsim_mode)
     P0 = VS.default_params() if vsim_mode == "fixed" else (
         vsim if vsim is not None else VS.default_params())
 
