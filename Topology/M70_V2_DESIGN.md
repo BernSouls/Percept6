@@ -6,6 +6,86 @@ No measured result JSON (`m70_llr_profile.json`, `m70_dev_eval.json`,
 read, written or referenced. `parameters.MATCH_M70_ENABLED` still defaults to
 `False`; every new public entry point calls `_require_enabled`.
 
+## 0. v2.1 representation hardening (after the geometry/feature audit)
+
+This pass fixes the verified channel-geometry and feature bugs found in the
+code audit. No new dependency, no DNN / pretrained embedding, no per-view
+z-scoring, no `CONFIRM` access; `MATCH_M70_ENABLED` still defaults to
+`False` and `modulation_scale` keeps its `2*c - 1` sign.
+
+### Batch A — must-fix representation bugs
+1. **Bounded per-dim similarity kernel (default)** — `KERNEL_MODE =
+   "per_dim"`: `mean_d exp(-dz_d^2 / T_ch)` in `continuity.dim_agreement` /
+   `_agr`, `correspondence.comb` / per-channel vote / `_score` raw node /
+   `_place_feature`, and `retrieval.chamfer_distance` (distance `1 - mean_ch
+   mean_d exp(...)`); `kernel_mode="legacy"` keeps the old `exp(-mean
+   dz^2/T)` for ablation. One outlier dimension can no longer collapse a
+   channel to 0. `match_pair(..., kernel_mode=...)` validates the mode.
+2. **Physical scale floors for bounded/sparse slots** —
+   `contracts.READOUT_SCALE_FLOORS`: BOUNDARY 24/25 corner/junction 0.25,
+   BOUNDARY 26 signed ownership 0.5, BOUNDARY 28/29 T / 3D-vertex 0.25,
+   SURFACE 26 mean activity 0.25, STRUCTURE 3 local extent 0.25; the 0.05
+   floor stays only for genuinely continuous small dims. `m70_fit_readouts`
+   applies the floors; `m70_patch_contracts` validates them slot by slot.
+3. **Temperature re-calibration for per-dim kernel** — `m70_fit_readouts`
+   solves T_ch by bisection so the mean random-pair per-dim agreement is
+   e^-1; the legacy T = mean random-pair dz^2 is written to
+   `/tmp/m70_temperatures_legacy.json`. Meta records `kernel="per_dim"`
+   (required by `m70_patch_contracts`).
+4. **Real signed isophote curvature + flat-patch tangent gating** —
+   `placemap.isophote_curvature` replaces the Laplacian trace:
+   `kappa = -(gy^2 gxx - 2 gx gy gxy + gx^2 gyy) / |grad|^3`, gated to 0.0
+   below `CURVATURE_COHERENCE_MIN` / zero gradient, scaled by extent and
+   clipped to [-5, 5]. `continuity.build_channel_geometries` computes per-
+   Place gradient coherence and gates contour / cocircular / parallel edges
+   by `min(coh_i, coh_j)` (flat patches no longer collide at tang = pi/2).
+   `contour_cocircular` stores `curv_agree` / `bend_sign` and is weighted by
+   curvature-sign agreement (C-curve vs S-curve).
+5. **STRUCTURE bilateral_symmetry fixed** — compares ONLY reflection-
+   invariant slots `(r_norm, local_extent, elongation)` = 0, 3, 4; it fires
+   on mirrored synthetic pairs. The duplicate weak BOUNDARY
+   `symmetry_axis` kind is removed so symmetry is counted once (STRUCTURE).
+6. **BOUNDARY order + collinear tightness + geometry_only_weight** — true
+   pairwise geometry (collinear / cocircular / parallel) is tested BEFORE
+   endpoint flags (corner_turn / junction_link); collinear requires BOTH
+   endpoints aligned (`min(cos^2) >= 0.25` AND `cos^2 sum >= 1.2`, the
+   ±60 deg Field-Hayes-Hess tolerance). `geometry_only_weight` now matches
+   the emitter: collinear/cocircular `exp(-gap)*cos(turn)^2`, corner_turn
+   `exp(-gap)*(1 - 0.5*turn/(pi/2))` (90 deg corner keeps ~0.5, not 0),
+   parallel_edge `exp(-gap)*sin_chord^2`, junction_link `exp(-gap)*0.7`.
+7. **Step floors, roughness, isotropy, opponent deadband, part_offset** —
+   step thresholds use absolute floors (`COLOUR_STEP_MIN_LAB = 8.0`,
+   `SURFACE_ROUGH_STEP_MIN = 0.10`, `SURFACE_ACT_STEP_MIN = 0.05`) so a
+   uniform image emits ZERO contrast_step / texture_boundary / fold_step;
+   `contrast_step` extras split `d_l` / `d_chroma` / `chroma_share` and the
+   weight favours chromatic (material) over luminance (shadow) steps;
+   roughness denominator uses `RGH_FLOOR = 0.05`; isotropy strength is
+   shrunk by `n/(n+3)`; `d_opponent_a/b` gets a ±1.0 Lab neutral deadband
+   (score 0.5, never a hard sign 0); `part_offset` decays `exp(-gap_n/3)`
+   so part offsets survive `W_MIN = 0.05`; schema bumped to
+   `m70-place-v3`, `m70-readouts-v3`, `m70-place-map-v2`,
+   `m70-channel-geometry-v2`.
+
+### Batch B — high-value perceptual upgrades
+8. **Junction type split** — BOUNDARY 28/29 (dims 28 -> 30): T-junction
+   (occlusion) fraction vs Y/L/ARROW (3D-vertex) fraction; the old
+   all-junction slot 25 stays backward-compatible.
+9. **Edge reciprocity flag** — every emitted `GeometryEdge` carries
+   `extra["reciprocal"]` (1.0 when a reverse edge survives in the same
+   channel); edges stay directed. Correspondence compares it via extra
+   agreement (soft penalty only).
+10. **Coarse low-frequency colour** — COLOUR 54 -> 57: coarse pass
+    `sigma = support_r / 2` (`gaussian_filter`) adds coarse L* mean,
+    coarse L* contrast (std over the 24 sites) and coarse chroma mean.
+11. **Smooth frame blend** — `_directed_frame` blends polarity and radial
+    by `atan2` of weighted cos/sin over `r_norm in [0.06, 0.24]`
+    (smoothstep), so crossing 0.12 never flips a patch by 180 degrees.
+
+**Invalidation:** every cached PlaceMap / ChannelGeometry / readout-derived
+file is stale (code digest + schema changed). Arena MUST run the refit
+order below, including `m70_fit_readouts.py --all-places` followed by
+`m70_patch_contracts.py` before any cache build.
+
 ## 1. Bugs verified and bugs found/fixed
 
 ### Verified already in place at `93658fa`
@@ -221,6 +301,17 @@ Because readout slot 26 changed semantics and `SCHEMA_READOUTS` /
 ## 4. Ordered commands for the Arena agent (with ETH-80)
 
 Run from the repo root. Never touch `CONFIRM`.
+
+**v2.1 exact run order (use this one):**
+`m70_fit_readouts.py --all-places` -> `m70_patch_contracts.py` ->
+`m70_llr_fit.py --refit` + `--verify` -> `m70_fit_vsim.py` + `--verify` ->
+separate vsim LLR refits `m70_llr_fit.py --refit --out
+Topology/m70_llr_profile_vsim_static.json --vsim-profile
+Topology/m70_vsim_profile.json --vsim-mode learned_static` and `..._vsim_mod.json
+... --vsim-mode structure_modulated` (each with `--verify`) ->
+`m70_ablation_fit32.py` -> `rm -rf work/cache/m70/diag` + `m70_dev_diag.py` ->
+dev_eval arms (`--out` per arm, see below) -> `m70_compare_arms.py` ->
+`python -m pytest tests/test_m70_*.py -q`.
 
 ```bash
 # 0. corpus present at data/ETH-80-master (real directory or valid link)

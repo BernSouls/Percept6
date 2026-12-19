@@ -1021,7 +1021,7 @@ def test_dev_diag_code_digest_stamp_and_cli_hash(tmp_path):
 def test_patch_contracts_validates_and_writes_real_metadata():
     import m70_patch_contracts as PC
     import ast
-    sds = {"BOUNDARY": [0.5] * 28, "COLOUR": [0.5] * 54,
+    sds = {"BOUNDARY": [0.5] * 30, "COLOUR": [0.5] * 57,
            "SURFACE": [0.5] * 30, "STRUCTURE": [0.5] * 5}
     temps = {"BOUNDARY": 0.5, "COLOUR": 1.0, "SURFACE": 0.8,
              "STRUCTURE": 0.6}
@@ -1040,7 +1040,7 @@ def test_patch_contracts_validates_and_writes_real_metadata():
     low_own[26] = 0.10
     with pytest.raises(ValueError, match="below physical floor"):
         PC.validate_meta(dict(sds, BOUNDARY=low_own), temps, meta)
-    bad = dict(sds, BOUNDARY=[0.5] * 27)
+    bad = dict(sds, BOUNDARY=[0.5] * 29)
     with pytest.raises(ValueError, match="length"):
         PC.validate_meta(bad, temps, meta)
     with pytest.raises(ValueError, match="non-finite or <= 0"):

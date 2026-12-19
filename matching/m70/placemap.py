@@ -22,9 +22,12 @@ bit-identical to the shipped ETH-80 path.
 Readout layout (fixed; ``contracts.READOUT_DIMS`` pins the four separable
 vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
   BOUNDARY  24 sector gradient densities + corner + junction + SIGNED
-            figure-side border ownership + scale-normalized curvature = 28
+            figure-side border ownership + scale-normalized signed
+            isophote curvature + T-junction (occlusion) fraction +
+            3D-vertex (Y/L/ARROW) fraction                               = 30
   COLOUR    48 sector (a*, b*) pairs + circular chroma (cos 2theta, sin
-            2theta, coh) + anchor Lab (L, a*, b*)                       = 54
+            2theta, coh) + anchor Lab (L, a*, b*) + coarse low-frequency
+            colour (L* mean, L* contrast, coarse chroma mean)           = 57
   SURFACE   24 sector dense-activity + roughness + isotropy + mean
             activity + mean coh + cos2phi/sin2phi (M4 slot names)       = 30
   STRUCTURE (r_norm, cos theta, sin theta) + local extent + elongation  = 5
@@ -80,8 +83,8 @@ RING_RADII: Tuple[float, ...] = tuple(
 #: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
 #: truth (COLOUR includes the circular chroma triplet; SURFACE the two
 #: circular fold slots).
-BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 28
-COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 54
+BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 30
+COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 57
 SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 30
 STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 5
 
@@ -94,6 +97,10 @@ SMOOTH_SIGMA_FRAC: float = 1.0 / 8.0
 #: local structure-tensor coherence clears this floor, else fall back.
 RADIAL_R_NORM_MAX: float = 0.12
 POLARITY_COHERENCE_MIN: float = 0.30
+#: [v2.1] smooth frame-angle blend between polarity and radial over this
+#: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
+RADIAL_BLEND_LO: float = 0.06
+RADIAL_BLEND_HI: float = 0.24
 #: [v2.1] signed isophote curvature floor: below this structure-tensor
 #: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
 CURVATURE_COHERENCE_MIN: float = 0.15
@@ -248,14 +255,27 @@ def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
     radial axis; a degenerate radial falls back to polarity, else 0.  Any
     replacement must still return a directed [0, 2*pi) angle -- never mod pi.
     """
-    if (r_norm < RADIAL_R_NORM_MAX and polarity is not None
-            and coherence is not None
-            and coherence >= POLARITY_COHERENCE_MIN):
-        return float(polarity) % TWO_PI
     dx, dy = float(ax) - float(cx), float(ay) - float(cy)
     if dx == 0.0 and dy == 0.0:
         return (float(polarity) % TWO_PI) if polarity is not None else 0.0
-    return math.atan2(dy, dx) % TWO_PI
+    radial = math.atan2(dy, dx) % TWO_PI
+    if (polarity is not None and coherence is not None
+            and coherence >= POLARITY_COHERENCE_MIN):
+        r = float(r_norm)
+        if r <= RADIAL_BLEND_LO:
+            return float(polarity) % TWO_PI
+        if r < RADIAL_BLEND_HI:
+            #: [v2.1] smooth circular blend (atan2 of weighted cos/sin):
+            #: weight_polarity goes 1 -> 0 across [0.06, 0.24].
+            u = (r - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
+            u = u * u * (3.0 - 2.0 * u)             # smoothstep
+            w = 1.0 - u
+            pol = float(polarity) % TWO_PI
+            vx = w * math.cos(pol) + (1.0 - w) * math.cos(radial)
+            vy = w * math.sin(pol) + (1.0 - w) * math.sin(radial)
+            if math.hypot(vx, vy) > 1e-12:
+                return math.atan2(vy, vx) % TWO_PI
+    return radial
 
 
 # ------------------------------------------------------------------ sampling
@@ -407,6 +427,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
     gxy_map = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
     L_map, A_map, B_map = _rgb_to_lab(arr)
+    #: [v2.1] coarse low-frequency colour pass (sigma = support_r / 2) for
+    #: stable L* identity / contrast and coarse chroma (fast gaussian_filter).
+    from scipy.ndimage import gaussian_filter as _gfilter
+    coarse_sigma = max(1.0, 0.5 * float(support_r))
+    coarse_L = _gfilter(L_map, sigma=coarse_sigma)
+    coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
     act_key = "activity_2" if "activity_2" in maps else next(
         (k for k in sorted(maps) if k.startswith("activity_")), None)
     act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
@@ -554,7 +580,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
             g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
-            dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode))
+            dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode,
+            coarse_L=coarse_L, coarse_chroma=coarse_chroma))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -591,7 +618,8 @@ def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
 
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
-                  support_r: float, pool_mode: str = "point") -> PlaceReadouts:
+                  support_r: float, pool_mode: str = "point",
+                  coarse_L=None, coarse_chroma=None) -> PlaceReadouts:
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).
@@ -625,6 +653,10 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[n24 + 1] = flags["junction"]
     boundary[n24 + 2] = flags["border_own"]
     boundary[n24 + 3] = place.curvature_norm
+    #: [v2.1] junction type split: T = occlusion boundary, Y/L/ARROW =
+    #: 3D-vertex / corner-in-depth cue (kept alongside the all-junction slot).
+    boundary[n24 + 4] = flags["t_junction"]
+    boundary[n24 + 5] = flags["vertex_junction"]
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
@@ -642,6 +674,18 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     colour[n48 + 3:n48 + 6] = (_box_mean(L, ix, iy),
                                _box_mean(A, ix, iy),
                                _box_mean(B, ix, iy))
+    #: [v2.1] coarse low-frequency colour summary (sigma = support_r / 2):
+    #: L* mean, L* contrast (std over the 24 sites) and coarse chroma mean.
+    if coarse_L is None:
+        coarse_L = L
+    if coarse_chroma is None:
+        coarse_chroma = np.hypot(np.asarray(A, dtype=np.float64),
+                                 np.asarray(B, dtype=np.float64))
+    cl = _pool(np.asarray(coarse_L, dtype=np.float64))
+    cc = _pool(np.asarray(coarse_chroma, dtype=np.float64))
+    colour[n48 + 6] = float(cl.mean())
+    colour[n48 + 7] = float(cl.std())
+    colour[n48 + 8] = float(cc.mean())
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + mean
     # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as built).
@@ -726,7 +770,8 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
     lenses, so a legitimate 0 stays 0.
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
-              "bo_w": 0.0, "bo_sum": 0.0}
+              "bo_w": 0.0, "bo_sum": 0.0,
+              "t_junction": 0, "vertex_junction": 0}
     for u in near_ids:
         s = g.sigs.get(int(u))
         if s is None:
@@ -738,6 +783,10 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
         elif fam == "junction":
             counts["junction"] += 1
         cls = str(getattr(s[1], "class_", "")).upper()
+        if cls in ("T", "TJUNCTION"):
+            counts["t_junction"] += 1
+        elif cls in ("Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
+            counts["vertex_junction"] += 1
         if cls == "BORDER_OWNERSHIP":
             q = tuple(getattr(s[1], "quantized", ()) or ())
             if len(q) >= 2:
@@ -750,6 +799,8 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
     bw = counts["bo_w"]
     return {"corner": counts["corner"] / n,
             "junction": counts["junction"] / n,
+            "t_junction": counts["t_junction"] / n,
+            "vertex_junction": counts["vertex_junction"] / n,
             "border_own": (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0}
 
 

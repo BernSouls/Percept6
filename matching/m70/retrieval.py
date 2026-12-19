@@ -119,7 +119,8 @@ def global_summary(pm: PlaceMap,
     h1, _, _ = np.histogram2d(sa, sb, bins=10,
                               range=[(-60.0, 80.0), (-60.0, 80.0)])
     blocks.append(h1.ravel())
-    #: 2. anchor a*b (colour [51:54] = anchor L, a, b -> a*,b* = [52:54])
+    #: 2. anchor a*b (colour [51:54] = anchor L, a, b -> a*,b* = [52:54];
+    #:    the v2.1 coarse colour dims live AFTER it at [54:57])
     ab = mats["COLOUR"][:, 52:54]
     h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
                               range=[(-60.0, 80.0), (-60.0, 80.0)])
@@ -247,7 +248,7 @@ def place_features(pm: PlaceMap,
     [audit 2C] each channel block is divided by the frozen fit32 scales
     AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
     mean squared contribution equals ``mean(z^2) / T_ch``.  Without it
-    COLOUR (54 dims) drowned STRUCTURE (5 dims) and the high-dim blocks
+    COLOUR (v2.1: 57 dims) drowned STRUCTURE (5 dims) and the high-dim blocks
     dominated the distance.
 
     [v2.1 kernel consistency] ``kernel_mode`` matches the correspondence

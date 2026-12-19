@@ -12,7 +12,8 @@ readouts):
   >= PLACE_MIN), generic floor 0.05.  [v2.1] bounded/sparse flag slots use
   EXPLICIT physical floors instead (contracts.READOUT_SCALE_FLOORS):
   BOUNDARY 24/25 corner/junction -> 0.25, BOUNDARY 26 signed ownership ->
-  0.5, SURFACE 26 mean activity -> 0.25, STRUCTURE 3 local extent -> 0.25.
+  0.5, BOUNDARY 28/29 T-junction / 3D-vertex fractions -> 0.25,
+  SURFACE 26 mean activity -> 0.25, STRUCTURE 3 local extent -> 0.25.
   Label-free: no outcomes/chance/null.  [M11 / v2] ``--all-places`` uses
   ALL Places of each view instead of the first-100 salience subset --
   runtime matching uses up to 200 Places per view, so the all-Places
@@ -72,7 +73,7 @@ SD_FLOOR = 0.05
 #: [v2.1] explicit physical floors for bounded/sparse slots (kept in sync
 #: with contracts.READOUT_SCALE_FLOORS; m70_patch_contracts validates both).
 SCALE_FLOORS = {
-    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50},
+    "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25},
     "COLOUR": {},
     "SURFACE": {26: 0.25},
     "STRUCTURE": {3: 0.25},
@@ -157,12 +158,13 @@ def main() -> None:
         mats.append(np.asarray([[v for ch in CHANNELS
                                  for v in getattr(x, ch.lower())]
                                 for x in r], dtype=np.float64))
-    allv = np.concatenate(mats, axis=0)           # (n_total, 117) channel-major
+    allv = np.concatenate(mats, axis=0)           # (n_total, 122) channel-major
+    #: v2.1: 30 + 57 + 30 + 5 = 122 (see contracts.READOUT_DIMS)
     if n_per_view is not None:
         assert allv.shape[0] == 96 * n_per_view, allv.shape
     sds = {}
     off = 0
-    dims = {"BOUNDARY": 28, "COLOUR": 54, "SURFACE": 30, "STRUCTURE": 5}
+    dims = {"BOUNDARY": 30, "COLOUR": 57, "SURFACE": 30, "STRUCTURE": 5}
     for ch in CHANNELS:
         d = dims[ch]
         col = allv[:, off:off + d]

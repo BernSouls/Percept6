@@ -46,6 +46,7 @@ COLOUR_STEP_MIN_LAB: float = 8.0
 SURFACE_ROUGH_STEP_MIN: float = 0.10
 SURFACE_ACT_STEP_MIN: float = 0.05
 #: [v2.1] curvature magnitude below which a bend sign is not asserted.
+_COLOUR_ANCHOR: slice = slice(51, 54)
 CURV_MIN: float = 0.05
 #: [v2.1] minimum gradient coherence for contour / parallel / cocircular
 #: edges (flat patches with gx = gy = 0 never collide at tang = pi/2).
@@ -282,7 +283,10 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     z_col = _normed(pm.readouts, "COLOUR")
     z_srf = _normed(pm.readouts, "SURFACE")
     z_str = _normed(pm.readouts, "STRUCTURE")
-    labs = np.asarray([r.colour[-3:] for r in pm.readouts], dtype=np.float64)
+    #: [v2.1 audit] anchor Lab is [n48+3 : n48+6] = [51:54]; the coarse
+    #: low-frequency colour dims are appended AFTER it at [54:57].
+    labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
+                      dtype=np.float64)
     rough = np.asarray([r.surface[24] for r in pm.readouts])
     act = np.asarray([r.surface[26] for r in pm.readouts])
     corner = np.asarray([r.boundary[24] for r in pm.readouts])

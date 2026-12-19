@@ -57,7 +57,7 @@ def test_build_fails_closed_without_the_flag():
 def test_readout_dims_and_scales_are_pinned():
     #: [AUDIT 3] COLOUR carries the circular chroma triplet; SURFACE the two
     #: circular fold slots.
-    assert PM.READOUT_DIMS == {"BOUNDARY": 28, "COLOUR": 54,
+    assert PM.READOUT_DIMS == {"BOUNDARY": 30, "COLOUR": 57,
                                "SURFACE": 30, "STRUCTURE": 5}
     for ch, dim in PM.READOUT_DIMS.items():
         assert len(PM.READOUT_SCALES[ch]) == dim, ch

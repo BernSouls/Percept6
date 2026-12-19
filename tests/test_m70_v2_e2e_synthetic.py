@@ -130,6 +130,10 @@ def test_e2e_synthetic_image_chain(tmp_path):
             pm = PM.build_place_map(path, view_id=vid, object_id=oid,
                                     pool_mode=pool, frame_mode=frame)
             assert len(pm.places) > 0
+            #: [v2.1] new readout dims + finite signed curvature + coarse dims
+            r0 = pm.readouts[0]
+            assert len(r0.boundary) == 30 and len(r0.colour) == 57
+            assert all(math.isfinite(p.curvature_norm) for p in pm.places)
             maps[(pool, frame, tag)] = (pm, path)
     #: build_channel_geometries: hard & top2
     geoms = {}
@@ -138,6 +142,10 @@ def test_e2e_synthetic_image_chain(tmp_path):
         g_hard = CT.build_channel_geometries(pm, path, emit_mode="hard")
         for ch in CHANNELS:
             assert len(g_hard[ch].edges) <= len(pm.places) * CT.TOP_K
+            #: [v2.1] every edge carries the reciprocity flag
+            for e in g_hard[ch].edges:
+                ex = dict(e.extra)
+                assert "reciprocal" in ex and ex["reciprocal"] in (0.0, 1.0)
         geoms[("hard", tag)] = g_hard
     for tag in ("a0", "b0"):
         pm, path = maps[("point", "radial", tag)]
@@ -161,6 +169,7 @@ def test_e2e_synthetic_image_chain(tmp_path):
         structure_gain=0.25)
     arms = [
         dict(),
+        dict(kernel_mode="legacy"),
         dict(vote_mode="per_channel"),
         dict(edge_weight_mode="geometry_only"),
         dict(kind_mode="soft"),
@@ -197,6 +206,11 @@ def test_e2e_tools_chain(tmp_path, monkeypatch, capsys):
     import m70_llr_fit as FIT
     import m70_dev_eval as DE
     import m70_compare_arms as CA
+
+    #: [v2.1 audit] DE.main mutates module-level CFG in place; restore it
+    #: after this test so later tests keep seeing the shipped CLI defaults.
+    monkeypatch.setattr(DE, "CFG", dict(DE.CFG))
+    monkeypatch.setattr(FIT, "ABLATION_DEFAULTS", dict(FIT.ABLATION_DEFAULTS))
 
     #: synthetic object names never hit the real ETH-80 path helper
     monkeypatch.setattr(LB, "image_path",
