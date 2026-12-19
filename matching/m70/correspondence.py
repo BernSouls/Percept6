@@ -253,6 +253,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "alignment": alignment,
         "seconds": float(time.perf_counter() - t0),
         "n_matched": len(pairs),
+        #: [Item 6] pre-warp global extent ratios: the aspect-mismatch
+        #: feature for the GEOM LLR curve (sx != sy = foreshortening).
+        "global_scale": (float(sx), float(sy)),
         "family_votes": best["votes"],
         "topology": {ch: float(best["scores"]["topology"][ch])
                      for ch in CHANNELS},
