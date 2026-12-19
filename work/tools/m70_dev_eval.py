@@ -86,8 +86,11 @@ def view_evidence(res, curves):
     g = min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
     per_ch[CAL.GEOM_CHANNEL] = curves[CAL.curve_key(CAL.GEOM_CHANNEL,
                                                     "geom")].score(g)
-    vals = [per_ch[ch] for ch in CHANNELS] + [per_ch[CAL.GEOM_CHANNEL]]
-    per_ch["fused"] = float(np.mean(vals))
+    #: fused = mean over the FOUR channels' evidence.  GEOM is reported as
+    #: its own row but stays out of the channel fusion: its LOO-21 AUC
+    #: (0.3664) shows the aspect term does not generalise -- recorded as
+    #: a diagnostic, not averaged into the product score.
+    per_ch["fused"] = float(np.mean([per_ch[ch] for ch in CHANNELS]))
     return per_ch
 
 
