@@ -1248,11 +1248,14 @@ def test_compare_arms_table_parity_and_baseline_delta(tmp_path, monkeypatch,
                          baseline=str(pa))
     assert len(rows) == 2
     ra, rb = rows
-    assert ra["delta_vs_baseline"] is None
+    assert ra["baseline_ci"]["ci95"] == [0.0, 0.0]
+    assert ra["delta_vs_baseline"] == 0.0
     assert rb["delta_vs_baseline"] == pytest.approx(0.15, abs=1e-6)
     assert ra["delta_vs_gate"] == pytest.approx(0.25, abs=1e-6)
     md = CA.to_markdown(rows)
-    assert "| arm | suite | top1 | top3 | w3_auc | full_auc" in md
+    assert "| arm | suite | top-1 | within_top3_auc | full AUC (random baseline 0.9333)" in md
+    assert "coarse_gate within_top3_auc" in md
+    assert "+0.0000 [+0.0000, +0.0000]" in md
     assert "mean_vote_conflict" in md and "arm_b" in md
     #: parity / provenance failures are loud
     with pytest.raises(ValueError, match="alloff"):
