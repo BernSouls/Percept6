@@ -27,17 +27,18 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, Mapping, Sequence, Tuple
+from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
 from matching.m70 import CHANNELS, _require_enabled
-from matching.m70.contracts import READOUT_DIMS
+from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 
 __all__ = [
     "EDGE_TERMS", "FEATURE_LAYOUT", "VariableSimilarity", "default_params",
     "fit_variable_similarity", "fit_loo_variable_similarity",
-    "channel_similarity", "edge_similarity", "modulation_scale",
+    "channel_similarity", "similarity_from_mse", "edge_similarity",
+    "modulation_scale",
     "modulate_similarity", "reliability_from_auc", "robust_fuse_channels",
     "VSIM_MODES", "VALID",
 ]
@@ -193,8 +194,17 @@ def _fit_block(x: np.ndarray, labels: np.ndarray, shrink: float,
     d_shrunk = d * (n_tot / (n_tot + float(shrink)))
     w = np.clip(1.0 + d_shrunk, WEIGHT_MIN, WEIGHT_MAX)
     tot = float(w.sum())
-    w = (w * (w.size / tot)) if tot > 1e-12 else np.ones_like(w)
-    w = np.clip(w, WEIGHT_MIN, WEIGHT_MAX)
+    if tot <= 1e-12:
+        w = np.ones_like(w)
+    else:
+        #: [v2 fix] renormalize AFTER clipping, then rescale downward if the
+        #: normalized vector exceeds WEIGHT_MAX -- relative weights survive
+        #: and every entry stays inside [WEIGHT_MIN, WEIGHT_MAX].
+        w = w * (w.size / tot)
+        hi = float(w.max())
+        if hi > WEIGHT_MAX:
+            w = w * (WEIGHT_MAX / hi)
+        w = np.clip(w, WEIGHT_MIN, WEIGHT_MAX)
     tol = np.clip(1.0 / (1.0 + np.maximum(d_shrunk, 0.0)),
                   TOL_MIN, TOL_MAX)
     return w, tol
@@ -268,31 +278,71 @@ def fit_loo_variable_similarity(
     return fit_variable_similarity(X, y, objs, **kwargs)  # type: ignore[arg-type]
 
 
-def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
-                       params: VariableSimilarity, channel: str) -> float:
-    """Weighted, tolerance-scaled readout agreement in [0, 1].
+def _dim_scale(params: VariableSimilarity, channel: str,
+               confidence: Optional[float] = None
+               ) -> Tuple[np.ndarray, np.ndarray]:
+    """(weights, squared effective scales) for one channel.
 
-    Per dimension: exp(-((x_a - x_b) / tolerance)^2); weighted mean by the
-    bounded non-negative per-dim weights (uniform mean when all weights 0).
+    Effective scale per dim = READOUT_TEMPERATURE[ch] * tol**2, so the
+    uniform/default model (w=1, tol=1) reproduces the shipped fixed kernel
+    exp(-mean(mse) / T_ch) EXACTLY.  In ``structure_modulated`` mode an
+    optional confidence multiplies the TOLERANCE by the bounded modulation
+    scale (inside [min_scale, max_scale]); similarity is never multiplied
+    directly, so high matches are never clipped to 1.0.
     """
-    _require_enabled("m70.variable_similarity.channel_similarity")
-    a = np.asarray(x_a, dtype=np.float64)
-    b = np.asarray(x_b, dtype=np.float64)
     w = np.asarray(params.weights[channel], dtype=np.float64)
     t = np.asarray(params.tolerances[channel], dtype=np.float64)
-    if a.shape != b.shape or a.shape[0] != w.size:
-        raise ValueError("vsim %s vector length mismatch" % channel)
-    sub = np.exp(-((a - b) / t) ** 2)
+    if confidence is not None and params.mode == "structure_modulated":
+        s = modulation_scale(confidence, params)
+        t = np.clip(t * s, TOL_MIN, TOL_MAX)
+    return w, t
+
+
+def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
+              confidence: Optional[float] = None) -> float:
+    """Weighted mean of exp(-mse_d / (T_ch * t_eff_d^2)) in [0, 1]."""
+    w, t = _dim_scale(params, channel, confidence)
+    scale = float(READOUT_TEMPERATURE[channel]) * (t ** 2)
+    sub = np.exp(-np.maximum(mse, 0.0) / scale)
     tot = float(w.sum())
     if tot <= 1e-12:
         return float(np.mean(sub))
     return float(np.clip(np.dot(w, sub) / tot, 0.0, 1.0))
 
 
-def edge_similarity(terms_a: Mapping[str, float],
-                    terms_b: Mapping[str, float],
+def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
+                       params: VariableSimilarity, channel: str,
+                       confidence: Optional[float] = None) -> float:
+    """Weighted, tolerance-scaled readout agreement in [0, 1].
+
+    Per dimension: exp(-(x_a - x_b)^2 / (T_ch * tol_eff^2)), weighted mean
+    by bounded non-negative per-dim weights (uniform mean when all 0).
+    With default params this equals the fixed temperature kernel.
+    """
+    _require_enabled("m70.variable_similarity.channel_similarity")
+    a = np.asarray(x_a, dtype=np.float64)
+    b = np.asarray(x_b, dtype=np.float64)
+    if a.shape != b.shape or a.shape[0] != READOUT_DIMS[channel]:
+        raise ValueError("vsim %s vector length mismatch" % channel)
+    return _eval_mse((a - b) ** 2, params, channel, confidence)
+
+
+def similarity_from_mse(mse: Sequence[float], params: VariableSimilarity,
+                        channel: str,
+                        confidence: Optional[float] = None) -> float:
+    """Same kernel applied to a per-dimension mean squared difference
+    vector (the fitter's ``feature_mse``).  Shared by the fitter and any
+    evaluation so both use ONE formula and ONE temperature convention."""
+    _require_enabled("m70.variable_similarity.similarity_from_mse")
+    m = np.asarray(mse, dtype=np.float64)
+    if m.shape[0] != READOUT_DIMS[channel]:
+        raise ValueError("vsim %s mse length mismatch" % channel)
+    return _eval_mse(m, params, channel, confidence)
+
+
+def edge_similarity(terms: Mapping[str, float],
                     params: VariableSimilarity) -> float:
-    """Weighted agreement of the edge-geometry terms.
+    """Weighted agreement of the edge-geometry terms (ONE dict input).
 
     Each term is a normalized similarity in [0, 1] supplied by the caller:
     ``bearing`` (wrapped angular agreement), ``distance_ratio`` (ratio
@@ -305,10 +355,9 @@ def edge_similarity(terms_a: Mapping[str, float],
     vals: list[float] = []
     wts: list[float] = []
     for k, name in enumerate(EDGE_TERMS):
-        if name not in terms_a or name not in terms_b:
+        if name not in terms:
             continue
-        s = 0.5 * (float(terms_a[name]) + float(terms_b[name]))
-        s = min(1.0, max(0.0, s))
+        s = min(1.0, max(0.0, float(terms[name])))
         t = float(params.edge_tolerances[k])
         vals.append(s ** (1.0 / max(t, 1e-6)))
         wts.append(float(params.edge_weights[k]))
@@ -338,7 +387,13 @@ def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
 
 def modulate_similarity(similarity: float, confidence: float,
                         params: VariableSimilarity) -> float:
-    """Apply the bounded global-structure scale to one similarity in [0, 1]."""
+    """Legacy helper: scale a similarity by the bounded modulation scale.
+
+    Kept for bound tests only.  ``correspondence._score`` does NOT use it:
+    structure modulation now widens/narrows the TOLERANCE (see
+    ``channel_similarity(..., confidence=...)``), so high similarities are
+    never clipped at 1.0 and raw node scores stay untouched for LLR.
+    """
     _require_enabled("m70.variable_similarity.modulate_similarity")
     s = float(np.clip(similarity, 0.0, 1.0))
     return float(np.clip(s * modulation_scale(confidence, params), 0.0, 1.0))

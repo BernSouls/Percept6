@@ -20,6 +20,17 @@ pairs sit above cross pairs in every column:
   * zero-signal contract: with no positives / no negatives / < MIN_SUPPORT
     objects the fitter returns the exact uniform model (chance == 0.0).
 
+Contract notes (v1):
+  * ``edge_weights`` / ``edge_tolerances`` are UNIFORM PLACEHOLDERS v1 -- the
+    fitter does not fit them yet (edge terms stay unweighted in this pass;
+    marked explicitly in the profile notes);
+  * zero-signal / res16: ``fit_variable_similarity`` returns the exact
+    uniform model when there are no positives, no negatives, or fewer than
+    MIN_SUPPORT distinct objects, and the stored profile stores chance == 0.0.
+    The fitted model should still be scored on the res16 true-unseen cross
+    pairs by Arena as a chance check (not computed here because it needs
+    ETH-80).
+
 Writes Topology/m70_vsim_profile.json (kind='code' provenance).  FIT32 ONLY
 -- never DEV, never CONFIRM.  Requires ETH-80 and the m70 map cache.
 """
@@ -81,15 +92,19 @@ def _pair_features(pairs):
 
 
 def _channel_score(mse_row, params, ch):
-    """Scalar per-channel similarity from a -mse row under fitted params."""
+    """Scalar per-channel similarity from a -mse row under fitted params.
+
+    Rows store v = -mse <= 0, so the non-negative MSE is ``-v``.  Uses the
+    SAME ``VS.similarity_from_mse`` kernel as runtime scoring (temperature
+    included): exp(-mse / (READOUT_TEMPERATURE[ch] * tol^2)).  [fix] the old
+    ``np.exp(-max(v, 0)/t^2)`` was exp(0) == 1.0 for every pair -> all LOO
+    AUCs collapsed to 0.5000.
+    """
     off = sum(len(params.weights[c]) for c in CHANNELS[:CHANNELS.index(ch)])
     dim = len(params.weights[ch])
     v = np.asarray(mse_row[off:off + dim], dtype=np.float64)
-    w = np.asarray(params.weights[ch], dtype=np.float64)
-    t = np.asarray(params.tolerances[ch], dtype=np.float64)
-    sim = np.exp(-np.maximum(v, 0.0) / (t ** 2))     # v = -mse -> exp(-mse/t^2)
-    tot = float(w.sum())
-    return float(np.dot(w, sim) / tot) if tot > 1e-12 else float(np.mean(sim))
+    mse = np.maximum(-v, 0.0)
+    return VS.similarity_from_mse(mse, params, ch)
 
 
 def fit(X, labels, oa, ob, held_list):
@@ -170,6 +185,13 @@ def cmd_fit() -> int:
         "notes": {
             "features": "feature_mse negated; per-dim mean squared z-diff "
                         "on matched Places (fit32 only)",
+            "edge_params": "UNIFORM PLACEHOLDERS v1 -- edge_weights and "
+                           "edge_tolerances are NOT fitted in this pass; "
+                           "all 1.0 (neutral) until a later fit32 fit",
+            "zero_signal": "fit returns exact uniform on no positives / no "
+                           "negatives / < MIN_SUPPORT objects; chance==0.0 "
+                           "stored; res16 true-unseen chance check left to "
+                           "Arena (needs ETH-80)",
             "weights": "smoothed Cohen's d, shrunk toward uniform; bounded "
                        "[%g, %g]" % (VS.WEIGHT_MIN, VS.WEIGHT_MAX),
             "tolerances": "bounded [%g, %g]" % (VS.TOL_MIN, VS.TOL_MAX),

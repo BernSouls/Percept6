@@ -556,6 +556,11 @@ def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point") -> PlaceReadouts:
+    if len(nodes) != len(dense_pts):
+        #: [v2 fix] dense_pts and nodes must be the same filtered population
+        #: (the old code passed core-filtered nodes with unfiltered points).
+        raise ValueError("nodes (%d) and dense_pts (%d) length mismatch"
+                         % (len(nodes), len(dense_pts)))
     x0, y0 = place.anchor
     phi = place.frame_angle
     ring_i, sect_j, (dxs, dys) = _polar_offsets(phi)
@@ -658,14 +663,22 @@ def _near_mask(pts: np.ndarray, x: float, y: float, r: float) -> np.ndarray:
 def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
     """corner/junction fractions + SIGNED figure-side border ownership (M6).
 
-    ``border_own`` is the MEAN signed ownership scalar of nearby
-    BORDER_OWNERSHIP detections, decoded exactly as
+    ``border_own`` is the strength-weighted MEAN signed ownership scalar of
+    nearby BORDER_OWNERSHIP detections, decoded exactly as
     ``perception.ownership.ownership_signed`` does from the second quantized
-    slot ``(bin + 0.5) / 8 * 2 - 1`` in [-1, 1]: positive = the figure is on
-    the detection's directed side, negative = the named neighbour/ground
-    side, 0.0 = no ownership detection nearby (absent sentinel).  This
-    replaces the old unsigned PRESENCE fraction that made the signed
-    figure-ground direction unrecoverable from the readouts.
+    slot ``(bin + 0.5) / 8 * 2 - 1`` in [-1, 1].
+
+    Exact convention (verified against perception/ownership.py and
+    lenses/v2.py): the scalar is ENTITY-vs-NEIGHBOUR ownership of that
+    detection (+1 = the detection's own entity/alpha is the figure side,
+    -1 = its named neighbour in rho is the figure side), NOT a bearing in
+    the Place's radial frame.  The signed bins are therefore the SAME
+    scalar convention for every detection regardless of travel orientation,
+    so averaging is well defined; strength weights (slot 3 bin centre) keep
+    weak detections from dominating.  Opposite-valued detections legitimately
+    cancel toward 0 (ambiguous/conflicting ownership).  0.0 = no detection
+    nearby (absent sentinel).  This replaces the old unsigned PRESENCE
+    fraction that made the figure-ground sign unrecoverable from readouts.
 
     [Finding F] ``corner`` reads ``class_ in {CORNER, CORNERPOINT}`` from
     the signature slots; those classes come from ``lenses.corner_lens``
@@ -673,7 +686,7 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
     lenses, so a legitimate 0 stays 0.
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
-              "bo_n": 0, "bo_sum": 0.0}
+              "bo_w": 0.0, "bo_sum": 0.0}
     for u in near_ids:
         s = g.sigs.get(int(u))
         if s is None:
@@ -688,13 +701,16 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
         if cls == "BORDER_OWNERSHIP":
             q = tuple(getattr(s[1], "quantized", ()) or ())
             if len(q) >= 2:
-                counts["bo_sum"] += (float(q[1]) + 0.5) / 8.0 * 2.0 - 1.0
-                counts["bo_n"] += 1
+                signed = (float(q[1]) + 0.5) / 8.0 * 2.0 - 1.0
+                strength = ((float(q[3]) + 0.5) / 8.0
+                            if len(q) >= 4 else 1.0)
+                counts["bo_sum"] += signed * strength
+                counts["bo_w"] += strength
     n = max(counts["n"], 1)
-    bn = counts["bo_n"]
+    bw = counts["bo_w"]
     return {"corner": counts["corner"] / n,
             "junction": counts["junction"] / n,
-            "border_own": (counts["bo_sum"] / bn) if bn else 0.0}
+            "border_own": (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0}
 
 
 def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,

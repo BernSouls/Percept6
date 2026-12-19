@@ -137,6 +137,11 @@ def test_variable_similarity_low_support_and_zero_signal_return_uniform():
 def test_channel_similarity_and_modulation_are_bounded_and_monotone():
     p = VS.default_params()
     a = [0.0] * C.READOUT_DIMS["COLOUR"]
+    #: default model matches the fixed temperature kernel exactly
+    from matching.m70.contracts import READOUT_TEMPERATURE
+    b = [0.7] * len(a)
+    fixed = math.exp(-(0.7 ** 2) / READOUT_TEMPERATURE["COLOUR"])
+    assert VS.channel_similarity(a, b, p, "COLOUR") == pytest.approx(fixed)
     vals = [VS.channel_similarity(a, [x] * len(a), p, "COLOUR")
             for x in np.linspace(0.0, 3.0, 31)]
     assert all(0.0 <= v <= 1.0 for v in vals)
@@ -151,7 +156,14 @@ def test_channel_similarity_and_modulation_are_bounded_and_monotone():
     for conf in np.linspace(0.0, 1.0, 21):
         s = VS.modulation_scale(float(conf), pm)
         assert 0.8 - 1e-12 <= s <= 1.2 + 1e-12
-        assert 0.0 <= VS.modulate_similarity(0.5, float(conf), pm) <= 1.0
+    #: modulation now changes the TOLERANCE (never multiplies raw similarity)
+    for conf in (0.0, 0.25, 0.75, 1.0):
+        v = VS.channel_similarity(a, b, pm, "COLOUR", confidence=conf)
+        assert 0.0 <= v <= 1.0
+        assert VS.channel_similarity(a, a, pm, "COLOUR",
+                                      confidence=conf) == pytest.approx(1.0)
+    assert (VS.channel_similarity(a, b, pm, "COLOUR", confidence=1.0)
+            > VS.channel_similarity(a, b, pm, "COLOUR", confidence=0.0))
     #: monotone in confidence, and never leaves bounds even for odd input
     assert VS.modulation_scale(1.0, pm) > VS.modulation_scale(0.0, pm)
     for bad in (-5.0, 5.0):
@@ -172,13 +184,16 @@ def test_channel_similarity_and_modulation_are_bounded_and_monotone():
 def test_edge_similarity_weights_and_co_present_signal():
     p = VS.default_params()
     t = {k: 1.0 for k in VS.EDGE_TERMS}
-    assert VS.edge_similarity(t, t, p) == pytest.approx(1.0)
+    #: ONE dict input (not the same dict passed twice)
+    assert VS.edge_similarity(t, p) == pytest.approx(1.0)
     low = dict(t, co_present_frac=0.0)
     high = dict(t, co_present_frac=1.0)
-    assert VS.edge_similarity(low, low, p) < VS.edge_similarity(high, high, p)
+    assert VS.edge_similarity(low, p) < VS.edge_similarity(high, p)
+    with pytest.raises(TypeError):
+        VS.edge_similarity(t, t, p)                        # type: ignore[arg-type]
     #: out-of-range terms are clipped, never NaN/Inf
     weird = dict(t, bearing=5.0, distance_ratio=-3.0)
-    v = VS.edge_similarity(weird, weird, p)
+    v = VS.edge_similarity(weird, p)
     assert math.isfinite(v) and 0.0 <= v <= 1.0
 
 
@@ -376,6 +391,106 @@ def test_fovea_region_isolates_frame_scale_and_summary():
                        RT.global_summary(only))
 
 
+def test_fit_vsim_channel_score_separates_synthetic_same_from_cross():
+    """[fix] rows store -mse <= 0; the scorer must NOT collapse to 1.0."""
+    import m70_fit_vsim as FV
+    p = VS.default_params()
+    off = sum(C.READOUT_DIMS[c] for c in CHANNELS[:CHANNELS.index("COLOUR")])
+    dim = C.READOUT_DIMS["COLOUR"]
+    same_row = np.zeros(len(VS.FEATURE_LAYOUT))
+    cross_row = np.zeros(len(VS.FEATURE_LAYOUT))
+    same_row[off:off + dim] = -0.05        # tiny same-object MSE
+    cross_row[off:off + dim] = -1.50       # large cross-object MSE
+    s_same = FV._channel_score(same_row, p, "COLOUR")
+    s_cross = FV._channel_score(cross_row, p, "COLOUR")
+    assert 0.0 < s_cross < s_same < 1.0
+    #: LOO AUC of the score over a synthetic 10/10 split is exactly 1.0
+    ys = [FV._channel_score(same_row, p, "COLOUR") for _ in range(10)]
+    cs = [FV._channel_score(cross_row, p, "COLOUR") for _ in range(10)]
+    auc = sum((a > b) + 0.5 * (a == b) for a in ys for b in cs) / 100.0
+    assert auc == pytest.approx(1.0)
+    #: profile notes must state the uniform edge placeholder and zero-signal
+    src = (ROOT / "work" / "tools" / "m70_fit_vsim.py").read_text(
+        encoding="utf-8")
+    assert "UNIFORM PLACEHOLDERS v1" in src
+    assert "zero_signal" in src
+
+
+def test_readouts_for_rejects_mismatched_nodes_and_dense_pts():
+    place = _place("v:p000", 10.0, 10.0)
+    zero = np.zeros((20, 20))
+    with pytest.raises(ValueError, match="length mismatch"):
+        PM._readouts_for(
+            place=place, grey=zero, grad_mag=zero, L=zero, A=zero, B=zero,
+            act_map=None, g=SimpleNamespace(sigs={}), gids=[],
+            nodes=[SimpleNamespace(x=1.0, y=1.0, theta=0.0, coh=0.0,
+                                   activity=0.0)],
+            graph_pts=np.zeros((0, 2)), dense_pts=np.zeros((0, 2)),
+            support_r=2.0)
+
+
+def test_llr_curve_score_is_non_decreasing_on_dense_grid_synthetic():
+    rng = np.random.default_rng(5)
+    vals = list(rng.uniform(0.55, 1.0, 120)) + list(rng.uniform(0.0, 0.65, 120))
+    labs = [True] * 120 + [False] * 120
+    objs = ["o/%d" % (i % 16) for i in range(240)]
+    ev = CAL.fit_evidence(vals, labs, objs, objs, "SURFACE", "edge")
+    assert ev.chance == 0.0
+    grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 201)]
+    assert all(b >= a - 1e-12 for a, b in zip(grid, grid[1:]))
+
+
+def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
+    pm_a = _placemap("o/1:0", "o/1", n=8, seed=5)
+    pm_b = _placemap("o/1:1", "o/1", n=8, seed=6, offset=(3.0, -2.0))
+    base = VS.default_params()
+    params = VS.VariableSimilarity(
+        weights=base.weights, tolerances=base.tolerances,
+        edge_weights=base.edge_weights, edge_tolerances=base.edge_tolerances,
+        channel_weights=base.channel_weights, mode="structure_modulated",
+        structure_gain=0.5, min_scale=0.8, max_scale=1.2)
+    #: cyclic same-kind typed edges so confidence != 0.5 (independent signal)
+    def _geoms(pm):
+        ids = pm.place_ids
+        es = tuple(C.GeometryEdge(a=ids[k], b=ids[(k + 1) % len(ids)],
+                                  kind="contour_collinear", weight=0.8,
+                                  bearing=0.0, distance=0.2)
+                   for k in range(len(ids)))
+        return {ch: C.ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                      place_ids=ids,
+                                      edges=es if ch == "BOUNDARY" else ())
+                for ch in CHANNELS}
+    ga, gb = _geoms(pm_a), _geoms(pm_b)
+    res = COR.match_pair(pm_a, pm_b, geoms_a=ga, geoms_b=gb, vsim=params,
+                         vsim_mode="structure_modulated")
+    sc = res["scores"]
+    assert sc["modulated"] is True
+    assert sc["vsim_mode"] == "structure_modulated"
+    assert 0.0 <= sc["combined"] <= 1.0
+    za = {ch: CT._normed(pm_a.readouts, ch) for ch in CHANNELS}
+    zb = {ch: CT._normed(pm_b.readouts, ch) for ch in CHANNELS}
+    pairs = [(pm_a.place_ids.index(a), pm_b.place_ids.index(b))
+             for a, b in res["alignment"].pairs]
+    assert pairs
+    raw = float(np.mean([
+        VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
+                              params, "COLOUR") for i, j in pairs]))
+    assert sc["node"]["COLOUR"] == pytest.approx(raw, abs=1e-9)
+    conf = 0.5 * (float(np.mean(list(sc["co_present_frac"].values())))
+                  + float(np.mean(list(sc["topology"].values()))))
+    assert conf != pytest.approx(0.5, abs=1e-6)
+    mod = float(np.mean([
+        VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
+                              params, "COLOUR", confidence=conf)
+        for i, j in pairs]))
+    assert mod != pytest.approx(raw, abs=1e-9)
+    #: tolerance modulation never pushes similarity outside [0, 1]; COLOUR has
+    #: no typed edges so lam = 0 and by_channel == modulated_mean * coverage
+    assert 0.0 <= mod <= 1.0
+    assert sc["by_channel"]["COLOUR"] == pytest.approx(
+        mod * sc["coverage"], abs=1e-9)
+
+
 # ------------------------------------------------- determinism and OFF gate
 def test_coarse_gate_ties_are_deterministic():
     pm = _placemap("o/1:0", "o/1", n=5, seed=9)
@@ -404,7 +519,7 @@ def test_all_new_public_entry_points_fail_closed_when_off(monkeypatch):
     with pytest.raises(RuntimeError, match="disabled"):
         VS.channel_similarity([0.0], [0.0], None, "BOUNDARY")  # type: ignore[arg-type]
     with pytest.raises(RuntimeError, match="disabled"):
-        VS.edge_similarity({}, {}, None)                     # type: ignore[arg-type]
+        VS.edge_similarity({}, None)                         # type: ignore[arg-type]
     with pytest.raises(RuntimeError, match="disabled"):
         VS.modulation_scale(0.5, None)                       # type: ignore[arg-type]
     with pytest.raises(RuntimeError, match="disabled"):

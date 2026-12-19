@@ -644,6 +644,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             continue
         if vsim_active:
             #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled agreement
+            #: (UNMODULATED raw node scores -- LLR curves consume these).
             means[ch] = float(np.mean([
                 VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch)
                 for i, j in pairs]))
@@ -652,12 +653,6 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                 math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
                          / READOUT_TEMPERATURE[ch])
                 for i, j in pairs]))
-    if vsim is not None and vsim_mode == "structure_modulated":
-        #: bounded global-structure modulation: coherent STRUCTURE+BOUNDARY
-        #: relational support scales local similarity within [min, max].
-        conf = 0.5 * (means["STRUCTURE"] + means["BOUNDARY"])
-        for ch in CHANNELS:
-            means[ch] = VS.modulate_similarity(means[ch], conf, vsim)
 
     typed = {ch: 0.0 for ch in CHANNELS}
     edge_n = {ch: 0 for ch in CHANNELS}
@@ -714,7 +709,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     #: NOT counted as disagreements.  co_present_frac =
                     #: n_edges / n_asserted records how much was skipped.
                     n_asserted += 1
-                    if edge_weight_mode == "coupled" and w_comp <= 0.0:
+                    if w_comp <= 0.0:
+                        #: [v2 fix] a matched target with NO B edge is a
+                        #: genuine missing-edge event, never scored into
+                        #: ``typed``: co_present_frac is the single
+                        #: missing-edge signal in EVERY edge_weight_mode.
                         continue
                     tot += w_comp * best
                     ceil += w_comp
@@ -734,6 +733,25 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     co_present = {ch: (edge_n[ch] / edge_asserted[ch]
                        if edge_asserted[ch] else 0.0)
                   for ch in CHANNELS}
+    #: [v2 design fix] structure modulation uses INDEPENDENT relational
+    #: evidence (typed edge agreement + co-presence), never the node
+    #: readouts it would modulate.  It widens/narrows per-dim TOLERANCE
+    #: within the bounded scale window; raw ``node`` and ``topology`` stay
+    #: unmodulated for LLR.  When no typed edges exist the confidence is 0.5
+    #: (neutral: scale == 1.0 for symmetric bounds).
+    if vsim_active and vsim_mode == "structure_modulated":
+        if idx_a is not None and idx_b is not None and pairs:
+            conf = 0.5 * (float(np.mean([co_present[ch]
+                                         for ch in CHANNELS]))
+                          + float(np.mean([typed[ch] for ch in CHANNELS])))
+        else:
+            conf = 0.5
+        mod_means = {ch: float(np.mean([
+            VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
+                                  confidence=conf)
+            for i, j in pairs])) for ch in CHANNELS}
+    else:
+        mod_means = means
     by_channel: Dict[str, float] = {}
     blended: Dict[str, float] = {}
     for ch in CHANNELS:
@@ -742,12 +760,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         if vsim_active:
             #: [v2] co-present fraction enters as an EXPLICIT calibrated
             #: missing-edge relation term (p=1 full credit, p=0 no credit)
-            #: instead of being skipped out of the denominator.
+            #: in ONE edge_similarity call (single dict input).
             es = VS.edge_similarity(
                 {"co_present_frac": co_present[ch], "extra": typed[ch]},
-                {"co_present_frac": co_present[ch], "extra": typed[ch]},
                 vsim)
-            blended[ch] = (1.0 - lam) * means[ch] + lam * es
+            blended[ch] = (1.0 - lam) * mod_means[ch] + lam * es
         else:
             blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
         if coverage_mode == "multiply":
@@ -785,7 +802,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "coverage": coverage, "combined": final,
            "coverage_mode": coverage_mode,
            "edge_weight_mode": edge_weight_mode,
-           "kind_mode": kind_mode, "vsim_mode": vsim_mode}
+           "kind_mode": kind_mode, "vsim_mode": vsim_mode,
+           "modulated": bool(vsim_active
+                            and vsim_mode == "structure_modulated")}
     if diagnostics:
         #: [v2] per-dimension READOUT mean squared z-difference on matched
         #: pairs -- the feature matrix the variable-similarity fitter needs

@@ -68,7 +68,7 @@ read, written or referenced. `parameters.MATCH_M70_ENABLED` still defaults to
 |---|---|---|
 | Per-feature weights + tolerances | `matching/m70/variable_similarity.py` | `vsim_mode="fixed"` (default) / `"learned_static"` / `"structure_modulated"`; params object fitted on fit32 only |
 | Per-dim tolerance/weight fit | `fit_variable_similarity`, `fit_loo_variable_similarity`, `work/tools/m70_fit_vsim.py` | smoothed Cohen's d, shrunk toward uniform; bounded weights `[0, 4]`, tolerances `[0.25, 4]`; zero-signal -> exact uniform |
-| Global-structure modulation | `modulation_scale`, `modulate_similarity` | scale always inside `[min_scale, max_scale]` (default `[0.75, 1.25]`), gain 0 -> exactly 1.0 |
+| Global-structure modulation | `channel_similarity(..., confidence=...)` + `modulation_scale` | tolerance widens/narrows by a bounded scale inside `[min_scale, max_scale]` (default `[0.75, 1.25]`); gain 0 / other modes -> exactly 1.0; config driven by independent relational evidence (`typed` + `co_present_frac`), never node readouts; raw `node`/`topology` stay unmodulated for LLR |
 | Reliability-aware fusion | `reliability_from_auc`, `robust_fuse_channels` | Tukey downweighting on residuals; reliabilities from fit32 LOO AUCs, never a hardcoded channel exemption |
 | Explicit co-presence signal | `_score` (`edge_similarity` terms) | `co_present_frac` enters as a term when vsim is active; fixed mode keeps old behaviour |
 | Per-channel pose voting | `correspondence.match_pair` | `vote_mode="joint"` (default) / `"per_channel"`; reports `channel_votes`, `vote_conflict`; still ONE `SharedAlignment` |
@@ -81,6 +81,33 @@ Design commitments kept: no black-box model, no per-view z-scoring, one shared
 `PlaceMap` and one `SharedAlignment`, raw agreements stay in `[0, 1]`, LLR
 curves stay calibrated in `calibration.py` with `chance == 0.0`, divisive
 normalisation stays ranking-only, `matching/m70` imports no `Topology`.
+
+## 2b. Review fixes applied after the first push
+
+1. `m70_fit_vsim._channel_score` sign bug: rows store `v = -mse <= 0`; the old
+   `exp(-max(v,0)/t^2)` was 1.0 for every pair (all LOO AUC 0.5000). Now it
+   uses `VS.similarity_from_mse(max(-v, 0), params, ch)`.
+2. `placemap._readouts_for` now raises on `len(nodes) != len(dense_pts)`;
+   `build_place_map` passes the same region-filtered population for both.
+3. `VS.channel_similarity` / `VS.similarity_from_mse` now share ONE kernel
+   `exp(-mse_d / (READOUT_TEMPERATURE[ch] * tol_d^2))`, so the default model
+   equals the fixed temperature kernel. `edge_similarity` takes ONE dict.
+   `_fit_block` clips, normalizes, and rescales if needed so weights stay in
+   `[0, 4]` in a well-defined order.
+4. Structure modulation no longer multiplies similarity. It modulates the
+   per-dim tolerance with a bounded scale computed from unmodulated relational
+   evidence (`typed` agreement + `co_present_frac`). Raw `node` and
+   `topology` outputs stay unmodulated for the LLR curves.
+5. Signed border ownership convention documented and checked against
+   `perception/ownership.py` / `lenses/v2.py`: the scalar is entity-vs-neighbour
+   ownership of each detection (same convention for every orientation), now
+   averaged as a strength-weighted mean; conflicting detections cancel toward
+   0 by design.
+6. `edge_weight_mode="geometry_only"` no longer scores missing B edges into
+   `typed`; both edge modes keep `typed` co-presence-conditional and
+   `co_present_frac` is the single missing-edge signal. `m70_fit_vsim.py`
+   marks `edge_weights` / `edge_tolerances` as uniform placeholders v1 and
+   records the zero-signal / res16 note.
 
 ## 3. Invalidation — what Arena MUST rebuild
 
@@ -156,7 +183,9 @@ JSON aside between arms if you want to keep every table.
 ## 5. Checks run in this branch (no ETH-80)
 
 - `python -m py_compile` on all changed/added Python files: passed.
-- `tests/test_m70_v2_synthetic.py` (14 tests, synthetic only): passed.
+- `tests/test_m70_v2_synthetic.py` (18 tests, synthetic only): passed
+  (includes `_channel_score` same-vs-cross separation, node/dense length
+  mismatch, dense-grid LLR monotonicity, and tolerance-modulation checks).
 - `tests/test_m70_contracts.py`, `test_m70_calibration.py`,
   `test_m70_cache_identity.py`, `test_m70_llr_fit.py`: 42 passed, 1 pre-existing
   environment failure (`kernel_digest` parity vs the m58 calibrator on this
@@ -175,10 +204,12 @@ JSON aside between arms if you want to keep every table.
   ownership. `READOUT_SCALES["BOUNDARY"][26]` is still the old 0.05 placeholder
   until step 1 above re-fits it.
 - The variable-similarity fitter fits on negated per-dim MSE (pair-level
-  separation) while runtime scoring uses per-Place readout differences. The
-  weights/tolerances are consistent in direction (separated dims get more
-  weight and tighter tolerance), but the exact calibration should be checked
-  against LOO-21 before trusting `learned_static` over `fixed`.
+  separation) while runtime scoring uses per-Place squared differences; both
+  now share the same temperature-and-tolerance kernel. The exact calibration
+  should still be checked against LOO-21 before trusting `learned_static`
+  over `fixed`.
+- Edge weights/tolerances are uniform placeholders v1 (not fitted yet); the
+  res16 true-unseen chance check for the fitted vsim model is left to Arena.
 - `vote_conflict` and per-channel voting add compute; measure runtime in step 5.
 - `edge_weight_mode="geometry_only"` uses uniform edge weights rather than
   recomputing geometry-only weights, so it ablates the readout coupling
