@@ -1,129 +1,49 @@
 {
+ "ablation": {
+  "ablate_cov_sep": "[P0-6c] coverage reported separately, never multiplied into similarity",
+  "ablate_geom_first": "[P0-6b] geometry+typed-edges-first selection, readout tie-break only"
+ },
  "miss_detail": [
-  {
-   "query": "apple/2@066-063",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.2182,
-    "llr_by_channel": {
-     "BOUNDARY": 0.6857,
-     "COLOUR": 1.4755,
-     "STRUCTURE": 1.3814,
-     "SURFACE": 2.0763
-    },
-    "llr_fused": 1.3617,
-    "object": "apple/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4994,
-     "COLOUR": 0.4661,
-     "STRUCTURE": 0.5981,
-     "SURFACE": 0.4719
-    },
-    "raw_combined": 0.5083
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 3,
-    "gate_score": 1.1482,
-    "llr_by_channel": {
-     "BOUNDARY": 0.7887,
-     "COLOUR": 1.5768,
-     "STRUCTURE": 1.3814,
-     "SURFACE": 3.5453
-    },
-    "llr_fused": 1.6758,
-    "object": "tomato/1",
-    "raw_by_channel": {
-     "BOUNDARY": 0.5292,
-     "COLOUR": 0.4724,
-     "STRUCTURE": 0.5867,
-     "SURFACE": 0.4322
-    },
-    "raw_combined": 0.5047
-   }
-  },
   {
    "query": "cow/1@066-063",
    "truth": {
     "gate_rank": 1,
     "gate_score": 1.1095,
     "llr_by_channel": {
-     "BOUNDARY": -0.0666,
-     "COLOUR": 2.2299,
-     "STRUCTURE": 0.9519,
-     "SURFACE": 0.4654
+     "BOUNDARY": 0.2289,
+     "COLOUR": 1.6852,
+     "STRUCTURE": 0.5734,
+     "SURFACE": 1.0344
     },
-    "llr_fused": 0.7486,
+    "llr_fused": 0.7527,
     "object": "cow/1",
     "raw_by_channel": {
-     "BOUNDARY": 0.3567,
-     "COLOUR": 0.5472,
-     "STRUCTURE": 0.5842,
-     "SURFACE": 0.3767
+     "BOUNDARY": 0.4536,
+     "COLOUR": 0.6028,
+     "STRUCTURE": 0.6759,
+     "SURFACE": 0.4471
     },
-    "raw_combined": 0.4658
+    "raw_combined": 0.5444
    },
-   "truth_rank": 3,
+   "truth_rank": 2,
    "winner": {
     "gate_rank": 2,
     "gate_score": 1.1022,
     "llr_by_channel": {
-     "BOUNDARY": -0.2514,
-     "COLOUR": 3.3258,
-     "STRUCTURE": 1.2227,
-     "SURFACE": 1.3175
+     "BOUNDARY": 0.3232,
+     "COLOUR": 1.6422,
+     "STRUCTURE": 0.8387,
+     "SURFACE": 1.7308
     },
-    "llr_fused": 1.2908,
+    "llr_fused": 1.1006,
     "object": "cow/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3875,
-     "COLOUR": 0.5113,
-     "STRUCTURE": 0.5638,
-     "SURFACE": 0.376
+     "BOUNDARY": 0.4685,
+     "COLOUR": 0.5691,
+     "STRUCTURE": 0.6606,
+     "SURFACE": 0.44
     },
-    "raw_combined": 0.4593
-   }
-  },
-  {
-   "query": "cow/2@066-063",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.1107,
-    "llr_by_channel": {
-     "BOUNDARY": 0.3818,
-     "COLOUR": 3.4976,
-     "STRUCTURE": 0.6803,
-     "SURFACE": 0.4654
-    },
-    "llr_fused": 1.0671,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4494,
-     "COLOUR": 0.5421,
-     "STRUCTURE": 0.5498,
-     "SURFACE": 0.3904
-    },
-    "raw_combined": 0.4821
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 3,
-    "gate_score": 1.0619,
-    "llr_by_channel": {
-     "BOUNDARY": 0.5264,
-     "COLOUR": 3.3289,
-     "STRUCTURE": 0.8498,
-     "SURFACE": 0.3953
-    },
-    "llr_fused": 1.1242,
-    "object": "horse/1",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4681,
-     "COLOUR": 0.531,
-     "STRUCTURE": 0.5647,
-     "SURFACE": 0.3529
-    },
-    "raw_combined": 0.479
+    "raw_combined": 0.5339
    }
   },
   {
@@ -132,40 +52,40 @@
     "gate_rank": 2,
     "gate_score": 1.2254,
     "llr_by_channel": {
-     "BOUNDARY": -0.1355,
-     "COLOUR": 2.2274,
-     "STRUCTURE": 1.2493,
-     "SURFACE": 2.3548
+     "BOUNDARY": 0.3228,
+     "COLOUR": 2.3053,
+     "STRUCTURE": 1.6585,
+     "SURFACE": 1.5931
     },
-    "llr_fused": 1.0511,
+    "llr_fused": 1.4009,
     "object": "cup/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3781,
-     "COLOUR": 0.6181,
-     "STRUCTURE": 0.6167,
-     "SURFACE": 0.3988
+     "BOUNDARY": 0.4787,
+     "COLOUR": 0.6785,
+     "STRUCTURE": 0.708,
+     "SURFACE": 0.4601
     },
-    "raw_combined": 0.5026
+    "raw_combined": 0.5811
    },
    "truth_rank": 2,
    "winner": {
     "gate_rank": 1,
     "gate_score": 1.2267,
     "llr_by_channel": {
-     "BOUNDARY": -0.2712,
-     "COLOUR": 1.1012,
-     "STRUCTURE": 1.2493,
-     "SURFACE": 3.5452
+     "BOUNDARY": 0.3183,
+     "COLOUR": 2.2823,
+     "STRUCTURE": 1.6103,
+     "SURFACE": 1.7907
     },
-    "llr_fused": 1.3371,
+    "llr_fused": 1.4601,
     "object": "cup/1",
     "raw_by_channel": {
-     "BOUNDARY": 0.3551,
-     "COLOUR": 0.5923,
-     "STRUCTURE": 0.5931,
-     "SURFACE": 0.3917
+     "BOUNDARY": 0.458,
+     "COLOUR": 0.651,
+     "STRUCTURE": 0.6895,
+     "SURFACE": 0.454
     },
-    "raw_combined": 0.4828
+    "raw_combined": 0.5624
    }
   },
   {
@@ -174,124 +94,40 @@
     "gate_rank": 1,
     "gate_score": 1.1088,
     "llr_by_channel": {
-     "BOUNDARY": 0.2169,
-     "COLOUR": 2.0516,
-     "STRUCTURE": 0.8498,
-     "SURFACE": 0.2948
+     "BOUNDARY": 0.058,
+     "COLOUR": 0.5489,
+     "STRUCTURE": 0.4181,
+     "SURFACE": 0.088
     },
-    "llr_fused": 0.4362,
+    "llr_fused": 0.095,
     "object": "dog/1",
     "raw_by_channel": {
-     "BOUNDARY": 0.4256,
-     "COLOUR": 0.48,
-     "STRUCTURE": 0.5645,
-     "SURFACE": 0.3337
+     "BOUNDARY": 0.5103,
+     "COLOUR": 0.5383,
+     "STRUCTURE": 0.6542,
+     "SURFACE": 0.3864
     },
-    "raw_combined": 0.4506
+    "raw_combined": 0.522
    },
    "truth_rank": 3,
    "winner": {
-    "gate_rank": 3,
-    "gate_score": 1.0625,
+    "gate_rank": 2,
+    "gate_score": 1.0761,
     "llr_by_channel": {
-     "BOUNDARY": 0.1906,
-     "COLOUR": 3.3243,
-     "STRUCTURE": 0.6801,
-     "SURFACE": 0.2974
+     "BOUNDARY": 0.2248,
+     "COLOUR": 0.9099,
+     "STRUCTURE": 0.0922,
+     "SURFACE": 1.4032
     },
-    "llr_fused": 0.6847,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4202,
-     "COLOUR": 0.4838,
-     "STRUCTURE": 0.5477,
-     "SURFACE": 0.3509
-    },
-    "raw_combined": 0.4503
-   }
-  },
-  {
-   "query": "dog/2@066-063",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.1046,
-    "llr_by_channel": {
-     "BOUNDARY": -0.3075,
-     "COLOUR": 2.0516,
-     "STRUCTURE": 0.9509,
-     "SURFACE": 0.4654
-    },
-    "llr_fused": 0.572,
+    "llr_fused": 0.6403,
     "object": "dog/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3671,
-     "COLOUR": 0.5087,
-     "STRUCTURE": 0.5785,
-     "SURFACE": 0.3784
+     "BOUNDARY": 0.4985,
+     "COLOUR": 0.5452,
+     "STRUCTURE": 0.6462,
+     "SURFACE": 0.4326
     },
-    "raw_combined": 0.4579
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 3,
-    "gate_score": 1.0682,
-    "llr_by_channel": {
-     "BOUNDARY": -0.1298,
-     "COLOUR": 3.3258,
-     "STRUCTURE": 1.2227,
-     "SURFACE": 0.3953
-    },
-    "llr_fused": 1.1008,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.384,
-     "COLOUR": 0.493,
-     "STRUCTURE": 0.5633,
-     "SURFACE": 0.3501
-    },
-    "raw_combined": 0.447
-   }
-  },
-  {
-   "query": "horse/1@066-063",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.1192,
-    "llr_by_channel": {
-     "BOUNDARY": 0.782,
-     "COLOUR": 2.2246,
-     "STRUCTURE": 1.2493,
-     "SURFACE": 1.4876
-    },
-    "llr_fused": 0.8756,
-    "object": "horse/1",
-    "raw_by_channel": {
-     "BOUNDARY": 0.5102,
-     "COLOUR": 0.5548,
-     "STRUCTURE": 0.5762,
-     "SURFACE": 0.3869
-    },
-    "raw_combined": 0.5066
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 2,
-    "gate_score": 1.0824,
-    "llr_by_channel": {
-     "BOUNDARY": 0.5769,
-     "COLOUR": 2.2247,
-     "STRUCTURE": 0.6801,
-     "SURFACE": 1.3175
-    },
-    "llr_fused": 1.1551,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4561,
-     "COLOUR": 0.5086,
-     "STRUCTURE": 0.5575,
-     "SURFACE": 0.3694
-    },
-    "raw_combined": 0.4722
+    "raw_combined": 0.5303
    }
   },
   {
@@ -300,124 +136,40 @@
     "gate_rank": 1,
     "gate_score": 1.1069,
     "llr_by_channel": {
-     "BOUNDARY": -0.542,
-     "COLOUR": 2.326,
-     "STRUCTURE": 1.2493,
-     "SURFACE": -0.4974
+     "BOUNDARY": 0.166,
+     "COLOUR": 1.354,
+     "STRUCTURE": 1.1824,
+     "SURFACE": -0.5953
     },
-    "llr_fused": 0.527,
+    "llr_fused": 0.4631,
     "object": "horse/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3655,
-     "COLOUR": 0.5148,
-     "STRUCTURE": 0.5817,
-     "SURFACE": 0.3186
+     "BOUNDARY": 0.4681,
+     "COLOUR": 0.5693,
+     "STRUCTURE": 0.678,
+     "SURFACE": 0.3784
     },
-    "raw_combined": 0.4449
+    "raw_combined": 0.5234
    },
    "truth_rank": 2,
    "winner": {
     "gate_rank": 2,
     "gate_score": 1.0896,
     "llr_by_channel": {
-     "BOUNDARY": 0.2406,
-     "COLOUR": 3.3258,
-     "STRUCTURE": 1.2493,
-     "SURFACE": 0.2974
+     "BOUNDARY": 0.2755,
+     "COLOUR": 1.4696,
+     "STRUCTURE": 0.8202,
+     "SURFACE": -0.1893
     },
-    "llr_fused": 1.2195,
+    "llr_fused": 0.5228,
     "object": "cow/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.415,
-     "COLOUR": 0.5136,
-     "STRUCTURE": 0.5723,
-     "SURFACE": 0.3451
+     "BOUNDARY": 0.508,
+     "COLOUR": 0.5725,
+     "STRUCTURE": 0.6646,
+     "SURFACE": 0.3981
     },
-    "raw_combined": 0.4607
-   }
-  },
-  {
-   "query": "apple/2@066-153",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.2659,
-    "llr_by_channel": {
-     "BOUNDARY": 0.5769,
-     "COLOUR": 3.3243,
-     "STRUCTURE": 1.2227,
-     "SURFACE": 1.4879
-    },
-    "llr_fused": 1.2164,
-    "object": "apple/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4735,
-     "COLOUR": 0.4788,
-     "STRUCTURE": 0.6026,
-     "SURFACE": 0.4576
-    },
-    "raw_combined": 0.5017
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 2,
-    "gate_score": 1.1841,
-    "llr_by_channel": {
-     "BOUNDARY": 0.4557,
-     "COLOUR": 3.3244,
-     "STRUCTURE": 1.3814,
-     "SURFACE": 1.5879
-    },
-    "llr_fused": 1.5288,
-    "object": "apple/1",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4782,
-     "COLOUR": 0.4659,
-     "STRUCTURE": 0.5981,
-     "SURFACE": 0.4481
-    },
-    "raw_combined": 0.4957
-   }
-  },
-  {
-   "query": "car/2@035-135",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.1765,
-    "llr_by_channel": {
-     "BOUNDARY": -0.046,
-     "COLOUR": -1.2644,
-     "STRUCTURE": 0.8498,
-     "SURFACE": 1.3195
-    },
-    "llr_fused": -0.0771,
-    "object": "car/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.403,
-     "COLOUR": 0.3978,
-     "STRUCTURE": 0.5789,
-     "SURFACE": 0.3865
-    },
-    "raw_combined": 0.44
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 2,
-    "gate_score": 1.0764,
-    "llr_by_channel": {
-     "BOUNDARY": 0.2622,
-     "COLOUR": -1.1216,
-     "STRUCTURE": 0.85,
-     "SURFACE": 0.2948
-    },
-    "llr_fused": -0.0336,
-    "object": "pear/1",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4236,
-     "COLOUR": 0.3299,
-     "STRUCTURE": 0.5483,
-     "SURFACE": 0.3403
-    },
-    "raw_combined": 0.4099
+    "raw_combined": 0.535
    }
   },
   {
@@ -426,82 +178,40 @@
     "gate_rank": 1,
     "gate_score": 1.1095,
     "llr_by_channel": {
-     "BOUNDARY": -0.0666,
-     "COLOUR": 2.2299,
-     "STRUCTURE": 0.9519,
-     "SURFACE": 0.4654
+     "BOUNDARY": 0.2289,
+     "COLOUR": 1.6852,
+     "STRUCTURE": 0.5734,
+     "SURFACE": 1.0344
     },
-    "llr_fused": 0.7486,
+    "llr_fused": 0.7527,
     "object": "cow/1",
     "raw_by_channel": {
-     "BOUNDARY": 0.3567,
-     "COLOUR": 0.5472,
-     "STRUCTURE": 0.5842,
-     "SURFACE": 0.3767
+     "BOUNDARY": 0.4536,
+     "COLOUR": 0.6028,
+     "STRUCTURE": 0.6759,
+     "SURFACE": 0.4471
     },
-    "raw_combined": 0.4658
-   },
-   "truth_rank": 3,
-   "winner": {
-    "gate_rank": 2,
-    "gate_score": 1.1022,
-    "llr_by_channel": {
-     "BOUNDARY": -0.2514,
-     "COLOUR": 3.3258,
-     "STRUCTURE": 1.2227,
-     "SURFACE": 1.3175
-    },
-    "llr_fused": 1.2908,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.3875,
-     "COLOUR": 0.5113,
-     "STRUCTURE": 0.5638,
-     "SURFACE": 0.376
-    },
-    "raw_combined": 0.4593
-   }
-  },
-  {
-   "query": "cup/1@035-045",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.2697,
-    "llr_by_channel": {
-     "BOUNDARY": -0.583,
-     "COLOUR": 2.326,
-     "STRUCTURE": 1.2493,
-     "SURFACE": 0.1343
-    },
-    "llr_fused": 0.6243,
-    "object": "cup/1",
-    "raw_by_channel": {
-     "BOUNDARY": 0.3184,
-     "COLOUR": 0.5737,
-     "STRUCTURE": 0.5929,
-     "SURFACE": 0.3256
-    },
-    "raw_combined": 0.4521
+    "raw_combined": 0.5444
    },
    "truth_rank": 2,
    "winner": {
     "gate_rank": 2,
-    "gate_score": 1.1992,
+    "gate_score": 1.1022,
     "llr_by_channel": {
-     "BOUNDARY": -0.3228,
-     "COLOUR": 3.4991,
-     "STRUCTURE": 0.9519,
-     "SURFACE": -0.4974
+     "BOUNDARY": 0.3232,
+     "COLOUR": 1.6422,
+     "STRUCTURE": 0.8387,
+     "SURFACE": 1.7308
     },
-    "llr_fused": 0.7944,
-    "object": "cup/2",
+    "llr_fused": 1.1006,
+    "object": "cow/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3139,
-     "COLOUR": 0.5671,
-     "STRUCTURE": 0.5846,
-     "SURFACE": 0.3163
+     "BOUNDARY": 0.4685,
+     "COLOUR": 0.5691,
+     "STRUCTURE": 0.6606,
+     "SURFACE": 0.44
     },
-    "raw_combined": 0.4451
+    "raw_combined": 0.5339
    }
   },
   {
@@ -510,82 +220,40 @@
     "gate_rank": 1,
     "gate_score": 1.1088,
     "llr_by_channel": {
-     "BOUNDARY": 0.2169,
-     "COLOUR": 2.0516,
-     "STRUCTURE": 0.8498,
-     "SURFACE": 0.2948
+     "BOUNDARY": 0.058,
+     "COLOUR": 0.5489,
+     "STRUCTURE": 0.4181,
+     "SURFACE": 0.088
     },
-    "llr_fused": 0.4362,
+    "llr_fused": 0.095,
     "object": "dog/1",
     "raw_by_channel": {
-     "BOUNDARY": 0.4256,
-     "COLOUR": 0.48,
-     "STRUCTURE": 0.5645,
-     "SURFACE": 0.3337
+     "BOUNDARY": 0.5103,
+     "COLOUR": 0.5383,
+     "STRUCTURE": 0.6542,
+     "SURFACE": 0.3864
     },
-    "raw_combined": 0.4506
+    "raw_combined": 0.522
    },
    "truth_rank": 3,
    "winner": {
-    "gate_rank": 3,
-    "gate_score": 1.0625,
+    "gate_rank": 2,
+    "gate_score": 1.0761,
     "llr_by_channel": {
-     "BOUNDARY": 0.1906,
-     "COLOUR": 3.3243,
-     "STRUCTURE": 0.6801,
-     "SURFACE": 0.2974
+     "BOUNDARY": 0.2248,
+     "COLOUR": 0.9099,
+     "STRUCTURE": 0.0922,
+     "SURFACE": 1.4032
     },
-    "llr_fused": 0.6847,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.4202,
-     "COLOUR": 0.4838,
-     "STRUCTURE": 0.5477,
-     "SURFACE": 0.3509
-    },
-    "raw_combined": 0.4503
-   }
-  },
-  {
-   "query": "dog/2@066-153",
-   "truth": {
-    "gate_rank": 1,
-    "gate_score": 1.1073,
-    "llr_by_channel": {
-     "BOUNDARY": -0.2712,
-     "COLOUR": 2.0516,
-     "STRUCTURE": 0.8498,
-     "SURFACE": 0.4654
-    },
-    "llr_fused": 0.3727,
+    "llr_fused": 0.6403,
     "object": "dog/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3451,
-     "COLOUR": 0.5,
-     "STRUCTURE": 0.5763,
-     "SURFACE": 0.3854
+     "BOUNDARY": 0.4985,
+     "COLOUR": 0.5452,
+     "STRUCTURE": 0.6462,
+     "SURFACE": 0.4326
     },
-    "raw_combined": 0.451
-   },
-   "truth_rank": 2,
-   "winner": {
-    "gate_rank": 2,
-    "gate_score": 1.0854,
-    "llr_by_channel": {
-     "BOUNDARY": -0.1923,
-     "COLOUR": 1.477,
-     "STRUCTURE": 0.9509,
-     "SURFACE": 0.4654
-    },
-    "llr_fused": 0.5729,
-    "object": "cow/2",
-    "raw_by_channel": {
-     "BOUNDARY": 0.3507,
-     "COLOUR": 0.4934,
-     "STRUCTURE": 0.5758,
-     "SURFACE": 0.3663
-    },
-    "raw_combined": 0.446
+    "raw_combined": 0.5303
    }
   },
   {
@@ -594,55 +262,260 @@
     "gate_rank": 2,
     "gate_score": 1.0741,
     "llr_by_channel": {
-     "BOUNDARY": -0.5731,
-     "COLOUR": 2.2247,
-     "STRUCTURE": 0.8498,
-     "SURFACE": -0.6658
+     "BOUNDARY": -0.0145,
+     "COLOUR": 1.103,
+     "STRUCTURE": 0.3662,
+     "SURFACE": -0.7736
     },
-    "llr_fused": 0.3068,
+    "llr_fused": 0.1106,
     "object": "horse/2",
     "raw_by_channel": {
-     "BOUNDARY": 0.3435,
-     "COLOUR": 0.5013,
-     "STRUCTURE": 0.5704,
-     "SURFACE": 0.3074
+     "BOUNDARY": 0.4451,
+     "COLOUR": 0.5563,
+     "STRUCTURE": 0.6626,
+     "SURFACE": 0.3695
     },
-    "raw_combined": 0.4303
+    "raw_combined": 0.508
    },
    "truth_rank": 3,
    "winner": {
     "gate_rank": 3,
     "gate_score": 1.0664,
     "llr_by_channel": {
-     "BOUNDARY": -0.578,
-     "COLOUR": 2.326,
-     "STRUCTURE": 1.2733,
-     "SURFACE": 0.2972
+     "BOUNDARY": 0.3362,
+     "COLOUR": 1.6904,
+     "STRUCTURE": 0.9176,
+     "SURFACE": -0.1553
     },
-    "llr_fused": 0.7693,
+    "llr_fused": 0.6624,
     "object": "cow/1",
     "raw_by_channel": {
-     "BOUNDARY": 0.3354,
-     "COLOUR": 0.522,
-     "STRUCTURE": 0.5852,
-     "SURFACE": 0.3467
+     "BOUNDARY": 0.4516,
+     "COLOUR": 0.579,
+     "STRUCTURE": 0.6756,
+     "SURFACE": 0.4087
     },
-    "raw_combined": 0.4471
+    "raw_combined": 0.5285
+   }
+  },
+  {
+   "query": "tomato/2@035-135",
+   "truth": {
+    "gate_rank": 1,
+    "gate_score": 1.204,
+    "llr_by_channel": {
+     "BOUNDARY": 0.7752,
+     "COLOUR": 1.7181,
+     "STRUCTURE": 0.1281,
+     "SURFACE": 0.9779
+    },
+    "llr_fused": 0.7935,
+    "object": "tomato/2",
+    "raw_by_channel": {
+     "BOUNDARY": 0.6987,
+     "COLOUR": 0.5482,
+     "STRUCTURE": 0.6582,
+     "SURFACE": 0.4471
+    },
+    "raw_combined": 0.5876
+   },
+   "truth_rank": 2,
+   "winner": {
+    "gate_rank": 2,
+    "gate_score": 1.1959,
+    "llr_by_channel": {
+     "BOUNDARY": 0.7063,
+     "COLOUR": 1.901,
+     "STRUCTURE": 0.3554,
+     "SURFACE": 1.5074
+    },
+    "llr_fused": 1.0507,
+    "object": "tomato/1",
+    "raw_by_channel": {
+     "BOUNDARY": 0.702,
+     "COLOUR": 0.5673,
+     "STRUCTURE": 0.6628,
+     "SURFACE": 0.455
+    },
+    "raw_combined": 0.5964
    }
   }
  ],
  "n_cached_queries": 32,
  "n_pairs": 384,
  "note": "full_auc_reference at gate_top_m=3 has random baseline 0.9333 (13 unscored objects rank below the 3 survivors) -- headline metrics are top-1 and within_top3_auc",
- "protocol": "dev16 x 4 STORED_VIEWS; gate selects top-3 objects; cached match_pair raw scores (work/cache/m70/diag) scored by every variant",
+ "pool_relabel": "llr_fused_soft_lse = soft-max log-sum-exp view pooling (tau temperature); llr_fused_sum = unnormalised sum over the 4 stored views; llr_fused_mean = arithmetic mean [M12: mean/sum/soft reported side-by-side, soft_pool is NOT a statistical summed LLR]",
+ "protocol": "dev16 x 4 STORED_VIEWS; gate selects top-3 objects; cached match_pair raw scores (work/cache/m70/diag, cache_v2 = P0-4 rescored + P0-6 alt variants) scored by every variant",
  "random_baselines": {
   "auc_full_at_gate3": 0.9333,
   "top1_full": 0.333125,
   "top1_in_top3": 0.3333333333333333,
   "within_top3_auc": 0.5
  },
- "schema": "m70-dev-diag-v1",
+ "round_objects": {
+  "ablate_cov_sep": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/1@066-063",
+     "tomato/2@035-135"
+    ],
+    "n": 4,
+    "top1": 2,
+    "within_top3_auc": 0.75
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-063"
+    ],
+    "n": 4,
+    "top1": 2,
+    "within_top3_auc": 0.75
+   }
+  },
+  "ablate_geom_first": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.95,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-153",
+     "tomato/2@035-135"
+    ],
+    "n": 4,
+    "top1": 1,
+    "within_top3_auc": 0.625
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-063"
+    ],
+    "n": 4,
+    "top1": 2,
+    "within_top3_auc": 0.75
+   }
+  },
+  "gate": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "apple/1@066-063"
+    ],
+    "n": 4,
+    "top1": 3,
+    "within_top3_auc": 0.875
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "apple/1@066-063"
+    ],
+    "n": 4,
+    "top1": 3,
+    "within_top3_auc": 0.875
+   }
+  },
+  "llr_fused_soft_lse": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "tomato/2@035-135"
+    ],
+    "n": 4,
+    "top1": 3,
+    "within_top3_auc": 0.875
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 1.0,
+    "misses": [],
+    "n": 4,
+    "top1": 4,
+    "within_top3_auc": 1.0
+   }
+  },
+  "raw_combined": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/1@066-063",
+     "tomato/2@035-135"
+    ],
+    "n": 4,
+    "top1": 2,
+    "within_top3_auc": 0.75
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "apple/1@066-063"
+    ],
+    "n": 4,
+    "top1": 3,
+    "within_top3_auc": 0.875
+   }
+  }
+ },
+ "schema": "m70-dev-diag-v2",
  "suites": {
+  "ablate_cov_sep": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.975,
+    "misses": [
+     "apple/1@066-063",
+     "cup/2@035-135",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 11,
+    "within_top3_auc": 0.8125
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-063",
+     "cow/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 11,
+    "within_top3_auc": 0.8438
+   }
+  },
+  "ablate_geom_first": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-153",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "pear/2@066-153",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 10,
+    "within_top3_auc": 0.75
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8438
+   }
+  },
   "gate": {
    "m61_multiview_query": {
     "auc_full_reference": 0.9875,
@@ -668,291 +541,287 @@
   },
   "llr_ch:BOUNDARY": {
    "m61_multiview_query": {
-    "auc_full_reference": 0.9437,
-    "misses": [
-     "apple/1@066-063",
-     "car/1@035-045",
-     "car/2@035-135",
-     "cow/2@066-153",
-     "cup/1@035-045",
-     "dog/2@066-153",
-     "horse/2@035-135",
-     "pear/2@066-153",
-     "tomato/1@035-045",
-     "tomato/2@035-135"
-    ],
-    "n": 16,
-    "top1": 6,
-    "within_top3_auc": 0.5781
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9417,
-    "misses": [
-     "apple/1@066-063",
-     "apple/2@066-063",
-     "car/1@066-063",
-     "car/2@066-063",
-     "cow/2@066-063",
-     "cup/1@066-063",
-     "cup/2@066-063",
-     "dog/2@066-063",
-     "horse/2@066-063",
-     "tomato/1@066-063"
-    ],
-    "n": 16,
-    "top1": 6,
-    "within_top3_auc": 0.5625
-   }
-  },
-  "llr_ch:COLOUR": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9542,
-    "misses": [
-     "apple/2@066-153",
-     "car/2@035-135",
-     "cow/1@066-063",
-     "cup/1@035-045",
-     "cup/2@035-135",
-     "dog/1@066-063",
-     "horse/2@035-135",
-     "pear/2@066-153"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6562
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9604,
-    "misses": [
-     "apple/2@066-063",
-     "cow/1@066-063",
-     "cup/1@066-063",
-     "dog/1@066-063",
-     "dog/2@066-063",
-     "horse/1@066-063",
-     "horse/2@066-063",
-     "tomato/1@066-063"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.7031
-   }
-  },
-  "llr_ch:STRUCTURE": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.95,
-    "misses": [
-     "apple/2@066-153",
-     "car/1@035-045",
-     "car/2@035-135",
-     "cow/1@066-063",
-     "cow/2@066-153",
-     "dog/2@066-153",
-     "horse/1@035-045",
-     "horse/2@035-135",
-     "tomato/1@035-045"
-    ],
-    "n": 16,
-    "top1": 7,
-    "within_top3_auc": 0.625
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9688,
-    "misses": [
-     "apple/2@066-063",
-     "car/1@066-063",
-     "cow/1@066-063",
-     "cow/2@066-063",
-     "cup/2@066-063",
-     "dog/2@066-063",
-     "tomato/1@066-063"
-    ],
-    "n": 16,
-    "top1": 9,
-    "within_top3_auc": 0.7656
-   }
-  },
-  "llr_ch:SURFACE": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9479,
-    "misses": [
-     "apple/1@066-063",
-     "apple/2@066-153",
-     "cow/1@066-063",
-     "cup/2@035-135",
-     "dog/1@066-063",
-     "horse/1@035-045",
-     "horse/2@035-135",
-     "tomato/1@035-045",
-     "tomato/2@035-135"
-    ],
-    "n": 16,
-    "top1": 7,
-    "within_top3_auc": 0.6094
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9479,
-    "misses": [
-     "apple/1@066-063",
-     "apple/2@066-063",
-     "car/1@066-063",
-     "car/2@066-063",
-     "cow/1@066-063",
-     "cup/2@066-063",
-     "dog/1@066-063",
-     "horse/2@066-063",
-     "tomato/2@066-063"
-    ],
-    "n": 16,
-    "top1": 7,
-    "within_top3_auc": 0.6094
-   }
-  },
-  "llr_edge": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9604,
+    "auc_full_reference": 0.9625,
     "misses": [
      "apple/2@066-153",
      "cow/1@066-063",
      "cup/1@035-045",
      "dog/1@066-063",
-     "dog/2@066-153",
-     "horse/2@035-135",
-     "tomato/1@035-045",
-     "tomato/2@035-135"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.7031
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9583,
-    "misses": [
-     "apple/2@066-063",
-     "car/1@066-063",
-     "car/2@066-063",
-     "cow/1@066-063",
-     "cup/2@066-063",
-     "dog/1@066-063",
-     "dog/2@066-063",
-     "horse/2@066-063"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6875
-   }
-  },
-  "llr_fused": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9583,
-    "misses": [
-     "apple/2@066-153",
-     "car/2@035-135",
-     "cow/1@066-063",
-     "cup/1@035-045",
-     "dog/1@066-063",
-     "dog/2@066-153",
-     "horse/2@035-135"
-    ],
-    "n": 16,
-    "top1": 9,
-    "within_top3_auc": 0.6875
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9583,
-    "misses": [
-     "apple/2@066-063",
-     "cow/1@066-063",
-     "cow/2@066-063",
-     "cup/2@066-063",
-     "dog/1@066-063",
-     "dog/2@066-063",
-     "horse/1@066-063",
-     "horse/2@066-063"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6875
-   }
-  },
-  "llr_fused_max": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9521,
-    "misses": [
-     "apple/2@066-153",
-     "car/2@035-135",
-     "cow/1@066-063",
-     "cup/1@035-045",
-     "dog/1@066-063",
-     "dog/2@066-153",
-     "horse/1@035-045",
-     "horse/2@035-135"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6406
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9542,
-    "misses": [
-     "apple/2@066-063",
-     "cow/1@066-063",
-     "cow/2@066-063",
-     "cup/2@066-063",
-     "dog/1@066-063",
-     "dog/2@066-063",
-     "horse/1@066-063",
-     "horse/2@066-063"
-    ],
-    "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6562
-   }
-  },
-  "llr_fused_mean": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9583,
-    "misses": [
-     "apple/1@066-063",
-     "apple/2@066-153",
-     "cup/1@035-045",
-     "dog/1@066-063",
-     "dog/2@066-153",
      "horse/2@035-135",
      "pear/2@066-153",
      "tomato/1@035-045"
     ],
     "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6875
+    "top1": 9,
+    "within_top3_auc": 0.7188
    },
    "m65_protocol_query": {
     "auc_full_reference": 0.9667,
     "misses": [
-     "apple/1@066-063",
      "apple/2@066-063",
-     "cow/2@066-063",
+     "cow/1@066-063",
      "dog/1@066-063",
      "dog/2@066-063",
-     "horse/2@066-063",
-     "tomato/1@066-063"
+     "horse/2@066-063"
     ],
     "n": 16,
-    "top1": 9,
+    "top1": 11,
     "within_top3_auc": 0.75
+   }
+  },
+  "llr_ch:COLOUR": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.975,
+    "misses": [
+     "cup/1@035-045",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8125
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "dog/1@066-063",
+     "horse/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 13,
+    "within_top3_auc": 0.875
+   }
+  },
+  "llr_ch:STRUCTURE": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "cow/1@066-063",
+     "horse/1@035-045",
+     "horse/2@035-135",
+     "tomato/1@035-045",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 11,
+    "within_top3_auc": 0.75
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "cow/1@066-063",
+     "cow/2@066-063"
+    ],
+    "n": 16,
+    "top1": 14,
+    "within_top3_auc": 0.875
+   }
+  },
+  "llr_ch:SURFACE": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9542,
+    "misses": [
+     "apple/1@066-063",
+     "apple/2@066-153",
+     "cow/1@066-063",
+     "dog/1@066-063",
+     "horse/1@035-045",
+     "horse/2@035-135",
+     "tomato/1@035-045",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 8,
+    "within_top3_auc": 0.6562
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.975,
+    "misses": [
+     "apple/1@066-063",
+     "cow/1@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 11,
+    "within_top3_auc": 0.8125
+   }
+  },
+  "llr_edge": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9583,
+    "misses": [
+     "apple/2@066-153",
+     "cow/1@066-063",
+     "cup/2@035-135",
+     "dog/1@066-063",
+     "horse/1@035-045",
+     "horse/2@035-135",
+     "tomato/1@035-045",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 8,
+    "within_top3_auc": 0.6875
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "cow/1@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063",
+     "horse/1@066-063"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8438
+   }
+  },
+  "llr_fused": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.975,
+    "misses": [
+     "cow/1@066-063",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8125
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "cow/1@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8438
+   }
+  },
+  "llr_fused_max": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9708,
+    "misses": [
+     "cow/1@066-063",
+     "dog/1@066-063",
+     "horse/1@035-045",
+     "horse/2@035-135",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 11,
+    "within_top3_auc": 0.7812
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "cow/1@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8438
+   }
+  },
+  "llr_fused_mean": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/2@066-153",
+     "cup/2@035-135",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "pear/2@066-153",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 10,
+    "within_top3_auc": 0.75
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "apple/2@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063"
+    ],
+    "n": 16,
+    "top1": 13,
+    "within_top3_auc": 0.875
+   }
+  },
+  "llr_fused_soft_lse": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.975,
+    "misses": [
+     "cow/1@066-063",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8125
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "cow/1@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8438
+   }
+  },
+  "llr_fused_sum": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9667,
+    "misses": [
+     "apple/2@066-153",
+     "cup/2@035-135",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "pear/2@066-153",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 10,
+    "within_top3_auc": 0.75
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "apple/2@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063"
+    ],
+    "n": 16,
+    "top1": 13,
+    "within_top3_auc": 0.875
    }
   },
   "llr_geom": {
    "m61_multiview_query": {
-    "auc_full_reference": 0.9292,
+    "auc_full_reference": 0.9417,
     "misses": [
      "apple/1@066-063",
+     "apple/2@066-153",
      "car/1@035-045",
-     "car/2@035-135",
      "cow/1@066-063",
      "cow/2@066-153",
-     "cup/1@035-045",
-     "cup/2@035-135",
      "dog/1@066-063",
      "dog/2@066-153",
      "horse/2@035-135",
@@ -960,15 +829,15 @@
      "tomato/1@035-045"
     ],
     "n": 16,
-    "top1": 4,
-    "within_top3_auc": 0.4688
+    "top1": 6,
+    "within_top3_auc": 0.5625
    },
    "m65_protocol_query": {
-    "auc_full_reference": 0.9188,
+    "auc_full_reference": 0.9292,
     "misses": [
      "apple/1@066-063",
+     "apple/2@066-063",
      "car/1@066-063",
-     "car/2@066-063",
      "cow/1@066-063",
      "cup/2@066-063",
      "dog/1@066-063",
@@ -981,78 +850,63 @@
     ],
     "n": 16,
     "top1": 4,
-    "within_top3_auc": 0.3906
+    "within_top3_auc": 0.4688
    }
   },
   "llr_node": {
    "m61_multiview_query": {
-    "auc_full_reference": 0.95,
+    "auc_full_reference": 0.9792,
     "misses": [
-     "apple/1@066-063",
-     "apple/2@066-153",
-     "car/2@035-135",
      "cow/1@066-063",
-     "cup/2@035-135",
      "dog/1@066-063",
-     "horse/1@035-045",
      "horse/2@035-135",
-     "pear/2@066-153",
-     "tomato/1@035-045"
+     "tomato/2@035-135"
     ],
     "n": 16,
-    "top1": 6,
-    "within_top3_auc": 0.625
+    "top1": 12,
+    "within_top3_auc": 0.8438
    },
    "m65_protocol_query": {
-    "auc_full_reference": 0.95,
+    "auc_full_reference": 0.9833,
     "misses": [
-     "apple/1@066-063",
      "apple/2@066-063",
      "cow/1@066-063",
-     "cow/2@066-063",
      "dog/1@066-063",
-     "dog/2@066-063",
-     "horse/1@066-063",
-     "horse/2@066-063",
-     "tomato/1@066-063"
+     "horse/2@066-063"
     ],
     "n": 16,
-    "top1": 7,
-    "within_top3_auc": 0.625
+    "top1": 12,
+    "within_top3_auc": 0.875
    }
   },
   "raw_ch:BOUNDARY": {
    "m61_multiview_query": {
-    "auc_full_reference": 0.9583,
+    "auc_full_reference": 0.9625,
     "misses": [
      "apple/2@066-153",
      "car/2@035-135",
      "cow/1@066-063",
-     "cow/2@066-153",
-     "dog/2@066-153",
      "horse/2@035-135",
      "pear/2@066-153",
      "tomato/2@035-135"
     ],
     "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.6875
+    "top1": 10,
+    "within_top3_auc": 0.7188
    },
    "m65_protocol_query": {
-    "auc_full_reference": 0.9417,
+    "auc_full_reference": 0.9542,
     "misses": [
      "apple/2@066-063",
-     "car/1@066-063",
      "car/2@066-063",
      "cow/1@066-063",
      "cow/2@066-063",
-     "cup/1@066-063",
      "dog/2@066-063",
      "horse/2@066-063"
     ],
     "n": 16,
-    "top1": 8,
-    "within_top3_auc": 0.5625
+    "top1": 10,
+    "within_top3_auc": 0.6562
    }
   },
   "raw_ch:COLOUR": {
@@ -1070,36 +924,39 @@
     "within_top3_auc": 0.7812
    },
    "m65_protocol_query": {
-    "auc_full_reference": 0.9833,
+    "auc_full_reference": 0.9792,
     "misses": [
      "apple/1@066-063",
      "apple/2@066-063",
-     "dog/1@066-063"
+     "dog/1@066-063",
+     "horse/2@066-063"
     ],
     "n": 16,
-    "top1": 13,
-    "within_top3_auc": 0.875
+    "top1": 12,
+    "within_top3_auc": 0.8438
    }
   },
   "raw_ch:STRUCTURE": {
    "m61_multiview_query": {
-    "auc_full_reference": 0.9833,
+    "auc_full_reference": 0.975,
     "misses": [
      "apple/1@066-063",
      "cow/2@066-153",
      "horse/2@035-135",
-     "tomato/1@035-045"
+     "pear/2@066-153",
+     "tomato/1@035-045",
+     "tomato/2@035-135"
     ],
     "n": 16,
-    "top1": 12,
-    "within_top3_auc": 0.875
+    "top1": 10,
+    "within_top3_auc": 0.8125
    },
    "m65_protocol_query": {
     "auc_full_reference": 0.9833,
     "misses": [
      "apple/1@066-063",
-     "car/1@066-063",
-     "cow/2@066-063"
+     "cow/2@066-063",
+     "dog/2@066-063"
     ],
     "n": 16,
     "top1": 13,
@@ -1108,10 +965,9 @@
   },
   "raw_ch:SURFACE": {
    "m61_multiview_query": {
-    "auc_full_reference": 0.9625,
+    "auc_full_reference": 0.9667,
     "misses": [
      "apple/1@066-063",
-     "cow/1@066-063",
      "dog/1@066-063",
      "horse/1@035-045",
      "horse/2@035-135",
@@ -1119,24 +975,78 @@
      "tomato/2@035-135"
     ],
     "n": 16,
-    "top1": 9,
-    "within_top3_auc": 0.7188
+    "top1": 10,
+    "within_top3_auc": 0.75
    },
    "m65_protocol_query": {
-    "auc_full_reference": 0.9708,
+    "auc_full_reference": 0.975,
     "misses": [
      "apple/1@066-063",
-     "cow/1@066-063",
      "dog/1@066-063",
      "horse/2@066-063",
      "pear/1@066-063"
     ],
     "n": 16,
-    "top1": 11,
-    "within_top3_auc": 0.7812
+    "top1": 12,
+    "within_top3_auc": 0.8125
    }
   },
   "raw_combined": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9708,
+    "misses": [
+     "apple/1@066-063",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "pear/2@066-153",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 11,
+    "within_top3_auc": 0.7812
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9833,
+    "misses": [
+     "apple/1@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 13,
+    "within_top3_auc": 0.875
+   }
+  },
+  "raw_edge": {
+   "m61_multiview_query": {
+    "auc_full_reference": 0.9625,
+    "misses": [
+     "apple/2@066-153",
+     "cup/1@035-045",
+     "cup/2@035-135",
+     "dog/1@066-063",
+     "horse/2@035-135",
+     "tomato/1@035-045",
+     "tomato/2@035-135"
+    ],
+    "n": 16,
+    "top1": 9,
+    "within_top3_auc": 0.7188
+   },
+   "m65_protocol_query": {
+    "auc_full_reference": 0.9792,
+    "misses": [
+     "apple/2@066-063",
+     "cup/2@066-063",
+     "dog/1@066-063",
+     "horse/2@066-063"
+    ],
+    "n": 16,
+    "top1": 12,
+    "within_top3_auc": 0.8438
+   }
+  },
+  "raw_node": {
    "m61_multiview_query": {
     "auc_full_reference": 0.9792,
     "misses": [
@@ -1150,77 +1060,19 @@
     "within_top3_auc": 0.8438
    },
    "m65_protocol_query": {
-    "auc_full_reference": 0.9875,
+    "auc_full_reference": 0.9667,
     "misses": [
      "apple/1@066-063",
-     "dog/1@066-063",
-     "horse/2@066-063"
-    ],
-    "n": 16,
-    "top1": 13,
-    "within_top3_auc": 0.9062
-   }
-  },
-  "raw_edge": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.9583,
-    "misses": [
-     "apple/2@066-153",
-     "cow/1@066-063",
-     "cup/1@035-045",
-     "cup/2@035-135",
-     "dog/1@066-063",
-     "dog/2@066-153",
-     "horse/2@035-135",
-     "tomato/1@035-045",
-     "tomato/2@035-135"
-    ],
-    "n": 16,
-    "top1": 7,
-    "within_top3_auc": 0.6875
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.9625,
-    "misses": [
      "apple/2@066-063",
      "car/1@066-063",
-     "cow/1@066-063",
-     "dog/1@066-063",
-     "dog/2@066-063",
-     "horse/2@066-063"
-    ],
-    "n": 16,
-    "top1": 10,
-    "within_top3_auc": 0.7188
-   }
-  },
-  "raw_node": {
-   "m61_multiview_query": {
-    "auc_full_reference": 0.975,
-    "misses": [
-     "apple/1@066-063",
-     "dog/1@066-063",
-     "horse/2@035-135",
-     "pear/2@066-153",
-     "tomato/2@035-135"
-    ],
-    "n": 16,
-    "top1": 11,
-    "within_top3_auc": 0.8125
-   },
-   "m65_protocol_query": {
-    "auc_full_reference": 0.975,
-    "misses": [
-     "apple/1@066-063",
-     "apple/2@066-063",
      "cow/2@066-063",
      "dog/1@066-063",
      "dog/2@066-063",
      "horse/2@066-063"
     ],
     "n": 16,
-    "top1": 10,
-    "within_top3_auc": 0.8125
+    "top1": 9,
+    "within_top3_auc": 0.75
    }
   }
  }

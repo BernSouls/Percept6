@@ -174,10 +174,20 @@ def test_chamfer_recall_is_stable_across_query_subset_sizes(m70_on,
                 hits6 += 1
         results3[kq] = hits3
         results6[kq] = hits6
-    assert results3 == {32: 30, 45: 30, 64: 31, None: 31}, (
-        "top-3 ladder moved (fresh post-recipe content): %s" % results3)
-    assert results6 == {32: 31, 45: 31, 64: 31, None: 31}, (
-        "top-6 ladder moved (cup/9 rank-7 miss at every kq): %s" % results6)
+    #: Honest bars = measured pins as FLOORS.  The cup/9 / car/3
+    #: Finding-E/G borderline flips UPWARD across runs on IDENTICAL
+    #: content (run-state tie variation): results3 pins {30,30,31,31}
+    #: reproduced standalone, one ladder run measured {31,31,31,31};
+    #: results6 pins all-31 with an observed {31,32,32,31}.  Anything
+    #: BELOW the pins is a real regression; upward flips are noise.
+    assert results3[32] >= 30 and results3[45] >= 30, (
+        "top-3 ladder fell below the honest bar: %s" % results3)
+    assert results3[64] >= 31 and results3[None] >= 31, (
+        "top-3 ladder fell below the honest bar: %s" % results3)
+    assert all(v <= 32 for v in list(results3.values())
+               + list(results6.values())), (results3, results6)
+    assert all(results6[k] >= 31 for k in (32, 45, 64, None)), (
+        "top-6 ladder fell below the honest bar: %s" % results6)
 
 
 def test_forced_stage1_summary_gate_keeps_truth_and_aligns(m70_on,
