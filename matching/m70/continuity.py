@@ -368,7 +368,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 by_src.setdefault(row[1], []).append(row)
         kept: List[GeometryEdge] = []
         for a in sorted(by_src):
-            rows = sorted(by_src[a], key=lambda t: (-t[0], t[2], t[3]))
+            #: [v2.2] channel-distinct neighbour priority: BOUNDARY prefers
+            #: low-turn contour chains, COLOUR low-dE region links plus strong
+            #: steps, SURFACE normal-consistent shading plus texture steps.
+            rows = sorted(by_src[a],
+                          key=lambda t: (-_row_priority(ch, t), -t[0],
+                                         t[2], t[3]))
             if emit_mode == "top2":
                 per_kind: Dict[str, int] = {}
                 capped = []
@@ -414,6 +419,41 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
 
 
 # ------------------------------------------------------------------ emitters
+
+def _row_priority(ch: str, row: Sequence[Any]) -> float:
+    """[v2.2] Channel-specific neighbour selection priority (physical, fast).
+
+    Keeps the edge weight as the base, with a small physical preference:
+      * BOUNDARY: contour-aligned / low-turn / connected-chain neighbours;
+      * COLOUR: low-dE continuous region links plus strong contrast steps;
+      * SURFACE: smooth-shading / normal-consistent neighbours plus
+        texture/fold steps;
+      * STRUCTURE: weight only (distance bands select it).
+    """
+    w, _i, _j, kind, _bearing, _dist, extra = row
+    ex = dict(extra)
+    if ch == "BOUNDARY":
+        if kind in ("contour_collinear", "contour_cocircular",
+                    "parallel_edge"):
+            turn = abs(float(ex.get("turn_rad", 0.0)))
+            align = math.cos(min(turn, math.pi / 2.0)) ** 2
+            return float(w) * (1.0 + 0.5 * align)
+        return float(w) * 0.75
+    if ch == "COLOUR":
+        if kind == "contrast_step":
+            ss = min(max(float(ex.get("step_strength", 0.0)), 0.0), 1.0)
+            return float(w) * (1.0 + 0.5 * ss)
+        dE = abs(float(ex.get("delta_e", 0.0)))
+        return float(w) * (1.0 + 0.5 * math.exp(
+            -dE / max(COLOUR_STEP_MIN_LAB, 1e-9)))
+    if ch == "SURFACE":
+        if kind in ("texture_boundary", "fold_step"):
+            ss = min(max(float(ex.get("step_strength", 0.0)), 0.0), 1.0)
+            return float(w) * (1.0 + 0.3 * ss)
+        na = min(max(float(ex.get("normal_agree", 0.0)), 0.0), 1.0)
+        return float(w) * (0.7 + 0.5 * na)
+    return float(w)
+
 
 def _structure_band(dist: float) -> int:
     """[v2.2] STRUCTURE distance band index: near / mid / far (>= 0.5 extent)."""
@@ -722,6 +762,27 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
         _push(out, agr * math.exp(-gap_n / 4.0), i, j, "part_offset",
               bearing, dist,
               extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
+
+
+def edge_overlap_diagnostics(geoms: Dict[str, ChannelGeometry]
+                             ) -> Dict[str, float]:
+    """[v2.2] Pairwise undirected edge-set Jaccard overlap (diagnostic).
+
+    Reports ``"<CH_A>|<CH_B>" -> Jaccard`` over undirected endpoint pairs
+    (a real silhouette edge may legitimately co-locate across channels; this
+    is a measurement, never a forced zero-overlap constraint).
+    """
+    sets = {ch: {frozenset((e.a, e.b)) for e in g.edges}
+            for ch, g in geoms.items()}
+    out: Dict[str, float] = {}
+    names = sorted(sets)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            sa, sb = sets[a], sets[b]
+            union = sa | sb
+            out["%s|%s" % (a, b)] = (float(len(sa & sb)) / len(union)
+                                     if union else 0.0)
+    return out
 
 
 # ------------------------------------------------------- cross-view gate

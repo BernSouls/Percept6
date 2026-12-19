@@ -6,6 +6,88 @@ No measured result JSON (`m70_llr_profile.json`, `m70_dev_eval.json`,
 read, written or referenced. `parameters.MATCH_M70_ENABLED` still defaults to
 `False`; every new public entry point calls `_require_enabled`.
 
+## 0a. v2.2 representation pass (verified empirical audit)
+
+Keeps `MATCH_M70_ENABLED` default `False`, Stage 4/5 and
+`placement_recognise` untouched, never touches `CONFIRM`; no new dependency,
+no DNN, no per-view z-scoring, no `pooling.py` rewrite.  Two commits:
+Batch 1 (wiring/flags/geometry) and Batch 2 (cues/selection/scales).
+
+**v2.2 exact readout slot layout (134 dims):**
+
+| Channel | Slots | Contents |
+|---|---|---|
+| BOUNDARY (39) | 0-23 | 24 sector gradient densities (extent-scaled) |
+| | 24 | corner presence `1-exp(-count)` |
+| | 25 | junction presence `1-exp(-count)` |
+| | 26 | signed figure-side border ownership strength-weighted mean [-1,1] |
+| | 27 | signed isophote curvature (coherence + gradient-magnitude gated) |
+| | 28 | T-junction occlusion presence |
+| | 29 | 3D-vertex Y/L/ARROW presence |
+| | 30 | contour termination (end-stopped) presence |
+| | 31-38 | 8-bin axial oriented-energy histogram (weighted by gradient magnitude) |
+| COLOUR (57) | 0-47 | interleaved (a*, b*) polar sector pairs |
+| | 48-50 | axial chroma `(cos 2theta, sin 2theta, coherence)` |
+| | 51-53 | anchor Lab (L*, a*, b*) |
+| | 54-56 | coarse L* mean, coarse L* contrast, coarse chroma mean |
+| SURFACE (33) | 0-23 | sector dense activity |
+| | 24-29 | roughness, isotropy, mean activity, mean coherence, cos2phi, sin2phi |
+| | 30-32 | smooth-shading gradient magnitude (extent-scaled), frame-relative direction `(cos, sin)` |
+| STRUCTURE (5) | 0-2 | r_norm, cos theta, sin theta |
+| | 3 | local landmark density `1-exp(-n_local)` (replaces local extent) |
+| | 4 | elongation |
+
+**Batch 1 — wiring, flags, broken geometry rules**
+1. **Side-car wiring** — `eth80_frontend.ImageGraph.node_positions` keeps the
+   (x, y) of EVERY graph node from `ConceptGraph.pattern_node_position_map()`
+   (already populated for higher-tier detections); `placemap._sidecar_positions`
+   reads it without touching `subgraph.anchor_of_node` or Stage 4/5.  Higher-tier
+   detections feed Place candidates (in-core), `_graph_flags` and readouts.
+   `work/tools/m70_audit_slots.py` is a read-only slot-occupancy audit.
+2. **Bounded flags** — BOUNDARY 24/25/28/29 (and new 30) are saturated presence
+   `1 - exp(-count)`, not sparse-count/all-node fractions; `border_own` (26) is
+   still the strength-weighted signed mean in [-1, 1].  Junction subtype still
+   reads `Detection.k` (`s[0]`) with `class_` fallback.  Triggers use
+   `FLAG_PRESENT_MIN = 0.30`.
+3. **Collinear V-shape rejection + weight match** — mutual tangent alignment
+   `turn <= 35 deg` required in addition to per-endpoint chord alignment;
+   emitter weight multiplied by `cos(turn)^2` (matches geometry_only_weight).
+   Optional `termination` kind added (disjoint vocabulary, `KIND_FAMILY`,
+   geometry_only_weight), fed by end-stopped flags.
+4. **Step weights** — `contrast_step`, `texture_boundary`, `fold_step` weight by
+   step strength x gap decay (`decay * (1-exp(-delta/thr))`), NOT endpoint
+   agreement; SURFACE 1.5x boost removed; `chroma_share` kept for contrast_step.
+5. **Mirror symmetry + long-range STRUCTURE** — bilateral symmetry is a true
+   bilateral mirror about the estimated principal object axis alpha:
+   `theta_i + theta_j == 2*alpha (mod 2*pi)` and `|d_r| <= 0.05` (replaces the
+   180-deg point-reflection check).  `part_offset` decays `exp(-gap_n/4)`, and
+   STRUCTURE selection reserves `STRUCTURE_BAND_MIN = 2` slots per distance band
+   (near <0.25, mid 0.25-0.5, far >=0.5 extent) before filling TOP_K = 8.
+
+**Batch 2 — cues, channel-distinct selection, scales**
+6. **BOUNDARY orientation + curvature gate** — 8-bin axial oriented-energy
+   histogram over the Place support (slots 31-38); `isophote_curvature` gated
+   by gradient magnitude floor `CURVATURE_GRAD_MIN = 0.5` as well as coherence.
+7. **SURFACE shading + STRUCTURE[3]** — smooth-shading gradient of the coarse
+   L* pass in the Place directed frame (slots 30-32); STRUCTURE[3] is now local
+   landmark density `1-exp(-n_local)` (not the tautological local extent).
+8. **Channel-distinct neighbour selection** — BOUNDARY prioritizes contour-
+   aligned/low-turn chains; COLOUR low-dE continuous links plus strong contrast
+   steps; SURFACE normal-consistent shading plus texture/fold steps; STRUCTURE
+   stratified distance bands.  `continuity.edge_overlap_diagnostics` reports
+   pairwise undirected edge Jaccard overlap as a diagnostic (no forced zero).
+9. **Contracts/tools lockstep** — dims `39/57/33/5 = 134`, new scale floors
+   (BOUNDARY 31-38 -> 0.10; SURFACE 30 -> 0.25, 31-32 -> 0.50), schema bumps
+   `m70-readouts-v5`, `m70-channel-geometry-v4`, `m70-place-map-v4`; scales for
+   new slots are placeholders until the Arena refit.
+
+**v2.2 Arena refit order:** `python work/tools/m70_fit_readouts.py --all-places`
+-> `python work/tools/m70_patch_contracts.py` -> rebuild caches (LLR fit) ->
+`m70_fit_vsim.py` -> vsim LLR refits -> `m70_ablation_fit32.py` -> `m70_dev_diag.py`
+-> `m70_dev_eval.py` arms -> `m70_compare_arms.py` -> pytest.  Run
+`python work/tools/m70_audit_slots.py` read-only before/after to confirm slots
+24-38 and 30-32 are non-zero on real images.  No Arena eval was run in this pass.
+
 ## 0. v2.1 representation hardening (after the geometry/feature audit)
 
 This pass fixes the verified channel-geometry and feature bugs found in the

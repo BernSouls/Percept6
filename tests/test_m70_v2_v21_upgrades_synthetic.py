@@ -42,12 +42,12 @@ def _place(x=10.0, y=10.0):
 
 
 def test_v21_contract_dims_and_roundtrip():
-    assert C.READOUT_DIMS == {"BOUNDARY": 31, "COLOUR": 57,
-                              "SURFACE": 30, "STRUCTURE": 5}
+    assert C.READOUT_DIMS == {"BOUNDARY": 39, "COLOUR": 57,
+                              "SURFACE": 33, "STRUCTURE": 5}
     r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.1 for _ in range(31)),
+                        boundary=tuple(0.1 for _ in range(39)),
                         colour=tuple(0.1 for _ in range(57)),
-                        surface=tuple(0.1 for _ in range(30)),
+                        surface=tuple(0.1 for _ in range(33)),
                         structure=tuple(0.1 for _ in range(5)))
     assert C.PlaceReadouts.from_dict(r.to_dict()) == r
     import m70_fit_readouts as FR
@@ -58,14 +58,14 @@ def test_v21_contract_dims_and_roundtrip():
     #: readouts refit dims agree with the contract
     src = (ROOT / "work" / "tools" / "m70_fit_readouts.py").read_text(
         encoding="utf-8")
-    assert '"BOUNDARY": 31, "COLOUR": 57' in src
+    assert '"BOUNDARY": 39, "COLOUR": 57' in src
 
 
 def test_colour_anchor_lab_slice_excludes_coarse_dims():
     assert CT._COLOUR_ANCHOR == slice(51, 54)
     assert CT._COLOUR_ANCHOR.stop <= 54
     r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.0 for _ in range(31)),
+                        boundary=tuple(0.0 for _ in range(39)),
                         colour=tuple(float(i) for i in range(57)),
                         surface=tuple(0.0 for _ in range(30)),
                         structure=tuple(0.0 for _ in range(5)))
@@ -112,7 +112,7 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
         L=zero, A=zero, B=zero, act_map=None, g=g, gids=list(range(1, 8)),
         nodes=[], graph_pts=np.tile([10.0, 10.0], (7, 1)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    assert len(r.boundary) == 31
+    assert len(r.boundary) == 39
     assert r.boundary[28] == pytest.approx(1.0 - math.exp(-1.0))
     assert r.boundary[29] == pytest.approx(1.0 - math.exp(-3.0))
 

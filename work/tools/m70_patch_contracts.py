@@ -19,14 +19,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = ROOT / "matching" / "m70" / "contracts.py"
-DIMS = {"BOUNDARY": 31, "COLOUR": 57, "SURFACE": 30, "STRUCTURE": 5}
+DIMS = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 5}
 #: [v2.1] physical minimum scale per (channel, slot); kept in sync with
 #: contracts.READOUT_SCALE_FLOORS and m70_fit_readouts.SCALE_FLOORS.
 SCALE_FLOORS = {
     "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
-                 30: 0.25},
+                 30: 0.25, 31: 0.10, 32: 0.10, 33: 0.10, 34: 0.10,
+                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10},
     "COLOUR": {},
-    "SURFACE": {26: 0.25},
+    "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
     "STRUCTURE": {3: 0.25},
 }
 SD_PATH = "/tmp/m70_fit32_sds.json"

@@ -300,8 +300,8 @@ def _synth_map():
 
 
 def test_v22_batch1_dims_and_roundtrip():
-    assert C.READOUT_DIMS == {"BOUNDARY": 31, "COLOUR": 57,
-                              "SURFACE": 30, "STRUCTURE": 5}
+    assert C.READOUT_DIMS == {"BOUNDARY": 39, "COLOUR": 57,
+                              "SURFACE": 33, "STRUCTURE": 5}
     d = C.READOUT_DIMS
     r = C.PlaceReadouts(place_id="p",
                         boundary=tuple(0.1 for _ in range(d["BOUNDARY"])),
@@ -314,3 +314,154 @@ def test_v22_batch1_dims_and_roundtrip():
     assert FR.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
     assert PC.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
     assert FR.SCALE_FLOORS["BOUNDARY"][30] == 0.25
+
+
+# ================================================== Batch 2 v2.2 cues / selection
+def test_oriented_energy_histogram_bins_and_slots():
+    yy, xx = np.mgrid[0:21, 0:21].astype(np.float64)
+    #: vertical stripes -> gradient along x (orientation 0 mod pi)
+    field = xx.copy()
+    gy, gx = np.gradient(field)
+    h = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, support_r=5.0)
+    assert h.shape == (PM.ORIENT_BINS,)
+    assert h.sum() == pytest.approx(1.0, abs=1e-9)
+    assert h[0] > 0.95                         # axial bin 0 (angle ~ 0)
+    #: zero gradient -> all-zero absent sentinel
+    z = np.zeros((21, 21))
+    assert np.allclose(PM._oriented_energy_hist(z, z, 10.0, 10.0, 5.0), 0.0)
+    #: wired into BOUNDARY slots 31..38
+    place = _place()
+    r = PM._readouts_for(
+        place=place, grey=np.full((21, 21), 100.0), grad_mag=np.hypot(gx, gy),
+        L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
+        nodes=[], graph_pts=np.zeros((0, 2)),
+        dense_pts=np.zeros((0, 2)), support_r=5.0, gx=gx, gy=gy)
+    assert len(r.boundary) == 39
+    assert sum(r.boundary[31:39]) == pytest.approx(1.0, abs=1e-6)
+    assert r.boundary[31] > 0.9
+
+
+def test_curvature_is_gated_by_gradient_magnitude_floor():
+    #: coherent structure but gradient below the physical floor -> no claim
+    weak = PM.isophote_curvature(0.1, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
+    assert weak == 0.0
+    strong = PM.isophote_curvature(2.0, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
+    assert strong != 0.0
+
+
+def test_surface_shading_gradient_magnitude_and_directed_frame():
+    place = _place()
+    z = np.zeros((20, 20))
+    gx = np.tile(np.linspace(-2.0, 2.0, 20)[None, :], (20, 1))
+    gy = np.zeros((20, 20))
+    r = PM._readouts_for(
+        place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
+        L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
+        nodes=[], graph_pts=np.zeros((0, 2)),
+        dense_pts=np.zeros((0, 2)), support_r=2.0,
+        shade_grad=(gx, gy))
+    assert len(r.surface) == 33
+    assert r.surface[30] > 0.0                 # magnitude scaled by extent
+    assert r.surface[31] == pytest.approx(1.0, abs=1e-6)
+    assert r.surface[32] == pytest.approx(0.0, abs=1e-6)
+    #: rotating the frame by +pi/2 rotates the stored direction with it
+    place_rot = C.Place(place_id="v:p000", view_id="o/1:0", object_id="o/1",
+                        landmark="sample", anchor=(10.0, 10.0),
+                        centroid=(50.0, 50.0), extent=100.0,
+                        frame_angle=math.pi / 2.0, r_norm=0.0, theta=0.0,
+                        curvature_norm=0.0, n_rings=3, n_sectors=8)
+    r2 = PM._readouts_for(
+        place=place_rot, grey=np.full((20, 20), 100.0), grad_mag=z,
+        L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
+        nodes=[], graph_pts=np.zeros((0, 2)),
+        dense_pts=np.zeros((0, 2)), support_r=2.0,
+        shade_grad=(gx, gy))
+    assert r2.surface[31] == pytest.approx(0.0, abs=1e-6)
+    assert r2.surface[32] == pytest.approx(-1.0, abs=1e-6)
+
+
+def test_structure_slot3_is_local_landmark_density_not_local_extent():
+    place = _place()
+    z = np.zeros((20, 20))
+    #: two identical nearby points vs five nearby points at same locations
+    pts2 = np.array([[10.0, 10.0], [10.5, 10.0]])
+    pts5 = np.vstack([pts2, [[10.2, 10.1], [10.4, 9.9], [9.9, 10.2]]])
+    r2 = PM._readouts_for(
+        place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
+        L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
+        gids=[0, 1], nodes=[], graph_pts=pts2,
+        dense_pts=np.zeros((0, 2)), support_r=2.0)
+    r5 = PM._readouts_for(
+        place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
+        L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
+        gids=[0, 1, 2, 3, 4], nodes=[], graph_pts=pts5,
+        dense_pts=np.zeros((0, 2)), support_r=2.0)
+    assert r2.structure[3] == pytest.approx(1.0 - math.exp(-2.0))
+    assert r5.structure[3] == pytest.approx(1.0 - math.exp(-5.0))
+    assert r5.structure[3] > r2.structure[3]
+
+
+def test_channel_distinct_selection_priorities_and_jaccard_diagnostic():
+    def row(w, kind, j, dist=0.1, extra=()):
+        return (w, 0, j, kind, 0.0, dist, tuple(extra))
+    #: BOUNDARY: low-turn contour beats a slightly stronger corner edge
+    cont = row(0.70, "contour_collinear", 1,
+               extra=(("turn_rad", 0.05), ("gap_n", 1.0)))
+    corner = row(0.75, "corner_turn", 2,
+                 extra=(("turn_rad", 1.2), ("gap_n", 1.0)))
+    assert CT._row_priority("BOUNDARY", cont) > CT._row_priority("BOUNDARY", corner)
+    #: COLOUR: low-dE smooth link and strong contrast step beat weak ones
+    smooth_lo = row(0.60, "colour_smooth", 1,
+                    extra=(("delta_e", 1.0), ("gap_n", 1.0)))
+    smooth_hi = row(0.60, "colour_smooth", 2,
+                    extra=(("delta_e", 30.0), ("gap_n", 1.0)))
+    assert CT._row_priority("COLOUR", smooth_lo) > CT._row_priority("COLOUR", smooth_hi)
+    step_hi = row(0.60, "contrast_step", 3,
+                  extra=(("step_strength", 0.95), ("gap_n", 1.0)))
+    step_lo = row(0.60, "contrast_step", 4,
+                  extra=(("step_strength", 0.10), ("gap_n", 1.0)))
+    assert CT._row_priority("COLOUR", step_hi) > CT._row_priority("COLOUR", step_lo)
+    #: SURFACE: normal-consistent shading beats a misaligned one
+    sh_hi = row(0.60, "shading_continuity", 1,
+                extra=(("normal_agree", 0.95), ("gap_n", 1.0)))
+    sh_lo = row(0.60, "shading_continuity", 2,
+                extra=(("normal_agree", 0.05), ("gap_n", 1.0)))
+    assert CT._row_priority("SURFACE", sh_hi) > CT._row_priority("SURFACE", sh_lo)
+    #: Jaccard diagnostic: shared undirected edge counted, not forced to zero
+    ids = ("p0", "p1", "p2")
+    e = C.GeometryEdge(a="p0", b="p1", kind="contour_collinear",
+                       weight=0.5, bearing=0.0, distance=0.1)
+    e2 = C.GeometryEdge(a="p1", b="p2", kind="colour_smooth",
+                        weight=0.5, bearing=0.0, distance=0.1)
+    geoms = {}
+    for ch in CHANNELS:
+        edges = (e, e2) if ch == "BOUNDARY" else ((e,) if ch == "COLOUR" else ())
+        geoms[ch] = C.ChannelGeometry(channel=ch, view_id="o/1:0",
+                                      place_ids=ids, edges=edges)
+    ov = CT.edge_overlap_diagnostics(geoms)
+    assert ov["BOUNDARY|COLOUR"] == pytest.approx(1.0 / 2.0)
+    assert ov["BOUNDARY|SURFACE"] == pytest.approx(0.0)
+
+
+def test_v22_batch2_dims_scales_and_roundtrip():
+    assert C.READOUT_DIMS == {"BOUNDARY": 39, "COLOUR": 57,
+                              "SURFACE": 33, "STRUCTURE": 5}
+    for ch, dim in C.READOUT_DIMS.items():
+        assert len(C.READOUT_SCALES[ch]) == dim, ch
+        assert C.READOUT_TEMPERATURE[ch] > 0.0
+    d = C.READOUT_DIMS
+    r = C.PlaceReadouts(place_id="p",
+                        boundary=tuple(0.1 for _ in range(d["BOUNDARY"])),
+                        colour=tuple(0.1 for _ in range(d["COLOUR"])),
+                        surface=tuple(0.1 for _ in range(d["SURFACE"])),
+                        structure=tuple(0.1 for _ in range(d["STRUCTURE"])))
+    assert C.PlaceReadouts.from_dict(r.to_dict()) == r
+    import m70_fit_readouts as FR
+    import m70_patch_contracts as PC
+    assert FR.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
+    assert PC.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
+    assert FR.SCALE_FLOORS["BOUNDARY"][38] == 0.10
+    assert FR.SCALE_FLOORS["SURFACE"][31] == 0.50
+    src = (ROOT / "work" / "tools" / "m70_fit_readouts.py").read_text(
+        encoding="utf-8")
+    assert '"BOUNDARY": 39, "COLOUR": 57' in src

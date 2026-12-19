@@ -13,8 +13,10 @@ readouts):
   EXPLICIT physical floors instead (contracts.READOUT_SCALE_FLOORS):
   BOUNDARY 24/25 corner/junction -> 0.25, BOUNDARY 26 signed ownership ->
   0.5, BOUNDARY 28/29 T-junction / 3D-vertex presence -> 0.25,
-  BOUNDARY 30 termination presence -> 0.25, SURFACE 26 mean activity ->
-  0.25, STRUCTURE 3 local landmark density -> 0.25.
+  BOUNDARY 30 termination presence -> 0.25, BOUNDARY 31..38 orientation
+  energy bins -> 0.10, SURFACE 26 mean activity -> 0.25, SURFACE 30
+  shading magnitude -> 0.25, SURFACE 31..32 shading direction cos/sin ->
+  0.5, STRUCTURE 3 local landmark density -> 0.25.
   Label-free: no outcomes/chance/null.  [M11 / v2] ``--all-places`` uses
   ALL Places of each view instead of the first-100 salience subset --
   runtime matching uses up to 200 Places per view, so the all-Places
@@ -75,9 +77,10 @@ SD_FLOOR = 0.05
 #: with contracts.READOUT_SCALE_FLOORS; m70_patch_contracts validates both).
 SCALE_FLOORS = {
     "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
-                 30: 0.25},
+                 30: 0.25, 31: 0.10, 32: 0.10, 33: 0.10, 34: 0.10,
+                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10},
     "COLOUR": {},
-    "SURFACE": {26: 0.25},
+    "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
     "STRUCTURE": {3: 0.25},
 }
 TEMP_TARGET = math.exp(-1.0)
@@ -161,12 +164,12 @@ def main() -> None:
                                  for v in getattr(x, ch.lower())]
                                 for x in r], dtype=np.float64))
     allv = np.concatenate(mats, axis=0)           # (n_total, 122) channel-major
-    #: v2.2: 31 + 57 + 30 + 5 = 123 (see contracts.READOUT_DIMS)
+    #: v2.2: 39 + 57 + 33 + 5 = 134 (see contracts.READOUT_DIMS)
     if n_per_view is not None:
         assert allv.shape[0] == 96 * n_per_view, allv.shape
     sds = {}
     off = 0
-    dims = {"BOUNDARY": 31, "COLOUR": 57, "SURFACE": 30, "STRUCTURE": 5}
+    dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 5}
     for ch in CHANNELS:
         d = dims[ch]
         col = allv[:, off:off + d]

@@ -25,13 +25,15 @@ vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
             presence + SIGNED figure-side border ownership + scale-
             normalized signed isophote curvature + T-junction (occlusion)
             presence + 3D-vertex (Y/L/ARROW) presence + contour termination
-            presence                                                    = 31
+            presence + 8 axial oriented-energy bins                       = 39
   COLOUR    48 sector (a*, b*) pairs + circular chroma (cos 2theta, sin
             2theta, coh) + anchor Lab (L, a*, b*) + coarse low-frequency
             colour (L* mean, L* contrast, coarse chroma mean)           = 57
   SURFACE   24 sector dense-activity + roughness + isotropy + mean
-            activity + mean coh + cos2phi/sin2phi (M4 slot names)       = 30
-  STRUCTURE (r_norm, cos theta, sin theta) + local extent + elongation  = 5
+            activity + mean coh + cos2phi/sin2phi + smooth-shading gradient
+            (magnitude, frame-relative dir cos, dir sin)                = 33
+  STRUCTURE (r_norm, cos theta, sin theta) + local landmark density +
+            elongation                                                  = 5
 
 [M70 v2] BOUNDARY slot 26 is now the SIGNED figure-side ownership in [-1, 1]
 (mean decoded signed ownership of nearby BORDER_OWNERSHIP detections; +1 =
@@ -84,9 +86,9 @@ RING_RADII: Tuple[float, ...] = tuple(
 #: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
 #: truth (COLOUR includes the circular chroma triplet; SURFACE the two
 #: circular fold slots).
-BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 31
+BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 39
 COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 57
-SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 30
+SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 33
 STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 5
 
 #: [AUDIT 3] scale-proportional smoothing + polarity framing.
@@ -114,6 +116,9 @@ RGH_FLOOR: float = 0.05
 #: [v2.1] axial-vector shrinkage pseudo-count: a single noisy dense node
 #: cannot force isotropy to 0.0.
 ISOTROPY_SHRINK: float = 3.0
+#: [v2.2] BOUNDARY oriented-energy histogram: 8 axial (mod pi) bins over
+#: the Place support, weighted by gradient magnitude.
+ORIENT_BINS: int = 8
 
 #: sig class -> landmark family (uppercased).  Everything else samples.
 #: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
@@ -452,6 +457,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     coarse_sigma = max(1.0, 0.5 * float(support_r))
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
+    #: [v2.2] smooth-shading gradient of the coarse L* pass.
+    _shade_gy, _shade_gx = np.gradient(coarse_L)
     act_key = "activity_2" if "activity_2" in maps else next(
         (k for k in sorted(maps) if k.startswith("activity_")), None)
     act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
@@ -612,7 +619,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
             dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode,
             coarse_L=coarse_L, coarse_chroma=coarse_chroma,
-            side_ids=side_ids, side_pts=side_pts))
+            side_ids=side_ids, side_pts=side_pts,
+            gx=gx, gy=gy,
+            shade_grad=(_shade_gx, _shade_gy)))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -651,7 +660,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point",
                   coarse_L=None, coarse_chroma=None,
-                  side_ids=None, side_pts=None) -> PlaceReadouts:
+                  side_ids=None, side_pts=None,
+                  gx=None, gy=None, shade_grad=None) -> PlaceReadouts:
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).
@@ -695,6 +705,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[n24 + 5] = flags["vertex_junction"]
     #: [v2.2] end-stopped contour termination presence.
     boundary[n24 + 6] = flags["termination"]
+    #: [v2.2] 8-bin axial oriented-energy histogram (slots 31..38).
+    boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oriented_energy_hist(
+        gx, gy, x0, y0, support_r)
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
@@ -757,15 +770,36 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         surface[n24 + 1] = 1.0                            # no structure: isotropic
         #: fold slots stay 0.0 -- the absent sentinel (no direction claimed)
 
-    # STRUCTURE: normalized object-centered position + local extent + elongation.
+    # SURFACE [v2.2]: smooth-shading gradient magnitude + direction in the
+    # Place's directed frame (slots 30..32), from the coarse L* gradient.
+    if shade_grad is not None:
+        sgx, sgy = shade_grad
+        mx = float(np.mean(_pool(np.asarray(sgx, dtype=np.float64))))
+        my = float(np.mean(_pool(np.asarray(sgy, dtype=np.float64))))
+        cf, sf = math.cos(phi), math.sin(phi)
+        lx = mx * cf + my * sf
+        ly = -mx * sf + my * cf
+        q = math.hypot(lx, ly)
+        surface[n24 + 6] = q * float(place.extent)
+        if q > 1e-12:
+            surface[n24 + 7] = lx / q
+            surface[n24 + 8] = ly / q
+
+    # STRUCTURE: normalized object-centered position + local landmark density
+    # + elongation.  [v2.2] slot 3 is the bounded local landmark density
+    # 1 - exp(-n_local), NOT the tautological fixed fraction of support_r.
     structure = np.zeros(STRUCTURE_DIM, dtype=np.float64)
     structure[0] = place.r_norm
     structure[1] = math.cos(place.theta)
     structure[2] = math.sin(place.theta)
-    loc = graph_pts[_near_mask(graph_pts, x0, y0, support_r)]
+    loc_all = graph_pts
+    if side_pts is not None and len(side_pts):
+        loc_all = np.vstack([graph_pts, side_pts]) if len(graph_pts) \
+            else np.asarray(side_pts, dtype=np.float64)
+    loc = loc_all[_near_mask(loc_all, x0, y0, support_r)]
+    if len(loc) >= 1:
+        structure[3] = float(1.0 - math.exp(-float(len(loc))))
     if len(loc) >= 2:
-        structure[3] = float(np.percentile(
-            np.linalg.norm(loc - np.asarray([x0, y0]), axis=1), 90) / place.extent)
         if len(loc) >= 3:
             cov = np.cov((loc - loc.mean(axis=0)).T)
             ev = np.sort(np.linalg.eigvalsh(cov))[::-1]
@@ -899,6 +933,43 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
             "vertex_junction": _presence(counts["vertex_junction"]),
             "termination": _presence(counts["termination"]),
             "border_own": (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0}
+
+
+def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
+                          n_bins: int = ORIENT_BINS) -> np.ndarray:
+    """[v2.2] Compact axial oriented-energy histogram over the Place support.
+
+    Samples every pixel inside the support disk, bins the AXIAL gradient
+    orientation (mod pi) into ``n_bins`` and weights by gradient magnitude.
+    The bins sum to 1 when any energy is present, else all zero (absent
+    sentinel).  Uses the same smoothed grey gradients as the curvature.
+    """
+    out = np.zeros(int(n_bins), dtype=np.float64)
+    if gx is None or gy is None:
+        return out
+    h, w = gx.shape[:2]
+    r = max(float(support_r), 0.5)
+    x0 = max(0, int(math.floor(x - r)))
+    x1 = min(w, int(math.ceil(x + r)) + 1)
+    y0 = max(0, int(math.floor(y - r)))
+    y1 = min(h, int(math.ceil(y + r)) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return out
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    mask = (xx - x) ** 2 + (yy - y) ** 2 <= r * r
+    if not mask.any():
+        return out
+    gxm = np.asarray(gx[y0:y1, x0:x1], dtype=np.float64)[mask]
+    gym = np.asarray(gy[y0:y1, x0:x1], dtype=np.float64)[mask]
+    mag = np.hypot(gxm, gym)
+    total = float(mag.sum())
+    if total <= 1e-12:
+        return out
+    ang = np.arctan2(gym, gxm) % math.pi
+    idx = np.clip((ang / math.pi * int(n_bins)).astype(np.int64),
+                  0, int(n_bins) - 1)
+    hist = np.bincount(idx, weights=mag, minlength=int(n_bins)).astype(float)
+    return hist / total
 
 
 def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,

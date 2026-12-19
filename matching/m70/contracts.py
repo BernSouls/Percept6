@@ -29,12 +29,12 @@ TWO_PI = 2.0 * math.pi
 
 #: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
 SCHEMA_PLACE = "m70-place-v3"        #: [v2.1] signed isophote curvature_norm
-SCHEMA_READOUTS = "m70-readouts-v4"   #: [v2.2] bounded flags + termination slot
+SCHEMA_READOUTS = "m70-readouts-v5"   #: [v2.2] orientation hist + shading + density
 SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
-SCHEMA_GEOMETRY = "m70-channel-geometry-v3"  #: [v2.2] termination + mutual collinear
+SCHEMA_GEOMETRY = "m70-channel-geometry-v4"  #: [v2.2] channel-distinct selection
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
-SCHEMA_PLACEMAP = "m70-place-map-v3"
+SCHEMA_PLACEMAP = "m70-place-map-v4"
 
 #: [v2.1] Fixed-mode agreement kernel selectable in every entry point.
 #: ``per_dim`` (DEFAULT): mean_d exp(-dz_d^2 / T_ch) -- one outlier
@@ -48,13 +48,15 @@ KERNEL_MODE: str = "per_dim"
 #: sector cells per channel vector.  READOUT_DIMS lives here (the contract,
 #: not the builder): BOUNDARY 24 + corner/junction/border-own/curvature +
 #: T-junction occlusion / 3D-vertex (Y/L/ARROW) presence + contour
-#: termination presence; COLOUR 48 (a*, b*) pairs + 3 circular chroma
-#: (cos 2theta, sin 2theta, coh) + anchor (L, a*, b*) + 3 coarse
-#: low-frequency dims (L* mean, L* contrast, coarse chroma mean);
-#: SURFACE 24 + roughness/isotropy/mean activity/mean coh/cos2phi/sin2phi
-#: + 3 smooth-shading gradient dims; STRUCTURE 5.
+#: termination presence + 8 axial oriented-energy bins; COLOUR 48
+#: (a*, b*) pairs + 3 circular chroma (cos 2theta, sin 2theta, coh) +
+#: anchor (L, a*, b*) + 3 coarse low-frequency dims (L* mean, L*
+#: contrast, coarse chroma mean); SURFACE 24 + roughness/isotropy/mean
+#: activity/mean coh/cos2phi/sin2phi + 3 smooth-shading gradient dims;
+#: STRUCTURE (r_norm, cos theta, sin theta, local landmark density,
+#: elongation) = 5.
 READOUT_DIMS: Dict[str, int] = {
-    "BOUNDARY": 31, "COLOUR": 57, "SURFACE": 30, "STRUCTURE": 5,
+    "BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 5,
 }
 
 #: [AUDIT 2] FIXED cross-image scales for readout comparison -- division
@@ -75,9 +77,9 @@ READOUT_DIMS: Dict[str, int] = {
 #: images, and mismatched objects land at agreement ~e^-1 instead of the
 #: saturated ~0.85 a within-view unit produced.
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (3.0374, 3.1918, 3.3516, 3.3111, 3.3189, 3.3867, 3.2632, 3.0636, 2.6646, 2.7822, 3.0843, 2.9343, 3.0062, 2.8623, 2.7843, 2.5731, 2.3439, 2.6526, 3.1172, 3.1270, 3.0931, 2.9460, 2.6233, 2.3909, 0.2500, 0.2500, 0.5000, 0.5333, 0.2500, 0.2500, 0.2500),
+    "BOUNDARY": (3.0374, 3.1918, 3.3516, 3.3111, 3.3189, 3.3867, 3.2632, 3.0636, 2.6646, 2.7822, 3.0843, 2.9343, 3.0062, 2.8623, 2.7843, 2.5731, 2.3439, 2.6526, 3.1172, 3.1270, 3.0931, 2.9460, 2.6233, 2.3909, 0.2500, 0.2500, 0.5000, 0.5333, 0.2500, 0.2500, 0.2500, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000),
     "COLOUR": (10.4304, 30.4737, 10.7397, 30.9090, 11.1229, 31.4476, 11.4641, 31.9804, 11.4730, 31.9978, 11.1766, 31.5355, 10.7041, 30.9386, 10.4650, 30.5918, 9.7680, 28.9336, 10.3055, 30.3669, 11.3155, 32.1592, 11.7828, 32.7501, 11.8017, 32.7366, 11.3456, 32.0796, 10.3299, 30.3865, 9.7225, 28.8164, 8.8950, 26.5317, 9.8150, 29.1539, 11.3362, 32.4587, 12.0143, 32.5147, 11.9821, 32.5394, 11.4209, 32.4535, 9.8735, 29.2990, 8.9173, 26.5674, 0.7559, 0.6455, 0.1887, 20.3317, 10.6514, 30.5311, 12.0000, 6.0000, 10.0000),
-    "SURFACE": (0.1605, 0.1637, 0.1713, 0.1718, 0.1713, 0.1691, 0.1645, 0.1597, 0.1553, 0.1596, 0.1633, 0.1564, 0.1565, 0.1623, 0.1610, 0.1522, 0.1460, 0.1537, 0.1634, 0.1634, 0.1635, 0.1638, 0.1570, 0.1483, 0.2787, 0.2395, 0.2500, 0.0990, 0.4734, 0.3669),
+    "SURFACE": (0.1605, 0.1637, 0.1713, 0.1718, 0.1713, 0.1691, 0.1645, 0.1597, 0.1553, 0.1596, 0.1633, 0.1564, 0.1565, 0.1623, 0.1610, 0.1522, 0.1460, 0.1537, 0.1634, 0.1634, 0.1635, 0.1638, 0.1570, 0.1483, 0.2787, 0.2395, 0.2500, 0.0990, 0.4734, 0.3669, 1.0000, 0.5000, 0.5000),
     "STRUCTURE": (0.1368, 0.7320, 0.6782, 0.2500, 0.2049),
 }
 #: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
@@ -85,14 +87,16 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
 #: scale on a [0, 1] corner fraction turns a single flag mismatch into
 #: dz = 20 (exp(-400/T) = 0).  Floors: [0, 1] corner/junction fractions
 #: -> 0.25; [-1, 1] signed border ownership -> 0.5; mean activity and
-#: local extent (bounded physical quantities) -> 0.25.  The 0.05 floor is
+#: local landmark density (bounded physical quantities) -> 0.25; orientation
+#: energy bins -> 0.10; shading direction cos/sin -> 0.5.  The 0.05 floor is
 #: kept ONLY for genuinely continuous small-scale dims.  m70_fit_readouts
 #: applies these floors and m70_patch_contracts validates them.
 READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
     "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
-                 30: 0.25},
+                 30: 0.25, 31: 0.10, 32: 0.10, 33: 0.10, 34: 0.10,
+                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10},
     "COLOUR": {},
-    "SURFACE": {26: 0.25},
+    "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
     "STRUCTURE": {3: 0.25},
 }
 SD_FLOOR: float = 0.05
