@@ -111,7 +111,7 @@ def build_cache():
                        "gate_order": gate_order, "selected": selected,
                        "pairs": pairs}
             tmp = cpath.with_suffix(".tmp")
-            tmp.write_text(json.dumps(payload))
+            tmp.write_text(json.dumps(payload, default=float))
             os.replace(tmp, cpath)
             t_build += time.time() - t0
             print("  cached %s (%.0fs)" % (qkey, time.time() - t0), flush=True)
