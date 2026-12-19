@@ -31,9 +31,12 @@ pairs sit above cross pairs in every column:
     cross_view_discrimination test stays a fast smoke test only.
 
 Contract notes (v1):
-  * ``edge_weights`` / ``edge_tolerances`` are UNIFORM PLACEHOLDERS v1 -- the
-    fitter does not fit them yet (edge terms stay unweighted in this pass;
-    marked explicitly in the profile notes);
+  * ``edge_weights`` / ``edge_tolerances`` are FITTED (v2 Batch 2) by
+    ``fit_edge_parameters`` from the per-pair edge terms (bearing,
+    distance_ratio, extra, co_present_frac) with the same bounded, shrunk
+    Cohen's d; geometric terms exclude rows with co_present_frac == 0; both
+    are refit inside every LOO-21 fold; LOO also reports ``edge`` and
+    ``fused`` (node + edge) AUCs;
   * zero-signal / res16: ``fit_variable_similarity`` returns the exact
     uniform model when there are no positives, no negatives, or fewer than
     MIN_SUPPORT distinct objects, and the stored profile stores chance == 0.0.
@@ -75,8 +78,33 @@ OUT = ROOT / "Topology" / "m70_vsim_profile.json"
 SCHEMA = "m70-vsim-profile-v1"
 
 
+def _edge_matrix(extras):
+    """Per-pair edge-term tensor (n, len(CHANNELS), len(EDGE_TERMS)).
+
+    ``_pair_features`` already collects ``scores["edge_terms"][ch]`` (bearing,
+    distance_ratio, extra, co_present_frac); this keeps that signal instead
+    of discarding it.  A pair-channel with no evaluated edges has
+    co_present_frac == 0 and zero geometric terms.
+    """
+    T = len(VS.EDGE_TERMS)
+    out = np.zeros((len(extras), len(CHANNELS), T), dtype=np.float64)
+    for i, ex in enumerate(extras):
+        for ci, ch in enumerate(CHANNELS):
+            d = (ex or {}).get(ch) or {}
+            for ti, term in enumerate(VS.EDGE_TERMS):
+                out[i, ci, ti] = float(d.get(term, 0.0))
+    return out
+
+
+def _edge_channel_score(edge_row, params, ci):
+    terms = {term: float(edge_row[ci, ti])
+             for ti, term in enumerate(VS.EDGE_TERMS)}
+    return VS.edge_similarity(terms, params)
+
+
 def _pair_features(pairs, cfg=None):
-    """Per-pair feature matrix (n, len(FEATURE_LAYOUT)) = -mean squared diff."""
+    """Per-pair feature matrix (n, len(FEATURE_LAYOUT)) = -mean squared diff,
+    plus the edge-term tensor (n, len(CHANNELS), len(EDGE_TERMS))."""
     cfg = cfg or dict(FIT.ABLATION_DEFAULTS)
     kw = FIT.match_cfg(cfg, None)
     kw.update(vsim=None, vsim_mode="fixed", diagnostics=True)
@@ -101,7 +129,8 @@ def _pair_features(pairs, cfg=None):
         if (k + 1) % 24 == 0:
             print("  pairs %d/%d (%.0fs)" % (k + 1, len(pairs),
                                              time.time() - t0), flush=True)
-    return np.asarray(rows, dtype=np.float64), extra
+    return (np.asarray(rows, dtype=np.float64),
+            _edge_matrix(extra))
 
 
 def _channel_score(mse_row, params, ch):
@@ -120,38 +149,60 @@ def _channel_score(mse_row, params, ch):
     return VS.similarity_from_mse(mse, params, ch)
 
 
-def fit(X, labels, oa, ob, held_list):
-    params = VS.fit_variable_similarity(X, labels, list(oa) + list(ob))
+def fit(X, edges, labels, oa, ob, held_list):
+    """Fit node + edge parameters; LOO-21 refits BOTH inside every fold.
+
+    Per-channel LOO keys are node similarity; ``edge`` is the mean channel
+    edge_similarity and ``fused`` is mean_ch((node + edge)/2) -- both under
+    the fold parameters, so no held-out object leaks into fitting.
+    """
+    objs_all = list(oa) + list(ob)
+    params = VS.fit_variable_similarity(X, labels, objs_all)
+    edge_w, edge_t = VS.fit_edge_parameters(edges, labels, objs_all)
     loo_aucs = {}
     per_curve = {}
     ys = {ch: [] for ch in CHANNELS}
     cs = {ch: [] for ch in CHANNELS}
-    yf, cf = [], []          #: [v2] fused = uniform mean over the 4 channels
+    ye, ce, yf, cf = [], [], [], []
     for held in held_list:
         keep = [i for i, (a, b) in enumerate(zip(oa, ob))
                 if held not in (a, b)]
         here = [i for i in range(len(oa)) if i not in set(keep)]
         if not here:
             continue
+        keep_labels = [labels[i] for i in keep]
         fold = VS.fit_variable_similarity(
-            X[keep], [labels[i] for i in keep],
+            X[keep], keep_labels,
             [oa[i] for i in keep] + [ob[i] for i in keep])
+        fw, ft = VS.fit_edge_parameters(
+            edges[keep], keep_labels,
+            [oa[i] for i in keep] + [ob[i] for i in keep])
+        fold = VS.VariableSimilarity(
+            weights=fold.weights, tolerances=fold.tolerances,
+            edge_weights=fw, edge_tolerances=ft,
+            channel_weights=fold.channel_weights, mode=fold.mode,
+            structure_gain=fold.structure_gain)
         for i in here:
             ss = [_channel_score(X[i], fold, ch) for ch in CHANNELS]
+            es = [_edge_channel_score(edges[i], fold, ci)
+                  for ci in range(len(CHANNELS))]
             for ch, s in zip(CHANNELS, ss):
                 (ys[ch] if labels[i] else cs[ch]).append(s)
-            (yf if labels[i] else cf).append(float(np.mean(ss)))
+            (ye if labels[i] else ce).append(float(np.mean(es)))
+            (yf if labels[i] else cf).append(
+                float(np.mean([0.5 * (a + b) for a, b in zip(ss, es)])))
     for ch in CHANNELS:
         a = FIT.auc(ys[ch], cs[ch])
         per_curve[ch] = round(float(a), 4) if a is not None else None
         loo_aucs[ch] = float(a) if a is not None else 0.5
+    ae = FIT.auc(ye, ce)
+    per_curve["edge"] = round(float(ae), 4) if ae is not None else None
     af = FIT.auc(yf, cf)
     per_curve["fused"] = round(float(af), 4) if af is not None else None
     reliab = VS.reliability_from_auc(loo_aucs)
     params = VS.VariableSimilarity(
         weights=params.weights, tolerances=params.tolerances,
-        edge_weights=params.edge_weights,
-        edge_tolerances=params.edge_tolerances,
+        edge_weights=edge_w, edge_tolerances=edge_t,
         channel_weights=reliab, mode="learned_static",
         structure_gain=0.25)
     return params, loo_aucs, per_curve, reliab
@@ -220,31 +271,42 @@ def cmd_fit() -> int:
         h = hashlib.sha1(fit_key.encode()).hexdigest()[:10]
         CACHE = (ROOT / "work" / "cache" / "m70"
                  / ("vsim_fit_stats_%s.json" % h))
-    X = rX = None
+    #: [v2 Batch2] stats cache schema 2 stores edge_terms too; older caches
+    #: (schema missing / != 2) miss cleanly and rebuild.
+    STATS_SCHEMA = 2
+    X = rX = edges = redges = None
     if "--refit" not in sys.argv and CACHE.exists():
         try:
             c = json.loads(CACHE.read_text())
             if c.get("pairs") == [list(p) for p in pairs] \
                     and c.get("r_pairs") == [list(p) for p in r_pairs] \
-                    and c.get("ablation") == fit_key:
+                    and c.get("ablation") == fit_key \
+                    and c.get("stats_schema") == STATS_SCHEMA:
                 X = np.asarray(c["X"], dtype=np.float64)
                 rX = np.asarray(c["r_X"], dtype=np.float64)
+                edges = np.asarray(c["edges"], dtype=np.float64)
+                redges = np.asarray(c["r_edges"], dtype=np.float64)
                 print("stats: cache hit (%s)" % CACHE.name, flush=True)
+            else:
+                print("stats: cache miss (schema/pairs/ablation changed)",
+                      flush=True)
         except Exception as e:                      # pragma: no cover
             print("stats cache unusable: %s" % e, flush=True)
     if X is None:
         t0 = time.time()
-        X, _edges = _pair_features(pairs, cfg)
-        rX, _redges = _pair_features(r_pairs, cfg)
+        X, edges = _pair_features(pairs, cfg)
+        rX, redges = _pair_features(r_pairs, cfg)
         print("stats: %.0fs (cached -> %s)" % (time.time() - t0, CACHE),
               flush=True)
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps(
-            {"pairs": [list(p) for p in pairs],
+            {"stats_schema": STATS_SCHEMA,
+             "pairs": [list(p) for p in pairs],
              "r_pairs": [list(p) for p in r_pairs],
              "ablation": fit_key,
-             "X": X.tolist(), "r_X": rX.tolist()}))
-    params, loo_aucs, per_curve, reliab = fit(X, labs, oa, ob,
+             "X": X.tolist(), "r_X": rX.tolist(),
+             "edges": edges.tolist(), "r_edges": redges.tolist()}))
+    params, loo_aucs, per_curve, reliab = fit(X, edges, labs, oa, ob,
                                               CAL.LOO_OBJECTS)
     print("channel_weights:", json.dumps(reliab, sort_keys=True), flush=True)
     print("LOO-21 AUC (4 channels + fused):",
@@ -289,14 +351,23 @@ def cmd_fit() -> int:
                 "feature_source": "feature_mse negated (diagnostics=True)"},
         "ablation": json.loads(fit_key),
         "feature_source": "feature_mse negated (diagnostics=True)",
+        "edge_fit": {"edge_weights": list(params.edge_weights),
+                     "edge_tolerances": list(params.edge_tolerances),
+                     "terms": list(VS.EDGE_TERMS)},
         "loo21_auc": per_curve,
         "res16_unseen": res16,
         "notes": {
             "features": "feature_mse negated; per-dim mean squared z-diff "
                         "on matched Places (fit32 only)",
-            "edge_params": "UNIFORM PLACEHOLDERS v1 -- edge_weights and "
-                           "edge_tolerances are NOT fitted in this pass; "
-                           "all 1.0 (neutral) until a later fit32 fit",
+            "edge_params": ("FITTED by fit_edge_parameters: per-term "
+                            "smoothed Cohen's d shrunk toward uniform, "
+                            "bounded weights/tolerances, refit inside every "
+                            "LOO-21 fold; geometric terms (bearing, "
+                            "distance_ratio, extra) use ONLY rows with "
+                            "co_present_frac > 0 so missing edges never "
+                            "bias them, while co_present_frac uses ALL "
+                            "rows (0 is its missing-edge value); zero-"
+                            "signal / < MIN_SUPPORT objects -> uniform 1.0"),
             "zero_signal": "fit returns exact uniform on no positives / no "
                            "negatives / < MIN_SUPPORT objects; chance==0.0 "
                            "stored (the profile-level zero-signal contract); "
@@ -304,11 +375,12 @@ def cmd_fit() -> int:
                            "true-unseen cross pairs and reports RAW [0, 1] "
                            "similarity statistics only (not a 0-centred LLR)",
             "discrimination": "4-channel 32-object discrimination incl. "
-                              "STRUCTURE = LOO-21 per-channel AUCs plus "
-                              "fused (uniform mean of the 4 channel scores "
-                              "under fold params); old 5-object "
-                              "cross_view_discrimination stays a fast smoke "
-                              "test",
+                              "STRUCTURE = LOO-21 per-channel node AUCs plus "
+                              "edge (mean channel edge_similarity) and fused "
+                              "(mean_ch((node+edge)/2)) under fold params "
+                              "(node AND edge parameters refit per fold); "
+                              "old 5-object cross_view_discrimination stays "
+                              "a fast smoke test",
             "weights": "smoothed Cohen's d, shrunk toward uniform; bounded "
                        "[%g, %g]" % (VS.WEIGHT_MIN, VS.WEIGHT_MAX),
             "tolerances": "bounded [%g, %g]" % (VS.TOL_MIN, VS.TOL_MAX),
@@ -324,7 +396,11 @@ def cmd_fit() -> int:
 def cmd_verify() -> int:
     params, doc = load_profile(OUT)
     la = doc.get("loo21_auc") or {}
-    assert set(la) == set(CHANNELS) | {"fused"}, sorted(la)
+    assert set(la) == set(CHANNELS) | {"fused", "edge"}, sorted(la)
+    ef = doc.get("edge_fit") or {}
+    assert len(ef.get("edge_weights") or []) == len(VS.EDGE_TERMS)
+    assert len(ef.get("edge_tolerances") or []) == len(VS.EDGE_TERMS)
+    assert list(params.edge_weights) == ef["edge_weights"]
     assert all(0.0 <= v <= VS.CHANNEL_WEIGHT_MAX
                for v in params.channel_weights.values())
     unseen = doc.get("res16_unseen") or {}

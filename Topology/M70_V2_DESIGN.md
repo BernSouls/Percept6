@@ -192,8 +192,8 @@ normalisation stays ranking-only, `matching/m70` imports no `Topology`.
   risk.
 - **`modulation_scale` sign**: keeps `1 + gain * (2*c - 1)`; do NOT flip it
   unless explicitly told to.
-- **`edge_weights` / `edge_tolerances`** in the vsim profile remain uniform
-  placeholders v1 (documented in the profile notes).
+- **`edge_weights` / `edge_tolerances`** in the vsim profile are now
+  FITTED on fit32 (v2 Batch 2); they are no longer placeholders.
 
 ## 3. Invalidation — what Arena MUST rebuild
 
@@ -254,29 +254,43 @@ python work/tools/m70_ablation_fit32.py
 rm -rf work/cache/m70/diag
 python work/tools/m70_dev_diag.py
 
-# 5. DEV + MV DEV evaluation with 2,000-resample paired bootstrap CIs
-#    baseline / shipped modes:
-python work/tools/m70_dev_eval.py
+# 5. DEV + MV DEV evaluation with 2,000-resample paired bootstrap CIs.
+#    Use --out per arm so arms NEVER overwrite each other:
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval.json
 #    variable similarity + global-structure modulation (dev_eval fails loudly
 #    if the LLR profile's feature_source does not match the active mode; use
 #    the vsim-refit profile with --llr-profile):
-python work/tools/m70_dev_eval.py --vsim-profile Topology/m70_vsim_profile.json \
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_vsim_static.json \
+    --vsim-profile Topology/m70_vsim_profile.json \
     --llr-profile Topology/m70_llr_profile_vsim.json \
     --vsim-mode learned_static
-python work/tools/m70_dev_eval.py --vsim-profile Topology/m70_vsim_profile.json \
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_vsim_mod.json \
+    --vsim-profile Topology/m70_vsim_profile.json \
     --llr-profile Topology/m70_llr_profile_vsim.json \
     --vsim-mode structure_modulated
 #    per-channel voting:
-python work/tools/m70_dev_eval.py --vote-mode per_channel
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_perch.json \
+    --vote-mode per_channel
 #    edge-weight decoupling:
-python work/tools/m70_dev_eval.py --edge-weight-mode geometry_only
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_geom.json \
+    --edge-weight-mode geometry_only
 #    soft typed edge kinds:
-python work/tools/m70_dev_eval.py --kind-mode soft
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_soft.json \
+    --kind-mode soft
 #    area pooling / polarity-gated frames (rebuilds maps under new cache keys):
-python work/tools/m70_dev_eval.py --pool-mode area
-python work/tools/m70_dev_eval.py --frame-mode polarity_gated
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_area.json \
+    --pool-mode area
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_pol.json \
+    --frame-mode polarity_gated
 #    robust vs plain LS refinement:
-python work/tools/m70_dev_eval.py --refine-mode ls
+python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_ls.json \
+    --refine-mode ls
+#    one comparison table across arms (paired bootstrap deltas vs baseline):
+python work/tools/m70_compare_arms.py \
+    Topology/m70_dev_eval.json Topology/m70_dev_eval_vsim_static.json \
+    Topology/m70_dev_eval_vsim_mod.json Topology/m70_dev_eval_perch.json \
+    --baseline Topology/m70_dev_eval.json \
+    --out Topology/m70_arms.md
 
 #    apple-to-apples refits under ablation flags (same CLI on both tools):
 #      --pool-mode point|area --frame-mode radial|polarity_gated
@@ -307,6 +321,26 @@ only resumed on an EXACT tag match, so back-to-back arms never mix rows.
 when vsim is active.  The optional vsim LLR refit uses `--out
 Topology/m70_llr_profile_vsim.json`; the raw baseline
 `Topology/m70_llr_profile.json` stays untouched.
+
+## 4c. Batch 2 — edge-parameter fitting + arm comparison
+
+- `VS.fit_edge_parameters(edge_matrix, labels, objects)` fits the four
+  edge terms with the same bounded, shrunk Cohen's d as the node fitter and
+  returns exact uniform `(1.0, ...)` on zero-signal / low-support input.
+  Missing-edge rule (explicit): geometric terms (`bearing`,
+  `distance_ratio`, `extra`) are fitted ONLY on pair-channel rows with
+  `co_present_frac > 0`; `co_present_frac` uses ALL rows (0 is its real
+  missing-edge value).
+- `m70_fit_vsim.py` keeps the collected `edge_terms` as an `(n, C, 4)`
+  tensor, caches it (`stats_schema: 2`; old caches miss cleanly), fits edge
+  weights/tolerances inside EVERY LOO-21 fold, and reports `edge` and
+  `fused` (mean_ch((node+edge)/2)) LOO-21 AUCs alongside per-channel node
+  AUCs; `edge_fit` is stored in the profile and checked by `--verify`.
+- `work/tools/m70_compare_arms.py` prints one markdown table over
+  `m70_dev_eval*.json` arms (`--baseline`, `--out`), refuses arms without
+  provenance parity (`alloff.off_refuses == True`, `feature_source`,
+  identical `dev16` / `stored_views` / suite query keys), and adds paired
+  bootstrap deltas vs gate and vs baseline from per-query metrics.
 
 ## 4b. Late P0/P1/P2 fixes
 

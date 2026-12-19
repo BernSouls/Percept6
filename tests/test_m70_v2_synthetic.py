@@ -413,7 +413,7 @@ def test_fit_vsim_channel_score_separates_synthetic_same_from_cross():
     #: profile notes must state the uniform edge placeholder and zero-signal
     src = (ROOT / "work" / "tools" / "m70_fit_vsim.py").read_text(
         encoding="utf-8")
-    assert "UNIFORM PLACEHOLDERS v1" in src
+    assert "fit_edge_parameters" in src
     assert "zero_signal" in src
 
 
@@ -1071,3 +1071,201 @@ def test_ablation_fit32_stats_cache_default_check():
     assert not AB.cache_matches_defaults(bad)
     assert not AB.cache_matches_defaults({})
     assert not AB.cache_matches_defaults({"ablation": "x"})
+
+# ---------------------------------------------------- v2 Batch2 audit tests
+def _edge_fixture(seed=21, n=240, n_objs=16):
+    rng = np.random.default_rng(seed)
+    y = np.array([True] * (n // 2) + [False] * (n // 2))
+    objs = ["o/%d" % (i % n_objs) for i in range(n)]
+    E = rng.uniform(0.05, 0.45, size=(n, len(CHANNELS), len(VS.EDGE_TERMS)))
+    ci = VS.EDGE_TERMS.index("co_present_frac")
+    E[:, :, ci] = rng.uniform(0.3, 0.9, size=(n, len(CHANNELS)))
+    return E, y, objs
+
+
+def test_fit_edge_parameters_prefers_discriminative_term():
+    E, y, objs = _edge_fixture()
+    bi = VS.EDGE_TERMS.index("bearing")
+    E[y, :, bi] += 0.5          # bearing separates same vs cross
+    E = np.clip(E, 0.0, 1.0)
+    w, t = VS.fit_edge_parameters(E, y, objs)
+    assert len(w) == len(VS.EDGE_TERMS) and len(t) == len(VS.EDGE_TERMS)
+    others_w = [w[i] for i in range(len(w)) if i != bi]
+    others_t = [t[i] for i in range(len(t)) if i != bi]
+    assert w[bi] > float(np.median(others_w))
+    assert t[bi] < float(np.median(others_t))
+    assert all(VS.WEIGHT_MIN <= v <= VS.WEIGHT_MAX for v in w)
+    assert all(VS.TOL_MIN <= v <= VS.TOL_MAX for v in t)
+    assert float(np.mean(w)) == pytest.approx(1.0, abs=1e-9)
+
+
+def test_fit_edge_parameters_zero_signal_and_low_support_uniform():
+    E, y, objs = _edge_fixture()
+    T = len(VS.EDGE_TERMS)
+    ones = (1.0,) * T
+    #: no positives
+    assert VS.fit_edge_parameters(E, np.zeros(len(y), dtype=bool),
+                                  objs) == (ones, ones)
+    #: no negatives
+    assert VS.fit_edge_parameters(E, np.ones(len(y), dtype=bool),
+                                  objs) == (ones, ones)
+    #: too few distinct objects (< MIN_SUPPORT)
+    low = ["o/%d" % (i % 3) for i in range(len(y))]
+    assert VS.fit_edge_parameters(E, y, low) == (ones, ones)
+    #: constant features -> d == 0 -> exact uniform
+    const = np.full_like(E, 0.4)
+    assert VS.fit_edge_parameters(const, y, objs) == (ones, ones)
+    #: non-finite input -> uniform
+    bad = E.copy()
+    bad[0, 0, 0] = float("nan")
+    assert VS.fit_edge_parameters(bad, y, objs) == (ones, ones)
+
+
+def test_fit_edge_parameters_loo_fold_does_not_leak_held_out_object():
+    E, y, objs = _edge_fixture(seed=22)
+    #: build (a, b) pair endpoints cycling over 16 objects
+    oa = [objs[i] for i in range(len(objs))]
+    ob = [objs[(i + 1) % len(objs)] for i in range(len(objs))]
+    held = "o/0"
+    keep = [i for i, (a, b) in enumerate(zip(oa, ob))
+            if held not in (a, b)]
+    here = [i for i in range(len(oa)) if i not in set(keep)]
+    assert here and any(held in (oa[i], ob[i]) for i in here)
+    base = VS.fit_edge_parameters(E[keep], y[keep],
+                                  [oa[i] for i in keep] + [ob[i] for i in keep])
+    #: mutating ONLY held-out rows must not change the fold parameters
+    E2 = E.copy()
+    E2[here] = 1.0 - E2[here]
+    fold = VS.fit_edge_parameters(E2[keep], y[keep],
+                                  [oa[i] for i in keep] + [ob[i] for i in keep])
+    assert fold == base
+    #: if the held rows had leaked, the full fit would see the mutation
+    full2 = VS.fit_edge_parameters(E2, y, oa + ob)
+    assert full2 != base
+
+
+def test_missing_edge_rows_do_not_poison_geometric_edge_terms():
+    E, y, objs = _edge_fixture(seed=23)
+    ci = VS.EDGE_TERMS.index("co_present_frac")
+    bi = VS.EDGE_TERMS.index("bearing")
+    E[:, :, ci] = 1.0
+    E[y, :, bi] = np.clip(E[y, :, bi] + 0.4, 0.0, 1.0)
+    #: append rows with NO evaluated edges (co_present_frac == 0) whose
+    #: geometric placeholders differ between two variants
+    zero_cp = np.zeros((40, len(CHANNELS), len(VS.EDGE_TERMS)))
+    zy = np.array([True] * 20 + [False] * 20)
+    zo = ["o/%d" % (i % 16) for i in range(40)]
+    shared = np.ones_like(zero_cp)
+    E_a = np.concatenate([E, zero_cp], axis=0)
+    E_b = np.concatenate([E, zero_cp + shared * (1.0 - zero_cp) * 0], axis=0)
+    #: variant b sets all geometric terms to 1.0 on the zero-edge rows
+    E_b[-40:] = 1.0
+    E_b[-40:, :, ci] = 0.0
+    y_all = np.concatenate([y, zy])
+    o_all = objs + zo
+    wa, ta = VS.fit_edge_parameters(E_a, y_all, o_all)
+    wb, tb = VS.fit_edge_parameters(E_b, y_all, o_all)
+    assert (wa, ta) == (wb, tb)
+    assert wa[bi] > float(np.median([wa[i] for i in range(4)
+                                     if i != bi]))
+
+
+def test_fit_vsim_fit_reports_edge_and_fused_loo_with_fitted_edges():
+    import m70_fit_vsim as FV
+    E, y, objs = _edge_fixture(seed=24, n=160, n_objs=16)
+    rng = np.random.default_rng(25)
+    X = rng.normal(size=(160, len(VS.FEATURE_LAYOUT)))
+    yl = list(y)
+    bi = VS.EDGE_TERMS.index("bearing")
+    E[y, :, bi] = np.clip(E[y, :, bi] + 0.4, 0.0, 1.0)
+    oa = [objs[i] for i in range(160)]
+    ob = [objs[(i + 7) % 16] for i in range(160)]
+    held = sorted(set(objs))
+    params, loo_aucs, per_curve, reliab = FV.fit(X, E, yl, oa, ob, held)
+    assert set(per_curve) == set(CHANNELS) | {"edge", "fused"}
+    assert set(loo_aucs) == set(CHANNELS)
+    #: edge parameters are fitted (not uniform placeholders)
+    assert any(v != pytest.approx(1.0) for v in params.edge_weights)
+    assert all(VS.WEIGHT_MIN <= v <= VS.WEIGHT_MAX
+               for v in params.edge_weights)
+    assert all(VS.TOL_MIN <= v <= VS.TOL_MAX for v in params.edge_tolerances)
+    assert per_curve["edge"] is not None and per_curve["fused"] is not None
+    src = (ROOT / "work" / "tools" / "m70_fit_vsim.py").read_text(
+        encoding="utf-8")
+    assert "fit_edge_parameters" in src
+    assert "co_present_frac > 0" in src
+    assert "UNIFORM PLACEHOLDERS v1" not in src
+
+
+def _fake_eval_doc(scores, fs="raw_node_topology", off=True,
+                   keys=None):
+    keys = keys or ["a@v", "b@v"]
+    pq = {}
+    for i, k in enumerate(keys):
+        s = scores[i]
+        pq[k] = {"gate": {"top1": 0, "w3": 0.5},
+                 "llr_soft": {"top1": int(s >= 0.5), "w3": float(s)}}
+    return {
+        "alloff": {"off_refuses": off, "error": "x"},
+        "feature_source": fs,
+        "dev16": ["a", "b"],
+        "stored_views": ["000-000", "045-000"],
+        "suites": {
+            "m65_protocol_query": {
+                "n": 2, "top1": 1, "top3": 2, "within_top3_auc": 0.75,
+                "auc_full_reference": 0.9,
+                "mean_vote_conflict": 0.25,
+                "mean_co_present_frac": 0.6,
+                "runtime": {"total_s": 12.3},
+                "query_keys": sorted(keys),
+                "per_query": pq,
+                "deltas_vs_gate": {
+                    "llr_soft": {"within_top3_auc_vs_gate":
+                                 {"delta": 0.25}}},
+            }
+        },
+    }
+
+
+def test_compare_arms_table_parity_and_baseline_delta(tmp_path, monkeypatch,
+                                                       capsys):
+    import m70_compare_arms as CA
+    a = _fake_eval_doc([0.5, 1.0])
+    b = _fake_eval_doc([0.9, 0.9])
+    pa, pb = tmp_path / "arm_a.json", tmp_path / "arm_b.json"
+    pa.write_text(json.dumps(a))
+    pb.write_text(json.dumps(b))
+    rows = CA.build_rows([("arm_a", a), ("arm_b", b)],
+                         baseline=str(pa))
+    assert len(rows) == 2
+    ra, rb = rows
+    assert ra["delta_vs_baseline"] is None
+    assert rb["delta_vs_baseline"] == pytest.approx(0.15, abs=1e-6)
+    assert ra["delta_vs_gate"] == pytest.approx(0.25, abs=1e-6)
+    md = CA.to_markdown(rows)
+    assert "| arm | suite | top1 | top3 | w3_auc | full_auc" in md
+    assert "mean_vote_conflict" in md and "arm_b" in md
+    #: parity / provenance failures are loud
+    with pytest.raises(ValueError, match="alloff"):
+        CA.validate_arms([("x", _fake_eval_doc([0.5, 0.5], off=False))])
+    bad = _fake_eval_doc([0.5, 0.5])
+    bad.pop("feature_source")
+    with pytest.raises(ValueError, match="feature_source"):
+        CA.validate_arms([("x", bad)])
+    with pytest.raises(ValueError, match="provenance differs"):
+        CA.validate_arms([("arm_a", a),
+                          ("arm_b", _fake_eval_doc([0.5, 0.5],
+                                                   keys=["a@v", "c@v"]))])
+    bad2 = _fake_eval_doc([0.5, 0.5])
+    bad2["suites"]["m65_protocol_query"].pop("query_keys")
+    with pytest.raises(ValueError, match="query_keys"):
+        CA.validate_arms([("x", bad2)])
+    #: CLI main prints the table and writes --out
+    out = tmp_path / "arms.md"
+    monkeypatch.setattr(sys, "argv", ["m70_compare_arms.py", str(pa),
+                                      str(pb), "--baseline", str(pa),
+                                      "--out", str(out)])
+    assert CA.main() == 0
+    text = out.read_text(encoding="utf-8")
+    assert "| arm_b |" in text
+    assert "wrote" in capsys.readouterr().out

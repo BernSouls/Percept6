@@ -570,8 +570,18 @@ def summarise(results, suite=None):
                       "n": len(rr)}
     w3s = [r["within_top3_auc"] for r in results
            if r.get("within_top3_auc") is not None]
+    #: [v2 Batch2] per-query paired metrics for m70_compare_arms + query
+    #: key parity checks across arms
+    pnames = _scorer_names(results)
+    per_query = {}
+    for r in results:
+        per_query[r["key"]] = {
+            nm: {"top1": int(_top1(r, nm)), "w3": _w3(r, nm)}
+            for nm in pnames if nm in (r.get("scorers") or {})}
     out = {
         "n": len(results),
+        "query_keys": sorted(r["key"] for r in results),
+        "per_query": per_query,
         "top1": sum(x == 1 for x in ranks),
         "top3": sum(x <= 3 for x in ranks),
         #: [audit] headline metrics: top-1 + within-top-3 AUC.  Full AUC
@@ -731,6 +741,7 @@ def main() -> int:
                      "object pooling; unscored objects rank below scored "
                      "ones in gate order"),
         "stored_views": list(STORED_VIEWS),
+        "dev16": list(dev),
         "profile": prof_label,
         "feature_source": active_src,
         "profile_fit": prof_extra.get("fit"),

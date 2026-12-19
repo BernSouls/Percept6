@@ -260,6 +260,82 @@ def fit_variable_similarity(
         channel_weights=chw, mode=mode, structure_gain=gain)
 
 
+def fit_edge_parameters(
+        edge_matrix: np.ndarray,
+        labels: Sequence[bool],
+        objects: Sequence[str],
+        *,
+        shrink: float = SHRINK,
+        min_support: int = MIN_SUPPORT,
+) -> Tuple[Tuple[float, ...], Tuple[float, ...]]:
+    """Fit bounded edge-term weights & tolerances from per-pair edge terms.
+
+    ``edge_matrix`` is ``(n_pairs, len(CHANNELS), len(EDGE_TERMS))`` with
+    each term a similarity in [0, 1] (a 2-D ``(n_pairs, len(EDGE_TERMS))``
+    input is accepted as one pooled channel).  Same rule as the node fitter:
+    smoothed Cohen's d shrunk by ``n/(n+shrink)``, bounded weights/tolerances,
+    and the EXACT uniform ``(1.0, ...)`` when there are no positives, no
+    negatives, or fewer than ``min_support`` distinct objects.
+
+    Missing-edge handling (explicit): a pair-channel row with
+    ``co_present_frac == 0`` has no evaluated A-edge (the geometric terms are
+    placeholder zeros).  Geometric terms (``bearing``, ``distance_ratio``,
+    ``extra``) are therefore fitted ONLY on rows with ``co_present_frac > 0``
+    so absent edges never bias them.  ``co_present_frac`` itself is fitted on
+    ALL rows because 0 is its real missing-edge value.  A term with no
+    usable same/cross observations gets d = 0 (uniform 1.0).
+    """
+    _require_enabled("m70.variable_similarity.fit_edge_parameters")
+    E = np.asarray(edge_matrix, dtype=np.float64)
+    y = np.asarray(labels, dtype=bool)
+    T = len(EDGE_TERMS)
+    if E.ndim == 2:
+        E = E[:, None, :]
+    if E.ndim != 3 or E.shape[2] != T or E.shape[0] != y.size:
+        raise ValueError("edge_matrix shape %r incompatible with %d labels "
+                         "/ %d edge terms" % (E.shape, y.size, T))
+    ones = (1.0,) * T
+    if y.size == 0 or not np.isfinite(E).all():
+        return ones, ones
+    if not validity_mask(same=int(y.sum()), cross=int((~y).sum()),
+                         n_objects=len(set(objects)), min_support=min_support):
+        return ones, ones
+    E = np.clip(E, 0.0, 1.0)
+    d = np.zeros(T, dtype=np.float64)
+    for t, name in enumerate(EDGE_TERMS):
+        vals = E[:, :, t]
+        if name == "co_present_frac":
+            mask = np.ones_like(vals, dtype=bool)
+        else:
+            mask = E[:, :, EDGE_TERMS.index("co_present_frac")] > 0.0
+        #: need at least one same and one cross observation for this term
+        ms_mask = mask & y[:, None]
+        mc_mask = mask & (~y)[:, None]
+        if not ms_mask.any() or not mc_mask.any():
+            d[t] = 0.0
+            continue
+        s = vals[ms_mask]
+        c = vals[mc_mask]
+        pooled = math.sqrt(0.5 * (float(s.var()) + float(c.var()))) + 1e-6
+        d[t] = (float(s.mean()) - float(c.mean())) / pooled
+    n_obs = max(float(E.shape[0] * E.shape[1]), 1.0)
+    d_shrunk = d * (n_obs / (n_obs + float(shrink)))
+    w = np.clip(1.0 + d_shrunk, WEIGHT_MIN, WEIGHT_MAX)
+    tot = float(w.sum())
+    if tot <= 1e-12:
+        w = np.ones(T, dtype=np.float64)
+    else:
+        w = w * (T / tot)
+        hi = float(w.max())
+        if hi > WEIGHT_MAX:
+            w = w * (WEIGHT_MAX / hi)
+        w = np.clip(w, WEIGHT_MIN, WEIGHT_MAX)
+    tol = np.clip(1.0 / (1.0 + np.maximum(d_shrunk, 0.0)),
+                  TOL_MIN, TOL_MAX)
+    return (tuple(float(v) for v in w),
+            tuple(float(v) for v in tol))
+
+
 def fit_loo_variable_similarity(
         feature_matrix: np.ndarray,
         labels: Sequence[bool],
