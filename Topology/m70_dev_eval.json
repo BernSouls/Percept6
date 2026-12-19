@@ -52,7 +52,7 @@
  },
  "protocol": "dev16 x 4 STORED_VIEWS library (64 candidate views); coarse_gate -> top-3 objects (PRE_GATE_TOP_M) -> match_pair on each selected object's 4 stored views -> Item-6 fit32 LLR Evidence -> soft_pool(POOL_TAU) object pooling; unscored objects rank below scored ones in gate order",
  "schema": "m70-dev-eval-v1",
- "seconds": 2829.2,
+ "seconds": 332.6,
  "stored_views": [
   "000-000",
   "045-000",
@@ -61,7 +61,8 @@
  ],
  "suites": {
   "m61_multiview_query": {
-   "auc": 0.9583,
+   "auc_full_random_baseline": 0.9333,
+   "auc_full_reference": 0.9583,
    "errors": [],
    "gate_recall_top3": 16,
    "misses": [],
@@ -69,53 +70,62 @@
    "p50_rank": 1.0,
    "per_channel": {
     "BOUNDARY": {
-     "auc": 0.9437,
+     "auc_full_reference": 0.9437,
      "n": 16,
      "top1": 6,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.5781
     },
     "COLOUR": {
-     "auc": 0.9542,
+     "auc_full_reference": 0.9542,
      "n": 16,
      "top1": 8,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.6562
     },
     "GEOM": {
-     "auc": 0.9292,
+     "auc_full_reference": 0.9292,
      "n": 16,
      "top1": 4,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.4688
     },
     "STRUCTURE": {
-     "auc": 0.95,
+     "auc_full_reference": 0.95,
      "n": 16,
      "top1": 7,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.625
     },
     "SURFACE": {
-     "auc": 0.9479,
+     "auc_full_reference": 0.9479,
      "n": 16,
      "top1": 7,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.6094
     },
     "fused": {
-     "auc": 0.9583,
+     "auc_full_reference": 0.9583,
      "n": 16,
      "top1": 9,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.6875
     }
    },
    "runtime": {
     "n_pairs": 192,
-    "per_pair_median_s": 0.891,
-    "total_s": 510.4
+    "per_pair_median_s": 0.804,
+    "total_s": 159.4
    },
    "top1": 9,
    "top3": 16,
-   "wall_s": 515.9
+   "wall_s": 164.7,
+   "within_top3_auc": 0.6875,
+   "within_top3_n": 16
   },
   "m65_protocol_query": {
-   "auc": 0.9583,
+   "auc_full_random_baseline": 0.9333,
+   "auc_full_reference": 0.9583,
    "errors": [],
    "gate_recall_top3": 16,
    "misses": [],
@@ -123,50 +133,58 @@
    "p50_rank": 1.5,
    "per_channel": {
     "BOUNDARY": {
-     "auc": 0.9417,
+     "auc_full_reference": 0.9417,
      "n": 16,
      "top1": 6,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.5625
     },
     "COLOUR": {
-     "auc": 0.9604,
+     "auc_full_reference": 0.9604,
      "n": 16,
      "top1": 8,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.7031
     },
     "GEOM": {
-     "auc": 0.9188,
+     "auc_full_reference": 0.9188,
      "n": 16,
      "top1": 4,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.3906
     },
     "STRUCTURE": {
-     "auc": 0.9688,
+     "auc_full_reference": 0.9688,
      "n": 16,
      "top1": 9,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.7656
     },
     "SURFACE": {
-     "auc": 0.9479,
+     "auc_full_reference": 0.9479,
      "n": 16,
      "top1": 7,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.6094
     },
     "fused": {
-     "auc": 0.9583,
+     "auc_full_reference": 0.9583,
      "n": 16,
      "top1": 8,
-     "top3": 16
+     "top3": 16,
+     "within_top3_auc": 0.6875
     }
    },
    "runtime": {
     "n_pairs": 192,
-    "per_pair_median_s": 0.898,
-    "total_s": 2307.9
+    "per_pair_median_s": 0.823,
+    "total_s": 162.6
    },
    "top1": 8,
    "top3": 16,
-   "wall_s": 2313.3
+   "wall_s": 167.9,
+   "within_top3_auc": 0.6875,
+   "within_top3_n": 16
   }
  }
 }
