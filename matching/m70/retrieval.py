@@ -105,8 +105,8 @@ def global_summary(pm: PlaceMap) -> np.ndarray:
     h1, _, _ = np.histogram2d(sa, sb, bins=10,
                               range=[(-60.0, 80.0), (-60.0, 80.0)])
     blocks.append(h1.ravel())
-    #: 2. anchor a*b (colour [51:54] = anchor L, a, b)
-    ab = mats["COLOUR"][:, 51:53]
+    #: 2. anchor a*b (colour [51:54] = anchor L, a, b -> a*,b* = [52:54])
+    ab = mats["COLOUR"][:, 52:54]
     h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
                               range=[(-60.0, 80.0), (-60.0, 80.0)])
     blocks.append(h2.ravel())
@@ -156,6 +156,7 @@ def divisive_normalize(scores: np.ndarray) -> np.ndarray:
     fed raw into the fixed ``chance == 0.0`` LLR calibration (Evidence):
     their scale depends on the candidate cohort, while the zero-signal LLR
     contract requires an absolute, cohort-independent evidence scale."""
+    _require_enabled("m70.divisive_normalize")
     s = np.asarray(scores, dtype=np.float64)
     if not s.size:
         return s
@@ -203,7 +204,13 @@ def soft_pool(values: Sequence[float], tau: float = POOL_TAU) -> float:
     tau-scaled log(mean(exp(v/tau))): smooth, bounded by max+O(tau), reduces
     to the plain mean as tau grows -- applied to EVIDENCE scalars (LLR /
     combined scores), never to raw 3D coordinate graphs.
+
+    [M12 relabel] this is a SOFT-MAX log-sum-exp pooling of per-view
+    evidence -- NOT a statistical sum of independent log-likelihoods
+    (independent LLRs would SUM; this averages in probability space with a
+    tau-temperature, bounded by max + O(tau)).
     """
+    _require_enabled("m70.soft_pool")
     v = np.asarray(list(values), dtype=np.float64)
     if not v.size:
         return 0.0
@@ -258,6 +265,7 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
     term that is noise across viewpoint changes (recall 32 -> 23 with the
     3-channel features), so the cheap mutual form stays out.
     """
+    _require_enabled("m70.chamfer_distance")
     q = np.asarray(q_feats, dtype=np.float64)
     c = np.asarray(c_feats, dtype=np.float64)
     if not len(q) or not len(c):

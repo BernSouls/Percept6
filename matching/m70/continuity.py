@@ -16,9 +16,10 @@ geometries built over one view's shared Place map:
 
 Every edge obeys the Directed Frame Rule: ``bearing`` is the signed mod-2pi
 bearing of b measured in a's directed frame; ``distance`` is the continuous
-normalized gap |pb-pa|/extent (never floored); ``scale_ratio`` is the
-continuous log support-radius ratio (0 within one map -- every Place shares
-the map's support; the formula is the cross-map one).  The four kind
+normalized gap |pb-pa|/extent (never floored).  [M3] the ``scale_ratio``
+field was REMOVED: within one map every Place shares the support, so the
+"cross-map" formula could only ever emit a dead 0.0 -- a real cross-map
+scale term belongs to a future cross-map matcher, not here.  The four kind
 vocabularies are pairwise disjoint (the distinct-typed-edges gate), and every
 graph carries exactly the map's Place IDs (``contracts.assert_shared_place_ids``).
 """
@@ -214,8 +215,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     med_rgh = max(med_rgh, 1e-9)
     med_acd = max(med_acd, 1e-9)
 
-    #: raw directed tuples per channel: (w, i, j, kind, bearing, dist, sr, extra)
-    out: Dict[str, List[Tuple[float, int, int, str, float, float, float,
+    #: raw directed tuples per channel: (w, i, j, kind, bearing, dist, extra)
+    out: Dict[str, List[Tuple[float, int, int, str, float, float,
                               Tuple[Tuple[str, float], ...]]]] = {
         ch: [] for ch in CHANNELS}
     for i in range(n):
@@ -230,7 +231,6 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 continue
             bearing = _wrap(math.atan2(dy, dx) - frames[i])
             dist = gap_px / extents
-            scale_ratio = math.log(supports / supports)      # 0 within one map
             gap_n = gap_px / supports
             chord = math.atan2(dy, dx)
             _emit_boundary(out["BOUNDARY"], i, j, gap_n, bearing, dist,
@@ -245,7 +245,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
 
     geoms: Dict[str, ChannelGeometry] = {}
     for ch in CHANNELS:
-        by_src: Dict[int, List[Tuple[float, int, int, str, float, float, float,
+        by_src: Dict[int, List[Tuple[float, int, int, str, float, float,
                                      Tuple[Tuple[str, float], ...]]]] = {}
         for row in out[ch]:
             if row[0] >= W_MIN:
@@ -253,11 +253,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         kept: List[GeometryEdge] = []
         for a in sorted(by_src):
             rows = sorted(by_src[a], key=lambda t: (-t[0], t[2], t[3]))
-            for w, ia, ib, kind, bearing, dist, scale_ratio, extra in \
+            for w, ia, ib, kind, bearing, dist, extra in \
                     rows[:max(int(top_k), 1)]:
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
-                    distance=dist, scale_ratio=scale_ratio, extra=extra))
+                    distance=dist, extra=extra))
         kept.sort(key=lambda e: (e.a, e.b, e.kind))
         geoms[ch] = ChannelGeometry(channel=ch, view_id=pm.view_id,
                                     place_ids=ids, edges=tuple(kept))
@@ -266,9 +266,9 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
 
 # ------------------------------------------------------------------ emitters
 
-def _push(out, w, i, j, kind, bearing, dist, scale_ratio, *, extra=()) -> None:
+def _push(out, w, i, j, kind, bearing, dist, *, extra=()) -> None:
     out.append((float(min(max(w, 0.0), 1.0)), int(i), int(j), str(kind),
-                float(bearing), float(dist), float(scale_ratio),
+                float(bearing), float(dist),
                 tuple((str(k), float(v)) for k, v in extra)))
 
 
@@ -282,25 +282,24 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
     agr_b = _agr(z_bnd, i, j, READOUT_TEMPERATURE["BOUNDARY"])
     if corner[i] >= 0.25 or corner[j] >= 0.25:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
-              "corner_turn", bearing, dist, 0.0,
+              "corner_turn", bearing, dist,
               extra=(("turn_rad", turn), ("gap_n", gap_n)))
         return
     if junc[i] >= 0.25 or junc[j] >= 0.25:
-        _push(out, agr_b * decay, i, j, "junction_link", bearing, dist, 0.0,
+        _push(out, agr_b * decay, i, j, "junction_link", bearing, dist,
               extra=(("gap_n", gap_n),))
         return
     if col >= 1.2:
-        _push(out, agr_b * decay, i, j, "contour_collinear", bearing, dist,
-              0.0, extra=(("turn_rad", turn), ("gap_n", gap_n)))
+        _push(out, agr_b * decay, i, j, "contour_collinear", bearing, dist, extra=(("turn_rad", turn), ("gap_n", gap_n)))
         return
     if mutual >= 0.6:
         _push(out, agr_b * decay * mutual, i, j, "contour_cocircular", bearing,
-              dist, 0.0, extra=(("turn_rad", turn), ("gap_n", gap_n)))
+              dist, extra=(("turn_rad", turn), ("gap_n", gap_n)))
         return
     sin_chord = math.sin(chord - ta) ** 2
     if sin_chord >= 0.7 and mutual >= 0.4:
         _push(out, agr_b * decay * sin_chord, i, j, "parallel_edge", bearing,
-              dist, 0.0, extra=(("gap_n", gap_n),))
+              dist, extra=(("gap_n", gap_n),))
         return
     if (abs(rs[i] - rs[j]) <= 0.06 and mutual >= 0.5
             and abs(_wrap_signed_pi(thetas[i], thetas[j])) >= math.pi / 2
@@ -310,7 +309,7 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
         #: anti-circularity guard (EVAL_CHANNELS excludes STRUCTURE) be
         #: undermined from inside the BOUNDARY graph.
         _push(out, agr_b * decay, i, j, "symmetry_axis", bearing,
-              dist, 0.0, extra=(("d_r", rs[j] - rs[i]), ("gap_n", gap_n)))
+              dist, extra=(("d_r", rs[j] - rs[i]), ("gap_n", gap_n)))
 
 
 def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
@@ -321,7 +320,7 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     if dE > thr_dE:
         step = 1.0 - math.exp(-dE / thr_dE)
         _push(out, agr * (0.5 + 0.5 * decay) * step, i, j, "contrast_step",
-              bearing, dist, 0.0,
+              bearing, dist,
               extra=(("delta_e", dE),
                      ("d_opponent_a", labs[j][1] - labs[i][1]),
                      ("d_opponent_b", labs[j][2] - labs[i][2]),
@@ -336,11 +335,11 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     d_mid_b = float(np.linalg.norm(mid_lab - labs[j]))
     if abs(d_mid_a - d_mid_b) > 0.5 * thr_dE:
         continue_dir = 1.0 if d_mid_a < d_mid_b else -1.0
-        _push(out, agr * decay, i, j, "colour_continues", bearing, dist, 0.0,
+        _push(out, agr * decay, i, j, "colour_continues", bearing, dist,
               extra=(("continue_dir", continue_dir), ("delta_e", dE),
                      ("gap_n", gap_n)))
         return
-    _push(out, agr * decay, i, j, "colour_smooth", bearing, dist, 0.0,
+    _push(out, agr * decay, i, j, "colour_smooth", bearing, dist,
           extra=(("delta_e", dE), ("gap_n", gap_n)))
 
 
@@ -364,12 +363,12 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
         _push(out, min(agr * decay * 1.5, 1.0), i, j, "texture_boundary",
-              bearing, dist, 0.0,
+              bearing, dist,
               extra=(("step", abs(rough[i] - rough[j])), ("gap_n", gap_n)))
         return
     if abs(act[i] - act[j]) > thr_acd:
         _push(out, min(agr * decay * 1.5, 1.0), i, j, "fold_step", bearing,
-              dist, 0.0, extra=(("step", abs(act[i] - act[j])),
+              dist, extra=(("step", abs(act[i] - act[j])),
                                 ("gap_n", gap_n)))
         return
     agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
@@ -380,7 +379,7 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
     local = 0.5 + 0.5 * min(near_coh[i], near_coh[j])
     w = agr * decay * (0.5 + 0.5 * agree) * local
     kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
-    _push(out, w, i, j, kind, bearing, dist, 0.0,
+    _push(out, w, i, j, kind, bearing, dist,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))
 
 
@@ -391,15 +390,15 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str) -> None:
     d_th = _wrap_signed_pi(thetas[i], thetas[j])
     if (abs(d_r) <= 0.05 and abs(abs(d_th) - math.pi) <= math.pi / 3
             and agr >= 0.5):
-        _push(out, agr * decay, i, j, "bilateral_symmetry", bearing, dist, 0.0,
+        _push(out, agr * decay, i, j, "bilateral_symmetry", bearing, dist,
               extra=(("d_r", d_r), ("d_theta", d_th)))
         return
     if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
-        _push(out, agr * decay, i, j, "radial_layout", bearing, dist, 0.0,
+        _push(out, agr * decay, i, j, "radial_layout", bearing, dist,
               extra=(("d_r", d_r), ("d_theta", d_th)))
         return
     if gap_n >= 1.0 and agr >= 0.5:
-        _push(out, agr * decay, i, j, "part_offset", bearing, dist, 0.0,
+        _push(out, agr * decay, i, j, "part_offset", bearing, dist,
               extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
 
 
@@ -413,6 +412,7 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int
     n x dim matrices are divided once per (readouts, channel), not per
     pair.
     """
+    _require_enabled("m70.place_channel_scores")
     za = {ch: _normed(pm_a.readouts, ch)[i] for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}

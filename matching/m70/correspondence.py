@@ -118,7 +118,26 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         collapse, flattening the proposal weights so the pose Hough had no
         signal and a noise/antipodal cell won.  exp(-mean_c(d_c / T_c))
         penalises any-channel disagreement, restoring true-pair dominance in
-        the vote."""
+        the vote.
+
+        [M13] WHY GEOMETRIC HERE BUT ARITHMETIC ELSEWHERE -- the means are
+        not mixed casually, they serve different roles:
+        * ``comb`` weights a PROPOSAL in a Hough vote: one collapsed
+          channel must veto the cell, i.e. a soft-min (geometric mean of
+          exp(-d) == exp(-mean d)); averaging would let three saturated
+          channels outvote the collapse (the root-cause fix above).
+        * ``_score``'s node blend and ``by_channel`` REPORT a match
+          quality: channels are complementary evidence there, so the
+          unbiased arithmetic mean of per-channel agreements is the
+          honest average (coverage/typed terms then modulate it).
+        * ``view_evidence`` averages per-channel CALIBRATED LLRs: under the
+          working independence approximation, mean of log-likelihood
+          ratios == sum/k, i.e. arithmetic in log space is the product of
+          likelihood ratios with a k-scaled exponent -- the standard,
+          transparent pooling of evidence.
+        * ``_place_feature`` averages per-dim z-differences: a plain
+          feature mean, no probabilistic claim.
+        No other averaging rule is introduced anywhere in Phase A."""
         return float(math.exp(-float(np.mean([
             float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
             / READOUT_TEMPERATURE[ch] for ch in CHANNELS]))))
@@ -282,11 +301,10 @@ def _place_feature(i: int, j: int, za, zb) -> float:
 
 
 def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
-                   ids_a, ids_b, idx_a, idx_b, rot: float,
-                   ratio: float) -> float:
+                   ids_a, ids_b, idx_a, idx_b, ratio: float) -> float:
     """[0, 1] typed-edge consistency of a CANDIDATE pair (i, j) under the
     previous-round match: A edges i->t must have compatible B edges j->M(t)
-    (kind family, pose-aware bearing, distance ratio, weight, extras)."""
+    (kind family, pose-aware bearing, distance ratio, extras)."""
     if idx_a is None or idx_b is None or not match_ids:
         return 0.0
     pid, pjd = str(ids_a[int(i)]), str(ids_b[int(j)])
@@ -295,14 +313,17 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
     for ch in CHANNELS:
         for ea in idx_a[ch].get(pid, ()):
             x = match_ids.get(ea.b)
+            #: [M1] unmatched A-edge: no corresponding B edge can exist --
+            #: skipped exactly like _score, never counted as a 0.
+            if x is None:
+                continue
             best = 0.0
-            if x is not None:
-                for eb in idx_b[ch].get(pjd, ()):
-                    if eb.b != x:
-                        continue
-                    ag = _edge_agreement(ea, eb, rot=rot, ratio=ratio)
-                    if ag > best:
-                        best = ag
+            for eb in idx_b[ch].get(pjd, ()):
+                if eb.b != x:
+                    continue
+                ag = _edge_agreement(ea, eb, ratio=ratio)
+                if ag > best:
+                    best = ag
             tot += best
             n += 1
     return tot / max(n, 1)
@@ -342,7 +363,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
         delta = (pb_xy[None, :, :] - pred[:, None, :]) @ A_inv.T
         dnorm = (np.sqrt((delta ** 2).sum(axis=2))
                  / (GATE_FRAC * max(float(pm_a.support_radius), 1e-9)))
-        rot, ratio = _pose_ratio(A, pm_a, pm_b)
+        _, ratio = _pose_ratio(A, pm_a, pm_b)
         #: previous round's match as place-id pairs (round-0: empty)
         prev_ids = {str(ids_a[int(i)]): str(ids_b[int(j)])
                     for i, j in pairs}
@@ -370,7 +391,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
             stage1.sort()
             scored = [(c - (TOPO_COST_LAMBDA
                             * _pair_topology(int(i), j, prev_ids, ids_a,
-                                             ids_b, idx_a, idx_b, rot, ratio)),
+                                             ids_b, idx_a, idx_b, ratio)),
                        j)
                       for c, j in stage1[:3]]
             best_c, best_j = min(scored)
@@ -443,8 +464,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
     idx_a = _typed_indexes(geoms_a)
     idx_b = _typed_indexes(geoms_b)
     if idx_a is not None and idx_b is not None and pairs:
-        rot, ratio = (_pose_ratio(a_matrix, pm_a, pm_b) if a_matrix is not None
-                      else (0.0, 1.0))
+        _, ratio = (_pose_ratio(a_matrix, pm_a, pm_b) if a_matrix is not None
+                    else (0.0, 1.0))
         for ch in CHANNELS:
             a_out, b_out = idx_a[ch], idx_b[ch]
             tot = 0.0
@@ -461,27 +482,29 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
                         #: so it is SKIPPED instead of counting 0.
                         continue
                     best = 0.0
+                    w_comp = 0.0
                     #: corresponding B edge leaves the matched partner j
                     #: toward the matched target x (typed, not ID-set)
                     for eb in b_out.get(pjd, ()):
                         if eb.b != x:
                             continue
-                        ag = _edge_agreement(ea, eb, rot=rot, ratio=ratio)
+                        ag = _edge_agreement(ea, eb, ratio=ratio)
                         if ag > best:
                             best = ag
+                        #: [P0-4] salience pairing is tracked HERE, once
+                        #: per A-edge: the strongest min(w_a, w_b) across
+                        #: candidate B edges (a light B edge no longer
+                        #: caps every comparison inside _edge_agreement).
+                        w_comp = max(w_comp,
+                                     min(float(ea.weight), float(eb.weight)))
                     #: matched target with no B edge stays 0 -- a genuine
-                    #: typed mismatch (A asserts continuity, B has none).
-                    tot += best
-                    #: SALIENCE CEILING: _edge_agreement multiplies by
-                    #: min(w_a, w_b), so even a perfect agreement on light
-                    #: edges tops out near the edge weight.  Dividing by
-                    #: the asserted salience w_a converts the raw product
-                    #: into "fraction realised", which is comparable across
-                    #: channels and -- unlike the raw product -- actually
-                    #: separates same-object from cross-object matches
-                    #: (measured: raw typed ~0.05 for BOTH; realised
-                    #: ~0.2 same vs ~0.14 cross on fit pairs).
-                    ceil += float(ea.weight)
+                    #: typed mismatch (A asserts continuity, B has none);
+                    #: an edge with no salience (w_comp <= 0) carries no
+                    #: signal at all and is skipped entirely.
+                    if w_comp <= 0.0:
+                        continue
+                    tot += w_comp * best
+                    ceil += w_comp
                     n_edges += 1
             typed[ch] = tot / max(ceil, 1e-9)
             edge_n[ch] = n_edges
@@ -492,6 +515,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
     #: unmatched endpoints used to be counted as 0.  The blend weight is
     #: TOPO_LAMBDA scaled smoothly by comparable-edge support, so a
     #: channel with no usable edges scores on its node readout alone.
+    #: [M13] arithmetic mean of complementary channel evidence (see
+    #: ``comb`` for why this differs from the proposal-vote geometric).
     by_channel: Dict[str, float] = {}
     blended: Dict[str, float] = {}
     for ch in CHANNELS:
@@ -548,15 +573,15 @@ def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
     return fa is not None and fa == KIND_FAMILY.get(kind_b)
 
 
-def _bearing_agreement(bearing_a: float, bearing_b: float, rot: float) -> float:
+def _bearing_agreement(bearing_a: float, bearing_b: float) -> float:
     """Wrapped angular agreement of frame-relative bearings.
 
     [audit 1A] Place-frame bearings are already rotation-invariant (the
     frame rotates with the place under a global rotation), so only the
     direct wrapped difference is compared.  The old ``min(d1, d2)`` with a
     ``bearing_a + rot`` shift was a loophole: a wrong bearing could pass by
-    matching under the shifted convention.  ``rot`` is accepted for call
-    compatibility and explicitly unused.
+    matching under the shifted convention.  [M2] the vestigial ``rot``
+    parameter (explicitly unused since that fix) is removed.
     """
     d = abs(_wrap_signed_pi(bearing_a, bearing_b))
     return float(math.exp(-((d / BEARING_TOL) ** 2)))
@@ -600,16 +625,21 @@ def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]
     return 0.0
 
 
-def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *, rot: float,
+def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
                     ratio: float) -> float:
     """[0, 1] agreement of two typed continuity edges: compatible kind,
-    bearing consistency mod 2pi, continuous distance-ratio agreement, the
-    lighter weight, and the extra-structure terms."""
+    bearing consistency mod 2pi, continuous distance-ratio agreement, and
+    the extra-structure terms.
+
+    [P0-4] the ``min(w_a, w_b)`` salience product was REMOVED from here:
+    the caller tracks it once per A-edge (``w_comp = max_eb min(w_a, w_b)``)
+    and multiplies it into the realised sum, so a light B edge can no
+    longer silently cap every candidate comparison before the best one is
+    chosen."""
     if not _kinds_compatible(ea.kind, eb.kind):
         return 0.0
-    return (_bearing_agreement(ea.bearing, eb.bearing, rot)
+    return (_bearing_agreement(ea.bearing, eb.bearing)
             * _ratio_agreement(ea.distance, eb.distance, ratio)
-            * min(float(ea.weight), float(eb.weight))
             #: GeometryEdge.extra is a tuple of (name, value) pairs
             * _extra_agreement(dict(ea.extra), dict(eb.extra)))
 

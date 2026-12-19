@@ -36,12 +36,15 @@ CACHE_DIR = ROOT / "work" / "cache" / "m70"
 ENVELOPE = "__m70_cache_v1__"
 
 
-def _key(path: str, tag: str) -> Path:
+def _key(path: str, tag: str, view_id: str, object_id: str) -> Path:
     #: realpath so relative ("data/...") and absolute invocations of the
     #: same file map to ONE cache entry (the data tree is a symlink).
+    #: [P0-7] view_id + object_id join the key payload: two view_ids on one
+    #: image path must never resolve to the same entry.
     real = os.path.realpath(path)
     st = os.stat(real)
-    h = hashlib.sha1(("%s|%d|%s" % (real, st.st_mtime_ns, tag)).encode())
+    h = hashlib.sha1(("%s|%d|%s|%s|%s"
+                      % (real, st.st_mtime_ns, tag, view_id, object_id)).encode())
     return CACHE_DIR / ("%s_%s.pkl" % (tag, h.hexdigest()[:16]))
 
 
@@ -59,21 +62,26 @@ def _legacy_keys(path: str, tag: str) -> list:
 _KINDS = ("map", "geoms", "code")
 
 
-def _stamp(obj, kind: str):
+def _stamp(obj, kind: str, view_id: str, object_id: str):
     from matching.m70.digests import provenance
     return {ENVELOPE: True, "kind": kind,
+            "view_id": view_id, "object_id": object_id,   #: [P0-7] identity
             "provenance": provenance(kind=kind), "payload": obj}
 
 
-def _unwrap(raw):
+def _unwrap(raw, view_id: str, object_id: str):
     """(payload, True) when the envelope verifies; (None, False) otherwise
-    (legacy unstamped pickle, unknown/missing kind, OR stale digests --
-    all are rebuilds, never serves)."""
+    (legacy unstamped pickle, unknown/missing kind, identity mismatch, OR
+    stale digests -- all are rebuilds, never serves)."""
     if not (isinstance(raw, dict) and raw.get(ENVELOPE)):
         return None, False
     kind = raw.get("kind")
     if kind not in _KINDS:
         return None, False            #: legacy pre-kind stamp -> rebuild
+    #: [P0-7] payload identity: the stored view/object must be the ones
+    #: being requested -- a key collision or copied file rebuilds.
+    if raw.get("view_id") != view_id or raw.get("object_id") != object_id:
+        return None, False
     from matching.m70.digests import verify
     try:
         verify(raw["provenance"], kind=kind)
@@ -82,10 +90,10 @@ def _unwrap(raw):
     return raw.get("payload"), True
 
 
-def _load_any(path: str, tag: str):
-    """Verified payload or None.  Legacy unstamped and stale-envelope
-    entries are both MISSES (rebuild), never served."""
-    key = _key(path, tag)
+def _load_any(path: str, tag: str, view_id: str, object_id: str):
+    """Verified payload or None.  Legacy unstamped, identity-mismatched and
+    stale-envelope entries are all MISSES (rebuild), never served."""
+    key = _key(path, tag, view_id, object_id)
     for c in [key] + [k for k in _legacy_keys(path, tag) if k != key]:
         if not c.exists():
             continue
@@ -94,18 +102,19 @@ def _load_any(path: str, tag: str):
                 raw = pickle.load(fh)
         except Exception:
             continue                       # corrupt -> rebuild
-        payload, ok = _unwrap(raw)
+        payload, ok = _unwrap(raw, view_id, object_id)
         if ok:
             return payload
     return None
 
 
-def _save(path: str, tag: str, obj, kind: str) -> Path:
-    key = _key(path, tag)
+def _save(path: str, tag: str, obj, kind: str,
+          view_id: str, object_id: str) -> Path:
+    key = _key(path, tag, view_id, object_id)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = key.with_suffix(".tmp")
     with open(tmp, "wb") as fh:
-        pickle.dump(_stamp(obj, kind), fh, protocol=4)
+        pickle.dump(_stamp(obj, kind, view_id, object_id), fh, protocol=4)
     os.replace(tmp, key)
     return key
 
@@ -121,11 +130,11 @@ def load_map(img_path: str, view_id: str, object_id: str):
     #: misses and rebuilds.  Guarded above: OFF never reaches here.
     from matching import placement_frontend as PF
     PF._recipe_once()
-    hit = _load_any(img_path, "map")
+    hit = _load_any(img_path, "map", view_id, object_id)
     if hit is not None:
         return hit
     pm = PM.build_place_map(img_path, view_id=view_id, object_id=object_id)
-    _save(img_path, "map", pm, kind="map")
+    _save(img_path, "map", pm, kind="map", view_id=view_id, object_id=object_id)
     return pm
 
 
@@ -137,9 +146,10 @@ def load_geoms(img_path: str, view_id: str, object_id: str):
     from matching import placement_frontend as PF
     PF._recipe_once()              #: [recipe flag flip] same as load_map
     pm = load_map(img_path, view_id, object_id)
-    hit = _load_any(img_path, "geoms")
+    hit = _load_any(img_path, "geoms", view_id, object_id)
     if hit is not None:
         return pm, hit
     geoms = build_channel_geometries(pm, img_path)
-    _save(img_path, "geoms", geoms, kind="geoms")
+    _save(img_path, "geoms", geoms, kind="geoms",
+          view_id=view_id, object_id=object_id)
     return pm, geoms

@@ -89,8 +89,9 @@ def _sources_digest(names: Tuple[str, ...],
     h = hashlib.sha256()
     for name in sorted(names):
         f = base / name
+        data = f.read_bytes() if f.exists() else b"<missing>"
         h.update(name.encode())
-        h.update(f.read_bytes() if f.exists() else b"<missing>")
+        h.update(data.replace(b"\r\n", b"\n"))   #: [P0-8] cross-platform
     return h.hexdigest()
 
 
@@ -104,7 +105,7 @@ def m70_code_digest(root: Optional[Path] = None) -> str:
     h = hashlib.sha256()
     for f in sorted(p for p in base.glob("*.py")):
         h.update(f.name.encode())
-        h.update(f.read_bytes())
+        h.update(f.read_bytes().replace(b"\r\n", b"\n"))  #: [P0-8]
     return h.hexdigest()
 
 
@@ -131,18 +132,26 @@ def frontend_closure_digest(root: Optional[Path] = None) -> str:
     h = hashlib.sha256()
     for rel in FRONTEND_SOURCES:
         f = base / rel
+        data = f.read_bytes() if f.exists() else b"<missing>"
         h.update(rel.encode())
-        h.update(f.read_bytes() if f.exists() else b"<missing>")
+        h.update(data.replace(b"\r\n", b"\n"))           #: [P0-8]
     return h.hexdigest()
 
 
-def provenance(root: Optional[Path] = None, kind: str = "code"
-               ) -> Dict[str, str]:
+def provenance(pkg_root: Optional[Path] = None, kind: str = "code", *,
+               repo_root: Optional[Path] = None) -> Dict[str, str]:
     """The digests an M70 artifact of ``kind`` must be stamped with.
 
     ``kind`` is one of ``"map"`` / ``"geoms"`` / ``"code"`` (see
     :data:`_KIND_SOURCE_KEYS`); an unknown kind raises ``KeyError`` (fail
     loud, never a silent full-package stamp).
+
+    [P0-9] ``pkg_root`` scopes the per-kind PACKAGE code digest only;
+    ``repo_root`` scopes ``frontend_closure_digest`` (repo-relative
+    paths).  They are deliberately separate: one shared ``root`` used to
+    feed a package-directory override into the repo-root hasher, so a
+    test hook that pointed ``root`` at a temp package dir also silently
+    re-rooted the frontend closure.
     """
     key = _KIND_SOURCE_KEYS[kind]          # KeyError on bad kind = fail loud
     code = {"map": map_code_digest, "geoms": geoms_code_digest,
@@ -150,13 +159,13 @@ def provenance(root: Optional[Path] = None, kind: str = "code"
     return {
         "flag_digest": flag_digest(),
         "kernel_digest": kernel_digest(),
-        key: code(root),
-        "frontend_digest": frontend_closure_digest(root),
+        key: code(pkg_root),
+        "frontend_digest": frontend_closure_digest(repo_root),
     }
 
 
-def verify(stored: Mapping[str, str], root: Optional[Path] = None,
-           kind: str = "code") -> None:
+def verify(stored: Mapping[str, str], pkg_root: Optional[Path] = None,
+           kind: str = "code", *, repo_root: Optional[Path] = None) -> None:
     """Refuse a stale payload: any digest mismatch raises ``ValueError``.
 
     Fail-closed on BOTH directions: every digest ``provenance(kind)``
@@ -164,7 +173,7 @@ def verify(stored: Mapping[str, str], root: Optional[Path] = None,
     any extra key in ``stored`` that the current kind does not carry means
     the stamp was made for a DIFFERENT kind -- refused, never served.
     """
-    now = provenance(root, kind)
+    now = provenance(pkg_root, kind, repo_root=repo_root)
     stale = sorted(k for k in now if stored.get(k) != now[k])
     extra = sorted(k for k in stored if k not in now)
     if stale or extra:

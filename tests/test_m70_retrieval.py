@@ -30,7 +30,7 @@ def m70_on(monkeypatch):
     assert enabled()
 
 
-def test_divisive_normalize_is_order_preserving_and_cohort_relative():
+def test_divisive_normalize_is_order_preserving_and_cohort_relative(m70_on):
     s = np.array([0.9, 0.3, 0.6])
     n = RT.divisive_normalize(s)
     assert np.argmax(n) == 0 and np.argsort(-n).tolist() == [0, 2, 1]
@@ -39,7 +39,7 @@ def test_divisive_normalize_is_order_preserving_and_cohort_relative():
     assert RT.divisive_normalize(2.0 * s) == pytest.approx(n)
 
 
-def test_soft_pool_is_a_smooth_max_not_a_linear_graph_average():
+def test_soft_pool_is_a_smooth_max_not_a_linear_graph_average(m70_on):
     #: one strong view + weak views -> above the arithmetic mean, <= max
     v = [0.9, 0.1, 0.1, 0.1]
     p = RT.soft_pool(v, tau=0.25)

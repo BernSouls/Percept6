@@ -1,0 +1,22 @@
+{
+ "schema": "m70-dev16-manifest-v1",
+ "note": "[M8] canonical dev16 object list; m70_dev_eval.dev16() reads THIS file (was: a regex over m64_phase2r_recurrent_probe.py).",
+ "dev_objects": [
+  "apple/1",
+  "apple/2",
+  "car/1",
+  "car/2",
+  "cow/1",
+  "cow/2",
+  "cup/1",
+  "cup/2",
+  "dog/1",
+  "dog/2",
+  "horse/1",
+  "horse/2",
+  "pear/1",
+  "pear/2",
+  "tomato/1",
+  "tomato/2"
+ ]
+}

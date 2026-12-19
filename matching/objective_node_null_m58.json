@@ -41,7 +41,7 @@
  "estimator": "mean of per-direction means of raw node similarities selected by the real one-to-one aligner over seeded UNRELATED pairs OF THE RESERVED OBJECTS ONLY; a lens class with no selected unrelated match is explicitly uncalibrated (sentinel chance=1.0), never given a fabricated null",
  "flag_digest": "b54ac3b3c3b50ac3a169af75cbc02cb3d5b97d5ddb47c008115e3f84f1ab181f",
  "how_uncalibrated_is_scored": "chance=1.0, i.e. the node earns ZERO credit under chance_corrected: the corrected term is `credit * (1 - chance)`, so an unmeasured lens class contributes nothing rather than an invented baseline. Stated in the profile and in the scorer's docstring.",
- "kernel_digest": "a49ed22aa4b5a9f5cf720cda28505b772614bbe9dba625a226f293b9e1e4746b",
+ "kernel_digest": "bc542cae7272ac4ca770a0f6c27065bc518b5f8a195c7c17c112bc8e80753f99",
  "leakage": "references are the reserved residual objects and are EXCLUDED from the headline decision set; DEV and FRESH contribute nothing",
  "null_by_lens_class": {
   "Blob": 0.9118728253389992,

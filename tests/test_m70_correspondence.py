@@ -83,34 +83,38 @@ def test_typed_edge_agreement_rules():
     weight, extras -- never an untyped neighbour-ID set."""
     from matching.m70 import correspondence as COR
 
-    base = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0)
+    base = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1)
     #: incompatible kinds (vocabularies are disjoint families)
-    smooth = GeometryEdge("C0000", "C0001", "colour_smooth", 1.0, 0.0, 0.1, 0.0)
-    assert COR._edge_agreement(base, smooth, rot=0.0, ratio=1.0) == 0.0
+    smooth = GeometryEdge("C0000", "C0001", "colour_smooth", 1.0, 0.0, 0.1)
+    assert COR._edge_agreement(base, smooth, ratio=1.0) == 0.0
     #: identical typed edge, aligned pose -> perfect agreement
-    same = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0)
-    assert COR._edge_agreement(base, same, rot=0.0, ratio=1.0) == 1.0
+    same = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1)
+    assert COR._edge_agreement(base, same, ratio=1.0) == 1.0
     #: compatible family (boundary parallel <-> collinear contour)
-    par = GeometryEdge("C0000", "C0001", "parallel_edge", 1.0, 0.0, 0.1, 0.0)
-    col = GeometryEdge("C0000", "C0001", "contour_collinear", 1.0, 0.0, 0.1, 0.0)
+    par = GeometryEdge("C0000", "C0001", "parallel_edge", 1.0, 0.0, 0.1)
+    col = GeometryEdge("C0000", "C0001", "contour_collinear", 1.0, 0.0, 0.1)
     assert COR._kinds_compatible(par.kind, col.kind)
-    assert COR._edge_agreement(par, col, rot=0.0, ratio=1.0) > 0.5
+    assert COR._edge_agreement(par, col, ratio=1.0) > 0.5
     #: bearing far outside tolerance -> low agreement
-    far = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 1.5, 0.1, 0.0)
-    assert COR._edge_agreement(base, far, rot=0.0, ratio=1.0) < 0.2
-    #: weight enters as min(w_a, w_b)
-    light = GeometryEdge("C0000", "C0001", "contrast_step", 0.25, 0.0, 0.1, 0.0)
-    assert COR._edge_agreement(base, light, rot=0.0, ratio=1.0) == 0.25
+    far = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 1.5, 0.1)
+    assert COR._edge_agreement(base, far, ratio=1.0) < 0.2
+    #: [P0-4] weight no longer multiplies inside _edge_agreement: the
+    #: salience pairing min(w_a, w_b) is tracked ONCE per A-edge in _score
+    #: (w_comp) -- a light B edge must not cap every candidate comparison.
+    light = GeometryEdge("C0000", "C0001", "contrast_step", 0.25, 0.0, 0.1)
+    assert COR._edge_agreement(base, light, ratio=1.0) == 1.0
+    assert COR._edge_agreement(base, light, ratio=1.0) == \
+        COR._edge_agreement(base, same, ratio=1.0)
     #: distance-ratio mismatch decays continuously (0.15 vs 0.10 = r 1.5)
-    long_e = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.15, 0.0)
-    agr = COR._edge_agreement(base, long_e, rot=0.0, ratio=1.0)
+    long_e = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.15)
+    agr = COR._edge_agreement(base, long_e, ratio=1.0)
     assert 0.0 < agr < 1.0
     #: extra sign agreement (d_opponent sign flip lowers it)
-    e_pos = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0,
+    e_pos = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1,
                          extra=(("d_opponent_a", 0.5), ("turn_rad", 0.1)))
-    e_neg = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1, 0.0,
+    e_neg = GeometryEdge("C0000", "C0001", "contrast_step", 1.0, 0.0, 0.1,
                          extra=(("d_opponent_a", -0.5), ("turn_rad", 0.1)))
-    agr = COR._edge_agreement(e_pos, e_neg, rot=0.0, ratio=1.0)
+    agr = COR._edge_agreement(e_pos, e_neg, ratio=1.0)
     assert 0.0 < agr < 1.0, agr                      # sign term contributes 0
     assert KIND_FAMILY["colour_smooth"] == "uniform"
 
@@ -207,9 +211,9 @@ def test_bearing_agreement_wraps_at_the_2pi_seam():
     """[AUDIT 4] bearings are mod-2pi: 0.1 and 6.18 rad are 0.2 rad apart,
     not 6.08."""
     from matching.m70 import correspondence as COR
-    seam = COR._bearing_agreement(0.1, 6.18, rot=0.0)
+    seam = COR._bearing_agreement(0.1, 6.18)
     assert seam > 0.9, seam
-    far = COR._bearing_agreement(0.0, 1.5, rot=0.0)
+    far = COR._bearing_agreement(0.0, 1.5)
     assert far < 0.2, far
 
 
@@ -272,3 +276,48 @@ def test_pear_same_object_aligns_upright(world):
     assert n_matched >= 10
     scores = dict(align.channel_scores)
     assert scores["STRUCTURE"] > 0.5, scores
+
+
+def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
+    """[M14] STRUCT_FLOOR = 0.5: when the blended STRUCTURE node similarity
+    (exp(-MSE/T)) falls below 0.5 the WHOLE combined score is damped by
+    0.4 + 0.6 * s / 0.5; a mid value above the floor passes undamped.
+    Synthetic boundary -- exact arithmetic, no dataset."""
+    from types import SimpleNamespace
+    from matching.m70 import correspondence as COR
+    from matching.m70.contracts import READOUT_TEMPERATURE
+    n = 4
+    pm_a = SimpleNamespace(places=[object()] * n,
+                           place_ids=tuple("p%d" % k for k in range(n)))
+    pm_b = SimpleNamespace(places=[object()] * n,
+                           place_ids=tuple("q%d" % k for k in range(n)))
+    T = READOUT_TEMPERATURE["STRUCTURE"]
+
+    def zb_for(struct_delta):
+        za = {ch: np.full((n, 8), 0.9) for ch in CHANNELS}
+        za["STRUCTURE"] = np.full((n, 5), 0.0)
+        zb = {ch: za[ch].copy() for ch in CHANNELS}
+        zb["STRUCTURE"] = za["STRUCTURE"] + struct_delta
+        return za, zb
+
+    pairs = [(0, 0)]                       #: cov = 1/4 per side
+    #: collapse: delta 2.0 -> MSE 4.0 -> s = exp(-4/T) < 0.5 -> damp
+    za, zb = zb_for(2.0)
+    sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    s = float(np.exp(-4.0 / T))
+    assert s < 0.5, s
+    assert sc["node"]["STRUCTURE"] == pytest.approx(s, abs=1e-9)
+    #: identical other channels -> node 1.0 -> by_channel 1.0 * cov
+    assert sc["by_channel"]["BOUNDARY"] == pytest.approx(0.25, abs=1e-12)
+    assert sc["by_channel"]["STRUCTURE"] == pytest.approx(s * 0.25, abs=1e-9)
+    undamped = np.mean([0.25, 0.25, 0.25, s * 0.25])
+    factor = 0.4 + 0.6 * s / 0.5
+    assert sc["combined"] == pytest.approx(undamped * factor, abs=1e-9)
+    assert sc["combined"] < undamped, "collapse must be damped"
+    #: boundary: small delta -> s >= 0.5 -> no damping (factor 1.0)
+    za, zb = zb_for(0.5)
+    sc2 = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    s2 = float(np.exp(-(0.5 ** 2) / T))
+    assert s2 >= 0.5, s2
+    expect2 = np.mean([0.25, 0.25, 0.25, s2 * 0.25])
+    assert sc2["combined"] == pytest.approx(expect2, abs=1e-9)

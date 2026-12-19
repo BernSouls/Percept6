@@ -59,6 +59,16 @@ def _slug(obj, view):
     return "%s_%s" % (obj.replace("/", "_"), view)
 
 
+def cand_specs(dev):
+    """[M7] explicit (object, stored_view) spec per candidate slot.
+
+    cand_pms is built view-major (for v in STORED_VIEWS for o in dev), so
+    slot j maps to specs[j] -- replacing the fragile dev[j % len(dev)] and
+    vi*n+index(o) arithmetic.
+    """
+    return [(o, sv) for sv in STORED_VIEWS for o in dev]
+
+
 # ----------------------------------------------------------------- cache build
 def build_cache():
     dev = dev16()
@@ -70,6 +80,9 @@ def build_cache():
                 LB.image_path(CORPUS, o, view=v), "%s:%s" % (o, v), o))
     cand_pms = [p for v in STORED_VIEWS for p in stored[v]]
     assert len(cand_pms) == 64
+    specs = cand_specs(dev)
+    assert all(pm.object_id == o and pm.view_id == "%s:%s" % (o, sv)
+               for pm, (o, sv) in zip(cand_pms, specs))   #: [M7 identity]
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     t_build = 0.0
@@ -84,7 +97,7 @@ def build_cache():
             top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
             gate_order, seen = [], set()
             for j in top:
-                o = dev[int(j) % n_obj]
+                o = specs[int(j)][0]                    #: [M7] explicit
                 if o not in seen:
                     gate_order.append(o)
                     seen.add(o)
@@ -186,8 +199,8 @@ def scorer_functions(curves):
         return score
 
     def gate_score(rec, o):
-        n = len(dev_cache)
-        idxs = [vi * n + dev_cache.index(o) for vi in range(len(STORED_VIEWS))]
+        specs = cand_specs(dev_cache)                   #: [M7] explicit
+        idxs = [specs.index((o, sv)) for sv in STORED_VIEWS]
         return float(max(rec["gate"][i] for i in idxs))
 
     out = {"gate": gate_score}
@@ -272,14 +285,14 @@ def miss_detail(rec, scorers, curves):
     sel = rec["selected"]
     ordered = sorted(sel, key=lambda o: -m["scores"][o])
     winner = ordered[0]
-    n = len(dev_cache)
+    specs = cand_specs(dev_cache)                       #: [M7] explicit
 
     def gate_rank(o):
-        best = max(rec["gate"][vi * n + dev_cache.index(o)]
-                   for vi in range(len(STORED_VIEWS)))
-        allr = sorted((max(rec["gate"][vi * n + i] for vi in
-                           range(len(STORED_VIEWS)))
-                       for i in range(n)), reverse=True)
+        best = max(rec["gate"][specs.index((o, sv))]
+                   for sv in STORED_VIEWS)
+        allr = sorted((max(rec["gate"][specs.index((o2, sv))]
+                           for sv in STORED_VIEWS)
+                       for o2 in dev_cache), reverse=True)
         return allr.index(best) + 1, round(best, 4)
 
     def raw(o, kind, ch=None):

@@ -30,7 +30,7 @@ TWO_PI = 2.0 * math.pi
 #: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
 SCHEMA_PLACE = "m70-place-v1"
 SCHEMA_READOUTS = "m70-readouts-v1"
-SCHEMA_EDGE = "m70-geometry-edge-v1"
+SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
 SCHEMA_GEOMETRY = "m70-channel-geometry-v1"
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
@@ -39,9 +39,9 @@ SCHEMA_PLACEMAP = "m70-place-map-v1"
 #: [AUDIT 2/3] The canonical readout layout: 3 polar rings x 8 sectors = 24
 #: sector cells per channel vector.  READOUT_DIMS lives here (the contract,
 #: not the builder): BOUNDARY 24 + corner/junction/border-own/curvature;
-#: COLOUR 48 (a*, b*) pairs + 3 circular chroma (cos/sin theta_c, coh) +
-#: anchor (L, a*, b*); SURFACE 24 + roughness/isotropy/contrast/coh +
-#: 2 circular fold slots (mean cos2phi, mean sin2phi); STRUCTURE 5.
+#: COLOUR 48 (a*, b*) pairs + 3 circular chroma (cos 2theta, sin 2theta, coh)
+#: + anchor (L, a*, b*); SURFACE 24 + roughness/isotropy/mean activity/mean
+#: coh/cos2phi/sin2phi; STRUCTURE 5.
 READOUT_DIMS: Dict[str, int] = {
     "BOUNDARY": 28, "COLOUR": 54, "SURFACE": 30, "STRUCTURE": 5,
 }
@@ -248,7 +248,8 @@ class GeometryEdge:
     All frame-to-frame quantities obey the Directed Frame Rule: ``bearing`` is
     the signed mod-2pi bearing of ``b`` measured in ``a``'s directed frame
     (canonical [0, 2*pi)), ``distance`` is a continuous normalized length
-    (r/extent, never floored), ``scale_ratio`` is the continuous log-scale ratio.
+    (r/extent, never floored).  [M3] ``scale_ratio`` was removed (schema v2):
+    within a single view's map it could only ever be the dead constant 0.0.
     """
     a: str
     b: str
@@ -256,7 +257,6 @@ class GeometryEdge:
     weight: float                  # graded, continuous in [0, 1]
     bearing: float                 # signed mod-2pi bearing of b in a's frame
     distance: float                # continuous normalized distance, >= 0
-    scale_ratio: float             # log(r_b / r_a), any sign
     extra: Tuple[Tuple[str, float], ...] = ()   # kind-specific scalars
 
     def __post_init__(self) -> None:
@@ -273,7 +273,6 @@ class GeometryEdge:
         if d < 0.0:
             raise ValueError("distance must be >= 0, got %r" % (d,))
         object.__setattr__(self, "distance", d)
-        object.__setattr__(self, "scale_ratio", _finite(self.scale_ratio, "scale_ratio"))
         extra = tuple(self.extra or ())
         for pair in extra:
             if len(pair) != 2 or not isinstance(pair[0], str) or not pair[0]:
@@ -285,7 +284,7 @@ class GeometryEdge:
     def to_dict(self) -> Dict[str, Any]:
         return {"schema": SCHEMA_EDGE, "a": self.a, "b": self.b, "kind": self.kind,
                 "weight": self.weight, "bearing": self.bearing,
-                "distance": self.distance, "scale_ratio": self.scale_ratio,
+                "distance": self.distance,
                 "extra": [list(p) for p in self.extra]}
 
     @classmethod
@@ -293,7 +292,6 @@ class GeometryEdge:
         _schema(d, SCHEMA_EDGE)
         return cls(a=d["a"], b=d["b"], kind=d["kind"], weight=d["weight"],
                    bearing=d["bearing"], distance=d["distance"],
-                   scale_ratio=d["scale_ratio"],
                    extra=tuple(tuple(p) for p in d.get("extra", ())))
 
 

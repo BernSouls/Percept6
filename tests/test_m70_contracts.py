@@ -55,7 +55,7 @@ def _readouts():
 
 def _edge(**over):
     base = dict(a="v0:p7", b="v0:p9", kind="collinear", weight=0.6,
-                bearing=-0.1, distance=3.5, scale_ratio=0.0,
+                bearing=-0.1, distance=3.5,
                 extra=(("gap", 2.0), ("turn_rad", 0.05)))
     base.update(over)
     return C.GeometryEdge(**base)
@@ -179,7 +179,7 @@ def test_place_normalizes_angles_without_folding_to_undirected_pi():
 
 
 def test_geometry_edge_applies_the_directed_frame_rule_to_bearing():
-    e = _edge(bearing=-0.1, distance=0.0, scale_ratio=-0.3)
+    e = _edge(bearing=-0.1, distance=0.0)
     assert e.bearing == pytest.approx(TWO_PI - 0.1)                # signed mod 2pi
     with pytest.raises(ValueError):
         _edge(distance=-1.0)
@@ -283,23 +283,26 @@ def test_provenance_carries_four_digests_and_verify_refuses_stale(tmp_path):
     assert sorted(prov) == ["flag_digest", "frontend_digest", "kernel_digest",
                             "m70_code_digest"]
     assert all(len(v) == 64 for v in prov.values())
-    #: verify against the same root it was stamped with -> passes
+    #: [P0-9] pkg_root scopes the package code digest, repo_root the
+    #: frontend closure -- the test exercises both against tmp_path.
+    #: verify against the same roots it was stamped with -> passes
     (tmp_path / "m.py").write_text("v = 1\n")
-    stamped = D.provenance(root=tmp_path)
-    D.verify(stamped, root=tmp_path)
+    stamped = D.provenance(tmp_path, repo_root=tmp_path)
+    D.verify(stamped, tmp_path, repo_root=tmp_path)
     #: a tampered code digest or changed package byte refuses
     with pytest.raises(ValueError, match="stale M70 payload"):
-        D.verify(dict(stamped, m70_code_digest="0" * 64), root=tmp_path)
+        D.verify(dict(stamped, m70_code_digest="0" * 64),
+                 tmp_path, repo_root=tmp_path)
     (tmp_path / "m.py").write_text("v = 2\n")
     with pytest.raises(ValueError, match="stale M70 payload"):
-        D.verify(stamped, root=tmp_path)
+        D.verify(stamped, tmp_path, repo_root=tmp_path)
     #: the frontend closure moves on its own source bytes too
     fe = tmp_path / "perception" / "local_difference.py"
     fe.parent.mkdir()
     fe.write_text("v = 1\n")
-    stamped2 = D.provenance(root=tmp_path)
+    stamped2 = D.provenance(tmp_path, repo_root=tmp_path)
     assert stamped2["frontend_digest"] != stamped["frontend_digest"]
-    D.verify(stamped2, root=tmp_path)
+    D.verify(stamped2, tmp_path, repo_root=tmp_path)
 
 
 def test_contracts_are_frozen():
@@ -339,12 +342,12 @@ def test_map_provenance_is_narrow_and_kind_checked(tmp_path):
     assert D.provenance(tmp_path, kind="map") != m0
     #: fail-closed: a map stamp verified under kind=code is refused
     with pytest.raises(ValueError, match="stale M70 payload"):
-        D.verify(m0, root=tmp_path, kind="code")
+        D.verify(m0, tmp_path, kind="code")
     #: tampered digest is refused under its own kind
     bad = dict(m0)
     bad["map_code_digest"] = "0" * 64
     with pytest.raises(ValueError, match="stale M70 payload"):
-        D.verify(bad, root=tmp_path, kind="map")
+        D.verify(bad, tmp_path, kind="map")
     #: an unknown kind fails loud at stamp time
     with pytest.raises(KeyError):
         D.provenance(tmp_path, kind="bogus")

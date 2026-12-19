@@ -53,10 +53,16 @@ PROFILE = ROOT / "Topology" / "m70_llr_profile.json"
 
 
 def dev16() -> list:
-    src = (ROOT / "work" / "tools" / "m64_phase2r_recurrent_probe.py").read_text()
-    import re
-    m = re.search(r"DEV_OBJECTS = \[(.*?)\]", src, re.S)
-    return json.loads("[" + m.group(1).replace("'", '"') + "]")
+    """[M8] the canonical dev16 list, read from the committed JSON manifest.
+
+    (Previously a regex over ``m64_phase2r_recurrent_probe.py`` -- an
+    implicit coupling that broke silently if that file's literal moved.)
+    """
+    doc = json.loads((ROOT / "Topology" / "m70_dev16_manifest.json").read_text())
+    assert doc.get("schema") == "m70-dev16-manifest-v1", doc.get("schema")
+    objs = list(doc["dev_objects"])
+    assert len(objs) == 16 and len(set(objs)) == 16, objs
+    return objs
 
 
 def query_sets(dev):
@@ -120,10 +126,14 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
     qpm = MC.load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
     assert gscores.shape == (len(cand_pms),)
+    #: [M7] explicit (object, stored_view) specs aligned with cand_pms
+    #: (view-major build in main()) -- replaces the fragile dev[j % len].
+    cand_specs = [(o2, sv) for sv in STORED_VIEWS for o2 in dev]
+    assert len(cand_specs) == len(cand_pms)
     # object order by best gate view (first appearance in ranked top)
     gate_order, seen = [], set()
     for j in top:
-        o = dev[int(j) % len(dev)]
+        o = cand_specs[int(j)][0]
         if o not in seen:
             gate_order.append(o)
             seen.add(o)
@@ -275,6 +285,11 @@ def main() -> int:
                 LB.image_path(CORPUS, o, view=v), "%s:%s" % (o, v), o))
     cand_pms = [p for v in STORED_VIEWS for p in stored[v]]
     assert len(cand_pms) == 64
+    #: [M7 identity] cand_pms must be view-major (object varies fastest) --
+    #: every cand_specs[j] lookup above depends on it.
+    assert all(pm.object_id == o and pm.view_id == "%s:%s" % (o, sv)
+               for pm, (o, sv) in zip(
+                   cand_pms, [(o2, v2) for v2 in STORED_VIEWS for o2 in dev]))
 
     suites = query_sets(dev)
     out = {

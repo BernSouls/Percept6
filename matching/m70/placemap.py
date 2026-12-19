@@ -18,10 +18,10 @@ Readout layout (fixed; ``contracts.READOUT_DIMS`` pins the four separable
 vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
   BOUNDARY  24 sector gradient densities + corner + junction + border-ownership
             presence + scale-normalized curvature                       = 28
-  COLOUR    48 sector (a*, b*) pairs + circular chroma (cos/sin theta_c, coh)
-            + anchor Lab (L, a*, b*)                                    = 54
-  SURFACE   24 sector dense-activity + roughness + isotropy + dense
-            contrast + mean coh + circular fold (mean cos2phi, sin2phi) = 30
+  COLOUR    48 sector (a*, b*) pairs + circular chroma (cos 2theta, sin
+            2theta, coh) + anchor Lab (L, a*, b*)                       = 54
+  SURFACE   24 sector dense-activity + roughness + isotropy + mean
+            activity + mean coh + cos2phi/sin2phi (M4 slot names)       = 30
   STRUCTURE (r_norm, cos theta, sin theta) + local extent + elongation  = 5
 """
 from __future__ import annotations
@@ -487,8 +487,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[n24 + 3] = place.curvature_norm
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
-    # nearest dense chroma CIRCULARLY encoded (cos/sin theta_c, coh; zeros
-    # when absent) + the anchor's own Lab (L,a,b).
+    # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
+    # when absent; Finding G) + the anchor's own Lab (L,a,b).
     colour = np.zeros(COLOUR_DIM, dtype=np.float64)
     n48 = n24 * 2
     colour[0:n48:2] = _sample(A, xs, ys)
@@ -503,7 +503,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                                _box_mean(A, ix, iy),
                                _box_mean(B, ix, iy))
 
-    # SURFACE: 24 sector dense-activity + roughness + isotropy + contrast + fold.
+    # SURFACE: 24 sector dense-activity + roughness + isotropy + mean
+    # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as built).
     surface = np.zeros(SURFACE_DIM, dtype=np.float64)
     if act_map is not None:
         surface[:n24] = _sample(act_map, xs, ys)
@@ -679,13 +680,18 @@ def map_gates(pm: PlaceMap, anchors: np.ndarray) -> Dict[str, Any]:
     """The Item-2 gate report for one view (coverage, size, dims, frame)."""
     cov = coverage(pm, anchors)
     taus = np.asarray([p.frame_angle for p in pm.places])
+    #: [M4] observed dims come from THIS map's readouts (not the contract
+    #: dict): a truncated vector is then visible as dims != READOUT_DIMS
+    #: instead of being masked by echoing the contract back.
+    observed = (dict(pm.readouts[0].dims) if pm.readouts else {})
     return {
         "view_id": pm.view_id,
         "n_places": len(pm.places),
         "coverage": cov,
         "coverage_ok": cov >= COVERAGE_GATE,
         "size_ok": PLACE_MIN <= len(pm.places) <= PLACE_MAX,
-        "dims": dict(READOUT_DIMS),
-        "dims_ok": all(r.dims == READOUT_DIMS for r in pm.readouts),
+        "dims": observed,
+        "dims_ok": bool(pm.readouts) and all(r.dims == READOUT_DIMS
+                                             for r in pm.readouts),
         "frame_directed_ok": bool(np.all((taus >= 0.0) & (taus < TWO_PI))),
     }

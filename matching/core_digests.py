@@ -84,6 +84,8 @@ def kernel_digest(root=None) -> str:
     h = hashlib.sha256()
     for r in KERNEL_SOURCES:
         f = base / r
+        #: [P0-8] normalize CRLF -> LF so cross-platform checkouts hash equal
+        data = f.read_bytes() if f.exists() else b"<missing>"
         h.update(r.encode())
-        h.update(f.read_bytes() if f.exists() else b"<missing>")
+        h.update(data.replace(b"\r\n", b"\n"))
     return h.hexdigest()

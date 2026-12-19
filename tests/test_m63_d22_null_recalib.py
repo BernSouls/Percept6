@@ -47,8 +47,9 @@ def _kernel_digest_from_source() -> str:
     h = hashlib.sha256()
     for r in rel:
         f = here / r
+        data = f.read_bytes() if f.exists() else b"<missing>"
         h.update(r.encode())
-        h.update(f.read_bytes() if f.exists() else b"<missing>")
+        h.update(data.replace(b"\r\n", b"\n"))   # [P0-8] parity with hasher
     return h.hexdigest()
 
 
