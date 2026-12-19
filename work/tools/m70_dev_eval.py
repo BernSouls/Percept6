@@ -48,8 +48,28 @@ CORPUS = str(ROOT / "data" / "ETH-80-master")
 STORED_VIEWS = ("000-000", "045-000", "066-117", "066-243")
 M65_QUERY = "066-063"
 OUT = ROOT / "Topology" / "m70_dev_eval.json"
-PARTIAL = ROOT / "Topology" / "m70_dev_eval.partial.json"
+#: [v2] resumable scratch lives under the GITIGNORED cache dir (the old
+#: Topology/m70_dev_eval.partial.json was committed by mistake in 93658fa).
+PARTIAL = ROOT / "work" / "cache" / "m70" / "m70_dev_eval.partial.json"
 PROFILE = ROOT / "Topology" / "m70_llr_profile.json"
+VSIM_PROFILE = ROOT / "Topology" / "m70_vsim_profile.json"
+
+#: [v2] ablation knobs (CLI --<name> value; defaults keep the shipped modes).
+CFG = {
+    "pool_mode": "point", "frame_mode": "radial",
+    "vote_mode": "joint", "edge_weight_mode": "coupled",
+    "refine_mode": "robust", "kind_mode": "strict",
+    "vsim_mode": "fixed", "vsim_profile": None,
+}
+CLI_LIST = ("pool_mode", "frame_mode", "vote_mode", "edge_weight_mode",
+            "refine_mode", "kind_mode", "vsim_mode", "vsim_profile")
+
+
+def _parse_cfg(argv):
+    for i, a in enumerate(argv):
+        if a.startswith("--") and a[2:] in CLI_LIST and i + 1 < len(argv):
+            v = argv[i + 1]
+            CFG[a[2:]] = None if v == "none" else v
 
 
 def dev16() -> list:
@@ -131,10 +151,20 @@ def rank_metrics(scores, truth, gate_order):
 
 
 # --------------------------------------------------------------------- query
+def _load_map(path, key, obj):
+    return MC.load_map(path, key, obj, pool_mode=CFG["pool_mode"],
+                       frame_mode=CFG["frame_mode"])
+
+
+def _load_geoms(path, key, obj):
+    return MC.load_geoms(path, key, obj, pool_mode=CFG["pool_mode"],
+                         frame_mode=CFG["frame_mode"])
+
+
 def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
-               weights=None):
+               weights=None, vsim=None):
     qkey = "%s@%s" % (obj, view)
-    qpm = MC.load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+    qpm = _load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
     assert gscores.shape == (len(cand_pms),)
     #: [M7] explicit (object, stored_view) specs aligned with cand_pms
@@ -156,16 +186,21 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
 
     t0 = time.time()
     #: [audit] query geoms are per-QUERY: build once, not per pair.
-    _, ga = MC.load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+    _, ga = _load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     pair_s, view_ev, raw_view = [], [], {}
     for o in selected:
         evs, rws = [], []
         for sv in STORED_VIEWS:
-            cp = MC.load_map(LB.image_path(CORPUS, o, view=sv),
-                             "%s:%s" % (o, sv), o)
-            _, gb = MC.load_geoms(LB.image_path(CORPUS, o, view=sv),
+            cp = _load_map(LB.image_path(CORPUS, o, view=sv),
+                           "%s:%s" % (o, sv), o)
+            _, gb = _load_geoms(LB.image_path(CORPUS, o, view=sv),
                                "%s:%s" % (o, sv), o)
-            res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb)
+            res = CP.match_pair(
+                qpm, cp, geoms_a=ga, geoms_b=gb,
+                vote_mode=CFG["vote_mode"],
+                edge_weight_mode=CFG["edge_weight_mode"],
+                refine_mode=CFG["refine_mode"], kind_mode=CFG["kind_mode"],
+                vsim=vsim, vsim_mode=CFG["vsim_mode"])
             pair_s.append(float(res["seconds"]))
             evs.append(view_evidence(res, curves, weights))
             rws.append(float(res["scores"]["combined"]))
@@ -205,18 +240,20 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
         scorers["gate"][o] = float(max(
             gscores[cand_specs.index((o, sv))] for sv in STORED_VIEWS))
 
-    #: [C4 reference diagnostic] gate_plus_llr = per-query standardised
-    #: sum z(gate) + z(llr_soft) over the selected objects.  Transparent
-    #: (z-scores only, no fitted weights) and labelled a REFERENCE row --
-    #: it must never hide the standalone gate / llr rows.
-    def _z(d):
+    #: [C4/v2] gate_plus_llr = REFERENCE DIAGNOSTIC ONLY, never a contender.
+    #: The old math (z-score across the 3 gate-selected objects) divided by
+    #: a 3-point std: razor-thin margins exploded and the row scored worse
+    #: than either input on m61.  Replaced by a bounded [0, 1] mean of
+    #: min-max ranks over the same selected objects, with no fitted weights.
+    #: It still must never hide the standalone gate / llr rows.
+    def _unit(d):
         vals = [d[o] for o in selected]
-        mu = float(np.mean(vals))
-        sd = float(np.std(vals))
-        return {o: ((d[o] - mu) / sd if sd > 1e-12 else 0.0)
-                for o in selected}
-    zg, zl = _z(scorers["gate"]), _z(scorers["llr_soft"])
-    scorers["gate_plus_llr"] = {o: zg[o] + zl[o] for o in selected}
+        lo, hi = float(min(vals)), float(max(vals))
+        if hi - lo <= 1e-12:
+            return {o: 0.5 for o in selected}
+        return {o: (d[o] - lo) / (hi - lo) for o in selected}
+    ug, ul = _unit(scorers["gate"]), _unit(scorers["llr_soft"])
+    scorers["gate_plus_llr"] = {o: 0.5 * (ug[o] + ul[o]) for o in selected}
 
     truth_rank, truth_auc, n_scored = rank_metrics(pooled, obj, gate_order)
     def within_top3(scores):
@@ -239,6 +276,7 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             "auc": truth_auc, "within_top3_auc": w3, "n_scored": n_scored,
             "per_channel": per_ch,
             "gate_order": list(gate_order), "selected": list(selected),
+            "diagnostic_only": ["gate_plus_llr"],
             "scorers": {k: {o: float(v) for o, v in d.items()}
                         for k, d in scorers.items()},
             "seconds": round(time.time() - t0, 1),
@@ -424,10 +462,12 @@ def summarise(results, suite=None):
                         "llr_sum": "unnormalised sum over 4 stored views",
                         "llrw_*": "same pools with fit32 channel weights",
                         "gate_plus_llr": ("REFERENCE DIAGNOSTIC ONLY: "
-                                          "per-query z(gate) + z(llr_soft) "
-                                          "over the selected objects; never "
-                                          "a replacement for the standalone "
-                                          "rows")},
+                                          "bounded [0,1] mean of min-max "
+                                          "scaled gate + llr_soft over the "
+                                          "selected objects (3-point "
+                                          "z-scoring replaced, it was "
+                                          "unstable); never a replacement "
+                                          "for the standalone rows")},
     }
     return out
 
@@ -446,7 +486,8 @@ def alloff_check() -> dict:
             "golden_alloff": "tests/test_m66_s6_alloff.py (suite)"}
 
 
-def run_suite(name, queries, dev, cand_pms, curves, state, weights=None):
+def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
+              vsim=None):
     t_wall = time.time()
     for i, (o, v) in enumerate(queries):
         key = "%s@%s" % (o, v)
@@ -454,7 +495,7 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None):
             continue
         try:
             state[key] = eval_query(o, v, cand_pms, dev, curves,
-                                    weights=weights)
+                                    weights=weights, vsim=vsim)
         except Exception as e:                      # reported, never fatal
             state[key] = {"key": key, "error": "%s: %s" % (type(e).__name__, e)}
         if (i + 1) % 16 == 0:                       # 16-row checkpoint
@@ -475,12 +516,19 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None):
 
 
 def main() -> int:
+    _parse_cfg(sys.argv[1:])
     dev = dev16()
     curves, prof_extra = CAL.load_profile(PROFILE)
+    vsim = None
+    if CFG["vsim_profile"]:
+        from m70_fit_vsim import load_profile as _load_vsim
+        vsim, _ = _load_vsim(CFG["vsim_profile"])
+        if CFG["vsim_mode"] == "fixed":
+            CFG["vsim_mode"] = vsim.mode
     stored = {v: [] for v in STORED_VIEWS}
     for o in dev:
         for v in STORED_VIEWS:
-            stored[v].append(MC.load_map(
+            stored[v].append(_load_map(
                 LB.image_path(CORPUS, o, view=v), "%s:%s" % (o, v), o))
     cand_pms = [p for v in STORED_VIEWS for p in stored[v]]
     assert len(cand_pms) == 64
@@ -503,6 +551,8 @@ def main() -> int:
         "stored_views": list(STORED_VIEWS),
         "profile": str(PROFILE.relative_to(ROOT)),
         "profile_fit": prof_extra.get("fit"),
+        "ablation_cfg": {k: v for k, v in CFG.items()},
+        "diagnostic_only": ["gate_plus_llr"],
         "channel_weights": weights,
         "bootstrap": {"n_resample": 2000, "kind":
                       "object-level paired bootstrap (S4.8)"},
@@ -525,7 +575,8 @@ def main() -> int:
             except Exception:
                 state = {}
         out["suites"][name] = run_suite(name, queries, dev, cand_pms,
-                                        curves, state, weights=weights)
+                                        curves, state, weights=weights,
+                                        vsim=vsim)
         try:
             tmp = PARTIAL.with_suffix(".tmp")
             tmp.write_text(json.dumps({"suite": name, "rows": state},
