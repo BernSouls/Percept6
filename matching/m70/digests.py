@@ -23,7 +23,9 @@ module does not invalidate unrelated caches (audit bottleneck fix):
       ``continuity.py`` (channel geometries are built from both).
     - ``m70_code_digest`` (kind ``"code"``) -- sha256 over every ``*.py``
       directly under the package: the full closure, for retrieval/matcher
-      artifacts that may depend on any module.  Kept SEPARATE from
+      artifacts that may depend on any module.  The glob automatically
+      registers every v2 module (``variable_similarity.py`` included);
+      ``tests/test_m70_v2_synthetic.py`` pins that coverage.  Kept SEPARATE from
       ``kernel_digest`` on purpose: M70's code must be able to change while
       OFF without stamping the frozen Stage-4/5 null profiles stale
       (m63_b3_d14: the OFF path is unchanged, so those profiles remain

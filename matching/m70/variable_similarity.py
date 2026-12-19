@@ -1,0 +1,400 @@
+"""[M70 v2 / Requirements 5 & 6] Per-feature variable similarity.
+
+Replaces the single fixed READOUT_SCALES / READOUT_TEMPERATURE pair and the
+four crude raw-mean channel weights with a transparent, bounded, pure-NumPy
+model:
+
+* per-readout-dimension WEIGHT (non-negative, bounded) and TOLERANCE
+  (positive, bounded) for all four channels (BOUNDARY 28, COLOUR 54,
+  SURFACE 30, STRUCTURE 5) and for the edge-geometry terms (``bearing``,
+  ``distance_ratio``, ``co_present_frac``, ``extra``);
+* regularized, dispersion-aware fitting (smoothed Cohen's d, shrunk toward
+  uniform when support is low) -- fit ONLY on fit32 labelled pairs, with an
+  object-level LOO-21 helper;
+* zero-signal neutrality: too few objects, no same pairs, or no cross pairs
+  returns the exact UNIFORM model;
+* an explicit opt-in GLOBAL-STRUCTURE MODULATION whose scale is strictly
+  bounded to ``[min_scale, max_scale]`` (default mode ``fixed`` leaves
+  similarities untouched);
+* reliability-aware, outlier-resistant channel fusion derived from fit32
+  calibration statistics (never a hardcoded channel exemption).
+
+Every public function is fail-closed behind ``parameters.MATCH_M70_ENABLED``.
+This module is pure math + data: no images, no ETH-80 reads, no learning of
+edge-kind classifiers, no per-view centering.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Dict, Mapping, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import CHANNELS, _require_enabled
+from matching.m70.contracts import READOUT_DIMS
+
+__all__ = [
+    "EDGE_TERMS", "FEATURE_LAYOUT", "VariableSimilarity", "default_params",
+    "fit_variable_similarity", "fit_loo_variable_similarity",
+    "channel_similarity", "edge_similarity", "modulation_scale",
+    "modulate_similarity", "reliability_from_auc", "robust_fuse_channels",
+    "VSIM_MODES", "VALID",
+]
+
+#: Edge-geometry terms with learned weight + tolerance.
+EDGE_TERMS: Tuple[str, ...] = ("bearing", "distance_ratio", "co_present_frac",
+                               "extra")
+#: Flat feature layout: stable names per dimension across all channels.
+FEATURE_LAYOUT: Tuple[str, ...] = tuple(
+    "%s:%d" % (ch, k) for ch in CHANNELS for k in range(READOUT_DIMS[ch])
+)
+
+#: Selectable similarity modes.  ``fixed`` is the shipped uniform/default
+#: model; ``learned_static`` uses fitted weights/tolerances; ``structure_modulated``
+#: multiplies by a bounded global-structure confidence scale.
+VSIM_MODES: Tuple[str, ...] = ("fixed", "learned_static", "structure_modulated")
+
+#: Bounds that keep every learned quantity finite and interpretable.
+WEIGHT_MIN = 0.0
+WEIGHT_MAX = 4.0
+TOL_MIN = 0.25
+TOL_MAX = 4.0
+CHANNEL_WEIGHT_MIN = 0.0
+CHANNEL_WEIGHT_MAX = 4.0
+#: Additive pseudo-count shrinkage of Cohen's d toward 0 (uniform prior).
+SHRINK: float = 8.0
+MIN_SUPPORT: int = 8
+#: Bounded global-structure modulation window.
+MOD_MIN_SCALE = 0.75
+MOD_MAX_SCALE = 1.25
+
+
+@dataclass(frozen=True)
+class VariableSimilarity:
+    """Bounded per-feature weights/tolerances + fusion + modulation knobs."""
+    weights: Dict[str, Tuple[float, ...]]
+    tolerances: Dict[str, Tuple[float, ...]]
+    edge_weights: Tuple[float, ...]
+    edge_tolerances: Tuple[float, ...]
+    channel_weights: Dict[str, float]
+    mode: str = "fixed"
+    structure_gain: float = 0.0
+    min_scale: float = MOD_MIN_SCALE
+    max_scale: float = MOD_MAX_SCALE
+
+    def __post_init__(self) -> None:
+        if self.mode not in VSIM_MODES:
+            raise ValueError("vsim mode %r not in %r" % (self.mode, VSIM_MODES))
+        for ch in CHANNELS:
+            w = tuple(float(x) for x in self.weights[ch])
+            t = tuple(float(x) for x in self.tolerances[ch])
+            if len(w) != READOUT_DIMS[ch] or len(t) != READOUT_DIMS[ch]:
+                raise ValueError("vsim %s length mismatch" % ch)
+            if any((not math.isfinite(x)) or x < WEIGHT_MIN or x > WEIGHT_MAX
+                   for x in w) or any(
+                       (not math.isfinite(x)) or x < TOL_MIN or x > TOL_MAX
+                       for x in t):
+                raise ValueError("vsim %s weights/tolerances out of bounds" % ch)
+            object.__setattr__(self, "weights",
+                               {**self.weights, ch: w})
+            object.__setattr__(self, "tolerances",
+                               {**self.tolerances, ch: t})
+        ew = tuple(float(x) for x in self.edge_weights)
+        et = tuple(float(x) for x in self.edge_tolerances)
+        if len(ew) != len(EDGE_TERMS) or len(et) != len(EDGE_TERMS):
+            raise ValueError("vsim edge vectors need %d terms"
+                             % len(EDGE_TERMS))
+        if any((not math.isfinite(x)) or x < WEIGHT_MIN or x > WEIGHT_MAX
+               for x in ew) or any(
+                   (not math.isfinite(x)) or x < TOL_MIN or x > TOL_MAX
+                   for x in et):
+            raise ValueError("vsim edge weights/tolerances out of bounds")
+        object.__setattr__(self, "edge_weights", ew)
+        object.__setattr__(self, "edge_tolerances", et)
+        for ch in CHANNELS:
+            v = float(self.channel_weights.get(ch, 1.0))
+            if not math.isfinite(v) or not (
+                    CHANNEL_WEIGHT_MIN <= v <= CHANNEL_WEIGHT_MAX):
+                raise ValueError("vsim channel weight %s out of bounds" % ch)
+        if not (0.0 < self.min_scale <= 1.0 <= self.max_scale):
+            raise ValueError("vsim modulation bounds must bracket 1.0")
+
+    def as_dict(self) -> Dict[str, object]:
+        return {
+            "mode": self.mode,
+            "weights": {ch: list(self.weights[ch]) for ch in CHANNELS},
+            "tolerances": {ch: list(self.tolerances[ch]) for ch in CHANNELS},
+            "edge_weights": list(self.edge_weights),
+            "edge_tolerances": list(self.edge_tolerances),
+            "channel_weights": {ch: float(self.channel_weights[ch])
+                                for ch in CHANNELS},
+            "structure_gain": float(self.structure_gain),
+            "min_scale": float(self.min_scale),
+            "max_scale": float(self.max_scale),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, object]) -> "VariableSimilarity":
+        return cls(
+            weights={ch: tuple(float(x) for x in d["weights"][ch])
+                     for ch in CHANNELS},           # type: ignore[index]
+            tolerances={ch: tuple(float(x) for x in d["tolerances"][ch])
+                        for ch in CHANNELS},        # type: ignore[index]
+            edge_weights=tuple(float(x) for x in d["edge_weights"]),  # type: ignore[arg-type]
+            edge_tolerances=tuple(float(x) for x in d["edge_tolerances"]),  # type: ignore[arg-type]
+            channel_weights={ch: float(d["channel_weights"][ch])  # type: ignore[index]
+                             for ch in CHANNELS},
+            mode=str(d.get("mode", "fixed")),
+            structure_gain=float(d.get("structure_gain", 0.0)),
+            min_scale=float(d.get("min_scale", MOD_MIN_SCALE)),
+            max_scale=float(d.get("max_scale", MOD_MAX_SCALE)),
+        )
+
+
+def default_params() -> VariableSimilarity:
+    """The uniform, neutral baseline (every weight 1, tolerance 1)."""
+    _require_enabled("m70.variable_similarity.default_params")
+    return VariableSimilarity(
+        weights={ch: (1.0,) * READOUT_DIMS[ch] for ch in CHANNELS},
+        tolerances={ch: (1.0,) * READOUT_DIMS[ch] for ch in CHANNELS},
+        edge_weights=(1.0,) * len(EDGE_TERMS),
+        edge_tolerances=(1.0,) * len(EDGE_TERMS),
+        channel_weights={ch: 1.0 for ch in CHANNELS},
+    )
+
+
+def validity_mask(*, same: int, cross: int, n_objects: int,
+                  min_support: int = MIN_SUPPORT) -> bool:
+    """Zero-signal contract: both classes present + enough distinct objects."""
+    return same > 0 and cross > 0 and n_objects >= int(min_support)
+
+
+def _fit_block(x: np.ndarray, labels: np.ndarray, shrink: float,
+               ) -> Tuple[np.ndarray, np.ndarray]:
+    """Smoothed Cohen's d per column -> bounded weights & tolerances.
+
+    d_j = (mean_same - mean_cross) / (pooled_std + eps), then shrunk by
+    n_total / (n_total + shrink) so low-support columns stay near uniform.
+    Weight = clip(1 + d_shrunk, WEIGHT_MIN, WEIGHT_MAX) (zero when a feature
+    separates the WRONG way); tolerance = clip(1 / (1 + max(d,0)), TOL_MIN,
+    TOL_MAX): more discriminative features become less tolerant, never sharp
+    beyond TOL_MIN.  Weights are normalised to mean 1 (uniform when all 0).
+    """
+    s = x[labels]
+    c = x[~labels]
+    ms = s.mean(axis=0)
+    mc = c.mean(axis=0)
+    vs = s.var(axis=0)
+    vc = c.var(axis=0)
+    pooled = np.sqrt(0.5 * (vs + vc)) + 1e-6
+    d = (ms - mc) / pooled
+    n_tot = float(len(labels))
+    d_shrunk = d * (n_tot / (n_tot + float(shrink)))
+    w = np.clip(1.0 + d_shrunk, WEIGHT_MIN, WEIGHT_MAX)
+    tot = float(w.sum())
+    w = (w * (w.size / tot)) if tot > 1e-12 else np.ones_like(w)
+    w = np.clip(w, WEIGHT_MIN, WEIGHT_MAX)
+    tol = np.clip(1.0 / (1.0 + np.maximum(d_shrunk, 0.0)),
+                  TOL_MIN, TOL_MAX)
+    return w, tol
+
+
+def fit_variable_similarity(
+        feature_matrix: np.ndarray,
+        labels: Sequence[bool],
+        objects: Sequence[str],
+        *,
+        shrink: float = SHRINK,
+        min_support: int = MIN_SUPPORT,
+        mode: str = "learned_static",
+        channel_weights: Mapping[str, float] | None = None,
+        structure_gain: float = 0.0,
+) -> VariableSimilarity:
+    """Fit bounded per-feature weights/tolerances on labelled fit32 pairs.
+
+    ``feature_matrix`` is (n_pairs, len(FEATURE_LAYOUT)) -- the per-channel
+    readout values (already fixed-scale normalized) of one matched pair.
+    Zero-signal / low-support input returns the exact default model.
+    """
+    _require_enabled("m70.variable_similarity.fit_variable_similarity")
+    X = np.atleast_2d(np.asarray(feature_matrix, dtype=np.float64))
+    y = np.asarray(labels, dtype=bool)
+    if X.shape[0] != y.size or X.shape[1] != len(FEATURE_LAYOUT):
+        raise ValueError("feature_matrix shape %r != (%d, %d)"
+                         % (X.shape, y.size, len(FEATURE_LAYOUT)))
+    if y.size == 0 or not np.isfinite(X).all():
+        return default_params()
+    n_obj = len(set(objects))
+    if not validity_mask(same=int(y.sum()), cross=int((~y).sum()),
+                         n_objects=n_obj, min_support=min_support):
+        return default_params()
+    weights: Dict[str, Tuple[float, ...]] = {}
+    tol: Dict[str, Tuple[float, ...]] = {}
+    off = 0
+    for ch in CHANNELS:
+        dim = READOUT_DIMS[ch]
+        w, t = _fit_block(X[:, off:off + dim], y, shrink)
+        weights[ch] = tuple(float(v) for v in w)
+        tol[ch] = tuple(float(v) for v in t)
+        off += dim
+    if channel_weights is None:
+        chw = {ch: 1.0 for ch in CHANNELS}
+    else:
+        chw = {ch: float(channel_weights.get(ch, 1.0)) for ch in CHANNELS}
+    gain = float(np.clip(structure_gain, 0.0, 0.5))
+    return VariableSimilarity(
+        weights=weights, tolerances=tol,
+        edge_weights=(1.0,) * len(EDGE_TERMS),
+        edge_tolerances=(1.0,) * len(EDGE_TERMS),
+        channel_weights=chw, mode=mode, structure_gain=gain)
+
+
+def fit_loo_variable_similarity(
+        feature_matrix: np.ndarray,
+        labels: Sequence[bool],
+        objects_a: Sequence[str],
+        objects_b: Sequence[str],
+        held_out: str,
+        **kwargs: object,
+) -> VariableSimilarity:
+    """Object-level LOO: refit with every pair touching ``held_out`` removed."""
+    _require_enabled("m70.variable_similarity.fit_loo_variable_similarity")
+    keep = [i for i, (a, b) in enumerate(zip(objects_a, objects_b))
+            if held_out not in (a, b)]
+    X = np.atleast_2d(np.asarray(feature_matrix, dtype=np.float64))[keep]
+    y = [labels[i] for i in keep]
+    objs = [objects_a[i] for i in keep] + [objects_b[i] for i in keep]
+    return fit_variable_similarity(X, y, objs, **kwargs)  # type: ignore[arg-type]
+
+
+def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
+                       params: VariableSimilarity, channel: str) -> float:
+    """Weighted, tolerance-scaled readout agreement in [0, 1].
+
+    Per dimension: exp(-((x_a - x_b) / tolerance)^2); weighted mean by the
+    bounded non-negative per-dim weights (uniform mean when all weights 0).
+    """
+    _require_enabled("m70.variable_similarity.channel_similarity")
+    a = np.asarray(x_a, dtype=np.float64)
+    b = np.asarray(x_b, dtype=np.float64)
+    w = np.asarray(params.weights[channel], dtype=np.float64)
+    t = np.asarray(params.tolerances[channel], dtype=np.float64)
+    if a.shape != b.shape or a.shape[0] != w.size:
+        raise ValueError("vsim %s vector length mismatch" % channel)
+    sub = np.exp(-((a - b) / t) ** 2)
+    tot = float(w.sum())
+    if tot <= 1e-12:
+        return float(np.mean(sub))
+    return float(np.clip(np.dot(w, sub) / tot, 0.0, 1.0))
+
+
+def edge_similarity(terms_a: Mapping[str, float],
+                    terms_b: Mapping[str, float],
+                    params: VariableSimilarity) -> float:
+    """Weighted agreement of the edge-geometry terms.
+
+    Each term is a normalized similarity in [0, 1] supplied by the caller:
+    ``bearing`` (wrapped angular agreement), ``distance_ratio`` (ratio
+    agreement), ``co_present_frac`` (explicit missing-edge relation signal:
+    p itself, so p=1 -> 1.0 and p=0 -> 0.0 -- no longer silently ignored) and
+    ``extra`` (extra-structure agreement).  Tolerance is applied as a
+    sharpening exponent: sim ** (1 / tolerance), clipped to [0, 1].
+    """
+    _require_enabled("m70.variable_similarity.edge_similarity")
+    vals: list[float] = []
+    wts: list[float] = []
+    for k, name in enumerate(EDGE_TERMS):
+        if name not in terms_a or name not in terms_b:
+            continue
+        s = 0.5 * (float(terms_a[name]) + float(terms_b[name]))
+        s = min(1.0, max(0.0, s))
+        t = float(params.edge_tolerances[k])
+        vals.append(s ** (1.0 / max(t, 1e-6)))
+        wts.append(float(params.edge_weights[k]))
+    if not vals:
+        return 0.0
+    tot = float(sum(wts))
+    if tot <= 1e-12:
+        return float(np.mean(vals))
+    return float(np.clip(sum(w * v for w, v in zip(wts, vals)) / tot,
+                         0.0, 1.0))
+
+
+def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
+    """Bounded global-structure scale, always inside [min, max].
+
+    confidence in [0, 1] (e.g. coherent pose + STRUCTURE/BOUNDARY agreement
+    on the matched set).  The scale is a symmetric gain around 1: with gain
+    0, or mode != structure_modulated, it is exactly 1.0.
+    """
+    _require_enabled("m70.variable_similarity.modulation_scale")
+    if params.mode != "structure_modulated" or params.structure_gain <= 0.0:
+        return 1.0
+    c = float(np.clip(confidence, 0.0, 1.0))
+    s = 1.0 + float(params.structure_gain) * (2.0 * c - 1.0)
+    return float(np.clip(s, params.min_scale, params.max_scale))
+
+
+def modulate_similarity(similarity: float, confidence: float,
+                        params: VariableSimilarity) -> float:
+    """Apply the bounded global-structure scale to one similarity in [0, 1]."""
+    _require_enabled("m70.variable_similarity.modulate_similarity")
+    s = float(np.clip(similarity, 0.0, 1.0))
+    return float(np.clip(s * modulation_scale(confidence, params), 0.0, 1.0))
+
+
+def reliability_from_auc(loo_aucs: Mapping[str, float], *,
+                         floor: float = 0.05) -> Dict[str, float]:
+    """Fit32-derived channel reliabilities from LOO AUCs (bounded).
+
+    reliability_ch = clip(2 * (auc_ch - 0.5), floor, 1.0), normalised to
+    mean 1.  A channel at chance (AUC 0.5) gets the floor, not a veto; a
+    strongly calibrated channel gets more say.  Pure function of measured
+    fit32 statistics -- no hardcoded channel exemption.
+    """
+    _require_enabled("m70.variable_similarity.reliability_from_auc")
+    r = {}
+    for ch in CHANNELS:
+        a = float(loo_aucs.get(ch, 0.5))
+        r[ch] = max(floor, min(1.0, 2.0 * (a - 0.5)))
+    mean = sum(r.values()) / max(len(r), 1)
+    if mean <= 1e-12:
+        return {ch: 1.0 for ch in CHANNELS}
+    return {ch: float(min(CHANNEL_WEIGHT_MAX, max(CHANNEL_WEIGHT_MIN,
+                                                   r[ch] / mean)))
+            for ch in CHANNELS}
+
+
+def robust_fuse_channels(scores: Mapping[str, float],
+                         reliabilities: Mapping[str, float],
+                         *, c: float = 2.0) -> float:
+    """Reliability-weighted, outlier-resistant fusion of channel scores.
+
+    Start from reliability weights (fit32 calibration, bounded non-negative).
+    Then apply Tukey biweight downweighting on each channel's residual from
+    the weighted median score, so ONE erratic channel far from a unanimous
+    set cannot veto the others.  Deterministic, symmetric, and reduces to
+    the weighted mean when channels agree or all residuals are small.
+    """
+    _require_enabled("m70.variable_similarity.robust_fuse_channels")
+    vals = np.asarray([float(scores[ch]) for ch in CHANNELS], dtype=np.float64)
+    rel = np.asarray([max(0.0, float(reliabilities.get(ch, 1.0)))
+                      for ch in CHANNELS], dtype=np.float64)
+    if float(rel.sum()) <= 1e-12:
+        rel = np.ones_like(rel)
+    med = float(np.median(vals))
+    mad = float(np.median(np.abs(vals - med)))
+    scale = 1.4826 * mad
+    if scale <= 1e-9:
+        w = rel
+    else:
+        u = (vals - med) / (float(c) * scale)
+        tukey = np.where(np.abs(u) < 1.0, (1.0 - u ** 2) ** 2, 0.0)
+        w = rel * tukey
+        if float(w.sum()) <= 1e-12:          # every channel far out: no trim
+            w = rel
+    return float(np.clip(np.dot(w, vals) / float(w.sum()), 0.0, 1.0))
+
+
+VALID = validity_mask

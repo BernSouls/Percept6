@@ -22,8 +22,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import _require_enabled
+from matching.m70 import variable_similarity as VS
+from matching.m70.placemap import _in_region
 from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
-                                     _wrap_signed_pi, W_MIN)
+                                     _wrap_signed_pi, W_MIN,
+                                     kind_affinity)
 from matching.m70.contracts import (CHANNELS, READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
@@ -58,6 +61,15 @@ RATIO_TOL: float = math.log(1.5)               # multiplicative ratio slack
 FEAT_LAMBDA: float = 0.5                       # place-feature credit in refine
 TOPO_COST_LAMBDA: float = 0.3                  # typed-topology credit in refine
 #: edge-extra keys whose SIGN must agree between corresponding edges.
+#: [v2 / section 4.6] affine refinement guards: an anisotropic pose may
+#: shear/foreshorten, but not without bound.  cond(A) = smax / smin must stay
+#: <= MAX_AFFINE_COND and the implied shear angle <= MAX_SHEAR_DEG; steps
+#: outside are rejected like mirror/degenerate fits.
+MAX_AFFINE_COND: float = 4.0
+MAX_SHEAR_DEG: float = 60.0
+#: Huber IRLS parameters (robust refinement downweights outlier pairs).
+IRLS_ITERS: int = 3
+IRLS_DELTA: float = 1.345
 SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b", "continue_dir"})
 #: edge-extra magnitude tolerances (units of each key).
 EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
@@ -66,14 +78,22 @@ EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
 }
 
 
-def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap) -> Tuple[float, float]:
+def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap,
+                  region: Optional[Sequence[float]] = None
+                  ) -> Tuple[float, float]:
     """(sx, sy): robust bbox extent ratios of the two maps' Place anchors.
 
     Anisotropic on purpose -- vertical foreshortening (45-90 degree ETH-80
     views) shows up as sx != sy instead of failing a rigid scale test.
+    ``region`` (fovea) restricts the anchors to the ROI before the percentiles
+    so out-of-region distractors cannot move the global scale.
     """
     def wh(pm: PlaceMap) -> Tuple[float, float]:
         xy = np.asarray([p.anchor for p in pm.places], dtype=np.float64)
+        if region is not None:
+            keep = _in_region(xy, region)
+            if keep.any():
+                xy = xy[keep]
         lo = np.percentile(xy, 5, axis=0)
         hi = np.percentile(xy, 95, axis=0)
         d = np.maximum(hi - lo, 1.0)
@@ -94,6 +114,14 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
                selection: str = "blended",
                coverage_mode: str = "multiply",
+               vote_mode: str = "joint",
+               edge_weight_mode: str = "coupled",
+               refine_mode: str = "robust",
+               kind_mode: str = "strict",
+               vsim: Optional[VS.VariableSimilarity] = None,
+               vsim_mode: str = "fixed",
+               diagnostics: bool = False,
+               region: Optional[Sequence[float]] = None,
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
 
@@ -110,6 +138,16 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown selection %r" % (selection,))
     if coverage_mode not in ("multiply", "separate"):
         raise ValueError("unknown coverage_mode %r" % (coverage_mode,))
+    if vote_mode not in ("joint", "per_channel"):
+        raise ValueError("unknown vote_mode %r" % (vote_mode,))
+    if edge_weight_mode not in ("coupled", "geometry_only"):
+        raise ValueError("unknown edge_weight_mode %r" % (edge_weight_mode,))
+    if refine_mode not in ("robust", "ls"):
+        raise ValueError("unknown refine_mode %r" % (refine_mode,))
+    if kind_mode not in ("strict", "soft"):
+        raise ValueError("unknown kind_mode %r" % (kind_mode,))
+    if vsim_mode not in VS.VSIM_MODES:
+        raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
     t0 = time.perf_counter()
     za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
@@ -122,7 +160,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     fam_a = [p.landmark for p in pm_a.places]
     fam_b = [p.landmark for p in pm_b.places]
     n_a, n_b = len(pm_a.places), len(pm_b.places)
-    sx, sy = _global_scale(pm_a, pm_b)
+    sx, sy = _global_scale(pm_a, pm_b, region=region)
+    P0 = VS.default_params() if vsim_mode == "fixed" else (
+        vsim if vsim is not None else VS.default_params())
 
     # --- combined separable similarity (cached pairwise) --------------------
     def comb(i: int, j: int) -> float:
@@ -219,19 +259,38 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
     ang_b = np.arctan2(vb_o[:, 1], vb_o[:, 0])
     lever_min = 0.15 * pm_a.support_radius
-    cells: Dict[Tuple[int, int, int], float] = {}
-    for coarse, i, j in prop:
+    #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
+    #: each typed channel casts its own Hough votes over its own readout
+    #: agreement, and the per-channel vote maps both seed candidate pose
+    #: families AND measure cross-channel vote agreement/conflict.  Every
+    #: surviving family is still refined into ONE SharedAlignment.
+    def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
         if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min
                 or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min):
-            continue
+            return None
         rot = _wrap(float(ang_b[j] - ang_a[i]))
         r_bin = int(rot / ROT_BIN) % 24
         A0 = _rot_scale(float(rot), sx, sy)
         pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
         tx, ty = pb_xy[j] - pred
         tb = (int(math.floor(tx / bin_t)), int(math.floor(ty / bin_t)))
-        key = (r_bin, tb[0], tb[1])
+        return (r_bin, tb[0], tb[1])
+
+    cells: Dict[Tuple[int, int, int], float] = {}
+    cells_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    for coarse, i, j in prop:
+        key = _cell_of(i, j)
+        if key is None:
+            continue
         cells[key] = cells.get(key, 0.0) + coarse
+        if vote_mode == "per_channel":
+            for ch in CHANNELS:
+                ch_comb = float(math.exp(-float(np.mean(
+                    (za[ch][i] - zb[ch][j]) ** 2))
+                    / READOUT_TEMPERATURE[ch]))
+                cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
+                                     + coarse * ch_comb)
     top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
     #: [root-cause fix] ALWAYS evaluate an upright (rot ~ 0) hypothesis
     #: centred on the two centroids, so a split/low-vote 0-degree peak is
@@ -240,16 +299,29 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     cand_cells = list(top_cells)
     if seed_key not in [key for key, _v in cand_cells]:
         cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
+    channel_top: Dict[str, Optional[Tuple[int, int, int]]] = {}
+    if vote_mode == "per_channel":
+        seen_keys = {k for k, _v in cand_cells}
+        for ch in CHANNELS:
+            ranked = sorted(cells_ch[ch].items(),
+                            key=lambda kv: (-kv[1], kv[0]))[:2]
+            channel_top[ch] = ranked[0][0] if ranked else None
+            for key, val in ranked:
+                if key not in seen_keys:
+                    cand_cells.append((key, float(cells.get(key, val))))
+                    seen_keys.add(key)
 
     best: Dict[str, Any] = None
     families: List[Dict[str, Any]] = []
+    best_key = None
     for (r_bin, bx, by), votes in cand_cells:
         rot = (r_bin + 0.5) * ROT_BIN
         A = _rot_scale(rot, sx, sy)
         t0v = np.array([(bx + 0.5) * bin_t, (by + 0.5) * bin_t])
         pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
                               geoms_a=geoms_a, geoms_b=geoms_b,
-                              selection=selection)
+                              selection=selection, refine_mode=refine_mode,
+                              kind_mode=kind_mode)
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
@@ -259,13 +331,17 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                              "n": len(pairs), "combined": 0.0})
             continue                        #: [audit 1C] mirror flip
         score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
-                       coverage_mode=coverage_mode)
+                       coverage_mode=coverage_mode,
+                       edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
+                       vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
         if best is None or score["combined"] > best["score"]:
             best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
-                    "scores": score, "votes": float(votes), "rot": rot}
+                    "scores": score, "votes": float(votes), "rot": rot,
+                    "family_key": (r_bin, bx, by)}
+            best_key = (r_bin, bx, by)
     if best is None:                                                # pragma: no cover
         raise ValueError("no correspondence family survived for %r -> %r"
                          % (pm_a.view_id, pm_b.view_id))
@@ -300,7 +376,31 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "scores": best["scores"],
         #: every evaluated pose family (diagnostics / Item-6 analysis).
         "families": families,
+        #: [v2] selectable knobs reported for auditability
+        "vote_mode": vote_mode, "edge_weight_mode": edge_weight_mode,
+        "refine_mode": refine_mode, "kind_mode": kind_mode,
+        "vsim_mode": vsim_mode,
+        #: [v2 / section 4.2] per-channel voting verdict
+        "channel_votes": {ch: (list(channel_top.get(ch))
+                               if channel_top.get(ch) is not None else None)
+                          for ch in CHANNELS} if vote_mode == "per_channel"
+        else {},
+        "vote_conflict": _vote_conflict(channel_top, best_key)
+        if vote_mode == "per_channel" else 0.0,
     }
+
+
+def _vote_conflict(channel_top: Dict[str, Optional[Tuple[int, int, int]]],
+                   best_key: Optional[Tuple[int, int, int]]) -> float:
+    """[section 4.2] Fraction of typed channels whose own top pose family
+    differs from the fused winner: 0.0 = full cross-channel agreement,
+    1.0 = every channel disagrees.  Discrimination signal, not a score."""
+    tops = [k for k in channel_top.values() if k is not None]
+    if not tops or best_key is None:
+        return 0.0
+    missing = len(CHANNELS) - len(tops)
+    differ = sum(1 for k in tops if k != best_key) + missing
+    return float(differ) / float(len(CHANNELS))
 
 
 def _rot_scale(rot: float, sx: float, sy: float) -> np.ndarray:
@@ -318,7 +418,8 @@ def _place_feature(i: int, j: int, za, zb) -> float:
 
 
 def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
-                   ids_a, ids_b, idx_a, idx_b, ratio: float) -> float:
+                   ids_a, ids_b, idx_a, idx_b, ratio: float,
+                   kind_mode: str = "strict") -> float:
     """[0, 1] typed-edge consistency of a CANDIDATE pair (i, j) under the
     previous-round match: A edges i->t must have compatible B edges j->M(t)
     (kind family, pose-aware bearing, distance ratio, extras)."""
@@ -338,7 +439,7 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
             for eb in idx_b[ch].get(pjd, ()):
                 if eb.b != x:
                     continue
-                ag = _edge_agreement(ea, eb, ratio=ratio)
+                ag = _edge_agreement(ea, eb, ratio=ratio, kind_mode=kind_mode)
                 if ag > best:
                     best = ag
             tot += best
@@ -346,8 +447,60 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
     return tot / max(n, 1)
 
 
+def _affine_within_bounds(A: np.ndarray) -> bool:
+    """[v2 / section 4.6] reject degenerate/skewed affine steps.
+
+    cond(A) = smax/smin <= MAX_AFFINE_COND and the symmetric-stretch shear
+    angle atan(|P01| / sqrt(P00 P11)) <= MAX_SHEAR_DEG (P = sqrt(A^T A)).
+    """
+    sv = np.linalg.svd(A, compute_uv=False)
+    smin, smax = float(sv.min()), float(sv.max())
+    if not math.isfinite(smax) or smin <= 1e-9 or smax / smin > MAX_AFFINE_COND:
+        return False
+    U, S, Vt = np.linalg.svd(A)
+    P = Vt.T @ (S[:, None] * Vt)
+    denom = math.sqrt(max(float(P[0, 0]) * float(P[1, 1]), 1e-18))
+    shear = math.degrees(math.atan(abs(float(P[0, 1])) / denom))
+    return shear <= MAX_SHEAR_DEG
+
+
+def _robust_affine(X: np.ndarray, Y: np.ndarray
+                   ) -> Tuple[np.ndarray, np.ndarray]:
+    """Row-wise Huber IRLS affine fit: [x, y, 1] -> [x', y'].
+
+    Starts from the plain least-squares fit, then downweights outlier pairs
+    (Huber psi with MAD scale) for IRLS_ITERS iterations.  Deterministic;
+    falls back to the plain LS fit when weights collapse or non-finite.
+    """
+    sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
+    A = sol[:2, :].T
+    t = sol[2, :]
+    n = len(X)
+    if n <= 3:
+        return A, t
+    for _ in range(max(int(IRLS_ITERS), 0)):
+        pred = X @ sol
+        res = np.linalg.norm(pred - Y, axis=1)
+        med = float(np.median(res))
+        scale = max(1.4826 * med, 1e-9)
+        u = res / scale
+        w = np.where(u <= IRLS_DELTA, 1.0, IRLS_DELTA / np.maximum(u, 1e-12))
+        sw = np.sqrt(w)[:, None]
+        try:
+            sol2, *_ = np.linalg.lstsq(X * sw, Y * sw, rcond=None)
+        except np.linalg.LinAlgError:                  # pragma: no cover
+            break
+        if not np.isfinite(sol2).all():
+            break
+        sol = sol2
+        A = sol[:2, :].T
+        t = sol[2, :]
+    return A, t
+
+
 def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
-            selection: str = "blended"
+            selection: str = "blended", refine_mode: str = "robust",
+            kind_mode: str = "strict"
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -415,7 +568,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             stage1.sort()
             scored = [(c - (TOPO_COST_LAMBDA
                             * _pair_topology(int(i), j, prev_ids, ids_a,
-                                             ids_b, idx_a, idx_b, ratio)),
+                                             ids_b, idx_a, idx_b, ratio,
+                                             kind_mode=kind_mode)),
                        tie, j)
                       for c, tie, j in stage1[:3]]
             _, _, best_j = min(scored)
@@ -428,22 +582,30 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
         jj = np.asarray([p[1] for p in pairs])
         X = np.hstack([pa_xy[ii] - ca, np.ones((len(ii), 1))])
         Y = pb_xy[jj]
-        sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
-        A_new = sol[:2, :].T
-        t_new = sol[2, :]
-        #: [audit 1C] a negative determinant is a MIRROR flip -- ETH-80
-        #: views are never reflections of each other -- and a non-finite
-        #: fit is degenerate; both reject the step and keep the last
-        #: valid affine + its pairs.
+        if refine_mode == "robust":
+            A_new, t_new = _robust_affine(X, Y)          #: [v2 4.6] Huber IRLS
+        else:
+            sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
+            A_new = sol[:2, :].T
+            t_new = sol[2, :]
+        #: [audit 1C / v2 4.6] mirror flip (det <= 0), non-finite fit, and
+        #: degenerate or over-sheared affine steps are all rejected; the
+        #: last valid affine + its pairs are kept.
         if (not np.isfinite(A_new).all() or not np.isfinite(t_new).all()
-                or float(np.linalg.det(A_new)) <= 0.0):
+                or float(np.linalg.det(A_new)) <= 0.0
+                or not _affine_within_bounds(A_new)):
             break
         A, t = A_new, t_new
     return pairs, A, t
 
 
 def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
-           coverage_mode: str = "multiply"
+           coverage_mode: str = "multiply",
+           edge_weight_mode: str = "coupled",
+           kind_mode: str = "strict",
+           vsim: Optional[VS.VariableSimilarity] = None,
+           vsim_mode: str = "fixed",
+           diagnostics: bool = False
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -475,14 +637,27 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     coverage = math.sqrt(cov_a * cov_b)
 
     means: Dict[str, float] = {}
+    vsim_active = vsim is not None and vsim_mode != "fixed"
     for ch in CHANNELS:
         if not pairs:
             means[ch] = 0.0
             continue
-        means[ch] = float(np.mean([
-            math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
-                     / READOUT_TEMPERATURE[ch])
-            for i, j in pairs]))
+        if vsim_active:
+            #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled agreement
+            means[ch] = float(np.mean([
+                VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch)
+                for i, j in pairs]))
+        else:
+            means[ch] = float(np.mean([
+                math.exp(-float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
+                         / READOUT_TEMPERATURE[ch])
+                for i, j in pairs]))
+    if vsim is not None and vsim_mode == "structure_modulated":
+        #: bounded global-structure modulation: coherent STRUCTURE+BOUNDARY
+        #: relational support scales local similarity within [min, max].
+        conf = 0.5 * (means["STRUCTURE"] + means["BOUNDARY"])
+        for ch in CHANNELS:
+            means[ch] = VS.modulate_similarity(means[ch], conf, vsim)
 
     typed = {ch: 0.0 for ch in CHANNELS}
     edge_n = {ch: 0 for ch in CHANNELS}
@@ -515,15 +690,20 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     for eb in b_out.get(pjd, ()):
                         if eb.b != x:
                             continue
-                        ag = _edge_agreement(ea, eb, ratio=ratio)
+                        ag = _edge_agreement(ea, eb, ratio=ratio,
+                                             kind_mode=kind_mode)
                         if ag > best:
                             best = ag
                         #: [P0-4] salience pairing is tracked HERE, once
                         #: per A-edge: the strongest min(w_a, w_b) across
                         #: candidate B edges (a light B edge no longer
                         #: caps every comparison inside _edge_agreement).
-                        w_comp = max(w_comp,
-                                     min(float(ea.weight), float(eb.weight)))
+                        #: [v2 / section 4.3] geometry_only drops the salience
+                        #: weight entirely (weights embed node readout agr), so
+                        #: edge geometry can be ablated without that coupling.
+                        w_b = (1.0 if edge_weight_mode == "geometry_only"
+                               else min(float(ea.weight), float(eb.weight)))
+                        w_comp = max(w_comp, w_b)
                     #: matched target with no B edge stays 0 -- a genuine
                     #: typed mismatch (A asserts continuity, B has none);
                     #: an edge with no salience (w_comp <= 0) carries no
@@ -534,7 +714,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     #: NOT counted as disagreements.  co_present_frac =
                     #: n_edges / n_asserted records how much was skipped.
                     n_asserted += 1
-                    if w_comp <= 0.0:
+                    if edge_weight_mode == "coupled" and w_comp <= 0.0:
                         continue
                     tot += w_comp * best
                     ceil += w_comp
@@ -551,19 +731,39 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: channel with no usable edges scores on its node readout alone.
     #: [M13] arithmetic mean of complementary channel evidence (see
     #: ``comb`` for why this differs from the proposal-vote geometric).
+    co_present = {ch: (edge_n[ch] / edge_asserted[ch]
+                       if edge_asserted[ch] else 0.0)
+                  for ch in CHANNELS}
     by_channel: Dict[str, float] = {}
     blended: Dict[str, float] = {}
     for ch in CHANNELS:
         lam = (TOPO_LAMBDA * edge_n[ch] / (edge_n[ch] + EDGE_SMOOTH)
                if idx_a is not None and idx_b is not None else 0.0)
-        blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
+        if vsim_active:
+            #: [v2] co-present fraction enters as an EXPLICIT calibrated
+            #: missing-edge relation term (p=1 full credit, p=0 no credit)
+            #: instead of being skipped out of the denominator.
+            es = VS.edge_similarity(
+                {"co_present_frac": co_present[ch], "extra": typed[ch]},
+                {"co_present_frac": co_present[ch], "extra": typed[ch]},
+                vsim)
+            blended[ch] = (1.0 - lam) * means[ch] + lam * es
+        else:
+            blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
         if coverage_mode == "multiply":
             by_channel[ch] = blended[ch] * coverage
         else:
             #: [P0-6c] coverage is a SEPARATE reported term -- never
             #: multiplied into the similarity (still in the result dict)
             by_channel[ch] = blended[ch]
-    final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
+    if vsim_active:
+        #: [v2 / Req 5+6] reliability-aware, outlier-resistant fusion derived
+        #: from fit32 calibration statistics (no hardcoded channel veto).
+        final = (VS.robust_fuse_channels(
+            {ch: min(1.0, max(0.0, by_channel[ch])) for ch in CHANNELS},
+            vsim.channel_weights) if pairs else 0.0)
+    else:
+        final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
     #: antipodal pose) must not be averaged away by three saturated generic
     #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
@@ -578,15 +778,31 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: [honesty] co_present_frac = evaluated / asserted A-edges: the P0-4
     #: w_comp<=0 skip means `topology` measures agreement GIVEN
     #: co-presence; low frac = many asserted edges had no salient B twin.
-    co_present = {ch: (edge_n[ch] / edge_asserted[ch]
-                       if edge_asserted[ch] else 0.0)
-                  for ch in CHANNELS}
-    return {"by_channel": by_channel, "node": dict(means),
-            "topology": typed, "edge_n": dict(edge_n),
-            "edge_asserted": dict(edge_asserted),
-            "co_present_frac": co_present,
-            "coverage": coverage, "combined": final,
-            "coverage_mode": coverage_mode}
+    out = {"by_channel": by_channel, "node": dict(means),
+           "topology": typed, "edge_n": dict(edge_n),
+           "edge_asserted": dict(edge_asserted),
+           "co_present_frac": co_present,
+           "coverage": coverage, "combined": final,
+           "coverage_mode": coverage_mode,
+           "edge_weight_mode": edge_weight_mode,
+           "kind_mode": kind_mode, "vsim_mode": vsim_mode}
+    if diagnostics:
+        #: [v2] per-dimension READOUT mean squared z-difference on matched
+        #: pairs -- the feature matrix the variable-similarity fitter needs
+        #: for per-feature tolerances/weights.  Same pair set as ``node``.
+        mse = {}
+        for ch in CHANNELS:
+            if not pairs:
+                mse[ch] = [0.0] * za[ch].shape[1]
+                continue
+            acc = np.zeros(za[ch].shape[1], dtype=np.float64)
+            for i, j in pairs:
+                acc += (za[ch][i] - zb[ch][j]) ** 2
+            mse[ch] = [float(v) for v in (acc / len(pairs))]
+        out["feature_mse"] = mse
+        out["edge_terms"] = {ch: {"co_present_frac": co_present[ch],
+                                  "extra": typed[ch]} for ch in CHANNELS}
+    return out
 
 
 def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
@@ -674,7 +890,7 @@ def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]
 
 
 def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
-                    ratio: float) -> float:
+                    ratio: float, kind_mode: str = "strict") -> float:
     """[0, 1] agreement of two typed continuity edges: compatible kind,
     bearing consistency mod 2pi, continuous distance-ratio agreement, and
     the extra-structure terms.
@@ -684,9 +900,15 @@ def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
     and multiplies it into the realised sum, so a light B edge can no
     longer silently cap every candidate comparison before the best one is
     chosen."""
-    if not _kinds_compatible(ea.kind, eb.kind):
+    if kind_mode == "soft":
+        #: [v2 / section 4.4] graded physical compatibility (no classifier)
+        aff = kind_affinity(ea.kind, eb.kind)
+    else:
+        aff = 1.0 if _kinds_compatible(ea.kind, eb.kind) else 0.0
+    if aff <= 0.0:
         return 0.0
-    return (_bearing_agreement(ea.bearing, eb.bearing)
+    return (aff
+            * _bearing_agreement(ea.bearing, eb.bearing)
             * _ratio_agreement(ea.distance, eb.distance, ratio)
             #: GeometryEdge.extra is a tuple of (name, value) pairs
             * _extra_agreement(dict(ea.extra), dict(eb.extra)))

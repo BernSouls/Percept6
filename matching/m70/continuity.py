@@ -60,6 +60,33 @@ KIND_FAMILY: Dict[str, str] = {
     "radial_layout": "layout", "part_offset": "layout",
     "bilateral_symmetry": "mirror",
 }
+#: [v2 / section 4.4] SOFT typed edge-kind compatibility in [0, 1].
+#: Same kind = 1.0; same family = 0.8 (two ways of expressing one physical
+#: relation); cross-family affinities are fixed PHYSICAL-GEOMETRY grades
+#: (never a learned classifier): contour<->vertex 0.4, contour<->axis 0.5,
+#: uniform<->step 0.1, planar<->discontinuity 0.15, layout<->mirror 0.6,
+#: and 0.0 for the remaining physically unrelated pairs.
+KIND_SOFT_SAME_FAMILY: float = 0.8
+_FAMILY_AFFINITY: Dict[Tuple[str, str], float] = {
+    ("contour", "vertex"): 0.4, ("contour", "axis"): 0.5,
+    ("uniform", "step"): 0.1, ("planar", "discontinuity"): 0.15,
+    ("layout", "mirror"): 0.6,
+}
+
+
+def kind_affinity(kind_a: str, kind_b: str) -> float:
+    """Graded physical compatibility of two typed edge kinds, [0, 1]."""
+    if kind_a == kind_b:
+        return 1.0
+    fa, fb = KIND_FAMILY.get(kind_a), KIND_FAMILY.get(kind_b)
+    if fa is None or fb is None:
+        return 0.0
+    if fa == fb:
+        return KIND_SOFT_SAME_FAMILY
+    return float(_FAMILY_AFFINITY.get((fa, fb),
+                                      _FAMILY_AFFINITY.get((fb, fa), 0.0)))
+
+
 #: per-place outgoing cap (channel-scored -- NOT a uniform k-NN).
 TOP_K: int = 8
 W_MIN: float = 0.05

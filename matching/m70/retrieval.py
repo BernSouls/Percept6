@@ -23,6 +23,7 @@ import numpy as np
 from matching.m70 import _require_enabled
 from matching.m70.contracts import (CHANNELS, READOUT_SCALES,
                                     READOUT_TEMPERATURE, PlaceMap)
+from matching.m70.placemap import _in_region
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
            "place_features", "chamfer_distance", "coarse_gate",
@@ -63,7 +64,8 @@ STAGE1_KEEP: int = 32
 
 
 
-def global_summary(pm: PlaceMap) -> np.ndarray:
+def global_summary(pm: PlaceMap,
+                   region: Optional[Sequence[float]] = None) -> np.ndarray:
     """Cheap per-view descriptor, L2-normalized, block-balanced.
 
     STAGE-1 ONLY: this runs above ``STAGE1_CUTOFF`` candidates (the fit32 /
@@ -96,7 +98,18 @@ def global_summary(pm: PlaceMap) -> np.ndarray:
     z-scored cosine (pre_gate), which validated well above raw cosine.
     """
     _require_enabled("m70.global_summary")
-    mats = {ch: np.asarray([getattr(r, ch.lower()) for r in pm.readouts],
+    places, readouts = list(pm.places), list(pm.readouts)
+    if region is not None:
+        #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
+        #: the ROI; out-of-region anchors cannot shift the summary.
+        keep = _in_region(np.asarray([p.anchor for p in places],
+                                     dtype=np.float64), region)
+        if not keep.any():
+            raise ValueError("region contains no Places for %r"
+                             % (pm.view_id,))
+        places = [p for p, k in zip(places, keep) if k]
+        readouts = [r for r, k in zip(readouts, keep) if k]
+    mats = {ch: np.asarray([getattr(r, ch.lower()) for r in readouts],
                            dtype=np.float64) for ch in CHANNELS}
     blocks: List[np.ndarray] = []
     #: 1. pooled sector a*b (colour layout: interleaved a,b pairs [0:48])
@@ -193,7 +206,9 @@ def pre_gate(query_summary: np.ndarray, cand_summaries: np.ndarray,
     qn = float(np.linalg.norm(qz)) + 1e-12
     sims = (Cz @ qz) / (cn * qn)
     normed = divisive_normalize(sims)
-    order = np.argsort(-sims, kind="stable")
+    #: [v2 determinism] quantize the ULP-noise scale and use the candidate
+    #: index as explicit tie-break: identical content gives identical order.
+    order = np.lexsort((np.arange(sims.size), -np.round(sims, 12)))
     top = np.asarray(order[:max(int(top_m), 0)], dtype=int)
     return top, normed
 
@@ -317,7 +332,10 @@ def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
     qf = place_features(query_pm)
     dists = np.array([chamfer_distance(qf, place_features(cand_pms[j]), kq)
                       for j in keep])
-    order = np.argsort(dists, kind="stable")
+    #: [v2 determinism] explicit stable tie-break keyed on candidate index
+    #: (after 1e-12 quantization of the distance) -- kills run-to-run tie
+    #: flips from last-ULP summation differences on identical content.
+    order = np.lexsort((keep, np.round(dists, 12)))
     top = keep[order[:max(int(top_m), 0)]]
     sims = 1.0 / (1.0 + dists)
     normed = divisive_normalize(sims)

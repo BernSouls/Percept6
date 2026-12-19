@@ -9,20 +9,32 @@ extent, pooled as polar rings x angular sectors in each Place's DIRECTED frame.
 
 Frame provenance (Directed Frame Rule): ``frame_angle`` and ``theta`` are the
 outward radial vector from the perception-derived centroid -- a directed axis
-by construction, canonical [0, 2*pi) (the spec's sanctioned orientation-free
-fallback; the gradient-polarity / border-ownership upgrade hook is
-``_directed_frame``).  Storage is scale-normalized: ``r_norm = r / extent`` and
-``curvature_norm = k * extent``.
+by construction, canonical [0, 2*pi).  Two frame modes are selectable:
+``frame_mode="radial"`` (default, shipped behaviour) and
+``frame_mode="polarity_gated"`` (opt-in ablation: gradient polarity wins at
+EVERY radius when the local structure coherence clears the floor).
+
+Fovea hook (M70 v2 / section 7): ``region=(cx, cy, extent)`` restricts the
+active anchor population (and therefore ``object_frame``) to a disk of
+radius ``extent / 2`` around ``(cx, cy)``.  ``region=None`` is the full view,
+bit-identical to the shipped ETH-80 path.
 
 Readout layout (fixed; ``contracts.READOUT_DIMS`` pins the four separable
 vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
-  BOUNDARY  24 sector gradient densities + corner + junction + border-ownership
-            presence + scale-normalized curvature                       = 28
+  BOUNDARY  24 sector gradient densities + corner + junction + SIGNED
+            figure-side border ownership + scale-normalized curvature = 28
   COLOUR    48 sector (a*, b*) pairs + circular chroma (cos 2theta, sin
             2theta, coh) + anchor Lab (L, a*, b*)                       = 54
   SURFACE   24 sector dense-activity + roughness + isotropy + mean
             activity + mean coh + cos2phi/sin2phi (M4 slot names)       = 30
   STRUCTURE (r_norm, cos theta, sin theta) + local extent + elongation  = 5
+
+[M70 v2] BOUNDARY slot 26 is now the SIGNED figure-side ownership in [-1, 1]
+(mean decoded signed ownership of nearby BORDER_OWNERSHIP detections; +1 =
+figure on the directed side, -1 = the named neighbour/ground side, 0.0 =
+absent).  This changes slot semantics, so readout schema is v2 and every
+cached PlaceMap, READOUT_SCALES-dependent artifact and the LLR profile are
+intentionally stale until re-built/re-fit on fit32 (see M70_V2_DESIGN.md).
 """
 from __future__ import annotations
 
@@ -106,14 +118,39 @@ def _family(class_name: str) -> str:
 
 # --------------------------------------------------------------------- frames
 
-def object_frame(points: np.ndarray) -> Tuple[np.ndarray, float, float]:
+def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
+    """Boolean mask of points inside ``region=(cx, cy, extent)``.
+
+    The fovea region is the disk of radius ``extent / 2`` around (cx, cy);
+    ``None`` keeps every point.  Works for an (N, 2) array or an empty one.
+    """
+    arr = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    if region is None:
+        return np.ones(len(arr), dtype=bool)
+    if len(region) != 3:
+        raise ValueError("region must be (cx, cy, extent), got %r" % (region,))
+    cx, cy, ext = float(region[0]), float(region[1]), float(region[2])
+    if not (math.isfinite(cx) and math.isfinite(cy)
+            and math.isfinite(ext) and ext > 0.0):
+        raise ValueError("region must be finite with extent > 0")
+    if not len(arr):
+        return np.zeros(0, dtype=bool)
+    return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
+
+
+def object_frame(points: np.ndarray,
+                 region: Optional[Sequence[float]] = None
+                 ) -> Tuple[np.ndarray, float, float]:
     """(centroid, extent, core_radius) from the ACTIVE anchor cloud.
 
     Robust and perception-derived: median centre, extent = 2 x p90 radius
     (floor 8 px so a degenerate cloud still has a scale), candidate core =
-    p90 radius x OBJECT_CORE_FRAC.
+    p90 radius x OBJECT_CORE_FRAC.  ``region`` (fovea) filters the cloud to
+    the ROI BEFORE any statistic -- anchors outside never move the frame.
     """
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+    if region is not None:
+        pts = pts[_in_region(pts, region)]
     if len(pts) == 0:
         raise ValueError("object_frame needs at least one active anchor")
     c = np.median(pts, axis=0)
@@ -261,15 +298,30 @@ def _polar_offsets(angle0: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 # ------------------------------------------------------------------ builder
 
 def build_place_map(path: str, *, view_id: str, object_id: str,
-                    target: int = PLACE_TARGET) -> PlaceMap:
+                    target: int = PLACE_TARGET,
+                    region: Optional[Sequence[float]] = None,
+                    pool_mode: str = "point",
+                    frame_mode: str = "radial") -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Fail-closed on ``MATCH_M70_ENABLED``.  Sources are strictly
     ``placement_frontend.cell`` (graph anchors + sigs) and the dense
     local-difference field (``cell_extra(...)["field"]`` when the flag carries
     it, else ``perception.local_difference.dense_field``) -- no masks.
+
+    Ablation knobs (defaults preserve the shipped ETH-80 behaviour):
+    * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
+      enter candidates and ``object_frame``.
+    * ``pool_mode`` -- "point" (bilinear at the 24 polar sites, default) or
+      "area" (true small box/disk area mean at each site, M5).
+    * ``frame_mode`` -- "radial" (default) or "polarity_gated" (gradient
+      polarity wins at every radius when local coherence clears the floor).
     """
     _require_enabled("m70.build_place_map")
+    if pool_mode not in ("point", "area"):
+        raise ValueError("unknown pool_mode %r" % (pool_mode,))
+    if frame_mode not in ("radial", "polarity_gated"):
+        raise ValueError("unknown frame_mode %r" % (frame_mode,))
     from matching import placement_frontend as PF
 
     img, g, _side = PF.cell(path)
@@ -289,6 +341,19 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                            dtype=np.float64).reshape(-1, 2)
     if len(graph_pts) == 0:
         raise ValueError("view %r has no perception anchors" % (view_id,))
+    #: [v2 fovea] filter the active populations to the ROI before the frame
+    nodes = list(nodes)
+    if region is not None:
+        keep_g = _in_region(graph_pts, region)
+        gids = [u for u, k in zip(gids, keep_g) if k]
+        graph_pts = graph_pts[keep_g]
+        if len(dense_pts):
+            keep_d = _in_region(dense_pts, region)
+            dense_pts = dense_pts[keep_d]
+            nodes = [n for n, k in zip(nodes, keep_d) if k]
+        if len(graph_pts) == 0:
+            raise ValueError("view %r region has no perception anchors"
+                             % (view_id,))
     centroid, extent, core_r = object_frame(graph_pts)
     support_r = SUPPORT_FRAC * extent
 
@@ -323,6 +388,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     for u in sorted(anchors_u):
         a = anchors_u[u]
         x, y = float(a[0]), float(a[1])
+        if u not in set(gids):
+            continue
         if math.hypot(x - centroid[0], y - centroid[1]) > core_r:
             continue
         s = g.sigs.get(u)
@@ -406,11 +473,21 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         x, y = xs[i], ys[i]
         fam = cands[i][3]
         r_norm = float(math.hypot(x - centroid[0], y - centroid[1]) / extent)
-        #: [AUDIT 3] polarity framing near the centroid, radial elsewhere
+        #: [AUDIT 3 / v2 frame_mode] radial (default) or polarity-gated at
+        #: every radius (opt-in ablation; polarity is noisy on smooth patches)
         polarity, coherence = _polarity_and_coherence(gx, gy, x, y, support_r)
-        phi = _directed_frame(x, y, float(centroid[0]), float(centroid[1]),
-                              r_norm=r_norm, polarity=polarity,
-                              coherence=coherence)
+        if frame_mode == "polarity_gated":
+            phi = (float(polarity) % TWO_PI if
+                   (polarity is not None
+                    and coherence >= POLARITY_COHERENCE_MIN)
+                   else _directed_frame(x, y, float(centroid[0]),
+                                        float(centroid[1]), r_norm=r_norm,
+                                        polarity=polarity,
+                                        coherence=coherence))
+        else:
+            phi = _directed_frame(x, y, float(centroid[0]),
+                                  float(centroid[1]), r_norm=r_norm,
+                                  polarity=polarity, coherence=coherence)
         #: scale-normalized curvature of the supporting structure at the anchor
         #: (mean Hessian principal response x extent; dimensionless, bounded).
         ix = int(round(np.clip(x, 0, gw - 1)))
@@ -441,7 +518,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
             g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
-            dense_pts=dense_pts, support_r=support_r))
+            dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -460,24 +537,46 @@ def _covered_mask(acc_xy: Sequence[Tuple[float, float]], active: np.ndarray,
     return d <= support_r
 
 
+def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
+                 radius: float) -> np.ndarray:
+    """[M5] area pooling: mean over a small integer box (>= 1 px half-width)
+    around every site -- a true local average instead of a bilinear point."""
+    h, w = arr.shape[:2]
+    r = max(1, int(round(float(radius))))
+    out = np.empty(len(xs), dtype=np.float64)
+    for k, (x, y) in enumerate(zip(xs, ys)):
+        ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
+        iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
+        x0, x1 = max(ix - r, 0), min(ix + r + 1, w)
+        y0, y1 = max(iy - r, 0), min(iy + r + 1, h)
+        out[k] = float(arr[y0:y1, x0:x1].mean())
+    return out
+
+
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
-                  support_r: float) -> PlaceReadouts:
+                  support_r: float, pool_mode: str = "point") -> PlaceReadouts:
     x0, y0 = place.anchor
     phi = place.frame_angle
     ring_i, sect_j, (dxs, dys) = _polar_offsets(phi)
     xs = x0 + dxs * support_r
     ys = y0 + dys * support_r
     n24 = N_RINGS * N_SECTORS
+    area_r = 0.35 * support_r / N_RINGS
 
-    # BOUNDARY: 24 sector gradient densities + corner + junction +
-    # border-ownership presence + the stored scale-normalized curvature.
+    def _pool(arr: np.ndarray) -> np.ndarray:
+        if pool_mode == "area":
+            return _sample_area(arr, xs, ys, area_r)
+        return _sample(arr, xs, ys)
+
+    # BOUNDARY: 24 sector gradient densities + corner + junction + SIGNED
+    # figure-side border ownership + the stored scale-normalized curvature.
     boundary = np.zeros(BOUNDARY_DIM, dtype=np.float64)
     #: [Finding E] scale-normalized contrast: raw per-pixel gradient
     #: magnitude scales as 1/extent (the same object blurred over 2x the
     #: pixels halves it), so it is multiplied by extent -- dimensionless
     #: and consistent with curvature_norm's extent scaling in slot 27.
-    boundary[:n24] = _sample(grad_mag, xs, ys) * float(place.extent)
+    boundary[:n24] = _pool(grad_mag) * float(place.extent)
     near_ids = [gids[k] for k in np.flatnonzero(
         _near_mask(graph_pts, x0, y0, support_r))]
     flags = _graph_flags(g, near_ids)
@@ -491,8 +590,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # when absent; Finding G) + the anchor's own Lab (L,a,b).
     colour = np.zeros(COLOUR_DIM, dtype=np.float64)
     n48 = n24 * 2
-    colour[0:n48:2] = _sample(A, xs, ys)
-    colour[1:n48:2] = _sample(B, xs, ys)
+    colour[0:n48:2] = _pool(A)
+    colour[1:n48:2] = _pool(B)
     h, w = grey.shape
     ix = int(round(np.clip(x0, 0, w - 1)))
     iy = int(round(np.clip(y0, 0, h - 1)))
@@ -507,7 +606,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as built).
     surface = np.zeros(SURFACE_DIM, dtype=np.float64)
     if act_map is not None:
-        surface[:n24] = _sample(act_map, xs, ys)
+        surface[:n24] = _pool(act_map)
         mean = float(surface[:n24].mean())
         surface[n24] = float(np.clip(surface[:n24].std() / (abs(mean) + 1e-6),
                                      0.0, 50.0))
@@ -557,19 +656,24 @@ def _near_mask(pts: np.ndarray, x: float, y: float, r: float) -> np.ndarray:
 
 
 def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
-    """corner/junction/border-ownership PRESENCE fractions among near graph nodes.
+    """corner/junction fractions + SIGNED figure-side border ownership (M6).
 
-    (The DIRECTIONAL figure side is carried by each Place's directed frame --
-    the outward radial axis -- rather than by these presence slots.)
+    ``border_own`` is the MEAN signed ownership scalar of nearby
+    BORDER_OWNERSHIP detections, decoded exactly as
+    ``perception.ownership.ownership_signed`` does from the second quantized
+    slot ``(bin + 0.5) / 8 * 2 - 1`` in [-1, 1]: positive = the figure is on
+    the detection's directed side, negative = the named neighbour/ground
+    side, 0.0 = no ownership detection nearby (absent sentinel).  This
+    replaces the old unsigned PRESENCE fraction that made the signed
+    figure-ground direction unrecoverable from the readouts.
 
     [Finding F] ``corner`` reads ``class_ in {CORNER, CORNERPOINT}`` from
     the signature slots; those classes come from ``lenses.corner_lens``
     (wired in orchestration/pipeline Phase-1), NOT from the Contour/Curve
-    lenses.  When the corner lens contributes nothing near a Place the
-    fraction is a legitimate 0 (the slot stays: the contract dims are
-    frozen at BOUNDARY 28).
+    lenses, so a legitimate 0 stays 0.
     """
-    counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0}
+    counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
+              "bo_n": 0, "bo_sum": 0.0}
     for u in near_ids:
         s = g.sigs.get(int(u))
         if s is None:
@@ -582,10 +686,15 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
             counts["junction"] += 1
         cls = str(getattr(s[1], "class_", "")).upper()
         if cls == "BORDER_OWNERSHIP":
-            counts["border_own"] += 1
+            q = tuple(getattr(s[1], "quantized", ()) or ())
+            if len(q) >= 2:
+                counts["bo_sum"] += (float(q[1]) + 0.5) / 8.0 * 2.0 - 1.0
+                counts["bo_n"] += 1
     n = max(counts["n"], 1)
-    return {"corner": counts["corner"] / n, "junction": counts["junction"] / n,
-            "border_own": counts["border_own"] / n}
+    bn = counts["bo_n"]
+    return {"corner": counts["corner"] / n,
+            "junction": counts["junction"] / n,
+            "border_own": (counts["bo_sum"] / bn) if bn else 0.0}
 
 
 def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
@@ -634,8 +743,13 @@ def dense_field_for(path: str, img) -> Any:
     return field
 
 
-def active_anchors(path: str) -> np.ndarray:
-    """The coverage population: in-core graph + dense-field anchors (no mask)."""
+def active_anchors(path: str,
+                   region: Optional[Sequence[float]] = None) -> np.ndarray:
+    """The coverage population: in-core graph + dense-field anchors (no mask).
+
+    ``region`` (fovea) filters the population exactly as ``build_place_map``
+    does, so coverage at a ROI is measured only against in-ROI anchors.
+    """
     from matching import placement_frontend as PF
     img, g, _side = PF.cell(path)
     field = PF.cell_extra(path).get("field")
@@ -644,6 +758,9 @@ def active_anchors(path: str) -> np.ndarray:
     anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
     graph_pts = np.asarray([(float(a[0]), float(a[1]))
                             for a in anchors_u.values()], dtype=np.float64)
+    if region is not None:
+        if len(graph_pts):
+            graph_pts = graph_pts[_in_region(graph_pts, region)]
     _, _, core_r = object_frame(graph_pts)
     graph_pts = graph_pts[np.linalg.norm(graph_pts - np.median(graph_pts, axis=0),
                                          axis=1) <= core_r]
@@ -651,6 +768,8 @@ def active_anchors(path: str) -> np.ndarray:
                             for n in getattr(field, "nodes", ())],
                            dtype=np.float64).reshape(-1, 2)
     if len(dense_pts):
+        if region is not None:
+            dense_pts = dense_pts[_in_region(dense_pts, region)]
         c = np.median(graph_pts, axis=0) if len(graph_pts) else np.zeros(2)
         dense_pts = dense_pts[np.linalg.norm(dense_pts - c, axis=1) <= core_r]
     return (np.vstack([graph_pts, dense_pts]) if len(dense_pts) else graph_pts)

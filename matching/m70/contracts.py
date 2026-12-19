@@ -28,8 +28,8 @@ from matching.m70 import CHANNELS, enabled  # noqa: F401  (package re-export anc
 TWO_PI = 2.0 * math.pi
 
 #: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
-SCHEMA_PLACE = "m70-place-v1"
-SCHEMA_READOUTS = "m70-readouts-v1"
+SCHEMA_PLACE = "m70-place-v2"        #: [v2] optional 3D extension slots
+SCHEMA_READOUTS = "m70-readouts-v2"   #: [v2] signed border ownership (slot 26)
 SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
 SCHEMA_GEOMETRY = "m70-channel-geometry-v1"
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
@@ -144,6 +144,11 @@ class Place:
     curvature_norm: float           # scale-normalized supporting curvature
     n_rings: int                    # polar rings in the patch support
     n_sectors: int                  # angular sectors per ring
+    #: [v2 / future fovea+3D hook] optional depth slot for the planned
+    #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
+    #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
+    z: float = 0.0
+    sigma_z: float = 0.0
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -166,6 +171,12 @@ class Place:
         object.__setattr__(self, "theta", _mod2pi(self.theta, "theta"))
         object.__setattr__(self, "curvature_norm", _finite(self.curvature_norm,
                                                            "curvature_norm"))
+        z = _finite(self.z, "z")
+        sz = _finite(self.sigma_z, "sigma_z")
+        if sz < 0.0:
+            raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
+        object.__setattr__(self, "z", z)
+        object.__setattr__(self, "sigma_z", sz)
         for name in ("n_rings", "n_sectors"):
             n = int(getattr(self, name))
             if n < 1:
@@ -181,6 +192,7 @@ class Place:
             "r_norm": self.r_norm, "theta": self.theta,
             "curvature_norm": self.curvature_norm,
             "n_rings": self.n_rings, "n_sectors": self.n_sectors,
+            "z": self.z, "sigma_z": self.sigma_z,
         }
 
     @classmethod
@@ -191,7 +203,8 @@ class Place:
                    centroid=tuple(d["centroid"]), extent=d["extent"],
                    frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
                    curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
-                   n_sectors=int(d["n_sectors"]))
+                   n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
+                   sigma_z=float(d.get("sigma_z", 0.0)))
 
 
 @dataclass(frozen=True)
