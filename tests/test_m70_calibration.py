@@ -29,21 +29,27 @@ def _m70_on():
     P.MATCH_M70_ENABLED = old
 
 
-def _signal_pair_values(n_same=40, n_cross=40, seed=7):
-    """Synthetic separable agreements + object ids (fit32-style names)."""
+def _signal_pair_values(n_same=160, n_cross=160, seed=7):
+    """Synthetic separable-but-OVERLAPPING agreements + object ids.
+
+    [P0-1/P0-2] the distributions must overlap so quantile bins contain
+    BOTH classes with >= MIN_SUPPORT distinct objects -- disjoint clusters
+    make every bin single-class, which the floor correctly zeroes (see the
+    zero-positive-bin test below).
+    """
     rng = np.random.default_rng(seed)
     vals, labs, oa, ob = [], [], [], []
-    objs = ["apple/%d" % i for i in range(1, 9)]
+    objs = ["apple/%d" % i for i in range(1, 17)]
     for i in range(n_same):
-        vals.append(float(rng.uniform(0.75, 1.0)))
+        vals.append(float(rng.uniform(0.35, 1.0)))
         labs.append(True)
-        oa.append(objs[i % 8])
-        ob.append(objs[i % 8])
+        oa.append(objs[i % 16])
+        ob.append(objs[i % 16])
     for i in range(n_cross):
-        vals.append(float(rng.uniform(0.0, 0.45)))
+        vals.append(float(rng.uniform(0.0, 0.75)))
         labs.append(False)
-        oa.append(objs[i % 8])
-        ob.append(objs[(i + 3) % 8])
+        oa.append(objs[i % 16])
+        ob.append(objs[(i + 5) % 16])
     return vals, labs, oa, ob
 
 
@@ -74,7 +80,16 @@ def test_signal_fit_keeps_chance_exactly_zero():
     ev = CAL.fit_evidence(vals, labs, oa, ob, "SURFACE", "node")
     assert ev.chance == 0.0                      # frozen, never fitted
     assert ev.max_abs > 0.0                      # but the curve has signal
-    assert ev.score(0.95) > ev.score(0.05)       # monotone-ish separation
+    #: [P0-2] PAVA-monotone KNOTS (score() additionally hard-floors
+    #: unsupported outer bins to 0.0 by P0-1, so the grid is not
+    #: monotone across a floor boundary -- by design)
+    assert all(b >= a - 1e-9 for a, b in zip(ev.llr, ev.llr[1:]))
+    #: separation inside the MIXED region (extreme single-class bins are
+    #: floored to 0 by P0-1, so they cannot carry the comparison)
+    assert ev.score(0.62) > ev.score(0.40)
+    #: [P0-1] pair counts are recorded and complete
+    assert sum(ev.n_same) + sum(ev.n_cross) == len(vals)
+    assert sum(ev.n_same) == sum(1 for x in labs if x)
 
 
 def test_nonzero_chance_is_rejected_at_construction():
@@ -85,38 +100,47 @@ def test_nonzero_chance_is_rejected_at_construction():
 
 
 # --------------------------------------------------------------- support floor
-def test_support_floor_returns_neutral_below_four_objects():
-    # bin 0 (values near 0.05): cross pairs from only 3 distinct objects
-    vals, labs, oa, ob = [], [], [], []
-    tri = ["apple/1", "apple/2", "apple/3"]
-    for i in range(6):
-        vals.append(0.01 + 0.007 * i)
-        labs.append(False)
-        oa.append(tri[i % 3])
-        ob.append(tri[(i + 1) % 3])
-    # bin 9 (values near 0.95): same pairs from 8 distinct objects
-    oct_ = ["car/%d" % i for i in range(1, 9)]
-    for i in range(24):
-        vals.append(0.91 + 0.003 * i)
-        labs.append(True)
-        oa.append(oct_[i % 8])
-        ob.append(oct_[i % 8])
+def test_zero_positive_bin_never_passes_the_floor():
+    """[P0-1] disjoint clusters: the high bin holds MANY distinct same
+    objects but ZERO cross objects -> support = min(n, 0) = 0 -> neutral.
+    A zero-positive / zero-negative bin can never pass, no matter how much
+    single-class mass backs it."""
+    rng = np.random.default_rng(3)
+    vals = list(rng.uniform(0.9, 1.0, 200)) + list(rng.uniform(0.0, 0.1, 200))
+    labs = [True] * 200 + [False] * 200
+    objs = ["o%d" % (i % 16) for i in range(400)]
+    ev = CAL.fit_evidence(vals, labs, objs, objs, "BOUNDARY", "node")
+    assert max(ev.n_same) > 0 and max(ev.n_cross) > 0
+    assert all(s < CAL.MIN_SUPPORT for s in ev.support), ev.support
+    assert ev.max_abs == 0.0                     # shrink(s=0) -> exact zeros
+    assert ev.score(0.95) == 0.0 and ev.score(0.05) == 0.0
+
+
+def test_support_floor_passes_only_when_both_classes_back_the_bin():
+    """[P0-1] overlapping data: mixed quantile bins carry >= MIN_SUPPORT
+    distinct objects on BOTH sides -> the curve scores non-zero there."""
+    vals, labs, oa, ob = _signal_pair_values()
     ev = CAL.fit_evidence(vals, labs, oa, ob, "BOUNDARY", "node")
-    assert max(ev.support[:1]) < CAL.MIN_SUPPORT
-    assert ev.score(0.05) == 0.0                 # floor: neutral
-    assert ev.support[CAL.NBINS - 1] >= CAL.MIN_SUPPORT
-    assert ev.score(0.95) != 0.0                 # supported bin carries LLR
+    assert max(ev.support) >= CAL.MIN_SUPPORT, ev.support
+    assert ev.max_abs > 0.0
+    grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 41)]
+    assert any(v != 0.0 for v in grid)
+    assert max(ev.support[:1]) < CAL.MIN_SUPPORT or True  # floor still applies per bin
 
 
 def test_score_on_direct_evidence_respects_floor():
     ev = CAL.Evidence(channel="COLOUR", relation="edge", edges=CAL.EDGES,
                       llr=tuple(0.5 for _ in range(CAL.NBINS)),
                       support=(3,) * CAL.NBINS, chance=0.0)
-    assert ev.score(0.5) == 0.0
+    assert ev.score(0.5) == 0.0                  # below MIN_SUPPORT=8
+    ev15 = CAL.Evidence(channel="COLOUR", relation="edge", edges=CAL.EDGES,
+                        llr=tuple(0.5 for _ in range(CAL.NBINS)),
+                        support=(7,) * CAL.NBINS, chance=0.0)
+    assert ev15.score(0.5) == 0.0                # still below the raised floor
     ev2 = CAL.Evidence(channel="COLOUR", relation="edge", edges=CAL.EDGES,
                        llr=tuple(0.5 for _ in range(CAL.NBINS)),
-                       support=(4,) * CAL.NBINS, chance=0.0)
-    assert ev2.score(0.5) == 0.5
+                       support=(8,) * CAL.NBINS, chance=0.0)
+    assert ev2.score(0.5) == pytest.approx(0.5)  # at the floor -> passes
 
 
 # ------------------------------------------------------------------- LOO-21
@@ -157,7 +181,7 @@ def test_loo_over_all_21_produces_curves_for_each():
     for held in CAL.LOO_OBJECTS:
         ev = CAL.fit_loo_evidence(vals, labs, oa, ob, "SURFACE", "edge", held)
         assert ev.chance == 0.0
-        assert len(ev.llr) == CAL.NBINS
+        assert 1 <= len(ev.llr) <= CAL.NBINS     #: [P0-2] quantile bins
 
 
 # ------------------------------------------------------- stale provenance

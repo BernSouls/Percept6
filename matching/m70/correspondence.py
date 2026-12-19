@@ -92,9 +92,24 @@ def _warp(pts: np.ndarray, A: np.ndarray, t: np.ndarray,
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
                geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
+               selection: str = "blended",
+               coverage_mode: str = "multiply",
                ) -> Dict[str, Any]:
-    """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag."""
+    """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
+
+    [P0-6] ablation knobs (shipped defaults preserve the audited behavior):
+    * ``selection="blended"`` -- stage-1 cost = distance - FEAT_LAMBDA *
+      readout feature (shipped).  ``"geom_first"`` -- geometry+typed
+      edges decide the pair, the readout is a pure tie-break.
+    * ``coverage_mode="multiply"`` -- coverage multiplies every channel
+      score (shipped).  ``"separate"`` -- coverage is reported only, never
+      multiplied into the similarity.
+    """
     _require_enabled("m70.match_pair")
+    if selection not in ("blended", "geom_first"):
+        raise ValueError("unknown selection %r" % (selection,))
+    if coverage_mode not in ("multiply", "separate"):
+        raise ValueError("unknown coverage_mode %r" % (coverage_mode,))
     t0 = time.perf_counter()
     za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
@@ -233,7 +248,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         A = _rot_scale(rot, sx, sy)
         t0v = np.array([(bx + 0.5) * bin_t, (by + 0.5) * bin_t])
         pairs, A, t = _refine(pm_a, pm_b, A, t0v, ca, pb_xy,
-                              geoms_a=geoms_a, geoms_b=geoms_b)
+                              geoms_a=geoms_a, geoms_b=geoms_b,
+                              selection=selection)
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
@@ -242,7 +258,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
             continue                        #: [audit 1C] mirror flip
-        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A)
+        score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
+                       coverage_mode=coverage_mode)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -329,7 +346,8 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
     return tot / max(n, 1)
 
 
-def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
+def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
+            selection: str = "blended"
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -378,23 +396,29 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
             #: sample (cheap); stage 2: typed-topology re-ranks the top 3 --
             #: keeps the <=2 s per-pair gate while making the assignment
             #: structure-aware instead of unweighted nearest Euclidean.
-            stage1: List[Tuple[float, int]] = []
+            stage1: List[Tuple[float, float, int]] = []
             for jj in np.argsort(row)[:BRIDGE_SAMPLE]:
                 j = int(jj)
                 if not np.isfinite(row[j]) or row[j] > 1.0 or j in used_b:
                     continue                              # outside anisotropic gate
-                c = (float(row[j])
-                     - FEAT_LAMBDA * _place_feature(int(i), j, za, zb))
-                stage1.append((c, j))
+                feat = _place_feature(int(i), j, za, zb)
+                if selection == "geom_first":
+                    #: [P0-6b] geometry (+ typed edges in stage 2) decides;
+                    #: the readout is a pure lexicographic tie-break only
+                    stage1.append((float(row[j]), -feat, j))
+                else:
+                    #: shipped blended: distance - FEAT_LAMBDA * readout
+                    stage1.append((float(row[j]) - FEAT_LAMBDA * feat,
+                                   0.0, j))
             if not stage1:
                 continue
             stage1.sort()
             scored = [(c - (TOPO_COST_LAMBDA
                             * _pair_topology(int(i), j, prev_ids, ids_a,
                                              ids_b, idx_a, idx_b, ratio)),
-                       j)
-                      for c, j in stage1[:3]]
-            best_c, best_j = min(scored)
+                       tie, j)
+                      for c, tie, j in stage1[:3]]
+            _, _, best_j = min(scored)
             if best_j is not None:
                 pairs.append((int(i), best_j))
                 used_b.add(best_j)
@@ -418,7 +442,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None
     return pairs, A, t
 
 
-def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
+def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
+           coverage_mode: str = "multiply"
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -523,7 +548,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
         lam = (TOPO_LAMBDA * edge_n[ch] / (edge_n[ch] + EDGE_SMOOTH)
                if idx_a is not None and idx_b is not None else 0.0)
         blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
-        by_channel[ch] = blended[ch] * coverage
+        if coverage_mode == "multiply":
+            by_channel[ch] = blended[ch] * coverage
+        else:
+            #: [P0-6c] coverage is a SEPARATE reported term -- never
+            #: multiplied into the similarity (still in the result dict)
+            by_channel[ch] = blended[ch]
     final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
     #: antipodal pose) must not be averaged away by three saturated generic
@@ -538,7 +568,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
     return {"by_channel": by_channel, "node": dict(means),
             "topology": typed, "edge_n": dict(edge_n),
-            "coverage": coverage, "combined": final}
+            "coverage": coverage, "combined": final,
+            "coverage_mode": coverage_mode}
 
 
 def _decompose(A: np.ndarray) -> Tuple[float, float, float]:

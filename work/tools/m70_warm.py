@@ -41,10 +41,12 @@ QUERY_VIEW = "066-063"                                            # m65 protocol
 
 
 def dev16() -> list:
-    src = (ROOT / "work" / "tools" / "m64_phase2r_recurrent_probe.py").read_text()
-    m = re.search(r"DEV_OBJECTS = \[(.*?)\]", src, re.S)
-    return json.loads("[" + m.group(1).replace("'", '"') + "]")
-
+    """[M8] canonical dev16 list from the committed JSON manifest."""
+    doc = json.loads((ROOT / "Topology" / "m70_dev16_manifest.json").read_text())
+    assert doc.get("schema") == "m70-dev16-manifest-v1", doc.get("schema")
+    objs = list(doc["dev_objects"])
+    assert len(objs) == 16 and len(set(objs)) == 16, objs
+    return objs
 
 def jobs() -> list:
     out = []

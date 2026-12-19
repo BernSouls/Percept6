@@ -17,6 +17,12 @@ Curves: 4 channels x {node, edge} + GEOM:geom (aspect mismatch
 held-out fit object, refit without any pair touching it, then score that
 object's own same-vs-cross pairs -> per-curve AUC.
 
+Phase B: [P0-3] the held-out FUSED LOO uses the exact shipped formula
+mean_ch(node_c.score + edge_c.score) on the train-fitted curves (no 10th
+curve on raw node+edge); [Req-5] a transparent fit32-only per-channel
+weight vector is fitted, stored in the profile, and the LOO-21 reports
+unweighted vs fit32-weighted fused side by side.
+
 Writes Topology/m70_llr_profile.json (stamped kind='code' provenance).
 FIT32 only -- never DEV, never CONFIRM.
 """
@@ -128,22 +134,53 @@ def fit_all(node, edge, geom, labs, oa, ob, root=None):
     return curves
 
 
-def fused_values(node, edge, geom):
-    """IDENTICAL to m70_dev_eval.view_evidence's fused: mean over the FOUR
-    channels of (node_llr + edge_llr).  GEOM is excluded (its LOO-21 AUC
-    is 0.3664 -- diagnostic-only)."""
+def fused_scores(curves, node, edge, idxs, weights=None):
+    """[P0-3] the EXACT shipped fused formula: for pair i,
+    mean_ch(node_curve.score(node[ch][i]) + edge_curve.score(edge[ch][i])),
+    optionally channel-weighted (Req-5: weights normalised by their sum).
+    GEOM is excluded (diagnostic-only curve)."""
+    w = {ch: float((weights or {}).get(ch, 1.0)) for ch in CHANNELS}
+    tw = sum(w.values()) or 1.0
     out = []
-    for i in range(len(geom)):
-        out.append(float(np.mean([node[ch][i] + edge[ch][i]
-                                  for ch in CHANNELS])))
+    for i in idxs:
+        acc = 0.0
+        for ch in CHANNELS:
+            acc += w[ch] * (curves[CAL.curve_key(ch, "node")].score(node[ch][i])
+                            + curves[CAL.curve_key(ch, "edge")].score(edge[ch][i]))
+        out.append(acc / tw)
     return out
 
 
+def channel_weights(node, edge, labs):
+    """[Req-5 step 1] transparent non-negative per-channel weights, fit on
+    fit32 ONLY: d_ch = mean(same raw node+edge) - mean(cross raw node+edge),
+    clipped at 0, normalised to mean weight 1.  All-non-positive -> uniform.
+    Re-computed inside each LOO fold from that fold's TRAIN pairs (the
+    held-out object never influences its own weights)."""
+    sep = {}
+    n = len(labs)
+    for ch in CHANNELS:
+        same_v = [node[ch][i] + edge[ch][i] for i in range(n) if labs[i]]
+        cross_v = [node[ch][i] + edge[ch][i] for i in range(n) if not labs[i]]
+        sep[ch] = max(0.0, float(np.mean(same_v)) - float(np.mean(cross_v)))
+    tot = sum(sep.values())
+    if tot <= 0.0:
+        return {ch: 1.0 for ch in CHANNELS}
+    return {ch: 4.0 * sep[ch] / tot for ch in CHANNELS}
+
+
 def loo_report(node, edge, geom, labs, oa, ob, held_list, tag=""):
-    """Per-curve + fused LOO-21 AUCs (held-out object's own pairs)."""
+    """Per-curve + fused LOO-21 AUCs (held-out object's own pairs).
+
+    [P0-3] the held-out fused score is the EXACT shipped formula
+    ``fused_scores`` applied to the TRAIN-fitted node/edge curves -- not a
+    10th curve fit on raw node+edge.  [Req-5] both the unweighted fused
+    and the fit32-weighted fused (weights re-fit on each fold's TRAIN
+    pairs via ``channel_weights``) are reported side by side.
+    """
     keys = [CAL.curve_key(ch, r) for ch in CHANNELS for r in ("node", "edge")]
     keys.append(CAL.curve_key(CAL.GEOM_CHANNEL, "geom"))
-    per_key = {k: [] for k in keys + ["fused"]}
+    per_key = {k: [] for k in keys + ["fused", "fused_weighted"]}
     for held in held_list:
         keep = [i for i, (a, b) in enumerate(zip(oa, ob)) if held not in (a, b)]
         here = [i for i in range(len(oa)) if i not in set(keep)]
@@ -151,6 +188,7 @@ def loo_report(node, edge, geom, labs, oa, ob, held_list, tag=""):
             continue
         same_i = [i for i in here if labs[i]]
         cross_i = [i for i in here if not labs[i]]
+        fitted = {}
         for ch in CHANNELS:
             for rel, arr in (("node", node[ch]), ("edge", edge[ch])):
                 k = CAL.curve_key(ch, rel)
@@ -158,6 +196,7 @@ def loo_report(node, edge, geom, labs, oa, ob, held_list, tag=""):
                                       [labs[i] for i in keep],
                                       [oa[i] for i in keep], [ob[i] for i in keep],
                                       ch, rel)
+                fitted[k] = ev
                 a = auc([ev.score(arr[i]) for i in same_i],
                         [ev.score(arr[i]) for i in cross_i])
                 if a is not None:
@@ -169,14 +208,22 @@ def loo_report(node, edge, geom, labs, oa, ob, held_list, tag=""):
                  [evg.score(geom[i]) for i in cross_i])
         if ag is not None:
             per_key[CAL.curve_key(CAL.GEOM_CHANNEL, "geom")].append(ag)
-        fused = fused_values(node, edge, geom)
-        evf = CAL.fit_evidence([fused[i] for i in keep], [labs[i] for i in keep],
-                               [oa[i] for i in keep], [ob[i] for i in keep],
-                               "FUSED", "mean")
-        af = auc([evf.score(fused[i]) for i in same_i],
-                 [evf.score(fused[i]) for i in cross_i])
+        #: [P0-3] fused from the SAME fitted node/edge curves (shipped formula)
+        fh = fused_scores(fitted, node, edge, here)
+        af = auc([fh[j] for j, i in enumerate(here) if labs[i]],
+                 [fh[j] for j, i in enumerate(here) if not labs[i]])
         if af is not None:
             per_key["fused"].append(af)
+        #: [Req-5] weighted variant: weights fit on this fold's TRAIN pairs
+        w_fold = channel_weights(
+            {ch: [node[ch][i] for i in keep] for ch in CHANNELS},
+            {ch: [edge[ch][i] for i in keep] for ch in CHANNELS},
+            [labs[i] for i in keep])
+        fw = fused_scores(fitted, node, edge, here, weights=w_fold)
+        aw = auc([fw[j] for j, i in enumerate(here) if labs[i]],
+                 [fw[j] for j, i in enumerate(here) if not labs[i]])
+        if aw is not None:
+            per_key["fused_weighted"].append(aw)
     out = {}
     for k, v in per_key.items():
         if v:
@@ -235,6 +282,8 @@ def cmd_fit() -> int:
              "node": node, "edge": edge, "geom": geom,
              "r_node": r_node, "r_edge": r_edge, "r_geom": r_geom}))
     curves = fit_all(node, edge, geom, labs, oa, ob)
+    weights = channel_weights(node, edge, labs)      #: [Req-5] fit32 only
+    print("channel_weights:", json.dumps(weights, sort_keys=True), flush=True)
     for k, ev in curves.items():
         print("curve %-22s max|llr|=%.4f chance=%s" % (k, ev.max_abs, ev.chance),
               flush=True)
@@ -272,6 +321,20 @@ def cmd_fit() -> int:
     CAL.save_profile(OUT, curves, extra={
         "fit": {"n_same": len(same), "n_cross": len(cross), "seed": SEED,
                 "views": list(VIEWS), "fit_objects": objs},
+        "channel_weights": weights,
+        "channel_weights_method": (
+            "clip0(mean same (node+edge) - mean cross (node+edge)) per "
+            "channel on fit32 pairs, normalised to mean weight 1; "
+            "re-fit inside each LOO fold on TRAIN pairs only"),
+        "notes": {
+            "M10": ("fit32 view overlap: READOUT_SCALES / "
+                    "READOUT_TEMPERATURE and the LLR curves are all fitted "
+                    "on the same fit32 objects/views -- correlated reuse, "
+                    "disclosed, no cross-fitting claimed"),
+            "M11": ("READOUT_SCALES used the first [:100] salience-ranked "
+                    "Places per view while runtime matching uses up to 200 "
+                    "Places -- subset mismatch, disclosed"),
+        },
         "loo21": loo,
         "res16_unseen": {"n_pairs": n_r, "n_objects": len(unseen),
                          "overlap16_excluded": True,
@@ -294,8 +357,14 @@ def cmd_verify() -> int:
     for k, r in (unseen.get("per_curve") or {}).items():
         assert math.isfinite(r["mean"]) and r["chance"] == 0.0, (k, r)
     loo = extra.get("loo21") or {}
+    w = extra.get("channel_weights") or {}
+    assert set(w) == set(CHANNELS) and all(v >= 0.0 for v in w.values()), w
+    assert "fused" in loo and "fused_weighted" in loo, sorted(loo)
+    notes = extra.get("notes") or {}
+    assert "M10" in notes and "M11" in notes, sorted(notes)
     print("verify OK: %d curves, chance all 0.0, res16 unseen n=%s"
           % (len(curves), unseen.get("n_pairs")))
+    print("  channel_weights:", json.dumps(w, sort_keys=True))
     for k in sorted(loo):
         print("  LOO %-22s mean_auc=%.4f n=%d"
               % (k, loo[k]["mean_auc"], loo[k]["n"]))

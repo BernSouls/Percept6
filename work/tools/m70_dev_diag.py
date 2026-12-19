@@ -90,7 +90,13 @@ def build_cache():
         for obj, view in queries:
             cpath = CACHE_DIR / (_slug(obj, view) + ".json")
             if cpath.exists():
-                continue
+                try:
+                    old_payload = json.loads(cpath.read_text())
+                    #: cache v2: P0-4 re-scored (a) + P0-6 alt variants
+                    if old_payload.get("cache_v") == 2:
+                        continue
+                except Exception:
+                    pass
             t0 = time.time()
             qkey = "%s@%s" % (obj, view)
             qpm = MC.load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
@@ -115,11 +121,20 @@ def build_cache():
                     _, gb = MC.load_geoms(LB.image_path(CORPUS, o, view=sv),
                                           "%s:%s" % (o, sv), o)
                     res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb)
+                    #: [P0-6] ablation variants on the SAME pair:
+                    #: (b) geometry+typed-first selection, (c) coverage
+                    #: reported separately (never multiplied in)
+                    res_b = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb,
+                                          selection="geom_first")
+                    res_c = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb,
+                                          coverage_mode="separate")
                     pairs["%s|%s" % (o, sv)] = {
                         "scores": res["scores"],
+                        "alt": {"geom_first": res_b["scores"],
+                                "cov_sep": res_c["scores"]},
                         "global_scale": list(res["global_scale"]),
                         "seconds": round(float(res["seconds"]), 3)}
-            payload = {"suite": suite, "query": [obj, view],
+            payload = {"cache_v": 2, "suite": suite, "query": [obj, view],
                        "gate": [float(x) for x in gscores],
                        "gate_order": gate_order, "selected": selected,
                        "pairs": pairs}
@@ -190,13 +205,23 @@ def scorer_functions(curves):
         def score(rec, o):
             vals = [fn(p) for p in views_of(rec, o)]
             if pool == "soft":
+                #: [M12] soft-max LOG-SUM-EXP pooling (tau-temperature),
+                #: NOT a statistical summed LLR
                 return float(RT.soft_pool(vals))
             if pool == "max":
                 return float(np.max(vals))
             if pool == "mean":
                 return float(np.mean(vals))
+            if pool == "sum":
+                #: [M12] unnormalised sum over the4 stored views (labeled)
+                return float(np.sum(vals))
             raise KeyError(pool)
         return score
+
+    def alt_raw(which):
+        def view(p):
+            return float(p["alt"][which]["combined"])
+        return view
 
     def gate_score(rec, o):
         specs = cand_specs(dev_cache)                   #: [M7] explicit
@@ -224,6 +249,12 @@ def scorer_functions(curves):
             "soft", lambda p, cc=c: llr_view(p, "ch", cc))
     out["llr_fused_max"] = make("max", lambda p: llr_view(p, "fused"))
     out["llr_fused_mean"] = make("mean", lambda p: llr_view(p, "fused"))
+    out["llr_fused_sum"] = make("sum", lambda p: llr_view(p, "fused"))
+    #: [M12] explicit soft-max LSE label (same scorer as the legacy key)
+    out["llr_fused_soft_lse"] = out["llr_fused"]
+    #: [P0-6] ablation rows: raw combined under variants (b) and (c)
+    out["ablate_geom_first"] = make("soft", alt_raw("geom_first"))
+    out["ablate_cov_sep"] = make("soft", alt_raw("cov_sep"))
     return out
 
 
@@ -279,7 +310,7 @@ def suite_rows(score_fn, rows):
 def miss_detail(rec, scorers, curves):
     """Every top-1 miss under the shipped fused-LLR scorer."""
     truth = rec["query"][0]
-    m = metrics_for(scorers["llr_fused"], rec, dev_cache)
+    m = metrics_for(scorers["llr_fused_soft_lse"], rec, dev_cache)
     if m["top1"] == 1:
         return None
     sel = rec["selected"]
@@ -349,11 +380,23 @@ def main() -> int:
              "llr_node", "llr_edge", "llr_fused", "llr_geom"] + \
             ["raw_ch:%s" % c for c in CHANNELS] + \
             ["llr_ch:%s" % c for c in CHANNELS] + \
-            ["llr_fused_max", "llr_fused_mean"]
+            ["llr_fused_max", "llr_fused_mean", "llr_fused_sum",
+             "llr_fused_soft_lse", "ablate_geom_first", "ablate_cov_sep"]
 
     table = {n: {s: suite_rows(scorers[n], rows_by_suite[s])
                 for s in rows_by_suite}
              for n in names}
+
+    #: [P0-6] round-object (apple/tomato) impact subset -- the classes the
+    #: blend/coverage variants were expected to move
+    round_rows = {s: [r for r in rows_by_suite[s]
+                      if r["query"][0].split("/")[0] in ("apple", "tomato")]
+                  for s in rows_by_suite}
+    round_names = ["gate", "raw_combined", "ablate_geom_first",
+                   "ablate_cov_sep", "llr_fused_soft_lse"]
+    round_table = {n: {s: suite_rows(scorers[n], round_rows[s])
+                       for s in round_rows}
+                   for n in round_names}
     details = []
     for rows in rows_by_suite.values():
         for r in rows:
@@ -383,7 +426,15 @@ def main() -> int:
                  b["auc_full_reference"] or 0.0,
                  ",".join(sorted(set(a["misses"] + b["misses"]))) or "-"))
     print()
-    print("top-1 misses under llr_fused (%d):" % len(details))
+    print("round-object subset (apple/tomato queries):")
+    for n in round_names:
+        a, b = (round_table[n]["m65_protocol_query"],
+                round_table[n]["m61_multiview_query"])
+        print("  %-18s | m65 %d/%d w3=%.3f | m61 %d/%d w3=%.3f"
+              % (n, a["top1"], a["n"], a["within_top3_auc"] or 0.0,
+                 b["top1"], b["n"], b["within_top3_auc"] or 0.0))
+    print()
+    print("top-1 misses under llr_fused_soft_lse (%d):" % len(details))
     for d in details:
         print("  %s  rank=%s" % (d["query"], d["truth_rank"]))
         for tag in ("truth", "winner"):
@@ -395,16 +446,29 @@ def main() -> int:
                      {c: round(v, 3) for c, v in x["llr_by_channel"].items()},
                      {c: round(v, 3) for c, v in x["raw_by_channel"].items()}))
 
-    payload = {"schema": "m70-dev-diag-v1",
+    payload = {"schema": "m70-dev-diag-v2",
                "protocol": ("dev16 x 4 STORED_VIEWS; gate selects top-3 "
                             "objects; cached match_pair raw scores "
-                            "(work/cache/m70/diag) scored by every variant"),
+                            "(work/cache/m70/diag, cache_v2 = P0-4 rescored "
+                            "+ P0-6 alt variants) scored by every variant"),
                "random_baselines": RANDOM,
                "note": ("full_auc_reference at gate_top_m=3 has random "
                         "baseline 0.9333 (13 unscored objects rank below "
                         "the 3 survivors) -- headline metrics are top-1 and "
                         "within_top3_auc"),
-               "suites": table, "miss_detail": details,
+               "pool_relabel": ("llr_fused_soft_lse = soft-max log-sum-exp "
+                                "view pooling (tau temperature); "
+                                "llr_fused_sum = unnormalised sum over the 4 "
+                                "stored views; llr_fused_mean = arithmetic "
+                                "mean [M12: mean/sum/soft reported "
+                                "side-by-side, soft_pool is NOT a "
+                                "statistical summed LLR]"),
+               "ablation": {"ablate_geom_first": "[P0-6b] geometry+typed-"
+                            "edges-first selection, readout tie-break only",
+                            "ablate_cov_sep": "[P0-6c] coverage reported "
+                            "separately, never multiplied into similarity"},
+               "suites": table, "round_objects": round_table,
+               "miss_detail": details,
                "n_cached_queries": sum(len(r) for r in rows_by_suite.values()),
                "n_pairs": sum(len(r) * 12 for r in rows_by_suite.values())}
     tmp = OUT.with_suffix(".tmp")

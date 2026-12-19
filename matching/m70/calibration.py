@@ -1,56 +1,66 @@
-"""[M70 Item 6] calibrated pairwise LLR evidence, fit on FIT32 only.
+"""[M70 Item 6] fit32 LLR calibration: PAVA-monotone curves, chance == 0.0.
 
-The correspondence pipeline produces RAW agreement statistics in [0, 1]
-(node bipartite agreement, typed-edge agreement, aspect-ratio mismatch).
-This module converts each into a calibrated log-likelihood-ratio (LLR)
-EVIDENCE record fitted class-conditionally (same-object vs cross-object
-pairs) on the fit32 objects ONLY -- never on DEV, never on CONFIRM.
+Phase B audit fixes:
+* P0-1 support: every bin records ``support = min(distinct same-label
+  objects, distinct cross-label objects)`` and ``n_same``/``n_cross`` pair
+  counts.  A zero-positive or zero-negative bin has support 0 and NEVER
+  passes the floor; ``MIN_SUPPORT`` is raised to 8 (was 4).
+* P0-2 calibrator: the uniform 10-bin [0,1] histogram + step lookup is
+  replaced by QUANTILE bins + weighted PAVA (isotonic, non-decreasing) +
+  shrinkage ``llr * s / (s + SHRINK)`` toward 0.0 for low support, then
+  CONTINUOUS midpoint interpolation at score time -- no step spikes like
+  the old ``+2.40 SURFACE:edge`` bin edges.  ``chance`` stays the frozen
+  literal 0.0 and zero-signal inputs still produce an exactly-zero curve.
+* M15: serialized edges are rounded to 10 dp and llr knots to 6 dp so
+  stored profiles never carry float-noise like 0.30000000000000004.
 
-Contracts (locked by the plan's Item 6):
+Honesty notes recorded in the profile by ``m70_llr_fit`` (see its
+``extra``): M10 -- fit32 view overlap (READOUT_SCALES/READOUT_TEMPERATURE
+and the LLR curves are all fitted on the same fit32 objects/views);
+M11 -- READOUT_SCALES used the first [:100] salience-ranked Places per
+view while runtime matching uses up to 200 Places.
 
-* ``chance`` is FROZEN at exactly 0.0.  Zero-signal data (no same pairs,
-  or no cross pairs) yields a neutral curve of exact zeros; a non-zero
-  chance level is impossible by construction.
-* ``MIN_SUPPORT = 4``: a histogram bin backed by fewer than 4 DISTINCT
-  fit objects returns neutral LLR 0.0, never a noisy spike.
-* LOO-21: ``fit_loo_evidence`` drops every pair touching the held-out
-  object (strict object-level LOO) -- :data:`LOO_OBJECTS` are the 21
-  fit32 objects shared with the DEV/CONFIRM impostor pools.
-* Provenance: profiles are stamped with ``digests.provenance(kind="code")``
-  and verified on load; stale code refuses (ValueError), fail-closed.
-* RAW SCORES STAY SEPARATE: ``Evidence.score`` takes a raw agreement in
-  [0, 1].  Cohort-relative divisive-normalise outputs (retrieval.py) are
-  NEVER Evidence input -- they are not calibrated statistics.
-* Fail-closed behind ``MATCH_M70_ENABLED``.
+RAW SCORES STAY SEPARATE: ``Evidence.score`` takes a raw agreement in
+[0, 1] (from ``_score``/``view_evidence``).  Divisive-normalised
+rankings are NEVER Evidence input -- they are not calibrated statistics.
+Item 5/6 separation stands: ``match_pair`` raw scores feed ranking;
+divisive normalisation is a ranking transform only.
 """
 from __future__ import annotations
 
-import json
 import math
-import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
 _ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
+if str(_ROOT) not in __import__("sys").path:
+    import sys
     sys.path.insert(0, str(_ROOT))
 
 from matching.m70 import _require_enabled, CHANNELS
 from matching.m70 import digests as MG
 
-#: Histogram: uniform edges on the [0, 1] agreement axis, 10 bins.
+#: Legacy uniform edges -- kept for direct curve construction (tests) and
+#: the neutral curve.  Fitted curves use QUANTILE edges (P0-2) of the
+#: pooled fit32 agreement values; their bin count may be < NBINS.
 EDGES: Tuple[float, ...] = tuple(float(x) for x in np.linspace(0.0, 1.0, 11))
-NBINS = len(EDGES) - 1
+NBINS: int = len(EDGES) - 1
 
-#: Support floor: a bin needs >= 4 DISTINCT fit objects behind it.
-MIN_SUPPORT = 4
+#: [P0-1] support floor: a bin needs >= 8 distinct objects MINUS the
+#: smaller class behind it (raised from 4).  Zero-positive / zero-negative
+#: bins have support 0 and can never pass.
+MIN_SUPPORT: int = 8
 
 #: Additive (Jeffreys) smoothing for the class-conditional densities.
-ALPHA = 0.5
+ALPHA: float = 0.5
+
+#: [P0-2] shrinkage of PAVA knots toward 0.0: llr * s / (s + SHRINK),
+#: s = per-bin support (distinct objects).  Low-support knots attenuate
+#: smoothly instead of emitting step spikes.
+SHRINK: float = 8.0
 
 #: The 21 fit32 objects shared with the DEV/CONFIRM impostor pools:
 #: the 16-object overlap (manifest ``loo_required_for``) plus the five
@@ -68,11 +78,28 @@ LOO_OBJECTS: Tuple[str, ...] = (
 GEOM_CHANNEL = "GEOM"
 
 
-def _cook_recipe() -> None:
-    """Apply the shipped PF recipe BEFORE any provenance stamp (the first
-    ``PF.cell()`` flips 8 flags and moves flag_digest -- see m70_cache)."""
-    from matching import placement_frontend as PF
-    PF._recipe_once()
+def _pava_non_decreasing(y: Sequence[float],
+                         w: Sequence[float]) -> List[float]:
+    """Weighted pool-adjacent-violators isotonic regression (non-decreasing).
+
+    Zero-weight knots merge into neighbours without moving the weighted
+    mean; blocks expand back to the original length.
+    """
+    blocks: List[List[float]] = []            # [value, weight, size]
+    for yi, wi in zip(y, w):
+        blocks.append([float(yi), float(wi), 1.0])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            a, b = blocks[-2], blocks[-1]
+            tw = a[1] + b[1]
+            a[0] = ((a[0] * a[1] + b[0] * b[1]) / tw if tw > 0.0
+                    else 0.5 * (a[0] + b[0]))
+            a[1] = tw
+            a[2] += b[2]
+            blocks.pop()
+    out: List[float] = []
+    for val, _wt, size in blocks:
+        out.extend([val] * int(size))
+    return out
 
 
 @dataclass(frozen=True)
@@ -81,11 +108,11 @@ class LLRCurve:
     (exported as ``Evidence`` for backward compatibility -- distinct from
     contracts.Evidence, the per-pair record).
 
-    ``llr[i]`` is log p(stat in bin i | same) / p(stat in bin i | cross);
-    ``support[i]`` counts distinct fit objects behind bin i -- NOTE:
-    a pair's bin collects BOTH endpoints (objs_a and objs_b), so one
-    physical pair can contribute two objects to the same bin.  ``chance``
-    is frozen at 0.0 (zero-signal contract).
+    ``llr[i]`` is the PAVA-monotone, shrinkage-attenuated log p(stat in
+    quantile bin i | same) / p(stat in bin i | cross); ``support[i]`` is
+    min(distinct same-label objects, distinct cross-label objects) behind
+    bin i (P0-1); ``n_same``/``n_cross`` are the pair counts (audit).
+    ``chance`` is frozen at 0.0 (zero-signal contract).
     """
     channel: str
     relation: str
@@ -93,6 +120,8 @@ class LLRCurve:
     llr: Tuple[float, ...]
     support: Tuple[int, ...]
     chance: float
+    n_same: Tuple[int, ...] = ()
+    n_cross: Tuple[int, ...] = ()
     provenance: Dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -100,23 +129,61 @@ class LLRCurve:
             raise ValueError(
                 "LLRCurve.chance must be frozen at exactly 0.0 "
                 "(zero-signal contract), got %r" % (self.chance,))
-        if len(self.llr) != NBINS or len(self.support) != NBINS:
-            raise ValueError("LLRCurve llr/support must have %d bins" % NBINS)
-        if len(self.edges) != NBINS + 1:
-            raise ValueError("LLRCurve edges must have %d values" % (NBINS + 1,))
+        k = len(self.edges) - 1
+        if k < 1 or len(self.edges) < 2:
+            raise ValueError("LLRCurve needs >= 2 edges, got %r"
+                             % (self.edges,))
+        if len(self.llr) != k or len(self.support) != k:
+            raise ValueError(
+                "LLRCurve llr/support must have len(edges)-1 = %d bins" % k)
+        if any(s < 0 for s in self.support):
+            raise ValueError("support must be non-negative")
+        if not all(math.isfinite(float(x)) for x in self.llr):
+            raise ValueError("llr must be finite")
+        #: [P0-2] the calibrator output is non-decreasing (isotonic)
+        for a, b in zip(self.llr, self.llr[1:]):
+            if b < a - 1e-9:
+                raise ValueError(
+                    "LLRCurve llr must be non-decreasing (PAVA), "
+                    "got %r then %r" % (a, b))
+        ns = tuple(int(x) for x in self.n_same) or (0,) * k
+        nc = tuple(int(x) for x in self.n_cross) or (0,) * k
+        if len(ns) != k or len(nc) != k:
+            raise ValueError("n_same/n_cross must have %d bins" % k)
+        object.__setattr__(self, "n_same", ns)
+        object.__setattr__(self, "n_cross", nc)
+        #: knot midpoints for continuous interpolation at score time
+        mids = tuple(0.5 * (a + b)
+                     for a, b in zip(self.edges, self.edges[1:]))
+        object.__setattr__(self, "_mids", mids)
 
     def score(self, value: float) -> float:
-        """Calibrated LLR for a raw agreement in [0, 1].  Bins below the
-        support floor return neutral 0.0."""
+        """Calibrated LLR for a raw agreement in [0, 1].
+
+        The bin containing the value is floor-checked (support below
+        ``MIN_SUPPORT`` -> neutral 0.0, P0-1); supported regions are
+        linearly interpolated across knot midpoints so the curve is
+        continuous (no step spikes, P0-2).
+        """
         v = float(value)
         if not math.isfinite(v):
             return 0.0
         v = min(1.0, max(0.0, v))
+        k = len(self.llr)
         idx = int(np.searchsorted(self.edges, v, side="right")) - 1
-        idx = min(NBINS - 1, max(0, idx))
+        idx = min(k - 1, max(0, idx))
         if self.support[idx] < MIN_SUPPORT:
             return 0.0
-        return float(self.llr[idx])
+        mids = self._mids                                  # type: ignore[attr-defined]
+        if k == 1 or v <= mids[0]:
+            return float(self.llr[0])
+        if v >= mids[-1]:
+            return float(self.llr[-1])
+        j = int(np.searchsorted(mids, v, side="right")) - 1
+        j = min(k - 2, max(0, j))
+        lo, hi = mids[j], mids[j + 1]
+        t = (v - lo) / (hi - lo) if hi > lo else 0.0
+        return float(self.llr[j] + t * (self.llr[j + 1] - self.llr[j]))
 
     @property
     def max_abs(self) -> float:
@@ -131,9 +198,14 @@ class LLRCurve:
                    provenance=dict(provenance or {}))
 
     def as_dict(self) -> Dict[str, object]:
+        #: [M15] round float-noise out of the serialized knots/edges
         return {"channel": self.channel, "relation": self.relation,
-                "edges": list(self.edges), "llr": list(self.llr),
-                "support": list(self.support), "chance": float(self.chance),
+                "edges": [round(float(x), 10) for x in self.edges],
+                "llr": [round(float(x), 6) for x in self.llr],
+                "support": [int(x) for x in self.support],
+                "n_same": [int(x) for x in self.n_same],
+                "n_cross": [int(x) for x in self.n_cross],
+                "chance": float(self.chance),
                 "provenance": dict(self.provenance)}
 
     @classmethod
@@ -142,6 +214,8 @@ class LLRCurve:
                    edges=tuple(float(x) for x in d["edges"]),  # type: ignore
                    llr=tuple(float(x) for x in d["llr"]),      # type: ignore
                    support=tuple(int(x) for x in d["support"]),  # type: ignore
+                   n_same=tuple(int(x) for x in d.get("n_same") or ()),
+                   n_cross=tuple(int(x) for x in d.get("n_cross") or ()),
                    chance=float(d["chance"]),                  # type: ignore
                    provenance=dict(d.get("provenance") or {}))  # type: ignore
 
@@ -154,97 +228,131 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
                  objs_a: Sequence[str], objs_b: Sequence[str],
                  channel: str, relation: str, *,
                  root: Optional[Path] = None) -> LLRCurve:
-    """Fit one class-conditional LLR curve on fit32 pairs.
+    """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
 
-    ``values`` are raw agreements in [0, 1]; ``labels[i]`` True = same
-    object pair, False = cross-object.  Zero-signal inputs (no positives
-    or no negatives) return the neutral curve -- exact zeros, chance 0.0.
+    No positive pairs OR no negative pairs -> exact neutral curve (a
+    zero-class curve can never carry evidence).  Otherwise: quantile bins
+    on the pooled values, smoothed class densities, weighted PAVA, then
+    support shrinkage toward 0.0.
     """
     _require_enabled("m70.calibration.fit_evidence")
-    _cook_recipe()
-    prov = dict(MG.provenance(root=root, kind="code"))
-    if len(values) != len(labels) or len(values) != len(objs_a) \
-            or len(values) != len(objs_b):
-        raise ValueError("fit_evidence: parallel inputs must have equal length")
-    lab = np.asarray(labels, dtype=bool)
-    if not lab.any() or lab.all():
-        #: zero-signal: nothing to contrast against -> neutral, exactly 0.0
-        return LLRCurve.neutral(channel, relation, prov)
+    vals = np.asarray(values, dtype=np.float64)
+    labs = np.asarray(labels, dtype=bool)
+    if vals.size == 0 or not np.any(labs) or not np.any(~labs):
+        return LLRCurve.neutral(channel, relation)
+    assert len(objs_a) == len(objs_b) == vals.size
 
-    same = np.zeros(NBINS, dtype=np.float64)
-    cross = np.zeros(NBINS, dtype=np.float64)
-    objs_per_bin = [set() for _ in range(NBINS)]
-    for v, y, oa, ob in zip(values, lab, objs_a, objs_b):
-        vv = min(1.0, max(0.0, float(v)))
-        idx = int(np.searchsorted(EDGES, vv, side="right")) - 1
-        idx = min(NBINS - 1, max(0, idx))
-        (same if y else cross)[idx] += 1.0
-        objs_per_bin[idx].add(oa)
-        objs_per_bin[idx].add(ob)
-    n_same = float(same.sum())
-    n_cross = float(cross.sum())
-    if n_same == 0.0 or n_cross == 0.0:          # pragma: no cover - above
-        return LLRCurve.neutral(channel, relation, prov)
-    p_same = (same + ALPHA) / (n_same + ALPHA * NBINS)
-    p_cross = (cross + ALPHA) / (n_cross + ALPHA * NBINS)
-    llr = np.log(p_same) - np.log(p_cross)
-    support = tuple(len(s) for s in objs_per_bin)
-    return LLRCurve(channel=channel, relation=relation, edges=EDGES,
-                    llr=tuple(float(x) for x in llr), support=support,
-                    chance=0.0, provenance=prov)
+    #: quantile edges on the pooled fit values (deduped, rounded -- M15)
+    q = np.quantile(vals, np.linspace(0.0, 1.0, NBINS + 1))
+    edges = np.unique(np.round(q, 10))
+    if edges.size < 3:
+        return LLRCurve.neutral(channel, relation)
+    k = edges.size - 1
+
+    n_same = np.zeros(k, dtype=np.int64)
+    n_cross = np.zeros(k, dtype=np.int64)
+    sup = np.zeros(k, dtype=np.int64)
+    for b in range(k):
+        lo, hi = float(edges[b]), float(edges[b + 1])
+        #: outer bins are open-ended so M15's edge rounding can never drop
+        #: the min/max value out of every bin (counts must sum to n)
+        if k == 1:
+            mask = np.ones(vals.size, dtype=bool)
+        elif b == 0:
+            mask = vals < hi
+        elif b == k - 1:
+            mask = vals >= lo
+        else:
+            mask = (vals >= lo) & (vals < hi)
+        s_idx = np.flatnonzero(mask & labs)
+        c_idx = np.flatnonzero(mask & ~labs)
+        n_same[b] = s_idx.size
+        n_cross[b] = c_idx.size
+        #: [P0-1] distinct objects per class (both endpoints count)
+        s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
+        c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
+        sup[b] = min(len(s_objs), len(c_objs))
+
+    n_s = int(n_same.sum())
+    n_c = int(n_cross.sum())
+    raw = np.zeros(k, dtype=np.float64)
+    w = np.zeros(k, dtype=np.float64)
+    for b in range(k):
+        if n_same[b] == 0 or n_cross[b] == 0:
+            #: [P0-1] zero-positive / zero-negative bin: neutral, weight 0
+            continue
+        raw[b] = (math.log((n_same[b] + ALPHA) / (n_s + ALPHA * k))
+                  - math.log((n_cross[b] + ALPHA) / (n_c + ALPHA * k)))
+        w[b] = 1.0
+    #: [P0-2] shrink BEFORE the isotonic fit so PAVA's output stays
+    #: non-decreasing (shrink-ing afterwards could re-order knots).
+    shrunk = [raw[b] * (sup[b] / (sup[b] + SHRINK)) for b in range(k)]
+    llr = tuple(float(x) for x in _pava_non_decreasing(shrunk, w))
+    return LLRCurve(channel=channel, relation=relation,
+                    edges=tuple(float(x) for x in edges),
+                    llr=llr,
+                    support=tuple(int(x) for x in sup),
+                    n_same=tuple(int(x) for x in n_same),
+                    n_cross=tuple(int(x) for x in n_cross),
+                    chance=0.0)
 
 
 def fit_loo_evidence(values: Sequence[float], labels: Sequence[bool],
                      objs_a: Sequence[str], objs_b: Sequence[str],
                      channel: str, relation: str, held_out: str, *,
                      root: Optional[Path] = None) -> LLRCurve:
-    """Object-level LOO fit: drop every pair touching ``held_out``."""
+    """LOO: fit on fit32 pairs EXCLUDING every pair touching ``held_out``."""
     _require_enabled("m70.calibration.fit_loo_evidence")
     keep = [i for i, (a, b) in enumerate(zip(objs_a, objs_b))
             if held_out not in (a, b)]
     return fit_evidence([values[i] for i in keep],
                         [labels[i] for i in keep],
-                        [objs_a[i] for i in keep], [objs_b[i] for i in keep],
+                        [objs_a[i] for i in keep],
+                        [objs_b[i] for i in keep],
                         channel, relation, root=root)
 
 
-# --------------------------------------------------------------------------------
-# profile persistence (stale = refuse)
-# --------------------------------------------------------------------------------
-SCHEMA = "m70-llr-profile-v1"
+def curve_key(channel: str, relation: str) -> str:
+    return "%s:%s" % (channel, relation)
 
 
-def save_profile(path: Path, curves: Mapping[str, LLRCurve],
-                 extra: Optional[Mapping[str, object]] = None, *,
-                 root: Optional[Path] = None) -> None:
-    """Atomic save stamped with kind='code' provenance."""
+SCHEMA = "m70-llr-profile-v2"
+
+
+def save_profile(path: Path, curves: Mapping[str, LLRCurve], *,
+                 root: Optional[Path] = None,
+                 extra: Optional[Mapping[str, object]] = None) -> None:
+    """Atomic save stamped with kind='code' provenance (P0-9: ``root`` is
+    the package root; the frontend closure hashes the real repo root)."""
     _require_enabled("m70.calibration.save_profile")
-    _cook_recipe()
     payload = {"schema": SCHEMA,
-               "curves": {k: ev.as_dict() for k, ev in curves.items()},
-               "provenance": dict(MG.provenance(root=root, kind="code"))}
-    if extra:
-        payload.update(extra)
-    tmp = Path(path).with_suffix(Path(path).suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n",
-                   encoding="utf-8")
+               "chance": 0.0,
+               "curves": {k: c.as_dict() for k, c in curves.items()},
+               "provenance": dict(MG.provenance(root, kind="code"))}
+    payload.update(extra or {})
+    import json
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=1, sort_keys=True))
     os.replace(tmp, path)
 
 
 def load_profile(path: Path, root: Optional[Path] = None
                  ) -> Tuple[Dict[str, LLRCurve], Dict[str, object]]:
-    """Load + verify; a stale stamp (code moved on) raises ValueError."""
+    """Verified load: schema + digests checked, stale refused (fail loud)."""
     _require_enabled("m70.calibration.load_profile")
-    _cook_recipe()
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    import json
+    data = json.loads(path.read_text())
     if data.get("schema") != SCHEMA:
-        raise ValueError("unexpected M70 profile schema %r" % (data.get("schema"),))
-    MG.verify(data.get("provenance") or {}, root=root, kind="code")
-    curves = {k: LLRCurve.from_dict(v) for k, v in data.get("curves", {}).items()}
-    extra = {k: v for k, v in data.items()
-             if k not in ("schema", "curves", "provenance")}
+        raise ValueError("unexpected M70 profile schema %r"
+                         % (data.get("schema"),))
+    MG.verify(data.get("provenance") or {}, root, kind="code")
+    curves = {k: LLRCurve.from_dict(v)
+              for k, v in (data.get("curves") or {}).items()}
+    known = {"schema", "chance", "curves", "provenance"}
+    extra = {k: v for k, v in data.items() if k not in known}
+    if data.get("chance") != 0.0:
+        raise ValueError("profile chance must be 0.0, got %r"
+                         % (data.get("chance"),))
     return curves, extra
-
-
-def curve_key(channel: str, relation: str) -> str:
-    return "%s:%s" % (channel, relation)

@@ -79,9 +79,14 @@ def query_sets(dev):
 
 
 # ------------------------------------------------------------------ evidence
-def view_evidence(res, curves):
+def view_evidence(res, curves, weights=None):
     """Raw match stats -> calibrated evidence scalars (raw stays raw:
-    Evidence consumes the agreement, never a cohort-normalised score)."""
+    Evidence consumes the agreement, never a cohort-normalised score).
+
+    [Req-5] ``fused_w`` applies the fit32 per-channel weights (transparent,
+    stored in the profile) as a normalised weighted mean; ``fused`` stays
+    the unweighted shipped mean.  GEOM stays out of both.
+    """
     sc = res["scores"]
     per_ch = {}
     for ch in CHANNELS:
@@ -97,6 +102,9 @@ def view_evidence(res, curves):
     #: (0.3664) shows the aspect term does not generalise -- recorded as
     #: a diagnostic, not averaged into the product score.
     per_ch["fused"] = float(np.mean([per_ch[ch] for ch in CHANNELS]))
+    w = {ch: float((weights or {}).get(ch, 1.0)) for ch in CHANNELS}
+    tw = sum(w.values()) or 1.0
+    per_ch["fused_w"] = float(sum(w[ch] * per_ch[ch] for ch in CHANNELS) / tw)
     return per_ch
 
 
@@ -121,7 +129,8 @@ def rank_metrics(scores, truth, gate_order):
 
 
 # --------------------------------------------------------------------- query
-def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
+def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
+               weights=None):
     qkey = "%s@%s" % (obj, view)
     qpm = MC.load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
@@ -146,9 +155,9 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
     t0 = time.time()
     #: [audit] query geoms are per-QUERY: build once, not per pair.
     _, ga = MC.load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
-    pair_s, view_ev = [], []
+    pair_s, view_ev, raw_view = [], [], {}
     for o in selected:
-        evs = []
+        evs, rws = [], []
         for sv in STORED_VIEWS:
             cp = MC.load_map(LB.image_path(CORPUS, o, view=sv),
                              "%s:%s" % (o, sv), o)
@@ -156,8 +165,10 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
                                "%s:%s" % (o, sv), o)
             res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb)
             pair_s.append(float(res["seconds"]))
-            evs.append(view_evidence(res, curves))
+            evs.append(view_evidence(res, curves, weights))
+            rws.append(float(res["scores"]["combined"]))
         view_ev.append((o, evs))
+        raw_view[o] = rws
 
     pooled, pooled_ch = {}, {ch: {} for ch in list(CHANNELS) + [CAL.GEOM_CHANNEL,
                                                                 "fused"]}
@@ -165,6 +176,32 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
         pooled[o] = float(RT.soft_pool([e["fused"] for e in evs]))
         for ch in pooled_ch:
             pooled_ch[ch][o] = float(RT.soft_pool([e[ch] for e in evs]))
+
+    #: [C4] every side-by-side scorer's object scores (soft/mean/sum view
+    #: pooling x unweighted/fit32-weighted LLR + raw + gate baseline)
+    def _pool(vals, how):
+        if how == "soft":
+            return float(RT.soft_pool(vals))
+        if how == "mean":
+            return float(np.mean(vals))
+        if how == "sum":
+            return float(np.sum(vals))
+        raise KeyError(how)
+
+    scorers = {"raw_combined": {}, "gate": {}}
+    for how in ("soft", "mean", "sum"):
+        scorers["llr_%s" % how] = {}
+        scorers["llrw_%s" % how] = {}
+    for o, evs in view_ev:
+        scorers["raw_combined"][o] = _pool(raw_view[o], "soft")
+        for how in ("soft", "mean", "sum"):
+            scorers["llr_%s" % how][o] = _pool([e["fused"] for e in evs], how)
+            scorers["llrw_%s" % how][o] = _pool([e["fused_w"] for e in evs], how)
+    #: gate: best stored-view gate score per object (all 64 candidates
+    #: scored by coarse_gate; specs are view-major, M7)
+    for o in dev:
+        scorers["gate"][o] = float(max(
+            gscores[cand_specs.index((o, sv))] for sv in STORED_VIEWS))
 
     truth_rank, truth_auc, n_scored = rank_metrics(pooled, obj, gate_order)
     def within_top3(scores):
@@ -186,11 +223,142 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3):
     return {"key": qkey, "gate_hit": gate_hit, "rank": truth_rank,
             "auc": truth_auc, "within_top3_auc": w3, "n_scored": n_scored,
             "per_channel": per_ch,
+            "gate_order": list(gate_order), "selected": list(selected),
+            "scorers": {k: {o: float(v) for o, v in d.items()}
+                        for k, d in scorers.items()},
             "seconds": round(time.time() - t0, 1),
             "pair_seconds": pair_s}
 
 
-def summarise(results):
+#: [C4] the side-by-side scorer set (soft/mean/sum pools x unweighted/
+#: fit32-weighted monotone LLR + raw + gate).  soft = soft-max LSE pooling.
+SCORER_ORDER = ["gate", "raw_combined",
+                "llr_soft", "llr_mean", "llr_sum",
+                "llrw_soft", "llrw_mean", "llrw_sum"]
+
+#: [C4] reference misses of the shipped fused-LLR scorer AT 97a4e5c (the
+#: audit run) -- flipped-miss reporting compares against these.
+REF_MISSES = {
+    "m65_protocol_query": ["apple/2@066-063", "cow/1@066-063",
+                           "cow/2@066-063", "cup/2@066-063",
+                           "dog/1@066-063", "dog/2@066-063",
+                           "horse/1@066-063", "horse/2@066-063"],
+    "m61_multiview_query": ["apple/2@066-153", "car/2@035-135",
+                            "cow/1@066-063", "cup/1@035-045",
+                            "dog/1@066-063", "dog/2@066-153",
+                            "horse/2@035-135"],
+}
+
+
+def paired_bootstrap_ci(a, b, n_resample=2000, seed=20261217):
+    """[S4.8] object-level PAIRED bootstrap: 95% CI of mean(a) - mean(b).
+
+    The same resampled query indices are used for both scorers (paired),
+    so the CI is on the DELTA, not on two independent means.
+    """
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    assert a.shape == b.shape and a.size > 0, (a.shape, b.shape)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, a.size, size=(n_resample, a.size))
+    diffs = a[idx].mean(axis=1) - b[idx].mean(axis=1)
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    return {"delta": round(float(a.mean() - b.mean()), 4),
+            "ci95": [round(float(lo), 4), round(float(hi), 4)],
+            "n_resample": int(n_resample), "n": int(a.size)}
+
+
+def _w3(r, name):
+    """Within-top-3 AUC of one scorer on one query row (None if absent)."""
+    sc = r["scorers"][name]
+    truth = r["key"].split("@")[0]
+    if truth not in sc:
+        return None
+    sel = r["selected"]
+    t = sc[truth]
+    imps = [sc[o] for o in sel if o != truth and o in sc]
+    if not imps:
+        return None
+    return float(np.mean([(t > x) + 0.5 * (t == x) for x in imps]))
+
+
+def _top1(r, name):
+    sc = r["scorers"][name]
+    truth = r["key"].split("@")[0]
+    scored = {o: sc[o] for o in r["selected"] if o in sc}
+    if not scored:
+        return 0
+    ordered = sorted(scored, key=lambda k: -scored[k])
+    return 1 if ordered[0] == truth else 0
+
+
+def scorer_table(results):
+    """[C4] top-1 / within_top3_auc / full AUC (labeled, baseline 0.9333)
+    for every side-by-side scorer, per suite."""
+    out = {}
+    for name in SCORER_ORDER:
+        w3s, aucs, misses = [], [], []
+        top1 = 0
+        for r in results:
+            top1 += _top1(r, name)
+            w = _w3(r, name)
+            if w is not None:
+                w3s.append(w)
+            if _top1(r, name) == 0:
+                misses.append(r["key"])
+            rank, auc_full, _ = rank_metrics(r["scorers"][name],
+                                             r["key"].split("@")[0],
+                                             r["gate_order"])
+            if auc_full is not None:
+                aucs.append(auc_full)
+        out[name] = {
+            "top1": top1, "n": len(results),
+            "within_top3_auc": round(float(np.mean(w3s)), 4) if w3s else None,
+            "auc_full_reference": round(float(np.mean(aucs)), 4)
+            if aucs else None,
+            "auc_full_random_baseline": 0.9333,
+            "misses": sorted(misses),
+        }
+    return out
+
+
+def deltas_vs_gate(results):
+    """[S4.8 + C4] paired-bootstrap deltas of every scorer vs the gate
+    baseline on top-1 and within_top3_auc (object-level, 2000 resamples)."""
+    out = {}
+    for name in SCORER_ORDER:
+        if name == "gate":
+            continue
+        w_s, w_g, t_s, t_g = [], [], [], []
+        for r in results:
+            ws, wg = _w3(r, name), _w3(r, "gate")
+            if ws is not None and wg is not None:
+                w_s.append(ws)
+                w_g.append(wg)
+            t_s.append(float(_top1(r, name)))
+            t_g.append(float(_top1(r, "gate")))
+        out[name] = {
+            "within_top3_auc_vs_gate": paired_bootstrap_ci(w_s, w_g)
+            if w_s else None,
+            "top1_vs_gate": paired_bootstrap_ci(t_s, t_g) if t_s else None,
+        }
+    return out
+
+
+def miss_flips(results, suite):
+    """[C4] misses fixed/new vs the 97a4e5c reference (llr fused soft)."""
+    ref = set(REF_MISSES.get(suite, []))
+    now = set()
+    for r in results:
+        if _top1(r, "llr_soft") == 0:
+            now.add(r["key"])
+    return {"reference_97a4e5c": sorted(ref),
+            "now_llr_soft": sorted(now),
+            "fixed": sorted(ref - now),
+            "new": sorted(now - ref)}
+
+
+def summarise(results, suite=None):
     ranks = [r["rank"] for r in results if r["rank"] is not None]
     aucs = [r["auc"] for r in results if r["auc"] is not None]
     allpair = [s for r in results for s in r["pair_seconds"]]
@@ -230,6 +398,15 @@ def summarise(results):
                     "n_pairs": len(allpair),
                     "per_pair_median_s": round(statistics.median(allpair), 3)
                     if allpair else None},
+        #: [C4] side-by-side scorers + [S4.8] paired-bootstrap deltas vs gate
+        "scorers_table": scorer_table(results),
+        "deltas_vs_gate": deltas_vs_gate(results),
+        "miss_flips_vs_97a4e5c": miss_flips(results, suite)
+        if suite else None,
+        "pool_labels": {"llr_soft": "soft-max LSE view pooling (M12)",
+                        "llr_mean": "arithmetic mean over 4 stored views",
+                        "llr_sum": "unnormalised sum over 4 stored views",
+                        "llrw_*": "same pools with fit32 channel weights"},
     }
     return out
 
@@ -248,14 +425,15 @@ def alloff_check() -> dict:
             "golden_alloff": "tests/test_m66_s6_alloff.py (suite)"}
 
 
-def run_suite(name, queries, dev, cand_pms, curves, state):
+def run_suite(name, queries, dev, cand_pms, curves, state, weights=None):
     t_wall = time.time()
     for i, (o, v) in enumerate(queries):
         key = "%s@%s" % (o, v)
         if key in state:
             continue
         try:
-            state[key] = eval_query(o, v, cand_pms, dev, curves)
+            state[key] = eval_query(o, v, cand_pms, dev, curves,
+                                    weights=weights)
         except Exception as e:                      # reported, never fatal
             state[key] = {"key": key, "error": "%s: %s" % (type(e).__name__, e)}
         if (i + 1) % 16 == 0:                       # 16-row checkpoint
@@ -269,7 +447,7 @@ def run_suite(name, queries, dev, cand_pms, curves, state):
             print("  %s %d/%d" % (name, i + 1, len(queries)), flush=True)
     rows = [r for r in state.values() if "error" not in r]
     errs = [r for r in state.values() if "error" in r]
-    summ = summarise(rows)
+    summ = summarise(rows, suite=name)
     summ["errors"] = errs
     summ["wall_s"] = round(time.time() - t_wall, 1)
     return summ
@@ -292,8 +470,9 @@ def main() -> int:
                    cand_pms, [(o2, v2) for v2 in STORED_VIEWS for o2 in dev]))
 
     suites = query_sets(dev)
+    weights = prof_extra.get("channel_weights") or None   #: [Req-5]
     out = {
-        "schema": "m70-dev-eval-v1",
+        "schema": "m70-dev-eval-v2",
         "protocol": ("dev16 x 4 STORED_VIEWS library (64 candidate views); "
                      "coarse_gate -> top-3 objects (PRE_GATE_TOP_M) -> "
                      "match_pair on each selected object's 4 stored views -> "
@@ -303,6 +482,9 @@ def main() -> int:
         "stored_views": list(STORED_VIEWS),
         "profile": str(PROFILE.relative_to(ROOT)),
         "profile_fit": prof_extra.get("fit"),
+        "channel_weights": weights,
+        "bootstrap": {"n_resample": 2000, "kind":
+                      "object-level paired bootstrap (S4.8)"},
         "baselines_note": ("S5 baselines (DEV AUC 0.9028 / Top-1 0.7917, MV "
                            "0.9375/0.9375) are truth+3 stored-label ROW "
                            "protocols; this eval is the 64-view library "
@@ -322,7 +504,7 @@ def main() -> int:
             except Exception:
                 state = {}
         out["suites"][name] = run_suite(name, queries, dev, cand_pms,
-                                        curves, state)
+                                        curves, state, weights=weights)
         try:
             tmp = PARTIAL.with_suffix(".tmp")
             tmp.write_text(json.dumps({"suite": name, "rows": state},
@@ -339,6 +521,24 @@ def main() -> int:
                  s["gate_recall_top3"], s["misses"],
                  s["runtime"]["total_s"], s["runtime"]["n_pairs"]),
               flush=True)
+        #: [C4] side-by-side table + [S4.8] paired-bootstrap deltas vs gate
+        st = s.get("scorers_table") or {}
+        if st:
+            print("  side-by-side (%s):" % name)
+            for nm in SCORER_ORDER:
+                t = st[nm]
+                d = (s.get("deltas_vs_gate") or {}).get(nm) or {}
+                wd = d.get("within_top3_auc_vs_gate") or {}
+                ci = ("delta=%+.4f CI95=[%+.4f, %+.4f]"
+                      % (wd.get("delta", 0.0), *(wd.get("ci95") or [0, 0]))
+                      if wd else "delta=ref")
+                print("    %-12s top1 %2d/%d  w3=%.4f  full=%s  %s"
+                      % (nm, t["top1"], t["n"],
+                         t["within_top3_auc"] or 0.0,
+                         t["auc_full_reference"], ci))
+            mf = s.get("miss_flips_vs_97a4e5c") or {}
+            print("    miss flips vs 97a4e5c: fixed=%s new=%s"
+                  % (mf.get("fixed"), mf.get("new")))
 
     out["alloff"] = alloff_check()
     out["seconds"] = round(time.time() - t_all, 1)
