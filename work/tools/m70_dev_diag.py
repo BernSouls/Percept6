@@ -338,7 +338,8 @@ def main() -> int:
             ["llr_ch:%s" % c for c in CHANNELS] + \
             ["llr_fused_max", "llr_fused_mean"]
 
-    table = {n: {s: suite_rows(scorers[n], rows) for s in rows_by_suite}
+    table = {n: {s: suite_rows(scorers[n], rows_by_suite[s])
+                for s in rows_by_suite}
              for n in names}
     details = []
     for rows in rows_by_suite.values():
