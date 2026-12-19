@@ -376,13 +376,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: gets a clean reciprocity cue from the stored extra.
     for ch in CHANNELS:
         g = geoms[ch]
-        present = {(e.b, e.a) for e in g.edges}
+        present = {(e.b, e.a, e.kind) for e in g.edges}
         new_edges = []
         for e in g.edges:
             if any(k == "reciprocal" for k, _v in e.extra):
                 new_edges.append(e)
                 continue
-            recip = 1.0 if (e.a, e.b) in present else 0.0
+            recip = 1.0 if (e.a, e.b, e.kind) in present else 0.0
             new_edges.append(GeometryEdge(
                 a=e.a, b=e.b, kind=e.kind, weight=e.weight,
                 bearing=e.bearing, distance=e.distance,

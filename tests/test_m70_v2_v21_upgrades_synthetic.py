@@ -74,28 +74,70 @@ def test_colour_anchor_lab_slice_excludes_coarse_dims():
 
 
 def test_junction_type_split_distinguishes_T_from_3d_vertices():
+    #: real graph sigs: s[0] = Detection.k carries the subtype (lenses/v2.py
+    #: writes "T", "Y", "L", "Arrow", "Corner"), s[1].class_ stays
+    #: "JUNCTION" (or "CORNER" for CornerLens).
+    entries = [
+        ("T", "JUNCTION"), ("Y", "JUNCTION"), ("L", "JUNCTION"),
+        ("Arrow", "JUNCTION"), ("Corner", "JUNCTION"),
+        ("Corner", "CORNER"), ("BORDER_OWNERSHIP", "BORDER_OWNERSHIP"),
+    ]
     sigs = {}
-    for k, cls in enumerate(("T", "Y", "L", "ARROW", "Corner", "BORDER_OWNERSHIP"), 1):
-        sigs[k] = (cls, SimpleNamespace(class_=cls, quantized=(0.0, 7.0, 0.0, 7.0)))
+    for k, (kind, cls) in enumerate(entries, 1):
+        sigs[k] = (kind, SimpleNamespace(class_=cls,
+                                         quantized=(0.0, 7.0, 0.0, 7.0)))
     g = SimpleNamespace(sigs=sigs)
-    flags = PM._graph_flags(g, [1, 2, 3, 4, 5, 6])
-    n = 6.0
+    flags = PM._graph_flags(g, list(range(1, 8)))
+    n = 7.0
     assert flags["t_junction"] == pytest.approx(1.0 / n)
     assert flags["vertex_junction"] == pytest.approx(3.0 / n)
-    #: backward-compatible all-junction fraction still counts T/Y/L/Arrow
-    assert flags["junction"] == pytest.approx(4.0 / n)
+    #: backward-compatible counts: JunctionLens k="Corner" stays a junction,
+    #: CornerLens class_="CORNER" is the corner family.
+    assert flags["junction"] == pytest.approx(5.0 / n)
     assert flags["corner"] == pytest.approx(1.0 / n)
+    #: synthetic fallback: generic k + subtype in class_ still works
+    g2 = SimpleNamespace(sigs={
+        1: ("JUNCTION", SimpleNamespace(class_="T", quantized=())),
+        2: ("JUNCTION", SimpleNamespace(class_="ARROW", quantized=())),
+    })
+    f2 = PM._graph_flags(g2, [1, 2])
+    assert f2["t_junction"] == pytest.approx(0.5)
+    assert f2["vertex_junction"] == pytest.approx(0.5)
     #: wired into BOUNDARY readout slots 28/29
     place = _place()
     zero = np.zeros((20, 20))
     r = PM._readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=zero,
-        L=zero, A=zero, B=zero, act_map=None, g=g, gids=[1, 2, 3, 4, 5, 6],
-        nodes=[], graph_pts=np.tile([10.0, 10.0], (6, 1)),
+        L=zero, A=zero, B=zero, act_map=None, g=g, gids=list(range(1, 8)),
+        nodes=[], graph_pts=np.tile([10.0, 10.0], (7, 1)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
     assert len(r.boundary) == 30
     assert r.boundary[28] == pytest.approx(1.0 / n)
     assert r.boundary[29] == pytest.approx(3.0 / n)
+
+
+def test_bend_sign_zero_is_neutral_not_c_curve():
+    assert COR._extra_agreement({"bend_sign": 0.0},
+                                {"bend_sign": -1.0}) == pytest.approx(0.5)
+    assert COR._extra_agreement({"bend_sign": 0.0},
+                                {"bend_sign": 1.0}) == pytest.approx(0.5)
+    assert COR._extra_agreement({"bend_sign": -1.0},
+                                {"bend_sign": 1.0}) == 0.0
+    assert COR._extra_agreement({"bend_sign": 1.0},
+                                {"bend_sign": 1.0}) == pytest.approx(1.0)
+
+
+def test_comb_geometric_mean_vetoes_one_collapsed_channel():
+    scores = [1.0, 1.0, 1.0, 1e-6]
+    geo = COR._geometric_mean(scores)
+    assert geo < float(np.mean(scores))
+    assert geo == pytest.approx(1e-6 ** 0.25, rel=1e-5)
+    #: real per-dim agreement of a collapsed channel drives comb down
+    a = np.zeros(5)
+    b = np.full(5, 100.0)
+    collapsed = COR.dim_agreement(a, b, 1.0, "per_dim")
+    assert collapsed < 1e-5
+    assert COR._geometric_mean([1.0, 1.0, 1.0, collapsed]) < 0.2
 
 
 def test_edge_reciprocity_cue_is_soft_in_extra_agreement():

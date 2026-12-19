@@ -142,10 +142,14 @@ def test_e2e_synthetic_image_chain(tmp_path):
         g_hard = CT.build_channel_geometries(pm, path, emit_mode="hard")
         for ch in CHANNELS:
             assert len(g_hard[ch].edges) <= len(pm.places) * CT.TOP_K
-            #: [v2.1] every edge carries the reciprocity flag
+            #: [v2.1] every edge carries the reciprocity flag, matching a
+            #: reverse edge of the SAME channel AND SAME kind
+            by_key = {(e.a, e.b, e.kind) for e in g_hard[ch].edges}
             for e in g_hard[ch].edges:
                 ex = dict(e.extra)
                 assert "reciprocal" in ex and ex["reciprocal"] in (0.0, 1.0)
+                want = 1.0 if (e.b, e.a, e.kind) in by_key else 0.0
+                assert ex["reciprocal"] == want
         geoms[("hard", tag)] = g_hard
     for tag in ("a0", "b0"):
         pm, path = maps[("point", "radial", tag)]

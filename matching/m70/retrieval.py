@@ -94,7 +94,7 @@ def global_summary(pm: PlaceMap,
        every value >= 3 into one bin) + activity (6 bins over [0, 3]).
 
     fam+shape blocks measurably hurt in the v2 ladder (13/32) and are gone.
-    Each block is L2-normalized before concatenation so 117-dim blocks
+    Each block is L2-normalized before concatenation so 122-dim blocks
     cannot drown the histograms; ranking then uses per-dim cohort
     z-scored cosine (pre_gate), which validated well above raw cosine.
     """

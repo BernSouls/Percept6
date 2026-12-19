@@ -81,6 +81,21 @@ z-scoring, no `CONFIRM` access; `MATCH_M70_ENABLED` still defaults to
     by `atan2` of weighted cos/sin over `r_norm in [0.06, 0.24]`
     (smoothstep), so crossing 0.12 never flips a patch by 180 degrees.
 
+### Audit follow-up (second pass on 2460830)
+- `placemap._graph_flags` reads junction subtype from `s[0]` (`Detection.k`:
+  "T", "Y", "L", "Arrow", "Corner") because `lenses/v2.py` keeps
+  `s[1].class_ = "JUNCTION"`; `class_` is only a fallback for synthetic
+  inputs. Corner/junction counts stay class_-based, so `k="Corner"` from
+  JunctionLens remains a junction.
+- `correspondence.comb` per_dim uses the geometric mean of per-channel
+  agreements (`_geometric_mean`, 1e-6 floor), restoring the cross-channel
+  soft-min veto in Hough proposals.
+- `correspondence._extra_agreement`: `bend_sign == 0.0` (flat / below
+  `CURV_MIN`) is neutral 0.5, not a C-curve sign.
+- Reciprocity now requires the reverse edge to have the **same kind**
+  (`(b, a, kind)`), matching the comment; `retrieval.global_summary`
+  docstring says 122-dim.
+
 **Invalidation:** every cached PlaceMap / ChannelGeometry / readout-derived
 file is stale (code digest + schema changed). Arena MUST run the refit
 order below, including `m70_fit_readouts.py --all-places` followed by

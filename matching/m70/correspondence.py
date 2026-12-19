@@ -87,6 +87,15 @@ EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
 OPPONENT_DEADBAND: float = 1.0
 
 
+def _geometric_mean(values) -> float:
+    """Soft-min pooling with a 1e-6 floor (never log(0))."""
+    vals = list(values)
+    if not vals:
+        return 0.0
+    return float(math.exp(float(np.mean(
+        [math.log(max(float(s), 1e-6)) for s in vals]))))
+
+
 def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap,
                   region: Optional[Sequence[float]] = None
                   ) -> Tuple[float, float]:
@@ -217,10 +226,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             return float(math.exp(-float(np.mean([
                 float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
                 / READOUT_TEMPERATURE[ch] for ch in CHANNELS]))))
-        return float(np.mean([
+        #: [v2.1 audit] geometric mean of per-channel agreements restores
+        #: the cross-channel soft-min veto (one collapsed channel vetoes the
+        #: Hough proposal), matching the [M13] docstring above.
+        return _geometric_mean([
             dim_agreement(za[ch][i], zb[ch][j], READOUT_TEMPERATURE[ch],
                           "per_dim")
-            for ch in CHANNELS]))
+            for ch in CHANNELS])
 
     # --- sparse proposals ---------------------------------------------------
     fam_b_idx: Dict[str, List[int]] = {}
@@ -984,7 +996,13 @@ def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]
                 vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0)
                             else 0.0)
         elif k in SIGNED_EDGE_KEYS:
-            vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0) else 0.0)
+            #: [v2.1 audit] bend_sign 0.0 = flat / below CURV_MIN (uncertain):
+            #: treat as neutral 0.5, never as a C-curve (+1.0).
+            if k == "bend_sign" and (float(v) == 0.0 or float(w) == 0.0):
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0)
+                            else 0.0)
         else:
             tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
             vals.append(math.exp(-(((float(v) - float(w)) / tol) ** 2)))

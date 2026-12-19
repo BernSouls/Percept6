@@ -745,7 +745,8 @@ def _near_mask(pts: np.ndarray, x: float, y: float, r: float) -> np.ndarray:
 
 
 def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
-    """corner/junction fractions + SIGNED figure-side border ownership (M6).
+    """corner/junction fractions + T/3D-vertex split + SIGNED border
+ownership (M6).
 
     ``border_own`` is the strength-weighted MEAN signed ownership scalar of
     nearby BORDER_OWNERSHIP detections, decoded exactly as
@@ -768,6 +769,11 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
     the signature slots; those classes come from ``lenses.corner_lens``
     (wired in orchestration/pipeline Phase-1), NOT from the Contour/Curve
     lenses, so a legitimate 0 stays 0.
+
+    [v2.1 audit] junction SUBTYPE (T occlusion vs Y/L/Arrow 3D vertex) is
+    read from ``s[0]`` = ``Detection.k``, because ``lenses/v2.py`` keeps
+    the signature class_ as "JUNCTION" and carries the family in ``k``.
+    ``s[1].class_`` is only a fallback for generic/synthetic signatures.
     """
     counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
               "bo_w": 0.0, "bo_sum": 0.0,
@@ -777,15 +783,28 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
         if s is None:
             continue
         counts["n"] += 1
-        fam = _family(getattr(s[1], "class_", ""))
+        #: s = (Detection.k, TypedSignature): graph sigs store the lens NAME
+        #: in s[0] (lenses/v2.py writes "T", "Y", "L", "Arrow", "Corner"
+        #: as k, while s[1].class_ stays "JUNCTION" -- signature untouched).
+        raw_k = str(s[0]).upper() if len(s) > 0 and s[0] is not None else ""
+        cls = (str(getattr(s[1], "class_", "")).upper()
+               if len(s) > 1 and s[1] is not None else "")
+        #: family/corner/junction counts stay class_-based (backward compat:
+        #: JunctionLens k="Corner" is still counted as junction, not corner).
+        fam = _family(cls)
         if fam == "corner":
             counts["corner"] += 1
         elif fam == "junction":
             counts["junction"] += 1
-        cls = str(getattr(s[1], "class_", "")).upper()
-        if cls in ("T", "TJUNCTION"):
+        #: [v2.1 audit] subtype comes from Detection.k (s[0]); fall back to
+        #: class_ only for generic/synthetic signatures that lack a subtype
+        #: in k (e.g. older synthetic inputs with class_="T" etc.).
+        subtype = raw_k if raw_k in (
+            "T", "TJUNCTION", "Y", "L", "ARROW", "YJUNCTION",
+            "LJUNCTION", "CORNER", "CORNERPOINT") else cls
+        if subtype in ("T", "TJUNCTION"):
             counts["t_junction"] += 1
-        elif cls in ("Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
+        elif subtype in ("Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
             counts["vertex_junction"] += 1
         if cls == "BORDER_OWNERSHIP":
             q = tuple(getattr(s[1], "quantized", ()) or ())
