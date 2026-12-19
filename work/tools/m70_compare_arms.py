@@ -215,6 +215,9 @@ def main() -> int:
         raise SystemExit("compare_arms: %s" % (e,))
     md = to_markdown(rows)
     print(md)
+    print("note: table scores use the primary calibrated scorer (llr_soft); "
+          "for raw vsim_combined vs gate read each arm's scorers_table / "
+          "deltas_vs_gate directly.")
     if out:
         op = Path(out)
         if not op.is_absolute():

@@ -232,6 +232,9 @@ python -c "import os; assert os.path.isdir('data/ETH-80-master/1/3')"
 #    pass --pool-mode area / --frame-mode polarity_gated if you paste those
 #    ablation contracts instead of the defaults.
 python work/tools/m70_fit_readouts.py --all-places
+#    IMPORTANT: patch contracts.py right after fit_readouts (before step 2),
+#    because contracts bytes feed m70_code_digest and every cache key:
+python work/tools/m70_patch_contracts.py
 
 # 2. rebuild caches by running the LLR fit (cold build ~70 min), then verify
 python work/tools/m70_llr_fit.py --refit
@@ -243,15 +246,22 @@ python work/tools/m70_llr_fit.py --verify
 python work/tools/m70_fit_vsim.py
 python work/tools/m70_fit_vsim.py --verify
 
-#    optional LLR curve refit on the vsim features.  IMPORTANT: write it to
-#    Topology/m70_llr_profile_vsim.json (--out) so the raw baseline profile
-#    Topology/m70_llr_profile.json is NOT overwritten:
+#    optional LLR curve refits on vsim features.  IMPORTANT: each vsim_mode
+#    has a DIFFERENT feature_source (learned_static -> vsim_node+vsim_edge,
+#    structure_modulated -> vsim_node_mod+vsim_edge), so each mode needs
+#    its OWN --out profile.  dev_eval fails loudly on a mismatch:
 python work/tools/m70_llr_fit.py --refit \
-    --out Topology/m70_llr_profile_vsim.json \
+    --out Topology/m70_llr_profile_vsim_static.json \
+    --vsim-profile Topology/m70_vsim_profile.json \
+    --vsim-mode learned_static
+python work/tools/m70_llr_fit.py --verify \
+    --out Topology/m70_llr_profile_vsim_static.json
+python work/tools/m70_llr_fit.py --refit \
+    --out Topology/m70_llr_profile_vsim_mod.json \
     --vsim-profile Topology/m70_vsim_profile.json \
     --vsim-mode structure_modulated
 python work/tools/m70_llr_fit.py --verify \
-    --out Topology/m70_llr_profile_vsim.json
+    --out Topology/m70_llr_profile_vsim_mod.json
 
 # 4. fit32 ablations (clear diag cache first: it stores old-code raw scores)
 python work/tools/m70_ablation_fit32.py
@@ -266,11 +276,11 @@ python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval.json
 #    the vsim-refit profile with --llr-profile):
 python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_vsim_static.json \
     --vsim-profile Topology/m70_vsim_profile.json \
-    --llr-profile Topology/m70_llr_profile_vsim.json \
+    --llr-profile Topology/m70_llr_profile_vsim_static.json \
     --vsim-mode learned_static
 python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_vsim_mod.json \
     --vsim-profile Topology/m70_vsim_profile.json \
-    --llr-profile Topology/m70_llr_profile_vsim.json \
+    --llr-profile Topology/m70_llr_profile_vsim_mod.json \
     --vsim-mode structure_modulated
 #    per-channel voting:
 python work/tools/m70_dev_eval.py --out Topology/m70_dev_eval_perch.json \
@@ -303,8 +313,9 @@ python work/tools/m70_compare_arms.py \
 #      --refine-mode robust|ls --kind-mode strict|soft
 #      --emit-mode hard|top2
 #      --vsim-profile <path> --vsim-mode fixed|learned_static|structure_modulated
-python work/tools/m70_llr_fit.py --refit --vote-mode per_channel \
-    --edge-weight-mode geometry_only --kind-mode soft
+python work/tools/m70_llr_fit.py --refit \
+    --out Topology/m70_llr_profile_ablate.json \
+    --vote-mode per_channel --edge-weight-mode geometry_only --kind-mode soft
 python work/tools/m70_fit_vsim.py --pool-mode area --frame-mode polarity_gated
 
 #    border ownership: verify the signed readout is live in BOUNDARY slot 26

@@ -327,6 +327,12 @@ def cmd_fit() -> int:
     fvals = np.asarray([float(np.mean([_channel_score(rX[i], params, ch)
                                        for ch in CHANNELS]))
                         for i in range(len(r_pairs))], dtype=np.float64)
+    #: [v2 batch3] edge term on res16 too: mean_ch edge_similarity under the
+    #: fitted edge_weights/edge_tolerances (node-only stats above stay as-is).
+    evals = np.asarray([float(np.mean([_edge_channel_score(redges[i],
+                                                          params, ci)
+                                       for ci in range(len(CHANNELS))]))
+                        for i in range(len(r_pairs))], dtype=np.float64)
     res16 = {"n_pairs": len(r_pairs), "n_objects": len(unseen),
              "overlap16_excluded": True,
              "scale": "raw [0, 1] vsim similarity distribution "
@@ -337,13 +343,21 @@ def cmd_fit() -> int:
              "fused": {"mean": round(float(fvals.mean()), 4),
                        "std": round(float(fvals.std()), 4),
                        "median": round(float(np.median(fvals)), 4),
-                       "n": int(fvals.size)}}
+                       "n": int(fvals.size)},
+             "edge": {"mean": round(float(evals.mean()), 4),
+                      "std": round(float(evals.std()), 4),
+                      "median": round(float(np.median(evals)), 4),
+                      "n": int(evals.size),
+                      "scale": "mean_ch raw [0, 1] edge_similarity"}}
     print("res16 TRUE-UNSEEN cross pairs (n=%d, %d objects):"
           % (len(r_pairs), len(unseen)), flush=True)
     for ch in sorted(res16_ch):
         r = res16_ch[ch]
         print("  %-10s mean=%8.4f std=%8.4f median=%8.4f"
               % (ch, r["mean"], r["std"], r["median"]), flush=True)
+    print("  %-10s mean=%8.4f std=%8.4f median=%8.4f"
+          % ("edge", res16["edge"]["mean"], res16["edge"]["std"],
+             res16["edge"]["median"]), flush=True)
 
     save_profile(OUT, params, {
         "fit": {"n_same": len(same), "n_cross": len(cross),

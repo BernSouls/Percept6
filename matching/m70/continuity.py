@@ -461,11 +461,11 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str) -> None:
     if (abs(d_r) <= 0.05 and abs(abs(d_th) - math.pi) <= math.pi / 3
             and agr >= 0.5):
         _push(out, agr * decay, i, j, "bilateral_symmetry", bearing, dist,
-              extra=(("d_r", d_r), ("d_theta", d_th)))
+              extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
         return
     if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
         _push(out, agr * decay, i, j, "radial_layout", bearing, dist,
-              extra=(("d_r", d_r), ("d_theta", d_th)))
+              extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
         return
     if gap_n >= 1.0 and agr >= 0.5:
         _push(out, agr * decay, i, j, "part_offset", bearing, dist,

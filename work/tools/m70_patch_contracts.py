@@ -11,6 +11,7 @@ hardcoded "first 100 Places" note.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import sys
@@ -67,7 +68,8 @@ def note_lines(meta):
         "#: [%s re-fit] recomputed by work/tools/m70_fit_readouts.py:\n"
         "#: pool_mode=%s, frame_mode=%s, all_places=%s, n_per_view=%s,\n"
         "#: views=(%s), n_total=%d (%d views).\n"
-        % ("2026-12-19", meta["pool_mode"], meta["frame_mode"],
+        % (meta.get("date") or datetime.date.today().isoformat(),
+           meta["pool_mode"], meta["frame_mode"],
            bool(meta["all_places"]), per_view, views,
            int(meta["n_total"]), int(meta.get("n_views", 0))))
 

@@ -136,7 +136,8 @@ def main() -> int:
     v2_knobs = (("vote_mode", "per_channel"),
                 ("edge_weight_mode", "geometry_only"),
                 ("kind_mode", "soft"),
-                ("refine_mode", "ls"))
+                ("refine_mode", "ls"),
+                ("emit_mode", "top2"))
     for key, alt in v2_knobs:
         cfg = dict(FIT.ABLATION_DEFAULTS)
         cfg[key] = alt
