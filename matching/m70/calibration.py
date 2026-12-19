@@ -1,16 +1,23 @@
 """[M70 Item 6] fit32 LLR calibration: PAVA-monotone curves, chance == 0.0.
 
-Phase B audit fixes:
-* P0-1 support: every bin records ``support = min(distinct same-label
-  objects, distinct cross-label objects)`` and ``n_same``/``n_cross`` pair
-  counts.  A zero-positive or zero-negative bin has support 0 and NEVER
-  passes the floor; ``MIN_SUPPORT`` is raised to 8 (was 4).
-* P0-2 calibrator: the uniform 10-bin [0,1] histogram + step lookup is
-  replaced by QUANTILE bins + weighted PAVA (isotonic, non-decreasing) +
-  shrinkage ``llr * s / (s + SHRINK)`` toward 0.0 for low support, then
-  CONTINUOUS midpoint interpolation at score time -- no step spikes like
-  the old ``+2.40 SURFACE:edge`` bin edges.  ``chance`` stays the frozen
-  literal 0.0 and zero-signal inputs still produce an exactly-zero curve.
+Phase B audit fixes (revised after the floor bug was found):
+* P0-1 support (CURVE-LEVEL zero-signal guard): a fit with no positive
+  pairs, no negative pairs, or fewer than ``MIN_SUPPORT`` distinct
+  objects overall returns the exact neutral curve (chance 0.0, llr all
+  0.0).  Inside a populated curve NO bin is discarded and ``score()``
+  never hard-zeros: pure-tail bins keep their Jeffreys-smoothed log-odds
+  (a hard per-bin floor wiped 54% of knots, made score() non-monotone,
+  and collapsed LOO -- that bug is why the guard lives at curve level).
+  ``support`` (min per-class distinct objects) and ``n_same``/``n_cross``
+  are still recorded per bin for audit transparency only.
+* P0-2 calibrator: QUANTILE bins + smoothed bin log-odds for EVERY bin
+  (including pure tails), shrinkage ``llr * n_tot_objs / (n_tot_objs +
+  SHRINK)`` by the bin's TOTAL distinct objects (never min(same, cross),
+  which specifically zeroed the most discriminative pure-tail bins),
+  weighted PAVA (isotonic, non-decreasing; weight = n_same + n_cross so
+  sparse knots cannot distort well-supported ones), then CONTINUOUS
+  midpoint interpolation at score time -- no step spikes.  ``chance``
+  stays the frozen literal 0.0.
 * M15: serialized edges are rounded to 10 dp and llr knots to 6 dp so
   stored profiles never carry float-noise like 0.30000000000000004.
 
@@ -49,17 +56,17 @@ from matching.m70 import digests as MG
 EDGES: Tuple[float, ...] = tuple(float(x) for x in np.linspace(0.0, 1.0, 11))
 NBINS: int = len(EDGES) - 1
 
-#: [P0-1] support floor: a bin needs >= 8 distinct objects MINUS the
-#: smaller class behind it (raised from 4).  Zero-positive / zero-negative
-#: bins have support 0 and can never pass.
+#: [P0-1, curve-level] a fit needs >= 8 distinct objects overall (and at
+#: least one pair of each class) or it returns the exact neutral curve.
+#: Per-bin ``support`` is audit-only; score() does NOT floor bins.
 MIN_SUPPORT: int = 8
 
 #: Additive (Jeffreys) smoothing for the class-conditional densities.
 ALPHA: float = 0.5
 
-#: [P0-2] shrinkage of PAVA knots toward 0.0: llr * s / (s + SHRINK),
-#: s = per-bin support (distinct objects).  Low-support knots attenuate
-#: smoothly instead of emitting step spikes.
+#: [P0-2] shrinkage of knots toward 0.0: llr * n_tot / (n_tot + SHRINK)
+#: with n_tot = the bin's TOTAL distinct objects (both classes).  Using
+#: min(same, cross) here zeroed every pure-tail bin -- never again.
 SHRINK: float = 8.0
 
 #: The 21 fit32 objects shared with the DEV/CONFIRM impostor pools:
@@ -117,9 +124,10 @@ class LLRCurve:
     contracts.Evidence, the per-pair record).
 
     ``llr[i]`` is the PAVA-monotone, shrinkage-attenuated log p(stat in
-    quantile bin i | same) / p(stat in bin i | cross); ``support[i]`` is
-    min(distinct same-label objects, distinct cross-label objects) behind
-    bin i (P0-1); ``n_same``/``n_cross`` are the pair counts (audit).
+    quantile bin i | same) / p(stat in bin i | cross) computed for EVERY
+    bin (pure tails included); ``support[i]`` = min(distinct same-label,
+    distinct cross-label objects) behind bin i and ``n_same``/``n_cross``
+    the pair counts -- AUDIT ONLY, score() never floors on them.
     ``chance`` is frozen at 0.0 (zero-signal contract).
     """
     channel: str
@@ -168,20 +176,17 @@ class LLRCurve:
     def score(self, value: float) -> float:
         """Calibrated LLR for a raw agreement in [0, 1].
 
-        The bin containing the value is floor-checked (support below
-        ``MIN_SUPPORT`` -> neutral 0.0, P0-1); supported regions are
-        linearly interpolated across knot midpoints so the curve is
-        continuous (no step spikes, P0-2).
+        Continuous midpoint interpolation of the knots -- NO per-bin floor
+        (a hard ``support < MIN_SUPPORT -> 0`` check zeroed 54% of knots,
+        broke monotonicity at score time, and wiped the discriminative
+        pure tails; the zero-signal guarantee is the CURVE-LEVEL guard in
+        ``fit_evidence`` instead).  Non-decreasing because the knots are.
         """
         v = float(value)
         if not math.isfinite(v):
             return 0.0
         v = min(1.0, max(0.0, v))
         k = len(self.llr)
-        idx = int(np.searchsorted(self.edges, v, side="right")) - 1
-        idx = min(k - 1, max(0, idx))
-        if self.support[idx] < MIN_SUPPORT:
-            return 0.0
         mids = self._mids                                  # type: ignore[attr-defined]
         if k == 1 or v <= mids[0]:
             return float(self.llr[0])
@@ -238,10 +243,12 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
                  root: Optional[Path] = None) -> LLRCurve:
     """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
 
-    No positive pairs OR no negative pairs -> exact neutral curve (a
-    zero-class curve can never carry evidence).  Otherwise: quantile bins
-    on the pooled values, smoothed class densities, weighted PAVA, then
-    support shrinkage toward 0.0.
+    CURVE-LEVEL zero-signal guard: no positive pairs, no negative pairs,
+    or < MIN_SUPPORT distinct objects overall -> exact neutral curve.
+    Otherwise quantile bins; EVERY bin (including pure tails) gets a
+    Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
+    objects and PAVA is weighted by pair counts (n_same + n_cross).
+    ``support`` = min(per-class distinct objects), audit-only.
     """
     _require_enabled("m70.calibration.fit_evidence")
     vals = np.asarray(values, dtype=np.float64)
@@ -249,6 +256,9 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     if vals.size == 0 or not np.any(labs) or not np.any(~labs):
         return LLRCurve.neutral(channel, relation)
     assert len(objs_a) == len(objs_b) == vals.size
+    #: [P0-1 curve-level] too few distinct objects overall -> no evidence
+    if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
+        return LLRCurve.neutral(channel, relation)
 
     #: quantile edges on the pooled fit values (deduped, rounded -- M15)
     q = np.quantile(vals, np.linspace(0.0, 1.0, NBINS + 1))
@@ -260,6 +270,7 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     n_same = np.zeros(k, dtype=np.int64)
     n_cross = np.zeros(k, dtype=np.int64)
     sup = np.zeros(k, dtype=np.int64)
+    tot = np.zeros(k, dtype=np.int64)
     for b in range(k):
         lo, hi = float(edges[b]), float(edges[b + 1])
         #: outer bins are open-ended so M15's edge rounding can never drop
@@ -276,25 +287,30 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
         c_idx = np.flatnonzero(mask & ~labs)
         n_same[b] = s_idx.size
         n_cross[b] = c_idx.size
-        #: [P0-1] distinct objects per class (both endpoints count)
+        #: [P0-1 audit] distinct objects per class (both endpoints count)
         s_objs = {objs_a[i] for i in s_idx} | {objs_b[i] for i in s_idx}
         c_objs = {objs_a[i] for i in c_idx} | {objs_b[i] for i in c_idx}
         sup[b] = min(len(s_objs), len(c_objs))
+        #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
+        tot[b] = len(s_objs | c_objs)
 
     n_s = int(n_same.sum())
     n_c = int(n_cross.sum())
     raw = np.zeros(k, dtype=np.float64)
     w = np.zeros(k, dtype=np.float64)
     for b in range(k):
-        if n_same[b] == 0 or n_cross[b] == 0:
-            #: [P0-1] zero-positive / zero-negative bin: neutral, weight 0
-            continue
+        #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
+        #: included (the old `continue` wiped exactly the most
+        #: discriminative bins and their evidence)
         raw[b] = (math.log((n_same[b] + ALPHA) / (n_s + ALPHA * k))
                   - math.log((n_cross[b] + ALPHA) / (n_c + ALPHA * k)))
-        w[b] = 1.0
-    #: [P0-2] shrink BEFORE the isotonic fit so PAVA's output stays
-    #: non-decreasing (shrink-ing afterwards could re-order knots).
-    shrunk = [raw[b] * (sup[b] / (sup[b] + SHRINK)) for b in range(k)]
+        #: PAVA weight = pair counts: empty/sparse knots never distort
+        #: well-supported neighbours
+        w[b] = float(n_same[b] + n_cross[b])
+    #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
+    #: (so PAVA's output stays non-decreasing; min(same,cross) here would
+    #: zero every pure-tail bin -- the Phase-B floor bug)
+    shrunk = [raw[b] * (tot[b] / (tot[b] + SHRINK)) for b in range(k)]
     llr = tuple(float(x) for x in _pava_non_decreasing(shrunk, w))
     return LLRCurve(channel=channel, relation=relation,
                     edges=tuple(float(x) for x in edges),

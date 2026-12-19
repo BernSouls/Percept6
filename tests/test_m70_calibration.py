@@ -100,47 +100,87 @@ def test_nonzero_chance_is_rejected_at_construction():
 
 
 # --------------------------------------------------------------- support floor
-def test_zero_positive_bin_never_passes_the_floor():
-    """[P0-1] disjoint clusters: the high bin holds MANY distinct same
-    objects but ZERO cross objects -> support = min(n, 0) = 0 -> neutral.
-    A zero-positive / zero-negative bin can never pass, no matter how much
-    single-class mass backs it."""
+def test_pure_tail_bins_keep_smoothed_log_odds():
+    """[bugfix] disjoint clusters: every bin is single-class, but a
+    populated curve must NOT zero its pure tails -- Jeffreys-smoothed
+    log-odds keep the correct polarity (negative where only cross pairs
+    live, positive where only same pairs live) and the curve stays
+    monotone.  (The old per-bin floor wiped exactly these bins.)"""
     rng = np.random.default_rng(3)
     vals = list(rng.uniform(0.9, 1.0, 200)) + list(rng.uniform(0.0, 0.1, 200))
     labs = [True] * 200 + [False] * 200
     objs = ["o%d" % (i % 16) for i in range(400)]
     ev = CAL.fit_evidence(vals, labs, objs, objs, "BOUNDARY", "node")
-    assert max(ev.n_same) > 0 and max(ev.n_cross) > 0
-    assert all(s < CAL.MIN_SUPPORT for s in ev.support), ev.support
-    assert ev.max_abs == 0.0                     # shrink(s=0) -> exact zeros
-    assert ev.score(0.95) == 0.0 and ev.score(0.05) == 0.0
+    assert ev.chance == 0.0
+    assert ev.max_abs > 0.0, "pure-tail bins must keep their log-odds"
+    assert ev.score(0.95) > 0.0, "same-only tail: evidence FOR same"
+    assert ev.score(0.05) < 0.0, "cross-only tail: evidence FOR cross"
+    grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 101)]
+    assert all(b >= a - 1e-12 for a, b in zip(grid, grid[1:])), grid
 
 
-def test_support_floor_passes_only_when_both_classes_back_the_bin():
-    """[P0-1] overlapping data: mixed quantile bins carry >= MIN_SUPPORT
-    distinct objects on BOTH sides -> the curve scores non-zero there."""
+def test_support_is_recorded_per_bin_and_curve_has_signal():
+    """[P0-1 audit] overlapping data: per-bin support/n_same/n_cross are
+    recorded for transparency; the curve itself carries signal and score()
+    is monotone (no per-bin floor)."""
     vals, labs, oa, ob = _signal_pair_values()
     ev = CAL.fit_evidence(vals, labs, oa, ob, "BOUNDARY", "node")
-    assert max(ev.support) >= CAL.MIN_SUPPORT, ev.support
+    assert max(ev.support) > 0, ev.support
+    assert sum(ev.n_same) == sum(1 for x in labs if x)
+    assert sum(ev.n_cross) == sum(1 for x in labs if not x)
     assert ev.max_abs > 0.0
-    grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 41)]
+    grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 101)]
     assert any(v != 0.0 for v in grid)
-    assert max(ev.support[:1]) < CAL.MIN_SUPPORT or True  # floor still applies per bin
+    assert all(b >= a - 1e-12 for a, b in zip(grid, grid[1:]))
 
 
-def test_score_on_direct_evidence_respects_floor():
+def test_support_is_audit_only_and_score_never_floors():
+    """[bugfix] score() must NOT zero low-support bins -- the zero-signal
+    guarantee is the CURVE-LEVEL guard (no positives / no negatives /
+    too few distinct objects -> exact neutral)."""
     ev = CAL.Evidence(channel="COLOUR", relation="edge", edges=CAL.EDGES,
                       llr=tuple(0.5 for _ in range(CAL.NBINS)),
-                      support=(3,) * CAL.NBINS, chance=0.0)
-    assert ev.score(0.5) == 0.0                  # below MIN_SUPPORT=8
-    ev15 = CAL.Evidence(channel="COLOUR", relation="edge", edges=CAL.EDGES,
-                        llr=tuple(0.5 for _ in range(CAL.NBINS)),
-                        support=(7,) * CAL.NBINS, chance=0.0)
-    assert ev15.score(0.5) == 0.0                # still below the raised floor
-    ev2 = CAL.Evidence(channel="COLOUR", relation="edge", edges=CAL.EDGES,
-                       llr=tuple(0.5 for _ in range(CAL.NBINS)),
-                       support=(8,) * CAL.NBINS, chance=0.0)
-    assert ev2.score(0.5) == pytest.approx(0.5)  # at the floor -> passes
+                      support=(0,) * CAL.NBINS, chance=0.0)
+    assert ev.score(0.5) == pytest.approx(0.5)   # support is audit-only
+    assert ev.score(0.0) == pytest.approx(0.5)
+    #: curve-level guard: both classes present but < MIN_SUPPORT distinct
+    #: objects overall -> exact neutral curve (0.0 everywhere)
+    vals = [0.2, 0.4, 0.6, 0.8, 0.3, 0.7]
+    labs = [True, True, True, False, False, False]
+    oa = ["a/1", "a/2", "a/3", "a/4", "a/1", "a/2"]
+    ob = ["a/1", "a/2", "a/3", "a/4", "a/3", "a/4"]   # 4 distinct < 8
+    small = CAL.fit_evidence(vals, labs, oa, ob, "BOUNDARY", "node")
+    assert small.max_abs == 0.0
+    assert small.chance == 0.0
+    assert all(small.score(x) == 0.0 for x in (0.0, 0.5, 1.0))
+
+
+def test_score_is_non_decreasing_on_dense_grid():
+    """MANDATORY: score() itself is non-decreasing across a dense [0, 1]
+    grid for a fitted curve (the Phase-B floor bug broke exactly this)."""
+    vals, labs, oa, ob = _signal_pair_values()
+    for ch, rel in (("BOUNDARY", "node"), ("COLOUR", "edge"),
+                    ("SURFACE", "node"), ("STRUCTURE", "edge")):
+        ev = CAL.fit_evidence(vals, labs, oa, ob, ch, rel)
+        grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 201)]
+        assert all(b >= a - 1e-12 for a, b in zip(grid, grid[1:])), \
+            (ch, rel, grid)
+
+
+def test_profile_curves_score_non_decreasing_on_dense_grid():
+    """MANDATORY: ALL stored profile curves (incl. GEOM after the
+    polarity fix) must score non-decreasing on a dense grid.  Raw JSON
+    load (no provenance verify) so the test guards the curve MATH even
+    if the code moved on since the last refit."""
+    doc = json.loads((ROOT / "Topology" / "m70_llr_profile.json").read_text())
+    assert doc["schema"] == "m70-llr-profile-v2"
+    assert len(doc["curves"]) == 9, sorted(doc["curves"])
+    for key, cd in sorted(doc["curves"].items()):
+        ev = CAL.LLRCurve.from_dict(cd)
+        assert ev.chance == 0.0
+        grid = [ev.score(x) for x in np.linspace(0.0, 1.0, 201)]
+        assert all(b >= a - 1e-12 for a, b in zip(grid, grid[1:])), \
+            (key, grid)
 
 
 # ------------------------------------------------------------------- LOO-21

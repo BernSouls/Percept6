@@ -1,0 +1,34 @@
+{
+ "protocol": "fit32 same(96)+cross(96) pairs, seed 20261217, raw combined score, same-vs-cross AUC; variants are pure match_pair knobs (no tuning)",
+ "round_objects": [
+  "apple",
+  "tomato"
+ ],
+ "schema": "m70-ablation-fit32-v1",
+ "variants": {
+  "a_shipped_blend_cov_mult": {
+   "auc_all": 0.8111,
+   "auc_round_objects": 0.9342,
+   "n_cross": 96,
+   "n_round_cross": 38,
+   "n_round_same": 24,
+   "n_same": 96
+  },
+  "b_geom_first": {
+   "auc_all": 0.8049,
+   "auc_round_objects": 0.9309,
+   "n_cross": 96,
+   "n_round_cross": 38,
+   "n_round_same": 24,
+   "n_same": 96
+  },
+  "c_blend_cov_sep": {
+   "auc_all": 0.8251,
+   "auc_round_objects": 0.9276,
+   "n_cross": 96,
+   "n_round_cross": 38,
+   "n_round_same": 24,
+   "n_same": 96
+  }
+ }
+}

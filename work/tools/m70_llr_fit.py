@@ -12,8 +12,10 @@ Pairs (seed 20261217):
           fitted with NO positives -> must be EXACTLY neutral
           (max |llr| == 0.0, chance == 0.0): the zero-signal contract.
 
-Curves: 4 channels x {node, edge} + GEOM:geom (aspect mismatch
-|log(sx/sy)| / log 2 from match_pair's global_scale).  LOO-21: for each
+Curves: 4 channels x {node, edge} + GEOM:geom (aspect MATCHNESS =
+1 - min(1, |log(sx/sy)| / log 2) from match_pair's global_scale; polarity
+fixed so the non-decreasing calibrator is correct -- raw mismatch made the
+curve flat/always-positive).  LOO-21: for each
 held-out fit object, refit without any pair touching it, then score that
 object's own same-vs-cross pairs -> per-curve AUC.
 
@@ -281,6 +283,13 @@ def cmd_fit() -> int:
              "r_pairs": [list(p) for p in r_pairs],
              "node": node, "edge": edge, "geom": geom,
              "r_node": r_node, "r_edge": r_edge, "r_geom": r_geom}))
+    #: [GEOM polarity bugfix] the raw stat is aspect MISMATCH (0 = same,
+    #: 1 = 2x mismatch) but PAVA is non-decreasing -- fit/score GEOM on
+    #: MATCHNESS = 1 - mismatch so high LLR means "same aspect".  The
+    #: stats cache keeps the raw mismatch; this is the single transform
+    #: point, so fit, LOO and res16 scoring all see the same polarity.
+    geom = [1.0 - g for g in geom]
+    r_geom = [1.0 - g for g in r_geom]
     curves = fit_all(node, edge, geom, labs, oa, ob)
     weights = channel_weights(node, edge, labs)      #: [Req-5] fit32 only
     print("channel_weights:", json.dumps(weights, sort_keys=True), flush=True)

@@ -94,7 +94,9 @@ def view_evidence(res, curves, weights=None):
         e = curves[CAL.curve_key(ch, "edge")].score(sc["topology"][ch])
         per_ch[ch] = float(n + e)
     sx, sy = res["global_scale"]
-    g = min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
+    #: [GEOM polarity] raw stat = aspect MISMATCH; the calibrated curve is
+    #: fit on MATCHNESS (1 - mismatch) so score the same transform
+    g = 1.0 - min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
     per_ch[CAL.GEOM_CHANNEL] = curves[CAL.curve_key(CAL.GEOM_CHANNEL,
                                                     "geom")].score(g)
     #: fused = mean over the FOUR channels' evidence.  GEOM is reported as
@@ -203,6 +205,19 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
         scorers["gate"][o] = float(max(
             gscores[cand_specs.index((o, sv))] for sv in STORED_VIEWS))
 
+    #: [C4 reference diagnostic] gate_plus_llr = per-query standardised
+    #: sum z(gate) + z(llr_soft) over the selected objects.  Transparent
+    #: (z-scores only, no fitted weights) and labelled a REFERENCE row --
+    #: it must never hide the standalone gate / llr rows.
+    def _z(d):
+        vals = [d[o] for o in selected]
+        mu = float(np.mean(vals))
+        sd = float(np.std(vals))
+        return {o: ((d[o] - mu) / sd if sd > 1e-12 else 0.0)
+                for o in selected}
+    zg, zl = _z(scorers["gate"]), _z(scorers["llr_soft"])
+    scorers["gate_plus_llr"] = {o: zg[o] + zl[o] for o in selected}
+
     truth_rank, truth_auc, n_scored = rank_metrics(pooled, obj, gate_order)
     def within_top3(scores):
         """[audit] AUC among the gate-selected objects only -- the honest
@@ -234,7 +249,8 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
 #: fit32-weighted monotone LLR + raw + gate).  soft = soft-max LSE pooling.
 SCORER_ORDER = ["gate", "raw_combined",
                 "llr_soft", "llr_mean", "llr_sum",
-                "llrw_soft", "llrw_mean", "llrw_sum"]
+                "llrw_soft", "llrw_mean", "llrw_sum",
+                "gate_plus_llr"]
 
 #: [C4] reference misses of the shipped fused-LLR scorer AT 97a4e5c (the
 #: audit run) -- flipped-miss reporting compares against these.
@@ -406,7 +422,12 @@ def summarise(results, suite=None):
         "pool_labels": {"llr_soft": "soft-max LSE view pooling (M12)",
                         "llr_mean": "arithmetic mean over 4 stored views",
                         "llr_sum": "unnormalised sum over 4 stored views",
-                        "llrw_*": "same pools with fit32 channel weights"},
+                        "llrw_*": "same pools with fit32 channel weights",
+                        "gate_plus_llr": ("REFERENCE DIAGNOSTIC ONLY: "
+                                          "per-query z(gate) + z(llr_soft) "
+                                          "over the selected objects; never "
+                                          "a replacement for the standalone "
+                                          "rows")},
     }
     return out
 

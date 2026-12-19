@@ -122,16 +122,38 @@ def build_cache():
                                           "%s:%s" % (o, sv), o)
                     res = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb)
                     #: [P0-6] ablation variants on the SAME pair:
-                    #: (b) geometry+typed-first selection, (c) coverage
-                    #: reported separately (never multiplied in)
+                    #: (b) geometry+typed-first selection (real re-run --
+                    #: the chosen pairs differ), (c) coverage reported
+                    #: separately -- DERIVED from the shipped scores, not
+                    #: re-run: separate-mode by_channel = blended (no
+                    #: *coverage), so combined_sep = combined_mult /
+                    #: coverage (the STRUCT_FLOOR damp factor cancels;
+                    #: coverage > 0 whenever pairs is non-empty).  Saves
+                    #: a third of the match_pair runtime.
                     res_b = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb,
                                           selection="geom_first")
-                    res_c = CP.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb,
-                                          coverage_mode="separate")
+                    sc0 = res["scores"]
+                    cov0 = float(sc0["coverage"])
+                    if cov0 > 0.0:
+                        cov_sep = {
+                            "combined": float(sc0["combined"]) / cov0,
+                            "by_channel": {ch: float(v) / cov0 for ch, v
+                                           in sc0["by_channel"].items()},
+                            "coverage": cov0,
+                            "coverage_mode": "separate",
+                            "derived": "multiply scores / coverage",
+                        }
+                    else:                       #: empty pairs: both are 0
+                        cov_sep = {"combined": 0.0,
+                                   "by_channel": {ch: 0.0
+                                                  for ch in sc0["by_channel"]},
+                                   "coverage": 0.0,
+                                   "coverage_mode": "separate",
+                                   "derived": "coverage=0"}
                     pairs["%s|%s" % (o, sv)] = {
-                        "scores": res["scores"],
+                        "scores": sc0,
                         "alt": {"geom_first": res_b["scores"],
-                                "cov_sep": res_c["scores"]},
+                                "cov_sep": cov_sep},
                         "global_scale": list(res["global_scale"]),
                         "seconds": round(float(res["seconds"]), 3)}
             payload = {"cache_v": 2, "suite": suite, "query": [obj, view],
@@ -197,7 +219,8 @@ def scorer_functions(curves):
             return (_llr(CAL.curve_key(ch, "node"), s["node"][ch], curves)
                     + _llr(CAL.curve_key(ch, "edge"), s["topology"][ch], curves))
         if kind == "geom":
-            g = min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
+            #: [GEOM polarity] curve fit on matchness = 1 - mismatch
+            g = 1.0 - min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
             return _llr(CAL.curve_key(GEOM, "geom"), g, curves)
         raise KeyError(kind)
 

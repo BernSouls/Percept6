@@ -486,6 +486,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
 
     typed = {ch: 0.0 for ch in CHANNELS}
     edge_n = {ch: 0 for ch in CHANNELS}
+    edge_asserted = {ch: 0 for ch in CHANNELS}
     idx_a = _typed_indexes(geoms_a)
     idx_b = _typed_indexes(geoms_b)
     if idx_a is not None and idx_b is not None and pairs:
@@ -496,6 +497,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             tot = 0.0
             ceil = 0.0
             n_edges = 0
+            n_asserted = 0
             for i, j in pairs:
                 pid = str(pm_a.place_ids[int(i)])
                 pjd = str(pm_b.place_ids[int(j)])
@@ -526,6 +528,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     #: typed mismatch (A asserts continuity, B has none);
                     #: an edge with no salience (w_comp <= 0) carries no
                     #: signal at all and is skipped entirely.
+                    #: [honesty note] the skip means the realised typed
+                    #: score measures agreement GIVEN CO-PRESENCE of a
+                    #: salient B edge -- absent/zero-salience edges are
+                    #: NOT counted as disagreements.  co_present_frac =
+                    #: n_edges / n_asserted records how much was skipped.
+                    n_asserted += 1
                     if w_comp <= 0.0:
                         continue
                     tot += w_comp * best
@@ -533,6 +541,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     n_edges += 1
             typed[ch] = tot / max(ceil, 1e-9)
             edge_n[ch] = n_edges
+            edge_asserted[ch] = n_asserted
 
     #: [audit 1A] node readout similarity and typed edge agreement are
     #: COMBINED (never max()): max() discarded the typed term whenever it
@@ -566,8 +575,16 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     struct = blended["STRUCTURE"]
     if struct < STRUCT_FLOOR:
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
+    #: [honesty] co_present_frac = evaluated / asserted A-edges: the P0-4
+    #: w_comp<=0 skip means `topology` measures agreement GIVEN
+    #: co-presence; low frac = many asserted edges had no salient B twin.
+    co_present = {ch: (edge_n[ch] / edge_asserted[ch]
+                       if edge_asserted[ch] else 0.0)
+                  for ch in CHANNELS}
     return {"by_channel": by_channel, "node": dict(means),
             "topology": typed, "edge_n": dict(edge_n),
+            "edge_asserted": dict(edge_asserted),
+            "co_present_frac": co_present,
             "coverage": coverage, "combined": final,
             "coverage_mode": coverage_mode}
 
