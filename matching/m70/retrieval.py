@@ -32,11 +32,18 @@ __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
 #: [Item 5 gate] top-M survivors of the coarse pre-gate (plan: top-3 on
 #: 100% of FIT cohorts).
 PRE_GATE_TOP_M: int = 3
-#: [audit 2C / Finding T] the chamfer stage scores the three VIEW-ROBUST
-#: channels only: STRUCTURE (r_norm, theta) is object-centered LAYOUT, and
-#: a "layout-independent bag-of-places" pre-gate that mixed it in was an
-#: honest-doc bug.  Excluded here; the correspondence still scores all four.
-FEATURE_CHANNELS: Tuple[str, ...] = ("BOUNDARY", "COLOUR", "SURFACE")
+#: [audit 2C / Finding T, RESOLVED on fit32 2026-12-18] the chamfer stage
+#: scores ALL FOUR channels (V1: BOUNDARY + COLOUR + SURFACE + STRUCTURE,
+#: each temp/dim balanced in :func:`place_features`).  Finding T said
+#: STRUCTURE (r_norm, theta -- object-centered layout) cannot live in a
+#: channel set that CLAIMS layout independence; the honest resolution is to
+#: drop the claim, not the channel: stage-2 is a bag-of-places distance
+#: over local readouts (no global layout is compared), and including
+#: STRUCTURE makes top-3 fit32 recall kq-INVARIANT -- a constant 31/32 at
+#: every subset size in {32, 45, 64, None}, versus a brittle 29..32 spread
+#: without it (measured; tests/test_m70_retrieval.py pins the ladder).
+#: The correspondence still scores all four channels at the shared pair.
+FEATURE_CHANNELS: Tuple[str, ...] = CHANNELS
 #: log-sum-exp temperature for soft view pooling (evidence units); tau -> 0
 #: is max-pooling, tau -> inf is the plain mean of EVIDENCE (never of raw
 #: coordinate graphs).
@@ -216,12 +223,13 @@ def place_features(pm: PlaceMap) -> np.ndarray:
     AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
     mean squared contribution equals ``mean(z^2) / T_ch`` -- exactly the
     per-channel term ``_score()`` uses.  Without it COLOUR (54 dims)
-    drowned STRUCTURE (5 dims), and 27/28 BOUNDARY dims sitting on the
-    0.05 SD floor inflated that block further.
+    drowned STRUCTURE (5 dims) and the high-dim blocks dominated the
+    distance.
 
-    [Finding T] only :data:`FEATURE_CHANNELS` participate: STRUCTURE is
-    object-centered layout (r_norm, theta) and does not belong in a
-    layout-independent pre-gate.
+    [Finding T / V1] ``FEATURE_CHANNELS`` = all four channels (see the
+    constant's ledger): STRUCTURE's object-centered polar descriptors are
+    included, so this vector is NOT claimed to be layout-independent --
+    the honest claim is narrower (bag of local readout vectors).
     """
     _require_enabled("m70.place_features")
     blocks = []
@@ -234,12 +242,16 @@ def place_features(pm: PlaceMap) -> np.ndarray:
 
 
 def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
-                     kq: int = PRE_GATE_KQ) -> float:
-    """Layout-independent bag-of-places distance: mean over the query
-    Places of the nearest candidate-Place feature distance (one-sided
-    query->candidate).  Handles view-dependent anchor layout (global means
-    scored only 11-23/32 on fit32) because local readouts match wherever
-    they landed.  O(kq * n_c * D) -- milliseconds per pair.
+                     kq: Optional[int] = PRE_GATE_KQ) -> float:
+    """Mean over the query Places of the nearest candidate-Place feature
+    distance (one-sided query->candidate).  O(kq * n_c * D) per pair --
+    milliseconds.
+
+    NOT layout-independent by claim: the feature vector is the four-channel
+    balanced readout (see :data:`FEATURE_CHANNELS`), so this is a bag-of-
+    local-readouts distance.  It survives view-dependent anchor layout
+    because local readouts match wherever they landed (global means scored
+    only 11-23/32 on fit32).
 
     [Finding V ledger] the SYMMETRIC variant (mean of both directions) was
     measured on fit32 and REJECTED: candidate->query adds a layout-coverage

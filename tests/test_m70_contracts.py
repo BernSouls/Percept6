@@ -309,3 +309,42 @@ def test_contracts_are_frozen():
     e = _edge()
     with pytest.raises(Exception):
         e.kind = "other"
+
+
+def test_map_provenance_is_narrow_and_kind_checked(tmp_path):
+    """[bottleneck split] PlaceMap stamps key the placemap/contracts/
+    digests closure ONLY, so retrieval/correspondence edits never force
+    the ~70-minute map rebuild; geoms add continuity.py; kind confusion
+    and tampered digests are refused (fail-closed both directions)."""
+    for name in ("placemap.py", "contracts.py", "digests.py",
+                 "retrieval.py", "correspondence.py", "continuity.py"):
+        (tmp_path / name).write_text("# %s\n" % name)
+    m0 = D.provenance(tmp_path, kind="map")
+    g0 = D.provenance(tmp_path, kind="geoms")
+    c0 = D.provenance(tmp_path, kind="code")
+    assert "map_code_digest" in m0 and "geoms_code_digest" in g0
+    assert "m70_code_digest" in c0
+    #: retrieval/correspondence edits move ONLY the full code digest
+    (tmp_path / "retrieval.py").write_text("# retrieval v2\n")
+    (tmp_path / "correspondence.py").write_text("# correspondence v2\n")
+    assert D.provenance(tmp_path, kind="map") == m0
+    assert D.provenance(tmp_path, kind="geoms") == g0
+    assert D.provenance(tmp_path, kind="code") != c0
+    #: continuity edits move geoms but not maps
+    (tmp_path / "continuity.py").write_text("# continuity v2\n")
+    assert D.provenance(tmp_path, kind="map") == m0
+    assert D.provenance(tmp_path, kind="geoms") != g0
+    #: placemap edits move everything that builds from it
+    (tmp_path / "placemap.py").write_text("# placemap v2\n")
+    assert D.provenance(tmp_path, kind="map") != m0
+    #: fail-closed: a map stamp verified under kind=code is refused
+    with pytest.raises(ValueError, match="stale M70 payload"):
+        D.verify(m0, root=tmp_path, kind="code")
+    #: tampered digest is refused under its own kind
+    bad = dict(m0)
+    bad["map_code_digest"] = "0" * 64
+    with pytest.raises(ValueError, match="stale M70 payload"):
+        D.verify(bad, root=tmp_path, kind="map")
+    #: an unknown kind fails loud at stamp time
+    with pytest.raises(KeyError):
+        D.provenance(tmp_path, kind="bogus")

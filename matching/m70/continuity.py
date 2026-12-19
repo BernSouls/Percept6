@@ -407,9 +407,12 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str) -> None:
 
 def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int
                          ) -> Dict[str, float]:
-    """Per-channel standardized readout similarity for one cross-view pair."""
-    ra = pm_a.readouts[i]
-    rb = pm_b.readouts[j]
+    """Per-channel standardized readout similarity for one cross-view pair.
+
+    [Finding L] ``_normed`` is memoized (NORMED_CACHE), so the full
+    n x dim matrices are divided once per (readouts, channel), not per
+    pair.
+    """
     za = {ch: _normed(pm_a.readouts, ch)[i] for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}

@@ -4,12 +4,15 @@ Building a map costs ~15-20 s (dense field + polar ladder + readouts) and a
 geometry set ~5 s; the LLR fit and the pre-gate gate both need the same ~64
 fit32 views repeatedly.
 
-[item-1 / audit 2A provenance] every entry is a verified envelope:
-``{"__m70_cache_v1__": True, "provenance": digests.provenance(), "payload":
-...}``.  On load all digests (flag / kernel / m70-code / frontend) are
-checked with :func:`matching.m70.digests.verify`; ANY mismatch -- including
-a legacy unstamped pickle -- is a MISS and the payload is rebuilt from
-current code.  Cache HITS also fail closed behind ``MATCH_M70_ENABLED``
+[item-1 / audit 2A provenance] every entry is a verified envelope with a
+``kind`` field (``"map"`` / ``"geoms"``): on load the KIND-SCOPED digests
+(flag / kernel / per-kind code / frontend) are checked with
+:func:`matching.m70.digests.verify`; ANY mismatch -- including a legacy
+unstamped pickle or a stamp of a different kind -- is a MISS and the
+payload is rebuilt from current code.  [bottleneck split] maps are keyed by
+the placemap/contracts/digests closure ONLY, so editing retrieval.py or
+correspondence.py no longer forces the ~70-minute map rebuild; geoms add
+continuity.py.  Cache HITS also fail closed behind ``MATCH_M70_ENABLED``
 (Finding U): with the flag OFF nothing may be served, exactly like a cold
 build.  The key itself is sha1(realpath + mtime_ns + tag), so dataset
 changes also invalidate.  Gitignored under work/cache/ -- never tracked.
@@ -53,19 +56,27 @@ def _legacy_keys(path: str, tag: str) -> list:
     return out
 
 
-def _stamp(obj):
+_KINDS = ("map", "geoms", "code")
+
+
+def _stamp(obj, kind: str):
     from matching.m70.digests import provenance
-    return {ENVELOPE: True, "provenance": provenance(), "payload": obj}
+    return {ENVELOPE: True, "kind": kind,
+            "provenance": provenance(kind=kind), "payload": obj}
 
 
 def _unwrap(raw):
     """(payload, True) when the envelope verifies; (None, False) otherwise
-    (legacy unstamped pickle OR stale digests -- both are rebuilds)."""
+    (legacy unstamped pickle, unknown/missing kind, OR stale digests --
+    all are rebuilds, never serves)."""
     if not (isinstance(raw, dict) and raw.get(ENVELOPE)):
         return None, False
+    kind = raw.get("kind")
+    if kind not in _KINDS:
+        return None, False            #: legacy pre-kind stamp -> rebuild
     from matching.m70.digests import verify
     try:
-        verify(raw["provenance"])
+        verify(raw["provenance"], kind=kind)
     except ValueError:
         return None, False
     return raw.get("payload"), True
@@ -89,12 +100,12 @@ def _load_any(path: str, tag: str):
     return None
 
 
-def _save(path: str, tag: str, obj) -> Path:
+def _save(path: str, tag: str, obj, kind: str) -> Path:
     key = _key(path, tag)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = key.with_suffix(".tmp")
     with open(tmp, "wb") as fh:
-        pickle.dump(_stamp(obj), fh, protocol=4)
+        pickle.dump(_stamp(obj, kind), fh, protocol=4)
     os.replace(tmp, key)
     return key
 
@@ -107,7 +118,7 @@ def load_map(img_path: str, view_id: str, object_id: str):
     if hit is not None:
         return hit
     pm = PM.build_place_map(img_path, view_id=view_id, object_id=object_id)
-    _save(img_path, "map", pm)
+    _save(img_path, "map", pm, kind="map")
     return pm
 
 
@@ -121,5 +132,5 @@ def load_geoms(img_path: str, view_id: str, object_id: str):
     if hit is not None:
         return pm, hit
     geoms = build_channel_geometries(pm, img_path)
-    _save(img_path, "geoms", geoms)
+    _save(img_path, "geoms", geoms, kind="geoms")
     return pm, geoms
