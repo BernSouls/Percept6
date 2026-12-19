@@ -321,6 +321,27 @@ def _push(out, w, i, j, kind, bearing, dist, *, extra=()) -> None:
                 tuple((str(k), float(v)) for k, v in extra)))
 
 
+def geometry_only_weight(edge: GeometryEdge) -> float:
+    """[v2 Batch3] Edge weight from GEOMETRY ONLY (zero readout affinity).
+
+    Distance decay ``exp(-gap_n)`` times geometric alignment/collinearity
+    (``cos(turn_rad)^2`` when a turn is recorded) times local normal
+    agreement when present.  Uses only GeometryEdge geometry/extra fields --
+    it never reads ``edge.weight``, which embeds the readout agreement in
+    coupled mode.  Bounded in [0, 1].
+    """
+    extra = dict(edge.extra)
+    gap = float(extra.get("gap_n", edge.distance))
+    decay = math.exp(-max(gap, 0.0))
+    geom = 1.0
+    if "turn_rad" in extra:
+        geom *= max(0.0, math.cos(abs(float(extra["turn_rad"])))) ** 2
+    if "normal_agree" in extra:
+        na = min(1.0, max(0.0, float(extra["normal_agree"])))
+        geom *= 0.5 + 0.5 * na
+    return float(max(0.0, min(1.0, decay * geom)))
+
+
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, corner, junc,
                    rs, thetas, fams, z_bnd) -> None:
     ta, tb = tang[i], tang[j]

@@ -186,10 +186,14 @@ normalisation stays ranking-only, `matching/m70` imports no `Topology`.
   `gate_plus_llr` stays a bounded `[0,1]` reference diagnostic in
   `m70_dev_eval.py` only; the core matcher emits one raw score.
 - **Hard emitters by default**: `continuity.py` emits `top_k` strongest
-  edges per source (`emit_mode="hard"`). Soft `top2` is opt-in, Python-only
-  (per-kind cap of 2, still capped at `TOP_K`); it is not wired into
-  `m70_cache._build_tag` or CLI, is not the default and not a graph-bloat
-  risk.
+  edges per source (`emit_mode="hard"`). Soft `top2` is opt-in (per-kind
+  cap of 2, still capped at `TOP_K`), wired into `m70_cache._build_tag` /
+  `load_geoms` and the `--emit-mode hard|top2` CLI flag on the fit/eval/
+  diag tools (Batch 3). Default `hard` keeps default cache keys byte-for-
+  byte unchanged; `top2` appends `;emit=top2` to the cache tag. It is not
+  the default and not a graph-bloat risk. A per-pair soft secondary kind
+  was rejected: `GeometryEdge.kind` is a single string with no confidence
+  slot, so storing top-2 confidences would break schema compatibility.
 - **`modulation_scale` sign**: keeps `1 + gain * (2*c - 1)`; do NOT flip it
   unless explicitly told to.
 - **`edge_weights` / `edge_tolerances`** in the vsim profile are now
@@ -297,6 +301,7 @@ python work/tools/m70_compare_arms.py \
 #      --vote-mode joint|per_channel
 #      --edge-weight-mode coupled|geometry_only
 #      --refine-mode robust|ls --kind-mode strict|soft
+#      --emit-mode hard|top2
 #      --vsim-profile <path> --vsim-mode fixed|learned_static|structure_modulated
 python work/tools/m70_llr_fit.py --refit --vote-mode per_channel \
     --edge-weight-mode geometry_only --kind-mode soft
@@ -304,8 +309,9 @@ python work/tools/m70_fit_vsim.py --pool-mode area --frame-mode polarity_gated
 
 #    border ownership: verify the signed readout is live in BOUNDARY slot 26
 #    (opposite detections cancel to 0 by design; see perception/ownership.py)
-#    continuity emitters are HARD by default; emit_mode="top2" is opt-in and
-#    still capped at TOP_K (no Arena command needs it unless ablating).
+#    continuity emitters are HARD by default; emit_mode="top2" is opt-in,
+#    wired through --emit-mode and still capped at TOP_K (no Arena command
+#    needs it unless ablating).
 
 # 6. full M70 test ladder (synthetic + corpus)
 python -m pytest tests/test_m70_*.py -q
@@ -342,6 +348,38 @@ Topology/m70_llr_profile_vsim.json`; the raw baseline
   identical `dev16` / `stored_views` / suite query keys), and adds paired
   bootstrap deltas vs gate and vs baseline from per-query metrics.
 
+## 4d. Batch 3 — real geometry-only weights, emit wiring, E2E harness
+
+- **Real geometry-only edge weights**: `CT.geometry_only_weight(edge)` computes
+  `exp(-gap_n) * cos(turn_rad)^2 * (0.5 + 0.5 * normal_agree)` from geometric
+  attributes only (bounded `[0, 1]`, ignores `edge.weight`). Under
+  `edge_weight_mode="geometry_only"` `_score` uses
+  `min(geometry_only_weight(ea), geometry_only_weight(eb))`, so readout swaps
+  cannot move the weight while coupled mode still responds. Coupled remains
+  the default and is untouched.
+- **`emit_mode` wired**: `m70_cache._build_tag(..., emit_mode="hard")` and
+  `load_geoms(..., emit_mode="hard")` pass the mode to
+  `build_channel_geometries`; `emit_mode` is in `ABLATION_DEFAULTS`,
+  `ABLATION_ALLOWED`, `m70_dev_eval` (`--emit-mode`), `m70_llr_fit`,
+  `m70_dev_diag`, `m70_fit_vsim.fit_key` (hashed non-default stats cache).
+  Default `hard` cache keys are byte-identical to before; `top2` appends
+  `;emit=top2`.
+- **E2E synthetic harness**: `tests/test_m70_v2_e2e_synthetic.py` (2 tests,
+  no ETH-80). Part A builds 4 deterministic 32 px images in `tmp_path` and
+  runs `build_place_map` (point/area x radial/polarity_gated) ->
+  `build_channel_geometries` (hard/top2) -> `match_pair` for every ablation
+  knob, including a `learned_static` profile forced to
+  `vsim_mode="structure_modulated"` (asserts `modulated=True` and
+  `vsim_node_mod != vsim_node`). Part B drives `m70_fit_vsim` (node + edge
+  params + LOO-21 + `res16_unseen`), `m70_llr_fit` raw & vsim profiles to
+  separate `--out` paths + `--verify`, `m70_dev_eval` (partial resume, tag
+  mismatch rejection, feature_source mismatch failure, vsim-mode-without-
+  profile failure, `--out`), and `m70_compare_arms` over the produced arms.
+- **Bug fixed by the E2E run**: `m70_dev_eval.main()` now resets `CFG` to
+  `DEFAULT_CFG` and `PATHS["llr_profile"]`/`PATHS["out"]` to `PROFILE`/
+  `OUT` at entry (`_reset_cfg()`), so a failed/rejected in-process run can
+  no longer leak `--vsim-mode` / `--vsim-profile` into the next arm.
+
 ## 4b. Late P0/P1/P2 fixes
 
 1. **P0 explicit vsim_mode now effective**: `correspondence.match_pair`
@@ -370,14 +408,17 @@ Topology/m70_llr_profile_vsim.json`; the raw baseline
    is a raw `[0,1]` similarity distribution, not a 0-centred LLR);
    `m70_fit_readouts.py` docstring says `point|area`.
    `modulation_scale` keeps the intentional `2*c - 1` sign (do not flip it,
-   unless explicitly requested). `emit_mode="top2"` stays an opt-in
-   Python-only flag (per-kind cap of 2, still capped at `TOP_K`); it is not
-   wired into `m70_cache._build_tag` or any CLI.
+   unless explicitly requested). `emit_mode="top2"` stayed Python-only
+  until Batch 3, which wires it into the cache tag and CLI (§4d).
 
 ## 5. Checks run in this branch (no ETH-80)
 
 - `python -m py_compile` on all changed/added Python files: passed.
-- `tests/test_m70_v2_synthetic.py` (30 tests, synthetic only): passed
+- `tests/test_m70_v2_synthetic.py` (42 tests, synthetic only): passed
+  (includes Batch 3 geometry-only weight, cache tag `emit_mode` and
+  `m70_fit_vsim.fit_key` coverage).
+- `tests/test_m70_v2_e2e_synthetic.py` (2 tests, synthetic only): passed
+  (Part A real 32 px image chain, Part B full tooling chain).
   (includes `_channel_score` same-vs-cross separation, node/dense length
   mismatch, dense-grid LLR monotonicity, tolerance-modulation checks,
   independent per-channel voting under a vetoing channel, `_refine`
@@ -407,13 +448,15 @@ Topology/m70_llr_profile_vsim.json`; the raw baseline
   now share the same temperature-and-tolerance kernel. The exact calibration
   should still be checked against LOO-21 before trusting `learned_static`
   over `fixed`.
-- Edge weights/tolerances are uniform placeholders v1 (not fitted yet);
-  `m70_fit_vsim.py` now computes the `res16_unseen` true-unseen distribution
+- Edge weights/tolerances are fitted on fit32 inside every LOO-21 fold
+  (Batch 2); the real ETH-80 numbers remain `[not run — needs ETH-80]`.
+  `m70_fit_vsim.py` computes the `res16_unseen` true-unseen distribution
   block (needs ETH-80; `[not run — needs ETH-80]` here).
 - `vote_conflict` and per-channel voting add compute; measure runtime in step 5.
-- `edge_weight_mode="geometry_only"` uses uniform edge weights rather than
-  recomputing geometry-only weights, so it ablates the readout coupling
-  cleanly but is not a drop-in re-builder of the edge weights.
+- `edge_weight_mode="geometry_only"` now uses real geometry-only weights
+  (`exp(-gap_n) * cos(turn_rad)^2 * (0.5 + 0.5 * normal_agree)`) and ignores
+  the stored readout-coupled `edge.weight`; it is a drop-in re-weighting at
+  score time, not a rebuild of cached graph weights.
 - `[not run — needs ETH-80]` all metric claims, cache rebuilds, refits, DEV/MV
   numbers, `m70_fit_readouts.py --all-places` refit, `m70_fit_vsim.py` res16
   numbers, and tie-variation reproduction.

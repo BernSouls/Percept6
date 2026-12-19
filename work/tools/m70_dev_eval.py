@@ -56,14 +56,17 @@ PROFILE = ROOT / "Topology" / "m70_llr_profile.json"
 VSIM_PROFILE = ROOT / "Topology" / "m70_vsim_profile.json"
 
 #: [v2] ablation knobs (CLI --<name> value; defaults keep the shipped modes).
-CFG = {
+DEFAULT_CFG = {
     "pool_mode": "point", "frame_mode": "radial",
     "vote_mode": "joint", "edge_weight_mode": "coupled",
     "refine_mode": "robust", "kind_mode": "strict",
+    "emit_mode": "hard",
     "vsim_mode": "fixed", "vsim_profile": None,
 }
+CFG = dict(DEFAULT_CFG)
 CLI_LIST = ("pool_mode", "frame_mode", "vote_mode", "edge_weight_mode",
-            "refine_mode", "kind_mode", "vsim_mode", "vsim_profile")
+            "refine_mode", "kind_mode", "emit_mode", "vsim_mode",
+            "vsim_profile")
 #: [v2 fix] per-flag allowed values; unknown values fail loudly (SystemExit)
 #: instead of silently doing nothing.
 ALLOWED = {
@@ -73,6 +76,7 @@ ALLOWED = {
     "edge_weight_mode": ("coupled", "geometry_only"),
     "refine_mode": ("robust", "ls"),
     "kind_mode": ("strict", "soft"),
+    "emit_mode": ("hard", "top2"),
     "vsim_mode": ("fixed", "learned_static", "structure_modulated"),
 }
 #: mutable path knobs (not part of CFG so ABLATION_DEFAULTS stays equal)
@@ -247,7 +251,8 @@ def _load_map(path, key, obj):
 
 def _load_geoms(path, key, obj):
     return MC.load_geoms(path, key, obj, pool_mode=CFG["pool_mode"],
-                         frame_mode=CFG["frame_mode"])
+                         frame_mode=CFG["frame_mode"],
+                         emit_mode=CFG["emit_mode"])
 
 
 def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
@@ -686,7 +691,17 @@ def validate_vsim_cfg(cfg=None):
     return True
 
 
+def _reset_cfg():
+    """Fresh defaults for each main() call (repeated in-process runs must
+    never inherit flags/profile paths from an earlier arm)."""
+    CFG.clear()
+    CFG.update(DEFAULT_CFG)
+    PATHS["llr_profile"] = PROFILE
+    PATHS["out"] = OUT
+
+
 def main() -> int:
+    _reset_cfg()
     _parse_cfg(sys.argv[1:])
     validate_vsim_cfg()
     dev = dev16()

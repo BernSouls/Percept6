@@ -26,7 +26,7 @@ from matching.m70 import variable_similarity as VS
 from matching.m70.placemap import _in_region
 from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
                                      _wrap_signed_pi, W_MIN,
-                                     kind_affinity)
+                                     geometry_only_weight, kind_affinity)
 from matching.m70.contracts import (CHANNELS, READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
                                     SharedAlignment)
@@ -727,7 +727,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         #: [v2 / section 4.3] geometry_only drops the salience
                         #: weight entirely (weights embed node readout agr), so
                         #: edge geometry can be ablated without that coupling.
-                        w_b = (1.0 if edge_weight_mode == "geometry_only"
+                        #: [v2 Batch3] geometry_only uses REAL geometry-only
+                        #: weights (distance decay + geometric alignment,
+                        #: zero readout affinity); coupled is unchanged.
+                        w_b = (min(geometry_only_weight(ea),
+                                   geometry_only_weight(eb))
+                               if edge_weight_mode == "geometry_only"
                                else min(float(ea.weight), float(eb.weight)))
                         w_comp = max(w_comp, w_b)
                     #: matched target with no B edge stays 0 -- a genuine

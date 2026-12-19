@@ -135,13 +135,23 @@ def _save(path: str, tag: str, obj, kind: str,
 
 
 def _build_tag(region=None, pool_mode: str = "point",
-               frame_mode: str = "radial") -> str:
-    """Stable cache-key suffix for build knobs (empty for shipped defaults)."""
+               frame_mode: str = "radial", emit_mode: str = "hard") -> str:
+    """Stable cache-key suffix for build knobs (empty for shipped defaults).
+
+    [v2 Batch3] ``emit_mode`` joins the tag only when non-default, so the
+    shipped ``"hard"`` cache keys are byte-for-byte unchanged.
+    """
+    if emit_mode not in ("hard", "top2"):
+        raise ValueError("unknown emit_mode %r" % (emit_mode,))
     region_s = ("" if region is None
                 else "%.6g,%.6g,%.6g" % tuple(float(x) for x in region))
-    if not region_s and pool_mode == "point" and frame_mode == "radial":
+    if (not region_s and pool_mode == "point" and frame_mode == "radial"
+            and emit_mode == "hard"):
         return ""
-    return "region=%s;pool=%s;frame=%s" % (region_s, pool_mode, frame_mode)
+    tag = "region=%s;pool=%s;frame=%s" % (region_s, pool_mode, frame_mode)
+    if emit_mode != "hard":
+        tag += ";emit=%s" % (emit_mode,)
+    return tag
 
 
 def load_map(img_path: str, view_id: str, object_id: str, *,
@@ -171,20 +181,20 @@ def load_map(img_path: str, view_id: str, object_id: str, *,
 
 def load_geoms(img_path: str, view_id: str, object_id: str, *,
                region=None, pool_mode: str = "point",
-               frame_mode: str = "radial"):
+               frame_mode: str = "radial", emit_mode: str = "hard"):
     """(PlaceMap, geometries) for img_path with both sides cached (verified)."""
     from matching.m70 import _require_enabled
     from matching.m70.continuity import build_channel_geometries
     _require_enabled("m70_cache.load_geoms")         #: [Finding U] hits too
     from matching import placement_frontend as PF
     PF._recipe_once()              #: [recipe flag flip] same as load_map
-    extra = _build_tag(region, pool_mode, frame_mode)
+    extra = _build_tag(region, pool_mode, frame_mode, emit_mode)
     pm = load_map(img_path, view_id, object_id, region=region,
                   pool_mode=pool_mode, frame_mode=frame_mode)
     hit = _load_any(img_path, "geoms", view_id, object_id, extra)
     if hit is not None:
         return pm, hit
-    geoms = build_channel_geometries(pm, img_path)
+    geoms = build_channel_geometries(pm, img_path, emit_mode=emit_mode)
     _save(img_path, "geoms", geoms, kind="geoms",
           view_id=view_id, object_id=object_id, extra=extra)
     return pm, geoms

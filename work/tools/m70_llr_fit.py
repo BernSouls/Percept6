@@ -62,6 +62,7 @@ ABLATION_DEFAULTS = {
     "pool_mode": "point", "frame_mode": "radial",
     "vote_mode": "joint", "edge_weight_mode": "coupled",
     "refine_mode": "robust", "kind_mode": "strict",
+    "emit_mode": "hard",
     "vsim_mode": "fixed", "vsim_profile": None,
 }
 #: [P2 fix] per-flag allowed values (validated loudly).
@@ -72,6 +73,7 @@ ABLATION_ALLOWED = {
     "edge_weight_mode": ("coupled", "geometry_only"),
     "refine_mode": ("robust", "ls"),
     "kind_mode": ("strict", "soft"),
+    "emit_mode": ("hard", "top2"),
     "vsim_mode": ("fixed", "learned_static", "structure_modulated"),
 }
 
@@ -150,7 +152,8 @@ def load_map(path, key, obj, cfg):
 
 def load_geoms(path, key, obj, cfg):
     return MC.load_geoms(path, key, obj, pool_mode=cfg["pool_mode"],
-                         frame_mode=cfg["frame_mode"])
+                         frame_mode=cfg["frame_mode"],
+                         emit_mode=cfg.get("emit_mode", "hard"))
 
 
 def match_cfg(cfg, vsim):

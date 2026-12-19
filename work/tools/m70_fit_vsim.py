@@ -249,7 +249,8 @@ def cmd_fit() -> int:
               "raw feature_mse and does not consume a profile", flush=True)
     fit_key = json.dumps({k: cfg[k] for k in
                           ("pool_mode", "frame_mode", "vote_mode",
-                           "edge_weight_mode", "refine_mode", "kind_mode")},
+                           "edge_weight_mode", "refine_mode", "kind_mode",
+                           "emit_mode")},
                          sort_keys=True)
     print("ablation:", fit_key, flush=True)
 

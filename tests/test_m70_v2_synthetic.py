@@ -1269,3 +1269,89 @@ def test_compare_arms_table_parity_and_baseline_delta(tmp_path, monkeypatch,
     text = out.read_text(encoding="utf-8")
     assert "| arm_b |" in text
     assert "wrote" in capsys.readouterr().out
+
+# ---------------------------------------------------- v2 Batch3 audit tests
+def test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts():
+    pm_a = _placemap("o/1:0", "o/1", n=6, seed=5)
+    pm_b = _placemap("o/1:1", "o/1", n=6, seed=6)
+    za = {ch: CT._normed(pm_a.readouts, ch) for ch in CHANNELS}
+    zb = {ch: CT._normed(pm_b.readouts, ch) for ch in CHANNELS}
+    pairs = [(k, k) for k in range(len(pm_a.places))]
+
+    def _geoms(pm, weights, bearings):
+        ids = pm.place_ids
+        es = tuple(C.GeometryEdge(a=ids[k], b=ids[(k + 1) % len(ids)],
+                                  kind="contour_collinear",
+                                  weight=weights[k],
+                                  bearing=bearings[k], distance=0.3,
+                                  extra=(("turn_rad", 0.2), ("gap_n", 0.4)))
+                   for k in range(len(ids)))
+        return {ch: C.ChannelGeometry(channel=ch, view_id=pm.view_id,
+                                      place_ids=ids,
+                                      edges=es if ch == "BOUNDARY" else ())
+                for ch in CHANNELS}
+    n = len(pm_a.places)
+    #: B edges alternate good (bearing agrees) and bad (bearing mismatches),
+    #: so swapping which agreement gets the high salience weight changes
+    #: the realised coupled topology mean, while geometry-only weights
+    #: (same geometry on every edge) stay identical.
+    ga = _geoms(pm_a, [0.8] * n, [0.0] * n)
+    gb_bear = [0.0 if k % 2 == 0 else 1.0 for k in range(n)]
+    gb_lo = _geoms(pm_b, [0.9 if k % 2 == 0 else 0.1 for k in range(n)],
+                   gb_bear)
+    gb_hi = _geoms(pm_b, [0.1 if k % 2 == 0 else 0.8 for k in range(n)],
+                   gb_bear)
+    #: coupled weights embed readout salience: changing B's edge weight
+    #: changes the coupled topology score
+    c_lo = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_lo,
+                      edge_weight_mode="coupled")
+    c_hi = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_hi,
+                      edge_weight_mode="coupled")
+    assert c_lo["topology"]["BOUNDARY"] != pytest.approx(
+        c_hi["topology"]["BOUNDARY"], abs=1e-9)
+    #: geometry_only weights come ONLY from geometry (decay * alignment):
+    #: a readout-weight swap on the edge leaves them identical
+    g_lo = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_lo,
+                      edge_weight_mode="geometry_only")
+    g_hi = COR._score(pairs, za, zb, pm_a, pm_b, ga, gb_hi,
+                      edge_weight_mode="geometry_only")
+    assert g_lo["topology"]["BOUNDARY"] == pytest.approx(
+        g_hi["topology"]["BOUNDARY"], abs=1e-12)
+    assert g_lo["edge_terms"]["BOUNDARY"]["extra"] == pytest.approx(1.0)
+    #: geometry_only weight is independent of edge.weight and bounded
+    e1 = ga["BOUNDARY"].edges[0]
+    e2 = C.GeometryEdge(a=e1.a, b=e1.b, kind=e1.kind, weight=0.01,
+                        bearing=e1.bearing, distance=e1.distance,
+                        extra=e1.extra)
+    w1 = CT.geometry_only_weight(e1)
+    assert w1 == pytest.approx(CT.geometry_only_weight(e2))
+    assert 0.0 < w1 <= 1.0
+    #: distance decay: farther (bigger gap_n) is lighter
+    e3 = C.GeometryEdge(a=e1.a, b=e1.b, kind=e1.kind, weight=e1.weight,
+                        bearing=e1.bearing, distance=e1.distance,
+                        extra=(("turn_rad", 0.2), ("gap_n", 2.0)))
+    assert CT.geometry_only_weight(e3) < w1
+
+
+def test_cache_build_tag_emit_mode_default_unchanged():
+    import m70_cache as MC
+    import m70_llr_fit as FIT
+    import m70_dev_eval as DE
+    assert MC._build_tag() == ""
+    assert MC._build_tag(pool_mode="area") == \
+        "region=;pool=area;frame=radial"
+    assert MC._build_tag(emit_mode="hard") == ""
+    assert MC._build_tag(emit_mode="top2") == \
+        "region=;pool=point;frame=radial;emit=top2"
+    assert MC._build_tag(pool_mode="area", frame_mode="polarity_gated",
+                         emit_mode="top2") == \
+        "region=;pool=area;frame=polarity_gated;emit=top2"
+    with pytest.raises(ValueError, match="unknown emit_mode"):
+        MC._build_tag(emit_mode="bogus")
+    assert FIT.ABLATION_DEFAULTS["emit_mode"] == "hard"
+    assert DE.CFG["emit_mode"] == "hard"
+    assert FIT.ABLATION_DEFAULTS == DE.CFG
+    cfg = FIT.parse_ablation(["--emit-mode", "top2"])
+    assert cfg["emit_mode"] == "top2"
+    with pytest.raises(SystemExit):
+        FIT.parse_ablation(["--emit-mode", "bogus"])
