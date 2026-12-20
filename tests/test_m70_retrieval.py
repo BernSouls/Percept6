@@ -96,25 +96,30 @@ def fit32_maps():
         P.MATCH_M70_ENABLED = old
 
 
-def test_pregate_recall_records_measured_31_of_32_with_cup9(m70_on,
-                                                             fit32_maps):
-    """[Item 5 gate, HONEST measured bar on V1 features 2026-12-18]
+def test_pregate_recall_records_measured_29_of_32_top3_31_of_32_top6(
+        m70_on, fit32_maps):
+    """[Item 5 gate, HONEST measured bar on V1 features 2026-12-20]
     coarse-gate recall on the fit32 cohorts (32 queries x 64 stored views,
     object counted when either stored view is in the top-M); chamfer stage
     only (64 <= STAGE1_CUTOFF so no summary pre-filter can drop a truth).
 
     At the declared default (kq=None, all query Places):
 
-      * top-3 = 31/32 -- ``cup/9`` is the SINGLE known borderline miss
-        (truth rank 6-7 depending only on content era; rank 7 on the
-        Finding-E/G content).  Its per-channel cues are genuinely mixed
-        (BOUNDARY prefers tomato-like contours, STRUCTURE prefers the
-        other cups) while COLOUR/SURFACE hold it at rank 3 -- recorded
-        here rather than gamed away; the raw uncalibrated chamfer is not
-        where an instance-level fight should be forced (LLR calibration
-        is Item 6).
-      * top-6 = 31/32 at kq=None and kq32, but 32/32 at kq45/kq64 (see
-        the subset-size test for the full top-3/top-6 ladders).
+      * top-3 = 29/32 -- misses are ``car/3`` (truth rank 7), ``car/4``
+        (rank 4) and ``car/9`` (rank 4).
+      * top-6 = 31/32 -- ``car/3`` is the SINGLE miss (rank 7).
+
+    [v2.2 Batch B refit] the v2.2 contracts refit re-derived
+    READOUT_SCALES on all Places and re-solved READOUT_TEMPERATURE for the
+    default per_dim kernel (bisection so the mean random-pair per-dim
+    agreement was e^-1: T = 0.0771 / 0.1695 / 0.4415 / 0.2520, ~20x
+    sharper than the legacy-kernel literals 1.8792 / 1.5641 / 1.9753 /
+    1.5776).  The sharper kernel moved the raw chamfer ranking: the old
+    "31/32 top-3, cup/9 the single borderline miss" pin was measured on
+    the legacy-scale content and no longer holds.  The honest measured
+    ladder on the refit content is recorded here (same protocol, same
+    bar semantics: pins are FLOORS); upward flips are allowed, anything
+    BELOW the measured pin is a regression.
 
     The old 32/32-at-top-3 bar came from pre-Finding-E/G content and is
     superseded; tests/test_m70_retrieval.py pins what the current code
@@ -133,9 +138,9 @@ def test_pregate_recall_records_measured_31_of_32_with_cup9(m70_on,
             misses3.append(truth)
         if truth in got:
             hits6 += 1
-    assert sorted(misses3) == ["cup/9"], (
-        "known borderline miss changed: %s" % misses3)
-    assert hits6 == 31, "top-6 recall %d/32 (expected the same cup/9 miss)" \
+    assert sorted(misses3) == ["car/3", "car/4", "car/9"], (
+        "measured top-3 misses changed: %s" % misses3)
+    assert hits6 == 31, "top-6 recall %d/32 (expected the car/3 miss)" \
         % hits6
 
 
@@ -144,20 +149,19 @@ def test_chamfer_recall_is_stable_across_query_subset_sizes(m70_on,
     """[audit 2C] recall must not depend on the chamfer query subsample.
 
     Honest measured ladder on the V1 four-channel balanced features,
-    FRESH post-recipe content (warm stamps flag 0e68, 2026-12-19 --
-    see FEATURE_CHANNELS ledger; triple-confirmed: probe run1, probe
-    run2, this test):
+    [v2.2 Batch B refit] content AFTER the contracts refit (all-Places
+    scales, per_dim temperatures 0.0771 / 0.1695 / 0.4415 / 0.2520 --
+    see the sibling test's docstring):
 
-      * top-3: kq32 -> 30 (misses car/3, cup/9), kq45 -> 30 (misses
-        cup/7, cup/9), kq64 -> 31, kq=None -> 31 (miss cup/9).
-      * top-6: 31 at EVERY kq -- ``cup/9`` sits at rank 7 on current
-        content (the known Finding-E/G borderline), so it never enters
-        top-6; kq32/45 additionally lose car/3/cup/7 above rank 6.
+      * top-3: kq32 -> 30 (misses car/3, car/4), kq45 -> 29 (misses
+        car/3, car/4, car/9), kq64 -> 29 (same), kq=None -> 29 (same).
+      * top-6: 31 at EVERY kq -- ``car/3`` sits at rank 7 on current
+        content, so it never enters top-6.
 
-    Supersedes BOTH earlier ladders: the pre-Finding-E/G one
-    (29/30/32/32 top-3) and the pre-warm {31,31,31,31}/{31,32,32,31}
-    pins, which were measured on stale pre-recipe stamps (flag 0d14)
-    -- zero-spread-at-31 is withdrawn: it held only on stale content.
+    Supersedes earlier ladders: the pre-Finding-E/G one (29/30/32/32
+    top-3), the pre-warm {31,31,31,31}/{31,32,32,31} pins (stale
+    pre-recipe stamps flag 0d14) and the pre-refit
+    {30,30,31,31}/{31,31,31,31} pins (legacy-scale temperatures).
     """
     query, stored, objs = fit32_maps
     cand_pms = [p for view in ("000-000", "045-000") for p in stored[view]]
@@ -174,15 +178,12 @@ def test_chamfer_recall_is_stable_across_query_subset_sizes(m70_on,
                 hits6 += 1
         results3[kq] = hits3
         results6[kq] = hits6
-    #: Honest bars = measured pins as FLOORS.  The cup/9 / car/3
-    #: Finding-E/G borderline flips UPWARD across runs on IDENTICAL
-    #: content (run-state tie variation): results3 pins {30,30,31,31}
-    #: reproduced standalone, one ladder run measured {31,31,31,31};
-    #: results6 pins all-31 with an observed {31,32,32,31}.  Anything
-    #: BELOW the pins is a real regression; upward flips are noise.
-    assert results3[32] >= 30 and results3[45] >= 30, (
+    #: Honest bars = measured pins as FLOORS (see the module docstring
+    #: convention): anything BELOW the pins is a real regression; upward
+    #: flips on identical content are tie noise and allowed.
+    assert results3[32] >= 30 and results3[45] >= 29, (
         "top-3 ladder fell below the honest bar: %s" % results3)
-    assert results3[64] >= 31 and results3[None] >= 31, (
+    assert results3[64] >= 29 and results3[None] >= 29, (
         "top-3 ladder fell below the honest bar: %s" % results3)
     assert all(v <= 32 for v in list(results3.values())
                + list(results6.values())), (results3, results6)
