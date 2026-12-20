@@ -161,6 +161,42 @@ def check_profile_source(prof_extra, vsim, mode):
     return active
 
 
+def check_fusion_cfg(prof_extra):
+    """[v2.3 follow-up] Refuse to score a fusion model that still contains
+    a feature disabled by ``--no-bag`` / ``--no-relational``.  The user must
+    pass a matching ``--llr-profile`` fit with the same toggles."""
+    fm = (prof_extra or {}).get("fusion") or None
+    if not fm:
+        return True
+    names = set(fm.get("feature_names") or [])
+    bad = []
+    if not CFG.get("use_bag", True) and "BAG" in names:
+        bad.append("--no-bag")
+    if not CFG.get("use_relational", True) and "relational" in names:
+        bad.append("--no-relational")
+    if bad:
+        raise SystemExit(
+            "fusion model in the LLR profile contains disabled feature(s) "
+            "for %s. Refit a matching profile with m70_llr_fit.py %s "
+            "--out <profile>, then pass --llr-profile <profile>."
+            % (" ".join(bad), " ".join(bad)))
+    return True
+
+
+def vsim_pool_scores(evs):
+    """Soft-pooled vsim scorers for one query.  ``vsim_static`` is the raw
+    unmodulated ``vsim_node`` mean over channels, never a copy of the
+    modulated ``vsim_combined``."""
+    out = {}
+    if evs and all("vsim_combined" in e for e in evs):
+        out["vsim_combined"] = float(RT.soft_pool(
+            [e["vsim_combined"] for e in evs]))
+    if evs and all("vsim_node" in e for e in evs):
+        out["vsim_static"] = float(RT.soft_pool(
+            [e["vsim_node"] for e in evs]))
+    return out
+
+
 def dev16() -> list:
     """[M8] the canonical dev16 list, read from the committed JSON manifest.
 
@@ -395,11 +431,8 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
         for how in ("soft", "mean", "sum"):
             scorers["llr_%s" % how][o] = _pool([e["fused"] for e in evs], how)
             scorers["llrw_%s" % how][o] = _pool([e["fused_w"] for e in evs], how)
-        if all("vsim_combined" in e for e in evs):
-            scorers.setdefault("vsim_combined", {})[o] = _pool(
-                [e["vsim_combined"] for e in evs], "soft")
-            scorers.setdefault("vsim_static", {})[o] = _pool(
-                [e["vsim_combined"] for e in evs], "soft")
+        for nm, val in vsim_pool_scores(evs).items():
+            scorers.setdefault(nm, {})[o] = val
         if all("logistic" in e for e in evs):
             scorers.setdefault("logistic_soft", {})[o] = _pool(
                 [e["logistic"] for e in evs], "soft")
@@ -864,6 +897,7 @@ def main() -> int:
     profile_path = PATHS["llr_profile"]
     out_path = PATHS["out"]
     curves, prof_extra = CAL.load_profile(profile_path)
+    check_fusion_cfg(prof_extra)
     vsim = None
     if CFG["vsim_profile"]:
         from m70_fit_vsim import load_profile as _load_vsim

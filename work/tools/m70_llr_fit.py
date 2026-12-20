@@ -328,12 +328,16 @@ def build_test_matched_pool(metadata, *, max_pairs=None,
         fold = fold_of[qo]
         tilt = str(q.get("tilt") or _tilt_of(qv))
         lib = list(q.get("library") or default_lib or [])
+        #: [v2.3 follow-up] normalise BOTH list rows and dict rows before the
+        #: query-view-in-library leak check; dict rows must not be skipped.
+        lib_all = [((str(r.get("object")), str(r.get("view")))
+                    if isinstance(r, dict) else (str(r[0]), str(r[1])))
+                   for r in lib]
+        if any(lo == qo and lv == qv for lo, lv in lib_all):
+            skipped["query_view_in_library"] += 1
+            continue
         lib_rows = []
-        for row in lib:
-            if isinstance(row, dict):
-                lo, lv = str(row.get("object")), str(row.get("view"))
-            else:
-                lo, lv = str(row[0]), str(row[1])
+        for lo, lv in lib_all:
             if lo == qo and lv == qv:
                 continue
             if lo in forbidden or lv == qv:
@@ -341,11 +345,6 @@ def build_test_matched_pool(metadata, *, max_pairs=None,
             if fold_of.get(lo, -1) != fold:
                 continue
             lib_rows.append((lo, lv))
-        #: queries must draw a view the library lacks for that object
-        if any(lo == qo and lv == qv for lo, lv in
-               [(str(r[0]), str(r[1])) for r in lib if not isinstance(r, dict)]):
-            skipped["query_view_in_library"] += 1
-            continue
         positives = [(qo, qv, lo, lv) for lo, lv in lib_rows
                      if lo == qo and lv != qv]
         gates = list(q.get("gate_candidates") or [])
@@ -693,7 +692,10 @@ def cmd_fit() -> int:
     pair_args = parse_pair_args(sys.argv[1:])
     meta = None
     if pair_args["pool_meta"]:
-        meta = load_pool_metadata(pair_args["pool_meta"])
+        try:
+            meta = load_pool_metadata(pair_args["pool_meta"])
+        except FileNotFoundError as exc:
+            raise SystemExit("pool metadata not found: %s" % exc)
     elif pair_args["pair_mode"] == "test_matched":
         for cand in (ROOT / "Topology" / "m70_fit32_pool_meta.json",
                      ROOT / "Topology" / "m70_pool_meta.json"):
@@ -702,17 +704,28 @@ def cmd_fit() -> int:
                 break
     pairs = labs = pair_folds = pair_report = None
     pair_mode_used = "old"
-    if pair_args["pair_mode"] == "test_matched" and meta is not None:
+    if pair_args["pair_mode"] == "test_matched":
+        if meta is None:
+            raise SystemExit(
+                "--pair-mode test_matched (the default) needs fit32 pool "
+                "metadata. Build it with work/tools/m70_build_pool_meta.py "
+                "or pass --pool-meta PATH. Use --pair-mode old only for "
+                "the legacy synthetic/ablation pool.")
         pool = build_test_matched_pool(
             meta, max_pairs=pair_args["max_pairs"],
             time_budget_s=pair_args["time_budget"], seed=SEED)
-        if pool["pairs"]:
-            pairs = pool["pairs"]
-            labs = pool["labels"]
-            pair_folds = pool["folds"]
-            pair_report = pool["report"]
-            pair_mode_used = "test_matched"
-    if pairs is None:
+        if not pool["pairs"]:
+            raise SystemExit(
+                "test-matched pool is empty (report: %s). Rebuild the pool "
+                "metadata with work/tools/m70_build_pool_meta.py or pass "
+                "--pair-mode old explicitly."
+                % json.dumps(pool.get("report") or {}, sort_keys=True))
+        pairs = pool["pairs"]
+        labs = pool["labels"]
+        pair_folds = pool["folds"]
+        pair_report = pool["report"]
+        pair_mode_used = "test_matched"
+    else:
         same = same_pairs(objs)
         rng = np.random.default_rng(SEED)
         cross = cross_pairs(objs, rng)
@@ -721,11 +734,7 @@ def cmd_fit() -> int:
         fold_of = {o: (0 if i < max(len(objs) // 2, 1) else 1)
                    for i, o in enumerate(sorted(objs))}
         pair_folds = [fold_of.get(p[0], 0) for p in pairs]
-        pair_report = {"mode": "old_diagnostic",
-                       "reason": ("no test-matched metadata supplied; "
-                                  "pass --pool-meta PATH for the "
-                                  "test-matched fit32 pool"),
-                       "n_pairs": len(pairs),
+        pair_report = {"mode": "old_diagnostic", "n_pairs": len(pairs),
                        "by_class": {"same_class": None, "cross_class": None}}
     oa = [p[0] for p in pairs]
     ob = [p[2] for p in pairs]

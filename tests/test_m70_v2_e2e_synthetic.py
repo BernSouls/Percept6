@@ -291,7 +291,8 @@ def test_e2e_tools_chain(tmp_path, monkeypatch, capsys):
 
     # ---- 2. m70_llr_fit: raw and vsim profiles to SEPARATE --out paths
     monkeypatch.setattr(FIT, "OUT", tmp_path / "llr_raw.json")
-    monkeypatch.setattr(sys, "argv", ["m70_llr_fit.py", "--refit", "--out",
+    monkeypatch.setattr(sys, "argv", ["m70_llr_fit.py", "--refit",
+                                      "--pair-mode", "old", "--out",
                                       str(tmp_path / "llr_raw.json")])
     assert FIT.cmd_fit() == 0
     monkeypatch.setattr(sys, "argv", ["m70_llr_fit.py", "--verify", "--out",
@@ -302,7 +303,8 @@ def test_e2e_tools_chain(tmp_path, monkeypatch, capsys):
     vout = tmp_path / "llr_vsim.json"
     monkeypatch.setattr(
         sys, "argv",
-        ["m70_llr_fit.py", "--refit", "--out", str(vout),
+        ["m70_llr_fit.py", "--refit", "--pair-mode", "old",
+         "--out", str(vout),
          "--vsim-profile", str(tmp_path / "vsim_profile.json"),
          "--vsim-mode", "structure_modulated"])
     assert FIT.cmd_fit() == 0

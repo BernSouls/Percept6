@@ -163,9 +163,14 @@ python work/tools/m70_tune_temps.py --dz2 /tmp/m70_dz2.json --out /tmp/m70_tuned
 #    paste tuned temps only if they improve fit32 cross-fit LOO AUC; e^-1 value is diagnostic only
 # 3. prepare the fit32 test-matched pool metadata JSON (queries on views the
 #    library lacks, gate candidates, folds) and refit LLR + BAG + logistic fusion
+python work/tools/m70_build_pool_meta.py --max-queries 128
 python work/tools/m70_llr_fit.py --refit --pair-mode test_matched \
   --pool-meta Topology/m70_fit32_pool_meta.json --max-pairs 600 --time-budget 1800
 python work/tools/m70_llr_fit.py --verify
+#    the --no-bag --no-relational arm fits its OWN profile (never reuse the full fusion model)
+python work/tools/m70_llr_fit.py --refit --pair-mode test_matched \
+  --pool-meta Topology/m70_fit32_pool_meta.json --no-bag --no-relational \
+  --out Topology/m70_llr_nobag.json
 # 4. optional vsim LLR refit to its own --out profile
 python work/tools/m70_llr_fit.py --refit --out Topology/m70_llr_vsim.json \
   --vsim-profile Topology/m70_vsim_profile.json --vsim-mode learned_static \
@@ -176,7 +181,7 @@ python work/tools/m70_dev_eval.py --assign-mode union_best \
 python work/tools/m70_dev_eval.py --assign-mode local \
   --llr-profile Topology/m70_llr_profile.json --out Topology/m70_dev_eval_v23_local.json
 python work/tools/m70_dev_eval.py --no-bag --no-relational \
-  --llr-profile Topology/m70_llr_profile.json --out Topology/m70_dev_eval_v23_nobag.json
+  --llr-profile Topology/m70_llr_nobag.json --out Topology/m70_dev_eval_v23_nobag.json
 python work/tools/m70_compare_arms.py Topology/m70_dev_eval_v23.json \
   Topology/m70_dev_eval_v23_local.json Topology/m70_dev_eval_v23_nobag.json \
   --baseline Topology/m70_dev_eval_v23.json --out Topology/m70_arms_v23.md

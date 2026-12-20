@@ -593,3 +593,194 @@ def test_block_h_docs_dims_and_arena_cli_order():
     assert "m70_tune_temps.py" in dsrc
     assert "m70_llr_fit.py" in dsrc
     assert "m70_dev_eval.py" in dsrc
+
+
+# ------------------------------------------------- v2.3 follow-up fixes
+def test_followup_pool_meta_builder_fit32_only_and_cli(tmp_path, monkeypatch,
+                                                       capsys):
+    import m70_build_pool_meta as PM
+    import m70_cache as MC
+    import m70_llr_fit as FIT
+    from matching.m70 import retrieval as RT
+    classes = ("apple", "car", "cow", "cup", "dog", "horse", "pear",
+               "tomato")
+    fit_objs = ["%s/%d" % (c, i) for c in classes for i in range(1, 5)]
+    forbidden = {"apple/5", "car/6", "horse/7"}
+    monkeypatch.setattr(FIT, "fit_objects", lambda: list(fit_objs))
+    monkeypatch.setattr(FIT, "_forbidden_objects",
+                        lambda: set(forbidden))
+    monkeypatch.setattr(PM, "CORPUS", "synthetic-corpus")
+    monkeypatch.setattr(__import__("m58_labels"), "image_path",
+                        lambda corpus, obj, view=None:
+                        "fake-%s-%s.png" % (obj, view))
+
+    def fake_load_map(img_path, view_id, object_id, **kw):
+        return SimpleNamespace(object_id=object_id, view_id=view_id)
+
+    def fake_coarse_gate(qpm, cand_pms, top_m=3):
+        qcls = qpm.object_id.split("/")[0]
+        sc = np.asarray([
+            0.95 if ":%s:" % qcls in ":" + pm.object_id + ":" else 0.40
+            for pm in cand_pms], dtype=np.float64)
+        #: simple deterministic score preference within class
+        sc = sc + np.linspace(0.0, 0.02, num=len(cand_pms))
+        top = np.argsort(-sc)[:max(int(top_m), 0)]
+        return top.astype(int), sc
+
+    monkeypatch.setattr(MC, "load_map", fake_load_map)
+    monkeypatch.setattr(RT, "coarse_gate", fake_coarse_gate)
+    out = tmp_path / "pool_meta.json"
+    assert PM.main(["--out", str(out), "--max-queries", "32"]) == 0
+    text = capsys.readouterr().out
+    assert "by_tilt=" in text and "zero_dev16=True" in text
+    meta = json.loads(out.read_text(encoding="utf-8"))
+    assert meta["schema"] == "m70-fit32-pool-meta-v1"
+    assert meta["fit_objects"] == sorted(fit_objs)
+    assert meta["zero_dev16"] is True and meta["zero_confirm"] is True
+    folds = meta["folds"]
+    assert set(folds) == set(fit_objs)
+    f0 = sorted(o for o in fit_objs if folds[o] == 0)
+    f1 = sorted(o for o in fit_objs if folds[o] == 1)
+    assert len(f0) == len(f1) == 16 and set(f0).isdisjoint(f1)
+    assert f0 == sorted(fit_objs)[:16] and f1 == sorted(fit_objs)[16:]
+    assert len(meta["queries"]) == 32
+    for t in ("000", "035", "045", "066"):
+        assert meta["counts"]["by_tilt"][t] > 0
+    assert meta["counts"]["by_fold"]["0"] > 0
+    assert meta["counts"]["by_fold"]["1"] > 0
+    for q in meta["queries"]:
+        qo, qv, fold = q["object"], q["view"], folds[q["object"]]
+        assert qo in fit_objs and qo not in forbidden
+        assert q["tilt"] in ("000", "035", "045", "066")
+        lib = [tuple(r) for r in q["library"]]
+        #: query view absent from the query object's own library
+        assert not any(lo == qo and lv == qv for lo, lv in lib)
+        assert q["gate_candidates"]
+        for co, cv, sc in q["gate_candidates"]:
+            assert co in fit_objs and co != qo and co not in forbidden
+            assert folds[co] == fold and cv != qv
+            assert isinstance(sc, float) and np.isfinite(sc)
+        assert any(FIT._class_of(co) == FIT._class_of(qo)
+                   for co, _cv, _sc in q["gate_candidates"])
+    #: tilt 000 uses held-out 000-000 and never touches forbidden objects
+    q000 = [q for q in meta["queries"] if q["tilt"] == "000"]
+    assert q000 and all(q["view"] == "000-000" for q in q000)
+    for q in q000:
+        assert not any(lv == "000-000" and lo == q["object"]
+                       for lo, lv in q["library"])
+    #: integration with the fit32 pair-pool builder
+    pool = FIT.build_test_matched_pool(meta, max_pairs=200)
+    assert pool["pairs"]
+    assert pool["report"]["zero_dev16"] is True
+    assert pool["report"]["zero_confirm"] is True
+    touched = {o for p in pool["pairs"] for o in (p[0], p[2])}
+    assert touched <= set(fit_objs)
+    assert touched.isdisjoint(forbidden)
+    assert all(p[1] != p[3] for p in pool["pairs"])
+    for t in ("000", "035", "045", "066"):
+        assert pool["report"]["by_tilt_family"].get(t, 0) > 0
+    assert pool["report"]["by_class"]["same_class"] > 0
+
+
+def test_followup_pool_builder_dict_library_leak_check():
+    import m70_llr_fit as FIT
+    meta = {
+        "fit_objects": ["a/1", "a/2", "b/1", "b/2"],
+        "classes": {"a/1": "apple", "a/2": "apple",
+                    "b/1": "car", "b/2": "car"},
+        "folds": {"a/1": 0, "a/2": 0, "b/1": 1, "b/2": 1},
+        "queries": [{
+            "object": "a/1", "view": "035-045", "tilt": "035",
+            "library": [{"object": "a/1", "view": "035-045"}],
+            "gate_candidates": [["a/2", "000-000", 1.0]],
+        }],
+    }
+    pool = FIT.build_test_matched_pool(meta)
+    assert pool["pairs"] == []
+    assert pool["report"]["skipped"]["query_view_in_library"] == 1
+    #: dict rows that do NOT leak the query view still contribute positives
+    meta2 = {
+        "fit_objects": ["a/1", "a/2", "b/1", "b/2"],
+        "fold_override": True,
+        "folds": {"a/1": 0, "a/2": 0, "b/1": 1, "b/2": 1},
+        "queries": [{
+            "object": "a/1", "view": "035-045", "tilt": "035",
+            "library": [{"object": "a/1", "view": "045-000"},
+                        {"object": "a/2", "view": "000-000"}],
+            "gate_candidates": [["a/2", "045-000", 1.0]],
+        }],
+    }
+    pool2 = FIT.build_test_matched_pool(meta2)
+    assert any(p[0] == "a/1" and p[2] == "a/1" for p in pool2["pairs"])
+    assert pool2["report"]["skipped"]["query_view_in_library"] == 0
+
+
+def test_followup_test_matched_refuses_missing_or_empty_pool(monkeypatch,
+                                                             tmp_path):
+    import m70_llr_fit as FIT
+    fit_objs = ["o/%02d" % i for i in range(32)]
+    monkeypatch.setattr(FIT, "fit_objects", lambda: list(fit_objs))
+    monkeypatch.setattr(FIT, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv",
+                        ["m70_llr_fit.py", "--pair-mode", "test_matched"])
+    with pytest.raises(SystemExit, match="needs fit32 pool metadata"):
+        FIT.cmd_fit()
+    #: explicit missing --pool-meta path is a SystemExit too
+    monkeypatch.setattr(sys, "argv",
+                        ["m70_llr_fit.py", "--pool-meta", "missing.json"])
+    with pytest.raises(SystemExit, match="pool metadata not found"):
+        FIT.cmd_fit()
+    #: empty pool must also fail loudly, not fall back to old pairs
+    monkeypatch.setattr(sys, "argv",
+                        ["m70_llr_fit.py", "--pool-meta", "supplied.json"])
+    monkeypatch.setattr(FIT, "load_pool_metadata", lambda p: {})
+    monkeypatch.setattr(FIT, "build_test_matched_pool",
+                        lambda meta, **kw: {"pairs": [], "report": {
+                            "n_pairs": 0}})
+    with pytest.raises(SystemExit, match="test-matched pool is empty"):
+        FIT.cmd_fit()
+
+
+def test_followup_no_bag_no_relational_refuses_mismatched_fusion_profile():
+    import m70_dev_eval as DE
+    old = dict(DE.CFG)
+    try:
+        DE.CFG.update(DE.DEFAULT_CFG)
+        prof = {"fusion": {"feature_names": ["BAG", "relational",
+                                             "COLOUR:node"]}}
+        assert DE.check_fusion_cfg(prof) is True
+        DE.CFG["use_bag"] = False
+        with pytest.raises(SystemExit, match="--no-bag"):
+            DE.check_fusion_cfg(prof)
+        DE.CFG["use_bag"] = True
+        DE.CFG["use_relational"] = False
+        with pytest.raises(SystemExit, match="--no-relational"):
+            DE.check_fusion_cfg(prof)
+        DE.CFG["use_bag"] = False
+        DE.CFG["use_relational"] = False
+        with pytest.raises(SystemExit, match="--llr-profile"):
+            DE.check_fusion_cfg(prof)
+        #: a matching refit profile without those features is accepted
+        assert DE.check_fusion_cfg({"fusion": {
+            "feature_names": ["COLOUR:node", "coverage"]}}) is True
+        assert DE.check_fusion_cfg({}) is True
+    finally:
+        DE.CFG.clear()
+        DE.CFG.update(old)
+
+
+def test_followup_vsim_static_is_raw_unmodulated_vsim_node():
+    import m70_dev_eval as DE
+    evs = [{"vsim_combined": 0.90, "vsim_node": 0.20},
+           {"vsim_combined": 0.70, "vsim_node": 0.40}]
+    got = DE.vsim_pool_scores(evs)
+    from matching.m70 import retrieval as RT
+    assert got["vsim_combined"] == pytest.approx(
+        RT.soft_pool([0.90, 0.70]))
+    assert got["vsim_static"] == pytest.approx(
+        RT.soft_pool([0.20, 0.40]))
+    assert got["vsim_static"] != pytest.approx(got["vsim_combined"])
+    #: omitted honestly if one view lacks raw vsim_node
+    got2 = DE.vsim_pool_scores([{"vsim_combined": 0.9, "vsim_node": 0.2},
+                                {"vsim_combined": 0.8}])
+    assert "vsim_static" not in got2 and "vsim_combined" in got2
