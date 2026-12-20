@@ -137,6 +137,7 @@ READOUT_TEMPERATURE: Dict[str, float] = {
     "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.2520,
 }
 
+
 for _ch in READOUT_DIMS:
     if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
         raise ImportError("READOUT_TEMPERATURE[%s] must be > 0" % _ch)
