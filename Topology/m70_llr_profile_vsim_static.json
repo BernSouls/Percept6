@@ -1,0 +1,843 @@
+{
+ "ablation": {
+  "edge_weight_mode": "coupled",
+  "emit_mode": "hard",
+  "frame_mode": "radial",
+  "kind_mode": "strict",
+  "pool_mode": "point",
+  "refine_mode": "robust",
+  "vote_mode": "joint",
+  "vsim_mode": "learned_static",
+  "vsim_profile": true,
+  "vsim_profile_sha1": "3cdb2d6f64161b16e6c2e26b40ac4d566090a134"
+ },
+ "chance": 0.0,
+ "channel_weights": {
+  "BOUNDARY": 0.5055058298389244,
+  "COLOUR": 1.3364019315036342,
+  "STRUCTURE": 1.00381841172436,
+  "SURFACE": 1.1542738269330814
+ },
+ "channel_weights_method": "clip0(mean same (node+edge) - mean cross (node+edge)) per channel on fit32 pairs, normalised to mean weight 1; re-fit inside each LOO fold on TRAIN pairs only",
+ "curves": {
+  "BOUNDARY:edge": {
+   "chance": 0.0,
+   "channel": "BOUNDARY",
+   "edges": [
+    0.5635334235,
+    0.5999267681,
+    0.6109627268,
+    0.6211409757,
+    0.6296687929,
+    0.6357927757,
+    0.6421788407,
+    0.6519121784,
+    0.6598495932,
+    0.671018071,
+    0.7118839453
+   ],
+   "llr": [
+    -0.174136,
+    -0.174136,
+    -0.075622,
+    -0.075622,
+    -0.028105,
+    -0.028105,
+    -0.028105,
+    0.188809,
+    0.188809,
+    0.188809
+   ],
+   "n_cross": [
+    11,
+    11,
+    9,
+    11,
+    7,
+    12,
+    10,
+    7,
+    7,
+    11
+   ],
+   "n_same": [
+    9,
+    8,
+    10,
+    8,
+    12,
+    7,
+    9,
+    12,
+    12,
+    9
+   ],
+   "provenance": {},
+   "relation": "edge",
+   "support": [
+    7,
+    8,
+    10,
+    7,
+    11,
+    7,
+    8,
+    10,
+    10,
+    8
+   ]
+  },
+  "BOUNDARY:node": {
+   "chance": 0.0,
+   "channel": "BOUNDARY",
+   "edges": [
+    0.2783746891,
+    0.3323880076,
+    0.3491703268,
+    0.362347568,
+    0.3724186726,
+    0.3839624003,
+    0.3946143757,
+    0.4062460494,
+    0.4200167579,
+    0.4428345486,
+    0.5185556067
+   ],
+   "llr": [
+    -0.729102,
+    -0.70198,
+    -0.269633,
+    -0.269633,
+    -0.269633,
+    0.255328,
+    0.255328,
+    0.255328,
+    0.650063,
+    0.650063
+   ],
+   "n_cross": [
+    15,
+    14,
+    10,
+    12,
+    12,
+    7,
+    8,
+    8,
+    5,
+    5
+   ],
+   "n_same": [
+    5,
+    5,
+    9,
+    7,
+    7,
+    12,
+    11,
+    11,
+    14,
+    15
+   ],
+   "provenance": {},
+   "relation": "node",
+   "support": [
+    4,
+    5,
+    8,
+    7,
+    6,
+    10,
+    10,
+    9,
+    8,
+    8
+   ]
+  },
+  "COLOUR:edge": {
+   "chance": 0.0,
+   "channel": "COLOUR",
+   "edges": [
+    0.5339163525,
+    0.5749233504,
+    0.5908142337,
+    0.6019243744,
+    0.6104786005,
+    0.6193927976,
+    0.6296835596,
+    0.6372742706,
+    0.6498144951,
+    0.6684713453,
+    0.7250252877
+   ],
+   "llr": [
+    -0.534898,
+    -0.337633,
+    -0.337633,
+    -0.337633,
+    -0.337633,
+    0.319146,
+    0.319146,
+    0.319146,
+    0.319146,
+    0.510584
+   ],
+   "n_cross": [
+    14,
+    9,
+    12,
+    11,
+    15,
+    7,
+    6,
+    7,
+    9,
+    6
+   ],
+   "n_same": [
+    6,
+    10,
+    7,
+    8,
+    4,
+    12,
+    13,
+    12,
+    10,
+    14
+   ],
+   "provenance": {},
+   "relation": "edge",
+   "support": [
+    6,
+    9,
+    6,
+    7,
+    4,
+    11,
+    11,
+    9,
+    8,
+    10
+   ]
+  },
+  "COLOUR:node": {
+   "chance": 0.0,
+   "channel": "COLOUR",
+   "edges": [
+    0.1170134628,
+    0.2061480891,
+    0.2370486881,
+    0.2645870843,
+    0.2854416722,
+    0.3037732277,
+    0.3251391047,
+    0.3565883951,
+    0.3786298528,
+    0.4521806018,
+    0.6870320793
+   ],
+   "llr": [
+    -2.785179,
+    -0.906959,
+    0.027219,
+    0.027219,
+    0.027219,
+    0.070959,
+    0.070959,
+    0.505999,
+    0.711749,
+    0.711749
+   ],
+   "n_cross": [
+    20,
+    15,
+    7,
+    9,
+    12,
+    9,
+    9,
+    6,
+    4,
+    5
+   ],
+   "n_same": [
+    0,
+    4,
+    12,
+    10,
+    7,
+    10,
+    10,
+    13,
+    15,
+    15
+   ],
+   "provenance": {},
+   "relation": "node",
+   "support": [
+    0,
+    3,
+    11,
+    8,
+    6,
+    10,
+    9,
+    11,
+    8,
+    8
+   ]
+  },
+  "GEOM:geom": {
+   "chance": 0.0,
+   "channel": "GEOM",
+   "edges": [
+    0.1691336542,
+    0.5594772981,
+    0.6661093928,
+    0.7239030704,
+    0.7832175387,
+    0.8412768386,
+    0.8727723765,
+    0.919400035,
+    0.949535571,
+    0.9674882932,
+    0.9999682216
+   ],
+   "llr": [
+    -0.271392,
+    -0.011777,
+    -0.011777,
+    0.008975,
+    0.008975,
+    0.008975,
+    0.008975,
+    0.008975,
+    0.068057,
+    0.132269
+   ],
+   "n_cross": [
+    12,
+    8,
+    11,
+    6,
+    12,
+    10,
+    9,
+    10,
+    9,
+    9
+   ],
+   "n_same": [
+    8,
+    11,
+    8,
+    13,
+    7,
+    9,
+    10,
+    9,
+    10,
+    11
+   ],
+   "provenance": {},
+   "relation": "geom",
+   "support": [
+    6,
+    9,
+    7,
+    10,
+    7,
+    7,
+    9,
+    8,
+    8,
+    11
+   ]
+  },
+  "STRUCTURE:edge": {
+   "chance": 0.0,
+   "channel": "STRUCTURE",
+   "edges": [
+    0.4761814995,
+    0.5367829855,
+    0.5715552545,
+    0.5792065049,
+    0.5953235109,
+    0.6033255061,
+    0.612309786,
+    0.6219877685,
+    0.632369066,
+    0.6526154334,
+    0.6868162823
+   ],
+   "llr": [
+    -0.251519,
+    -0.221331,
+    -0.221331,
+    -0.205551,
+    0.031646,
+    0.031646,
+    0.031646,
+    0.201521,
+    0.205551,
+    0.406929
+   ],
+   "n_cross": [
+    12,
+    10,
+    12,
+    11,
+    7,
+    11,
+    10,
+    8,
+    8,
+    7
+   ],
+   "n_same": [
+    8,
+    9,
+    7,
+    8,
+    12,
+    8,
+    9,
+    11,
+    11,
+    13
+   ],
+   "provenance": {},
+   "relation": "edge",
+   "support": [
+    6,
+    8,
+    6,
+    7,
+    12,
+    7,
+    8,
+    9,
+    10,
+    12
+   ]
+  },
+  "STRUCTURE:node": {
+   "chance": 0.0,
+   "channel": "STRUCTURE",
+   "edges": [
+    0.3505269217,
+    0.4199646238,
+    0.4431461063,
+    0.4915072731,
+    0.5152971486,
+    0.5391381885,
+    0.5651410286,
+    0.5918944563,
+    0.6284245783,
+    0.6566857489,
+    0.7289760188
+   ],
+   "llr": [
+    -0.740066,
+    -0.29708,
+    -0.29708,
+    -0.29708,
+    -0.29708,
+    -0.218893,
+    0.070429,
+    0.51791,
+    0.51791,
+    1.072959
+   ],
+   "n_cross": [
+    15,
+    9,
+    13,
+    11,
+    13,
+    11,
+    9,
+    5,
+    7,
+    3
+   ],
+   "n_same": [
+    5,
+    10,
+    6,
+    8,
+    6,
+    8,
+    10,
+    14,
+    12,
+    17
+   ],
+   "provenance": {},
+   "relation": "node",
+   "support": [
+    5,
+    9,
+    5,
+    8,
+    6,
+    8,
+    9,
+    10,
+    10,
+    6
+   ]
+  },
+  "SURFACE:edge": {
+   "chance": 0.0,
+   "channel": "SURFACE",
+   "edges": [
+    0.3323815858,
+    0.3997128157,
+    0.4160166411,
+    0.4323878831,
+    0.4500057062,
+    0.4647465875,
+    0.4767707465,
+    0.4916776548,
+    0.5086615617,
+    0.5371701526,
+    0.6395589499
+   ],
+   "llr": [
+    -0.511214,
+    -0.511214,
+    -0.511214,
+    -0.511214,
+    -0.069289,
+    0.069289,
+    0.135975,
+    0.135975,
+    0.70198,
+    1.114226
+   ],
+   "n_cross": [
+    12,
+    12,
+    14,
+    14,
+    10,
+    9,
+    8,
+    9,
+    5,
+    3
+   ],
+   "n_same": [
+    8,
+    7,
+    5,
+    5,
+    9,
+    10,
+    11,
+    10,
+    14,
+    17
+   ],
+   "provenance": {},
+   "relation": "edge",
+   "support": [
+    7,
+    6,
+    4,
+    4,
+    7,
+    10,
+    10,
+    10,
+    9,
+    6
+   ]
+  },
+  "SURFACE:node": {
+   "chance": 0.0,
+   "channel": "SURFACE",
+   "edges": [
+    0.2016204223,
+    0.2602078001,
+    0.2761203693,
+    0.2907679803,
+    0.2982052304,
+    0.3115795831,
+    0.3227315732,
+    0.3323384375,
+    0.3482543334,
+    0.374337661,
+    0.4983472999
+   ],
+   "llr": [
+    -1.132567,
+    -0.716786,
+    -0.716786,
+    -0.682171,
+    -0.215915,
+    0.218893,
+    0.612697,
+    0.612697,
+    0.612697,
+    1.273669
+   ],
+   "n_cross": [
+    17,
+    13,
+    15,
+    14,
+    11,
+    8,
+    4,
+    5,
+    7,
+    2
+   ],
+   "n_same": [
+    3,
+    6,
+    4,
+    5,
+    8,
+    11,
+    15,
+    14,
+    12,
+    18
+   ],
+   "provenance": {},
+   "relation": "node",
+   "support": [
+    3,
+    5,
+    4,
+    4,
+    6,
+    11,
+    7,
+    7,
+    11,
+    4
+   ]
+  }
+ },
+ "feature_source": "vsim_node+vsim_edge",
+ "fit": {
+  "ablation": {
+   "edge_weight_mode": "coupled",
+   "emit_mode": "hard",
+   "frame_mode": "radial",
+   "kind_mode": "strict",
+   "pool_mode": "point",
+   "refine_mode": "robust",
+   "vote_mode": "joint",
+   "vsim_mode": "learned_static",
+   "vsim_profile": true,
+   "vsim_profile_sha1": "3cdb2d6f64161b16e6c2e26b40ac4d566090a134"
+  },
+  "feature_source": "vsim_node+vsim_edge",
+  "fit_objects": [
+   "apple/3",
+   "apple/4",
+   "apple/7",
+   "apple/9",
+   "car/3",
+   "car/4",
+   "car/8",
+   "car/9",
+   "cow/3",
+   "cow/4",
+   "cow/8",
+   "cow/9",
+   "cup/3",
+   "cup/4",
+   "cup/7",
+   "cup/9",
+   "dog/3",
+   "dog/4",
+   "dog/7",
+   "dog/8",
+   "horse/3",
+   "horse/4",
+   "horse/8",
+   "horse/9",
+   "pear/3",
+   "pear/4",
+   "pear/8",
+   "pear/9",
+   "tomato/3",
+   "tomato/4",
+   "tomato/8",
+   "tomato/9"
+  ],
+  "n_cross": 96,
+  "n_same": 96,
+  "seed": 20261217,
+  "views": [
+   "090-022",
+   "000-000",
+   "045-000"
+  ]
+ },
+ "loo21": {
+  "BOUNDARY:edge": {
+   "max": 0.8095,
+   "mean_auc": 0.5447,
+   "min": 0.2167,
+   "n": 21
+  },
+  "BOUNDARY:node": {
+   "max": 0.9667,
+   "mean_auc": 0.6897,
+   "min": 0.2778,
+   "n": 21
+  },
+  "COLOUR:edge": {
+   "max": 0.8333,
+   "mean_auc": 0.6542,
+   "min": 0.381,
+   "n": 21
+  },
+  "COLOUR:node": {
+   "max": 1.0,
+   "mean_auc": 0.741,
+   "min": 0.4167,
+   "n": 21
+  },
+  "GEOM:geom": {
+   "max": 0.8667,
+   "mean_auc": 0.4776,
+   "min": 0.15,
+   "n": 21
+  },
+  "STRUCTURE:edge": {
+   "max": 1.0,
+   "mean_auc": 0.5836,
+   "min": 0.2,
+   "n": 21
+  },
+  "STRUCTURE:node": {
+   "max": 1.0,
+   "mean_auc": 0.746,
+   "min": 0.3,
+   "n": 21
+  },
+  "SURFACE:edge": {
+   "max": 1.0,
+   "mean_auc": 0.6908,
+   "min": 0.3667,
+   "n": 21
+  },
+  "SURFACE:node": {
+   "max": 1.0,
+   "mean_auc": 0.8077,
+   "min": 0.3333,
+   "n": 21
+  },
+  "fused": {
+   "max": 1.0,
+   "mean_auc": 0.8298,
+   "min": 0.4667,
+   "n": 21
+  },
+  "fused_weighted": {
+   "max": 1.0,
+   "mean_auc": 0.8394,
+   "min": 0.5333,
+   "n": 21
+  }
+ },
+ "notes": {
+  "M10": "fit32 view overlap: READOUT_SCALES / READOUT_TEMPERATURE and the LLR curves are all fitted on the same fit32 objects/views -- correlated reuse, disclosed, no cross-fitting claimed",
+  "M11": "READOUT_SCALES used the first [:100] salience-ranked Places per view while runtime matching uses up to 200 Places -- subset mismatch, disclosed; m70_fit_readouts.py --all-places refits on ALL Places",
+  "discrimination": "4-channel 32-object discrimination incl. STRUCTURE is the LOO-21 per-channel AUC set above (keys <ch>:node / <ch>:edge); the old 5-object cross_view_discrimination stays a fast smoke test only"
+ },
+ "provenance": {
+  "flag_digest": "0e680776bcf58a371c060906e4fad448556fdebd90d5a86fe6ddfa4ec17af862",
+  "frontend_digest": "86b863d9cdfcdacb14c68b918eb4534812b9b14e8317b5567103252eed7c339b",
+  "kernel_digest": "bc542cae7272ac4ca770a0f6c27065bc518b5f8a195c7c17c112bc8e80753f99",
+  "m70_code_digest": "c1e053fea3bb8929a37499ca08d27d74977224f8314116c2d93866325729390c"
+ },
+ "res16_unseen": {
+  "n_objects": 32,
+  "n_pairs": 48,
+  "objects_source": "Topology/m58_null_reserved.json residual minus fit32 overlap (16)",
+  "overlap16_excluded": true,
+  "per_curve": {
+   "BOUNDARY:edge": {
+    "chance": 0.0,
+    "mean": -0.0477,
+    "median": -0.0623,
+    "n": 48,
+    "std": 0.1095
+   },
+   "BOUNDARY:node": {
+    "chance": 0.0,
+    "mean": -0.3421,
+    "median": -0.2696,
+    "n": 48,
+    "std": 0.3786
+   },
+   "COLOUR:edge": {
+    "chance": 0.0,
+    "mean": -0.128,
+    "median": -0.3376,
+    "n": 48,
+    "std": 0.3214
+   },
+   "COLOUR:node": {
+    "chance": 0.0,
+    "mean": -0.5696,
+    "median": 0.0272,
+    "n": 48,
+    "std": 0.9439
+   },
+   "GEOM:geom": {
+    "chance": 0.0,
+    "mean": 0.0041,
+    "median": 0.009,
+    "n": 48,
+    "std": 0.0821
+   },
+   "STRUCTURE:edge": {
+    "chance": 0.0,
+    "mean": 0.0124,
+    "median": 0.0316,
+    "n": 48,
+    "std": 0.2094
+   },
+   "STRUCTURE:node": {
+    "chance": 0.0,
+    "mean": -0.0592,
+    "median": -0.2971,
+    "n": 48,
+    "std": 0.4243
+   },
+   "SURFACE:edge": {
+    "chance": 0.0,
+    "mean": -0.2871,
+    "median": -0.5112,
+    "n": 48,
+    "std": 0.3795
+   },
+   "SURFACE:node": {
+    "chance": 0.0,
+    "mean": -0.3532,
+    "median": -0.6913,
+    "n": 48,
+    "std": 0.6039
+   },
+   "fused_4ch": {
+    "chance": 0.0,
+    "mean": -0.4437,
+    "median": -0.4423,
+    "n": 48,
+    "std": 0.4384
+   }
+  }
+ },
+ "schema": "m70-llr-profile-v2"
+}
