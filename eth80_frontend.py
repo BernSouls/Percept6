@@ -886,9 +886,39 @@ def build_graph(image: np.ndarray, name: str = "",
         channels_by_step.append(_channel_snapshot(binder))
         # [v2.2 fix] keep only LIVE subgraph nodes, exactly like node_anchor
         # above; a pruned/stale ConceptGraph node must not leak into M70.
-        node_positions = {n: p
+        node_positions = {int(n): p
                           for n, p in cg.pattern_node_position_map().items()
                           if n in subgraph.nodes}
+        # [v2.2 BUG FIX] The ConceptGraph position registry only holds nodes
+        # whose minting detection carried its own measured place
+        # (`Detection._place_pos`, keypoint/place lenses under
+        # FE_PLACE_LAYER) -- `Binder._remember_node_position` skips every
+        # other lens type, so the higher-tier classes the side-car exists FOR
+        # (BORDER_OWNERSHIP, ENDSTOPPED, JUNCTION, CORNER, CONTOUR_PEAK,
+        # SURFACE_PATCH, COLOR_BOUNDARY, ...) were absent and
+        # `placemap._sidecar_positions` returned an empty set on real images
+        # (BOUNDARY slots 25/26/28/29/30 read constant 0.0).
+        #
+        # Fill the missing LIVE nodes from THIS step's own position maps via
+        # the node -> anchor registry (`cg.pattern_node_anchor_map()`): the
+        # same lookup `Binder._remember_node_position` performs, resolved
+        # here in a read-only side-car.  `subgraph.anchor_of_node` and Stage
+        # 4/5 outputs are never touched; first source wins, like the registry.
+        if len(node_positions) < len(subgraph.nodes):
+            _node_anchor = cg.pattern_node_anchor_map()
+            _anchor_maps = (dict(binder._step_anchor_positions or {}),
+                            anchor_positions, binder_positions)
+            for _n in subgraph.nodes:
+                if int(_n) in node_positions:
+                    continue
+                _a = _node_anchor.get(_n)
+                if _a is None:
+                    continue
+                for _m in _anchor_maps:
+                    _p = _m.get(_a)
+                    if _p is not None and len(_p) >= 2:
+                        node_positions[int(_n)] = (float(_p[0]), float(_p[1]))
+                        break
         if trace is not None:
             trace.update({
                 "obs": obs, "cg": cg, "binder": binder, "t": t,

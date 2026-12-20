@@ -109,7 +109,13 @@ RADIAL_BLEND_HI: float = 0.24
 CURVATURE_COHERENCE_MIN: float = 0.15
 #: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
 #: a weak gradient cannot support a reliable curvature claim either.
-CURVATURE_GRAD_MIN: float = 0.5
+#: [v2.2 BUG FIX] `smoothed_grey_grad` gradients are on the LINEAR-LIGHT
+#: grey `linear_grey` returns in [0, 1] (gradients 1e-4 .. 1e-1 per px), NOT
+#: on a 0..255 scale -- the 0.5 floor was above the whole distribution
+#: (max ~0.10), so `isophote_curvature` returned 0.0 at EVERY real anchor
+#: and BOUNDARY[27] / Place.curvature_norm were identically zero.  0.5 on a
+#: 0..255 grey is 0.5/255 = 0.00196 in these units.
+CURVATURE_GRAD_MIN: float = 0.5 / 255.0
 #: [v2.1] roughness denominator floor: flat zero-activity patches report
 #: ~0, never 50.0 from dividing by 1e-6.
 RGH_FLOOR: float = 0.05

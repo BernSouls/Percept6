@@ -373,10 +373,16 @@ def test_oriented_energy_histogram_bins_and_slots():
 
 
 def test_curvature_is_gated_by_gradient_magnitude_floor():
-    #: coherent structure but gradient below the physical floor -> no claim
-    weak = PM.isophote_curvature(0.1, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
+    #: coherent structure but gradient below the physical floor -> no claim.
+    #: [v2.2 BUG FIX] `smoothed_grey_grad` gradients live on the LINEAR-LIGHT
+    #: grey scale in [0, 1] (gradients 1e-4 .. 1e-1), so the floor is
+    #: CURVATURE_GRAD_MIN = 0.5/255 (~0.00196) in these units -- a 0.5 floor
+    #: was above the whole distribution and returned 0.0 at every real anchor.
+    assert PM.CURVATURE_GRAD_MIN == pytest.approx(0.5 / 255.0)
+    weak = PM.isophote_curvature(0.5 / 255.0 * 0.5, 0.0, 1.0, 0.0, 1.0,
+                                 0.9, extent=1.0)
     assert weak == 0.0
-    strong = PM.isophote_curvature(2.0, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
+    strong = PM.isophote_curvature(0.1, 0.0, 1.0, 0.0, 1.0, 0.9, extent=1.0)
     assert strong != 0.0
 
 

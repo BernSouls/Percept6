@@ -79,7 +79,9 @@ def _corpus_objects(corpus: Path, limit: int) -> List[str]:
     return found[:max(int(limit), 0)]
 
 
-def main(argv: Sequence[str] = ()) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--corpus", default=str(CORPUS))
     ap.add_argument("--limit-objects", type=int, default=4)
