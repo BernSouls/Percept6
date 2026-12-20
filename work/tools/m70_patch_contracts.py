@@ -102,7 +102,11 @@ def patch_text(src, sds, temps, meta):
     end = src.index("}\n", start) + 1
     lines = ["READOUT_SCALES: Dict[str, Tuple[float, ...]] = {"]
     for ch in DIMS:
-        vals = ", ".join("%.4f" % float(v) for v in sds[ch])
+        floors = SCALE_FLOORS.get(ch, {})
+        #: [v2.3 Block A] non-destructive: max(fitted, floor), never clobber
+        #: a fitted value that already sits above its physical floor.
+        vals = ", ".join("%.4f" % max(float(v), float(floors.get(k, 0.0)))
+                         for k, v in enumerate(sds[ch]))
         lines.append('    "%s": (%s),' % (ch, vals))
     lines.append("}")
     src = src[:start] + "\n".join(lines) + src[end:]

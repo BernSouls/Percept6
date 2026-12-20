@@ -102,13 +102,18 @@ def _edge_channel_score(edge_row, params, ci):
     return VS.edge_similarity(terms, params)
 
 
-def _pair_features(pairs, cfg=None):
+def _pair_features_full(pairs, cfg=None):
     """Per-pair feature matrix (n, len(FEATURE_LAYOUT)) = -mean squared diff,
-    plus the edge-term tensor (n, len(CHANNELS), len(EDGE_TERMS))."""
+    the edge-term tensor, and the per-matched-Place dz^2 rows per channel.
+
+    [v2.3 Block B] ``dz_pairs[i][ch]`` is a list of matched-Place per-dim
+    dz^2 vectors; scoring averages ``mean_d exp(-dz^2/T)`` over those rows,
+    exactly matching runtime ``variable_similarity.channel_similarity``.
+    """
     cfg = cfg or dict(FIT.ABLATION_DEFAULTS)
     kw = FIT.match_cfg(cfg, None)
     kw.update(vsim=None, vsim_mode="fixed", diagnostics=True)
-    rows, extra = [], []
+    rows, extra, dz_pairs = [], [], []
     t0 = time.time()
     for k, (oa, va, ob, vb) in enumerate(pairs):
         pa = FIT.load_map(LB.image_path(CORPUS, oa, view=va),
@@ -126,21 +131,27 @@ def _pair_features(pairs, cfg=None):
             row.extend(-float(v) for v in sc["feature_mse"][ch])
         rows.append(row)
         extra.append(sc.get("edge_terms", {}))
+        dz_pairs.append({ch: sc.get("feature_mse_pairs", {}).get(ch, [])
+                         for ch in CHANNELS})
         if (k + 1) % 24 == 0:
             print("  pairs %d/%d (%.0fs)" % (k + 1, len(pairs),
                                              time.time() - t0), flush=True)
     return (np.asarray(rows, dtype=np.float64),
-            _edge_matrix(extra))
+            _edge_matrix(extra), dz_pairs)
+
+
+def _pair_features(pairs, cfg=None):
+    """Backward-compatible wrapper returning (X, edges) only."""
+    X, edges, _dz = _pair_features_full(pairs, cfg)
+    return X, edges
 
 
 def _channel_score(mse_row, params, ch):
     """Scalar per-channel similarity from a -mse row under fitted params.
 
     Rows store v = -mse <= 0, so the non-negative MSE is ``-v``.  Uses the
-    SAME ``VS.similarity_from_mse`` kernel as runtime scoring (temperature
-    included): exp(-mse / (READOUT_TEMPERATURE[ch] * tol^2)).  [fix] the old
-    ``np.exp(-max(v, 0)/t^2)`` was exp(0) == 1.0 for every pair -> all LOO
-    AUCs collapsed to 0.5000.
+    SAME ``VS.similarity_from_mse`` kernel as runtime scoring: per-dimension
+    ``mean_d exp(-dz_d^2 / (T_ch * tol^2))``.  NEVER exp(-mean(dz^2)/scale).
     """
     off = sum(len(params.weights[c]) for c in CHANNELS[:CHANNELS.index(ch)])
     dim = len(params.weights[ch])
@@ -149,12 +160,25 @@ def _channel_score(mse_row, params, ch):
     return VS.similarity_from_mse(mse, params, ch)
 
 
-def fit(X, edges, labels, oa, ob, held_list):
+def _channel_score_pairs(dz_rows, params, ch):
+    """Runtime-parity score: mean over matched Place pairs of the per-dim
+    kernel ``mean_d exp(-dz_d^2 / (T_ch * tol^2))``."""
+    if not dz_rows:
+        return 0.0
+    vals = [VS.similarity_from_mse(np.asarray(row, dtype=np.float64),
+                                   params, ch)
+            for row in dz_rows]
+    return float(np.mean(vals))
+
+
+def fit(X, edges, labels, oa, ob, held_list, dz_pairs=None):
     """Fit node + edge parameters; LOO-21 refits BOTH inside every fold.
 
     Per-channel LOO keys are node similarity; ``edge`` is the mean channel
     edge_similarity and ``fused`` is mean_ch((node + edge)/2) -- both under
     the fold parameters, so no held-out object leaks into fitting.
+    When ``dz_pairs`` is supplied, node scores use the runtime-parity
+    per-matched-Place kernel average.
     """
     objs_all = list(oa) + list(ob)
     params = VS.fit_variable_similarity(X, labels, objs_all)
@@ -183,7 +207,10 @@ def fit(X, edges, labels, oa, ob, held_list):
             channel_weights=fold.channel_weights, mode=fold.mode,
             structure_gain=fold.structure_gain)
         for i in here:
-            ss = [_channel_score(X[i], fold, ch) for ch in CHANNELS]
+            ss = [(_channel_score_pairs(dz_pairs[i].get(ch), fold, ch)
+                   if dz_pairs is not None
+                   else _channel_score(X[i], fold, ch))
+                  for ch in CHANNELS]
             es = [_edge_channel_score(edges[i], fold, ci)
                   for ci in range(len(CHANNELS))]
             for ch, s in zip(CHANNELS, ss):
@@ -274,8 +301,8 @@ def cmd_fit() -> int:
                  / ("vsim_fit_stats_%s.json" % h))
     #: [v2 Batch2] stats cache schema 2 stores edge_terms too; older caches
     #: (schema missing / != 2) miss cleanly and rebuild.
-    STATS_SCHEMA = 2
-    X = rX = edges = redges = None
+    STATS_SCHEMA = 3
+    X = rX = edges = redges = dz_pairs = r_dz_pairs = None
     if "--refit" not in sys.argv and CACHE.exists():
         try:
             c = json.loads(CACHE.read_text())
@@ -287,6 +314,8 @@ def cmd_fit() -> int:
                 rX = np.asarray(c["r_X"], dtype=np.float64)
                 edges = np.asarray(c["edges"], dtype=np.float64)
                 redges = np.asarray(c["r_edges"], dtype=np.float64)
+                dz_pairs = c.get("dz_pairs")
+                r_dz_pairs = c.get("r_dz_pairs")
                 print("stats: cache hit (%s)" % CACHE.name, flush=True)
             else:
                 print("stats: cache miss (schema/pairs/ablation changed)",
@@ -295,8 +324,8 @@ def cmd_fit() -> int:
             print("stats cache unusable: %s" % e, flush=True)
     if X is None:
         t0 = time.time()
-        X, edges = _pair_features(pairs, cfg)
-        rX, redges = _pair_features(r_pairs, cfg)
+        X, edges, dz_pairs = _pair_features_full(pairs, cfg)
+        rX, redges, r_dz_pairs = _pair_features_full(r_pairs, cfg)
         print("stats: %.0fs (cached -> %s)" % (time.time() - t0, CACHE),
               flush=True)
         CACHE.parent.mkdir(parents=True, exist_ok=True)
@@ -306,9 +335,19 @@ def cmd_fit() -> int:
              "r_pairs": [list(p) for p in r_pairs],
              "ablation": fit_key,
              "X": X.tolist(), "r_X": rX.tolist(),
-             "edges": edges.tolist(), "r_edges": redges.tolist()}))
+             "edges": edges.tolist(), "r_edges": redges.tolist(),
+             "dz_pairs": dz_pairs, "r_dz_pairs": r_dz_pairs}))
+    #: [v2.3 Block B] dump per-pair per-dim dz^2 for the temperature tuner.
+    if "--dump-dz2" in sys.argv:
+        di = sys.argv.index("--dump-dz2")
+        if di + 1 < len(sys.argv):
+            import m70_tune_temps as TT
+            doc = TT.make_dz2_doc(dz_pairs or [], labs, oa, ob)
+            TT.write_dz2_doc(doc, sys.argv[di + 1])
+            print("dz2 dump:", sys.argv[di + 1], flush=True)
     params, loo_aucs, per_curve, reliab = fit(X, edges, labs, oa, ob,
-                                              CAL.LOO_OBJECTS)
+                                              CAL.LOO_OBJECTS,
+                                              dz_pairs=dz_pairs)
     print("channel_weights:", json.dumps(reliab, sort_keys=True), flush=True)
     print("LOO-21 AUC (4 channels + fused):",
           json.dumps(per_curve, sort_keys=True), flush=True)
@@ -317,15 +356,18 @@ def cmd_fit() -> int:
     #: are RAW [0, 1] vsim similarities (NOT 0-centred LLRs), so there is no
     #: "chance == 0.0" claim here -- only the empirical distribution.
     res16_ch = {}
+    def _r_node(i, ch):
+        if r_dz_pairs is not None:
+            return _channel_score_pairs(r_dz_pairs[i].get(ch), params, ch)
+        return _channel_score(rX[i], params, ch)
     for ch in CHANNELS:
-        vals = np.asarray([_channel_score(rX[i], params, ch)
+        vals = np.asarray([_r_node(i, ch)
                            for i in range(len(r_pairs))], dtype=np.float64)
         res16_ch[ch] = {"mean": round(float(vals.mean()), 4),
                         "std": round(float(vals.std()), 4),
                         "median": round(float(np.median(vals)), 4),
                         "n": int(vals.size)}
-    fvals = np.asarray([float(np.mean([_channel_score(rX[i], params, ch)
-                                       for ch in CHANNELS]))
+    fvals = np.asarray([float(np.mean([_r_node(i, ch) for ch in CHANNELS]))
                         for i in range(len(r_pairs))], dtype=np.float64)
     #: [v2 batch3] edge term on res16 too: mean_ch edge_similarity under the
     #: fitted edge_weights/edge_tolerances (node-only stats above stay as-is).

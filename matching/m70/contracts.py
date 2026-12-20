@@ -99,8 +99,26 @@ SD_FLOOR: float = 0.05
 for _ch, _dims in READOUT_SCALE_FLOORS.items():
     _vals = list(READOUT_SCALES[_ch])
     for _slot, _floor in _dims.items():
-        _vals[_slot] = _floor
+        #: [v2.3 Block A] non-destructive floor: never overwrite a fitted
+        #: scale that is already above its physical floor.
+        _vals[_slot] = max(float(_vals[_slot]), float(_floor))
     READOUT_SCALES[_ch] = tuple(_vals)
+
+#: [v2.3 Block A] import-time invariant: every live scale is finite, > 0
+#: and >= its declared physical floor.
+for _ch, _dims in READOUT_SCALE_FLOORS.items():
+    for _slot, _floor in _dims.items():
+        _v = float(READOUT_SCALES[_ch][_slot])
+        if (not math.isfinite(_v)) or _v < float(_floor) - 1e-12:
+            raise ImportError(
+                "READOUT_SCALES[%s][%d] = %r below physical floor %r"
+                % (_ch, _slot, _v, _floor))
+for _ch, _vals in READOUT_SCALES.items():
+    for _slot, _v in enumerate(_vals):
+        if (not math.isfinite(float(_v))) or float(_v) <= 0.0:
+            raise ImportError(
+                "READOUT_SCALES[%s][%d] must be finite > 0, got %r"
+                % (_ch, _slot, _v))
 
 for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
     if len(READOUT_SCALES.get(_ch, ())) != _dim:

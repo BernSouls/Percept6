@@ -85,11 +85,14 @@ def test_physical_scale_floors_are_installed_and_validated():
     for ch, dims in C.READOUT_SCALE_FLOORS.items():
         for slot, floor in dims.items():
             assert C.READOUT_SCALES[ch][slot] >= floor - 1e-12
-    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.25)
-    assert C.READOUT_SCALES["BOUNDARY"][25] == pytest.approx(0.25)
-    assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.25)
+    #: [v2.3 Block A] non-destructive floor: fitted values above the floor
+    #: are KEPT (no longer overwritten with the floor).
+    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.4236)
+    assert C.READOUT_SCALES["BOUNDARY"][25] == pytest.approx(0.2500)
+    assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.3850)
     assert C.READOUT_SCALES["BOUNDARY"][26] == pytest.approx(0.50)
     assert C.READOUT_SCALES["SURFACE"][26] == pytest.approx(0.25)
+    assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.78)
     assert C.READOUT_SCALES["STRUCTURE"][3] == pytest.approx(0.25)
     import m70_fit_readouts as FR
     import m70_patch_contracts as PC
