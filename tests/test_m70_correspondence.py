@@ -244,7 +244,15 @@ def test_absolute_colour_shift_preserves_ranking():
     """[AUDIT 2] fixed scales keep absolute identity: a white-balance-like
     per-view shift lowers same-object agreement but never flips the ranking
     against a genuinely different-coloured object (per-view z-scoring would
-    erase the shift entirely and call both 'average')."""
+    erase the shift entirely and call both 'average').
+
+    [v2.2 refit-proof] scored through the SHIPPED kernel (continuity.
+    dim_agreement, per_dim) instead of an inline copy of the legacy
+    exp(-mean dz^2 / T) formula: after the Batch B temperature refit the two
+    kernels no longer share a temperature scale, so the inline legacy
+    expression was testing a formula the matcher does not run.
+    """
+    from matching.m70.continuity import dim_agreement
     sd = np.asarray(READOUT_SCALES["COLOUR"])
     temp = READOUT_TEMPERATURE["COLOUR"]
     dim = len(sd)                                      # 57 at v2.2 (+coarse colour)
@@ -256,7 +264,7 @@ def test_absolute_colour_shift_preserves_ranking():
     green[0:48:2] = -20.0                              # green-ish a* slots
 
     def agr(x, y):
-        return math.exp(-float(np.mean(((x - y) / sd) ** 2)) / temp)
+        return dim_agreement(x / sd, y / sd, temp, "per_dim")
 
     same_shift = agr(red, red_shift)
     cross = agr(red, green)
@@ -302,10 +310,15 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
         return za, zb
 
     pairs = [(0, 0)]                       #: cov = 1/4 per side
-    #: collapse: delta 2.0 -> MSE 4.0 -> s = exp(-4/T) < 0.5 -> damp
-    za, zb = zb_for(2.0)
+    #: [v2.2 refit-proof] deltas expressed as multiples of the FITTED
+    #: STRUCTURE temperature (delta = sqrt(k * T) -> s = exp(-k)): the old
+    #: raw 2.0 / 0.5 were tuned to T = 1.5776 and fell on the wrong side of
+    #: STRUCT_FLOOR once Batch B refit T_STRUCTURE = 0.2520.
+    delta_collapse = math.sqrt(4.0 * T)    #: k = 4.0 -> s = exp(-4) < 0.5
+    delta_mid = math.sqrt(0.25 * T)        #: k = 0.25 -> s = exp(-0.25) >= 0.5
+    za, zb = zb_for(delta_collapse)
     sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
-    s = float(np.exp(-4.0 / T))
+    s = float(np.exp(-4.0))
     assert s < 0.5, s
     assert sc["node"]["STRUCTURE"] == pytest.approx(s, abs=1e-9)
     #: identical other channels -> node 1.0 -> by_channel 1.0 * cov
@@ -316,9 +329,9 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
     assert sc["combined"] == pytest.approx(undamped * factor, abs=1e-9)
     assert sc["combined"] < undamped, "collapse must be damped"
     #: boundary: small delta -> s >= 0.5 -> no damping (factor 1.0)
-    za, zb = zb_for(0.5)
+    za, zb = zb_for(delta_mid)
     sc2 = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
-    s2 = float(np.exp(-(0.5 ** 2) / T))
+    s2 = float(np.exp(-0.25))
     assert s2 >= 0.5, s2
     expect2 = np.mean([0.25, 0.25, 0.25, s2 * 0.25])
     assert sc2["combined"] == pytest.approx(expect2, abs=1e-9)
