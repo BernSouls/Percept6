@@ -83,6 +83,9 @@ LOO_OBJECTS: Tuple[str, ...] = (
 #: mismatch curve (relation ``"geom"``); the four real channels carry
 #: node + edge relations from the shared correspondence.
 GEOM_CHANNEL = "GEOM"
+#: [v2.3 Block E] coarse-gate chamfer agreement as an extra calibrated channel;
+#: GEOM (aspect ratio) is dropped from calibration and kept diagnostic only.
+BAG_CHANNEL = "BAG"
 
 
 def _cook_recipe() -> None:

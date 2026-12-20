@@ -304,9 +304,12 @@ def scorer_functions(curves):
                     + _llr(CAL.curve_key(ch, "edge"), _feat(s, "edge", ch),
                            curves))
         if kind == "geom":
-            #: [GEOM polarity] curve fit on matchness = 1 - mismatch
+            #: [GEOM polarity] raw diagnostic; v2.3 profiles omit the curve
             g = 1.0 - min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
-            return _llr(CAL.curve_key(GEOM, "geom"), g, curves)
+            kg = CAL.curve_key(GEOM, "geom")
+            if kg not in curves:
+                return float(g)
+            return _llr(kg, g, curves)
         raise KeyError(kind)
 
     def make(pool, fn):

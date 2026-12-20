@@ -200,12 +200,17 @@ def test_edge_similarity_weights_and_co_present_signal():
 
 # ------------------------------------------------------ per-channel voting
 def test_vote_conflict_metric_behaves_sensibly():
-    key_a, key_b = (1, 0, 0), (2, 0, 0)
+    #: [v2.3 Block F] adjacent bins (2 vs 1) now AGREE within +-1 pose bin;
+    #: disjoint bins (5 vs 1) conflict.
+    key_a, key_b = (1, 0, 0), (5, 0, 0)
     agree = {ch: key_a for ch in CHANNELS}
     assert COR._vote_conflict(agree, key_a) == 0.0
     conflict = {ch: (key_a if i < 2 else key_b)
                 for i, ch in enumerate(CHANNELS)}
     assert COR._vote_conflict(conflict, key_a) == pytest.approx(0.5)
+    adjacent = {ch: ((1, 0, 0) if i < 2 else (2, 0, 0))
+                for i, ch in enumerate(CHANNELS)}
+    assert COR._vote_conflict(adjacent, key_a) == 0.0
     assert COR._vote_conflict({}, key_a) == 0.0
 
 
@@ -931,7 +936,8 @@ def test_dev_eval_cli_validation_and_profile_source_check(monkeypatch):
         {"feature_source": "vsim_node+vsim_edge"},
         v, "learned_static") == "vsim_node+vsim_edge"
     #: vsim_combined joins the scorer order before gate_plus_llr
-    rows = [{"scorers": {"gate": {}, "vsim_combined": {}}}]
+    rows = [{"scorers": {"gate": {}, "vsim_combined": {},
+                          "gate_plus_llr": {}}}]
     names = DE._scorer_names(rows)
     assert "vsim_combined" in names
     assert names.index("vsim_combined") < names.index("gate_plus_llr")

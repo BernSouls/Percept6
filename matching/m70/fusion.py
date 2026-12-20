@@ -1,0 +1,234 @@
+"""[M70 v2.3 Block E] L2-regularized logistic fusion over coverage-aware evidence.
+
+Pure NumPy (no new dependencies).  Feature order is fixed:
+
+    BAG + 4 node channels + 4 edge channels + coverage
+        + matched_count + relational
+
+``BAG`` is the coarse-gate chamfer agreement, ``node``/``edge`` are the
+COVERAGE-AWARE calibrated statistics from ``correspondence._score``,
+``coverage`` is sqrt(cov_a * cov_b), ``matched_count`` is the number of
+matched Place pairs, and ``relational`` is the direct pairwise relational
+term (bearing + distance ratio between matched pairs, no typed B edge
+needed).
+
+The fitter is strictly object-level cross-fit on two disjoint fit32 object
+folds (fold 0 -> score fold 1, fold 1 -> score fold 0); the L2 penalty is
+chosen by out-of-fold AUC inside fit32 only.  ``use_bag`` and
+``use_relational`` toggle those feature blocks for ablations.  GEOM is not a
+feature here (it stays a raw diagnostic only).
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import CHANNELS
+
+SCHEMA = "m70-fusion-v1"
+FEATURE_NAMES: Tuple[str, ...] = (
+    ("BAG",)
+    + tuple("%s:node" % ch for ch in CHANNELS)
+    + tuple("%s:edge" % ch for ch in CHANNELS)
+    + ("coverage", "matched_count", "relational")
+)
+DEFAULT_L2_GRID: Tuple[float, ...] = (0.01, 0.1, 1.0, 10.0)
+
+
+def feature_dict(*, bag: float, node: Mapping[str, float],
+                 edge: Mapping[str, float], coverage: float,
+                 matched_count: float, relational: float) -> Dict[str, float]:
+    d = {"BAG": float(bag), "coverage": float(coverage),
+         "matched_count": float(matched_count),
+         "relational": float(relational)}
+    for ch in CHANNELS:
+        d["%s:node" % ch] = float(node.get(ch, 0.0))
+        d["%s:edge" % ch] = float(edge.get(ch, 0.0))
+    return d
+
+
+def active_feature_names(use_bag: bool = True,
+                         use_relational: bool = True) -> List[str]:
+    out = []
+    for name in FEATURE_NAMES:
+        if name == "BAG" and not use_bag:
+            continue
+        if name == "relational" and not use_relational:
+            continue
+        out.append(name)
+    return out
+
+
+def matrix_from_dicts(rows: Sequence[Mapping[str, float]],
+                      names: Sequence[str]) -> np.ndarray:
+    return np.asarray([[float(r.get(n, 0.0)) for n in names] for r in rows],
+                      dtype=np.float64)
+
+
+def _sigmoid(z: np.ndarray) -> np.ndarray:
+    z = np.clip(np.asarray(z, dtype=np.float64), -60.0, 60.0)
+    return 1.0 / (1.0 + np.exp(-z))
+
+
+def _auc(y: Sequence[bool], scores: Sequence[float]) -> Optional[float]:
+    yy = np.asarray(y, dtype=bool)
+    ss = np.asarray(scores, dtype=np.float64)
+    if yy.size == 0 or not np.any(yy) or not np.any(~yy):
+        return None
+    pos = ss[yy]
+    neg = ss[~yy]
+    return float(((pos[:, None] > neg[None, :]).sum()
+                  + 0.5 * (pos[:, None] == neg[None, :]).sum())
+                 / (len(pos) * len(neg)))
+
+
+def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
+                 l2: float = 1.0, max_iter: int = 100,
+                 tol: float = 1e-9) -> Dict[str, Any]:
+    """L2-regularized logistic regression (intercept unpenalized), NumPy only."""
+    X = np.atleast_2d(np.asarray(X, dtype=np.float64))
+    yy = np.asarray(y, dtype=np.float64)
+    n, d = X.shape
+    if n == 0 or yy.size != n or not np.any(yy > 0.5) or not np.any(yy <= 0.5):
+        return {"coef": [0.0] * d, "intercept": 0.0, "l2": float(l2),
+                "converged": False}
+    mean = X.mean(axis=0)
+    std = X.std(axis=0)
+    std = np.where(std < 1e-9, 1.0, std)
+    Xs = (X - mean) / std
+    Xa = np.hstack([Xs, np.ones((n, 1), dtype=np.float64)])
+    w = np.zeros(d + 1, dtype=np.float64)
+    ridge = float(l2)
+    for _ in range(int(max_iter)):
+        p = _sigmoid(Xa @ w)
+        grad = Xa.T @ (p - yy) / float(n)
+        grad[:d] += ridge * w[:d]
+        W = p * (1.0 - p)
+        H = (Xa * W[:, None]).T @ Xa / float(n)
+        H[:d, :d] += ridge * np.eye(d)
+        H += 1e-8 * np.eye(d + 1)
+        try:
+            step = np.linalg.solve(H, grad)
+        except np.linalg.LinAlgError:
+            step = np.linalg.lstsq(H, grad, rcond=None)[0]
+        w = w - step
+        if float(np.max(np.abs(step))) < float(tol):
+            break
+    coef_std = w[:d]
+    intercept_std = float(w[d])
+    coef = coef_std / std
+    intercept = intercept_std - float(np.dot(coef, mean))
+    return {"coef": [float(v) for v in coef], "intercept": float(intercept),
+            "train_mean": [float(v) for v in mean],
+            "train_std": [float(v) for v in std],
+            "l2": float(l2), "converged": True}
+
+
+def predict_logit(model: Mapping[str, Any],
+                  X: np.ndarray) -> np.ndarray:
+    X = np.atleast_2d(np.asarray(X, dtype=np.float64))
+    coef = np.asarray(model.get("coef") or [], dtype=np.float64)
+    if coef.size == 0 or X.shape[1] != coef.size:
+        return np.zeros(X.shape[0], dtype=np.float64)
+    return X @ coef + float(model.get("intercept", 0.0))
+
+
+def predict_proba(model: Mapping[str, Any], X: np.ndarray) -> np.ndarray:
+    return _sigmoid(predict_logit(model, X))
+
+
+def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
+                     use_bag: bool = True,
+                     use_relational: bool = True,
+                     l2_grid: Sequence[float] = DEFAULT_L2_GRID,
+                     fold_key: str = "fold") -> Dict[str, Any]:
+    """Cross-fit L2 logistic fusion on two disjoint fit32 object folds.
+
+    Each row carries ``features`` (dict from :func:`feature_dict`),
+    ``label`` (bool), and ``fold`` (0 or 1).  L2 is selected by pooled
+    out-of-fold AUC inside fit32 only; the returned model is refit on all
+    rows with that penalty and records fold-level OOF AUCs.
+    """
+    names = active_feature_names(use_bag, use_relational)
+    if not rows:
+        return {"schema": SCHEMA, "feature_names": names,
+                "coef": [0.0] * len(names), "intercept": 0.0,
+                "l2": float(l2_grid[0]) if l2_grid else 1.0,
+                "use_bag": bool(use_bag),
+                "use_relational": bool(use_relational),
+                "oof_auc": None, "fold_aucs": {}, "chance": 0.0}
+    feats = [r["features"] for r in rows]
+    X = matrix_from_dicts(feats, names)
+    y = np.asarray([bool(r["label"]) for r in rows], dtype=bool)
+    folds = np.asarray([int(r.get(fold_key, 0)) for r in rows], dtype=int)
+    uniq = sorted(set(int(f) for f in folds))
+    best_l2 = float(l2_grid[0]) if l2_grid else 1.0
+    best_auc = -1.0
+    best_oof: List[float] = []
+    best_fold_aucs: Dict[str, Optional[float]] = {}
+    for l2 in l2_grid:
+        oof = np.zeros(len(rows), dtype=np.float64)
+        fold_aucs: Dict[str, Optional[float]] = {}
+        ok = True
+        for f in uniq:
+            train = folds != f
+            test = folds == f
+            if not train.any() or not test.any():
+                continue
+            m = fit_logistic(X[train], y[train], l2=float(l2))
+            pred = predict_proba(m, X[test])
+            oof[test] = pred
+            fa = _auc(y[test], pred)
+            fold_aucs[str(f)] = round(float(fa), 4) if fa is not None else None
+        if len(uniq) < 2:
+            ok = False
+        pooled = _auc(y, oof) if ok else None
+        score = float(pooled) if pooled is not None else -1.0
+        if score > best_auc + 1e-12:
+            best_auc = score
+            best_l2 = float(l2)
+            best_oof = [float(v) for v in oof]
+            best_fold_aucs = fold_aucs
+    final = fit_logistic(X, y, l2=best_l2)
+    model = {
+        "schema": SCHEMA, "feature_names": names,
+        "coef": list(final["coef"]), "intercept": float(final["intercept"]),
+        "l2": float(best_l2), "use_bag": bool(use_bag),
+        "use_relational": bool(use_relational),
+        "oof_auc": (round(float(best_auc), 4) if best_auc >= 0.0 else None),
+        "fold_aucs": best_fold_aucs,
+        "oof_predictions": [round(float(v), 6) for v in best_oof],
+        "chance": 0.0,
+    }
+    return model
+
+
+def model_score(model: Optional[Mapping[str, Any]],
+                features: Mapping[str, float]) -> float:
+    """Apply a stored fusion model to one view's feature dict."""
+    if not model:
+        return 0.0
+    names = list(model.get("feature_names") or [])
+    if not names:
+        return 0.0
+    x = np.asarray([[float(features.get(n, 0.0)) for n in names]],
+                   dtype=np.float64)
+    return float(predict_proba(model, x)[0])
+
+
+def validate_model(model: Mapping[str, Any]) -> bool:
+    if model.get("schema") != SCHEMA:
+        raise ValueError("unexpected fusion schema %r" % (model.get("schema"),))
+    names = list(model.get("feature_names") or [])
+    coef = list(model.get("coef") or [])
+    if len(names) != len(coef):
+        raise ValueError("fusion feature_names/coef length mismatch")
+    if "GEOM" in names or any(n.startswith("GEOM") for n in names):
+        raise ValueError("GEOM must not be a fusion feature")
+    if any(n not in FEATURE_NAMES for n in names):
+        raise ValueError("fusion contains an unknown feature name")
+    if not math.isfinite(float(model.get("intercept", 0.0))):
+        raise ValueError("fusion intercept must be finite")
+    return True
