@@ -168,6 +168,10 @@ def build_rows(arms, baseline=None):
                 "full_auc": sd.get("auc_full_reference"),
                 "delta_vs_gate": dg["delta"] if dg else None,
                 "delta_vs_baseline": db["delta"] if db else None,
+                #: [v2.2] 95% paired-bootstrap CI bounds (2000 resamples) so
+                #: the delta columns are never read without their spread.
+                "delta_vs_gate_ci95": dg.get("ci95") if dg else None,
+                "delta_vs_baseline_ci95": db.get("ci95") if db else None,
                 "mean_vote_conflict": sd.get("mean_vote_conflict"),
                 "mean_co_present_frac": sd.get("mean_co_present_frac"),
                 "runtime_s": rt.get("total_s"),
@@ -180,20 +184,30 @@ def _fmt(v, spec="%.4f"):
                                   else str(v))
 
 
+def _fmt_ci(ci):
+    """[v2.2] 'lo,hi' rendering of a 95% CI pair; '-' when absent."""
+    if not ci or len(ci) != 2:
+        return "-"
+    return "%+.4f,%+.4f" % (float(ci[0]), float(ci[1]))
+
+
 def to_markdown(rows):
     hdr = ("| arm | suite | top1 | top3 | w3_auc | full_auc | "
-           "delta_vs_gate | delta_vs_baseline | mean_vote_conflict | "
+           "delta_vs_gate | delta_vs_gate_ci95 | delta_vs_baseline | "
+           "delta_vs_baseline_ci95 | mean_vote_conflict | "
            "mean_co_present_frac | runtime_s |")
-    sep = "|" + "---|" * 11
+    sep = "|" + "---|" * 13
     lines = [hdr, sep]
     for r in rows:
         lines.append(
-            "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |"
+            "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |"
             % (r["arm"], r["suite"], _fmt(r["top1"], "%d"),
                _fmt(r["top3"], "%d"), _fmt(r["w3_auc"]),
                _fmt(r["full_auc"]),
                _fmt(r["delta_vs_gate"], "%+.4f"),
+               _fmt_ci(r.get("delta_vs_gate_ci95")),
                _fmt(r["delta_vs_baseline"], "%+.4f"),
+               _fmt_ci(r.get("delta_vs_baseline_ci95")),
                _fmt(r["mean_vote_conflict"]),
                _fmt(r["mean_co_present_frac"]),
                _fmt(r["runtime_s"], "%.1f")))
