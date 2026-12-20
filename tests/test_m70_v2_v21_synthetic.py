@@ -191,16 +191,25 @@ def test_cocircular_curvature_sign_separates_c_and_s_curves():
 
 # --------------------------------------------- 3. bilateral symmetry
 def test_bilateral_symmetry_fires_on_mirrored_points():
+    #: [v2.2 refit-proof] express the synthetic z-differences as multiples of
+    #: the FITTED STRUCTURE temperature instead of raw numbers tuned to one
+    #: refit: the reflection-invariant slots (0, 3, 4) agree tightly
+    #: (dz^2 = 0.2*T) while the (cos,sin) slots 1,2 negate for a mirrored
+    #: pair (dz^2 = 5*T), so the full-channel agreement drops below 0.5 while
+    #: the invariant-subset agreement stays ~0.82.
+    T_struct = C.READOUT_TEMPERATURE["STRUCTURE"]
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
     base = np.array([0.3, 1.0, 0.5, 0.8, 0.4])
-    other = np.array([0.9, -1.0, -2.0, 1.4, 1.0])
+    other = base.copy()
+    for k in (0, 3, 4):                # reflection-invariant: close
+        other[k] = base[k] + math.sqrt(0.4 * T_struct)
+    for k in (1, 2):                   # (cos, sin) negate under reflection
+        other[k] = -base[k] - math.sqrt(10.0 * T_struct)
     z[0] = base
     z[1] = other
-    #: full-channel agreement (old rule) is below 0.5 because (cos,sin)
-    #: slots negate for a mirrored pair, but the reflection-invariant
-    #: slots (r_norm, local extent, elongation) agree at 0.796.
-    assert CT._agr(z, 0, 1, C.READOUT_TEMPERATURE["STRUCTURE"],
-                   "per_dim") < 0.5
+    #: full-channel agreement (old rule) is well below 0.5 while the
+    #: reflection-invariant subset (0, 3, 4) agrees at ~0.67 >= 0.5.
+    assert CT._agr(z, 0, 1, T_struct, "per_dim") < 0.45
     out = []
     CT._emit_structure(out, 0, 1, 0.3, 0.0, 0.1,
                        rs=np.array([0.5, 0.5]),

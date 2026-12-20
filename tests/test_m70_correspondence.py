@@ -247,11 +247,12 @@ def test_absolute_colour_shift_preserves_ranking():
     erase the shift entirely and call both 'average')."""
     sd = np.asarray(READOUT_SCALES["COLOUR"])
     temp = READOUT_TEMPERATURE["COLOUR"]
-    red = np.zeros(54)
+    dim = len(sd)                                      # 57 at v2.2 (+coarse colour)
+    red = np.zeros(dim)
     red[0:48:2] = 40.0                                 # red-ish a* slots
     red_shift = red.copy()
     red_shift[0:48:2] += 12.0                          # white-balance shift
-    green = np.zeros(54)
+    green = np.zeros(dim)
     green[0:48:2] = -20.0                              # green-ish a* slots
 
     def agr(x, y):

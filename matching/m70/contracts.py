@@ -67,20 +67,15 @@ READOUT_DIMS: Dict[str, int] = {
 #: readouts (all 32 FIT objects, stored 000-000 + query 090-022 views,
 #: n = 9600 Places, label-free -- no outcomes/chance/null involved), derived
 #: once and hardcoded; SD_FLOOR 0.05 guards near-constant dims.
-#: [2026-12-18 re-fit] recomputed after the axial-chroma / extent-
-#: scaled BOUNDARY / curvature-cap fixes (work/tools/m70_fit_readouts.py):
-#: n = 9600 = 32 FIT objects x 3 fit views x first 100 Places.  Any
-#: population MEAN is deliberately absent: pairwise differences cancel it, so
-#: centering would change nothing while a per-view mean would destroy
-#: identity.  Same constants for every view/object -> absolute L*, a*, b*,
-#: roughness, contrast and curvature deviations stay comparable across
-#: images, and mismatched objects land at agreement ~e^-1 instead of the
-#: saturated ~0.85 a within-view unit produced.
+#: [2026-12-20 re-fit] recomputed by work/tools/m70_fit_readouts.py:
+#: pool_mode=point, frame_mode=radial, all_places=True, n_per_view=all,
+#: views=(090-022, 000-000, 045-000), n_total=14400 (96 views), kernel=per_dim
+#: (T solved for random-pair mean per-dim agreement == e^-1).
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (3.0374, 3.1918, 3.3516, 3.3111, 3.3189, 3.3867, 3.2632, 3.0636, 2.6646, 2.7822, 3.0843, 2.9343, 3.0062, 2.8623, 2.7843, 2.5731, 2.3439, 2.6526, 3.1172, 3.1270, 3.0931, 2.9460, 2.6233, 2.3909, 0.2500, 0.2500, 0.5000, 0.5333, 0.2500, 0.2500, 0.2500, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000, 0.1000),
-    "COLOUR": (10.4304, 30.4737, 10.7397, 30.9090, 11.1229, 31.4476, 11.4641, 31.9804, 11.4730, 31.9978, 11.1766, 31.5355, 10.7041, 30.9386, 10.4650, 30.5918, 9.7680, 28.9336, 10.3055, 30.3669, 11.3155, 32.1592, 11.7828, 32.7501, 11.8017, 32.7366, 11.3456, 32.0796, 10.3299, 30.3865, 9.7225, 28.8164, 8.8950, 26.5317, 9.8150, 29.1539, 11.3362, 32.4587, 12.0143, 32.5147, 11.9821, 32.5394, 11.4209, 32.4535, 9.8735, 29.2990, 8.9173, 26.5674, 0.7559, 0.6455, 0.1887, 20.3317, 10.6514, 30.5311, 12.0000, 6.0000, 10.0000),
-    "SURFACE": (0.1605, 0.1637, 0.1713, 0.1718, 0.1713, 0.1691, 0.1645, 0.1597, 0.1553, 0.1596, 0.1633, 0.1564, 0.1565, 0.1623, 0.1610, 0.1522, 0.1460, 0.1537, 0.1634, 0.1634, 0.1635, 0.1638, 0.1570, 0.1483, 0.2787, 0.2395, 0.2500, 0.0990, 0.4734, 0.3669, 1.0000, 0.5000, 0.5000),
-    "STRUCTURE": (0.1368, 0.7320, 0.6782, 0.2500, 0.2049),
+    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867),
+    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508),
+    "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
+    "STRUCTURE": (0.1345, 0.7292, 0.6838, 0.2500, 0.1932),
 }
 #: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
 #: flag slots must NEVER collapse to the old 0.05 generic floor: a 0.05
@@ -121,8 +116,9 @@ for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
 #: cross-view pairs each, stored 000-000 vs query 090-022).  No outcomes/
 #: chance/null involved -- pure distance statistics of the fit32 split.
 READOUT_TEMPERATURE: Dict[str, float] = {
-    "BOUNDARY": 1.8792, "COLOUR": 1.5641, "SURFACE": 1.9753, "STRUCTURE": 1.5776,
+    "BOUNDARY": 0.0771, "COLOUR": 0.1695, "SURFACE": 0.4415, "STRUCTURE": 0.2520,
 }
+
 for _ch in READOUT_DIMS:
     if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
         raise ImportError("READOUT_TEMPERATURE[%s] must be > 0" % _ch)
