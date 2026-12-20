@@ -46,6 +46,7 @@ def test_sidecar_positions_are_read_without_touching_anchor_of_node():
     anchor_of_node = {1: (10.0, 10.0)}
     g = SimpleNamespace(
         subgraph=SimpleNamespace(anchor_of_node=anchor_of_node),
+        sigs={1: ("A", None), 2: ("B", None), 3: ("C", None)},
         node_positions={1: (10.0, 10.0), 2: (11.0, 9.0), 3: (12.0, 8.0)})
     ids, pts = PM._sidecar_positions(g)
     assert ids == [1, 2, 3]
@@ -56,6 +57,17 @@ def test_sidecar_positions_are_read_without_touching_anchor_of_node():
     ids2, pts2 = PM._sidecar_positions(SimpleNamespace(subgraph=SimpleNamespace(
         anchor_of_node={})))
     assert ids2 == [] and pts2.shape == (0, 2)
+
+
+def test_stale_sidecar_ids_without_signature_are_skipped():
+    g = SimpleNamespace(
+        subgraph=SimpleNamespace(anchor_of_node={}),
+        sigs={2: ("ENDSTOPPED", SimpleNamespace(class_="ENDSTOPPED",
+                                                quantized=()))},
+        node_positions={1: (11.0, 10.0), 2: (10.5, 10.0), 3: (12.0, 10.0)})
+    ids, pts = PM._sidecar_positions(g)
+    assert ids == [2]
+    assert np.allclose(pts, [[10.5, 10.0]])
 
 
 def test_sidecar_detections_feed_flags_in_readouts():
@@ -339,6 +351,25 @@ def test_oriented_energy_histogram_bins_and_slots():
     assert len(r.boundary) == 39
     assert sum(r.boundary[31:39]) == pytest.approx(1.0, abs=1e-6)
     assert r.boundary[31] > 0.9
+    #: the histogram is in the Place's DIRECTED frame: a pi/2 frame rotation
+    #: moves the same image gradient into bin 4 (angular slot 35).
+    h_rot = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0,
+                                     phi=math.pi / 2.0)
+    assert int(np.argmax(h_rot)) == 4
+    assert h_rot[4] > 0.95
+    place_rot = C.Place(place_id="v:p000", view_id="o/1:0",
+                        object_id="o/1", landmark="sample",
+                        anchor=(10.0, 10.0), centroid=(50.0, 50.0),
+                        extent=100.0, frame_angle=math.pi / 2.0,
+                        r_norm=0.0, theta=0.0, curvature_norm=0.0,
+                        n_rings=3, n_sectors=8)
+    r_rot = PM._readouts_for(
+        place=place_rot, grey=np.full((21, 21), 100.0),
+        grad_mag=np.hypot(gx, gy), L=z, A=z, B=z, act_map=None,
+        g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.zeros((0, 2)), dense_pts=np.zeros((0, 2)),
+        support_r=5.0, gx=gx, gy=gy)
+    assert r_rot.boundary[35] > 0.9
 
 
 def test_curvature_is_gated_by_gradient_magnitude_floor():
@@ -383,22 +414,40 @@ def test_surface_shading_gradient_magnitude_and_directed_frame():
 def test_structure_slot3_is_local_landmark_density_not_local_extent():
     place = _place()
     z = np.zeros((20, 20))
-    #: two identical nearby points vs five nearby points at same locations
-    pts2 = np.array([[10.0, 10.0], [10.5, 10.0]])
-    pts5 = np.vstack([pts2, [[10.2, 10.1], [10.4, 9.9], [9.9, 10.2]]])
+    #: 2 local nodes vs 5 local nodes, both over the same 10-node view
+    local2 = np.array([[10.0, 10.0], [10.5, 10.0]])
+    local5 = np.vstack([local2, [[10.2, 10.1], [10.4, 9.9], [9.9, 10.2]]])
+    far = np.column_stack([60.0 + np.arange(8, dtype=float),
+                           np.full(8, 60.0)])
+    pts2 = np.vstack([local2, far])
+    pts5 = np.vstack([local5, far[:5]])
     r2 = PM._readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
-        gids=[0, 1], nodes=[], graph_pts=pts2,
+        gids=list(range(len(pts2))), nodes=[], graph_pts=pts2,
         dense_pts=np.zeros((0, 2)), support_r=2.0)
     r5 = PM._readouts_for(
         place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
-        gids=[0, 1, 2, 3, 4], nodes=[], graph_pts=pts5,
+        gids=list(range(len(pts5))), nodes=[], graph_pts=pts5,
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    assert r2.structure[3] == pytest.approx(1.0 - math.exp(-2.0))
-    assert r5.structure[3] == pytest.approx(1.0 - math.exp(-5.0))
+    assert r2.structure[3] == pytest.approx(2.0 / 10.0)
+    assert r5.structure[3] == pytest.approx(5.0 / 10.0)
     assert r5.structure[3] > r2.structure[3]
+    #: dense real-world patch (123 local nodes out of 300): do NOT peg at 1.0
+    ang = np.linspace(0.0, 2.0 * math.pi, 123, endpoint=False)
+    local_dense = np.column_stack([10.0 + 1.5 * np.cos(ang),
+                                   10.0 + 1.5 * np.sin(0.7 * ang)])
+    far_dense = np.column_stack([100.0 + np.arange(177, dtype=float),
+                                 np.full(177, 100.0)])
+    pts_dense = np.vstack([local_dense, far_dense])
+    r_d = PM._readouts_for(
+        place=place, grey=np.full((20, 20), 100.0), grad_mag=z,
+        L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}),
+        gids=list(range(len(pts_dense))), nodes=[], graph_pts=pts_dense,
+        dense_pts=np.zeros((0, 2)), support_r=2.0)
+    assert r_d.structure[3] == pytest.approx(123.0 / 300.0, abs=0.02)
+    assert r_d.structure[3] < 0.8
 
 
 def test_channel_distinct_selection_priorities_and_jaccard_diagnostic():
@@ -465,3 +514,24 @@ def test_v22_batch2_dims_scales_and_roundtrip():
     src = (ROOT / "work" / "tools" / "m70_fit_readouts.py").read_text(
         encoding="utf-8")
     assert '"BOUNDARY": 39, "COLOUR": 57' in src
+
+
+def test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape():
+    #: wide shape (x variance > y variance) with left-right symmetry about the
+    #: VERTICAL axis and no top-bottom symmetry: the major axis is horizontal,
+    #: but the reflection score must select alpha = pi/2.
+    left_right = [(-20.0, -20.0), (20.0, -20.0),
+                  (-25.0, -10.0), (25.0, -10.0),
+                  (-25.0, 0.0), (25.0, 0.0),
+                  (-20.0, 10.0), (20.0, 10.0),
+                  (-10.0, 20.0), (10.0, 20.0)]
+    pts = np.asarray(left_right, dtype=np.float64)
+    alpha = CT._estimate_mirror_axis(pts, (0.0, 0.0))
+    assert abs(alpha - math.pi / 2.0) < 1e-6
+    #: near-circular cloud includes the vertical axis candidate as well
+    ang = np.linspace(0.0, 2.0 * math.pi, 24, endpoint=False)
+    circ = np.column_stack([10.0 * np.cos(ang), 10.0 * np.sin(ang)])
+    #: perturb bottom so only vertical reflection is exact-ish
+    circ[:, 1] += np.where(circ[:, 1] < 0, -0.8, 0.0)
+    alpha2 = CT._estimate_mirror_axis(circ, (0.0, 0.0))
+    assert 0.0 <= alpha2 < math.pi

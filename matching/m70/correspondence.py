@@ -80,6 +80,7 @@ EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
     "delta_e": 30.0, "d_l": 30.0, "d_chroma": 30.0, "step": 1.0,
     "chroma_share": 0.5, "curv_agree": 1.0, "sin_chord": 1.0,
     "reciprocal": 1.0, "d_r": 0.10, "d_theta": math.pi / 4.0,
+    "mirror_err": math.pi / 6.0,
 }
 #: [v2.1] d_opponent_a/b neutral deadband: a near-achromatic jump (|v| < 1.0
 #: Lab unit or |w| < 1.0) scores 0.5 instead of flipping sign to a hard 0.0

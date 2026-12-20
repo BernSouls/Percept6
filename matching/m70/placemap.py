@@ -493,6 +493,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         if math.hypot(float(sx) - centroid[0], float(sy) - centroid[1]) > core_r:
             continue
         s = g.sigs.get(int(u))
+        if s is None:
+            continue
         cls = (getattr(s[1], "class_", "") if s and len(s) > 1 and s[1]
                is not None else "")
         fam = _family(cls)
@@ -705,9 +707,10 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     boundary[n24 + 5] = flags["vertex_junction"]
     #: [v2.2] end-stopped contour termination presence.
     boundary[n24 + 6] = flags["termination"]
-    #: [v2.2] 8-bin axial oriented-energy histogram (slots 31..38).
+    #: [v2.2] 8-bin axial oriented-energy histogram (slots 31..38), rotated
+    #: into the Place's directed frame exactly like the polar sectors.
     boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oriented_energy_hist(
-        gx, gy, x0, y0, support_r)
+        gx, gy, x0, y0, support_r, phi=phi)
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
@@ -786,8 +789,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             surface[n24 + 8] = ly / q
 
     # STRUCTURE: normalized object-centered position + local landmark density
-    # + elongation.  [v2.2] slot 3 is the bounded local landmark density
-    # 1 - exp(-n_local), NOT the tautological fixed fraction of support_r.
+    # + elongation.  [v2.2] slot 3 is the fraction of the view's graph/side-car
+    # nodes lying inside this Place's support disk: len(loc) / N_total.  This
+    # varies smoothly in [0, 1] even on dense ETH-80 patches (median ~123
+    # nodes, where 1 - exp(-n) pegged at 1.0) and is NOT the tautological
+    # fixed fraction of support_r.
     structure = np.zeros(STRUCTURE_DIM, dtype=np.float64)
     structure[0] = place.r_norm
     structure[1] = math.cos(place.theta)
@@ -797,8 +803,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         loc_all = np.vstack([graph_pts, side_pts]) if len(graph_pts) \
             else np.asarray(side_pts, dtype=np.float64)
     loc = loc_all[_near_mask(loc_all, x0, y0, support_r)]
-    if len(loc) >= 1:
-        structure[3] = float(1.0 - math.exp(-float(len(loc))))
+    n_total_view = len(graph_pts) + (len(side_pts) if side_pts is not None
+                                     else 0)
+    if n_total_view >= 1:
+        structure[3] = float(np.clip(len(loc) / float(n_total_view),
+                                     0.0, 1.0))
     if len(loc) >= 2:
         if len(loc) >= 3:
             cov = np.cov((loc - loc.mean(axis=0)).T)
@@ -826,9 +835,14 @@ def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
     position; an empty list/array when the graph carries no side-car.
     """
     raw = getattr(g, "node_positions", None) or {}
+    sigs = getattr(g, "sigs", None)
     ids: List[int] = []
     pts: List[Tuple[float, float]] = []
     for u in sorted(raw, key=lambda k: int(k)):
+        #: [v2.2 fix] pruned/stale ConceptGraph positions without a graph
+        #: signature are skipped, so they never enter candidates as "sample".
+        if sigs is not None and int(u) not in sigs:
+            continue
         p = raw[u]
         try:
             x, y = float(p[0]), float(p[1])
@@ -936,13 +950,16 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
 
 
 def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
-                          n_bins: int = ORIENT_BINS) -> np.ndarray:
+                          n_bins: int = ORIENT_BINS, *,
+                          phi: float = 0.0) -> np.ndarray:
     """[v2.2] Compact axial oriented-energy histogram over the Place support.
 
     Samples every pixel inside the support disk, bins the AXIAL gradient
     orientation (mod pi) into ``n_bins`` and weights by gradient magnitude.
-    The bins sum to 1 when any energy is present, else all zero (absent
-    sentinel).  Uses the same smoothed grey gradients as the curvature.
+    ``phi`` rotates the gradient orientation into the Place's DIRECTED frame
+    (``ang = (atan2(gy, gx) - phi) % pi``), so rotating the object rotates the
+    histogram with it instead of moving all energy to other bins.  The bins
+    sum to 1 when any energy is present, else all zero (absent sentinel).
     """
     out = np.zeros(int(n_bins), dtype=np.float64)
     if gx is None or gy is None:
@@ -965,7 +982,7 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     total = float(mag.sum())
     if total <= 1e-12:
         return out
-    ang = np.arctan2(gym, gxm) % math.pi
+    ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
     idx = np.clip((ang / math.pi * int(n_bins)).astype(np.int64),
                   0, int(n_bins) - 1)
     hist = np.bincount(idx, weights=mag, minlength=int(n_bins)).astype(float)

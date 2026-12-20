@@ -81,6 +81,14 @@ Batch 1 (wiring/flags/geometry) and Batch 2 (cues/selection/scales).
    `m70-readouts-v5`, `m70-channel-geometry-v4`, `m70-place-map-v4`; scales for
    new slots are placeholders until the Arena refit.
 
+**v2.2 audit follow-up:** BOUNDARY orientation bins are rotated into
+`place.frame_angle`; STRUCTURE[3] is `len(loc) / N_view_nodes` (never pegs
+at 1.0 on dense patches); `node_positions` is filtered to live `subgraph`
+nodes and side-car ids without a signature are skipped; the mirror axis is
+chosen by reflection score over both eigenvectors plus vertical pi/2 for
+near-circular clouds; `mirror_err` tolerance is `pi/6` in
+`EDGE_MAGNITUDE_TOLS`.
+
 **v2.2 Arena refit order:** `python work/tools/m70_fit_readouts.py --all-places`
 -> `python work/tools/m70_patch_contracts.py` -> rebuild caches (LLR fit) ->
 `m70_fit_vsim.py` -> vsim LLR refits -> `m70_ablation_fit32.py` -> `m70_dev_diag.py`

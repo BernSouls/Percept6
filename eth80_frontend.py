@@ -884,7 +884,11 @@ def build_graph(image: np.ndarray, name: str = "",
         subgraph = index(s_t)
         diag = binder.get_diagnostics()
         channels_by_step.append(_channel_snapshot(binder))
-        node_positions = cg.pattern_node_position_map()
+        # [v2.2 fix] keep only LIVE subgraph nodes, exactly like node_anchor
+        # above; a pruned/stale ConceptGraph node must not leak into M70.
+        node_positions = {n: p
+                          for n, p in cg.pattern_node_position_map().items()
+                          if n in subgraph.nodes}
         if trace is not None:
             trace.update({
                 "obs": obs, "cg": cg, "binder": binder, "t": t,

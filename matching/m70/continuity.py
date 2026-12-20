@@ -704,12 +704,32 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))
 
 
-def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> float:
-    """[v2.2] Estimated object mirror axis alpha in [0, pi).
+def _mirror_reflection_score(q: np.ndarray, alpha: float,
+                             tol: float) -> float:
+    """Mean centroid-relative reflection match of cloud ``q`` about axis
+    ``alpha``: reflect every point across the line at ``alpha`` and measure
+    the distance to its nearest original point, with a Gaussian tolerance."""
+    if len(q) == 0:
+        return 0.0
+    ca, sa = math.cos(2.0 * float(alpha)), math.sin(2.0 * float(alpha))
+    rx = ca * q[:, 0] + sa * q[:, 1]
+    ry = sa * q[:, 0] - ca * q[:, 1]
+    d2 = ((rx[:, None] - q[None, :, 0]) ** 2
+          + (ry[:, None] - q[None, :, 1]) ** 2)
+    dmin = np.sqrt(np.min(d2, axis=1))
+    return float(np.mean(np.exp(-(dmin / max(float(tol), 1e-12)) ** 2)))
 
-    Principal axis (major eigenvector) of the centroid-relative Place cloud;
-    reflection about the line through the centroid at angle alpha leaves a
-    bilateral shape approximately invariant.  Deterministic, label-free.
+
+def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> float:
+    """[v2.2] Estimated object bilateral mirror axis alpha in [0, pi).
+
+    Candidate axes are BOTH principal eigenvectors of the centroid-relative
+    Place cloud, plus the vertical axis pi/2 when anisotropy is weak (round
+    objects).  The candidate with the highest centroid-relative
+    mirror-reflection match score is selected.  This fixes the old single
+    major-eigenvector rule: on a wide car the major axis is horizontal (which
+    tests roof-vs-wheels reflection, not left-right symmetry), and on a round
+    apple the near-equal eigenvalues spun the axis randomly.
     """
     pts = np.asarray(anchors, dtype=np.float64).reshape(-1, 2)
     if len(pts) < 2:
@@ -717,15 +737,40 @@ def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> flo
     c = np.asarray([float(centroid[0]), float(centroid[1])],
                    dtype=np.float64)
     q = pts - c
+    if float(np.sum(q * q)) <= 1e-12:
+        return 0.0
     cov = np.cov(q.T)
     try:
         ev, evec = np.linalg.eigh(cov)
     except np.linalg.LinAlgError:                         # pragma: no cover
         return 0.0
-    v = evec[:, int(np.argmax(ev))]
-    if abs(float(v[0])) + abs(float(v[1])) <= 1e-12:
+    order = np.argsort(ev)[::-1]
+    cands: List[float] = []
+    for idx in order[:2]:
+        v = evec[:, int(idx)]
+        if abs(float(v[0])) + abs(float(v[1])) > 1e-12:
+            cands.append(float(math.atan2(float(v[1]),
+                                          float(v[0])) % math.pi))
+    ev_max = float(ev[order[0]])
+    ev_min = float(ev[order[1]]) if len(order) > 1 else 0.0
+    anisotropy = (ev_min / ev_max) if ev_max > 1e-12 else 1.0
+    if anisotropy > 0.5:                                  # near-circular cloud
+        cands.append(math.pi / 2.0)
+    uniq: List[float] = []
+    for a in cands:
+        if all(min(abs(a - b), math.pi - abs(a - b)) > 1e-6 for b in uniq):
+            uniq.append(a)
+    if not uniq:
         return 0.0
-    return float(math.atan2(float(v[1]), float(v[0])) % math.pi)
+    rms = math.sqrt(float(np.mean(q[:, 0] ** 2 + q[:, 1] ** 2)))
+    tol = 0.12 * rms + 1e-12
+    best = uniq[0]
+    best_score = -1.0
+    for a in uniq:
+        score = _mirror_reflection_score(q, a, tol)
+        if score > best_score + 1e-12:
+            best, best_score = a, score
+    return float(best)
 
 
 def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,

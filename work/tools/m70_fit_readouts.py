@@ -163,7 +163,7 @@ def main() -> None:
         mats.append(np.asarray([[v for ch in CHANNELS
                                  for v in getattr(x, ch.lower())]
                                 for x in r], dtype=np.float64))
-    allv = np.concatenate(mats, axis=0)           # (n_total, 122) channel-major
+    allv = np.concatenate(mats, axis=0)           # (n_total, 134) channel-major
     #: v2.2: 39 + 57 + 33 + 5 = 134 (see contracts.READOUT_DIMS)
     if n_per_view is not None:
         assert allv.shape[0] == 96 * n_per_view, allv.shape
