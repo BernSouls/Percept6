@@ -5,9 +5,9 @@ four crude raw-mean channel weights with a transparent, bounded, pure-NumPy
 model:
 
 * per-readout-dimension WEIGHT (non-negative, bounded) and TOLERANCE
-  (positive, bounded) for all four channels (v2.1: BOUNDARY 30, COLOUR 57,
-  SURFACE 30, STRUCTURE 5) and for the edge-geometry terms (``bearing``,
-  ``distance_ratio``, ``co_present_frac``, ``extra``);
+  (positive, bounded) for all four channels (BOUNDARY 39, COLOUR 57,
+  SURFACE 33, STRUCTURE 5; 134 total) and for the edge-geometry terms
+  (``bearing``, ``distance_ratio``, ``co_present_frac``, ``extra``);
 * regularized, dispersion-aware fitting (smoothed Cohen's d, shrunk toward
   uniform when support is low) -- fit ONLY on fit32 labelled pairs, with an
   object-level LOO-21 helper;

@@ -161,19 +161,30 @@ def build_rows(arms, baseline=None):
                         len(w3) == len(w3b):
                     db = _paired_ci(w3, w3b)
             rt = sd.get("runtime") or {}
+            st = sd.get("scorers_table") or {}
+            prim_st = st.get(primary) or {}
+            cg_st = st.get("coarse_gate") or st.get("gate") or {}
             rows.append({
                 "arm": name, "suite": sname, "primary": primary,
                 "top1": sd.get("top1"), "top3": sd.get("top3"),
+                "class_top1": prim_st.get("class_top1",
+                                          sd.get("class_top1")),
                 "w3_auc": sd.get("within_top3_auc"),
                 "full_auc": sd.get("auc_full_reference"),
+                "coarse_gate_top1": cg_st.get("top1"),
+                "coarse_gate_w3_auc": cg_st.get("within_top3_auc"),
                 "delta_vs_gate": dg["delta"] if dg else None,
                 "delta_vs_baseline": db["delta"] if db else None,
-                #: [v2.2] 95% paired-bootstrap CI bounds (2000 resamples) so
-                #: the delta columns are never read without their spread.
                 "delta_vs_gate_ci95": dg.get("ci95") if dg else None,
                 "delta_vs_baseline_ci95": db.get("ci95") if db else None,
                 "mean_vote_conflict": sd.get("mean_vote_conflict"),
                 "mean_co_present_frac": sd.get("mean_co_present_frac"),
+                "mean_matched_pair_count": sd.get(
+                    "mean_matched_pair_count"),
+                "mean_coverage": sd.get("mean_coverage"),
+                "mean_assignment_efficiency": sd.get(
+                    "mean_assignment_efficiency"),
+                "mean_in_gate_frac": sd.get("mean_in_gate_frac"),
                 "runtime_s": rt.get("total_s"),
             })
     return rows
@@ -195,12 +206,15 @@ def to_markdown(rows):
     hdr = ("| arm | suite | top1 | top3 | w3_auc | full_auc | "
            "delta_vs_gate | delta_vs_gate_ci95 | delta_vs_baseline | "
            "delta_vs_baseline_ci95 | mean_vote_conflict | "
-           "mean_co_present_frac | runtime_s |")
-    sep = "|" + "---|" * 13
+           "mean_co_present_frac | runtime_s | class_top1 | "
+           "coarse_gate_top1 | coarse_gate_w3_auc | mean_matched_pair_count | "
+           "mean_coverage | mean_assignment_efficiency | mean_in_gate_frac |")
+    sep = "|" + "---|" * 20
     lines = [hdr, sep]
     for r in rows:
         lines.append(
-            "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |"
+            "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | "
+            "%s | %s | %s | %s | %s | %s | %s | %s |"
             % (r["arm"], r["suite"], _fmt(r["top1"], "%d"),
                _fmt(r["top3"], "%d"), _fmt(r["w3_auc"]),
                _fmt(r["full_auc"]),
@@ -210,7 +224,14 @@ def to_markdown(rows):
                _fmt_ci(r.get("delta_vs_baseline_ci95")),
                _fmt(r["mean_vote_conflict"]),
                _fmt(r["mean_co_present_frac"]),
-               _fmt(r["runtime_s"], "%.1f")))
+               _fmt(r["runtime_s"], "%.1f"),
+               _fmt(r.get("class_top1"), "%d"),
+               _fmt(r.get("coarse_gate_top1"), "%d"),
+               _fmt(r.get("coarse_gate_w3_auc")),
+               _fmt(r.get("mean_matched_pair_count")),
+               _fmt(r.get("mean_coverage")),
+               _fmt(r.get("mean_assignment_efficiency")),
+               _fmt(r.get("mean_in_gate_frac"))))
     return "\n".join(lines) + "\n"
 
 

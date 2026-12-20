@@ -96,6 +96,95 @@ near-circular clouds; `mirror_err` tolerance is `pi/6` in
 `python work/tools/m70_audit_slots.py` read-only before/after to confirm slots
 24-38 and 30-32 are non-zero on real images.  No Arena eval was run in this pass.
 
+## 0b. v2.3 matching, calibration and fusion fixes (Blocks A-H)
+
+Code-only pass on `deepseek/m70-v23-arch` (branched from
+`arena/6093a6e4-percept6 @ 6b49136`); no ETH-80 refit or Arena eval yet.
+
+- **Block A**: `contracts.READOUT_SCALES` applies its physical floors with
+  `max(fitted, floor)` and has an import-time invariant. All 11 fitted slots
+  above their floor keep their literals (`SURFACE[30] == 69.78`).
+  `m70_patch_contracts.py` writes `max(val, floor)` and never clobbers a
+  fitted value above its floor.
+- **Block B**: `m70_fit_vsim.py` keeps per-matched-Place per-dim `dz^2`
+  (`feature_mse_pairs`) and scores `mean_place mean_d exp(-dz^2/T)` like
+  runtime; never `exp(-mean(dz^2)/T)`. `m70_fit_vsim.py --dump-dz2 PATH`
+  writes the `m70-dz2-v1` dump consumed by `work/tools/m70_tune_temps.py`
+  (object-level LOO AUC selects per-channel `T_ch` + sharpening, searching
+  both sides of the old literals; `e^-1` is reported only as a diagnostic).
+- **Block C**: `m70_llr_fit.py` adds the fit32-only test-matched pair pool
+  builder (`--pair-mode test_matched`, `--pool-meta PATH`, `--max-pairs N`,
+  `--time-budget S`). Queries use views the library lacks across tilt
+  families 000/035/045/066; negatives are `coarse_gate` top candidates
+  including same-class siblings; `va != vb` is enforced (no identical-view
+  negatives); two disjoint fit32 object folds; zero dev16 / zero CONFIRM;
+  report counts by view gap, tilt family and same/cross class. Old pair mode
+  stays available via `--pair-mode old`.
+- **Block D**: `_refine` computes one vectorized A x B feature matrix; the
+  default `assign_mode="union_best"` unions nearest-by-geometry with mutual
+  best-by-feature partners (including counterparts outside the old gate);
+  `assign_mode="local"` preserves the old gate-only behavior. Match output
+  includes `assignment_efficiency` and `in_gate_frac`.
+- **Block E**: calibration/evidence consume coverage-aware `node_cov` /
+  `topology_cov` plus `matched_pair_count` and `coverage`; coarse-gate
+  chamfer is calibrated as `BAG`; GEOM is dropped from calibration (raw
+  diagnostic only); a direct pairwise relational term (bearing + distance
+  ratio between matched pairs, no typed B edge required) is exposed; a pure
+  NumPy L2 logistic fusion (`matching/m70/fusion.py`) is fit strictly on the
+  Block C cross-fit fit32 folds over `BAG + 4 node + 4 edge + coverage +
+  matched_count + relational` with `use_bag` / `use_relational` toggles,
+  applied per view and soft-pooled across stored views.
+- **Block F**: per-channel Hough votes for the vote-conflict diagnostic use
+  ALL proposals (not just the joint `COARSE_KEEP` top), and agreement is
+  within +-1 pose bin instead of exact cell equality.
+- **Block G**: `m70_dev_eval.py` saves predicted instance AND class per
+  scorer per query, reports instance top-1, class top-1, within-top-3 AUC,
+  full AUC (random baseline 0.9333), per-view breakdown, matched pair count,
+  coverage, assignment efficiency, in-gate fraction, and a `coarse_gate` row;
+  supports `--assign-mode`, `--use-bag`/`--no-bag`,
+  `--use-relational`/`--no-relational`, `--frame-mode`, `--vsim-mode`,
+  `--llr-profile`, `--vsim-profile`, `--out`. `m70_compare_arms.py` carries
+  the new columns (class top-1 and coarse-gate metrics). dev16 remains
+  report-only; model selection stays strictly on cross-fit fit32.
+- **Block H**: `variable_similarity.py` docstring dims are 39/57/33/5 (134);
+  this section records the v2.3 Arena CLI order below.
+
+**v2.3 Arena refit + eval CLI order (with ETH-80, no CONFIRM/dev tuning):**
+```bash
+# 0. rebuild maps/geoms under the current contracts digest (cache invalidated)
+python work/tools/m70_warm.py
+# 1. refit readout scales/temperatures (label-free, all Places), inspect and patch
+python work/tools/m70_fit_readouts.py --all-places
+python work/tools/m70_patch_contracts.py
+# 2. variable-similarity refit (per-matched-Place dz^2 dump for the tuner)
+python work/tools/m70_fit_vsim.py --refit --dump-dz2 /tmp/m70_dz2.json
+python work/tools/m70_fit_vsim.py --verify
+python work/tools/m70_tune_temps.py --dz2 /tmp/m70_dz2.json --out /tmp/m70_tuned_temps.json
+#    paste tuned temps only if they improve fit32 cross-fit LOO AUC; e^-1 value is diagnostic only
+# 3. prepare the fit32 test-matched pool metadata JSON (queries on views the
+#    library lacks, gate candidates, folds) and refit LLR + BAG + logistic fusion
+python work/tools/m70_llr_fit.py --refit --pair-mode test_matched \
+  --pool-meta Topology/m70_fit32_pool_meta.json --max-pairs 600 --time-budget 1800
+python work/tools/m70_llr_fit.py --verify
+# 4. optional vsim LLR refit to its own --out profile
+python work/tools/m70_llr_fit.py --refit --out Topology/m70_llr_vsim.json \
+  --vsim-profile Topology/m70_vsim_profile.json --vsim-mode learned_static \
+  --pair-mode test_matched --pool-meta Topology/m70_fit32_pool_meta.json
+# 5. DEV evaluation (report-only; keep llr_soft, logistic_soft, raw and vsim side by side)
+python work/tools/m70_dev_eval.py --assign-mode union_best \
+  --llr-profile Topology/m70_llr_profile.json --out Topology/m70_dev_eval_v23.json
+python work/tools/m70_dev_eval.py --assign-mode local \
+  --llr-profile Topology/m70_llr_profile.json --out Topology/m70_dev_eval_v23_local.json
+python work/tools/m70_dev_eval.py --no-bag --no-relational \
+  --llr-profile Topology/m70_llr_profile.json --out Topology/m70_dev_eval_v23_nobag.json
+python work/tools/m70_compare_arms.py Topology/m70_dev_eval_v23.json \
+  Topology/m70_dev_eval_v23_local.json Topology/m70_dev_eval_v23_nobag.json \
+  --baseline Topology/m70_dev_eval_v23.json --out Topology/m70_arms_v23.md
+# 6. synthetic test ladder
+python -m pytest tests/test_m70_v2_*.py tests/test_m70_placemap.py \
+  tests/test_m70_contracts.py tests/test_m70_calibration.py -q
+```
+
 ## 0. v2.1 representation hardening (after the geometry/feature audit)
 
 This pass fixes the verified channel-geometry and feature bugs found in the

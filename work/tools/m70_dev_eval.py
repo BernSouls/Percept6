@@ -60,13 +60,14 @@ DEFAULT_CFG = {
     "pool_mode": "point", "frame_mode": "radial",
     "vote_mode": "joint", "edge_weight_mode": "coupled",
     "refine_mode": "robust", "kind_mode": "strict",
-    "emit_mode": "hard",
+    "emit_mode": "hard", "assign_mode": "union_best",
+    "use_bag": True, "use_relational": True,
     "vsim_mode": "fixed", "vsim_profile": None,
 }
 CFG = dict(DEFAULT_CFG)
 CLI_LIST = ("pool_mode", "frame_mode", "vote_mode", "edge_weight_mode",
-            "refine_mode", "kind_mode", "emit_mode", "vsim_mode",
-            "vsim_profile")
+            "refine_mode", "kind_mode", "emit_mode", "assign_mode",
+            "vsim_mode", "vsim_profile")
 #: [v2 fix] per-flag allowed values; unknown values fail loudly (SystemExit)
 #: instead of silently doing nothing.
 ALLOWED = {
@@ -77,6 +78,7 @@ ALLOWED = {
     "refine_mode": ("robust", "ls"),
     "kind_mode": ("strict", "soft"),
     "emit_mode": ("hard", "top2"),
+    "assign_mode": ("union_best", "local"),
     "vsim_mode": ("fixed", "learned_static", "structure_modulated"),
 }
 #: mutable path knobs (not part of CFG so ABLATION_DEFAULTS stays equal)
@@ -84,11 +86,20 @@ PATHS = {"llr_profile": PROFILE, "out": OUT}
 
 
 def _parse_cfg(argv):
-    """Parse ``--flag value`` options.  Accepts hyphen AND underscore spellings
-    (``--vote-mode`` and ``--vote_mode``)."""
+    """Parse ``--flag value`` options and standalone boolean toggles
+    (``--use-bag`` / ``--no-bag`` / ``--use-relational`` / ``--no-relational``).
+    Accepts hyphen AND underscore spellings."""
     i = 0
     while i < len(argv):
         a = argv[i]
+        if a.startswith("--"):
+            key = a[2:].replace("-", "_")
+            if key in ("use_bag", "no_bag", "use_relational",
+                       "no_relational"):
+                base = key.replace("no_", "use_")
+                CFG[base] = not key.startswith("no_")
+                i += 1
+                continue
         if a.startswith("--") and i + 1 < len(argv):
             key = a[2:].replace("-", "_")
             v = argv[i + 1]
@@ -104,7 +115,12 @@ def _parse_cfg(argv):
                 continue
             if key in ("llr_profile", "out"):
                 p = Path(v)
-                PATHS[key] = p if p.is_absolute() else ROOT / p
+                PATHS[key] = p if p.is_absolute() else v
+                if isinstance(PATHS[key], Path):
+                    PATHS[key] = p
+                else:
+                    PATHS[key] = (Path(v) if Path(v).is_absolute()
+                                  else ROOT / v)
                 i += 2
                 continue
         i += 1
@@ -172,44 +188,45 @@ def query_sets(dev):
 
 
 # ------------------------------------------------------------------ evidence
-def view_evidence(res, curves, weights=None, use_vsim=False):
-    """Raw match stats -> calibrated evidence scalars (raw stays raw:
-    Evidence consumes the agreement, never a cohort-normalised score).
+def view_evidence(res, curves, weights=None, use_vsim=False, *, bag=None,
+                  coverage=None, matched_count=None, relational=None,
+                  fusion_model=None):
+    """Raw match stats -> calibrated evidence scalars.
 
-    [Req-5] ``fused_w`` applies the fit32 per-channel weights (transparent,
-    stored in the profile) as a normalised weighted mean; ``fused`` stays
-    the unweighted shipped mean.  GEOM stays out of both.
-
-    [v2] with ``use_vsim=True`` and vsim scores present, the LLR curves are
-    scored on the compound's explicit vsim outputs: ``vsim_node_mod``
-    (tolerance-modulated node similarity) and ``vsim_edge`` (4-term edge
-    similarity), while the raw ``node``/``topology`` are left untouched.
-    ``vsim_node`` / ``vsim_edge`` / ``vsim_combined`` are also returned as
-    raw diagnostic rows.
+    [v2.3 Block E] consumes COVERAGE-AWARE node/edge stats (``node_cov`` /
+    ``topology_cov``) and calibrates BAG (coarse-gate chamfer) as an extra
+    channel.  GEOM is raw diagnostic only (no calibrated GEOM curve is
+    required; legacy profiles that carry one still report it).
     """
     sc = res["scores"]
+    cov = float(sc.get("coverage", 1.0) if coverage is None
+                else coverage)
     has_vsim = ("vsim_node" in sc and "vsim_node_mod" in sc
                 and "vsim_edge" in sc)
-    node_src = (sc["vsim_node_mod"] if (use_vsim and has_vsim)
-                else sc["node"])
-    edge_src = (sc["vsim_edge"] if (use_vsim and has_vsim)
-                else sc["topology"])
+    if use_vsim and has_vsim:
+        node_src = {ch: float(sc["vsim_node_mod"][ch]) * cov
+                    for ch in CHANNELS}
+        edge_src = {ch: float(sc["vsim_edge"][ch]) * cov
+                    for ch in CHANNELS}
+    else:
+        node_src = sc.get("node_cov", sc["node"])
+        edge_src = sc.get("topology_cov", sc["topology"])
     per_ch = {}
     for ch in CHANNELS:
         n = curves[CAL.curve_key(ch, "node")].score(node_src[ch])
         e = curves[CAL.curve_key(ch, "edge")].score(edge_src[ch])
         per_ch[ch] = float(n + e)
+    kb = CAL.curve_key(CAL.BAG_CHANNEL, "bag")
+    if bag is not None and kb in curves:
+        per_ch[CAL.BAG_CHANNEL] = float(curves[kb].score(float(bag)))
     sx, sy = res["global_scale"]
-    #: [GEOM polarity] raw stat = aspect MISMATCH; the calibrated curve is
-    #: fit on MATCHNESS (1 - mismatch) so score the same transform
     g = 1.0 - min(1.0, abs(np.log(sx / sy)) / np.log(2.0))
-    per_ch[CAL.GEOM_CHANNEL] = curves[CAL.curve_key(CAL.GEOM_CHANNEL,
-                                                    "geom")].score(g)
-    #: fused = mean over the FOUR channels' evidence.  GEOM is reported as
-    #: its own row but stays out of the channel fusion: after the Phase-B
-    #: GEOM polarity fix its LOO-21 AUC is ~0.52 (the old 0.3664 was the
-    #: polarity bug) and it still does not beat the four channels -- kept
-    #: as a diagnostic, not averaged into the product score.
+    kg = CAL.curve_key(CAL.GEOM_CHANNEL, "geom")
+    if kg in curves:
+        #: legacy profile only: GEOM raw diagnostic, never in fused mean
+        per_ch[CAL.GEOM_CHANNEL] = float(curves[kg].score(g))
+    else:
+        per_ch["geom_raw"] = float(g)
     per_ch["fused"] = float(np.mean([per_ch[ch] for ch in CHANNELS]))
     w = {ch: float((weights or {}).get(ch, 1.0)) for ch in CHANNELS}
     tw = sum(w.values()) or 1.0
@@ -220,6 +237,18 @@ def view_evidence(res, curves, weights=None, use_vsim=False):
         per_ch["vsim_edge"] = float(np.mean([sc["vsim_edge"][ch]
                                              for ch in CHANNELS]))
         per_ch["vsim_combined"] = float(sc["combined"])
+    if fusion_model:
+        from matching.m70 import fusion as FU
+        fd = FU.feature_dict(
+            bag=float(bag if bag is not None else 0.0),
+            node={ch: float(node_src[ch]) for ch in CHANNELS},
+            edge={ch: float(edge_src[ch]) for ch in CHANNELS},
+            coverage=cov,
+            matched_count=float(matched_count if matched_count is not None
+                                else sc.get("matched_pair_count", 0)),
+            relational=float(relational if relational is not None
+                             else sc.get("relational", 0.0)))
+        per_ch["logistic"] = float(FU.model_score(fusion_model, fd))
     return per_ch
 
 
@@ -256,34 +285,36 @@ def _load_geoms(path, key, obj):
 
 
 def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
-               weights=None, vsim=None):
+               weights=None, vsim=None, fusion_model=None):
     qkey = "%s@%s" % (obj, view)
     qpm = _load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
     assert gscores.shape == (len(cand_pms),)
-    #: [M7] explicit (object, stored_view) specs aligned with cand_pms
-    #: (view-major build in main()) -- replaces the fragile dev[j % len].
     cand_specs = [(o2, sv) for sv in STORED_VIEWS for o2 in dev]
     assert len(cand_specs) == len(cand_pms)
-    # object order by best gate view (first appearance in ranked top)
     gate_order, seen = [], set()
     for j in top:
         o = cand_specs[int(j)][0]
         if o not in seen:
             gate_order.append(o)
             seen.add(o)
-    for o in dev:                          # objects with no survivor view
+    for o in dev:
         if o not in seen:
             gate_order.append(o)
     selected = gate_order[:gate_top_m]
     gate_hit = obj in selected
 
     t0 = time.time()
-    #: [audit] query geoms are per-QUERY: build once, not per pair.
     _, ga = _load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     use_vsim = bool(vsim is not None and CFG["vsim_mode"] != "fixed")
+    try:
+        qf = RT.place_features(qpm)
+    except Exception:
+        qf = None
     pair_s, view_ev, raw_view = [], [], {}
     conflict_s, copres_s = [], []
+    diag_matched, diag_cov, diag_eff, diag_gate, diag_rel, diag_bag = \
+        [], [], [], [], [], []
     for o in selected:
         evs, rws = [], []
         for sv in STORED_VIEWS:
@@ -296,24 +327,47 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
                 vote_mode=CFG["vote_mode"],
                 edge_weight_mode=CFG["edge_weight_mode"],
                 refine_mode=CFG["refine_mode"], kind_mode=CFG["kind_mode"],
+                assign_mode=CFG.get("assign_mode", "union_best"),
                 vsim=vsim, vsim_mode=CFG["vsim_mode"])
+            sc = res["scores"]
+            bag = None
+            if qf is not None:
+                try:
+                    d = RT.chamfer_distance(qf, RT.place_features(cp))
+                    bag = float(1.0 / (1.0 + d)) if np.isfinite(d) else 0.0
+                except Exception:
+                    bag = 0.0
             pair_s.append(float(res["seconds"]))
-            evs.append(view_evidence(res, curves, weights,
-                                     use_vsim=use_vsim))
-            rws.append(float(res["scores"]["combined"]))
+            evs.append(view_evidence(
+                res, curves, weights, use_vsim=use_vsim, bag=bag,
+                coverage=float(sc.get("coverage", 0.0)),
+                matched_count=float(sc.get("matched_pair_count",
+                                          res.get("n_matched", 0))),
+                relational=float(sc.get("relational", 0.0)),
+                fusion_model=fusion_model))
+            rws.append(float(sc["combined"]))
             conflict_s.append(float(res.get("vote_conflict", 0.0)))
-            cpf = res["scores"].get("co_present_frac") or {}
+            cpf = sc.get("co_present_frac") or {}
             if cpf:
                 copres_s.append(float(np.mean(list(cpf.values()))))
+            diag_matched.append(float(sc.get("matched_pair_count",
+                                             res.get("n_matched", 0))))
+            diag_cov.append(float(sc.get("coverage", 0.0)))
+            diag_eff.append(float(res.get("assignment_efficiency", 0.0)))
+            diag_gate.append(float(res.get("in_gate_frac", 1.0)))
+            diag_rel.append(float(sc.get("relational", 0.0)))
+            if bag is not None:
+                diag_bag.append(float(bag))
         view_ev.append((o, evs))
         raw_view[o] = rws
 
-    ch_keys = list(CHANNELS) + [CAL.GEOM_CHANNEL, "fused"]
+    ch_keys = list(CHANNELS) + [CAL.GEOM_CHANNEL, CAL.BAG_CHANNEL,
+                                "fused", "fused_w", "logistic"]
     for _o, evs in view_ev:
         for e in evs:
             for k in e:
                 if k not in ch_keys:
-                    ch_keys.append(k)          #: vsim_node / vsim_edge / vsim_combined
+                    ch_keys.append(k)
     pooled, pooled_ch = {}, {k: {} for k in ch_keys}
     for o, evs in view_ev:
         pooled[o] = float(RT.soft_pool([e["fused"] for e in evs]))
@@ -323,8 +377,6 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             elif k == "fused":
                 pooled_ch[k][o] = pooled[o]
 
-    #: [C4] every side-by-side scorer's object scores (soft/mean/sum view
-    #: pooling x unweighted/fit32-weighted LLR + raw + gate baseline)
     def _pool(vals, how):
         if how == "soft":
             return float(RT.soft_pool(vals))
@@ -334,7 +386,7 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             return float(np.sum(vals))
         raise KeyError(how)
 
-    scorers = {"raw_combined": {}, "gate": {}}
+    scorers = {"raw_combined": {}, "gate": {}, "coarse_gate": {}}
     for how in ("soft", "mean", "sum"):
         scorers["llr_%s" % how] = {}
         scorers["llrw_%s" % how] = {}
@@ -346,18 +398,17 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
         if all("vsim_combined" in e for e in evs):
             scorers.setdefault("vsim_combined", {})[o] = _pool(
                 [e["vsim_combined"] for e in evs], "soft")
-    #: gate: best stored-view gate score per object (all 64 candidates
-    #: scored by coarse_gate; specs are view-major, M7)
+            scorers.setdefault("vsim_static", {})[o] = _pool(
+                [e["vsim_combined"] for e in evs], "soft")
+        if all("logistic" in e for e in evs):
+            scorers.setdefault("logistic_soft", {})[o] = _pool(
+                [e["logistic"] for e in evs], "soft")
     for o in dev:
-        scorers["gate"][o] = float(max(
-            gscores[cand_specs.index((o, sv))] for sv in STORED_VIEWS))
+        gv = float(max(gscores[cand_specs.index((o, sv))]
+                       for sv in STORED_VIEWS))
+        scorers["gate"][o] = gv
+        scorers["coarse_gate"][o] = gv
 
-    #: [C4/v2] gate_plus_llr = REFERENCE DIAGNOSTIC ONLY, never a contender.
-    #: The old math (z-score across the 3 gate-selected objects) divided by
-    #: a 3-point std: razor-thin margins exploded and the row scored worse
-    #: than either input on m61.  Replaced by a bounded [0, 1] mean of
-    #: min-max ranks over the same selected objects, with no fitted weights.
-    #: It still must never hide the standalone gate / llr rows.
     def _unit(d):
         vals = [d[o] for o in selected]
         lo, hi = float(min(vals)), float(max(vals))
@@ -369,9 +420,6 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
 
     truth_rank, truth_auc, n_scored = rank_metrics(pooled, obj, gate_order)
     def within_top3(scores):
-        """[audit] AUC among the gate-selected objects only -- the honest
-        number: with gate recall 16/16 the full AUC carries a0.9333
-        random baseline (13 unscored rank below the3 survivors)."""
         if obj not in scores:
             return None
         t = scores[obj]
@@ -386,7 +434,24 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             continue
         r, a, _ = rank_metrics(sc, obj, gate_order)
         per_ch[ch] = {"rank": r, "auc": a, "within_top3_auc": within_top3(sc)}
-    return {"key": qkey, "gate_hit": gate_hit, "rank": truth_rank,
+    #: [v2.3 Block G] predicted INSTANCE and CLASS per scorer per query
+    predictions = {}
+    truth_cls = str(obj).split("/")[0]
+    for nm, scd in scorers.items():
+        scored = {k: float(v) for k, v in scd.items() if k in selected}
+        best_obj = (sorted(scored, key=lambda k: (-scored[k], k))[0]
+                    if scored else None)
+        pred_cls = (str(best_obj).split("/")[0] if best_obj else None)
+        predictions[nm] = {
+            "instance": best_obj, "class": pred_cls,
+            "instance_correct": (best_obj == obj),
+            "class_correct": (pred_cls == truth_cls),
+        }
+
+    def _mn(vals):
+        return round(float(np.mean(vals)), 4) if vals else None
+    return {"key": qkey, "query_view": str(view),
+            "gate_hit": gate_hit, "rank": truth_rank,
             "auc": truth_auc, "within_top3_auc": w3, "n_scored": n_scored,
             "per_channel": per_ch,
             "gate_order": list(gate_order), "selected": list(selected),
@@ -396,6 +461,17 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             if conflict_s else None,
             "mean_co_present_frac": round(float(np.mean(copres_s)), 4)
             if copres_s else None,
+            "mean_matched_pair_count": _mn(diag_matched),
+            "mean_coverage": _mn(diag_cov),
+            "mean_assignment_efficiency": _mn(diag_eff),
+            "mean_in_gate_frac": _mn(diag_gate),
+            "mean_relational": _mn(diag_rel),
+            "mean_bag": _mn(diag_bag),
+            "predicted_instance": {k: v["instance"]
+                                   for k, v in predictions.items()},
+            "predicted_class": {k: v["class"]
+                                for k, v in predictions.items()},
+            "predictions": predictions,
             "scorers": {k: {o: float(v) for o, v in d.items()}
                         for k, d in scorers.items()},
             "seconds": round(time.time() - t0, 1),
@@ -404,18 +480,21 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
 
 #: [C4] the side-by-side scorer set (soft/mean/sum pools x unweighted/
 #: fit32-weighted monotone LLR + raw + gate).  soft = soft-max LSE pooling.
-SCORER_ORDER = ["gate", "raw_combined",
+SCORER_ORDER = ["gate", "coarse_gate", "raw_combined", "logistic_soft",
                 "llr_soft", "llr_mean", "llr_sum",
                 "llrw_soft", "llrw_mean", "llrw_sum",
                 "gate_plus_llr"]
 
 
 def _scorer_names(results):
-    """Active scorer order: adds vsim_combined before gate_plus_llr when the
-    rows carry it (vsim active), so paired bootstrap deltas include it."""
+    """Active scorer order with optional vsim rows inserted."""
     names = list(SCORER_ORDER)
-    if any("vsim_combined" in (r.get("scorers") or {}) for r in results):
+    present = set().union(*[(r.get("scorers") or {}).keys()
+                            for r in results]) if results else set()
+    if "vsim_combined" in present:
         names.insert(names.index("gate_plus_llr"), "vsim_combined")
+    if "vsim_static" in present:
+        names.insert(names.index("gate_plus_llr"), "vsim_static")
     return names
 
 #: [C4] reference misses of the shipped fused-LLR scorer AT 97a4e5c (the
@@ -474,21 +553,35 @@ def _top1(r, name):
     scored = {o: sc[o] for o in r["selected"] if o in sc}
     if not scored:
         return 0
-    ordered = sorted(scored, key=lambda k: -scored[k])
+    ordered = sorted(scored, key=lambda k: (-scored[k], k))
     return 1 if ordered[0] == truth else 0
 
 
+def _class_top1(r, name):
+    sc = (r.get("scorers") or {}).get(name)
+    if sc is None:
+        return 0
+    truth_cls = r["key"].split("@")[0].split("/")[0]
+    scored = {o: sc[o] for o in r["selected"] if o in sc}
+    if not scored:
+        return 0
+    best = sorted(scored, key=lambda k: (-scored[k], k))[0]
+    return 1 if str(best).split("/")[0] == truth_cls else 0
+
+
 def scorer_table(results):
-    """[C4] top-1 / within_top3_auc / full AUC (labeled, baseline 0.9333)
-    for every side-by-side scorer, per suite."""
+    """Instance top-1, CLASS top-1, within_top3_auc and full AUC (labeled,
+    random baseline 0.9333) for every scorer, including coarse_gate."""
     out = {}
     for name in _scorer_names(results):
         if not all(name in (r.get("scorers") or {}) for r in results):
             continue
         w3s, aucs, misses = [], [], []
         top1 = 0
+        cls1 = 0
         for r in results:
             top1 += _top1(r, name)
+            cls1 += _class_top1(r, name)
             w = _w3(r, name)
             if w is not None:
                 w3s.append(w)
@@ -500,7 +593,8 @@ def scorer_table(results):
             if auc_full is not None:
                 aucs.append(auc_full)
         out[name] = {
-            "top1": top1, "n": len(results),
+            "top1": top1, "instance_top1": top1, "class_top1": cls1,
+            "n": len(results),
             "within_top3_auc": round(float(np.mean(w3s)), 4) if w3s else None,
             "auc_full_reference": round(float(np.mean(aucs)), 4)
             if aucs else None,
@@ -579,16 +673,77 @@ def summarise(results, suite=None):
     #: key parity checks across arms
     pnames = _scorer_names(results)
     per_query = {}
+    preds_by_query = {}
     for r in results:
         per_query[r["key"]] = {
-            nm: {"top1": int(_top1(r, nm)), "w3": _w3(r, nm)}
+            nm: {"top1": int(_top1(r, nm)),
+                 "instance_top1": int(_top1(r, nm)),
+                 "class_top1": int(_class_top1(r, nm)),
+                 "w3": _w3(r, nm)}
             for nm in pnames if nm in (r.get("scorers") or {})}
+        preds_by_query[r["key"]] = {
+            "query_view": r.get("query_view", r["key"].split("@")[-1]),
+            "predicted_instance": r.get("predicted_instance"),
+            "predicted_class": r.get("predicted_class"),
+            "predictions": r.get("predictions")}
+    #: per-view breakdown (group by query view suffix)
+    per_view = {}
+    views = sorted({r.get("query_view", r["key"].split("@")[-1])
+                    for r in results})
+    for vw in views:
+        rs = [r for r in results
+              if r.get("query_view", r["key"].split("@")[-1]) == vw]
+        ww = [r["within_top3_auc"] for r in rs
+              if r.get("within_top3_auc") is not None]
+        aa = [r["auc"] for r in rs if r.get("auc") is not None]
+        by_sc = {}
+        for nm in pnames:
+            if not all(nm in (r.get("scorers") or {}) for r in rs):
+                continue
+            w3v = [_w3(r, nm) for r in rs]
+            w3v = [x for x in w3v if x is not None]
+            by_sc[nm] = {
+                "instance_top1": sum(_top1(r, nm) for r in rs),
+                "class_top1": sum(_class_top1(r, nm) for r in rs),
+                "within_top3_auc": (round(float(np.mean(w3v)), 4)
+                                    if w3v else None),
+                "n": len(rs),
+            }
+        per_view[vw] = {
+            "n": len(rs),
+            "top1": sum(x == 1 for x in [r["rank"] for r in rs
+                                          if r["rank"] is not None]),
+            "within_top3_auc": round(float(np.mean(ww)), 4) if ww else None,
+            "auc_full_reference": round(float(np.mean(aa)), 4)
+            if aa else None,
+            "auc_full_random_baseline": 0.9333,
+            "by_scorer": by_sc,
+        }
+
+    def _mean_field(name):
+        vals = [r.get(name) for r in results if r.get(name) is not None]
+        return round(float(np.mean(vals)), 4) if vals else None
+
     out = {
+        "schema": "m70-dev-eval-v3",
         "n": len(results),
         "query_keys": sorted(r["key"] for r in results),
         "per_query": per_query,
+        "predictions": preds_by_query,
+        "per_view": per_view,
         "top1": sum(x == 1 for x in ranks),
+        "instance_top1": sum(x == 1 for x in ranks),
+        "class_top1": (sum(_class_top1(r, "llr_soft") for r in results)
+                       if all("llr_soft" in (r.get("scorers") or {})
+                              for r in results) else None),
         "top3": sum(x <= 3 for x in ranks),
+        "mean_matched_pair_count": _mean_field("mean_matched_pair_count"),
+        "mean_coverage": _mean_field("mean_coverage"),
+        "mean_assignment_efficiency": _mean_field(
+            "mean_assignment_efficiency"),
+        "mean_in_gate_frac": _mean_field("mean_in_gate_frac"),
+        "mean_relational": _mean_field("mean_relational"),
+        "mean_bag": _mean_field("mean_bag"),
         #: [audit] headline metrics: top-1 + within-top-3 AUC.  Full AUC
         #: is kept for reference ONLY: with gate_top_m=3 its random
         #: baseline is 0.9333 (13 unscored objects rank below the3).
@@ -653,7 +808,7 @@ def alloff_check() -> dict:
 
 
 def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
-              vsim=None, tag=None):
+              vsim=None, tag=None, fusion_model=None):
     t_wall = time.time()
     for i, (o, v) in enumerate(queries):
         key = "%s@%s" % (o, v)
@@ -661,7 +816,8 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
             continue
         try:
             state[key] = eval_query(o, v, cand_pms, dev, curves,
-                                    weights=weights, vsim=vsim)
+                                    weights=weights, vsim=vsim,
+                                    fusion_model=fusion_model)
         except Exception as e:                      # reported, never fatal
             state[key] = {"key": key, "error": "%s: %s" % (type(e).__name__, e)}
         if (i + 1) % 16 == 0:                       # 16-row checkpoint
@@ -747,8 +903,9 @@ def main() -> int:
 
     suites = query_sets(dev)
     weights = prof_extra.get("channel_weights") or None   #: [Req-5]
+    fusion_model = prof_extra.get("fusion") or None
     out = {
-        "schema": "m70-dev-eval-v2",
+        "schema": "m70-dev-eval-v3",
         "protocol": ("dev16 x 4 STORED_VIEWS library (64 candidate views); "
                      "coarse_gate -> top-3 objects (PRE_GATE_TOP_M) -> "
                      "match_pair on each selected object's 4 stored views -> "
@@ -763,6 +920,12 @@ def main() -> int:
         "ablation_cfg": {k: v for k, v in CFG.items()},
         "diagnostic_only": ["gate_plus_llr"],
         "channel_weights": weights,
+        "fusion_model": ({"l2": fusion_model.get("l2"),
+                          "oof_auc": fusion_model.get("oof_auc"),
+                          "feature_names": fusion_model.get("feature_names")}
+                         if fusion_model else None),
+        "dev16_report_only": True,
+        "model_selection": "strictly on cross-fit fit32; dev16 is report-only",
         "bootstrap": {"n_resample": 2000, "kind":
                       "object-level paired bootstrap (S4.8)"},
         "baselines_note": ("S5 baselines (DEV AUC 0.9028 / Top-1 0.7917, MV "
@@ -789,7 +952,8 @@ def main() -> int:
                 state = {}
         out["suites"][name] = run_suite(name, queries, dev, cand_pms,
                                         curves, state, weights=weights,
-                                        vsim=vsim, tag=partial_tag)
+                                        vsim=vsim, tag=partial_tag,
+                                        fusion_model=fusion_model)
         try:
             tmp = PARTIAL.with_suffix(".tmp")
             tmp.write_text(json.dumps({"suite": name, "tag": partial_tag,
@@ -811,9 +975,7 @@ def main() -> int:
         st = s.get("scorers_table") or {}
         if st:
             print("  side-by-side (%s):" % name)
-            order = list(SCORER_ORDER)
-            if "vsim_combined" in st:
-                order.insert(order.index("gate_plus_llr"), "vsim_combined")
+            order = list(_scorer_names([{"scorers": st}]))
             for nm in order:
                 if nm not in st:
                     continue
@@ -823,8 +985,10 @@ def main() -> int:
                 ci = ("delta=%+.4f CI95=[%+.4f, %+.4f]"
                       % (wd.get("delta", 0.0), *(wd.get("ci95") or [0, 0]))
                       if wd else "delta=ref")
-                print("    %-12s top1 %2d/%d  w3=%.4f  full=%s  %s"
+                print("    %-14s inst_top1 %2d/%d  cls_top1 %2d/%d  "
+                      "w3=%.4f  full=%s (random 0.9333)  %s"
                       % (nm, t["top1"], t["n"],
+                         t.get("class_top1", 0), t["n"],
                          t["within_top3_auc"] or 0.0,
                          t["auc_full_reference"], ci))
             mf = s.get("miss_flips_vs_97a4e5c") or {}
