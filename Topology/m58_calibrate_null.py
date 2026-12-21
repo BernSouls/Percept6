@@ -274,7 +274,9 @@ def kernel_digest() -> str:
     for r in rel:
         f = here / r
         h.update(r.encode())
-        h.update(f.read_bytes() if f.exists() else b"<missing>")
+        data = f.read_bytes() if f.exists() else b"<missing>"
+        #: LF-normalize so Windows CRLF checkouts hash equal to core_digests
+        h.update(data.replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 

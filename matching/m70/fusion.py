@@ -86,18 +86,30 @@ def _auc(y: Sequence[bool], scores: Sequence[float]) -> Optional[float]:
 
 def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
                  l2: float = 1.0, max_iter: int = 100,
-                 tol: float = 1e-9) -> Dict[str, Any]:
-    """L2-regularized logistic regression (intercept unpenalized), NumPy only."""
+                 tol: float = 1e-9, standardize: bool = True) -> Dict[str, Any]:
+    """L2-regularized logistic regression (intercept unpenalized), NumPy only.
+
+    ``standardize=True`` (default, baseline behaviour) standardizes features
+    inside the solver and converts coefficients back to raw feature units.
+    ``standardize=False`` fits the supplied matrix as-is and returns
+    coefficients in that matrix's units (used by fit_fusion_model's explicit
+    fold-local standardization path).
+    """
     X = np.atleast_2d(np.asarray(X, dtype=np.float64))
     yy = np.asarray(y, dtype=np.float64)
     n, d = X.shape
     if n == 0 or yy.size != n or not np.any(yy > 0.5) or not np.any(yy <= 0.5):
         return {"coef": [0.0] * d, "intercept": 0.0, "l2": float(l2),
                 "converged": False}
-    mean = X.mean(axis=0)
-    std = X.std(axis=0)
-    std = np.where(std < 1e-9, 1.0, std)
-    Xs = (X - mean) / std
+    if standardize:
+        mean = X.mean(axis=0)
+        std = X.std(axis=0)
+        std = np.where(std < 1e-9, 1.0, std)
+        Xs = (X - mean) / std
+    else:
+        mean = np.zeros(d, dtype=np.float64)
+        std = np.ones(d, dtype=np.float64)
+        Xs = X
     Xa = np.hstack([Xs, np.ones((n, 1), dtype=np.float64)])
     w = np.zeros(d + 1, dtype=np.float64)
     ridge = float(l2)
@@ -132,6 +144,12 @@ def predict_logit(model: Mapping[str, Any],
     coef = np.asarray(model.get("coef") or [], dtype=np.float64)
     if coef.size == 0 or X.shape[1] != coef.size:
         return np.zeros(X.shape[0], dtype=np.float64)
+    if model.get("standardize"):
+        mean = np.asarray(model.get("train_mean") or [], dtype=np.float64)
+        std = np.asarray(model.get("train_std") or [], dtype=np.float64)
+        if mean.size == coef.size and std.size == coef.size:
+            std = np.where(std < 1e-9, 1.0, std)
+            X = (X - mean) / std
     return X @ coef + float(model.get("intercept", 0.0))
 
 
@@ -143,22 +161,34 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                      use_bag: bool = True,
                      use_relational: bool = True,
                      l2_grid: Sequence[float] = DEFAULT_L2_GRID,
-                     fold_key: str = "fold") -> Dict[str, Any]:
+                     fold_key: str = "fold",
+                     standardize: bool = False) -> Dict[str, Any]:
     """Cross-fit L2 logistic fusion on two disjoint fit32 object folds.
 
     Each row carries ``features`` (dict from :func:`feature_dict`),
     ``label`` (bool), and ``fold`` (0 or 1).  L2 is selected by pooled
     out-of-fold AUC inside fit32 only; the returned model is refit on all
     rows with that penalty and records fold-level OOF AUCs.
+
+    ``standardize=False`` (default) preserves the baseline model exactly.
+    ``standardize=True`` standardizes every feature with mean/std computed
+    ONLY from that training fold (zero test-fold leakage), selects L2 on the
+    fold-local OOF predictions, and stores standardized coefficients plus the
+    full-training-fold ``train_mean`` / ``train_std`` for inference.
     """
     names = active_feature_names(use_bag, use_relational)
     if not rows:
-        return {"schema": SCHEMA, "feature_names": names,
-                "coef": [0.0] * len(names), "intercept": 0.0,
-                "l2": float(l2_grid[0]) if l2_grid else 1.0,
-                "use_bag": bool(use_bag),
-                "use_relational": bool(use_relational),
-                "oof_auc": None, "fold_aucs": {}, "chance": 0.0}
+        out = {"schema": SCHEMA, "feature_names": names,
+               "coef": [0.0] * len(names), "intercept": 0.0,
+               "l2": float(l2_grid[0]) if l2_grid else 1.0,
+               "use_bag": bool(use_bag),
+               "use_relational": bool(use_relational),
+               "oof_auc": None, "fold_aucs": {}, "chance": 0.0}
+        if standardize:
+            out.update({"standardize": True,
+                        "train_mean": [0.0] * len(names),
+                        "train_std": [1.0] * len(names)})
+        return out
     feats = [r["features"] for r in rows]
     X = matrix_from_dicts(feats, names)
     y = np.asarray([bool(r["label"]) for r in rows], dtype=bool)
@@ -177,8 +207,20 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
             test = folds == f
             if not train.any() or not test.any():
                 continue
-            m = fit_logistic(X[train], y[train], l2=float(l2))
-            pred = predict_proba(m, X[test])
+            if standardize:
+                Xtr = X[train]
+                mean = Xtr.mean(axis=0)
+                std = Xtr.std(axis=0)
+                std = np.where(std < 1e-9, 1.0, std)
+                Xtr_s = (Xtr - mean) / std
+                Xte_s = (X[test] - mean) / std
+                m = fit_logistic(Xtr_s, y[train], l2=float(l2),
+                                 standardize=False)
+                coef = np.asarray(m["coef"], dtype=np.float64)
+                pred = _sigmoid(Xte_s @ coef + float(m["intercept"]))
+            else:
+                m = fit_logistic(X[train], y[train], l2=float(l2))
+                pred = predict_proba(m, X[test])
             oof[test] = pred
             fa = _auc(y[test], pred)
             fold_aucs[str(f)] = round(float(fa), 4) if fa is not None else None
@@ -191,7 +233,15 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
             best_l2 = float(l2)
             best_oof = [float(v) for v in oof]
             best_fold_aucs = fold_aucs
-    final = fit_logistic(X, y, l2=best_l2)
+    if standardize:
+        mean_full = X.mean(axis=0)
+        std_full = X.std(axis=0)
+        std_full = np.where(std_full < 1e-9, 1.0, std_full)
+        Xfull_s = (X - mean_full) / std_full
+        final = fit_logistic(Xfull_s, y, l2=best_l2, standardize=False)
+    else:
+        mean_full = std_full = None
+        final = fit_logistic(X, y, l2=best_l2)
     model = {
         "schema": SCHEMA, "feature_names": names,
         "coef": list(final["coef"]), "intercept": float(final["intercept"]),
@@ -202,6 +252,13 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
         "oof_predictions": [round(float(v), 6) for v in best_oof],
         "chance": 0.0,
     }
+    if standardize:
+        model.update({
+            "standardize": True,
+            "train_mean": [float(v) for v in mean_full],
+            "train_std": [float(v) for v in std_full],
+            "coef_space": "standardized",
+        })
     return model
 
 
@@ -231,4 +288,12 @@ def validate_model(model: Mapping[str, Any]) -> bool:
         raise ValueError("fusion contains an unknown feature name")
     if not math.isfinite(float(model.get("intercept", 0.0))):
         raise ValueError("fusion intercept must be finite")
+    if model.get("standardize"):
+        tm = list(model.get("train_mean") or [])
+        ts = list(model.get("train_std") or [])
+        if len(tm) != len(names) or len(ts) != len(names):
+            raise ValueError("standardized fusion needs train_mean/train_std")
+        if not all(math.isfinite(float(v)) for v in tm) or \
+                not all(math.isfinite(float(v)) and float(v) > 0.0 for v in ts):
+            raise ValueError("standardized fusion train_mean/std must be finite")
     return True

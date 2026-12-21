@@ -321,9 +321,14 @@ def _load_geoms(path, key, obj):
 
 
 def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
-               weights=None, vsim=None, fusion_model=None):
+               weights=None, vsim=None, fusion_model=None,
+               cand_meta=None, match_overrides=None, query_meta=None):
     qkey = "%s@%s" % (obj, view)
-    qpm = _load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+    qmeta = query_meta.get((obj, view)) if query_meta is not None else None
+    if qmeta is not None:
+        qpm = qmeta[0]
+    else:
+        qpm = _load_map(LB.image_path(CORPUS, obj, view=view), qkey, obj)
     top, gscores = RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
     assert gscores.shape == (len(cand_pms),)
     cand_specs = [(o2, sv) for sv in STORED_VIEWS for o2 in dev]
@@ -341,12 +346,15 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
     gate_hit = obj in selected
 
     t0 = time.time()
-    _, ga = _load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+    if qmeta is not None:
+        ga, qf = qmeta[1], qmeta[2]
+    else:
+        _, ga = _load_geoms(LB.image_path(CORPUS, obj, view=view), qkey, obj)
+        try:
+            qf = RT.place_features(qpm)
+        except Exception:
+            qf = None
     use_vsim = bool(vsim is not None and CFG["vsim_mode"] != "fixed")
-    try:
-        qf = RT.place_features(qpm)
-    except Exception:
-        qf = None
     pair_s, view_ev, raw_view = [], [], {}
     conflict_s, copres_s = [], []
     diag_matched, diag_cov, diag_eff, diag_gate, diag_rel, diag_bag = \
@@ -354,23 +362,37 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
     for o in selected:
         evs, rws = [], []
         for sv in STORED_VIEWS:
-            cp = _load_map(LB.image_path(CORPUS, o, view=sv),
-                           "%s:%s" % (o, sv), o)
-            _, gb = _load_geoms(LB.image_path(CORPUS, o, view=sv),
+            meta = cand_meta.get((o, sv)) if cand_meta is not None else None
+            if meta is not None:
+                cp, gb, pf = meta
+            else:
+                cp = _load_map(LB.image_path(CORPUS, o, view=sv),
                                "%s:%s" % (o, sv), o)
+                _, gb = _load_geoms(LB.image_path(CORPUS, o, view=sv),
+                                   "%s:%s" % (o, sv), o)
+                try:
+                    pf = RT.place_features(cp)
+                except Exception:
+                    pf = None
+            mkw = {}
+            if match_overrides:
+                mkw.update(match_overrides)
             res = CP.match_pair(
                 qpm, cp, geoms_a=ga, geoms_b=gb,
                 vote_mode=CFG["vote_mode"],
                 edge_weight_mode=CFG["edge_weight_mode"],
                 refine_mode=CFG["refine_mode"], kind_mode=CFG["kind_mode"],
                 assign_mode=CFG.get("assign_mode", "union_best"),
-                vsim=vsim, vsim_mode=CFG["vsim_mode"])
+                vsim=vsim, vsim_mode=CFG["vsim_mode"], **mkw)
             sc = res["scores"]
             bag = None
             if qf is not None:
                 try:
-                    d = RT.chamfer_distance(qf, RT.place_features(cp))
-                    bag = float(1.0 / (1.0 + d)) if np.isfinite(d) else 0.0
+                    if pf is None:
+                        bag = 0.0
+                    else:
+                        d = RT.chamfer_distance(qf, pf)
+                        bag = float(1.0 / (1.0 + d)) if np.isfinite(d) else 0.0
                 except Exception:
                     bag = 0.0
             pair_s.append(float(res["seconds"]))
@@ -841,7 +863,8 @@ def alloff_check() -> dict:
 
 
 def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
-              vsim=None, tag=None, fusion_model=None):
+              vsim=None, tag=None, fusion_model=None, cand_meta=None,
+              match_overrides=None):
     t_wall = time.time()
     for i, (o, v) in enumerate(queries):
         key = "%s@%s" % (o, v)
@@ -850,7 +873,9 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
         try:
             state[key] = eval_query(o, v, cand_pms, dev, curves,
                                     weights=weights, vsim=vsim,
-                                    fusion_model=fusion_model)
+                                    fusion_model=fusion_model,
+                                    cand_meta=cand_meta,
+                                    match_overrides=match_overrides)
         except Exception as e:                      # reported, never fatal
             state[key] = {"key": key, "error": "%s: %s" % (type(e).__name__, e)}
         if (i + 1) % 16 == 0:                       # 16-row checkpoint
@@ -923,10 +948,19 @@ def main() -> int:
           % (prof_label, active_src, json.dumps(CFG, sort_keys=True)),
           flush=True)
     stored = {v: [] for v in STORED_VIEWS}
+    cand_meta = {}
     for o in dev:
         for v in STORED_VIEWS:
-            stored[v].append(_load_map(
-                LB.image_path(CORPUS, o, view=v), "%s:%s" % (o, v), o))
+            key = "%s:%s" % (o, v)
+            path = LB.image_path(CORPUS, o, view=v)
+            cp = _load_map(path, key, o)
+            stored[v].append(cp)
+            _, gb = _load_geoms(path, key, o)
+            try:
+                pf = RT.place_features(cp)
+            except Exception:
+                pf = None
+            cand_meta[(o, v)] = (cp, gb, pf)
     cand_pms = [p for v in STORED_VIEWS for p in stored[v]]
     assert len(cand_pms) == 64
     #: [M7 identity] cand_pms must be view-major (object varies fastest) --
@@ -987,7 +1021,8 @@ def main() -> int:
         out["suites"][name] = run_suite(name, queries, dev, cand_pms,
                                         curves, state, weights=weights,
                                         vsim=vsim, tag=partial_tag,
-                                        fusion_model=fusion_model)
+                                        fusion_model=fusion_model,
+                                        cand_meta=cand_meta)
         try:
             tmp = PARTIAL.with_suffix(".tmp")
             tmp.write_text(json.dumps({"suite": name, "tag": partial_tag,

@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -74,6 +74,8 @@ IRLS_ITERS: int = 3
 IRLS_DELTA: float = 1.345
 SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b",
                               "continue_dir", "bend_sign"})
+#: exact-value cache for immutable GeometryEdge.extra tuples -> dict view.
+_EXTRA_DICT_CACHE: Dict[Any, Dict[str, float]] = {}
 #: edge-extra magnitude tolerances (units of each key).
 EDGE_MAGNITUDE_TOLS: Dict[str, float] = {
     "turn_rad": math.pi / 4.0, "normal_agree": 0.25, "gap_n": 1.0,
@@ -143,6 +145,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                diagnostics: bool = False,
                region: Optional[Sequence[float]] = None,
                kernel_mode: str = KERNEL_MODE,
+               temperature_override: Optional[Dict[str, float]] = None,
+               sharpening: float = 1.0,
+               gate_frac: Optional[float] = None,
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
 
@@ -173,6 +178,18 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    if not (math.isfinite(float(sharpening)) and float(sharpening) > 0.0):
+        raise ValueError("sharpening must be finite and > 0")
+    if gate_frac is not None and not (math.isfinite(float(gate_frac))
+                                      and float(gate_frac) > 0.0):
+        raise ValueError("gate_frac must be finite and > 0")
+    if temperature_override is not None:
+        bad = [ch for ch, t in temperature_override.items()
+               if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
+        if bad:
+            raise ValueError("invalid temperature override: %r" % (bad,))
+    temps = {ch: float((temperature_override or {}).get(
+        ch, READOUT_TEMPERATURE[ch])) for ch in CHANNELS}
     t0 = time.perf_counter()
     za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
@@ -226,21 +243,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         * ``_place_feature`` averages per-dim z-differences: a plain
           feature mean, no probabilistic claim.
         No other averaging rule is introduced anywhere in Phase A."""
-        if kernel_mode == "legacy":
-            return float(math.exp(-float(np.mean([
-                float(np.mean((za[ch][i] - zb[ch][j]) ** 2))
-                / READOUT_TEMPERATURE[ch] for ch in CHANNELS]))))
-        #: [v2.1 audit] geometric mean of per-channel agreements restores
-        #: the cross-channel soft-min veto (one collapsed channel vetoes the
-        #: Hough proposal), matching the [M13] docstring above.
-        return _geometric_mean([
-            dim_agreement(za[ch][i], zb[ch][j], READOUT_TEMPERATURE[ch],
-                          "per_dim")
-            for ch in CHANNELS])
+        return float(comb_mat[int(i), int(j)])
 
-    #: [v2.3 Block D] full vectorized A x B feature-agreement matrix, computed
-    #: once per pair and shared by every pose-family assignment refinement.
-    feat_mat = _feature_matrix(za, zb, kernel_mode)
+    #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
+    #: matrices, feature matrix and proposal-vote matrix, computed once per
+    #: pair and shared by every pose-family assignment refinement.
+    channel_mats, feat_mat, comb_mat = _agreement_matrices(
+        za, zb, kernel_mode, temperatures=temps)
 
     # --- sparse proposals ---------------------------------------------------
     fam_b_idx: Dict[str, List[int]] = {}
@@ -341,9 +350,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             #: disagreed with the others before voting.
             base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
                     * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
-            for ch in CHANNELS:
-                ch_comb = dim_agreement(za[ch][i], zb[ch][j],
-                                        READOUT_TEMPERATURE[ch], kernel_mode)
+            for ci, ch in enumerate(CHANNELS):
+                ch_comb = float(channel_mats[ci, i, j])
                 cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
                                      + base * ch_comb)
     if vote_mode == "per_channel":
@@ -355,9 +363,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                 continue
             base = ((1.0 if fam_a[i] == fam_b[j] else 0.7)
                     * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
-            for ch in CHANNELS:
-                ch_comb = dim_agreement(za[ch][i], zb[ch][j],
-                                        READOUT_TEMPERATURE[ch], kernel_mode)
+            for ci, ch in enumerate(CHANNELS):
+                ch_comb = float(channel_mats[ci, i, j])
                 cells_all_ch[ch][key] = (cells_all_ch[ch].get(key, 0.0)
                                          + base * ch_comb)
     top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
@@ -384,6 +391,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                     cand_cells.append((key, float(cells.get(key, val))))
                     seen_keys.add(key)
 
+    idx_a = _typed_indexes(geoms_a)
+    idx_b = _typed_indexes(geoms_b)
+    target_b = _typed_target_indexes(geoms_b)
+    edge_cache: Dict[Any, float] = {}
     best: Dict[str, Any] = None
     families: List[Dict[str, Any]] = []
     best_key = None
@@ -398,6 +409,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               selection=selection, refine_mode=refine_mode,
                               kind_mode=kind_mode, kernel_mode=kernel_mode,
                               assign_mode=assign_mode, feature_mat=feat_mat,
+                              idx_a=idx_a, idx_b=idx_b, target_b=target_b,
+                              edge_cache=edge_cache, gate_frac=gate_frac,
                               diag_out=fam_diag)
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
@@ -411,7 +424,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        coverage_mode=coverage_mode,
                        edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
                        vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
-                       kernel_mode=kernel_mode)
+                       kernel_mode=kernel_mode, temperatures=temps,
+                       sharpening=float(sharpening),
+                       idx_a=idx_a, idx_b=idx_b, target_b=target_b)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -514,40 +529,65 @@ def _place_feature(i: int, j: int, za, zb,
         for ch in CHANNELS]))
 
 
-def _feature_matrix(za, zb, kernel_mode: str = KERNEL_MODE) -> np.ndarray:
+def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
+                        temperatures: Optional[Mapping[str, float]] = None):
+    """Vectorized channel matrices, feature matrix and vote matrix.
+
+    Uses NumPy broadcasting over the feature dimension (no per-dimension
+    Python loop) and preserves both kernel semantics exactly:
+      * per_dim: channel = mean_d exp(-dz^2 / T); feature = mean_ch channel;
+        vote = geometric mean of the four channel agreements (1e-6 floor).
+      * legacy: channel = exp(-mean_d dz^2 / T); feature = mean_ch channel;
+        vote = exp(-mean_ch mean_d dz^2 / T).
+    """
+    chans = tuple(CHANNELS)
+    first = chans[0]
+    n_a = int(za[first].shape[0])
+    n_b = int(zb[first].shape[0])
+    ch_mats = np.zeros((len(chans), n_a, n_b), dtype=np.float64)
+    if n_a == 0 or n_b == 0:
+        z = np.zeros((n_a, n_b), dtype=np.float64)
+        return ch_mats, z, z.copy()
+    temps = temperatures or READOUT_TEMPERATURE
+    legacy_q_sum = (np.zeros((n_a, n_b), dtype=np.float64)
+                    if kernel_mode == "legacy" else None)
+    for ci, ch in enumerate(chans):
+        a = np.asarray(za[ch], dtype=np.float64)
+        b = np.asarray(zb[ch], dtype=np.float64)
+        t = float(temps[ch])
+        diff = a[:, None, :] - b[None, :, :]
+        d2 = diff * diff
+        if kernel_mode == "legacy":
+            q = (np.sum(d2, axis=2) / max(a.shape[1], 1)) / t
+            ch_mats[ci] = np.exp(-q)
+            legacy_q_sum += q
+        else:
+            ch_mats[ci] = np.mean(np.exp(-d2 / t), axis=2)
+    feat_mat = np.mean(ch_mats, axis=0)
+    if kernel_mode == "legacy":
+        comb_mat = np.exp(-(legacy_q_sum / float(len(chans))))
+    else:
+        comb_mat = np.exp(np.mean(np.log(np.maximum(ch_mats, 1e-6)), axis=0))
+    return ch_mats, feat_mat, comb_mat
+
+
+def _feature_matrix(za, zb, kernel_mode: str = KERNEL_MODE,
+                    temperatures: Optional[Mapping[str, float]] = None
+                    ) -> np.ndarray:
     """[v2.3 Block D] Full vectorized A x B feature-agreement matrix.
 
     Entry (i, j) = mean_ch mean_d exp(-dz_d^2 / T_ch) (or the legacy
     channel form), computed once per view pair.
     """
-    first = CHANNELS[0]
-    n_a = int(za[first].shape[0])
-    n_b = int(zb[first].shape[0])
-    out = np.zeros((n_a, n_b), dtype=np.float64)
-    if n_a == 0 or n_b == 0:
-        return out
-    for ch in CHANNELS:
-        a = np.asarray(za[ch], dtype=np.float64)
-        b = np.asarray(zb[ch], dtype=np.float64)
-        t = float(READOUT_TEMPERATURE[ch])
-        if kernel_mode == "legacy":
-            acc = np.zeros((n_a, n_b), dtype=np.float64)
-            for d in range(a.shape[1]):
-                diff = a[:, d][:, None] - b[:, d][None, :]
-                acc += diff * diff
-            out += np.exp(-(acc / max(a.shape[1], 1)) / t)
-        else:
-            acc = np.zeros((n_a, n_b), dtype=np.float64)
-            for d in range(a.shape[1]):
-                diff = a[:, d][:, None] - b[:, d][None, :]
-                acc += np.exp(-(diff * diff) / t)
-            out += acc / max(a.shape[1], 1)
-    return out / float(len(CHANNELS))
+    return _agreement_matrices(za, zb, kernel_mode, temperatures)[1]
 
 
 def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
                    ids_a, ids_b, idx_a, idx_b, ratio: float,
-                   kind_mode: str = "strict") -> float:
+                   kind_mode: str = "strict",
+                   target_b: Optional[Dict[str, Dict[Any, Any]]] = None,
+                   edge_cache: Optional[Dict[Any, float]] = None
+                   ) -> float:
     """[0, 1] typed-edge consistency of a CANDIDATE pair (i, j) under the
     previous-round match: A edges i->t must have compatible B edges j->M(t)
     (kind family, pose-aware bearing, distance ratio, extras)."""
@@ -564,10 +604,22 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
             if x is None:
                 continue
             best = 0.0
-            for eb in idx_b[ch].get(pjd, ()):
-                if eb.b != x:
-                    continue
-                ag = _edge_agreement(ea, eb, ratio=ratio, kind_mode=kind_mode)
+            if target_b is not None:
+                cands = target_b[ch].get((pjd, x), ())
+            else:
+                cands = (eb for eb in idx_b[ch].get(pjd, ())
+                         if eb.b == x)
+            for eb in cands:
+                if edge_cache is not None:
+                    ck = (id(ea), id(eb), ratio, kind_mode)
+                    ag = edge_cache.get(ck, -1.0)
+                    if ag < 0.0:
+                        ag = _edge_agreement(ea, eb, ratio=ratio,
+                                             kind_mode=kind_mode)
+                        edge_cache[ck] = ag
+                else:
+                    ag = _edge_agreement(ea, eb, ratio=ratio,
+                                         kind_mode=kind_mode)
                 if ag > best:
                     best = ag
             tot += best
@@ -631,6 +683,9 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             kind_mode: str = "strict", kernel_mode: str = KERNEL_MODE,
             assign_mode: str = "union_best",
             feature_mat: Optional[np.ndarray] = None,
+            idx_a=None, idx_b=None, target_b=None,
+            edge_cache: Optional[Dict[Any, float]] = None,
+            gate_frac: Optional[float] = None,
             diag_out: Optional[Dict[str, float]] = None
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
@@ -649,16 +704,21 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
     feat_mat = np.asarray(feature_mat, dtype=np.float64)
     n_a = len(pm_a.places)
     n_b = len(pm_b.places)
+    use_union = assign_mode == "union_best"
     mutual: Dict[int, int] = {}
-    if assign_mode == "union_best" and n_a > 0 and n_b > 0:
+    if use_union and n_a > 0 and n_b > 0:
         row_best = np.argmax(feat_mat, axis=1)
         col_best = np.argmax(feat_mat, axis=0)
         for i in range(n_a):
             j = int(row_best[i])
             if int(col_best[j]) == i:
                 mutual[i] = j
-    idx_a = _typed_indexes(geoms_a)
-    idx_b = _typed_indexes(geoms_b)
+    if idx_a is None:
+        idx_a = _typed_indexes(geoms_a)
+    if idx_b is None:
+        idx_b = _typed_indexes(geoms_b)
+    if target_b is None and geoms_b is not None:
+        target_b = _typed_target_indexes(geoms_b)
     ids_a, ids_b = pm_a.place_ids, pm_b.place_ids
     pairs: List[Tuple[int, int]] = []
     last_in_gate = 0.0
@@ -674,59 +734,74 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
         A_inv = np.linalg.inv(A)
         pred = _warp(pa_xy, A, t, ca)
         delta = (pb_xy[None, :, :] - pred[:, None, :]) @ A_inv.T
+        gate = float(gate_frac if gate_frac is not None else GATE_FRAC)
         dnorm = (np.sqrt((delta ** 2).sum(axis=2))
-                 / (GATE_FRAC * max(float(pm_a.support_radius), 1e-9)))
+                 / (gate * max(float(pm_a.support_radius), 1e-9)))
         _, ratio = _pose_ratio(A, pm_a, pm_b)
         #: previous round's match as place-id pairs (round-0: empty)
         prev_ids = {str(ids_a[int(i)]): str(ids_b[int(j)])
                     for i, j in pairs}
         prev_pairs = list(pairs)
         order = np.argsort(dnorm.min(axis=1))
+        #: precompute each row's bridge-sample candidates once per round;
+        #: shared by the union and local gate passes (identical to
+        #: argsort(row)[:k], finite <= 1.0 gate filter, and feat lookup).
+        top_js = np.argsort(dnorm, axis=1)[:, :BRIDGE_SAMPLE]
+        row_finite = [bool(np.isfinite(dnorm[ii]).any())
+                      for ii in range(n_a)]
+        row_cands: List[List[Tuple[int, float, float]]] = []
+        for ii in range(n_a):
+            row = dnorm[ii]
+            cand: List[Tuple[int, float, float]] = []
+            for jj in top_js[ii]:
+                j = int(jj)
+                dj = float(row[j])
+                if math.isfinite(dj) and dj <= 1.0:
+                    cand.append((j, dj, float(feat_mat[ii, j])))
+            row_cands.append(cand)
         last_in_gate = float(np.mean(
             np.isfinite(dnorm).any(axis=1)
             & (np.where(np.isfinite(dnorm), dnorm, np.inf).min(axis=1) <= 1.0)
         )) if n_a else 0.0
 
-        def _collect(use_union: bool) -> List[Tuple[int, int]]:
+        def _collect(add_union: bool) -> List[Tuple[int, int]]:
             out: List[Tuple[int, int]] = []
             used_b = set()
             for i in order:
-                row = dnorm[int(i)]
-                if not np.isfinite(row).any():
+                ii = int(i)
+                if not row_finite[ii]:
                     continue
                 #: stage 1: anisotropic distance + place-feature over the
                 #: bridge sample (cheap); stage 2: typed-topology re-ranks
                 #: the top 3 -- keeps the <=2 s per-pair gate while making
                 #: the assignment structure-aware instead of unweighted NN.
                 stage1: List[Tuple[float, float, int]] = []
-                for jj in np.argsort(row)[:BRIDGE_SAMPLE]:
-                    j = int(jj)
-                    if (not np.isfinite(row[j]) or row[j] > 1.0
-                            or j in used_b):
-                        continue                          # outside anisotropic gate
-                    feat = float(feat_mat[int(i), j])
+                for j, dj, feat in row_cands[ii]:
+                    if j in used_b:
+                        continue
                     if selection == "geom_first":
                         #: [P0-6b] geometry (+ typed edges in stage 2) decides;
                         #: the readout is a pure lexicographic tie-break only
-                        stage1.append((float(row[j]), -feat, j))
+                        stage1.append((dj, -feat, j))
                     else:
                         #: shipped blended: distance - FEAT_LAMBDA * readout
-                        stage1.append((float(row[j]) - FEAT_LAMBDA * feat,
-                                       0.0, j))
-                if use_union and assign_mode == "union_best":
-                    jf = mutual.get(int(i))
+                        stage1.append((dj - FEAT_LAMBDA * feat, 0.0, j))
+                if add_union and use_union:
+                    jf = mutual.get(ii)
                     if (jf is not None and jf not in used_b
                             and not any(j == jf for _c, _t, j in stage1)):
-                        feat = float(feat_mat[int(i), jf])
+                        feat = float(feat_mat[ii, jf])
                         #: feature-led candidate outside the geometric gate
                         stage1.append((-FEAT_LAMBDA * feat, 0.0, jf))
                 if not stage1:
                     continue
                 stage1.sort()
                 scored = [(c - (TOPO_COST_LAMBDA
-                                * _pair_topology(int(i), j, prev_ids, ids_a,
+                                * _pair_topology(ii, j, prev_ids, ids_a,
                                                  ids_b, idx_a, idx_b, ratio,
-                                                 kind_mode=kind_mode)),
+                                                 kind_mode=kind_mode,
+                                                 target_b=target_b,
+                                                 edge_cache=edge_cache)),
                            tie, j)
                           for c, tie, j in stage1[:3]]
                 _, _, best_j = min(scored)
@@ -735,13 +810,14 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     used_b.add(best_j)
             return out
 
-        pairs = _collect(True)
+        pairs = _collect(use_union)
         candidates = [pairs] if len(pairs) >= 3 else []
-        if assign_mode == "union_best":
+        if use_union:
             #: [v2.3 Block D] if feature-led union candidates poison the pose
             #: refit (e.g. unrelated random maps), fall back to the
             #: geometric-gate assignment at the same pose instead of
-            #: discarding all correspondences.
+            #: discarding all correspondences.  ``assign_mode='local'``
+            #: skips this extra pass entirely.
             local_pairs = _collect(False)
             if len(local_pairs) >= 3 and local_pairs != pairs:
                 candidates.append(local_pairs)
@@ -798,7 +874,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            vsim: Optional[VS.VariableSimilarity] = None,
            vsim_mode: str = "fixed",
            diagnostics: bool = False,
-           kernel_mode: str = KERNEL_MODE
+           kernel_mode: str = KERNEL_MODE,
+           temperatures: Optional[Mapping[str, float]] = None,
+           sharpening: float = 1.0,
+           idx_a=None, idx_b=None, target_b=None
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -822,12 +901,16 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     """
     n_a = max(len(pm_a.places), 1)
     n_b = max(len(pm_b.places), 1)
+    ids_a = pm_a.place_ids
+    ids_b = pm_b.place_ids
     match_ab = {int(i): int(j) for i, j in pairs}
-    match_ids = {str(pm_a.place_ids[int(i)]): str(pm_b.place_ids[int(j)])
-                 for i, j in pairs}
+    match_ids = {str(ids_a[int(i)]): str(ids_b[int(j)]) for i, j in pairs}
+    pair_pids = [(str(ids_a[int(i)]), str(ids_b[int(j)])) for i, j in pairs]
     cov_a = len(match_ab) / n_a
     cov_b = len(set(match_ab.values())) / n_b
     coverage = math.sqrt(cov_a * cov_b)
+    temps = temperatures or READOUT_TEMPERATURE
+    sharp = float(sharpening)
 
     means: Dict[str, float] = {}
     vnode: Dict[str, float] = {}
@@ -840,10 +923,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             continue
         #: [v2 fix] raw ``node`` stays the UNTOUCHED shipped kernel value in
         #: every mode; vsim node similarity is exposed separately below.
-        means[ch] = float(np.mean([
-            dim_agreement(za[ch][i], zb[ch][j], READOUT_TEMPERATURE[ch],
-                          kernel_mode)
+        mval = float(np.mean([
+            dim_agreement(za[ch][i], zb[ch][j], temps[ch], kernel_mode)
             for i, j in pairs]))
+        if sharp != 1.0:
+            mval = float(max(0.0, min(1.0, mval)) ** sharp)
+        means[ch] = mval
         if vsim_active:
             #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled
             #: UNMODULATED vsim node agreement (vsim_node).
@@ -859,8 +944,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: VS.edge_similarity; ``typed`` is the composite agreement, not "extra").
     edge_acc = {ch: {"bearing": 0.0, "distance_ratio": 0.0, "extra": 0.0}
                 for ch in CHANNELS}
-    idx_a = _typed_indexes(geoms_a)
-    idx_b = _typed_indexes(geoms_b)
+    if idx_a is None:
+        idx_a = _typed_indexes(geoms_a)
+    if idx_b is None:
+        idx_b = _typed_indexes(geoms_b)
+    if target_b is None and geoms_b is not None:
+        target_b = _typed_target_indexes(geoms_b)
     if idx_a is not None and idx_b is not None and pairs:
         _, ratio = (_pose_ratio(a_matrix, pm_a, pm_b) if a_matrix is not None
                     else (0.0, 1.0))
@@ -870,9 +959,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             ceil = 0.0
             n_edges = 0
             n_asserted = 0
-            for i, j in pairs:
-                pid = str(pm_a.place_ids[int(i)])
-                pjd = str(pm_b.place_ids[int(j)])
+            for pid, pjd in pair_pids:
                 for ea in a_out.get(pid, ()):
                     x = match_ids.get(ea.b)
                     if x is None:
@@ -885,9 +972,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     w_comp = 0.0
                     #: corresponding B edge leaves the matched partner j
                     #: toward the matched target x (typed, not ID-set)
-                    for eb in b_out.get(pjd, ()):
-                        if eb.b != x:
-                            continue
+                    if target_b is not None:
+                        cands = target_b[ch].get((pjd, x), ())
+                    else:
+                        cands = (eb for eb in b_out.get(pjd, ())
+                                 if eb.b == x)
+                    for eb in cands:
                         parts = _edge_parts(ea, eb, ratio=ratio,
                                             kind_mode=kind_mode)
                         ag = parts["agreement"]
@@ -1145,10 +1235,11 @@ def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
 def _relational_term(pairs, pa_xy: np.ndarray, pb_xy: np.ndarray,
                      a_matrix: np.ndarray,
                      max_pairs: int = 64) -> float:
-    """[v2.3 Block E] Direct pairwise relational agreement of matched Place
-    pairs ``(i, j) <-> (i', j')``: the warped A inter-Place vector must agree
-    with the B inter-Place vector in bearing and distance ratio.  Uses only
-    the matched correspondences themselves, never a surviving B typed edge.
+    """[v2.3 Block E / v2.3.1] Direct pairwise relational agreement of
+    matched Place pairs ``(i, j) <-> (i', j')``: the warped A inter-Place
+    vector must agree with the B inter-Place vector in bearing and distance
+    ratio.  Uses only the matched correspondences themselves, never a
+    surviving B typed edge.  Vectorized over all selected pair-of-pairs.
     """
     m = len(pairs)
     if m < 2:
@@ -1158,66 +1249,81 @@ def _relational_term(pairs, pa_xy: np.ndarray, pb_xy: np.ndarray,
         pairs = [pairs[int(k)] for k in idx]
         m = len(pairs)
     R = np.asarray(a_matrix, dtype=np.float64)[:2, :2]
-    vals: List[float] = []
-    for u in range(m):
-        i1, j1 = pairs[u]
-        for v in range(u + 1, m):
-            i2, j2 = pairs[v]
-            va = (pa_xy[int(i2)] - pa_xy[int(i1)]) @ R.T
-            vb = pb_xy[int(j2)] - pb_xy[int(j1)]
-            na = float(np.hypot(va[0], va[1]))
-            nb = float(np.hypot(vb[0], vb[1]))
-            if na <= 1e-9 or nb <= 1e-9:
-                continue
-            ba = math.atan2(float(va[1]), float(va[0]))
-            bb = math.atan2(float(vb[1]), float(vb[0]))
-            bear = _bearing_agreement(ba, bb)
-            ratio = _ratio_agreement(na, nb, 1.0)
-            vals.append(bear * ratio)
-    if not vals:
+    arr = np.asarray(pairs, dtype=int)
+    u, v = np.triu_indices(m, 1)
+    pa2 = pa_xy[arr[:, 0]]
+    pb2 = pb_xy[arr[:, 1]]
+    va = (pa2[v] - pa2[u]) @ R.T
+    vb = pb2[v] - pb2[u]
+    na = np.hypot(va[:, 0], va[:, 1])
+    nb = np.hypot(vb[:, 0], vb[:, 1])
+    ok = (na > 1e-9) & (nb > 1e-9)
+    if not np.any(ok):
         return 0.0
-    return float(np.mean(vals))
+    va, vb = va[ok], vb[ok]
+    na, nb = na[ok], nb[ok]
+    ba = np.arctan2(va[:, 1], va[:, 0])
+    bb = np.arctan2(vb[:, 1], vb[:, 0])
+    d = np.abs((bb - ba + math.pi) % TWO_PI - math.pi)
+    bear = np.exp(-((d / BEARING_TOL) ** 2))
+    ratio = np.exp(-((np.log(nb / na) / RATIO_TOL) ** 2))
+    return float(np.mean(bear * ratio))
 
 
-def _extra_agreement(extra_a: Dict[str, float], extra_b: Dict[str, float]
-                     ) -> float:
+def _extra_agreement(extra_a, extra_b) -> float:
     """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
     keys; keys present on one side only are skipped.
+
+    Accepts either mappings (tests / callers) or GeometryEdge.extra tuples
+    without copying both sides into dicts.
 
     [Finding Q] zero shared keys never AWARDS a free 1.0:
     * both sides keyless -> 1.0 (genuinely nothing to compare: neutral skip);
     * evidence asserted on at least one side but nothing comparable on the
       other -> 0.0 (the extra structure cannot be confirmed)."""
-    vals: List[float] = []
-    for k, v in extra_a.items():
-        w = extra_b.get(k)
-        if w is None:
-            continue
-        if k in ("d_opponent_a", "d_opponent_b"):
-            #: [v2.1] neutral deadband: near-achromatic noise never flips
-            #: sign to a hard 0.0 that destroys the whole edge product.
-            if abs(float(v)) < OPPONENT_DEADBAND or \
-                    abs(float(w)) < OPPONENT_DEADBAND:
-                vals.append(0.5)
-            else:
-                vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0)
-                            else 0.0)
-        elif k in SIGNED_EDGE_KEYS:
-            #: [v2.1 audit] bend_sign 0.0 = flat / below CURV_MIN (uncertain):
-            #: treat as neutral 0.5, never as a C-curve (+1.0).
-            if k == "bend_sign" and (float(v) == 0.0 or float(w) == 0.0):
-                vals.append(0.5)
-            else:
-                vals.append(1.0 if (float(v) >= 0.0) == (float(w) >= 0.0)
-                            else 0.0)
-        else:
-            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
-            vals.append(math.exp(-(((float(v) - float(w)) / tol) ** 2)))
-    if vals:
-        return float(sum(vals) / len(vals))
     if not extra_a and not extra_b:
         return 1.0
+    if not extra_a or not extra_b:
+        return 0.0
+    items_a = extra_a.items() if hasattr(extra_a, "items") else extra_a
+    if hasattr(extra_b, "get"):
+        get_b = extra_b.get
+    else:
+        db = _EXTRA_DICT_CACHE.get(extra_b)
+        if db is None:
+            if len(_EXTRA_DICT_CACHE) >= 4096:
+                _EXTRA_DICT_CACHE.clear()
+            db = dict(extra_b)
+            _EXTRA_DICT_CACHE[extra_b] = db
+        get_b = db.get
+    vals: List[float] = []
+    for k, v in items_a:
+        w = get_b(k)
+        if w is None:
+            continue
+        vf, wf = float(v), float(w)
+        if k in ("d_opponent_a", "d_opponent_b"):
+            if abs(vf) < OPPONENT_DEADBAND or abs(wf) < OPPONENT_DEADBAND:
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        elif k in SIGNED_EDGE_KEYS:
+            if k == "bend_sign" and (vf == 0.0 or wf == 0.0):
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        else:
+            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            vals.append(math.exp(-(((vf - wf) / tol) ** 2)))
+    if vals:
+        return float(sum(vals) / len(vals))
     return 0.0
+
+
+def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:
+    if kind_mode == "soft":
+        return float(kind_affinity(kind_a, kind_b))
+    return 1.0 if _kinds_compatible(kind_a, kind_b) else 0.0
 
 
 def _edge_parts(ea: GeometryEdge, eb: GeometryEdge, *,
@@ -1229,13 +1335,10 @@ def _edge_parts(ea: GeometryEdge, eb: GeometryEdge, *,
     signals (bearing / distance_ratio / extra) for VS.edge_similarity instead
     of mislabeling the composite typed agreement as "extra".
     """
-    if kind_mode == "soft":
-        aff = kind_affinity(ea.kind, eb.kind)
-    else:
-        aff = 1.0 if _kinds_compatible(ea.kind, eb.kind) else 0.0
+    aff = _edge_affinity(ea.kind, eb.kind, kind_mode)
     bearing = _bearing_agreement(ea.bearing, eb.bearing)
     dist = _ratio_agreement(ea.distance, eb.distance, ratio)
-    extra = _extra_agreement(dict(ea.extra), dict(eb.extra))
+    extra = _extra_agreement(ea.extra, eb.extra)
     agreement = aff * bearing * dist * extra if aff > 0.0 else 0.0
     return {"affinity": float(aff), "bearing": float(bearing),
             "distance_ratio": float(dist), "extra": float(extra),
@@ -1253,8 +1356,12 @@ def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
     and multiplies it into the realised sum, so a light B edge can no
     longer silently cap every candidate comparison before the best one is
     chosen."""
-    return _edge_parts(ea, eb, ratio=ratio,
-                       kind_mode=kind_mode)["agreement"]
+    aff = _edge_affinity(ea.kind, eb.kind, kind_mode)
+    if aff <= 0.0:
+        return 0.0
+    return float(aff * _bearing_agreement(ea.bearing, eb.bearing)
+                 * _ratio_agreement(ea.distance, eb.distance, ratio)
+                 * _extra_agreement(ea.extra, eb.extra))
 
 
 def _typed_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
@@ -1267,6 +1374,20 @@ def _typed_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
         m: Dict[str, List[GeometryEdge]] = defaultdict(list)
         for e in geoms[ch].edges:
             m[e.a].append(e)
+        out[ch] = m
+    return out
+
+
+def _typed_target_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
+    """channel -> ((source, target) -> ordered B edges), so matching a
+    typed A edge never scans every B edge leaving the same source."""
+    if geoms is None:
+        return None
+    out: Dict[str, Dict[Tuple[str, str], List[GeometryEdge]]] = {}
+    for ch in CHANNELS:
+        m: Dict[Tuple[str, str], List[GeometryEdge]] = defaultdict(list)
+        for e in geoms[ch].edges:
+            m[(e.a, e.b)].append(e)
         out[ch] = m
     return out
 

@@ -42,6 +42,7 @@ import math
 import os
 import sys
 import time
+from multiprocessing import Pool
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -132,11 +133,52 @@ def ablation_key(cfg, profile_path=None):
     import hashlib
     d = {k: (bool(cfg[k]) if k == "vsim_profile" else cfg[k])
          for k in sorted(ABLATION_DEFAULTS)}
+    for k in ("temperature_override", "sharpening", "gate_frac"):
+        if cfg.get(k) is not None:
+            d[k] = (dict(cfg[k]) if isinstance(cfg[k], dict)
+                    else cfg[k])
     if profile_path:
         p = Path(profile_path)
         d["vsim_profile_sha1"] = (hashlib.sha1(p.read_bytes()).hexdigest()
                                    if p.exists() else "missing")
     return json.dumps(d, sort_keys=True)
+
+
+DEFAULT_WORKERS = min(max((os.cpu_count() or 2) - 1, 1), 4)
+
+
+def parse_workers(argv):
+    """``--workers N`` (default: min(cpu-1, 4); 1 = serial fallback)."""
+    workers = DEFAULT_WORKERS
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--workers" and i + 1 < len(argv):
+            try:
+                workers = int(argv[i + 1])
+            except ValueError:
+                raise SystemExit("bad --workers value %r" % (argv[i + 1],))
+            if workers < 1:
+                raise SystemExit("--workers must be >= 1")
+            i += 2
+            continue
+        i += 1
+    return int(workers)
+
+
+def stats_ablation_key(cfg, profile_path=None):
+    """Reusable per-pair stats cache key.
+
+    Ablation-only fusion toggles (``use_bag``, ``use_relational``) are pinned
+    to True: stats_for always computes BAG and relational per-pair values, so
+    toggling those flags later must reuse the SAME pair statistics instead of
+    recomputing all pairs.  Correspondence/build knobs (including assign_mode,
+    vsim profile content, vote/edge/kind/refine modes, pool/frame/emit) stay
+    in the key.
+    """
+    c = dict(cfg)
+    c["use_bag"] = True
+    c["use_relational"] = True
+    return ablation_key(c, profile_path)
 
 
 def parse_out(argv, default=None):
@@ -180,11 +222,15 @@ def load_geoms(path, key, obj, cfg):
 
 
 def match_cfg(cfg, vsim):
-    return dict(vote_mode=cfg["vote_mode"],
-                edge_weight_mode=cfg["edge_weight_mode"],
-                refine_mode=cfg["refine_mode"], kind_mode=cfg["kind_mode"],
-                assign_mode=cfg.get("assign_mode", "union_best"),
-                vsim=vsim, vsim_mode=cfg["vsim_mode"])
+    kw = dict(vote_mode=cfg["vote_mode"],
+              edge_weight_mode=cfg["edge_weight_mode"],
+              refine_mode=cfg["refine_mode"], kind_mode=cfg["kind_mode"],
+              assign_mode=cfg.get("assign_mode", "union_best"),
+              vsim=vsim, vsim_mode=cfg["vsim_mode"])
+    for k in ("temperature_override", "sharpening", "gate_frac"):
+        if cfg.get(k) is not None:
+            kw[k] = cfg[k]
+    return kw
 
 
 def fit_objects():
@@ -471,59 +517,140 @@ def load_pool_metadata(path):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
-def stats_for(pairs, cfg=None, vsim=None, feature="raw_node_topology"):
+def _view_artifacts(oa, va, cfg, cache):
+    """Load (PlaceMap, ChannelGeometry, BAG feature matrix) once per view.
+
+    The in-memory cache is local to one stats_for call / worker chunk, so
+    repeated pairs over the same view reuse the loaded map/geometries and
+    place_features (BAG/coarse-gate) without leaking across runs.
+    """
+    path = LB.image_path(CORPUS, oa, view=va)
+    key = "%s:%s" % (oa, va)
+    ck = (path, key, oa)
+    got = cache.get(ck)
+    if got is not None:
+        return got
+    pa = load_map(path, key, oa, cfg)
+    _, ga = load_geoms(path, key, oa, cfg)
+    try:
+        feats = RT.place_features(pa)
+    except Exception:
+        feats = None
+    got = (pa, ga, feats)
+    cache[ck] = got
+    return got
+
+
+def _stats_one_pair(pair, cfg, vsim, feature, cache):
+    oa, va, ob, vb = pair
+    pa, ga, qf = _view_artifacts(oa, va, cfg, cache)
+    pb, gb, pf = _view_artifacts(ob, vb, cfg, cache)
+    res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb,
+                        **match_cfg(cfg, vsim))
+    sc = res["scores"]
+    cov = float(sc.get("coverage", 0.0))
+    use_vsim = feature != "raw_node_topology"
+    if use_vsim:
+        nkey = ("vsim_node_mod"
+                if feature == "vsim_node_mod+vsim_edge" else "vsim_node")
+        ns, es = sc[nkey], sc["vsim_edge"]
+        ns = {ch: float(ns[ch]) * cov for ch in CHANNELS}
+        es = {ch: float(es[ch]) * cov for ch in CHANNELS}
+    else:
+        ns = sc.get("node_cov", sc["node"])
+        es = sc.get("topology_cov", sc["topology"])
+    sx, sy = res["global_scale"]
+    try:
+        if qf is not None and pf is not None:
+            d = RT.chamfer_distance(qf, pf)
+            bag = float(1.0 / (1.0 + d)) if math.isfinite(d) else 0.0
+        else:
+            bag = 0.0
+    except Exception:
+        bag = 0.0
+    return {
+        "node": {ch: float(ns[ch]) for ch in CHANNELS},
+        "edge": {ch: float(es[ch]) for ch in CHANNELS},
+        "geom": float(min(1.0, abs(math.log(sx / sy)) / math.log(2.0))),
+        "bag": bag,
+        "coverage": cov,
+        "matched_count": float(sc.get("matched_pair_count",
+                                      res.get("n_matched", 0))),
+        "relational": float(sc.get("relational", 0.0)),
+    }
+
+
+def _stats_chunk_worker(payload):
+    """Worker: compute indexed per-pair stats over a deterministic chunk."""
+    chunk, cfg, vsim, feature = payload
+    cache = {}
+    out = {}
+    for idx, pair in chunk:
+        out[int(idx)] = _stats_one_pair(pair, cfg, vsim, feature, cache)
+    return out
+
+
+def _assemble_stats(records):
+    node = {ch: [] for ch in CHANNELS}
+    edge = {ch: [] for ch in CHANNELS}
+    geom, bag = [], []
+    coverage, matched_count, relational = [], [], []
+    for rec in records:
+        for ch in CHANNELS:
+            node[ch].append(float(rec["node"][ch]))
+            edge[ch].append(float(rec["edge"][ch]))
+        geom.append(float(rec["geom"]))
+        bag.append(float(rec["bag"]))
+        coverage.append(float(rec["coverage"]))
+        matched_count.append(float(rec["matched_count"]))
+        relational.append(float(rec["relational"]))
+    return {"node": node, "edge": edge, "geom": geom, "bag": bag,
+            "coverage": coverage, "matched_count": matched_count,
+            "relational": relational}
+
+
+def stats_for(pairs, cfg=None, vsim=None, feature="raw_node_topology",
+              workers=1):
     """Run the shared correspondence once per pair; return coverage-aware
     stats plus BAG, coverage, matched_pair_count, relational and raw GEOM.
 
     [v2.3 Block E] node/edge statistics consume ``node_cov`` /
     ``topology_cov`` (coverage-aware), never the pre-coverage raw scores.
+    [v2.3.1] ``workers > 1`` distributes deterministic chunks across a
+    Windows-safe multiprocessing.Pool and reassembles by original pair index
+    (pair order is preserved exactly).  Each worker chunk reuses loaded maps,
+    geometries and BAG features across the pairs in that chunk.
     """
     cfg = cfg or dict(ABLATION_DEFAULTS)
-    node = {ch: [] for ch in CHANNELS}
-    edge = {ch: [] for ch in CHANNELS}
-    geom, bag = [], []
-    coverage, matched_count, relational = [], [], []
+    pairs = list(pairs)
     t0 = time.time()
-    use_vsim = feature != "raw_node_topology"
-    for k, (oa, va, ob, vb) in enumerate(pairs):
-        pa = load_map(LB.image_path(CORPUS, oa, view=va), "%s:%s" % (oa, va), oa, cfg)
-        pb = load_map(LB.image_path(CORPUS, ob, view=vb), "%s:%s" % (ob, vb), ob, cfg)
-        _, ga = load_geoms(LB.image_path(CORPUS, oa, view=va), "%s:%s" % (oa, va), oa, cfg)
-        _, gb = load_geoms(LB.image_path(CORPUS, ob, view=vb), "%s:%s" % (ob, vb), ob, cfg)
-        res = CP.match_pair(pa, pb, geoms_a=ga, geoms_b=gb,
-                            **match_cfg(cfg, vsim))
-        sc = res["scores"]
-        cov = float(sc.get("coverage", 0.0))
-        if use_vsim:
-            nkey = ("vsim_node_mod"
-                    if feature == "vsim_node_mod+vsim_edge" else "vsim_node")
-            ns, es = sc[nkey], sc["vsim_edge"]
-            ns = {ch: float(ns[ch]) * cov for ch in CHANNELS}
-            es = {ch: float(es[ch]) * cov for ch in CHANNELS}
-        else:
-            ns = sc.get("node_cov", sc["node"])
-            es = sc.get("topology_cov", sc["topology"])
-        for ch in CHANNELS:
-            node[ch].append(float(ns[ch]))
-            edge[ch].append(float(es[ch]))
-        sx, sy = res["global_scale"]
-        geom.append(float(min(1.0, abs(math.log(sx / sy)) / math.log(2.0))))
-        try:
-            d = RT.chamfer_distance(RT.place_features(pa),
-                                    RT.place_features(pb))
-            bag.append(float(1.0 / (1.0 + d)) if math.isfinite(d) else 0.0)
-        except Exception:
-            bag.append(0.0)
-        coverage.append(cov)
-        matched_count.append(float(sc.get("matched_pair_count",
-                                          res.get("n_matched", 0))))
-        relational.append(float(sc.get("relational", 0.0)))
-        if (k + 1) % 24 == 0:
-            print("  pairs %d/%d (%.0fs)" % (k + 1, len(pairs),
-                                             time.time() - t0), flush=True)
-    return {"node": node, "edge": edge, "geom": geom, "bag": bag,
-            "coverage": coverage, "matched_count": matched_count,
-            "relational": relational}
+    records = [None] * len(pairs)
+    n_workers = max(int(workers), 1)
+    if n_workers <= 1 or len(pairs) <= 1:
+        cache = {}
+        for k, pair in enumerate(pairs):
+            records[k] = _stats_one_pair(pair, cfg, vsim, feature, cache)
+            if (k + 1) % 24 == 0:
+                print("  pairs %d/%d (%.0fs)" % (k + 1, len(pairs),
+                                                 time.time() - t0), flush=True)
+    else:
+        n_chunks = min(len(pairs), max(n_workers * 4, n_workers))
+        chunk_size = max(1, (len(pairs) + n_chunks - 1) // n_chunks)
+        payloads = []
+        for start in range(0, len(pairs), chunk_size):
+            chunk = list(enumerate(pairs[start:start + chunk_size], start=start))
+            payloads.append((chunk, cfg, vsim, feature))
+        done = 0
+        with Pool(n_workers) as pool:
+            for out in pool.imap_unordered(_stats_chunk_worker, payloads):
+                for idx, rec in out.items():
+                    records[int(idx)] = rec
+                done += len(out)
+                if done % 24 < len(out) or done == len(pairs):
+                    print("  pairs %d/%d (%.0fs)" % (done, len(pairs),
+                                                     time.time() - t0),
+                          flush=True)
+    return _assemble_stats(records)
 
 
 def auc(same_vals, cross_vals):
@@ -757,29 +884,33 @@ def cmd_fit() -> int:
 
     cfg = parse_ablation(sys.argv[1:])
     vsim = load_vsim(cfg)
+    workers = parse_workers(sys.argv[1:])
     akey = ablation_key(cfg, cfg.get("vsim_profile"))
+    skey = stats_ablation_key(cfg, cfg.get("vsim_profile"))
     feature = feature_source(cfg, vsim)
     out_path = parse_out(sys.argv[1:])
-    is_default = (json.loads(akey) == {k: bool(v) if k == "vsim_profile"
-                                      else v
-                                      for k, v in ABLATION_DEFAULTS.items()})
-    if is_default:
+    is_default_stats = (json.loads(skey) == {k: bool(v) if k == "vsim_profile"
+                                            else v
+                                            for k, v in ABLATION_DEFAULTS.items()})
+    if is_default_stats:
         CACHE = ROOT / "work" / "cache" / "m70" / "llr_fit_stats.json"
     else:
         import hashlib
-        h = hashlib.sha1(akey.encode()).hexdigest()[:10]
+        h = hashlib.sha1(skey.encode()).hexdigest()[:10]
         CACHE = (ROOT / "work" / "cache" / "m70"
                  / ("llr_fit_stats_%s.json" % h))
-    print("ablation:", akey, "features:", feature, flush=True)
+    print("ablation:", akey, "stats_key:", skey, "workers:", workers,
+          "features:", feature, flush=True)
     stat_keys = ("node", "edge", "geom", "bag", "coverage",
                  "matched_count", "relational")
     stats = r_stats = None
     if "--refit" not in sys.argv and CACHE.exists():
         try:
             c = json.loads(CACHE.read_text())
+            stored_skey = c.get("stats_ablation", c.get("ablation"))
             if c.get("pairs") == [list(p) for p in pairs] \
                     and c.get("r_pairs") == [list(p) for p in r_pairs] \
-                    and c.get("ablation") == akey \
+                    and stored_skey == skey \
                     and c.get("feature_source") == feature \
                     and all(k in c for k in stat_keys):
                 stats = {k: c[k] for k in stat_keys}
@@ -789,14 +920,15 @@ def cmd_fit() -> int:
             print("stats cache unusable: %s" % e, flush=True)
     if stats is None:
         t0 = time.time()
-        stats = stats_for(pairs, cfg, vsim, feature)
-        r_stats = stats_for(r_pairs, cfg, vsim, feature)
+        stats = stats_for(pairs, cfg, vsim, feature, workers=workers)
+        r_stats = stats_for(r_pairs, cfg, vsim, feature, workers=workers)
         print("stats: %.0fs (cached -> %s)" % (time.time() - t0, CACHE),
               flush=True)
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         payload = {"pairs": [list(p) for p in pairs],
                    "r_pairs": [list(p) for p in r_pairs],
-                   "ablation": akey, "feature_source": feature}
+                   "ablation": akey, "stats_ablation": skey,
+                   "feature_source": feature}
         payload.update(stats)
         for k in stat_keys:
             payload["r_" + k] = r_stats[k]
@@ -830,9 +962,11 @@ def cmd_fit() -> int:
             relational=relational[i])
         fusion_rows.append({"features": fd, "label": bool(labs[i]),
                             "fold": int(pair_folds[i])})
+    standardize_fusion = "--standardize-fusion" in sys.argv
     fusion_model = FU.fit_fusion_model(
         fusion_rows, use_bag=bool(cfg.get("use_bag", True)),
-        use_relational=bool(cfg.get("use_relational", True)))
+        use_relational=bool(cfg.get("use_relational", True)),
+        standardize=standardize_fusion)
     FU.validate_model(fusion_model)
     print("fusion:", json.dumps({
         "l2": fusion_model.get("l2"),
