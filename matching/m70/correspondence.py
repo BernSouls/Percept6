@@ -202,6 +202,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown kind_mode %r" % (kind_mode,))
     if assign_mode not in ("union_best", "local", "hungarian"):
         raise ValueError("unknown assign_mode %r" % (assign_mode,))
+    if not (math.isfinite(float(c_out)) and float(c_out) > 0.0):
+        raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
     if vsim_mode not in VS.VSIM_MODES:
@@ -869,6 +871,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             return out
 
         if assign_mode == "hungarian":
+            if not (math.isfinite(float(c_out)) and float(c_out) > 0.0):
+                raise ValueError("c_out must be finite and > 0")
             try:
                 from scipy.optimize import linear_sum_assignment
             except ImportError as exc:
@@ -880,12 +884,13 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     if dj <= 1.0:
                         feat = float(feat_mat[i, j])
                         cost[i, j] = dj if selection == "geom_first" else (dj - FEAT_LAMBDA * feat)
+            c_half = 0.5 * float(c_out)
             big = np.full((n_a + n_b, n_b + n_a), float(c_out) * 10.0, dtype=np.float64)
             big[:n_a, :n_b] = cost
             for i in range(n_a):
-                big[i, n_b + i] = float(c_out)
+                big[i, n_b + i] = c_half
             for j in range(n_b):
-                big[n_a + j, j] = float(c_out)
+                big[n_a + j, j] = c_half
             big[n_a:, n_b:] = 0.0
             r_ind, c_ind = linear_sum_assignment(big)
             pairs = [(int(r), int(c)) for r, c in zip(r_ind, c_ind)
@@ -1288,19 +1293,24 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                              dtype=np.float64)
         pb_xy_r = np.asarray([p.anchor for p in pm_b.places],
                              dtype=np.float64)
-        if rel_holdout and len(pairs) >= 4:
-            fit_p = pairs[::2]
-            eval_p = pairs[1::2]
-            ii = np.asarray([p[0] for p in fit_p])
-            jj = np.asarray([p[1] for p in fit_p])
-            ca_h = np.median(pa_xy_r[ii], axis=0)
-            X = np.hstack([pa_xy_r[ii] - ca_h, np.ones((len(ii), 1))])
-            Y = pb_xy_r[jj]
-            sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
-            A_half = sol[:2, :].T
-            rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
-                                   max_pairs=rel_max_pairs, pool=rel_pool,
-                                   use_warp=rel_use_warp)
+        if rel_holdout:
+            if len(pairs) >= 6:
+                fit_p = pairs[::2]
+                eval_p = pairs[1::2]
+                ii = np.asarray([p[0] for p in fit_p])
+                jj = np.asarray([p[1] for p in fit_p])
+                ca_h = np.median(pa_xy_r[ii], axis=0)
+                X = np.hstack([pa_xy_r[ii] - ca_h, np.ones((len(ii), 1))])
+                if np.linalg.matrix_rank(X) >= 3:
+                    sol, *_ = np.linalg.lstsq(X, pb_xy_r[jj], rcond=None)
+                    A_half = sol[:2, :].T
+                    rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
+                                           max_pairs=rel_max_pairs, pool=rel_pool,
+                                           use_warp=rel_use_warp)
+                else:
+                    rel = 0.0
+            else:
+                rel = 0.0
         else:
             rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix,
                                    max_pairs=rel_max_pairs, pool=rel_pool,

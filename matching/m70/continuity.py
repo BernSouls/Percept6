@@ -341,7 +341,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         xi, yi = anchors[i]
         if edge_graph_mode == "knn":
             dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
-            cands_j = np.argsort(dists_i)[1:min(9, n)].tolist()
+            cands_j = [int(j) for j in np.argsort(dists_i, kind="stable") if int(j) != i][:8]
         else:
             cands_j = [j for j in range(n) if i != j]
         for j in cands_j:

@@ -143,24 +143,45 @@ def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
     Xa = np.hstack([Xs, np.ones((n, 1), dtype=np.float64)])
     w = np.zeros(d + 1, dtype=np.float64)
     ridge = float(l2)
-    for _ in range(int(max_iter)):
-        p = _sigmoid(Xa @ w)
-        grad = Xa.T @ (p - yy) / float(n)
-        grad[:d] += ridge * w[:d]
-        W = p * (1.0 - p)
-        H = (Xa * W[:, None]).T @ Xa / float(n)
-        H[:d, :d] += ridge * np.eye(d)
-        H += 1e-8 * np.eye(d + 1)
+    converged = False
+    if nonnegative:
         try:
-            step = np.linalg.solve(H, grad)
-        except np.linalg.LinAlgError:
-            step = np.linalg.lstsq(H, grad, rcond=None)[0]
-        w_next = w - step
-        if nonnegative:
-            w_next[:d] = np.maximum(w_next[:d], 0.0)
-        w = w_next
-        if float(np.max(np.abs(step))) < float(tol):
-            break
+            from scipy.optimize import minimize
+        except ImportError as exc:
+            raise ImportError("nonnegative=True requires scipy installed") from exc
+        bounds = [(0.0, None)] * d + [(None, None)]
+
+        def loss_and_grad(w_vec):
+            z = Xa @ w_vec
+            loss = float(np.mean(np.logaddexp(0.0, z) - yy * z) + 0.5 * ridge * np.sum(w_vec[:d] ** 2))
+            p = _sigmoid(z)
+            grad = (Xa.T @ (p - yy)) / float(n)
+            grad[:d] += ridge * w_vec[:d]
+            return loss, grad
+
+        w0 = np.zeros(d + 1, dtype=np.float64)
+        res = minimize(loss_and_grad, w0, jac=True, method="L-BFGS-B", bounds=bounds,
+                       options={"maxiter": int(max_iter), "ftol": float(tol)})
+        w = np.asarray(res.x, dtype=np.float64)
+        converged = bool(res.success)
+    else:
+        for _ in range(int(max_iter)):
+            p = _sigmoid(Xa @ w)
+            grad = Xa.T @ (p - yy) / float(n)
+            grad[:d] += ridge * w[:d]
+            W = p * (1.0 - p)
+            H = (Xa * W[:, None]).T @ Xa / float(n)
+            H[:d, :d] += ridge * np.eye(d)
+            H += 1e-8 * np.eye(d + 1)
+            try:
+                step = np.linalg.solve(H, grad)
+            except np.linalg.LinAlgError:
+                step = np.linalg.lstsq(H, grad, rcond=None)[0]
+            w_next = w - step
+            w = w_next
+            if float(np.max(np.abs(step))) < float(tol):
+                converged = True
+                break
     coef_std = w[:d]
     intercept_std = float(w[d])
     coef = coef_std / std
@@ -170,7 +191,7 @@ def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
     return {"coef": [float(v) for v in coef], "intercept": float(intercept),
             "train_mean": [float(v) for v in mean],
             "train_std": [float(v) for v in std],
-            "l2": float(l2), "converged": True, "nonnegative": bool(nonnegative)}
+            "l2": float(l2), "converged": bool(converged), "nonnegative": bool(nonnegative)}
 
 
 def predict_logit(model: Mapping[str, Any],

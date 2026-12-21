@@ -529,7 +529,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     from scipy.ndimage import gaussian_filter as _gfilter
     if surface_lum_only:
         grey_bg = _gfilter(grey_sm, sigma=max(1.0, float(support_r)))
-        act_map = np.abs(grey_sm - grey_bg) / np.maximum(grey_bg, 1e-3)
+        bg_floor = max(0.05, 0.05 * float(np.max(grey_sm)))
+        act_map = np.abs(grey_sm - grey_bg) / np.maximum(grey_bg, bg_floor)
     coarse_sigma = max(1.0, 0.5 * float(support_r))
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)

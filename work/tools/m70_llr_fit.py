@@ -104,9 +104,10 @@ def parse_ablation(argv):
     while i < len(argv):
         a = argv[i]
         if a == "--all-places":
-            cfg["all_places"] = True
-            i += 1
-            continue
+            raise NotImplementedError(
+                "--all-places end-to-end readout scale refitting is not yet wired in "
+                "m70_llr_fit.py; use m70_fit_readouts.py --all-places"
+            )
         if a == "--nested-object-cv":
             cfg["nested_object_cv"] = True
             i += 1
@@ -909,6 +910,11 @@ def cmd_fit() -> int:
     r_pairs = cross_pairs(unseen, rng16)[:48]
 
     cfg = parse_ablation(sys.argv[1:])
+    if cfg.get("all_places"):
+        raise NotImplementedError(
+            "--all-places end-to-end readout scale refitting is not yet wired in "
+            "m70_llr_fit.py; use m70_fit_readouts.py --all-places"
+        )
     if "--keep-structure-baseline" in sys.argv and \
             cfg.get("temperature_override"):
         cfg["temperature_override"] = dict(cfg["temperature_override"])
@@ -918,7 +924,15 @@ def cmd_fit() -> int:
         obj_list = sorted(set(oa + ob))
         n_cv = 4
         obj_to_fold = {o: i % n_cv for i, o in enumerate(obj_list)}
-        pair_folds = [obj_to_fold.get(p[0], 0) for p in pairs]
+        kept_indices = [
+            i for i, p in enumerate(pairs)
+            if obj_to_fold.get(p[0]) == obj_to_fold.get(p[2])
+        ]
+        pairs = [pairs[i] for i in kept_indices]
+        labs = [labs[i] for i in kept_indices]
+        pair_folds = [obj_to_fold[p[0]] for p in pairs]
+        oa = [p[0] for p in pairs]
+        ob = [p[2] for p in pairs]
 
     vsim = load_vsim(cfg)
     workers = parse_workers(sys.argv[1:])
@@ -941,6 +955,11 @@ def cmd_fit() -> int:
     stat_keys = ("node", "edge", "geom", "bag", "coverage",
                  "matched_count", "relational")
     stats = r_stats = None
+    stats_manifest = manifest(
+        code_digest=MG.m70_code_digest(), profile_sha=None,
+        config={"cfg": cfg, "skey": skey, "feature": feature},
+        pair_set={"pairs": pairs, "r_pairs": r_pairs},
+    )
     if "--refit" not in sys.argv and CACHE.exists():
         verify_manifest(CACHE, stats_manifest)
         c = json.loads(CACHE.read_text())
@@ -1086,19 +1105,16 @@ def cmd_fit() -> int:
             "fold 0); GEOM excluded; use_bag/use_relational toggles"),
         "res16_fusion_mean": round(float(np.mean(res16_fusion)), 4)
         if res16_fusion else None,
-        "all_places": bool(cfg.get("all_places", False)),
         "nested_object_cv": bool(cfg.get("nested_object_cv", False)),
         "notes": {
             "M10": ("fit32 view overlap: READOUT_SCALES / "
                     "READOUT_TEMPERATURE and the LLR curves are all fitted "
                     "on the same fit32 objects/views -- correlated reuse, "
                     "disclosed, no cross-fitting claimed"),
-            "M11": ("fitted with --all-places: all Places per view used consistently across matching and calibration"
-                    if cfg.get("all_places") else
-                    ("READOUT_SCALES used the first [:100] salience-ranked "
-                     "Places per view while runtime matching uses up to 200 "
-                     "Places -- subset mismatch, disclosed; "
-                     "m70_fit_readouts.py --all-places refits on ALL Places")),
+            "M11": ("READOUT_SCALES used the first [:100] salience-ranked "
+                    "Places per view while runtime matching uses up to 200 "
+                    "Places -- subset mismatch, disclosed; "
+                    "m70_fit_readouts.py --all-places refits on ALL Places"),
             "coverage_aware": ("[v2.3 Block E] calibration and evidence "
                                "consume coverage-aware node/edge stats "
                                "(node_cov/topology_cov) and include "

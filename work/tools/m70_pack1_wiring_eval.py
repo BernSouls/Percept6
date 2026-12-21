@@ -185,7 +185,9 @@ def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     """Three query-weight sets from the fit32 cohort + same-scheme OOF AUCs."""
     out_path = CACHE / "pack1_qw_weights.json"
     fit32_stats(workers=workers, force=force)
-    q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=None,
+    prof_sha = (__import__("hashlib").sha256(PROFILE_WORK.read_bytes()).hexdigest()
+                if PROFILE_WORK.exists() else None)
+    q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=prof_sha,
                           config={"kind": "pack1_qw_weights"},
                           pair_set={"stats_sha256": __import__("hashlib").sha256(
                               STATS_JSON.read_bytes()).hexdigest()
@@ -236,7 +238,9 @@ def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     tmp = out_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, indent=1, sort_keys=True))
     os.replace(tmp, out_path)
-    q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=None,
+    prof_sha = (__import__("hashlib").sha256(PROFILE_WORK.read_bytes()).hexdigest()
+                if PROFILE_WORK.exists() else None)
+    q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=prof_sha,
                           config={"kind": "pack1_qw_weights"},
                           pair_set={"stats_sha256": __import__("hashlib").sha256(
                               STATS_JSON.read_bytes()).hexdigest()})
@@ -496,7 +500,7 @@ def diag_residual_orbit(dev: Sequence[str], n_queries: int = 4) -> Dict[str, Any
             except Exception as exc:
                 orbit_rows.append({"query": qa, "error": str(exc)})
                 continue
-                # new = hypot(sigma_px, err)/s ; old = hypot(sigma_px, err)/s**2
+                # new = hypot(sigma_px, err)/s ; old = sPx / s
             s = float(meta["sin_angle"])
             sPx = float(meta["sigma_px"])
             news, olds = [], []
@@ -516,7 +520,7 @@ def diag_residual_orbit(dev: Sequence[str], n_queries: int = 4) -> Dict[str, Any
                 "sigma_z_old_mean": float(np.mean(olds)) if olds else None,
                 "old_over_new_mean": float(np.mean(olds) / np.mean(news))
                 if news and np.mean(news) else None,
-                "old_over_new_all_equal_inv_s": round(1.0 / s, 6)})
+                "old_sigma_px_over_s": round(sPx / s, 6)})
     obs = [r for r in residual_rows if r["observable"]]
     resid = {
         "n": len(residual_rows), "n_observable": len(obs),

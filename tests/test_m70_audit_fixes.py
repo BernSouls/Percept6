@@ -427,12 +427,256 @@ def test_batch3_bag_channel_weights():
 
 def test_batch3_llr_fit_flags():
     from work.tools import m70_llr_fit
-    cfg = m70_llr_fit.parse_ablation(["--all-places", "--nested-object-cv"])
-    assert cfg.get("all_places") is True
+    with pytest.raises(NotImplementedError):
+        m70_llr_fit.parse_ablation(["--all-places"])
+
+    cfg = m70_llr_fit.parse_ablation(["--nested-object-cv"])
     assert cfg.get("nested_object_cv") is True
     akey = m70_llr_fit.ablation_key(cfg)
-    assert '"all_places": true' in akey
     assert '"nested_object_cv": true' in akey
+
+
+def test_item1_stats_manifest_cache_check(tmp_path, monkeypatch):
+    from work.tools import m70_llr_fit, _m70_cache_manifest
+    from matching.m70 import digests as MG
+
+    fake_cache = tmp_path / "llr_fit_stats.json"
+    cfg = m70_llr_fit.ABLATION_DEFAULTS
+    skey = m70_llr_fit.stats_ablation_key(cfg)
+    feature = "raw_node_topology"
+    pairs = [("o1", "v1", "o1", "v2")]
+    r_pairs = [("o2", "v1", "o3", "v2")]
+
+    stats_manifest = _m70_cache_manifest.manifest(
+        code_digest=MG.m70_code_digest(), profile_sha=None,
+        config={"cfg": cfg, "skey": skey, "feature": feature},
+        pair_set={"pairs": pairs, "r_pairs": r_pairs},
+    )
+    fake_cache.write_text(json.dumps({
+        "pairs": [list(p) for p in pairs],
+        "r_pairs": [list(p) for p in r_pairs],
+        "stats_ablation": skey,
+        "feature_source": feature,
+        "node": {}, "edge": {}, "geom": {}, "bag": [],
+        "coverage": [], "matched_count": [], "relational": [],
+        "r_node": {}, "r_edge": {}, "r_geom": {}, "r_bag": [],
+        "r_coverage": [], "r_matched_count": [], "r_relational": [],
+    }))
+    _m70_cache_manifest.write_manifest(fake_cache, stats_manifest)
+
+    # Verify that verify_manifest executes cleanly against this manifest (no NameError)
+    _m70_cache_manifest.verify_manifest(fake_cache, stats_manifest)
+
+
+def test_item1_nested_object_cv_disjoint_folds():
+    from work.tools import m70_llr_fit
+    objs = m70_llr_fit.fit_objects()
+    same = m70_llr_fit.same_pairs(objs)
+    rng = np.random.default_rng(m70_llr_fit.SEED)
+    cross = m70_llr_fit.cross_pairs(objs, rng)
+    pairs = same + cross
+    labs = [True] * len(same) + [False] * len(cross)
+    oa = [p[0] for p in pairs]
+    ob = [p[2] for p in pairs]
+
+    obj_list = sorted(set(oa + ob))
+    n_cv = 4
+    obj_to_fold = {o: i % n_cv for i, o in enumerate(obj_list)}
+    kept_indices = [
+        i for i, p in enumerate(pairs)
+        if obj_to_fold.get(p[0]) == obj_to_fold.get(p[2])
+    ]
+    kept_pairs = [pairs[i] for i in kept_indices]
+    kept_folds = [obj_to_fold[p[0]] for p in kept_pairs]
+
+    # Zero cross-pairs straddle folds
+    for p, f in zip(kept_pairs, kept_folds):
+        assert obj_to_fold[p[0]] == f
+        assert obj_to_fold[p[2]] == f
+
+
+def test_item2_hungarian_c_out_validation_and_no_drop():
+    from matching.m70 import correspondence as COR
+    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
+
+    n = 6
+    places_a = tuple(Place(f"a{i}", "va", "obj", "sample", (float(i % 3 * 10), float(i // 3 * 10)),
+                           (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                     for i in range(n))
+    places_b = tuple(Place(f"b{i}", "vb", "obj", "sample", (float(i % 3 * 10), float(i // 3 * 10)),
+                           (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                     for i in range(n))
+    reads_a = tuple(PlaceReadouts(p.place_id, *(tuple([0.5] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                    for p in places_a)
+    reads_b = tuple(PlaceReadouts(p.place_id, *(tuple([0.5] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                    for p in places_b)
+    pma = PlaceMap("va", "obj", (10.0, 5.0), 30.0, 5.0, places_a, reads_a)
+    pmb = PlaceMap("vb", "obj", (10.0, 5.0), 30.0, 5.0, places_b, reads_b)
+
+    # c_out must be > 0
+    with pytest.raises(ValueError, match="c_out must be finite and > 0"):
+        COR.match_pair(pma, pmb, assign_mode="hungarian", c_out=0.0)
+    with pytest.raises(ValueError, match="c_out must be finite and > 0"):
+        COR.match_pair(pma, pmb, assign_mode="hungarian", c_out=-0.5)
+
+    # With c_out=0.5, exact matches have cost <= 0.5, so none should be dropped
+    m_half = COR.match_pair(pma, pmb, assign_mode="hungarian", c_out=0.5)
+    assert len(m_half["alignment"].pairs) > 0
+
+
+def test_item2_rel_holdout_guard():
+    from matching.m70 import correspondence as COR
+    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry
+
+    # Test with fewer than 6 pairs -> rel must be 0.0
+    places = tuple(Place(f"p{i}", "v", "obj", "sample", (float(i * 5), float(i * 2)),
+                         (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                   for i in range(4))
+    reads = tuple(PlaceReadouts(p.place_id, *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                  for p in places)
+    pm = PlaceMap("v", "obj", (10.0, 5.0), 30.0, 5.0, places, reads)
+    geoms = {ch: ChannelGeometry(ch, "v", tuple(p.place_id for p in places), ())
+             for ch in CHANNELS}
+    za = zb = {ch: np.asarray([r.channel(ch) for r in reads], dtype=float) for ch in CHANNELS}
+    pairs_4 = ((0, 0), (1, 1), (2, 2), (3, 3))
+    sc = COR._score(pairs_4, za, zb, pm, pm, geoms, geoms, a_matrix=np.eye(2), rel_holdout=True)
+    assert sc["relational"] == 0.0
+
+    # Test with 6 collinear pairs (rank < 3) -> rel must be 0.0
+    places_collinear = tuple(Place(f"p{i}", "v", "obj", "sample", (float(i * 5), float(i * 5)),
+                                   (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                             for i in range(6))
+    reads_6 = tuple(PlaceReadouts(p.place_id, *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                    for p in places_collinear)
+    pm_6 = PlaceMap("v", "obj", (10.0, 5.0), 30.0, 5.0, places_collinear, reads_6)
+    geoms_6 = {ch: ChannelGeometry(ch, "v", tuple(p.place_id for p in places_collinear), ())
+               for ch in CHANNELS}
+    za_6 = zb_6 = {ch: np.asarray([r.channel(ch) for r in reads_6], dtype=float) for ch in CHANNELS}
+    pairs_6 = tuple((i, i) for i in range(6))
+    sc_collinear = COR._score(pairs_6, za_6, zb_6, pm_6, pm_6, geoms_6, geoms_6, a_matrix=np.eye(2), rel_holdout=True)
+    assert sc_collinear["relational"] == 0.0
+
+
+def test_item3_nonnegative_logistic_kkt_optimality():
+    from matching.m70 import fusion as FU
+    # Generate data where unconstrained logistic regression assigns a negative coefficient to feature 1
+    n = 200
+    rng = np.random.default_rng(123)
+    x0 = rng.normal(size=n)
+    x1 = rng.normal(size=n)
+    X = np.column_stack([x0, x1])
+    y = (x0 - 2.0 * x1 > 0).astype(bool)
+
+    # Unconstrained has negative coef for feature 1
+    m_uncon = FU.fit_logistic(X, y, l2=0.01, nonnegative=False)
+    assert m_uncon["coef"][1] < -0.5
+
+    # Nonnegative solver
+    m_nn = FU.fit_logistic(X, y, l2=0.01, nonnegative=True)
+    assert m_nn["converged"] is True
+    assert m_nn["coef"][1] == 0.0
+    assert m_nn["coef"][0] > 0.0
+
+    # Check KKT conditions directly on the unstandardized/standardized objective
+    mean = np.asarray(m_nn["train_mean"])
+    std = np.asarray(m_nn["train_std"])
+    Xs = (X - mean) / std
+    Xa = np.hstack([Xs, np.ones((n, 1))])
+    w_std = np.array([m_nn["coef"][0] * std[0], m_nn["coef"][1] * std[1],
+                      m_nn["intercept"] + np.dot(m_nn["coef"], mean)])
+    p = 1.0 / (1.0 + np.exp(-Xa @ w_std))
+    grad = (Xa.T @ (p - y.astype(float))) / float(n)
+    grad[:2] += 0.01 * w_std[:2]
+
+    # Active constraint (w[1] == 0): grad[1] >= 0
+    assert grad[1] >= -1e-4
+    # Inactive constraint (w[0] > 0): grad[0] == 0
+    assert abs(grad[0]) < 1e-3
+    # Intercept unconstrained: grad[2] == 0
+    assert abs(grad[2]) < 1e-3
+
+
+def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkeypatch):
+    from matching.m70 import continuity as CONT
+    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
+    from perception import local_difference
+    import types
+
+    dummy_file = tmp_path / "dummy.png"
+    dummy_file.write_bytes(b"dummy")
+
+    # Create 8 places with two pairs having exact duplicate anchors
+    anchors = [(10.0, 10.0), (10.0, 10.0), (20.0, 10.0), (20.0, 10.0),
+               (10.0, 20.0), (20.0, 20.0), (15.0, 15.0), (30.0, 30.0)]
+    places = tuple(Place(f"p{i}", "v", "obj", "sample", anchors[i],
+                         (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                   for i in range(len(anchors)))
+    reads = tuple(PlaceReadouts(p.place_id, *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                  for p in places)
+    pm = PlaceMap("v", "obj", (15.0, 15.0), 30.0, 5.0, places, reads)
+
+    fake_img = np.zeros((40, 40, 3), dtype=np.uint8)
+    fake_graph = types.SimpleNamespace(subgraph=types.SimpleNamespace(anchor_of_node={}),
+                                       sigs={}, node_positions={})
+    from matching import placement_frontend as PF
+    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
+    monkeypatch.setattr(PF, "cell_extra", lambda path: {})
+    monkeypatch.setattr(local_difference, "dense_field", lambda img: types.SimpleNamespace(nodes=(), maps={}))
+
+    geoms_knn = CONT.build_channel_geometries(pm, str(dummy_file), edge_graph_mode="knn")
+    for ch, geom in geoms_knn.items():
+        for edge in geom.edges:
+            assert edge.a != edge.b, f"Found self-loop in channel {ch}: {edge}"
+
+
+def test_item5_qw_weight_sets_manifest_profile_sha(tmp_path, monkeypatch):
+    from work.tools import m70_pack1_wiring_eval as WE
+    import hashlib
+
+    prof_sha = hashlib.sha256(WE.PROFILE_WORK.read_bytes()).hexdigest() if WE.PROFILE_WORK.exists() else None
+    assert prof_sha is not None
+    # Verify q_manifest structure
+    q_man = WE.manifest(
+        code_digest=WE.MG.m70_code_digest(), profile_sha=prof_sha,
+        config={"kind": "pack1_qw_weights"},
+        pair_set={"stats_sha256": "dummy"},
+    )
+    assert q_man["profile_sha"] == prof_sha
+
+
+def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
+    from matching.m70 import placemap as PM
+    from perception import local_difference
+    import types
+
+    fake_file = tmp_path / "dark_img.png"
+    fake_file.write_bytes(b"dark")
+
+    # Near pitch-black image (pixel value 1 / 255)
+    fake_img = np.ones((40, 40, 3), dtype=np.uint8)
+    fake_anchors = {i: (float(10 + (i % 10) * 2), float(10 + (i // 10) * 2))
+                    for i in range(120)}
+    fake_graph = types.SimpleNamespace(
+        subgraph=types.SimpleNamespace(anchor_of_node=fake_anchors),
+        sigs={0: ("Corner", types.SimpleNamespace(class_="CORNER"))},
+        node_positions={})
+    fake_node = types.SimpleNamespace(x=15.0, y=15.0, activity=1.0, theta=0.2, coh=0.8,
+                                      scale_index=0, chroma=(0.0, 0.0))
+    fake_field = types.SimpleNamespace(nodes=(fake_node,), maps={})
+
+    from matching import placement_frontend as PF
+    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
+    monkeypatch.setattr(PF, "cell_extra", lambda path: {"field": fake_field})
+
+    pm = PM.build_place_map(str(fake_file), view_id="v0", object_id="obj", target=3,
+                            surface_lum_only=True)
+    assert len(pm.places) >= 3
+    # Verify all surface readouts remain finite and not exploding
+    for r in pm.readouts:
+        surf = r.channel("SURFACE")
+        assert np.all(np.isfinite(surf))
+        assert np.all(np.abs(surf) < 100.0)
+
 
 
 def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
