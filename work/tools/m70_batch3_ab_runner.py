@@ -520,9 +520,9 @@ def main() -> int:
     base_spec = ARM_SPECS[0][1]
     baseline_result = evaluate_arm("baseline", base_spec, dev, curves, weights, fm, force=args.force)
 
-    completed_arms: List[Dict[str, Any]] = [baseline_result]
-
+    all_completed_arms: List[Dict[str, Any]] = [baseline_result]
     for name, spec in ARM_SPECS[1:]:
+        cache_path = CACHE_DIR / ("b3_arm_%s.json" % name)
         # Filter by --only group
         is_pooling = name.startswith("view_pool")
         is_rep = name in ("surface_lum_only_raw", "colour_grey_world", "colour_retinex_raw",
@@ -530,23 +530,30 @@ def main() -> int:
                           "frame_obj_moments", "edge_graph_knn", "bag_drop_structure")
         is_matching = not is_pooling and not is_rep
 
+        should_run = True
         if args.only == "matching" and not is_matching:
-            continue
+            should_run = False
         if args.only == "pooling" and not is_pooling:
-            continue
+            should_run = False
         if args.only == "representation" and not is_rep:
-            continue
+            should_run = False
 
-        arm_res = evaluate_arm(name, spec, dev, curves, weights, fm, force=args.force)
-        completed_arms.append(arm_res)
+        if should_run:
+            arm_res = evaluate_arm(name, spec, dev, curves, weights, fm, force=args.force)
+            all_completed_arms.append(arm_res)
+        elif cache_path.exists():
+            try:
+                all_completed_arms.append(json.loads(cache_path.read_text()))
+            except Exception:
+                pass
 
-        # Update report incrementally
-        assign_verdicts(completed_arms, baseline_result)
-        md = build_markdown_report(completed_arms, baseline_result)
-        REPORT_MD.write_text(md, encoding="utf-8")
-        REPORT_JSON.write_text(json.dumps(completed_arms, indent=2), encoding="utf-8")
+    # Update report with all available completed arms
+    assign_verdicts(all_completed_arms, baseline_result)
+    md = build_markdown_report(all_completed_arms, baseline_result)
+    REPORT_MD.write_text(md, encoding="utf-8")
+    REPORT_JSON.write_text(json.dumps(all_completed_arms, indent=2), encoding="utf-8")
 
-    print("\nBatch 3 A/B Runner completed %d arms." % len(completed_arms), flush=True)
+    print("\nBatch 3 A/B Runner completed. Total reported arms: %d" % len(all_completed_arms), flush=True)
     return 0
 
 
