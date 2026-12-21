@@ -1,29 +1,35 @@
-"""Adversarial clutter / numerical stress tests for parked Pack 1 modules.
+"""Adversarial clutter / numerical stress tests for the Pack 1 modules.
 
 No repository writes.  Repo-backed differential tests skip cleanly when
-``matching`` is not importable (run with repo on PYTHONPATH to enable).
+``matching`` is not importable (run from the repo root to enable).
 """
 from dataclasses import dataclass, replace
 from math import hypot
 from types import SimpleNamespace as NS
 import json
+import pathlib
+import sys
 import time
+
 import numpy as np
 import pytest
 
-import bundle3d as b
-import m70_diagnostics as d
-import query_weighting as qw
-import salience as s
-from bounded_knobs import decide_knob, SecondaryEvidence
-from query_weighting import query_weights
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from matching.m70 import bundle3d as b                          # noqa: E402
+from matching.m70 import query_weighting as qw                  # noqa: E402
+from matching.m70 import salience as s                          # noqa: E402
+from matching.m70.bounded_knobs import decide_knob, SecondaryEvidence  # noqa: E402
+from matching.m70.query_weighting import query_weights          # noqa: E402
+from work.tools import m70_diagnostics as d                     # noqa: E402
 
 try:
     from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
-    from bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
+    from matching.m70.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
 
     @dataclass(frozen=True)
     class Place:

@@ -1,23 +1,35 @@
-"""Run with python -m pytest -q test_pack1.py. No repository writes required."""
+"""Milestone-2 home of the Pack 1 contract tests (originally held at the
+repo root as ``test_pack1.py`` before the Pack 1 move).
+
+Run with ``python -m pytest -q tests/test_m70_pack1.py``.  No repository
+writes required.
+"""
 from dataclasses import dataclass, replace
 from types import SimpleNamespace as NS
 from math import cos, sin, hypot
 import json
+import pathlib
+import sys
+
 import numpy as np
 import pytest
 
-import bundle3d as b
-import salience as s
-from bounded_knobs import decide_knob, SecondaryEvidence
-from m70_diagnostics import stage1_recall_report, post_affine_residual_report
-from query_weighting import query_weights
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from matching.m70 import bundle3d as b                          # noqa: E402
+from matching.m70 import salience as s                          # noqa: E402
+from matching.m70.bounded_knobs import decide_knob, SecondaryEvidence  # noqa: E402
+from matching.m70.query_weighting import query_weights          # noqa: E402
+from work.tools.m70_diagnostics import (stage1_recall_report,   # noqa: E402
+                                        post_affine_residual_report)
 
 try:
     from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
-    from bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
+    from matching.m70.bundle3d import PlaceReadouts, READOUT_DIMS, CHANNELS
 
     @dataclass(frozen=True)
     class Place:
@@ -344,15 +356,19 @@ def test_knob():
 
 
 def test_dorsal_fixes():
-    import dorsal
+    from matching.m70 import dorsal
     m = pm([(1., 2.)])
     prior = replace(m.places[0], z=7., sigma_z=.4)
     m_prior = replace(m, places=(prior,))
     lifted, _ = dorsal._lift(m_prior, (dorsal.Depth('p000', reason='weak_disparity'),))
     assert lifted.places[0].z == 7. and lifted.places[0].sigma_z == .4
+    #: [Pack 1] unmeasured keeps the sentinel: prior z untouched, gate False
+    assert lifted.places[0].observable_z is False
     observable = dorsal.Depth('p000', z=2., sigma_z=.3, observable=True)
     lifted, _ = dorsal._lift(m_prior, (observable,))
     assert lifted.places[0].z == 2. and lifted.places[0].sigma_z == .3
+    #: [Pack 1] measured flips the observability gate True
+    assert lifted.places[0].observable_z is True
     assert dorsal.Flow('p', vx=1., vy=0., coherence=1.7, confidence=.5).coherence == 1.
     assert dorsal.Flow('p', vx=1., vy=0., coherence=-.2, confidence=.5).coherence == 0.
     edge = dorsal.GeometryEdge('p', 'q', 'common_fate', .5, .2, .1)
@@ -373,13 +389,23 @@ def test_dorsal_fixes():
     assert meta1['alignment_scale'] == (1.2, .8) and 'scale_warning' not in meta1
     assert [d.z for d in d1] == [d.z for d in d0]
     severe = NS(pairs=pairs, scale_x=2., scale_y=2.)
-    with pytest.warns(RuntimeWarning):
+    import warnings as _warnings
+    with _warnings.catch_warnings(record=True) as caught:
+        _warnings.simplefilter('always')
         _, d2, meta2 = dorsal.orbit_depth(a, b, severe, '000-000', '045-000',
                                           max_rigidity_px=1000.)
-    assert meta2['scale_warning'] is True
+    #: [Pack 1] the isotropic scale-drift RuntimeWarning is GONE: exact
+    #: epipolar-residual propagation (hypot(sigma_px, err) / s) replaced it,
+    #: and alignment_scale stays informational metadata only.
+    assert not [w for w in caught if issubclass(w.category, RuntimeWarning)]
+    assert meta2['alignment_scale'] == (2., 2.)
+    assert 'scale_warning' not in meta2
     assert [d.z for d in d2] == [d.z for d in d0]
     nonfinite = NS(pairs=pairs, scale_x=float('inf'), scale_y=1.)
-    with pytest.warns(RuntimeWarning):
+    with _warnings.catch_warnings(record=True) as caught3:
+        _warnings.simplefilter('always')
         _, _, meta3 = dorsal.orbit_depth(a, b, nonfinite, '000-000', '045-000',
                                          max_rigidity_px=1000.)
-    assert meta3['scale_warning'] is True
+    assert not [w for w in caught3 if issubclass(w.category, RuntimeWarning)]
+    assert meta3['alignment_scale'] == (float('inf'), 1.)
+    assert 'scale_warning' not in meta3

@@ -1,4 +1,4 @@
-"""Stateless dry-run wiring between parked Pack 1 modules and repo M70.
+"""Stateless dry-run wiring between the Pack 1 modules and repo M70.
 
 Read-only access to ``matching.m70`` (repo is never modified).  Every helper
 is pure: no globals, no disk writes, no caching.  M70 flag gating stays in
@@ -10,16 +10,14 @@ from collections.abc import Mapping
 from math import hypot, isfinite
 import numpy as np
 
-import bundle3d
-import bounded_knobs
-import m70_diagnostics
-import query_weighting
+from matching.m70 import bounded_knobs, bundle3d, query_weighting
+from work.tools import m70_diagnostics
 
 try:
     from matching.m70 import CHANNELS, contracts, correspondence, retrieval
     from matching.m70 import variable_similarity as vsim
 except ModuleNotFoundError as exc:                                   # pragma: no cover
-    raise ImportError('wiring_adapter needs repo on PYTHONPATH (matching.m70)') from exc
+    raise ImportError('attention_wiring needs repo on PYTHONPATH (matching.m70)') from exc
 
 
 def circle_region(circle):
@@ -164,11 +162,8 @@ def fuse_depths(observations, **kwargs):
 
 
 def optional_orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs):
-    """Call parked dorsal.orbit_depth when available; None otherwise."""
-    try:
-        import dorsal
-    except ModuleNotFoundError:
-        return None
+    """Dorsal orbit depth (wired at matching.m70.dorsal since Pack 1 M2)."""
+    from matching.m70 import dorsal
     return dorsal.orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs)
 
 

@@ -1,20 +1,25 @@
-"""End-to-end dry-run smoke for parked Pack 1 + read-only repo contracts.
+"""End-to-end dry-run smoke for Pack 1 + read-only repo contracts.
 
-Run with repo on PYTHONPATH.  The M70 flag is enabled only inside this test
-process (monkeypatch) and restored automatically; repo files are untouched.
+Run from the repo root (``python -m pytest -q tests/test_m70_wiring_smoke.py``).
+The M70 flag is enabled only inside this test process (monkeypatch) and
+restored automatically; repo files are untouched.
 """
 from pathlib import Path
 from math import hypot
 from types import SimpleNamespace as NS
+import sys
+
 import numpy as np
 import pytest
 
-pytest.importorskip('parameters')
-from matching.m70 import CHANNELS, contracts, continuity, correspondence, retrieval
-from matching.m70 import variable_similarity as vsim
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-import salience
-import wiring_adapter as wa
+pytest.importorskip('parameters')
+from matching.m70 import CHANNELS, contracts, continuity, correspondence, retrieval  # noqa: E402
+from matching.m70 import variable_similarity as vsim             # noqa: E402
+from matching.m70 import attention_wiring as wa                  # noqa: E402
+from matching.m70 import salience                                # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +116,15 @@ def test_pack1_end_to_end_smoke():
     alignment = matched['alignment']
     report = matched['residual']
     assert alignment.pairs and report['observable'] and report['reason'] == 'ok'
-    assert report['reconstructed_without_shear'] is True
+    # [M70 Pack 1 / WIRING_PLAN §1] match_pair NOW exports a_matrix/translation/
+    # a_center, so match_with_residual takes the exact-affine path (raw A, any
+    # shear kept) and the flag flips -- the plan pins the fallback as True
+    # "until these keys exist".  The SharedAlignment fallback itself stays
+    # pinned True in test_m70_pack1.py (exact vs legacy) and stress:319.
+    assert matched['result']['a_matrix'].shape == (2, 2)
+    assert np.asarray(matched['result']['translation']).shape == (2,)
+    assert np.asarray(matched['result']['a_center']).shape == (2,)
+    assert report['reconstructed_without_shear'] is False
     assert report['px']['max'] >= 0.
 
     # Real reliability_from_auc + query_weights.
@@ -137,7 +150,7 @@ def test_pack1_end_to_end_smoke():
     assert fused.observable and fused.n_valid == 3
 
     # Bounded knob from real VariableSimilarity, including stack refusal.
-    import bounded_knobs
+    from matching.m70 import bounded_knobs
     vp = vsim.default_params()
     vp = vsim.VariableSimilarity(**{**vp.as_dict(), 'mode': 'structure_modulated',
                                     'structure_gain': .4})
@@ -194,7 +207,7 @@ def test_adapter_foveated_center_and_channel_mask(monkeypatch):
     report = out['residual']
     assert report['observable'] and report['reason'] == 'ok'
     assert report['px']['max'] < 1e-9
-    import m70_diagnostics
+    from work.tools import m70_diagnostics
     direct = m70_diagnostics.post_affine_residual_report(
         pm_a, pm_b, align, a_matrix=A, translation=t,
         source_center=tuple(expected_center))
@@ -213,7 +226,7 @@ def test_adapter_foveated_center_and_channel_mask(monkeypatch):
 
 
 def test_dorsal_geometry_edge_schema_matches_repo():
-    import dorsal
+    from matching.m70 import dorsal
     from matching.m70 import contracts
     edge = dorsal.GeometryEdge('p', 'q', 'common_fate', .5, .2, .1)
     assert contracts.SCHEMA_EDGE == 'm70-geometry-edge-v2'
@@ -223,7 +236,7 @@ def test_dorsal_geometry_edge_schema_matches_repo():
 
 
 def test_optional_eth80_tiny_smoke():
-    root = Path(__file__).resolve().parents[1] / 'repo' / 'data' / 'ETH-80-master'
+    root = Path(__file__).resolve().parents[1] / 'data' / 'ETH-80-master'
     base = sorted(root.glob('*/*/*-000-000.png'))[:1] if root.is_dir() else []
     if not base:
         pytest.skip('ETH-80 corpus absent (read-only optional smoke)')

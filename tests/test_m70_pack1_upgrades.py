@@ -16,9 +16,8 @@ Covers, in the order the Pack-1 spec lists them:
   * ``query_weighting`` reliability modes (uniform / same-scheme reliabilities
     / experimental veto_below_chance).
 
-dorsal / query_weighting live in ``parked/`` until Milestone 2 moves them to
-``matching/m70/``; the import shim below prefers the wired location and falls
-back to the parked one so this file is green both before and after the move.
+(Wired at ``matching.m70.dorsal`` / ``matching.m70.query_weighting`` since
+Milestone 2.)
 """
 from __future__ import annotations
 
@@ -40,14 +39,7 @@ import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 
-try:                                                               # noqa: E402
-    from matching.m70 import dorsal, query_weighting
-except ImportError:                                                # pragma: no cover
-    # Milestone-1 layout: the modules are still parked at the repo root.
-    # (Milestone 2 moves them into matching/m70/ and deletes this fallback.)
-    sys.path.insert(0, str(ROOT / "parked"))
-    import dorsal                                                  # noqa: E402
-    import query_weighting                                         # noqa: E402
+from matching.m70 import dorsal, query_weighting                  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
