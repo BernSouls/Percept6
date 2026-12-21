@@ -215,19 +215,24 @@ def pre_gate(query_summary: np.ndarray, cand_summaries: np.ndarray,
     return top, normed
 
 
-def soft_pool(values: Sequence[float], tau: float = POOL_TAU) -> float:
-    """[Item 5] log-sum-exp pooling of per-view evidence.
+def soft_pool(values: Sequence[float], tau: float = POOL_TAU,
+              mode: str = "soft_pool") -> float:
+    """[Item 5] pooling of per-view evidence across stored gallery views.
 
-    tau-scaled log(mean(exp(v/tau))): smooth, bounded by max+O(tau), reduces
-    to the plain mean as tau grows -- applied to EVIDENCE scalars (LLR /
-    combined scores), never to raw 3D coordinate graphs.
+    Modes:
+    * ``"soft_pool"`` (default): tau-scaled log(mean(exp(v/tau))): smooth,
+      bounded by max + O(tau), reduces to the plain mean as tau grows.
+    * ``"max"``: hard max across views.
+    * ``"sum_llr"``: unnormalised sum over stored views. NOTE: ``sum_llr``
+      assumes conditional independence across views -- experimental ablation only!
+    * ``"lse_tau"``: log-sum-exp tau-scaled without mean normalisation.
 
-    [M12 relabel] this is a SOFT-MAX log-sum-exp pooling of per-view
-    evidence -- NOT a statistical sum of independent log-likelihoods
-    (independent LLRs would SUM; this averages in probability space with a
-    tau-temperature, bounded by max + O(tau)).
+    [M12 relabel] ``soft_pool`` is a SOFT-MAX log-sum-exp pooling of per-view
+    evidence -- NOT a statistical sum of independent log-likelihoods.
     """
     _require_enabled("m70.soft_pool")
+    if mode not in ("soft_pool", "max", "sum_llr", "lse_tau"):
+        raise ValueError("unknown view_pool_mode %r" % (mode,))
     v = np.asarray(list(values), dtype=np.float64)
     if not v.size:
         return 0.0
@@ -235,14 +240,22 @@ def soft_pool(values: Sequence[float], tau: float = POOL_TAU) -> float:
         v = v[np.isfinite(v)]
         if not v.size:
             return 0.0
+    if mode == "max":
+        return float(np.max(v))
+    if mode == "sum_llr":
+        return float(np.sum(v))
     t = max(float(tau), 1e-9)
     m = float(v.max())
+    if mode == "lse_tau":
+        return float(m + t * math.log(float(np.sum(np.exp((v - m) / t)))))
     return float(m + t * math.log(float(np.mean(np.exp((v - m) / t)))))
 
 
 def place_features(pm: PlaceMap,
                    region: Optional[Sequence[float]] = None,
-                   kernel_mode: str = KERNEL_MODE) -> np.ndarray:
+                   kernel_mode: str = KERNEL_MODE,
+                   bag_channel_weights: Optional[Mapping[str, float]] = None
+                   ) -> np.ndarray:
     """(n_places, D) per-Place readout features for the chamfer stage.
 
     [audit 2C] each channel block is divided by the frozen fit32 scales
@@ -277,11 +290,19 @@ def place_features(pm: PlaceMap,
         readouts = [r for r, k in zip(readouts, keep) if k]
     blocks = []
     for ch in FEATURE_CHANNELS:
+        w_ch = 1.0
+        if bag_channel_weights is not None:
+            w_ch = float(bag_channel_weights.get(ch, 1.0))
+            if w_ch <= 0.0:
+                continue
         z = (np.asarray([getattr(r, ch.lower()) for r in readouts],
                         dtype=np.float64)
              / np.asarray(READOUT_SCALES[ch]))
-        blocks.append(z / math.sqrt(z.shape[1] * READOUT_TEMPERATURE[ch]))
-    return np.concatenate(blocks, axis=1)
+        block = z / math.sqrt(z.shape[1] * READOUT_TEMPERATURE[ch])
+        if w_ch != 1.0:
+            block = block * math.sqrt(w_ch)
+        blocks.append(block)
+    return np.concatenate(blocks, axis=1) if blocks else np.zeros((len(readouts), 0))
 
 
 def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,

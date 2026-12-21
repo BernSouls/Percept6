@@ -265,3 +265,216 @@ def test_refine_stable_ties_and_edge_denominators():
         assert sc["edge_asserted_total"][ch] == 3
         assert sc["edge_endpoint_matched"][ch] == 1
         assert sc["edge_evaluated"][ch] == 1
+
+
+def test_batch3_boundary_upgrades():
+    from matching.m70 import placemap as PM
+    # 1. Fourier vs hist8
+    gx = np.ones((20, 20), dtype=float)
+    gy = np.zeros((20, 20), dtype=float)
+    h8 = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0, mode="hist8")
+    four = PM._oriented_energy_hist(gx, gy, 10.0, 10.0, 5.0, mode="fourier")
+    assert h8.shape == (8,) and four.shape == (8,)
+    assert abs(float(h8.sum()) - 1.0) < 1e-6
+    assert abs(four[0] - 1.0) < 1e-6  # horizontal edge has Fourier k=1 magnitude ~1.0
+
+    # 2. Flag mode soft vs kernel
+    class DummySigClass:
+        class_ = "CORNER"
+    class DummyGraph:
+        sigs = {1: ("Corner", DummySigClass())}
+    flags_k = PM._graph_flags(DummyGraph(), [1], flag_mode="kernel")
+    flags_s = PM._graph_flags(DummyGraph(), [1], flag_mode="soft")
+    assert flags_k["corner"] == pytest.approx(1.0 - math.exp(-1.0))
+    assert flags_s["corner"] == pytest.approx(1.0 - math.exp(-0.25))
+
+    # 3. Separate border-own
+    class DummyBOSig:
+        class_ = "BORDER_OWNERSHIP"
+        quantized = (0, 0, 0, 0)
+    class DummyBOGraph:
+        sigs = {1: ("bo", DummyBOSig())}
+    bo_def = PM._graph_flags(DummyBOGraph(), [1], separate_border_own=False)
+    bo_sep = PM._graph_flags(DummyBOGraph(), [1], separate_border_own=True)
+    assert bo_def["border_own"] < 0.0  # raw signed value
+    assert bo_sep["border_own"] > 0.0  # mapped into positive presence/sign spectrum
+
+
+def test_batch3_retrieval_and_pooling():
+    from matching.m70 import retrieval as RT
+    vals = [1.0, 2.0, 3.0]
+    assert RT.soft_pool(vals, mode="max") == 3.0
+    assert RT.soft_pool(vals, mode="sum_llr") == 6.0
+    assert RT.soft_pool(vals, mode="soft_pool") < RT.soft_pool(vals, mode="lse_tau")
+    assert RT.soft_pool(vals, mode="soft_pool") == RT.soft_pool(vals)  # default parity
+
+
+def test_batch3_nonnegative_fusion():
+    from matching.m70 import fusion
+    rng = np.random.default_rng(42)
+    X = rng.normal(size=(50, 4))
+    # True coefs have a negative element
+    y = (X @ [2.0, -3.0, 1.0, 0.5] > 0)
+    m_std = fusion.fit_logistic(X, y, l2=0.1, nonnegative=False)
+    m_nonneg = fusion.fit_logistic(X, y, l2=0.1, nonnegative=True)
+    assert any(c < 0 for c in m_std["coef"])
+    assert all(c >= 0 for c in m_nonneg["coef"])
+
+
+def test_batch3_continuity_and_correspondence_hooks():
+    from matching.m70 import correspondence as COR, variable_similarity as VS
+    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
+
+    n = 6
+    places_a = tuple(Place(f"a{i}", "va", "obj", "sample", (float(i % 3 * 10), float(i // 3 * 10)),
+                           (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                     for i in range(n))
+    places_b = tuple(Place(f"b{i}", "vb", "obj", "sample", (float(i % 3 * 10), float(i // 3 * 10)),
+                           (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                     for i in range(n))
+    reads_a = tuple(PlaceReadouts(p.place_id, *(tuple([0.3] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                    for p in places_a)
+    reads_b = tuple(PlaceReadouts(p.place_id, *(tuple([0.3] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                    for p in places_b)
+    pma = PlaceMap("va", "obj", (0.0, 0.0), 30.0, 5.0, places_a, reads_a)
+    pmb = PlaceMap("vb", "obj", (0.0, 0.0), 30.0, 5.0, places_b, reads_b)
+
+    # 1. Hungarian assignment
+    match_h = COR.match_pair(pma, pmb, assign_mode="hungarian", c_out=1.0)
+    assert len(match_h["alignment"].pairs) > 0
+
+    # 2. Relational holdout
+    match_std = COR.match_pair(pma, pmb, rel_holdout=False)
+    match_hold = COR.match_pair(pma, pmb, rel_holdout=True)
+    assert "relational" in match_std["scores"]
+    assert "relational" in match_hold["scores"]
+
+    # 3. Channel fuse mode linear vs tukey
+    scs = dict(zip(CHANNELS, [0.1, 0.7, 0.8, 0.9]))
+    rels = {ch: 1.0 for ch in CHANNELS}
+    f_tukey = VS.robust_fuse_channels(scs, rels, channel_fuse_mode="tukey")
+    f_linear = VS.robust_fuse_channels(scs, rels, channel_fuse_mode="linear")
+    assert f_tukey > f_linear  # Tukey downweights the outlier channel
+
+
+def test_batch3_continuity_knn_and_missing_edges(tmp_path, monkeypatch):
+    from matching.m70 import continuity as CONT, correspondence as COR
+    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, ChannelGeometry, GeometryEdge
+    from perception import local_difference
+
+    dummy_file = tmp_path / "dummy.png"
+    dummy_file.write_bytes(b"dummy")
+
+    # 1. edge_graph_mode knn vs all_pairs
+    n = 10
+    places = tuple(Place(f"p{i}", "v", "obj", "sample", (float(i * 2), float(i % 2 * 3)),
+                         (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                   for i in range(n))
+    reads = tuple(PlaceReadouts(p.place_id, *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS))
+                  for p in places)
+    pm = PlaceMap("v", "obj", (10.0, 5.0), 30.0, 5.0, places, reads)
+
+    # Monkeypatch PF.cell and cell_extra so build_channel_geometries runs synthetically
+    import types
+    fake_img = np.zeros((30, 30, 3), dtype=np.uint8)
+    fake_graph = types.SimpleNamespace(subgraph=types.SimpleNamespace(anchor_of_node={}),
+                                       sigs={}, node_positions={})
+    from matching import placement_frontend as PF
+    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
+    monkeypatch.setattr(PF, "cell_extra", lambda path: {})
+    monkeypatch.setattr(local_difference, "dense_field", lambda img: types.SimpleNamespace(nodes=(), maps={}))
+
+    geoms_all = CONT.build_channel_geometries(pm, str(dummy_file), edge_graph_mode="all_pairs")
+    geoms_knn = CONT.build_channel_geometries(pm, str(dummy_file), edge_graph_mode="knn")
+    assert "BOUNDARY" in geoms_all and "BOUNDARY" in geoms_knn
+    assert len(geoms_knn["BOUNDARY"].edges) <= len(geoms_all["BOUNDARY"].edges)
+
+    # 2. count_missing_edges
+    edges_a = (
+        GeometryEdge("p0", "p1", "radial", 1.0, 0.2, 0.1),
+        GeometryEdge("p0", "p2", "radial", 1.0, 0.2, 0.1),
+    )
+    edges_b = (
+        GeometryEdge("p0", "p1", "radial", 1.0, 0.2, 0.1),
+    )
+    geoms_a = {ch: ChannelGeometry(ch, "v", tuple(p.place_id for p in places[:3]), edges_a)
+               for ch in CHANNELS}
+    geoms_b = {ch: ChannelGeometry(ch, "v", tuple(p.place_id for p in places[:3]), edges_b)
+               for ch in CHANNELS}
+    pairs = ((0, 0), (1, 1), (2, 2))
+    za = {ch: np.asarray([r.channel(ch) for r in reads[:3]], dtype=float) for ch in CHANNELS}
+    zb = {ch: np.asarray([r.channel(ch) for r in reads[:3]], dtype=float) for ch in CHANNELS}
+    pm_sub = PlaceMap("v", "obj", (10.0, 5.0), 30.0, 5.0, places[:3], reads[:3])
+    sc_skip = COR._score(pairs, za, zb, pm_sub, pm_sub, geoms_a, geoms_b, count_missing_edges=False)
+    sc_count = COR._score(pairs, za, zb, pm_sub, pm_sub, geoms_a, geoms_b, count_missing_edges=True)
+    for ch in CHANNELS:
+        assert sc_count["edge_n"][ch] >= sc_skip["edge_n"][ch]
+
+
+def test_batch3_bag_channel_weights():
+    from matching.m70 import retrieval as RT
+    from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
+
+    p = Place("p0", "v", "obj", "sample", (0.0, 0.0), (0.0, 0.0), 10.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+    r = PlaceReadouts("p0", *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS))
+    pm = PlaceMap("v", "obj", (0.0, 0.0), 10.0, 2.0, (p,), (r,))
+
+    feats_full = RT.place_features(pm)
+    feats_drop_struct = RT.place_features(pm, bag_channel_weights={"STRUCTURE": 0.0})
+    assert feats_drop_struct.shape[1] < feats_full.shape[1]
+    assert feats_drop_struct.shape[1] == feats_full.shape[1] - READOUT_DIMS["STRUCTURE"]
+
+
+def test_batch3_llr_fit_flags():
+    from work.tools import m70_llr_fit
+    cfg = m70_llr_fit.parse_ablation(["--all-places", "--nested-object-cv"])
+    assert cfg.get("all_places") is True
+    assert cfg.get("nested_object_cv") is True
+    akey = m70_llr_fit.ablation_key(cfg)
+    assert '"all_places": true' in akey
+    assert '"nested_object_cv": true' in akey
+
+
+def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
+    from matching.m70 import placemap as PM
+    from perception import local_difference
+    import types
+
+    fake_file = tmp_path / "img.png"
+    fake_file.write_bytes(b"image")
+
+    fake_img = np.ones((40, 40, 3), dtype=np.uint8) * 100
+    fake_anchors = {i: (float(10 + (i % 10) * 2), float(10 + (i // 10) * 2))
+                    for i in range(120)}
+    fake_graph = types.SimpleNamespace(
+        subgraph=types.SimpleNamespace(anchor_of_node=fake_anchors),
+        sigs={0: ("Corner", types.SimpleNamespace(class_="CORNER")),
+              1: ("bo", types.SimpleNamespace(class_="BORDER_OWNERSHIP", quantized=(0, 0, 0, 0)))},
+        node_positions={})
+    fake_node = types.SimpleNamespace(x=15.0, y=15.0, activity=1.0, theta=0.2, coh=0.8,
+                                      scale_index=0, chroma=(0.0, 0.0))
+    fake_field = types.SimpleNamespace(nodes=(fake_node,), maps={})
+
+    from matching import placement_frontend as PF
+    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
+    monkeypatch.setattr(PF, "cell_extra", lambda path: {"field": fake_field})
+
+    # Test build_place_map with all default-off Batch 3 hooks
+    pm = PM.build_place_map(
+        str(fake_file), view_id="v0", object_id="obj", target=3,
+        boundary_orient_mode="fourier",
+        boundary_flag_mode="soft",
+        separate_border_own=True,
+        colour_constancy="grey_world",
+        surface_lum_only=True,
+        frame_source="objectness",
+        structure_mode="canonical_moments")
+
+    assert len(pm.places) >= 3
+    assert len(pm.readouts) == len(pm.places)
+
+    # Test retinex constancy path
+    pm_ret = PM.build_place_map(
+        str(fake_file), view_id="v0", object_id="obj", target=3,
+        colour_constancy="retinex")
+    assert len(pm_ret.places) >= 3

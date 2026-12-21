@@ -114,7 +114,8 @@ def _auc(y: Sequence[bool], scores: Sequence[float]) -> Optional[float]:
 
 def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
                  l2: float = 1.0, max_iter: int = 100,
-                 tol: float = 1e-9, standardize: bool = True) -> Dict[str, Any]:
+                 tol: float = 1e-9, standardize: bool = True,
+                 nonnegative: bool = False) -> Dict[str, Any]:
     """L2-regularized logistic regression (intercept unpenalized), NumPy only.
 
     ``standardize=True`` (default, baseline behaviour) standardizes features
@@ -122,6 +123,7 @@ def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
     ``standardize=False`` fits the supplied matrix as-is and returns
     coefficients in that matrix's units (used by fit_fusion_model's explicit
     fold-local standardization path).
+    ``nonnegative=True`` projects coefficients to w >= 0 at each step.
     """
     X = np.atleast_2d(np.asarray(X, dtype=np.float64))
     yy = np.asarray(y, dtype=np.float64)
@@ -153,17 +155,22 @@ def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
             step = np.linalg.solve(H, grad)
         except np.linalg.LinAlgError:
             step = np.linalg.lstsq(H, grad, rcond=None)[0]
-        w = w - step
+        w_next = w - step
+        if nonnegative:
+            w_next[:d] = np.maximum(w_next[:d], 0.0)
+        w = w_next
         if float(np.max(np.abs(step))) < float(tol):
             break
     coef_std = w[:d]
     intercept_std = float(w[d])
     coef = coef_std / std
+    if nonnegative:
+        coef = np.maximum(coef, 0.0)
     intercept = intercept_std - float(np.dot(coef, mean))
     return {"coef": [float(v) for v in coef], "intercept": float(intercept),
             "train_mean": [float(v) for v in mean],
             "train_std": [float(v) for v in std],
-            "l2": float(l2), "converged": True}
+            "l2": float(l2), "converged": True, "nonnegative": bool(nonnegative)}
 
 
 def predict_logit(model: Mapping[str, Any],
@@ -193,7 +200,8 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                      standardize: bool = False,
                      include_features: Optional[Sequence[str]] = None,
                      exclude_features: Optional[Sequence[str]] = None,
-                     allow_unvalidated: bool = False
+                     allow_unvalidated: bool = False,
+                     nonnegative: bool = False
                      ) -> Dict[str, Any]:
     """Cross-fit L2 logistic fusion on two disjoint fit32 object folds.
 
@@ -251,11 +259,12 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                 Xtr_s = (Xtr - mean) / std
                 Xte_s = (X[test] - mean) / std
                 m = fit_logistic(Xtr_s, y[train], l2=float(l2),
-                                 standardize=False)
+                                 standardize=False, nonnegative=nonnegative)
                 coef = np.asarray(m["coef"], dtype=np.float64)
                 pred = _sigmoid(Xte_s @ coef + float(m["intercept"]))
             else:
-                m = fit_logistic(X[train], y[train], l2=float(l2))
+                m = fit_logistic(X[train], y[train], l2=float(l2),
+                                 nonnegative=nonnegative)
                 pred = predict_proba(m, X[test])
             oof[test] = pred
             fa = _auc(y[test], pred)
@@ -278,15 +287,17 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
         std_full = X.std(axis=0)
         std_full = np.where(std_full < 1e-9, 1.0, std_full)
         Xfull_s = (X - mean_full) / std_full
-        final = fit_logistic(Xfull_s, y, l2=best_l2, standardize=False)
+        final = fit_logistic(Xfull_s, y, l2=best_l2, standardize=False,
+                             nonnegative=nonnegative)
     else:
         mean_full = std_full = None
-        final = fit_logistic(X, y, l2=best_l2)
+        final = fit_logistic(X, y, l2=best_l2, nonnegative=nonnegative)
     model = {
         "schema": SCHEMA, "feature_names": names,
         "coef": list(final["coef"]), "intercept": float(final["intercept"]),
         "l2": float(best_l2), "use_bag": bool(use_bag),
         "use_relational": bool(use_relational),
+        "nonnegative": bool(nonnegative),
         "oof_auc": (round(float(best_auc), 4) if best_auc >= 0.0 else None),
         "fold_aucs": best_fold_aucs,
         "oof_predictions": [round(float(v), 6) for v in best_oof],

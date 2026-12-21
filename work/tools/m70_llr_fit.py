@@ -103,6 +103,14 @@ def parse_ablation(argv):
     i = 0
     while i < len(argv):
         a = argv[i]
+        if a == "--all-places":
+            cfg["all_places"] = True
+            i += 1
+            continue
+        if a == "--nested-object-cv":
+            cfg["nested_object_cv"] = True
+            i += 1
+            continue
         if a.startswith("--"):
             k = a[2:].replace("-", "_")
             if k in ("use_bag", "no_bag", "use_relational", "no_relational"):
@@ -151,7 +159,7 @@ def ablation_key(cfg, profile_path=None):
     import hashlib
     d = {k: (bool(cfg[k]) if k == "vsim_profile" else cfg[k])
          for k in sorted(ABLATION_DEFAULTS)}
-    for k in ("temperature_override", "sharpening", "gate_frac"):
+    for k in ("temperature_override", "sharpening", "gate_frac", "all_places", "nested_object_cv"):
         if cfg.get(k) is not None:
             d[k] = (dict(cfg[k]) if isinstance(cfg[k], dict)
                     else cfg[k])
@@ -906,6 +914,12 @@ def cmd_fit() -> int:
         cfg["temperature_override"] = dict(cfg["temperature_override"])
         cfg["temperature_override"]["STRUCTURE"] = float(
             READOUT_TEMPERATURE["STRUCTURE"])
+    if cfg.get("nested_object_cv"):
+        obj_list = sorted(set(oa + ob))
+        n_cv = 4
+        obj_to_fold = {o: i % n_cv for i, o in enumerate(obj_list)}
+        pair_folds = [obj_to_fold.get(p[0], 0) for p in pairs]
+
     vsim = load_vsim(cfg)
     workers = parse_workers(sys.argv[1:])
     akey = ablation_key(cfg, cfg.get("vsim_profile"))
@@ -1072,15 +1086,19 @@ def cmd_fit() -> int:
             "fold 0); GEOM excluded; use_bag/use_relational toggles"),
         "res16_fusion_mean": round(float(np.mean(res16_fusion)), 4)
         if res16_fusion else None,
+        "all_places": bool(cfg.get("all_places", False)),
+        "nested_object_cv": bool(cfg.get("nested_object_cv", False)),
         "notes": {
             "M10": ("fit32 view overlap: READOUT_SCALES / "
                     "READOUT_TEMPERATURE and the LLR curves are all fitted "
                     "on the same fit32 objects/views -- correlated reuse, "
                     "disclosed, no cross-fitting claimed"),
-            "M11": ("READOUT_SCALES used the first [:100] salience-ranked "
-                    "Places per view while runtime matching uses up to 200 "
-                    "Places -- subset mismatch, disclosed; "
-                    "m70_fit_readouts.py --all-places refits on ALL Places"),
+            "M11": ("fitted with --all-places: all Places per view used consistently across matching and calibration"
+                    if cfg.get("all_places") else
+                    ("READOUT_SCALES used the first [:100] salience-ranked "
+                     "Places per view while runtime matching uses up to 200 "
+                     "Places -- subset mismatch, disclosed; "
+                     "m70_fit_readouts.py --all-places refits on ALL Places")),
             "coverage_aware": ("[v2.3 Block E] calibration and evidence "
                                "consume coverage-aware node/edge stats "
                                "(node_cov/topology_cov) and include "

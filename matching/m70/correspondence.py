@@ -145,6 +145,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                refine_mode: str = "robust",
                kind_mode: str = "strict",
                assign_mode: str = "union_best",
+               c_out: float = 1.0,
                vsim: Optional[VS.VariableSimilarity] = None,
                vsim_mode: str = "fixed",
                diagnostics: bool = False,
@@ -157,6 +158,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                rel_pool: str = "mean",
                rel_use_warp: bool = True,
                rel_max_pairs: Optional[int] = None,
+               count_missing_edges: bool = False,
+               rel_holdout: bool = False,
+               channel_fuse_mode: str = "tukey"
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
 
@@ -196,8 +200,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown refine_mode %r" % (refine_mode,))
     if kind_mode not in ("strict", "soft"):
         raise ValueError("unknown kind_mode %r" % (kind_mode,))
-    if assign_mode not in ("union_best", "local"):
+    if assign_mode not in ("union_best", "local", "hungarian"):
         raise ValueError("unknown assign_mode %r" % (assign_mode,))
+    if channel_fuse_mode not in ("tukey", "linear"):
+        raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
     if vsim_mode not in VS.VSIM_MODES:
         raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
     if kernel_mode not in KERNEL_MODES:
@@ -437,7 +443,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               geoms_a=geoms_a, geoms_b=geoms_b,
                               selection=selection, refine_mode=refine_mode,
                               kind_mode=kind_mode, kernel_mode=kernel_mode,
-                              assign_mode=assign_mode, feature_mat=feat_mat,
+                              assign_mode=assign_mode, c_out=c_out,
+                              feature_mat=feat_mat,
                               idx_a=idx_a, idx_b=idx_b, target_b=target_b,
                               edge_cache=edge_cache, gate_frac=gate_frac,
                               diag_out=fam_diag)
@@ -459,6 +466,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        rel_pool=rel_pool,
                        rel_use_warp=bool(rel_use_warp),
                        rel_max_pairs=rel_max_pairs,
+                       count_missing_edges=count_missing_edges,
+                       rel_holdout=rel_holdout,
+                       channel_fuse_mode=channel_fuse_mode,
                        idx_a=idx_a, idx_b=idx_b, target_b=target_b)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
@@ -729,7 +739,7 @@ def _robust_affine(X: np.ndarray, Y: np.ndarray
 def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             selection: str = "blended", refine_mode: str = "robust",
             kind_mode: str = "strict", kernel_mode: str = KERNEL_MODE,
-            assign_mode: str = "union_best",
+            assign_mode: str = "union_best", c_out: float = 1.0,
             feature_mat: Optional[np.ndarray] = None,
             idx_a=None, idx_b=None, target_b=None,
             edge_cache: Optional[Dict[Any, float]] = None,
@@ -858,17 +868,42 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     used_b.add(best_j)
             return out
 
-        pairs = _collect(use_union)
-        candidates = [pairs] if len(pairs) >= 3 else []
-        if use_union:
-            #: [v2.3 Block D] if feature-led union candidates poison the pose
-            #: refit (e.g. unrelated random maps), fall back to the
-            #: geometric-gate assignment at the same pose instead of
-            #: discarding all correspondences.  ``assign_mode='local'``
-            #: skips this extra pass entirely.
-            local_pairs = _collect(False)
-            if len(local_pairs) >= 3 and local_pairs != pairs:
-                candidates.append(local_pairs)
+        if assign_mode == "hungarian":
+            try:
+                from scipy.optimize import linear_sum_assignment
+            except ImportError as exc:
+                raise ImportError("assign_mode='hungarian' requires scipy installed") from exc
+            cost = np.full((n_a, n_b), float(c_out) + 1.0, dtype=np.float64)
+            for i in range(n_a):
+                for j in range(n_b):
+                    dj = float(dnorm[i, j]) if row_finite[i] and np.isfinite(dnorm[i, j]) else np.inf
+                    if dj <= 1.0:
+                        feat = float(feat_mat[i, j])
+                        cost[i, j] = dj if selection == "geom_first" else (dj - FEAT_LAMBDA * feat)
+            big = np.full((n_a + n_b, n_b + n_a), float(c_out) * 10.0, dtype=np.float64)
+            big[:n_a, :n_b] = cost
+            for i in range(n_a):
+                big[i, n_b + i] = float(c_out)
+            for j in range(n_b):
+                big[n_a + j, j] = float(c_out)
+            big[n_a:, n_b:] = 0.0
+            r_ind, c_ind = linear_sum_assignment(big)
+            pairs = [(int(r), int(c)) for r, c in zip(r_ind, c_ind)
+                     if r < n_a and c < n_b and cost[r, c] <= float(c_out)]
+            pairs.sort()
+            candidates = [pairs] if len(pairs) >= 3 else []
+        else:
+            pairs = _collect(use_union)
+            candidates = [pairs] if len(pairs) >= 3 else []
+            if use_union:
+                #: [v2.3 Block D] if feature-led union candidates poison the pose
+                #: refit (e.g. unrelated random maps), fall back to the
+                #: geometric-gate assignment at the same pose instead of
+                #: discarding all correspondences.  ``assign_mode='local'``
+                #: skips this extra pass entirely.
+                local_pairs = _collect(False)
+                if len(local_pairs) >= 3 and local_pairs != pairs:
+                    candidates.append(local_pairs)
         if not candidates:                                          # pragma: no cover
             pairs = prev_pairs                  #: [v2 fix] keep pairs synced
             break
@@ -944,6 +979,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            rel_pool: str = "mean",
            rel_use_warp: bool = True,
            rel_max_pairs: Optional[int] = None,
+           count_missing_edges: bool = False,
+           rel_holdout: bool = False,
+           channel_fuse_mode: str = "tukey",
            idx_a=None, idx_b=None, target_b=None
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
@@ -1120,6 +1158,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         #: genuine missing-edge event, never scored into
                         #: ``typed``: co_present_frac is the single
                         #: missing-edge signal in EVERY edge_weight_mode.
+                        if count_missing_edges:
+                            w_miss = float(ea.weight) if edge_weight_mode != "geometry_only" else geometry_only_weight(ea)
+                            if w_miss > 0.0:
+                                ceil += w_miss
+                                n_edges += 1
                         continue
                     tot += w_comp * best
                     ceil += w_comp
@@ -1215,7 +1258,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         #: from fit32 calibration statistics (no hardcoded channel veto).
         final = (VS.robust_fuse_channels(
             {ch: min(1.0, max(0.0, by_channel[ch])) for ch in CHANNELS},
-            vsim.channel_weights) if pairs else 0.0)
+            vsim.channel_weights, channel_fuse_mode=channel_fuse_mode) if pairs else 0.0)
     else:
         final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
@@ -1245,9 +1288,23 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                              dtype=np.float64)
         pb_xy_r = np.asarray([p.anchor for p in pm_b.places],
                              dtype=np.float64)
-        rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix,
-                               max_pairs=rel_max_pairs, pool=rel_pool,
-                               use_warp=rel_use_warp)
+        if rel_holdout and len(pairs) >= 4:
+            fit_p = pairs[::2]
+            eval_p = pairs[1::2]
+            ii = np.asarray([p[0] for p in fit_p])
+            jj = np.asarray([p[1] for p in fit_p])
+            ca_h = np.median(pa_xy_r[ii], axis=0)
+            X = np.hstack([pa_xy_r[ii] - ca_h, np.ones((len(ii), 1))])
+            Y = pb_xy_r[jj]
+            sol, *_ = np.linalg.lstsq(X, Y, rcond=None)
+            A_half = sol[:2, :].T
+            rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
+                                   max_pairs=rel_max_pairs, pool=rel_pool,
+                                   use_warp=rel_use_warp)
+        else:
+            rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix,
+                                   max_pairs=rel_max_pairs, pool=rel_pool,
+                                   use_warp=rel_use_warp)
     #: [v2.3 Block E] coverage-aware node/edge stats for calibration/evidence
     #: (raw node/topology stay untouched for backward diagnostics).
     node_cov = {ch: float(means[ch] * coverage) for ch in CHANNELS}

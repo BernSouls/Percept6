@@ -207,7 +207,8 @@ def dim_agreement(a, b, temp: float = 1.0,
 def build_channel_geometries(pm: PlaceMap, path: str, *,
                              top_k: int = TOP_K,
                              emit_mode: str = "hard",
-                             kernel_mode: str = KERNEL_MODE
+                             kernel_mode: str = KERNEL_MODE,
+                             edge_graph_mode: str = "all_pairs"
                              ) -> Dict[str, ChannelGeometry]:
     """The four typed continuity graphs for one view (fail-closed on the flag).
 
@@ -218,11 +219,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         still capped at ``top_k`` edges total, so a second near-tie kind
         can survive without bloating the graph beyond ``TOP_K``.
     ``kernel_mode`` (default ``per_dim``) selects the agreement kernel.
+    ``edge_graph_mode`` (default ``"all_pairs"``): ``"all_pairs"`` scans all
+    pairs O(n^2); ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
     """
     if emit_mode not in ("hard", "top2"):
         raise ValueError("unknown emit_mode %r" % (emit_mode,))
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
+    if edge_graph_mode not in ("all_pairs", "knn"):
+        raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
     _require_enabled("m70.build_channel_geometries")
     from matching import placement_frontend as PF
     from matching.m70.placemap import (_polarity_and_coherence, _rgb_to_lab,
@@ -334,9 +339,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         ch: [] for ch in CHANNELS}
     for i in range(n):
         xi, yi = anchors[i]
-        for j in range(n):
-            if i == j:
-                continue
+        if edge_graph_mode == "knn":
+            dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
+            cands_j = np.argsort(dists_i)[1:min(9, n)].tolist()
+        else:
+            cands_j = [j for j in range(n) if i != j]
+        for j in cands_j:
             xj, yj = anchors[j]
             dx, dy = xj - xi, yj - yi
             gap_px = math.hypot(dx, dy)

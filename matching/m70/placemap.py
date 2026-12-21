@@ -368,7 +368,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
                     pool_mode: str = "point",
-                    frame_mode: str = "radial") -> PlaceMap:
+                    frame_mode: str = "radial",
+                    boundary_orient_mode: str = "hist8",
+                    boundary_flag_mode: str = "kernel",
+                    separate_border_own: bool = False,
+                    colour_constancy: str = "none",
+                    surface_lum_only: bool = False,
+                    frame_source: str = "anchors",
+                    structure_mode: str = "image_polar") -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Fail-closed on ``MATCH_M70_ENABLED``.  Sources are strictly
@@ -383,12 +390,29 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       "area" (true small box/disk area mean at each site, M5).
     * ``frame_mode`` -- "radial" (default) or "polarity_gated" (gradient
       polarity wins at every radius when local coherence clears the floor).
+    * ``boundary_orient_mode`` -- "hist8" (default) or "fourier" (Fourier magnitudes).
+    * ``boundary_flag_mode`` -- "kernel" (default) or "soft" (soft presence scaling).
+    * ``separate_border_own`` -- False (default) or True (separate presence vs sign).
+    * ``colour_constancy`` -- "none" (default), "retinex", or "grey_world".
+    * ``surface_lum_only`` -- False (default) or True (decouple SURFACE from COLOUR).
+    * ``frame_source`` -- "anchors" (default) or "objectness".
+    * ``structure_mode`` -- "image_polar" (default) or "canonical_moments".
     """
     _require_enabled("m70.build_place_map")
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
     if frame_mode not in ("radial", "polarity_gated"):
         raise ValueError("unknown frame_mode %r" % (frame_mode,))
+    if boundary_orient_mode not in ("hist8", "fourier"):
+        raise ValueError("unknown boundary_orient_mode %r" % (boundary_orient_mode,))
+    if boundary_flag_mode not in ("kernel", "soft"):
+        raise ValueError("unknown boundary_flag_mode %r" % (boundary_flag_mode,))
+    if colour_constancy not in ("none", "retinex", "grey_world"):
+        raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
+    if frame_source not in ("anchors", "objectness"):
+        raise ValueError("unknown frame_source %r" % (frame_source,))
+    if structure_mode not in ("image_polar", "canonical_moments"):
+        raise ValueError("unknown structure_mode %r" % (structure_mode,))
     from matching import placement_frontend as PF
 
     img, g, _side = PF.cell(path)
@@ -435,8 +459,39 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         if len(graph_pts) == 0:
             raise ValueError("view %r region has no perception anchors"
                              % (view_id,))
-    centroid, extent, core_r = object_frame(graph_pts)
+    if frame_source == "objectness":
+        if len(dense_pts):
+            all_pts = np.vstack([graph_pts, dense_pts])
+            d_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes], dtype=np.float64)
+            g_acts = np.ones(len(graph_pts), dtype=np.float64) * (float(d_acts.mean()) if len(d_acts) else 1.0)
+            w_obj = np.concatenate([g_acts, d_acts])
+        else:
+            all_pts = graph_pts
+            w_obj = np.ones(len(graph_pts), dtype=np.float64)
+        w_sum = float(w_obj.sum())
+        if w_sum > 1e-12:
+            centroid = np.sum(all_pts * w_obj[:, None], axis=0) / w_sum
+            r_all = np.linalg.norm(all_pts - centroid, axis=1)
+            sort_idx = np.argsort(r_all)
+            cum_w = np.cumsum(w_obj[sort_idx]) / w_sum
+            p90_idx = np.searchsorted(cum_w, 0.90)
+            p90 = float(r_all[sort_idx[min(p90_idx, len(sort_idx) - 1)]])
+            extent = max(2.0 * p90, 8.0)
+            core_r = p90 * OBJECT_CORE_FRAC
+        else:
+            centroid, extent, core_r = object_frame(graph_pts)
+    else:
+        centroid, extent, core_r = object_frame(graph_pts)
     support_r = SUPPORT_FRAC * extent
+
+    if structure_mode == "canonical_moments":
+        diffs = graph_pts - centroid
+        mu20 = float(np.mean(diffs[:, 0] ** 2))
+        mu02 = float(np.mean(diffs[:, 1] ** 2))
+        mu11 = float(np.mean(diffs[:, 0] * diffs[:, 1]))
+        canonical_orientation = 0.5 * math.atan2(2.0 * mu11, mu20 - mu02) % math.pi
+    else:
+        canonical_orientation = 0.0
 
     core_graph = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1) <= core_r]
     if len(dense_pts):
@@ -450,24 +505,40 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
 
     # --- per-view measurement fields ---------------------------------------
     arr = np.asarray(img)
+    if colour_constancy == "grey_world":
+        rgb_f = arr.astype(np.float64)
+        ch_m = rgb_f.mean(axis=(0, 1))
+        scale = float(ch_m.mean()) / np.maximum(ch_m, 1e-4)
+        arr = np.clip(rgb_f * scale, 0, 255).astype(np.uint8)
+    elif colour_constancy == "retinex":
+        from perception.filters import compute_opponent_retinex
+        ret = compute_opponent_retinex(arr)
+        L_map = (np.asarray(ret["lum_comp"], dtype=np.float64) + 1.0) * 50.0
+        A_map = np.asarray(ret["rg_comp"], dtype=np.float64) * 100.0
+        B_map = np.asarray(ret["by_comp"], dtype=np.float64) * 100.0
     #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
     #: sigma = support_r/8 grey, not raw 1-px noise.
     grey, grey_sm, gx, gy, grad_mag = smoothed_grey_grad(img, support_r)
     gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx on smoothed grey
     gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
     gxy_map = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
-    L_map, A_map, B_map = _rgb_to_lab(arr)
+    if colour_constancy != "retinex":
+        L_map, A_map, B_map = _rgb_to_lab(arr)
     #: [v2.1] coarse low-frequency colour pass (sigma = support_r / 2) for
     #: stable L* identity / contrast and coarse chroma (fast gaussian_filter).
     from scipy.ndimage import gaussian_filter as _gfilter
+    if surface_lum_only:
+        grey_bg = _gfilter(grey_sm, sigma=max(1.0, float(support_r)))
+        act_map = np.abs(grey_sm - grey_bg) / np.maximum(grey_bg, 1e-3)
     coarse_sigma = max(1.0, 0.5 * float(support_r))
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
     #: [v2.2] smooth-shading gradient of the coarse L* pass.
     _shade_gy, _shade_gx = np.gradient(coarse_L)
-    act_key = "activity_2" if "activity_2" in maps else next(
-        (k for k in sorted(maps) if k.startswith("activity_")), None)
-    act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
+    if not surface_lum_only:
+        act_key = "activity_2" if "activity_2" in maps else next(
+            (k for k in sorted(maps) if k.startswith("activity_")), None)
+        act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
 
     # --- candidates ---------------------------------------------------------
     dense_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes],
@@ -629,7 +700,13 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             coarse_L=coarse_L, coarse_chroma=coarse_chroma,
             side_ids=side_ids, side_pts=side_pts,
             gx=gx, gy=gy,
-            shade_grad=(_shade_gx, _shade_gy)))
+            shade_grad=(_shade_gx, _shade_gy),
+            boundary_orient_mode=boundary_orient_mode,
+            boundary_flag_mode=boundary_flag_mode,
+            separate_border_own=separate_border_own,
+            surface_lum_only=surface_lum_only,
+            structure_mode=structure_mode,
+            canonical_orientation=canonical_orientation))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -641,7 +718,8 @@ def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
                              region: Sequence[float],
                              target: int = PLACE_TARGET,
                              pool_mode: str = "point",
-                             frame_mode: str = "radial") -> PlaceMap:
+                             frame_mode: str = "radial",
+                             **kwargs: Any) -> PlaceMap:
     """[M70 Pack 1] True WHERE-FIRST foveation (opt-in; default path off).
 
     Builds the query Place map INSIDE the salience circle by passing
@@ -670,7 +748,8 @@ def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
                          % (region,))
     return build_place_map(path, view_id=view_id, object_id=object_id,
                            target=target, region=reg,
-                           pool_mode=pool_mode, frame_mode=frame_mode)
+                           pool_mode=pool_mode, frame_mode=frame_mode,
+                           **kwargs)
 
 
 def _covered_mask(acc_xy: Sequence[Tuple[float, float]], active: np.ndarray,
@@ -705,7 +784,13 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   support_r: float, pool_mode: str = "point",
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
-                  gx=None, gy=None, shade_grad=None) -> PlaceReadouts:
+                  gx=None, gy=None, shade_grad=None,
+                  boundary_orient_mode: str = "hist8",
+                  boundary_flag_mode: str = "kernel",
+                  separate_border_own: bool = False,
+                  surface_lum_only: bool = False,
+                  structure_mode: str = "image_polar",
+                  canonical_orientation: float = 0.0) -> PlaceReadouts:
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).
@@ -738,7 +823,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         near_ids.extend(u for u, k in zip(side_ids,
                                           _near_mask(side_pts, x0, y0,
                                                      support_r)) if k)
-    flags = _graph_flags(g, near_ids)
+    flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
+                         separate_border_own=separate_border_own)
     boundary[n24] = flags["corner"]
     boundary[n24 + 1] = flags["junction"]
     boundary[n24 + 2] = flags["border_own"]
@@ -752,7 +838,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: [v2.2] 8-bin axial oriented-energy histogram (slots 31..38), rotated
     #: into the Place's directed frame exactly like the polar sectors.
     boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oriented_energy_hist(
-        gx, gy, x0, y0, support_r, phi=phi)
+        gx, gy, x0, y0, support_r, phi=phi, mode=boundary_orient_mode)
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
@@ -794,7 +880,29 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     near_d = _near_mask(dense_pts, x0, y0, support_r)
     thetas = [float(n.theta) for n, nd in zip(nodes, near_d) if nd]
     cohs = [float(n.coh) for n, nd in zip(nodes, near_d) if nd]
-    if thetas:
+    if surface_lum_only and gx is not None and gy is not None:
+        h_g, w_g = grey.shape
+        ix = int(round(np.clip(x0, 0, w_g - 1)))
+        iy = int(round(np.clip(y0, 0, h_g - 1)))
+        r_box = max(1, int(round(support_r / 2.0)))
+        y_min, y_max = max(0, iy - r_box), min(h_g, iy + r_box + 1)
+        x_min, x_max = max(0, ix - r_box), min(w_g, ix + r_box + 1)
+        jxx = float(np.mean(gx[y_min:y_max, x_min:x_max] ** 2))
+        jyy = float(np.mean(gy[y_min:y_max, x_min:x_max] ** 2))
+        jxy = float(np.mean(gx[y_min:y_max, x_min:x_max] * gy[y_min:y_max, x_min:x_max]))
+        tr = jxx + jyy
+        if tr > 1e-12:
+            c2 = (jxx - jyy) / tr
+            s2 = 2.0 * jxy / tr
+            strength = min(1.0, math.hypot(c2, s2))
+            surface[n24 + 1] = float(np.clip(1.0 - strength, 0.0, 1.0))
+            surface[n24 + 2] = float(tr)
+            surface[n24 + 3] = strength
+            surface[n24 + 4] = c2
+            surface[n24 + 5] = s2
+        else:
+            surface[n24 + 1] = 1.0
+    elif thetas:
         #: [AUDIT 3] axial fold phase CIRCULAR: the mean of (cos 2phi, sin
         #: 2phi) over nearby dense orientations -- no wrap-around at the
         #: 0/pi seam (raw radians averaged across it would).
@@ -838,8 +946,13 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # fixed fraction of support_r.
     structure = np.zeros(STRUCTURE_DIM, dtype=np.float64)
     structure[0] = place.r_norm
-    structure[1] = math.cos(place.theta)
-    structure[2] = math.sin(place.theta)
+    if structure_mode == "canonical_moments":
+        th_canon = (place.theta - canonical_orientation) % TWO_PI
+        structure[1] = math.cos(th_canon)
+        structure[2] = math.sin(th_canon)
+    else:
+        structure[1] = math.cos(place.theta)
+        structure[2] = math.sin(place.theta)
     loc_all = graph_pts
     if side_pts is not None and len(side_pts):
         loc_all = np.vstack([graph_pts, side_pts]) if len(graph_pts) \
@@ -908,7 +1021,9 @@ def _presence(count: int) -> float:
     return float(1.0 - math.exp(-max(int(count), 0)))
 
 
-def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
+def _graph_flags(g, near_ids: Sequence[int], *,
+                 flag_mode: str = "kernel",
+                 separate_border_own: bool = False) -> Dict[str, float]:
     """Bounded corner/junction/termination presence + T/3D-vertex presence
 + SIGNED border ownership (M6).
 
@@ -983,17 +1098,26 @@ def _graph_flags(g, near_ids: Sequence[int]) -> Dict[str, float]:
                 counts["bo_sum"] += signed * strength
                 counts["bo_w"] += strength
     bw = counts["bo_w"]
-    return {"corner": _presence(counts["corner"]),
-            "junction": _presence(counts["junction"]),
-            "t_junction": _presence(counts["t_junction"]),
-            "vertex_junction": _presence(counts["vertex_junction"]),
-            "termination": _presence(counts["termination"]),
-            "border_own": (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0}
+    def _pres(cnt: int) -> float:
+        if flag_mode == "soft":
+            return float(1.0 - math.exp(-0.25 * max(int(cnt), 0)))
+        return _presence(cnt)
+    if separate_border_own:
+        bo_val = ((counts["bo_sum"] / bw + 2.0) / 3.0) if bw > 1e-12 else 0.0
+    else:
+        bo_val = (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0
+    return {"corner": _pres(counts["corner"]),
+            "junction": _pres(counts["junction"]),
+            "t_junction": _pres(counts["t_junction"]),
+            "vertex_junction": _pres(counts["vertex_junction"]),
+            "termination": _pres(counts["termination"]),
+            "border_own": bo_val}
 
 
 def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
                           n_bins: int = ORIENT_BINS, *,
-                          phi: float = 0.0) -> np.ndarray:
+                          phi: float = 0.0,
+                          mode: str = "hist8") -> np.ndarray:
     """[v2.2] Compact axial oriented-energy histogram over the Place support.
 
     Samples every pixel inside the support disk, bins the AXIAL gradient
@@ -1002,6 +1126,9 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     (``ang = (atan2(gy, gx) - phi) % pi``), so rotating the object rotates the
     histogram with it instead of moving all energy to other bins.  The bins
     sum to 1 when any energy is present, else all zero (absent sentinel).
+
+    ``mode="fourier"`` computes rotation-invariant angular Fourier magnitudes
+    |sum E_m e^{i 2 k theta_m}| for k=1..4 in slots 0..3 (zeros elsewhere).
     """
     out = np.zeros(int(n_bins), dtype=np.float64)
     if gx is None or gy is None:
@@ -1023,6 +1150,13 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
     mag = np.hypot(gxm, gym)
     total = float(mag.sum())
     if total <= 1e-12:
+        return out
+    if mode == "fourier":
+        ang = np.arctan2(gym, gxm) % math.pi
+        for k in range(1, min(5, int(n_bins) + 1)):
+            c_k = float(np.sum(mag * np.cos(2.0 * k * ang)))
+            s_k = float(np.sum(mag * np.sin(2.0 * k * ang)))
+            out[k - 1] = math.hypot(c_k, s_k) / total
         return out
     ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
     idx = np.clip((ang / math.pi * int(n_bins)).astype(np.int64),

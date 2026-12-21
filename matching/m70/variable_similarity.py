@@ -508,7 +508,8 @@ def reliability_from_auc(loo_aucs: Mapping[str, float], *,
 
 def robust_fuse_channels(scores: Mapping[str, float],
                          reliabilities: Mapping[str, float],
-                         *, c: float = 2.0) -> float:
+                         *, c: float = 2.0,
+                         channel_fuse_mode: str = "tukey") -> float:
     """Reliability-weighted, outlier-resistant fusion of channel scores.
 
     Start from reliability weights (fit32 calibration, bounded non-negative).
@@ -516,13 +517,19 @@ def robust_fuse_channels(scores: Mapping[str, float],
     the weighted median score, so ONE erratic channel far from a unanimous
     set cannot veto the others.  Deterministic, symmetric, and reduces to
     the weighted mean when channels agree or all residuals are small.
+
+    ``channel_fuse_mode``: "tukey" (default) or "linear" (bypasses Tukey biweight).
     """
     _require_enabled("m70.variable_similarity.robust_fuse_channels")
+    if channel_fuse_mode not in ("tukey", "linear"):
+        raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
     vals = np.asarray([float(scores[ch]) for ch in CHANNELS], dtype=np.float64)
     rel = np.asarray([max(0.0, float(reliabilities.get(ch, 1.0)))
                       for ch in CHANNELS], dtype=np.float64)
     if float(rel.sum()) <= 1e-12:
         rel = np.ones_like(rel)
+    if channel_fuse_mode == "linear":
+        return float(np.clip(np.dot(rel, vals) / float(rel.sum()), 0.0, 1.0))
     med = float(np.median(vals))
     mad = float(np.median(np.abs(vals - med)))
     scale = 1.4826 * mad
