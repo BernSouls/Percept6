@@ -56,14 +56,17 @@ OUT_JSON = ROOT / "Topology" / "m70_true_qweight_results.json"
 AUDIT_JSON = ROOT / "Topology" / "m70_dilution_audit.json"
 WIRING_REPORT = ROOT / "Topology" / "m70_pack1_wiring_report.json"
 
-#: capture tags -> match overrides (cfg = shipped DEFAULT_CFG + overrides)
+#: capture tags -> cfg additions + match_overrides (same mechanism as
+#: m70_pack1_wiring_eval ARM_SPECS: geometry_only rides CFG
+#: edge_weight_mode, rel_pool rides match_overrides)
 CAPTURE_SPECS: Dict[str, Dict[str, Any]] = {
-    "base":    {"overrides": {},
+    "base":    {"cfg": {}, "overrides": {},
                 "why": "shipped cfg (assign_mode=local)"},
-    "geo":     {"overrides": {"geometry_only_edges": True},
+    "geo":     {"cfg": {"edge_weight_mode": "geometry_only"},
+                "overrides": {},
                 "why": "M1 point 4: pure-geometry edge weighting"},
-    "geo_rel": {"overrides": {"geometry_only_edges": True,
-                              "_rel_pool": "median"},
+    "geo_rel": {"cfg": {"edge_weight_mode": "geometry_only"},
+                "overrides": {"rel_pool": "median"},
                 "why": "M1 point 4: geometry_only + relational pool median"},
 }
 
@@ -83,7 +86,6 @@ def _cap_init(payload: Mapping[str, Any]) -> None:
     """Per-worker: shipped cfg + restamped profile + all 64 cand views."""
     DE._reset_cfg()
     DE.CFG.update(payload["cfg"])
-    DE._reset_profile()
     curves, extra = CAL.load_profile(Path(payload["profile_path"]))
     _W["curves"] = curves
     _W["fm"] = extra.get("fusion")
@@ -108,46 +110,66 @@ def _cap_query(task: Tuple[str, str, str, str]) -> Tuple[str, Dict[str, Any]]:
     """Match ONE query against ALL 16 objects x 4 stored views; keep the
     per-channel calibrated evidence (weights applied later, on the fly)."""
     tag, suite, o, v = task
-    overrides = CAPTURE_SPECS[tag]["overrides"]
+    spec = CAPTURE_SPECS[tag]
     cfg = dict(DE.CFG)
-    cfg.update(overrides)
+    cfg.update(spec["cfg"])
+    mkw = dict(spec["overrides"])
     key = "%s:%s" % (o, v)
     path = DE.LB.image_path(DE.CORPUS, o, view=v)
     qpm = DE._load_map(path, key, o)
     ga = DE._load_geoms(path, key, o)[1]
     qf = DE.RT.place_features(qpm)
+    #: cand order must match DE.eval_query EXACTLY (view-major) or gate
+    #: index tie-breaks diverge: for sv in STORED_VIEWS for o in dev.
     cand_pms, cand_specs = [], []
-    for co in _W["dev"]:
-        for cv in DE.STORED_VIEWS:
+    for cv in DE.STORED_VIEWS:
+        for co in _W["dev"]:
             cand_pms.append(_W["cand"][(co, cv)][0])
-            cand_specs.append({"obj": co, "view": cv})
+            cand_specs.append((co, cv))
     # gate: coarse_gate over all 64 views (scorers for gate/coarse_gate)
     top, gscores = DE.RT.coarse_gate(qpm, cand_pms, top_m=len(cand_pms))
-    gate_order = [sp["obj"] for sp in sorted(top, key=lambda t: t[0])]
+    gate_order, seen = [], set()
+    for j in top:
+        co = cand_specs[int(j)][0]
+        if co not in seen:
+            gate_order.append(co)
+            seen.add(co)
+    for co in _W["dev"]:
+        if co not in seen:
+            gate_order.append(co)
     gate_score = {co: float(max(gscores[i] for i, sp in enumerate(cand_specs)
-                                if sp["obj"] == co))
+                                if sp[0] == co))
                   for co in _W["dev"]}
-    selected = [sp["obj"] for sp in top[:3]]
+    selected = gate_order[:3]
     objs: Dict[str, Any] = {}
     for co in _W["dev"]:
         per_view: Dict[str, Any] = {}
         for cv in DE.STORED_VIEWS:
             cp, gb, pf = _W["cand"][(co, cv)]
-            bag = (None if pf is None
-                   else 1.0 / (1.0 + DE.RT.chamfer_distance(qf, pf)))
-            res = DE.RT.match_pair(qpm, cp, geoms_a=ga, geoms_b=gb, **cfg)
-            rel = res.get("relational") or DE.OMe.relational_edge_llr(
-                qpm, cp, **DE.OMe.relational_kwargs(cfg))
-            matched_count = (150.0 * cfg["coverage"]
-                             if res.get("correspondences")
-                             == res.get("num_candidate_features")
-                             else res.get("matched_count"))
+            #: exact kwarg set + bag semantics of DE.eval_query
+            res = DE.CP.match_pair(
+                qpm, cp, geoms_a=ga, geoms_b=gb,
+                vote_mode=cfg["vote_mode"],
+                edge_weight_mode=cfg["edge_weight_mode"],
+                refine_mode=cfg["refine_mode"],
+                kind_mode=cfg["kind_mode"],
+                assign_mode=cfg.get("assign_mode", "union_best"),
+                vsim=None, vsim_mode=cfg["vsim_mode"], **mkw)
+            sc = res["scores"]
+            bag = None
+            if qf is not None:
+                if pf is None:
+                    bag = 0.0
+                else:
+                    bag = 1.0 / (1.0 + DE.RT.chamfer_distance(qf, pf))
             # weights=None -> per_ch holds the RAW calibrated channel LLRs;
             # our own weight vector is applied later (fused_w = sum w*ch/sum w).
             ev = DE.view_evidence(
-                res, _W["curves"], weights=None, bag=bag,
-                coverage=res.get("coverage", 0.0),
-                matched_count=matched_count, relational=rel,
+                res, _W["curves"], None, False, bag=bag,
+                coverage=float(sc.get("coverage", 0.0)),
+                matched_count=float(sc.get("matched_pair_count",
+                                           res.get("n_matched", 0))),
+                relational=float(sc.get("relational", 0.0)),
                 fusion_model=_W["fm"])
             per_view[cv] = {
                 "ch": {ch: float(ev[ch]) for ch in CHANNELS},
@@ -158,7 +180,10 @@ def _cap_query(task: Tuple[str, str, str, str]) -> Tuple[str, Dict[str, Any]]:
         objs[co] = per_view
     return "%s|%s@%s" % (suite, o, v), {
         "tag": tag, "suite": suite, "query": "%s@%s" % (o, v),
-        "overrides": overrides,
+        "cfg": {k: cfg[k] for k in ("edge_weight_mode", "assign_mode",
+                                    "vote_mode", "refine_mode", "kind_mode")
+                if k in cfg},
+        "overrides": mkw,
         "gate_order": gate_order, "selected": selected,
         "gate": gate_score, "objs": objs,
     }
@@ -179,6 +204,7 @@ def capture(tag: str, workers: int = 2, force: bool = False) -> Path:
     t0 = time.time()
     out: Dict[str, Any] = {"tag": tag,
                            "why": CAPTURE_SPECS[tag]["why"],
+                           "cfg": CAPTURE_SPECS[tag]["cfg"],
                            "overrides": CAPTURE_SPECS[tag]["overrides"],
                            "profile_path": str(WE.PROFILE_WORK),
                            "rows": {}}
@@ -289,7 +315,8 @@ def _slice(scores: Mapping[str, Any], truth: str,
            if k in selected and v is not None}
     if not scd:
         return {"inst": 0, "cls": 0, "w3": None, "pred": None}
-    pred = max(scd, key=lambda k: scd[k])
+    #: same tie-break as DE.eval_query predictions: (-score, key)
+    pred = sorted(scd, key=lambda k: (-scd[k], k))[0]
     cls = int(pred.split("/")[0] == truth.split("/")[0])
     if truth in scd:
         t = scd[truth]
@@ -314,6 +341,18 @@ def report(workers_note: str = "") -> Dict[str, Any]:
     static = _static_sets()
     rel_norm, node_aucs = _reliabilities()
     caps = {t: _load_capture(t) for t in TAGS}
+    # BAG_only comparator: calibrate the captured raw chamfer bag through
+    # the profile's BAG curve (falls back to raw when the curve is absent).
+    kb = CAL.curve_key(CAL.BAG_CHANNEL, "bag")
+    bag_calibrated = kb in curves
+    if bag_calibrated:
+        for cap in caps.values():
+            for row in cap["rows"].values():
+                for per_view in row["objs"].values():
+                    for cell in per_view.values():
+                        if cell.get("bag") is not None:
+                            cell["bag"] = float(
+                                curves[kb].score(cell["bag"]))
     m3 = json.loads(WIRING_REPORT.read_text())
     # M3 baseline cells (profile weights) for the parity line
     m3_cells = {}
@@ -335,6 +374,9 @@ def report(workers_note: str = "") -> Dict[str, Any]:
             "static_control_from": str(WIRING_REPORT.name),
             "reliabilities": "fit32 same-scheme 2-fold OOF AUCs "
                              "(Topology/m70_dilution_audit.json)",
+            "bag_only": ("soft-pool of profile BAG-curve calibrated "
+                         "chamfer bag" if bag_calibrated
+                         else "soft-pool of raw 1/(1+chamfer)"),
             "profile": str(WE.PROFILE_WORK.name),
             "tags": {t: CAPTURE_SPECS[t]["why"] for t in TAGS},
             "workers_note": workers_note,

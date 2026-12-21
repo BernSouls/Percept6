@@ -107,7 +107,16 @@ def _residual_row(pool: str, obj: str, va: str, vb: str) -> Dict[str, Any]:
     return row
 
 
-def _pair_plan(max_fit32: int) -> List[Tuple[str, str, str, str]]:
+def _pair_plan(max_fit32: int
+               ) -> Tuple[List[Tuple[str, str, str, str]],
+                          List[Tuple[str, str]]]:
+    """Returns (match plan, extra (obj, view) caches to warm).
+
+    fit32 pool pairs use 10 different views -- warming all of them would
+    cost ~80 min, so fit32 pairs are chosen under a view budget (greedy,
+    bucket-balanced) and only their views get warmed inline.  dev16 and the
+    small-gap corpus pairs are already warm / tiny.
+    """
     plan: List[Tuple[str, str, str, str]] = []
     seen = set()
 
@@ -123,34 +132,57 @@ def _pair_plan(max_fit32: int) -> List[Tuple[str, str, str, str]]:
         for obj, v in DE.query_sets(dev)[suite]:
             for sv in DE.STORED_VIEWS:
                 add("dev16", obj, v, sv)
-    # 2) fit32 same-object pool pairs, capped and balanced by bucket
+    # 2) fit32 same-object pool pairs under a warm view budget
     meta = FIT.load_pool_metadata(POOL_META)
     pool = FIT.build_test_matched_pool(meta, max_pairs=600)
-    cand: Dict[str, List[Tuple[str, str, str]]] = {b[0]: []
-                                                   for b in BUCKETS}
+    cand: Dict[str, List[Tuple[str, str, str]]] = {"medium": [],
+                                                   "large": []}
     for oa, va, ob, vb in pool["pairs"]:
         if oa != ob:
             continue
-        cand[_bucket(view_gap_deg(va, vb))].append((oa, va, vb))
-    per = max(4, max_fit32 // len(BUCKETS))
-    for bname, _lo, _hi in BUCKETS:
+        b = _bucket(view_gap_deg(va, vb))
+        if b in cand:
+            cand[b].append((oa, va, vb))
+    needed: set = set()
+    budget = 30                       # extra cold (obj, view) caches
+    per = max(4, min(12, max_fit32 // 2))
+    for bname in ("medium", "large"):
         rows = cand[bname]
-        step = max(1, len(rows) // per) if rows else 1
-        for r in rows[::step][:per]:
+        step = max(1, len(rows) // (per * 3)) if rows else 1
+        taken = 0
+        for r in rows[::step]:
+            need = {(r[0], r[1]), (r[0], r[2])}
+            if len(needed | need) > budget or taken >= per:
+                continue
             add("fit32", *r)
+            needed |= need
+            taken += 1
     # 3) small bucket: real corpus neighbours 000-000 <-> 022-000
     for obj in list(dev)[:6]:
         add("small", obj, SMALL_VIEWS[0], SMALL_VIEWS[1])
-    return plan
+        needed.add((obj, SMALL_VIEWS[1]))     # 000-000 is already warm
+    return plan, sorted(needed)
 
 
 def run(max_fit32: int = 120) -> Dict[str, Any]:
-    plan = _pair_plan(max_fit32)
-    print("plan: %d matches (%s)" % (
+    plan, needed = _pair_plan(max_fit32)
+    print("plan: %d matches (%s); %d extra caches to warm" % (
         len(plan),
         ", ".join("%s=%d" % (b, sum(1 for p in plan if _bucket(
-            view_gap_deg(p[2], p[3])) == b)) for b, _l, _h in BUCKETS)),
-        flush=True)
+            view_gap_deg(p[2], p[3])) == b)) for b, _l, _h in BUCKETS),
+        len(needed)), flush=True)
+    tw = time.time()
+    for i, (obj, v) in enumerate(needed, 1):
+        path = DE.LB.image_path(DE.CORPUS, obj, view=v)
+        key = "%s:%s" % (obj, v)
+        try:
+            DE._load_map(path, key, obj)
+            DE._load_geoms(path, key, obj)
+            st = "ok"
+        except Exception as exc:
+            st = "FAIL %s: %s" % (type(exc).__name__, exc)
+        print("  warm [%d/%d] %s:%s %s (%.0fs)"
+              % (i, len(needed), obj, v, st, time.time() - tw), flush=True)
     rows: List[Dict[str, Any]] = []
     t0 = time.time()
     for i, (pool, obj, va, vb) in enumerate(plan, 1):
