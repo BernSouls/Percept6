@@ -134,8 +134,21 @@ def _save(path: str, tag: str, obj, kind: str,
     return key
 
 
+BUILD_DEFAULTS = {
+    "boundary_orient_mode": "hist8",
+    "boundary_flag_mode": "kernel",
+    "colour_constancy": "none",
+    "surface_lum_only": False,
+    "separate_border_own": False,
+    "frame_source": "anchors",
+    "structure_mode": "image_polar",
+    "edge_graph_mode": "all_pairs",
+}
+
+
 def _build_tag(region=None, pool_mode: str = "point",
-               frame_mode: str = "radial", emit_mode: str = "hard") -> str:
+               frame_mode: str = "radial", emit_mode: str = "hard",
+               **kwargs) -> str:
     """Stable cache-key suffix for build knobs (empty for shipped defaults).
 
     [v2 Batch3] ``emit_mode`` joins the tag only when non-default, so the
@@ -145,18 +158,29 @@ def _build_tag(region=None, pool_mode: str = "point",
         raise ValueError("unknown emit_mode %r" % (emit_mode,))
     region_s = ("" if region is None
                 else "%.6g,%.6g,%.6g" % tuple(float(x) for x in region))
+    has_custom_kw = any(k in kwargs and kwargs[k] != BUILD_DEFAULTS.get(k)
+                        for k in kwargs)
     if (not region_s and pool_mode == "point" and frame_mode == "radial"
-            and emit_mode == "hard"):
+            and emit_mode == "hard" and not has_custom_kw):
         return ""
+    if not has_custom_kw:
+        tag = "region=%s;pool=%s;frame=%s" % (region_s, pool_mode, frame_mode)
+        if emit_mode != "hard":
+            tag += ";emit=%s" % (emit_mode,)
+        return tag
     tag = "region=%s;pool=%s;frame=%s" % (region_s, pool_mode, frame_mode)
     if emit_mode != "hard":
         tag += ";emit=%s" % (emit_mode,)
+    for k in sorted(kwargs):
+        if k in BUILD_DEFAULTS and kwargs[k] == BUILD_DEFAULTS[k]:
+            continue
+        tag += ";%s=%s" % (k, kwargs[k])
     return tag
 
 
 def load_map(img_path: str, view_id: str, object_id: str, *,
              region=None, pool_mode: str = "point",
-             frame_mode: str = "radial"):
+             frame_mode: str = "radial", **kwargs):
     """PlaceMap for img_path, built once and pickled thereafter (verified)."""
     from matching.m70 import _require_enabled, placemap as PM
     _require_enabled("m70_cache.load_map")           #: [Finding U] hits too
@@ -167,13 +191,13 @@ def load_map(img_path: str, view_id: str, object_id: str, *,
     #: misses and rebuilds.  Guarded above: OFF never reaches here.
     from matching import placement_frontend as PF
     PF._recipe_once()
-    extra = _build_tag(region, pool_mode, frame_mode)
+    extra = _build_tag(region, pool_mode, frame_mode, **kwargs)
     hit = _load_any(img_path, "map", view_id, object_id, extra)
     if hit is not None:
         return hit
     pm = PM.build_place_map(img_path, view_id=view_id, object_id=object_id,
                             region=region, pool_mode=pool_mode,
-                            frame_mode=frame_mode)
+                            frame_mode=frame_mode, **kwargs)
     _save(img_path, "map", pm, kind="map", view_id=view_id, object_id=object_id,
           extra=extra)
     return pm
@@ -181,20 +205,23 @@ def load_map(img_path: str, view_id: str, object_id: str, *,
 
 def load_geoms(img_path: str, view_id: str, object_id: str, *,
                region=None, pool_mode: str = "point",
-               frame_mode: str = "radial", emit_mode: str = "hard"):
+               frame_mode: str = "radial", emit_mode: str = "hard",
+               edge_graph_mode: str = "all_pairs", **kwargs):
     """(PlaceMap, geometries) for img_path with both sides cached (verified)."""
     from matching.m70 import _require_enabled
     from matching.m70.continuity import build_channel_geometries
     _require_enabled("m70_cache.load_geoms")         #: [Finding U] hits too
     from matching import placement_frontend as PF
     PF._recipe_once()              #: [recipe flag flip] same as load_map
-    extra = _build_tag(region, pool_mode, frame_mode, emit_mode)
+    extra = _build_tag(region, pool_mode, frame_mode, emit_mode,
+                       edge_graph_mode=edge_graph_mode, **kwargs)
     pm = load_map(img_path, view_id, object_id, region=region,
-                  pool_mode=pool_mode, frame_mode=frame_mode)
+                  pool_mode=pool_mode, frame_mode=frame_mode, **kwargs)
     hit = _load_any(img_path, "geoms", view_id, object_id, extra)
     if hit is not None:
         return pm, hit
-    geoms = build_channel_geometries(pm, img_path, emit_mode=emit_mode)
+    geoms = build_channel_geometries(pm, img_path, emit_mode=emit_mode,
+                                     edge_graph_mode=edge_graph_mode)
     _save(img_path, "geoms", geoms, kind="geoms",
           view_id=view_id, object_id=object_id, extra=extra)
     return pm, geoms

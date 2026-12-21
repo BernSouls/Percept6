@@ -1,0 +1,31 @@
+# M70 Batch 3 A/B Single-Change Matrix Report
+
+- **Evaluated Model / Profile**: `Topology/m70_llr_profile_clean.json` (SHA256: `0da5be1775ae8356`)
+- **Evaluation Dataset**: DEV16 (16 objects x 8 classes), 4 stored views/object (`000-000`, `045-000`, `066-117`, `066-243`).
+- **Query Suites**: `m65_protocol_query` (16 queries @ `066-063`), `m61_multiview_query` (16 multi-angle queries).
+- **Controls**: `coarse_gate` (chamfer pre-gate), `BAG` (profile-calibrated chamfer).
+- **Protocol Guarantee**: Zero CONFIRM usage; fit32-only calibration; report-only DEV16; `MATCH_M70_ENABLED` defaults off (`0`).
+
+---
+
+## DEV16 Results Table
+
+| Arm | Suite | Inst Top1 | Cls Top1 | w3 AUC | Delta vs Base (w3) | 95% CI vs Base | Delta vs Gate (w3) | Delta vs BAG (w3) | Wall Time | Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `baseline` | `m65_protocol` | 14/16 (87.5%) | 16/16 (100.0%) | 0.9375 | +0.0000 | [+0.0000, +0.0000] | -0.0312 | -0.0312 | 267.2s | Baseline |
+| `baseline` | `m61_multiview` | 12/16 (75.0%) | 14/16 (87.5%) | 0.8438 | +0.0000 | [+0.0000, +0.0000] | -0.0625 | -0.0938 | 267.2s | Baseline |
+| `edge_weight_geometry_only` | `m65_protocol` | 14/16 (87.5%) | 16/16 (100.0%) | 0.9375 | +0.0000 | [+0.0000, +0.0000] | -0.0312 | -0.0312 | 174.7s | Hurt |
+| `edge_weight_geometry_only` | `m61_multiview` | 10/16 (62.5%) | 13/16 (81.2%) | 0.7812 | -0.0625 | [-0.1562, +0.0000] | -0.1250 | -0.1562 | 174.7s | Hurt |
+| `count_missing_edges` | `m65_protocol` | 14/16 (87.5%) | 16/16 (100.0%) | 0.9375 | +0.0000 | [-0.0938, +0.0938] | -0.0312 | -0.0312 | 189.9s | Hurt |
+| `count_missing_edges` | `m61_multiview` | 9/16 (56.2%) | 13/16 (81.2%) | 0.7500 | -0.0938 | [-0.1875, +0.0000] | -0.1562 | -0.1875 | 189.9s | Hurt |
+| `rel_holdout` | `m65_protocol` | 14/16 (87.5%) | 16/16 (100.0%) | 0.9375 | +0.0000 | [+0.0000, +0.0000] | -0.0312 | -0.0312 | 195.1s | Neutral |
+| `rel_holdout` | `m61_multiview` | 12/16 (75.0%) | 14/16 (87.5%) | 0.8438 | +0.0000 | [+0.0000, +0.0000] | -0.0625 | -0.0938 | 195.1s | Neutral |
+
+---
+
+## Summary & Verdicts
+- **Keep**: Solid positive delta on both suites or clean improvement with zero runtime regressions.
+- **Promising**: Positive trend on one suite, neutral on other; viable candidate for bundling.
+- **Neutral**: Within bootstrap noise (|delta| < 0.015, CIs span 0).
+- **Hurt**: Noticeable accuracy drop or severe latency penalty.
+
