@@ -29,7 +29,6 @@ P.MATCH_M70_ENABLED = True
 import m70_dev_eval as DE                                             # noqa: E402
 import m70_llr_fit as FIT                                             # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL                 # noqa: E402
-from matching.m70 import digests as MG                                # noqa: E402
 from matching.m70 import fusion as FU                                 # noqa: E402
 
 CACHE = ROOT / "work" / "cache" / "m70"
@@ -47,19 +46,6 @@ WORKER: Dict[str, Any] = {}
 
 
 # --------------------------------------------------------------- profiles
-def restamp_profile(src: Path, dst: Path,
-                    fusion_override: Optional[Mapping[str, Any]] = None) -> Path:
-    """Copy a frozen profile with current provenance (+ optional fusion)."""
-    CAL._cook_recipe()
-    data = json.loads(Path(src).read_text())
-    if fusion_override is not None:
-        data["fusion"] = dict(fusion_override)
-    data["provenance"] = MG.provenance(kind="code")
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(data, indent=1, sort_keys=True))
-    return dst
-
-
 def fusion_rows_for_cache(cache_path: Path, pool: Mapping[str, Any],
                           use_bag: bool, use_relational: bool
                           ) -> List[Dict[str, Any]]:
@@ -521,12 +507,10 @@ def main() -> int:
             print("  %-7s raw_oof=%s std_oof=%s l2=%s"
                   % (pname, pf["raw_oof_auc"], pf["std_oof_auc"],
                      pf["std_fit"]["l2"]), flush=True)
-    std_profile = CACHE / "v231_profile_std.json"
-    restamp_profile(BASE_PROFILE, std_profile,
-                    fusion_override=results["fusion"]["profile"]["std_fit"]) \
-        if "profile" in results["fusion"] else None
-    base_work = CACHE / "v231_profile_base.json"
-    restamp_profile(BASE_PROFILE, base_work)
+    # Profiles are loaded only through calibration.load_profile, which
+    # refuses stale provenance. Derived calibration must be explicitly refit.
+    std_profile = BASE_PROFILE
+    base_work = BASE_PROFILE
 
     arms_by_name = {a["name"]: a for a in results.get("arms", [])}
     if do_eval:

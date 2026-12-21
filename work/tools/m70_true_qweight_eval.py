@@ -47,6 +47,8 @@ P.MATCH_M70_ENABLED = True
 import m70_dev_eval as DE                                         # noqa: E402
 import m70_pack1_wiring_eval as WE                                # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
+from matching.m70 import digests as MG                            # noqa: E402
+from _m70_cache_manifest import manifest, verify_manifest, write_manifest  # noqa: E402
 from matching.m70 import query_weighting as QW                    # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
 from matching.m70 import variable_similarity as VS                # noqa: E402
@@ -191,15 +193,20 @@ def _cap_query(task: Tuple[str, str, str, str]) -> Tuple[str, Dict[str, Any]]:
 
 def capture(tag: str, workers: int = 2, force: bool = False) -> Path:
     out_path = CACHE / ("trueq_%s.json" % tag)
-    if out_path.exists() and not force:
-        print("capture %s: exists, skip" % tag, flush=True)
-        return out_path
     assert tag in CAPTURE_SPECS, tag
-    CACHE.mkdir(parents=True, exist_ok=True)
-    WE.restamp_profile(WE.BASE_PROFILE, WE.PROFILE_WORK)
     suites = DE.query_sets(DE.dev16())
     tasks = [(tag, suite, o, v)
              for suite in SUITES for (o, v) in suites[suite]]
+    profile_sha = __import__("hashlib").sha256(WE.BASE_PROFILE.read_bytes()).hexdigest()
+    capture_manifest = manifest(
+        code_digest=MG.m70_code_digest(), profile_sha=profile_sha,
+        config={"tag": tag, "cfg": CAPTURE_SPECS[tag]["cfg"]},
+        pair_set=tasks)
+    if out_path.exists() and not force:
+        verify_manifest(out_path, capture_manifest)
+        print("capture %s: manifest-verified cache hit" % tag, flush=True)
+        return out_path
+    CACHE.mkdir(parents=True, exist_ok=True)
     #: M3 baseline cfg = cfg_local(): DEFAULT_CFG + assign_mode local
     #(DEFAULT alone is union_best -- that slipped into run #1).
     eff_cfg = {"assign_mode": "local", **CAPTURE_SPECS[tag]["cfg"]}
@@ -219,6 +226,7 @@ def capture(tag: str, workers: int = 2, force: bool = False) -> Path:
     tmp = out_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, sort_keys=True))
     os.replace(tmp, out_path)
+    write_manifest(out_path, capture_manifest)
     print("capture %s: %d queries in %.1fs -> %s"
           % (tag, len(out["rows"]), time.time() - t0, out_path), flush=True)
     return out_path
@@ -339,7 +347,6 @@ def _full16(scores: Mapping[str, Any], truth: str,
 
 
 def report(workers_note: str = "") -> Dict[str, Any]:
-    WE.restamp_profile(WE.BASE_PROFILE, WE.PROFILE_WORK)
     curves, extra = CAL.load_profile(WE.PROFILE_WORK)
     static = _static_sets()
     rel_norm, node_aucs = _reliabilities()

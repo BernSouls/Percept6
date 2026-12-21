@@ -108,7 +108,7 @@ def test_place_observable_z_default_and_backward_roundtrip():
     assert back.observable_z is False
     assert back.z == 0.0 and back.sigma_z == 0.0
     # new artifact round-trip keeps True
-    q = C.Place.from_dict(dict(d, observable_z=True))
+    q = C.Place.from_dict(dict(d, observable_z=True, z=1.0, sigma_z=0.2))
     assert q.observable_z is True
     assert C.Place.from_dict(json.loads(json.dumps(d))) == p
     # json round-trip of a True flag
@@ -120,8 +120,8 @@ def test_place_observable_z_default_and_backward_roundtrip():
 
 
 def test_lift_sets_observable_z_only_when_measured():
-    """dorsal._lift flips observable_z True ONLY for a measured Depth; an
-    unmeasured place keeps the sentinel (and any prior z)."""
+    """dorsal._lift sets True for measurements and clears stale depth when
+    the next observation becomes unobservable."""
     m = _map(n=2)
     p0 = m.places[0]
     prior_p = C.Place(place_id=p0.place_id, view_id=p0.view_id,
@@ -131,17 +131,17 @@ def test_lift_sets_observable_z_only_when_measured():
                       r_norm=p0.r_norm, theta=p0.theta,
                       curvature_norm=p0.curvature_norm,
                       n_rings=p0.n_rings, n_sectors=p0.n_sectors,
-                      z=7.0, sigma_z=0.4, observable_z=False)
+                      z=7.0, sigma_z=0.4, observable_z=True)
     m_prior = C.PlaceMap(view_id=m.view_id, object_id=m.object_id,
                          centroid=m.centroid, extent=m.extent,
                          support_radius=m.support_radius,
                          places=(prior_p, m.places[1]),
                          readouts=m.readouts)
-    # unmeasured: prior z kept, observable_z stays False (sentinel)
+    # An observable -> unobservable transition must clear stale depth.
     lifted, _ = dorsal._lift(m_prior, (
         dorsal.Depth(prior_p.place_id, reason="weak_disparity"),
         dorsal.Depth(m.places[1].place_id, reason="unmatched")))
-    assert lifted.places[0].z == 7.0 and lifted.places[0].sigma_z == 0.4
+    assert lifted.places[0].z == 0.0 and lifted.places[0].sigma_z == 0.0
     assert lifted.places[0].observable_z is False
     # measured: z/sigma_z replaced AND observable_z flips True
     lifted2, _ = dorsal._lift(m_prior, (
@@ -610,8 +610,10 @@ def test_struct_floor_toggle():
 
 # ------------------------------------- foveated build (Pack 1)
 _CORPUS = str(ROOT / "data" / "ETH-80-master")
+_HAS_CORPUS = (ROOT / "data" / "ETH-80-master" / "1" / "3").is_dir()
 
 
+@pytest.mark.skipif(not _HAS_CORPUS, reason="ETH-80 corpus not fetched")
 def test_build_foveated_place_map_validates_region():
     import m58_labels as LB
     path = LB.image_path(_CORPUS, "apple/3", view="000-000")
@@ -632,6 +634,7 @@ def PM_fov(path, **kw):
     return PM.build_foveated_place_map(path, **kw)
 
 
+@pytest.mark.skipif(not _HAS_CORPUS, reason="ETH-80 corpus not fetched")
 def test_build_foveated_place_map_restricts_build_to_roi():
     """True where-first foveation: Places are BUILT inside the salience
     circle (not filtered afterwards) -- every anchor lies in the ROI disk
@@ -727,9 +730,11 @@ def test_query_weights_veto_below_chance_is_experimental():
     # the below-chance channel is clamped to the weight floor
     assert vetoed.weights["STRUCTURE"] == pytest.approx(0.25)
     assert vetoed.weights["STRUCTURE"] < standard.weights["STRUCTURE"]
-    # above-chance channels untouched by the veto
-    for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
-        assert vetoed.weights[ch] == pytest.approx(standard.weights[ch])
+    # Active channels are renormalized to the remaining capped budget.
+    assert sum(vetoed.weights.values()) == pytest.approx(len(CHANNELS))
+    ratios = [vetoed.weights[ch] / standard.weights[ch]
+              for ch in ("BOUNDARY", "COLOUR", "SURFACE")]
+    assert max(ratios) - min(ratios) < 1e-9
     # experimental arms must NOT be the default
     import inspect
     sig = inspect.signature(query_weighting.query_weights)
@@ -746,3 +751,68 @@ def test_query_weights_veto_below_chance_is_experimental():
                                       reliability_mode="nope")
     with pytest.raises(ValueError):
         query_weighting.query_weights(rows, "nope")
+
+
+def test_match_pair_conf_geometry_is_readout_independent_on_fixed_correspondence():
+    """End-to-end fixed selected-pair contract: readouts and recomputed
+    readout-coupled edge weights may change, while geometry-only conf is
+    exactly invariant when match_pair selects the same pairs."""
+    rng = np.random.default_rng(181)
+    n = 6
+    reads_a = [_readouts("a%d" % i, rng) for i in range(n)]
+    reads_b = [_readouts("b%d" % i, rng) for i in range(n)]
+    # Start with closely corresponding readouts to stabilize geom-first
+    # matching, then perturb the complete readout vectors in a second run.
+    reads_b = [_reid(reads_a[i], "b%d" % i) for i in range(n)]
+    pa = _map("geometry-A", "obj", n=n, reads=reads_a)
+    pb = _map("geometry-B", "obj", n=n, reads=reads_b, offset=(5., -3.))
+
+    def geometries(ma, mb, noise=0.0):
+        result_a, result_b = {}, {}
+        for ch in CHANNELS:
+            def edges(left, right, shift):
+                out = []
+                for i in range(n - 1):
+                    j = i + 1
+                    ra, rb = left.readouts[i].channel(ch), right.readouts[j].channel(ch)
+                    agr = float(np.mean(np.exp(-((np.asarray(ra) - rb) ** 2)
+                                               / C.READOUT_TEMPERATURE[ch])))
+                    out.append(C.GeometryEdge(
+                        left.place_ids[i], left.place_ids[j], _KIND[ch],
+                        min(1., max(.01, agr + shift)), .2 + .04 * i,
+                        .1 + .02 * i))
+                return tuple(out)
+            result_a[ch] = C.ChannelGeometry(ch, ma.view_id, ma.place_ids,
+                                             edges(ma, mb, noise))
+            result_b[ch] = C.ChannelGeometry(ch, mb.view_id, mb.place_ids,
+                                             edges(mb, ma, noise))
+        return result_a, result_b
+
+    ga, gb = geometries(pa, pb)
+    first = COR.match_pair(pa, pb, geoms_a=ga, geoms_b=gb,
+                           selection="geom_first", assign_mode="local")
+    # Same geometry and exact same fixed shared correspondences; alter the
+    # values that feed node similarities and the edge salience weights.
+    changed_a = [C.PlaceReadouts(
+        r.place_id,
+        tuple(v * 1.07 + .013 for v in r.boundary),
+        tuple(v * .93 - .011 for v in r.colour),
+        tuple(v * 1.04 + .009 for v in r.surface),
+        tuple(v * .96 - .007 for v in r.structure)) for r in pa.readouts]
+    changed_b = [C.PlaceReadouts(
+        r.place_id,
+        tuple(v * .97 - .008 for v in r.boundary),
+        tuple(v * 1.05 + .012 for v in r.colour),
+        tuple(v * .92 - .006 for v in r.surface),
+        tuple(v * 1.03 + .005 for v in r.structure)) for r in pb.readouts]
+    pa2 = C.PlaceMap(pa.view_id, pa.object_id, pa.centroid, pa.extent,
+                     pa.support_radius, pa.places, tuple(changed_a))
+    pb2 = C.PlaceMap(pb.view_id, pb.object_id, pb.centroid, pb.extent,
+                     pb.support_radius, pb.places, tuple(changed_b))
+    ga2, gb2 = geometries(pa2, pb2)
+    second = COR.match_pair(pa2, pb2, geoms_a=ga2, geoms_b=gb2,
+                            selection="geom_first", assign_mode="local")
+    assert first["alignment"].pairs == second["alignment"].pairs
+    assert first["scores"]["conf"] == second["scores"]["conf"]
+    assert any(ga[ch].edges[0].weight != ga2[ch].edges[0].weight
+               for ch in CHANNELS)

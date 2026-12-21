@@ -57,12 +57,13 @@ class QueryWeights:
 RELIABILITY_MODES = ('standard', 'uniform', 'veto_below_chance')
 
 
-def _cap(x, lo, hi):
+def _cap(x, lo, hi, target_sum=None):
     # Freeze only the side whose violations cannot be resolved by rescaling.
-    out = np.ones_like(x)
+    target_sum = float(len(x) if target_sum is None else target_sum)
+    out = np.full_like(x, target_sum / max(len(x), 1))
     free = np.ones(len(x), bool)
     while free.any():
-        budget = len(x) - out[~free].sum()
+        budget = target_sum - out[~free].sum()
         v = x[free]
         z = v / v.sum() * budget if v.sum() else np.full_like(v, budget/len(v))
         clipped = np.clip(z, lo, hi)
@@ -168,5 +169,18 @@ def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
         below = rel <= 0.5
         if bool(below.all()):
             return abstain('all_channels_below_chance')
-        w = np.where(below, min(float(w_min), float(w_max)), w)
+        floor = min(float(w_min), float(w_max))
+        active = ~below
+        w[below] = floor
+        # Preserve the mean-one contract while vetoed channels stay pinned
+        # to the floor. Project active weights onto the remaining sum budget.
+        budget = len(w) - float(w[below].sum())
+        if budget < int(active.sum()) * float(w_min) - 1e-12 or \
+                budget > int(active.sum()) * float(w_max) + 1e-12:
+            return abstain('veto_budget_infeasible')
+        if active.any():
+            w[active] = _cap(w[active], float(w_min), float(w_max),
+                             target_sum=budget)
+        if abs(float(w.mean()) - 1.0) > 1e-9:
+            return abstain('veto_budget_infeasible')
     return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)

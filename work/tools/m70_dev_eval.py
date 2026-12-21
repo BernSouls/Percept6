@@ -892,7 +892,7 @@ def alloff_check() -> dict:
 
 def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
               vsim=None, tag=None, fusion_model=None, cand_meta=None,
-              match_overrides=None):
+              match_overrides=None, allow_errors=False):
     t_wall = time.time()
     for i, (o, v) in enumerate(queries):
         key = "%s@%s" % (o, v)
@@ -918,7 +918,13 @@ def run_suite(name, queries, dev, cand_pms, curves, state, weights=None,
             print("  %s %d/%d" % (name, i + 1, len(queries)), flush=True)
     rows = [r for r in state.values() if "error" not in r]
     errs = [r for r in state.values() if "error" in r]
+    if errs and not allow_errors:
+        raise RuntimeError("suite %s has %d row errors (use --allow-errors to report)"
+                           % (name, len(errs)))
     summ = summarise(rows, suite=name)
+    summ["n"] = len(rows) + len(errs)
+    summ["effective_n"] = len(rows)
+    summ["error_count"] = len(errs)
     summ["errors"] = errs
     summ["wall_s"] = round(time.time() - t_wall, 1)
     return summ
@@ -1050,7 +1056,8 @@ def main() -> int:
                                         curves, state, weights=weights,
                                         vsim=vsim, tag=partial_tag,
                                         fusion_model=fusion_model,
-                                        cand_meta=cand_meta)
+                                        cand_meta=cand_meta,
+                                        allow_errors="--allow-errors" in sys.argv)
         try:
             tmp = PARTIAL.with_suffix(".tmp")
             tmp.write_text(json.dumps({"suite": name, "tag": partial_tag,

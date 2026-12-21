@@ -61,6 +61,8 @@ from matching.m70 import correspondence as CP                     # noqa: E402
 from matching.m70 import fusion as FU                             # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
 from matching.m70.contracts import READOUT_TEMPERATURE            # noqa: E402
+from matching.m70 import digests as MG                            # noqa: E402
+from _m70_cache_manifest import manifest, verify_manifest, write_manifest  # noqa: E402
 
 CORPUS = str(ROOT / "data" / "ETH-80-master")
 VIEWS = ("090-022", "000-000", "045-000")
@@ -926,19 +928,18 @@ def cmd_fit() -> int:
                  "matched_count", "relational")
     stats = r_stats = None
     if "--refit" not in sys.argv and CACHE.exists():
-        try:
-            c = json.loads(CACHE.read_text())
-            stored_skey = c.get("stats_ablation", c.get("ablation"))
-            if c.get("pairs") == [list(p) for p in pairs] \
-                    and c.get("r_pairs") == [list(p) for p in r_pairs] \
-                    and stored_skey == skey \
-                    and c.get("feature_source") == feature \
-                    and all(k in c for k in stat_keys):
-                stats = {k: c[k] for k in stat_keys}
-                r_stats = {k: c[("r_" + k)] for k in stat_keys}
-                print("stats: cache hit (%s)" % CACHE.name, flush=True)
-        except Exception as e:                      # pragma: no cover
-            print("stats cache unusable: %s" % e, flush=True)
+        verify_manifest(CACHE, stats_manifest)
+        c = json.loads(CACHE.read_text())
+        stored_skey = c.get("stats_ablation", c.get("ablation"))
+        if c.get("pairs") != [list(p) for p in pairs] \
+                or c.get("r_pairs") != [list(p) for p in r_pairs] \
+                or stored_skey != skey \
+                or c.get("feature_source") != feature \
+                or not all(k in c for k in stat_keys):
+            raise ValueError("stale LLR stats cache identity")
+        stats = {k: c[k] for k in stat_keys}
+        r_stats = {k: c[("r_" + k)] for k in stat_keys}
+        print("stats: manifest-verified cache hit (%s)" % CACHE.name, flush=True)
     if stats is None:
         t0 = time.time()
         stats = stats_for(pairs, cfg, vsim, feature, workers=workers)
@@ -954,6 +955,7 @@ def cmd_fit() -> int:
         for k in stat_keys:
             payload["r_" + k] = r_stats[k]
         CACHE.write_text(json.dumps(payload))
+        write_manifest(CACHE, stats_manifest)
     node = stats["node"]
     edge = stats["edge"]
     geom = stats["geom"]

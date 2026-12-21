@@ -237,9 +237,11 @@ class Place:
             raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
         object.__setattr__(self, "z", z)
         object.__setattr__(self, "sigma_z", sz)
-        #: [M70 Pack 1] observability gate -- coerced to a real bool so JSON
-        #: round-trips cannot smuggle 0/1 ints past a strict reader.
-        object.__setattr__(self, "observable_z", bool(self.observable_z))
+        if not isinstance(self.observable_z, bool):
+            raise ValueError("observable_z must be a JSON boolean")
+        if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
+                                  or sz <= 0.0):
+            raise ValueError("observable depth requires finite z and sigma_z > 0")
         for name in ("n_rings", "n_sectors"):
             n = int(getattr(self, name))
             if n < 1:
@@ -269,9 +271,11 @@ class Place:
                    curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
                    n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
                    sigma_z=float(d.get("sigma_z", 0.0)),
-                   #: [M70 Pack 1] absent key -> False: pre-Pack-1 artifacts
-                   #: (schema v3 without the field) keep loading unchanged.
-                   observable_z=bool(d.get("observable_z", False)))
+                   #: Older schema-v3 artifacts may omit this field.
+                   observable_z=(d.get("observable_z", False)
+                                 if isinstance(d.get("observable_z", False), bool)
+                                 else (_ for _ in ()).throw(ValueError(
+                                     "observable_z must be a JSON boolean"))))
 
 
 @dataclass(frozen=True)

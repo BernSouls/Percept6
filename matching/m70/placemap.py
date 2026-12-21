@@ -1060,12 +1060,14 @@ def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
 #: recompute dense_field(img) once per entry point (build_place_map,
 #: active_anchors, build_channel_geometries) for the SAME view.  Keyed by
 #: the real image path; tiny LRU (fields are large).
-_FIELD_CACHE: Dict[str, Any] = {}
+_FIELD_CACHE: Dict[Tuple[str, int, int], Any] = {}
 
 
 def dense_field_for(path: str, img) -> Any:
-    """dense_field(img), computed at most once per image path per process."""
-    key = os.path.realpath(str(path))
+    """dense_field(img), cached by path and file identity (mtime_ns, size)."""
+    real = os.path.realpath(str(path))
+    st = os.stat(real)
+    key = (real, int(st.st_mtime_ns), int(st.st_size))
     hit = _FIELD_CACHE.get(key)
     if hit is not None:
         return hit

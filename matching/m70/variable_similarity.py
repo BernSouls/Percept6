@@ -456,7 +456,10 @@ def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
     _require_enabled("m70.variable_similarity.modulation_scale")
     if params.mode != "structure_modulated" or params.structure_gain <= 0.0:
         return 1.0
-    c = float(np.clip(confidence, 0.0, 1.0))
+    c = float(confidence)
+    if not math.isfinite(c):
+        raise ValueError("confidence must be finite")
+    c = float(np.clip(c, 0.0, 1.0))
     #: sign is intentional: keep 2*c - 1 (do NOT flip it)
     s = 1.0 + float(params.structure_gain) * (2.0 * c - 1.0)
     return float(np.clip(s, params.min_scale, params.max_scale))
@@ -486,9 +489,14 @@ def reliability_from_auc(loo_aucs: Mapping[str, float], *,
     fit32 statistics -- no hardcoded channel exemption.
     """
     _require_enabled("m70.variable_similarity.reliability_from_auc")
+    missing = set(CHANNELS) - set(loo_aucs)
+    if missing:
+        raise ValueError("missing AUC channels: %s" % sorted(missing))
     r = {}
     for ch in CHANNELS:
-        a = float(loo_aucs.get(ch, 0.5))
+        a = float(loo_aucs[ch])
+        if not math.isfinite(a):
+            raise ValueError("AUC for %s must be finite" % ch)
         r[ch] = max(floor, min(1.0, 2.0 * (a - 0.5)))
     mean = sum(r.values()) / max(len(r), 1)
     if mean <= 1e-12:

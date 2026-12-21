@@ -7,6 +7,7 @@ the repo functions; callers enable it only in a test process if needed.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from math import hypot, isfinite
 import numpy as np
 
@@ -123,9 +124,36 @@ def place_bundles(pm, depths=None, *, provenance=(), source_views=None,
     for p in pm.places:
         r = readouts[p.place_id]
         d = by_depth.get(p.place_id)
-        oz = bool(d is not None and getattr(d, 'observable', False))
-        z = float(d.z) if oz and getattr(d, 'z', None) is not None else None
-        sigma = float(d.sigma_z) if oz and getattr(d, 'sigma_z', None) is not None else None
+        place_oz = bool(getattr(p, 'observable_z', False))
+        if d is not None:
+            depth_oz = bool(getattr(d, 'observable', False))
+            if place_oz:
+                if not depth_oz:
+                    raise ValueError('conflicting depth observability for ' + p.place_id)
+                z = float(d.z)
+                sigma = float(d.sigma_z)
+                if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                    raise ValueError('invalid explicit depth for ' + p.place_id)
+                if float(p.z) != z or float(p.sigma_z) != sigma:
+                    raise ValueError('conflicting Place and Depth values for ' + p.place_id)
+                oz = True
+            else:
+                oz = depth_oz
+                if oz:
+                    z = float(d.z)
+                    sigma = float(d.sigma_z)
+                    if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                        raise ValueError('invalid explicit depth for ' + p.place_id)
+                else:
+                    z = sigma = None
+        elif place_oz:
+            oz = True
+            z, sigma = float(p.z), float(p.sigma_z)
+            if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                raise ValueError('invalid Place depth for ' + p.place_id)
+        else:
+            oz = False
+            z = sigma = None
         if channel_valid is None:
             mask = (True,) * len(CHANNELS)
         else:

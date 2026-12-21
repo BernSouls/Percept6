@@ -192,7 +192,8 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                      fold_key: str = "fold",
                      standardize: bool = False,
                      include_features: Optional[Sequence[str]] = None,
-                     exclude_features: Optional[Sequence[str]] = None
+                     exclude_features: Optional[Sequence[str]] = None,
+                     allow_unvalidated: bool = False
                      ) -> Dict[str, Any]:
     """Cross-fit L2 logistic fusion on two disjoint fit32 object folds.
 
@@ -211,6 +212,8 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                                  include_features=include_features,
                                  exclude_features=exclude_features)
     if not rows:
+        if not allow_unvalidated:
+            raise ValueError("fusion requires at least two effective folds and finite OOF AUC")
         out = {"schema": SCHEMA, "feature_names": names,
                "coef": [0.0] * len(names), "intercept": 0.0,
                "l2": float(l2_grid[0]) if l2_grid else 1.0,
@@ -266,6 +269,10 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
             best_l2 = float(l2)
             best_oof = [float(v) for v in oof]
             best_fold_aucs = fold_aucs
+    effective_folds = [f for f in uniq
+                       if np.any(folds == f) and np.any(folds != f)]
+    if (len(effective_folds) < 2 or best_auc < 0.0) and not allow_unvalidated:
+        raise ValueError("fusion requires at least two effective folds and finite OOF AUC")
     if standardize:
         mean_full = X.mean(axis=0)
         std_full = X.std(axis=0)
@@ -308,13 +315,21 @@ def model_score(model: Optional[Mapping[str, Any]],
     return float(predict_proba(model, x)[0])
 
 
-def validate_model(model: Mapping[str, Any]) -> bool:
+def validate_model(model: Mapping[str, Any], *, allow_unvalidated: bool = False) -> bool:
     if model.get("schema") != SCHEMA:
         raise ValueError("unexpected fusion schema %r" % (model.get("schema"),))
     names = list(model.get("feature_names") or [])
     coef = list(model.get("coef") or [])
     if len(names) != len(coef):
         raise ValueError("fusion feature_names/coef length mismatch")
+    if not all(math.isfinite(float(v)) for v in coef):
+        raise ValueError("fusion coefficients must be finite")
+    oof_auc = model.get("oof_auc")
+    if oof_auc is None:
+        if not allow_unvalidated:
+            raise ValueError("fusion oof_auc is missing")
+    elif not math.isfinite(float(oof_auc)):
+        raise ValueError("fusion oof_auc must be finite")
     if "GEOM" in names or any(n.startswith("GEOM") for n in names):
         raise ValueError("GEOM must not be a fusion feature")
     if any(n not in FEATURE_NAMES for n in names):

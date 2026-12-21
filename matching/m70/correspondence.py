@@ -177,6 +177,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
       rotation R (shipped); False compares in the identity frame.
     * ``rel_max_pairs`` -- None (shipped default) uses the FULL pair set;
       an int opts back into the explicit linspace cap.
+
+    ``scores["conf"]`` is geometry-only **conditional on the correspondence
+    selected by this match**: its metrics/weights do not use readout values,
+    but changing readouts may change the selected pairs and hence the
+    conditional statistic. It is not a marginal geometry-only re-match.
     """
     _require_enabled("m70.match_pair")
     if selection not in ("blended", "geom_first"):
@@ -785,11 +790,11 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
         prev_ids = {str(ids_a[int(i)]): str(ids_b[int(j)])
                     for i, j in pairs}
         prev_pairs = list(pairs)
-        order = np.argsort(dnorm.min(axis=1))
+        order = np.argsort(dnorm.min(axis=1), kind="stable")
         #: precompute each row's bridge-sample candidates once per round;
         #: shared by the union and local gate passes (identical to
         #: argsort(row)[:k], finite <= 1.0 gate filter, and feat lookup).
-        top_js = np.argsort(dnorm, axis=1)[:, :BRIDGE_SAMPLE]
+        top_js = np.argsort(dnorm, axis=1, kind="stable")[:, :BRIDGE_SAMPLE]
         row_finite = [bool(np.isfinite(dnorm[ii]).any())
                       for ii in range(n_a)]
         row_cands: List[List[Tuple[int, float, float]]] = []
@@ -1000,7 +1005,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
 
     typed = {ch: 0.0 for ch in CHANNELS}
     edge_n = {ch: 0 for ch in CHANNELS}
-    edge_asserted = {ch: 0 for ch in CHANNELS}
+    edge_asserted = {ch: 0 for ch in CHANNELS}  # endpoint-matched assertions
+    edge_asserted_total = {ch: 0 for ch in CHANNELS}
+    edge_evaluated = {ch: 0 for ch in CHANNELS}  # best_parts updates
     #: [v2] per-channel mean geometry terms of the matched edges (the REAL
     #: bearing / distance_ratio / extra / co_present_frac signals fed to
     #: VS.edge_similarity; ``typed`` is the composite agreement, not "extra").
@@ -1032,8 +1039,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             ceil = 0.0
             n_edges = 0
             n_asserted = 0
+            n_asserted_all = 0
+            n_evaluated = 0
             for pid, pjd in pair_pids:
                 for ea in a_out.get(pid, ()):
+                    n_asserted_all += 1
                     x = match_ids.get(ea.b)
                     if x is None:
                         #: [audit 1A] unmatched target endpoint: no
@@ -1115,15 +1125,18 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     ceil += w_comp
                     n_edges += 1
                     if best_parts is not None:
+                        n_evaluated += 1
                         edge_acc[ch]["bearing"] += best_parts["bearing"]
                         edge_acc[ch]["distance_ratio"] += best_parts["distance_ratio"]
                         edge_acc[ch]["extra"] += best_parts["extra"]
             typed[ch] = tot / max(ceil, 1e-9)
             edge_n[ch] = n_edges
             edge_asserted[ch] = n_asserted
-            if n_edges:
+            edge_asserted_total[ch] = n_asserted_all
+            edge_evaluated[ch] = n_evaluated
+            if n_evaluated:
                 for k in edge_acc[ch]:
-                    edge_acc[ch][k] /= float(n_edges)
+                    edge_acc[ch][k] /= float(n_evaluated)
 
     #: [audit 1A] node readout similarity and typed edge agreement are
     #: COMBINED (never max()): max() discarded the typed term whenever it
@@ -1218,9 +1231,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     struct = blended["STRUCTURE"]
     if use_struct_floor and struct < STRUCT_FLOOR:
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
-    #: [honesty] co_present_frac = evaluated / asserted A-edges: the P0-4
-    #: w_comp<=0 skip means `topology` measures agreement GIVEN
-    #: co-presence; low frac = many asserted edges had no salient B twin.
+    #: [M3] co_present_frac = positive-weight evaluated edges / endpoint-
+    #: matched asserted A-edges. Assertions whose target endpoint is not
+    #: matched are reported separately as edge_asserted_total minus
+    #: edge_endpoint_matched. `edge_evaluated` exactly counts best_parts
+    #: updates, the denominator of the diagnostic edge-geometry means.
     #: [v2.3 Block E] direct pairwise relational term between matched Place
     #: pairs: bearing consistency + distance ratio, WITHOUT needing any
     #: surviving typed B edge.
@@ -1240,6 +1255,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     out = {"by_channel": by_channel, "node": dict(means),
            "topology": typed, "edge_n": dict(edge_n),
            "edge_asserted": dict(edge_asserted),
+           "edge_asserted_total": dict(edge_asserted_total),
+           "edge_endpoint_matched": dict(edge_asserted),
+           "edge_evaluated": dict(edge_evaluated),
            "co_present_frac": co_present,
            #: [M70 Pack 1 / A5] pure-geometry structure confidence
            #: (bit-identical under recomputed readout weights).

@@ -60,12 +60,13 @@ import m70_dev_eval as DE                                         # noqa: E402
 import m70_llr_fit as FIT                                         # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
 from matching.m70 import correspondence as CP                     # noqa: E402
-from matching.m70 import digests as MG                            # noqa: E402
 from matching.m70 import placemap as PM                           # noqa: E402
 from matching.m70 import query_weighting as QW                    # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
 from matching.m70 import variable_similarity as VS                # noqa: E402
 from matching.m70 import dorsal                                   # noqa: E402
+from matching.m70 import digests as MG                            # noqa: E402
+from _m70_cache_manifest import manifest, verify_manifest, write_manifest  # noqa: E402
 
 CACHE = ROOT / "work" / "cache" / "m70"
 OUT_JSON = ROOT / "Topology" / "m70_pack1_wiring_report.json"
@@ -74,7 +75,7 @@ BASE_PROFILE = ROOT / "Topology" / "m70_llr_profile.json"
 AUDIT_JSON = ROOT / "Topology" / "m70_dilution_audit.json"
 PROBE_JSON = CACHE / "pack1_probe_results.json"
 STATS_JSON = CACHE / "v231_gate_stats_1.json"
-PROFILE_WORK = CACHE / "pack1_profile_base.json"
+PROFILE_WORK = BASE_PROFILE
 SUITES = ("m65_protocol_query", "m61_multiview_query")
 WORKER: Dict[str, Any] = {}
 
@@ -125,16 +126,6 @@ ARM_SPECS: List[Dict[str, Any]] = [
 
 
 # --------------------------------------------------------------- profile
-def restamp_profile(src: Path, dst: Path) -> Path:
-    """Copy a frozen profile with current provenance (fusion untouched)."""
-    CAL._cook_recipe()
-    data = json.loads(Path(src).read_text())
-    data["provenance"] = MG.provenance(kind="code")
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(data, indent=1, sort_keys=True))
-    return dst
-
-
 # ------------------------------------------------- fit32 stats + qw sets
 def fit32_stats(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     """600-pair fit32 feature stats (assign_mode=local, gate 1.5) cached as
@@ -146,13 +137,18 @@ def fit32_stats(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     Pool respawn workers in a death loop.  Batches keep the peak at
     parent + 2 workers; stats order is preserved exactly.
     """
-    if STATS_JSON.exists() and not force:
-        return json.loads(STATS_JSON.read_text())
     meta = FIT.load_pool_metadata(ROOT / "Topology" / "m70_fit32_pool_meta.json")
     pool = FIT.build_test_matched_pool(meta, max_pairs=600)
     cfg = dict(FIT.ABLATION_DEFAULTS)
     cfg["assign_mode"] = "local"
     pairs = list(pool["pairs"])
+    stats_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=None,
+                              config={"cfg": cfg, "batch_size": 150,
+                                      "feature_source": "raw_node_topology"},
+                              pair_set=pairs)
+    if STATS_JSON.exists() and not force:
+        verify_manifest(STATS_JSON, stats_manifest)
+        return json.loads(STATS_JSON.read_text())
     batch_size = 150
     n_w = 2 if workers > 1 else 1
     t0 = time.time()
@@ -179,6 +175,7 @@ def fit32_stats(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     tmp = STATS_JSON.with_suffix(".tmp")
     tmp.write_text(json.dumps(rec))
     os.replace(tmp, STATS_JSON)
+    write_manifest(STATS_JSON, stats_manifest)
     print("fit32 stats: %.1fs -> %s" % (rec["stats_elapsed_s"], STATS_JSON),
           flush=True)
     return rec
@@ -187,9 +184,15 @@ def fit32_stats(workers: int = 4, force: bool = False) -> Dict[str, Any]:
 def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     """Three query-weight sets from the fit32 cohort + same-scheme OOF AUCs."""
     out_path = CACHE / "pack1_qw_weights.json"
-    if out_path.exists() and not force:
-        return json.loads(out_path.read_text())
     fit32_stats(workers=workers, force=force)
+    q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=None,
+                          config={"kind": "pack1_qw_weights"},
+                          pair_set={"stats_sha256": __import__("hashlib").sha256(
+                              STATS_JSON.read_bytes()).hexdigest()
+                              if STATS_JSON.exists() else "missing"})
+    if out_path.exists() and not force:
+        verify_manifest(out_path, q_manifest)
+        return json.loads(out_path.read_text())
     pool, stats = DA.load_fit32()
     # curves from the RESTAMPED working copy: the frozen profile's
     # provenance carries the pre-Pack1 code digest and load_profile
@@ -233,6 +236,11 @@ def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     tmp = out_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, indent=1, sort_keys=True))
     os.replace(tmp, out_path)
+    q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=None,
+                          config={"kind": "pack1_qw_weights"},
+                          pair_set={"stats_sha256": __import__("hashlib").sha256(
+                              STATS_JSON.read_bytes()).hexdigest()})
+    write_manifest(out_path, q_manifest)
     return out
 
 
@@ -307,17 +315,21 @@ def run_arm(name: str, profile: Path, cfg: Mapping[str, Any],
     cache_path = CACHE / ("pack1_arm_%s.json" % name)
     weights_tag = (json.dumps(dict(weights), sort_keys=True)
                    if weights is not None else None)
-    if cache_path.exists() and not force:
-        cached = json.loads(cache_path.read_text())
-        if (cached.get("profile_path") == str(profile)
-                and cached.get("cfg") == dict(cfg)
-                and cached.get("overrides") == dict(overrides or {})
-                and cached.get("weights_tag") == weights_tag):
-            print("arm %s: cache hit" % name, flush=True)
-            return cached
     dev = DE.dev16()
     suites = DE.query_sets(dev)
     tasks = [(s, o, v) for s, qs in suites.items() for (o, v) in qs]
+    profile_sha = __import__("hashlib").sha256(Path(profile).read_bytes()).hexdigest()
+    arm_manifest = manifest(code_digest=MG.m70_code_digest(),
+                            profile_sha=profile_sha,
+                            config={"name": name, "cfg": dict(cfg),
+                                    "overrides": dict(overrides or {}),
+                                    "weights_tag": weights_tag},
+                            pair_set=tasks)
+    if cache_path.exists() and not force:
+        verify_manifest(cache_path, arm_manifest)
+        cached = json.loads(cache_path.read_text())
+        print("arm %s: cache hit" % name, flush=True)
+        return cached
     payload = {"profile_path": str(profile), "cfg": dict(cfg),
                "overrides": dict(overrides or {}),
                "weights": dict(weights) if weights is not None else None}
@@ -353,6 +365,7 @@ def run_arm(name: str, profile: Path, cfg: Mapping[str, Any],
     tmp = cache_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(record, indent=1, sort_keys=True))
     os.replace(tmp, cache_path)
+    write_manifest(cache_path, arm_manifest)
     print("arm %s done wall=%.1fs" % (name, record["wall_s"]), flush=True)
     return record
 
@@ -390,7 +403,6 @@ def prewarm_dev() -> int:
 
 def run_arms(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     CACHE.mkdir(parents=True, exist_ok=True)
-    restamp_profile(BASE_PROFILE, PROFILE_WORK)
     prewarm_dev()
     qw = qw_weight_sets(workers=workers, force=force)
     out: Dict[str, Any] = {"profile_path": str(PROFILE_WORK),
@@ -493,7 +505,7 @@ def diag_residual_orbit(dev: Sequence[str], n_queries: int = 4) -> Dict[str, Any
                     continue
                 err = float(d.rigidity_err)
                 new = np.hypot(sPx, err) / s
-                old = np.hypot(sPx, err) / (s * s)
+                old = sPx / s
                 assert abs(new - float(d.sigma_z)) < 1e-12, (new, d.sigma_z)
                 news.append(new)
                 olds.append(old)
@@ -541,25 +553,45 @@ def diag_residual_orbit(dev: Sequence[str], n_queries: int = 4) -> Dict[str, Any
 def diag_foveation(dev: Sequence[str], n_images: int = 6) -> Dict[str, Any]:
     """Real ETH-80 builds: full-frame vs where-first foveated timing."""
     rows = []
+    repeats = 3
     for obj in list(dev)[:n_images]:
         path = DE.LB.image_path(DE.CORPUS, obj, view="000-000")
-        t0 = time.perf_counter()
-        full = PM.build_place_map(path, view_id="%s:000-000" % obj,
-                                  object_id=obj)
-        t_full = time.perf_counter() - t0
+        def build_full():
+            return PM.build_place_map(path, view_id="%s:000-000" % obj,
+                                      object_id=obj)
+        full = build_full()  # warmup, not timed
         cx, cy = full.centroid
         region = (float(cx), float(cy), float(full.extent))
-        t0 = time.perf_counter()
-        fov = PM.build_foveated_place_map(path,
-                                          view_id="%s:000-000:fov" % obj,
-                                          object_id=obj, region=region)
-        t_fov = time.perf_counter() - t0
+        def build_fov():
+            return PM.build_foveated_place_map(
+                path, view_id="%s:000-000:fov" % obj,
+                object_id=obj, region=region)
+        fov = build_fov()  # warmup, not timed
+        full_times, fov_times = [], []
+        for rep in range(repeats):
+            order = ((build_full, build_fov) if rep % 2 == 0
+                     else (build_fov, build_full))
+            elapsed = {}
+            for fn in order:
+                t0 = time.perf_counter()
+                got = fn()
+                elapsed["full" if fn is build_full else "fov"] = time.perf_counter() - t0
+                if fn is build_full:
+                    full = got
+                else:
+                    fov = got
+            full_times.append(elapsed["full"])
+            fov_times.append(elapsed["fov"])
+        t_full = float(np.median(full_times))
+        t_fov = float(np.median(fov_times))
         ok = all(float(np.hypot(p.anchor[0] - cx, p.anchor[1] - cy))
                  <= 0.5 * float(full.extent) + 1e-9 for p in fov.places)
         rows.append({"object": obj, "t_full_s": round(t_full, 3),
                      "t_fov_s": round(t_fov, 3),
                      "speedup": round(t_full / t_fov, 3) if t_fov else None,
                      "n_full": len(full.places), "n_fov": len(fov.places),
+                     "warmup_builds": 1, "alternated_repeats": repeats,
+                     "timing_statistic": "median",
                      "anchors_in_roi": ok})
     return {
         "n": len(rows),

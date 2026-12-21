@@ -512,6 +512,12 @@ class Depth:
     rigidity_err: float = 0.
     observable: bool = False
     reason: str = 'unmatched'
+    frame_view_id: str | None = None
+
+    def __post_init__(self):
+        if self.frame_view_id is not None and (not isinstance(self.frame_view_id, str)
+                                               or not self.frame_view_id.strip()):
+            raise ValueError('frame_view_id must be a non-empty string or None')
 
     def to_dict(self):
         return vars(self).copy()
@@ -525,7 +531,8 @@ def _lift(pm, depths):
     # [Pack 1] observable_z flips True ONLY for a measured depth: the
     # z=0.0 / sigma_z=0.0 defaults stay the unlifted sentinel otherwise.
     places = tuple(replace(p, z=d.z, sigma_z=d.sigma_z, observable_z=True)
-                   if d.observable else p
+                   if d.observable else replace(p, z=0.0, sigma_z=0.0,
+                                                observable_z=False)
                    for p, d in zip(pm.places, depths))
     return replace(pm, places=places), depths
 
@@ -541,18 +548,19 @@ def lift_places_3d(place_map, motion_field, *, camera_motion=None):
     def lift(f):
         k = f.place_id
         if not B:
-            return Depth(k, reason='no_baseline')
+            return Depth(k, reason='no_baseline', frame_view_id=place_map.view_id)
         if k not in static:
-            return Depth(k, reason='not_static')
+            return Depth(k, reason='not_static', frame_view_id=place_map.view_id)
         if not f.observable:
-            return Depth(k)
+            return Depth(k, frame_view_id=place_map.view_id)
         disparity = -(f.vx*bx+f.vy*by)/B
         if disparity <= 3*cam.noise_px:
-            return Depth(k, reason='weak_disparity')
+            return Depth(k, reason='weak_disparity', frame_view_id=place_map.view_id)
         if abs(f.vx*by-f.vy*bx)/B > 3*cam.noise_px:
-            return Depth(k, reason='high_cross_error')
+            return Depth(k, reason='high_cross_error', frame_view_id=place_map.view_id)
         z = cam.focal_px*B/disparity
-        return Depth(k, z, z*cam.noise_px/disparity, observable=True, reason='ok')
+        return Depth(k, z, z*cam.noise_px/disparity, observable=True, reason='ok',
+                         frame_view_id=place_map.view_id)
     return _lift(place_map, tuple(map(lift, motion_field.samples)))
 
 
@@ -593,16 +601,17 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
         k = p.place_id
         q = targets.get(pairs.get(k))
         if q is None:
-            return Depth(k)
+            return Depth(k, frame_view_id=map_a.view_id)
         if s < min_sin_angle or s <= 1e-12:
-            return Depth(k, reason='low_sin_angle')
+            return Depth(k, reason='low_sin_angle', frame_view_id=map_a.view_id)
         x = np.subtract(p.anchor, map_a.centroid)
         rx, ry = np.subtract(q.anchor, map_b.centroid) - R[:2, :2] @ x
         if not isfinite(hypot(rx, ry)):
-            return Depth(k, reason='nonfinite')
+            return Depth(k, reason='nonfinite', frame_view_id=map_a.view_id)
         err = float(abs(v*rx-u*ry)/s)
         if err > max_rigidity_px:
-            return Depth(k, rigidity_err=err, reason='high_rigidity_residual')
+            return Depth(k, rigidity_err=err, reason='high_rigidity_residual',
+                         frame_view_id=map_a.view_id)
         # [Pack 1] exact epipolar-residual uncertainty propagation:
         # sigma_z = hypot(sigma_px, err) / s -- divide by s (the parallax
         # scale), NOT s**2.  The epipolar-perpendicular residual `err` is a
@@ -610,7 +619,7 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
         # anchor noise.  A 45-degree planar foreshortening leaves err ~ 0
         # (no false uncertainty); real rigidity drift widens sigma_z.
         return Depth(k, float((u*rx+v*ry)/(s*s)), hypot(sigma_px, err)/s,
-                     err, True, 'ok')
+                     err, True, 'ok', map_a.view_id)
     lifted, depths = _lift(map_a, tuple(map(solve, map_a.places)))
     meta = {'R': R.tolist(), 'sin_angle': s, 'sigma_px': sigma_px}
     sx = float(getattr(alignment, 'scale_x', 1.0))

@@ -782,7 +782,7 @@ def main() -> int:
     force = "--force" in argv
     CACHE.mkdir(parents=True, exist_ok=True)
     # Ensure current code digest for the base profile working copy.
-    base_work = EX.restamp_profile(BASE_PROFILE, CACHE / "dilution_profile_base.json")
+    base_work = BASE_PROFILE
     curves, prof_extra = CAL.load_profile(base_work)
     pool, stats = load_fit32()
     rows = build_rows(pool, stats)

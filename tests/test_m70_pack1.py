@@ -361,8 +361,8 @@ def test_dorsal_fixes():
     prior = replace(m.places[0], z=7., sigma_z=.4)
     m_prior = replace(m, places=(prior,))
     lifted, _ = dorsal._lift(m_prior, (dorsal.Depth('p000', reason='weak_disparity'),))
-    assert lifted.places[0].z == 7. and lifted.places[0].sigma_z == .4
-    #: [Pack 1] unmeasured keeps the sentinel: prior z untouched, gate False
+    assert lifted.places[0].z == 0. and lifted.places[0].sigma_z == 0.
+    #: [M2] unmeasured clears depth to 0.0/0.0 sentinel, gate False
     assert lifted.places[0].observable_z is False
     observable = dorsal.Depth('p000', z=2., sigma_z=.3, observable=True)
     lifted, _ = dorsal._lift(m_prior, (observable,))

@@ -300,6 +300,7 @@ def fuse_depths(observations, *, consistency_k=None, max_rigidity_err=None,
     valid, rejected = [], []
     pin = None
     frames = []
+    real_depth_missing_frame = False
     for item in observations:
         if isinstance(item, tuple):
             if len(item) == 2:
@@ -314,6 +315,9 @@ def fuse_depths(observations, *, consistency_k=None, max_rigidity_err=None,
             frame = None
         if frame is None:
             frame = getattr(d, 'frame_view_id', getattr(d, 'z_frame_view_id', None))
+        is_real_depth = type(d).__name__ == "Depth" or hasattr(d, "frame_view_id")
+        if is_real_depth and (not isinstance(frame, str) or not frame.strip()):
+            real_depth_missing_frame = True
         frames.append(frame)
         if pin is None:
             pin = d.place_id
@@ -333,6 +337,8 @@ def fuse_depths(observations, *, consistency_k=None, max_rigidity_err=None,
     named_frames = {f for f in frames if f is not None}
     if len(named_frames) > 1 or (named_frames and any(f is None for f in frames)):
         raise ValueError('mixed_z_frames')
+    if real_depth_missing_frame:
+        raise ValueError('unknown_z_frame')
     z_frame = next(iter(named_frames)) if named_frames else None
     if consistency_k is not None and len(valid) >= 3:
         zs = np.asarray([z for _, z, _ in valid], dtype=float)
