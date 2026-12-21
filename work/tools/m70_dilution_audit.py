@@ -361,6 +361,7 @@ def run_refit_profile(name: str, extra_args: Sequence[str], workers: int,
     if not out.exists() or force:
         cmd = [sys.executable, str(ROOT / "work" / "tools" / "m70_llr_fit.py"),
                "--assign-mode", "local", "--workers", str(workers),
+               "--max-pairs", "600",
                "--tuned-temps", str(TUNED_TEMPS), "--out", str(out),
                *extra_args]
         print("REFIT:", " ".join(cmd), flush=True)
@@ -624,7 +625,7 @@ def write_report(audit: Mapping[str, Any]) -> None:
     L.append("|---|---|---|---|---|---|---|")
     for bname in [b[0] for b in BLOCK_SPECS]:
         b = audit["blocks"][bname]
-        d = audit["block_dev"][bname]
+        d = audit["block_dev"]["blocks"][bname]
         def _ci(suite):
             x = d[suite]
             t = x["delta_top1_vs_coarse_gate"]
