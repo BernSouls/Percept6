@@ -161,7 +161,7 @@ def fit_logistic(X: np.ndarray, y: Sequence[bool], *,
 
         w0 = np.zeros(d + 1, dtype=np.float64)
         res = minimize(loss_and_grad, w0, jac=True, method="L-BFGS-B", bounds=bounds,
-                       options={"maxiter": int(max_iter), "ftol": float(tol)})
+                       options={"maxiter": int(max_iter), "ftol": 0.0, "gtol": float(tol)})
         w = np.asarray(res.x, dtype=np.float64)
         converged = bool(res.success)
     else:
@@ -222,7 +222,8 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                      include_features: Optional[Sequence[str]] = None,
                      exclude_features: Optional[Sequence[str]] = None,
                      allow_unvalidated: bool = False,
-                     nonnegative: bool = False
+                     nonnegative: bool = False,
+                     fold_splits: Optional[Sequence[Tuple[Sequence[int], Sequence[int]]]] = None
                      ) -> Dict[str, Any]:
     """Cross-fit L2 logistic fusion on two disjoint fit32 object folds.
 
@@ -236,10 +237,13 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
     ONLY from that training fold (zero test-fold leakage), selects L2 on the
     fold-local OOF predictions, and stores standardized coefficients plus the
     full-training-fold ``train_mean`` / ``train_std`` for inference.
+    ``fold_splits`` optionally overrides ``fold_key`` with explicit (train_idx, val_idx)
+    disjoint pairs per fold.
     """
     names = active_feature_names(use_bag, use_relational,
                                  include_features=include_features,
                                  exclude_features=exclude_features)
+    fold_splits_mode = "fold_splits" if fold_splits is not None else "fold_key"
     if not rows:
         if not allow_unvalidated:
             raise ValueError("fusion requires at least two effective folds and finite OOF AUC")
@@ -248,7 +252,8 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                "l2": float(l2_grid[0]) if l2_grid else 1.0,
                "use_bag": bool(use_bag),
                "use_relational": bool(use_relational),
-               "oof_auc": None, "fold_aucs": {}, "chance": 0.0}
+               "oof_auc": None, "fold_aucs": {}, "chance": 0.0,
+               "oof_n": 0, "fold_splits_mode": fold_splits_mode}
         if standardize:
             out.update({"standardize": True,
                         "train_mean": [0.0] * len(names),
@@ -257,19 +262,41 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
     feats = [r["features"] for r in rows]
     X = matrix_from_dicts(feats, names)
     y = np.asarray([bool(r["label"]) for r in rows], dtype=bool)
-    folds = np.asarray([int(r.get(fold_key, 0)) for r in rows], dtype=int)
-    uniq = sorted(set(int(f) for f in folds))
+
+    if fold_splits is not None:
+        splits: List[Tuple[np.ndarray, np.ndarray]] = []
+        for k, (tr_idx, va_idx) in enumerate(fold_splits):
+            tr_set = set(int(i) for i in tr_idx)
+            va_set = set(int(i) for i in va_idx)
+            if tr_set & va_set:
+                raise ValueError("train and val overlap in fold split %d: %r"
+                                 % (k, sorted(tr_set & va_set)))
+            tr_mask = np.zeros(len(rows), dtype=bool)
+            va_mask = np.zeros(len(rows), dtype=bool)
+            for i in tr_set:
+                if 0 <= i < len(rows):
+                    tr_mask[i] = True
+            for i in va_set:
+                if 0 <= i < len(rows):
+                    va_mask[i] = True
+            splits.append((tr_mask, va_mask))
+    else:
+        folds = np.asarray([int(r.get(fold_key, 0)) for r in rows], dtype=int)
+        uniq = sorted(set(int(f) for f in folds))
+        splits = [(folds != f, folds == f) for f in uniq]
+
     best_l2 = float(l2_grid[0]) if l2_grid else 1.0
     best_auc = -1.0
     best_oof: List[float] = []
     best_fold_aucs: Dict[str, Optional[float]] = {}
+    best_oof_mask = np.zeros(len(rows), dtype=bool)
+
     for l2 in l2_grid:
         oof = np.zeros(len(rows), dtype=np.float64)
+        oof_mask = np.zeros(len(rows), dtype=bool)
         fold_aucs: Dict[str, Optional[float]] = {}
         ok = True
-        for f in uniq:
-            train = folds != f
-            test = folds == f
+        for k, (train, test) in enumerate(splits):
             if not train.any() or not test.any():
                 continue
             if standardize:
@@ -288,20 +315,22 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                                  nonnegative=nonnegative)
                 pred = predict_proba(m, X[test])
             oof[test] = pred
+            oof_mask[test] = True
             fa = _auc(y[test], pred)
-            fold_aucs[str(f)] = round(float(fa), 4) if fa is not None else None
-        if len(uniq) < 2:
+            fold_aucs[str(k)] = round(float(fa), 4) if fa is not None else None
+        if len(splits) < 2 or not oof_mask.any():
             ok = False
-        pooled = _auc(y, oof) if ok else None
+        pooled = _auc(y[oof_mask], oof[oof_mask]) if (ok and oof_mask.any()) else None
         score = float(pooled) if pooled is not None else -1.0
         if score > best_auc + 1e-12:
             best_auc = score
             best_l2 = float(l2)
             best_oof = [float(v) for v in oof]
             best_fold_aucs = fold_aucs
-    effective_folds = [f for f in uniq
-                       if np.any(folds == f) and np.any(folds != f)]
-    if (len(effective_folds) < 2 or best_auc < 0.0) and not allow_unvalidated:
+            best_oof_mask = oof_mask
+
+    effective_splits = [s for s in splits if np.any(s[0]) and np.any(s[1])]
+    if (len(effective_splits) < 2 or best_auc < 0.0) and not allow_unvalidated:
         raise ValueError("fusion requires at least two effective folds and finite OOF AUC")
     if standardize:
         mean_full = X.mean(axis=0)
@@ -322,6 +351,8 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
         "oof_auc": (round(float(best_auc), 4) if best_auc >= 0.0 else None),
         "fold_aucs": best_fold_aucs,
         "oof_predictions": [round(float(v), 6) for v in best_oof],
+        "oof_n": int(np.sum(best_oof_mask)),
+        "fold_splits_mode": str(fold_splits_mode),
         "chance": 0.0,
     }
     if standardize:

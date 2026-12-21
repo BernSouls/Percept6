@@ -205,6 +205,8 @@ def stats_ablation_key(cfg, profile_path=None):
     c = dict(cfg)
     c["use_bag"] = True
     c["use_relational"] = True
+    c.pop("nested_object_cv", None)
+    c.pop("all_places", None)
     return ablation_key(c, profile_path)
 
 
@@ -295,6 +297,46 @@ def cross_pairs(objs, rng):
 
 def _class_of(obj):
     return str(obj).split("/")[0]
+
+
+def build_nested_object_folds(pairs: Sequence[Any],
+                              labs: Sequence[bool],
+                              *,
+                              n_folds: int = 4) -> List[Tuple[List[int], List[int]]]:
+    """Group pairs into nested object folds without straddling pairs.
+
+    Groups objects by ``_class_of(o)`` into ``n_eff = max(2, min(n_folds, len(classes)))``
+    folds (fallback to object modulo if ``< 2`` classes). For each fold ``f``,
+    ``tr_idx`` keeps pairs with BOTH endpoints outside fold ``f``, and ``va_idx``
+    keeps pairs with BOTH endpoints inside fold ``f``.
+    """
+    objs = sorted(set([p[0] for p in pairs] + [p[2] for p in pairs]))
+    classes = sorted(set(_class_of(o) for o in objs))
+    if len(classes) >= 2:
+        n_eff = max(2, min(int(n_folds), len(classes)))
+        class_to_fold = {c: i % n_eff for i, c in enumerate(classes)}
+        obj_to_fold = {o: class_to_fold[_class_of(o)] for o in objs}
+    else:
+        n_eff = max(2, min(int(n_folds), len(objs)))
+        obj_to_fold = {o: i % n_eff for i, o in enumerate(objs)}
+
+    splits: List[Tuple[List[int], List[int]]] = []
+    for f in range(n_eff):
+        tr_idx = [i for i, p in enumerate(pairs)
+                  if obj_to_fold[p[0]] != f and obj_to_fold[p[2]] != f]
+        va_idx = [i for i, p in enumerate(pairs)
+                  if obj_to_fold[p[0]] == f and obj_to_fold[p[2]] == f]
+        tr_same = sum(1 for i in tr_idx if labs[i])
+        tr_cross = sum(1 for i in tr_idx if not labs[i])
+        va_same = sum(1 for i in va_idx if labs[i])
+        va_cross = sum(1 for i in va_idx if not labs[i])
+        if tr_same == 0 or tr_cross == 0 or va_same == 0 or va_cross == 0:
+            raise ValueError(
+                "fold %d has degenerate label support: tr_same=%d, tr_cross=%d, va_same=%d, va_cross=%d"
+                % (f, tr_same, tr_cross, va_same, va_cross)
+            )
+        splits.append((tr_idx, va_idx))
+    return splits
 
 
 def _tilt_of(view):
@@ -920,19 +962,9 @@ def cmd_fit() -> int:
         cfg["temperature_override"] = dict(cfg["temperature_override"])
         cfg["temperature_override"]["STRUCTURE"] = float(
             READOUT_TEMPERATURE["STRUCTURE"])
+    nested_splits = None
     if cfg.get("nested_object_cv"):
-        obj_list = sorted(set(oa + ob))
-        n_cv = 4
-        obj_to_fold = {o: i % n_cv for i, o in enumerate(obj_list)}
-        kept_indices = [
-            i for i, p in enumerate(pairs)
-            if obj_to_fold.get(p[0]) == obj_to_fold.get(p[2])
-        ]
-        pairs = [pairs[i] for i in kept_indices]
-        labs = [labs[i] for i in kept_indices]
-        pair_folds = [obj_to_fold[p[0]] for p in pairs]
-        oa = [p[0] for p in pairs]
-        ob = [p[2] for p in pairs]
+        nested_splits = build_nested_object_folds(pairs, labs, n_folds=4)
 
     vsim = load_vsim(cfg)
     workers = parse_workers(sys.argv[1:])
@@ -957,7 +989,7 @@ def cmd_fit() -> int:
     stats = r_stats = None
     stats_manifest = manifest(
         code_digest=MG.m70_code_digest(), profile_sha=None,
-        config={"cfg": cfg, "skey": skey, "feature": feature},
+        config={"skey": skey, "feature": feature},
         pair_set={"pairs": pairs, "r_pairs": r_pairs},
     )
     if "--refit" not in sys.argv and CACHE.exists():
@@ -1022,7 +1054,8 @@ def cmd_fit() -> int:
     fusion_model = FU.fit_fusion_model(
         fusion_rows, use_bag=bool(cfg.get("use_bag", True)),
         use_relational=bool(cfg.get("use_relational", True)),
-        standardize=standardize_fusion)
+        standardize=standardize_fusion,
+        fold_splits=nested_splits)
     FU.validate_model(fusion_model)
     print("fusion:", json.dumps({
         "l2": fusion_model.get("l2"),

@@ -883,7 +883,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     dj = float(dnorm[i, j]) if row_finite[i] and np.isfinite(dnorm[i, j]) else np.inf
                     if dj <= 1.0:
                         feat = float(feat_mat[i, j])
-                        cost[i, j] = dj if selection == "geom_first" else (dj - FEAT_LAMBDA * feat)
+                        if selection == "geom_first" or math.isfinite(feat):
+                            cost[i, j] = dj if selection == "geom_first" else (dj - FEAT_LAMBDA * feat)
             c_half = 0.5 * float(c_out)
             big = np.full((n_a + n_b, n_b + n_a), float(c_out) * 10.0, dtype=np.float64)
             big[:n_a, :n_b] = cost
@@ -1304,9 +1305,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                 if np.linalg.matrix_rank(X) >= 3:
                     sol, *_ = np.linalg.lstsq(X, pb_xy_r[jj], rcond=None)
                     A_half = sol[:2, :].T
-                    rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
-                                           max_pairs=rel_max_pairs, pool=rel_pool,
-                                           use_warp=rel_use_warp)
+                    if np.isfinite(A_half).all() and float(np.linalg.det(A_half)) > 0.0:
+                        rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
+                                               max_pairs=rel_max_pairs, pool=rel_pool,
+                                               use_warp=rel_use_warp)
+                    else:
+                        rel = 0.0
                 else:
                     rel = 0.0
             else:

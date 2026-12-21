@@ -469,30 +469,34 @@ def test_item1_stats_manifest_cache_check(tmp_path, monkeypatch):
 
 
 def test_item1_nested_object_cv_disjoint_folds():
-    from work.tools import m70_llr_fit
-    objs = m70_llr_fit.fit_objects()
-    same = m70_llr_fit.same_pairs(objs)
-    rng = np.random.default_rng(m70_llr_fit.SEED)
-    cross = m70_llr_fit.cross_pairs(objs, rng)
+    from work.tools import m70_llr_fit as FIT
+    objs = FIT.fit_objects()
+    same = FIT.same_pairs(objs)
+    rng = np.random.default_rng(FIT.SEED)
+    cross = FIT.cross_pairs(objs, rng)
     pairs = same + cross
     labs = [True] * len(same) + [False] * len(cross)
-    oa = [p[0] for p in pairs]
-    ob = [p[2] for p in pairs]
 
-    obj_list = sorted(set(oa + ob))
-    n_cv = 4
-    obj_to_fold = {o: i % n_cv for i, o in enumerate(obj_list)}
-    kept_indices = [
-        i for i, p in enumerate(pairs)
-        if obj_to_fold.get(p[0]) == obj_to_fold.get(p[2])
-    ]
-    kept_pairs = [pairs[i] for i in kept_indices]
-    kept_folds = [obj_to_fold[p[0]] for p in kept_pairs]
+    splits = FIT.build_nested_object_folds(pairs, labs, n_folds=4)
+    assert len(splits) == 4
+    for tr_idx, va_idx in splits:
+        # Zero leakage: train and val are disjoint indices
+        assert len(set(tr_idx) & set(va_idx)) == 0
+        # Zero object leakage: no object in val appears in train
+        va_objs = set([pairs[i][0] for i in va_idx] + [pairs[i][2] for i in va_idx])
+        tr_objs = set([pairs[i][0] for i in tr_idx] + [pairs[i][2] for i in tr_idx])
+        assert len(va_objs & tr_objs) == 0
+        # Both classes in every train and val fold
+        assert any(labs[i] for i in tr_idx)
+        assert any(not labs[i] for i in tr_idx)
+        assert any(labs[i] for i in va_idx)
+        assert any(not labs[i] for i in va_idx)
 
-    # Zero cross-pairs straddle folds
-    for p, f in zip(kept_pairs, kept_folds):
-        assert obj_to_fold[p[0]] == f
-        assert obj_to_fold[p[2]] == f
+    # stats_ablation_key stability: nested_object_cv and all_places do not alter skey
+    cfg_base = dict(FIT.ABLATION_DEFAULTS)
+    skey_base = FIT.stats_ablation_key(cfg_base)
+    cfg_nested = dict(cfg_base, nested_object_cv=True, all_places=True)
+    assert FIT.stats_ablation_key(cfg_nested) == skey_base
 
 
 def test_item2_hungarian_c_out_validation_and_no_drop():
@@ -519,9 +523,19 @@ def test_item2_hungarian_c_out_validation_and_no_drop():
     with pytest.raises(ValueError, match="c_out must be finite and > 0"):
         COR.match_pair(pma, pmb, assign_mode="hungarian", c_out=-0.5)
 
-    # With c_out=0.5, exact matches have cost <= 0.5, so none should be dropped
+    # With c_out=0.5, exact matches have cost <= 0.5, so all n pairs are matched
     m_half = COR.match_pair(pma, pmb, assign_mode="hungarian", c_out=0.5)
-    assert len(m_half["alignment"].pairs) > 0
+    assert len(m_half["alignment"].pairs) == n
+
+    # Tolerates NaN entries in feature_mat gracefully without crashing or dropping valid matches
+    pa_xy = np.asarray([p.anchor for p in pma.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pmb.places], dtype=np.float64)
+    ca = np.median(pa_xy, axis=0)
+    feat_mat_nan = np.ones((n, n), dtype=np.float64)
+    feat_mat_nan[0, 0] = float("nan")
+    pairs, _, _ = COR._refine(pma, pmb, np.eye(2), np.zeros(2), ca, pb_xy,
+                              assign_mode="hungarian", c_out=0.5, feature_mat=feat_mat_nan)
+    assert len(pairs) > 0
 
 
 def test_item2_rel_holdout_guard():
@@ -555,6 +569,14 @@ def test_item2_rel_holdout_guard():
     pairs_6 = tuple((i, i) for i in range(6))
     sc_collinear = COR._score(pairs_6, za_6, zb_6, pm_6, pm_6, geoms_6, geoms_6, a_matrix=np.eye(2), rel_holdout=True)
     assert sc_collinear["relational"] == 0.0
+
+    # Test with mirror-flipped target (det(A_half) < 0) -> rel must be 0.0
+    places_flip = tuple(Place(f"p{i}", "v", "obj", "sample", (float(i % 3 * 10), float(-(i // 3 * 10))),
+                              (10.0, 5.0), 30.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+                        for i in range(6))
+    pm_flip = PlaceMap("v", "obj", (10.0, -5.0), 30.0, 5.0, places_flip, reads_6)
+    sc_flip = COR._score(pairs_6, za_6, zb_6, pm_6, pm_flip, geoms_6, geoms_6, a_matrix=np.diag([1.0, -1.0]), rel_holdout=True)
+    assert sc_flip["relational"] == 0.0
 
 
 def test_item3_nonnegative_logistic_kkt_optimality():
@@ -631,17 +653,25 @@ def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkey
 
 def test_item5_qw_weight_sets_manifest_profile_sha(tmp_path, monkeypatch):
     from work.tools import m70_pack1_wiring_eval as WE
-    import hashlib
+    from matching.m70 import CHANNELS
 
-    prof_sha = hashlib.sha256(WE.PROFILE_WORK.read_bytes()).hexdigest() if WE.PROFILE_WORK.exists() else None
-    assert prof_sha is not None
-    # Verify q_manifest structure
-    q_man = WE.manifest(
-        code_digest=WE.MG.m70_code_digest(), profile_sha=prof_sha,
-        config={"kind": "pack1_qw_weights"},
-        pair_set={"stats_sha256": "dummy"},
-    )
-    assert q_man["profile_sha"] == prof_sha
+    # Monkeypatch the slow/corpus steps to run real qw_weight_sets logic:
+    monkeypatch.setattr(WE, "fit32_stats", lambda **kwargs: None)
+    monkeypatch.setattr(WE.DA, "load_fit32", lambda: ({"pairs": [("apple/1", "000-000", "apple/1", "045-000")]}, {}))
+    monkeypatch.setattr(WE.DA, "_pair_channel_evidence", lambda stats, curves, i: {ch: 0.5 for ch in CHANNELS})
+    monkeypatch.setattr(WE.CAL, "load_profile", lambda path: ({}, {}))
+
+    out = WE.qw_weight_sets(workers=1, force=True)
+    assert "sets" in out
+    cache_path = WE.CACHE / "pack1_qw_weights.json"
+    assert cache_path.exists()
+
+    # Mutating AUDIT_JSON invalidates cache
+    fake_audit = tmp_path / "mutated_audit.json"
+    fake_audit.write_text('{"mutated": true}')
+    monkeypatch.setattr(WE, "AUDIT_JSON", fake_audit)
+    with pytest.raises(ValueError, match="stale cache manifest"):
+        WE.qw_weight_sets(workers=1, force=False)
 
 
 def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):

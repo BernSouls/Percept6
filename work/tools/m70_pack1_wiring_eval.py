@@ -181,25 +181,29 @@ def fit32_stats(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     return rec
 
 
+def _sha(path: Path) -> Optional[str]:
+    p = Path(path)
+    if not p.is_file():
+        return None
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
 def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     """Three query-weight sets from the fit32 cohort + same-scheme OOF AUCs."""
     out_path = CACHE / "pack1_qw_weights.json"
     fit32_stats(workers=workers, force=force)
-    prof_sha = (__import__("hashlib").sha256(PROFILE_WORK.read_bytes()).hexdigest()
-                if PROFILE_WORK.exists() else None)
+    prof_sha = _sha(PROFILE_WORK)
+    stats_sha = _sha(STATS_JSON) or "missing"
+    audit_sha = _sha(AUDIT_JSON) or "missing"
     q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=prof_sha,
                           config={"kind": "pack1_qw_weights"},
-                          pair_set={"stats_sha256": __import__("hashlib").sha256(
-                              STATS_JSON.read_bytes()).hexdigest()
-                              if STATS_JSON.exists() else "missing"})
+                          pair_set={"stats_sha256": stats_sha,
+                                    "audit_sha256": audit_sha})
     if out_path.exists() and not force:
         verify_manifest(out_path, q_manifest)
         return json.loads(out_path.read_text())
     pool, stats = DA.load_fit32()
-    # curves from the RESTAMPED working copy: the frozen profile's
-    # provenance carries the pre-Pack1 code digest and load_profile
-    # fail-closes on `m70_code_digest` mismatch (restamp keeps every
-    # curve/fusion coefficient identical, only provenance changes).
     curves, _ = CAL.load_profile(PROFILE_WORK)
     audit = json.loads(AUDIT_JSON.read_text())
     feats = audit["single_features"]["features"]
@@ -238,12 +242,13 @@ def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
     tmp = out_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, indent=1, sort_keys=True))
     os.replace(tmp, out_path)
-    prof_sha = (__import__("hashlib").sha256(PROFILE_WORK.read_bytes()).hexdigest()
-                if PROFILE_WORK.exists() else None)
+    prof_sha = _sha(PROFILE_WORK)
+    stats_sha = _sha(STATS_JSON) or "missing"
+    audit_sha = _sha(AUDIT_JSON) or "missing"
     q_manifest = manifest(code_digest=MG.m70_code_digest(), profile_sha=prof_sha,
                           config={"kind": "pack1_qw_weights"},
-                          pair_set={"stats_sha256": __import__("hashlib").sha256(
-                              STATS_JSON.read_bytes()).hexdigest()})
+                          pair_set={"stats_sha256": stats_sha,
+                                    "audit_sha256": audit_sha})
     write_manifest(out_path, q_manifest)
     return out
 
