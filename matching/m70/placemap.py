@@ -637,6 +637,42 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     places=tuple(places), readouts=tuple(reads))
 
 
+def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
+                             region: Sequence[float],
+                             target: int = PLACE_TARGET,
+                             pool_mode: str = "point",
+                             frame_mode: str = "radial") -> PlaceMap:
+    """[M70 Pack 1] True WHERE-FIRST foveation (opt-in; default path off).
+
+    Builds the query Place map INSIDE the salience circle by passing
+    ``region=(cx, cy, extent)`` down to :func:`build_place_map`, so graph
+    anchors, dense-field nodes, side-car detections AND ``object_frame``
+    are restricted at BUILD time.  This is strictly stronger than filtering
+    an already-built full-frame PlaceMap afterwards (``circle_geometry``),
+    which can only drop Places -- it cannot un-spend the full-frame build,
+    and its frame statistics were already computed over the whole object.
+
+    ``region`` follows the fovea contract: disk of radius ``extent / 2``
+    around ``(cx, cy)``; validated fail-closed here so a malformed circle
+    never reaches the builder.
+    """
+    if region is None:
+        raise ValueError(
+            "build_foveated_place_map requires region=(cx, cy, extent); "
+            "omit this helper (use build_place_map) for the full frame")
+    reg = tuple(float(v) for v in region)
+    if len(reg) != 3:
+        raise ValueError("region must be (cx, cy, extent), got %r" % (region,))
+    cx, cy, ext = reg
+    if not (math.isfinite(cx) and math.isfinite(cy)
+            and math.isfinite(ext) and ext > 0.0):
+        raise ValueError("region must be finite with extent > 0, got %r"
+                         % (region,))
+    return build_place_map(path, view_id=view_id, object_id=object_id,
+                           target=target, region=reg,
+                           pool_mode=pool_mode, frame_mode=frame_mode)
+
+
 def _covered_mask(acc_xy: Sequence[Tuple[float, float]], active: np.ndarray,
                   support_r: float) -> np.ndarray:
     if not len(acc_xy) or not len(active):

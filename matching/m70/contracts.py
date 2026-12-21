@@ -198,8 +198,17 @@ class Place:
     #: [v2 / future fovea+3D hook] optional depth slot for the planned
     #: motion-grouped sparse constellation (x, y, z, sigma_z).  Defaults are
     #: inert 0.0: no 2D readout reads them yet, and no 3D machinery exists.
+    #:
+    #: [M70 Pack 1] ``observable_z`` is the observability gate for those
+    #: slots.  HAZARD: ``z = 0.0`` alone is a SENTINEL for "never lifted",
+    #: never a measurement of zero depth -- a reader MUST gate on
+    #: ``observable_z`` (set True only by a lift whose Depth.observable was
+    #: True) before trusting ``z`` / ``sigma_z``.  The default False keeps
+    #: every pre-Pack-1 dict / JSON / frozen artifact loading unchanged
+    #: (``from_dict`` reads the key with a False fallback, schema unchanged).
     z: float = 0.0
     sigma_z: float = 0.0
+    observable_z: bool = False
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -228,6 +237,9 @@ class Place:
             raise ValueError("sigma_z must be >= 0, got %r" % (sz,))
         object.__setattr__(self, "z", z)
         object.__setattr__(self, "sigma_z", sz)
+        #: [M70 Pack 1] observability gate -- coerced to a real bool so JSON
+        #: round-trips cannot smuggle 0/1 ints past a strict reader.
+        object.__setattr__(self, "observable_z", bool(self.observable_z))
         for name in ("n_rings", "n_sectors"):
             n = int(getattr(self, name))
             if n < 1:
@@ -244,6 +256,7 @@ class Place:
             "curvature_norm": self.curvature_norm,
             "n_rings": self.n_rings, "n_sectors": self.n_sectors,
             "z": self.z, "sigma_z": self.sigma_z,
+            "observable_z": self.observable_z,
         }
 
     @classmethod
@@ -255,7 +268,10 @@ class Place:
                    frame_angle=d["frame_angle"], r_norm=d["r_norm"], theta=d["theta"],
                    curvature_norm=d["curvature_norm"], n_rings=int(d["n_rings"]),
                    n_sectors=int(d["n_sectors"]), z=float(d.get("z", 0.0)),
-                   sigma_z=float(d.get("sigma_z", 0.0)))
+                   sigma_z=float(d.get("sigma_z", 0.0)),
+                   #: [M70 Pack 1] absent key -> False: pre-Pack-1 artifacts
+                   #: (schema v3 without the field) keep loading unchanged.
+                   observable_z=bool(d.get("observable_z", False)))
 
 
 @dataclass(frozen=True)

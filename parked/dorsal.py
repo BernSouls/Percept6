@@ -47,11 +47,13 @@ except ModuleNotFoundError as exc:
         n_sectors: int
         z: float = 0.
         sigma_z: float = 0.
+        observable_z: bool = False
 
         def __post_init__(self):
             if not (self.extent > 0 and self.r_norm >= 0 and 0 <= self.theta < tau
                     and 0 <= self.frame_angle < tau):
                 raise ValueError('invalid Place geometry')
+            object.__setattr__(self, 'observable_z', bool(self.observable_z))
 
         def to_dict(self):
             return vars(self).copy()
@@ -520,7 +522,10 @@ class Depth:
 
 
 def _lift(pm, depths):
-    places = tuple(replace(p, z=d.z, sigma_z=d.sigma_z) if d.observable else p
+    # [Pack 1] observable_z flips True ONLY for a measured depth: the
+    # z=0.0 / sigma_z=0.0 defaults stay the unlifted sentinel otherwise.
+    places = tuple(replace(p, z=d.z, sigma_z=d.sigma_z, observable_z=True)
+                   if d.observable else p
                    for p, d in zip(pm.places, depths))
     return replace(pm, places=places), depths
 
@@ -598,21 +603,23 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
         err = float(abs(v*rx-u*ry)/s)
         if err > max_rigidity_px:
             return Depth(k, rigidity_err=err, reason='high_rigidity_residual')
-        return Depth(k, float((u*rx+v*ry)/(s*s)), sigma_px/s, err, True, 'ok')
+        # [Pack 1] exact epipolar-residual uncertainty propagation:
+        # sigma_z = hypot(sigma_px, err) / s -- divide by s (the parallax
+        # scale), NOT s**2.  The epipolar-perpendicular residual `err` is a
+        # second independent error source, so it adds in quadrature with the
+        # anchor noise.  A 45-degree planar foreshortening leaves err ~ 0
+        # (no false uncertainty); real rigidity drift widens sigma_z.
+        return Depth(k, float((u*rx+v*ry)/(s*s)), hypot(sigma_px, err)/s,
+                     err, True, 'ok')
     lifted, depths = _lift(map_a, tuple(map(solve, map_a.places)))
     meta = {'R': R.tolist(), 'sin_angle': s, 'sigma_px': sigma_px}
     sx = float(getattr(alignment, 'scale_x', 1.0))
     sy = float(getattr(alignment, 'scale_y', 1.0))
+    # [Pack 1] alignment_scale is INFORMATIONAL metadata only: the old
+    # isotropic |sqrt(sx*sy) - 1| > 0.25 warning misread anisotropic
+    # foreshortening as drift and added no information the per-pin sigma_z
+    # propagation does not already carry exactly.
     meta['alignment_scale'] = (sx, sy)
-    if not (isfinite(sx) and isfinite(sy)) or sx <= 0 or sy <= 0:
-        severe = True
-    else:
-        severe = abs((sx*sy)**0.5 - 1.0) > 0.25
-    if severe:
-        import warnings
-        warnings.warn('orbit_depth ignores severe alignment scale drift',
-                      RuntimeWarning, stacklevel=2)
-        meta['scale_warning'] = True
     return lifted, depths, meta
 
 

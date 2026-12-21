@@ -38,6 +38,25 @@ class QueryWeights:
         return cls(**d)
 
 
+#: [Pack 1] selectable reliability handling:
+#:   "standard"          -- trust the supplied reliabilities as given
+#:                          (shipped behaviour).
+#:   "uniform"           -- force 1.0 for all four channels (same isolation
+#:                          as reliabilities="uniform").
+#:   "veto_below_chance" -- EXPERIMENTAL ONLY (never default): a channel
+#:                          whose supplied reliability is at/below chance
+#:                          (<= 0.5) is vetoed down to the weight floor
+#:                          w_min.  Reliabilities are only used up to their
+#:                          relative scale (common factors cancel), so for
+#:                          the literal "OOF AUC at/below 0.5" semantic
+#:                          pass the same-scheme 2-fold OOF AUCs THEMSELVES
+#:                          as reliabilities.  Not the default because
+#:                          STRUCTURE rescued the cow/4 & horse/9 hard
+#:                          quadrupeds on fit32, so a global below-chance
+#:                          veto can break real cases.
+RELIABILITY_MODES = ('standard', 'uniform', 'veto_below_chance')
+
+
 def _cap(x, lo, hi):
     # Freeze only the side whose violations cannot be resolved by rescaling.
     out = np.ones_like(x)
@@ -58,7 +77,7 @@ def _cap(x, lo, hi):
 
 def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
                   w_min=.25, w_max=2.5, eps=1e-12, alpha_mode='fixed',
-                  shrink_k=10.0):
+                  shrink_k=10.0, reliability_mode='standard'):
     """Input {object_id or (object_id, view_id): {channel: log_lr}},
     or rows with object_id, optional view_id and llrs. Repeated rows for
     one view are averaged before taking one mean per distinct object.
@@ -68,11 +87,23 @@ def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
     harder than large ones.  At exact ``n == N_min`` this yields
     ``alpha_eff = 0.0`` (zero lean right at the floor).  Mixing named view
     IDs with view_id=None for one object is refused as ``invalid_cohort``.
+
+    [Pack 1] reliability modes (see RELIABILITY_MODES):
+      * ``reliabilities="uniform"`` -- the shorthand for (a): 1.0 for all
+        four channels, isolating the pure per-query spread term.
+      * ``reliabilities`` should come from SAME-SCHEME 2-fold OOF AUCs
+        (``variable_similarity.reliability_from_auc`` fed with the fusion
+        folds' OOF AUCs) -- NEVER stale LOO-21 AUCs (option b).
+      * ``reliability_mode='veto_below_chance'`` -- option (c),
+        experimental only: channels with reliability <= 0.5 are clamped to
+        the weight floor ``w_min`` after weighting.  Not the default:
+        STRUCTURE rescued cow/4 & horse/9 on hard fit32 quadrupeds.
     """
     if not (N_min >= 1 and 0 <= alpha <= 1 and 0 <= w_min <= 1 <= w_max
             and eps >= 0 and np.isfinite([eps, w_max]).all()
             and alpha_mode in ('fixed', 'cohort_scaled')
-            and np.isfinite(shrink_k) and shrink_k >= 0):
+            and np.isfinite(shrink_k) and shrink_k >= 0
+            and reliability_mode in RELIABILITY_MODES):
         raise ValueError('invalid controls')
     groups = {}
     rows = candidates.items() if isinstance(candidates, Mapping) else (
@@ -104,10 +135,21 @@ def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
     spread = dict(zip(CHANNELS, map(float, sd)))
     if sd.max() <= eps:
         return abstain('zero_spread')
-    try:
-        rel = np.maximum(0., vector(reliabilities))
-    except (KeyError, TypeError, ValueError):
-        return abstain('invalid_reliability')
+    if isinstance(reliabilities, str):
+        # [Pack 1 option a] "uniform" shorthand: 1.0 for all four channels,
+        # isolating the pure per-query spread term.
+        if reliabilities != 'uniform':
+            raise ValueError('unknown reliabilities shorthand %r'
+                             % (reliabilities,))
+        rel = np.ones(len(CHANNELS))
+    elif reliability_mode == 'uniform':
+        # Same isolation, selectable via the mode instead of the shorthand.
+        rel = np.ones(len(CHANNELS))
+    else:
+        try:
+            rel = np.maximum(0., vector(reliabilities))
+        except (KeyError, TypeError, ValueError):
+            return abstain('invalid_reliability')
     if not np.isfinite(rel).all() or not rel.max():
         return abstain('invalid_reliability')
     # Common factors cancel in mean normalization; avoid overflow.
@@ -120,4 +162,11 @@ def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
         excess = max(0, n - N_min)
         alpha_eff = alpha * excess / (excess + shrink_k) if excess + shrink_k > 0 else 0.0
     w = _cap((1-alpha_eff) + alpha_eff*normed, w_min, w_max)
+    if reliability_mode == 'veto_below_chance':
+        # [Pack 1 option c -- EXPERIMENTAL, never default] a channel at or
+        # below chance is vetoed down to the weight floor after weighting.
+        below = rel <= 0.5
+        if bool(below.all()):
+            return abstain('all_channels_below_chance')
+        w = np.where(below, min(float(w_min), float(w_max)), w)
     return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)

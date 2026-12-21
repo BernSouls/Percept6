@@ -44,6 +44,11 @@ TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
 #: the raw Hough sum.
 TOP_FAMILIES: int = 5
 STRUCT_FLOOR: float = 0.5                      # _score pose-collapse penalty
+#: [M70 Pack 1] ``_relational_term`` pooling modes.  ``REL_TRIM_FRAC`` is
+#: the per-tail cut of the "trimmed" pool (10% each tail = 20% total, the
+#: top of the 10-20% band that suppresses the O(m^2) outlier blow-up).
+REL_POOLS: Tuple[str, ...] = ("mean", "trimmed", "median")
+REL_TRIM_FRAC: float = 0.10
 #: refinement.
 GATE_FRAC: float = 1.5                         # x support radius (axis-scaled)
 REFINE_ROUNDS: int = 2
@@ -148,6 +153,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                temperature_override: Optional[Dict[str, float]] = None,
                sharpening: float = 1.0,
                gate_frac: Optional[float] = None,
+               use_struct_floor: bool = True,
+               rel_pool: str = "mean",
+               rel_use_warp: bool = True,
+               rel_max_pairs: Optional[int] = None,
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
 
@@ -158,6 +167,16 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     * ``coverage_mode="multiply"`` -- coverage multiplies every channel
       score (shipped).  ``"separate"`` -- coverage is reported only, never
       multiplied into the similarity.
+
+    [M70 Pack 1] additive knobs (defaults preserve baseline):
+    * ``use_struct_floor`` -- the STRUCT_FLOOR pose-collapse damp (default
+      True; False ablates it for the struct_floor_off arm).
+    * ``rel_pool`` -- pooling of ``_relational_term`` over pair-of-pairs:
+      "mean" (shipped) | "trimmed" (10% each tail) | "median".
+    * ``rel_use_warp`` -- True warps the A inter-place vector by the fitted
+      rotation R (shipped); False compares in the identity frame.
+    * ``rel_max_pairs`` -- None (shipped default) uses the FULL pair set;
+      an int opts back into the explicit linspace cap.
     """
     _require_enabled("m70.match_pair")
     if selection not in ("blended", "geom_first"):
@@ -183,6 +202,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     if gate_frac is not None and not (math.isfinite(float(gate_frac))
                                       and float(gate_frac) > 0.0):
         raise ValueError("gate_frac must be finite and > 0")
+    if rel_pool not in REL_POOLS:
+        raise ValueError("unknown rel_pool %r" % (rel_pool,))
+    if rel_max_pairs is not None and int(rel_max_pairs) < 2:
+        raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
+                         % (rel_max_pairs,))
     if temperature_override is not None:
         bad = [ch for ch, t in temperature_override.items()
                if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
@@ -426,6 +450,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
                        kernel_mode=kernel_mode, temperatures=temps,
                        sharpening=float(sharpening),
+                       use_struct_floor=bool(use_struct_floor),
+                       rel_pool=rel_pool,
+                       rel_use_warp=bool(rel_use_warp),
+                       rel_max_pairs=rel_max_pairs,
                        idx_a=idx_a, idx_b=idx_b, target_b=target_b)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
@@ -463,6 +491,21 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "assignment_efficiency": float(best_diag.get(
             "assignment_efficiency", 0.0)),
         "in_gate_frac": float(best_diag.get("in_gate_frac", 1.0)),
+        #: [M70 Pack 1] raw affine exports of the winning family: the exact
+        #: matrices ``_warp`` refined (``x_b = A (x_a - a_center) + t``),
+        #: with ``a_center`` = median of map A's anchors -- no polar
+        #: decomposition, so shear survives for post_affine_residual_report
+        #: / ARAP decisions.  Additive: every pre-Pack-1 key is preserved.
+        "a_matrix": np.asarray(best["A"], dtype=np.float64),
+        "translation": (float(ts[0]), float(ts[1])),
+        "a_center": (float(ca[0]), float(ca[1])),
+        #: [M70 Pack 1] uniqueness margin of the winning assignment:
+        #: per matched A place, best feature minus the second-best feature
+        #: in the SAME A row (local vs union_best analysis).
+        "uniqueness_margin_mean": float(best_diag.get(
+            "uniqueness_margin_mean", 0.0)),
+        "uniqueness_margin_min": float(best_diag.get(
+            "uniqueness_margin_min", 0.0)),
         #: [Item 6] pre-warp global extent ratios: the aspect-mismatch
         #: feature for the GEOM LLR curve (sx != sy = foreshortening).
         "global_scale": (float(sx), float(sy)),
@@ -853,17 +896,32 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             pairs = prev_pairs
             break
     if diag_out is not None:
-        chosen, best_avail = [], []
+        chosen, best_avail, margins = [], [], []
         for i, j in pairs:
-            chosen.append(float(feat_mat[int(i), int(j)]))
+            row = feat_mat[int(i)]
+            chosen.append(float(row[int(j)]))
             if n_b > 0:
-                best_avail.append(float(np.max(feat_mat[int(i)])))
+                best_avail.append(float(np.max(row)))
+            #: [M70 Pack 1] uniqueness margin: best_feat - second_best_feat
+            #: over the SAME A row (the assigned j excluded), so a 1-vs-1
+            #: decisive match scores high and an ambiguous row scores ~0
+            #: (or negative when the geometric gate forced a non-best j).
+            if row.size > 1:
+                jj = int(j)
+                second = float(np.max(np.concatenate((row[:jj], row[jj + 1:]))))
+                margins.append(float(row[jj]) - second)
+            else:
+                margins.append(float(row[0]))
         mean_ch = float(np.mean(chosen)) if chosen else 0.0
         mean_best = float(np.mean(best_avail)) if best_avail else 0.0
         eff = (mean_ch / mean_best) if mean_best > 1e-12 else 0.0
         diag_out["assignment_efficiency"] = float(np.clip(eff, 0.0, 1.0))
         diag_out["in_gate_frac"] = float(np.clip(last_in_gate, 0.0, 1.0))
         diag_out["n_matched"] = float(len(pairs))
+        diag_out["uniqueness_margin_mean"] = (
+            float(np.mean(margins)) if margins else 0.0)
+        diag_out["uniqueness_margin_min"] = (
+            float(np.min(margins)) if margins else 0.0)
     return pairs, A, t
 
 
@@ -877,6 +935,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            kernel_mode: str = KERNEL_MODE,
            temperatures: Optional[Mapping[str, float]] = None,
            sharpening: float = 1.0,
+           use_struct_floor: bool = True,
+           rel_pool: str = "mean",
+           rel_use_warp: bool = True,
+           rel_max_pairs: Optional[int] = None,
            idx_a=None, idx_b=None, target_b=None
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
@@ -944,6 +1006,17 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: VS.edge_similarity; ``typed`` is the composite agreement, not "extra").
     edge_acc = {ch: {"bearing": 0.0, "distance_ratio": 0.0, "extra": 0.0}
                 for ch in CHANNELS}
+    #: [M70 Pack 1 / A5] PURE-GEOMETRY confidence accumulators, computed
+    #: REGARDLESS of edge_weight_mode: edge weighting AND co-presence gating
+    #: both use ``geometry_only_weight`` (never the readout-coupled
+    #: ``min(ea.weight, eb.weight)``), and the agreement is
+    #: ``bearing * distance_ratio`` ONLY -- zero node-readout weights, zero
+    #: ``_extra_agreement`` readout keys (d_opponent_a/b, delta_e, ...).
+    #: ``conf`` is therefore bit-identical when node readouts change and the
+    #: coupled edge weights are recomputed on the same geometry.
+    geom_tot = {ch: 0.0 for ch in CHANNELS}
+    geom_ceil = {ch: 0.0 for ch in CHANNELS}
+    geom_n = {ch: 0 for ch in CHANNELS}
     if idx_a is None:
         idx_a = _typed_indexes(geoms_a)
     if idx_b is None:
@@ -970,6 +1043,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     best = 0.0
                     best_parts = None
                     w_comp = 0.0
+                    #: [M70 Pack 1 / A5] geometry-only gate + best pure-
+                    #: geometric agreement, tracked INDEPENDENTLY of the
+                    #: coupled w_comp above.
+                    w_geom = 0.0
+                    best_geom = 0.0
                     #: corresponding B edge leaves the matched partner j
                     #: toward the matched target x (typed, not ID-set)
                     if target_b is not None:
@@ -984,6 +1062,17 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         if ag > best:
                             best = ag
                             best_parts = parts
+                        #: [M70 Pack 1 / A5] pure geometry: bearing and
+                        #: distance_ratio only -- never the extra terms
+                        #: (d_opponent_a/b, delta_e, ... are readout-
+                        #: derived) and never any node agreement.
+                        ag_geom = parts["bearing"] * parts["distance_ratio"]
+                        if ag_geom > best_geom:
+                            best_geom = ag_geom
+                        wg = min(geometry_only_weight(ea),
+                                 geometry_only_weight(eb))
+                        if wg > w_geom:
+                            w_geom = wg
                         #: [P0-4] salience pairing is tracked HERE, once
                         #: per A-edge: the strongest min(w_a, w_b) across
                         #: candidate B edges (a light B edge no longer
@@ -994,8 +1083,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         #: [v2 Batch3] geometry_only uses REAL geometry-only
                         #: weights (distance decay + geometric alignment,
                         #: zero readout affinity); coupled is unchanged.
-                        w_b = (min(geometry_only_weight(ea),
-                                   geometry_only_weight(eb))
+                        w_b = (wg
                                if edge_weight_mode == "geometry_only"
                                else min(float(ea.weight), float(eb.weight)))
                         w_comp = max(w_comp, w_b)
@@ -1009,6 +1097,14 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     #: NOT counted as disagreements.  co_present_frac =
                     #: n_edges / n_asserted records how much was skipped.
                     n_asserted += 1
+                    #: [M70 Pack 1 / A5] the PURE-GEOMETRY conf pass is
+                    #: gated on geometry-only co-presence (w_geom > 0) and
+                    #: runs BEFORE the coupled w_comp skip, so it never
+                    #: inherits the readout-coupled gate.
+                    if w_geom > 0.0:
+                        geom_tot[ch] += w_geom * best_geom
+                        geom_ceil[ch] += w_geom
+                        geom_n[ch] += 1
                     if w_comp <= 0.0:
                         #: [v2 fix] a matched target with NO B edge is a
                         #: genuine missing-edge event, never scored into
@@ -1045,19 +1141,32 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                        "extra": edge_acc[ch]["extra"],
                        "co_present_frac": co_present[ch]}
                   for ch in CHANNELS}
+    #: [M70 Pack 1 / A5] PURE-GEOMETRY structure confidence (exposed as
+    #: ``conf``): 0.5 * (mean geometry-only co-presence + mean geometry-only
+    #: typed agreement), where both sides are accumulated with
+    #: ``geometry_only_weight`` gating/weighting and ``bearing *
+    #: distance_ratio`` agreement only.  ZERO node-readout influence, ZERO
+    #: ``_extra_agreement`` readout keys, independent of edge_weight_mode.
+    #: 0.5 (neutral) when no typed edges exist at all.
+    if idx_a is not None and idx_b is not None and pairs:
+        typed_geom = {ch: geom_tot[ch] / max(geom_ceil[ch], 1e-9)
+                      for ch in CHANNELS}
+        co_present_geom = {ch: (geom_n[ch] / edge_asserted[ch]
+                                if edge_asserted[ch] else 0.0)
+                           for ch in CHANNELS}
+        conf = 0.5 * (float(np.mean([co_present_geom[ch]
+                                     for ch in CHANNELS]))
+                      + float(np.mean([typed_geom[ch] for ch in CHANNELS])))
+    else:
+        conf = 0.5
     #: [v2 design fix] structure modulation uses INDEPENDENT relational
-    #: evidence (typed edge agreement + co-presence), never the node
-    #: readouts it would modulate.  It widens/narrows per-dim TOLERANCE
-    #: within the bounded scale window; raw ``node`` and ``topology`` stay
-    #: unmodulated for LLR.  When no typed edges exist the confidence is 0.5
-    #: (neutral: scale == 1.0 for symmetric bounds).
+    #: evidence (the pure-geometry ``conf`` above -- never the node
+    #: readouts it would modulate, and since Pack 1 never the readout-
+    #: coupled typed/co-presence either).  It widens/narrows per-dim
+    #: TOLERANCE within the bounded scale window; raw ``node`` and
+    #: ``topology`` stay unmodulated for LLR.  When no typed edges exist
+    #: the confidence is 0.5 (neutral: scale == 1.0 for symmetric bounds).
     if vsim_active and vsim_mode == "structure_modulated":
-        if idx_a is not None and idx_b is not None and pairs:
-            conf = 0.5 * (float(np.mean([co_present[ch]
-                                         for ch in CHANNELS]))
-                          + float(np.mean([typed[ch] for ch in CHANNELS])))
-        else:
-            conf = 0.5
         mod_means = {ch: float(np.mean([
             VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
                                   confidence=conf)
@@ -1104,8 +1213,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: [Finding P] the floor tests the PRE-coverage blend: coverage already
     #: lives in by_channel, so a pose-valid match at 50% coverage used to
     #: be damped as if its STRUCTURE had collapsed.
+    #: [M70 Pack 1] ``use_struct_floor=False`` ablates the damp entirely
+    #: (default True keeps the audited baseline byte-for-byte).
     struct = blended["STRUCTURE"]
-    if struct < STRUCT_FLOOR:
+    if use_struct_floor and struct < STRUCT_FLOOR:
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
     #: [honesty] co_present_frac = evaluated / asserted A-edges: the P0-4
     #: w_comp<=0 skip means `topology` measures agreement GIVEN
@@ -1119,7 +1230,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                              dtype=np.float64)
         pb_xy_r = np.asarray([p.anchor for p in pm_b.places],
                              dtype=np.float64)
-        rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix)
+        rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix,
+                               max_pairs=rel_max_pairs, pool=rel_pool,
+                               use_warp=rel_use_warp)
     #: [v2.3 Block E] coverage-aware node/edge stats for calibration/evidence
     #: (raw node/topology stay untouched for backward diagnostics).
     node_cov = {ch: float(means[ch] * coverage) for ch in CHANNELS}
@@ -1128,6 +1241,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "topology": typed, "edge_n": dict(edge_n),
            "edge_asserted": dict(edge_asserted),
            "co_present_frac": co_present,
+           #: [M70 Pack 1 / A5] pure-geometry structure confidence
+           #: (bit-identical under recomputed readout weights).
+           "conf": float(conf),
            "node_cov": node_cov, "topology_cov": topology_cov,
            "matched_pair_count": int(len(pairs)),
            "relational": float(rel),
@@ -1234,21 +1350,43 @@ def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
 
 def _relational_term(pairs, pa_xy: np.ndarray, pb_xy: np.ndarray,
                      a_matrix: np.ndarray,
-                     max_pairs: int = 64) -> float:
-    """[v2.3 Block E / v2.3.1] Direct pairwise relational agreement of
-    matched Place pairs ``(i, j) <-> (i', j')``: the warped A inter-Place
-    vector must agree with the B inter-Place vector in bearing and distance
-    ratio.  Uses only the matched correspondences themselves, never a
-    surviving B typed edge.  Vectorized over all selected pair-of-pairs.
+                     max_pairs: Optional[int] = None,
+                     pool: str = "mean",
+                     use_warp: bool = True) -> float:
+    """[v2.3 Block E / v2.3.1 / M70 Pack 1] Direct pairwise relational
+    agreement of matched Place pairs ``(i, j) <-> (i', j')``: the warped A
+    inter-Place vector must agree with the B inter-Place vector in bearing
+    and distance ratio.  Uses only the matched correspondences themselves,
+    never a surviving B typed edge, and never ``sim(u) * sim(v)`` (no
+    double-dip on node readouts).  Vectorized over ALL pair-of-pairs.
+
+    [Pack 1] knobs (defaults preserve the shipped semantics except the cap):
+    * ``max_pairs=None`` (default) -- the FULL pair set.  The old default
+      of 64 subsampled the distance-sorted list with ``np.linspace``,
+      violating the shared-pair invariant (pair-of-pairs were dropped
+      asymmetrically).  An explicit int opts back into that cap.
+    * ``pool`` -- "mean" (shipped), "trimmed" (drop REL_TRIM_FRAC from each
+      tail before the mean; suppresses O(m^2) outlier blow-up), or
+      "median".
+    * ``use_warp=True`` -- rotate A's inter-place vector by the fitted
+      linear part R; False compares in the identity frame (clean A/B).
     """
+    if pool not in REL_POOLS:
+        raise ValueError("unknown pool %r (expected one of %r)"
+                         % (pool, REL_POOLS))
+    if max_pairs is not None and int(max_pairs) < 2:
+        raise ValueError("max_pairs must be >= 2 or None, got %r"
+                         % (max_pairs,))
     m = len(pairs)
     if m < 2:
         return 0.0
-    if m > max_pairs:
-        idx = np.linspace(0, m - 1, max_pairs).astype(int)
+    if max_pairs is not None and m > int(max_pairs):
+        idx = np.linspace(0, m - 1, int(max_pairs)).astype(int)
         pairs = [pairs[int(k)] for k in idx]
         m = len(pairs)
     R = np.asarray(a_matrix, dtype=np.float64)[:2, :2]
+    if not use_warp:
+        R = np.eye(2, dtype=np.float64)
     arr = np.asarray(pairs, dtype=int)
     u, v = np.triu_indices(m, 1)
     pa2 = pa_xy[arr[:, 0]]
@@ -1267,7 +1405,16 @@ def _relational_term(pairs, pa_xy: np.ndarray, pb_xy: np.ndarray,
     d = np.abs((bb - ba + math.pi) % TWO_PI - math.pi)
     bear = np.exp(-((d / BEARING_TOL) ** 2))
     ratio = np.exp(-((np.log(nb / na) / RATIO_TOL) ** 2))
-    return float(np.mean(bear * ratio))
+    vals = bear * ratio
+    if pool == "median":
+        return float(np.median(vals))
+    if pool == "trimmed":
+        k = int(math.floor(REL_TRIM_FRAC * vals.size))
+        if k <= 0:
+            return float(np.mean(vals))
+        sv = np.sort(vals)
+        return float(np.mean(sv[k:sv.size - k]))
+    return float(np.mean(vals))
 
 
 def _extra_agreement(extra_a, extra_b) -> float:
