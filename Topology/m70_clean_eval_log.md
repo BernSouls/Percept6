@@ -47,3 +47,23 @@
   - Shipped channel weights: `BOUNDARY: 0.6418`, `COLOUR: 2.2620`, `STRUCTURE: 0.0000`, `SURFACE: 1.0962`
   - Curves fitted: 9 curves (BAG included, GEOM diagnostic-only).
 
+---
+
+## Milestone 2: Honest Diagnostic Benchmarks
+- **Alternated Warmed Foveation Benchmark**:
+  - Executed: `.venv/bin/python work/tools/m70_honest_benchmarks.py --only foveation`
+  - Results saved to `Topology/honest_benchmarks.json` and detailed in `Topology/m70_diagnostic_benchmarks_report.md`.
+  - Clean ETH-80 speedups: `full_object: 1.071x`, `tight_0.5x: 2.548x`, `tight_0.35x: 3.167x`.
+  - Clutter canvas speedups: `full_object: 5.654x`, `tight_0.5x: 9.926x` (`n_fov < n_full`: 5/6).
+- **Real `orbit_depth` $\sigma_z$ A/B**:
+  - Executed: `.venv/bin/python work/tools/m70_honest_benchmarks.py --only sigma_z`
+  - Results: `n_pairs: 32/32`, `n_pins_fused: 10`.
+  - `ratio_new_over_old_real_mean`: 3.3601 (max 6.0691).
+  - `ivw_max_abs_weight_shift_mean`: 0.2395 (max 0.6261).
+  - `fused_z_shift_mean`: 4.27614, `fused_sigma_ratio_mean`: 3.5705.
+- **Post-Affine Residual Tail & ARAP Gate**:
+  - Executed: `.venv/bin/python work/tools/m70_residual_tail_arap_gate.py`
+  - Results saved to `Topology/residual_tail.json`.
+  - Verdict: **GO** (92/133 matches with p90 > 20px, broad distortion fraction 69.2%).
+
+

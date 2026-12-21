@@ -130,8 +130,22 @@ def _run_variant(path: str, view_id: str, object_id: str,
 
 def foveation(n_images: int = 6) -> Dict[str, Any]:
     dev = DE.dev16()
+    ckpt_path = CACHE / "foveation_checkpoint.json"
     rows: List[Dict[str, Any]] = []
+    clutter_rows: List[Dict[str, Any]] = []
+    if ckpt_path.exists():
+        try:
+            cached_ckpt = json.loads(ckpt_path.read_text())
+            rows = cached_ckpt.get("rows", [])
+            clutter_rows = cached_ckpt.get("clutter_rows", [])
+        except Exception:
+            pass
+
+    done_objs = {r["object"] for r in rows}
     for obj in list(dev)[:n_images]:
+        if obj in done_objs:
+            print("fov %-8s (resumed from ckpt)" % (obj,), flush=True)
+            continue
         path = DE.LB.image_path(DE.CORPUS, obj, view="000-000")
         vid = "%s:000-000" % obj
         # anchor stats from a full build (centroid + extent define the ROIs)
@@ -148,14 +162,19 @@ def foveation(n_images: int = 6) -> Dict[str, Any]:
             rec["variants"][tag] = _run_variant(
                 path, vid, obj, (cx, cy, param), tag)
         rows.append(rec)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        ckpt_path.write_text(json.dumps({"rows": rows, "clutter_rows": clutter_rows}))
         print("fov %-8s %s" % (obj, json.dumps(
             {k: {kk: vv for kk, vv in v.items() if kk != "pairs"}
              for k, v in rec["variants"].items()})), flush=True)
 
     # ---- (c) synthetic clutter-padded canvas --------------------------
-    clutter_rows: List[Dict[str, Any]] = []
+    done_clutter = {r["object"] for r in clutter_rows}
     rng = np.random.default_rng(CLUTTER_SEED)
     for obj in list(dev)[:n_images]:
+        if obj in done_clutter:
+            print("clutter %-8s (resumed from ckpt)" % (obj,), flush=True)
+            continue
         src = Image.open(DE.LB.image_path(DE.CORPUS, obj,
                                           view="000-000")).convert("RGB")
         noise = rng.integers(0, 256, (CANVAS, CANVAS, 3), dtype=np.uint8)
@@ -180,6 +199,8 @@ def foveation(n_images: int = 6) -> Dict[str, Any]:
                 cpath, "%s:clutter" % obj, obj, (ox, oy, param),
                 "clutter_" + tag)
         clutter_rows.append(rec)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        ckpt_path.write_text(json.dumps({"rows": rows, "clutter_rows": clutter_rows}))
         print("clutter %-8s %s" % (obj, json.dumps(
             {k: {kk: vv for kk, vv in v.items() if kk != "pairs"}
              for k, v in rec["variants"].items()})), flush=True)
