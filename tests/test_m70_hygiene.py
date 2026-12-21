@@ -242,6 +242,37 @@ def test_binder_retirement_doc_lists_live_callers():
         assert name in doc
 
 
+def test_fusion_feature_filters_and_defaults():
+    assert FU.active_feature_names() == list(FU.FEATURE_NAMES)
+    assert FU.active_feature_names(exclude_features=["STRUCTURE"]) == [
+        n for n in FU.FEATURE_NAMES if not n.startswith("STRUCTURE:")]
+    assert FU.active_feature_names(exclude_features=["edges"]) == [
+        n for n in FU.FEATURE_NAMES if not n.endswith(":edge")]
+    assert FU.active_feature_names(include_features=["nodes", "coverage"]) == [
+        n for n in FU.FEATURE_NAMES
+        if n.endswith(":node") or n == "coverage"]
+    with pytest.raises(ValueError, match="unknown fusion feature filter"):
+        FU.active_feature_names(exclude_features=["NOPE"])
+    rows = _fusion_rows()
+    full = FU.fit_fusion_model(rows, standardize=True)
+    drop = FU.fit_fusion_model(rows, standardize=True,
+                               exclude_features=["matched_count"])
+    assert len(full["feature_names"]) == 12
+    assert len(drop["feature_names"]) == 11
+    assert "matched_count" not in drop["feature_names"]
+    assert not hasattr(__import__("matching.m70.correspondence", fromlist=["x"]),
+                       "_filter")  # no module-level leak
+
+
+def test_vote_conflict_is_none_for_non_per_channel_source_contract():
+    # The return contract is exercised on real pairs in M70 tests; here pin
+    # the source literal so a future edit cannot silently restore 0.0.
+    txt = (ROOT / "matching" / "m70" / "correspondence.py").read_text(
+        encoding="utf-8")
+    assert '"vote_conflict": _vote_conflict(channel_top, best_key)' in txt
+    assert 'if vote_mode == "per_channel" else None' in txt
+
+
 def test_fitter_stats_cache_key_ignores_fusion_only_toggles():
     sys_path_added = False
     import sys

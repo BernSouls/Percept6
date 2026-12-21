@@ -322,7 +322,8 @@ def _load_geoms(path, key, obj):
 
 def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
                weights=None, vsim=None, fusion_model=None,
-               cand_meta=None, match_overrides=None, query_meta=None):
+               cand_meta=None, match_overrides=None, query_meta=None,
+               capture_features=None):
     qkey = "%s@%s" % (obj, view)
     qmeta = query_meta.get((obj, view)) if query_meta is not None else None
     if qmeta is not None:
@@ -396,6 +397,29 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
                 except Exception:
                     bag = 0.0
             pair_s.append(float(res["seconds"]))
+            if capture_features is not None:
+                from matching.m70 import fusion as FU
+                if use_vsim and hasattr(res, "get"):
+                    pass
+                node_src = sc.get("node_cov", sc["node"])
+                edge_src = sc.get("topology_cov", sc["topology"])
+                if use_vsim and all(k in sc for k in
+                                    ("vsim_node", "vsim_node_mod",
+                                     "vsim_edge")):
+                    cov0 = float(sc.get("coverage", 0.0))
+                    node_src = {ch: float(sc["vsim_node_mod"][ch]) * cov0
+                                for ch in CHANNELS}
+                    edge_src = {ch: float(sc["vsim_edge"][ch]) * cov0
+                                for ch in CHANNELS}
+                fd = FU.feature_dict(
+                    bag=float(bag if bag is not None else 0.0),
+                    node={ch: float(node_src[ch]) for ch in CHANNELS},
+                    edge={ch: float(edge_src[ch]) for ch in CHANNELS},
+                    coverage=float(sc.get("coverage", 0.0)),
+                    matched_count=float(sc.get(
+                        "matched_pair_count", res.get("n_matched", 0))),
+                    relational=float(sc.get("relational", 0.0)))
+                capture_features.setdefault(o, {})[sv] = fd
             evs.append(view_evidence(
                 res, curves, weights, use_vsim=use_vsim, bag=bag,
                 coverage=float(sc.get("coverage", 0.0)),
@@ -404,7 +428,9 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
                 relational=float(sc.get("relational", 0.0)),
                 fusion_model=fusion_model))
             rws.append(float(sc["combined"]))
-            conflict_s.append(float(res.get("vote_conflict", 0.0)))
+            vc = res.get("vote_conflict")
+            if vc is not None:
+                conflict_s.append(float(vc))
             cpf = sc.get("co_present_frac") or {}
             if cpf:
                 copres_s.append(float(np.mean(list(cpf.values()))))
@@ -530,7 +556,9 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
             "scorers": {k: {o: float(v) for o, v in d.items()}
                         for k, d in scorers.items()},
             "seconds": round(time.time() - t0, 1),
-            "pair_seconds": pair_s}
+            "pair_seconds": pair_s,
+            **({"captured_features": capture_features}
+               if capture_features is not None else {})}
 
 
 #: [C4] the side-by-side scorer set (soft/mean/sum pools x unweighted/

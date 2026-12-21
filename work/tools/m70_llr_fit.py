@@ -60,6 +60,7 @@ from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
 from matching.m70 import correspondence as CP                     # noqa: E402
 from matching.m70 import fusion as FU                             # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
+from matching.m70.contracts import READOUT_TEMPERATURE            # noqa: E402
 
 CORPUS = str(ROOT / "data" / "ETH-80-master")
 VIEWS = ("090-022", "000-000", "045-000")
@@ -121,6 +122,21 @@ def parse_ablation(argv):
                             "bad value for %s: %r (allowed %s)"
                             % (a, v, ", ".join(ABLATION_ALLOWED[k])))
                     cfg[k] = v
+                i += 2
+                continue
+            if a == "--tuned-temps" and i + 1 < len(argv):
+                p = Path(argv[i + 1])
+                if not p.is_absolute():
+                    p = ROOT / p
+                doc = json.loads(p.read_text())
+                chans = doc.get("channels") or doc
+                cfg["temperature_override"] = {
+                    str(ch): float(v.get("T", v))
+                    for ch, v in chans.items() if ch in CHANNELS}
+                i += 2
+                continue
+            if a == "--sharpening" and i + 1 < len(argv):
+                cfg["sharpening"] = float(argv[i + 1])
                 i += 2
                 continue
         i += 1
@@ -883,6 +899,11 @@ def cmd_fit() -> int:
     r_pairs = cross_pairs(unseen, rng16)[:48]
 
     cfg = parse_ablation(sys.argv[1:])
+    if "--keep-structure-baseline" in sys.argv and \
+            cfg.get("temperature_override"):
+        cfg["temperature_override"] = dict(cfg["temperature_override"])
+        cfg["temperature_override"]["STRUCTURE"] = float(
+            READOUT_TEMPERATURE["STRUCTURE"])
     vsim = load_vsim(cfg)
     workers = parse_workers(sys.argv[1:])
     akey = ablation_key(cfg, cfg.get("vsim_profile"))

@@ -484,7 +484,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                           for ch in CHANNELS} if vote_mode == "per_channel"
         else {},
         "vote_conflict": _vote_conflict(channel_top, best_key)
-        if vote_mode == "per_channel" else 0.0,
+        if vote_mode == "per_channel" else None,
     }
 
 

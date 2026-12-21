@@ -49,8 +49,30 @@ def feature_dict(*, bag: float, node: Mapping[str, float],
     return d
 
 
+def _expand_feature_tokens(tokens: Sequence[str]) -> set:
+    """Expand exact names, channel names (``STRUCTURE`` -> node+edge),
+    and the block tokens ``nodes`` / ``edges``."""
+    out = set()
+    for token in tokens:
+        t = str(token)
+        if t in FEATURE_NAMES:
+            out.add(t)
+        elif t == "edges":
+            out.update(n for n in FEATURE_NAMES if n.endswith(":edge"))
+        elif t == "nodes":
+            out.update(n for n in FEATURE_NAMES if n.endswith(":node"))
+        elif t in CHANNELS:
+            out.update(n for n in FEATURE_NAMES if n.startswith(t + ":"))
+        else:
+            raise ValueError("unknown fusion feature filter %r" % (token,))
+    return out
+
+
 def active_feature_names(use_bag: bool = True,
-                         use_relational: bool = True) -> List[str]:
+                         use_relational: bool = True,
+                         include_features: Optional[Sequence[str]] = None,
+                         exclude_features: Optional[Sequence[str]] = None
+                         ) -> List[str]:
     out = []
     for name in FEATURE_NAMES:
         if name == "BAG" and not use_bag:
@@ -58,6 +80,12 @@ def active_feature_names(use_bag: bool = True,
         if name == "relational" and not use_relational:
             continue
         out.append(name)
+    if include_features is not None:
+        keep = _expand_feature_tokens(include_features)
+        out = [n for n in out if n in keep]
+    if exclude_features is not None:
+        drop = _expand_feature_tokens(exclude_features)
+        out = [n for n in out if n not in drop]
     return out
 
 
@@ -162,7 +190,10 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
                      use_relational: bool = True,
                      l2_grid: Sequence[float] = DEFAULT_L2_GRID,
                      fold_key: str = "fold",
-                     standardize: bool = False) -> Dict[str, Any]:
+                     standardize: bool = False,
+                     include_features: Optional[Sequence[str]] = None,
+                     exclude_features: Optional[Sequence[str]] = None
+                     ) -> Dict[str, Any]:
     """Cross-fit L2 logistic fusion on two disjoint fit32 object folds.
 
     Each row carries ``features`` (dict from :func:`feature_dict`),
@@ -176,7 +207,9 @@ def fit_fusion_model(rows: Sequence[Mapping[str, Any]], *,
     fold-local OOF predictions, and stores standardized coefficients plus the
     full-training-fold ``train_mean`` / ``train_std`` for inference.
     """
-    names = active_feature_names(use_bag, use_relational)
+    names = active_feature_names(use_bag, use_relational,
+                                 include_features=include_features,
+                                 exclude_features=exclude_features)
     if not rows:
         out = {"schema": SCHEMA, "feature_names": names,
                "coef": [0.0] * len(names), "intercept": 0.0,
