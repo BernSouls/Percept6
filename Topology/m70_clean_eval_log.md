@@ -1,0 +1,25 @@
+# Percept6 M70 Clean Evaluation & Batch 3 A/B Test Log
+
+## Baseline
+- Branch: `arena/21a3d24e-percept6`
+- Base Commit: `23787eb` ("Apply 5 surgical fixes: build_nested_object_folds, fold_splits, L-BFGS-B gtol, hungarian finite feat guard, rel_holdout det guard, and audit_sha256 manifest hash")
+
+---
+
+## Milestone 0: Environment & ETH-80 Verification
+- **Environment**:
+  - Python: 3.11.2
+  - numpy: 2.4.6
+  - scipy: 1.17.1
+  - pillow: 13.0.0 (installed into `.venv`)
+  - pytest: 9.2.0
+- **ETH-80 Dataset**:
+  - Fetched via `Topology/fetch_corpus.py --fetch` from `https://codeload.github.com/chenchkx/ETH-80/tar.gz/refs/heads/master`.
+  - Stored in `.cache/ETH-80-raw`, symlinked at `data/ETH-80-master`.
+  - Verified layout: 8 classes × 10 instances × 41 views = 3280 object images + 3280 mask images.
+  - Verification check `Topology/fetch_corpus.py` reported `"verified": true`.
+- **Cache Hygiene**:
+  - Removed leftover mock files: `work/cache/m70/pack1_qw_weights.json*`.
+- **Smoke Tests**:
+  - `tests/test_m70_pack1_upgrades.py -k foveated`: 2 passed (`test_build_foveated_place_map_validates_region`, `test_build_foveated_place_map_restricts_build_to_roi`).
+  - `tests/test_m70_wiring_smoke.py -k eth80`: 1 passed (`test_optional_eth80_tiny_smoke`).
