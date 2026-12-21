@@ -506,6 +506,7 @@ def assign_verdicts(arms: List[Dict[str, Any]], base: Dict[str, Any]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["matching", "pooling", "representation", "all"], default="all")
+    ap.add_argument("--arm", type=str, default="", help="Run only this specific arm name")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
@@ -523,7 +524,7 @@ def main() -> int:
     all_completed_arms: List[Dict[str, Any]] = [baseline_result]
     for name, spec in ARM_SPECS[1:]:
         cache_path = CACHE_DIR / ("b3_arm_%s.json" % name)
-        # Filter by --only group
+        # Filter by --only group or --arm
         is_pooling = name.startswith("view_pool")
         is_rep = name in ("surface_lum_only_raw", "colour_grey_world", "colour_retinex_raw",
                           "boundary_orient_fourier", "boundary_flag_soft", "separate_border_own",
@@ -531,12 +532,15 @@ def main() -> int:
         is_matching = not is_pooling and not is_rep
 
         should_run = True
-        if args.only == "matching" and not is_matching:
-            should_run = False
-        if args.only == "pooling" and not is_pooling:
-            should_run = False
-        if args.only == "representation" and not is_rep:
-            should_run = False
+        if args.arm:
+            should_run = (name == args.arm)
+        else:
+            if args.only == "matching" and not is_matching:
+                should_run = False
+            if args.only == "pooling" and not is_pooling:
+                should_run = False
+            if args.only == "representation" and not is_rep:
+                should_run = False
 
         if should_run:
             arm_res = evaluate_arm(name, spec, dev, curves, weights, fm, force=args.force)
