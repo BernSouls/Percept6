@@ -23,3 +23,27 @@
 - **Smoke Tests**:
   - `tests/test_m70_pack1_upgrades.py -k foveated`: 2 passed (`test_build_foveated_place_map_validates_region`, `test_build_foveated_place_map_restricts_build_to_roi`).
   - `tests/test_m70_wiring_smoke.py -k eth80`: 1 passed (`test_optional_eth80_tiny_smoke`).
+
+---
+
+## Milestone 1: Fresh, Verified fit32 Calibration
+- **Executed Command**:
+  `.venv/bin/python work/tools/m70_llr_fit.py --workers 2 --nested-object-cv --refit --out Topology/m70_llr_profile_clean.json`
+- **Profile Verification**:
+  - `calibration.load_profile(Path("Topology/m70_llr_profile_clean.json"))` succeeded cleanly with current code digest.
+  - Zero restamping performed.
+- **Support & Metrics**:
+  - Pair pool: 1504 total pairs (480 same-object, 1024 cross-object).
+  - Nested 4-fold object-disjoint splits support:
+    - Fold 0: `tr_same=360`, `tr_cross=655` (1015) | `va_same=120`, `va_cross=178` (298) -> fold AUC: `0.7848`
+    - Fold 1: `tr_same=360`, `tr_cross=672` (1032) | `va_same=120`, `va_cross=105` (225) -> fold AUC: `0.6825`
+    - Fold 2: `tr_same=360`, `tr_cross=691` (1051) | `va_same=120`, `va_cross=209` (329) -> fold AUC: `0.6395`
+    - Fold 3: `tr_same=360`, `tr_cross=749` (1109) | `va_same=120`, `va_cross=227` (347) -> fold AUC: `0.6548`
+  - Cross-fold negatives preserved: 719/719 within-fold same-class negatives evaluated in validation.
+  - `oof_auc`: `0.6698`
+  - `oof_n`: `1199`
+  - `fold_splits_mode`: `"fold_splits"`
+  - `res16_fusion_mean`: `0.1154`
+  - Shipped channel weights: `BOUNDARY: 0.6418`, `COLOUR: 2.2620`, `STRUCTURE: 0.0000`, `SURFACE: 1.0962`
+  - Curves fitted: 9 curves (BAG included, GEOM diagnostic-only).
+
