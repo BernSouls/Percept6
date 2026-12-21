@@ -57,6 +57,9 @@ CACHE = ROOT / "work" / "cache" / "m70"
 OUT_JSON = ROOT / "Topology" / "m70_true_qweight_results.json"
 AUDIT_JSON = ROOT / "Topology" / "m70_dilution_audit.json"
 WIRING_REPORT = ROOT / "Topology" / "m70_pack1_wiring_report.json"
+PROFILE_PATH = (ROOT / "Topology" / "m70_llr_profile_clean.json"
+                if (ROOT / "Topology" / "m70_llr_profile_clean.json").exists()
+                else WE.PROFILE_WORK)
 
 #: capture tags -> cfg additions + match_overrides (same mechanism as
 #: m70_pack1_wiring_eval ARM_SPECS: geometry_only rides CFG
@@ -197,7 +200,7 @@ def capture(tag: str, workers: int = 2, force: bool = False) -> Path:
     suites = DE.query_sets(DE.dev16())
     tasks = [(tag, suite, o, v)
              for suite in SUITES for (o, v) in suites[suite]]
-    profile_sha = __import__("hashlib").sha256(WE.BASE_PROFILE.read_bytes()).hexdigest()
+    profile_sha = __import__("hashlib").sha256(PROFILE_PATH.read_bytes()).hexdigest()
     capture_manifest = manifest(
         code_digest=MG.m70_code_digest(), profile_sha=profile_sha,
         config={"tag": tag, "cfg": CAPTURE_SPECS[tag]["cfg"]},
@@ -210,13 +213,13 @@ def capture(tag: str, workers: int = 2, force: bool = False) -> Path:
     #: M3 baseline cfg = cfg_local(): DEFAULT_CFG + assign_mode local
     #(DEFAULT alone is union_best -- that slipped into run #1).
     eff_cfg = {"assign_mode": "local", **CAPTURE_SPECS[tag]["cfg"]}
-    payload = {"cfg": eff_cfg, "profile_path": str(WE.PROFILE_WORK)}
+    payload = {"cfg": eff_cfg, "profile_path": str(PROFILE_PATH)}
     t0 = time.time()
     out: Dict[str, Any] = {"tag": tag,
                            "why": CAPTURE_SPECS[tag]["why"],
                            "cfg": eff_cfg,
                            "overrides": CAPTURE_SPECS[tag]["overrides"],
-                           "profile_path": str(WE.PROFILE_WORK),
+                           "profile_path": str(PROFILE_PATH),
                            "rows": {}}
     with Pool(workers, initializer=_cap_init, initargs=(payload,)) as pool:
         for i, (k, row) in enumerate(
@@ -347,7 +350,7 @@ def _full16(scores: Mapping[str, Any], truth: str,
 
 
 def report(workers_note: str = "") -> Dict[str, Any]:
-    curves, extra = CAL.load_profile(WE.PROFILE_WORK)
+    curves, extra = CAL.load_profile(PROFILE_PATH)
     static = _static_sets()
     rel_norm, node_aucs = _reliabilities()
     caps = {t: _load_capture(t) for t in TAGS}
@@ -387,7 +390,7 @@ def report(workers_note: str = "") -> Dict[str, Any]:
             "bag_only": ("soft-pool of profile BAG-curve calibrated "
                          "chamfer bag" if bag_calibrated
                          else "soft-pool of raw 1/(1+chamfer)"),
-            "profile": str(WE.PROFILE_WORK.name),
+            "profile": str(PROFILE_PATH.name),
             "tags": {t: CAPTURE_SPECS[t]["why"] for t in TAGS},
             "workers_note": workers_note,
         },

@@ -66,4 +66,33 @@
   - Results saved to `Topology/residual_tail.json`.
   - Verdict: **GO** (92/133 matches with p90 > 20px, broad distortion fraction 69.2%).
 
+---
+
+## Milestone 3: True Per-Query Query Weighting Evaluation
+- **Executed Commands**:
+  - `.venv/bin/python work/tools/m70_true_qweight_eval.py --only capture --tag base` (32 queries, 390.3s)
+  - `.venv/bin/python work/tools/m70_true_qweight_eval.py --only capture --tag geo` (32 queries, 374.0s)
+  - `.venv/bin/python work/tools/m70_true_qweight_eval.py --only capture --tag geo_rel` (32 queries, 362.7s)
+  - `.venv/bin/python work/tools/m70_true_qweight_eval.py --only report`
+- **Artifact**: `Topology/m70_true_qweight_results.json`
+- **Profile Used**: Fresh clean profile `Topology/m70_llr_profile_clean.json` (zero restamping).
+- **Core Findings**:
+  - **Per-query weights genuinely vary across queries** (e.g., on m65 protocol queries under `qw_per_query_uniform`, COLOUR std=0.145, SURFACE std=0.113, BOUNDARY std=0.082, STRUCTURE std=0.064, whereas static fit32 has std=0.000).
+  - Accuracy summary on DEV16:
+    - **m65 protocol queries** (n=16):
+      - `qw_profile_baseline`: inst 14/16 (0.8750), cls 16/16 (1.000), w3_auc 0.9375
+      - `qw_per_query_uniform`: inst 13/16 (0.8125), cls 16/16 (1.000), w3_auc 0.9062 (delta vs baseline: -0.0625, 95% CI [-0.1875, 0.0])
+      - `qw_grid_a1_fixed`: inst 14/16 (0.8750), cls 16/16 (1.000), w3_auc 0.9375 (delta vs baseline: 0.0, 95% CI [0.0, 0.0])
+      - `coarse_gate`: inst 15/16 (0.9375), cls 16/16 (1.000), w3_auc 0.9688
+      - `bag_only`: inst 15/16 (0.9375), cls 16/16 (1.000), w3_auc 0.9688
+      - `logistic_soft`: inst 15/16 (0.9375), cls 16/16 (1.000), w3_auc 0.9375
+    - **m61 multiview queries** (n=16):
+      - `qw_profile_baseline`: inst 12/16 (0.7500), cls 14/16 (0.8750), w3_auc 0.8438
+      - `qw_per_query_uniform`: inst 12/16 (0.7500), cls 15/16 (0.9375), w3_auc 0.8438 (delta vs baseline: 0.0, 95% CI [-0.0625, 0.0625])
+      - `qw_grid_a1_fixed`: inst 13/16 (0.8125), cls 15/16 (0.9375), w3_auc 0.8750 (delta vs baseline: +0.0625, 95% CI [0.0, 0.1250])
+      - `coarse_gate`: inst 13/16 (0.8125), cls 14/16 (0.8750), w3_auc 0.9062
+      - `bag_only`: inst 14/16 (0.8750), cls 15/16 (0.9375), w3_auc 0.9375
+      - `logistic_soft`: inst 14/16 (0.8750), cls 15/16 (0.9375), w3_auc 0.8750
+
+
 
