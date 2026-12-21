@@ -200,11 +200,14 @@ def capture(tag: str, workers: int = 2, force: bool = False) -> Path:
     suites = DE.query_sets(DE.dev16())
     tasks = [(tag, suite, o, v)
              for suite in SUITES for (o, v) in suites[suite]]
-    payload = {"cfg": {}, "profile_path": str(WE.PROFILE_WORK)}
+    #: M3 baseline cfg = cfg_local(): DEFAULT_CFG + assign_mode local
+    #(DEFAULT alone is union_best -- that slipped into run #1).
+    eff_cfg = {"assign_mode": "local", **CAPTURE_SPECS[tag]["cfg"]}
+    payload = {"cfg": eff_cfg, "profile_path": str(WE.PROFILE_WORK)}
     t0 = time.time()
     out: Dict[str, Any] = {"tag": tag,
                            "why": CAPTURE_SPECS[tag]["why"],
-                           "cfg": CAPTURE_SPECS[tag]["cfg"],
+                           "cfg": eff_cfg,
                            "overrides": CAPTURE_SPECS[tag]["overrides"],
                            "profile_path": str(WE.PROFILE_WORK),
                            "rows": {}}
@@ -563,7 +566,7 @@ def report(workers_note: str = "") -> Dict[str, Any]:
                 var: Dict[str, Any] = {}
                 vecs: Dict[str, Any] = {}
                 for vname in [n for n in vnames
-                              if n.startswith("qw_")]:
+                              if n.startswith("qw_") and n != baseline]:
                     mat = np.asarray([[r["weights"][vname][ch]
                                        for ch in CHANNELS]
                                       for r in per_q], dtype=float)
