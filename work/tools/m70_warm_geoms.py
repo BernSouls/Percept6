@@ -66,9 +66,16 @@ def main():
             + [(o, v) for o in dev for v in STORED_VIEWS]
             + [(o, "066-063") for o in dev]
             + list(m61_views))
+    if "--devfit" in sys.argv:
+        #: M70 true-qweight work only needs fit32 Item-6 + dev16 (skip res16).
+        jobs = ([(o, v) for o in fit for v in ITEM6_VIEWS]
+                + [(o, v) for o in dev for v in STORED_VIEWS]
+                + [(o, "066-063") for o in dev]
+                + list(m61_views))
     jobs = sorted(set(jobs))
     print("geoms: %d distinct (obj, view)" % len(jobs), flush=True)
-    with Pool(3) as pool:
+    #: Pool(3) OOM-killed this 3939MB sandbox in the OOM death-loop era; 2 max.
+    with Pool(2) as pool:
         for i, line in enumerate(pool.imap_unordered(_one, jobs), 1):
             print(" [%d/%d] %s" % (i, len(jobs), line), flush=True)
     print("done", flush=True)
