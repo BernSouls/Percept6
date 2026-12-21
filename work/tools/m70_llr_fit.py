@@ -679,7 +679,7 @@ def _assemble_stats(records):
 
 
 def stats_for(pairs, cfg=None, vsim=None, feature="raw_node_topology",
-              workers=1):
+              workers=1, batch_size=150):
     """Run the shared correspondence once per pair; return coverage-aware
     stats plus BAG, coverage, matched_pair_count, relational and raw GEOM.
 
@@ -689,36 +689,59 @@ def stats_for(pairs, cfg=None, vsim=None, feature="raw_node_topology",
     Windows-safe multiprocessing.Pool and reassembles by original pair index
     (pair order is preserved exactly).  Each worker chunk reuses loaded maps,
     geometries and BAG features across the pairs in that chunk.
+    [v2.3.2] Resumable batch checkpointing under work/cache/m70/ keeps
+    memory bounded and allows uninterrupted resumption across timeouts/OOMs.
     """
     cfg = cfg or dict(ABLATION_DEFAULTS)
     pairs = list(pairs)
     t0 = time.time()
     records = [None] * len(pairs)
     n_workers = max(int(workers), 1)
-    if n_workers <= 1 or len(pairs) <= 1:
-        cache = {}
-        for k, pair in enumerate(pairs):
-            records[k] = _stats_one_pair(pair, cfg, vsim, feature, cache)
-            if (k + 1) % 24 == 0:
-                print("  pairs %d/%d (%.0fs)" % (k + 1, len(pairs),
-                                                 time.time() - t0), flush=True)
-    else:
-        n_chunks = min(len(pairs), max(n_workers * 4, n_workers))
-        chunk_size = max(1, (len(pairs) + n_chunks - 1) // n_chunks)
-        payloads = []
-        for start in range(0, len(pairs), chunk_size):
-            chunk = list(enumerate(pairs[start:start + chunk_size], start=start))
-            payloads.append((chunk, cfg, vsim, feature))
-        done = 0
-        with Pool(n_workers) as pool:
-            for out in pool.imap_unordered(_stats_chunk_worker, payloads):
-                for idx, rec in out.items():
-                    records[int(idx)] = rec
-                done += len(out)
-                if done % 24 < len(out) or done == len(pairs):
-                    print("  pairs %d/%d (%.0fs)" % (done, len(pairs),
-                                                     time.time() - t0),
-                          flush=True)
+
+    import hashlib
+    skey = stats_ablation_key(cfg, cfg.get("vsim_profile"))
+    pair_sig = hashlib.sha1(json.dumps([list(p) for p in pairs], sort_keys=True).encode()).hexdigest()[:10]
+    skey_sig = hashlib.sha1((skey + "|" + str(feature) + "|" + MG.m70_code_digest()).encode()).hexdigest()[:10]
+    ckpt_dir = MC.CACHE_DIR / ("batch_stats_%s_%s" % (pair_sig, skey_sig))
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+    n_batches = (len(pairs) + batch_size - 1) // batch_size
+    for b_idx in range(n_batches):
+        start = b_idx * batch_size
+        end = min(len(pairs), start + batch_size)
+        ckpt_file = ckpt_dir / ("batch_%04d_%04d.json" % (start, end))
+        if ckpt_file.exists():
+            try:
+                batch_records = json.loads(ckpt_file.read_text())
+                if len(batch_records) == end - start:
+                    records[start:end] = batch_records
+                    print("  pairs [%d..%d]/%d (resumed from batch ckpt)" % (start + 1, end, len(pairs)), flush=True)
+                    continue
+            except Exception:
+                pass
+
+        batch_pairs = pairs[start:end]
+        batch_records = [None] * len(batch_pairs)
+        if n_workers <= 1 or len(batch_pairs) <= 1:
+            cache = {}
+            for k, pair in enumerate(batch_pairs):
+                batch_records[k] = _stats_one_pair(pair, cfg, vsim, feature, cache)
+        else:
+            n_chunks = min(len(batch_pairs), max(n_workers * 4, n_workers))
+            chunk_size = max(1, (len(batch_pairs) + n_chunks - 1) // n_chunks)
+            payloads = []
+            for c_start in range(0, len(batch_pairs), chunk_size):
+                chunk = list(enumerate(batch_pairs[c_start:c_start + chunk_size], start=c_start))
+                payloads.append((chunk, cfg, vsim, feature))
+            with Pool(n_workers) as pool:
+                for out in pool.imap_unordered(_stats_chunk_worker, payloads):
+                    for idx, rec in out.items():
+                        batch_records[int(idx)] = rec
+
+        ckpt_file.write_text(json.dumps(batch_records))
+        records[start:end] = batch_records
+        print("  pairs %d/%d (%.0fs, saved %s)" % (end, len(pairs), time.time() - t0, ckpt_file.name), flush=True)
+
     return _assemble_stats(records)
 
 
