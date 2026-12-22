@@ -607,9 +607,9 @@ def build_consensus_edge_params(
 def _sig_sim(a: Optional[TypedSignature], b: Optional[TypedSignature]) -> float:
     """[STEP F] wrapper: the tree's kernel plus the two opt-in tolerant
     readings (MATCH_NEIGHBOR_BIN_CREDIT / MATCH_POPULATION_EMD), applied by
-    memory.cores._tolerant_node_similarity.  Both flags off -> bit-identical
+    core.node_similarity._tolerant_node_similarity.  Both flags off -> bit-identical
     to the previous _sig_sim."""
-    from memory.cores import _tolerant_node_similarity
+    from core.node_similarity import _tolerant_node_similarity
     return _tolerant_node_similarity(_sig_sim_impl(a, b), a, b)
 
 

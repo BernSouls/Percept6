@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-from matching.m70 import CHANNELS, correspondence as COR, fusion as FU
+from matching.m70 import CHANNELS, correspondence as COR
+from work.tools import m70_fusion as FU
 from matching.m70 import geometry_ops as GO, graph_keys as GK
 from matching.m70.contracts import READOUT_TEMPERATURE
 from matching.m70.continuity import dim_agreement

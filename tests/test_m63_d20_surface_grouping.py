@@ -30,14 +30,16 @@ guard.activate()
 sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 
-def test_surface_grouping_is_guarded_as_dead_path():
+def test_surface_grouping_abstains_without_measurements():
+    from concept_graph import ConceptGraph
     from orchestration.binder import Binder
-    src = inspect.getsource(Binder._run_surface_grouping)
-    #: the function must carry an explicit dead-path guard with the ordering reason
-    assert "DEAD PATH" in src or "dead path" in src, (
-        "_run_surface_grouping lacks a dead-path guard/reason (D20)")
-    assert "HIGHER" in src or "higher" in src, (
-        "the guard must state the higher-tier ordering reason (D20)")
+
+    binder = Binder(ConceptGraph())
+    binder.note_step_begin(0)
+    try:
+        assert binder.run_surface_grouping_post_tier3((), {}) == 0
+    finally:
+        binder.finalize_step()
 
 
 def test_surface_detections_are_not_in_binder_dets_ordering():

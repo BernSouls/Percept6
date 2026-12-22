@@ -224,28 +224,21 @@ class CanaryTests(unittest.TestCase):
 
 
 class CacheClosureTests(unittest.TestCase):
-    def test_the_digest_covers_the_whole_build_closure(self):
-        """Every repository file on the build path is hashed into the cache key.
+    def test_the_digest_separates_graph_code_from_the_matcher(self):
+        """The graph cache follows the writer, not the older matcher's imports."""
+        import eth80_frontend as F
 
-        Without this, editing a module the graph build actually calls (as
-        `eth80_frontend.py` itself once was) serves a stale graph while the key
-        stays put.
-        """
-        import guard
-        guard.activate()
-        from Topology import placement_cacheclosure_m5 as CC
-        files = CC.closure()
-        self.assertGreater(len(files), 40)
-        missing = sorted(r for r in files if not CC.covered(r))
-        self.assertEqual(missing, [],
-                         "cache digest does not cover: %s" % (missing,))
+        files = {os.path.relpath(p, F.ROOT).replace(os.sep, "/")
+                 for p in F.frontend_sources(F.ROOT)}
+        self.assertTrue({"graph/build.py", "graph/higher.py", "graph/observation.py",
+                         "perception/floor.py", "orchestration/binder.py"} <= files)
+        self.assertTrue({"consolidator.py", "matching/joint_mcs.py", "memory/cores.py",
+                         "orchestration/pipeline.py"}.isdisjoint(files))
 
     def test_editing_a_covered_root_module_moves_the_digest(self):
         """Sensitivity, proved on a file the OLD digest list omitted."""
-        import guard
-        guard.activate()
         import eth80_frontend as F
-        path = os.path.join(F.ROOT, "sensory_floor.py")
+        path = os.path.join(F.ROOT, "graph", "observation.py")
         orig = open(path, "rb").read()
         try:
             F._SOURCE_DIGEST.clear()

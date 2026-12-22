@@ -418,7 +418,8 @@ def feature_attention_gain(prev_detections, attended_lens, attended_value,
 
 def _matches_concept(d, c):
     """Signature-level match against the concept's layer-0 evidence."""
-    from lenses.derived_common import _sig_compatible, _sig_similarity
+    from core.derived_constants import _sig_compatible
+    from core.node_similarity import _sig_similarity
     for entry in c.evidence_registry:
         _idx, sig, _fam, layer, _scale, _anchor = entry
         if layer != 0:

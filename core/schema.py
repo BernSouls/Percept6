@@ -1583,7 +1583,7 @@ class EdgeParams:
             # [U31 / Ruling 1] Cross-representation cutover: a legacy edge is
             # projected onto the U30 axes and compared there.  Native/native
             # and legacy/legacy pairs never enter this branch, so a homogeneous
-            # graph is untouched.  Lazy import keeps core -> matching acyclic.
+            # graph is untouched. Import locally to avoid a schema initialization cycle.
             #
             # [AUDIT 2026-11-15 / NEEDS 3] THE ROUTING IS ON THE ONTOLOGY, NOT
             # ON THE CLASS NAME ALONE.  ``EDGE_OCCLUSION`` names BOTH a legacy
@@ -1593,7 +1593,7 @@ class EdgeParams:
             # path fired on the shared name, reading a layer rank against a
             # depth difference).  ``EdgeParams.ontology`` exists precisely for
             # this and was never consulted.
-            from matching.category_bridge import bridge_similarity
+            from core.category_bridge import bridge_similarity
             got = bridge_similarity(self, other, use_confidence=use_confidence)
             if got is None:
                 # [STAGE 10 / AUDIT B7] INCOMPARABLE (no common ontology --
@@ -1678,7 +1678,7 @@ class EdgeParams:
                 # [U31 / S2b] The graded-distance metric.  Identity slots are
                 # already handled by the hard gate above; this reads only the
                 # axes both sides measured and reports coverage separately.
-                from matching.population_distance import (
+                from core.population_distance import (
                     category_axis_units,
                     population_similarity_masked,
                 )
@@ -2111,7 +2111,7 @@ def edge_params_incomparable(a: Any, b: Any) -> bool:
         # guard a legacy class whose slots project to UNKNOWN would be called
         # incomparable against ITSELF.)
         return False
-    from matching.category_bridge import bridge_similarity
+    from core.category_bridge import bridge_similarity
     got = bridge_similarity(a, b, use_confidence=False)
     return got is None
 

@@ -2436,7 +2436,7 @@ STRUCT_ALIGN_REFINE_ROUNDS = 6
 # it is built and switchable now and validated before any default flip. The
 # mechanism is fully live via matching/fuzzy.py regardless of this flag.
 MATCH_GLOBAL_CONSISTENCY_ENABLED = False
-# [U31 / S2b] The graded population DISTANCE (matching/population_distance.py)
+# [U31 / S2b] The graded population DISTANCE (core/population_distance.py)
 # as the edge-parameter metric, over the 8 U30 categories.  DARK: it changes
 # every v2 edge score, so it is switchable now and measured before any default
 # flip.  Legacy EdgeType classes never take this path.
@@ -2711,7 +2711,7 @@ MATCH_NEIGHBOR_BIN_CREDIT: bool = False
 # MATCH_POPULATION_EMD: when both signatures carry non-empty population
 # vectors of equal arity (the CONTENT lenses: CONTOUR_PEAK, ContourFragment,
 # EndStopped, Contour, CurveComplex, ...), read them with the earth-mover
-# distance of matching/population_distance.py (per-vector linear AxisUnit,
+# distance of core/population_distance.py (per-vector linear AxisUnit,
 # one-bin sigma, absence-neutral) and floor the similarity at that reading.
 # Rationale: 23.5% of true pairs at +2px change ONLY the population channel;
 # a one-bin transport costs a fraction of a bin, not a full-bin mismatch.

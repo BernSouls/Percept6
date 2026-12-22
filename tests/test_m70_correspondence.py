@@ -44,6 +44,8 @@ CORPUS = str(ROOT / "data" / "ETH-80-master")
 def world():
     """Shared maps+geometries for the whole gate (module scope -- the flag is
     toggled manually here so no function-scoped fixture is requested)."""
+    if not pathlib.Path(CORPUS).is_dir():
+        pytest.skip("ETH-80 corpus not installed")
     import parameters as P
     old = P.MATCH_M70_ENABLED
     P.MATCH_M70_ENABLED = True

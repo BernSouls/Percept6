@@ -26,11 +26,11 @@ graph carries exactly the map's Place IDs (``contracts.assert_shared_place_ids``
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import _require_enabled
+from matching.m70 import _require_enabled, frontend
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
@@ -208,7 +208,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                              top_k: int = TOP_K,
                              emit_mode: str = "hard",
                              kernel_mode: str = KERNEL_MODE,
-                             edge_graph_mode: str = "all_pairs"
+                             edge_graph_mode: str = "all_pairs",
+                             view_fields: Optional[frontend.ViewFields] = None
                              ) -> Dict[str, ChannelGeometry]:
     """The four typed continuity graphs for one view (fail-closed on the flag).
 
@@ -229,25 +230,20 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     if edge_graph_mode not in ("all_pairs", "knn"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
     _require_enabled("m70.build_channel_geometries")
-    from matching import placement_frontend as PF
-    from matching.m70.placemap import (_polarity_and_coherence, _rgb_to_lab,
-                                       dense_field_for, smoothed_grey_grad)
+    from matching.m70.placemap import (_polarity_and_coherence, colour_fields,
+                                       smoothed_grey_grad)
 
-    img, g, _side = PF.cell(path)
-    extra = PF.cell_extra(path)
-    field = extra.get("field")
-    if field is None:
-        field = dense_field_for(path, img)     #: [audit 1D] memoized
+    fields = frontend.load_fields(path) if view_fields is None else view_fields
+    img, field = fields.image, fields.dense
     nodes = list(getattr(field, "nodes", ()))
     dense_xy = (np.asarray([(float(n.x), float(n.y)) for n in nodes],
                            dtype=np.float64).reshape(-1, 2)
                 if nodes else np.zeros((0, 2)))
 
-    arr = np.asarray(img)
     #: [AUDIT 3] tangents read the SAME scale-proportional smoothed grey the
     #: map builder's gradients/Hessians use (no 1-px noise).
     grey, _sm, gx, gy, _mag = smoothed_grey_grad(img, pm.support_radius)
-    L_map, A_map, B_map = _rgb_to_lab(arr)
+    L_map, A_map, B_map = colour_fields(img, pm.colour_constancy)
 
     n = len(pm.places)
     ids = pm.place_ids

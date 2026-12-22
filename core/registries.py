@@ -261,18 +261,6 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # Slot 2 (hue) is circular on 16 -> range 8.0.
     "SURFACE_PATCH": (8.0,) * 7,
     "SURFACE_PATCH_CONTENT": (8.0,) * 6,
-    # [Session B / B3] SURFACE_FRAGMENT: the 2.5D orientation of ONE surface
-    # point, estimated from the pictorial cues on a single (slant, tilt) grid.
-    # Arity 4: (slant_bin, tilt_bin, curvature_sign, confidence_bin).
-    #   slot 0 slant      0 .. pi/2, 18 bins (5 deg), linear
-    #   slot 1 tilt       normal azimuth, 24 bins CIRCULAR on 2pi ->
-    #                     range 12.0 under the N/2 convention (cycle below)
-    #   slot 2 curvature  owner-relative SIGN, 3 levels (-1 / 0 / +1,
-    #                     signed_centered), i.e. a signed linear scalar
-    #   slot 3 confidence the population's resultant length, 8 bins
-    # The class is NOT yet in LENS_DECLARATION_BY_NAME: the emitter ships
-    # standalone and the pipeline wiring is a separate contract change.
-    "SURFACE_FRAGMENT": (18.0, 12.0, 3.0, 8.0),
     # B.8/B13 CurveComplex: arity 24.
     # 0 n_contours, 1 n_junctions, 2 extent, 3 closure, 4-11 signed spatial bins,
     # 12-23 V4 template population.
@@ -395,11 +383,6 @@ CIRCULAR_CYCLE_LENGTHS: Dict[str, Dict[int, int]] = {
     "COLOR_LEGACY_CONTENT": {0: 16},
     "SURFACE_PATCH": {2: 16},
     "SURFACE_PATCH_CONTENT": {2: 16},
-    # [Session B / B3] SURFACE_FRAGMENT slot 1 (tilt) is a 24-cycle over 2pi:
-    # 24 bins, range 12.0 (N/2).  The emitter's graded axis uses the same
-    # 24 bins, so the wrap the similarity applies and the bump the emitter
-    # writes agree.
-    "SURFACE_FRAGMENT": {1: 24},
     "REGION_SHAPE": {19: 12},
     "ILLUSORY_CONTOUR": {0: 24},
     "ILLUSORY_CONTOUR_CONTENT": {0: 24},
@@ -478,7 +461,6 @@ def _verify_circular_ranges(ranges: dict, cycles: dict, enforce_classes: set) ->
 _ENFORCE_N_HALF_CONVENTION = {
     "JUNCTION", "COLOR", "COLOR_CONTENT", "COLOR_LEGACY_CONTENT",
     "SURFACE_PATCH", "SURFACE_PATCH_CONTENT", "REGION_SHAPE",
-    "SURFACE_FRAGMENT",
     "ILLUSORY_CONTOUR", "ILLUSORY_CONTOUR_CONTENT",
     "TEXTURE_BOUNDARY", "TEXTURE_BOUNDARY_CONTENT",
     "COLOR_BOUNDARY", "COLOR_BOUNDARY_CONTENT",
@@ -862,28 +844,6 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("grad_mag", "ownership_strength", 0.0, 1.0, 8),
         _slot("grad_side", "signed_direction", 0.0, 1.0, 8),
     ),
-    # SURFACE_FRAGMENT (lenses/surface_fragment_lens.py, Session B):
-    # ONE surface point's graded 2.5D orientation, in the SAME order as the
-    # class' arity.  Every slot is a MEASUREMENT the cue populations already
-    # carry; none is a bin index echoed back.
-    #   slant       the angle between the visible normal and the view
-    #               direction, 0 .. pi/2 radians, 18 bins (5 deg);
-    #   tilt        the normal's image-plane azimuth, 24 bins circular on
-    #               2pi (the class' registered cycle), quantiser "round" so
-    #               an angle sits at a bin centre;
-    #   curvature   the owner-relative curvature SIGN as a signed scalar in
-    #               [-1, +1] on 3 levels (signed_centered: -1, 0, +1).  The
-    #               continuous value is welcome; the cue resolves the sign,
-    #               which is what the emitter writes;
-    #   confidence  the population's resultant length in [0, 1], 8 bins.
-    "SURFACE_FRAGMENT": (
-        _slot("slant", "radians", 0.0, 0.5 * math.pi, 18),
-        _slot("tilt", "radians", 0.0, 2.0 * math.pi, 24, circular=True,
-              quantiser="round"),
-        _slot("curvature", "signed_curvature_sign", -1.0, 1.0, 3,
-              quantiser="signed_centered"),
-        _slot("confidence", "confidence", 0.0, 1.0, 8),
-    ),
     # JUNCTION (lenses/v2.py): the degree (the arm count), the reference
     # orientation, the topology class, the NORMALISED gap spread, the four
     # arm gaps IN RADIANS, the arm support (the mean number of oriented
@@ -996,8 +956,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
     # [U30] The 8 canonical physical edge-categories (see _u30_inventory.md).
     # OCCLUSION carries relation: 0 = depth_order, 1 = figural_separation
     # (anti_phase pairs); those leave depth_diff at ABSENT=None.
-    # SURFACE_FRAGMENT's kinematic axis (motion_kin) is dormant on static
-    # frames; MATERIAL carries only the two chromatic border members.
+    # MATERIAL carries only the two chromatic border members.
     "EDGE_PROXIMITY": (
         _slot("distance", "spacings", 0.0, 8.0, 8),
         _slot("bearing", "radians_axial", 0.0, math.pi, 12, circular=True),

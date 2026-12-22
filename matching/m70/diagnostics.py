@@ -9,12 +9,7 @@ from math import cos, sin
 
 import numpy as np
 
-try:
-    from matching.m70.retrieval import STAGE1_CUTOFF
-except ModuleNotFoundError as exc:
-    if exc.name not in ('matching', 'matching.m70', 'matching.m70.retrieval'):
-        raise
-    STAGE1_CUTOFF = 64
+from matching.m70.retrieval import STAGE1_CUTOFF
 
 
 def _cosine_z_order(q, c):

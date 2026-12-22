@@ -12,13 +12,10 @@ from math import hypot, isfinite
 import numpy as np
 
 from matching.m70 import bounded_knobs, bundle3d, query_weighting
-from work.tools import m70_diagnostics
+from matching.m70 import diagnostics as m70_diagnostics
 
-try:
-    from matching.m70 import CHANNELS, contracts, correspondence, retrieval
-    from matching.m70 import variable_similarity as vsim
-except ModuleNotFoundError as exc:                                   # pragma: no cover
-    raise ImportError('attention_wiring needs repo on PYTHONPATH (matching.m70)') from exc
+from matching.m70 import CHANNELS, contracts, correspondence, retrieval
+from matching.m70 import variable_similarity as vsim
 
 
 def circle_region(circle):

@@ -21,7 +21,7 @@ from matching.m70 import bundle3d as b                          # noqa: E402
 from matching.m70 import salience as s                          # noqa: E402
 from matching.m70.bounded_knobs import decide_knob, SecondaryEvidence  # noqa: E402
 from matching.m70.query_weighting import query_weights          # noqa: E402
-from work.tools.m70_diagnostics import (stage1_recall_report,   # noqa: E402
+from matching.m70.diagnostics import (stage1_recall_report,   # noqa: E402
                                         post_affine_residual_report)
 
 try:

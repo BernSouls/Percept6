@@ -2,7 +2,7 @@
 
 Salient landmarks (corners / junctions / blobs / peaks) plus non-redundant
 sampling over the view's ACTIVE perception and dense-contrast structure --
-``placement_frontend.cell`` graph anchors and ``dense_field`` nodes, never a
+``frontend.load_view`` graph anchors and ``dense_field`` nodes, never a
 background-only scan and never an external mask.  Local patch support is
 ``SUPPORT_FRAC`` (12.5%, spec 10-15%) of the perception-derived active object
 extent, pooled as polar rings x angular sectors in each Place's DIRECTED frame.
@@ -16,8 +16,7 @@ EVERY radius when the local structure coherence clears the floor).
 
 Fovea hook (M70 v2 / section 7): ``region=(cx, cy, extent)`` restricts the
 active anchor population (and therefore ``object_frame``) to a disk of
-radius ``extent / 2`` around ``(cx, cy)``.  ``region=None`` is the full view,
-bit-identical to the shipped ETH-80 path.
+radius ``extent / 2`` around ``(cx, cy)``. ``region=None`` uses the full view.
 
 Readout layout (fixed; ``contracts.READOUT_DIMS`` pins the four separable
 vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
@@ -45,13 +44,12 @@ intentionally stale until re-built/re-fit on fit32 (see M70_V2_DESIGN.md).
 from __future__ import annotations
 
 import math
-import os
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import _require_enabled
-from matching.m70.contracts import (READOUT_DIMS, READOUT_SCALES,  # noqa: F401
+from matching.m70 import _require_enabled, frontend
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
                                     Place, PlaceMap, PlaceReadouts)
 
 TWO_PI = 2.0 * math.pi
@@ -321,10 +319,16 @@ def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     return np.asarray(v, dtype=np.float64)
 
 
-def _rgb_to_lab(rgb: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """sRGB (uint8/float 0-255) -> CIELAB (D65), vectorized."""
     a = np.asarray(rgb, dtype=np.float64) / 255.0
-    lin = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    from perception.filters import srgb_to_linear
+
+    lin = srgb_to_linear(a)
+    if grey_world:
+        # Illuminant gains act on linear light, not gamma-coded samples.
+        means = lin.mean(axis=(0, 1))
+        lin = np.clip(lin * (float(means.mean()) / np.maximum(means, 1e-4)), 0, 1)
     m = np.array([[0.4124564, 0.3575761, 0.1804375],
                   [0.2126729, 0.7151522, 0.0721750],
                   [0.0193339, 0.1191920, 0.9503041]])
@@ -338,6 +342,20 @@ def _rgb_to_lab(rgb: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     A = 500.0 * (f[..., 0] - f[..., 1])
     B = 200.0 * (f[..., 1] - f[..., 2])
     return L, A, B
+
+
+def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Shared colour planes for node readouts and continuity along a chord."""
+    if mode in ("none", "grey_world"):
+        return _rgb_to_lab(rgb, grey_world=(mode == "grey_world"))
+    if mode == "retinex":
+        from perception.filters import compute_opponent_retinex
+
+        ret = compute_opponent_retinex(rgb)
+        return ((np.asarray(ret["lum_comp"], dtype=np.float64) + 1.0) * 50.0,
+                np.asarray(ret["rg_comp"], dtype=np.float64) * 100.0,
+                np.asarray(ret["by_comp"], dtype=np.float64) * 100.0)
+    raise ValueError(f"unknown colour_constancy {mode!r}")
 
 
 def _polar_offsets(angle0: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -375,15 +393,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     colour_constancy: str = "none",
                     surface_lum_only: bool = False,
                     frame_source: str = "anchors",
-                    structure_mode: str = "image_polar") -> PlaceMap:
+                    structure_mode: str = "image_polar",
+                    view_input: Optional[frontend.ViewInput] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Fail-closed on ``MATCH_M70_ENABLED``.  Sources are strictly
-    ``placement_frontend.cell`` (graph anchors + sigs) and the dense
-    local-difference field (``cell_extra(...)["field"]`` when the flag carries
-    it, else ``perception.local_difference.dense_field``) -- no masks.
+    ``frontend.load_view``: graph anchors, signatures and dense measurements,
+    with no masks. A caller may supply that snapshot as ``view_input``.
 
-    Ablation knobs (defaults preserve the shipped ETH-80 behaviour):
+    Readout and region options:
     * ``region`` -- fovea ROI ``(cx, cy, extent)``; only anchors inside it
       enter candidates and ``object_frame``.
     * ``pool_mode`` -- "point" (bilinear at the 24 polar sites, default) or
@@ -407,19 +425,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown boundary_orient_mode %r" % (boundary_orient_mode,))
     if boundary_flag_mode not in ("kernel", "soft"):
         raise ValueError("unknown boundary_flag_mode %r" % (boundary_flag_mode,))
-    if colour_constancy not in ("none", "retinex", "grey_world"):
+    if colour_constancy not in COLOUR_CONSTANCY_MODES:
         raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
     if frame_source not in ("anchors", "objectness"):
         raise ValueError("unknown frame_source %r" % (frame_source,))
     if structure_mode not in ("image_polar", "canonical_moments"):
         raise ValueError("unknown structure_mode %r" % (structure_mode,))
-    from matching import placement_frontend as PF
-
-    img, g, _side = PF.cell(path)
-    extra = PF.cell_extra(path)
-    field = extra.get("field")
-    if field is None:
-        field = dense_field_for(path, img)
+    view = frontend.load_view(path) if view_input is None else view_input
+    img, field, g = view.fields.image, view.fields.dense, view.graph
     nodes = getattr(field, "nodes", ())
     maps = dict(getattr(field, "maps", {}) or {})
 
@@ -504,26 +517,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
               else core_graph)
 
     # --- per-view measurement fields ---------------------------------------
-    arr = np.asarray(img)
-    if colour_constancy == "grey_world":
-        rgb_f = arr.astype(np.float64)
-        ch_m = rgb_f.mean(axis=(0, 1))
-        scale = float(ch_m.mean()) / np.maximum(ch_m, 1e-4)
-        arr = np.clip(rgb_f * scale, 0, 255).astype(np.uint8)
-    elif colour_constancy == "retinex":
-        from perception.filters import compute_opponent_retinex
-        ret = compute_opponent_retinex(arr)
-        L_map = (np.asarray(ret["lum_comp"], dtype=np.float64) + 1.0) * 50.0
-        A_map = np.asarray(ret["rg_comp"], dtype=np.float64) * 100.0
-        B_map = np.asarray(ret["by_comp"], dtype=np.float64) * 100.0
+    raw_L, raw_A, raw_B = _rgb_to_lab(img)
+    L_map, A_map, B_map = ((raw_L, raw_A, raw_B) if colour_constancy == "none"
+                           else colour_fields(img, colour_constancy))
     #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
     #: sigma = support_r/8 grey, not raw 1-px noise.
     grey, grey_sm, gx, gy, grad_mag = smoothed_grey_grad(img, support_r)
     gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx on smoothed grey
     gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
     gxy_map = 0.5 * (np.gradient(gx, axis=0) + np.gradient(gy, axis=1))
-    if colour_constancy != "retinex":
-        L_map, A_map, B_map = _rgb_to_lab(arr)
     #: [v2.1] coarse low-frequency colour pass (sigma = support_r / 2) for
     #: stable L* identity / contrast and coarse chroma (fast gaussian_filter).
     from scipy.ndimage import gaussian_filter as _gfilter
@@ -535,7 +537,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
     #: [v2.2] smooth-shading gradient of the coarse L* pass.
-    _shade_gy, _shade_gx = np.gradient(coarse_L)
+    shade_L = coarse_L if colour_constancy == "none" else _gfilter(raw_L, sigma=coarse_sigma)
+    _shade_gy, _shade_gx = np.gradient(shade_L)
     if not surface_lum_only:
         act_key = "activity_2" if "activity_2" in maps else next(
             (k for k in sorted(maps) if k.startswith("activity_")), None)
@@ -712,7 +715,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
                     extent=extent, support_radius=support_r,
-                    places=tuple(places), readouts=tuple(reads))
+                    places=tuple(places), readouts=tuple(reads),
+                    colour_constancy=colour_constancy)
 
 
 def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
@@ -1191,29 +1195,6 @@ def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
 
 # --------------------------------------------------------------------- gates
 
-#: [audit 1D] memoized dense_field fallbacks: cold runs used to
-#: recompute dense_field(img) once per entry point (build_place_map,
-#: active_anchors, build_channel_geometries) for the SAME view.  Keyed by
-#: the real image path; tiny LRU (fields are large).
-_FIELD_CACHE: Dict[Tuple[str, int, int], Any] = {}
-
-
-def dense_field_for(path: str, img) -> Any:
-    """dense_field(img), cached by path and file identity (mtime_ns, size)."""
-    real = os.path.realpath(str(path))
-    st = os.stat(real)
-    key = (real, int(st.st_mtime_ns), int(st.st_size))
-    hit = _FIELD_CACHE.get(key)
-    if hit is not None:
-        return hit
-    from perception.local_difference import dense_field
-    field = dense_field(img)
-    if len(_FIELD_CACHE) >= 8:
-        _FIELD_CACHE.pop(next(iter(_FIELD_CACHE)))
-    _FIELD_CACHE[key] = field
-    return field
-
-
 def active_anchors(path: str,
                    region: Optional[Sequence[float]] = None) -> np.ndarray:
     """The coverage population: in-core graph + dense-field anchors (no mask).
@@ -1221,11 +1202,10 @@ def active_anchors(path: str,
     ``region`` (fovea) filters the population exactly as ``build_place_map``
     does, so coverage at a ROI is measured only against in-ROI anchors.
     """
-    from matching import placement_frontend as PF
-    img, g, _side = PF.cell(path)
-    field = PF.cell_extra(path).get("field")
-    if field is None:
-        field = dense_field_for(path, img)
+    from matching.m70.frontend import load_view
+
+    view = load_view(path)
+    g, field = view.graph, view.fields.dense
     anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
     graph_pts = np.asarray([(float(a[0]), float(a[1]))
                             for a in anchors_u.values()], dtype=np.float64)

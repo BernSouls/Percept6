@@ -49,9 +49,7 @@ from learning.fertility import (  # noqa: F401
     KAPPA_EMA,
     RF_MAX,
 )
-from memory.cores import (  # noqa: F401
-    _sig_similarity,
-)
+from core.node_similarity import _sig_similarity  # noqa: F401
 from parameters._text import (  # noqa: F401
     B_MAX,
     DELTA_CAT,
@@ -91,7 +89,6 @@ from lenses.v2 import (  # noqa: F401
 
 from lenses.v4 import (  # noqa: F401
     CurveComplexLens,
-    CurveComplexLens_B13,
     IllusoryContourLens,
     RegionShapeLens,
     SurfaceLens,
@@ -180,7 +177,6 @@ from lenses.derived_common import (  # noqa: F401
     _point_in_poly,
     _resample_closed,
     _sig_compatible,
-    _sig_similarity,
     _signed_log_level,
     _sim_memo,
     _splat,

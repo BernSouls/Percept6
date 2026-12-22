@@ -19,7 +19,7 @@ import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import calibration as CAL                        # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
-from matching.m70 import fusion as FU                              # noqa: E402
+from work.tools import m70_fusion as FU                              # noqa: E402
 from matching.m70 import variable_similarity as VS                 # noqa: E402
 
 

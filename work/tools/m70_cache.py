@@ -184,13 +184,8 @@ def load_map(img_path: str, view_id: str, object_id: str, *,
     """PlaceMap for img_path, built once and pickled thereafter (verified)."""
     from matching.m70 import _require_enabled, placemap as PM
     _require_enabled("m70_cache.load_map")           #: [Finding U] hits too
-    #: [recipe flag flip] PF.cell() applies the shipped recipe on first use
-    #: (8 FE_*/PLACEMENT_*/KP_* attrs False -> True), which MOVES
-    #: flag_digest.  Cook it before verify so every process checks the
-    #: post-recipe digest the stamps carry -- without this, map #1 always
-    #: misses and rebuilds.  Guarded above: OFF never reaches here.
-    from matching import placement_frontend as PF
-    PF._recipe_once()
+    from matching.m70.frontend import prepare
+    prepare()  # Stamp the post-recipe settings, including on a cold cache hit.
     extra = _build_tag(region, pool_mode, frame_mode, **kwargs)
     hit = _load_any(img_path, "map", view_id, object_id, extra)
     if hit is not None:
@@ -211,8 +206,6 @@ def load_geoms(img_path: str, view_id: str, object_id: str, *,
     from matching.m70 import _require_enabled
     from matching.m70.continuity import build_channel_geometries
     _require_enabled("m70_cache.load_geoms")         #: [Finding U] hits too
-    from matching import placement_frontend as PF
-    PF._recipe_once()              #: [recipe flag flip] same as load_map
     extra = _build_tag(region, pool_mode, frame_mode, emit_mode,
                        edge_graph_mode=edge_graph_mode, **kwargs)
     pm = load_map(img_path, view_id, object_id, region=region,

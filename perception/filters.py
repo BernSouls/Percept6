@@ -56,17 +56,19 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     lbar = gaussian_filter(lum, sigma=s, mode="reflect")
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _SF_TINY)).astype(np.float32)
 
-def opponent_channels(rgb):
+def opponent_channels(rgb, *, linear_chroma: bool = False):
     """Retinal/LGN colour transform.
 
     Hurvich & Jameson 1957; De Valois 1960; Zeki 1980; Buchsbaum 1980.
     """
-    # [M38 / F3] `lum` is BT.709 Y on LINEAR light, the same helper every other grey uses; the
-    # two chromatic channels stay on the encoded values (an opponent difference is a ratio-like
-    # quantity and re-scaling them here would change the colour lens as well as the grey).
+    # Luminance is always linear BT.709 before any configured output transfer.
+    # The old encoded-chroma readout stays available for frozen experiments.
     lum = linear_grey(rgb)
-    if rgb.dtype == np.uint8:
+    if rgb.dtype == np.uint8 or (linear_chroma and (
+            np.issubdtype(rgb.dtype, np.integer) or (rgb.size and float(rgb.max()) > 1.5))):
         rgb = rgb.astype(np.float32) / 255.0
+    if linear_chroma:
+        rgb = srgb_to_linear(np.clip(rgb, 0.0, 1.0))
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     return np.stack(
         [lum, r - g, b - 0.5 * (r + g)], axis=-1

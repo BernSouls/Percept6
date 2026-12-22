@@ -32,7 +32,7 @@ module does not invalidate unrelated caches (audit bottleneck fix):
       valid).
 * ``frontend_digest`` -- [Finding S] sha256 over the perception/placement
   frontend closure M70 BUILDS FROM (``perception/local_difference.py``,
-  ``perception/filters.py``, ``matching/placement_frontend.py``).  Those
+  ``perception/filters.py``, ``graph/build.py``).  Those
   files decide every Place anchor and dense-field value, so M70 caches must
   go stale when they change -- but they are deliberately NOT folded into
   ``kernel_digest`` (adding them would invalidate the frozen Stage-4/5
@@ -58,19 +58,14 @@ __all__ = ["m70_code_digest", "map_code_digest", "geoms_code_digest",
 _PKG_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _PKG_DIR.parents[1]
 
-#: [Finding S] the frontend closure Place construction reads.  Hashed with
-#: repo-relative paths so the digest is stable across checkouts.
-FRONTEND_SOURCES: Tuple[str, ...] = (
-    "perception/local_difference.py",
-    "perception/filters.py",
-    "matching/placement_frontend.py",
-)
+# Include the dataset/cache adapter along with the shared graph source files.
+_FRONTEND_ADAPTERS = ("matching/placement_cache.py",)
 
 #: [bottleneck split] source closure per artifact kind.  ``"map"`` is the
 #: PlaceMap build closure only; ``"geoms"`` adds the continuity graphs built
 #: on top of a map; ``"code"`` hashes the whole package (fallback for
 #: artifacts whose dependency set is not narrowed).
-_MAP_SOURCES: Tuple[str, ...] = ("contracts.py", "digests.py", "placemap.py")
+_MAP_SOURCES: Tuple[str, ...] = ("contracts.py", "digests.py", "frontend.py", "placemap.py")
 _GEOMS_SOURCES: Tuple[str, ...] = _MAP_SOURCES + ("continuity.py",)
 _KIND_SOURCE_KEYS: Dict[str, str] = {
     "map": "map_code_digest",
@@ -124,20 +119,13 @@ def geoms_code_digest(root: Optional[Path] = None) -> str:
 
 
 def frontend_closure_digest(root: Optional[Path] = None) -> str:
-    """sha256 over (relpath, bytes) of :data:`FRONTEND_SOURCES`.
+    """Digest the graph writer's sources, not the historical matcher."""
+    from eth80_frontend import frontend_sources
 
-    ``root`` defaults to the repository root (the test hook mirrors
-    ``m70_code_digest``: missing files hash as ``<missing>`` so a stamp and
-    its verify stay consistent).
-    """
     base = Path(root) if root is not None else _REPO_ROOT
-    h = hashlib.sha256()
-    for rel in FRONTEND_SOURCES:
-        f = base / rel
-        data = f.read_bytes() if f.exists() else b"<missing>"
-        h.update(rel.encode())
-        h.update(data.replace(b"\r\n", b"\n"))           #: [P0-8]
-    return h.hexdigest()
+    discovered = {Path(p).relative_to(base).as_posix()
+                  for p in frontend_sources(str(base))}
+    return _sources_digest(tuple(discovered | set(_FRONTEND_ADAPTERS)), base)
 
 
 def provenance(pkg_root: Optional[Path] = None, kind: str = "code", *,

@@ -29,7 +29,7 @@ P.MATCH_M70_ENABLED = True
 import m70_dev_eval as DE                                             # noqa: E402
 import m70_llr_fit as FIT                                             # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL                 # noqa: E402
-from matching.m70 import fusion as FU                                 # noqa: E402
+from work.tools import m70_fusion as FU                                 # noqa: E402
 
 CACHE = ROOT / "work" / "cache" / "m70"
 OUT_JSON = ROOT / "Topology" / "m70_v231_results.json"

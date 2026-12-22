@@ -120,15 +120,9 @@ def test_surface_fragment_lens_is_not_wired():
         assert "surface_fragment_lens" not in body, "lenses/%s imports it" % name
 
 
-def test_surface_fragment_emits_nothing_and_the_docstring_says_so():
-    if not os.path.exists(IMG):
-        pytest.skip("corpus not fetched")
-    import numpy as np
-    from PIL import Image
-    from eth80_frontend import build_graph
-    img = np.asarray(Image.open(IMG).convert("RGB"), dtype=np.uint8)
-    g = build_graph(img, "f8test_sf")
-    assert not any(v[0] == "SURFACE_FRAGMENT" for v in g.sigs.values())
-    doc = open(os.path.join(ROOT, "lenses", "surface_fragment_lens.py")).read()[:1200]
-    assert "RETIRED, NOT WIRED" in doc
-    assert "zero nodes" in doc
+def test_retired_surface_fragment_is_not_registered():
+    from core import registries
+
+    assert "SURFACE_FRAGMENT" not in registries.CONSTITUTIONAL_RANGES
+    assert "SURFACE_FRAGMENT" not in registries.CIRCULAR_CYCLE_LENGTHS
+    assert not os.path.exists(os.path.join(ROOT, "lenses", "surface_fragment_lens.py"))

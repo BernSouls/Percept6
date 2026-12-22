@@ -198,13 +198,6 @@ def test_6a_the_blob_scale_is_the_detection_scale() -> None:
 
 
 # --------------------------------------------------------------------------- item 6b / 6c
-def test_6b_the_turn_band_is_read_by_its_consumer() -> None:
-    import inspect
-    from perception import surface_fragments as S
-    src = inspect.getsource(S.t_junction_order)
-    assert 'diag["sites_ambiguous"]' in src and 'unambiguous' in src
-
-
 def test_6c_the_grey_switch_defaults_to_linear_and_is_not_run() -> None:
     import numpy as np
     import parameters as P

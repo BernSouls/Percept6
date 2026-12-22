@@ -267,8 +267,8 @@ class TestTheDoorIsCore(unittest.TestCase):
             self.assertNotIn("import Topology", src)
             self.assertNotIn("from Topology", src)
 
-    def test_the_readme_names_the_product(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+    def test_the_historical_readme_names_the_placement_product(self):
+        with open(os.path.join(ROOT, "docs", "history", "placement-recogniser.md"), encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn("placement_recognise", text)
         self.assertIn("fused3", text)

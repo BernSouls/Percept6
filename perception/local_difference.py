@@ -178,14 +178,14 @@ class DenseField:
 
 
 # ---------------------------------------------------------------------------
-def _planes(rgb: Any) -> Dict[str, np.ndarray]:
+def _planes(rgb: Any, *, linear_chroma: bool = False) -> Dict[str, np.ndarray]:
     """The front end's own planes: lum, rg, by (one luminance path, as the chains use)."""
     from perception.chain_flanks import planes_from_rgb
-    pl = planes_from_rgb(np.asarray(rgb))
+    pl = planes_from_rgb(np.asarray(rgb), linear_chroma=linear_chroma)
     if pl is not None and all(k in pl for k in ("lum", "rg", "by")):
         return {k: np.asarray(pl[k], dtype=np.float32) for k in ("lum", "rg", "by")}
     from perception.filters import opponent_channels
-    opp = opponent_channels(np.asarray(rgb))
+    opp = opponent_channels(np.asarray(rgb), linear_chroma=linear_chroma)
     return {"lum": np.asarray(opp[:, :, 0], dtype=np.float32),
             "rg": np.asarray(opp[:, :, 1], dtype=np.float32),
             "by": np.asarray(opp[:, :, 2], dtype=np.float32)}
@@ -210,16 +210,17 @@ def _norm01(v: float) -> float:
     return float(min(1.0, max(0.0, v)))
 
 
-def _local_maxima(activity: np.ndarray, sigma: float) -> np.ndarray:
+def _local_maxima(activity: np.ndarray, sigma: float, border_mode: str) -> np.ndarray:
     """A boolean mask of local maxima, one footprint per scale (content-driven spacing)."""
     from scipy.ndimage import maximum_filter
     size = int(max(3, 2 * int(math.ceil(PEAK_FRAC * float(sigma))) + 1))
-    return (activity >= maximum_filter(activity, size=size, mode="nearest")) & \
+    return (activity >= maximum_filter(activity, size=size, mode=border_mode)) & \
            (activity >= DENSE_TAU)
 
 
 def _pack(activity: np.ndarray, sigma: float, tau: float,
-          spacing_frac: Optional[float] = None, peak_only: Optional[bool] = None) -> np.ndarray:
+          spacing_frac: Optional[float] = None, peak_only: Optional[bool] = None,
+          *, border_mode: str = "nearest") -> np.ndarray:
     """The node mask at one scale: greedy packing of the above-threshold sites.
 
     Order is by activity, descending, so a local maximum always wins its own
@@ -229,7 +230,7 @@ def _pack(activity: np.ndarray, sigma: float, tau: float,
     """
     sf = MIN_SPACING_FRAC if spacing_frac is None else float(spacing_frac)
     if bool(DENSE_PEAK_ONLY if peak_only is None else peak_only) or sf <= 0.0:
-        return _local_maxima(activity, sigma)
+        return _local_maxima(activity, sigma, border_mode)
     cand = np.asarray(activity, dtype=np.float64) >= float(tau)
     if not cand.any():
         return np.zeros(activity.shape, dtype=bool)
@@ -261,7 +262,8 @@ def _pack(activity: np.ndarray, sigma: float, tau: float,
 
 
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
-                tau: Optional[float] = None) -> DenseField:
+                tau: Optional[float] = None, border_mode: str = "nearest",
+                linear_chroma: bool = False) -> DenseField:
     """The dense local-difference field of one image.
 
     Returns the nodes (canonically ordered by scale, then y, then x) and the maps
@@ -275,7 +277,9 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         h, w = int(img.shape[0]), int(img.shape[1])
     else:  # pragma: no cover - a single-channel frame still has a field
         h, w = int(img.shape[0]), int(img.shape[1])
-    planes = _planes(img)
+    if border_mode not in ("nearest", "reflect"):
+        raise ValueError(f"unsupported dense field border mode: {border_mode!r}")
+    planes = _planes(img, linear_chroma=linear_chroma)
     lum = _norm_planes_lum(planes["lum"])
     scale_fe = _front_end_scale(h, w)
     bank = GaborBank.build_default(scale_fe)
@@ -312,9 +316,9 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         energy = np.asarray(energy_all[:, isf], dtype=np.float32)   # (nt, H, W)
         summed = energy.sum(axis=0)
         pool = float(max(0.8, POOL_FRAC * sigma))
-        pooled = gaussian_filter(summed, sigma=pool, mode="nearest")
-        centre = gaussian_filter(pooled, sigma=max(0.6, CENTRE_FRAC * sigma), mode="nearest")
-        surround = gaussian_filter(pooled, sigma=max(1.2, SURROUND_FRAC * sigma), mode="nearest")
+        pooled = gaussian_filter(summed, sigma=pool, mode=border_mode)
+        centre = gaussian_filter(pooled, sigma=max(0.6, CENTRE_FRAC * sigma), mode=border_mode)
+        surround = gaussian_filter(pooled, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
         _med = float(np.median(surround))
         if _normaliser() == "global":
             web_den = np.full_like(surround, max(_med, _WEBER_EPS))
@@ -342,15 +346,15 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         act_col = np.zeros_like(act_lum)
         for key in ("rg", "by"):
             signed = np.asarray(planes[key], dtype=np.float32)
-            psigned = gaussian_filter(signed, sigma=pool, mode="nearest")
-            centre_s = gaussian_filter(psigned, sigma=max(0.6, CENTRE_FRAC * sigma), mode="nearest")
+            psigned = gaussian_filter(signed, sigma=pool, mode=border_mode)
+            centre_s = gaussian_filter(psigned, sigma=max(0.6, CENTRE_FRAC * sigma), mode=border_mode)
             surround_s = gaussian_filter(psigned, sigma=max(1.2, SURROUND_FRAC * sigma),
-                                         mode="nearest")
+                                         mode=border_mode)
             # the DENOMINATOR is the local AMOUNT of colour present (|channel|, pooled and
             # surrounded), so a colourless area cannot be amplified by the ratio -- a signed
             # surround would cancel to ~0 there and the ratio would explode.
-            mag = gaussian_filter(np.abs(signed), sigma=pool, mode="nearest")
-            den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode="nearest")
+            mag = gaussian_filter(np.abs(signed), sigma=pool, mode=border_mode)
+            den_mag = gaussian_filter(mag, sigma=max(1.2, SURROUND_FRAC * sigma), mode=border_mode)
             _gc = float(np.median(den_mag))
             if _normaliser() == "global":
                 cden = np.full_like(den_mag, max(_gc, _WEBER_EPS))
@@ -363,20 +367,20 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
             act_col = np.maximum(act_col, np.abs(centre_s - surround_s) / cden)
 
         activity = np.maximum(act_lum, act_col).astype(np.float32)
-        mask = _pack(activity, sigma, float(thr))
+        mask = _pack(activity, sigma, float(thr), border_mode=border_mode)
 
         # local colour/luminance read through the same pool, so a node's content
         # is the surface it covers and not a single pixel.
-        lum_s = gaussian_filter(lum, sigma=pool, mode="nearest")
-        rg_s = gaussian_filter(np.asarray(planes["rg"], dtype=np.float32), sigma=pool, mode="nearest")
-        by_s = gaussian_filter(np.asarray(planes["by"], dtype=np.float32), sigma=pool, mode="nearest")
+        lum_s = gaussian_filter(lum, sigma=pool, mode=border_mode)
+        rg_s = gaussian_filter(np.asarray(planes["rg"], dtype=np.float32), sigma=pool, mode=border_mode)
+        by_s = gaussian_filter(np.asarray(planes["by"], dtype=np.float32), sigma=pool, mode=border_mode)
         # the orientation marginal, pooled per channel so a single noisy cell
         # cannot decide the node's orientation
-        theta_marg = np.stack([gaussian_filter(energy[it], sigma=pool, mode="nearest")
+        theta_marg = np.stack([gaussian_filter(energy[it], sigma=pool, mode=border_mode)
                                for it in range(nt)], axis=0)
         #: [M58 / PART 2b] the chromatic marginal, same pooling and same axis order
         theta_marg_c = (np.stack([gaussian_filter(energy_chroma[:, isf][it], sigma=pool,
-                                                 mode="nearest") for it in range(nt)], axis=0)
+                                                 mode=border_mode) for it in range(nt)], axis=0)
                         if energy_chroma is not None else None)
         theta_bank = np.asarray(bank.theta, dtype=np.float64)
 

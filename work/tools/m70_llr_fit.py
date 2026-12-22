@@ -34,6 +34,7 @@ unweighted vs fit32-weighted fused side by side.
 
 Writes Topology/m70_llr_profile.json (stamped kind='code' provenance).
 FIT32 only -- never DEV, never CONFIRM.
+Use ``--fit-fusion`` only to reproduce the historical logistic comparison.
 """
 from __future__ import annotations
 
@@ -58,7 +59,7 @@ import m58_labels as LB                                           # noqa: E402
 import m70_cache as MC                                            # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
 from matching.m70 import correspondence as CP                     # noqa: E402
-from matching.m70 import fusion as FU                             # noqa: E402
+from work.tools import m70_fusion as FU                             # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
 from matching.m70.contracts import READOUT_TEMPERATURE            # noqa: E402
 from matching.m70 import digests as MG                            # noqa: E402
@@ -1062,30 +1063,33 @@ def cmd_fit() -> int:
         print("curve %-22s max|llr|=%.4f chance=%s" % (k, ev.max_abs, ev.chance),
               flush=True)
 
-    #: [v2.3 Block E] L2 logistic fusion on fit32 cross-fit folds.
-    fusion_rows = []
-    for i in range(len(pairs)):
-        fd = FU.feature_dict(
-            bag=bag[i],
-            node={ch: node[ch][i] for ch in CHANNELS},
-            edge={ch: edge[ch][i] for ch in CHANNELS},
-            coverage=coverage[i], matched_count=matched_count[i],
-            relational=relational[i])
-        fusion_rows.append({"features": fd, "label": bool(labs[i]),
-                            "fold": int(pair_folds[i])})
+    # Fitted fusion is a historical comparison, not part of calibration.
     standardize_fusion = "--standardize-fusion" in sys.argv
-    fusion_model = FU.fit_fusion_model(
-        fusion_rows, use_bag=bool(cfg.get("use_bag", True)),
-        use_relational=bool(cfg.get("use_relational", True)),
-        standardize=standardize_fusion,
-        fold_splits=nested_splits)
-    FU.validate_model(fusion_model)
-    print("fusion:", json.dumps({
-        "l2": fusion_model.get("l2"),
-        "oof_auc": fusion_model.get("oof_auc"),
-        "fold_aucs": fusion_model.get("fold_aucs"),
-        "features": fusion_model.get("feature_names")}, sort_keys=True),
-        flush=True)
+    fit_fusion = "--fit-fusion" in sys.argv or standardize_fusion
+    fusion_model = None
+    if fit_fusion:
+        fusion_rows = []
+        for i in range(len(pairs)):
+            fd = FU.feature_dict(
+                bag=bag[i],
+                node={ch: node[ch][i] for ch in CHANNELS},
+                edge={ch: edge[ch][i] for ch in CHANNELS},
+                coverage=coverage[i], matched_count=matched_count[i],
+                relational=relational[i])
+            fusion_rows.append({"features": fd, "label": bool(labs[i]),
+                                "fold": int(pair_folds[i])})
+        fusion_model = FU.fit_fusion_model(
+            fusion_rows, use_bag=bool(cfg.get("use_bag", True)),
+            use_relational=bool(cfg.get("use_relational", True)),
+            standardize=standardize_fusion,
+            fold_splits=nested_splits)
+        FU.validate_model(fusion_model)
+        print("fusion:", json.dumps({
+            "l2": fusion_model.get("l2"),
+            "oof_auc": fusion_model.get("oof_auc"),
+            "fold_aucs": fusion_model.get("fold_aucs"),
+            "features": fusion_model.get("feature_names")}, sort_keys=True),
+            flush=True)
 
     # ---- score the FITTED curves on true-unseen res16 cross pairs ----
     def _arr(d, e, b, key):
@@ -1110,15 +1114,16 @@ def cmd_fit() -> int:
                                  "median": round(float(np.median(fused_r)), 4),
                                  "n": n_r, "chance": 0.0}
     res16_fusion = []
-    for i in range(n_r):
-        fd = FU.feature_dict(
-            bag=r_bag[i],
-            node={ch: r_node[ch][i] for ch in CHANNELS},
-            edge={ch: r_edge[ch][i] for ch in CHANNELS},
-            coverage=r_stats["coverage"][i],
-            matched_count=r_stats["matched_count"][i],
-            relational=r_stats["relational"][i])
-        res16_fusion.append(FU.model_score(fusion_model, fd))
+    if fusion_model is not None:
+        for i in range(n_r):
+            fd = FU.feature_dict(
+                bag=r_bag[i],
+                node={ch: r_node[ch][i] for ch in CHANNELS},
+                edge={ch: r_edge[ch][i] for ch in CHANNELS},
+                coverage=r_stats["coverage"][i],
+                matched_count=r_stats["matched_count"][i],
+                relational=r_stats["relational"][i])
+            res16_fusion.append(FU.model_score(fusion_model, fd))
     print("res16 TRUE-UNSEEN cross pairs (n=%d, %d objects, overlap16 excluded),"
           " fitted-curve LLR:" % (n_r, len(unseen)), flush=True)
     for k in sorted(res16_report):
@@ -1153,12 +1158,15 @@ def cmd_fit() -> int:
             "re-fit inside each LOO fold on TRAIN pairs only; node/edge "
             "inputs are coverage-aware (node_cov / topology_cov)"),
         "fusion": fusion_model,
+        "fusion_tool_sha256": (hashlib.sha256(Path(FU.__file__).read_bytes()).hexdigest()
+                               if fit_fusion else None),
         "fusion_method": (
             "L2-regularized logistic regression (pure NumPy) over BAG + "
             "4 coverage-aware node + 4 coverage-aware edge + coverage + "
             "matched_count + relational; penalty tuned by object-level "
             "cross-fit AUC inside fit32 (fold 0 -> fold 1, fold 1 -> "
-            "fold 0); GEOM excluded; use_bag/use_relational toggles"),
+            "fold 0); GEOM excluded; use_bag/use_relational toggles")
+        if fit_fusion else None,
         "res16_fusion_mean": round(float(np.mean(res16_fusion)), 4)
         if res16_fusion else None,
         "nested_object_cv": bool(cfg.get("nested_object_cv", False)),
@@ -1219,7 +1227,8 @@ def cmd_verify() -> int:
     assert extra.get("geom_calibrated") is False
     assert "ablation" in extra and "feature_source" in extra, sorted(extra)
     assert "pair_pool_report" in extra and "fusion" in extra, sorted(extra)
-    FU.validate_model(extra["fusion"])
+    if extra["fusion"] is not None:
+        FU.validate_model(extra["fusion"])
     print("verify OK: %d curves (BAG included, GEOM dropped), "
           "chance all 0.0, res16 unseen n=%s"
           % (len(curves), unseen.get("n_pairs")))

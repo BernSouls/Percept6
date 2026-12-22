@@ -42,13 +42,6 @@ from core.types import (  # noqa: F401
     EdgeType,
     TypedSignature,
 )
-from learning.fertility import (  # noqa: F401
-    KAPPA_EMA,
-    RF_MAX,
-)
-from memory.cores import (  # noqa: F401
-    _sig_similarity,
-)
 from core.spatial import _pos_dist  # noqa: F401
 from parameters._text import (  # noqa: F401
     BO_TEXTURE_BIN_MAX,

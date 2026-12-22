@@ -55,7 +55,7 @@ P.MATCH_M70_ENABLED = True
 
 import m58_labels as LB                                           # noqa: E402
 import m70_dilution_audit as DA                                   # noqa: E402
-import m70_diagnostics as DIAG                                    # noqa: E402
+from matching.m70 import diagnostics as DIAG                                    # noqa: E402
 import m70_dev_eval as DE                                         # noqa: E402
 import m70_llr_fit as FIT                                         # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
@@ -239,6 +239,7 @@ def qw_weight_sets(workers: int = 4, force: bool = False) -> Dict[str, Any]:
               % (tag, qw.reason,
                  {k: round(v, 4) for k, v in qw.weights.items()}), flush=True)
     out = {"sets": sets, "meta": meta}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(out, indent=1, sort_keys=True))
     os.replace(tmp, out_path)
@@ -867,7 +868,7 @@ def build_report(results: Mapping[str, Any],
     A("- `orchestration/binder.py` untouched (frozen outside M70).")
     A("- `data/` never staged or modified; corpus via "
       "`data/ETH-80-master` symlink only.")
-    A("- `matching/m70/fusion.py` untouched (baseline parity; logistic "
+    A("- `work/tools/m70_fusion.py` is a historical control (logistic "
       "scorer identical across arms).")
     A("- CRLF-dirty files (43, `parameters/*` among them) never staged; "
       "commits contain explicit paths only.")

@@ -87,7 +87,7 @@ def perpendicular_offsets(pts: List[Tuple[float, float]],
     return out
 
 
-def planes_from_rgb(rgb: Any) -> Optional[Dict[str, Any]]:
+def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
     """The front-end planes, from ONE luminance path, for every flank consumer.
 
     Before this existed, chain geometry came from
@@ -112,7 +112,7 @@ def planes_from_rgb(rgb: Any) -> Optional[Dict[str, Any]]:
     if a.dtype == np.uint8:
         a = a.astype(np.float32) / 255.0
     from perception.filters import luminance_adapt, opponent_channels
-    opp = opponent_channels(a.astype(np.float32))
+    opp = opponent_channels(a.astype(np.float32), linear_chroma=linear_chroma)
     lum = luminance_adapt(opp[..., 0])
     if np.asarray(lum).ndim != 2 or np.asarray(lum).size == 0:
         return None

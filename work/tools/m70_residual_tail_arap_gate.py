@@ -43,7 +43,7 @@ import parameters as P                                            # noqa: E402
 P.MATCH_M70_ENABLED = True
 
 import m70_dev_eval as DE                                         # noqa: E402
-import m70_diagnostics as DIAG                                    # noqa: E402
+from matching.m70 import diagnostics as DIAG                                    # noqa: E402
 import m70_llr_fit as FIT                                         # noqa: E402
 from matching.m70 import correspondence as CP                     # noqa: E402
 from m70_honest_benchmarks import view_gap_deg                    # noqa: E402

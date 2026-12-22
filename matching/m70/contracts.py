@@ -9,7 +9,7 @@ so a frame bearing can never silently become an undirected mod-pi axis.
 
 Storage contract (Item 2 reads these fields, never pixel-grid internals):
   * ``Place.anchor`` / ``Place.centroid`` are pixels of the view image and come
-    strictly from eth80_frontend / placement_frontend outputs (never masks);
+    strictly from the graph and dense-field measurements (never masks);
   * ``Place.r_norm`` (r/extent) and ``Place.theta`` are the scale-normalized
     object-centered polar coordinates in the Place's DIRECTED frame;
   * ``Place.curvature_norm`` is the scale-normalized curvature of the supporting
@@ -35,6 +35,7 @@ SCHEMA_GEOMETRY = "m70-channel-geometry-v4"  #: [v2.2] channel-distinct selectio
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
 SCHEMA_PLACEMAP = "m70-place-map-v4"
+COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex")
 
 #: [v2.1] Fixed-mode agreement kernel selectable in every entry point.
 #: ``per_dim`` (DEFAULT): mean_d exp(-dz_d^2 / T_ch) -- one outlier
@@ -611,8 +612,11 @@ class PlaceMap:
     support_radius: float
     places: Tuple[Place, ...]
     readouts: Tuple[PlaceReadouts, ...]
+    colour_constancy: str = "none"
 
     def __post_init__(self) -> None:
+        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
+            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
         for name in ("view_id", "object_id"):
             v = getattr(self, name)
             if not isinstance(v, str) or not v:
@@ -666,7 +670,8 @@ class PlaceMap:
                 "object_id": self.object_id, "centroid": list(self.centroid),
                 "extent": self.extent, "support_radius": self.support_radius,
                 "places": [p.to_dict() for p in self.places],
-                "readouts": [r.to_dict() for r in self.readouts]}
+                "readouts": [r.to_dict() for r in self.readouts],
+                "colour_constancy": self.colour_constancy}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PlaceMap":
@@ -675,4 +680,5 @@ class PlaceMap:
                    centroid=tuple(d["centroid"]), extent=d["extent"],
                    support_radius=d["support_radius"],
                    places=tuple(Place.from_dict(p) for p in d["places"]),
-                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]))
+                   readouts=tuple(PlaceReadouts.from_dict(r) for r in d["readouts"]),
+                   colour_constancy=d.get("colour_constancy", "none"))

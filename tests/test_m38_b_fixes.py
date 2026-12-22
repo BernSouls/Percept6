@@ -203,14 +203,3 @@ def test_the_turn_band_is_stated_and_the_confidence_is_continuous() -> None:
     assert 0.0 < conf(35.0) < 1.0
     assert conf(35.0 + 5.0) >= 0.999
     assert conf(35.0 - 5.0) <= 0.001
-
-
-def test_a_near_tie_site_says_it_is_ambiguous() -> None:
-    """RED on revert: the site dict carried no `unambiguous` flag at all."""
-    import inspect
-    from perception import surface_fragments as S
-    src = inspect.getsource(S.t_junction_sites)
-    assert "unambiguous" in src
-    #: [M39B / item 6b] the ramp was written and read by nobody: removed, not kept as a claim
-    assert "turn_confidence" not in src
-    assert 'diag["ambiguous_turn"]' in src

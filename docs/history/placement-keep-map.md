@@ -1,4 +1,6 @@
-# KEEP_MAP -- what the shipped path touches, and where each thing lives
+# Historical placement keep map
+
+This map describes Mission 24; it is not the [current wiring map](../wiring.md).
 
 Written before anything moved (Mission 24, item 1).  The rule the archive follows is at the
 bottom; this table is what the rule was applied to.

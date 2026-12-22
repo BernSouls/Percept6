@@ -207,7 +207,7 @@ def test_adapter_foveated_center_and_channel_mask(monkeypatch):
     report = out['residual']
     assert report['observable'] and report['reason'] == 'ok'
     assert report['px']['max'] < 1e-9
-    from work.tools import m70_diagnostics
+    from matching.m70 import diagnostics as m70_diagnostics
     direct = m70_diagnostics.post_affine_residual_report(
         pm_a, pm_b, align, a_matrix=A, translation=t,
         source_center=tuple(expected_center))
@@ -244,12 +244,12 @@ def test_optional_eth80_tiny_smoke():
     path_b = path_a.with_name(path_a.name.replace('-000-000.png', '-045-000.png'))
     if not path_b.is_file():
         pytest.skip('000-000 / 045-000 pair absent')
-    from matching import placement_frontend as pf
+    from matching.m70.frontend import load_fields
     from matching.m70 import placemap
     object_id = path_a.name.rsplit('-', 2)[0]
     pm_a = placemap.build_place_map(str(path_a), view_id='000-000', object_id=object_id)
     pm_b = placemap.build_place_map(str(path_b), view_id='045-000', object_id=object_id)
-    img, _g, _side = pf.cell(str(path_a))
+    img = load_fields(str(path_a)).image
     smap = salience.build_salience_map(img)
     circle = salience.propose_circles(smap)[0]
     geom = salience.circle_geometry(pm_a, circle, smap)

@@ -1,4 +1,4 @@
-"""matching/category_bridge.py -- legacy -> U30 projection (Ruling 1).
+"""core/category_bridge.py -- legacy -> U30 projection (Ruling 1).
 
 A legacy core stores bins in the EDGE_SCHEMAS layout.  A v2 edge stores bins
 in the U30 layout of the SAME name but a DIFFERENT arity and different slot
@@ -12,9 +12,8 @@ legacy projection and a native v2 edge describe the same `(src, dst,
 category)`, the NATIVE edge wins and the projection is dropped, so a
 half-migrated graph cannot double-count an edge.
 
-Deliberately NOT wired into `_mcs_accumulate`: the live matcher still uses the
-legacy layout.  `project_edges` is the cutover seam; see
-`diagnostics/_matcher_e2e_test.py` for the legacy-core vs v2-query gate.
+``EdgeParams.similarity`` uses this bridge for edges from different
+representations. It does not involve a matcher, view graph, or memory store.
 """
 from __future__ import annotations
 
@@ -87,6 +86,7 @@ LEGACY_TO_CATEGORY: Dict[str, str] = {
 NO_U30_EQUIVALENT: Dict[str, str] = {
     "EDGE_PARALLEL": "no shared axis with PROXIMITY (perp/stagger/convergence)",
     "EDGE_CO_MOTION": "no U30 motion axis",
+    "EDGE_DENSE_PLACEMENT": "source-frame offset and carrier phase; not U30 proximity",
     "EDGE_CONTOUR_ORIENTATION": "single orientation scalar; no CONTAINMENT axis",
     "EDGE_JUNCTION_ORIENTATION": "single orientation scalar; no JUNCTION axis",
     # [STAGE 6] the three measured relations have no U30 axis of their own

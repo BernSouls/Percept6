@@ -22,7 +22,7 @@ from matching.m70 import query_weighting as qw                  # noqa: E402
 from matching.m70 import salience as s                          # noqa: E402
 from matching.m70.bounded_knobs import decide_knob, SecondaryEvidence  # noqa: E402
 from matching.m70.query_weighting import query_weights          # noqa: E402
-from work.tools import m70_diagnostics as d                     # noqa: E402
+from matching.m70 import diagnostics as d                     # noqa: E402
 
 try:
     from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS, CHANNELS

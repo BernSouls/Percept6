@@ -6680,22 +6680,10 @@ class Binder:
         common surface modality. Spread gate: skips all-equal signals
         so a uniform scene cannot lay a constant-signal clique.
 
-        [D20] RETIRED AS A DEAD PATH (with reason). Surface detections are emitted by
-        SurfaceLens in the HIGHER-LENS tier, which the pipeline drives at pipeline.py ~line 1406
-        (inside `if P.HIGHER_LENS_ENABLED:`), AFTER `binder.step` (~line 1380). D_bind is built
-        BEFORE the higher tier runs, so Surface detections NEVER enter the binder's `dets` in the
-        same step. With no Surface detections, `normals` is empty, `rep` (which requires
-        `d.alpha in normals`) is empty, and this function always returns at `len(anchors) < 2`.
-        `peaks_to_position_detections` (perception/contour_peak.py) is defined but never called,
-        so the Position rep map is not produced on that route either. The audit directs "fix
-        ordering or retire dead path w/ reason".
-
-        [M64 / PHASE 2.3] THE DEAD-PATH GUARD IS REMOVED.  The D20 guard returned before the
-        body could run; with no Surface detections the body's own early returns
-        (`len(colors) < 2 and len(textures) < 2`, `len(anchors) < 2`) already make this a
-        no-op, so the explicit `return` only hid the function's real (and correct) guard
-        logic.  The body now runs; when the higher-tier Surface detections do not arrive in
-        the same step it still returns harmlessly at its own checks."""
+        Surface detections arrive from the higher tier. The initial call
+        may have no normals; ``run_surface_grouping_post_tier3`` can retry
+        with the full bound detection set.
+        """
         colors: Dict[Any, Tuple[float, float, float]] = {}
         textures: Dict[Any, Tuple[float, float]] = {}
         normals: Dict[Any, Tuple[float, float, float]] = {}

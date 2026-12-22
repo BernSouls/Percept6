@@ -75,6 +75,8 @@ def fit32_maps():
     (000-000, 045-000) -- the same multi-view indexing the MV product uses.
     All views pickle-cached under work/cache/m70/ (gitignored); cold build
     ~25 min, warm load seconds."""
+    if not pathlib.Path(CORPUS).is_dir():
+        pytest.skip("ETH-80 corpus not installed")
     import m70_cache as MC
     objs = json.load(open(ROOT / "Topology" / "m66_s6_fit_manifest.json"))[
         "fit_objects"]

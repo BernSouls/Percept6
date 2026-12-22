@@ -27,21 +27,32 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-#: The front end every shipped number is measured under (the M16 recipe, which is what the M19
-#: record used).  Identical, key for key, to ``Topology.placement_m20_eth80.RECIPE``.
-RECIPE: Dict[str, Any] = dict(FE_KEYPOINTS=True, FE_PLACE_LAYER=True, FE_SUBPIXEL_PEAK_POS=True,
-                              FE_SUBPIXEL_GABOR_ANCHOR=True, PLACEMENT_FRAME_KEYPOINT=True,
-                              # [M57 / B3.5] the place frame is read at the keypoint's own
-                              # detection scale (see parameters/_text.py for the measurement).
-                              PLACEMENT_FRAME_KEYPOINT_SIGMA="matched",
-                              PLACEMENT_FRAME_FALLBACK="none", PLACEMENT_M15_PLACES=True,
-                              KP_GRADED_SIMILARITY=True)
+from graph import recipe
+from graph.build import without_classes as _drop_classes
+from graph.recipe import RECIPE_EXTRA, RECIPE_KEYPOINT_CLASS  # legacy bundle metadata
 
-#: Switches the recipe implies but which are not front-end switches proper.
-RECIPE_EXTRA: Dict[str, Any] = dict(KP_GRADED_POPULATION=True)
+_MATCHER_RECIPE = dict(PLACEMENT_FRAME_KEYPOINT=True,
+                       PLACEMENT_FRAME_KEYPOINT_SIGMA="matched",
+                       PLACEMENT_FRAME_FALLBACK="none", PLACEMENT_M15_PLACES=True)
+RECIPE = recipe.GRAPH_RECIPE | _MATCHER_RECIPE
+_RECIPE_COOKED = False
 
-#: The keypoint class registration the payload lives under.
-RECIPE_KEYPOINT_CLASS = "wide"
+
+def apply_recipe() -> None:
+    """Apply graph defaults and the historical matcher's payload settings."""
+    import parameters as P
+
+    global _RECIPE_COOKED
+    recipe.apply_recipe()
+    for name, value in _MATCHER_RECIPE.items():
+        setattr(P, name, value)
+    _RECIPE_COOKED = True
+
+
+def _recipe_once() -> None:
+    if not _RECIPE_COOKED:
+        apply_recipe()
+
 
 #: The deployed matcher's flags, exactly as ``placement_m22_eth80.pair_score_job`` sets them.
 #: ``weight`` is read from the M19 bundle at call time (``matching/placement_score_params.json``).
@@ -50,53 +61,10 @@ MATCHER_FLAGS: Dict[str, Any] = dict(PLACEMENT_MATCHER_ENABLED=True,
                                      PLACEMENT_MATCHER_STRICT=True)
 
 
-def apply_recipe() -> None:
-    """Set the front-end switches.  Idempotent; cheap; must precede any graph build.
-
-    [M57 / PART C] It also RECORDS that the recipe has been applied, because `cell()` must not
-    apply it a second time behind a caller's back -- see `_recipe_once`.
-    """
-    global _RECIPE_COOKED
-    _RECIPE_COOKED = True
-    import parameters as P
-    for k, v in RECIPE.items():
-        setattr(P, k, v)
-    for k, v in RECIPE_EXTRA.items():
-        setattr(P, k, v)
-    from core import keypoint_classes as KPC
-    KPC.unregister()
-    KPC.register(RECIPE_KEYPOINT_CLASS)
-    KPC.register_population()
-
-
 def load_image(path: str) -> np.ndarray:
     """uint8 RGB, exactly as the harnesses load it."""
     from PIL import Image
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.uint8)
-
-
-#: has the recipe been applied in this process?  See `_recipe_once`.
-_RECIPE_COOKED: bool = False
-
-
-def _recipe_once() -> None:
-    """Apply the recipe ONCE per process, before the first graph build.
-
-    [M57 / PART C -- THE HARNESS WAS BLIND BECAUSE OF THIS LINE, MEASURED.]  `cell()` used to call
-    `apply_recipe()` on EVERY build.  `RECIPE` contains `PLACEMENT_FRAME_KEYPOINT_SIGMA="matched"`,
-    so whatever a harness put on the parameter table was overwritten by the shipped value at the
-    moment the graph was built.  Measured on pear/2 000-000: the arms `m57_historical`
-    (sigma "largest"), `fix_sigma_matched` and `fix_sigma_finest` all produced the SAME graph,
-    the same 389 `DENSE_IN_PLACE` vectors and the same vector digest -- three "rules" that were
-    one rule measured three times, which is exactly why a before/after place-term AUC came out
-    identical to every digit.
-
-    A cold process still gets the recipe before its first build (that is what the callers rely
-    on); a process that has DELIBERATELY set switches afterwards now keeps them, which is the
-    contract every harness in `work/topology` states and none of them had.
-    """
-    if not _RECIPE_COOKED:
-        apply_recipe()
 
 
 #: per-process memo of (image, graph, side) -- see ``Topology.placement_m20_eth80._CELLS`` for the
@@ -194,33 +162,6 @@ def cell(path: str, tag: str = "core") -> Tuple[Any, Any, Any]:
         clear_cells()
     _CELLS[path] = ent
     return img, g, side
-
-
-def _drop_classes(g: Any, drop: Sequence[str]) -> Any:
-    """[M43 / 2a] The same graph, with the nodes of the named classes taken out."""
-    import copy as _copy
-    want = {str(x) for x in drop}
-    sigs = dict(getattr(g, "sigs", {}) or {})
-    keep = {int(u) for u, s in sigs.items() if str(s[0]) not in want}
-    sub = _copy.copy(g.subgraph)
-    sub.nodes = frozenset(n for n in g.subgraph.nodes if int(n) in keep)
-    sub.edges = frozenset((int(x), int(y), t) for x, y, t in g.subgraph.edges
-                          if int(x) in keep and int(y) in keep)
-    try:
-        sub.edge_params = {(int(x), int(y), t): v
-                           for (x, y, t), v in getattr(g.subgraph, "edge_params", {}).items()
-                           if int(x) in keep and int(y) in keep}
-    except Exception:                      # pragma: no cover
-        pass
-    try:
-        sub.anchor_of_node = {int(u): v for u, v in getattr(g.subgraph, "anchor_of_node", {}).items()
-                              if int(u) in keep}
-    except Exception:                      # pragma: no cover
-        pass
-    g2 = _copy.copy(g)
-    g2.subgraph = sub
-    g2.sigs = {u: s for u, s in sigs.items() if u in keep}
-    return g2
 
 
 def cell_extra(path: str, tag: str = "core") -> Dict[str, Any]:

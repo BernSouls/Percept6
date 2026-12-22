@@ -22,7 +22,6 @@ from lenses.derived import (  # noqa: F401
     SurfaceLens,
     RegionShapeLens,
     IllusoryContourLens,
-    CurveComplexLens_B13,
     DerivedLenses,
     HigherLens,
 )

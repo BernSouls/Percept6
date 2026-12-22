@@ -172,7 +172,7 @@ def test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts():
 
 
 def test_fusion_rejects_degenerate_oof_and_nonfinite_model():
-    from matching.m70 import fusion
+    from work.tools import m70_fusion as fusion
     rows = []
     for fold in (0, 1):
         for label in (False, True):
@@ -190,18 +190,24 @@ def test_fusion_rejects_degenerate_oof_and_nonfinite_model():
 
 
 def test_dense_field_cache_invalidates_same_path_rewrite(tmp_path, monkeypatch):
-    from matching.m70 import placemap
+    from matching.m70 import frontend
     from perception import local_difference
-    path = tmp_path / "same.png"
-    path.write_bytes(b"one")
-    placemap._FIELD_CACHE.clear()
+    from PIL import Image
+    import os
+
+    path = tmp_path / "same.bmp"
+    Image.new("RGB", (8, 8), (1, 0, 0)).save(path)
+    before = path.stat()
     calls = []
-    monkeypatch.setattr(local_difference, "dense_field", lambda img: calls.append(img) or img)
-    assert placemap.dense_field_for(str(path), "first") == "first"
-    assert placemap.dense_field_for(str(path), "ignored") == "first"
-    path.write_bytes(b"rewritten-content")
-    assert placemap.dense_field_for(str(path), "second") == "second"
-    assert calls == ["first", "second"]
+    monkeypatch.setattr(local_difference, "dense_field", lambda img, **kw: calls.append(img) or object())
+    first = frontend.load_fields(str(path))
+    assert frontend.load_fields(str(path)) is first
+    Image.new("RGB", (8, 8), (2, 0, 0)).save(path)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert path.stat().st_size == before.st_size
+    second = frontend.load_fields(str(path))
+    assert second is not first and int(second.image[0, 0, 0]) == 2
+    assert len(calls) == 2
 
 
 def test_run_suite_row_errors_are_invalid_unless_allowed(monkeypatch):
@@ -310,7 +316,7 @@ def test_batch3_retrieval_and_pooling():
 
 
 def test_batch3_nonnegative_fusion():
-    from matching.m70 import fusion
+    from work.tools import m70_fusion as fusion
     rng = np.random.default_rng(42)
     X = rng.normal(size=(50, 4))
     # True coefs have a negative element
@@ -374,15 +380,12 @@ def test_batch3_continuity_knn_and_missing_edges(tmp_path, monkeypatch):
                   for p in places)
     pm = PlaceMap("v", "obj", (10.0, 5.0), 30.0, 5.0, places, reads)
 
-    # Monkeypatch PF.cell and cell_extra so build_channel_geometries runs synthetically
+    # Supply synthetic fields; channel geometry needs no graph.
     import types
     fake_img = np.zeros((30, 30, 3), dtype=np.uint8)
-    fake_graph = types.SimpleNamespace(subgraph=types.SimpleNamespace(anchor_of_node={}),
-                                       sigs={}, node_positions={})
-    from matching import placement_frontend as PF
-    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
-    monkeypatch.setattr(PF, "cell_extra", lambda path: {})
-    monkeypatch.setattr(local_difference, "dense_field", lambda img: types.SimpleNamespace(nodes=(), maps={}))
+    from matching.m70 import frontend
+    fields = frontend.ViewFields(fake_img, types.SimpleNamespace(nodes=(), maps={}))
+    monkeypatch.setattr(frontend, "load_fields", lambda path: fields)
 
     geoms_all = CONT.build_channel_geometries(pm, str(dummy_file), edge_graph_mode="all_pairs")
     geoms_knn = CONT.build_channel_geometries(pm, str(dummy_file), edge_graph_mode="knn")
@@ -580,7 +583,7 @@ def test_item2_rel_holdout_guard():
 
 
 def test_item3_nonnegative_logistic_kkt_optimality():
-    from matching.m70 import fusion as FU
+    from work.tools import m70_fusion as FU
     # Generate data where unconstrained logistic regression assigns a negative coefficient to feature 1
     n = 200
     rng = np.random.default_rng(123)
@@ -638,12 +641,9 @@ def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkey
     pm = PlaceMap("v", "obj", (15.0, 15.0), 30.0, 5.0, places, reads)
 
     fake_img = np.zeros((40, 40, 3), dtype=np.uint8)
-    fake_graph = types.SimpleNamespace(subgraph=types.SimpleNamespace(anchor_of_node={}),
-                                       sigs={}, node_positions={})
-    from matching import placement_frontend as PF
-    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
-    monkeypatch.setattr(PF, "cell_extra", lambda path: {})
-    monkeypatch.setattr(local_difference, "dense_field", lambda img: types.SimpleNamespace(nodes=(), maps={}))
+    from matching.m70 import frontend
+    fields = frontend.ViewFields(fake_img, types.SimpleNamespace(nodes=(), maps={}))
+    monkeypatch.setattr(frontend, "load_fields", lambda path: fields)
 
     geoms_knn = CONT.build_channel_geometries(pm, str(dummy_file), edge_graph_mode="knn")
     for ch, geom in geoms_knn.items():
@@ -694,9 +694,9 @@ def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
                                       scale_index=0, chroma=(0.0, 0.0))
     fake_field = types.SimpleNamespace(nodes=(fake_node,), maps={})
 
-    from matching import placement_frontend as PF
-    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
-    monkeypatch.setattr(PF, "cell_extra", lambda path: {"field": fake_field})
+    from matching.m70 import frontend
+    view = frontend.ViewInput(frontend.ViewFields(fake_img, fake_field), fake_graph)
+    monkeypatch.setattr(frontend, "load_view", lambda path: view)
 
     pm = PM.build_place_map(str(fake_file), view_id="v0", object_id="obj", target=3,
                             surface_lum_only=True)
@@ -729,9 +729,9 @@ def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
                                       scale_index=0, chroma=(0.0, 0.0))
     fake_field = types.SimpleNamespace(nodes=(fake_node,), maps={})
 
-    from matching import placement_frontend as PF
-    monkeypatch.setattr(PF, "cell", lambda path: (fake_img, fake_graph, None))
-    monkeypatch.setattr(PF, "cell_extra", lambda path: {"field": fake_field})
+    from matching.m70 import frontend
+    view = frontend.ViewInput(frontend.ViewFields(fake_img, fake_field), fake_graph)
+    monkeypatch.setattr(frontend, "load_view", lambda path: view)
 
     # Test build_place_map with all default-off Batch 3 hooks
     pm = PM.build_place_map(

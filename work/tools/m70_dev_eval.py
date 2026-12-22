@@ -274,7 +274,7 @@ def view_evidence(res, curves, weights=None, use_vsim=False, *, bag=None,
                                              for ch in CHANNELS]))
         per_ch["vsim_combined"] = float(sc["combined"])
     if fusion_model:
-        from matching.m70 import fusion as FU
+        from work.tools import m70_fusion as FU
         fd = FU.feature_dict(
             bag=float(bag if bag is not None else 0.0),
             node={ch: float(node_src[ch]) for ch in CHANNELS},
@@ -398,7 +398,7 @@ def eval_query(obj, view, cand_pms, dev, curves, gate_top_m=3,
                     bag = 0.0
             pair_s.append(float(res["seconds"]))
             if capture_features is not None:
-                from matching.m70 import fusion as FU
+                from work.tools import m70_fusion as FU
                 if use_vsim and hasattr(res, "get"):
                     pass
                 node_src = sc.get("node_cov", sc["node"])

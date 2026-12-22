@@ -1,9 +1,8 @@
-"""matching/population_distance.py -- graded population distance over edge axes.
+"""core/population_distance.py -- graded population distance over edge axes.
 
-The metric half of the U31 matcher upgrade: **discrete topology + graded
-populations**.  This module is deliberately UNWIRED: nothing imports it yet, so
-landing it cannot change a single match score.  See diagnostics/_matcher_audit.md
-§7 for the derivation and §10 for the staged roll-out.
+Graded distance for measured population axes, used by ``EdgeParams`` and
+optional node similarity. Schema and physical axis units live in ``core``;
+no matcher or memory dependency is needed.
 
 Design (stated so it can be audited):
 

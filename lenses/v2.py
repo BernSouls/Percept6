@@ -282,11 +282,6 @@ class BorderOwnershipLens(HigherLens):
         property of an ORIENTED EDGE FRAGMENT (a chain member), never of a
         segmenter or field-region entity.
 
-        [REPRESENTATION MISSION] The region-level ENTITY path is RETIRED: it
-        was behind `BO_ENTITY_PATH_ENABLED` (False), so it never ran, and the
-        mission's rule is "every guarded path runs or is gone". The fragment
-        path is the one that measures the signed figure-ground direction.
-        Logged in diagnostics/_retirement_log.jsonl.
         """
         if extraction_scale <= 0.0 or not anchor_positions:
             return []
@@ -1633,27 +1628,6 @@ class TextureBoundaryLens(HigherLens):
         observation: Optional[Any] = None,
         **kwargs: Any,
     ) -> List[Detection]:
-        # [W1] Two guard paths, because the two arms need different things.
-        #
-        # Legacy arm: needs the gabor bank plus a per-anchor texture-profile
-        # sampler. `sample_texture_profile_at` does NOT exist on
-        # Observation2D at all, so this arm is dead by construction -- not by
-        # a flag, and not by the entity path. That is a measured fact about
-        # the class, not a tunable.
-        #
-        # Field arm: measures material discontinuity ACROSS a chain from the
-        # front end's own luminance/opponent planes (perception.chain_flanks),
-        # so it needs only the rgb plane and the chains.
-        # [REPRESENTATION MISSION] The legacy arm is RETIRED, and with it
-        # its body.
-        #
-        # It needed `observation.sample_texture_profile_at` -- an API no
-        # observation implements -- so it was dead by construction, as this
-        # class's own comment recorded ("dead by construction -- not by a
-        # flag, and not by the entity path"). The field arm measures the same
-        # material discontinuity on the front end's own planes and is the arm
-        # that fires; with the field entity source on (no segmenter) it is the
-        # only arm. Logged in diagnostics/_retirement_log.jsonl.
         return self._step_field(
             t, anchor_positions, current_detections, extraction_scale,
             observation, luminance=kwargs.get("luminance"))

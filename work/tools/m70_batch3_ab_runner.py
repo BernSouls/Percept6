@@ -32,7 +32,7 @@ import m70_dev_eval as DE                                         # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL             # noqa: E402
 from matching.m70 import correspondence as CP                     # noqa: E402
 from matching.m70 import digests as MG                            # noqa: E402
-from matching.m70 import fusion as FU                             # noqa: E402
+from work.tools import m70_fusion as FU                             # noqa: E402
 from matching.m70 import retrieval as RT                          # noqa: E402
 from _m70_cache_manifest import manifest, verify_manifest, write_manifest  # noqa: E402
 

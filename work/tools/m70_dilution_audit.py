@@ -36,7 +36,7 @@ import m70_dev_eval as DE                                             # noqa: E4
 import m70_llr_fit as FIT                                             # noqa: E402
 import m70_v231_experiments as EX                                     # noqa: E402
 from matching.m70 import CHANNELS, calibration as CAL                 # noqa: E402
-from matching.m70 import fusion as FU                                 # noqa: E402
+from work.tools import m70_fusion as FU                                 # noqa: E402
 from matching.m70 import retrieval as RT                              # noqa: E402
 from matching.m70.contracts import READOUT_TEMPERATURE                # noqa: E402
 
