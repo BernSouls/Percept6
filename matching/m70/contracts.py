@@ -210,6 +210,10 @@ class Place:
     z: float = 0.0
     sigma_z: float = 0.0
     observable_z: bool = False
+    #: [Build A2] mask-free soft figure-ground weight in [0, 1].  1.0 means
+    #: the figure gate abstained (cluttered / non-uniform backdrop) or the
+    #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
+    figure_weight: float = 1.0
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -243,6 +247,10 @@ class Place:
         if self.observable_z and (not math.isfinite(z) or not math.isfinite(sz)
                                   or sz <= 0.0):
             raise ValueError("observable depth requires finite z and sigma_z > 0")
+        fw = _finite(self.figure_weight, "figure_weight")
+        if fw < 0.0 or fw > 1.0:
+            raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
+        object.__setattr__(self, "figure_weight", fw)
         for name in ("n_rings", "n_sectors"):
             n = int(getattr(self, name))
             if n < 1:
@@ -260,6 +268,7 @@ class Place:
             "n_rings": self.n_rings, "n_sectors": self.n_sectors,
             "z": self.z, "sigma_z": self.sigma_z,
             "observable_z": self.observable_z,
+            "figure_weight": self.figure_weight,
         }
 
     @classmethod
@@ -276,7 +285,8 @@ class Place:
                    observable_z=(d.get("observable_z", False)
                                  if isinstance(d.get("observable_z", False), bool)
                                  else (_ for _ in ()).throw(ValueError(
-                                     "observable_z must be a JSON boolean"))))
+                                     "observable_z must be a JSON boolean"))),
+                   figure_weight=float(d.get("figure_weight", 1.0)))
 
 
 @dataclass(frozen=True)

@@ -25,12 +25,16 @@ vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
             normalized signed isophote curvature + T-junction (occlusion)
             presence + 3D-vertex (Y/L/ARROW) presence + contour termination
             presence + 8 axial oriented-energy bins                       = 39
-  COLOUR    48 sector (a*, b*) pairs + circular chroma (cos 2theta, sin
-            2theta, coh) + anchor Lab (L, a*, b*) + coarse low-frequency
-            colour (L* mean, L* contrast, coarse chroma mean)           = 57
+  COLOUR    48 sector (a*, b*) pairs + circular chroma-EDGE orientation
+            (cos 2theta, sin 2theta, coh; double-angle, rotated into the
+            Place canonical frame) + anchor Lab (L, a*, b*) + coarse
+            low-frequency colour (L* mean, L* contrast, coarse chroma mean)
+                                                                        = 57
   SURFACE   24 sector dense-activity + roughness + isotropy + mean
-            activity + mean coh + cos2phi/sin2phi + smooth-shading gradient
-            (magnitude, frame-relative dir cos, dir sin)                = 33
+            activity + mean coh + cos2phi/sin2phi (fold/chroma-edge
+            orientation double-angle, also canonical-frame relative) +
+            smooth-shading gradient (magnitude, frame-relative dir cos,
+            dir sin)                                                    = 33
   STRUCTURE (r_norm, cos theta, sin theta) + local landmark density +
             elongation                                                  = 5
 
@@ -143,6 +147,105 @@ _FAMILY_PRIORITY: Dict[str, float] = {
 
 def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
+
+
+# ------------------------------------------------------------------ figure
+#: [Build A2] Soft figure-ground weight from the UNIFORM-BORDER-GATED
+#: backdrop colour.  No mask is ever read.  If the frame border is cluttered
+#: or non-uniform, the gate ABSTAINS: every Place gets weight 1.0.
+FIGURE_BORDER_FRAC: float = 0.06
+FIGURE_BORDER_DELTA_E: float = 10.0
+FIGURE_BORDER_INLIER_FRAC: float = 0.90
+FIGURE_RAMP_LO: float = 4.0
+FIGURE_RAMP_MIN_HI: float = 12.0
+
+
+def figure_weight_map(img: np.ndarray
+                      ) -> Tuple[np.ndarray, bool]:
+    """Return ``(weight_map, uniform_border)`` for one RGB view.
+
+    The backdrop colour is the per-channel Lab median of the frame border.
+    The border must be UNIFORM (>= 90% of its pixels within 10 delta-E of that
+    median) before any background colour is trusted.  On a uniform border the
+    map is a soft ramp in [0, 1] on Lab distance from the backdrop: 0 = the
+    backdrop itself, 1 = clearly different (figure/interior).  On a cluttered
+    or non-uniform border the map is all ones (abstain, weight == 1.0).
+    """
+    rgb = np.asarray(img)
+    h, w = int(rgb.shape[0]), int(rgb.shape[1])
+    if h < 4 or w < 4:
+        return np.ones((h, w), dtype=np.float64), False
+    L, A, B = _rgb_to_lab(rgb)
+    bw = max(1, int(round(min(h, w) * FIGURE_BORDER_FRAC)))
+    border = np.zeros((h, w), dtype=bool)
+    border[:bw, :] = True
+    border[-bw:, :] = True
+    border[:, :bw] = True
+    border[:, -bw:] = True
+    bL, bA, bB = L[border], A[border], B[border]
+    mL, mA, mB = float(np.median(bL)), float(np.median(bA)), float(np.median(bB))
+    bd = np.sqrt((bL - mL) ** 2 + (bA - mA) ** 2 + (bB - mB) ** 2)
+    inlier = float(np.mean(bd <= FIGURE_BORDER_DELTA_E))
+    if inlier < FIGURE_BORDER_INLIER_FRAC:
+        return np.ones((h, w), dtype=np.float64), False
+    d = np.sqrt((L - mL) ** 2 + (A - mA) ** 2 + (B - mB) ** 2)
+    p995 = float(np.percentile(d, 99.5)) if d.size else 0.0
+    hi = max(FIGURE_RAMP_MIN_HI, 0.6 * p995)
+    ramp = np.clip((d - FIGURE_RAMP_LO) / max(hi - FIGURE_RAMP_LO, 1e-6),
+                   0.0, 1.0)
+    return ramp, True
+
+
+def _weighted_object_frame(points: np.ndarray, weights: np.ndarray
+                           ) -> Tuple[np.ndarray, float, float]:
+    """Weighted analogue of object_frame used for the soft figure frame."""
+    pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+    wts = np.asarray(weights, dtype=np.float64).reshape(-1)
+    if len(pts) == 0:
+        raise ValueError("object_frame needs at least one active anchor")
+    wts = np.clip(wts, 0.0, 1.0)
+    tot = float(wts.sum())
+    if tot <= 1e-9:
+        return object_frame(pts)
+    c = np.sum(pts * wts[:, None], axis=0) / tot
+    r = np.linalg.norm(pts - c, axis=1)
+    order = np.argsort(r, kind="mergesort")
+    cum = np.cumsum(wts[order]) / tot
+    p90_i = int(np.searchsorted(cum, 0.90))
+    p90 = float(r[order[min(p90_i, len(order) - 1)]])
+    extent = max(2.0 * p90, 8.0)
+    return c, extent, p90 * OBJECT_CORE_FRAC
+
+
+def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
+                         x: float, y: float, support_r: float,
+                         border_own: float = 0.0) -> float:
+    """Soft mean figure map in the Place support disk.
+
+    When the frame backdrop is uniform, the map's disk mean is combined with
+    signed border ownership (when a nearby BORDER_OWNERSHIP measurement
+    exists) as an interior cue.  A non-uniform border abstains -> 1.0.
+    """
+    if not uniform_border:
+        return 1.0
+    h, w = fig_map.shape[:2]
+    r = max(1, int(math.ceil(float(support_r))))
+    ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
+    iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
+    x0, x1 = max(0, ix - r), min(w, ix + r + 1)
+    y0, y1 = max(0, iy - r), min(h, iy + r + 1)
+    if x1 <= x0 or y1 <= y0:
+        base = 1.0
+    else:
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        disk = np.hypot(xx - float(x), yy - float(y)) <= max(float(support_r), 1.0)
+        vals = fig_map[y0:y1, x0:x1][disk]
+        base = float(vals.mean()) if vals.size else 1.0
+    own = float(np.clip(border_own, -1.0, 1.0))
+    if abs(own) > 1e-9:
+        own_w = 0.5 + 0.5 * own
+        base = 0.75 * base + 0.25 * own_w
+    return float(np.clip(base, 0.0, 1.0))
 
 
 # --------------------------------------------------------------------- frames
@@ -471,6 +574,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         if len(graph_pts) == 0:
             raise ValueError("view %r region has no perception anchors"
                              % (view_id,))
+    #: [Build A2] mask-free soft figure map (uniform-border gated).
+    fig_map, uniform_border = figure_weight_map(img)
+
+    def _fig_vals(pts: np.ndarray) -> np.ndarray:
+        pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+        if not len(pts):
+            return np.zeros(0, dtype=np.float64)
+        return np.clip(_sample(fig_map, pts[:, 0], pts[:, 1]), 0.0, 1.0)
+
     if frame_source == "objectness":
         if len(dense_pts):
             all_pts = np.vstack([graph_pts, dense_pts])
@@ -480,6 +592,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         else:
             all_pts = graph_pts
             w_obj = np.ones(len(graph_pts), dtype=np.float64)
+        if uniform_border:
+            w_obj = w_obj * _fig_vals(all_pts)
         w_sum = float(w_obj.sum())
         if w_sum > 1e-12:
             centroid = np.sum(all_pts * w_obj[:, None], axis=0) / w_sum
@@ -493,15 +607,21 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         else:
             centroid, extent, core_r = object_frame(graph_pts)
     else:
-        centroid, extent, core_r = object_frame(graph_pts)
+        if uniform_border:
+            centroid, extent, core_r = _weighted_object_frame(
+                graph_pts, _fig_vals(graph_pts))
+        else:
+            centroid, extent, core_r = object_frame(graph_pts)
     support_r = SUPPORT_FRAC * extent
 
+    #: moment principal axis (mod pi): rotation-covariant seed orientation.
+    diffs = graph_pts - centroid
+    mu20 = float(np.mean(diffs[:, 0] ** 2))
+    mu02 = float(np.mean(diffs[:, 1] ** 2))
+    mu11 = float(np.mean(diffs[:, 0] * diffs[:, 1]))
+    seed_orientation = 0.5 * math.atan2(2.0 * mu11, mu20 - mu02) % math.pi
     if structure_mode == "canonical_moments":
-        diffs = graph_pts - centroid
-        mu20 = float(np.mean(diffs[:, 0] ** 2))
-        mu02 = float(np.mean(diffs[:, 1] ** 2))
-        mu11 = float(np.mean(diffs[:, 0] * diffs[:, 1]))
-        canonical_orientation = 0.5 * math.atan2(2.0 * mu11, mu20 - mu02) % math.pi
+        canonical_orientation = seed_orientation
     else:
         canonical_orientation = 0.0
 
@@ -588,7 +708,18 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                          % (view_id, len(cands), PLACE_MIN))
 
     # --- non-redundant salience selection ----------------------------------
-    cands.sort(key=lambda c: (-c[2], c[1], c[0], c[3], c[4]))
+    #: [Build A2] rotation-covariant deterministic tie-break: identical
+    #: salience is ordered by object-centered radius, then angle relative to
+    #: the moment principal axis (invariant under a 90 deg turn), never by
+    #: raster y/x order which changed the selected subset under rotation.
+    def _seed_key(c: Tuple[float, float, float, str, str]):
+        dx, dy = c[0] - float(centroid[0]), c[1] - float(centroid[1])
+        rr = math.hypot(dx, dy)
+        ra = (math.atan2(dy, dx) - seed_orientation) % TWO_PI
+        return (-round(c[2], 9), round(rr, 6), round(ra, 6),
+                c[3], c[4])
+
+    cands.sort(key=_seed_key)
     xs = np.asarray([c[0] for c in cands])
     ys = np.asarray([c[1] for c in cands])
     n = len(cands)
@@ -683,6 +814,16 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             float(gxx_map[iy, ix]), float(gxy_map[iy, ix]),
             float(gyy_map[iy, ix]), float(coherence), float(extent))
         pid = "%s:p%03d" % (view_id, idx)
+        near_ids = [gids[k] for k in np.flatnonzero(
+            _near_mask(graph_pts, x, y, support_r))]
+        if side_pts is not None and len(side_pts) and side_ids:
+            near_ids.extend(u for u, k in zip(side_ids,
+                                             _near_mask(side_pts, x, y,
+                                                        support_r)) if k)
+        _flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
+                              separate_border_own=separate_border_own)
+        fw = _place_figure_weight(fig_map, uniform_border, x, y,
+                                   support_r, _flags["border_own"])
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
         #: Overwriting theta with phi there corrupted STRUCTURE's
@@ -697,7 +838,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                       centroid=(float(centroid[0]), float(centroid[1])),
                       extent=extent, frame_angle=phi, r_norm=r_norm,
                       theta=theta, curvature_norm=curv_norm,
-                      n_rings=N_RINGS, n_sectors=N_SECTORS)
+                      n_rings=N_RINGS, n_sectors=N_SECTORS,
+                      figure_weight=fw)
         reads.append(_readouts_for(
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
@@ -712,7 +854,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             separate_border_own=separate_border_own,
             surface_lum_only=surface_lum_only,
             structure_mode=structure_mode,
-            canonical_orientation=canonical_orientation))
+            canonical_orientation=canonical_orientation,
+            precomputed_flags=_flags))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -797,7 +940,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   separate_border_own: bool = False,
                   surface_lum_only: bool = False,
                   structure_mode: str = "image_polar",
-                  canonical_orientation: float = 0.0) -> PlaceReadouts:
+                  canonical_orientation: float = 0.0,
+                  precomputed_flags=None) -> PlaceReadouts:
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).
@@ -824,14 +968,17 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: pixels halves it), so it is multiplied by extent -- dimensionless
     #: and consistent with curvature_norm's extent scaling in slot 27.
     boundary[:n24] = _pool(grad_mag) * float(place.extent)
-    near_ids = [gids[k] for k in np.flatnonzero(
-        _near_mask(graph_pts, x0, y0, support_r))]
-    if side_pts is not None and len(side_pts) and side_ids:
-        near_ids.extend(u for u, k in zip(side_ids,
-                                          _near_mask(side_pts, x0, y0,
-                                                     support_r)) if k)
-    flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
-                         separate_border_own=separate_border_own)
+    if precomputed_flags is not None:
+        flags = precomputed_flags
+    else:
+        near_ids = [gids[k] for k in np.flatnonzero(
+            _near_mask(graph_pts, x0, y0, support_r))]
+        if side_pts is not None and len(side_pts) and side_ids:
+            near_ids.extend(u for u, k in zip(side_ids,
+                                              _near_mask(side_pts, x0, y0,
+                                                         support_r)) if k)
+        flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
+                             separate_border_own=separate_border_own)
     boundary[n24] = flags["corner"]
     boundary[n24 + 1] = flags["junction"]
     boundary[n24 + 2] = flags["border_own"]
@@ -848,8 +995,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         gx, gy, x0, y0, support_r, phi=phi, mode=boundary_orient_mode)
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
-    # nearest dense chroma AXIALLY encoded (cos 2theta, sin 2theta, coh; zeros
-    # when absent; Finding G) + the anchor's own Lab (L,a,b).
+    # nearest dense chroma-EDGE orientation AXIALLY encoded (cos 2theta,
+    # sin 2theta, coh; zeros when absent; Finding G) rotated by -2*phi into
+    # the Place canonical frame + the anchor's own Lab (L,a,b).
     colour = np.zeros(COLOUR_DIM, dtype=np.float64)
     n48 = n24 * 2
     colour[0:n48:2] = _pool(A)
@@ -857,7 +1005,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     h, w = grey.shape
     ix = int(round(np.clip(x0, 0, w - 1)))
     iy = int(round(np.clip(y0, 0, h - 1)))
-    colour[n48:n48 + 3] = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
+    ch_c, ch_s, ch_coh = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
+    ch_c2, ch_s2 = math.cos(2.0 * phi), math.sin(2.0 * phi)
+    colour[n48] = ch_c * ch_c2 + ch_s * ch_s2
+    colour[n48 + 1] = -ch_c * ch_s2 + ch_s * ch_c2
+    colour[n48 + 2] = ch_coh
     #: [audit 1D] lightly smoothed (3x3 box) anchor Lab: a single pixel
     #: is noisy for colour_continues/contrast_step decisions downstream.
     colour[n48 + 3:n48 + 6] = (_box_mean(L, ix, iy),
@@ -877,8 +1029,11 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     colour[n48 + 8] = float(cc.mean())
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + mean
-    # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as built).
+    # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as
+    # built).  The (cos 2phi, sin 2phi) pair is the double-angle fold /
+    # chroma-edge orientation rotated by -2*frame_angle into the canonical frame.
     surface = np.zeros(SURFACE_DIM, dtype=np.float64)
+    sc2, ss2 = math.cos(2.0 * phi), math.sin(2.0 * phi)
     if act_map is not None:
         surface[:n24] = _pool(act_map)
         mean = float(surface[:n24].mean())
@@ -905,8 +1060,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             surface[n24 + 1] = float(np.clip(1.0 - strength, 0.0, 1.0))
             surface[n24 + 2] = float(tr)
             surface[n24 + 3] = strength
-            surface[n24 + 4] = c2
-            surface[n24 + 5] = s2
+            surface[n24 + 4] = c2 * sc2 + s2 * ss2
+            surface[n24 + 5] = -c2 * ss2 + s2 * sc2
         else:
             surface[n24 + 1] = 1.0
     elif thetas:
@@ -924,8 +1079,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         acts = [float(n.activity) for n, nd in zip(nodes, near_d) if nd]
         surface[n24 + 2] = float(np.mean(acts)) if acts else 0.0
         surface[n24 + 3] = float(np.mean(cohs))
-        surface[n24 + 4] = c2                             # mean cos(2*phi)
-        surface[n24 + 5] = s2                             # mean sin(2*phi)
+        #: canonical-frame double-angle orientation (-2*frame_angle)
+        surface[n24 + 4] = c2 * sc2 + s2 * ss2             # canonical cos 2th
+        surface[n24 + 5] = -c2 * ss2 + s2 * sc2            # canonical sin 2th
     else:
         surface[n24 + 1] = 1.0                            # no structure: isotropic
         #: fold slots stay 0.0 -- the absent sentinel (no direction claimed)
@@ -1174,8 +1330,10 @@ def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
 
 def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
                           y: float) -> Tuple[float, float, float]:
-    """[Finding G] AXIAL chroma, double-angle circular encoding:
-    ``(cos 2*theta_c, sin 2*theta_c, coherence)``.
+    """[Finding G] AXIAL chroma-EDGE orientation, double-angle encoding:
+    ``(cos 2*theta_c, sin 2*theta_c, coherence)``.  This is the local chroma
+    edge orientation (not a hue angle); it is rotated into the Place frame by
+    the caller.
 
     ``perception/local_difference`` emits ``theta_c_c`` as an axial angle in
     ``[0, pi)`` (``0.5 * atan2(...) % pi`` -- an orientation LINE has no

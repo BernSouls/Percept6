@@ -73,18 +73,19 @@ def global_summary(pm: PlaceMap,
     results are stage-2 chamfer results; stage-1 recall itself is pinned by
     the forced-cutoff test in tests/test_m70_retrieval.py).
 
-    Six blocks (audit 2D reconciliation -- hue/texture were reported dropped
-    in the Item-5 milestone but were never removed here; they stay as COARSE
-    prefilter features, disqualified by the fusion ladder only for fine
-    ranking where their same-object cosines go negative):
+    Six blocks (audit 2D reconciliation -- chroma-edge orientation/texture
+    were reported dropped in the Item-5 milestone but were never removed
+    here; they stay as COARSE prefilter features, disqualified by the fusion
+    ladder only for fine ranking where their same-object cosines go negative):
 
     1. pooled sector-colour a*b histogram (10x10) over ALL 24 sector pairs
        of every Place (3600 samples -- the object's colour distribution, not
        its anchor layout);
     2. anchor-Lab a*b histogram (8x8, fixed [-60, 80] range);
-    3. dense-chroma AXIAL hue histogram (8 bins over [0, pi),
-       coherence-weighted) + mean coherence -- the opponent-hue signature,
-       mask-free (Finding G: axial theta, double-angle decoded);
+    3. dense-chroma-edge AXIAL orientation histogram (8 bins over [0, pi),
+       coherence-weighted) + mean coherence -- note the column is the
+       double-angle local chroma EDGE orientation (not a hue angle), already
+       canonical-frame relative; mask-free (Finding G);
     4. per-channel MEAN readouts / frozen fit32 scales (absolute identity);
     5. per-channel STD readouts / scales (texture/colour spread -- separates
        uniform tomato from mottled apple at equal mean colour);
@@ -110,43 +111,65 @@ def global_summary(pm: PlaceMap,
         readouts = [r for r, k in zip(readouts, keep) if k]
     mats = {ch: np.asarray([getattr(r, ch.lower()) for r in readouts],
                            dtype=np.float64) for ch in CHANNELS}
+    #: [Build A2] soft figure_weight enters downstream scoring: Places that
+    #: are mostly backdrop contribute less to the coarse descriptor; default
+    #: 1.0 (uniform masks / cluttered-border abstention) leaves it unchanged.
+    w_fig = np.asarray([float(getattr(p, "figure_weight", 1.0))
+                        for p in places], dtype=np.float64)
+    w_fig = np.clip(w_fig, 0.0, 1.0)
+    w_tot = float(w_fig.sum())
     blocks: List[np.ndarray] = []
     #: 1. pooled sector a*b (colour layout: interleaved a,b pairs [0:48])
     sa = mats["COLOUR"][:, 0:48:2].ravel()
     sb = mats["COLOUR"][:, 1:48:2].ravel()
     h1, _, _ = np.histogram2d(sa, sb, bins=10,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)])
+                              range=[(-60.0, 80.0), (-60.0, 80.0)],
+                              weights=np.repeat(w_fig, 24))
     blocks.append(h1.ravel())
     #: 2. anchor a*b (colour [51:54] = anchor L, a, b -> a*,b* = [52:54];
     #:    the v2.1 coarse colour dims live AFTER it at [54:57])
     ab = mats["COLOUR"][:, 52:54]
     h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)])
+                              range=[(-60.0, 80.0), (-60.0, 80.0)],
+                              weights=w_fig)
     blocks.append(h2.ravel())
-    #: 3. chroma hue (AXIAL, colour [48:51] = cos 2t, sin 2t, coh)
+    #: 3. chroma-edge orientation (AXIAL double-angle; colour [48:51] =
+    #: cos 2t, sin 2t, coh; canonical-frame relative, NOT a hue angle)
     cos_t = mats["COLOUR"][:, 48]
     sin_t = mats["COLOUR"][:, 49]
     coh_c = np.clip(mats["COLOUR"][:, 50], 0.0, None)
     #: [Finding G] decode the double-angle back to theta in [0, pi) and
     #: histogram THERE: the old [0, 2pi) range on a half-circle input left
     #: 4 of 8 bins permanently empty.
-    hue = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
-    hh, _ = np.histogram(hue, bins=8, range=(0.0, math.pi),
-                         weights=coh_c)
-    blocks.append(np.concatenate([hh, [float(coh_c.mean())]]))
-    #: 4/5. per-channel means and stds / frozen scales
+    chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
+    hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
+                         weights=coh_c * w_fig)
+    mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
+                else float(coh_c.mean()))
+    blocks.append(np.concatenate([hh, [mean_coh]]))
+    #: 4/5. per-channel means and stds / frozen scales (figure-weighted)
     means, stds = [], []
     for ch in CHANNELS:
         sd = np.asarray(READOUT_SCALES[ch])
-        means.append(mats[ch].mean(axis=0) / sd)
-        stds.append(mats[ch].std(axis=0) / sd)
+        if w_tot > 1e-12:
+            mu = np.sum(mats[ch] * w_fig[:, None], axis=0) / w_tot
+            var = np.sum(((mats[ch] - mu[None, :]) ** 2)
+                         * w_fig[:, None], axis=0) / w_tot
+            sdev = np.sqrt(np.maximum(var, 0.0))
+        else:
+            mu = mats[ch].mean(axis=0)
+            sdev = mats[ch].std(axis=0)
+        means.append(mu / sd)
+        stds.append(sdev / sd)
     blocks.append(np.concatenate(means))
     blocks.append(np.concatenate(stds))
     #: 6. texture hists (surface: roughness [24] clipped to [0, 50] by the
     #: placemap -- audit 2D: the old (0, 3) range collapsed it to a single
     #: bin; activity [26] keeps (0, 3))
-    rh, _ = np.histogram(mats["SURFACE"][:, 24], bins=6, range=(0.0, 50.0))
-    ah, _ = np.histogram(mats["SURFACE"][:, 26], bins=6, range=(0.0, 3.0))
+    rh, _ = np.histogram(mats["SURFACE"][:, 24], bins=6, range=(0.0, 50.0),
+                         weights=w_fig)
+    ah, _ = np.histogram(mats["SURFACE"][:, 26], bins=6, range=(0.0, 3.0),
+                         weights=w_fig)
     blocks.append(np.concatenate([rh.astype(np.float64),
                                   ah.astype(np.float64)]))
     normed = []
