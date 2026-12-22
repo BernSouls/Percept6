@@ -168,7 +168,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                motif_model: Optional[Any] = None,
                motif_weight: float = 0.25,
                motif_max_edges: int = 8,
-               active_channels: Optional[Sequence[str]] = None
+               active_channels: Optional[Sequence[str]] = None,
+               proposal_pool: str = "joint"
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -179,6 +180,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
       -- geometry+typed edges decide the pair, readout is a tiny tie-break.
     ``active_channels`` limits score fusion, not the shared correspondence
     proposals. Proper subsets disable cross-channel motif scoring.
+    ``proposal_pool="trimmed"`` drops the weakest channel from each joint
+    proposal vote, without changing channel readouts or assignment costs.
 
     [P0-6] ablation knobs:
     * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
@@ -219,6 +222,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
+    if proposal_pool not in ("joint", "trimmed"):
+        raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
     #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
     #: supplied fitted profile uses its own active mode unless the caller
     #: explicitly overrides vsim_mode.
@@ -274,7 +279,6 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     rep_b = QW.repetition_weights(pm_b) if repetition_weighting else None
     qw_self = (query_self if query_self is not None else
                QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
-    motif_score = 0.0
     query_motifs, cand_motifs = (), ()
     # This is a scoring ablation: pose proposals still use the shared
     # all-channel correspondence machinery, not a separate matcher.
@@ -289,8 +293,6 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                                           max_edges_per_center=motif_max_edges)
         cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
                                          max_edges_per_center=motif_max_edges)
-        motif_score = float(motif_model.match_score(
-            query_motifs, cand_motifs, vsim=P0))
 
     # --- combined separable similarity (cached pairwise) --------------------
     def comb(i: int, j: int) -> float:
@@ -321,13 +323,14 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         * ``_place_feature`` averages per-dim z-differences: a plain
           feature mean, no probabilistic claim.
         No other averaging rule is introduced anywhere in Phase A."""
-        return float(comb_mat[int(i), int(j)])
+        return float(prop_mat[int(i), int(j)])
 
     #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
     #: matrices, feature matrix and proposal-vote matrix, computed once per
     #: pair and shared by every pose-family assignment refinement.
     channel_mats, feat_mat, comb_mat = _agreement_matrices(
         za, zb, kernel_mode, temperatures=temps)
+    prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
 
     # --- sparse proposals ---------------------------------------------------
     fam_b_idx: Dict[str, List[int]] = {}
@@ -509,6 +512,15 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         _res = np.linalg.norm(_warp(_pa, A, t, ca) - _pb, axis=1)
         _med_res = float(np.median(_res)) if len(_res) else float("inf")
         fam_r_geom = float(np.exp(-_med_res / max(float(pm_a.support_radius), 1e-9)))
+        #: [Build D3] score motifs AFTER pairs form and require matched
+        #: motif centers to agree with the shared correspondence.
+        if motif_model is not None and query_motifs and cand_motifs:
+            fam_pair_map = {pm_a.place_ids[i]: pm_b.place_ids[j]
+                            for i, j in pairs}
+            fam_motif_score = float(motif_model.match_score(
+                query_motifs, cand_motifs, vsim=P0, pair_map=fam_pair_map))
+        else:
+            fam_motif_score = 0.0
         score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
                        coverage_mode=coverage_mode, r_geom=fam_r_geom,
                        edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
@@ -525,7 +537,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        idx_a=idx_a, idx_b=idx_b, target_b=target_b,
                        repetition_a=rep_a, repetition_b=rep_b,
                        repetition_weighting=bool(repetition_weighting),
-                       query_self=qw_self, motif_score=motif_score,
+                       query_self=qw_self, motif_score=fam_motif_score,
                        motif_weight=float(motif_weight), active_channels=included)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
@@ -595,12 +607,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         #: [Build B2] query-only weights and motif evidence (auditable).
         "query_weights": (qw_self.to_dict() if qw_self is not None else None),
         "repetition_weighting": bool(repetition_weighting),
-        "motif_score": float(motif_score),
+        "motif_score": float(best["scores"].get("motif_score", 0.0)),
         "motif_weight": float(motif_weight),
         #: every evaluated pose family (diagnostics / Item-6 analysis).
         "families": families,
         #: [v2] selectable knobs reported for auditability
-        "vote_mode": vote_mode, "edge_weight_mode": edge_weight_mode,
+        "vote_mode": vote_mode, "proposal_pool": proposal_pool,
+        "edge_weight_mode": edge_weight_mode,
         "refine_mode": refine_mode, "kind_mode": kind_mode,
         "vsim_mode": vsim_mode, "kernel_mode": kernel_mode,
         #: [v2 / section 4.2] per-channel voting verdict
@@ -652,6 +665,16 @@ def _place_feature(i: int, j: int, za, zb,
         dim_agreement(za[ch][int(i)], zb[ch][int(j)],
                       READOUT_TEMPERATURE[ch], kernel_mode)
         for ch in CHANNELS]))
+
+
+def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
+    """Trim only proposal evidence; never mutate agreement matrices."""
+    if proposal_pool == "joint":
+        return comb_mat
+    # Drop the single lowest agreement independently for each candidate
+    # pair, so a strongly shifted channel need not veto the proposal.
+    top = np.sort(channel_mats, axis=0)[1:]
+    return np.exp(np.mean(np.log(np.maximum(top, 1e-6)), axis=0))
 
 
 def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,

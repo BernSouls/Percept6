@@ -287,21 +287,36 @@ class MotifModel:
     def match_score(self, query_motifs: Sequence[Motif],
                     candidate_motifs: Sequence[Motif], *,
                     threshold: float = 0.55,
-                    vsim: Optional[VS.VariableSimilarity] = None) -> float:
-        """Mean best match across distinct query centers, including misses."""
+                    vsim: Optional[VS.VariableSimilarity] = None,
+                    pair_map: Optional[Mapping[str, str]] = None) -> float:
+        """Mean best match across distinct query centers, including misses.
+
+        When ``pair_map`` (query_place_id -> cand_place_id) is supplied, a
+        query motif centered at ``q.center_id`` may only match a candidate
+        motif centered at ``pair_map[q.center_id]`` (pose-consistent scoring).
+        """
         if not self.weights or not query_motifs or not candidate_motifs:
             return 0.0
+        if pair_map is not None and not pair_map:
+            return 0.0
         weighted = []
+        by_center = defaultdict(list)
         for c in candidate_motifs:
             w = float(self.weights.get(c.key, 0.0))
             if w > 0.0:
                 weighted.append((c, w))
+                by_center[c.center_id].append((c, w))
         if not weighted:
             return 0.0
         coverage = {}
         for q in query_motifs:
             best = 0.0
-            for c, w in weighted:
+            if pair_map is not None:
+                target_id = pair_map.get(q.center_id)
+                cands = by_center.get(target_id, ()) if target_id is not None else ()
+            else:
+                cands = weighted
+            for c, w in cands:
                 sim = motif_similarity(q, c, vsim)
                 if sim >= threshold:
                     best = max(best, w * sim)

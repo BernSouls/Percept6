@@ -48,11 +48,13 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
                 motif_model=None, motif_weight: float = 0.25,
                 query_weighting: bool = False,
                 query_self=None,
-                repetition_weighting: bool = True, region=None) -> dict:
+                repetition_weighting: bool = True, region=None,
+                proposal_pool: str = "joint", coverage_mode: str = "multiply") -> dict:
     """Score ONE shared correspondence with optional fitted M70 modules."""
     return match_pair(
         query.places, candidate.places,
         geoms_a=query.channels, geoms_b=candidate.channels,
         vsim=vsim, motif_model=motif_model, motif_weight=motif_weight,
         query_weighting=query_weighting, query_self=query_self,
-        repetition_weighting=repetition_weighting, region=region)
+        repetition_weighting=repetition_weighting, region=region,
+        proposal_pool=proposal_pool, coverage_mode=coverage_mode)

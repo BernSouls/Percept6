@@ -1,6 +1,6 @@
 """Build B3: clean evaluation runner + plain patch-matching BAG baseline.
 
-One runner, one clean measurement, no multi-arm sweeps.
+Default clean measurement plus an opt-in proposal/illuminant comparison.
 
 * ETH-80 is used when a real dataset directory is reachable.
 * Otherwise an explicit >=128x128 multi-object, multi-view synthetic benchmark
@@ -8,8 +8,7 @@ One runner, one clean measurement, no multi-arm sweeps.
   evaluation-side checks and are never passed to perception/matching.
 
 Fit and confirm are object-level disjoint: variable-similarity and motif
-weights are fitted on fit-split objects only; confirm objects are first read
-inside :func:`evaluate_confirm`.
+weights are fitted on FIT objects only, then scored on CONFIRM.
 """
 from __future__ import annotations
 
@@ -283,7 +282,8 @@ def fit_profile(fit_views: dict,
 def evaluate_confirm(profile: VS.VariableSimilarity,
                      motif_model: MO.MotifModel,
                      confirm_views: dict,
-                     confirm_ids: Sequence[str] = CONFIRM_OBJECTS
+                     confirm_ids: Sequence[str] = CONFIRM_OBJECTS, *,
+                     arms: Optional[dict] = None,
                      ) -> dict:
     """Evaluate the untouched CONFIRM objects: M70 vs BAG."""
     conditions = {"M70_full": ("rot90", None, motif_model),
@@ -295,9 +295,11 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
         conditions[f"leave_out_{ch.lower()}"] = (
             "rot90", tuple(c for c in CHANNELS if c != ch), None)
         conditions[f"single_{ch.lower()}"] = ("rot90", (ch,), None)
+    if arms is None:
+        arms = {name: (*spec, "joint", "multiply") for name, spec in conditions.items()}
     out = {"m70": {}, "bag": {}, "objects": {"confirm": list(confirm_ids)}}
     category = lambda oid: oid.split("_")[1]
-    for name, (variant, channels, motifs) in conditions.items():
+    for name, (variant, channels, motifs, pool, coverage) in arms.items():
         totals = {method: ([], [], []) for method in ("m70", "bag")}
         for oid in confirm_ids:
             q = confirm_views[oid]["base"]
@@ -310,7 +312,8 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
                 r = COR.match_pair(q.places, cand.places, geoms_a=q.channels,
                                    geoms_b=cand.channels, vsim=profile,
                                    motif_model=motifs, query_weighting=True,
-                                   active_channels=channels, motif_max_edges=2)
+                                   active_channels=channels, motif_max_edges=2,
+                                   proposal_pool=pool, coverage_mode=coverage)
                 scores["m70"].append(float(r["scores"]["combined"]))
                 scores["bag"].append(bag_score(q.places, cand.places, channels))
             for method, (pos, neg, wins) in totals.items():
@@ -324,8 +327,8 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
                                      negative_mean=float(np.mean(neg)),
                                      margin=float(np.mean(pos) - np.mean(neg)),
                                      top1_accuracy=float(np.mean(wins)))
-    out["positive_pairs"] = out["m70"]["M70_full"]["n_pos"]
-    out["negative_pairs"] = out["m70"]["M70_full"]["n_neg"]
+    out["positive_pairs"] = next(iter(out["m70"].values()))["n_pos"]
+    out["negative_pairs"] = next(iter(out["m70"].values()))["n_neg"]
     return out
 
 
@@ -341,22 +344,27 @@ def format_table(result: dict) -> str:
 
 
 @lru_cache(maxsize=160)
-def _cached_view(root, label, vname, shape, pixels, target, edge_mode):
+def _cached_view(root, label, vname, shape, pixels, target, edge_mode, colour_constancy):
     from matching.m70.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
     Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
     view = frontend.load_view(path)
     pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
-                            object_id=f"obj/{label}", view_input=view, target=target)
+                            object_id=f"obj/{label}", view_input=view, target=target,
+                            colour_constancy=colour_constancy)
     return ViewGraph(pm, CON.build_channel_geometries(
         pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
 
 
-def _build_vg(root: Path, label: str, vname: str, img: np.ndarray) -> Any:
-    return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN, "hybrid")
+def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
+              colour_constancy: str = "none") -> Any:
+    return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN,
+                        "hybrid", colour_constancy)
 
 
-def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False) -> dict:
+def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
+                      colour_constancy: str = "none",
+                      confirm_variants: Optional[Sequence[str]] = None) -> dict:
     """Load a deterministic object-level subset of real ETH-80 images."""
     eth = find_eth80()
     if eth is None:
@@ -418,8 +426,10 @@ def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False) -
             if split == "confirm":
                 variants.append(("clutter", clutter))
             for vname, img in variants:
+                if split == "confirm" and confirm_variants is not None and vname not in confirm_variants:
+                    continue
                 views[split].setdefault(label, {})[vname] = _build_vg(
-                    root, label, vname, img)
+                    root, label, vname, img, colour_constancy)
     return {"views": views, "size": int(size), "fit_ids": fit_ids,
             "confirm_ids": confirm_ids}
 
@@ -461,13 +471,48 @@ def run_clean_measurement(size: int = SIZE, seed_note: str = "",
     }
 
 
+def run_proposal_comparison(size: int = SIZE) -> dict:
+    """Predeclared one-factor comparisons over the same disjoint ETH-80 split."""
+    results = {"m70": {}, "bag": {}}
+    with TemporaryDirectory() as td:
+        for mode in ("none", "grey_world", "retinex"):
+            bench = build_eth80_views(Path(td), size, colour_constancy=mode,
+                                      confirm_variants=("base", "rot90", "warm") if mode == "none"
+                                      else ("base", "warm"))
+            if set(bench["fit_ids"]) & set(bench["confirm_ids"]):
+                raise ValueError("FIT and CONFIRM must be object-disjoint")
+            profile, motifs, _ = fit_profile(bench["views"]["fit"], bench["fit_ids"])
+            arms = {}
+            if mode == "none":
+                for v in ("rot90", "warm"):
+                    arms[f"{v}_joint"] = (v, None, motifs, "joint", "multiply")
+                    arms[f"{v}_trimmed"] = (v, None, motifs, "trimmed", "multiply")
+                    arms[f"{v}_separate"] = (v, None, motifs, "trimmed", "separate")
+                    arms[f"{v}_no_motif"] = (v, None, None, "trimmed", "multiply")
+            else:
+                arms[f"warm_{mode}"] = ("warm", None, motifs, "trimmed", "multiply")
+            scores = evaluate_confirm(profile, motifs, bench["views"]["confirm"],
+                                      bench["confirm_ids"], arms=arms)
+            for method in results:
+                results[method].update(scores[method])
+            print(f"Completed ETH-80 proposal comparison: {mode}", flush=True)
+    return results
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", type=int, default=SIZE)
     ap.add_argument("--dataset", choices=("auto", "synthetic", "eth80"),
                     default="auto")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--proposal-comparison", action="store_true")
     args = ap.parse_args(argv)
+    if args.proposal_comparison:
+        if args.dataset == "synthetic":
+            ap.error("--proposal-comparison requires ETH-80")
+        comparison = run_proposal_comparison(args.size)
+        print(json.dumps(comparison, indent=2) if args.json else format_table(comparison))
+        return 0
     res = run_clean_measurement(size=args.size, dataset=args.dataset)
     if args.json:
         print(json.dumps(res, indent=2, sort_keys=True))

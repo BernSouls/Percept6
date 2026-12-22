@@ -182,7 +182,8 @@ def _sig_family(sig) -> str:
 #: backdrop colour.  No mask is ever read.  If the frame border is cluttered
 #: or non-uniform, the gate ABSTAINS: every Place gets weight 1.0.
 FIGURE_BORDER_FRAC: float = 0.06
-FIGURE_BORDER_DELTA_E: float = 10.0
+#: Allow modest studio backdrop variation before the figure cue abstains.
+FIGURE_BORDER_DELTA_E: float = 16.0
 FIGURE_BORDER_INLIER_FRAC: float = 0.90
 FIGURE_RAMP_LO: float = 4.0
 FIGURE_RAMP_MIN_HI: float = 12.0
@@ -839,7 +840,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                      key=lambda j: _seed_key(cands[j]))
     cands = [cands[j] for j in order_c]
     cand_node = [cand_node[j] for j in order_c]
-    dense_cand_idx = {k: i for i, k in enumerate(cand_node) if k >= 0}
     xs = np.asarray([c[0] for c in cands])
     ys = np.asarray([c[1] for c in cands])
     n = len(cands)
@@ -855,104 +855,55 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
 
     want = int(min(max(target, PLACE_MIN), PLACE_MAX))
 
-    #: [Build C1] deterministic rotated-lattice selection over the strongest
-    #: scale-4 dense nodes.  Sites are laid out in the pixel-derived frame and
-    #: visited centre-out; each site consumes its nearest unused top-activity
-    #: node.  Both the lattice and the node ranking are covariant under a
-    #: 90 deg turn / uniform dim, so selected anchors stay put.  Falls back to
-    #: the salience greedy selection when the pixel frame or scale-4 nodes are
-    #: unavailable (synthetic/cluttered-border inputs).
-    used_grid = False
-    if pixel_frame is not None and frame_source == "anchors":
-        grid_pts: List[Tuple[int, Any]] = []
-        for k, nd in enumerate(nodes):
-            if k not in dense_cand_idx:
-                continue
-            if getattr(nd, "scale_index", None) != GRID_SCALE_INDEX:
-                continue
-            try:
-                gx_, gy_ = float(nd.x), float(nd.y)
-                act_ = float(nd.activity)
-            except (TypeError, ValueError, AttributeError):
-                continue
-            if not (math.isfinite(gx_) and math.isfinite(gy_)
-                    and math.isfinite(act_)):
-                continue
-            grid_pts.append((k, nd))
-        if len(grid_pts) >= want:
-            def _grid_key(kq: Tuple[int, Any]):
-                k, nd = kq
-                dx = float(nd.x) - float(centroid[0])
-                dy = float(nd.y) - float(centroid[1])
-                rr = math.hypot(dx, dy)
-                ra = (math.atan2(dy, dx) - seed_orientation) % TWO_PI
-                return (-round(float(nd.activity), 9), round(rr, 6),
-                        round(ra, 6), round(float(nd.y), 6),
-                        round(float(nd.x), 6), k)
-            grid_pts.sort(key=_grid_key)
-            top_pts = grid_pts[:GRID_MAX_NODES]
-            denom = max(float(want) * GRID_SITE_FACTOR, 1e-9)
-            spacing = math.sqrt(math.pi * float(core_r) ** 2 / denom)
-            if math.isfinite(spacing) and spacing > 1e-6:
-                ca, sa = math.cos(seed_orientation), math.sin(seed_orientation)
-                n_i = int(math.ceil(float(core_r) / spacing)) + 1
-                sites: List[Tuple[float, float, float, float, float]] = []
-                r2_core = float(core_r) ** 2
-                for ii in range(-n_i, n_i + 1):
-                    for jj in range(-n_i, n_i + 1):
-                        u_, v_ = ii * spacing, jj * spacing
-                        if u_ * u_ + v_ * v_ <= r2_core + 1e-9:
-                            sx = float(centroid[0]) + u_ * ca - v_ * sa
-                            sy = float(centroid[1]) + u_ * sa + v_ * ca
-                            sites.append((sx, sy, math.hypot(u_, v_), u_, v_))
-                sites.sort(key=lambda s_: (round(s_[2], 6), round(s_[3], 6),
-                                           round(s_[4], 6)))
-                P = np.asarray([(float(nd.x), float(nd.y))
-                                for _k, nd in top_pts], dtype=np.float64)
-                chosen: set = set()
-                for sx, sy, _rr, _u, _v in sites:
-                    if len(accepted) >= want:
-                        break
-                    dist = np.hypot(P[:, 0] - sx, P[:, 1] - sy)
-                    for q in np.argsort(dist, kind="mergesort"):
-                        qi = int(q)
-                        if qi in chosen:
-                            continue
-                        chosen.add(qi)
-                        k_orig = top_pts[qi][0]
-                        ci = dense_cand_idx[k_orig]
-                        accepted.append(ci)
-                        acc_xy.append((float(xs[ci]), float(ys[ci])))
-                        break
-                used_grid = len(accepted) > 0
-
-    if used_grid and len(accepted) < want:
-        taken0 = set(accepted)
-        li = 0
-        i = 0
-        while i < n and len(accepted) < want:
-            sep = MIN_SEP_LADDER[li] * support_r
-            if i not in taken0 and _far_enough(i, sep):
+    # Use the same rotation-aligned site selection regardless of whether the
+    # border classifier supplied a pixel frame. Sites select measured
+    # candidates only; the anchor frame is used when the border abstains.
+    # Rank scale-4 sites by median per-channel local contrast. A single
+    # clipped or boosted channel cannot dominate the candidate cutoff.
+    rgb = np.asarray(img, dtype=np.float64)
+    smooth = _gfilter(rgb, sigma=(1., 1., 0.))
+    local = _gfilter(rgb, sigma=(3., 3., 0.))
+    contrast = np.median(np.abs(smooth - local) / np.maximum(local, 1.), axis=2)
+    px = np.clip(np.rint(xs).astype(int), 0, rgb.shape[1] - 1)
+    py = np.clip(np.rint(ys).astype(int), 0, rgb.shape[0] - 1)
+    dense_ids = [i for i, k in enumerate(cand_node)
+                 if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
+    dense_ids.sort(key=lambda i: (-round(float(contrast[py[i], px[i]]), 8),
+                                  *_seed_key(cands[i])[1:]))
+    pool = dense_ids[:GRID_MAX_NODES]
+    if len(pool) < want:
+        preferred = set(pool)
+        pool.extend(i for i in range(n) if i not in preferred)
+    pool = np.asarray(pool, dtype=np.int64)
+    spacing = math.sqrt(math.pi / (want * GRID_SITE_FACTOR)) * core_r
+    if spacing > 1e-6:
+        ca, sa = math.cos(seed_orientation), math.sin(seed_orientation)
+        limit = int(math.ceil(core_r / spacing))
+        sites = sorted((i*i + j*j, i, j)
+                       for i in range(-limit, limit + 1)
+                       for j in range(-limit, limit + 1)
+                       if (i*i + j*j) * spacing**2 <= core_r**2 + 1e-9)
+        available = np.ones(len(pool), dtype=bool)
+        for _, i, j in sites:
+            if len(accepted) >= want or not available.any():
+                break
+            sx = centroid[0] + spacing * (i * ca - j * sa)
+            sy = centroid[1] + spacing * (i * sa + j * ca)
+            dist = np.where(available, np.hypot(xs[pool] - sx, ys[pool] - sy), np.inf)
+            k = int(np.argmin(dist))
+            ci = int(pool[k])
+            available[k] = False
+            accepted.append(ci)
+            acc_xy.append((xs[ci], ys[ci]))
+    taken = set(accepted)
+    for step in MIN_SEP_LADDER:
+        for i in range(n):
+            if len(accepted) >= want:
+                break
+            if i not in taken and _far_enough(i, step * support_r):
+                taken.add(i)
                 accepted.append(i)
                 acc_xy.append((xs[i], ys[i]))
-                taken0.add(i)
-            i += 1
-            if (i >= n and len(accepted) < want
-                    and li < len(MIN_SEP_LADDER) - 1):
-                li += 1
-                i = 0
-    elif not used_grid:
-        li = 0
-        i = 0
-        while i < n and len(accepted) < want:
-            sep = MIN_SEP_LADDER[li] * support_r
-            if _far_enough(i, sep):
-                accepted.append(i)
-                acc_xy.append((xs[i], ys[i]))
-            i += 1
-            if i >= n and len(accepted) < want and li < len(MIN_SEP_LADDER) - 1:
-                li += 1
-                i = 0                          # re-scan at the next tighter level
     #: coverage repair: greedily add the candidate covering the most still-
     #: uncovered active anchors until COVERAGE_GATE or no progress (relaxed
     #: separation).  Distances are precomputed once -- active x candidates.
