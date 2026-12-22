@@ -1,0 +1,30 @@
+dataset: ETH-80 (real images, resized to >=128px)
+resolution: 128
+fit: {'fit_pairs': 44, 'fit_objects': ['eth_1_1', 'eth_2_1', 'eth_3_1', 'eth_4_1', 'eth_5_1', 'eth_6_1', 'eth_7_1', 'eth_8_1'], 'motif_weights': 74, 'vsim_mode': 'structure_modulated'}
+condition                    method  n_pos n_neg  pos_mean neg_mean   margin  top1
+M70_full                     m70       24    48  0.3362   0.3161   +0.0202  0.458
+M70_full                     bag       24    48  0.5836   0.5599   +0.0237  0.583
+M70_no_motif                 m70       24    48  0.2535   0.2328   +0.0207  0.417
+M70_no_motif                 bag       24    48  0.5836   0.5599   +0.0237  0.583
+uniform_backdrop             m70       24    48  0.9903   0.3423   +0.6480  1.000
+uniform_backdrop             bag       24    48  1.0000   0.5816   +0.4184  1.000
+warm_cast                    m70       24    48  0.3237   0.2730   +0.0507  0.458
+warm_cast                    bag       24    48  0.5196   0.4646   +0.0550  0.833
+cluttered_backdrop           m70       24    48  0.4008   0.2783   +0.1225  0.500
+cluttered_backdrop           bag       24    48  0.6643   0.5495   +0.1148  0.542
+leave_out_boundary           m70       24    48  0.2608   0.2434   +0.0174  0.500
+leave_out_boundary           bag       24    48  0.6140   0.5851   +0.0289  0.625
+single_boundary              m70       24    48  0.2382   0.2292   +0.0090  0.458
+single_boundary              bag       24    48  0.5901   0.5858   +0.0044  0.417
+leave_out_colour             m70       24    48  0.2515   0.2348   +0.0167  0.375
+leave_out_colour             bag       24    48  0.5731   0.5623   +0.0109  0.583
+single_colour                m70       24    48  0.2811   0.2468   +0.0343  0.542
+single_colour                bag       24    48  0.7098   0.6493   +0.0605  0.667
+leave_out_surface            m70       24    48  0.2596   0.2351   +0.0245  0.500
+leave_out_surface            bag       24    48  0.6087   0.5847   +0.0240  0.542
+single_surface               m70       24    48  0.2653   0.2510   +0.0143  0.417
+single_surface               bag       24    48  0.6171   0.6025   +0.0147  0.458
+leave_out_structure          m70       24    48  0.2613   0.2431   +0.0182  0.417
+leave_out_structure          bag       24    48  0.5899   0.5626   +0.0274  0.625
+single_structure             m70       24    48  0.2954   0.2853   +0.0101  0.333
+single_structure             bag       24    48  0.7631   0.7621   +0.0010  0.417
