@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
 from matching.m70.placemap import _in_region
 from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
                                      _wrap_signed_pi, W_MIN,
@@ -160,7 +161,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                count_missing_edges: bool = False,
                rel_holdout: bool = False,
                channel_fuse_mode: str = "tukey",
-               local_consistency: bool = True
+               local_consistency: bool = True,
+               repetition_weighting: bool = True,
+               query_weighting: bool = False,
+               motif_model: Optional[Any] = None,
+               motif_weight: float = 0.25
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -257,6 +262,20 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         vsim = _dc_replace(vsim, mode=vsim_mode)
     P0 = VS.default_params() if vsim_mode == "fixed" else (
         vsim if vsim is not None else VS.default_params())
+    #: [Build B2] within-view repetition weights (fit-free, query/own view
+    #: only), optional query-only weights, and optional fitted motif model.
+    rep_a = QW.repetition_weights(pm_a) if repetition_weighting else None
+    rep_b = QW.repetition_weights(pm_b) if repetition_weighting else None
+    qw_self = (QW.query_self_weights(pm_a, geoms_a)
+               if query_weighting else None)
+    motif_score = 0.0
+    query_motifs, cand_motifs = (), ()
+    if motif_model is not None and geoms_a is not None and geoms_b is not None:
+        from matching.m70 import motifs as MOT
+        query_motifs = MOT.extract_motifs(pm_a, geoms_a)
+        cand_motifs = MOT.extract_motifs(pm_b, geoms_b)
+        motif_score = float(motif_model.match_score(
+            query_motifs, cand_motifs, vsim=P0))
 
     # --- combined separable similarity (cached pairwise) --------------------
     def comb(i: int, j: int) -> float:
@@ -488,7 +507,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        count_missing_edges=count_missing_edges,
                        rel_holdout=rel_holdout,
                        channel_fuse_mode=channel_fuse_mode,
-                       idx_a=idx_a, idx_b=idx_b, target_b=target_b)
+                       idx_a=idx_a, idx_b=idx_b, target_b=target_b,
+                       repetition_a=rep_a, repetition_b=rep_b,
+                       repetition_weighting=bool(repetition_weighting),
+                       query_self=qw_self, motif_score=motif_score,
+                       motif_weight=float(motif_weight))
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -554,6 +577,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         #: [audit 1A] node + typed summaries exposed for Item-6 LLR
         #: calibration (blend weights both; never max()).
         "scores": best["scores"],
+        #: [Build B2] query-only weights and motif evidence (auditable).
+        "query_weights": (qw_self.to_dict() if qw_self is not None else None),
+        "repetition_weighting": bool(repetition_weighting),
+        "motif_score": float(motif_score),
+        "motif_weight": float(motif_weight),
         #: every evaluated pose family (diagnostics / Item-6 analysis).
         "families": families,
         #: [v2] selectable knobs reported for auditability
@@ -1304,7 +1332,13 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            rel_holdout: bool = False,
            channel_fuse_mode: str = "tukey",
            idx_a=None, idx_b=None, target_b=None,
-           r_geom: Optional[float] = None
+           r_geom: Optional[float] = None,
+           repetition_a: Optional[Mapping[str, float]] = None,
+           repetition_b: Optional[Mapping[str, float]] = None,
+           repetition_weighting: bool = False,
+           query_self: Optional[QW.QuerySelfWeights] = None,
+           motif_score: float = 0.0,
+           motif_weight: float = 0.25
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -1362,9 +1396,30 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         for p in pm_a.places], dtype=np.float64)
     _fw_b = np.asarray([float(getattr(p, "figure_weight", 1.0))
                         for p in pm_b.places], dtype=np.float64)
-    pair_fw = np.asarray([min(max(_fw_a[int(i)], 0.0),
-                              max(_fw_b[int(j)], 0.0)) for i, j in pairs],
-                         dtype=np.float64) if pairs else np.zeros(0)
+    if repetition_a is None and repetition_weighting:
+        repetition_a = QW.repetition_weights(pm_a)
+    if repetition_b is None and repetition_weighting:
+        repetition_b = QW.repetition_weights(pm_b)
+    _rep_a = np.asarray([float(repetition_a.get(p.place_id, 1.0))
+                         if repetition_a is not None else 1.0
+                         for p in pm_a.places], dtype=np.float64)
+    _rep_b = np.asarray([float(repetition_b.get(p.place_id, 1.0))
+                         if repetition_b is not None else 1.0
+                         for p in pm_b.places], dtype=np.float64)
+    _q_node = np.ones(n_a, dtype=np.float64)
+    _q_place = np.ones(n_a, dtype=np.float64)
+    if query_self is not None:
+        _q_node = np.asarray([float(query_self.node_weights.get(p.place_id, 1.0))
+                              for p in pm_a.places], dtype=np.float64)
+        _q_place = np.asarray([float(query_self.placement_weights.get(p.place_id, 1.0))
+                               for p in pm_a.places], dtype=np.float64)
+    #: figure weight * repetition sharing * query-only node/placement weight
+    pair_fw = np.asarray([
+        min(max(_fw_a[int(i)], 0.0) * _rep_a[int(i)],
+            max(_fw_b[int(j)], 0.0) * _rep_b[int(j)])
+        * max(_q_node[int(i)], 0.0)
+        * max(_q_place[int(i)], 0.0)
+        for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
 
     def _pair_mean(vals) -> float:
         arr = np.asarray(vals, dtype=np.float64)
@@ -1392,9 +1447,32 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             continue
         #: [v2 fix] raw ``node`` stays the UNTOUCHED shipped kernel value in
         #: every mode; vsim node similarity is exposed separately below.
-        mval = _pair_mean([
-            dim_agreement(za[ch][i], zb[ch][j], temps[ch], kernel_mode)
-            for i, j in pairs])
+        #: [Build B2] query-only feature weights apply per dimension using
+        #: only the query view's own reliability (target only supplies values).
+        if query_self is not None:
+            qfw = np.asarray(query_self.feature_weights.get(ch, ()),
+                             dtype=np.float64)
+            sw = float(qfw.sum()) if qfw.size else 0.0
+            qvals = []
+            for i, j in pairs:
+                a = np.asarray(za[ch][i], dtype=np.float64)
+                b = np.asarray(zb[ch][j], dtype=np.float64)
+                d2 = (a - b) ** 2
+                if qfw.size == d2.size and sw > 1e-12:
+                    if kernel_mode == "legacy":
+                        qv = math.exp(-float(np.dot(qfw, d2)) /
+                                      (sw * float(temps[ch])))
+                    else:
+                        qv = float(np.dot(qfw, np.exp(-d2 / float(temps[ch]))) /
+                                   sw)
+                else:
+                    qv = dim_agreement(a, b, temps[ch], kernel_mode)
+                qvals.append(float(qv))
+            mval = _pair_mean(qvals)
+        else:
+            mval = _pair_mean([
+                dim_agreement(za[ch][i], zb[ch][j], temps[ch], kernel_mode)
+                for i, j in pairs])
         if sharp != 1.0:
             mval = float(max(0.0, min(1.0, mval)) ** sharp)
         means[ch] = mval
@@ -1619,17 +1697,31 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             #: composite ``typed`` agreement is NOT mislabeled as "extra".
             es = VS.edge_similarity(edge_terms[ch], vsim,
                                     kind=kind_choice[ch])
+            if query_self is not None:
+                es = float(np.clip(es * query_self.edge_weights.get(ch, 1.0),
+                                   0.0, 1.0))
             es_ch[ch] = es
             blended[ch] = (1.0 - lam) * mod_means[ch] + lam * es
         else:
             es_ch[ch] = typed[ch]
-            blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
+            if query_self is not None:
+                es_apply = float(np.clip(typed[ch] *
+                                         query_self.edge_weights.get(ch, 1.0),
+                                         0.0, 1.0))
+                es_ch[ch] = es_apply
+                blended[ch] = (1.0 - lam) * means[ch] + lam * es_apply
+            else:
+                blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
         if coverage_mode == "multiply":
             by_channel[ch] = blended[ch] * coverage
         else:
             #: [P0-6c] coverage is a SEPARATE reported term -- never
             #: multiplied into the similarity (still in the result dict)
             by_channel[ch] = blended[ch]
+        if query_self is not None:
+            by_channel[ch] = float(np.clip(
+                by_channel[ch] * query_self.channel_weights.get(ch, 1.0),
+                0.0, 1.0))
     if vsim_active:
         #: [v2 / Req 5+6] reliability-aware, outlier-resistant fusion derived
         #: from fit32 calibration statistics (no hardcoded channel veto).
@@ -1651,6 +1743,14 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     struct = blended["STRUCTURE"]
     if use_struct_floor and struct < STRUCT_FLOOR:
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
+    #: [Build B2] optional fitted 3-Place motif evidence blended into the
+    #: final score only (never overwrites raw node/topology evidence).
+    _motif_s = float(np.clip(float(motif_score), 0.0, 1.0))
+    _motif_w = float(np.clip(float(motif_weight), 0.0, 1.0))
+    if _motif_s > 0.0 and _motif_w > 0.0:
+        #: bounded additive boost: a high motif score helps weak/ambiguous
+        #: matches without lowering an already-perfect match.
+        final = final + _motif_w * _motif_s * (1.0 - final)
     #: [M3] co_present_frac = positive-weight evaluated edges / endpoint-
     #: matched asserted A-edges. Assertions whose target endpoint is not
     #: matched are reported separately as edge_asserted_total minus
@@ -1714,6 +1814,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "kind_mode": kind_mode, "vsim_mode": vsim_mode,
            "kernel_mode": kernel_mode,
            "edge_terms": edge_terms,
+           "repetition_weighting": bool(repetition_weighting),
+           "query_weighting": bool(query_self is not None),
+           "motif_score": _motif_s,
+           "motif_weight": _motif_w,
            "modulated": bool(vsim_active
                             and vsim_mode == "structure_modulated")}
     if vsim_active:
