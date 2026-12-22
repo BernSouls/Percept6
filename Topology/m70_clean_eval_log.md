@@ -94,5 +94,30 @@
       - `bag_only`: inst 14/16 (0.8750), cls 15/16 (0.9375), w3_auc 0.9375
       - `logistic_soft`: inst 14/16 (0.8750), cls 15/16 (0.9375), w3_auc 0.8750
 
+## Milestone 4: Single-Change Batch 3 A/B Matrix
+- **Status**: Completed, full matrix evaluated (20 arms across Matching core, View pooling, and Representation hooks).
+- **Execution Script**: `work/tools/m70_batch3_ab_runner.py`
+- **Output Artifacts**: `Topology/m70_batch3_ab_report.md`, `Topology/m70_batch3_ab_report.json`
+- **Calibration / Profile**: `Topology/m70_llr_profile_clean.json` (SHA256: `0da5be1775ae8356`).
+- **Clean Protocol Compliance**:
+  - Zero CONFIRM evaluation (DEV16 report-only, fit32-only calibration).
+  - All default flags kept OFF (`MATCH_M70_ENABLED="0"` in environment / `parameters/`).
+  - No protected files touched (`data/` tracked files, `parameters/`, `orchestration/binder.py` untouched).
+- **Key Empirical Takeaways**:
+  1. **Matching Core**:
+     - `assign_hungarian_c05`: **Promising** (+0.0312 on m65, +0.0625 on m61, 95% CI [0.0, +0.1562]). Top instance matches: m65 15/16, m61 14/16.
+     - `assign_hungarian_c10`: **Promising** (+0.0312 on m65, neutral on m61).
+     - `channel_fuse_linear`, `rel_holdout`, `fusion_ex_count_nonneg`: **Neutral**.
+     - `edge_weight_geometry_only`, `count_missing_edges`: **Hurt** (-0.0625 and -0.0938 on m61).
+  2. **View Pooling**:
+     - `soft_pool` (baseline soft-max with log-temperature) is strictly optimal.
+     - `view_pool_max`, `view_pool_sum_llr`, `view_pool_lse_tau`: All **Hurt** (drops up to -0.0625 on m65/m61).
+  3. **Representation Hooks**:
+     - `boundary_flag_soft`: **Promising** (+0.0312 on m61 w3 AUC, 95% CI [0.0, +0.0938], instance top1 moves from 12/16 to 13/16, class top1 moves to 15/16).
+     - `surface_lum_only_raw`, `boundary_orient_fourier`: **Neutral**.
+     - `colour_grey_world`, `colour_retinex_raw`, `separate_border_own`, `frame_obj_moments`, `edge_graph_knn`: All **Hurt**.
+     - `bag_drop_structure`: **Hurt** (drops m65 to 13/16 and m61 to 11/16, demonstrating that STRUCTURE provides essential discriminative signal).
+
+
 
 
