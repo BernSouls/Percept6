@@ -135,6 +135,10 @@ def _warp(pts: np.ndarray, A: np.ndarray, t: np.ndarray,
     return (pts - ca) @ A.T + t
 
 
+class NoCorrespondence(ValueError):
+    """No supported shared pose/assignment; no score is available."""
+
+
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
                geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
@@ -381,7 +385,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     all_prop = list(prop)
     prop = prop[:COARSE_KEEP]
     if not prop:                                                     # pragma: no cover
-        raise ValueError("no proposals for %r -> %r" % (pm_a.view_id, pm_b.view_id))
+        raise NoCorrespondence("no proposals for %r -> %r" % (pm_a.view_id, pm_b.view_id))
 
     # --- vote pose families (rotation x translation, global aniso scale) ----
     bin_t = max(TRANS_BIN_FRAC * pm_a.support_radius, 1e-6)
@@ -550,7 +554,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             best_key = (r_bin, bx, by)
             best_diag = dict(fam_diag)
     if best is None:                                                # pragma: no cover
-        raise ValueError("no correspondence family survived for %r -> %r"
+        raise NoCorrespondence("no correspondence family survived for %r -> %r"
                          % (pm_a.view_id, pm_b.view_id))
 
     pairs = tuple(sorted((pm_a.place_ids[i], pm_b.place_ids[j])

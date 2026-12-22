@@ -253,10 +253,13 @@ def fit_profile(fit_views: dict,
     for oid, lab, other, va, vb in pairs:
         qa = fit_views[oid][va]
         cb = fit_views[other][vb]
-        res = COR.match_pair(qa.places, cb.places, geoms_a=qa.channels,
-                             geoms_b=cb.channels, diagnostics=True,
-                             vsim_mode="fixed", repetition_weighting=False,
-                             query_weighting=False, motif_max_edges=2)
+        try:
+            res = COR.match_pair(qa.places, cb.places, geoms_a=qa.channels,
+                                 geoms_b=cb.channels, diagnostics=True,
+                                 vsim_mode="fixed", repetition_weighting=False,
+                                 query_weighting=False, motif_max_edges=2)
+        except COR.NoCorrespondence:
+            continue
         sc = res["scores"]
         X.append(_feature_row(sc))
         E.append(_edge_row(sc))
@@ -272,7 +275,8 @@ def fit_profile(fit_views: dict,
             motif_items.append((oid, vg.places.view_id, vg.places, vg.channels))
     motif_model = MO.MotifModel.fit(motif_items, min_views=2, vsim=profile,
                                     max_edges_per_center=2)
-    info = {"fit_pairs": len(pairs), "fit_objects": list(fit_ids),
+    info = {"fit_pairs": len(X), "fit_abstentions": len(pairs) - len(X),
+            "fit_objects": list(fit_ids),
             "motif_weights": len(motif_model.weights),
             "vsim_mode": profile.mode}
     return profile, motif_model, info
@@ -309,23 +313,33 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
             scores = {method: [] for method in totals}
             for other in [oid] + negatives:
                 cand = confirm_views[other][variant]
-                r = COR.match_pair(q.places, cand.places, geoms_a=q.channels,
-                                   geoms_b=cand.channels, vsim=profile,
-                                   motif_model=motifs, query_weighting=True,
-                                   active_channels=channels, motif_max_edges=2,
-                                   proposal_pool=pool, coverage_mode=coverage)
-                scores["m70"].append(float(r["scores"]["combined"]))
+                try:
+                    r = COR.match_pair(q.places, cand.places, geoms_a=q.channels,
+                                       geoms_b=cand.channels, vsim=profile,
+                                       motif_model=motifs, query_weighting=True,
+                                       active_channels=channels, motif_max_edges=2,
+                                       proposal_pool=pool, coverage_mode=coverage)
+                    scores["m70"].append(float(r["scores"]["combined"]))
+                except COR.NoCorrespondence:
+                    scores["m70"].append(None)
                 scores["bag"].append(bag_score(q.places, cand.places, channels))
             for method, (pos, neg, wins) in totals.items():
                 p, *ns = scores[method]
                 pos.append(p)
                 neg.extend(ns)
-                wins.append(p > max(ns))
+                # Abstentions have no numeric evidence. For ranking only,
+                # an observed score ranks ahead of an abstention.
+                wins.append(p is not None and all(n is None or p > n for n in ns))
         for method, (pos, neg, wins) in totals.items():
+            p_obs = [x for x in pos if x is not None]
+            n_obs = [x for x in neg if x is not None]
+            pm = float(np.mean(p_obs)) if p_obs else None
+            nm = float(np.mean(n_obs)) if n_obs else None
             out[method][name] = dict(n_pos=len(pos), n_neg=len(neg),
-                                     positive_mean=float(np.mean(pos)),
-                                     negative_mean=float(np.mean(neg)),
-                                     margin=float(np.mean(pos) - np.mean(neg)),
+                                     abstain_pos=len(pos) - len(p_obs),
+                                     abstain_neg=len(neg) - len(n_obs),
+                                     positive_mean=pm, negative_mean=nm,
+                                     margin=(pm - nm if pm is not None and nm is not None else None),
                                      top1_accuracy=float(np.mean(wins)))
     out["positive_pairs"] = next(iter(out["m70"].values()))["n_pos"]
     out["negative_pairs"] = next(iter(out["m70"].values()))["n_neg"]
@@ -333,13 +347,17 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
 
 
 def format_table(result: dict) -> str:
-    lines = ["condition                    method  n_pos n_neg  pos_mean neg_mean   margin  top1"]
+    lines = ["condition                    method  n_pos n_neg  abs_pos abs_neg  pos_mean neg_mean   margin  top1"]
+    def fmt(value, spec):
+        return format(value, spec) if value is not None else "NA"
+
     for name in result["m70"]:
         for method in ("m70", "bag"):
             m = result[method][name]
             lines.append(f"{name:28s} {method:6s} {m['n_pos']:5d} {m['n_neg']:5d}"
-                         f"  {m['positive_mean']:.4f}   {m['negative_mean']:.4f}"
-                         f"   {m['margin']:+.4f}  {m['top1_accuracy']:.3f}")
+                         f"  {m['abstain_pos']:7d} {m['abstain_neg']:7d}"
+                         f"  {fmt(m['positive_mean'], '.4f'):>8s} {fmt(m['negative_mean'], '.4f'):>8s}"
+                         f"  {fmt(m['margin'], '+.4f'):>7s}  {m['top1_accuracy']:.3f}")
     return "\n".join(lines)
 
 

@@ -26,3 +26,25 @@ def test_motifs_require_the_correct_shared_pair(monkeypatch):
     assert model.match_score([a, b], [x, y], pair_map={'qa': 'y', 'qb': 'x'}) == 0.
     assert model.match_score([a, b], [x, y], pair_map={'qa': 'x'}) == .5
     assert model.match_score([a, b], [x, y], pair_map={'qa': 'x', 'qb': 'y'}) == 1.
+
+
+def test_evaluation_reports_abstentions_without_inventing_scores(monkeypatch):
+    from matching.m70 import evaluation as EV
+
+    ids = ('eth_1_a', 'eth_2_b')
+    views = {oid: {'base': SimpleNamespace(places=oid, channels={})} for oid in ids}
+
+    def match(q, c, **kwargs):
+        if q != c:
+            raise COR.NoCorrespondence('insufficient pose evidence')
+        return {'scores': {'combined': .75}}
+
+    monkeypatch.setattr(COR, 'match_pair', match)
+    monkeypatch.setattr(EV, 'bag_score', lambda q, c, ch: float(q == c))
+    res = EV.evaluate_confirm(None, None, views, ids,
+                              arms={'control': ('base', None, None, 'joint', 'multiply')})
+    m = res['m70']['control']
+    assert m['n_neg'] == m['abstain_neg'] == 2
+    assert m['negative_mean'] is None and m['margin'] is None
+    assert m['positive_mean'] == .75 and m['top1_accuracy'] == 1.
+    assert 'NA' in EV.format_table(res)
