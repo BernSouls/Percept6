@@ -12,19 +12,20 @@ import parameters as P
 from matching.m70 import CHANNELS, continuity, frontend, placemap
 
 
-def _image(path):
+def _image(path, *, size=80):
     image = Image.new("RGB", (80, 80), (18, 18, 18))
     draw = ImageDraw.Draw(image)
     draw.polygon([(14, 16), (61, 12), (68, 38), (55, 65), (20, 62)],
                  fill=(180, 81, 45))
     draw.rectangle((28, 24, 50, 47), fill=(45, 130, 160))
     draw.line((24, 54, 54, 59), fill=(225, 219, 139), width=2)
-    image.save(path)
+    image.resize((size, size), Image.Resampling.LANCZOS).save(path)
 
 
 def test_image_to_segregated_structural_match_in_clean_process(tmp_path):
     path = tmp_path / "view.png"
-    _image(path)
+    # Keep the cold-cache subprocess smoke small; C1 exercises 128px.
+    _image(path, size=40)
     script = """
 import sys
 from importlib.abc import MetaPathFinder
