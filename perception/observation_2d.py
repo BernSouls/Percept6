@@ -29,12 +29,13 @@ from perception.polar import (  # noqa: F401
 )
 from perception.rich import (  # noqa: F401
     _compute_coarseness,
-    _compute_regularity,
+    _regularity_periodicity,
     compute_texture_rich,
     texture_rich_population,
 )
 from perception.contour_structure import (  # noqa: F401
     _detect_t_junctions,
+    _detect_vertex_junctions,
     _extract_association_field_contours,
     _front_end_scale,
     _local_edge_at,
@@ -629,6 +630,10 @@ class Observation2D:
 
         # [v9] T-junction detection on the final region list.
         self._t_junctions = _detect_t_junctions(self._regions)
+        # [Build C1] 3D-vertex / corner junction subtypes (Y/L/ARROW) from the
+        # same observation-owned contour geometry.
+        self._vertex_junctions = _detect_vertex_junctions(
+            self._regions, scale=self._fe_scale)
 
         # [U30] 2.5D ontology ruling: intermediate computation, not a node.
         # Memoised observation-level cache of the SurfaceFragment field
@@ -829,6 +834,14 @@ class Observation2D:
         """[v9] Precomputed T-junctions. Entries are
         (stem_region_idx, top_region_idx, contact_point, confidence)."""
         return list(getattr(self, "_t_junctions", []))
+
+    def get_vertex_junctions(
+        self,
+    ) -> List[Tuple[str, Tuple[float, float], float]]:
+        """[Build C1] Precomputed 3D-vertex / corner junctions from the
+        observation's own contour geometry. Entries are
+        (subtype, contact_point, confidence) with subtype in {"Y","L","ARROW"}."""
+        return list(getattr(self, "_vertex_junctions", []))
 
     def get_orientation(self, u: int) -> Optional[Tuple[float, float]]:
         """[v8] (angle, elongation) of the region's major axis.
@@ -1198,7 +1211,7 @@ class Observation2D:
                 window_slice = complex_[:, :, y0:y1, x0:x1]
                 r["interior_variance"] = float(np.var(window_slice)) if window_slice.size > 0 else 0.0
                 r["coarseness"] = _compute_coarseness(window_slice)
-                r["regularity"] = _compute_regularity(window_slice)
+                r["regularity"] = _regularity_periodicity(window_slice)
                 r["gabor_complex"] = window_slice.mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros((len(bank.theta), len(bank.sf)), dtype=np.float32)
 
                 r["gabor_simple"] = simple[:, :, :, cy, cx].copy()

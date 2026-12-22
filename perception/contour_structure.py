@@ -227,6 +227,193 @@ def _detect_t_junctions(
                 tjs.append((i, j, contact_pt, confidence))
     return tjs
 
+def _detect_vertex_junctions(
+    regions: List[Dict[str, Any]], *, scale: float = 1.0
+) -> List[Tuple[str, Tuple[float, float], float]]:
+    """[Build C1] Geometric 3D-vertex / corner junction detection over the
+    observation's own boundary polylines.
+
+    Returns ``[(subtype, contact_point, confidence)]`` with subtype in
+    ``{"Y", "L", "ARROW"}``.  Every candidate is read from contour geometry:
+
+    * ``L`` -- one polyline turns sharply with support on both arms, OR two
+      contour endpoints meet at a non-collinear angle;
+    * ``Y`` -- three contour arms converge at one point with no collinear pair
+      and every angular gap <= pi;
+    * ``ARROW`` -- three arms converge with one gap > pi (all arms in one
+      half-plane, a crow's foot).
+
+    Three-arm clusters with a collinear pair are T-junctions and are left to
+    :func:`_detect_t_junctions`.  Coordinates follow the boundary polyline
+    convention ``(x, y)``; pixel thresholds scale with the front-end scale.
+    """
+    sc = max(float(scale), 1e-3)
+    span = max(2, int(round(6.0 * sc)))
+    join_tol = max(4.0, 10.0 * sc)
+    min_arm = max(2.0, 3.0 * sc)
+    turn_min = 0.45                      # rad (~26 deg)
+    arm_cluster_tol = 0.35               # rad (~20 deg)
+    collinear_tol = 0.35                 # rad (~20 deg)
+    min_conf = 0.30
+
+    lines: List[Tuple[int, List[Tuple[float, float]], bool]] = []
+    for idx, region in enumerate(regions):
+        if not isinstance(region, dict):
+            continue
+        raw = region.get("boundary_polyline")
+        if not raw or len(raw) < 4:
+            continue
+        pts: List[Tuple[float, float]] = []
+        for p in raw:
+            try:
+                x, y = float(p[0]), float(p[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if math.isfinite(x) and math.isfinite(y):
+                pts.append((x, y))
+        if len(pts) < 4:
+            continue
+        closed = (math.hypot(pts[0][0] - pts[-1][0],
+                             pts[0][1] - pts[-1][1]) <= 1e-6
+                  or bool(region.get("is_closed")))
+        lines.append((idx, pts, closed))
+
+    cands: List[Tuple[str, float, float, float]] = []   # subtype, x, y, conf
+
+    # 1. Interior sharp bends on each polyline -> L.
+    for _idx, pts, _closed in lines:
+        n = len(pts)
+        if n < 2 * span + 1:
+            continue
+        for i in range(span, n - span):
+            ax = pts[i][0] - pts[i - span][0]
+            ay = pts[i][1] - pts[i - span][1]
+            bx = pts[i + span][0] - pts[i][0]
+            by = pts[i + span][1] - pts[i][1]
+            la = math.hypot(ax, ay)
+            lb = math.hypot(bx, by)
+            if la < min_arm or lb < min_arm:
+                continue
+            turn = math.atan2(abs(ax * by - ay * bx), ax * bx + ay * by)
+            if turn < turn_min:
+                continue
+            conf = min(1.0, turn / (math.pi / 3.0))
+            cands.append(("L", pts[i][0], pts[i][1], float(conf)))
+
+    # 2. Endpoint convergence clusters -> L / Y / ARROW.
+    ends: List[Tuple[float, float, float, int]] = []    # x, y, outward ang, line
+    arm_span = max(2, min(span, 3))
+    for idx, pts, closed in lines:
+        if closed:
+            continue
+        arc = _polyline_arc_length([(int(p[0]), int(p[1])) for p in pts])
+        if arc < max(2.0, 4.0 * sc):
+            continue
+        for at_start in (True, False):
+            if at_start:
+                p = pts[0]
+                q = pts[min(arm_span, len(pts) - 1)]
+            else:
+                p = pts[-1]
+                q = pts[max(0, len(pts) - 1 - arm_span)]
+            dx, dy = p[0] - q[0], p[1] - q[1]
+            if math.hypot(dx, dy) < 1e-9:
+                continue
+            # Outward direction: from the contour interior toward the endpoint.
+            ang = math.atan2(dy, dx) % (2.0 * math.pi)
+            ends.append((float(p[0]), float(p[1]), float(ang), int(idx)))
+    ends.sort(key=lambda e: (round(e[0], 6), round(e[1], 6),
+                             round(e[2], 6), e[3]))
+
+    m = len(ends)
+    parent = list(range(m))
+
+    def _find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+
+    for i in range(m):
+        for j in range(i + 1, m):
+            if ends[i][3] == ends[j][3]:
+                continue
+            if math.hypot(ends[i][0] - ends[j][0],
+                          ends[i][1] - ends[j][1]) <= join_tol:
+                _union(i, j)
+    groups: Dict[int, List[int]] = {}
+    for i in range(m):
+        groups.setdefault(_find(i), []).append(i)
+
+    for root in sorted(groups):
+        grp = groups[root]
+        if len(grp) < 2:
+            continue
+        xs = [ends[k][0] for k in grp]
+        ys = [ends[k][1] for k in grp]
+        cx = sum(xs) / len(xs)
+        cy = sum(ys) / len(ys)
+        # Merge duplicate/parallel arm directions (same side of the point).
+        arms: List[float] = []
+        for k in grp:
+            a = ends[k][2]
+            if any(abs(math.atan2(math.sin(a - b), math.cos(a - b)))
+                   < arm_cluster_tol for b in arms):
+                continue
+            arms.append(a)
+        n_arms = len(arms)
+        if n_arms < 2 or n_arms > 3:
+            continue
+        arms.sort()
+        gaps = [((arms[(i + 1) % n_arms] - arms[i]) % (2.0 * math.pi))
+                for i in range(n_arms)]
+        mean_d = sum(math.hypot(x - cx, y - cy)
+                     for x, y in zip(xs, ys)) / len(grp)
+        compact = max(0.0, min(1.0, 1.0 - mean_d / max(join_tol, 1e-9)))
+        compact_factor = 0.75 + 0.25 * compact
+        if n_arms == 2:
+            bend = min(gaps[0], 2.0 * math.pi - gaps[0])
+            # Nearly opposite arms are a broken straight continuation, not a vertex.
+            if bend > math.pi - collinear_tol:
+                continue
+            dev = math.pi - bend
+            conf = min(1.0, dev / (math.pi / 3.0)) * compact_factor
+            if conf >= min_conf:
+                cands.append(("L", cx, cy, float(conf)))
+        else:  # n_arms == 3
+            # A collinear pair is a T-junction (handled by _detect_t_junctions).
+            if any(abs(g - math.pi) < collinear_tol for g in gaps):
+                continue
+            balance = min(gaps) / (2.0 * math.pi / 3.0)
+            conf = min(1.0, 0.4 + 0.6 * balance) * compact_factor
+            if max(gaps) > math.pi + collinear_tol:
+                subtype = "ARROW"
+            else:
+                subtype = "Y"
+            if conf >= min_conf:
+                cands.append((subtype, cx, cy, float(conf)))
+
+    # 3. Deterministic non-maximum suppression (keep highest confidence).
+    prio = {"Y": 2, "ARROW": 2, "L": 1}
+    cands.sort(key=lambda c: (-round(c[3], 9), -prio.get(c[0], 0),
+                              round(c[2], 6), round(c[1], 6), c[0]))
+    nms_r = max(2.5, 5.0 * sc)
+    kept: List[Tuple[str, Tuple[float, float], float]] = []
+    for subtype, x, y, conf in cands:
+        if conf < min_conf:
+            continue
+        if any(math.hypot(x - kx, y - ky) <= nms_r
+               for _s, (kx, ky), _c in kept):
+            continue
+        kept.append((subtype, (float(x), float(y)), float(conf)))
+    return kept
+
+
 def _front_end_scale(h: int, w: int) -> float:
     """Scale of this frame relative to the calibrated reference resolution.
 

@@ -1,6 +1,7 @@
 """Build one view graph without loading the episode or matching pipeline."""
 from __future__ import annotations
 
+import math
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -35,12 +36,61 @@ class ImageGraph:
     skipped_lenses: List[str] = field(default_factory=list)
     #: number of T-junction sites the observation handed to the binder
     n_t_junctions: int = 0
+    #: [Build C1] read-only observation geometry side-cars: T-junction contact
+    #: points ``(x, y, confidence)`` and 3D-vertex / corner junctions
+    #: ``(subtype, x, y, confidence)`` with subtype in {"Y","L","ARROW"}.
+    t_junction_positions: List[Tuple[float, float, float]] = field(default_factory=list)
+    vertex_junction_positions: List[Tuple[str, float, float, float]] = field(default_factory=list)
+    n_vertex_junctions: int = 0
     #: raw CO_LOCATED writer measurements (audit A); see ``build_graph``
     co_located_raw: List[Dict[str, Any]] = field(default_factory=list)
     #: (lens, anchor, z, Detection.scale) of every V1 detection handed to the
     #: binder -- the two Detection fields the CO_LOCATED writer reads
     v1_dets: List[Tuple[str, Any, float, Any]] = field(default_factory=list)
     seconds: float = 0.0
+
+
+def _t_junction_sidecar(records: Sequence[Any]) -> List[Tuple[float, float, float]]:
+    """Finite ``(x, y, confidence)`` contact points from observation T records."""
+    out: List[Tuple[float, float, float]] = []
+    for rec in records or ():
+        try:
+            if isinstance(rec, (tuple, list)) and len(rec) >= 3:
+                pt = rec[2]
+                conf = float(rec[3]) if len(rec) > 3 else 1.0
+            else:
+                continue
+            x, y = float(pt[0]), float(pt[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(x) and math.isfinite(y) and math.isfinite(conf):
+            out.append((x, y, conf))
+    out.sort(key=lambda r: (round(r[1], 6), round(r[0], 6), -round(r[2], 9)))
+    return out
+
+
+def _vertex_junction_sidecar(records: Sequence[Any]
+                             ) -> List[Tuple[str, float, float, float]]:
+    """Finite ``(subtype, x, y, confidence)`` records from the observation."""
+    out: List[Tuple[str, float, float, float]] = []
+    for rec in records or ():
+        try:
+            if isinstance(rec, (tuple, list)) and len(rec) >= 3:
+                subtype = str(rec[0]).upper()
+                pt = rec[1]
+                conf = float(rec[2])
+            else:
+                continue
+            x, y = float(pt[0]), float(pt[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if subtype not in ("Y", "L", "ARROW"):
+            continue
+        if math.isfinite(x) and math.isfinite(y) and math.isfinite(conf):
+            out.append((subtype, x, y, conf))
+    out.sort(key=lambda r: (round(r[2], 6), round(r[1], 6),
+                            r[0], -round(r[3], 9)))
+    return out
 
 
 def _channel_snapshot(binder) -> Dict[str, Any]:
@@ -106,6 +156,8 @@ def build_graph(image: np.ndarray, name: str = "",
     host = HigherLensTier(cg)
 
     co_raw: List[Dict[str, Any]] = []
+    t_junction_positions: List[Tuple[float, float, float]] = []
+    vertex_junction_positions: List[Tuple[str, float, float, float]] = []
     orig_edge_params = binder_mod._edge_params
 
     def _recording_edge_params(class_name, values, *a, **kw):
@@ -149,6 +201,11 @@ def build_graph(image: np.ndarray, name: str = "",
             if _lens_positions:
                 binder_positions.update(_lens_positions)
             t_junctions = obs.get_t_junctions()
+            _get_vj = getattr(obs, "get_vertex_junctions", None)
+            vertex_junctions = (_get_vj() if callable(_get_vj) else [])
+            t_junction_positions = _t_junction_sidecar(t_junctions)
+            vertex_junction_positions = _vertex_junction_sidecar(
+                vertex_junctions)
             extraction_scale = derive_extraction_scale(obs)
 
             # 3. surround suppression
@@ -308,6 +365,12 @@ def build_graph(image: np.ndarray, name: str = "",
         # 6. the pipeline's situation window
         subgraph = observed_subgraph(
             cg, D_bind_all)
+        if t_junction_positions:
+            subgraph = replace(
+                subgraph,
+                t_junctions=frozenset(
+                    (round(x, 6), round(y, 6))
+                    for x, y, _c in t_junction_positions))
         diag = binder.get_diagnostics()
         channels_by_step.append(_channel_snapshot(binder))
         # [v2.2 fix] keep only LIVE subgraph nodes, exactly like node_anchor
@@ -354,6 +417,8 @@ def build_graph(image: np.ndarray, name: str = "",
                 "step_positions": dict(binder._step_anchor_positions or {}),
                 "node_positions": node_positions,
                 "D_v1": D_v1, "tier_dets": tier_dets,
+                "t_junction_positions": list(t_junction_positions),
+                "vertex_junction_positions": list(vertex_junction_positions),
                 "v1_node_ids": dict(binder._v1_node_ids),
                 "higher_node_ids": dict(binder._higher_node_ids),
                 "skipped": list(skipped),
@@ -394,6 +459,9 @@ def build_graph(image: np.ndarray, name: str = "",
         binder_diag=binder_diag,
         skipped_lenses=skipped,
         n_t_junctions=len(t_junctions or ()),
+        t_junction_positions=t_junction_positions,
+        vertex_junction_positions=vertex_junction_positions,
+        n_vertex_junctions=len(vertex_junction_positions),
         co_located_raw=co_raw,
         v1_dets=sorted(((d.k, d.alpha, float(d.z), d.scale) for d in D_v1),
                        key=repr),

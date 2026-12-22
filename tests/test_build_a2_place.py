@@ -102,10 +102,11 @@ def _transform_view(view: frontend.ViewInput, *, rotate: bool,
     return frontend.ViewInput(frontend.ViewFields(img, field), graph)
 
 
-def _coords(pm, *, rotate=False, h=96):
+def _coords(pm, *, rotate=False, h=96, w=96):
     if not rotate:
         return np.asarray([p.anchor for p in pm.places], dtype=np.float64)
-    return np.asarray([(p.anchor[1], h - 1 - p.anchor[0])
+    #: inverse of base -> rotated (x, y) -> (y, w - 1 - x)
+    return np.asarray([(w - 1 - p.anchor[1], p.anchor[0])
                        for p in pm.places], dtype=np.float64)
 
 
@@ -224,7 +225,7 @@ def test_a2_real_pipeline_place_stability(tmp_path):
     base_xy = np.asarray([p.anchor for p in base_pm.places], dtype=np.float64)
     assert len(base_xy) >= 20
     for name, arr in (
-        ("90deg", np.asarray([(p.anchor[1], w - 1 - p.anchor[0])
+        ("90deg", np.asarray([(w - 1 - p.anchor[1], p.anchor[0])
                               for p in outs["90deg"].places], dtype=np.float64)),
         ("0.7x", np.asarray([p.anchor for p in outs["0.7x"].places], dtype=np.float64)),
         ("warm", np.asarray([p.anchor for p in outs["warm"].places], dtype=np.float64)),

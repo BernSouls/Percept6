@@ -224,6 +224,84 @@ def figure_weight_map(img: np.ndarray
     return ramp, True
 
 
+#: [Build C1] pixel-level figure frame: minimum weight for a pixel to count
+#: as figure mass, and minimum number of non-backdrop pixels required before
+#: the pixel frame is trusted over the anchor-cloud fallback.
+FIGURE_PIXEL_EPS: float = 1e-12
+FIGURE_PIXEL_MIN_COUNT: int = 3
+#: [Build C1] deterministic rotated-lattice site count slack for the scale-4
+#: Place selector (a finite lattice inside a disk needs a few percent more
+#: sites than the continuous area ratio to fill ``want`` Places).
+GRID_SITE_FACTOR: float = 1.08
+GRID_SCALE_INDEX: int = 4
+GRID_MAX_NODES: int = 300
+
+
+def _pixel_figure_frame(img: np.ndarray, fig_map: np.ndarray,
+                        uniform_border: bool,
+                        region: Optional[Sequence[float]] = None
+                        ) -> Optional[Tuple[np.ndarray, float, float, float]]:
+    """[Build C1] Rotation- and brightness-stable frame from figure pixels.
+
+    On a uniform-border view the soft figure map is defined over PIXELS, not
+    over the (view-dependent) graph anchor cloud: a 90 deg turn or a 0.7x
+    dim maps the pixel population exactly, so the weighted centroid, weighted
+    p90 radius and weighted moment principal axis are invariant.  Returns
+    ``(centroid, extent, core_radius, seed_orientation)`` or ``None`` when the
+    border abstains, the figure mass is empty, or too few pixels carry mass
+    (callers then fall back to the anchor-cloud frame).
+    """
+    if not uniform_border:
+        return None
+    fw = np.asarray(fig_map, dtype=np.float64)
+    if fw.ndim != 2 or fw.size == 0:
+        return None
+    ys, xs = np.nonzero(fw > FIGURE_PIXEL_EPS)
+    if len(xs) == 0:
+        return None
+    if region is not None:
+        cx, cy, ext = float(region[0]), float(region[1]), float(region[2])
+        keep = np.hypot(xs - cx, ys - cy) <= 0.5 * ext
+        xs, ys = xs[keep], ys[keep]
+        if len(xs) == 0:
+            return None
+    if len(xs) < FIGURE_PIXEL_MIN_COUNT:
+        return None
+    ww = fw[ys, xs]
+    tot = float(ww.sum())
+    if not math.isfinite(tot) or tot <= 1e-12:
+        return None
+    centroid = np.array([
+        float((xs.astype(np.float64) * ww).sum() / tot),
+        float((ys.astype(np.float64) * ww).sum() / tot),
+    ], dtype=np.float64)
+    r = np.hypot(xs - centroid[0], ys - centroid[1])
+    order = np.argsort(r, kind="mergesort")
+    cum = np.cumsum(ww[order]) / tot
+    p90_i = int(np.searchsorted(cum, 0.90))
+    p90 = float(r[order[min(p90_i, len(order) - 1)]])
+    if not math.isfinite(p90) or p90 <= 0.0:
+        return None
+    dx = xs.astype(np.float64) - centroid[0]
+    dy = ys.astype(np.float64) - centroid[1]
+    mu20 = float((ww * dx * dx).sum() / tot)
+    mu02 = float((ww * dy * dy).sum() / tot)
+    mu11 = float((ww * dx * dy).sum() / tot)
+    seed = 0.5 * math.atan2(2.0 * mu11, mu20 - mu02) % math.pi
+    extent = max(2.0 * p90, 8.0)
+    core_r = p90 * OBJECT_CORE_FRAC
+    return centroid, float(extent), float(core_r), float(seed)
+
+
+def _moment_seed(points: np.ndarray, centroid: np.ndarray) -> float:
+    """Moment principal axis (mod pi) of ``points`` around ``centroid``."""
+    diffs = np.asarray(points, dtype=np.float64).reshape(-1, 2) - centroid
+    mu20 = float(np.mean(diffs[:, 0] ** 2)) if len(diffs) else 0.0
+    mu02 = float(np.mean(diffs[:, 1] ** 2)) if len(diffs) else 0.0
+    mu11 = float(np.mean(diffs[:, 0] * diffs[:, 1])) if len(diffs) else 0.0
+    return 0.5 * math.atan2(2.0 * mu11, mu20 - mu02) % math.pi
+
+
 def _weighted_object_frame(points: np.ndarray, weights: np.ndarray
                            ) -> Tuple[np.ndarray, float, float]:
     """Weighted analogue of object_frame used for the soft figure frame."""
@@ -612,6 +690,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             return np.zeros(0, dtype=np.float64)
         return np.clip(_sample(fig_map, pts[:, 0], pts[:, 1]), 0.0, 1.0)
 
+    pixel_frame = None
     if frame_source == "objectness":
         if len(dense_pts):
             all_pts = np.vstack([graph_pts, dense_pts])
@@ -635,20 +714,26 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             core_r = p90 * OBJECT_CORE_FRAC
         else:
             centroid, extent, core_r = object_frame(graph_pts)
+        seed_orientation = _moment_seed(graph_pts, centroid)
     else:
-        if uniform_border:
-            centroid, extent, core_r = _weighted_object_frame(
-                graph_pts, _fig_vals(graph_pts))
+        #: [Build C1] prefer the pixel-level figure frame when the border gate
+        #: produced real figure mass: it is invariant under a 90 deg turn and
+        #: a 0.7x dim instead of riding the anchor-cloud sampling.
+        pixel_frame = _pixel_figure_frame(
+            img, fig_map, uniform_border, region=region)
+        if pixel_frame is not None:
+            centroid, extent, core_r, seed_orientation = pixel_frame
         else:
-            centroid, extent, core_r = object_frame(graph_pts)
+            if uniform_border:
+                centroid, extent, core_r = _weighted_object_frame(
+                    graph_pts, _fig_vals(graph_pts))
+            else:
+                centroid, extent, core_r = object_frame(graph_pts)
+            seed_orientation = _moment_seed(graph_pts, centroid)
     support_r = SUPPORT_FRAC * extent
 
-    #: moment principal axis (mod pi): rotation-covariant seed orientation.
-    diffs = graph_pts - centroid
-    mu20 = float(np.mean(diffs[:, 0] ** 2))
-    mu02 = float(np.mean(diffs[:, 1] ** 2))
-    mu11 = float(np.mean(diffs[:, 0] * diffs[:, 1]))
-    seed_orientation = 0.5 * math.atan2(2.0 * mu11, mu20 - mu02) % math.pi
+    #: [Build C1] rotation-covariant seed orientation (already pixel-moment
+    #: when the pixel frame is active, graph-moment otherwise).
     if structure_mode == "canonical_moments":
         canonical_orientation = seed_orientation
     else:
@@ -699,6 +784,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                             dtype=np.float64) if nodes else np.zeros(0)
     act_scale = float(dense_acts.max()) if len(dense_acts) and dense_acts.max() > 0 else 1.0
     cands: List[Tuple[float, float, float, str, str]] = []   # x, y, salience, family, src
+    cand_node: List[int] = []                # dense node list index or -1
     gids_set = set(gids)
     for u in sorted(anchors_u):
         a = anchors_u[u]
@@ -710,6 +796,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         s = g.sigs.get(u)
         fam = _sig_family(s)
         cands.append((x, y, _FAMILY_PRIORITY[fam], fam, "graph"))
+        cand_node.append(-1)
     p90_act = (float(np.percentile(dense_acts[dense_core_mask], 90))
                if len(dense_acts) and dense_core_mask.any() else None)
     for k, n in enumerate(nodes):
@@ -719,6 +806,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         fam = "peak" if (p90_act is not None and act >= p90_act) else "sample"
         sal = _FAMILY_PRIORITY[fam] - 3.0 + 1.0 + act / act_scale   # dense vs graph
         cands.append((float(n.x), float(n.y), sal, fam, "dense"))
+        cand_node.append(k)
     #: [v2.2] higher-tier side-car detections become candidates too (where
     #: appropriate: only inside the active object core).
     for u, (sx, sy) in zip(side_ids, side_pts):
@@ -730,6 +818,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         fam = _sig_family(s)
         cands.append((float(sx), float(sy), _FAMILY_PRIORITY[fam], fam,
                       "sidecar"))
+        cand_node.append(-1)
     if len(cands) < PLACE_MIN:
         raise ValueError("view %r has only %d in-core candidates (< %d)"
                          % (view_id, len(cands), PLACE_MIN))
@@ -746,7 +835,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         return (-round(c[2], 9), round(rr, 6), round(ra, 6),
                 c[3], c[4])
 
-    cands.sort(key=_seed_key)
+    order_c = sorted(range(len(cands)),
+                     key=lambda j: _seed_key(cands[j]))
+    cands = [cands[j] for j in order_c]
+    cand_node = [cand_node[j] for j in order_c]
+    dense_cand_idx = {k: i for i, k in enumerate(cand_node) if k >= 0}
     xs = np.asarray([c[0] for c in cands])
     ys = np.asarray([c[1] for c in cands])
     n = len(cands)
@@ -761,17 +854,105 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         return bool(d.min() >= sep)
 
     want = int(min(max(target, PLACE_MIN), PLACE_MAX))
-    li = 0
-    i = 0
-    while i < n and len(accepted) < want:
-        sep = MIN_SEP_LADDER[li] * support_r
-        if _far_enough(i, sep):
-            accepted.append(i)
-            acc_xy.append((xs[i], ys[i]))
-        i += 1
-        if i >= n and len(accepted) < want and li < len(MIN_SEP_LADDER) - 1:
-            li += 1
-            i = 0                          # re-scan at the next tighter level
+
+    #: [Build C1] deterministic rotated-lattice selection over the strongest
+    #: scale-4 dense nodes.  Sites are laid out in the pixel-derived frame and
+    #: visited centre-out; each site consumes its nearest unused top-activity
+    #: node.  Both the lattice and the node ranking are covariant under a
+    #: 90 deg turn / uniform dim, so selected anchors stay put.  Falls back to
+    #: the salience greedy selection when the pixel frame or scale-4 nodes are
+    #: unavailable (synthetic/cluttered-border inputs).
+    used_grid = False
+    if pixel_frame is not None and frame_source == "anchors":
+        grid_pts: List[Tuple[int, Any]] = []
+        for k, nd in enumerate(nodes):
+            if k not in dense_cand_idx:
+                continue
+            if getattr(nd, "scale_index", None) != GRID_SCALE_INDEX:
+                continue
+            try:
+                gx_, gy_ = float(nd.x), float(nd.y)
+                act_ = float(nd.activity)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if not (math.isfinite(gx_) and math.isfinite(gy_)
+                    and math.isfinite(act_)):
+                continue
+            grid_pts.append((k, nd))
+        if len(grid_pts) >= want:
+            def _grid_key(kq: Tuple[int, Any]):
+                k, nd = kq
+                dx = float(nd.x) - float(centroid[0])
+                dy = float(nd.y) - float(centroid[1])
+                rr = math.hypot(dx, dy)
+                ra = (math.atan2(dy, dx) - seed_orientation) % TWO_PI
+                return (-round(float(nd.activity), 9), round(rr, 6),
+                        round(ra, 6), round(float(nd.y), 6),
+                        round(float(nd.x), 6), k)
+            grid_pts.sort(key=_grid_key)
+            top_pts = grid_pts[:GRID_MAX_NODES]
+            denom = max(float(want) * GRID_SITE_FACTOR, 1e-9)
+            spacing = math.sqrt(math.pi * float(core_r) ** 2 / denom)
+            if math.isfinite(spacing) and spacing > 1e-6:
+                ca, sa = math.cos(seed_orientation), math.sin(seed_orientation)
+                n_i = int(math.ceil(float(core_r) / spacing)) + 1
+                sites: List[Tuple[float, float, float, float, float]] = []
+                r2_core = float(core_r) ** 2
+                for ii in range(-n_i, n_i + 1):
+                    for jj in range(-n_i, n_i + 1):
+                        u_, v_ = ii * spacing, jj * spacing
+                        if u_ * u_ + v_ * v_ <= r2_core + 1e-9:
+                            sx = float(centroid[0]) + u_ * ca - v_ * sa
+                            sy = float(centroid[1]) + u_ * sa + v_ * ca
+                            sites.append((sx, sy, math.hypot(u_, v_), u_, v_))
+                sites.sort(key=lambda s_: (round(s_[2], 6), round(s_[3], 6),
+                                           round(s_[4], 6)))
+                P = np.asarray([(float(nd.x), float(nd.y))
+                                for _k, nd in top_pts], dtype=np.float64)
+                chosen: set = set()
+                for sx, sy, _rr, _u, _v in sites:
+                    if len(accepted) >= want:
+                        break
+                    dist = np.hypot(P[:, 0] - sx, P[:, 1] - sy)
+                    for q in np.argsort(dist, kind="mergesort"):
+                        qi = int(q)
+                        if qi in chosen:
+                            continue
+                        chosen.add(qi)
+                        k_orig = top_pts[qi][0]
+                        ci = dense_cand_idx[k_orig]
+                        accepted.append(ci)
+                        acc_xy.append((float(xs[ci]), float(ys[ci])))
+                        break
+                used_grid = len(accepted) > 0
+
+    if used_grid and len(accepted) < want:
+        taken0 = set(accepted)
+        li = 0
+        i = 0
+        while i < n and len(accepted) < want:
+            sep = MIN_SEP_LADDER[li] * support_r
+            if i not in taken0 and _far_enough(i, sep):
+                accepted.append(i)
+                acc_xy.append((xs[i], ys[i]))
+                taken0.add(i)
+            i += 1
+            if (i >= n and len(accepted) < want
+                    and li < len(MIN_SEP_LADDER) - 1):
+                li += 1
+                i = 0
+    elif not used_grid:
+        li = 0
+        i = 0
+        while i < n and len(accepted) < want:
+            sep = MIN_SEP_LADDER[li] * support_r
+            if _far_enough(i, sep):
+                accepted.append(i)
+                acc_xy.append((xs[i], ys[i]))
+            i += 1
+            if i >= n and len(accepted) < want and li < len(MIN_SEP_LADDER) - 1:
+                li += 1
+                i = 0                          # re-scan at the next tighter level
     #: coverage repair: greedily add the candidate covering the most still-
     #: uncovered active anchors until COVERAGE_GATE or no progress (relaxed
     #: separation).  Distances are precomputed once -- active x candidates.
@@ -848,7 +1029,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                                              _near_mask(side_pts, x, y,
                                                         support_r)) if k)
         _flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
-                              separate_border_own=separate_border_own)
+                              separate_border_own=separate_border_own,
+                              place_xy=(float(x), float(y)),
+                              support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
                                    support_r, _flags["border_own"])
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
@@ -1005,7 +1188,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                                               _near_mask(side_pts, x0, y0,
                                                          support_r)) if k)
         flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
-                             separate_border_own=separate_border_own)
+                             separate_border_own=separate_border_own,
+                             place_xy=(float(x0), float(y0)),
+                             support_r=support_r)
     boundary[n24] = flags["corner"]
     boundary[n24 + 1] = flags["junction"]
     boundary[n24 + 2] = flags["border_own"]
@@ -1213,7 +1398,9 @@ def _presence(count: int) -> float:
 
 def _graph_flags(g, near_ids: Sequence[int], *,
                  flag_mode: str = "kernel",
-                 separate_border_own: bool = False) -> Dict[str, float]:
+                 separate_border_own: bool = False,
+                 place_xy: Optional[Tuple[float, float]] = None,
+                 support_r: Optional[float] = None) -> Dict[str, float]:
     """Bounded corner/junction/termination presence + T/3D-vertex presence
 + SIGNED border ownership (M6).
 
@@ -1287,6 +1474,36 @@ def _graph_flags(g, near_ids: Sequence[int], *,
                             if len(q) >= 4 else 1.0)
                 counts["bo_sum"] += signed * strength
                 counts["bo_w"] += strength
+    #: [Build C1] observation-owned junction geometry side-cars.  The graph
+    #: minted T-junction contact points and Y/L/ARROW vertex junctions are
+    #: read-only positions (not anchor_of_node entries); count the ones whose
+    #: contact lies inside this Place's support disk.  Existing synthetic
+    #: callers omit place_xy/support_r and keep the signature-only counts.
+    if place_xy is not None and support_r is not None:
+        sr = float(support_r)
+        if math.isfinite(sr) and sr >= 0.0:
+            px, py = float(place_xy[0]), float(place_xy[1])
+            for rec in getattr(g, "t_junction_positions", ()) or ():
+                try:
+                    tx, ty = float(rec[0]), float(rec[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if (math.isfinite(tx) and math.isfinite(ty)
+                        and math.hypot(tx - px, ty - py) <= sr):
+                    counts["t_junction"] += 1
+                    counts["junction"] += 1
+            for rec in getattr(g, "vertex_junction_positions", ()) or ():
+                try:
+                    subtype = str(rec[0]).upper()
+                    vx, vy = float(rec[1]), float(rec[2])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if subtype not in ("Y", "L", "ARROW"):
+                    continue
+                if (math.isfinite(vx) and math.isfinite(vy)
+                        and math.hypot(vx - px, vy - py) <= sr):
+                    counts["vertex_junction"] += 1
+                    counts["junction"] += 1
     bw = counts["bo_w"]
     def _pres(cnt: int) -> float:
         if flag_mode == "soft":
@@ -1399,17 +1616,26 @@ def active_anchors(path: str,
     if region is not None:
         if len(graph_pts):
             graph_pts = graph_pts[_in_region(graph_pts, region)]
-    _, _, core_r = object_frame(graph_pts)
-    graph_pts = graph_pts[np.linalg.norm(graph_pts - np.median(graph_pts, axis=0),
-                                         axis=1) <= core_r]
+    #: [Build C1] mirror build_place_map's pixel-level figure frame whenever
+    #: the view supplies one, so gate coverage is measured against the same
+    #: active core the builder used.
+    fig_map, uniform_border = figure_weight_map(view.fields.image)
+    pf = _pixel_figure_frame(view.fields.image, fig_map, uniform_border,
+                             region=region)
+    if pf is not None:
+        centroid, _extent, core_r, _seed = pf
+    else:
+        centroid, _extent, core_r = object_frame(graph_pts)
+    graph_pts = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1)
+                          <= core_r]
     dense_pts = np.asarray([(float(n.x), float(n.y))
                             for n in getattr(field, "nodes", ())],
                            dtype=np.float64).reshape(-1, 2)
     if len(dense_pts):
         if region is not None:
             dense_pts = dense_pts[_in_region(dense_pts, region)]
-        c = np.median(graph_pts, axis=0) if len(graph_pts) else np.zeros(2)
-        dense_pts = dense_pts[np.linalg.norm(dense_pts - c, axis=1) <= core_r]
+        dense_pts = dense_pts[np.linalg.norm(dense_pts - centroid, axis=1)
+                              <= core_r]
     return (np.vstack([graph_pts, dense_pts]) if len(dense_pts) else graph_pts)
 
 
