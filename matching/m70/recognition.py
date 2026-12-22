@@ -16,12 +16,13 @@ class ViewConfig:
     """Settings for a view representation, not score or benchmark switches."""
 
     colour_constancy: Literal["none", "grey_world", "retinex"] = "none"
-    edge_graph_mode: Literal["all_pairs", "knn"] = "all_pairs"
+    #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
+    edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
 
     def __post_init__(self) -> None:
         if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
             raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        if self.edge_graph_mode not in ("all_pairs", "knn"):
+        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
             raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
 
 
@@ -43,7 +44,15 @@ def build_view(path: str, *, view_id: str, object_id: str,
     return ViewGraph(places, channels)
 
 
-def match_views(query: ViewGraph, candidate: ViewGraph) -> dict:
-    """Score the shared correspondence using channel readouts and relations."""
-    return match_pair(query.places, candidate.places,
-                      geoms_a=query.channels, geoms_b=candidate.channels)
+def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
+                motif_model=None, motif_weight: float = 0.25,
+                query_weighting: bool = False,
+                query_self=None,
+                repetition_weighting: bool = True, region=None) -> dict:
+    """Score ONE shared correspondence with optional fitted M70 modules."""
+    return match_pair(
+        query.places, candidate.places,
+        geoms_a=query.channels, geoms_b=candidate.channels,
+        vsim=vsim, motif_model=motif_model, motif_weight=motif_weight,
+        query_weighting=query_weighting, query_self=query_self,
+        repetition_weighting=repetition_weighting, region=region)

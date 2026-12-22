@@ -157,9 +157,6 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
-_NORMED_CACHE: Dict[Tuple[int, str], Tuple[Any, np.ndarray]] = {}
-
-
 def _normed(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
     """[AUDIT 2] FIXED physical-scale normalization: division by
     contracts.READOUT_SCALES only.  NO per-view mean/std subtraction -- each
@@ -168,23 +165,13 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
     readout vectors incomparable.  The same units apply to every view/object,
     so absolute L*, a*, b*, roughness, contrast and curvature survive.
 
-    [Finding L] memoized per ``(id(readouts), channel)``: the cross-view
-    gate used to rebuild (and re-divide) the full n x dim matrix for EVERY
-    single (i, j) pair score.  The cached matrix is READ-ONLY (callers only
-    index it); the strong reference keeps ``id`` stable for the entry's
-    lifetime."""
-    key = (id(readouts), channel)
-    hit = _NORMED_CACHE.get(key)
-    if hit is not None and hit[0] is readouts:
-        return hit[1]
+    [Build B3 audit] the old module-global id(readouts)-keyed cache is
+    removed: deterministic code never keys behaviour on Python object ids.
+    """
     from matching.m70.contracts import READOUT_SCALES
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
                      dtype=np.float64)
-    mat = mat / np.asarray(READOUT_SCALES[channel], dtype=np.float64)
-    if len(_NORMED_CACHE) >= 64:
-        _NORMED_CACHE.clear()
-    _NORMED_CACHE[key] = (readouts, mat)
-    return mat
+    return mat / np.asarray(READOUT_SCALES[channel], dtype=np.float64)
 
 
 def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,

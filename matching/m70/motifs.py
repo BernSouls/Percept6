@@ -291,13 +291,17 @@ class MotifModel:
         """Best weighted motif match in [0, 1]; 0 when none qualifies."""
         if not self.weights or not query_motifs or not candidate_motifs:
             return 0.0
+        weighted = []
+        for c in candidate_motifs:
+            w = float(self.weights.get(c.key, 0.0))
+            if w > 0.0:
+                weighted.append((c, w))
+        if not weighted:
+            return 0.0
         vals = []
         for q in query_motifs:
             best = 0.0
-            for c in candidate_motifs:
-                w = float(self.weights.get(c.key, 0.0))
-                if w <= 0.0:
-                    continue
+            for c, w in weighted:
                 sim = motif_similarity(q, c, vsim)
                 if sim >= threshold:
                     best = max(best, w * sim)

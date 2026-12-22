@@ -1032,7 +1032,12 @@ def _member_anchor(anchor: Any) -> Any:
     silently disabled the whole grouping. A non-tuple anchor is returned as it
     is, so a map keyed by the tuple itself keeps working.
     """
-    if isinstance(anchor, tuple) and anchor:
+    #: [Build B3 audit] unwrap ONLY the canonical typed role anchor
+    #: (id, surface, region, label); keypoint/segment tuple anchors stay
+    #: intact so one typed anchor contract applies everywhere.
+    if (isinstance(anchor, tuple) and len(anchor) == 4
+            and isinstance(anchor[0], int) and isinstance(anchor[1], int)
+            and isinstance(anchor[2], int)):
         return anchor[0]
     return anchor
 

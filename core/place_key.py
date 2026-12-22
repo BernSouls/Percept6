@@ -48,7 +48,7 @@ def place_lenses() -> Tuple[str, ...]:
     """The place lenses, from the parameter if declared, else the default."""
     try:
         import parameters as P
-    except Exception:
+    except ImportError:
         return DEFAULT_PLACE_LENSES
     v = getattr(P, "PLACE_LAYER_LENSES", None)
     return tuple(v) if v else DEFAULT_PLACE_LENSES
@@ -58,7 +58,7 @@ def place_layer_on() -> bool:
     """The dark flag."""
     try:
         import parameters as P
-    except Exception:
+    except ImportError:
         return False
     return bool(getattr(P, "FE_PLACE_LAYER", False))
 

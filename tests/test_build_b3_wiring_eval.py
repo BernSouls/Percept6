@@ -1,0 +1,152 @@
+"""Build B3 checks: ordered wiring, audit checklist, clean eval helpers."""
+from __future__ import annotations
+
+import math
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from matching.m70 import CHANNELS, contracts as C                    # noqa: E402
+from matching.m70 import continuity as CT                            # noqa: E402
+from matching.m70 import evaluation as EV                            # noqa: E402
+from matching.m70 import pipeline as PIPE                            # noqa: E402
+from matching.m70 import variable_similarity as VS                   # noqa: E402
+from matching.m70.recognition import ViewGraph                       # noqa: E402
+
+
+def _reads(pid, seed=None, value=0.5):
+    if seed is None:
+        return C.PlaceReadouts(pid, *(tuple([value] * C.READOUT_DIMS[ch])
+                                      for ch in CHANNELS))
+    rng = np.random.default_rng(seed)
+    return C.PlaceReadouts(
+        pid, *(tuple(float(v) for v in rng.normal(size=C.READOUT_DIMS[ch]))
+               for ch in CHANNELS))
+
+
+def _map(view, obj, coords, reads, fws=None):
+    places, rs = [], []
+    for k, (x, y) in enumerate(coords):
+        pid = "%s:p%03d" % (view, k)
+        places.append(C.Place(pid, view, obj, "sample",
+                              (float(x), float(y)), (20.0, 20.0), 80.0,
+                              0.0, 0.0, 0.0, 0.0, 3, 8,
+                              figure_weight=1.0 if fws is None else fws[k]))
+        rs.append(reads[k])
+    return C.PlaceMap(view, obj, (20.0, 20.0), 80.0, 20.0,
+                      tuple(places), tuple(rs))
+
+
+def _coords(n=6):
+    return [(15.0 + 9.0 * k, 25.0 + 3.0 * (k % 3)) for k in range(n)]
+
+
+def _view(view, obj, seed):
+    coords = _coords()
+    pm = _map(view, obj, coords,
+              [_reads("%s:p%03d" % (view, k), seed + k) for k in range(len(coords))])
+    geoms = {}
+    ids = pm.place_ids
+    for ch in CHANNELS:
+        e = C.GeometryEdge(ids[0], ids[1], "near_link", 0.8, 0.0, 0.2,
+                           (("gap_n", 0.1),))
+        geoms[ch] = C.ChannelGeometry(ch, view, ids, (e,))
+    return ViewGraph(pm, geoms)
+
+
+def test_b3_pipeline_wires_modules_in_order_and_gates_dorsal_for_stills():
+    q = _view("q:1", "obj/q", 100)
+    a1 = _view("a:1", "obj/a", 100)
+    a2 = _view("a:2", "obj/a", 101)
+    b1 = _view("b:1", "obj/b", 300)
+    stored = [PIPE.StoredObject("obj/a", (a1, a2)),
+              PIPE.StoredObject("obj/b", (b1,))]
+    cfg = PIPE.PipelineConfig(
+        vsim=VS.active_params(), top_m=10,
+        salience_image=np.zeros((32, 32), dtype=np.uint8),
+        video=False, motion_field=None)
+    out = PIPE.run_query(q, stored, cfg)
+    assert out["stage_order"] == [
+        "retrieval", "query_weighting_bounded_knobs", "bundle3d",
+        "salience_attention", "matching"]
+    assert out["ranking"][0] == "obj/a"
+    assert "query_weights" in out
+    # multi-view stored object gets 3D bundles; single-view object abstains
+    assert len(out["bundles"]) == 2 * len(a1.places.places)
+    assert {b.distinct_view_ids for b in out["bundles"]} == {
+        ("a:1", "a:2")}
+    # dorsal is cleanly gated off for still images
+    assert out["dorsal"]["used"] is False
+    assert out["dorsal"]["reason"] == "still_image_no_dorsal"
+    # salience + attention ran and produced a circle/region when image given
+    sal = [s for s in out["stages"] if s["stage"] == "salience_attention"][0]
+    assert sal["n_circles"] >= 1
+    assert out["region"] is not None
+    # knob stage never stacks on structure_modulated
+    wk = [s for s in out["stages"]
+          if s["stage"] == "query_weighting_bounded_knobs"][0]
+    assert wk["knob_accepted"] is False
+    assert "already" in wk["knob_reason"] or wk["knob_scale"] == 1.0
+    # query-only weights are used, and matching stage counted all top pairs
+    mat = [s for s in out["stages"] if s["stage"] == "matching"][0]
+    assert mat["n_pairs"] >= 1
+    assert all("query_weights" in v for v in out["views"])
+
+
+def test_b3_audit_checklist_typed_anchors_cache_and_narrow_excepts():
+    from lenses import _anchors
+    # typed 4-tuple role anchor unwraps in member findings
+    det = types.SimpleNamespace(rho=(("member", (1000000001, 2, 3, 4)),))
+    assert _anchors.chain_member_peaks(det) == [1000000001]
+    # keypoint tuple is NOT blindly unwrapped
+    from lenses.v4 import _member_anchor
+    assert _member_anchor(("kp", 7, 8)) == ("kp", 7, 8)
+    assert _member_anchor((1000000001, 2, 3, 4)) == 1000000001
+    # id()-keyed caches removed from continuity and population
+    src_cont = (ROOT / "matching/m70/continuity.py").read_text(encoding="utf-8")
+    assert "_NORMED_CACHE" not in src_cont
+    src_pop = (ROOT / "core/population.py").read_text(encoding="utf-8")
+    assert "key = id(vec)" not in src_pop
+    # content cache works identically for equal vectors
+    from core import population
+    a = population._centered_form((1.0, 2.0, 3.0))
+    b = population._centered_form([1.0, 2.0, 3.0])
+    assert a == b
+    assert all(not isinstance(k, int)
+               for k in population._CENTERED_CACHE.keys())
+    # broad except Exception cleared from touched m70 matching modules
+    for rel in ("matching/m70/correspondence.py",
+                "matching/m70/continuity.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "except Exception" not in text, rel
+
+
+def test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline():
+    # ETH-80 absence is explicit, not hidden
+    assert EV.find_eth80() is None or isinstance(EV.find_eth80(), Path)
+    # generated images are >=128 and masks are returned separately (eval only)
+    img, mask = EV.render_scene(EV.SPECS["confirm_triangle"], "base", 128)
+    assert img.shape == (128, 128, 3) and mask.shape == (128, 128)
+    assert mask.dtype == bool and mask.any()
+    # object-level split disjoint
+    assert set(EV.FIT_OBJECTS).isdisjoint(EV.CONFIRM_OBJECTS)
+    # BAG baseline is deterministic and bounded
+    coords = _coords()
+    pma = _map("a", "obj/a", coords, [_reads("a:p%03d" % k, 10 + k)
+                                      for k in range(len(coords))])
+    pmb = _map("b", "obj/b", coords, [_reads("b:p%03d" % k, 10 + k)
+                                      for k in range(len(coords))])
+    s1 = EV.bag_score(pma, pmb)
+    s2 = EV.bag_score(pma, pmb)
+    assert s1 == pytest.approx(s2)
+    assert 0.0 <= s1 <= 1.0
+    # channel ablation weights drop the requested channel without hiding it
+    qw = EV._channel_subset_self(pma, ("COLOUR",))
+    assert qw.channel_weights["COLOUR"] == 1.0
+    assert all(qw.channel_weights[ch] == 0.0 for ch in CHANNELS if ch != "COLOUR")

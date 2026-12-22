@@ -164,8 +164,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                local_consistency: bool = True,
                repetition_weighting: bool = True,
                query_weighting: bool = False,
+               query_self: Optional[QW.QuerySelfWeights] = None,
                motif_model: Optional[Any] = None,
-               motif_weight: float = 0.25
+               motif_weight: float = 0.25,
+               motif_max_edges: int = 8
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -266,14 +268,16 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: only), optional query-only weights, and optional fitted motif model.
     rep_a = QW.repetition_weights(pm_a) if repetition_weighting else None
     rep_b = QW.repetition_weights(pm_b) if repetition_weighting else None
-    qw_self = (QW.query_self_weights(pm_a, geoms_a)
-               if query_weighting else None)
+    qw_self = (query_self if query_self is not None else
+               QW.query_self_weights(pm_a, geoms_a)) if query_weighting else None
     motif_score = 0.0
     query_motifs, cand_motifs = (), ()
     if motif_model is not None and geoms_a is not None and geoms_b is not None:
         from matching.m70 import motifs as MOT
-        query_motifs = MOT.extract_motifs(pm_a, geoms_a)
-        cand_motifs = MOT.extract_motifs(pm_b, geoms_b)
+        query_motifs = MOT.extract_motifs(pm_a, geoms_a,
+                                          max_edges_per_center=motif_max_edges)
+        cand_motifs = MOT.extract_motifs(pm_b, geoms_b,
+                                         max_edges_per_center=motif_max_edges)
         motif_score = float(motif_model.match_score(
             query_motifs, cand_motifs, vsim=P0))
 
@@ -1132,7 +1136,7 @@ def _alignment_reliability(pairs, pm_a, pm_b, A, t, ca) -> float:
                                    np.asarray(t, dtype=np.float64),
                                    np.asarray(ca, dtype=np.float64)) - pb_xy[jj],
                              axis=1)
-    except Exception:
+    except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
         return 0.0
     med = float(np.median(res)) if len(res) else float("inf")
     if not math.isfinite(med):
@@ -1167,7 +1171,7 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
         idx_a = _typed_indexes(geoms_a)
         idx_b = _typed_indexes(geoms_b)
         target_b = _typed_target_indexes(geoms_b)
-    except Exception:
+    except (ValueError, TypeError, KeyError, AttributeError):
         return _pack(0.5)
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
     pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
@@ -1229,7 +1233,7 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
         r_ind, c_ind = linear_sum_assignment(big)
         gpairs = [(int(r), int(c)) for r, c in zip(r_ind, c_ind)
                   if r < n_a and c < n_b and cost[r, c] <= c_out]
-    except Exception:
+    except (ImportError, ValueError, np.linalg.LinAlgError):
         used_b = set()
         for i in np.argsort(cost.min(axis=1), kind="stable"):
             j = int(np.argmin(cost[int(i)]))
@@ -1377,7 +1381,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                               - _warp(_pa_xy0[_ii0],
                                       np.asarray(a_matrix, dtype=np.float64),
                                       np.zeros(2), _ca0), axis=0)
-            except Exception:
+            except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
                 pass
             r_geom = _alignment_reliability(pairs, pm_a, pm_b,
                                             a_matrix, _t0, _ca0)

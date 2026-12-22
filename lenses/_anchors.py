@@ -78,8 +78,9 @@ def chain_member_peaks(det: Any) -> List[int]:
             name, target = role[0], role[1]
         except (TypeError, IndexError):
             continue
-        if name == "member" and peak_band(target):
-            out.append(int(target))
+        target_key = _typed_anchor_key(target)
+        if name == "member" and peak_band(target_key):
+            out.append(int(target_key))
     return out
 
 

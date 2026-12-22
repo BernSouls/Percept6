@@ -241,12 +241,13 @@ def _vec_digest(vec: Any) -> Any:
 
 def _centered_form(vec: Sequence[float]) -> Tuple[Tuple[float, ...], float]:
     """(centred vector, sum of its squares), cached and bit-identical."""
-    key = id(vec)
+    #: [Build B3 audit] key the cache by the vector's content digest, never
+    #: by Python id(); identical content always gets identical centered form.
     dig = _vec_digest(vec)
     if dig is not None:
-        ent = _CENTERED_CACHE.get(key)
-        if ent is not None and ent[0] is vec and ent[1] == dig:
-            return ent[2], ent[3]
+        ent = _CENTERED_CACHE.get(dig)
+        if ent is not None and ent[0] == dig:
+            return ent[1], ent[2]
     n = len(vec)
     if n == 0:
         return (), 0.0
@@ -259,7 +260,7 @@ def _centered_form(vec: Sequence[float]) -> Tuple[Tuple[float, ...], float]:
         ss += d * d
     c = tuple(out)
     if dig is not None and len(_CENTERED_CACHE) < _CENTERED_CACHE_MAX:
-        _CENTERED_CACHE[key] = (vec, dig, c, ss)
+        _CENTERED_CACHE[dig] = (dig, c, ss)
     return c, ss
 
 
