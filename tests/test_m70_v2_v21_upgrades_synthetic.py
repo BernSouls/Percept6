@@ -84,8 +84,9 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
         nodes=[], graph_pts=np.tile([10.0, 10.0], (7, 1)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
     assert len(r.boundary) == 39
-    assert r.boundary[28] == pytest.approx(1.0 - math.exp(-1.0))
-    assert r.boundary[29] == pytest.approx(1.0 - math.exp(-3.0))
+    # Build A3-patch: default boundary_flag_mode is "soft" (1-exp(-0.25 n))
+    assert r.boundary[28] == pytest.approx(1.0 - math.exp(-0.25))
+    assert r.boundary[29] == pytest.approx(1.0 - math.exp(-0.75))
 
 
 def test_bend_sign_zero_is_neutral_not_c_curve():

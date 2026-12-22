@@ -437,10 +437,18 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                            READOUT_TEMPERATURE[ch], kernel_mode)
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
-                                    "long_range"))
+                                    "long_range", "figure_weight"))
+            #: [Build A3-patch] soft figure weight modulates edge strength:
+            #: backdrop-to-backdrop edges shrink/drop, object edges stay
+            #: untouched when figure_weight sits at its abstain default 1.0.
+            fw_i = float(getattr(pm.places[i], "figure_weight", 1.0))
+            fw_j = float(getattr(pm.places[j], "figure_weight", 1.0))
+            fw_pair = min(max(fw_i, 0.0), max(fw_j, 0.0))
+            w_eff = float(w) * fw_pair
+            ex = ex + (("figure_weight", fw_pair),)
             if (i, j) in long_pairs:
                 ex = ex + (("long_range", 1.0),)
-            rows2.append((w, i, j, kind, bearing, dist,
+            rows2.append((w_eff, i, j, kind, bearing, dist,
                           ex + (("geom_continuity", float(geom_c)),
                                 ("photo_continuity", float(photo_c)))))
         out[ch] = rows2
@@ -733,8 +741,9 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                          ("curv_agree", curv_agree),
                          ("bend_sign", bend_sign)))
             return
-    #: [Build A3] border ownership as a typed Place-to-Place Gestalt cue:
-    #: nearby Places on the same figure side (same signed ownership) link.
+    #: [Build A3-patch] border ownership is an ADDITIONAL typed cue.  It
+    #: must never early-return and swallow amodal_link, corner_turn or
+    #: junction_link on figure boundaries; every applicable cue fires.
     if border_own is not None:
         bo_i, bo_j = float(border_own[i]), float(border_own[j])
         if (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15 and bo_i * bo_j > 0.0
@@ -745,7 +754,6 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                   extra=(("border_own_i", bo_i), ("border_own_j", bo_j),
                          ("border_own_mean", own_mean),
                          ("gap_n", gap_n)))
-            return
     #: [Build A3] amodal link across an occluder: a T-junction endpoint with
     #: border ownership connects to the other contour continuation.
     if t_junc is not None:
@@ -760,16 +768,13 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                   "amodal_link", bearing, dist,
                   extra=(("t_junction", tj), ("border_own_mean", bo_abs),
                          ("gap_n", gap_n)))
-            return
     if corner[i] >= FLAG_PRESENT_MIN or corner[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist,
               extra=(("turn_rad", turn), ("gap_n", gap_n)))
-        return
     if junc[i] >= FLAG_PRESENT_MIN or junc[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay, i, j, "junction_link", bearing, dist,
               extra=(("gap_n", gap_n),))
-        return
     #: [Build A3] termination is DEMOTED: checked only after geometric and
     #: vertex/occlusion cues, and capped per source/global in selection.
     if term is not None and (term[i] >= FLAG_PRESENT_MIN

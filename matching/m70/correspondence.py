@@ -1136,7 +1136,41 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
     da = (pa_xy - np.mean(pa_xy, axis=0)) / ext
     db = (pb_xy - np.mean(pb_xy, axis=0)) / ext
     c_out = 0.5
-    cost = np.sqrt(((da[:, None, :] - db[None, :, :]) ** 2).sum(axis=2))
+    #: [Build A3-patch] pure-geometry rotation estimate (no readouts):
+    #: cross-correlate anchor polar angles around the centroid, then pick the
+    #: candidate rotation with the smallest nearest-neighbour displacement.
+    rot = 0.0
+    if n_a >= 3 and n_b >= 3:
+        ra = np.hypot(da[:, 0], da[:, 1])
+        rb = np.hypot(db[:, 0], db[:, 1])
+        aa = np.arctan2(da[:, 1], da[:, 0])
+        ab = np.arctan2(db[:, 1], db[:, 0])
+        diff = (ab[None, :] - aa[:, None] + math.pi) % TWO_PI - math.pi
+        wgt = (ra[:, None] * rb[None, :]) + 1e-9
+        n_bins = 72
+        idx = np.clip(((diff + math.pi) / TWO_PI * n_bins).astype(int),
+                      0, n_bins - 1)
+        hist = np.bincount(idx.ravel(), weights=wgt.ravel(),
+                           minlength=n_bins)
+        #: smooth one bin on each side so a peak near a bin edge still wins
+        hist_s = hist + 0.5 * (np.roll(hist, 1) + np.roll(hist, -1))
+        top_bins = np.argsort(-hist_s, kind="stable")[:3]
+        cand_rot = [float((int(b) + 0.5) * TWO_PI / n_bins - math.pi)
+                    for b in top_bins] + [0.0]
+        best_rot, best_score = 0.0, float("inf")
+        for cr in cand_rot:
+            c, s = math.cos(cr), math.sin(cr)
+            R = np.array([[c, -s], [s, c]])
+            dra = da @ R.T
+            C = np.sqrt(((dra[:, None, :] - db[None, :, :]) ** 2).sum(axis=2))
+            sc = float(np.mean(np.min(C, axis=1)))
+            if sc < best_score - 1e-12:
+                best_rot, best_score = cr, sc
+        rot = best_rot
+    c_, s_ = math.cos(rot), math.sin(rot)
+    R_est = np.array([[c_, -s_], [s_, c_]])
+    da_rot = da @ R_est.T
+    cost = np.sqrt(((da_rot[:, None, :] - db[None, :, :]) ** 2).sum(axis=2))
     gpairs: List[Tuple[int, int]] = []
     try:
         from scipy.optimize import linear_sum_assignment
@@ -1200,7 +1234,14 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
                 for eb in cands:
                     parts = _edge_parts(ea, eb, ratio=1.0,
                                         kind_mode=kind_mode)
-                    ag_geom = parts["bearing"] * parts["distance_ratio"]
+                    #: rotation-tolerant bearing agreement: frames normally
+                    #: rotate with the object (parts["bearing"]), while a
+                    #: geometry-only rotated layout may keep frame 0; take
+                    #: the geometry-consistent best of the two.
+                    b_ag = max(float(parts["bearing"]),
+                               _bearing_agreement(ea.bearing,
+                                                  float(eb.bearing) - rot))
+                    ag_geom = b_ag * parts["distance_ratio"]
                     if ag_geom > best_geom:
                         best_geom = ag_geom
                     wg = min(geometry_only_weight(ea),
@@ -1290,6 +1331,26 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     match_ab = {int(i): int(j) for i, j in pairs}
     match_ids = {str(ids_a[int(i)]): str(ids_b[int(j)]) for i, j in pairs}
     pair_pids = [(str(ids_a[int(i)]), str(ids_b[int(j)])) for i, j in pairs]
+    #: [Build A3-patch] per-pair figure weight = min(endpoint weights) so a
+    #: low-weight backdrop match barely changes the score.  Cluttered-border
+    #: abstention has weight 1.0 for every Place and is therefore unchanged.
+    _fw_a = np.asarray([float(getattr(p, "figure_weight", 1.0))
+                        for p in pm_a.places], dtype=np.float64)
+    _fw_b = np.asarray([float(getattr(p, "figure_weight", 1.0))
+                        for p in pm_b.places], dtype=np.float64)
+    pair_fw = np.asarray([min(max(_fw_a[int(i)], 0.0),
+                              max(_fw_b[int(j)], 0.0)) for i, j in pairs],
+                         dtype=np.float64) if pairs else np.zeros(0)
+
+    def _pair_mean(vals) -> float:
+        arr = np.asarray(vals, dtype=np.float64)
+        if not arr.size:
+            return 0.0
+        wsum = float(pair_fw.sum()) if pair_fw.size == arr.size else 0.0
+        if wsum > 1e-12:
+            return float(np.sum(arr * pair_fw) / wsum)
+        return float(np.mean(arr))
+
     cov_a = len(match_ab) / n_a
     cov_b = len(set(match_ab.values())) / n_b
     coverage = math.sqrt(cov_a * cov_b)
@@ -1307,18 +1368,18 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             continue
         #: [v2 fix] raw ``node`` stays the UNTOUCHED shipped kernel value in
         #: every mode; vsim node similarity is exposed separately below.
-        mval = float(np.mean([
+        mval = _pair_mean([
             dim_agreement(za[ch][i], zb[ch][j], temps[ch], kernel_mode)
-            for i, j in pairs]))
+            for i, j in pairs])
         if sharp != 1.0:
             mval = float(max(0.0, min(1.0, mval)) ** sharp)
         means[ch] = mval
         if vsim_active:
             #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled
             #: UNMODULATED vsim node agreement (vsim_node).
-            vnode[ch] = float(np.mean([
+            vnode[ch] = _pair_mean([
                 VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch)
-                for i, j in pairs]))
+                for i, j in pairs])
 
     typed = {ch: 0.0 for ch in CHANNELS}
     edge_n = {ch: 0 for ch in CHANNELS}
@@ -1495,10 +1556,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: ``topology`` stay unmodulated for LLR.  When no typed edges exist
     #: the confidence is 0.5 (neutral: scale == 1.0 for symmetric bounds).
     if vsim_active and vsim_mode == "structure_modulated":
-        mod_means = {ch: float(np.mean([
+        mod_means = {ch: _pair_mean([
             VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
                                   confidence=conf)
-            for i, j in pairs])) for ch in CHANNELS}
+            for i, j in pairs]) for ch in CHANNELS}
     elif vsim_active:
         mod_means = dict(vnode)
     else:

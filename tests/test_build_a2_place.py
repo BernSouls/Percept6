@@ -188,6 +188,56 @@ def test_a2_place_stability_under_rotation_and_brightness():
             assert frac >= 0.80, (name, frac)
 
 
+def test_a2_real_pipeline_place_stability(tmp_path):
+    """Real front-end pipeline stability (no fake ViewInput)."""
+    from PIL import Image
+
+    h = w = 32
+    rng = np.random.default_rng(17)
+    yy, xx = np.mgrid[0:h, 0:w]
+    mask = (xx - 15.5) ** 2 + (yy - 15.5) ** 2 <= 10.0 ** 2
+    img = np.full((h, w, 3), 235, dtype=np.uint8)
+    tex = rng.normal(0.0, 8.0, (h, w, 3))
+    base = np.array([70.0, 115.0, 185.0])[None, None, :] + tex
+    img[mask] = np.clip(base[mask], 0, 255).astype(np.uint8)
+    for cx, cy, rr in ((11, 11, 2), (21, 11, 2), (16, 21, 2)):
+        img[(xx - cx) ** 2 + (yy - cy) ** 2 <= rr ** 2] = [205, 75, 55]
+
+    outs = {}
+    paths = {}
+    paths["base"] = tmp_path / "base.png"
+    Image.fromarray(img).save(paths["base"])
+    rot = np.ascontiguousarray(np.rot90(img, 1))
+    paths["90deg"] = tmp_path / "rot90.png"
+    Image.fromarray(rot).save(paths["90deg"])
+    dim = np.clip(img.astype(np.float64) * 0.7, 0, 255).astype(np.uint8)
+    paths["0.7x"] = tmp_path / "dim07.png"
+    Image.fromarray(dim).save(paths["0.7x"])
+    warm = np.clip(img.astype(np.float64) * np.array([1.25, 1.02, 0.80]),
+                   0, 255).astype(np.uint8)
+    paths["warm"] = tmp_path / "warm.png"
+    Image.fromarray(warm).save(paths["warm"])
+    for name, path in paths.items():
+        outs[name] = PM.build_place_map(str(path), view_id="real:" + name,
+                                        object_id="obj/real", view_input=None)
+    base_pm = outs["base"]
+    base_xy = np.asarray([p.anchor for p in base_pm.places], dtype=np.float64)
+    assert len(base_xy) >= 20
+    for name, arr in (
+        ("90deg", np.asarray([(p.anchor[1], w - 1 - p.anchor[0])
+                              for p in outs["90deg"].places], dtype=np.float64)),
+        ("0.7x", np.asarray([p.anchor for p in outs["0.7x"].places], dtype=np.float64)),
+        ("warm", np.asarray([p.anchor for p in outs["warm"].places], dtype=np.float64)),
+    ):
+        d, _ = cKDTree(arr).query(base_xy)
+        frac = float(np.mean(d <= 2.0))
+        print("A2 REAL stability", name, "within2px", round(frac, 4),
+              "median", round(float(np.median(d)), 3),
+              "n", len(arr), "of", len(base_xy))
+        if name in ("90deg", "0.7x"):
+            assert frac >= 0.80, (name, frac)
+
+
 def test_a2_canonical_frame_surface_and_colour_invariant_to_90deg():
     img, _ = _synthetic_image()
     base_view = _view(img)

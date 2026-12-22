@@ -80,8 +80,10 @@ def test_sidecar_detections_feed_flags_in_readouts():
         dense_pts=np.zeros((0, 2)), support_r=2.0,
         side_ids=[2, 3], side_pts=side_pts)
     #: side-car end-stopped -> termination slot; T junction -> slot 28
-    assert r.boundary[30] > 0.5
-    assert r.boundary[28] > 0.5
+    #: Build A3-patch: default boundary_flag_mode is "soft", so a single
+    #: detection is 1-exp(-0.25) and passes FLAG_PRESENT_MIN=0.20.
+    assert r.boundary[30] > 0.2
+    assert r.boundary[28] > 0.2
     assert r.boundary[26] > 0.5
 
 

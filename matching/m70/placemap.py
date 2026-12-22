@@ -519,7 +519,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     pool_mode: str = "point",
                     frame_mode: str = "radial",
                     boundary_orient_mode: str = "hist8",
-                    boundary_flag_mode: str = "kernel",
+                    boundary_flag_mode: str = "soft",
                     separate_border_own: bool = False,
                     colour_constancy: str = "none",
                     surface_lum_only: bool = False,
@@ -540,7 +540,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``frame_mode`` -- "radial" (default) or "polarity_gated" (gradient
       polarity wins at every radius when local coherence clears the floor).
     * ``boundary_orient_mode`` -- "hist8" (default) or "fourier" (Fourier magnitudes).
-    * ``boundary_flag_mode`` -- "kernel" (default) or "soft" (soft presence scaling).
+    * ``boundary_flag_mode`` -- "soft" (default, graded presence scaling
+      matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
     * ``separate_border_own`` -- False (default) or True (separate presence vs sign).
     * ``colour_constancy`` -- "none" (default), "retinex", or "grey_world".
     * ``surface_lum_only`` -- False (default) or True (decouple SURFACE from COLOUR).
@@ -962,7 +963,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
                   boundary_orient_mode: str = "hist8",
-                  boundary_flag_mode: str = "kernel",
+                  boundary_flag_mode: str = "soft",
                   separate_border_own: bool = False,
                   surface_lum_only: bool = False,
                   structure_mode: str = "image_polar",

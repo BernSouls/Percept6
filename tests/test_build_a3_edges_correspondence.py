@@ -78,7 +78,7 @@ def test_a3_t_junction_and_vertex_reach_place_flags_and_family():
 def test_a3_amodal_link_surface_fold_border_ownership_symmetry():
     out = _boundary(coh=np.zeros(2), t_junc=np.array([0.9, 0.0]),
                     border_own=np.array([0.7, 0.0]), gap_n=0.5)
-    assert out and out[0][3] == "amodal_link"
+    assert out and any(r[3] == "amodal_link" for r in out), out
     out = _boundary(coh=np.zeros(2), border_own=np.array([0.8, 0.6]),
                     gap_n=0.5)
     assert out and out[0][3] == "border_ownership"
@@ -101,6 +101,18 @@ def test_a3_amodal_link_surface_fold_border_ownership_symmetry():
                        thetas=np.array([0.5, -0.5]), z_str=zs,
                        mirror_alpha=0.0)
     assert st and st[0][3] == "bilateral_symmetry"
+
+
+def test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues():
+    out = _boundary(coh=np.zeros(2),
+                    border_own=np.array([0.8, 0.7]),
+                    corner=np.array([0.9, 0.0]),
+                    junc=np.array([0.9, 0.0]),
+                    t_junc=np.array([0.9, 0.0]),
+                    gap_n=0.5)
+    kinds = {r[3] for r in out}
+    assert {"border_ownership", "amodal_link", "corner_turn",
+            "junction_link"} <= kinds, kinds
 
 
 def test_a3_termination_is_capped_and_part_offset_has_no_agr_gate():
@@ -313,6 +325,124 @@ def test_a3_local_consistency_beats_single_global_affine_on_piecewise_depth():
           "vs single global", len(pairs_g), "correct", correct_g)
     assert len(pairs_l) >= len(pairs_g)
     assert correct_l > correct_g
+
+
+def _map_fw(view, coords, fws, extent=80.0, support=20.0):
+    places = []
+    for k, ((x, y), fw) in enumerate(zip(coords, fws)):
+        pid = "%s:p%03d" % (view, k)
+        places.append(C.Place(pid, view, "o/1", "sample",
+                              (float(x), float(y)), (20.0, 20.0), extent,
+                              0.0, 0.0, 0.0, 0.0, 3, 8, figure_weight=fw))
+    reads = tuple(_full_reads(p.place_id) for p in places)
+    return C.PlaceMap(view, "o/1", (20.0, 20.0), extent, support,
+                      tuple(places), reads)
+
+
+def test_a3_figure_weight_modulates_edges_and_pair_score():
+    # edges: background-to-background weight shrinks, object edge stays
+    places, reads = [], []
+    for k, (x, y, fw) in enumerate(((10.0, 10.0, 1.0), (13.0, 10.0, 1.0),
+                                    (10.0, 13.0, 0.05), (13.0, 13.0, 0.05))):
+        pid = "v:p%03d" % k
+        places.append(C.Place(pid, "v", "o/1", "sample", (x, y),
+                              (10.0, 10.0), 40.0, 0.0, 0.0, 0.0, 0.0, 3, 8,
+                              figure_weight=fw))
+        b = [0.0] * C.READOUT_DIMS["BOUNDARY"]
+        b[30] = 0.9                  # termination: ensures boundary edges exist
+        reads.append(C.PlaceReadouts(
+            pid, tuple(b),
+            tuple(0.0 for _ in range(C.READOUT_DIMS["COLOUR"])),
+            tuple(0.0 for _ in range(C.READOUT_DIMS["SURFACE"])),
+            tuple(0.0 for _ in range(C.READOUT_DIMS["STRUCTURE"]))))
+    pm = C.PlaceMap("v", "o/1", (10.0, 10.0), 40.0, 20.0,
+                    tuple(places), tuple(reads))
+    img = np.full((64, 64, 3), 100, dtype=np.uint8)
+    vf = frontend.ViewFields(img, types.SimpleNamespace(nodes=(), maps={}))
+    geoms = CT.build_channel_geometries(
+        pm, "unused", view_fields=vf, edge_graph_mode="all_pairs")
+    all_edges = [e for g in geoms.values() for e in g.edges]
+    obj_edges = [e for e in all_edges
+                 if {e.a, e.b} == {"v:p000", "v:p001"}]
+    bg_edges = [e for e in all_edges
+                if {e.a, e.b} == {"v:p002", "v:p003"}]
+    assert obj_edges
+    assert all(dict(e.extra).get("figure_weight") == pytest.approx(1.0)
+               for e in obj_edges)
+    # background pair edges are either dropped or scaled by min(fw)=0.05
+    if bg_edges:
+        assert all(dict(e.extra).get("figure_weight") == pytest.approx(0.05)
+                   for e in bg_edges)
+
+    # _score: one badly mismatched low-weight backdrop pair barely hurts
+    coords = [(10.0 + 12.0 * (k % 3), 10.0 + 12.0 * (k // 3))
+              for k in range(6)]
+    pairs = [(k, k) for k in range(6)]
+    rng = np.random.default_rng(20)
+    za = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
+    zb = {ch: za[ch].copy() for ch in CHANNELS}
+    bad_a = {ch: np.full((1, C.READOUT_DIMS[ch]), 50.0) for ch in CHANNELS}
+    bad_b = {ch: np.full((1, C.READOUT_DIMS[ch]), -50.0) for ch in CHANNELS}
+    za_bad = {ch: np.vstack([za[ch], bad_a[ch]]) for ch in CHANNELS}
+    zb_bad = {ch: np.vstack([zb[ch], bad_b[ch]]) for ch in CHANNELS}
+    pma = _map_fw("va", coords, [1.0] * 6)
+    pmb = _map_fw("vb", coords, [1.0] * 6)
+    good = COR._score(pairs, za, zb, pma, pmb, None, None)
+    bad_pairs = pairs + [(6, 6)]
+    pma_low = _map_fw("va", coords + [(50.0, 50.0)], [1.0] * 6 + [0.05])
+    pmb_low = _map_fw("vb", coords + [(50.0, 50.0)], [1.0] * 6 + [0.05])
+    pma_clut = _map_fw("va", coords + [(50.0, 50.0)], [1.0] * 7)
+    pmb_clut = _map_fw("vb", coords + [(50.0, 50.0)], [1.0] * 7)
+    low = COR._score(bad_pairs, za_bad, zb_bad, pma_low, pmb_low,
+                     None, None)
+    clut = COR._score(bad_pairs, za_bad, zb_bad, pma_clut, pmb_clut,
+                      None, None)
+    assert low["node"]["COLOUR"] > good["node"]["COLOUR"] - 0.05
+    assert low["node"]["COLOUR"] > clut["node"]["COLOUR"] + 0.05
+
+
+def _geom_fixture(pma, pmb, bearing=0.0):
+    ids_a, ids_b = pma.place_ids, pmb.place_ids
+    ga, gb = {}, {}
+    for ch in CHANNELS:
+        kind = {"BOUNDARY": "contour_collinear",
+                "COLOUR": "colour_smooth",
+                "SURFACE": "texture_consistent",
+                "STRUCTURE": "radial_layout"}[ch]
+        es_a = tuple(C.GeometryEdge(ids_a[k], ids_a[(k + 1) % 6], kind,
+                                    0.9, bearing, 0.2, (("gap_n", 0.2),))
+                     for k in range(6))
+        es_b = tuple(C.GeometryEdge(ids_b[k], ids_b[(k + 1) % 6], kind,
+                                    0.9, bearing, 0.2, (("gap_n", 0.2),))
+                     for k in range(6))
+        ga[ch] = C.ChannelGeometry(ch, pma.view_id, ids_a, es_a)
+        gb[ch] = C.ChannelGeometry(ch, pmb.view_id, ids_b, es_b)
+    return ga, gb
+
+
+def test_a3_geometry_only_conf_is_rotation_tolerant_and_feature_independent():
+    coords_a = [(-12.0, -9.0), (15.0, -4.0), (7.0, 12.0),
+                (-8.0, 11.0), (3.0, 1.0), (-2.0, -5.0)]
+    # exact 90-degree rotation of every anchor, no feature information
+    coords_b = [(-y, x) for x, y in coords_a]
+    pma = _map("va", coords_a)
+    pmb = _map("vb", coords_b)
+    ga, gb = _geom_fixture(pma, pmb, bearing=0.3)
+    conf = COR._geometry_only_conf(pma, pmb, ga, gb)
+    print("A3 rotated geometry-only conf:", round(conf, 4))
+    assert conf > 0.8
+    pairs = [(k, k) for k in range(6)]
+    za = {ch: np.zeros((6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
+    zb = {ch: np.zeros((6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
+    R = np.array([[0.0, -1.0], [1.0, 0.0]])
+    sc1 = COR._score(pairs, za, zb, pma, pmb, ga, gb, a_matrix=R)
+    rng = np.random.default_rng(31)
+    za2 = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
+    zb2 = {ch: rng.normal(size=(6, C.READOUT_DIMS[ch])) for ch in CHANNELS}
+    sc2 = COR._score(pairs, za2, zb2, pma, pmb, ga, gb, a_matrix=R)
+    assert sc1["conf"] > 0.8
+    assert sc1["conf"] == pytest.approx(sc2["conf"])
+
 
 
 def test_a3_fit_block_sign_contract():
