@@ -971,20 +971,16 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
             and sym >= 0.5):
         _push(out, sym * decay, i, j, "bilateral_symmetry", bearing, dist,
               extra=base_extra + (("mirror_err", mirror_err),))
-        return
     if containment > 0.0 and rel_angle <= math.pi / 3:
         _push(out, (0.25 + 0.75 * agr) * math.exp(-gap_n / 2.0), i, j,
               "containment", bearing, dist, extra=base_extra)
-        return
     if gap_n <= 0.35 and rel_angle <= math.pi / 3:
         _push(out, (0.25 + 0.75 * agr) * decay, i, j, "adjacency",
               bearing, dist, extra=base_extra)
-        return
     if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
         _push(out, agr * decay, i, j, "radial_layout", bearing, dist,
               extra=base_extra)
-        return
-    if gap_n >= 1.0:
+    if gap_n > 0.35 or rel_angle > math.pi / 3:
         #: [Build A3] NO agr >= 0.5 gate: distinct object parts with low
         #: surface/colour agreement must still connect by geometry.  The
         #: 0.25 floor keeps the edge alive while readout agreement boosts it.

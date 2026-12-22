@@ -19,7 +19,7 @@
 | Entry point | Defaults |
 | --- | --- |
 | `recognition.ViewConfig` | `colour_constancy="none"`; `edge_graph_mode="all_pairs"` (`"knn"` is opt-in). |
-| `placemap.build_place_map` | Target 150 Places; no ROI; `pool_mode="point"`, `frame_mode="radial"`, `boundary_orient_mode="hist8"`, `boundary_flag_mode="kernel"`, `separate_border_own=False`, `colour_constancy="none"`, `surface_lum_only=False`, `frame_source="anchors"`, `structure_mode="image_polar"`. |
+| `placemap.build_place_map` | Target 150 Places; no ROI; `pool_mode="point"`, `frame_mode="radial"`, `boundary_orient_mode="hist8"`, `boundary_flag_mode="kernel"`, `separate_border_own=False`, `colour_constancy="none"`, `surface_lum_only=False`, `frame_source="anchors"`, `structure_mode="canonical_moments"`. |
 | `correspondence.match_pair` | `assign_mode="union_best"`, `selection="blended"`, `coverage_mode="multiply"`, `vote_mode="joint"`, `edge_weight_mode="coupled"`, `refine_mode="robust"`, `kind_mode="strict"`, `kernel_mode="per_dim"`, fixed similarity, Tukey channel aggregation, structure floor on, and mean warped relational agreement with no pair cap. |
 
 `surface_lum_only=False` retains the current surface readout, including its flank evidence. Channel-specific readouts and geometry do not imply that every underlying sensory cue is exclusive to one channel.

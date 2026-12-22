@@ -269,7 +269,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     rep_a = QW.repetition_weights(pm_a) if repetition_weighting else None
     rep_b = QW.repetition_weights(pm_b) if repetition_weighting else None
     qw_self = (query_self if query_self is not None else
-               QW.query_self_weights(pm_a, geoms_a)) if query_weighting else None
+               QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
     motif_score = 0.0
     query_motifs, cand_motifs = (), ()
     if motif_model is not None and geoms_a is not None and geoms_b is not None:
@@ -1695,43 +1695,33 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     for ch in CHANNELS:
         lam = (TOPO_LAMBDA * r_geom * edge_n[ch] / (edge_n[ch] + 1.0)
                if idx_a is not None and idx_b is not None else 0.0)
+        if query_self is not None:
+            w = query_self.edge_weights.get(ch, 1.0)
+            lam = w * lam / (1.0 - lam + w * lam)
         if vsim_active:
             #: [v2 fix] ALL FOUR real geometry terms (bearing, distance_ratio,
             #: extra, co_present_frac) enter edge_similarity cleanly.  The
             #: composite ``typed`` agreement is NOT mislabeled as "extra".
             es = VS.edge_similarity(edge_terms[ch], vsim,
                                     kind=kind_choice[ch])
-            if query_self is not None:
-                es = float(np.clip(es * query_self.edge_weights.get(ch, 1.0),
-                                   0.0, 1.0))
             es_ch[ch] = es
             blended[ch] = (1.0 - lam) * mod_means[ch] + lam * es
         else:
             es_ch[ch] = typed[ch]
-            if query_self is not None:
-                es_apply = float(np.clip(typed[ch] *
-                                         query_self.edge_weights.get(ch, 1.0),
-                                         0.0, 1.0))
-                es_ch[ch] = es_apply
-                blended[ch] = (1.0 - lam) * means[ch] + lam * es_apply
-            else:
-                blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
+            blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
         if coverage_mode == "multiply":
             by_channel[ch] = blended[ch] * coverage
         else:
             #: [P0-6c] coverage is a SEPARATE reported term -- never
             #: multiplied into the similarity (still in the result dict)
             by_channel[ch] = blended[ch]
-        if query_self is not None:
-            by_channel[ch] = float(np.clip(
-                by_channel[ch] * query_self.channel_weights.get(ch, 1.0),
-                0.0, 1.0))
-    if vsim_active:
-        #: [v2 / Req 5+6] reliability-aware, outlier-resistant fusion derived
-        #: from fit32 calibration statistics (no hardcoded channel veto).
-        final = (VS.robust_fuse_channels(
-            {ch: min(1.0, max(0.0, by_channel[ch])) for ch in CHANNELS},
-            vsim.channel_weights, channel_fuse_mode=channel_fuse_mode) if pairs else 0.0)
+    weights = {ch: (vsim.channel_weights.get(ch, 1.0) if vsim_active else 1.0)
+               * (query_self.channel_weights.get(ch, 1.0) if query_self else 1.0)
+               for ch in CHANNELS}
+    if vsim_active or query_self is not None:
+        final = VS.robust_fuse_channels(
+            by_channel, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
+                                                   else "linear")) if pairs else 0.0
     else:
         final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /

@@ -62,7 +62,7 @@ except ModuleNotFoundError as exc:
         def from_dict(cls, d):
             return cls(**dict(d, anchor=tuple(d['anchor']), centroid=tuple(d['centroid'])))
 
-    READOUT_DIMS = {'BOUNDARY': 39, 'COLOUR': 57, 'SURFACE': 33, 'STRUCTURE': 5}
+    READOUT_DIMS = {'BOUNDARY': 39, 'COLOUR': 57, 'SURFACE': 33, 'STRUCTURE': 7}
 
     @dataclass(frozen=True)
     class PlaceReadouts:

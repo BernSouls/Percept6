@@ -602,7 +602,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     colour_constancy: str = "none",
                     surface_lum_only: bool = False,
                     frame_source: str = "anchors",
-                    structure_mode: str = "image_polar",
+                    structure_mode: str = "canonical_moments",
                     view_input: Optional[frontend.ViewInput] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
@@ -624,7 +624,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``colour_constancy`` -- "none" (default), "retinex", or "grey_world".
     * ``surface_lum_only`` -- False (default) or True (decouple SURFACE from COLOUR).
     * ``frame_source`` -- "anchors" (default) or "objectness".
-    * ``structure_mode`` -- "image_polar" (default) or "canonical_moments".
+    * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -1149,7 +1149,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   boundary_flag_mode: str = "soft",
                   separate_border_own: bool = False,
                   surface_lum_only: bool = False,
-                  structure_mode: str = "image_polar",
+                  structure_mode: str = "canonical_moments",
                   canonical_orientation: float = 0.0,
                   precomputed_flags=None) -> PlaceReadouts:
     if len(nodes) != len(dense_pts):
@@ -1322,7 +1322,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     structure = np.zeros(STRUCTURE_DIM, dtype=np.float64)
     structure[0] = place.r_norm
     if structure_mode == "canonical_moments":
-        th_canon = (place.theta - canonical_orientation) % TWO_PI
+        th_canon = 2.0 * (place.theta - canonical_orientation)
         structure[1] = math.cos(th_canon)
         structure[2] = math.sin(th_canon)
     else:
@@ -1344,6 +1344,16 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             ev = np.sort(np.linalg.eigvalsh(cov))[::-1]
             structure[4] = float(np.clip(
                 1.0 - (ev[1] / ev[0] if ev[0] > 1e-12 else 1.0), 0.0, 1.0))
+    # Local organization: directional dispersion and radial alignment of
+    # neighboring landmarks, not photometric or contour-energy histograms.
+    offsets = loc - np.array([x0, y0])
+    radii = np.linalg.norm(offsets, axis=1)
+    valid = radii > 1e-6
+    if np.count_nonzero(valid) >= 2:
+        directions = offsets[valid] / radii[valid, None]
+        structure[5] = np.clip(1.0 - np.linalg.norm(directions.mean(axis=0)), 0, 1)
+        radial = np.array([math.cos(place.theta), math.sin(place.theta)])
+        structure[6] = np.mean((directions @ radial) ** 2)
     return PlaceReadouts(place_id=place.place_id, boundary=tuple(boundary),
                          colour=tuple(colour), surface=tuple(surface),
                          structure=tuple(structure))

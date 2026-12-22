@@ -288,7 +288,7 @@ class MotifModel:
                     candidate_motifs: Sequence[Motif], *,
                     threshold: float = 0.55,
                     vsim: Optional[VS.VariableSimilarity] = None) -> float:
-        """Best weighted motif match in [0, 1]; 0 when none qualifies."""
+        """Mean best match across distinct query centers, including misses."""
         if not self.weights or not query_motifs or not candidate_motifs:
             return 0.0
         weighted = []
@@ -298,16 +298,15 @@ class MotifModel:
                 weighted.append((c, w))
         if not weighted:
             return 0.0
-        vals = []
+        coverage = {}
         for q in query_motifs:
             best = 0.0
             for c, w in weighted:
                 sim = motif_similarity(q, c, vsim)
                 if sim >= threshold:
                     best = max(best, w * sim)
-            if best > 0.0:
-                vals.append(best)
-        return float(max(vals)) if vals else 0.0
+            coverage[q.center_id] = max(coverage.get(q.center_id, 0.0), best)
+        return float(np.clip(sum(coverage.values()) / len(coverage), 0.0, 1.0))
 
     def has_weight(self, motif: Motif) -> bool:
         return float(self.weights.get(motif.key, 0.0)) > 0.0

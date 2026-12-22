@@ -331,7 +331,6 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         if float(np.max(sd)) <= eps:
             feat[ch] = tuple(1.0 for _ in range(sd.size))
         else:
-            fw = 1.0 / (1.0 + np.maximum(sd, 0.0))
             # normalize to mean 1 inside this feature group, bounded
             fw = _bounded_mean_one(1.0 + 0.5 * (sd / (sd + 1.0)), 0.5, 1.5)
             feat[ch] = tuple(float(v) for v in fw)

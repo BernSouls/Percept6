@@ -82,8 +82,7 @@ def run_query(query: ViewGraph,
     mod_ch = order_ch[0]
     sec_ch = order_ch[1] if len(order_ch) > 1 else None
     params = config.vsim if config.vsim is not None else VS.active_params()
-    already = bool(config.vsim is not None
-                   and config.vsim.mode == "structure_modulated")
+    already = (params.mode == "structure_modulated")
     confidence = float(np.mean(list(rel.values())))
     secondary = (BK.SecondaryEvidence(sec_ch, float(rel[sec_ch]), modulated=False)
                  if sec_ch is not None else None)

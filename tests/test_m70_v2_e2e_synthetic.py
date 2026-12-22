@@ -127,7 +127,7 @@ def test_e2e_synthetic_image_chain(tmp_path):
             assert len(r0.boundary) == d["BOUNDARY"] == 39
             assert len(r0.colour) == d["COLOUR"] == 57
             assert len(r0.surface) == d["SURFACE"] == 33
-            assert len(r0.structure) == d["STRUCTURE"] == 5
+            assert len(r0.structure) == d["STRUCTURE"] == 7
             assert all(math.isfinite(v) for v in r0.boundary[30:39])
             assert all(math.isfinite(v) for v in r0.surface[30:33])
             assert all(math.isfinite(p.curvature_norm) for p in pm.places)
