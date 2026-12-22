@@ -1,17 +1,4 @@
-"""M63 / D14 -- elongation veto drops hypercolumn regions; ARM: emit ABSENT elongation slot.
-
-Defect: in `LensExecutor._run_orientation_gabor`, when `obs.get_elongation(u)` returns None
-(elongation not measured), the code `continue`s, dropping the ENTIRE peak -- both the complex
-and simple emissions. Hypercolumn regions whose elongation is absent are starved.
-
-ARM: `ORIENTATION_ELONG_ABSENT_EMIT` (default OFF, bit-identical). When ON, the peak is emitted
-with an ABSENT elongation bin; the null reader skips ABSENT slots, so the unmeasured axis
-contributes no fabricated agreement.
-
-This test verifies:
-  1. Flag OFF (default): a peak with unmeasured elongation is DROPPED (bit-identical to old).
-  2. Flag ON: the peak is EMITTED with an ABSENT elongation bin.
-"""
+"""Unmeasured elongation abstains on the slot, not the orientation peak."""
 from __future__ import annotations
 import sys
 from pathlib import Path
@@ -52,8 +39,7 @@ class _MockObs:
         return self._elong
 
 
-def _run(flag_on):
-    P.ORIENTATION_ELONG_ABSENT_EMIT = flag_on
+def _run():
     P.ORIENTATION_MIN_RESPONSE = 0.1
     P.ORIENTATION_N_CONTRAST = 8
     P.ORIENTATION_N_ELONG = 5
@@ -72,8 +58,7 @@ def _run(flag_on):
     return out
 
 
-def test_flag_off_drops_unmeasured_elongation_peak():
-    """Default (OFF): a peak with unmeasured elongation is dropped -- bit-identical to old."""
-    out = _run(flag_on=False)
-    assert out == [], (
-        "flag OFF should drop the peak (bit-identical), got %d emissions" % len(out))
+def test_unmeasured_elongation_preserves_peak_with_absent_slot():
+    out = _run()
+    assert out
+    assert all(d.sigma.quantized[4] == ABSENT for d in out)

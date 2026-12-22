@@ -200,8 +200,8 @@ def test_step_weights_use_strength_and_gap_not_endpoint_agreement():
 # ----------------------------------------- 5. mirror symmetry vs point reflection
 def test_bilateral_symmetry_accepts_mirror_and_rejects_point_reflection():
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
-    z[0] = [0.3, 1.0, 0.5, 0.8, 0.4]
-    z[1] = [0.3, -1.0, -0.5, 0.8, 0.4]
+    z[0] = [0.3, 1.0, 0.5, 0.8, 0.4, 0.2, 0.3]
+    z[1] = [0.3, -1.0, -0.5, 0.8, 0.4, 0.2, 0.3]
     #: mirror about alpha = 0.3: theta_j = 2*alpha - theta_i
     alpha = 0.3
     th_i = 0.7

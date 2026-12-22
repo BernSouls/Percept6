@@ -79,7 +79,7 @@ def test_contracts():
     assert CHANNELS == ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
     assert b.PlaceReadouts is PlaceReadouts
     r = card('p')
-    assert [len(getattr(r, c.lower())) for c in CHANNELS] == [39, 57, 33, 5]
+    assert [len(getattr(r, c.lower())) for c in CHANNELS] == [39, 57, 33, 7]
     assert roundtrip(r) == r
     assert r.to_dict()['schema'] == 'm70-readouts-v5'
     with pytest.raises(ValueError):
@@ -375,7 +375,7 @@ def test_dorsal_fixes():
     assert dorsal.GeometryEdge.schema == 'm70-geometry-edge-v2'
     assert edge.to_dict()['schema'] == 'm70-geometry-edge-v2'
     r = dorsal.PlaceReadouts('p', *(tuple([.1] * READOUT_DIMS[ch]) for ch in CHANNELS))
-    assert [len(getattr(r, ch.lower())) for ch in CHANNELS] == [39, 57, 33, 5]
+    assert [len(getattr(r, ch.lower())) for ch in CHANNELS] == [39, 57, 33, 7]
     a = pm([(1., 2.), (3., 4.), (5., 6.)], view='000-000')
     b = pm([(2., 3.), (4., 5.), (6., 7.)], view='045-000')
     pairs = (('p000', 'p000'), ('p001', 'p001'), ('p002', 'p002'))

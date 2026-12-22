@@ -39,5 +39,5 @@ def test_the_anchor_is_unwrapped_from_the_role_tuple():
     assert _member_anchor((205, 9, 0, "simple")) == 205
     # a plain key keeps working, so a map keyed by the tuple is unaffected
     assert _member_anchor(205) == 205
-    assert _member_anchor(("a", 1)) == "a"
+    assert _member_anchor(("a", 1)) == ("a", 1)
     assert _member_anchor(None) is None

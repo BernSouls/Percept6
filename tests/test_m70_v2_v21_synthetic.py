@@ -177,11 +177,11 @@ def test_bilateral_symmetry_fires_on_mirrored_points():
     #: the invariant-subset agreement stays ~0.82.
     T_struct = C.READOUT_TEMPERATURE["STRUCTURE"]
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
-    base = np.array([0.3, 1.0, 0.5, 0.8, 0.4])
+    base = np.array([0.3, 1.0, 0.5, 0.8, 0.4, 0.2, 0.3])
     other = base.copy()
     for k in (0, 3, 4):                # reflection-invariant: close
         other[k] = base[k] + math.sqrt(0.4 * T_struct)
-    for k in (1, 2):                   # (cos, sin) negate under reflection
+    for k in (1, 2, 5, 6):                   # (cos, sin) negate under reflection
         other[k] = -base[k] - math.sqrt(10.0 * T_struct)
     z[0] = base
     z[1] = other

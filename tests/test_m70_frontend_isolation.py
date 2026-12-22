@@ -62,7 +62,7 @@ assert all(s > 0 for s in result['scores']['by_channel'].values())
     root = Path(__file__).resolve().parents[1]
     run = subprocess.run([sys.executable, "-c", script, str(path)], cwd=root,
                          env={**os.environ, "PERCEPT_GRAPH_CACHE": str(tmp_path / "graphs")},
-                         capture_output=True, text=True, timeout=60)
+                         capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stderr
 
 

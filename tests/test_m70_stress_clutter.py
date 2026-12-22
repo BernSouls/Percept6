@@ -457,7 +457,7 @@ def test_bundle_freshness_and_views():
         replace(pin, pin_id='q'), replace(pin, object_id='other'),
         replace(pin, x=9.), replace(pin, y=-1.),
         replace(pin, boundary=(.2,) * 39), replace(pin, colour=(.3,) * 57),
-        replace(pin, surface=(.4,) * 33), replace(pin, structure=(.5,) * 5),
+        replace(pin, surface=(.4,) * 33), replace(pin, structure=(.5,) * READOUT_DIMS["STRUCTURE"]),
         replace(pin, observable_mask=(False, True, True, True)),
         replace(pin, provenance=('aux',)), replace(pin, rep_count=5),
         replace(pin, distinct_view_ids=('000-000', '066-000')),
