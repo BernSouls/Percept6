@@ -146,7 +146,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                assign_mode: str = "hungarian",
                c_out: float = 0.5,
                vsim: Optional[VS.VariableSimilarity] = None,
-               vsim_mode: str = "fixed",
+               vsim_mode: Optional[str] = None,
                diagnostics: bool = False,
                region: Optional[Sequence[float]] = None,
                kernel_mode: str = KERNEL_MODE,
@@ -208,6 +208,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
+    #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
+    #: supplied fitted profile uses its own active mode unless the caller
+    #: explicitly overrides vsim_mode.
+    if vsim_mode is None:
+        vsim_mode = vsim.mode if vsim is not None else "fixed"
     if vsim_mode not in VS.VSIM_MODES:
         raise ValueError("unknown vsim_mode %r" % (vsim_mode,))
     if kernel_mode not in KERNEL_MODES:
@@ -1109,28 +1114,38 @@ def _alignment_reliability(pairs, pm_a, pm_b, A, t, ca) -> float:
 
 
 def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
-                        kind_mode: str = "strict") -> float:
-    """[Build A3] Independent pure-geometry confidence pass.
+                        kind_mode: str = "strict",
+                        *, return_stats: bool = False):
+    """[Build A3 / B1] Independent pure-geometry confidence pass.
 
     Runs its own geometry-only correspondence (normalized anchor layout,
-    dustbin c_out=0.5) and accumulates geometry_only_weight gated
-    bearing*distance_ratio agreement.  It never reads node readouts or the
-    readout-driven correspondence, so scrambling colour/surface features
-    cannot change ``conf``.  Returns 0.5 when no typed edges exist.
+    rotation estimated from geometry, dustbin c_out=0.5) and accumulates
+    geometry_only_weight gated bearing*distance_ratio agreement.  It never
+    reads node readouts or the readout-driven correspondence, so scrambling
+    colour/surface features cannot change ``conf`` or the geometry-only
+    ``r_geom``.  Returns 0.5 when no typed edges exist; with
+    ``return_stats=True`` returns a dict also carrying ``r_geom``,
+    ``rotation`` and ``n_pairs``.
     """
+    def _pack(conf, rgeom=0.0, rot_val=0.0, n_pairs=0):
+        if return_stats:
+            return {"conf": float(conf), "r_geom": float(rgeom),
+                    "rotation": float(rot_val), "n_pairs": int(n_pairs)}
+        return float(conf)
+
     if geoms_a is None or geoms_b is None:
-        return 0.5
+        return _pack(0.5)
     try:
         idx_a = _typed_indexes(geoms_a)
         idx_b = _typed_indexes(geoms_b)
         target_b = _typed_target_indexes(geoms_b)
     except Exception:
-        return 0.5
+        return _pack(0.5)
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
     pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
     n_a, n_b = len(pa_xy), len(pb_xy)
     if n_a == 0 or n_b == 0:
-        return 0.5
+        return _pack(0.5)
     ext = max(float(getattr(pm_a, "extent", 1.0)),
               float(getattr(pm_b, "extent", 1.0)), 1e-9)
     da = (pa_xy - np.mean(pa_xy, axis=0)) / ext
@@ -1194,7 +1209,15 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
                 gpairs.append((int(i), j))
                 used_b.add(j)
     if not gpairs:
-        return 0.5
+        return _pack(0.5, rot_val=rot)
+    #: geometry-only alignment residual -> independent reliability r_geom
+    gi = np.asarray([p[0] for p in gpairs], dtype=int)
+    gj = np.asarray([p[1] for p in gpairs], dtype=int)
+    _res_geo = np.linalg.norm(da_rot[gi] - db[gj], axis=1)
+    _med_geo = float(np.median(_res_geo)) if len(_res_geo) else float("inf")
+    _sr_geo = max(float(getattr(pm_a, "support_radius", 1.0)) / ext, 1e-9)
+    r_geom_geo = (float(np.clip(math.exp(-_med_geo / _sr_geo), 0.0, 1.0))
+                  if math.isfinite(_med_geo) else 0.0)
     ids_a = getattr(pm_a, "place_ids", None)
     ids_b = getattr(pm_b, "place_ids", None)
     if ids_a is None:
@@ -1208,7 +1231,7 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
                 ids_b = _g.place_ids
                 break
     if ids_a is None or ids_b is None:
-        return 0.5
+        return _pack(0.5, r_geom_geo, rot, len(gpairs))
     match_ids = {str(ids_a[i]): str(ids_b[j]) for i, j in gpairs}
     pair_pids = [(str(ids_a[i]), str(ids_b[j])) for i, j in gpairs]
     typed_geom: Dict[str, float] = {}
@@ -1255,11 +1278,12 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
         typed_geom[ch] = tot / max(ceil, 1e-9)
         co_present_geom[ch] = (gn / asserted) if asserted else 0.0
     if not any_assert:
-        return 0.5
-    return float(0.5 * (float(np.mean([co_present_geom[ch]
-                                       for ch in CHANNELS]))
-                        + float(np.mean([typed_geom[ch]
-                                         for ch in CHANNELS]))))
+        return _pack(0.5, r_geom_geo, rot, len(gpairs))
+    conf_val = float(0.5 * (float(np.mean([co_present_geom[ch]
+                                          for ch in CHANNELS]))
+                            + float(np.mean([typed_geom[ch]
+                                             for ch in CHANNELS]))))
+    return _pack(conf_val, r_geom_geo, rot, len(gpairs))
 
 
 def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
@@ -1402,6 +1426,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     geom_tot = {ch: 0.0 for ch in CHANNELS}
     geom_ceil = {ch: 0.0 for ch in CHANNELS}
     geom_n = {ch: 0 for ch in CHANNELS}
+    kind_acc = {ch: {} for ch in CHANNELS}
     if idx_a is None:
         idx_a = _typed_indexes(geoms_a)
     if idx_b is None:
@@ -1507,6 +1532,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     tot += w_comp * best
                     ceil += w_comp
                     n_edges += 1
+                    kind_acc[ch][ea.kind] = (kind_acc[ch].get(ea.kind, 0.0)
+                                             + w_comp)
                     if best_parts is not None:
                         n_evaluated += 1
                         edge_acc[ch]["bearing"] += best_parts["bearing"]
@@ -1537,6 +1564,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                        "extra": edge_acc[ch]["extra"],
                        "co_present_frac": co_present[ch]}
                   for ch in CHANNELS}
+    #: B1 per-edge-kind parameters use the dominant evaluated kind per
+    #: channel (ties broken deterministically by kind name).
+    kind_choice = {
+        ch: (max(kind_acc[ch].items(), key=lambda kv: (kv[1], kv[0]))[0]
+             if kind_acc[ch] else None)
+        for ch in CHANNELS}
     #: [M70 Pack 1 / A5] PURE-GEOMETRY structure confidence (exposed as
     #: ``conf``): 0.5 * (mean geometry-only co-presence + mean geometry-only
     #: typed agreement), where both sides are accumulated with
@@ -1546,19 +1579,27 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: 0.5 (neutral) when no typed edges exist at all.
     #: [Build A3] conf is computed by an INDEPENDENT geometry-only matching
     #: pass -- never from the readout-driven correspondence below.
-    conf = _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
-                               kind_mode=kind_mode)
-    #: [v2 design fix] structure modulation uses INDEPENDENT relational
-    #: evidence (the pure-geometry ``conf`` above -- never the node
-    #: readouts it would modulate, and since Pack 1 never the readout-
-    #: coupled typed/co-presence either).  It widens/narrows per-dim
-    #: TOLERANCE within the bounded scale window; raw ``node`` and
-    #: ``topology`` stay unmodulated for LLR.  When no typed edges exist
-    #: the confidence is 0.5 (neutral: scale == 1.0 for symmetric bounds).
+    _geo_stats = (_geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
+                                      kind_mode=kind_mode, return_stats=True)
+                  if geoms_a is not None and geoms_b is not None else None)
+    conf = (_geo_stats["conf"] if _geo_stats is not None else 0.5)
+    #: [Build B1] leakage invariant: r_geom used for scoring/modulation
+    #: comes from the independent geometry-only pass when typed edges are
+    #: present, so scrambling node readouts cannot change it.  Fall back to
+    #: the caller's alignment residual only when no geometry-only match
+    #: exists (e.g. edge-free unit tests).
+    if _geo_stats is not None and _geo_stats.get("n_pairs", 0) > 0:
+        r_geom = float(_geo_stats["r_geom"])
+    #: [v2 design fix / B1] structure modulation uses INDEPENDENT relational
+    #: evidence (pure-geometry ``conf`` above -- never the node readouts it
+    #: would modulate, and never readout-coupled edges).  Tolerance changes
+    #: are shared per feature-group channel and shrink smoothly toward 1.0
+    #: when matched support is low.  Raw ``node``/``topology`` stay intact.
     if vsim_active and vsim_mode == "structure_modulated":
+        mod_support = float(len(pairs))
         mod_means = {ch: _pair_mean([
             VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
-                                  confidence=conf)
+                                  confidence=conf, support=mod_support)
             for i, j in pairs]) for ch in CHANNELS}
     elif vsim_active:
         mod_means = dict(vnode)
@@ -1576,7 +1617,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             #: [v2 fix] ALL FOUR real geometry terms (bearing, distance_ratio,
             #: extra, co_present_frac) enter edge_similarity cleanly.  The
             #: composite ``typed`` agreement is NOT mislabeled as "extra".
-            es = VS.edge_similarity(edge_terms[ch], vsim)
+            es = VS.edge_similarity(edge_terms[ch], vsim,
+                                    kind=kind_choice[ch])
             es_ch[ch] = es
             blended[ch] = (1.0 - lam) * mod_means[ch] + lam * es
         else:

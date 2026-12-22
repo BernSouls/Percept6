@@ -25,7 +25,7 @@ edge-kind classifiers, no per-view centering.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -39,12 +39,22 @@ __all__ = [
     "channel_similarity", "similarity_from_mse", "edge_similarity",
     "modulation_scale",
     "modulate_similarity", "reliability_from_auc", "robust_fuse_channels",
-    "VSIM_MODES", "VALID",
+    "fit_edge_kind_parameters", "fit_m70_similarity", "active_params",
+    "EDGE_KINDS", "VSIM_MODES", "ACTIVE_VSIM_MODE", "VALID",
 ]
 
 #: Edge-geometry terms with learned weight + tolerance.
 EDGE_TERMS: Tuple[str, ...] = ("bearing", "distance_ratio", "co_present_frac",
                                "extra")
+#: Canonical typed edge kinds from all four channel graphs.  A fitted model
+#: may carry per-kind weights/tolerances; unknown kinds remain neutral 1.0.
+EDGE_KINDS: Tuple[str, ...] = (
+    "contour_collinear", "contour_cocircular", "parallel_edge",
+    "corner_turn", "junction_link", "termination", "amodal_link",
+    "border_ownership", "surface_fold", "adjacency", "containment",
+    "part_offset", "bilateral_symmetry", "colour_smooth",
+    "texture_consistent", "radial_layout",
+)
 #: Flat feature layout: stable names per dimension across all channels.
 FEATURE_LAYOUT: Tuple[str, ...] = tuple(
     "%s:%d" % (ch, k) for ch in CHANNELS for k in range(READOUT_DIMS[ch])
@@ -54,6 +64,11 @@ FEATURE_LAYOUT: Tuple[str, ...] = tuple(
 #: model; ``learned_static`` uses fitted weights/tolerances; ``structure_modulated``
 #: multiplies by a bounded global-structure confidence scale.
 VSIM_MODES: Tuple[str, ...] = ("fixed", "learned_static", "structure_modulated")
+#: Active M70 path when a fitted profile is supplied: tolerance modulation
+#: uses the independent geometry-only structural confidence.
+ACTIVE_VSIM_MODE = "structure_modulated"
+#: Support pseudo-count for smooth shrinkage of modulation toward scale 1.0.
+MOD_SUPPORT_K: float = 8.0
 
 #: Bounds that keep every learned quantity finite and interpretable.
 WEIGHT_MIN = 0.0
@@ -82,6 +97,9 @@ class VariableSimilarity:
     structure_gain: float = 0.0
     min_scale: float = MOD_MIN_SCALE
     max_scale: float = MOD_MAX_SCALE
+    edge_kind_weights: Dict[str, float] = field(default_factory=dict)
+    edge_kind_tolerances: Dict[str, float] = field(default_factory=dict)
+    modulation_support_k: float = MOD_SUPPORT_K
 
     def __post_init__(self) -> None:
         if self.mode not in VSIM_MODES:
@@ -119,6 +137,19 @@ class VariableSimilarity:
                 raise ValueError("vsim channel weight %s out of bounds" % ch)
         if not (0.0 < self.min_scale <= 1.0 <= self.max_scale):
             raise ValueError("vsim modulation bounds must bracket 1.0")
+        ew_k = {str(k): float(v) for k, v in self.edge_kind_weights.items()}
+        et_k = {str(k): float(v) for k, v in self.edge_kind_tolerances.items()}
+        for name, table, lo, hi in (
+                ("edge kind weight", ew_k, WEIGHT_MIN, WEIGHT_MAX),
+                ("edge kind tolerance", et_k, TOL_MIN, TOL_MAX)):
+            for k, v in table.items():
+                if not k or (not math.isfinite(v)) or v < lo or v > hi:
+                    raise ValueError("vsim %s %s out of bounds" % (name, k))
+        if not math.isfinite(float(self.modulation_support_k)) or self.modulation_support_k < 0.0:
+            raise ValueError("vsim modulation_support_k must be finite >= 0")
+        object.__setattr__(self, "edge_kind_weights", ew_k)
+        object.__setattr__(self, "edge_kind_tolerances", et_k)
+        object.__setattr__(self, "modulation_support_k", float(self.modulation_support_k))
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -132,6 +163,11 @@ class VariableSimilarity:
             "structure_gain": float(self.structure_gain),
             "min_scale": float(self.min_scale),
             "max_scale": float(self.max_scale),
+            "edge_kind_weights": {str(k): float(v)
+                                  for k, v in self.edge_kind_weights.items()},
+            "edge_kind_tolerances": {str(k): float(v)
+                                     for k, v in self.edge_kind_tolerances.items()},
+            "modulation_support_k": float(self.modulation_support_k),
         }
 
     @classmethod
@@ -149,6 +185,11 @@ class VariableSimilarity:
             structure_gain=float(d.get("structure_gain", 0.0)),
             min_scale=float(d.get("min_scale", MOD_MIN_SCALE)),
             max_scale=float(d.get("max_scale", MOD_MAX_SCALE)),
+            edge_kind_weights={str(k): float(v)
+                               for k, v in dict(d.get("edge_kind_weights", {})).items()},
+            edge_kind_tolerances={str(k): float(v)
+                                  for k, v in dict(d.get("edge_kind_tolerances", {})).items()},
+            modulation_support_k=float(d.get("modulation_support_k", MOD_SUPPORT_K)),
         )
 
 
@@ -347,6 +388,121 @@ def fit_edge_parameters(
             tuple(float(v) for v in tol))
 
 
+def fit_edge_kind_parameters(
+        kind_matrix: np.ndarray,
+        kinds: Sequence[str],
+        labels: Sequence[bool],
+        objects: Sequence[str],
+        *,
+        shrink: float = SHRINK,
+        min_support: int = MIN_SUPPORT,
+) -> Tuple[Dict[str, float], Dict[str, float]]:
+    """Fit bounded per-edge-kind weight and tolerance from fit-split pairs.
+
+    ``kind_matrix`` is ``(n_pairs, len(kinds))`` with each column a
+    same-is-higher similarity in [0, 1] (e.g. per-pair compatibility of a
+    typed edge kind).  Missing/constant columns get neutral weight 1.0 and
+    tolerance 1.0.  Zero-signal or low-support input returns all ones.
+    """
+    K = tuple(str(k) for k in kinds)
+    if not K or len(set(K)) != len(K):
+        raise ValueError("kinds must be non-empty and unique")
+    A = np.asarray(kind_matrix, dtype=np.float64)
+    y = np.asarray(labels, dtype=bool)
+    if A.ndim != 2 or A.shape[1] != len(K) or A.shape[0] != y.size:
+        raise ValueError("kind_matrix shape %r incompatible with %d kinds / %d labels"
+                         % (A.shape, len(K), y.size))
+    neutral_w = {k: 1.0 for k in K}
+    neutral_t = {k: 1.0 for k in K}
+    if y.size == 0 or not np.isfinite(A).all():
+        return neutral_w, neutral_t
+    if not validity_mask(same=int(y.sum()), cross=int((~y).sum()),
+                         n_objects=len(set(objects)), min_support=min_support):
+        return neutral_w, neutral_t
+    A = np.clip(A, 0.0, 1.0)
+    n_tot = float(len(y))
+    sh = n_tot / (n_tot + float(shrink))
+    weights: Dict[str, float] = {}
+    tol: Dict[str, float] = {}
+    for j, name in enumerate(K):
+        col = A[:, j]
+        s, c = col[y], col[~y]
+        if s.size == 0 or c.size == 0:
+            weights[name], tol[name] = 1.0, 1.0
+            continue
+        pooled = math.sqrt(0.5 * (float(s.var()) + float(c.var()))) + 1e-6
+        d = (float(s.mean()) - float(c.mean())) / pooled
+        d_shrunk = d * sh
+        weights[name] = float(np.clip(1.0 + d_shrunk, WEIGHT_MIN, WEIGHT_MAX))
+        tol[name] = float(np.clip(1.0 / (1.0 + max(d_shrunk, 0.0)),
+                                  TOL_MIN, TOL_MAX))
+    return weights, tol
+
+
+def fit_m70_similarity(
+        feature_matrix: np.ndarray,
+        labels: Sequence[bool],
+        objects: Sequence[str],
+        *,
+        edge_matrix: Optional[np.ndarray] = None,
+        edge_kind_matrix: Optional[np.ndarray] = None,
+        edge_kinds: Optional[Sequence[str]] = None,
+        channel_weights: Optional[Mapping[str, float]] = None,
+        structure_gain: float = 0.25,
+        mode: str = ACTIVE_VSIM_MODE,
+        shrink: float = SHRINK,
+        min_support: int = MIN_SUPPORT,
+        higher_is_more_similar: bool = True,
+) -> VariableSimilarity:
+    """The active fitted M70 profile: node + edge + edge-kind parameters.
+
+    Fits on the fit split only (caller supplies fit-split pairs).  The
+    returned profile defaults to ``structure_modulated`` so a fitted model
+    can be passed directly to ``match_pair(..., vsim=profile)``.  Object
+    splitting and the untouched confirm split are the caller's contract; no
+    object ids are accepted from or leaked to candidates here.
+    """
+    base = fit_variable_similarity(
+        feature_matrix, labels, objects, shrink=shrink,
+        min_support=min_support, mode=mode,
+        channel_weights=channel_weights, structure_gain=structure_gain,
+        higher_is_more_similar=higher_is_more_similar)
+    ew, et = base.edge_weights, base.edge_tolerances
+    if edge_matrix is not None:
+        ew, et = fit_edge_parameters(edge_matrix, labels, objects,
+                                     shrink=shrink, min_support=min_support)
+    kw, kt = {}, {}
+    if edge_kind_matrix is not None:
+        if edge_kinds is None:
+            K = EDGE_KINDS
+        else:
+            K = tuple(str(k) for k in edge_kinds)
+        kw, kt = fit_edge_kind_parameters(edge_kind_matrix, K, labels, objects,
+                                          shrink=shrink, min_support=min_support)
+    return VariableSimilarity(
+        weights=base.weights, tolerances=base.tolerances,
+        edge_weights=ew, edge_tolerances=et,
+        channel_weights=base.channel_weights, mode=mode,
+        structure_gain=base.structure_gain, min_scale=base.min_scale,
+        max_scale=base.max_scale, edge_kind_weights=kw,
+        edge_kind_tolerances=kt, modulation_support_k=base.modulation_support_k)
+
+
+def active_params() -> VariableSimilarity:
+    """Neutral but ACTIVE M70 path (structure_modulated, bounded gain).
+
+    ``default_params()`` stays ``fixed`` for old callers; this helper lets a
+    new M70 caller opt into the active tolerance-modulation path before a
+    fitted profile is available (gain 0.25 with uniform tolerances).
+    """
+    p = default_params()
+    return VariableSimilarity(
+        weights=p.weights, tolerances=p.tolerances,
+        edge_weights=p.edge_weights, edge_tolerances=p.edge_tolerances,
+        channel_weights=p.channel_weights, mode=ACTIVE_VSIM_MODE,
+        structure_gain=0.25, min_scale=MOD_MIN_SCALE, max_scale=MOD_MAX_SCALE)
+
+
 def fit_loo_variable_similarity(
         feature_matrix: np.ndarray,
         labels: Sequence[bool],
@@ -365,29 +521,36 @@ def fit_loo_variable_similarity(
 
 
 def _dim_scale(params: VariableSimilarity, channel: str,
-               confidence: Optional[float] = None
+               confidence: Optional[float] = None,
+               support: Optional[float] = None
                ) -> Tuple[np.ndarray, np.ndarray]:
-    """(weights, squared effective scales) for one channel.
+    """(weights, effective tolerances) for one feature-group channel.
 
     Effective scale per dim = READOUT_TEMPERATURE[ch] * tol**2, so the
     uniform/default model (w=1, tol=1) reproduces the shipped fixed kernel
     exp(-mean(mse) / T_ch) EXACTLY.  In ``structure_modulated`` mode an
-    optional confidence multiplies the TOLERANCE by the bounded modulation
-    scale (inside [min_scale, max_scale]); similarity is never multiplied
-    directly, so high matches are never clipped to 1.0.
+    optional independent confidence multiplies the TOLERANCE by the bounded
+    modulation scale (inside [min_scale, max_scale]) for the whole feature
+    group; ``support`` shrinks that change smoothly toward 1.0 when low.
+    Similarity is never multiplied directly, so high matches are never
+    clipped to 1.0.
     """
     w = np.asarray(params.weights[channel], dtype=np.float64)
     t = np.asarray(params.tolerances[channel], dtype=np.float64)
     if confidence is not None and params.mode == "structure_modulated":
-        s = modulation_scale(confidence, params)
-        t = np.clip(t * s, TOL_MIN, TOL_MAX)
+        s = modulation_scale(confidence, params, support=support)
+        #: B1 contract: high structural agreement returns s > 1 and NARROWS
+        #: (sharpens) tolerance by dividing; low agreement returns s < 1 and
+        #: WIDENS tolerance.  Neutral s == 1 leaves tolerances unchanged.
+        t = np.clip(t / max(s, 1e-6), TOL_MIN, TOL_MAX)
     return w, t
 
 
 def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
-              confidence: Optional[float] = None) -> float:
+              confidence: Optional[float] = None,
+              support: Optional[float] = None) -> float:
     """Weighted mean of exp(-mse_d / (T_ch * t_eff_d^2)) in [0, 1]."""
-    w, t = _dim_scale(params, channel, confidence)
+    w, t = _dim_scale(params, channel, confidence, support=support)
     scale = float(READOUT_TEMPERATURE[channel]) * (t ** 2)
     sub = np.exp(-np.maximum(mse, 0.0) / scale)
     tot = float(w.sum())
@@ -398,42 +561,49 @@ def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
 
 def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
                        params: VariableSimilarity, channel: str,
-                       confidence: Optional[float] = None) -> float:
+                       confidence: Optional[float] = None,
+                       support: Optional[float] = None) -> float:
     """Weighted, tolerance-scaled readout agreement in [0, 1].
 
     Per dimension: exp(-(x_a - x_b)^2 / (T_ch * tol_eff^2)), weighted mean
     by bounded non-negative per-dim weights (uniform mean when all 0).
-    With default params this equals the fixed temperature kernel.
+    With default params this equals the fixed temperature kernel.  All dims
+    in one channel are one feature group and share the same modulation
+    tolerance; ``support`` shrinks modulation toward neutral 1.0.
     """
     a = np.asarray(x_a, dtype=np.float64)
     b = np.asarray(x_b, dtype=np.float64)
     if a.shape != b.shape or a.shape[0] != READOUT_DIMS[channel]:
         raise ValueError("vsim %s vector length mismatch" % channel)
-    return _eval_mse((a - b) ** 2, params, channel, confidence)
+    return _eval_mse((a - b) ** 2, params, channel, confidence,
+                     support=support)
 
 
 def similarity_from_mse(mse: Sequence[float], params: VariableSimilarity,
                         channel: str,
-                        confidence: Optional[float] = None) -> float:
+                        confidence: Optional[float] = None,
+                        support: Optional[float] = None) -> float:
     """Same kernel applied to a per-dimension mean squared difference
     vector (the fitter's ``feature_mse``).  Shared by the fitter and any
     evaluation so both use ONE formula and ONE temperature convention."""
     m = np.asarray(mse, dtype=np.float64)
     if m.shape[0] != READOUT_DIMS[channel]:
         raise ValueError("vsim %s mse length mismatch" % channel)
-    return _eval_mse(m, params, channel, confidence)
+    return _eval_mse(m, params, channel, confidence, support=support)
 
 
 def edge_similarity(terms: Mapping[str, float],
-                    params: VariableSimilarity) -> float:
+                    params: VariableSimilarity,
+                    *, kind: Optional[str] = None) -> float:
     """Weighted agreement of the edge-geometry terms (ONE dict input).
 
     Each term is a normalized similarity in [0, 1] supplied by the caller:
     ``bearing`` (wrapped angular agreement), ``distance_ratio`` (ratio
-    agreement), ``co_present_frac`` (explicit missing-edge relation signal:
-    p itself, so p=1 -> 1.0 and p=0 -> 0.0 -- no longer silently ignored) and
-    ``extra`` (extra-structure agreement).  Tolerance is applied as a
-    sharpening exponent: sim ** (1 / tolerance), clipped to [0, 1].
+    agreement), ``co_present_frac`` (explicit missing-edge relation signal)
+    and ``extra`` (extra-structure agreement).  Tolerance is applied as a
+    sharpening exponent: sim ** (1 / tolerance), clipped to [0, 1].  When
+    ``kind`` is supplied and the profile has fitted kind parameters, the
+    kind tolerance sharpens and its bounded weight multiplies confidence.
     """
     vals: list[float] = []
     wts: list[float] = []
@@ -447,18 +617,26 @@ def edge_similarity(terms: Mapping[str, float],
     if not vals:
         return 0.0
     tot = float(sum(wts))
-    if tot <= 1e-12:
-        return float(np.mean(vals))
-    return float(np.clip(sum(w * v for w, v in zip(wts, vals)) / tot,
-                         0.0, 1.0))
+    base = (float(np.mean(vals)) if tot <= 1e-12
+            else float(sum(w * v for w, v in zip(wts, vals)) / tot))
+    if kind is not None and kind in params.edge_kind_tolerances:
+        kt = max(float(params.edge_kind_tolerances[kind]), 1e-6)
+        kw = max(0.0, float(params.edge_kind_weights.get(kind, 1.0)))
+        base = (max(0.0, min(1.0, base)) ** (1.0 / kt)) * kw
+    return float(np.clip(base, 0.0, 1.0))
 
 
-def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
-    """Bounded global-structure scale, always inside [min, max].
+def modulation_scale(confidence: float, params: VariableSimilarity,
+                     *, support: Optional[float] = None) -> float:
+    """Bounded global-structure tightening factor, always inside [min, max].
 
-    confidence in [0, 1] (e.g. coherent pose + STRUCTURE/BOUNDARY agreement
-    on the matched set).  The scale is a symmetric gain around 1: with gain
-    0, or mode != structure_modulated, it is exactly 1.0.
+    confidence in [0, 1] (e.g. independent geometry-only structural
+    agreement).  Values > 1 mean higher agreement and tighten (narrow)
+    tolerance; values < 1 mean lower agreement and widen tolerance.  With
+    gain 0, or mode != structure_modulated, it is exactly 1.0.  When
+    ``support`` is given, the departure from 1.0 shrinks smoothly by
+    support/(support+k) so under-supported feature groups stay near neutral
+    1.0.
     """
     if params.mode != "structure_modulated" or params.structure_gain <= 0.0:
         return 1.0
@@ -467,8 +645,16 @@ def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
         raise ValueError("confidence must be finite")
     c = float(np.clip(c, 0.0, 1.0))
     #: sign is intentional: keep 2*c - 1 (do NOT flip it)
-    s = 1.0 + float(params.structure_gain) * (2.0 * c - 1.0)
-    return float(np.clip(s, params.min_scale, params.max_scale))
+    raw = 1.0 + float(params.structure_gain) * (2.0 * c - 1.0)
+    raw = float(np.clip(raw, params.min_scale, params.max_scale))
+    if support is not None:
+        sup = float(support)
+        if not math.isfinite(sup) or sup < 0.0:
+            raise ValueError("support must be finite and >= 0")
+        k = float(params.modulation_support_k)
+        w_sup = 1.0 if k <= 1e-12 else sup / (sup + k)
+        raw = 1.0 + (raw - 1.0) * w_sup
+    return float(np.clip(raw, params.min_scale, params.max_scale))
 
 
 def modulate_similarity(similarity: float, confidence: float,

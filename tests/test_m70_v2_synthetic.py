@@ -154,8 +154,11 @@ def test_channel_similarity_and_modulation_are_bounded_and_monotone():
         assert 0.0 <= v <= 1.0
         assert VS.channel_similarity(a, a, pm, "COLOUR",
                                       confidence=conf) == pytest.approx(1.0)
+    #: [Build B1 contract change] high structural agreement tightens
+    #: tolerance (sharper, lower mismatch agreement); low agreement widens it.
     assert (VS.channel_similarity(a, b, pm, "COLOUR", confidence=1.0)
-            > VS.channel_similarity(a, b, pm, "COLOUR", confidence=0.0))
+            < VS.channel_similarity(a, b, pm, "COLOUR", confidence=0.5)
+            < VS.channel_similarity(a, b, pm, "COLOUR", confidence=0.0))
     #: monotone in confidence, and never leaves bounds even for odd input
     assert VS.modulation_scale(1.0, pm) > VS.modulation_scale(0.0, pm)
     for bad in (-5.0, 5.0):
@@ -460,9 +463,13 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     conf = 0.5 * (float(np.mean(list(sc["co_present_frac"].values())))
                   + float(np.mean(list(sc["topology"].values()))))
     assert conf != pytest.approx(0.5, abs=1e-6)
+    #: [Build B1] matching applies modulation with support=len(pairs), so
+    #: low-support modulation shrinks toward neutral 1.0.  Reproduce the
+    #: same support contract here.
     mod = float(np.mean([
         VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
-                              params, "COLOUR", confidence=conf)
+                              params, "COLOUR", confidence=conf,
+                              support=float(len(pairs)))
         for i, j in pairs]))
     assert mod != pytest.approx(raw, abs=1e-9)
     #: tolerance modulation never pushes similarity outside [0, 1]; COLOUR has
