@@ -364,7 +364,9 @@ def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False) -
     by_category: Dict[str, List[Path]] = {}
     for png in sorted(eth.rglob("*.png")):
         rel = png.relative_to(eth)
-        if len(rel.parts) < 3:
+        # Only camera images at category/object/image.png. The mirror also
+        # contains segmentation maps nested under category/maps/object/.
+        if len(rel.parts) != 3 or rel.parts[1].lower() == "maps":
             continue
         by_category.setdefault(rel.parts[0], []).append(png.parent)
     fit_ids, confirm_ids = [], []

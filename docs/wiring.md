@@ -142,4 +142,6 @@ Places). The per-slot population standard deviations respect the physical
 floors. Temperature uses 400 independent Place draws per object across
 `000-000` and `090-022` (seed 0), solving for mean per-dimension Gaussian
 agreement of `exp(-1)`. No CONFIRM images enter this procedure; object folders
-`2`, `3`, and `4` per category are reserved for CONFIRM.
+`10`, `2`, and `3` per category are reserved for CONFIRM (lexical order).
+Only direct camera PNGs in each object folder are loaded; segmentation map
+folders are excluded from FIT and CONFIRM.

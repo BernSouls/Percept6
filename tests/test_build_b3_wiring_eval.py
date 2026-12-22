@@ -160,6 +160,9 @@ def test_eth80_builder_split_and_view_cache(tmp_path, monkeypatch):
             folder.mkdir(parents=True)
             for v, value in [('000-000', 100), ('090-022', 120)]:
                 Image.new('RGB', (8, 8), (value, 70, 80)).save(folder / f'obj-{v}.png')
+        mask_folder = eth / str(category) / 'maps' / '1'
+        mask_folder.mkdir(parents=True)
+        Image.new('L', (8, 8)).save(mask_folder / 'mask.png')
     monkeypatch.setattr(EV, 'find_eth80', lambda: eth)
     calls = []
 
@@ -178,6 +181,7 @@ def test_eth80_builder_split_and_view_cache(tmp_path, monkeypatch):
         assert not fit['views']['confirm']
         full = EV.build_eth80_views(output)
         assert len(full['confirm_ids']) == 24
+        assert not any('maps' in label for label in full['confirm_ids'])
         assert set(full['fit_ids']).isdisjoint(full['confirm_ids'])
         assert len(calls) == 24 + 24 * 4
         first = full['fit_ids'][0]
