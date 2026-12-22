@@ -1,57 +1,4 @@
-"""
-lenses.py â€” Canonical lens module for Blueprint v31.
-
-Implements آ§2.2: seven lenses, each producing a single-detection node
-about ONE entity at ONE moment.
-
-    Boundary â€” persistence of an enclosed region
-    Color    â€” mean RGB of a region
-    Motion   â€” velocity of a single entity
-    Size     â€” spatial extent of a region
-    Texture  â€” surface regularity of a region
-    Position â€” egocentric coordinates of a region
-    Onset    â€” recency of a presence transition
-
-Plus the B2 first-class Action lens (an eighth, non-homeostatic channel):
-
-    Action   â€” the agent's own executed action as a categorical pattern
-               node (OPAQUE exact-identity signature). Emitted for the
-               previous step's action; its ONSET is pre-registered at
-               execution time by the Pipeline (Binder.note_executed_action)
-               so SEQUENCE edges attribute effects to the action that
-               caused them. Vocabulary recovery for آ§5.3.4 replay reads
-               the ConceptGraph action-alpha registry keyed by the lens's
-               pattern nodes.
-
-Each lens:
-  - reads properties of a single entity (never of two or more);
-  - emits a Detection with a CANONICAL TypedSignature;
-  - maintains its own homeostatic state (theta, r_bar, C, F, M_prev);
-  - uses the shared emission mechanism in _emit (آ§2.7).
-
-Modality handling
------------------
-The 3D path (Observation3D) exposes per-anchor physical channels directly
-through get_position / get_velocity / get_radius / get_planarity /
-get_agent_index. The symbolic path (SymbolicObservation) does not expose
-these; only Boundary and Onset run for symbolic modality. This is not a
-limitation of the lens design â€” the physical properties required by the
-other lenses are simply not present in symbolic observations.
-
-Color lens dependency
----------------------
-The Color lens calls obs.get_anchor_rgb(u) if present. The current
-Observation3D does not implement this getter; it is the adapter's
-responsibility to compute per-anchor mean RGB from the raw frame. Until
-sensory_adapter.py provides it, Color emits nothing. The interface is
-defined here so that the adapter change is a one-place update.
-
-Determinism
------------
-Every comparison, tie-break, and ordering in this module is by canonical
-bytes (serialize_value, serialize_tuple). Same input sequence produces
-byte-identical output, run to run.
-"""
+"""Image lens execution, homeostasis, and polarity measurements."""
 
 from __future__ import annotations
 
@@ -73,7 +20,6 @@ from core.hashing import (  # noqa: F401
 from core.registries import (  # noqa: F401
     ABSENT,
     CONSTITUTIONAL_RANGES,
-    is_action_lens_eligible,
     population_from_values,
     population_values_in_span,
 )
@@ -91,7 +37,6 @@ import numpy as np
 import parameters as P
 
 from core.types import TypedSignature, Detection
-from perception.observation import ACTION_LENS_NAME, ACTION_ROLE_NAME, action_signature
 from perception.polar import polar_boundary_fragments
 from scipy.ndimage import gaussian_filter
 
@@ -133,13 +78,10 @@ EPSILON = P.EPSILON
 _LENS_NAMES: Tuple[str, ...] = (
     "Boundary",
     "Color",
-    "Motion",
-    "Size",
     "Texture",
     "Position",
     "Onset",
     "Orientation",
-    "EffectPresent",
     "Polarity",
     "OrientationPol",
 )
@@ -175,7 +117,6 @@ _LENS_DETECTION_CAPS: Dict[str, int] = {
     "Color": _FIELD_TILING_LENS_CAP,
     "Texture": _FIELD_TILING_LENS_CAP,
     "Position": _FIELD_TILING_LENS_CAP,
-    "Motion": _FIELD_TILING_LENS_CAP,
     "Boundary": _FIELD_TILING_LENS_CAP,
     "Polarity": _FIELD_TILING_LENS_CAP,  # [B.30] per-anchor field lens
     "OrientationPol": _FIELD_TILING_LENS_CAP,  # [option (b)] per-anchor
@@ -276,7 +217,7 @@ def _anchor_class_bin(obs: Any, anchor: Any) -> float:
         8x8 tolerates ~12%.
       - Positions must be normalized to [-1, 1] for the coarse bin to
         be meaningful. If the observation returns coordinates outside
-        that range (e.g. raw world coordinates from Observation3D), the
+        that range, the
         class is ABSENT: there is no position class for that anchor.
 
     [O1] THE FALLBACK MUST NOT HASH.  It used to return
@@ -855,46 +796,18 @@ class LensExecutor:
     and Onset. Call run_all once per step in step order.
     """
 
-    def __init__(self, agent_anchor: Any = 0) -> None:
+    def __init__(self) -> None:
         self.state: Dict[str, Dict[str, Any]] = {
             name: _init_lens_state() for name in _LENS_NAMES
         }
         self.t: int = -1
         self._first_step: bool = True
-        # Agent atom convention (symbolic envs place the agent at atom 0;
-        # main.py wires InnateReflex with the same value). Action
-        # detections carry this as their alpha/anchor.
-        self.agent_anchor: Any = agent_anchor
 
-        # [Arm C] Boundary anchor capability gate. Some observations expose
-        # per-entity shape channels (Observation2D / Observation3D carry
-        # `get_circularity`); symbolic envs (SymbolicObservation) do not.
-        # The probe cannot run in __init__ because the executor is built
-        # before the first observation exists, so `_run_boundary` probes
-        # lazily on first emission and caches the answer here.
-        # None = not yet probed.
-        self._has_shape_channels: Optional[bool] = None
-
-        # [v8] Orientation capability gate. Probed once on the first
-        # `_run_orientation` call, cached thereafter. True iff the
-        # observation exposes `get_orientation` (Observation2D with
-        # major-axis info; Observation3D and SymbolicObservation
-        # return False until their adapters add the accessor).
-        self._has_orientation_channels: Optional[bool] = None
 
         # [Phase B B.14] Staged by run_all for _run_orientation; always
         # None outside a run_all call. Initialised here so a direct
         # _run_orientation call cannot AttributeError.
         self._current_gain_by_anchor: Optional[Dict[Any, float]] = None
-
-        # [Tier 3] EffectPresence tracking. Both dicts are reinitialized
-        # by reset() (which calls __init__), so no separate reset path is
-        # needed. `_prev_present_effects` is the presence-filtered effect
-        # set from the previous step; `_recently_risen_effects` maps
-        # effect atom -> expiry step.
-        self._prev_present_effects: Set[int] = set()
-        self._recently_risen_effects: Dict[int, int] = {}
-        self._effect_present_emitted_total: int = 0
 
         # Per-anchor history
         self._presence_ema: Dict[Any, float] = defaultdict(float)
@@ -914,51 +827,12 @@ class LensExecutor:
         S_t: Any,
         obs: Any,
         t: int,
-        dir_tuples: Optional[List[Tuple[int, int, int]]] = None,
-        prev_action: Optional[Any] = None,
-        concept_effects: Optional[Set[int]] = None,
         gain_by_anchor: Optional[Dict[Any, float]] = None,
-        envelope_mask: Optional[
-            Tuple[Tuple[float, float, float, float], ...]
-        ] = None,
         update_homeostasis: bool = True,
-        object_envelope: Optional[
-            Tuple[float, float, float, float]
-        ] = None,
-        scale_level: int = 0,
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
     ) -> Set[Detection]:
-        """Run all lenses over the current step.
-
-        S_t  â€” StatePattern constructed this step.
-        obs  â€” Observation (Observation3D, SymbolicObservation, or
-               ContinuousObservation) used to build S_t.
-        t    â€” Current step index.
-        dir_tuples â€” Optional egocentric direction tuples from the
-               InnateReflex. Unused by lenses; accepted for interface
-               stability with the v30 pipeline.
-        prev_action â€” The action executed at the end of the previous step
-               (B2 Action lens input). None â‡’ no Action detection.
-        gain_by_anchor â€” [Phase B B.14] per-anchor recurrent-grouping gain,
-               keyed by the SAME anchor form `_run_orientation` uses (`u`
-               for single-region, `(u, seg_idx)` for segments). None or
-               empty â‡’ no gain applied, which is the default.
-        """
-        # Staged on the instance so _run_orientation can read it without a
-        # signature change on a dozen call sites. Cleared in the finally
-        # below: leaving a stale dict bound would let a later direct
-        # _run_orientation call (outside run_all) inherit last step's gain.
+        """Measure one presentation, optionally updating anchor presence."""
         self._current_gain_by_anchor = gain_by_anchor
-        # [V9 Phase 4g] Top-down state, staged for the duration of this
-        # call in the same idiom as gain_by_anchor. NOTE: no V1 emitter
-        # consumes envelope_mask / object_envelope / scale_level yet --
-        # the draft's `_emit`-side envelope gain is a separate change.
-        # `update_homeostasis` IS consumed here: False skips the
-        # presence update, which is what the settle loop's coarse pass
-        # requires so it cannot pollute lens state.
-        self._current_envelope_mask = envelope_mask
-        self._current_object_envelope = object_envelope
-        self._current_scale_level = scale_level
         self.t = t
 
         if update_homeostasis:
@@ -969,94 +843,23 @@ class LensExecutor:
             detections.update(self._run_boundary(S_t, obs))
             detections.update(self._run_contour_fragments(S_t, obs))
             detections.update(self._run_color(S_t, obs))
-            detections.update(self._run_motion(S_t, obs))
-            # [PHASE F] Size lens purged (tautology on a uniform patch grid);
-            # body retained, emission gated.
-            if P.SIZE_LENS_ENABLED:
-                detections.update(self._run_size(S_t, obs))
             detections.update(self._run_texture(S_t, obs))
             detections.update(self._run_position(S_t, obs))
             detections.update(self._run_onset(S_t))
-            detections.update(
-                self._run_effect_presence(obs, concept_effects)
-            )
             detections.update(self._run_orientation(S_t, obs, anchor_positions))
             detections.update(self._run_orientation_pol(S_t, obs))
-            detections.update(self._run_action(prev_action))
         finally:
             self._current_gain_by_anchor = None
-            self._current_envelope_mask = None
-            self._current_object_envelope = None
-            self._current_scale_level = 0
 
         self._first_step = False
         return detections
 
     # -------------------------------------------------------------------------
-    # Action lens (B2, آ§5.3.4) â€” the agent's own executed action as a
-    # first-class pattern node.
-    # -------------------------------------------------------------------------
-
-    def make_action_detection(self, action: Any, t: int) -> Optional[Detection]:
-        """Construct the Action-lens Detection for `action` at step `t`,
-        or None if the action is not lens-eligible.
-
-        Public because the Pipeline pre-registers the action pattern's
-        ONSET at execution time (end of step t, via
-        Binder.note_executed_action) so that SEQUENCE edges attribute the
-        effect patterns onsetting at t+1 to the action that caused them
-        (lag = 1). Emitting only at t+1 â€” when the lens observes
-        a_prev â€” would onset the action pattern in the SAME step as its
-        effects; SEQUENCE requires strictly positive lag, so the
-        actionâ†’effect edge could never form and the action would instead
-        be misattributed as the parent of the NEXT step's effects. The
-        pre-registration and this emission produce the identical pattern
-        key (lens name + OPAQUE signature hash of the exact action), so
-        the t+1 emission extends presence without re-onsetting.
-
-        Deliberate divergence from _emit (آ§2.7 homeostasis): the Action
-        lens is a categorical RECORD of the agent's own output, not a
-        perceptual channel competing for emission bandwidth. Routing it
-        through theta/fatigue suppression could silently drop an executed
-        action from the vocabulary â€” losing the exact fact آ§5.3.4 replay
-        must recover. z = 1.0 (maximal, certain salience), unconditional.
-        """
-        if not is_action_lens_eligible(action):
-            return None
-        sigma = action_signature(action)
-        rho = ((ACTION_ROLE_NAME, action, 0, "+"),)
-        return Detection(
-            k=ACTION_LENS_NAME,
-            source_layer=0,
-            scale=0,
-            sigma=sigma,
-            alpha=self.agent_anchor,
-            z=1.0,
-            t=t,
-            rho=rho,
-            substrate_hash=sigma.hash_value,
-        )
-
-    def _run_action(self, prev_action: Optional[Any]) -> List[Detection]:
-        if prev_action is None:
-            return []
-        det = self.make_action_detection(prev_action, self.t)
-        return [det] if det is not None else []
-
     def reset(self) -> None:
-        """Clear all state. For use across episodes.
-
-        [v8] Preserves the configured `agent_anchor`; the previous
-        `self.__init__()` form reset it to the default.
-        """
-        self.__init__(self.agent_anchor)
+        self.__init__()
 
     def get_diagnostics(self) -> Dict[str, Any]:
-        """Read-only snapshot of lens state for diagnostics.
-
-        EffectPresent bypasses _emit, so its channel state remains at
-        initial values. The real signal is emitted_total, added below.
-        """
+        """Read-only snapshot of lens state for diagnostics."""
         snapshot = {
             name: {
                 "theta": self.state[name]["theta"],
@@ -1067,11 +870,6 @@ class LensExecutor:
             }
             for name in _LENS_NAMES
         }
-        # Requires "EffectPresent" in _LENS_NAMES (Edit B1). Both edits
-        # are in this commit; applied out of order this raises KeyError.
-        snapshot["EffectPresent"]["emitted_total"] = (
-            self._effect_present_emitted_total
-        )
         return snapshot
 
     # -------------------------------------------------------------------------
@@ -1120,31 +918,8 @@ class LensExecutor:
     # -------------------------------------------------------------------------
 
     def _update_presence(self, S_t: Any, t: int) -> None:
-        """Update presence EMA for physical entities AND active flags/effects.
-
-        Runs once per step, before any lens runs. Guarantees that every
-        anchor appearing in S_t.entity_indices has an up-to-date entry
-        in _presence_ema.
-
-        [FLAG/EFFECT VISIBILITY آ§2.2.7] Presence is now tracked for active
-        flags and effects as well as physical entities. Switch flips and
-        door openings otherwise produce no presence transition, hence no
-        Onset detection, hence no causal antecedent/consequent pair at the
-        binder â€” leaving incidental motion as the only visible correlate
-        of the transition.
-        """
-        # Include entities + flags/effects that are currently active
+        """Track which measured image anchors are present at this step."""
         current = set(S_t.entity_indices)
-        if hasattr(S_t, "raw_indices"):
-            for i in S_t.raw_indices:
-                # Channel 5 is Flag, Channel 6 is Effect; Ch 0 carries the
-                # value. A flag/effect only counts as "present" while its
-                # value is active, so a 1 -> 0 transition registers as an
-                # absence and a 0 -> 1 transition as an onset.
-                if (
-                    S_t.X[i][5] == 1.0 or S_t.X[i][6] == 1.0
-                ) and S_t.X[i][0] > 0.5:
-                    current.add(i)
 
         # Update presence EMA for every anchor ever seen plus every anchor
         # currently visible. Absent anchors decay toward zero; present
@@ -1337,7 +1112,7 @@ class LensExecutor:
         Stream-2 contour polylines are subdivided into arc fragments and each is
         encoded as (kappa, theta, r, tangent-vs-radial) relative to the object
         visual-mass centroid. Emitted directly (bypassing the homeostatic
-        `_emit` path, the way the Action lens does) as `CONTOUR_FRAGMENT`
+        `_emit` path) as `CONTOUR_FRAGMENT`
         detections anchored on the owning contour region.
         """
         if obs is None or not hasattr(obs, "get_contours"):
@@ -1368,7 +1143,7 @@ class LensExecutor:
                                  relation="OBJECT_CENTERED_V4", quantized=f["bins"],
                                  population=pop)
             _fd = Detection(k="ContourFragment", source_layer=1, scale=0, sigma=sig, alpha=a,
-                            z=min(1.0, f["arc"] / meta["R"]), t=getattr(S_t, "t", 0),
+                            z=min(1.0, f["arc"] / meta["R"]), t=S_t.t,
                             rho=(("entity", a, 0, "+"), ("fragment", f["frag"], 0, "+")))
             # [STAGE 6 / R1] The fragment's OWN place and tangent.  Its anchor
             # `a` is its parent contour's region, shared by every fragment of
@@ -1386,13 +1161,7 @@ class LensExecutor:
         return out
 
     def _run_boundary(self, S_t: Any, obs: Any = None) -> List[Detection]:
-        """Boundary lens: isoperimetric circularity + bounding-box fill
-        complexity (CONTOUR_PROFILE). Emits class `BOUNDARY_ANCHORED`
-        (arity 3: shape bins + anchor trunk) when the observation exposes
-        per-entity shape channels, and class `BOUNDARY` (arity 2, the
-        pre-anchor-fix collapsed form) when it does not. See the
-        capability gate in `_sig` below and the paired registry entries in
-        `primitives.CONSTITUTIONAL_RANGES`."""
+        """Emit measured circularity and complexity at a coarse position class."""
         responses: List[float] = []
         anchors: List[Any] = []
         boundary_bins: List[Tuple[int, int]] = []
@@ -1420,60 +1189,29 @@ class LensExecutor:
             anchors.append(u)
             boundary_bins.append((c_bin, comp_bin))
 
-        # [Arm C] Capability gate. Probe the observation ONCE for per-entity
-        # shape channels (`get_circularity`) and cache the answer: the
-        # executor is constructed before the first observation exists, so
-        # the probe cannot live in __init__. Observations that carry shape
-        # channels keep the anchor-in-signature form (class
-        # BOUNDARY_ANCHORED, arity 3); observations that do not fall back
-        # to the pre-anchor-fix collapsed form (class BOUNDARY, arity 2),
-        # where two entities quoted with the same boundary shape
-        # deliberately map to one pattern node.
-        # [v8] The probe latches on the first observation. The executor
-        # must not be shared across modalities within a run; construct
-        # separate executors if mixed-modality runs are needed.
-        if self._has_shape_channels is None:
-            self._has_shape_channels = hasattr(obs, "get_circularity")
-
-        if self._has_shape_channels:
-            def _sig(anchor: Any, idx: int) -> Tuple[TypedSignature, Tuple]:
-                c_b, comp_b = boundary_bins[idx]
-                # [ANCHOR-IN-SIGNATURE FIX / Phase 2 item 1] Fold the entity
-                # anchor into the signature so two different entities with
-                # the same boundary shape no longer collapse to the same
-                # pattern node under آ§1.11 identity
-                # [ANCHOR-IN-SIGNATURE FIX / revised] The anchor occupies
-                # slot 2 as a coarse position class in [0, 15] (4x4
-                # lattice). Same physical region across images yields
-                # the same class; aspect-ratio-induced position shifts
-                # up to ~25% stay within the same cell. The slot's
-                # registered range is 0.0 â€” any nonzero diff contributes
-                # directly to the sum-form similarity numerator, so class
-                # diff of 16 (full range) saturates to 0 while smaller
-                # diffs are graded.
-                anchor_bin = _anchor_class_bin(obs, anchor)
-                sigma = TypedSignature(
-                    kind="CANONICAL",
-                    class_="BOUNDARY_ANCHORED",
-                    relation="CONTOUR_PROFILE",
-                    quantized=(float(c_b), float(comp_b), float(anchor_bin)),
-                )
-                return sigma, (("entity", anchor, 0, "+"),)
-        else:
-            def _sig(anchor: Any, idx: int) -> Tuple[TypedSignature, Tuple]:
-                c_b, comp_b = boundary_bins[idx]
-                # [Arm C] Collapsed form for shape-channel-free
-                # observations: arity 2, no anchor term. Matches
-                # `CONSTITUTIONAL_RANGES["BOUNDARY"] = (10, 10)` and
-                # reproduces pre-anchor-fix behaviour (one pattern node per
-                # persistence bin).
-                sigma = TypedSignature(
-                    kind="CANONICAL",
-                    class_="BOUNDARY",
-                    relation="CONTOUR_PROFILE",
-                    quantized=(float(c_b), float(comp_b)),
-                )
-                return sigma, (("entity", anchor, 0, "+"),)
+        def _sig(anchor: Any, idx: int) -> Tuple[TypedSignature, Tuple]:
+            c_b, comp_b = boundary_bins[idx]
+            # [ANCHOR-IN-SIGNATURE FIX / Phase 2 item 1] Fold the entity
+            # anchor into the signature so two different entities with
+            # the same boundary shape no longer collapse to the same
+            # pattern node under آ§1.11 identity
+            # [ANCHOR-IN-SIGNATURE FIX / revised] The anchor occupies
+            # slot 2 as a coarse position class in [0, 15] (4x4
+            # lattice). Same physical region across images yields
+            # the same class; aspect-ratio-induced position shifts
+            # up to ~25% stay within the same cell. The slot's
+            # registered range is 0.0 â€” any nonzero diff contributes
+            # directly to the sum-form similarity numerator, so class
+            # diff of 16 (full range) saturates to 0 while smaller
+            # diffs are graded.
+            anchor_bin = _anchor_class_bin(obs, anchor)
+            sigma = TypedSignature(
+                kind="CANONICAL",
+                class_="BOUNDARY_ANCHORED",
+                relation="CONTOUR_PROFILE",
+                quantized=(float(c_b), float(comp_b), float(anchor_bin)),
+            )
+            return sigma, (("entity", anchor, 0, "+"),)
 
         return self._emit("Boundary", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(1), serialize_value(a)]))
 
@@ -1594,8 +1332,7 @@ class LensExecutor:
                 class_="COLOR_LEGACY",
                 relation="COLOR_RAW_RGB",
                 quantized=(float(r_bin), float(g_bin), float(b_bin)),
-                population=(population_from_values("COLOR_LEGACY", (_lc, _ac, _bc))
-                            if bool(getattr(P, "PLACEMENT_GRADED_POPULATIONS", False)) else ()),
+                population=((population_from_values("COLOR_LEGACY", (_lc, _ac, _bc)))),
             )
             rho = (("entity", anchor, 0, "+"),)
             return sigma, rho
@@ -1609,172 +1346,11 @@ class LensExecutor:
     # Motion lens â€” velocity & spatiotemporal energy of a single entity
     # -------------------------------------------------------------------------
 
-    def _run_motion(self, S_t: Any, obs: Any) -> List[Detection]:
-        if not hasattr(obs, "get_velocity") and not hasattr(obs, "get_motion_gradients"):
-            return []
-
-        responses: List[float] = []
-        anchors: List[Any] = []
-        motion_data: List[Tuple[Tuple[float, ...], int, int]] = []
-
-        n_dirs = P.MOTION_DIRECTION_BINS
-        angles = [float(k) * 2.0 * math.pi / float(n_dirs) for k in range(n_dirs)]
-
-        energy_maps = None
-        if hasattr(obs, "get_motion_gradients"):
-            grads = obs.get_motion_gradients()
-            if grads is not None and len(grads) == 3:
-                Ix, Iy, It = grads
-                energy_maps = motion_energy_maps(Ix, Iy, It, angles, P.MOTION_RF_SIGMA_PX)
-
-        # Energy maps and differential motion are indexed in image pixels.
-        # get_position is a view-normalized address, never a pixel fallback.
-        # Without a pixel centroid, use velocity evidence (or skip motion)
-        # rather than sampling near the image origin.
-        get_pos = getattr(obs, "get_region_centroid_by_anchor", None)
-
-        for u in S_t.entity_indices:
-            energies = None
-            if energy_maps is not None and get_pos is not None:
-                p = get_pos(u)
-                if p is not None and len(p) >= 2:
-                    px, py = int(round(p[0])), int(round(p[1]))
-                    H, W = energy_maps.shape[1], energy_maps.shape[2]
-                    if 0 <= py < H and 0 <= px < W:
-                        energies = np.array([float(energy_maps[k, py, px]) for k in range(n_dirs)], dtype=np.float64)
-
-            if energies is None:
-                if not hasattr(obs, "get_velocity"):
-                    continue
-                vel = obs.get_velocity(u)
-                if vel is None:
-                    continue
-                vx, vy = float(vel[0]), float(vel[1])
-                if not (math.isfinite(vx) and math.isfinite(vy)):
-                    continue
-                energies = np.array([max(0.0, vx * math.cos(a) + vy * math.sin(a)) for a in angles], dtype=np.float64)
-
-            total_energy = float(np.sum(energies)) + 1e-6
-            e_max = float(np.max(energies))
-            e_mean = float(np.mean(energies))
-            peakiness = (e_max - e_mean) / (e_max + e_mean + 1e-6)
-            coherence_bin = q_linear(peakiness, P.MOTION_COHERENCE_BINS, 0.0, 1.0)
-
-            c50 = P.MOTION_C50
-            speed_ratio = total_energy / (total_energy + 1.0)
-            speed_norm = (speed_ratio * speed_ratio) / (speed_ratio * speed_ratio + c50 * c50 + 1e-12)
-            speed_bin = q_linear(clamp(speed_norm, 0.0, 1.0), P.MOTION_SPEED_BINS, 0.0, 1.0)
-
-            dir_bins = [q_linear(e / total_energy, 8, 0.0, 1.0) for e in energies]
-
-            i1, i2, e2 = _second_peak(energies, min_sep=2)
-            e1 = float(energies[i1])
-            transparency = (e2 / (e1 + 1e-6)) if e1 > 1e-6 else 0.0
-            transparency_bin = q_linear(transparency, P.MOTION_TRANSPARENCY_BINS, 0.0, 1.0)
-            dir1_bin = float(i1)
-            dir2_bin = float(i2)
-
-            # Robust closed-form differential motion: divergence, curl, shear
-            # Compute from spatial gradients if available
-            div_bin = 0.0
-            curl_bin = 0.0
-            shear_bin = 0.0
-            if hasattr(obs, "get_motion_gradients"):
-                grads = obs.get_motion_gradients()
-                if grads is not None and len(grads) == 3:
-                    Ix, Iy, It = grads
-                    if get_pos is not None:
-                        pos = get_pos(u)
-                        if pos is not None and len(pos) >= 2:
-                            px, py = int(round(pos[0])), int(round(pos[1]))
-                            H, W = Ix.shape
-                            if 0 <= py < H and 0 <= px < W:
-                                # Spatial gradients at this point
-                                # Use simple finite differences for spatial derivatives of velocity
-                                # v = (-Ix*It/(Ix^2+Iy^2), -Iy*It/(Ix^2+Iy^2)) approx
-                                denom = Ix[py, px]**2 + Iy[py, px]**2 + 1e-6
-                                vx = -Ix[py, px] * It[py, px] / denom
-                                vy = -Iy[py, px] * It[py, px] / denom
-                                # Divergence: dvx/dx + dvy/dy
-                                # Curl: dvy/dx - dvx/dy
-                                # Shear: sqrt((dvx/dy + dvy/dx)^2 + (dvx/dx - dvy/dy)^2)
-                                # Approximate using local Ix, Iy gradients
-                                div = (Ix[py, px] * vx + Iy[py, px] * vy) / (math.sqrt(denom) + 1e-6)
-                                curl = (Ix[py, px] * vy - Iy[py, px] * vx) / (math.sqrt(denom) + 1e-6)
-                                shear = abs(div - curl) / 2.0
-                                div_bin = q_linear(clamp(div, -1.0, 1.0), 8, -1.0, 1.0)
-                                curl_bin = q_linear(clamp(curl, -1.0, 1.0), 8, -1.0, 1.0)
-                                shear_bin = q_linear(clamp(shear, 0.0, 1.0), 8, 0.0, 1.0)
-
-            quantized = (
-                tuple(float(b) for b in dir_bins)
-                + (float(coherence_bin), float(speed_bin))
-                + (float(transparency_bin), float(dir1_bin), float(dir2_bin))
-                + (float(div_bin), float(curl_bin), float(shear_bin))
-            )
-
-            motion_data.append((quantized, i1, i2))
-            responses.append(max(self._presence_ema.get(u, 0.0), EPSILON))
-            anchors.append(u)
-
-        def _sig(anchor: Any, idx: int) -> Tuple[TypedSignature, Tuple]:
-            q, i1, i2 = motion_data[idx]
-            sigma = TypedSignature(
-                kind="CANONICAL",
-                class_="MOTION_POPULATION",
-                relation="SPATIOTEMPORAL_ENERGY",
-                quantized=q,
-            )
-            rho = (
-                ("entity", anchor, 0, "+"),
-                ("direction", int(i1), 0, "+"),
-                ("direction", int(i2), 1, "+"),
-            )
-            return sigma, rho
-
-        def _tb(anchor: Any) -> bytes:
-            return serialize_tuple([serialize_int(3), serialize_value(anchor)])
-
-        return self._emit("Motion", responses, anchors, _sig, _tb)
 
     # -------------------------------------------------------------------------
     # Size lens â€” spatial extent of a region
     # -------------------------------------------------------------------------
 
-    def _run_size(self, S_t: Any, obs: Any) -> List[Detection]:
-        """Size lens: radial scale + inertia aspect ratio (SIZE 2-channel,
-        RADIUS_ASPECT)."""
-        responses: List[float] = []
-        anchors: List[Any] = []
-        size_bins: List[Tuple[int, int]] = []
-        step = 1.0 / 10.0
-
-        for u in S_t.entity_indices:
-            r_norm = getattr(obs, "get_radius", lambda idx: 0.1)(u)
-            r_bin = _q_unsigned(clamp(float(r_norm), 0.0, 1.0), step, max_bins=9)
-
-            # [M60 / AUDIT A2] no elongation measurement -> no size node.
-            _get_elong = getattr(obs, "get_elongation", None)
-            elongation = _get_elong(u) if callable(_get_elong) else None
-            if elongation is None:
-                continue
-            e_bin = _q_unsigned(clamp(float(elongation), 0.0, 1.0), step, max_bins=9)
-
-            size_bins.append((r_bin, e_bin))
-            responses.append(max(self._presence_ema.get(u, 1.0), EPSILON))
-            anchors.append(u)
-
-        def _sig(anchor: Any, idx: int) -> Tuple[TypedSignature, Tuple]:
-            r_b, e_b = size_bins[idx]
-            sigma = TypedSignature(
-                kind="CANONICAL",
-                class_="SIZE",
-                relation="RADIUS_ASPECT",
-                quantized=(float(r_b), float(e_b)),
-            )
-            return sigma, (("entity", anchor, 0, "+"),)
-
-        return self._emit("Size", responses, anchors, _sig, lambda a: serialize_tuple([serialize_int(4), serialize_value(a)]))
 
     def _run_texture(self, S_t: Any, obs: Any) -> List[Detection]:
         """Texture lens: gradient-magnitude roughness + magnitude-weighted
@@ -1871,8 +1447,7 @@ class LensExecutor:
                 # [M37 / 2b] the graded reading of the same two measurements.  The
                 # roughness axis is the emitter's own LOG quantiser (`log_floor`), so the
                 # bump and the bin it is the bump of cannot name different levels.
-                population=(population_from_values("TEXTURE", texture_vals[idx])
-                            if bool(getattr(P, "PLACEMENT_GRADED_POPULATIONS", False)) else ()),
+                population=((population_from_values("TEXTURE", texture_vals[idx]))),
             )
             return sigma, (("entity", anchor, 0, "+"),)
 
@@ -1953,176 +1528,22 @@ class LensExecutor:
         return base_emitted + rich_emitted
 
     def _run_position(self, S_t: Any, obs: Any) -> List[Detection]:
-        """Position lens: object-centric relative coordinates (POSITION
-        3-channel, OBJECT_CENTRIC_REL).
-
-        Observation2D supplies relative coordinates directly. For other
-        modalities the relative frame is derived closed-form from the
-        observation's absolute position envelope (translation/scale
-        equivariant), keeping every modality on the same constitutional
-        channel semantics.
-        """
+        """Position lens: object-centric view coordinates."""
         responses: List[float] = []
         anchors: List[Any] = []
         pos_bins: List[Tuple[int, int, int]] = []
-
-        rel_getter = getattr(obs, "get_relative_position", None)
-        envelope = None
-        # Absolute-position fallback ladder (env-agnostic): Observation3D
-        # exposes get_position(u); symbolic envs expose a `positions`
-        # mapping (dict keyed by atom index) or get_positions() â€” the
-        # same conventions the pipeline's anchor_positions probe uses.
-        # WITHOUT this rung, SymbolicObservation (no get_position) left
-        # abs_pos empty: every entity quantized to the (0,0,0) bin, all
-        # Position detections collapsed to ONE pattern node, and every
-        # spatial binder (Topology/Degree/Contact) produced only
-        # self-loops â€” forbidden by آ§3.4 â€” i.e. the spatial channel was
-        # silently dead on every puzzle env (the D2 "DEGREE dark" report
-        # understated it: all three were dark). Flag placeholders
-        # ((-1,-1)) and non-finite entries are skipped, never quantized.
-        abs_pos: Dict[Any, List[float]] = {}
-        # Scene-frame points for the envelope: ALL positioned atoms the
-        # observation exposes (entities, flags, effects), not just the
-        # entity anchors. FIX (single-entity degeneracy): Level1Causal /
-        # FertilityTest declare ONE entity (the agent); switches/lights
-        # are flag/effect atoms. With an entity-only envelope the frame
-        # collapsed to a point (wx = wy = 0 â†’ dx â‰، 0 â†’ bins frozen at
-        # (7,7,7)): the agent's motion â€” pure translation of the only
-        # entity â€” was invisible to the OBJECT_CENTRIC_REL frame, so no
-        # Position signature ever changed and position-delta stayed at
-        # 0 candidates on every single-entity env (measured: Level1 and
-        # FertilityTest, 200 steps). The observation's absolute-position
-        # envelope (docstring above) is the SCENE extent: derived from
-        # every valid positioned atom, it is presence-independent (env
-        # position maps carry stable slots for flags/effects), translation/
-        # scale equivariant, and the agent moves RELATIVE to the scene.
-        # Detection anchors remain entity-only (unchanged آ§2.2 semantics);
-        # only the frame widens. Env-agnostic: same dict/sequence ladder,
-        # same validity filter, canonical sorted iteration (آ§9).
-        scene_pts: List[List[float]] = []
-
-        def _depth_is_measured(zs: Sequence[float]) -> bool:
-            """[PHASE 2 / P1] IS THERE A REAL DEPTH IN THE INPUT?
-
-            The ruling: **depth on 2D input is ABSENT, never 0**.  A 2D
-            observation forces z = 0.0, so the emitted z-bin is a CONSTANT
-            (8.0, the middle bin) and the slot carries 0.0000 bits of entropy
-            -- a FABRICATED measurement, emitted as if it had been measured.
-
-            MEASURED (diagnostics/phase2_position_confirmation.py): 1653
-            POSITION nodes over the 17 scenes; the distinct emitted z-bin
-            values: [8.0]; the entropy of that slot: 0.0000 bits.
-
-            The confirmation for the ruling's other half: the Position
-            SIGNATURE is a pure DOUBLE COUNT of the anchor -- the Pearson
-            correlation with the anchor factor is 0.8403 over 85075 candidate
-            pairs, and removing the Position signature from the
-            correspondence changes 0 of 4089 mapped pairs (the anchor's
-            removal changes 828).
-            """
-            return any(abs(float(z)) > 1e-12 for z in zs)
-
-        def _parse_pos(pos: Any) -> Optional[List[float]]:
-            if pos is None or not isinstance(pos, (list, tuple)) or len(pos) < 2:
-                return None
-            try:
-                x = float(pos[0])
-                y = float(pos[1])
-            except (TypeError, ValueError):
-                return None
-            if not (math.isfinite(x) and math.isfinite(y)):
-                return None
-            if x == -1.0 and y == -1.0:
-                return None  # symbolic flag placeholder â€” not a position
-            z = 0.0
-            if len(pos) >= 3:
-                try:
-                    z = float(pos[2])
-                except (TypeError, ValueError):
-                    z = 0.0
-                if not math.isfinite(z):
-                    z = 0.0
-            return [x, y, z]
-
-        if not callable(rel_getter):
-            gp = getattr(obs, "get_position", None)
-            positions_attr: Any = None
-            if not callable(gp):
-                positions_attr = getattr(obs, "positions", None)
-                if positions_attr is None:
-                    getter = getattr(obs, "get_positions", None)
-                    if callable(getter):
-                        positions_attr = getter()
-            for u in S_t.entity_indices:
-                pos: Any = None
-                if callable(gp):
-                    pos = gp(u)
-                elif isinstance(positions_attr, dict):
-                    pos = positions_attr.get(u)
-                elif (
-                    positions_attr is not None
-                    and isinstance(u, int)
-                    and not isinstance(u, bool)
-                    and 0 <= u < len(positions_attr)
-                ):
-                    pos = positions_attr[u]
-                parsed = _parse_pos(pos)
-                if parsed is None:
-                    continue
-                abs_pos[u] = parsed
-            if not callable(gp) and positions_attr is not None:
-                if isinstance(positions_attr, dict):
-                    scene_items = sorted(
-                        positions_attr.items(), key=lambda kv: serialize_value(kv[0])
-                    )
-                    scene_vals = [v for _k, v in scene_items]
-                else:
-                    scene_vals = list(positions_attr)
-                for pos in scene_vals:
-                    parsed = _parse_pos(pos)
-                    if parsed is not None:
-                        scene_pts.append(parsed)
-            env_src = scene_pts if scene_pts else list(abs_pos.values())
-            depth_measured = False
-            if env_src:
-                xs = [p[0] for p in env_src]
-                ys = [p[1] for p in env_src]
-                zs = [p[2] for p in env_src]
-                envelope = (
-                    sum(xs) / len(xs), max(xs) - min(xs),
-                    sum(ys) / len(ys), max(ys) - min(ys),
-                    sum(zs) / len(zs), max(zs) - min(zs),
-                )
-                depth_measured = _depth_is_measured(zs)
-
-        for u in S_t.entity_indices:
-            if callable(rel_getter):
-                pos = rel_getter(u)
-                dx, dy, dz = float(pos[0]), float(pos[1]), float(pos[2] if len(pos) > 2 else 0.0)
-            elif envelope is not None and u in abs_pos:
-                pos = abs_pos[u]
-                cx, wx, cy, wy, cz, wz = envelope
-                dx = (float(pos[0]) - cx) / (0.5 * max(wx, 1e-6))
-                dy = (float(pos[1]) - cy) / (0.5 * max(wy, 1e-6))
-                dz = (float(pos[2]) - cz) / (0.5 * max(wz, 1e-6))
-            else:
-                dx = dy = dz = 0.0
-            x_bin = _q_signed(clamp(dx, -1.0, 1.0), max_bins=16)
-            y_bin = _q_signed(clamp(dy, -1.0, 1.0), max_bins=16)
-            # [PHASE 2 / P1] THE DEPTH SLOT IS ABSENT unless the input
-            # carries a real depth.  On 2D input z is forced to 0.0, so
-            # the z-bin would be a CONSTANT 8.0 (0.0000 bits of entropy):
-            # a fabricated measurement.  The slot is UNKNOWN (the tree's
-            # 'no measurement' marker), never 0.  A relative-position
-            # getter carries its own depth, so it is measured.
-            if callable(rel_getter):
-                z_bin = _q_signed(clamp(dz, -1.0, 1.0), max_bins=16)
-            elif depth_measured:
-                z_bin = _q_signed(clamp(dz, -1.0, 1.0), max_bins=16)
-            else:
-                z_bin = ABSENT
-
-            pos_bins.append((x_bin, y_bin, z_bin))
+        positions = {u: obs.get_position(u) for u in S_t.entity_indices}
+        if not positions:
+            return []
+        xs = [p[0] for p in positions.values()]
+        ys = [p[1] for p in positions.values()]
+        cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+        wx, wy = max(xs) - min(xs), max(ys) - min(ys)
+        for u, (x, y, _) in positions.items():
+            dx = (x - cx) / (0.5 * max(wx, 1e-6))
+            dy = (y - cy) / (0.5 * max(wy, 1e-6))
+            pos_bins.append((_q_signed(clamp(dx, -1.0, 1.0), max_bins=16),
+                             _q_signed(clamp(dy, -1.0, 1.0), max_bins=16), ABSENT))
             responses.append(max(self._presence_ema.get(u, 1.0), EPSILON))
             anchors.append(u)
 
@@ -2163,8 +1584,7 @@ class LensExecutor:
             equal-arc segments and emit one ORIENTATION_SEGMENT node per
             segment (arity 4: theta, arc_len, chain_id, chain_pos).
 
-          - Single-region fallback: when no polyline is available (short
-            contours, 3D observations, symbolic modality), emit one
+          - Single-region fallback: when no polyline is available, emit one
             ORIENTATION node on the region's inertia major axis.
 
         The two geometry modes never run on the same anchor in the
@@ -2176,10 +1596,6 @@ class LensExecutor:
                 if gabor_probe(_u) is not None:
                     return self._run_orientation_gabor(
                         S_t, obs, anchor_positions)
-        if self._has_orientation_channels is None:
-            self._has_orientation_channels = hasattr(obs, "get_orientation")
-        if not self._has_orientation_channels:
-            return []
 
         has_polyline = hasattr(obs, "get_boundary_polyline")
         n_theta = P.ORIENTATION_N_THETA
@@ -2349,8 +1765,7 @@ class LensExecutor:
                     # levels, the position class.  The bins stay the lookup key.
                     population=(population_from_values(
                         "ORIENTATION", (float(_ov[0]), float(_ov[1]), float(anchor_bin)))
-                        if (_ov is not None and bool(getattr(
-                            P, "PLACEMENT_GRADED_POPULATIONS", False))) else ()),
+                        if (((_ov is not None))) else ()),
                 )
                 return sigma, (("entity", anchor, 0, "+"),)
 
@@ -2460,14 +1875,7 @@ class LensExecutor:
                 _el = (obs.get_elongation(u)
                        if hasattr(obs, "get_elongation") else None)
                 if _el is None:
-                    # [M63 / D14 ARM] ORIENTATION_ELONG_ABSENT_EMIT (OFF by default,
-                    # bit-identical): when ON, emit the peak with an ABSENT elongation
-                    # slot instead of dropping it. The null reader skips ABSENT slots,
-                    # so the unmeasured axis contributes no fabricated agreement.
-                    if getattr(P, "ORIENTATION_ELONG_ABSENT_EMIT", False):
-                        elong_bin = float(ABSENT)
-                    else:
-                        continue
+                    continue
                 else:
                     elong = float(_el)
                     elong_bin = _q_unsigned(
@@ -2908,14 +2316,7 @@ class LensExecutor:
         anchors: List[Any] = []
         onset_bins: List[int] = []
 
-        # Check entities AND active flags/effects for appearance onsets
-        atoms_to_check = set(S_t.entity_indices)
-        if hasattr(S_t, "raw_indices"):
-            for i in S_t.raw_indices:
-                if (S_t.X[i][5] == 1.0 or S_t.X[i][6] == 1.0) and S_t.X[i][0] > 0.5:
-                    atoms_to_check.add(i)
-
-        for u in sorted(atoms_to_check, key=serialize_value):
+        for u in sorted(S_t.entity_indices, key=serialize_value):
             onset_step = self._onset_step.get(u)
             if onset_step is None:
                 continue
@@ -2942,89 +2343,6 @@ class LensExecutor:
 
         return self._emit("Onset", responses, anchors, _sig, _tb)
 
-    def _run_effect_presence(
-        self,
-        obs: Any,
-        concept_effects: Optional[Set[int]],
-    ) -> List[Detection]:
-        """[Tier 3 persistence] Emit one EffectPresent detection per
-        effect atom that is (a) present in the current observation,
-        AND (b) either bound to a concept the reasoning pass is
-        currently pursuing, OR risen within W_SEQ steps.
-
-        Bypasses _emit: homeostatic suppression contradicts the
-        purpose of the lens. Presence is a fact, not a graded signal.
-
-        Activation gate (Commit B inertness): when concept_effects is
-        None (the pipeline hasn't been wired yet), return [] without
-        touching any state. When the pipeline passes a set â€” even an
-        empty set â€” the lens activates.
-
-        Presence filtering matches Pipeline._derive_label_signals:
-        an effect counts as present only when it appears in the
-        observation's effect indices AND (where presence is exposed)
-        its presence slot is truthy. Observation2D exposes no presence
-        list; the filter is a no-op there (and 2D observations carry
-        no effect indices anyway)."""
-        if concept_effects is None:
-            return []
-
-        getter = getattr(obs, "get_effect_indices", None)
-        if callable(getter):
-            raw_effects = list(getter())
-        else:
-            raw_effects = list(getattr(obs, "effect_indices", None) or [])
-
-        presence = getattr(obs, "presence", None)
-
-        present_effects: Set[int] = set()
-        for eid in raw_effects:
-            if presence is None:
-                present_effects.add(eid)
-                continue
-            try:
-                if presence[eid]:
-                    present_effects.add(eid)
-            except (IndexError, TypeError):
-                continue
-
-        # Rise detection on the presence-filtered set.
-        newly_risen = present_effects - self._prev_present_effects
-        for eid in newly_risen:
-            self._recently_risen_effects[eid] = self.t + P.W_SEQ
-        self._prev_present_effects = present_effects
-
-        # Prune expired.
-        for eid in list(self._recently_risen_effects.keys()):
-            if self._recently_risen_effects[eid] < self.t:
-                del self._recently_risen_effects[eid]
-
-        attention = concept_effects | set(self._recently_risen_effects.keys())
-        if not attention:
-            return []
-
-        out: List[Detection] = []
-        for eid in sorted(present_effects, key=serialize_value):
-            if eid not in attention:
-                continue
-            sigma = TypedSignature.opaque(
-                "EFFECT_PRESENT", hash_64(serialize_int(eid))
-            )
-            out.append(
-                Detection(
-                    k="EffectPresent",
-                    source_layer=0,
-                    scale=0,
-                    sigma=sigma,
-                    alpha=eid,
-                    z=1.0,
-                    t=self.t,
-                    rho=(("entity", eid, 0, "+"),),
-                    substrate_hash=sigma.hash_value,
-                )
-            )
-        self._effect_present_emitted_total += len(out)
-        return out
 
 
 # =============================================================================
@@ -3066,22 +2384,12 @@ class PolarityLens:
         #: ordered by value (first group) and non-ints by string (second group), always comparable.
         for anchor in sorted(anchor_positions.keys(),
                              key=lambda a: (0, a, "") if isinstance(a, int) else (1, 0, str(a))):
-            g = None
-            #: [M64 / PHASE 2.2] UNIFY THE RICH PATH WITH THE SUB-PIXEL FIELD QUADRATURE.
-            #: By default the rich path (`get_gabor_responses`) is tried first and the
-            #: sub-pixel field quadrature is only the fallback.  With POLARITY_RICH_FIELD_UNIFIED
-            #: ON the field quadrature is preferred for EVERY anchor (rich or not), so both paths
-            #: read the same sub-pixel ON/OFF split; `get_gabor_responses` becomes the fallback
-            #: only when no field is available.  Default OFF: bit-identical (rich path first).
-            _unified = bool(getattr(P, "POLARITY_RICH_FIELD_UNIFIED", False))
-            if _unified:
-                g = self._field_quadrature_at(_field_simple, anchor_positions, anchor)
+            # Prefer the region Gabor summary; use the field for lean observations.
+            try:
+                g = observation.get_gabor_responses(anchor)
+            except Exception:
+                g = None
             if g is None:
-                try:
-                    g = observation.get_gabor_responses(anchor)
-                except Exception:
-                    g = None
-            if g is None and not _unified:
                 # [D] The per-region Gabor summary is only on the RICH observation; the
                 # production observation is rich=False, so this lens used to emit NOTHING.
                 # The FIELD already computes the V1 simple response: its EVEN channel at the

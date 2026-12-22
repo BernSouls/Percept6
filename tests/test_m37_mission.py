@@ -85,29 +85,6 @@ def test_d6_no_shipped_module_imports_the_harness():
 
 
 # ------------------------------------------------------------------------------------ A2
-def test_a2_participation_ratio_flag_switches_the_measure():
-    from perception.observation_2d import _polyline_shape_invariants as SH
-    circ = [(64 + 40 * np.cos(t), 64 + 40 * np.sin(t))
-            for t in np.linspace(0, 2 * np.pi, 32, endpoint=False)]
-    line = [(10 + 4 * i, 64) for i in range(30)]
-    zig = [(10 + 20 * (i % 2), 10 + 8 * i) for i in range(30)]
-    old = getattr(P, "BOUNDARY_COMPLEXITY_PARTICIPATION", None)
-    try:
-        P.BOUNDARY_COMPLEXITY_PARTICIPATION = False
-        turn = {k: SH(p, True)["complexity"] for k, p in
-                (("circle", circ), ("line", line), ("zigzag", zig))}
-        P.BOUNDARY_COMPLEXITY_PARTICIPATION = True
-        pr = {k: SH(p, True)["complexity"] for k, p in
-              (("circle", circ), ("line", line), ("zigzag", zig))}
-    finally:
-        if old is None:
-            delattr(P, "BOUNDARY_COMPLEXITY_PARTICIPATION")
-        else:
-            P.BOUNDARY_COMPLEXITY_PARTICIPATION = old
-    # the turn total calls a doubled-back line as complex as a circle; the ratio does not
-    assert turn["line"] > 0.9 and turn["circle"] > 0.9
-    assert pr["line"] < 0.12 and pr["circle"] > 0.8
-    assert pr["zigzag"] < pr["circle"]
 
 
 # ----------------------------------------------------------------------------------- B7b

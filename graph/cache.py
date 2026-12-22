@@ -35,6 +35,7 @@ def _loaded_source_digest() -> str:
 
 
 def key_for(image: np.ndarray) -> str:
+    image = np.ascontiguousarray(image)
     ensure_recipe()
     h = hashlib.sha256()
     h.update(repr((image.dtype.str, image.shape)).encode())
@@ -72,5 +73,6 @@ def _read_or_build(cache_dir: Path, key: str, shape: tuple[int, ...],
 
 def get_or_build(image: np.ndarray) -> ImageGraph:
     """Return a cached graph or build it from the supplied image."""
+    image = np.ascontiguousarray(image)
     return _read_or_build(Path(CACHE_DIR), key_for(image), image.shape,
                           image.dtype.str, image.tobytes())

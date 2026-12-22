@@ -4,7 +4,7 @@
 
 | Stage | Code | Output |
 | --- | --- | --- |
-| Graph writer | `graph/build.py` → 2D observation → settling → lens dispatch and suppression → Binder → higher lenses | Graded signatures, anchor positions, typed edges and higher-tier positions. The same graph writer can be used without M70. |
+| Graph writer | `graph/build.py` → 2D observation → settling → lens dispatch and suppression → Binder → higher lenses | Graded signatures, anchor positions, typed edges and higher-tier positions. The same graph writer can be used without M70. Settling consumes image anchors directly and updates fine-scale presence once per presentation. |
 | Dense sensing | `matching/m70/frontend.py` → `perception/local_difference.py` | Local luminance contrast, orientation and linear-light opponent measurements, with reflected borders. The dense field is sampled directly, not joined onto the graph as a second node layer. |
 | Shared Places | `matching/m70/placemap.py` | Measured graph landmarks and dense candidates with local support and directed frames. Each Place has four distinct readout vectors. No masks or fixed lattice. |
 | Channel geometries | `matching/m70/continuity.py` | Boundary continuation and turns; colour continuity and steps; surface folds and continuity; structural layout and symmetry. The four graphs share Place IDs, not edge sets. |
@@ -24,7 +24,7 @@
 
 ## Cache and provenance
 
-`graph/cache.py` keys the graph by image pixel bytes, shape, dtype, live settings and graph-writer source. The dense in-process cache keys by encoded image contents and only the settings read by the dense path: the normaliser, chromatic bank, luminance transfer and adaptation, and Gabor/filter configuration. Changing a Binder-only setting cannot invalidate the dense field; replacing an image at the same path does.
+`graph/cache.py` normalizes arrays to contiguous order before keying the graph by pixel bytes, shape, dtype, live settings and graph-writer source. The dense in-process cache keys by encoded image contents and only the settings read by the dense path: the normaliser, chromatic bank, luminance transfer and adaptation, and Gabor/filter configuration. Changing a Binder-only setting cannot invalidate the dense field; replacing an image at the same path does.
 
 The source and settings helpers now live in `graph/cache.py` and `core/digests.py`. M70 provenance distinguishes maps, channel geometries and full-code artifacts. Old graph caches and stamped artifacts are not migrated or restamped. Rebuild views and refit any optional profiles under the current sources before comparing results.
 
@@ -33,3 +33,96 @@ The source and settings helpers now live in `graph/cache.py` and `core/digests.p
 - Retrieval is an explicit coarse ranking/pruning tool, not fine-match evidence. The default public path does not call it.
 - Attention, salience, dorsal cues, 3D bundle composition, and bounded/adaptive weighting remain callable, but do not automatically act on the public pair comparison. Calibration remains available; `match_views` does not load fitted profiles.
 - Retired: the non-M70 matcher, ETH-80 adapters and split utilities, episode pipeline, action/memory/learning packages, consolidator, synthetic 3D renderer, compatibility shims, learned logistic fusion harness, historical reports, corpus artifacts, and old research/evaluation trees. Recover them from `994eb3b` instead of reinstating forwarding modules.
+
+- The image writer no longer builds symbolic or 3D observation state, Action/Effect/Size lens detections, or experimental front-end addresses. The disabled anti-phase, recurrent grouping, temporal Binder emissions, Stage 6 relation bundle, and alternate edge taxonomy were removed. The independently enabled contour successor remains. See `ed91da2` for the retired implementations.
+
+## Second-pass settings audit
+
+Relative to `ed91da2`, 74 public parameters were removed. The values of the 352 retained parameters are unchanged. The default-on `PLACEMENT_ILLUMINANT_LINEAR` and `PLACEMENT_GRADED_POPULATIONS` settings were folded into their existing implementations rather than retained as alternate modes.
+
+The remaining false defaults are intentional:
+
+- `FE_SUBPIXEL_GABOR_ANCHOR`: enabled by the image graph recipe to place Gabor anchors at measured subpixel positions.
+- `FE_SUBPIXEL_PEAK_POS`: enabled by the recipe to place contour peaks at subpixel positions.
+- `FE_KEYPOINTS`: enabled by the recipe to write keypoint detections.
+- `FE_PLACE_LAYER`: enabled by the recipe to write the keypoint Place layer.
+- `KP_GRADED_SIMILARITY`: enabled by the recipe to register graded keypoint similarity.
+- `KP_GRADED_POPULATION`: enabled by the recipe to register graded keypoint populations.
+- `KP_POPULATION_PAYLOAD_STRICT`: opt-in validation raises on malformed population payloads instead of recording the anomaly.
+
+Removed parameter names:
+
+- `ACTIVATION_EMISSION_ENABLED`
+- `AF_CHANNEL_GAP_RAD`
+- `ANTIPHASE_ENABLED`
+- `ANTIPHASE_MIN_CONFIDENCE`
+- `ATTACHMENT_EVERY_NAMED_HOST`
+- `BINOCULAR_DISPARITY_FROM_Z`
+- `BOUNDARY_COMPLEXITY_PARTICIPATION`
+- `CHROMATIC_COMBINED_SIMPLE_RETAINED`
+- `CHROMATIC_OPPONENT_COLOR_CONSTANCY`
+- `CHROMATIC_WINNER_SYMMETRIC`
+- `CONTACT_CAP_ENABLED`
+- `CONTACT_MAX_PER_NODE`
+- `CONTRAST_MIN_OBS`
+- `DEG_MAX`
+- `DEG_MAX_3D`
+- `EDGE_CROSS_SCALE_IDENTITY_ENABLED`
+- `EDGE_LOOKUP_KEY_IS_NOT_A_MEASURED_AXIS`
+- `EDGE_SPECIFICITY_CAP_SAME_SCHEMA`
+- `EDGE_TAXONOMY_V2`
+- `ETA_SEQ_AGE`
+- `FE_CONTENT_PLACES`
+- `FE_L3_SPINE`
+- `FE_L4_JUNCTIONS`
+- `FE_L6_ADDRESS`
+- `FE_L6_SIGMA_CONTENT`
+- `FE_SOFT_GATE_REACH_PX`
+- `FE_SOFT_L3_L4_GATE`
+- `FE_VECTOR_ADDRESS`
+- `FIELD_BORDER_DISCARD_PER_CHANNEL`
+- `GRAPH_STAGE6_RELATIONS`
+- `HASH_BITS`
+- `JUNCTION_MAX_GAP`
+- `L4_CORNER_DEDUP_PX`
+- `L4_CORNER_TURN_DEG`
+- `MATCH_CONSENSUS_COUNT_ABSTENTIONS`
+- `MATCH_EDGE_MASS_CONTAINMENT`
+- `MATCH_GLOBAL_CONSISTENCY_ENABLED`
+- `MATCH_KEEP_HIERARCHY_MEMBERS`
+- `MATCH_NEIGHBOR_BIN_CREDIT`
+- `MATCH_POPULATION_EMD`
+- `MATCH_SKIP_INCOMPARABLE_RELATIONS`
+- `MATCH_TEMPLATE_MEDIAN_EXEMPLAR`
+- `MOTION_C50`
+- `MOTION_COHERENCE_BINS`
+- `MOTION_DIRECTION_BINS`
+- `MOTION_RF_SIGMA_PX`
+- `MOTION_SPEED_BINS`
+- `MOTION_SPEED_MAX`
+- `MOTION_TRANSPARENCY_BINS`
+- `N_ANCHOR_MAX`
+- `N_PROTO_MAX`
+- `OCCLUSION_3D_MIN_DEPTH_DIFF`
+- `ORIENTATION_ELONG_ABSENT_EMIT`
+- `PERSISTENCE_CHANGE_THRESHOLD`
+- `PLACEMENT_GRADED_POPULATIONS`
+- `PLACEMENT_ILLUMINANT_LINEAR`
+- `POLARITY_RICH_FIELD_UNIFIED`
+- `Q_S`
+- `RECURRENT_GROUPING_ENABLED`
+- `RECURRENT_GROUPING_STEPS`
+- `RF_MAX`
+- `RICH_REGULARITY_CORRELATION`
+- `RICH_ROUGHNESS_FULL_SCALE`
+- `RICH_TEXTURE_ABSENT`
+- `SIZE_LENS_ENABLED`
+- `V2_MAX_CANDIDATES_PER_CATEGORY`
+- `VECTOR_ADDRESS_DIM`
+- `VECTOR_ADDRESS_MAX_K`
+- `VECTOR_ADDRESS_SELF_WEIGHT`
+- `W_CM`
+- `W_HISTORY`
+- `W_R`
+- `W_SYNC`
+- `W_T`

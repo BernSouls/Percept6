@@ -8,19 +8,9 @@ from typing import Dict, Optional, Tuple
 
 EPSILON = 1e-9
 
-HASH_BITS = 64  # Legacy OPAQUE signature hash width
-
-W_HISTORY = 20  # General history window (legacy)
-
-W_T = 10  # Temporal coherence window for transduction Ch 3
-
-W_R = 20  # Rhythm window (self-binder + Periodicity binder)
-
-W_CM = 10  # Co-motion window (velocity coherence)
 
 W_SEQ = 20  # Sequence window (§2.3, §5.7)
 
-W_SYNC = 20  # Synchrony window (P2-2)
 
 # v30 concept-path thresholds (retained for ConceptGraph's witness path)
 THETA_OPP = 3
@@ -63,13 +53,6 @@ N_NODE_MAX = 5000
 
 N_TOMB_MAX = 1000
 
-# v30 §2.1.16: N_protoMax — max sensory-grounding prototypes. Previously
-# misnamed N_ANCHOR_MAX ("InnateReflex working-memory cap"), which collided
-# semantically with the constitutional anchor bound N_ANCHOR_MAX_3D = 16
-# (13_Update §3.4 working-memory bottleneck).
-N_PROTO_MAX = 1000
-
-N_ANCHOR_MAX = N_PROTO_MAX  # DEPRECATED alias; prefer N_PROTO_MAX / N_ANCHOR_MAX_3D
 
 PATTERN_NODE_TTL = 100  # §1.11
 
@@ -104,7 +87,6 @@ KAPPA_ENTROPY_FEEDBACK = 0.01  # [P2-4] §8: gain on type-dominance term in
 # from collapsing (entropy homeostasis).
 TAU_EDGE_INACTIVE = 500  # Pruning threshold per edge type
 
-RF_MAX = 10**9
 
 TAU_RECENT = 200
 
@@ -116,7 +98,6 @@ C_MAX = 10**6
 
 KAPPA_SPEC = 4.0
 
-MOTION_SPEED_MAX = 1.0  # velocity normalization ceiling (V_MAX)
 
 PRESENCE_EMA_BETA = 0.9              # presence EMA decay (all lenses)
 
@@ -129,7 +110,6 @@ ORIENTATION_N_ELONG = 5
 # ill-defined and the lens skips the entity.
 ORIENTATION_ELONG_SKIP = 0.9
 
-ORIENTATION_ELONG_ABSENT_EMIT = False
 
 ORIENTATION_GRADIENT_MIN = 0.035
 
@@ -161,7 +141,6 @@ CURVATURE_MIN_DELTA_THETA = 0.05
 
 OCCLUSION_MIN_CONFIDENCE = 0.4
 
-OCCLUSION_3D_MIN_DEPTH_DIFF = 0.08
 
 OCCLUSION_3D_SIGMA_DEPTH = 0.20
 
@@ -178,13 +157,6 @@ CONTOUR_FRAGMENT_LEN_FRAC = 0.35
 
 CONTOUR_FRAGMENT_KAPPA_CAP = 8.0
 
-ANTIPHASE_ENABLED: bool = False
-
-ANTIPHASE_MIN_CONFIDENCE: float = 0.19
-
-CONTACT_MAX_PER_NODE: int = 2
-
-CONTACT_CAP_ENABLED: bool = False
 
 # Angular tolerance: signal falls off as exp(-(Δθ/σ_θ)²), Δθ in radians.
 ORIENTATION_CONTINUITY_SIGMA_THETA = 0.3
@@ -288,9 +260,6 @@ MAX_CONTOUR_GAIN_ENTRIES: int = 5000
 
 MAX_CONTOUR_GAIN_VALUE: float = 1.0
 
-RECURRENT_GROUPING_ENABLED: bool = False
-
-RECURRENT_GROUPING_STEPS: int = 4
 
 CONTOUR_N_SEQ: int = 20
 
@@ -351,13 +320,6 @@ BO_SURROUND_PROBES: tuple = (1.0, 2.0, 4.0)
 # polarity-independent, so polarity stays a linking/descriptor property.
 BO_LOGODDS_WEIGHTS: dict = {"convexity": 1.0, "enclosure": 1.2, "t_junction": 0.8}
 
-ACTIVATION_EMISSION_ENABLED: bool = False
-
-EDGE_TAXONOMY_V2: bool = False
-
-EDGE_CROSS_SCALE_IDENTITY_ENABLED: bool = False
-
-V2_MAX_CANDIDATES_PER_CATEGORY: Dict[str, int] = {}
 
 # Color distance scale (RGB in [0, 1]³). Signal term exp(-d/σ_c).
 SURFACE_GROUPING_SIGMA_C = 0.2
@@ -387,19 +349,9 @@ DEGREE_KAPPA = 1.5
 
 DEGREE_RADIUS_FLOOR = 1e-6
 
-ETA_SEQ_AGE = 0.1  # §1.12 SEQUENCE age decay
-
-CONTRAST_MIN_OBS = 5  # Min observations for contrast signal
-
-PERSISTENCE_CHANGE_THRESHOLD = 0.1  # "B changes" magnitude threshold
-
-Q_S = 0.1  # Feature-vector stability quantization
 
 Q_T = 1.0  # Time quantization
 
-DEG_MAX_3D = 8  # 3D contact degree maximum
-
-DEG_MAX = 50  # Legacy 2D degree maximum
 
 THETA_CHANNEL_BASE_INIT = 0.15  # Lowered from 0.5. §2.7 thresholds must
 
@@ -428,7 +380,7 @@ THETA_A = 0.05
 
 THETA_RF = 0.001
 
-THETA_FERTILE_PROTECT = 0.1 * RF_MAX
+THETA_FERTILE_PROTECT = 1e8
 
 THETA_PRUNE_SPECIFICITY = 0.5
 
@@ -436,11 +388,6 @@ THETA_PRUNE_SPECIFICITY = 0.5
 # when many dormant concepts cross the three-signal threshold in one step.
 MAX_PRUNE_PER_STEP = 10
 
-# Use global-consistency alignment for correspondence in the live MCS path.
-# DARK by default (A/B in the Phase 6 protocol): it changes every MCS score, so
-# it is built and switchable now and validated before any default flip. The
-# mechanism is fully live via matching/fuzzy.py regardless of this flag.
-MATCH_GLOBAL_CONSISTENCY_ENABLED = False
 
 # [U31 / S2b] The graded population DISTANCE (core/population_distance.py)
 # as the edge-parameter metric, over the 8 U30 categories.  DARK: it changes
@@ -460,27 +407,11 @@ DENSE_NORMALISER: str = "local"
 
 VIEWGRAPH_DROP_CLASSES: Tuple[str, ...] = ()
 
-MATCH_NEIGHBOR_BIN_CREDIT: bool = False
-
-MATCH_POPULATION_EMD: bool = False
 
 EDGE_UNPARAMETERISED_STRUCTURAL_MATCH: bool = True
 
 EDGE_UNMEASURED_IS_NOT_EVIDENCE: bool = True
 
-MATCH_EDGE_MASS_CONTAINMENT: bool = False
-
-MATCH_SKIP_INCOMPARABLE_RELATIONS: bool = False
-
-MATCH_KEEP_HIERARCHY_MEMBERS: bool = False
-
-MATCH_TEMPLATE_MEDIAN_EXEMPLAR: bool = False
-
-MATCH_CONSENSUS_COUNT_ABSTENTIONS: bool = False
-
-EDGE_LOOKUP_KEY_IS_NOT_A_MEASURED_AXIS: bool = False
-
-EDGE_SPECIFICITY_CAP_SAME_SCHEMA: bool = False
 
 GAMMA_CF = 0.99  # Counterfactual decay per step
 
@@ -496,11 +427,6 @@ BFS_MAX = 10          # v30 §2.1.7 BFS_max
 
 D_MAX = 10
 
-# [PHASE F] The Size lens is PURGED: on a uniform patch grid every region
-# has identical radial extent, so the lens emitted one constant bin per
-# patch (a tautology) and polluted the Part signature. The lens body is
-# retained in lenses.py but run_all only calls it when this flag is set.
-SIZE_LENS_ENABLED: bool = False
 
 TAU_REVERT = 3                # τ_revert recognition failure streak threshold
 
@@ -553,11 +479,9 @@ B1_NORM_SIGMA_THETA: float = 1.2
 
 FFT_KERNEL_THRESHOLD = 31
 
-FIELD_BORDER_DISCARD_PER_CHANNEL = False
 
 BINDER_COMPLETE_POSITION_MAP = True
 
-GRAPH_STAGE6_RELATIONS = False
 
 GRAPH_CONTOUR_SUCCESSOR = True
 
@@ -571,7 +495,6 @@ MATERIAL_CLIQUE_KNN_K: int = int(os.environ.get("MATERIAL_CLIQUE_KNN_K", "6"))
 #: 0.0 is OFF (every pair survives), so the flag ships inert.
 MATERIAL_DIVERGENCE_FLOOR: float = float(os.environ.get("MATERIAL_DIVERGENCE_FLOOR", "0.0"))
 
-ATTACHMENT_EVERY_NAMED_HOST = True
 
 FIELD_THREADS = 4
 
@@ -618,15 +541,9 @@ INTERIOR_TEXTURE_BARRIER = True
 #: produce oriented responses, contours (PEAK_CHAIN), and dense nodes. Shipped ON.
 CHROMATIC_ORIENTED_BANK = True
 
-CHROMATIC_OPPONENT_COLOR_CONSTANCY: bool = False
-
-CHROMATIC_COMBINED_SIMPLE_RETAINED: bool = False
-
-CHROMATIC_WINNER_SYMMETRIC: bool = False
 
 TEXTURE_BOUNDARY_GABOR: bool = True
 
-PLACEMENT_ILLUMINANT_LINEAR: bool = os.environ.get("PLACEMENT_ILLUMINANT_LINEAR", "1") not in ("0", "false", "")
 
 ORIENTATION_N_CONTRAST = 16
 
@@ -643,7 +560,6 @@ SIMPLE_SNR_FLOOR = 0.1
 # balanced. Consumed by polarity_lens.PolarityLens._anchor_polarity.
 POLARITY_ON_THRESHOLD = 0.35
 
-POLARITY_RICH_FIELD_UNIFIED: bool = False
 
 # [B.46] Retinal ON/OFF front end (draft: retinal_frontend.py).
 # Difference-of-Gaussians center/surround, then half-wave rectified
@@ -676,9 +592,8 @@ CONTENT_KEYPOINT_SEP_PX: float = 8.0
 
 CONTENT_NODE_MAX_PER_KIND: int = 120
 
-AF_CHANNEL_GAP_RAD = math.pi / GABOR_N_THETA
 
-AF_MAX_DELTA_THETA = AF_CHANNEL_GAP_RAD
+AF_MAX_DELTA_THETA = math.pi / GABOR_N_THETA
 
 AF_PERP_FRAC = 0.3
 
@@ -710,7 +625,6 @@ INTERIOR_EDGE_NOISE_K: float = 2.0
 
 INTERIOR_EDGE_SCALE_PCT: float = 90.0
 
-JUNCTION_MAX_GAP = 3.0
 
 COCIRCULAR_MAX_PATH_ANGLE: float = math.pi / 6.0
 
@@ -790,19 +704,6 @@ ORIENTATION_CONTRAST_BINS: int = 8
 
 ORIENTATION_C50: float = 0.5
 
-MOTION_DIRECTION_BINS: int = 8
-
-MOTION_COHERENCE_BINS: int = 8
-
-MOTION_SPEED_BINS: int = 8
-
-MOTION_TRANSPARENCY_BINS: int = 8
-
-MOTION_C50: float = 0.5
-
-MOTION_RF_SIGMA_PX: float = 3.0
-
-BINOCULAR_DISPARITY_FROM_Z: bool = False
 
 JUNCTION_COLLINEAR_TOL: float = math.pi / 6.0  # radians (30 deg) for T/X collinearity
 
@@ -877,7 +778,6 @@ FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
 
 #: [M57 / 3] The soft L3/L4 gate's reach, in front-end pixels: the same 24 px the deleted
 #: lattice's "1.5 strides" came to at the 256 reference, now a length on the object.
-FE_SOFT_GATE_REACH_PX: float = 24.0
 
 CONTOUR_SIGMA_THETA: float = 0.45
 
@@ -938,25 +838,16 @@ CORNER_ANCHOR_OFFSET: int = 200_000
 # bend is well under this.
 CORNER_MIN_TURN: float = 0.60
 
-#: [L3] Content-token spine (mutual-best successor/predecessor + chain families).
-FE_L3_SPINE: bool = False
-
-#: [L4] Content-token junctions (vertices and occlusion T-points).
-FE_L4_JUNCTIONS: bool = False
 
 #: [L4] Corner turn threshold (degrees) for a CONTOUR_PEAK to count as a
 #: vertex: the chain tangent must turn this far against a chain-neighbour.
 #: Pre-registered from the tracer calibration (consecutive-peak angle q0.90).
-L4_CORNER_TURN_DEG: float = 45.0
 
 FE_SUBPIXEL_PEAK_POS: bool = False
 
 #: [L4] Corner de-duplication radius (px): two detected corners closer than
 #: this are one vertex (a box corner often carries two nearby turning peaks).
-L4_CORNER_DEDUP_PX: float = 8.0
 
-#: [L6] Weisfeiler-Lehman structural address (k=1,2,3) on kept relation families.
-FE_L6_ADDRESS: bool = False
 
 #: [1a] Soft binder channel gate: replace the norm_sig >= threshold pass/fail
 #: with a weight in [0,1] rising smoothly across a band around the threshold.
@@ -964,11 +855,6 @@ FE_L6_ADDRESS: bool = False
 #: families KEPT, preservation ~0.88, beats_null).
 FE_SOFT_CHANNEL_GATE: bool = True
 
-#: [1b] Soft L3/L4 gates: every hard cut (reach, mutual-best, corner turn,
-#: T-point gap, dedup radius) becomes a graded weight; dedup merges by max
-#: weight instead of deleting.
-#: [FINAL CHECK G] turned ON by default: B passes.
-FE_SOFT_L3_L4_GATE: bool = True
 
 #: [1c] Signal percentile used to normalize candidate signals (instead of the
 #: maximum).  Derived on DEV from signal stability; q0.95 by the stated rule.
@@ -990,22 +876,14 @@ FE_SOFT_GATE_EDGE_WEIGHT: bool = True
 
 FE_SOFT_GATE_CENTRE_SHIFT: float = 0.0
 
-#: [2] Enable the vector structural address (the old hash stays as canonical
-#: ID only).  OFF until PART B wires it to the matcher (B2): the address is a
-#: fast code of node similarity used ONLY to seed the matcher.  [Task 3 A1]
-FE_VECTOR_ADDRESS: bool = False
 
 #: [2] Dimension of each symbol's fixed random vector.
-VECTOR_ADDRESS_DIM: int = 1024
 
 #: [2] Fixed self_weight on a node's own address term (stops a weak edge from
 #: being normalized up to full strength).
-VECTOR_ADDRESS_SELF_WEIGHT: float = 1.0
 
 #: [2] Number of WL levels kept (1..3), mirroring the existing L6 flag.
-VECTOR_ADDRESS_MAX_K: int = 3
 
-BOUNDARY_COMPLEXITY_PARTICIPATION: bool = False
 
 GREY_FORM: str = os.environ.get("GREY_FORM", "linear")
 
@@ -1024,8 +902,6 @@ KP_GRADED_POP_VARIANT: str = os.environ.get(
 KP_GRADED_POPULATION: bool = os.environ.get(
     "KP_GRADED_POPULATION", "0") != "0"
 
-PLACEMENT_GRADED_POPULATIONS: bool = os.environ.get(
-    "PLACEMENT_GRADED_POPULATIONS", "1") != "0"
 
 KP_POPULATION_PAYLOAD_STRICT: bool = os.environ.get(
     "KP_POPULATION_PAYLOAD_STRICT", "0") != "0"
@@ -1033,13 +909,6 @@ KP_POPULATION_PAYLOAD_STRICT: bool = os.environ.get(
 BOUNDARY_CIRCULARITY_RADIAL: bool = os.environ.get(
     "BOUNDARY_CIRCULARITY_RADIAL", "1") != "0"
 
-RICH_REGULARITY_CORRELATION: bool = os.environ.get(
-    "RICH_REGULARITY_CORRELATION", "0") != "0"
-
-RICH_TEXTURE_ABSENT: bool = os.environ.get("RICH_TEXTURE_ABSENT", "0") != "0"
-
-RICH_ROUGHNESS_FULL_SCALE: bool = os.environ.get(
-    "RICH_ROUGHNESS_FULL_SCALE", "0") != "0"
 
 KP_ANISOTROPY_RATIO: bool = os.environ.get("KP_ANISOTROPY_RATIO", "1") != "0"
 
@@ -1052,7 +921,3 @@ INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") !
 LENS_AREA_FROM_SHAPE: bool = os.environ.get("LENS_AREA_FROM_SHAPE", "1") != "0"
 
 LENS_ANCHOR_RESOLUTION: bool = os.environ.get("LENS_ANCHOR_RESOLUTION", "1") != "0"
-
-FE_L6_SIGMA_CONTENT: bool = os.environ.get("FE_L6_SIGMA_CONTENT", "0") != "0"
-
-FE_CONTENT_PLACES: bool = os.environ.get("FE_CONTENT_PLACES", "0") != "0"

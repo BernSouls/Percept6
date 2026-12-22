@@ -19,17 +19,6 @@ from core.types import Detection, EdgeType, TypedSignature, serialize_detection
 # =============================================================================
 
 
-def observation_modality(observation: Any) -> str:
-    """'image' or 'symbolic' for this observation.
-
-    Reuses the codebase's existing capability discriminator rather than
-    inventing a second one: the Boundary lens (lenses.py) already splits
-    behaviour on "does this observation expose per-entity shape channels"
-    (Observation2D/Observation3D carry `get_circularity`; SymbolicObservation
-    does not). B.1 scopes the whole higher tier to image modality, so that
-    same probe is the correct gate here.
-    """
-    return "image" if hasattr(observation, "get_circularity") else "symbolic"
 
 
 def _anchor_pos(
@@ -46,7 +35,6 @@ def _anchor_pos(
 def surround_suppress(
     dets: FrozenSet[Detection],
     anchor_positions: Dict[Any, Tuple[float, ...]],
-    observation_modality_: str,
     extraction_scale: float,
 ) -> FrozenSet[Detection]:
     """B.4 non-max suppression of near-duplicate V1 detections.
@@ -63,7 +51,7 @@ def surround_suppress(
     no region radii, so there is no metric neighbourhood to work in and
     the set passes through untouched.
     """
-    if not anchor_positions or observation_modality_ == "symbolic":
+    if not anchor_positions:
         return dets
     if extraction_scale <= 0.0:
         return dets
@@ -115,47 +103,8 @@ def surround_suppress(
 
 
 def derive_anchor_positions(observation):
-    """Anchor positions from the observation, both modality shapes.
-
-    Extracted verbatim from `step` (same statements, same order) so the
-    region path is byte-identical and the raw-image route can obtain
-    the map before Step 2.
-    """
-    anchor_positions: Dict[Any, Tuple[float, ...]] = {}
-    positions_attr = getattr(observation, "positions", None)
-    if positions_attr is None:
-        getter = getattr(observation, "get_positions", None)
-        if callable(getter):
-            positions_attr = getter()
-    if positions_attr is not None:
-        if isinstance(positions_attr, dict):
-            items = positions_attr.items()
-        else:
-            items = enumerate(positions_attr)
-        for idx, pos in items:
-            if pos is None:
-                continue
-            if not isinstance(pos, (list, tuple)):
-                continue
-            if len(pos) < 2:
-                continue
-            try:
-                x = float(pos[0])
-                y = float(pos[1])
-            except (TypeError, ValueError):
-                continue
-            if x == -1.0 and y == -1.0:
-                continue
-            if len(pos) >= 3:
-                try:
-                    z = float(pos[2])
-                except (TypeError, ValueError):
-                    z = 0.0
-                if not math.isfinite(z):
-                    z = 0.0
-            else:
-                z = 0.0
-            anchor_positions[idx] = (x, y, z)
+    """Image anchor coordinates, including subpixel Gabor positions."""
+    anchor_positions = observation.get_positions()
     # [MISSION 6] THE WRITER FIX.
     #
     # Everything above is the observation's own map: region index ->

@@ -33,7 +33,6 @@ def _contour_det(k, alpha):
 
 def test_fresh_edge_with_pending_signal_links_the_chain():
     P.THETA_CONTOUR_EDGE = 0.1
-    P.GRAPH_STAGE6_RELATIONS = False  # exercise the weight-based walk (the D15 path)
     P.T_JUNCTION_RADIUS = 10.0
 
     cg = ConceptGraph()

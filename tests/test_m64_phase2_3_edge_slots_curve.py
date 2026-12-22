@@ -52,16 +52,6 @@ import parameters as P  # noqa: E402
 # --------------------------------------------------------------------------- 2.3a
 
 
-def test_cross_scale_identity_call_site_gated():
-    """The call site in binder.py is wrapped in the flag gate."""
-    import orchestration.binder as binder
-    src = inspect.getsource(binder)
-    # The gate must appear immediately before the call.
-    idx = src.find("self._run_cross_scale_identity(")
-    assert idx != -1, "_run_cross_scale_identity call site not found"
-    window = src[max(0, idx - 200): idx]
-    assert "EDGE_CROSS_SCALE_IDENTITY_ENABLED" in window, \
-        "call site is not gated by EDGE_CROSS_SCALE_IDENTITY_ENABLED"
 
 
 # --------------------------------------------------------------------------- 2.3b
@@ -127,10 +117,6 @@ def test_surface_grouping_emitted_counter_exists():
 
 
 # --------------------------------------------------------------------------- 2R.3c
-def test_recurrent_grouping_steps_parameter_exists():
-    """2R.3c: RECURRENT_GROUPING_STEPS is declared."""
-    assert hasattr(P, "RECURRENT_GROUPING_STEPS")
-    assert P.RECURRENT_GROUPING_STEPS >= 2
 
 
 # --------------------------------------------------------------------------- 2R.3d

@@ -77,16 +77,3 @@ def test_flag_off_drops_unmeasured_elongation_peak():
     out = _run(flag_on=False)
     assert out == [], (
         "flag OFF should drop the peak (bit-identical), got %d emissions" % len(out))
-
-
-def test_flag_on_emits_peak_with_absent_elongation():
-    """ON: the peak is emitted, and the elongation bin (slot 4) is ABSENT."""
-    out = _run(flag_on=True)
-    assert len(out) > 0, "flag ON should emit the peak, got nothing"
-    #: the ORIENTATION_GABOR bins are (theta, sf, phase, contrast, elong, type, asym)
-    #: elongation is slot 4; it must be ABSENT
-    for d in out:
-        q = d.sigma.quantized
-        if len(q) > 4:
-            assert q[4] == ABSENT, (
-                "elongation bin should be ABSENT when unmeasured, got %r" % q[4])

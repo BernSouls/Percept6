@@ -45,11 +45,10 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     roughly 2x. B18's noise floor must be measured on ADAPTED energy; see the
     B18 note. Re-measure the B1 block weights at the same time.
     """
-    from perception.observation import _SF_TINY
     lum = np.clip(np.asarray(lum, np.float64), 0.0, None)
     s = max(2.0, P.LUM_ADAPT_FRAC * min(lum.shape[:2]))
     lbar = gaussian_filter(lum, sigma=s, mode="reflect")
-    return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _SF_TINY)).astype(np.float32)
+    return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 
 def opponent_channels(rgb, *, linear_chroma: bool = True):
     """Retinal/LGN colour transform.
@@ -74,23 +73,12 @@ def color_contrast(channel, radius):
     return np.abs(channel - surround).astype(np.float32)
 
 def illuminant_estimate(rgb, top_frac):
-    """The illuminant: the mean colour of the brightest `top_frac` of the pixels.
-
-    [M48 / PART A(b)] THE MASK USED TO BE BUILT FROM BT.601 LUMA ON ENCODED VALUES -- a declared
-    bug, fixed behind `PLACEMENT_ILLUMINANT_LINEAR` (default off, so every pinned score is
-    bit-identical until the movement is measured).  On, the luminance is BT.709 on LINEARISED
-    values, which is the same definition the tree uses for its grey (`linear_grey` below); off, the
-    historical line runs untouched.
-    """
+    """Mean encoded RGB of the brightest pixels by linear-light BT.709 luminance."""
     if rgb.dtype == np.uint8:
         rgb = rgb.astype(np.float32) / 255.0
-    import parameters as _P
-    if bool(getattr(_P, "PLACEMENT_ILLUMINANT_LINEAR", False)):
-        _lin = srgb_to_linear(np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0)[..., :3])
-        lum = (_lin[..., 0] * BT709_Y[0] + _lin[..., 1] * BT709_Y[1]
-               + _lin[..., 2] * BT709_Y[2]).astype(np.float32)
-    else:
-        lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    _lin = srgb_to_linear(np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0)[..., :3])
+    lum = (_lin[..., 0] * BT709_Y[0] + _lin[..., 1] * BT709_Y[1]
+           + _lin[..., 2] * BT709_Y[2]).astype(np.float32)
 
     flat = lum.flatten()
     k = max(1, int(len(flat) * top_frac))

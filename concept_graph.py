@@ -496,20 +496,6 @@ class ConceptGraph:
         # [GRADED POPULATION] The number of writers folded into each node's
         # population posterior (the running mean's weight).
         self._pattern_node_population_count: Dict[int, int] = {}
-        # [B2/§5.3.4] Action-vocabulary registry: pattern-node id → the
-        # EXACT action object. Written by the Pipeline at execution time
-        # (Action-lens pre-registration path); read by the action decoders
-        # (pipeline_support.decode_action_sequence) for §5.3.4 replay and
-        # Executor chunk expansion. Values are the ORIGINAL objects —
-        # decode returns the stored object directly (K1: no
-        # re-serialization, no string inference; the env's action type
-        # identity is preserved by construction). Cleaned in
-        # _prune_pattern_nodes alongside the other per-node stores.
-        self._pattern_node_action_alpha: Dict[int, Any] = {}
-        # 64-bit signature collision counter (distinct actions mapping to
-        # one node). Practically impossible (≤ 2⁻⁶⁴); observable, not
-        # silent — a collision would corrupt vocabulary recovery.
-        self.action_alpha_collisions: int = 0
         # [V9 Track 2 - B.26] node_id -> the observation anchor the
         # pattern node was FIRST bound from, and that anchor's (x, y)
         # position. Written by the Binder where node ids are minted;
@@ -796,29 +782,6 @@ class ConceptGraph:
         return self._pattern_node_signature.get(nid)
 
     # -------------------------------------------------------------------------
-    # [B2] Action-vocabulary registry + node introspection accessors
-    # -------------------------------------------------------------------------
-
-    def register_action_alpha(self, nid: int, action: Any) -> None:
-        """Bind pattern node `nid` (an Action-lens node) to the exact
-        action object. First-write-wins: node identity is the 64-bit
-        canonical hash of the action, so re-registration is idempotent;
-        a DIFFERENT value for the same node would mean a 64-bit signature
-        collision — counted observably, never silently overwritten."""
-        existing = self._pattern_node_action_alpha.get(nid)
-        if existing is None:
-            self._pattern_node_action_alpha[nid] = action
-        elif existing is not action and serialize_value(existing) != serialize_value(action):
-            self.action_alpha_collisions += 1
-
-    def get_node_action(self, nid: int) -> Optional[Any]:
-        """Exact action object registered for an Action-lens pattern node,
-        or None (non-action node / pruned registry entry). Decode returns
-        the stored object directly — the same hashable value the
-        environment's action_edge_map is keyed by (K1 round-trip)."""
-        return self._pattern_node_action_alpha.get(nid)
-
-    # -------------------------------------------------------------------------
     # [V9 Track 2 - B.26] anchor / position registry
     # -------------------------------------------------------------------------
 
@@ -826,7 +789,7 @@ class ConceptGraph:
         """Bind pattern node `nid` to the observation anchor it was first
         bound from.
 
-        FIRST-write-wins, for the same reason register_action_alpha is: a
+        First write wins: a
         pattern node is keyed by (lens_type, signature_hash), so many
         detections can reach one node, and which anchor is recorded must not
         depend on emitter order. Callers iterate deterministic structures,
@@ -1115,7 +1078,6 @@ class ConceptGraph:
                         self._pattern_node_tombstone_set.discard(evict)
             self._pattern_node_detection_hash.pop(nid, None)
             self._pattern_node_signature.pop(nid, None)
-            self._pattern_node_action_alpha.pop(nid, None)
             self._pattern_node_anchor.pop(nid, None)
             self._pattern_node_position.pop(nid, None)
             self._pattern_node_last_seen.pop(nid, None)

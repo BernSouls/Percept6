@@ -51,9 +51,6 @@ from perception.filters import (  # noqa: F401
     split_on_off,
 )
 from perception.contour_field import cache_v1_responses
-from perception.observation import (  # noqa: F401
-    Observation,
-)
 from perception.rich import (  # noqa: F401
     _B1_SLOT_WEIGHTS_BY_CLASS,
     b1_region_signature,
@@ -168,15 +165,12 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
 
       area        the shoelace area, in px^2
       circularity the isoperimetric ratio 4*pi*A / L^2 (1 = a circle)
-      complexity  the total absolute turn in full turns (|T| / 2*pi); with
-                  `BOUNDARY_COMPLEXITY_PARTICIPATION` on, the participation ratio
-                  of the segment-direction marginal (M37 / A2)
+      complexity  the total absolute turn in full turns (|T| / 2*pi)
       roughness   the mean |turn| per vertex, over pi (0 = smooth)
       isotropy    the directional isotropy of the segment directions
                   (|mean of the doubled-angle unit vectors|; 1 = isotropic)
       elongation  sqrt(lambda2 / lambda1) of the second-moment matrix
-                  (1 = round, matching the symbolic observation's
-                  convention, so the default 1.0 means "no anisotropy")
+                  (1 = round)
     """
     pts = list(pts)
     if is_closed and len(pts) >= 4:
@@ -255,47 +249,11 @@ def _polyline_shape_invariants(pts, is_closed: bool) -> Dict[str, float]:
         sy = sum(math.cos(2.0 * a) for a in seg_dirs)
         iso = 1.0 - math.hypot(sx, sy) / len(seg_dirs)
     total_turn = sum(turns)
-    # [M37 / A2] COMPLEXITY AS THE PARTICIPATION RATIO OF THE ORIENTATION MARGINAL.
-    # The turn total is a LENGTH: it grows with the number of vertices and with the pixel
-    # perimeter, so a shape sampled more finely reads "more complex" without being so, and on
-    # the shipped cell it sat pinned at the clip (M36 audit: 0.5274 / 0.5269 / 0.5269, then
-    # 1.000 / 0.876 / 0.736 / 0.559 after the radial fix).  The participation ratio of the
-    # segment-direction marginal is a CONTENT measure: p_i is the share of perimeter in
-    # orientation bin i (12 axial bins over pi), PR = (sum p)^2 / sum p^2 is the effective
-    # number of directions the boundary uses, and PR / n_bins is that on (1/n, 1] -- a
-    # straight line gives 1/12, a circle gives 1.0.  Behind `BOUNDARY_COMPLEXITY_PARTICIPATION`,
-    # default False, so every shipped number stays the number it was.
-    _pr = None
-    if seg_dirs:
-        _nb = 12
-        _w: List[float] = []
-        m2 = n if is_closed else n - 1
-        for i in range(m2):
-            j = (i + 1) % n
-            _d = math.hypot(xs[j] - xs[i], ys[j] - ys[i])
-            if _d > 1e-9:
-                _w.append(_d)
-        if _w and len(_w) == len(seg_dirs):
-            _bins = [0.0] * _nb
-            for _a, _d in zip(seg_dirs, _w):
-                _k = int(((_a % math.pi) / math.pi) * _nb) % _nb
-                _bins[_k] += _d
-            _tot = sum(_bins)
-            if _tot > 1e-12:
-                _p = [b / _tot for b in _bins]
-                _pr = (1.0 / sum(v * v for v in _p)) / float(_nb)
-    _complexity = float(total_turn / (2.0 * math.pi))
-    try:
-        import parameters as _P
-        if _pr is not None and bool(getattr(_P, "BOUNDARY_COMPLEXITY_PARTICIPATION", False)):
-            _complexity = float(_pr)
-    except Exception:                    # pragma: no cover - parameters always imports
-        pass
     return {
         "area": float(area),
         "circularity": (float(4.0 * math.pi * area / (perim * perim))
                          if perim > 1e-9 else 0.0),
-        "complexity": _complexity,
+        "complexity": float(total_turn / (2.0 * math.pi)),
         "roughness": float((total_turn / len(turns)) / math.pi
                            if turns else 0.0),
         "isotropy": float(iso),
@@ -351,8 +309,7 @@ def content_window_at(
     return (y0, y1, x0, x1)
 
 
-def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None,
-                            dense_cells: Optional[int] = None  # noqa: ARG002 - RETIRED, see below
+def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]] = None
                             ) -> List[Dict[str, Any]]:
     """[M57 / 3.10] THE POINTS THE ON/OFF AND TEXTURE POPULATIONS ARE MEASURED AT.
 
@@ -441,10 +398,6 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
 
     # ---- 3. dense nodes: content-driven seeding, NO LATTICE ------------------
     #
-    #: [M58 / PART 2c] `dense_cells` is accepted and IGNORED: it was the lattice's side count, and
-    #: the seeding is now `CONTENT_NODE_MIN_SEP_PX`-suppressed local maxima.  It stays in the
-    #: signature so an old caller does not fail, and nothing reads it -- which is what
-    #: `tests/test_m58_no_lattice` asserts.
     # [M58 / PART 2c, F6 + R2] WHAT THIS REPLACES.  A fixed `CONTENT_NODE_CELLS` x itself grid of
     # the frame, each cell contributing at most one node at its own energy peak.  The energy gates
     # below (a frame-relative threshold and an absolute floor) were real repairs and are kept, but
@@ -569,7 +522,7 @@ def _content_energy_radius(image: Any, x: float, y: float,
     return float(rmax)
 
 
-class Observation2D(Observation):
+class Observation2D:
     """2D Image observation container supporting two-stream biological vision.
 
     [M58 / PART 0d] THIS DOCSTRING DESCRIBED A TREE THAT NO LONGER EXISTS.  It said the front end
@@ -595,8 +548,6 @@ class Observation2D(Observation):
         self,
         regions: List[Dict[str, Any]],
         image_shape: Tuple[int, int],
-        flag_indices: Optional[List[int]] = None,
-        effect_indices: Optional[List[int]] = None,
         contours: Optional[List[Dict[str, Any]]] = None,
     ):
         self.view_meta = None  # [Stage 5] instance-level view metadata
@@ -612,8 +563,6 @@ class Observation2D(Observation):
         # double.  The 256-vs-512 contract therefore held for the contour
         # extraction and NOT for the region graph.
         self._fe_scale = _front_end_scale(self._h, self._w)
-        self._flag = sorted(flag_indices) if flag_indices else []
-        self._effect = sorted(effect_indices) if effect_indices else []
         self._contours = list(contours) if contours is not None else []
 
         # [Stage 1.2] Explicit two-stream categorization:
@@ -625,9 +574,6 @@ class Observation2D(Observation):
             i for i, r in enumerate(self._regions) if not r.get("is_boundary", False)
         )
 
-        # --- Pairwise distance & adjacency ---
-        self._dist: List[List[float]] = [[float("inf")] * self._N for _ in range(self._N)]
-        self._adj: List[List[int]] = [[0] * self._N for _ in range(self._N)]
         # [Stage 1.2] (contour_anchor, surface_anchor, signal) contacts used
         # by Binder._run_stream_binding to emit cross-stream PART_CONTENT.
         self._contour_surface_contacts: List[Tuple[int, int, float]] = []
@@ -637,35 +583,9 @@ class Observation2D(Observation):
             rads = np.array([r["radius_px"] for r in self._regions], dtype=np.float64)
             is_bnd = np.array([bool(r.get("is_boundary", False)) for r in self._regions], dtype=bool)
 
-            dx = cents[:, 0, None] - cents[:, 0]
-            dy = cents[:, 1, None] - cents[:, 1]
-            dist_mat = np.hypot(dx, dy)
-            self._dist = dist_mat.tolist()
-            for i in range(self._N):
-                self._dist[i][i] = 0.0
-
-            adj_mat = np.zeros((self._N, self._N), dtype=np.int32)
-
             hyper_idx = np.where(~is_bnd)[0]
             bnd_idx = np.where(is_bnd)[0]
 
-            # A. Hypercolumn-to-hypercolumn contact (radial RF overlap + 2px
-            # at the reference resolution; the 2 px goes through the
-            # front-end scale so the contact rule is resolution-free)
-            if len(hyper_idx) > 0:
-                h_cents = cents[hyper_idx]
-                h_rads = rads[hyper_idx]
-                h_dx = h_cents[:, 0, None] - h_cents[:, 0]
-                h_dy = h_cents[:, 1, None] - h_cents[:, 1]
-                h_dist = np.hypot(h_dx, h_dy)
-                h_contact_tol = h_rads[:, None] + h_rads[None, :] + 2.0 * self._fe_scale
-                h_adj = (h_dist <= h_contact_tol) & (h_dist > 1e-6)
-                for ii, orig_i in enumerate(hyper_idx):
-                    for jj, orig_j in enumerate(hyper_idx):
-                        if h_adj[ii, jj]:
-                            adj_mat[orig_i, orig_j] = 1
-
-            # B. Contour contact using polyline geometry (not centroids)
             if len(bnd_idx) > 0:
                 # [Stage 1.2] Resolve polylines safely: primary path reads
                 # self._contours via the region's _contour_idx; falls back to
@@ -702,38 +622,11 @@ class Observation2D(Observation):
                         min_d = float(d_vert.min())
                         hc_rad = float(rads[orig_h])
                         if min_d <= (hc_rad + 2.0 * self._fe_scale):
-                            adj_mat[orig_b, orig_h] = 1
-                            adj_mat[orig_h, orig_b] = 1
                             # [Stage 1.2] populate cross-stream contacts
                             sig = 1.0 - clamp(min_d / (hc_rad + 1e-6), 0.0, 1.0)
                             self._contour_surface_contacts.append(
                                 (orig_b, orig_h, sig)
                             )
-
-                # Contour-to-contour: any vertex within 4.0px at the
-                # reference resolution (the constant goes through the
-                # front-end scale, so the rule is resolution-free)
-                for bi in range(len(bnd_idx)):
-                    poly_i = bnd_polys[bi]
-                    if poly_i is None or len(poly_i) < 2:
-                        continue
-                    orig_i = bnd_idx[bi]
-                    pi_sub = poly_i[::2]
-                    for bj in range(bi + 1, len(bnd_idx)):
-                        poly_j = bnd_polys[bj]
-                        if poly_j is None or len(poly_j) < 2:
-                            continue
-                        orig_j = bnd_idx[bj]
-                        pj_sub = poly_j[::2]
-                        d_pp = np.hypot(
-                            pi_sub[:, 0, None] - pj_sub[None, :, 0],
-                            pi_sub[:, 1, None] - pj_sub[None, :, 1],
-                        )
-                        if np.any(d_pp <= 4.0 * self._fe_scale):
-                            adj_mat[orig_i, orig_j] = 1
-                            adj_mat[orig_j, orig_i] = 1
-
-            self._adj = adj_mat.tolist()
 
         # [v9] T-junction detection on the final region list.
         self._t_junctions = _detect_t_junctions(self._regions)
@@ -746,33 +639,15 @@ class Observation2D(Observation):
         self._surface_fragment_cache = None
         self._surface_fragment_cache_key = None
 
-    def modality(self) -> str:
-        return "2d"
 
     def num_atoms(self) -> int:
         return self._N
 
-    def is_present(self, idx: int) -> bool:
-        return 0 <= idx < self._N
 
-    def get_entity_indices(self) -> List[int]:
-        return list(range(self._N))
 
-    def get_distance(self, i: int, j: int) -> float:
-        if 0 <= i < self._N and 0 <= j < self._N:
-            return self._dist[i][j]
-        return float("inf") if i != j else 0.0
 
-    def get_adjacency(self, i: int, j: int) -> int:
-        if 0 <= i < self._N and 0 <= j < self._N:
-            return self._adj[i][j]
-        return 0
 
-    def get_flag_indices(self) -> List[int]:
-        return self._flag
 
-    def get_effect_indices(self) -> List[int]:
-        return self._effect
 
     # --- Contour accessors ---
     def get_luminance(self) -> Optional[Any]:
@@ -1022,7 +897,7 @@ class Observation2D(Observation):
     # ------------------------------------------------------------------
 
     @classmethod
-    def from_image(cls, raw_image, flag_indices=None, effect_indices=None,
+    def from_image(cls, raw_image, *,
                    contours=None, rich: bool = True):
         """Pixel-to-graph bridge: run the two-stream front-end.
 
@@ -1099,58 +974,24 @@ class Observation2D(Observation):
         # copy, fixing the V1 cache (below) would leak rg/by phase into the
         # ON/OFF split and conflate colour opponency with contrast polarity.
         simple_lum = simple
-        _combined_simple = None
         if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
             # The linear-light opponent planes already share the luminance
             # bank's input scale; do not divide their responses by 255 again.
-            _opp = corrected_opp if bool(
-                getattr(P, "CHROMATIC_OPPONENT_COLOR_CONSTANCY", False)) else opponent
+            _opp = opponent
             _rg_plane = np.asarray(_opp[..., 1], dtype=np.float32)
             _by_plane = np.asarray(_opp[..., 2], dtype=np.float32)
             _rg_r = compute_responses(bank, _rg_plane)
             _by_r = compute_responses(bank, _by_plane)
             _rg_c = _rg_r["complex"]
             _by_c = _by_r["complex"]
-            if bool(getattr(P, "CHROMATIC_WINNER_SYMMETRIC", False)):
-                # [M63 / D21 / ARM] SYMMETRIC WINNER BASELINE.
-                #
-                # The shipped combine compares rg against the ORIGINAL luminance
-                # `complex_` but by against the rg-AUGMENTED `complex_` -- one step ahead.
-                # The two opponent channels therefore do not compete on the same baseline:
-                # by must beat rg too, asymmetrically suppressing it (the off-by-one in the
-                # simple mask).  Here both masks are computed against the SAME luminance
-                # baseline and the rg-vs-by winner is decided by an explicit magnitude
-                # comparison, so both channels compete symmetrically.
-                _complex_orig = complex_
-                _m_rg = _rg_c > _complex_orig
-                _m_by = _by_c > _complex_orig
-                # by wins where both beat luminance AND by is the stronger of the two.
-                _m_by_wins = _m_by & (_by_c > _rg_c)
-                _m_rg_wins = _m_rg & ~_m_by_wins
-                complex_ = np.where(_m_rg_wins, _rg_c, complex_)
-                phase = np.where(_m_rg_wins, _rg_r["phase"], phase)
-                simple = np.where(_m_rg_wins[:, :, None, :, :], _rg_r["simple"], simple)
-                complex_ = np.where(_m_by_wins, _by_c, complex_)
-                phase = np.where(_m_by_wins, _by_r["phase"], phase)
-                simple = np.where(_m_by_wins[:, :, None, :, :], _by_r["simple"], simple)
-            else:
-                _m_rg = _rg_c > complex_
-                complex_ = np.where(_m_rg, _rg_c, complex_)
-                phase = np.where(_m_rg, _rg_r["phase"], phase)
-                simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
-                _m_by = _by_c > complex_
-                complex_ = np.where(_m_by, _by_c, complex_)
-                phase = np.where(_m_by, _by_r["phase"], phase)
-                simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
-        if bool(getattr(P, "CHROMATIC_COMBINED_SIMPLE_RETAINED", False)):
-            # [M63 / D18 / ARM B] KEEP THE COMBINED SIMPLE SEPARATE.
-            #
-            # `simple` above is max-combined with the chromatic simple responses so the
-            # contour tracer sees isoluminant boundaries, while `simple_lum` is the clean
-            # luminance ON/OFF phase used by PolarityLens.  Both are already computed; this
-            # records the combined `simple` on the observation so a consumer that wants the
-            # tracer's chromatic view directly has it without deriving it from the other.
-            _combined_simple = simple
+            _m_rg = _rg_c > complex_
+            complex_ = np.where(_m_rg, _rg_c, complex_)
+            phase = np.where(_m_rg, _rg_r["phase"], phase)
+            simple = np.where(_m_rg[:, :, None, :, :], _rg_r["simple"], simple)
+            _m_by = _by_c > complex_
+            complex_ = np.where(_m_by, _by_c, complex_)
+            phase = np.where(_m_by, _by_r["phase"], phase)
+            simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
         # [O5] Hand the raw V1 triple to the field stage so PeakLens does not
         # recompute the same 120 convolutions. compute_responses is byte-
         # identical to contour_field.v1_responses for this (lum, scale).
@@ -1556,7 +1397,7 @@ class Observation2D(Observation):
             r["chain_pos_start"] = 0.0
             r["chain_pos_end"] = 1.0
 
-        obj = cls(all_regions, (h, w), flag_indices, effect_indices, contours=contours)
+        obj = cls(all_regions, (h, w), contours=contours)
         obj._raw_image = raw_image
         # [M60 / AUDIT A1] The V1 triple travels WITH the observation.
         #
@@ -1570,9 +1411,6 @@ class Observation2D(Observation):
         # cannot be evicted by another object's constructor.
         obj._v1_triple = (simple_lum, complex_, phase)
         obj._v1_fe_scale = _fe_scale
-        if bool(getattr(P, "CHROMATIC_COMBINED_SIMPLE_RETAINED", False)):
-            # [M63 / D18 / ARM B] the tracer's chromatic-enhanced simple view.
-            obj._v1_simple_combined = _combined_simple
         # [M60 / AUDIT A1] so `downsample_observation` can keep the mode.
         obj._rich_mode = bool(rich)
         obj._lum_adapted = lum
@@ -1675,8 +1513,6 @@ def downsample_observation(obs, level):
     small = _bilinear_resize(obs._raw_image, nh, nw)
     return Observation2D.from_image(
         small,
-        flag_indices=list(obs._flag) if obs._flag else None,
-        effect_indices=list(obs._effect) if obs._effect else None,
         # [M60 / AUDIT A1] PROPAGATE THE MODE. This call used to default to
         # rich=True, so the settle loop's throwaway coarse pass built a RICH
         # observation (and therefore a whole expensive response set) that the run

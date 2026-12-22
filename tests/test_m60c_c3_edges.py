@@ -42,8 +42,6 @@ import parameters as P  # noqa: E402
 def test_the_successor_switch_ships_on():
     """The relation is enabled independently of the grouped Stage-6 bundle."""
     assert bool(getattr(P, "GRAPH_CONTOUR_SUCCESSOR", False)) is True
-    # and the grouped flag keeps its old meaning rather than being flipped
-    assert bool(getattr(P, "GRAPH_STAGE6_RELATIONS", True)) is False
 
 
 # ------------------------------------------------------------- 2. locality bound

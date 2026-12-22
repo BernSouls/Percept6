@@ -1580,36 +1580,7 @@ class EdgeParams:
         if not isinstance(other, EdgeParams):
             return 0.0
         if self.class_ != other.class_ or _edge_ontology(self) != _edge_ontology(other):
-            # [U31 / Ruling 1] Cross-representation cutover: a legacy edge is
-            # projected onto the U30 axes and compared there.  Native/native
-            # and legacy/legacy pairs never enter this branch, so a homogeneous
-            # graph is untouched. Import locally to avoid a schema initialization cycle.
-            #
-            # [AUDIT 2026-11-15 / NEEDS 3] THE ROUTING IS ON THE ONTOLOGY, NOT
-            # ON THE CLASS NAME ALONE.  ``EDGE_OCCLUSION`` names BOTH a legacy
-            # class and a U30 category, and the two have DIFFERENT layouts, so
-            # a legacy EDGE_OCCLUSION compared with a native one used to be
-            # compared POSITIONALLY across two ontologies (and the population
-            # path fired on the shared name, reading a layer rank against a
-            # depth difference).  ``EdgeParams.ontology`` exists precisely for
-            # this and was never consulted.
-            from core.category_bridge import bridge_similarity
-            got = bridge_similarity(self, other, use_confidence=use_confidence)
-            if got is None:
-                # [STAGE 10 / AUDIT B7] INCOMPARABLE (no common ontology --
-                # e.g. the stage-6 relations, which have no U30 equivalent).
-                # It is NOT a contradiction, so it must not be scored 0.0: a
-                # relation that merely has no counterpart is not evidence
-                # AGAINST a match.  0.0 is the historical answer; the
-                # incomparability is now explicit, and the caller that
-                # consumes this value skips the relation instead of counting
-                # it as disagreement.
-                #
-                # [AUDIT 2026-11-15] THIS FUNCTION KEEPS ITS NUMERIC CONTRACT
-                # (0.0); the caller asks
-                # ``core.schema.edge_params_incomparable`` and SKIPS.
-                return 0.0
-            return got
+            return 0.0
         if len(self.quantized) != len(other.quantized):
             return 0.0
         if self.sign != other.sign:
@@ -1796,30 +1767,12 @@ def edge_measured_axes(qp: "EdgeParams", cp: "EdgeParams") -> int:
         id_slots = set(EDGE_IDENTITY_SLOTS.get(qp.class_, ()))
     if _is_u30_edge_params(qp):
         id_slots = set(U30_EDGE_IDENTITY_SLOTS.get(qp.class_, ()))
-    # [P4b] A slot the unit table declares a categorical LOOKUP KEY is not a
-    # graded axis either. Of the 12 lookup keys, 8 are identity (NAP) slots
-    # and are already skipped above; four are not gates: the membership flag
-    # of CONTOUR_ORIENTATION / JUNCTION_ORIENTATION / REGION_CONTENT (a
-    # literal containment = 1.0, EDGE_INDEX_ONLY) and OCCLUSION.source.
-    # Those four are counted as a measured axis, so a bare membership flag
-    # earns f(1) = 2 of edge mass. P.EDGE_LOOKUP_KEY_IS_NOT_A_MEASURED_AXIS
-    # (default False = the historical count) leaves them out.
-    # [A4] The two tables now AGREE that all four are categorical indices
-    # (`edge_table_disagreements()` is empty). This count STILL treats them
-    # as a measured axis while the switch is off: A4 changed what the
-    # tables say, not what this reader does, and left the switch where it
-    # was.
-    key_slots: FrozenSet[int] = frozenset()
-    if getattr(P, "EDGE_LOOKUP_KEY_IS_NOT_A_MEASURED_AXIS", False):
-        key_slots = _edge_lookup_key_slots(qp) | _edge_lookup_key_slots(cp)
     n = 0
     for i, (a, b) in enumerate(zip(qp.quantized, cp.quantized)):
         if a == UNKNOWN or b == UNKNOWN:
             continue                      # unmeasured axes never penalize
         if i in id_slots:
             continue                      # categorical gates are not graded axes
-        if i in key_slots:
-            continue                      # nor are lookup keys [P4b]
         n += 1
     return n
 
@@ -2089,31 +2042,6 @@ def _edge_ontology(ep: Any) -> str:
     return str(getattr(ep, "ontology", "") or "")
 
 
-def edge_params_incomparable(a: Any, b: Any) -> bool:
-    """[B7] Is there NO common ontology to compare these two relations on?
-
-    ``EdgeParams.similarity`` returns 0.0 for such a pair -- its historical,
-    numeric contract -- and 0.0 reads as "these two relations DISAGREE".  A
-    relation with no counterpart is not evidence AGAINST a match, so a caller
-    that wants the tree's own ruling ("incomparable is not contradictory")
-    asks THIS and SKIPS the relation: exclude it from the numerator AND from
-    the denominator.
-
-    ``None`` on either side is a MISSING measurement, which is a different
-    question (the missing-params rule), so it is never "incomparable".
-    """
-    if a is None or b is None:
-        return False
-    if (_edge_ontology(a) == _edge_ontology(b)
-            and getattr(a, "class_", "") == getattr(b, "class_", "")):
-        # the SAME ontology and the SAME class: the layouts are identical and
-        # the pair is compared directly -- never incomparable.  (Without this
-        # guard a legacy class whose slots project to UNKNOWN would be called
-        # incomparable against ITSELF.)
-        return False
-    from core.category_bridge import bridge_similarity
-    got = bridge_similarity(a, b, use_confidence=False)
-    return got is None
 
 def polymorphic_edge_similarity(
     ep1: "EdgeParams",
@@ -2172,20 +2100,7 @@ def polymorphic_edge_similarity(
 
     # 1. Same schema: full multi-slot Gaussian fidelity
     if ep1.class_ == ep2.class_:
-        same = float(ep1.similarity(ep2, use_confidence=use_confidence))
-        # [SPECIFICITY CAP, SAME SCHEMA] The [P2] matching-time cap on the
-        # generic proximity edges "lives at the comparison site" (see
-        # EdgeParams.similarity) but is applied only at the END of this
-        # function, in the cross-schema branch -- and no generic class has a
-        # cross-schema partner, so it never acts. Under
-        # P.EDGE_SPECIFICITY_CAP_SAME_SCHEMA (default False = as it is) the
-        # same-schema result is capped by the class's specificity too.
-        # Dark: the [U32] note in memory/cores.py records that deflating
-        # the low-information mass inverted the benchmark it was tried on.
-        if same != 0.0 and getattr(P, "EDGE_SPECIFICITY_CAP_SAME_SCHEMA",
-                                   False):
-            same *= edge_match_weight(ep1.class_)
-        return same
+        return float(ep1.similarity(ep2, use_confidence=use_confidence))
 
     # 2. Family compatibility gate (symmetric — enforced by
     # verify_schema_consistency)

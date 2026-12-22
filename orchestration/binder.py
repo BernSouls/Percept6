@@ -1,41 +1,19 @@
-"""binder.py — Canonical binder module for Blueprint v31.
+"""Bind image detections into typed graph edges.
 
-Implements §2.3: ten binders producing relations between two or more
-distinct entities. Every binder compares lens-produced pattern nodes and emits
-an order-1 edge. There are NO order-2 edge types: structural similarity is a
-measurement of the graph the binders already produced, not an observed
-relation, so it lives in structural_similarity.py (§1.5/§4.12) and emits
-nothing.
-
-Order-1:
-   
-    Transition      A onsets at t, B onsets at t+1          (directed)
-    Contrast        B appears iff A is present              (directed)
-    Periodicity     A recurs with interval T relative to B  (undirected)
-    Persistence     A stable while B changes                (directed)
-    Topology        B is one of A's K nearest neighbors     (directed)
-    Degree          B is within radius R of A               (undirected)
-    Contact         A contacts B                            (undirected)
-    Sequence        A precedes B with age decay             (directed)
-
-Determinism
------------
-All iteration, sorting, and tie-breaking is by canonical bytes.
-Per-channel homeostatic state mirrors §2.7 (theta, r_bar, C, F, M_prev).
-Same input produces byte-identical output, run to run.
+Each channel ranks its candidates deterministically and maintains its own
+threshold and response history. The writer brackets each image presentation
+so that the higher lenses can contribute edges before the step closes.
 """
 
 from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from enum import Enum
 from heapq import nlargest
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from core.hashing import (  # noqa: F401
     clamp,
-    hash_128,
     hash_64,
     serialize_bytes,
     serialize_int,
@@ -46,8 +24,6 @@ from core.place_key import salted_sig_hash, sig_hash_of  # noqa: F401
 from core.schema import EdgeParams  # noqa: F401
 from core.schema import edge_params as _edge_params  # noqa: F401
 from core.schema import edge_quantise  # noqa: F401
-from core.schema import u30_edge_params as _u30_edge_params  # noqa: F401
-from core.schema import U30_EDGE_UNIT_TABLE  # noqa: F401
 from core.schema import EDGE_UNIT_TABLE  # noqa: F401
 from core.slots import (  # noqa: F401
     orientation_theta_radians,
@@ -60,8 +36,6 @@ import parameters as P
 from core.types import Detection, TypedSignature
 from lenses.base import _LENS_NAMES
 from perception.depth import (
-    _extract_cc_node_ids,
-    _extract_content_node_ids,
     _extract_member_anchors,
     _extract_member_node_ids,
     _mean_position,
@@ -80,9 +54,7 @@ if TYPE_CHECKING:
 
 # §2.2 canonical lens vocabulary, sourced from lenses.py so this module cannot
 # drift from the registry it classifies against.
-SPATIAL_LENS_TYPES: FrozenSet[str] = frozenset(
-    n for n in _LENS_NAMES if n != "EffectPresent"
-)
+SPATIAL_LENS_TYPES: FrozenSet[str] = frozenset(_LENS_NAMES)
 
 # v32: informative lens types that carry per-patch content. Used by
 # CO_LOCATED to restrict same-anchor cross-lens edges to meaningful
@@ -105,47 +77,12 @@ INFORMATIVE_LENS_TYPES: FrozenSet[str] = frozenset({
     # "OrientationPol" [option (b)]: the polarized companion of
     # Orientation. Listed so CO_LOCATED pairs it with the content
     # lenses wherever such detections exist (never on the region path).
-    "Color", "Texture", "Size", "Orientation", "Boundary",
+    "Color", "Texture", "Orientation", "Boundary",
     "OrientationPol", "RegionShape",
 })
 
 
 # =============================================================================
-# BACKWARD-COMPATIBILITY RE-EXPORTS (§1.1)
-# =============================================================================
-
-
-def __getattr__(name: str) -> Any:
-    """Lazy re-export of `CrossSection` for legacy import paths.
-
-    `from binder import CrossSection` must work, but `concept_graph` imports
-    this module at import time (concept_graph.py line 70). A module-level
-    `from concept_graph import CrossSection` here would therefore close a
-    cycle: loading concept_graph executes its binder import before
-    CrossSection is defined at concept_graph line 199, and the re-export
-    would raise ImportError. Resolving lazily (PEP 562) breaks the cycle:
-    the attribute is only looked up after both modules are fully loaded.
-
-    Note: CrossSection is DEFINED in concept_graph; this is a re-export
-    only, so there is exactly one class object and identity comparisons
-    across modules hold.
-    """
-    if name == "CrossSection":
-        from concept_graph import CrossSection
-
-        return CrossSection
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-class ConceptGraphRef:
-    """[V30 BACKWARD-COMPATIBILITY SHIM] Allows legacy test suites
-    to import ConceptGraphRef from binder without collection errors."""
-
-    def __init__(self, *args, **kwargs):
-        for k, v in kwargs.items():
-            setattr(self, k, v)
-
-
 EPSILON = P.EPSILON
 
 # [SPEED] Upper bound on the number of Orientation anchors the
@@ -177,11 +114,6 @@ _ORIENTATION_ANGLE_RELATION_MAX_ANCHORS = 4096
 # preserved in binder.py.pre_core_move.
 from core.types import (  # noqa: F401
     EdgeType,
-    EdgeCategory,
-    HEBBIAN_BOOST_TYPES,
-    LEGACY_TO_CATEGORY,
-    EDGE_CATEGORY_DIRECTED,
-    REPRODUCIBLE_EDGE_TYPES,
     UNDIRECTED_EDGE_TYPES,
 )
 from core.registries import (  # noqa: F401
@@ -197,12 +129,6 @@ from core.hashing import (  # noqa: F401
 # =============================================================================
 # FAMILY RESOLUTION (§4.14, adapted from v30 §2.8.2)
 # =============================================================================
-
-
-# Lens types excluded from Rule 4's substrate comparison. Two
-# simultaneously-present effects are two facts about the world, not
-# a cross-substrate pattern.
-NON_SUBSTRATE_LENS_TYPES: FrozenSet[str] = frozenset({"EffectPresent"})
 
 
 def _map_family(
@@ -315,9 +241,7 @@ def _map_family(
     by_lens: Dict[str, List[Detection]] = defaultdict(list)
     for d in original_detections:
         by_lens[d.k].append(d)
-    for _k, dets in by_lens.items():
-        if _k in NON_SUBSTRATE_LENS_TYPES:
-            continue
+    for dets in by_lens.values():
         if len(dets) < 2:
             continue
         substrates: Set[Tuple[bytes, int]] = set()
@@ -374,7 +298,6 @@ def _init_channel_state() -> Dict[str, Any]:
 # =============================================================================
 # BINDER
 # =============================================================================
-
 
 
 def _axial_wrap(x: float) -> float:
@@ -799,33 +722,6 @@ class Binder:
         self.channels: Dict[EdgeType, Dict[str, Any]] = {
             et: _init_channel_state() for et in EdgeType
         }
-        # [U30] The v2 category channels.  Same per-channel homeostatic
-        # state as the legacy dict (the shared channel core reads it),
-        # keyed by EdgeCategory member name.  Initialized always (cheap
-        # dict); only touched when EDGE_TAXONOMY_V2 is on.
-        self.channels_v2: Dict[EdgeCategory, Dict[str, Any]] = {
-            cat: _init_channel_state() for cat in EdgeCategory
-        }
-        # [U30] Per-(category, src, dst) strongest-contributor merge
-        # buffer, built by `_queue_taxonomy` as the emitters run, flushed
-        # (merged + thresholded + landed) at the end of `finalize_step`.
-        self._v2_merge: Dict[Tuple[str, int, int], List[Tuple[Any, ...]]] = defaultdict(list)
-        self._v2_order: int = 0
-
-        # Per-pattern presence (global, across anchors).
-        # Pattern = (lens_type, signature_hash).
-        self._pattern_present_prev: Set[Tuple[str, bytes]] = set()
-        self._pattern_onset_now: Set[Tuple[str, bytes]] = set()
-        self._pattern_onset_prev: Set[Tuple[str, bytes]] = set()
-        self._pattern_last_onset: Dict[Tuple[str, bytes], int] = {}
-        self._pattern_history: Dict[Tuple[str, bytes], List[int]] = defaultdict(list)
-        self._pattern_last_seen: Dict[Tuple[str, bytes], int] = {}
-        self._pattern_anchors: Dict[Tuple[str, bytes], Set[Any]] = defaultdict(set)
-
-        # Per-anchor pattern-set change EMA (for Persistence).
-        self._anchor_pattern_set_prev: Dict[Any, FrozenSet[Tuple[str, bytes]]] = {}
-        self._anchor_change_ema: Dict[Any, float] = defaultdict(float)
-
         # [v8] Scene median nearest-neighbour distance, recomputed
         # once at the top of each Binder.step and read by spatial
         # binders. 0.0 when fewer than two positioned anchors exist.
@@ -865,7 +761,6 @@ class Binder:
         self._step_begin_called: bool = False
         self._lifecycle_owned: bool = False
         self._v1_present_this_step: Set[Tuple[str, bytes]] = set()
-        self._v1_onset_this_step: Set[Tuple[str, bytes]] = set()
         self._higher_dets_this_step: List[Detection] = []
         self._higher_node_ids: Dict[Detection, int] = {}
         # [V9 Track 2 - B.26] The node -> anchor registry lives on the
@@ -885,7 +780,6 @@ class Binder:
         # -- i.e. empty exactly when the consumer reads it.
         # The two methods below are the Binder-side accessors.
         self._higher_present_this_step: Set[Tuple[str, bytes]] = set()
-        self._higher_onset_this_step: Set[Tuple[str, bytes]] = set()
         self._step_anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None
 
         # Diagnostics.
@@ -925,10 +819,6 @@ class Binder:
             # difference visible: offered (pairs the source produced),
             # unresolved (an endpoint had no node to bind), candidates (what
             # actually reached _process_channel).
-            "anti_phase_pairs_offered": defaultdict(int),
-            "anti_phase_unresolved_endpoints": defaultdict(int),
-            "anti_phase_candidates": defaultdict(int),
-            "co_activation_steady_pairs_skipped": 0,
             # [U30] The v2 taxonomy observability.  `taxonomy_candidates_by_
             # category` counts PRE-merge candidate volume per category
             # (the quantity the 95th-percentile top-k is measured on);
@@ -970,13 +860,11 @@ class Binder:
         self._step_begin_called = True
         self._lifecycle_owned = False
         self._v1_present_this_step = set()
-        self._v1_onset_this_step = set()
         self._v1_dets_this_step = ()
         self._v1_node_ids = {}
         self._higher_dets_this_step = []
         self._higher_node_ids = {}
         self._higher_present_this_step = set()
-        self._higher_onset_this_step = set()
         self._step_anchor_positions = None
         self._tier_anchor_positions = None
         self._stage6_higher_all = []
@@ -987,42 +875,21 @@ class Binder:
         self._surface_grouping_emitted = 0
 
     def finalize_step(self) -> None:
-        """Commit the per-step accumulators into the previous-step sets.
-
-        Runs after the whole step (Pipeline `finally`), so V1 patterns and any
-        higher-lens patterns registered by bind_intra_step land in ONE commit.
-        Keeping this out of step()'s tail is what lets mid-step registration
-        participate; that is the entire reason the lifecycle is bracketed.
-        """
+        """Close the presentation and clear its temporary accumulators."""
         assert self._step_begin_called, (
             "finalize_step called without a matching note_step_begin"
         )
-        self._pattern_present_prev = (
-            self._v1_present_this_step | self._higher_present_this_step
-        )
-        self._pattern_onset_prev = (
-            self._v1_onset_this_step | self._higher_onset_this_step
-        )
         self._first_step = False
         self._v1_present_this_step = set()
-        self._v1_onset_this_step = set()
         self._v1_dets_this_step = ()
         self._v1_node_ids = {}
         self._higher_dets_this_step = []
         self._higher_node_ids = {}
         self._higher_present_this_step = set()
-        self._higher_onset_this_step = set()
         self._step_anchor_positions = None
         self._tier_anchor_positions = None
         self._stage6_higher_all = []
         self._step_begin_called = False
-        # [U30] The v2 taxonomy flush: merge the step's (src, dst,
-        # category) rows and land the merged EdgeCategory edges, after
-        # every tier of this step has contributed.  No-op when the flag is
-        # off (the buffer is empty) — the take25 graph is untouched.
-        if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-            self._flush_taxonomy_buffer()
-
     def _remember_node_anchor(self, nid: int, anchor: Any) -> None:
         """[V9 Track 2 - B.26] Record which anchor a pattern node came from.
 
@@ -1109,7 +976,7 @@ class Binder:
 
 
     def bind_intra_step(self, t: int, dets: FrozenSet[Detection]) -> None:
-        """Register higher-lens nodes and onsets. Extends pattern history.
+        """Register higher-lens nodes for the current presentation.
 
         Does NOT emit edges. Does NOT advance any channel EMA.
         """
@@ -1146,20 +1013,6 @@ class Binder:
             self._higher_dets_this_step.append(d)
             self._stage6_higher_all.append((d, node_id))
             self._higher_present_this_step.add(pat)
-            self._pattern_last_seen[pat] = t
-            self._pattern_anchors[pat].add(d.alpha)
-
-            prev_and_v1 = self._pattern_present_prev | self._v1_present_this_step
-            if pat not in prev_and_v1:
-                self._higher_onset_this_step.add(pat)
-                self._pattern_last_onset[pat] = t
-                self._pattern_onset_now.add(pat)  # extend for same-step readers
-
-            hist = self._pattern_history[pat]
-            hist.append(1)
-            if len(hist) > P.W_HISTORY:
-                hist.pop(0)
-
     # ------------------------------------------------------------------
     # [STAGE 6] the lens tier's positions, and the measured relations
     # ------------------------------------------------------------------
@@ -1240,59 +1093,6 @@ class Binder:
             return None
         return sum(vals) / len(vals)
 
-    def _run_boundary_attachment(self) -> None:
-        """[STAGE 6 / R1, R2, R3] A local feature's place on an extended
-        boundary.  Directed host -> feature.  See perception/attachment.py
-        for the measurement and the ambiguity rule; this method only turns
-        the per-place attachments into one edge per node pair."""
-        from dataclasses import replace as _replace
-        from perception import attachment as _att
-
-        scale = float(self._step_extraction_scale)
-        if scale <= 0.0:
-            return
-        hosts, feats = _att.hosts_and_features(
-            self._stage6_detections(), self._stage6_positions(),
-            int(P.ORIENTATION_N_THETA))
-        atts, stats = _att.attach(
-            feats, hosts, scale,
-            every_named=bool(getattr(P, "ATTACHMENT_EVERY_NAMED_HOST", True)))
-        diag = self.diagnostics["stage6_attachment"]
-        for (fk, hk), st in stats.items():
-            for outcome, n in st.items():
-                if n:
-                    diag["%s|%s|%s" % (fk, hk, outcome)] += int(n)
-        groups: Dict[Tuple[int, int], List[Any]] = {}
-        for a in atts:
-            hn, fn = a.host.node, a.feature.node
-            if hn is None or fn is None or hn == fn:
-                diag["dropped|no_node_or_self"] += 1
-                continue
-            groups.setdefault((hn, fn), []).append(a)
-        cls = "EDGE_BOUNDARY_ATTACHMENT"
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for hn, fn in sorted(groups):
-            g = groups[(hn, fn)]
-            vals = {
-                name: self._stage6_pool(cls, name, [getattr(a, name) for a in g])
-                for name in ("arc_end_dist", "tangent_angle", "perp_dist")
-            }
-            if len(g) > 1:
-                diag["pooled|node_pairs"] += 1
-                for name in ("arc_end_dist", "tangent_angle", "perp_dist"):
-                    if vals[name] is None and any(
-                            getattr(a, name) is not None for a in g):
-                        diag["pooled|%s_absent" % name] += 1
-            ep = _edge_params(cls, vals, sign=1, confidence=1.0)
-            # the ORDINAL arc position: same rule, eight bins over [0, 1]
-            arcs = [float(a.arc_pos) for a in g]
-            b = [min(7, int(x * 8.0)) for x in arcs]
-            if max(b) - min(b) <= 1:
-                ep = _replace(ep, ordinal=sum(arcs) / len(arcs))
-            elif len(g) > 1:
-                diag["pooled|ordinal_absent"] += 1
-            candidates.append((hn, fn, 1.0, (hn, fn), ep))
-        self._process_channel(EdgeType.BOUNDARY_ATTACHMENT, candidates)
 
     def _run_boundary_successor(self) -> None:
         """[STAGE 6 / R2] Consecutive member peaks of one chain.  Undirected.
@@ -1351,67 +1151,6 @@ class Binder:
             candidates.append((key[0], key[1], 1.0, key, ep))
         self._process_channel(EdgeType.BOUNDARY_SUCCESSOR, candidates)
 
-    def _run_illusory_inducer(self) -> None:
-        """[STAGE 6 / R3] An illusory contour and each of its two inducers.
-
-        Directed completion -> inducer.  The inducers are named in the
-        IllusoryContour's own `rho`, so there is nothing to guess: `gap` is
-        their separation in extraction scales, `alignment` the angle the LENS
-        tested when it paired them (the inducer's slot turned by 90 degrees,
-        against the line that joins them).  The EndStopped slot is the
-        terminating bar's orientation, so what the lens requires is that the
-        completion runs ACROSS the bars that end on it; `alignment` is how far
-        from square."""
-        from core.quantize import carrier_to_tangent
-        from perception import attachment as _att
-
-        scale = float(self._step_extraction_scale)
-        if scale <= 0.0:
-            return
-        dets = self._stage6_detections()
-        positions = self._stage6_positions()
-        end_of: Dict[Any, Tuple[Detection, int]] = {}
-        for d, nid in dets:
-            if d.k == "EndStopped":
-                end_of.setdefault(d.alpha, (d, nid))
-        cls = "EDGE_ILLUSORY_INDUCER"
-        groups: Dict[Tuple[int, int], List[Tuple[float, Optional[float]]]] = {}
-        for d, nid in dets:
-            if d.k != "IllusoryContour":
-                continue
-            a1, a2 = _att._role(d, "inducer_1"), _att._role(d, "inducer_2")
-            p1 = _att._xy(positions, a1) if a1 is not None else None
-            p2 = _att._xy(positions, a2) if a2 is not None else None
-            if p1 is None or p2 is None:
-                continue
-            gap = math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / scale
-            line = math.atan2(p2[1] - p1[1], p2[0] - p1[0]) % math.pi
-            for a in (a1, a2):
-                if a not in end_of:
-                    continue
-                dd, nn = end_of[a]
-                if nn == nid:
-                    continue
-                # the lens' own quantity: the angle it tested against its
-                # tolerance when it built the completion (lenses/v4.py)
-                qd = dd.sigma.quantized
-                align = None
-                if qd:
-                    lens_dir = carrier_to_tangent(
-                        (float(qd[0]) + 0.5) * math.pi
-                        / float(P.ORIENTATION_N_THETA))
-                    align = _att.axial_difference(lens_dir, line)
-                groups.setdefault((nid, nn), []).append((gap, align))
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for key in sorted(groups):
-            g = groups[key]
-            vals = {
-                "gap": self._stage6_pool(cls, "gap", [x[0] for x in g]),
-                "alignment": self._stage6_pool(cls, "alignment", [x[1] for x in g]),
-            }
-            ep = _edge_params(cls, vals, sign=1, confidence=1.0)
-            candidates.append((key[0], key[1], 1.0, key, ep))
-        self._process_channel(EdgeType.ILLUSORY_INDUCER, candidates)
 
     def emit_pending_edges(self, level: str) -> None:
         """Emit edges for one higher-lens level. Each channel is emitted
@@ -1419,11 +1158,6 @@ class Binder:
         assert self._step_begin_called, (
             "emit_pending_edges before note_step_begin"
         )
-        # [FRONT-END REBUILD] ONE site reached by both the harness tier
-        # transcription and Pipeline.step. Each mechanism asserts once.
-        if level == "v4":
-            from perception.front_end_mechanisms import apply_once
-            apply_once(self)
         if not self._higher_dets_this_step:
             return
         # Sorted here as well as at registration: the level partition means
@@ -1451,7 +1185,7 @@ class Binder:
             self._run_parallel(dets_tuple, node_ids, pos)
             self._run_border_ownership_edge(dets_tuple, node_ids, pos)
             # [U29 STAGE] V1 detections made visible to the mid-level
-            # cross-tier emitters (anti_phase containment / border ownership
+            # cross-tier emitters (border ownership
             # and colour-opponent border).  Higher tiers never see these in
             # their own detection argument; without the union those
             # channels silently starve.
@@ -1469,8 +1203,6 @@ class Binder:
             # boundary, and closed-chain interior vs exterior. Without these
             # the coupling matrix is all-positive and the oscillator can
             # synchronise but never separate (diagnostics/_a6_maskfree_result).
-            self._run_anti_phase_border_ownership(all_dets, all_node_ids, pos)
-            self._run_anti_phase_containment(all_dets, all_node_ids, pos)
             self._run_curvature_sign_continuity(dets_tuple, node_ids, pos)
             self._run_cocircular(dets_tuple, node_ids, pos)
             # [Pass 19] Emission ENABLED. The blocker was the inverted
@@ -1486,33 +1218,9 @@ class Binder:
             # correspondence.
             self._run_color_opponent_border(all_dets, all_node_ids, pos)
             self._run_line_termination(dets_tuple, node_ids, pos)
-            # [M64 / PHASE 2.3] EDGE_CROSS_SCALE_IDENTITY is gated: OFF (default)
-            # skips the channel entirely so the shipped graph is bit-identical; ON
-            # emits the cross-scale correspondence edges for measurement.
-            if bool(getattr(P, "EDGE_CROSS_SCALE_IDENTITY_ENABLED", False)):
-                self._run_cross_scale_identity(dets_tuple, node_ids, pos)
-            # [M60-C / C3] THE SWITCH IS SPLIT, because it was grouping five
-            # relations with three different readiness states and only ONE of
-            # them is what C3 needs.
-            #
-            # `GRAPH_STAGE6_RELATIONS` (ships False) still governs the set as a
-            # whole, so nothing changes unless someone turns it on. On top of it,
-            # GRAPH_CONTOUR_SUCCESSOR wires ONE relation: R2's BOUNDARY_SUCCESSOR,
-            # the order-along-chain successor. The others -- BOUNDARY_ATTACHMENT,
-            # ILLUSORY_INDUCER, and R5's CurveComplex link rule (read in
-            # lenses/v4.py) -- stay off unless the grouped flag is set, because
-            # each of them also changes what the CurveComplex lens GROUPS ON, and
-            # that belongs to C5, not to a placement-edge step.
-            _stage6_all = bool(getattr(P, "GRAPH_STAGE6_RELATIONS", False))
-            if _stage6_all:
-                # [STAGE 6 / R1-R3] the measured relations.  They read EVERY
-                # detection of the step (pooled ones included) and the
-                # position map completed from the lens tier.
-                self._run_boundary_attachment()
-                self._run_illusory_inducer()
             # the order-along-chain edge: O(n) per chain, abstains when a member
             # position is unresolved, and merges pairs that are the same node.
-            if _stage6_all or bool(getattr(P, "GRAPH_CONTOUR_SUCCESSOR", False)):
+            if P.GRAPH_CONTOUR_SUCCESSOR:
                 self._run_boundary_successor()
         elif level == "v4":
             self._run_curve_containment(dets_tuple, node_ids, pos)
@@ -1542,34 +1250,12 @@ class Binder:
         else:
             raise ValueError(f"emit_pending_edges: unknown level {level!r}")
 
-    def clear_higher_accumulator(self) -> None:
-        """[V9 Track 2 - B.8] Clear the per-step higher-lens accumulators.
-
-        Deliberately UNCALLED by the live pipeline (single-pass per
-        observation): `note_step_begin` and `finalize_step` already bracket
-        these four fields, so the accumulator cannot go stale between steps
-        as written. This exists for the settle-loop integration seam, and
-        any caller must be gated on its own measurement -- calling it
-        MID-step, after the level loop but before `finalize_step`, drops
-        the same-step higher registrations from `_pattern_present_prev` /
-        `_pattern_onset_prev` and therefore changes cross-step
-        PERSISTENCE / TRANSITION behaviour.
-
-        Must NOT be called from inside `emit_pending_edges` (levels 2-4
-        would see an empty accumulator and never emit).
-        """
-        self._higher_dets_this_step = []
-        self._higher_node_ids = {}
-        self._higher_present_this_step = set()
-        self._higher_onset_this_step = set()
 
     def step(
         self,
         t: int,
         D_bind: FrozenSet[Detection],
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]] = None,
-        static_frame: bool = False,
         t_junctions: Optional[
             List[Tuple[int, int, Tuple[float, float], float]]
         ] = None,
@@ -1578,13 +1264,6 @@ class Binder:
         surface_anchors: Optional[FrozenSet[int]] = None,
         contour_surface_contacts: Optional[List[Tuple[int, int, float]]] = None,
     ) -> None:
-        # [STATIC-FRAME GUARD] In single-frame (static) observations every
-        # region is co-present at t=0, so all-to-all CO_ACTIVATION forms a
-        # vacuous K_N clique that drowns the real spatial geometry (CONTACT/
-        # TOPOLOGY/DEGREE) in edge similarity. Callers processing static
-        # stills set static_frame=True; temporal pipeline steps keep the
-        # channel (default False).
-        self._static_frame = bool(static_frame)
         # [Stage 1.2] Two-stream registries supplied by Observation2D via
         # Pipeline/probe. Empty => predicates fall back to "structural"
         # (legacy behavior for callers without stream info).
@@ -1595,18 +1274,8 @@ class Binder:
         )
         """Run all binders for step t. Writes edges into the concept graph.
 
-        anchor_positions and anchor_velocities are keyed by anchor. Spatial
-        binders (Topology, Degree, Contact, Co-motion) skip if the required
-        context is missing. See D6.
+        Spatial binders skip when anchor positions are unavailable.
         """
-        # [PHASE B] B.3: the Pipeline brackets a step with note_step_begin()
-        # and finalize_step(). Callers that drive Binder.step() directly
-        # (temporal_bridge.run_bridge, the real-image tests) do not bracket,
-        # so self-manage here — otherwise _pattern_present_prev /
-        # _pattern_onset_prev would never advance for them and every step
-        # would re-report every pattern as an onset. Behaviour for those
-        # callers is unchanged: they get a begin+commit pair per step, which
-        # is exactly the pre-Step-2 semantics of the tail of step().
         if not self._step_begin_called:
             self.note_step_begin(t)
             self._lifecycle_owned = True
@@ -1643,35 +1312,8 @@ class Binder:
         for _d, _nid in node_ids.items():
             self._remember_node_anchor(_nid, _d.alpha)
 
-        self._update_pattern_history(dets)
 
         # Order-1.
-        # [U30 R1] Activation/temporal member emission is OFF by default:
-        #   CO_ACTIVATION, TRANSITION, SEQUENCE, SYNCHRONY, PERIODICITY,
-        #   PERSISTENCE, CONTRAST.  Do not flip.
-        if bool(getattr(P, "ACTIVATION_EMISSION_ENABLED", False)):
-            self._run_co_activation(dets, node_ids)
-            self._run_transition(dets, node_ids)
-        self._run_co_motion(dets, node_ids, anchor_velocities)
-        # [Pass 23] MT motion opposition requires velocity data, so it is
-        # emitted from step() rather than the higher-lens level pass.
-        self._run_motion_opposition(
-            dets, node_ids, anchor_positions, anchor_velocities
-        )
-        # [Pass 23] Depth separation is gated on genuinely 3D anchors; with
-        # flat (2D) positions it can never fire, so the gate is explicit.
-        # [ROUND 11 / O4] The z proxy is NOT a disparity measurement, so the
-        # channel is additionally BLOCKED behind an explicit opt-in flag; it
-        # cannot be produced from scene z unless an operator turns it on.
-        if self._binocular_disparity_enabled(anchor_positions):
-            self._run_binocular_disparity(
-                dets, node_ids, anchor_positions
-            )
-        # [U30 R1] Activation/temporal member emission is OFF by default.
-        if bool(getattr(P, "ACTIVATION_EMISSION_ENABLED", False)):
-            self._run_contrast(dets, node_ids)
-            self._run_periodicity(dets, node_ids)
-            self._run_persistence(dets, node_ids)
         self._run_topology(dets, node_ids, anchor_positions)
         self._run_degree(dets, node_ids, anchor_positions)
         self._run_contact(dets, node_ids, anchor_positions)
@@ -1679,13 +1321,10 @@ class Binder:
         self._run_stream_binding(dets, node_ids)
 
         # [U30 R1] Activation/temporal member emission is OFF by default.
-        if bool(getattr(P, "ACTIVATION_EMISSION_ENABLED", False)):
-            self._run_sequence(dets, node_ids)
-            self._run_synchrony(dets, node_ids)
         self._run_orientation_continuity(dets, node_ids, anchor_positions)
         self._run_surface_grouping(dets, node_ids, anchor_positions)
         self._run_curvature(dets, node_ids, anchor_positions)
-        self._run_occlusion(dets, node_ids, anchor_positions, t_junctions)
+        self._run_occlusion(dets, node_ids, t_junctions)
         self._run_co_located(dets, node_ids)
         self._run_orientation_bend(dets, node_ids, anchor_positions)
         self._run_orientation_junction(dets, node_ids, anchor_positions)
@@ -1697,13 +1336,12 @@ class Binder:
             (d.k, sig_hash_of(d)) for d in dets
         }
         # [U29 STAGE] V1 detections made visible to the mid-level
-        # cross-tier emitters (anti_phase containment / border ownership
+        # cross-tier emitters (border ownership
         # and colour-opponent border).  Higher tiers never see these in
         # their own detection argument; without the union those channels
         # silently starve.
         self._v1_dets_this_step = dets
         self._v1_node_ids = dict(node_ids)
-        self._v1_onset_this_step = set(self._pattern_onset_now)
         self._step_anchor_positions = anchor_positions
 
         # [V9 Track 2 - B.26] Delayed position capture. Both minting sites
@@ -1782,68 +1420,10 @@ class Binder:
             "stage6_attachment": dict(
                 self.diagnostics.get("stage6_attachment", {})
             ),
-            "anti_phase_pairs_offered": dict(
-                self.diagnostics["anti_phase_pairs_offered"]
-            ),
-            "anti_phase_unresolved_endpoints": dict(
-                self.diagnostics["anti_phase_unresolved_endpoints"]
-            ),
-            "anti_phase_candidates": dict(
-                self.diagnostics["anti_phase_candidates"]
-            ),
         }
 
     def reset(self) -> None:
         self.__init__(self.cg)
-
-    # -------------------------------------------------------------------------
-    # Action-pattern onset pre-registration (B2 execution-time attribution)
-    # -------------------------------------------------------------------------
-
-    def note_executed_action(self, t: int, det: Detection) -> int:
-        """Register the ONSET of an Action-lens pattern at the step the
-        action was EXECUTED (called by the Pipeline in Phase 9, after
-        env.execute_action).
-
-        Why: SEQUENCE edges require strictly positive lag (parent onset
-        before child onset). The effects of action a_t appear in the
-        observation at step t+1 — the same step the Action lens would
-        naturally emit a_t (as `prev_action`). Emission-time onset would
-        make action and effect co-onset (lag 0 ⇒ no edge) and instead
-        misattribute the NEXT step's effects to a_t. Pre-registering the
-        onset at execution time yields lag = 1 action→effect edges —
-        correct causal attribution — and consecutive actions still chain
-        (A(a_t) onset t → A(a_{t+1}) onset t+1) for §5.3.4 replay order.
-
-        Mechanics: creates/refreshes the pattern node, pins
-        _pattern_last_onset to t, and marks the pattern present-prev so
-        the lens emission at t+1 extends presence WITHOUT re-onsetting.
-        A repeated action re-executed at t+1 refreshes its onset (each
-        execution is a fresh causal event, keeping lag = 1 to its own
-        effects). Deterministic; O(1).
-        """
-        sig_hash = salted_sig_hash(det.k, _node_signature_hash(det.sigma),
-                                   getattr(det, 'alpha', None))
-        pat = (det.k, sig_hash)
-        nid = self.cg.get_or_create_pattern_node(
-            det.k, sig_hash, signature=det.sigma
-        )
-        # [V9 Track 2 - B.26] Same delayed-window rule as bind_intra_step;
-        # no-op when the step's positions are already gone (None).
-        self._remember_node_position(nid, det.alpha, det)
-        self._pattern_last_onset[pat] = t
-        self._pattern_last_seen[pat] = t
-        # [PHASE B] Stage into the accumulator, NOT into _pattern_present_prev.
-        # Since Step 2 the previous-step sets are committed by finalize_step()
-        # at the end of the Pipeline step, which OVERWRITES
-        # _pattern_present_prev wholesale. Writing the pre-registration there
-        # directly would silently discard it, and the Action pattern would
-        # re-onset at t+1 (lag 0 => no SEQUENCE edge, effects misattributed to
-        # a_{t−1}). Staging it as V1 presence makes the commit carry it.
-        # The Action lens is a V1 lens, so _v1_present_this_step is the right
-        # bucket; it also makes bind_intra_step's duplicate guard correct.
-        self._v1_present_this_step.add(pat)
-        return nid
 
     # -------------------------------------------------------------------------
     # Workspace length scale (D2/Seam-4: metric-agnostic spatial radii)
@@ -2009,33 +1589,15 @@ class Binder:
                 chir_b = slot_value(b.sigma, "CONTOUR", "chirality",
                                    default=4.0)
                 from core.registries import is_absent
-                from core.frontend_contract import frontend_contract_active
-                if frontend_contract_active() and (len(a.sigma.quantized) <= 6 or len(b.sigma.quantized) <= 6 or is_absent(chir_a) or is_absent(chir_b)):
-                    curv_agree = None
-                else:
-                    curv_agree = max(0.0, min(1.0, 1.0 - abs(chir_a - chir_b) / 8.0))
+
+                curv_agree = max(0.0, min(1.0, 1.0 - abs(chir_a - chir_b) / 8.0))
                 ep = _edge_params(
                     "EDGE_CONTOUR_CONTINUITY",
                     {"dist": dist_w, "turn": turn, "curv_agree": curv_agree},
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
-                if v2_on:
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTINUITY,
-                        {"gap": dist_w,
-                         "turn_angle": turn,
-                         "perp_offset": None,
-                         "curv_agree": (curv_agree * 2.0 - 1.0 if curv_agree is not None else None)},
-                        # [0,1] chirality agreement re-ranged to [-1,1]:
-                        # opposite-sign chirality IS full disagreement.
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.CONTOUR_CONTINUITY, candidates)
 
@@ -2123,26 +1685,7 @@ class Binder:
                 # [U30 A1] CONTAINMENT; the polar address of the contour as
                 # seen from the junction (the two det_pos in scope), scale
                 # ratio of the detection scales.
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    jp, cp = det_pos[j], det_pos[c]
-                    rel_d = _pos_dist(jp, cp) / max(extraction_scale, 1e-6)
-                    pol = math.atan2(cp[1] - jp[1], cp[0] - jp[0]) % (2.0 * math.pi)
-                    j_s = float(getattr(j, "scale", 0.0) or 0.0)
-                    c_s = float(getattr(c, "scale", 0.0) or 0.0)
-                    ratio = math.log2(c_s / j_s) if (c_s > 0.0 and j_s > 0.0) else None
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {"rel_dist": rel_d,
-                         "polar_angle": pol,
-                         "scale_ratio": ratio,
-                         "ownership_strength": None,
-                         "side": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((u, v, signal, (u, v), ep, vp))
-                else:
-                    candidates.append((u, v, signal, (u, v), ep))
+                candidates.append((u, v, signal, (u, v), ep))
 
         self._process_channel(EdgeType.JUNCTION_CONTOUR, candidates)
 
@@ -2153,18 +1696,12 @@ class Binder:
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
     ) -> None:
         """Containment: Contour -> each Orientation segment it summarizes."""
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
-        det_by_nid = {nid: det for det, nid in node_ids.items()} if v2_on else {}
         r_scale = max(self._step_extraction_scale, 1.0)
         candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
         for d in dets:
             if d.k != "Contour":
                 continue
             u = node_ids[d]
-            parent_centroid = (
-                _mean_position(_extract_member_anchors(d), anchor_positions)
-                if v2_on else None
-            )
             for member_nid in _extract_member_node_ids(d):
                 if u == member_nid:
                     continue
@@ -2178,18 +1715,7 @@ class Binder:
                     sign=1,
                     confidence=1.0,
                 )
-                if v2_on:
-                    geo = self._member_geometry(
-                        d, member_nid, det_by_nid, anchor_positions, r_scale,
-                        parent_centroid=parent_centroid)
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {**geo, "ownership_strength": None, "side": None},
-                        sign=1, confidence=1.0, enabled=True,
-                    )
-                    candidates.append((u, member_nid, 1.0, (u, member_nid), ep, vp))
-                else:
-                    candidates.append((u, member_nid, 1.0, (u, member_nid), ep))
+                candidates.append((u, member_nid, 1.0, (u, member_nid), ep))
         candidates.extend(self._run_peak_chain_orientation(dets, node_ids, anchor_positions))
         self._process_channel(EdgeType.CONTOUR_ORIENTATION, candidates)
 
@@ -2219,18 +1745,12 @@ class Binder:
                 peaks_by_anchor.setdefault(d.alpha, d)
         if not chains:
             return []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
-        det_by_nid = {nid: det for det, nid in node_ids.items()} if v2_on else {}
         r_scale = max(self._step_extraction_scale, 1.0)
         candidates: List[
             Tuple[int, int, float, Tuple[int, int], EdgeParams]
         ] = []
         for chain in chains:
             src = node_ids[chain]
-            parent_centroid = (
-                _mean_position(_extract_member_anchors(chain), anchor_positions)
-                if v2_on else None
-            )
             for role in chain.rho:
                 if len(role) < 2 or role[0] != "member":
                     continue
@@ -2251,18 +1771,7 @@ class Binder:
                     sign=1,
                     confidence=1.0,
                 )
-                if v2_on:
-                    geo = self._member_geometry(
-                        chain, dst, det_by_nid, anchor_positions, r_scale,
-                        parent_centroid=parent_centroid)
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {**geo, "ownership_strength": None, "side": None},
-                        sign=1, confidence=1.0, enabled=True,
-                    )
-                    candidates.append((src, dst, 1.0, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, 1.0, (src, dst), ep))
+                candidates.append((src, dst, 1.0, (src, dst), ep))
         return candidates
 
     def _run_junction_orientation(
@@ -2272,18 +1781,12 @@ class Binder:
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
     ) -> None:
         """Containment: Junction -> each Orientation segment it summarizes."""
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
-        det_by_nid = {nid: det for det, nid in node_ids.items()} if v2_on else {}
         r_scale = max(self._step_extraction_scale, 1.0)
         candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
         for d in dets:
             if not is_junction_kind(d.k):
                 continue
             u = node_ids[d]
-            parent_centroid = (
-                _mean_position(_extract_member_anchors(d), anchor_positions)
-                if v2_on else None
-            )
             for member_nid in _extract_member_node_ids(d):
                 if u == member_nid:
                     continue
@@ -2294,18 +1797,7 @@ class Binder:
                     sign=1,
                     confidence=1.0,
                 )
-                if v2_on:
-                    geo = self._member_geometry(
-                        d, member_nid, det_by_nid, anchor_positions, r_scale,
-                        parent_centroid=parent_centroid)
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {**geo, "ownership_strength": None, "side": None},
-                        sign=1, confidence=1.0, enabled=True,
-                    )
-                    candidates.append((u, member_nid, 1.0, (u, member_nid), ep, vp))
-                else:
-                    candidates.append((u, member_nid, 1.0, (u, member_nid), ep))
+                candidates.append((u, member_nid, 1.0, (u, member_nid), ep))
         self._process_channel(EdgeType.JUNCTION_ORIENTATION, candidates)
 
     @staticmethod
@@ -2473,59 +1965,6 @@ class Binder:
                 parent_det, child, p_extent, c_extent),
         }
 
-    @staticmethod
-    def _containment_bins(
-        parent_det: Detection,
-        child_nid: int,
-        det_by_nid: Dict[int, Detection],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-        r_scale: float,
-    ) -> Tuple[float, float, float]:
-        """The coarse containment bins (see `_containment_geometry`)."""
-        bins, _positions = Binder._containment_geometry(
-            parent_det, child_nid, det_by_nid, anchor_positions, r_scale)
-        return bins
-
-    @staticmethod
-    def _member_geometry(
-        parent_det: Detection,
-        child_nid: int,
-        det_by_nid: Dict[int, Detection],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-        r_scale: float,
-        parent_centroid: Optional[Tuple[float, ...]] = None,
-    ) -> Dict[str, Optional[float]]:
-        """The CONTAINMENT axes of a member relation, as CONTINUOUS
-        measurements in the U30 table's own units: rel_dist in
-        WAVELENGTHS, polar_angle in RADIANS (0..2pi), scale_ratio as
-        log2(child/parent).  A measurement that cannot be made (no
-        positions, unknown child, missing scales) is None — ABSENT,
-        never a fabricated number.
-        """
-        pa = parent_centroid
-        if pa is None and anchor_positions:
-            pa = _mean_position(
-                _extract_member_anchors(parent_det), anchor_positions)
-        child = det_by_nid.get(child_nid)
-        pb = (
-            anchor_positions.get(child.alpha)
-            if (child is not None and anchor_positions)
-            else None
-        )
-        if pa is None or pb is None:
-            return {"rel_dist": None, "polar_angle": None, "scale_ratio": None}
-        dx = pb[0] - pa[0]
-        dy = pb[1] - pa[1]
-        dist = math.hypot(dx, dy)
-        angle = math.atan2(dy, dx) % (2.0 * math.pi)
-        p_s = float(getattr(parent_det, "scale", 0.0) or 0.0)
-        c_s = float(getattr(child, "scale", 0.0) or 0.0)
-        ratio = math.log2(c_s / p_s) if (p_s > 0.0 and c_s > 0.0) else None
-        return {
-            "rel_dist": dist / max(r_scale, 1e-6),
-            "polar_angle": angle,
-            "scale_ratio": ratio,
-        }
 
     def _run_curve_containment(
         self,
@@ -2558,109 +1997,9 @@ class Binder:
                     sign=1,
                     confidence=1.0,
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {**values, "ownership_strength": None, "side": None},
-                        sign=1, confidence=1.0, enabled=True,
-                    )
-                    candidates.append((u, member_nid, 1.0, (u, member_nid), ep, vp))
-                else:
-                    candidates.append((u, member_nid, 1.0, (u, member_nid), ep))
+                candidates.append((u, member_nid, 1.0, (u, member_nid), ep))
         self._process_channel(EdgeType.CURVE_CONTAINMENT, candidates)
 
-    def _run_part_containment(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
-    ) -> None:
-        """Containment: RegionShape -> each CurveComplex it geometrically encloses.
-        Directed: container -> contained.
-
-        A CurveComplex is "contained" by a RegionShape when the CurveComplex's
-        centroid falls within the RegionShape's spatial extent. This is a
-        geometric enclosure test, not a lens extraction. The "part" emerges
-        when the Consolidator intersects repeated containment patterns.
-        """
-        if not anchor_positions:
-            return
-        r_scale = max(self._step_extraction_scale, 1.0)
-        if r_scale <= 0.0:
-            return
-
-        # Collect RegionShape detections (the containers)
-        containers = []
-        for d in dets:
-            if d.k != "RegionShape":
-                continue
-            pos = anchor_positions.get(d.alpha)
-            if pos is None or d not in node_ids:
-                continue
-            # RegionShape sigma: hist_bins + (area_bin, elong_bin) + (sym, axis, fold)
-            # area_bin is at index -5 (after the histogram bins)
-            q = d.sigma.quantized
-            if len(q) < 5:
-                continue
-            containers.append((d, pos, node_ids[d]))
-
-        # Collect CurveComplex detections (the potential parts)
-        parts = []
-        for d in dets:
-            if d.k != "CurveComplex":
-                continue
-            pos = _mean_position(_extract_member_anchors(d), anchor_positions)
-            if pos is None or d not in node_ids:
-                continue
-            parts.append((d, pos, node_ids[d]))
-
-        if not containers or not parts:
-            return
-
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for c_det, c_pos, c_nid in containers:
-            for p_det, p_pos, p_nid in parts:
-                if c_nid == p_nid:
-                    continue
-                dist = _pos_dist(c_pos, p_pos)
-                # Containment radius: the part must be within 2x the
-                # extraction scale of the container's centroid.
-                if dist > 2.0 * r_scale:
-                    continue
-                # Signal decays with distance from container centroid.
-                signal = math.exp(-dist / (2.0 * r_scale))
-                if signal < 0.05:
-                    continue
-                # [P2] THE NAMED WRITER: the separation in WAVELENGTHS, the
-                # egocentric bearing in RADIANS; the size ratio is NOT
-                # measurable from this geometry, so its slot carries NO
-                # MEASUREMENT (None -> UNKNOWN), never a fabricated
-                # neutral value.
-                angle = math.atan2(p_pos[1] - c_pos[1], p_pos[0] - c_pos[0]) % (2.0 * math.pi)
-                ep = _edge_params(
-                    "EDGE_PART_CONTAINMENT",
-                    {"rel_dist": dist / max(r_scale, 1e-6),
-                     "polar_angle": angle,
-                     "scale_ratio": None},
-                    sign=1,
-                    confidence=float(clamp(signal, 0.0, 1.0)),
-                )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {"rel_dist": dist / max(r_scale, 1e-6),
-                         "polar_angle": angle,
-                         "scale_ratio": None,
-                         "ownership_strength": None,
-                         "side": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((c_nid, p_nid, signal, (c_nid, p_nid), ep, vp))
-                else:
-                    candidates.append((c_nid, p_nid, signal, (c_nid, p_nid), ep))
-
-        self._process_channel(EdgeType.PART_CONTAINMENT, candidates)
 
     def _run_part_content(
         self,
@@ -2703,27 +2042,8 @@ class Binder:
                 sign=1,
                 confidence=1.0,
             )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                # [R2] Whole -> part: the RegionShape contains its content.
-                # Same anchor: rel_dist is 0.0 by construction; the SIZE
-                # ratio of the two detections is measurable.
-                c_s = float(getattr(d, "scale", 0.0) or 0.0)
-                p_s = float(getattr(rshape_det, "scale", 0.0) or 0.0)
-                ratio = math.log2(c_s / p_s) if (c_s > 0.0 and p_s > 0.0) else None
-                vp = self._taxonomy_payload(
-                    EdgeCategory.CONTAINMENT,
-                    {"rel_dist": 0.0,
-                     "polar_angle": None,
-                     "scale_ratio": ratio,
-                     "ownership_strength": None,
-                     "side": None},
-                    sign=1, confidence=1.0, enabled=True,
-                )
-                candidates.append((u, v, 1.0, (u, v), ep, vp))
-            else:
-                # Undirected: canonicalize to (min, max)
-                src, dst = (u, v) if u < v else (v, u)
-                candidates.append((src, dst, 1.0, (src, dst), ep))
+            src, dst = (u, v) if u < v else (v, u)
+            candidates.append((src, dst, 1.0, (src, dst), ep))
 
         self._process_channel(EdgeType.REGION_CONTENT, candidates)
 
@@ -2822,20 +2142,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # No SHAPE axis is measured by this channel; the pair
-                    # is the coverage unit (see _u30_phase2_coverage.md).
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SHAPE,
-                        {"sym_score": None,
-                         "radial_ratio": None,
-                         "curvature": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
         self._process_channel(EdgeType.PARALLEL, candidates)
 
     def _run_border_ownership_edge(
@@ -2857,7 +2164,6 @@ class Binder:
             anchor_nid.setdefault(d.alpha, nid)
         target_dets = [d for d in dets if d.k in ("RegionShape", "Surface", "SurfacePatch")]
         candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
         for bo in bo_dets:
             u = node_ids.get(bo)
             if u is None:
@@ -2895,26 +2201,7 @@ class Binder:
                         sign=1,
                         confidence=float(clamp(strength, 0.0, 1.0)),
                     )
-                    if v2_on:
-                        # [R3(i)] Two-sided: BOTH flank fragments resolve.
-                        # The pair is one figural_separation OCCLUSION
-                        # directed figure -> ground.
-                        if ownership >= 0.0:
-                            f_id, g_id = u, v
-                        else:
-                            f_id, g_id = v, u
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.OCCLUSION,
-                            {"depth_diff": None,
-                             "source_cue": 3.0,
-                             "strength": float(clamp(abs(ownership), 0.0, 1.0)),
-                             "relation": 1.0},
-                            sign=1, confidence=float(clamp(strength, 0.0, 1.0)),
-                            enabled=True,
-                        )
-                        candidates.append((f_id, g_id, strength, (f_id, g_id), ep, vp))
-                    else:
-                        candidates.append((u, v, strength, (u, v), ep))
+                    candidates.append((u, v, strength, (u, v), ep))
             for tgt in target_dets:
                 v = node_ids.get(tgt)
                 if v is None or u == v:
@@ -2934,24 +2221,7 @@ class Binder:
                         sign=1,
                         confidence=1.0,
                     )
-                    if v2_on:
-                        # [R3(ii)] One-sided attachment, owner surface ->
-                        # its boundary chain: CONTAINMENT with the
-                        # ownership strength/side pair (the rel_dist is
-                        # the measured 0.0; the polar angle of zero
-                        # displacement is ABSENT).
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.CONTAINMENT,
-                            {"rel_dist": 0.0,
-                             "polar_angle": None,
-                             "scale_ratio": None,
-                             "ownership_strength": float(clamp(abs(ownership), 0.0, 1.0)),
-                             "side": 1.0 if ownership >= 0.0 else -1.0},
-                            sign=1, confidence=1.0, enabled=True,
-                        )
-                        candidates.append((v, u, signal, (v, u), ep, vp))
-                    else:
-                        candidates.append((u, v, signal, (u, v), ep))
+                    candidates.append((u, v, signal, (u, v), ep))
                     continue
                 pa = anchor_positions.get(bo.alpha) if anchor_positions else None
                 pb = anchor_positions.get(tgt.alpha) if anchor_positions else None
@@ -2983,22 +2253,7 @@ class Binder:
                     sign=sign,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if v2_on:
-                    # [R3(ii)] One-sided: owner surface -> its boundary
-                    # chain.  CONTAINMENT with ownership_strength/side.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTAINMENT,
-                        {"rel_dist": dist_w,
-                         "polar_angle": math.atan2(pa[1] - pb[1], pa[0] - pb[0]) % (2.0 * math.pi),
-                         "scale_ratio": None,
-                         "ownership_strength": float(clamp(abs(ownership), 0.0, 1.0)),
-                         "side": 1.0 if ownership >= 0.0 else -1.0},
-                        sign=sign, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((v, u, signal, (v, u), ep, vp))
-                else:
-                    candidates.append((u, v, signal, (u, v), ep))
+                candidates.append((u, v, signal, (u, v), ep))
         #: [M61 / STEP 4a] the same clique limit on the second all-pairs material channel.
         #: [M62 / F2] pass the node positions so the prune ranks by Euclidean distance.
         _nid_pos = {int(nid): anchor_positions[d.alpha]
@@ -3008,96 +2263,6 @@ class Binder:
             P, "MATERIAL_CLIQUE_KNN_K", 0)), node_positions=_nid_pos)
         self._process_channel(EdgeType.BORDER_OWNERSHIP_EDGE, candidates)
 
-    def _run_anti_phase_border_ownership(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-    ) -> None:
-        """[Q3] Anti-phase edges from opposite flank owners across a boundary.
-
-        A BorderOwnership detection names the entity whose boundary it is (its
-        `alpha`) and the entity on the far side (rho "neighbor") -- the two
-        flank owners of one shared boundary. The detection's SIGNED direction
-        slot (perception/ownership.py) says which of the two is the figure, so
-        the pair is emitted figure -> ground: the figure side owns the border
-        and the ground side sits behind it, which separates them rather than
-        binding them. Positive EDGE_BORDER_OWNERSHIP edges (entity -> the
-        region it faces) are emitted by `_run_border_ownership_edge`; this
-        channel is the complement and carries sign=-1 on OCCLUSION. OCCLUSION
-        is a DIRECTED type, so the figure->ground order is preserved and the
-        edge is near (figure) -> far (ground).
-        """
-        if not bool(P.ANTIPHASE_ENABLED):
-            return
-        bo_dets = [d for d in dets if d.k == "BorderOwnership"]
-        if not bo_dets:
-            return
-        from perception.anti_phase import border_ownership_claims_directed
-        # Anchor -> node id, resolved over the REGISTERED detections only.
-        # A BorderOwnership entity anchor is a region anchor that is also
-        # carried by V1 content detections (Color/Texture/Position), which
-        # are not kept in `_higher_node_ids`; when no registered detection
-        # sits at that anchor there is no node to bind, and the pair is
-        # counted as unresolved instead of being dropped silently.
-        anchor_nid: Dict[Any, int] = {}
-        for d, nid in sorted(node_ids.items(),
-                             key=lambda kv: _detection_sort_key(kv[0])):
-            anchor_nid.setdefault(d.alpha, nid)
-        pairs = border_ownership_claims_directed(
-            bo_dets, min_strength=float(P.ANTIPHASE_MIN_CONFIDENCE))
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for a, b, strength in pairs:      # a = figure, b = ground
-            u, v = anchor_nid.get(a), anchor_nid.get(b)
-            if u is None or v is None:
-                self.diagnostics["anti_phase_unresolved_endpoints"][
-                    EdgeType.BORDER_OWNERSHIP_EDGE.name] += 1
-                continue
-            if u == v:
-                continue
-            a_id, b_id = u, v            # directed: figure -> ground
-            # [Q3] Emitted on OCCLUSION, not on BORDER_OWNERSHIP_EDGE: the
-            # positive border-ownership channel already writes that type for
-            # the same node pairs, and one concept-graph edge per
-            # (src, dst, type) key means the two emitters would overwrite
-            # each other (observed: 11 anti-phase candidates, 3 edges left in
-            # the store, 2 of them clobbered). The occlusion payload is the
-            # schema's (depth, stack_depth, source).
-            # [P2] MIS-READ FIX: the depth slot is a LAYER COUNT (the gap
-            # between the occluder and the occluded).  The anti-phase claim
-            # measures a claim STRENGTH, not a rank gap, so writing the
-            # strength there was a category error (a fraction in [0, 1] read
-            # as a layer count).  The claim says the two are ADJACENT in
-            # depth (depth = 0) and its strength travels in the edge's
-            # CONFIDENCE, where it belongs.
-            ep = _edge_params(
-                "EDGE_OCCLUSION",
-                {"depth": 0.0, "stack_depth": 8.0, "source": 0.0,
-                 "depth_units": None},
-                sign=-1,
-                confidence=float(clamp(strength, 0.0, 1.0)),
-            )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                # [R3(i)] figural_separation: both flank surfaces
-                # resolvable; directed figure -> ground (the pair order
-                # comes pre-directed from border_ownership_claims_directed).
-                vp = self._taxonomy_payload(
-                    EdgeCategory.OCCLUSION,
-                    {"depth_diff": None,
-                     "source_cue": 3.0,
-                     "strength": float(clamp(strength, 0.0, 1.0)),
-                     "relation": 1.0},
-                    sign=-1, confidence=float(clamp(strength, 0.0, 1.0)),
-                    enabled=True,
-                )
-                candidates.append((a_id, b_id, strength, (a_id, b_id), ep, vp))
-            else:
-                candidates.append((a_id, b_id, strength, (a_id, b_id), ep))
-        self.diagnostics["anti_phase_pairs_offered"][
-            EdgeType.OCCLUSION.name] += len(pairs)
-        self.diagnostics["anti_phase_candidates"][
-            EdgeType.OCCLUSION.name] += len(candidates)
-        self._process_channel(EdgeType.OCCLUSION, candidates)
 
     @staticmethod
     def _det_for_anchor(dets: Tuple[Detection, ...], anchor: Any) -> Optional[Detection]:
@@ -3110,96 +2275,6 @@ class Binder:
                 return d
         return None
 
-    def _run_anti_phase_containment(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-    ) -> None:
-        """[Q3] Anti-phase edges from closed-chain containment.
-
-        A PEAK_CHAIN whose closure slot is set is one surface's silhouette.
-        Every other detection whose anchor falls strictly inside its member
-        ring sits behind it on another depth layer, so the ring (exterior)
-        and the interior are separated, not bound. Emitted as sign=-1 with
-        confidence = containment depth (centre = 1, boundary -> 0).
-        """
-        if not bool(P.ANTIPHASE_ENABLED):
-            return
-        chain_dets = [d for d in dets if d.k == "PEAK_CHAIN"]
-        if not chain_dets:
-            return
-        others = [d for d in dets if d.k != "PEAK_CHAIN"]
-        if not others:
-            return
-        from perception.anti_phase import containment_pairs
-        r_scale = max(self._step_extraction_scale, 1.0)
-        # Same anchor -> registered-node resolution as the border-ownership
-        # channel: a PEAK_CHAIN anchor is unique, but the enclosed anchor is
-        # usually a V1 content detection, which is not in `_higher_node_ids`.
-        anchor_nid: Dict[Any, int] = {}
-        for d, nid in sorted(node_ids.items(),
-                             key=lambda kv: _detection_sort_key(kv[0])):
-            anchor_nid.setdefault(d.alpha, nid)
-        # Area floor: a closed contour must enclose at least a quarter of an
-        # extraction-scale area, or it is peak noise rather than a silhouette.
-        pairs = containment_pairs(chain_dets, others, anchor_positions,
-                                  min_area=0.25 * r_scale * r_scale)
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for ring_anchor, inner_anchor, depth in pairs:
-            u, v = anchor_nid.get(ring_anchor), anchor_nid.get(inner_anchor)
-            if u is None or v is None:
-                self.diagnostics["anti_phase_unresolved_endpoints"][
-                    EdgeType.OCCLUSION.name] += 1
-                continue
-            if u == v:
-                continue
-            if depth < float(P.ANTIPHASE_MIN_CONFIDENCE):
-                continue
-            # [U29 DIRECTED] The ring is the occluder (exterior), the
-            # interior is behind it.  Preserve that directed near -> far
-            # order (ring -> interior) instead of canonicalizing to
-            # (min, max), which would invert the depth claim whenever
-            # u > v.
-            a_id, b_id = u, v
-            # [Q3] OCCLUSION again (see the border-ownership channel): a ring
-            # and its interior are an occlusion pair, the positive
-            # PART_CONTAINMENT emitter already owns that type, and one edge
-            # per key means the two would clobber each other. source = 1
-            # (depth / containment) distinguishes this source from the
-            # boundary one.
-            # [P2] MIS-READ FIX: the depth slot is a LAYER COUNT; the
-            # containment claim measures a DEPTH (a containment fraction),
-            # so the claim's strength travels in the CONFIDENCE and the depth
-            # reads as the adjacent layer (0).
-            ep = _edge_params(
-                "EDGE_OCCLUSION",
-                {"depth": 0.0, "stack_depth": 8.0, "source": 1.0,
-                 "depth_units": None},
-                sign=-1,
-                confidence=float(clamp(depth, 0.0, 1.0)),
-            )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                # [R3(i)] figural_separation: the closed silhouette
-                # (exterior) occludes the interior; directed ring ->
-                # interior.
-                vp = self._taxonomy_payload(
-                    EdgeCategory.OCCLUSION,
-                    {"depth_diff": None,
-                     "source_cue": 3.0,
-                     "strength": float(clamp(depth, 0.0, 1.0)),
-                     "relation": 1.0},
-                    sign=-1, confidence=float(clamp(depth, 0.0, 1.0)),
-                    enabled=True,
-                )
-                candidates.append((a_id, b_id, depth, (a_id, b_id), ep, vp))
-            else:
-                candidates.append((a_id, b_id, depth, (a_id, b_id), ep))
-        self.diagnostics["anti_phase_pairs_offered"][
-            EdgeType.OCCLUSION.name] += len(pairs)
-        self.diagnostics["anti_phase_candidates"][
-            EdgeType.OCCLUSION.name] += len(candidates)
-        self._process_channel(EdgeType.OCCLUSION, candidates)
 
     def _run_curvature_sign_continuity(
         self,
@@ -3250,7 +2325,7 @@ class Binder:
         if not contour_dets or not anchor_positions:
             return
         extraction_scale = self._step_extraction_scale
-        from core.frontend_contract import frontend_contract_active
+
         from core.registries import is_absent
         from lenses.v2 import _contour_tangent
 
@@ -3331,33 +2406,8 @@ class Binder:
                 )
                 # the tangent-frame bearing rides the taxonomy payload, which is
                 # where a relational slot the legacy arity does not have belongs
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTINUITY,
-                        {"gap": dist_w,
-                         "turn_angle": float(bearing),
-                         "perp_offset": None,
-                         "curv_agree": ((1.0 - curv_diff / 8.0) * 2.0 - 1.0
-                                        if curv_diff is not None else None)},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
         self._process_channel(EdgeType.CURVATURE_SIGN_CONTINUITY, candidates)
-
-        # ---- 2. THE ORDER-ALONG-CHAIN SUCCESSOR is NOT written here.
-        #
-        # It is already written, correctly, by `_run_boundary_successor`: it walks
-        # consecutive PEAK_CHAIN members, measures arc_gap and turn, keeps ONE
-        # edge per consecutive pair, merges pairs that resolve to the same node
-        # ("a node is not its own successor"), and counts `successor|unresolved`
-        # instead of inventing a position. That is exactly the O(n) relation this
-        # step asks for, so this step WIRES it rather than duplicating it. The
-        # reason it never appeared in the census is that it sits behind the
-        # grouped switch GRAPH_STAGE6_RELATIONS, which ships False (see the
-        # switch split below and Topology/M60C_STEP3_EDGES.md).
 
     def _run_cocircular(
         self,
@@ -3436,18 +2486,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SHAPE,
-                        {"sym_score": None,
-                         "radial_ratio": None,
-                         "curvature": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
             if stop:
                 break
         self._process_channel(EdgeType.COCIRCULAR, candidates)
@@ -3504,19 +2543,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # sig_sim is the symmetry score, a fraction.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SHAPE,
-                        {"sym_score": sig_sim,
-                         "radial_ratio": None,
-                         "curvature": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
         self._process_channel(EdgeType.SYMMETRY, candidates)
 
     def _run_amodal_link(
@@ -3602,23 +2629,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # The amodal linking error is an ANGULAR error in
-                    # radians over [0, tol=pi/8]; the agreement axis is
-                    # 1 - err/tol, re-ranged [0,1] -> [-1,1].
-                    amodal_agree = 1.0 - min(err_rad / tol, 1.0)
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTINUITY,
-                        {"gap": gap_w,
-                         "turn_angle": None,
-                         "perp_offset": None,
-                         "curv_agree": amodal_agree * 2.0 - 1.0},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
         self._process_channel(EdgeType.AMODAL_LINK, candidates)
 
     def _run_shared_boundary(
@@ -3710,21 +2721,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # No surface cues are measured by this channel; the
-                    # axes stay ABSENT (the pair is the coverage unit).
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SURFACE,
-                        {"normal_angle": None,
-                         "material_diff": None,
-                         "slant_diff": None,
-                         "motion_kin": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
         self._process_channel(EdgeType.SHARED_BOUNDARY, candidates)
 
     # ======================================================================
@@ -3829,20 +2826,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # log_ratio = log2(r_outer/r_inner) >= 0: the ratio of
-                    # the nested contours' radii, as a log2 ratio.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SHAPE,
-                        {"sym_score": None,
-                         "radial_ratio": log_ratio,
-                         "curvature": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.CONCENTRICITY, candidates)
 
@@ -4025,21 +3009,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(salience, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # chroma_diff (unsigned colour opponent magnitude) is the
-                    # chromatic border strength; texture and luminance are
-                    # measured fractions here.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.MATERIAL,
-                        {"chrom_diff": _chrom,
-                         "lum_diff": _lum,
-                         "tex_diff": _tex},
-                        sign=1, confidence=float(clamp(salience, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, salience, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, salience, (src, dst), ep))
+                candidates.append((src, dst, salience, (src, dst), ep))
 
         #: [M61 / STEP 4a] the material clique.  `MATERIAL_CLIQUE_KNN_K` defaults to 0, and the
         #: helper returns the SAME list object when it is 0, so the shipped graph is unchanged.
@@ -4157,19 +3127,7 @@ class Binder:
                 )
                 # A fold IS a normal-orientation discontinuity between
                 # surfaces: the dihedral angle is the normal angle.
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SURFACE,
-                        {"normal_angle": dihedral,
-                         "material_diff": None,
-                         "slant_diff": None,
-                         "motion_kin": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.SURFACE_FOLD, candidates)
 
@@ -4305,18 +3263,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SHAPE,
-                        {"sym_score": None,
-                         "radial_ratio": None,
-                         "curvature": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.SPIRALITY, candidates)
 
@@ -4439,20 +3386,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # alignment is a deviation, not a symmetry/agreement
-                    # fraction; no SHAPE axis is measured by this channel.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SHAPE,
-                        {"sym_score": None,
-                         "radial_ratio": None,
-                         "curvature": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.RADIALITY, candidates)
 
@@ -4566,410 +3500,10 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # chrom_diff is the normalised chromatic-opponent
-                    # magnitude; texture and luminance are NOT measured
-                    # by this channel — ABSENT.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.MATERIAL,
-                        {"chrom_diff": chrom_mag / max(chrom_max, 1e-6),
-                         "lum_diff": None,
-                         "tex_diff": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.COLOR_OPPONENT_BORDER, candidates)
 
-    def _run_motion_opposition(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-    ) -> None:
-        """[Pass 23] MT common-fate contrast: velocity shear. sign = -1.
-
-        Biology: MT direction-selective neurons respond to the common fate
-        of contour elements, so two patches moving in different directions
-        across the same interface are evidence of separate surfaces meeting
-        (an occluding border).
-
-        Audit fix vs. the blueprint draft: the draft binned the direction
-        contrast and the boundary bearing into 12 bins against declared
-        24-cycles -- the same wrap defect as the opponent axis. Both now 24.
-        """
-        if not anchor_velocities or not anchor_positions:
-            return
-        r_scale = max(self._step_extraction_scale, 1.0)
-
-        vel_info = []
-        for d in dets:
-            vel = anchor_velocities.get(d.alpha)
-            if vel is None or len(vel) < 2:
-                continue
-            pos = anchor_positions.get(d.alpha)
-            if pos is None:
-                continue
-            nid = node_ids.get(d)
-            if nid is None:
-                continue
-            speed = _velocity_speed(vel)
-            if speed < 0.01:
-                continue
-            vel_info.append((pos, nid, speed, _velocity_direction(vel)))
-
-        if len(vel_info) < 2:
-            return
-
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for i in range(len(vel_info)):
-            pos_a, nid_a, spd_a, dir_a = vel_info[i]
-            for j in range(i + 1, len(vel_info)):
-                pos_b, nid_b, spd_b, dir_b = vel_info[j]
-                if nid_a == nid_b:
-                    continue
-
-                dist = _pos_dist(pos_a, pos_b)
-                if dist > 3.0 * r_scale:
-                    continue
-
-                dir_diff = _angular_diff(dir_a, dir_b)
-                if dir_diff < math.pi / 3.0:
-                    continue
-
-                dir_contrast_bin = float(
-                    int(round(dir_diff / (2.0 * math.pi) * 24.0)) % 24
-                )
-
-                speed_rel = abs(spd_a - spd_b) / max(spd_a, spd_b, 1e-6)
-                speed_contrast_bin = float(clamp(int(round(speed_rel * 7.0)), 0, 7))
-
-                boundary = _safe_atan2(
-                    pos_b[1] - pos_a[1], pos_b[0] - pos_a[0]
-                ) % (2.0 * math.pi)
-                boundary_bin = float(
-                    int(round(boundary / (2.0 * math.pi) * 24.0)) % 24
-                )
-
-                mean_speed = (spd_a + spd_b) / 2.0
-                speed_bin = float(
-                    clamp(
-                        int(round(mean_speed / (P.MOTION_SPEED_MAX + 1e-6) * 7.0)),
-                        0,
-                        7,
-                    )
-                )
-
-                dir_factor = (dir_diff - math.pi / 3.0) / (math.pi - math.pi / 3.0)
-                speed_factor = min(1.0, mean_speed / (P.MOTION_SPEED_MAX + 1e-6))
-                proximity = math.exp(-dist / (2.0 * r_scale))
-                signal = dir_factor * speed_factor * proximity
-                if signal <= 0.01:
-                    continue
-
-                # Directed: fast -> slow, so the source is the surface whose
-                # motion is not interrupted.
-                if spd_a >= spd_b:
-                    src, dst = nid_a, nid_b
-                else:
-                    src, dst = nid_b, nid_a
-
-                # [P2] THE NAMED WRITER: the direction contrast and the
-                # boundary angle in RADIANS, the speed contrast and the
-                # mean speed as fractions.
-                ep = _edge_params(
-                    "EDGE_MOTION_OPPOSITION",
-                    {
-                        "dir_contrast": dir_diff,
-                        "speed_contrast": speed_rel,
-                        "boundary_angle": boundary,
-                        "speed": mean_speed / max(P.MOTION_SPEED_MAX, 1e-6),
-                    },
-                    sign=-1,
-                    confidence=float(clamp(signal, 0.0, 1.0)),
-                )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # [R3] Kinetic cue. A two-surface shear boundary is a
-                    # SEPARATION claim, not a depth-rank claim:
-                    # relation = figural_separation, cue = kinetic.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.OCCLUSION,
-                        {"depth_diff": None,
-                         "source_cue": 2.0,
-                         "strength": float(clamp(signal, 0.0, 1.0)),
-                         "relation": 1.0},
-                        sign=-1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
-
-        self._process_channel(EdgeType.MOTION_OPPOSITION, candidates)
-
-    def _run_cross_scale_identity(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-    ) -> None:
-        """[Pass 23] Cross-scale correspondence. Directed: coarser -> finer.
-
-        Biology: multi-scale correspondence is a general property of visual
-        cortex (V2/V4 pool across scales); ventral-stream scale invariance is
-        a long-standing target of IT modelling. No specific cortical cell
-        type is claimed beyond that: this is scale-invariance scaffolding.
-
-        Audit fix vs. the blueprint draft: the draft derived `phase` from a
-        cosine projection of the drift vector, which is not a phase at all.
-        The slot now carries the fine feature's offset within the coarse
-        cell -- the quantity that governs whether the two scales are in
-        register -- binned to 24 against the declared 24-cycle.
-        """
-        if not anchor_positions:
-            return
-        r_scale = max(self._step_extraction_scale, 1.0)
-
-        by_class: Dict[Tuple[str, str], List] = defaultdict(list)
-        for d in dets:
-            scale = _detection_scale(d)
-            if scale <= 0.0:
-                continue
-            pos = anchor_positions.get(d.alpha)
-            if pos is None:
-                continue
-            nid = node_ids.get(d)
-            if nid is None:
-                continue
-            by_class[(d.k, getattr(d.sigma, "class_", d.k))].append(
-                (pos, nid, scale, d)
-            )
-
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
-        for _key, group in by_class.items():
-            if len(group) < 2:
-                continue
-            # Ascending scale: group[i] is the finer partner of group[j].
-            group.sort(key=lambda g: (g[2], g[1]))
-
-            for i in range(len(group)):
-                pos_f, nid_f, scale_f, det_f = group[i]
-                for j in range(i + 1, len(group)):
-                    pos_c, nid_c, scale_c, det_c = group[j]
-                    if nid_c == nid_f or scale_c == scale_f:
-                        continue
-
-                    scale_ratio = scale_c / max(scale_f, 1e-6)
-                    if scale_ratio < 1.3 or scale_ratio > 16.0:
-                        continue
-
-                    drift = _pos_dist(pos_c, pos_f)
-                    max_drift = 2.0 * scale_c * r_scale
-                    if drift > max_drift:
-                        continue
-
-                    sig_sim = 0.5
-                    try:
-                        sig_sim = float(det_c.sigma.similarity(det_f.sigma))
-                    except (TypeError, AttributeError):
-                        pass
-                    if sig_sim < 0.2:
-                        continue
-
-                    octaves = math.log2(max(scale_ratio, 1.0))
-                    octave_bin = float(clamp(int(round(octaves)), 0, 7))
-
-                    # Register phase: the fine feature's offset inside the
-                    # coarse cell, in coarse-cell units.
-                    phase = ((drift / max(scale_c, 1e-6)) % 1.0) * 2.0 * math.pi
-                    phase_bin = float(
-                        int(round(phase / (2.0 * math.pi) * 24.0)) % 24
-                    )
-
-                    norm_drift = drift / max(max_drift, 1e-6)
-                    drift_bin = float(clamp(int(round(norm_drift * 7.0)), 0, 7))
-                    sim_bin = float(clamp(int(round(sig_sim * 7.0)), 0, 7))
-
-                    signal = (
-                        sig_sim * math.exp(-norm_drift * 2.0)
-                        * (1.0 / max(octaves, 0.5))
-                    )
-                    if signal <= 0.01:
-                        continue
-
-                    # [P2] THE NAMED WRITER: the OCTAVE RATIO as a log2
-                    # ratio, the register PHASE in RADIANS, the normalised
-                    # drift and the signature similarity as fractions.
-                    ep = _edge_params(
-                        "EDGE_CROSS_SCALE_IDENTITY",
-                        {"octave_ratio": octaves, "phase_alignment": phase,
-                         "drift": norm_drift, "similarity": sig_sim},
-                        sign=1,
-                        confidence=float(clamp(signal, 0.0, 1.0)),
-                    )
-                    if v2_on:
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.PROXIMITY,
-                            {"distance": None,
-                             "bearing": None,
-                             "scale_ratio": octaves},
-                            sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                            enabled=True,
-                        )
-                        candidates.append((nid_c, nid_f, signal, (nid_c, nid_f), ep, vp))
-                    else:
-                        candidates.append((nid_c, nid_f, signal, (nid_c, nid_f), ep))
-
-        self._process_channel(EdgeType.CROSS_SCALE_IDENTITY, candidates)
-
-    def _binocular_disparity_enabled(
-        self, anchor_positions: Optional[Dict[Any, Tuple[float, ...]]]
-    ) -> bool:
-        """[ROUND 11 / O4] Gate for EDGE_BINOCULAR_DISPARITY.
-
-        The channel reads the z component of an anchor position. That z is a
-        scene/depth proxy, not a binocular disparity measurement, so the gate
-        requires (a) an explicit opt-in flag ``BINOCULAR_DISPARITY_FROM_Z`` and
-        (b) at least one genuinely 3D anchor. With the default flag the edge
-        can NEVER be produced from scene z.
-        """
-        if not anchor_positions:
-            return False
-        if not bool(getattr(P, "BINOCULAR_DISPARITY_FROM_Z", False)):
-            return False
-        return any(
-            len(_p) >= 3 and math.isfinite(float(_p[2]))
-            for _p in anchor_positions.values()
-        )
-
-    def _run_binocular_disparity(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
-    ) -> None:
-        """[Pass 23] 3D depth separation. Directed: nearer -> farther.
-
-        Biology caveat: this reads stereo/structure-from-motion z already
-        present on the anchor positions. It is NOT a disparity correlator and
-        makes no claim about V1/V2 disparity neurons beyond the general fact
-        that depth separation signals object boundaries. The channel name is
-        kept (enum value 50 is reserved, never reused) but no specific
-        disparity-cell mechanism is asserted.
-
-        Audit fix vs. the blueprint draft: the draft's cell-type test
-        (z_a - mean_z) * (z_b - mean_z) > 0 is NEVER true for two distinct z
-        values around their own midpoint, so bins 2.0 and 3.0 were dead code.
-        Replaced with a near/far-straddle classification: a disparity pair
-        straddling the scene-depth midpoint is a figure-ground cue.
-        """
-        if not anchor_positions:
-            return
-        r_scale = max(self._step_extraction_scale, 1.0)
-
-        depth_info = []
-        for d in dets:
-            pos = anchor_positions.get(d.alpha)
-            if pos is None or len(pos) < 3:
-                continue
-            z = float(pos[2])
-            if not math.isfinite(z):
-                continue
-            nid = node_ids.get(d)
-            if nid is None:
-                continue
-            depth_info.append((pos, nid, z))
-
-        if len(depth_info) < 2:
-            return
-
-        candidates: List[Tuple[int, int, float, Tuple[int, int], EdgeParams]] = []
-        for i in range(len(depth_info)):
-            pos_a, nid_a, z_a = depth_info[i]
-            for j in range(i + 1, len(depth_info)):
-                pos_b, nid_b, z_b = depth_info[j]
-                if nid_a == nid_b:
-                    continue
-
-                d_xy = math.hypot(pos_a[0] - pos_b[0], pos_a[1] - pos_b[1])
-                if d_xy > 3.0 * r_scale:
-                    continue
-
-                dz = abs(z_a - z_b)
-                if dz < 0.005:
-                    continue
-
-                disp_gradient = (dz / d_xy) if d_xy > 1e-6 else 0.0
-                if disp_gradient > 1.5:
-                    continue
-
-                disp_bin = float(clamp(int(round(dz / (0.3 * r_scale) * 7.0)), 0, 7))
-                grad_bin = float(clamp(int(round(disp_gradient * 5.0)), 0, 7))
-
-                # Near/far organization about the 0.5 scene-depth midpoint.
-                near_a = z_a < 0.5
-                near_b = z_b < 0.5
-                if dz < 0.05 * r_scale:
-                    cell_type_bin = 0.0     # negligible separation
-                elif near_a != near_b:
-                    cell_type_bin = 3.0     # straddles the depth midpoint
-                elif near_a:
-                    cell_type_bin = 1.0     # both in the near field
-                else:
-                    cell_type_bin = 2.0     # both in the far field
-
-                if disp_gradient < 0.3:
-                    conf = 1.0
-                elif disp_gradient < 0.8:
-                    conf = 1.0 - (disp_gradient - 0.3) / 0.5
-                else:
-                    conf = 0.1
-                conf_bin = float(clamp(int(round(conf * 7.0)), 0, 7))
-
-                signal = (
-                    min(1.0, dz / (0.15 * r_scale))
-                    * math.exp(-d_xy / (2.0 * r_scale))
-                    * conf
-                )
-                if signal <= 0.01:
-                    continue
-
-                src, dst = (nid_a, nid_b) if z_a < z_b else (nid_b, nid_a)
-                # [P2] THE NAMED WRITER: the disparity and the gradient in
-                # the 3-D depth units, the near/far straddle as a
-                # categorical lookup key and the confidence as a fraction.
-                ep = _edge_params(
-                    "EDGE_BINOCULAR_DISPARITY",
-                    {"disparity": dz / (0.3 * r_scale),
-                     "gradient": disp_gradient,
-                     "depth_straddle": cell_type_bin,
-                     "confidence": conf},
-                    sign=1,
-                    confidence=float(clamp(signal, 0.0, 1.0)),
-                )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # [A4] Disparity: a measured near/far separation, but
-                    # NOT a layer-rank gap — depth_diff stays ABSENT;
-                    # relation = depth order, cue = disparity.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.OCCLUSION,
-                        {"depth_diff": None,
-                         "source_cue": 0.0,
-                         "strength": float(clamp(signal, 0.0, 1.0)),
-                         "relation": 0.0},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), ep, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst), ep))
-
-        self._process_channel(EdgeType.BINOCULAR_DISPARITY, candidates)
 
     def _run_line_termination(
         self,
@@ -5124,21 +3658,7 @@ class Binder:
                 sign=1,
                 confidence=float(signal),
             )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                # [A3] The line-termination cue: the segment ends because
-                # something occludes it.  relation = depth order.
-                vp = self._taxonomy_payload(
-                    EdgeCategory.OCCLUSION,
-                    {"depth_diff": None,
-                     "source_cue": 1.0,
-                     "strength": float(clamp(sharpness, 0.0, 1.0)),
-                     "relation": 0.0},
-                    sign=1, confidence=float(signal),
-                    enabled=True,
-                )
-                candidates.append((t_nid, parent_nid, signal, (t_nid, parent_nid), ep, vp))
-            else:
-                candidates.append((t_nid, parent_nid, signal, (t_nid, parent_nid), ep))
+            candidates.append((t_nid, parent_nid, signal, (t_nid, parent_nid), ep))
 
             # A genuine corner makes the terminator evidence for BOTH arms.
             # The non-primary arm is emitted as an occluding (gating)
@@ -5153,25 +3673,10 @@ class Binder:
                         sign=-1,
                         confidence=float(signal * 0.8),
                     )
-                    if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.OCCLUSION,
-                            {"depth_diff": None,
-                             "source_cue": 1.0,
-                             "strength": float(clamp(sharpness, 0.0, 1.0)),
-                             "relation": 0.0},
-                            sign=-1, confidence=float(signal * 0.8),
-                            enabled=True,
-                        )
-                        candidates.append(
-                            (t_nid, second_nid, signal * 0.8,
-                             (t_nid, second_nid), ep_occl, vp)
-                        )
-                    else:
-                        candidates.append(
-                            (t_nid, second_nid, signal * 0.8,
-                             (t_nid, second_nid), ep_occl)
-                        )
+                    candidates.append(
+                        (t_nid, second_nid, signal * 0.8,
+                         (t_nid, second_nid), ep_occl)
+                    )
 
         self._process_channel(EdgeType.LINE_TERMINATION, candidates)
 
@@ -5450,8 +3955,6 @@ class Binder:
         candidates: list of (src_node_id, dst_node_id, raw_signal, key_tuple).
         key_tuple: per-channel-unique canonical tuple for M_prev tracking.
         """
-        if bool(getattr(P, "EDGE_TAXONOMY_V2", False)) and candidates:
-            self._queue_taxonomy(edge_type, candidates)
         self._channel_process(
             edge_type=edge_type,
             diag_key=edge_type.name,
@@ -5462,534 +3965,16 @@ class Binder:
             allow_self=edge_type in SELF_BINDER_TYPES,
         )
 
-    def _process_taxonomy_channel(
-        self,
-        category: EdgeCategory,
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]],
-    ) -> None:
-        """The v2 counterpart of `_process_channel`.  The candidates here are
-        the MERGED ones produced by `_flush_taxonomy_buffer` (one per
-        (src, dst, category)).  Directed categories preserve their
-        endpoints; the rest canonicalize (min, max) like the legacy
-        undirected types.
-        """
-        v2_caps: Dict[str, int] = getattr(P, "V2_MAX_CANDIDATES_PER_CATEGORY", {})
-        self._channel_process(
-            edge_type=category,
-            diag_key=category.name,
-            state=self.channels_v2[category],
-            candidates=candidates,
-            cap=v2_caps.get(category.name, self.MAX_CANDIDATES_PER_CHANNEL),
-            undirected=category not in EDGE_CATEGORY_DIRECTED,
-            allow_self=False,
-        )
 
     # -------------------------------------------------------------------------
     # [U30] Category-taxonomy dual emission (Phase 2)
     # -------------------------------------------------------------------------
 
-    @staticmethod
-    def _taxonomy_payload(
-        category: "EdgeCategory",
-        values: Optional[Dict[str, Optional[float]]],
-        *,
-        sign: int,
-        confidence: float,
-        enabled: bool,
-    ) -> Optional[Tuple["EdgeCategory", Optional[Dict[str, Optional[float]]], int, float]]:
-        """The (category, values, sign, confidence) payload attached to a
-        candidate as cand[5] when EDGE_TAXONOMY_V2 is on.  Returns None when
-        the flag is off, which is the ENTIRE cost of the v2 plumbing on the
-        legacy path.
-        """
-        if not enabled:
-            return None
-        return (category, values, int(sign), float(confidence))
-
-    def _queue_taxonomy(
-        self,
-        edge_type: EdgeType,
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]],
-    ) -> None:
-        """Route a legacy channel's candidates into the v2 merge buffer.
-
-        Every candidate gets exactly one category: the explicit payload at
-        cand[5] (set by the migrated emitter — the ONLY place the two-sided /
-        one-sided BO split happens), else the LEGACY_TO_CATEGORY fallback
-        with values=None (axes ABSENT) and a loud counter so an un-migrated
-        channel can be seen rather than silently mapped.  Activation
-        members have no disposition by design (the counter shows them).
-        """
-        for cand in candidates:
-            src, dst, signal, key = cand[0], cand[1], cand[2], cand[3]
-            vp = cand[5] if len(cand) > 5 else None
-            if vp is not None:
-                cat, values, sign, confidence = vp
-            else:
-                cat = LEGACY_TO_CATEGORY.get(edge_type)
-                if cat is None:
-                    self.diagnostics["taxonomy_unmapped_by_type"][edge_type.name] += 1
-                    continue
-                ep = cand[4] if len(cand) > 4 else None
-                values = None
-                sign = int(getattr(ep, "sign", 1)) if ep is not None else 1
-                confidence = (
-                    float(getattr(ep, "confidence", 1.0)) if ep is not None else 1.0
-                )
-                self.diagnostics["taxonomy_fallback_routing"][edge_type.name] += 1
-            if cat in EDGE_CATEGORY_DIRECTED:
-                a, b = src, dst
-            else:
-                a, b = (src, dst) if src <= dst else (dst, src)
-            if a == b:
-                continue
-            self._v2_order += 1
-            self._v2_merge[(cat.name, a, b)].append(
-                (float(signal), float(confidence), int(sign), values, self._v2_order)
-            )
-            self.diagnostics["taxonomy_candidates_by_category"][cat.name] += 1
-
-    def _flush_taxonomy_buffer(self) -> None:
-        """Merge the step's v2 rows, one edge per (src, dst, category), and
-        land them.
-
-        Per-axis strongest-contributor merge: contributors are ordered by
-        (-signal, insertion order); each axis takes the first contributor
-        that MEASURED it; an axis nobody measured is ABSENT=None.  The
-        merged edge's signal/confidence are the strongest contributor's;
-        its sign is the strongest contributor's (the whole edge is one
-        relation; the axes are per-axis evidence).  After landing, the
-        buffer is cleared and the per-category homeostatic update runs.
-        """
-        if not self._v2_merge:
-            return
-        specs_by_cat = {
-            cat.name: U30_EDGE_UNIT_TABLE["EDGE_" + cat.name]
-            for cat in EdgeCategory
-        }
-        per_cat: Dict[EdgeCategory, List[Tuple[int, int, float, Tuple[Any, ...]]]] = defaultdict(list)
-        for (cat_name, a, b), rows in self._v2_merge.items():
-            cat = EdgeCategory[cat_name]
-            specs = specs_by_cat[cat_name]
-            ordered = sorted(rows, key=lambda r: (-r[0], r[4]))
-            out: Dict[str, Optional[float]] = {s.name: None for s in specs}
-            for s in specs:
-                for r in ordered:
-                    v = r[3].get(s.name) if r[3] else None
-                    if v is not None:
-                        out[s.name] = float(v)
-                        break
-            signal = ordered[0][0]
-            confidence = max(r[1] for r in ordered)
-            sign = ordered[0][2]
-            ep = _u30_edge_params(
-                "EDGE_" + cat.name, out,
-                sign=int(sign),
-                confidence=float(clamp(confidence, 0.0, 1.0)),
-            )
-            per_cat[cat].append((a, b, signal, (a, b), ep))
-            self.diagnostics["taxonomy_merged_by_category"][cat.name] += 1
-        self._v2_merge.clear()
-        self._v2_order = 0
-        for cat, cands in per_cat.items():
-            self._process_taxonomy_channel(cat, cands)
 
     # -------------------------------------------------------------------------
     # Pattern history (D9)
     # -------------------------------------------------------------------------
 
-    def _update_pattern_history(self, dets: Tuple[Detection, ...]) -> None:
-        """Update per-pattern presence, onset, and per-anchor change state."""
-        present_now: Set[Tuple[str, bytes]] = set()
-        anchor_patterns_now: Dict[Any, Set[Tuple[str, bytes]]] = defaultdict(set)
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            present_now.add(pat)
-            anchor_patterns_now[d.alpha].add(pat)
-            self._pattern_last_seen[pat] = self.t
-            self._pattern_anchors[pat].add(d.alpha)
-
-        onset_now = present_now - self._pattern_present_prev
-        self._pattern_onset_now = onset_now
-        for pat in sorted(onset_now):
-            self._pattern_last_onset[pat] = self.t
-
-        # Extend per-pattern sliding-window history.
-        all_patterns = set(self._pattern_history.keys()) | present_now
-        W = P.W_HISTORY
-        for pat in sorted(all_patterns):
-            hist = self._pattern_history[pat]
-            hist.append(1 if pat in present_now else 0)
-            if len(hist) > W:
-                hist.pop(0)
-
-        # Per-anchor pattern-set change EMA (for Persistence).
-        all_anchors = set(self._anchor_pattern_set_prev.keys()) | set(
-            anchor_patterns_now.keys()
-        )
-        beta = P.PRESENCE_EMA_BETA
-        for anchor in all_anchors:
-            prev_set = self._anchor_pattern_set_prev.get(anchor)
-            curr_set = frozenset(anchor_patterns_now.get(anchor, set()))
-            if prev_set is not None:
-                change = float(len(prev_set ^ curr_set))
-                self._anchor_change_ema[anchor] = (
-                    beta * self._anchor_change_ema[anchor] + (1.0 - beta) * change
-                )
-            else:
-                self._anchor_change_ema[anchor] = 0.0
-            self._anchor_pattern_set_prev[anchor] = curr_set
-
-        # Prune pattern state older than 2 * W_HISTORY.
-        cutoff = self.t - 2 * W
-        stale = [
-            p
-            for p, last in self._pattern_last_seen.items()
-            if last < cutoff and p not in present_now
-        ]
-        for pat in sorted(stale):
-            self._pattern_history.pop(pat, None)
-            self._pattern_last_onset.pop(pat, None)
-            self._pattern_last_seen.pop(pat, None)
-            self._pattern_anchors.pop(pat, None)
-
-        # Prune anchor change state for anchors absent a long time.
-        stale_anchors = [
-            a
-            for a, s in self._anchor_pattern_set_prev.items()
-            if not s and self._anchor_change_ema.get(a, 0.0) < 1e-6
-        ]
-        for a in stale_anchors:
-            self._anchor_pattern_set_prev.pop(a, None)
-            self._anchor_change_ema.pop(a, None)
-
-    # -------------------------------------------------------------------------
-    # Co-activation (undirected)
-    # -------------------------------------------------------------------------
-
-    def _run_co_activation(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        # [P2-5] Semantic change: emit CO_ACTIVATION only for pairs where at
-        # least one endpoint is a fresh onset this step (0→1 transition).
-        # Steady-state co-presence is uninformative: two patterns present
-        # for 100 steps co-activate 100 times without new information.
-        # The informative signal is "started happening together."
-        #
-        # P is bounded by distinct detections per step (<50 in practice).
-        # Precompute signature hashes once per detection — avoids O(P²)
-        # hash_128(serialize(sig)) calls inside the pair loop.
-        if getattr(self, "_static_frame", False):
-            return
-        onset_pats = self._pattern_onset_now
-
-        det_data = []
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            det_data.append((d, pat, node_ids[d]))
-
-        candidates = []
-        steady_pairs = 0
-        for i in range(len(det_data)):
-            d1, p1, src = det_data[i]
-            for j in range(i + 1, len(det_data)):
-                d2, p2, dst = det_data[j]
-                if d1.k == d2.k and d1.sigma == d2.sigma:
-                    continue
-                if p1 not in onset_pats and p2 not in onset_pats:
-                    steady_pairs += 1
-                    continue
-                if src == dst:
-                    continue
-                a, b = (src, dst) if src < dst else (dst, src)
-                candidates.append((a, b, 1.0, (a, b)))
-        self.diagnostics["co_activation_steady_pairs_skipped"] += steady_pairs
-        self._process_channel(EdgeType.CO_ACTIVATION, candidates)
-
-    # -------------------------------------------------------------------------
-    # Transition (directed) — §1.12
-    # -------------------------------------------------------------------------
-
-    def _run_transition(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        """Signal = 1 iff parent onset at t-1 and child onset at t."""
-        if not self._pattern_onset_prev or not self._pattern_onset_now:
-            return
-
-        # Map current-onset patterns to node ids.
-        current_node: Dict[Tuple[str, bytes], int] = {}
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            if pat in self._pattern_onset_now and pat not in current_node:
-                current_node[pat] = node_ids[d]
-
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        for p_pat in sorted(self._pattern_onset_prev):
-            src = self.cg.get_or_create_pattern_node(p_pat[0], p_pat[1])
-            for c_pat, dst in current_node.items():
-                if p_pat == c_pat:
-                    continue
-                if src == dst:
-                    continue
-                # Directed: src=parent, dst=child.
-                candidates.append((src, dst, 1.0, (src, dst)))
-        self._process_channel(EdgeType.TRANSITION, candidates)
-
-    # -------------------------------------------------------------------------
-    # Co-motion (undirected) — D6
-    # -------------------------------------------------------------------------
-
-    def _run_co_motion(
-        self,
-        dets: Tuple[Detection, ...],
-        node_ids: Dict[Detection, int],
-        anchor_velocities: Optional[Dict[Any, Tuple[float, ...]]],
-    ) -> None:
-        if not anchor_velocities or len(anchor_velocities) < 2:
-            return
-
-        rep_by_anchor: Dict[Any, Detection] = {}
-        for d in dets:
-            if d.alpha in anchor_velocities and d.alpha not in rep_by_anchor:
-                rep_by_anchor[d.alpha] = d
-
-        anchors = sorted(
-            (a for a in rep_by_anchor.keys()),
-            key=serialize_value,
-        )
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        for i in range(len(anchors)):
-            for j in range(i + 1, len(anchors)):
-                a, b = anchors[i], anchors[j]
-                va = anchor_velocities.get(a)
-                vb = anchor_velocities.get(b)
-                if va is None or vb is None or len(va) < 3 or len(vb) < 3:
-                    continue
-                if not all(math.isfinite(x) for x in va[:3]):
-                    continue
-                if not all(math.isfinite(x) for x in vb[:3]):
-                    continue
-                na = math.sqrt(sum(x * x for x in va[:3]))
-                nb = math.sqrt(sum(x * x for x in vb[:3]))
-                if na < EPSILON or nb < EPSILON:
-                    continue
-                cos_sim = sum(x * y for x, y in zip(va[:3], vb[:3])) / (na * nb)
-                signal = 0.5 * (1.0 + clamp(cos_sim, -1.0, 1.0))
-                da = rep_by_anchor[a]
-                db = rep_by_anchor[b]
-                src = node_ids[da]
-                dst = node_ids[db]
-                if src == dst:
-                    continue
-                a_id, b_id = (src, dst) if src < dst else (dst, src)
-                # [Pass 22] First real EdgeParams for CO_MOTION. Common fate
-                # in MT is direction- AND speed-tuned, so a single normalised
-                # dot product (which collapses toward cos_sim alone)
-                # under-describes the relation. na / nb are the per-pair
-                # speeds, already computed and finite-checked above.
-                V = max(P.MOTION_SPEED_MAX, 1e-6)
-                speed_bin = _bin8(math.log2(max(0.5 * (na + nb), V * 2.0 ** -6) / V), -6.0, 0.0)
-                lead = va if na >= nb else vb
-                heading = _safe_atan2(lead[1], lead[0]) % (2.0 * math.pi)
-                heading_bin = float(int(round(heading / (2.0 * math.pi) * 24)) % 24)
-                ratio_bin = _bin8(abs(math.log2(na / nb)), 0.0, 3.0)
-                ang_bin = _bin8(math.acos(clamp(cos_sim, -1.0, 1.0)), 0.0, math.pi)
-                # [P2] THE NAMED WRITER: the mean speed as a LOG2 speed
-                # ratio, the heading in RADIANS, the speed ratio as an
-                # absolute log2 ratio and the angle between the velocities
-                # in RADIANS.
-                ep = _edge_params(
-                    "EDGE_CO_MOTION",
-                    {"mean_speed": math.log2(max(0.5 * (na + nb),
-                                                 V * 2.0 ** -6) / V),
-                     "heading": heading,
-                     "speed_ratio": abs(math.log2(na / nb)),
-                     "angle_diff": math.acos(clamp(cos_sim, -1.0, 1.0))},
-                    sign=1,
-                    confidence=float(clamp(signal, 0.0, 1.0)),
-                )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # [R3] Kinematic common-fate: a SURFACE-class relation
-                    # (two moving surfaces grouping).  The other SURFACE
-                    # axes are NOT measured by this channel — ABSENT.
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.SURFACE,
-                        {"normal_angle": None,
-                         "material_diff": None,
-                         "slant_diff": None,
-                         "motion_kin": float(clamp(signal, 0.0, 1.0))},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep, vp))
-                else:
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
-        self._process_channel(EdgeType.CO_MOTION, candidates)
-
-    # -------------------------------------------------------------------------
-    # Contrast (directed) — D3
-    # -------------------------------------------------------------------------
-
-    def _run_contrast(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        # Distinct patterns present this step.
-        patterns: Dict[Tuple[str, bytes], Detection] = {}
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            if pat not in patterns:
-                patterns[pat] = d
-        if len(patterns) < 2:
-            return
-
-        pattern_keys = sorted(patterns.keys(), key=lambda k: (k[0], k[1]))
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        min_obs = P.CONTRAST_MIN_OBS
-
-        for i in range(len(pattern_keys)):
-            for j in range(len(pattern_keys)):
-                if i == j:
-                    continue
-                ka = pattern_keys[i]  # cause
-                kb = pattern_keys[j]  # effect
-                hist_a = self._pattern_history.get(ka)
-                hist_b = self._pattern_history.get(kb)
-                if not hist_a or not hist_b:
-                    continue
-
-                p_b_given_a, n_a = _conditional_from_history(
-                    hist_a, hist_b, condition_on_a_present=True
-                )
-                p_b_given_not_a, n_not_a = _conditional_from_history(
-                    hist_a, hist_b, condition_on_a_present=False
-                )
-                if n_a + n_not_a < min_obs:
-                    continue
-
-                delta = p_b_given_a - p_b_given_not_a
-                signal = 0.5 * (1.0 + math.tanh(2.0 * delta))
-                if signal <= 0.0:
-                    continue
-                da = patterns[ka]
-                db = patterns[kb]
-                src = node_ids[da]
-                dst = node_ids[db]
-                if src == dst:
-                    continue
-                # Directed: cause -> effect.
-                candidates.append((src, dst, signal, (src, dst)))
-        self._process_channel(EdgeType.CONTRAST, candidates)
-
-    # -------------------------------------------------------------------------
-    # Periodicity (undirected) — D3, D7
-    # -------------------------------------------------------------------------
-
-    def _run_periodicity(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        patterns: Dict[Tuple[str, bytes], Detection] = {}
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            if pat not in patterns:
-                patterns[pat] = d
-        if len(patterns) < 2:
-            return
-
-        # Compute interval statistics per pattern from onset transitions.
-        sigs: Dict[Tuple[str, bytes], Tuple[float, float]] = {}
-        for pat, hist in sorted(self._pattern_history.items()):
-            stats = _pattern_intervals(hist)
-            if stats is not None:
-                sigs[pat] = stats
-
-        if len(sigs) < 2:
-            return
-
-        pattern_keys = sorted(sigs.keys(), key=lambda k: (k[0], k[1]))
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        for i in range(len(pattern_keys)):
-            for j in range(i + 1, len(pattern_keys)):
-                ka = pattern_keys[i]
-                kb = pattern_keys[j]
-                mean_a, std_a = sigs[ka]
-                mean_b, std_b = sigs[kb]
-                if mean_a <= 0.0 or mean_b <= 0.0:
-                    continue
-                reg_a = 1.0 - clamp(std_a / (mean_a + EPSILON), 0.0, 1.0)
-                reg_b = 1.0 - clamp(std_b / (mean_b + EPSILON), 0.0, 1.0)
-                ratio = mean_a / mean_b if mean_a >= mean_b else mean_b / mean_a
-                commensurate = _commensurability(ratio)
-                signal = 0.5 * (reg_a + reg_b) * commensurate
-                if signal <= 0.0:
-                    continue
-                da = patterns.get(ka)
-                db = patterns.get(kb)
-                if da is None or db is None:
-                    continue
-                src = node_ids[da]
-                dst = node_ids[db]
-                if src == dst:
-                    continue
-                a_id, b_id = (src, dst) if src < dst else (dst, src)
-                candidates.append((a_id, b_id, signal, (a_id, b_id)))
-        self._process_channel(EdgeType.PERIODICITY, candidates)
-
-    # -------------------------------------------------------------------------
-    # Persistence (directed) — D3, D8
-    # -------------------------------------------------------------------------
-
-    def _run_persistence(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        """A stable while B changes. Stability = presence fraction of A.
-        Change = mean anchor pattern-set change EMA over B's anchors."""
-        patterns: Dict[Tuple[str, bytes], Detection] = {}
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            if pat not in patterns:
-                patterns[pat] = d
-        if len(patterns) < 2:
-            return
-
-        pattern_keys = sorted(patterns.keys(), key=lambda k: (k[0], k[1]))
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        threshold = P.PERSISTENCE_CHANGE_THRESHOLD
-
-        for i in range(len(pattern_keys)):
-            for j in range(len(pattern_keys)):
-                if i == j:
-                    continue
-                ka = pattern_keys[i]  # stable side
-                kb = pattern_keys[j]  # changing side
-
-                hist_a = self._pattern_history.get(ka)
-                if not hist_a:
-                    continue
-                stab_a = _presence_fraction(hist_a)
-                if stab_a < 0.5:
-                    continue
-
-                b_anchors = self._pattern_anchors.get(kb, set())
-                if not b_anchors:
-                    continue
-                changes = [self._anchor_change_ema.get(a, 0.0) for a in b_anchors]
-                mean_change = sum(changes) / len(changes)
-                if mean_change < threshold:
-                    continue
-
-                signal = stab_a * clamp(mean_change, 0.0, 1.0)
-                if signal <= 0.0:
-                    continue
-                da = patterns[ka]
-                db = patterns[kb]
-                src = node_ids[da]
-                dst = node_ids[db]
-                if src == dst:
-                    continue
-                # Directed: stable -> changing.
-                candidates.append((src, dst, signal, (src, dst)))
-        self._process_channel(EdgeType.PERSISTENCE, candidates)
 
     # -------------------------------------------------------------------------
     # Topology (directed) — D6
@@ -6050,7 +4035,6 @@ class Binder:
             return
 
         candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
         spacing_ref = (
             self._step_l_med
             if self._step_l_med > 0.0
@@ -6102,18 +4086,7 @@ class Binder:
                 if src == dst:
                     continue
                 # Directed: A -> B means B is one of A's K-nearest.
-                if v2_on:
-                    pb = anchor_positions[b]
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.PROXIMITY,
-                        {"distance": _d_ab / max(spacing_ref, 1e-6),
-                         "bearing": math.atan2(pb[1] - pa[1], pb[0] - pa[0]) % math.pi,
-                         "scale_ratio": None},
-                        sign=1, confidence=1.0, enabled=True,
-                    )
-                    candidates.append((src, dst, signal, (src, dst), None, vp))
-                else:
-                    candidates.append((src, dst, signal, (src, dst)))
+                candidates.append((src, dst, signal, (src, dst)))
         self._process_channel(EdgeType.TOPOLOGY, candidates)
 
     # -------------------------------------------------------------------------
@@ -6147,7 +4120,6 @@ class Binder:
         # symbolic grid (typical distances ≥ 5 units).
         radius = self._effective_degree_radius()
         candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
         spacing_ref = (
             self._step_l_med
             if self._step_l_med > 0.0
@@ -6184,17 +4156,7 @@ class Binder:
                 signal = 1.0 - clamp(d_ab / (radius + EPSILON), 0.0, 1.0)
                 if signal <= 0.0:
                     signal = 1e-6
-                if v2_on:
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.PROXIMITY,
-                        {"distance": d_ab / max(spacing_ref, 1e-6),
-                         "bearing": math.atan2(pb[1] - pa[1], pb[0] - pa[0]) % math.pi,
-                         "scale_ratio": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)), enabled=True,
-                    )
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), None, vp))
-                else:
-                    candidates.append((a_id, b_id, signal, (a_id, b_id)))
+                candidates.append((a_id, b_id, signal, (a_id, b_id)))
         self._process_channel(EdgeType.DEGREE, candidates)
 
     # -------------------------------------------------------------------------
@@ -6228,7 +4190,6 @@ class Binder:
             else float(getattr(P, "CONTACT_R_MED_BOOTSTRAP", 1.0))
         )
         candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
         for i in range(len(anchors)):
             for j in range(i + 1, len(anchors)):
                 a, b = anchors[i], anchors[j]
@@ -6276,51 +4237,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if v2_on:
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.PROXIMITY,
-                        {"distance": dist_sp,
-                         "bearing": theta_n % math.pi,
-                         "scale_ratio": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep, vp))
-                else:
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
-        # [Q3] Count-cap contact edges: keep only the CONTACT_MAX_PER_NODE
-        # strongest incident contact edges per node. EDGE_CONTACT is
-        # proximity-only, so without a cap a dense silence of neighbours
-        # dominates the coupling matrix (measured: 118 of 146 edges in a
-        # two-panel composite were contact edges, all positive). The cap is
-        # per node, not per pair, and the distance decay above stays: the
-        # surviving edges are still the strongest (nearest) ones.
-        cap = int(P.CONTACT_MAX_PER_NODE)
-        if bool(P.CONTACT_CAP_ENABLED) and cap > 0 and len(candidates) > cap:
-            # [U32 V2] Greedy per-node cap on the ABSOLUTE NEAREST edges.
-            #
-            # The old union-of-per-node-top-k let a node keep up to 2*cap
-            # incident edges (an edge survived if EITHER endpoint ranked it
-            # in its own top-k), so the stated cap was not a cap. Sort every
-            # candidate by its distance decay (signal = exp(-dist/r_med), so
-            # strongest == nearest) and accept an edge only while BOTH
-            # endpoints still have a free slot. The result is exactly the
-            # greedy nearest-first set: no accepted edge can be replaced by
-            # a nearer rejected one without violating a slot.
-            order = sorted(
-                range(len(candidates)),
-                key=lambda i: (-candidates[i][2], repr(candidates[i][3]), i),
-            )
-            degree: Dict[int, int] = defaultdict(int)
-            keep_idx: Set[int] = set()
-            for idx in order:
-                a_id, b_id = candidates[idx][0], candidates[idx][1]
-                if degree[a_id] >= cap or degree[b_id] >= cap:
-                    continue
-                keep_idx.add(idx)
-                degree[a_id] += 1
-                degree[b_id] += 1
-            candidates = [c for i, c in enumerate(candidates) if i in keep_idx]
+                candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
         self._process_channel(EdgeType.CONTACT, candidates)
 
     # -------------------------------------------------------------------------
@@ -6365,132 +4282,11 @@ class Binder:
                 sign=1,
                 confidence=float(clamp(signal, 0.0, 1.0)),
             )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                vp = self._taxonomy_payload(
-                    EdgeCategory.CONTAINMENT,
-                    {"rel_dist": None,
-                     "polar_angle": None,
-                     "scale_ratio": None,
-                     "ownership_strength": None,
-                     "side": None},
-                    sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                    enabled=True,
-                )
-                candidates.append((v, u, signal, (v, u), ep, vp))
-            else:
-                src, dst = (u, v) if u < v else (v, u)
-                candidates.append((src, dst, signal, (src, dst), ep))
+            src, dst = (u, v) if u < v else (v, u)
+            candidates.append((src, dst, signal, (src, dst), ep))
 
         self._process_channel(EdgeType.REGION_CONTENT, candidates)
 
-    # -------------------------------------------------------------------------
-    # Sequence (directed) — D9
-    # -------------------------------------------------------------------------
-
-    def _run_sequence(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        """Signal = exp(-eta_seq_age * lag) for parent onset within W_SEQ
-        steps before a child onset at the current step."""
-        if not self._pattern_onset_now:
-            return
-
-        # Current-onset patterns and their node IDs.
-        current_node: Dict[Tuple[str, bytes], int] = {}
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            if pat in self._pattern_onset_now and pat not in current_node:
-                current_node[pat] = node_ids[d]
-
-        # Parent candidates: any pattern whose onset was within W_SEQ steps
-        # before now, excluding the current step (lag must be > 0).
-        lag_max = P.W_SEQ
-        candidate_parents: List[Tuple[Tuple[str, bytes], int]] = []
-        for pat, onset_t in sorted(self._pattern_last_onset.items()):
-            lag = self.t - onset_t
-            if 0 < lag <= lag_max and pat not in current_node:
-                candidate_parents.append((pat, lag))
-
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        for p_pat, lag in candidate_parents:
-            src = self.cg.get_or_create_pattern_node(p_pat[0], p_pat[1])
-            signal = math.exp(-P.ETA_SEQ_AGE * float(lag))
-            for c_pat, dst in current_node.items():
-                if p_pat == c_pat:
-                    continue
-                if src == dst:
-                    continue
-                candidates.append((src, dst, signal, (src, dst)))
-        self._process_channel(EdgeType.SEQUENCE, candidates)
-
-    # -------------------------------------------------------------------------
-    # Synchrony (undirected) — P2-2
-    # -------------------------------------------------------------------------
-
-    def _synchrony_signal(
-        self, ka: Tuple[str, bytes], kb: Tuple[str, bytes]
-    ) -> float:
-        """[P2-2] Phase-lock signal between two patterns' onset histories.
-
-        Over the shared trailing window W = min(len(a), len(b), W_SYNC),
-        locate 0->1 onset transitions in each presence history. For every
-        A onset, lag = distance to the nearest B onset. Consistency =
-        (mode_count - 1) / (n_lags - 1): 1.0 when all lags equal the modal
-        lag (perfect phase lock), lower as lags scatter. Requires W >= 4
-        and >= 2 onsets per pattern; otherwise 0.0.
-        """
-        hist_a = self._pattern_history.get(ka)
-        hist_b = self._pattern_history.get(kb)
-        if not hist_a or not hist_b:
-            return 0.0
-        W = min(len(hist_a), len(hist_b), P.W_SYNC)
-        if W < 4:
-            return 0.0
-        a_w = hist_a[-W:]
-        b_w = hist_b[-W:]
-        onsets_a = [i for i in range(1, W) if a_w[i] == 1 and a_w[i - 1] == 0]
-        onsets_b = [i for i in range(1, W) if b_w[i] == 1 and b_w[i - 1] == 0]
-        if len(onsets_a) < 2 or len(onsets_b) < 2:
-            return 0.0
-        lags = [min(abs(ob - oa) for ob in onsets_b) for oa in onsets_a]
-
-        counts = Counter(lags)
-        mode_count = max(counts.values())
-        phase_consistency = (mode_count - 1) / (len(lags) - 1)
-        return clamp(phase_consistency, 0.0, 1.0)
-
-    def _run_synchrony(
-        self, dets: Tuple[Detection, ...], node_ids: Dict[Detection, int]
-    ) -> None:
-        """[P2-2] Emit SYNCHRONY edges between current-frame patterns whose
-        onset histories are phase-locked over the trailing W_SYNC window."""
-        if getattr(self, "_static_frame", False):
-            return
-        if not self._pattern_onset_now:
-            return
-
-        patterns: Dict[Tuple[str, bytes], Detection] = {}
-        for d in dets:
-            pat = (d.k, sig_hash_of(d))
-            if pat not in patterns:
-                patterns[pat] = d
-
-        pattern_keys = sorted(patterns.keys(), key=lambda k: (k[0], k[1]))
-        candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        for i in range(len(pattern_keys)):
-            for j in range(i + 1, len(pattern_keys)):
-                ka = pattern_keys[i]
-                kb = pattern_keys[j]
-                signal = self._synchrony_signal(ka, kb)
-                if signal <= 0.0:
-                    continue
-                src = node_ids[patterns[ka]]
-                dst = node_ids[patterns[kb]]
-                if src == dst:
-                    continue
-                a_id, b_id = (src, dst) if src < dst else (dst, src)
-                candidates.append((a_id, b_id, signal, (a_id, b_id)))
-        self._process_channel(EdgeType.SYNCHRONY, candidates)
 
     def _run_orientation_continuity(
         self,
@@ -6635,9 +4431,8 @@ class Binder:
             perp_sp = perp / max(L, 1e-6)
             _pol_f, _pol_s = _pol_of(rep[f_]), _pol_of(rep[s_])
             rel = _polarity_relation(_pol_f, _pol_s)
-            from core.frontend_contract import frontend_contract_active
-            measured_rel = (None if frontend_contract_active() and
-                            (_pol_f is None or _pol_s is None) else rel)
+
+            measured_rel = ((rel))
             signal = sig * (1.0 if mutual
                             else P.ORIENTATION_CONTINUITY_MUTUAL_FLOOR)
             if rel == 0.0:
@@ -6651,19 +4446,7 @@ class Binder:
                 sign=1,
                 confidence=float(clamp(signal, 0.0, 1.0)),
             )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                vp = self._taxonomy_payload(
-                    EdgeCategory.CONTINUITY,
-                    {"gap": gap_sp,
-                     "turn_angle": turn,
-                     "perp_offset": perp_sp,
-                     "curv_agree": None},
-                    sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                    enabled=True,
-                )
-                candidates.append((a_id, b_id, signal, (a_id, b_id), ep, vp))
-            else:
-                candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
+            candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
         self._process_channel(EdgeType.ORIENTATION_CONTINUITY, candidates)
 
     def _run_surface_grouping(
@@ -6867,21 +4650,7 @@ class Binder:
                 sign=1,
                 confidence=float(clamp(sig, 0.0, 1.0)),
             )
-            if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                # normal_angle and material_diff are MEASURED here (the
-                # channel's own gates are built on them); slant_diff is not.
-                vp = self._taxonomy_payload(
-                    EdgeCategory.SURFACE,
-                    {"normal_angle": normal_angle,
-                     "material_diff": material_diff,
-                     "slant_diff": None,
-                     "motion_kin": None},
-                    sign=1, confidence=float(clamp(sig, 0.0, 1.0)),
-                    enabled=True,
-                )
-                raw.append((a_id, b_id, sig, (a_id, b_id), ep, vp))
-            else:
-                raw.append((a_id, b_id, sig, (a_id, b_id), ep))
+            raw.append((a_id, b_id, sig, (a_id, b_id), ep))
 
         if not raw:
             return
@@ -7080,22 +4849,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # The writer's turn is a FULL 2*pi signed period; the
-                    # axis is the fold of that (axial, pi-periodic).
-                    turn_axial = (turn + math.pi / 2.0) % math.pi - math.pi / 2.0
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.CONTINUITY,
-                        {"gap": chord_w,
-                         "turn_angle": turn_axial,
-                         "perp_offset": None,
-                         "curv_agree": None},
-                        sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep, vp))
-                else:
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
+                candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
         self._process_channel(EdgeType.CURVATURE, candidates)
 
     def _bo_depth_constraints(self, dets):
@@ -7137,7 +4891,6 @@ class Binder:
         self,
         dets: Tuple[Detection, ...],
         node_ids: Dict[Detection, int],
-        anchor_positions: Optional[Dict[Any, Tuple[float, ...]]],
         t_junctions: Optional[
             List[Tuple[int, int, Tuple[float, float], float]]
         ] = None,
@@ -7148,10 +4901,6 @@ class Binder:
         list. Each T-junction contributes a directed edge from top-bar
         region (occluding) to stem region (occluded).
 
-        Source (b) 3D depth difference: fires ONLY when t_junctions is
-        None (explicit modality gate). Two position-adjacent anchors
-        with sufficient depth difference produce a directed edge from
-        nearer (occluding) to farther (occluded).
         """
         rep_by_anchor: Dict[Any, Detection] = {}
         for d in dets:
@@ -7195,88 +4944,7 @@ class Binder:
                     sign=-1,
                     confidence=float(clamp(conf, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # [A3] The T-junction cue: a line ending behind another
-                    # line — depth ordering, cue = line_termination.
-                    # depth_diff is the measured rank gap (clamped to the
-                    # slot at quantise).
-                    vp = self._taxonomy_payload(
-                        EdgeCategory.OCCLUSION,
-                        {"depth_diff": float(gap_bin),
-                         "source_cue": 1.0,
-                         "strength": float(clamp(conf, 0.0, 1.0)),
-                         "relation": 0.0},
-                        sign=-1, confidence=float(clamp(conf, 0.0, 1.0)),
-                        enabled=True,
-                    )
-                    candidates.append((s_, d_, conf, (s_, d_), ep, vp))
-                else:
-                    candidates.append((s_, d_, conf, (s_, d_), ep))
-
-        # Source (b): 3D depth difference. Gated on t_junctions is None.
-        if t_junctions is None and anchor_positions and len(anchor_positions) >= 2:
-            anchors = sorted(rep_by_anchor.keys(), key=serialize_value)
-            for i in range(len(anchors)):
-                for j in range(i + 1, len(anchors)):
-                    a, b = anchors[i], anchors[j]
-                    pa = anchor_positions.get(a)
-                    pb = anchor_positions.get(b)
-                    if pa is None or pb is None or len(pa) < 3 or len(pb) < 3:
-                        continue
-                    if not (math.isfinite(pa[2]) and math.isfinite(pb[2])):
-                        continue
-                    d_xy = math.sqrt(
-                        (pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2
-                    )
-                    if self._step_l_med > 0.0 and d_xy > 2.0 * self._step_l_med:
-                        continue
-                    dz = abs(pa[2] - pb[2])
-                    if dz < P.OCCLUSION_3D_MIN_DEPTH_DIFF:
-                        continue
-                    near, far = (a, b) if pa[2] < pb[2] else (b, a)
-                    signal = 1.0 - math.exp(
-                        -dz / P.OCCLUSION_3D_SIGMA_DEPTH
-                    )
-                    if signal < P.OCCLUSION_MIN_CONFIDENCE:
-                        continue
-                    src = node_ids[rep_by_anchor[near]]
-                    dst = node_ids[rep_by_anchor[far]]
-                    if src == dst:
-                        continue
-                    dz_bin = float(min(7, max(0, int(round((dz / max(P.OCCLUSION_3D_SIGMA_DEPTH * 2.0, 1.0)) * 7.0)))))
-                    # [Stage 3] Arity-3 payload: (dz_bin, stack_depth=8.0 = none,
-                    # source=1.0 = depth). The 3D path has no DAG stack info, so
-                    # slot 1 is explicitly 8.0 (absent) and slot 2 marks the
-                    # depth source. The old conf_bin slot is dropped.
-                    # [P2] THE NAMED WRITER: the 3-D path has no layer
-                    # count, so the depth slot reads as the adjacent layer
-                    # (0) and the stack as absent (8); the graded 3-D depth
-                    # difference rides in its OWN slot, in depth units.
-                    ep = _edge_params(
-                        "EDGE_OCCLUSION",
-                        {"depth": 0.0, "stack_depth": 8.0, "source": 1.0,
-                         "depth_units": dz / max(
-                             P.OCCLUSION_3D_SIGMA_DEPTH * 2.0, 1.0)},
-                        sign=-1,
-                        confidence=float(clamp(signal, 0.0, 1.0)),
-                    )
-                    if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                        # [A4-adjacent] The 3-D depth difference: a real
-                        # measured near/far separation, but NOT a rank gap,
-                        # so depth_diff stays ABSENT; relation = depth
-                        # order, cue = disparity.
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.OCCLUSION,
-                            {"depth_diff": None,
-                             "source_cue": 0.0,
-                             "strength": float(clamp(signal, 0.0, 1.0)),
-                             "relation": 0.0},
-                            sign=-1, confidence=float(clamp(signal, 0.0, 1.0)),
-                            enabled=True,
-                        )
-                        candidates.append((src, dst, signal, (src, dst), ep, vp))
-                    else:
-                        candidates.append((src, dst, signal, (src, dst), ep))
+                candidates.append((s_, d_, conf, (s_, d_), ep))
 
         self._process_channel(EdgeType.OCCLUSION, candidates)
 
@@ -7296,7 +4964,7 @@ class Binder:
         CO_LOCATED edges. The edge is content-bearing, not adjacency-
         bearing.
 
-        Whitelist: informative lenses only (Color, Texture, Size,
+        Whitelist: informative lenses only (Color, Texture,
         Orientation, Boundary). Position stays excluded (pure spatial
         scaffold); "Elongation" was a phantom and is dropped; Boundary
         is the enclosed-region detector and carries figure-ground
@@ -7319,7 +4987,6 @@ class Binder:
                 by_anchor[d.alpha].append(d)
 
         candidates: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
-        v2_on = bool(getattr(P, "EDGE_TAXONOMY_V2", False))
         for anchor in sorted(by_anchor.keys(), key=serialize_value):
             group = sorted(by_anchor[anchor], key=_detection_sort_key)
             # [T1.2R] Density counterweight. k informative detections at
@@ -7371,21 +5038,7 @@ class Binder:
                         sign=1,
                         confidence=float(clamp(signal, 0.0, 1.0)),
                     )
-                    if v2_on:
-                        # The writer cannot sign the ratio (the pair is
-                        # unordered), so the SIGNED scale_ratio axis is
-                        # left ABSENT rather than fed an unsigned value.
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.PROXIMITY,
-                            {"distance": 0.0,
-                             "bearing": None,
-                             "scale_ratio": None},
-                            sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                            enabled=True,
-                        )
-                        candidates.append((a_id, b_id, signal, (a_id, b_id), ep, vp))
-                    else:
-                        candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
+                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
         self._process_channel(EdgeType.CO_LOCATED, candidates)
 
     # -------------------------------------------------------------------------
@@ -7556,36 +5209,7 @@ class Binder:
                     sign=1,
                     confidence=float(clamp(signal, 0.0, 1.0)),
                 )
-                if bool(getattr(P, "EDGE_TAXONOMY_V2", False)):
-                    # Axial signed turn in the canonical (lo -> hi node id)
-                    # frame; the pair is unordered.
-                    if src <= dst:
-                        lo_t, hi_t = theta_a, theta_b
-                    else:
-                        lo_t, hi_t = theta_b, theta_a
-                    turn_axial = _axial_wrap(hi_t - lo_t)
-                    if edge_type == EdgeType.ORIENTATION_BEND:
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.CONTINUITY,
-                            {"gap": dist_w,
-                             "turn_angle": turn_axial,
-                             "perp_offset": None,
-                             "curv_agree": None},
-                            sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                            enabled=True,
-                        )
-                    else:
-                        vp = self._taxonomy_payload(
-                            EdgeCategory.JUNCTION,
-                            {"angle_delta": d_theta,
-                             "topo_class": None,
-                             "arm_count": 2.0},
-                            sign=1, confidence=float(clamp(signal, 0.0, 1.0)),
-                            enabled=True,
-                        )
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep, vp))
-                else:
-                    candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
+                candidates.append((a_id, b_id, signal, (a_id, b_id), ep))
         self._process_channel(edge_type, candidates)
 
     # Structural similarity is NOT a binder (§1.5/§4.12): it measures the graph
@@ -7599,10 +5223,6 @@ class Binder:
 # =============================================================================
 # MODULE-LEVEL HELPERS
 # =============================================================================
-
-
-
-
 
 
 def _terminal_strength(det: Detection) -> Optional[float]:

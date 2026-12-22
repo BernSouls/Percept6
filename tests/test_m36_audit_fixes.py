@@ -277,37 +277,3 @@ def test_chain_and_region_anchors_resolve_through_their_producer():
     # BorderOwnership at the nearest peak-band position
     assert A.bo_for_region(37, [bo], positions) is bo
     assert A.ANCHOR_RESOLUTION  # every resolution is counted
-
-
-def test_l6_address_carries_the_node_signature():
-    """[M36/AUDIT-A3] `sigs[ni] = (kind,)` -- the class alone.  `_content_vector`
-    reads element 1 as the TypedSignature, so two nodes of the same kind with
-    different geometry produced the SAME level-0 address."""
-    import perception.front_end_mechanisms as F
-    from core.types import TypedSignature
-
-    sig_a = TypedSignature(kind="CANONICAL", class_="CONTOUR_PEAK", relation="R",
-                           quantized=(1.0, 2.0, 3.0))
-    sig_b = TypedSignature(kind="CANONICAL", class_="CONTOUR_PEAK", relation="R",
-                           quantized=(7.0, 0.0, 5.0))
-    dim = 128
-    shipped_a = F._content_vector(None, dim)          # what `(kind,)` yields
-    shipped_b = F._content_vector(None, dim)
-    assert np.allclose(shipped_a, shipped_b)
-    fixed_a = F._content_vector(sig_a, dim)
-    fixed_b = F._content_vector(sig_b, dim)
-    assert not np.allclose(fixed_a, fixed_b), "content code ignores the signature"
-    assert float(np.linalg.norm(fixed_a)) > 0.0
-
-
-def test_place_layers_can_become_content_tokens():
-    """[M36/AUDIT-C1] A cell mints 518 place nodes of 1,506 and no edge touches
-    one: the content-token set omitted Blob / BoundaryArc / CornerPoint, so the
-    L3 spine and L4 junctions could never see a place."""
-    import perception.front_end_mechanisms as F
-
-    assert F.PLACE_TOKEN_LENSES == frozenset({"Blob", "BoundaryArc", "CornerPoint"})
-    if not bool(getattr(P, "FE_CONTENT_PLACES", False)):
-        assert "Blob" not in F.CONTENT_TOKEN_LENSES    # flag off: shipped behaviour
-    else:  # pragma: no cover - the flag is off by default
-        assert "Blob" in F.CONTENT_TOKEN_LENSES

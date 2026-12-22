@@ -90,34 +90,19 @@ def build_graph(image: np.ndarray, name: str = "",
     from graph.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
     from graph.observation import (
         derive_anchor_positions, derive_extraction_scale, make_signature_provider,
-        observation_modality, observed_subgraph, surround_suppress,
+        observed_subgraph, surround_suppress,
     )
     from lenses.derived_common import (LENS_DECLARATION_BY_NAME,
                                        declared_lens_order, junction_alias,
                                        missing_inputs_runs_empty)
     from orchestration.binder import Binder
-    from perception.floor import SensoryFloor
-    from perception.observation import ACTION_LENS_NAME
     from perception.observation_2d import Observation2D
 
     t_start = time.time()
     n_steps = max(1, int(n_steps))
-    # [M64 / PHASE 2R.3c] ADVANCE THE STEP COUNT FOR RECURRENT GROUPING.  The
-    # contour gain is ONE STEP LAGGED, so the default single presentation
-    # (`n_steps = 1`) cannot settle it.  When `RECURRENT_GROUPING_ENABLED` is
-    # True and the caller left `n_steps` at its 1-step default, advance to the
-    # configured settling count so the recurrent grouping actually settles.
-    # `RECURRENT_GROUPING_ENABLED = False` (or an explicit `n_steps > 1`) is
-    # left untouched, so the OFF path and any caller-chosen multi-step count
-    # stay bit-identical.
-    if n_steps == 1 and bool(getattr(P, "RECURRENT_GROUPING_ENABLED", False)):
-        _rg_steps = int(getattr(P, "RECURRENT_GROUPING_STEPS", 4))
-        if _rg_steps > 1:
-            n_steps = _rg_steps
     t = 0
     cg = ConceptGraph()
     binder = Binder(cg)
-    floor = SensoryFloor()
     host = HigherLensTier(cg)
 
     co_raw: List[Dict[str, Any]] = []
@@ -139,8 +124,7 @@ def build_graph(image: np.ndarray, name: str = "",
         # 1. observation (the same image at every presentation)
         obs = Observation2D.from_image(image, rich=False)
         # one settle loop for the whole run, as Pipeline keeps one
-        loop = SettleLoop(sensory_floor=floor, binder=binder,
-                          self_binders=None, derived=None, cg=cg)
+        loop = SettleLoop(cg)
         channels_by_step: List[Dict[str, Any]] = []
         for t in range(n_steps):
             v4_emitted = False
@@ -156,10 +140,7 @@ def build_graph(image: np.ndarray, name: str = "",
             #    `_ap` is the caller-owned map the GABOR runner writes its
             #    tuple anchors into.
             _ap = derive_anchor_positions(obs)
-            _es = derive_extraction_scale(obs)
-            D_raw, _derived, _S_t, _s_t, _T_prev = loop.step(
-                t, obs, None, None, set(),
-                anchor_positions=_ap, extraction_scale=_es)
+            D_raw = loop.step(t, obs, anchor_positions=_ap)
             _lens_positions = _ap
 
             anchor_positions = derive_anchor_positions(obs)
@@ -168,13 +149,12 @@ def build_graph(image: np.ndarray, name: str = "",
                 binder_positions.update(_lens_positions)
             t_junctions = obs.get_t_junctions()
             extraction_scale = derive_extraction_scale(obs)
-            modality = observation_modality(obs)
 
             # 3. surround suppression
             D_v1: FrozenSet = frozenset(D_raw)
             if P.HIGHER_LENS_ENABLED:
                 D_v1 = surround_suppress(
-                    frozenset(D_raw), anchor_positions, modality,
+                    frozenset(D_raw), anchor_positions,
                     extraction_scale)
             D_bind = set(D_v1)
 
@@ -196,7 +176,6 @@ def build_graph(image: np.ndarray, name: str = "",
             binder.step(
                 t, frozenset(D_bind),
                 anchor_positions=(binder_positions if binder_positions else None),
-                anchor_velocities=None,
                 t_junctions=t_junctions,
                 extraction_scale=extraction_scale,
                 structural_anchors=obs.get_structural_anchors(),
@@ -211,7 +190,6 @@ def build_graph(image: np.ndarray, name: str = "",
                 by_k: Dict[str, List[Any]] = defaultdict(list)
                 for d in sorted(D_bind, key=_detection_sort_key):
                     by_k[d.k].append(d)
-                sig_provider = getattr(floor, "signature_provider", None)
                 lens_dets: List[Any] = []
                 for lens_name in declared_lens_order():
                     decl = LENS_DECLARATION_BY_NAME[lens_name]
@@ -220,7 +198,7 @@ def build_graph(image: np.ndarray, name: str = "",
                         tier_dets[lens_name] = []
                         continue
                     out = host._run_higher_lens(
-                        lens_name, t, cg, sig_provider,
+                        lens_name, t, cg, None,
                         (binder_positions
                          if (lens_name == "Junction"
                              or (lens_name == "Contour" and P.CONTOUR_SPINE_MAP))
@@ -325,7 +303,7 @@ def build_graph(image: np.ndarray, name: str = "",
 
         # 6. the pipeline's situation window
         subgraph = observed_subgraph(
-            cg, {d for d in D_bind_all if d.k != ACTION_LENS_NAME})
+            cg, D_bind_all)
         diag = binder.get_diagnostics()
         channels_by_step.append(_channel_snapshot(binder))
         # [v2.2 fix] keep only LIVE subgraph nodes, exactly like node_anchor

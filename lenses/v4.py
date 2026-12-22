@@ -827,25 +827,7 @@ class SurfaceLens(HigherLens):
             # population (never a mis-shaped one) rather than dropping the
             # graded reading entirely.
             _pop = population_for_bins("SURFACE_PATCH", quantized)
-        from core.frontend_contract import frontend_contract_active
-        if frontend_contract_active():
-            from core.registries import ABSENT
-            missing = set()
-            if not curvs:
-                missing.add("shape")
-            if best is None:
-                missing.update(("grad_mag", "grad_side"))
-            if missing:
-                pairs = slot_axes("SURFACE_PATCH")
-                q = list(quantized)
-                pop = list(_pop)
-                for i, (spec, axis) in enumerate(pairs):
-                    if spec.name in missing:
-                        q[i] = ABSENT
-                        if i < len(pop):
-                            pop[i] = tuple([1.0 / axis.n_bins] * axis.n_bins)
-                quantized = tuple(q)
-                _pop = tuple(pop)
+
         return Detection(
             k="Surface",
             source_layer=1,
@@ -1230,18 +1212,6 @@ class CurveComplexLens(HigherLens):
                         stack.append(y)
             components.append(comp)
 
-        if bool(getattr(P, "GRAPH_STAGE6_RELATIONS", False)):
-            # [STAGE 6 / R5] THE LINK RULE IS ONE STEP OF GEOMETRY.  The
-            # components above come from `edge.weight`, a temporal EMA that
-            # is 0.0 on the first presentation (every complex is then one
-            # Contour) and, once it exists, links every pair within reach
-            # (one complex swallows the graph).  Here the grouping reads no
-            # weight: contour ENDS are linked by gap and bend, each end at
-            # most once, so a complex is a simple path or a cycle
-            # (perception/complex_links.py).
-            components = self._geometric_components(
-                node_id_to_detection, node_id_to_kind, anchor_positions,
-                extraction_scale)
 
         emitted: List[Detection] = []
         for comp in components:
@@ -1532,9 +1502,9 @@ class RegionShapeLens(HigherLens):
             else:
                 axis_bin_out = float(quantise(_REGION_SHAPE_SPEC["axis"],
                                               float(axis_angle)))
-            from core.frontend_contract import frontend_contract_active
+
             from core.registries import ABSENT
-            missing_area = frontend_contract_active() and not closed
+            missing_area = False and not closed
             _rs_pop = population_from_values(
                 "REGION_SHAPE",
                 tuple(float(v) for v in hist_values)

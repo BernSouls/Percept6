@@ -46,3 +46,22 @@ def test_graph_source_identity_ignores_matching_code(tmp_path):
     assert cache.frontend_source_digest(tmp_path) == base
     writer.write_bytes(b"v = 2\n")
     assert cache.frontend_source_digest(tmp_path) != base
+
+
+def test_graph_cache_normalizes_strided_pixels(tmp_path, monkeypatch):
+    monkeypatch.setattr(cache, "CACHE_DIR", tmp_path)
+    strided = np.arange(6 * 8 * 3, dtype=np.uint8).reshape(6, 8, 3)[::-2, ::2]
+    contiguous = np.ascontiguousarray(strided)
+    assert not strided.flags.c_contiguous
+    assert cache.key_for(strided) == cache.key_for(contiguous)
+    builds = []
+
+    def build(image, name):
+        assert image.flags.c_contiguous
+        np.testing.assert_array_equal(image, contiguous)
+        builds.append(name)
+        return ImageGraph(name, None, {}, {})
+
+    monkeypatch.setattr(cache, "build_graph", build)
+    assert cache.get_or_build(strided) is cache.get_or_build(contiguous)
+    assert len(builds) == 1

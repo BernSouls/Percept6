@@ -1,23 +1,4 @@
-"""[V9 Phase 4d] settle.py -- hypothesis settle loop (merged draft B.9 + B.22).
-
-Draft module merged into the tree per the Phase-4 table; the ONLY new file.
-
-Declared interface adaptations against the draft (full text in the register
-§34):
-  * `derived.run_all(t, dets, cg)` -- live `DerivedLenses` exposes the
-    four `step_13..16` calls, not a `run_all`; `DefaultDerivedRunner` adapts
-    them into the draft's shape.
-  * the draft's `binder.get_step_anchor_positions()` /
-    `get_step_extraction_scale()` do not exist (the state is private on the
-    binder and the live Pipeline computes both itself): `SettleLoop.step`
-    takes them as parameters and passes them through.
-  * `SensoryFloor.step` / `LensExecutor.run_all` do not yet accept
-    `envelope_mask` / `update_homeostasis` / `object_envelope` /
-    `scale_level` -- that is the 4g widening. This module MUST NOT be wired
-    into the pipeline before 4g (declared ordering dependency).
-
-Dormant until 4e/4g: nothing imports this file yet.
-"""
+"""Coarse-to-fine settling of image detections."""
 from __future__ import annotations
 
 import math
@@ -49,205 +30,51 @@ class Hypothesis:
     primary_lens: Optional[str] = None
 
 
-class _MinState:
-    """Minimal StatePattern stand-in for the coarse prior pass.
-
-    The coarse pass needs only `entity_indices` -- not history, not the
-    state hash, not validation -- so it never calls `SensoryFloor.step`.
-    That is what stops the coarse pass from advancing `SensoryFloor.t` or
-    appending a second history entry per real step.
-    """
-
-    def __init__(self, obs):
-        n = obs.num_atoms() if hasattr(obs, "num_atoms") else 0
-        self.entity_indices = list(range(n))
-        self.raw_indices = self.entity_indices
-        # 16-wide rows: field lenses only read [0] (presence) and the
-        # flag/effect slots guarded in `_run_onset`; this is NOT a full
-        # state encoding (declared, register §34).
-        self.X = [[0.0] * 16 for _ in range(n)]
-
-
-class DefaultDerivedRunner:
-    """Adapts the live `DerivedLenses.step_13..16` sequence to the draft's
-    `derived.run_all(t, dets, cg)` shape.
-
-    The draft was written against a `derived` object exposing `run_all`; the
-    live tree orchestrates the same four calls from `Pipeline.step` (with
-    the recognition cache and co-activation state the tree owns). This
-    adapter reproduces that sequence in the draft's shape so the settle loop
-    has a working default; 4e's Pipeline passes one wrapping its live
-    `derived_lenses` instance.
-    """
-
-    def __init__(self, derived_lenses, concept_graph, max_evidence=8):
-        self._dl = derived_lenses
-        self._cg = concept_graph
-        self._max_evidence = max_evidence
-
-    def run_all(self, t, dets, cg=None):
-        cg = cg if cg is not None else self._cg
-        dets_list = list(dets)
-        out = set()
-        try:
-            out |= set(self._dl.step_13_recognition(
-                D_raw=dets_list, concepts=cg.concepts, t=t))
-            if hasattr(self._dl, "recognize_raw"):
-                out |= set(self._dl.recognize_raw(
-                    dets_list, cg.concepts, t, min_similarity=0.9))
-            out |= set(self._dl.step_14_operator_emission(
-                D_base=dets_list, concepts=cg.concepts, edges=cg.edges,
-                active_concepts=cg.get_active_concepts(), t=t,
-                ef_eff_proposal={
-                    cid: getattr(c, "EF_eff", 0.0)
-                    for cid, c in cg.concepts.items()},
-                rf={cid: getattr(c, "RF", 0.0)
-                    for cid, c in cg.concepts.items()}))
-            candidates = self._dl.step_15_chunk_candidates(
-                active_plans={}, concepts=cg.concepts, edges=cg.edges,
-                coact_ema=cg.get_coact_ema(),
-                time_since_coact=cg.get_time_since_coact(),
-                active_concepts=cg.get_active_concepts(), t=t)
-            out |= set(self._dl.step_16_chunk_emission(
-                candidates=candidates, concepts=cg.concepts, edges=cg.edges,
-                coact_ema=cg.get_coact_ema(), t=t, context_sig=None,
-                active_plans={}))
-        except Exception:
-            # A derived-lens failure must not take down the settle loop;
-            # the loop's product is detections, and partial detections are
-            # still bindable. `try/except` is deliberate ONLY here, around
-            # foreign subsystems with no shared error contract.
-            pass
-        return out
+@dataclass(frozen=True)
+class _FrameAnchors:
+    entity_indices: range
+    t: int = 0  # coarse fragments are used only as concept priors
 
 
 class SettleLoop:
-    """Multi-iteration settle loop with hypothesis feedback.
+    """Refine the fine-scale detections without updating presence twice."""
 
-    The floor runs ONCE per real step (iteration 0); later iterations re-run
-    only the lens executor against the already-built state, so `SensoryFloor.t`
-    advances exactly once per step and temporal binders see a real timeline.
+    def __init__(self, cg):
+        from lenses.base import LensExecutor
 
-    Native laminar recurrence (Step 7): iteration i > 0 receives a top-down
-    attentional gain field from the hypotheses formed at iteration i-1.
-    This gain is applied via `gain_by_anchor` in the lens executor, biasing
-    V1/V2 responses toward features consistent with the current hypothesis set.
-    """
-
-    def __init__(self, sensory_floor, binder, self_binders=None, derived=None, cg=None,
-                 higher_lens_runner=None):
-        self.sf = sensory_floor
-        self.binder = binder
-        self.self_binders = self_binders
-        self.derived = derived
         self.cg = cg
-        self.higher_lens_runner = higher_lens_runner
-        self._prev_hypotheses: List[Hypothesis] = []
+        self.lenses = LensExecutor()
         self._match_cache: dict = {}
 
-    def step(self, t, obs, a_prev, dir_tuples, concept_effects,
-             anchor_positions=None, extraction_scale=0.0):
-        self._match_cache = {}  # per-step clear
-        # [ONE ROUTE] The settle loop is the V1-ITERATION helper only.
-        # The binder's step lifecycle, the higher-lens tier and the
-        # derived tier are owned by the Pipeline, so they are stepped
-        # exactly once per step. (The loop used to open the binder
-        # lifecycle itself, which raised "note_step_begin called twice
-        # in one step", and it re-stepped every higher lens.)
-        try:
-            # Coarse pass: concept priors only, no boxes (watershed
-            # centroids do not scale linearly under downsampling, so
-            # projected boxes land at positions belonging to no real anchor).
-            coarse_obs = (obs.at_scale(P.PYRAMID_N_LEVELS - 1)
-                          if hasattr(obs, "at_scale") else obs)
-            lens_exec = self.sf._get_lens_executor()
-            if coarse_obs is obs or coarse_obs is None:
-                coarse_priority: set = set()
-            else:
-                coarse_state = _MinState(coarse_obs)
-                D_coarse = lens_exec.run_all(
-                    coarse_state, coarse_obs, self.sf.t, dir_tuples,
-                    prev_action=a_prev, concept_effects=concept_effects,
-                    gain_by_anchor=None, envelope_mask=None,
-                    update_homeostasis=False, object_envelope=None,
-                    scale_level=0,
-                    # [U23] a THROWAWAY map: the coarse Gabor peaks are
-                    # quantised on a downscaled bank, so their (theta, sf)
-                    # keys are not the fine pass's keys.  Writing them
-                    # into the step's map would leave phantom anchors at
-                    # coarse pixel coordinates.
-                    anchor_positions={})
-                coarse_priority = self._concepts_hit(D_coarse)
+    def step(self, t, obs, *, anchor_positions=None):
+        self._match_cache.clear()
+        coarse_obs = obs.at_scale(P.PYRAMID_N_LEVELS - 1)
+        coarse_priority = set()
+        if coarse_obs is not obs and coarse_obs is not None:
+            coarse_anchors = _FrameAnchors(range(coarse_obs.num_atoms()))
+            # Coarse measurements use their own coordinates, never the fine map.
+            coarse = self.lenses.run_all(coarse_anchors, coarse_obs, t - 1,
+                                         update_homeostasis=False, anchor_positions={})
+            coarse_priority = self._concepts_hit(coarse)
 
-            prev_hyps: List[Hypothesis] = []
-            prev_all_dets: set = set()
-            final_dets: set = set()
-            final_state = None
-            final_hash = 0
-            final_T = None
-
-            # Laminar top-down gain field, updated each iteration
-            top_down_gain: Dict[Any, float] = {}
-
-            for iteration in range(P.SETTLE_MAX_ITERS):
-                boxes = _build_boxes(prev_hyps) if iteration > 0 else None
-                obj_env = _object_envelope(prev_hyps)
-
-                # Use top-down gain from previous iteration (laminar recurrence)
-                gain_by_anchor = top_down_gain if iteration > 0 else None
-
-                if iteration == 0:
-                    D_v1, S_t, s_t, T_prev = self.sf.step(
-                        obs, a_prev=a_prev, dir_tuples=dir_tuples,
-                        concept_effects=concept_effects,
-                        gain_by_anchor=gain_by_anchor, envelope_mask=boxes,
-                        update_homeostasis=True,
-                        object_envelope=obj_env, scale_level=0,
-                        anchor_positions=anchor_positions)
-                else:
-                    D_v1 = lens_exec.run_all(
-                        S_t, obs, t, dir_tuples, prev_action=a_prev,
-                        concept_effects=concept_effects,
-                        gain_by_anchor=gain_by_anchor, envelope_mask=boxes,
-                        update_homeostasis=False,
-                        object_envelope=obj_env, scale_level=0,
-                        anchor_positions=anchor_positions)
-
-                # [ONE ROUTE] The binder, the higher-lens tier and the
-                # edge emission belong to the Pipeline: it steps them
-                # once, on the detections this loop returns.
-                all_dets = set(D_v1)
-                hyps = self._extract_hypotheses(
-                    all_dets, source_obs=obs, source_scale=1,
-                    priority_ids=coarse_priority)
-
-                # Compute top-down gain for next iteration (laminar recurrence)
-                if iteration < P.SETTLE_MAX_ITERS - 1 and hyps:
-                    top_down_gain = self._compute_top_down_gain(hyps, obs, anchor_positions, all_dets)
-                else:
-                    top_down_gain = {}
-
-                final_dets = all_dets
-                final_state = S_t
-                final_hash = s_t
-                final_T = T_prev
-
-                if iteration > 0:
-                    if (_hyp_stability(prev_hyps, hyps)
-                            > 1.0 - P.SETTLE_STABILITY_EPS
-                            and _det_stability(prev_all_dets, all_dets)
-                            > 1.0 - P.SETTLE_STABILITY_EPS):
-                        break
-                prev_hyps = hyps
-                prev_all_dets = all_dets
-
-            # The derived (recognition / chunk) tier belongs to the
-            # Pipeline, which runs it once on the settled detections.
-            derived_out: set = set()
-            self._prev_hypotheses = prev_hyps
-            return final_dets, derived_out, final_state, final_hash, final_T
-        finally:
-            pass
+        anchors = _FrameAnchors(range(obs.num_atoms()), t)
+        prev_hyps: List[Hypothesis] = []
+        prev_dets: set = set()
+        detections: set = set()
+        gain: dict[Any, float] = {}
+        for iteration in range(P.SETTLE_MAX_ITERS):
+            detections = set(self.lenses.run_all(
+                anchors, obs, t, gain_by_anchor=gain if iteration else None,
+                update_homeostasis=iteration == 0, anchor_positions=anchor_positions))
+            hyps = self._extract_hypotheses(detections, source_obs=obs,
+                                            source_scale=1, priority_ids=coarse_priority)
+            gain = (self._compute_top_down_gain(hyps, obs, anchor_positions, detections)
+                    if iteration < P.SETTLE_MAX_ITERS - 1 and hyps else {})
+            if (iteration > 0 and _hyp_stability(prev_hyps, hyps) > 1.0 - P.SETTLE_STABILITY_EPS
+                    and _det_stability(prev_dets, detections) > 1.0 - P.SETTLE_STABILITY_EPS):
+                break
+            prev_hyps, prev_dets = hyps, detections
+        return detections
 
     def _extract_hypotheses(self, D_raw, source_obs, source_scale,
                             priority_ids=None):

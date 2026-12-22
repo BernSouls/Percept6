@@ -1174,9 +1174,6 @@ def _compute_coarseness(window):
     return float(min(1.0, max(0.0, period_px / extent)))
 
 
-_RICH_ROUGHNESS = bool(getattr(__import__("parameters"), "RICH_ROUGHNESS_FULL_SCALE", False))
-_RICH_TEXTURE_ABSENT = bool(getattr(__import__("parameters"), "RICH_TEXTURE_ABSENT", False))
-_RICH_REG_CORR = bool(getattr(__import__("parameters"), "RICH_REGULARITY_CORRELATION", False))
 #: The autocorrelation must go NEGATIVE before a later peak counts as a PERIOD.
 #: A smooth (non-periodic) window decays towards zero and never changes sign.
 _REG_TROUGH = -0.05
@@ -1264,8 +1261,6 @@ def _compute_regularity(window):
     """
     if window.size == 0:
         return 0.0
-    if _RICH_REG_CORR:
-        return _regularity_periodicity(window)
     agg = window.sum(axis=(0, 1))
     h, w = agg.shape
     hp = 1 << (h - 1).bit_length()
@@ -1460,17 +1455,7 @@ def compute_texture_rich(
     # ON, roughness is the NORMALISED ENTROPY of the same distribution,
     # H(p)/log N in [0, 1]: 1.0 = the energy is spread over every orientation
     # and scale, 0.0 = one cell holds it all.
-    if _RICH_ROUGHNESS:
-        _jp = np.asarray(joint_p, dtype=np.float64).ravel()
-        _jp = _jp[_jp > 0.0]
-        _n = int(np.asarray(joint_p).size)
-        if _jp.size > 1 and _n > 1:
-            h_ent = float(-( _jp * np.log(_jp)).sum()) / math.log(float(_n))
-            roughness_slot = clamp(h_ent, 0.0, 1.0)
-        else:
-            roughness_slot = 0.0
-    else:
-        roughness_slot = clamp(roughness * 100.0, 0.0, 1.0)
+    roughness_slot = clamp(roughness * 100.0, 0.0, 1.0)
 
     # [M36/AUDIT-A5] CONTRAST IS AN ENERGY DENSITY, NOT AN ENERGY TOTAL.
     # `tot_energy / (tot_energy + lum_mean)` compares a SUM over the window's
@@ -1480,19 +1465,12 @@ def compute_texture_rich(
     # [0.99894, 0.99999] -- the slot had TWO values.  ON, the energy is
     # normalised by the window's pixel count first, so the ratio compares
     # like with like and keeps its range.
-    if _RICH_TEXTURE_ABSENT:
-        n_px = max(1, int(H) * int(W))
-        e_px = float(tot_energy) / float(n_px)
-        contrast_energy = e_px / (e_px + float(lum_mean) + 1e-6)
-        if not np.isfinite(contrast_energy):
-            contrast_energy = ABSENT
-    else:
-        contrast_energy = tot_energy / (tot_energy + lum_mean + 1e-6)
-        # [O3] GATE ON MORE THAN ONE STATISTIC.  Texture is only emitted when
-        # at least two cells show a significant periodic peak; a single cell
-        # (noise, one edge, one bar) must not manufacture "texture" on its own.
-        if n_significant_cells < 2:
-            contrast_energy = ABSENT  # clamp -> 0 -> no emission
+    contrast_energy = tot_energy / (tot_energy + lum_mean + 1e-6)
+    # [O3] GATE ON MORE THAN ONE STATISTIC.  Texture is only emitted when
+    # at least two cells show a significant periodic peak; a single cell
+    # (noise, one edge, one bar) must not manufacture "texture" on its own.
+    if n_significant_cells < 2:
+        contrast_energy = ABSENT  # clamp -> 0 -> no emission
     slots.extend([
         clamp(orient_conc, 0.0, 1.0),
         clamp(sf_centroid, 0.0, 1.0),

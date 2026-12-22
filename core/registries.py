@@ -41,25 +41,6 @@ def is_teleological_action(action: Any) -> bool:
     """Check if action is a goal reference rather than an executable motor command."""
     return isinstance(action, tuple) and len(action) >= 2 and action[0] == "goal"
 
-def is_action_lens_eligible(action: Any) -> bool:
-    """Single eligibility predicate for the first-class Action lens (B2).
-
-    PURE by construction — the lens (inside SensoryFloor, which has no env
-    reference) and the pipeline's execution-time onset pre-registration
-    MUST reach the identical verdict for the same action, or the pattern's
-    onset timing desynchronizes from its emission. Consulting an
-    env-declared probe classifier here would reintroduce exactly that
-    divergence, so this predicate uses only the constitutional checks:
-    real, executable motor/manipulation actions are eligible; no-ops,
-    probe-prefix actions, and teleological goal references are not.
-    """
-    if is_noop_action(action):
-        return False
-    if is_teleological_action(action):
-        return False
-    if isinstance(action, str) and action.startswith(PROBE_ACTION_PREFIX):
-        return False
-    return True
 
 # ---------------------------------------------------------------------------
 # [O1] THE ABSENT MARKER.
