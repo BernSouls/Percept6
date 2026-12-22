@@ -1,20 +1,12 @@
-"""core/schema.py -- edge schemas, edge params, polymorphic matching.
-
-MOVE ONLY: statements extracted verbatim from primitives.py by
-_reorg_move2_schema.py, preserving their order (module-level registration order
-is part of the persisted-memory contract). primitives.py re-exports from here.
-
-Zero project imports except core.hashing and parameters (a leaf module).
-"""
+"""Edge schemas, parameter payloads, and graded edge comparisons."""
 from __future__ import annotations
 
 import math
-import warnings
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace  # noqa: F401  (moved import alias)
-from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, Literal, Optional, Tuple, Union
 
-from core.hashing import clamp, hash_128, hash_64, serialize_bytes, serialize_tuple
+from core.hashing import clamp
 from core.population import (  # noqa: F401
     PopAxis,
     population_similarity,
@@ -22,13 +14,11 @@ from core.population import (  # noqa: F401
 )
 from core.registries import (  # noqa: F401
     SlotSpec,
-    bin_at_centre,
     population_centre,
     quantise,
 )
 
 import parameters as P
-from parameters import EPSILON
 
 CONSTITUTIONAL_EDGE_RANGES: Dict[str, Tuple[float, ...]] = {
     # (gap_len, perp_offset, collinearity_error, signed_curv_delta, src_arc, dst_arc)
@@ -329,15 +319,7 @@ EDGE_SCHEMAS: Dict[str, Tuple[Slot, ...]] = {
     # differ between two edges of the class, so there is nothing for a gate
     # to veto.
     #
-    # THE NUMBER OF LEVELS STILL DIFFERS, ON PURPOSE: 8 here, 2 in the unit
-    # table.  The 8 is what CONSTITUTIONAL_EDGE_RANGES is derived from, and
-    # memory.assembly_readout charges a relation's description length from
-    # that range (`_relation_parameter_widths` -> `shadow_mdl`).  Writing 2
-    # here would change that cost for every relation of these three
-    # classes, and nothing in the export checkout exercises it.  The
-    # mismatch is listed by `edge_table_level_mismatches()` and pinned, so
-    # it cannot grow unnoticed; closing it is a decision for whoever can
-    # run the assembly bars.
+    # Keep the established schema range (8) and writer level count (2).
     "EDGE_CONTOUR_ORIENTATION": (
         Slot("containment",     "categorical", 8.0, "same"),
     ),
@@ -983,14 +965,10 @@ U30_EDGE_UNIT_TABLE: Dict[str, Tuple[SlotSpec, ...]] = {
 #: binder's writes are not magic): 0 = disparity (A4 binocular / 3-D depth),
 #: 1 = line_termination (A3 end-stopping, including the 2-D T-junction cue),
 #: 2 = kinetic (R3 motion opposition; dormant on static frames),
-#: 3 = figural_separation (anti-phase border-ownership / closed-chain pairs;
-#: the contested boundary's figurial silhouette).
+#: 3 = figural_separation (a silhouette, without a depth-rank claim).
 #: The relation vocabulary: 0 = depth_order (a rank gap between layers),
 #: 1 = figural_separation (an occluded-by-silhouette boundary, no rank claim).
 #: depth_diff is ABSENT=None for every figural_separation edge.
-
-
-
 
 
 #: The edge classes whose parameters are INTENTIONALLY INDEX-ONLY: every
@@ -2042,7 +2020,6 @@ def _edge_ontology(ep: Any) -> str:
     return str(getattr(ep, "ontology", "") or "")
 
 
-
 def polymorphic_edge_similarity(
     ep1: "EdgeParams",
     ep2: "EdgeParams",
@@ -2179,8 +2156,7 @@ def edge_table_disagreements() -> List[Tuple[str, str, str]]:
 
     Returns (class, slot, what differs) triples, sorted; empty when the
     tables agree.  Classes present in only one table are reported too.
-    The NUMBER OF LEVELS of a categorical slot is a separate question:
-    `edge_table_level_mismatches`.
+    Categorical writer level counts need not equal their schema ranges.
     """
     out: List[Tuple[str, str, str]] = []
     for cls in sorted(set(EDGE_SCHEMAS) | set(EDGE_UNIT_TABLE)):
@@ -2202,29 +2178,6 @@ def edge_table_disagreements() -> List[Tuple[str, str, str]]:
                 out.append((cls, s.tag,
                             f"schema domain {s.domain!r} but unit-table "
                             f"quantiser {u.quantiser!r}"))
-    return out
-
-
-def edge_table_level_mismatches() -> List[Tuple[str, str, float, float]]:
-    """[A4] Categorical slots whose two tables declare different numbers of
-    levels: (class, slot, EDGE_SCHEMAS levels, EDGE_UNIT_TABLE levels).
-
-    Not asserted by `verify_schema_consistency`: the schema's level count
-    feeds CONSTITUTIONAL_EDGE_RANGES, which memory.assembly_readout reads
-    as a description-length range, so bringing a slot into line here is a
-    behaviour change there.  The list is pinned instead
-    (tests_matcher/test_stage5_writer_truth.py).
-    """
-    out: List[Tuple[str, str, float, float]] = []
-    for cls in sorted(set(EDGE_SCHEMAS) & set(EDGE_UNIT_TABLE)):
-        slots, specs = EDGE_SCHEMAS[cls], EDGE_UNIT_TABLE[cls]
-        if len(slots) != len(specs):
-            continue
-        for s, u in zip(slots, specs):
-            if (s.tag == u.name and s.domain == "categorical"
-                    and u.quantiser == "lookup_key"
-                    and float(s.n_bins) != float(u.n_bins)):
-                out.append((cls, s.tag, float(s.n_bins), float(u.n_bins)))
     return out
 
 
@@ -2254,9 +2207,7 @@ def verify_schema_consistency() -> None:
             assert c_a in EDGE_FAMILY_COMPATIBILITY[c_b], (
                 f"Asymmetric compatibility: {c_b} in {c_a}, but {c_a} not in {c_b}"
             )
-    # [A4] the two slot tables describe every slot as the same KIND of thing
-    # (the level counts are a separate, pinned list: see
-    # edge_table_level_mismatches)
+    # Both slot tables must describe the same kind of measurement.
     _disagree = edge_table_disagreements()
     assert not _disagree, f"EDGE_SCHEMAS / EDGE_UNIT_TABLE disagree: {_disagree}"
 
@@ -2270,7 +2221,7 @@ class EdgeParamsMixture:
     t_last: int
 
     class_ = property(lambda s: s.protos[0].class_)
-    quantized = property(lambda s: s.protos[0].quantized)  # Founder prototype: stable for WL hashing
+    quantized = property(lambda s: s.protos[0].quantized)  # Founder prototype
     identity_slots = property(lambda s: s.protos[0].identity_slots)
     sign = property(lambda s: s.dominant.sign)
 
@@ -2372,25 +2323,6 @@ class EdgeParamsMixture:
         conf = min(self.confidence, other.confidence) if use_confidence else 1.0
         return clamp(geo, 0.0, 1.0) * conf
 
-def coarsen_edge_params_for_wl(ep: Optional[EdgeParams]) -> Tuple[float, ...]:
-    """Coarsens graded slots for WL canonical hashing to absorb 1-bin metric jitter.
-    Identity slots (NAPs) stay at full resolution; UNKNOWN slots remain -1.0.
-    """
-    if ep is None or not hasattr(ep, "quantized") or not ep.quantized:
-        return ()
-    id_slots = (
-        set(ep.identity_slots) if getattr(ep, "identity_slots", None) is not None
-        else set(EDGE_IDENTITY_SLOTS.get(ep.class_, ()))
-    )
-    out: List[float] = []
-    for i, v in enumerate(ep.quantized):
-        if v == UNKNOWN:
-            out.append(-1.0)
-        elif i in id_slots:
-            out.append(float(int(round(v))))
-        else:
-            out.append(float(math.floor(v / 2.0)))
-    return tuple(out)
 
 def _verify_edge_circular_ranges() -> None:
     """[Pass 22] Machine check: every circular slot in

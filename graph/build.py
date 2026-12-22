@@ -65,8 +65,8 @@ def build_graph(image: np.ndarray, name: str = "",
 
     ``n_steps`` [STAGE 6 / 0a] THE MULTI-STEP ROUTE.  With ``n_steps = N > 1``
     the SAME image is presented N times (t = 0 .. N-1) to ONE ConceptGraph /
-    Binder / SensoryFloor / SettleLoop.  Between presentations the two calls
-    that close a step in ``Pipeline.step`` run in the pipeline's order:
+    Binder / SettleLoop. Between presentations the writer closes the step in
+    this order:
     ``ConceptGraph.step_28_update_edges`` (the weight EMA) and
     ``Binder.finalize_step``.  The graph read out is the LAST presentation's
     window, exactly as the single-step route reads its one step.
@@ -124,7 +124,7 @@ def build_graph(image: np.ndarray, name: str = "",
         # 1. observation (the same image at every presentation)
         obs = Observation2D.from_image(image, rich=False)
         # one settle loop for the whole run, as Pipeline keeps one
-        loop = SettleLoop(cg)
+        loop = SettleLoop()
         channels_by_step: List[Dict[str, Any]] = []
         for t in range(n_steps):
             v4_emitted = False
@@ -132,7 +132,7 @@ def build_graph(image: np.ndarray, name: str = "",
                 # [STAGE 6 / 0a] close the previous presentation in
                 # Pipeline.step's order: the weight EMA, then the binder.
                 channels_by_step.append(_channel_snapshot(binder))
-                cg.step_28_update_edges(None, t - 1)
+                cg.step_28_update_edges(t - 1)
                 binder.finalize_step()
             binder.note_step_begin(t)
             # 2. V1 lens tier through the settle route (Pipeline.step,

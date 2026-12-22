@@ -9,94 +9,15 @@ from typing import Dict, Optional, Tuple
 EPSILON = 1e-9
 
 
-W_SEQ = 20  # Sequence window (§2.3, §5.7)
-
-
-# v30 concept-path thresholds (retained for ConceptGraph's witness path)
-THETA_OPP = 3
-
-THETA_CONF_DEFAULT = 3
-
-THETA_CONF_MIN = 2
-
-THETA_CONF_MAX = 10
-
-THETA_ANCHOR_DEFAULT = 2
-
-THETA_SPAN = 2
-
-THETA_WITNESS = 5
-
-THETA_DECISIVE = 0.5
-
-ETA_ARITY = 0.05
-
-RHO_SYM_MAX = 0.5
-
-N_MAX_AMBIGUITY = 50
-
-TAU_AMBIGUITY = 500
-
-TAU_FORGET = 1000
-
-TAU_TOMBSTONE = 1000
-
-N_LN = 8
-
-THETA_LN = 0.6
-
-N_CAND_MAX = 1000
-
-N_LAYER_MAX = 500
-
-N_NODE_MAX = 5000
-
-N_TOMB_MAX = 1000
-
-
-PATTERN_NODE_TTL = 100  # §1.11
-
-TARJAN_CADENCE = 1  # [P2-3] §5: recomputes of the articulation-point cache
-
 THETA_ACT_MAX = 0.9
 
 THETA_ACT_FLOOR = 0.05
 
-W_INIT = 0.5
-
-W_MAX = 10.0
 
 BETA_W = 0.99  # Spec: β_edge
 
-ETA_W = 0.1    # Edge-weight delta EMA decay (v30 value; consumed by
 
-DELTA_W = 0.001
-
-KAPPA_COACT = 0.1  # Legacy: edge.CoAct_EMA update rate
-
-BETA_E = 0.998
-
-ETA_E = 5.0
-
-THETA_EDGE_ACTIVE = 0.1  # Initial active-edge threshold, all types
-
-KAPPA_ENTROPY_FEEDBACK = 0.01  # [P2-4] §8: gain on type-dominance term in
-
-# θ_edge ← θ_edge + κ(r̄ - ρ_target) + κ_entropy·max(0, share - 1/|types|).
-# Pushes down over-dominant edge types to keep the type-share distribution
-# from collapsing (entropy homeostasis).
 TAU_EDGE_INACTIVE = 500  # Pruning threshold per edge type
-
-
-TAU_RECENT = 200
-
-EPS_INITIAL = 0.25
-
-C_ENABLEMENT = 1.0
-
-C_MAX = 10**6
-
-KAPPA_SPEC = 4.0
 
 
 PRESENCE_EMA_BETA = 0.9              # presence EMA decay (all lenses)
@@ -249,17 +170,6 @@ MAX_CONTOUR_PAIRS_PER_STEP: int = 2000
 
 MAX_JUNCTION_CONTOUR_PAIRS: int = 2000
 
-# B.14 recurrent contour grouping (ContourGainState).
-CONTOUR_GAIN_INCREMENT: float = 0.1
-
-CONTOUR_GAIN_DECAY: float = 0.9
-
-CONTOUR_GAIN_FLOOR: float = 0.001
-
-MAX_CONTOUR_GAIN_ENTRIES: int = 5000
-
-MAX_CONTOUR_GAIN_VALUE: float = 1.0
-
 
 CONTOUR_N_SEQ: int = 20
 
@@ -375,19 +285,6 @@ THETA_CHANNEL_MIN = 0.05        # Lowered from 0.1. A silent channel's
 
 THETA_CHANNEL_MAX = 0.9
 
-# [Phase 1 Decision 1] ConceptGraph three-signal pruning thresholds.
-THETA_A = 0.05
-
-THETA_RF = 0.001
-
-THETA_FERTILE_PROTECT = 1e8
-
-THETA_PRUNE_SPECIFICITY = 0.5
-
-# [Phase 1 Decision 1] Per-step eviction cap: prevents mass extinction
-# when many dormant concepts cross the three-signal threshold in one step.
-MAX_PRUNE_PER_STEP = 10
-
 
 # [U31 / S2b] The graded population DISTANCE (core/population_distance.py)
 # as the edge-parameter metric, over the 8 U30 categories.  DARK: it changes
@@ -413,22 +310,8 @@ EDGE_UNPARAMETERISED_STRUCTURAL_MATCH: bool = True
 EDGE_UNMEASURED_IS_NOT_EVIDENCE: bool = True
 
 
-GAMMA_CF = 0.99  # Counterfactual decay per step
-
-RHO_SMOOTH = 0.9  # EMA for smoothed causal probabilities
-
-N_CF_MIN = 5.0
-
-C_HYST_NECESSITY = 0.5
-
-EPS_HYST_NEC_MIN = 0.02
-
-BFS_MAX = 10          # v30 §2.1.7 BFS_max
-
 D_MAX = 10
 
-
-TAU_REVERT = 3                # τ_revert recognition failure streak threshold
 
 GABOR_N_THETA = 12
 
@@ -568,8 +451,6 @@ RETINAL_CENTER_SIGMA = 1.0
 
 RETINAL_SURROUND_MULT = 3.0
 
-# [B.48] Dimension-specific feature attention (Reynolds & Heeger 2009).
-ATTENTION_BETA_FEAT = 0.4
 
 TEXTURE_MIN_WINDOW = 8
 
@@ -637,11 +518,6 @@ SETTLE_MAX_ITERS = 6
 
 SETTLE_STABILITY_EPS = 0.02
 
-SETTLE_TOP_K = 3
-
-HYPOTHESIS_MAX_BOXES = 8
-
-HYPOTHESIS_MATCH_MIN = 0.75
 
 SPATIAL_CELL_MIN = 4.0
 

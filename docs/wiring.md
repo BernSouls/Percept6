@@ -12,6 +12,8 @@
 
 `recognition.build_view` decodes one RGB snapshot for both graph and dense measurements. Optional colour correction changes the colour fields used by both Place readouts and colour edges. Geometry and surface shading still measure the original luminance; they do not use illuminant gains. Grey-world gains act on linear RGB. If the corrected image's highest channel value exceeds 1, the entire image is divided by that value, preserving RGB ratios rather than clipping channels independently.
 
+`matching/m70/placemap.py` currently reads only `subgraph.anchor_of_node`, `node_positions`, and `sigs` from `ImageGraph`; it does not read Binder’s `subgraph.edges` or `subgraph.edge_params`.
+
 ## Defaults
 
 | Entry point | Defaults |
@@ -30,15 +32,17 @@ The source and settings helpers now live in `graph/cache.py` and `core/digests.p
 
 ## Optional and retired
 
+`ConceptGraph` now stores only image pattern nodes, positions, and typed edges. Consolidation, Action seeding, concept activation, and concept-driven settle feedback were removed; repeated image presentations still commit Binder edge weights between steps.
+
 - Retrieval is an explicit coarse ranking/pruning tool, not fine-match evidence. The default public path does not call it.
 - Attention, salience, dorsal cues, 3D bundle composition, and bounded/adaptive weighting remain callable, but do not automatically act on the public pair comparison. Calibration remains available; `match_views` does not load fitted profiles.
 - Retired: the non-M70 matcher, ETH-80 adapters and split utilities, episode pipeline, action/memory/learning packages, consolidator, synthetic 3D renderer, compatibility shims, learned logistic fusion harness, historical reports, corpus artifacts, and old research/evaluation trees. Recover them from `994eb3b` instead of reinstating forwarding modules.
 
 - The image writer no longer builds symbolic or 3D observation state, Action/Effect/Size lens detections, or experimental front-end addresses. The disabled anti-phase, recurrent grouping, temporal Binder emissions, Stage 6 relation bundle, and alternate edge taxonomy were removed. The independently enabled contour successor remains. See `ed91da2` for the retired implementations.
 
-## Second-pass settings audit
+## Second-pass settings audit (`ed91da2` → `b332a62`)
 
-Relative to `ed91da2`, 74 public parameters were removed. The values of the 352 retained parameters are unchanged. The default-on `PLACEMENT_ILLUMINANT_LINEAR` and `PLACEMENT_GRADED_POPULATIONS` settings were folded into their existing implementations rather than retained as alternate modes.
+Relative to `ed91da2`, 74 public parameters were removed. That pass retained 352 parameters without changing their values. The default-on `PLACEMENT_ILLUMINANT_LINEAR` and `PLACEMENT_GRADED_POPULATIONS` settings were folded into their existing implementations rather than retained as alternate modes.
 
 The remaining false defaults are intentional:
 

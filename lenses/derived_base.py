@@ -15,7 +15,6 @@ from core.hashing import (  # noqa: F401
     hash_64,
     serialize_int,
     serialize_tuple,
-    serialize_value,
 )
 from core.quantize import (  # noqa: F401
     q_linear,
@@ -28,43 +27,6 @@ from core.types import (  # noqa: F401
     TypedSignature,
 )
 from core.registries import population_from_values  # noqa: F401
-
-class ContourGainState:
-    """B.14 recurrent contour grouping.
-
-    Per-anchor gain that accumulates across steps from contour membership
-    and decays otherwise. The Pipeline reads `.gain` and threads it into
-    the Orientation lens as `gain_by_anchor`, so a repeatedly-contoured
-    anchor gets a wider receptive field. Constructed in Step 4, wired in
-    Step 9.
-
-    Bounded on both axes: values saturate at MAX_CONTOUR_GAIN_VALUE, and
-    the table is trimmed to MAX_CONTOUR_GAIN_ENTRIES by evicting the
-    SMALLEST gains (ties broken on canonical bytes, so eviction is
-    deterministic rather than insertion-order dependent).
-    """
-
-    def __init__(self) -> None:
-        self.gain: Dict[Any, float] = {}
-
-    def decay(self) -> None:
-        for a in list(self.gain.keys()):
-            self.gain[a] *= P.CONTOUR_GAIN_DECAY
-            if self.gain[a] < P.CONTOUR_GAIN_FLOOR:
-                del self.gain[a]
-
-    def bounded_increment(self, anchor: Any) -> None:
-        self.gain[anchor] = min(
-            P.MAX_CONTOUR_GAIN_VALUE,
-            self.gain.get(anchor, 0.0) + P.CONTOUR_GAIN_INCREMENT,
-        )
-        if len(self.gain) > P.MAX_CONTOUR_GAIN_ENTRIES:
-            ordered = sorted(
-                self.gain.items(),
-                key=lambda kv: (kv[1], serialize_value(kv[0])),
-            )
-            for k, _ in ordered[: len(self.gain) - P.MAX_CONTOUR_GAIN_ENTRIES]:
-                del self.gain[k]
 
 class HigherLens:
     """Base class for all higher lenses. Each subclass initializes its

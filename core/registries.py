@@ -1,10 +1,4 @@
-"""core/registries.py -- lens-level constitutional ranges and cycle lengths,
-slot weights, arities and action-name helpers.
-
-MOVE ONLY: statements extracted verbatim from primitives.py by
-_reorg_move2_schema.py, preserving their order. primitives.py re-exports from
-here. Zero project imports except core.hashing and parameters (a leaf module).
-"""
+"""Lens signature ranges, slot layouts, and graded population axes."""
 from __future__ import annotations
 
 import math
@@ -12,35 +6,9 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core.hashing import clamp, hash_64, hash_64_signed, serialize_bytes
-from core.population import PopAxis, validate_population
+from core.population import PopAxis
 
 import parameters as P
-
-ACTION_NULL: str = "null"
-
-ACTION_NOOP: str = "stay"
-
-PROBE_ACTION_PREFIX: str = "probe_"
-
-def is_noop_action(action: Any) -> bool:
-    """Constitutional null check (§2.6): action is None or explicit no-op ⊘."""
-    return action is None or action == ACTION_NULL or action == ACTION_NOOP
-
-def is_probe_action(action: Any, env: Any = None) -> bool:
-    """Check if action is an exploratory sensorimotor probe.
-    Prefers env-declared classification; falls back to protocol prefix."""
-    if env is not None and hasattr(env, "is_probe_action"):
-        try:
-            return bool(env.is_probe_action(action))
-        except Exception:
-            pass
-    return isinstance(action, str) and action.startswith(PROBE_ACTION_PREFIX)
-
-def is_teleological_action(action: Any) -> bool:
-    """Check if action is a goal reference rather than an executable motor command."""
-    return isinstance(action, tuple) and len(action) >= 2 and action[0] == "goal"
-
 
 # ---------------------------------------------------------------------------
 # [O1] THE ABSENT MARKER.
@@ -178,8 +146,7 @@ CONSTITUTIONAL_RANGES: dict[str, tuple[int, ...]] = {
     # is circular. One detection is emitted per oriented edge fragment (a chain
     # member), so a boundary is a field of fragments. The population axis for
     # slot 1 is therefore linear (see POPULATION_AXES derivation below), and
-    # every reader (perception/ownership.py, anti_phase, binder) decodes it
-    # through the ONE signed convention.
+    # every reader uses the same signed convention.
     "BORDER_OWNERSHIP": (8.0, 8.0, 8.0, 8.0),
     # [Stage 3] ContourFragment: Pasupathy & Connor object-centred polar
     # fragment. Arity 4: (kappa_bin 0..8, theta_bin 0..23 circular, r_bin 0..7,
@@ -935,8 +902,7 @@ POPULATION_SLOTS: Dict[str, Tuple[SlotSpec, ...]] = {
         _slot("strength", "completion_strength", 0.0, 1.0, 8),
     ),
     # [U30] The 8 canonical physical edge-categories (see _u30_inventory.md).
-    # OCCLUSION carries relation: 0 = depth_order, 1 = figural_separation
-    # (anti_phase pairs); those leave depth_diff at ABSENT=None.
+    # OCCLUSION relation: 0 = depth order, 1 = figural separation with no depth difference.
     # MATERIAL carries only the two chromatic border members.
     "EDGE_PROXIMITY": (
         _slot("distance", "spacings", 0.0, 8.0, 8),
@@ -1026,12 +992,7 @@ POPULATION_AXES["COLOR"] = (
 )
 
 # --- [M37 / 2b] THE THREE CONTINUOUS POPULATIONS THAT WERE MISSING ---------
-# The representation thesis needs the CONTINUOUS measurement on the detection and the bin only
-# as a lookup key.  Three quantities the lenses already measure in the continuous domain carried
-# no population at all, so their nodes could only ever be compared by the bins their writer had
-# already thrown the information away into -- and, worse, the content kernel that ranks candidates
-# (`matching.joint_mcs._pop_rows`, which asks `get_population_axes`) could not rank them, so a
-# prune could never shortlist them.  Each layout below is derived from the EMITTER, not invented:
+# Populations retain continuous measurements behind the discrete bins.
 #
 #   ORIENTATION  lens `_run_orientation`, single-region branch.  The tuple is
 #                (theta_bin, e_bin, anchor_bin) on `n_theta = 24` bins over [0, pi) -- an AXIAL
@@ -1947,11 +1908,8 @@ def get_slot_weights(
         n_slots = len(rng)
     return resolve_slot_weights(class_name, n_slots, context)
 
-# --- moved from binder.py (Move 3c): edge-layer map + the
-# self-binder / order-2 registry constants --------------------------
-
-# --- moved from binder.py (Move 3c): registry constants ------------
-SELF_BINDER_TYPES: FrozenSet[EdgeType] = frozenset()
+# The image Binder has no self-edge channels.
+SELF_BINDER_TYPES = frozenset()
 
 # §2.3: order-2 edge types. Empty in v31 — structural similarity was removed
 # from the binder (a comparison emits no relation; see structural_similarity.py)

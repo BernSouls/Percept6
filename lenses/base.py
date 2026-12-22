@@ -803,12 +803,6 @@ class LensExecutor:
         self.t: int = -1
         self._first_step: bool = True
 
-
-        # [Phase B B.14] Staged by run_all for _run_orientation; always
-        # None outside a run_all call. Initialised here so a direct
-        # _run_orientation call cannot AttributeError.
-        self._current_gain_by_anchor: Optional[Dict[Any, float]] = None
-
         # Per-anchor history
         self._presence_ema: Dict[Any, float] = defaultdict(float)
         self._presence_prev: Dict[Any, bool] = {}
@@ -827,29 +821,24 @@ class LensExecutor:
         S_t: Any,
         obs: Any,
         t: int,
-        gain_by_anchor: Optional[Dict[Any, float]] = None,
         update_homeostasis: bool = True,
         anchor_positions: Optional[Dict[Any, Tuple[float, ...]]] = None,
     ) -> Set[Detection]:
         """Measure one presentation, optionally updating anchor presence."""
-        self._current_gain_by_anchor = gain_by_anchor
         self.t = t
 
         if update_homeostasis:
             self._update_presence(S_t, t)
 
-        try:
-            detections: Set[Detection] = set()
-            detections.update(self._run_boundary(S_t, obs))
-            detections.update(self._run_contour_fragments(S_t, obs))
-            detections.update(self._run_color(S_t, obs))
-            detections.update(self._run_texture(S_t, obs))
-            detections.update(self._run_position(S_t, obs))
-            detections.update(self._run_onset(S_t))
-            detections.update(self._run_orientation(S_t, obs, anchor_positions))
-            detections.update(self._run_orientation_pol(S_t, obs))
-        finally:
-            self._current_gain_by_anchor = None
+        detections: Set[Detection] = set()
+        detections.update(self._run_boundary(S_t, obs))
+        detections.update(self._run_contour_fragments(S_t, obs))
+        detections.update(self._run_color(S_t, obs))
+        detections.update(self._run_texture(S_t, obs))
+        detections.update(self._run_position(S_t, obs))
+        detections.update(self._run_onset(S_t))
+        detections.update(self._run_orientation(S_t, obs, anchor_positions))
+        detections.update(self._run_orientation_pol(S_t, obs))
 
         self._first_step = False
         return detections
@@ -1780,21 +1769,6 @@ class LensExecutor:
                     ]
                 )
             return serialize_tuple([serialize_int(8), serialize_value(anchor)])
-
-        # [Phase B B.14] Recurrent contour grouping. Applied ONCE, here, in a
-        # single pass over the parallel `responses`/`anchors` lists â€” after
-        # both the segment loop and the single-region fallback have
-        # populated them, and before _emit's per-anchor max normalisation.
-        # Keying off `anchors[idx]` (not a reconstruction from
-        # emission_mode) is what lets one loop cover both modes: the list
-        # already holds `u` for single-region and `(u, seg_idx)` for
-        # segments, which is exactly the key space gain_by_anchor uses.
-        gain_by_anchor = self._current_gain_by_anchor
-        if gain_by_anchor:
-            for idx in range(len(responses)):
-                g = gain_by_anchor.get(anchors[idx], 0.0)
-                if g > 0.0:
-                    responses[idx] = responses[idx] * (1.0 + g)
 
         # [MISSION 7] THE SAME PLACE HAND-OFF AS THE GABOR PATH.
         #
