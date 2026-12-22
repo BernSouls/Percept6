@@ -139,7 +139,8 @@ FE_PLACE_LAYER: bool = os.environ.get("FE_PLACE_LAYER", "0") != "0"
 
 # Lenses minted per PLACE.  Attribute lenses are deliberately NOT here: an
 # attribute describes what a place is like, so folding its detections is right.
-PLACE_LAYER_LENSES: Tuple[str, ...] = ("Orientation", "Texture", "Color",
+PLACE_LAYER_LENSES: Tuple[str, ...] = ("Orientation", "OrientationPol",
+                                       "Texture", "Color",
                                        "Contour", "Boundary",
                                        "CornerPoint", "Blob", "BoundaryArc")
 
@@ -335,6 +336,9 @@ GABOR_KERNEL_SIZE_FROM_MAX_SIGMA: bool = (
     os.environ.get("GABOR_KERNEL_SIZE_FROM_MAX_SIGMA", "1") == "1"
 )
 
+# Orientation axes use a deliberately narrower tuning curve than the generic
+# DEFAULT_SIGMA_BINS=1.0 (adjacent-bin overlap 0.21 vs 0.61), so a one-bin
+# orientation step is already ~1.8 sigma. Kept as the calibrated value.
 POP_ORIENTATION_SIGMA_BINS: float = 0.566214533525346
 
 # [B.1] SIFT-style histogram clamp threshold
@@ -651,9 +655,6 @@ EDGE_CROSS_FAMILY_PRIOR: float = float(
 )
 
 FRONT_END_REF_DIAGONAL_PX: float = 362.0386719678744  # sqrt(256^2 + 256^2)
-
-#: [M57 / 3] The soft L3/L4 gate's reach, in front-end pixels: the same 24 px the deleted
-#: lattice's "1.5 strides" came to at the 256 reference, now a length on the object.
 
 CONTOUR_SIGMA_THETA: float = 0.45
 

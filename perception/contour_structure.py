@@ -67,7 +67,8 @@ def _tangent_at(
         p1, p2 = polyline[0], polyline[span]
     else:
         p1, p2 = polyline[n - 1 - span], polyline[n - 1]
-    return math.atan2(p2[0] - p1[0], p2[1] - p1[1])
+    # Boundary polylines store (x, y), so the image-plane tangent is atan2(dy, dx).
+    return math.atan2(p2[1] - p1[1], p2[0] - p1[0])
 
 def _moore_neighbor_trace(
     coords: List[Tuple[int, int]],
@@ -204,7 +205,7 @@ def _detect_t_junctions(
                     continue
                 p_lo, p_hi = poly_top[lo], poly_top[hi]
                 tan_top = math.atan2(
-                    p_hi[0] - p_lo[0], p_hi[1] - p_lo[1]
+                    p_hi[1] - p_lo[1], p_hi[0] - p_lo[0]
                 )
                 ang = abs(_angle_diff(tan_stem_out, tan_top))
                 ang = min(ang, math.pi - ang)

@@ -360,11 +360,11 @@ class ChainLens(HigherLens):
             else:
                 theta_centers = [((t % math.pi) / math.pi) * N_THETA_BINS
                                  for t in member_thetas]
-                curv_centers = [min(1.0, v) * N_CURV_BINS for v in curv_vals]
+                curv_centers = [min(1.0, v) * (N_CURV_BINS - 1) for v in curv_vals]
                 population = (
                     mixture_bins(theta_centers, _ax_theta),
                     mixture_bins(curv_centers, _ax_curv),
-                    soft_bump_bins(min(1.0, max(0.0, len_frac)) * N_LEN_BINS,
+                    soft_bump_bins(min(1.0, max(0.0, len_frac)) * (N_LEN_BINS - 1),
                                    _ax_len),
                 )
                 if _ax_closure is not None:

@@ -1281,8 +1281,9 @@ def _compute_regularity(window):
 
 def _autocorr_peak(energy: np.ndarray, carrier_theta: float) -> Tuple[float, float, float]:
     """(peak, period_norm, rel_dir) of the first non-DC autocorrelation peak.
-    rel_dir is measured from the BAR's long axis (carrier_theta + pi/2):
-    1.0 = lag ALONG the bars, 0.0 = lag ACROSS the bars.
+    rel_dir is measured from the BAR's long axis (carrier_theta IS the bar
+    axis per filters._gabor_kernel): 1.0 = lag ALONG the bars, 0.0 = lag
+    ACROSS the bars.
     """
     H, W = energy.shape
     e = energy - energy.mean()
@@ -1308,7 +1309,7 @@ def _autocorr_peak(energy: np.ndarray, carrier_theta: float) -> Tuple[float, flo
     dy, dx = py - c[0], px - c[1]
     max_dist = math.hypot(*c) + 1e-9
     mag = math.hypot(dy, dx) / max_dist
-    bar_theta = carrier_theta + math.pi / 2.0
+    bar_theta = carrier_theta
     rel = abs(math.cos(math.atan2(dy, dx) - bar_theta))
     return (
         clamp(float(ac[py, px]), 0.0, 1.0),
@@ -1469,13 +1470,13 @@ def compute_texture_rich(
     # [O3] GATE ON MORE THAN ONE STATISTIC.  Texture is only emitted when
     # at least two cells show a significant periodic peak; a single cell
     # (noise, one edge, one bar) must not manufacture "texture" on its own.
-    if n_significant_cells < 2:
-        contrast_energy = ABSENT  # clamp -> 0 -> no emission
+    contrast_slot = (ABSENT if n_significant_cells < 2
+                     else clamp(contrast_energy, 0.0, 1.0))
     slots.extend([
         clamp(orient_conc, 0.0, 1.0),
         clamp(sf_centroid, 0.0, 1.0),
         roughness_slot,
-        clamp(contrast_energy, 0.0, 1.0),
+        contrast_slot,
     ])
     return tuple(slots)
 

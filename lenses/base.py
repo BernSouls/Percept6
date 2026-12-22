@@ -330,7 +330,9 @@ def _segment_polyline(
         dc = p_end[1] - p_start[1]
         if abs(dr) < 1e-9 and abs(dc) < 1e-9:
             continue
-        angle = math.atan2(dr, dc) % math.pi
+        # Polyline points are (x, y) = (column, row); the bar angle is
+        # atan2(dy, dx), not atan2(dx, dy) (which reflected it across 45 deg).
+        angle = math.atan2(dc, dr) % math.pi
         mid = _point_at_arc((a_start + a_end) / 2.0)
         segments.append((angle, a_end - a_start, mid))
     return segments
@@ -1849,7 +1851,9 @@ class LensExecutor:
                 _el = (obs.get_elongation(u)
                        if hasattr(obs, "get_elongation") else None)
                 if _el is None:
-                    continue
+                    # No elongation measurement: abstain on that slot (ABSENT),
+                    # never silently drop the candidate or invent isotropy.
+                    elong_bin = float(ABSENT)
                 else:
                     elong = float(_el)
                     elong_bin = _q_unsigned(
@@ -2095,10 +2099,17 @@ class LensExecutor:
 
         # Clean up stale identities whose anchors are absent from the current frame
         active_idents = {
-            serialize_tuple([serialize_int(8), serialize_value(u)]) for u in S_t.entity_indices
-        } | {
-            serialize_tuple([serialize_int(88), serialize_value(u)]) for u in S_t.entity_indices
+            serialize_tuple([serialize_int(88), serialize_value(u)])
+            for u in S_t.entity_indices
         }
+        for _a in anchors:
+            if isinstance(_a, tuple) and len(_a) == 4:
+                _u, _it, _isf, _kind = _a
+                active_idents.add(serialize_tuple([
+                    serialize_int(8), serialize_value(_u),
+                    serialize_int(int(_it)), serialize_int(int(_isf)),
+                    serialize_bytes(str(_kind).encode()),
+                ]))
         state["M_prev"] = {k: v for k, v in state["M_prev"].items() if k in active_idents}
 
         # Unified homeostatic update across all emissions for this channel

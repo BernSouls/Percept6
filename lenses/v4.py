@@ -32,6 +32,8 @@ from core.types import (  # noqa: F401
     TypedSignature,
 )
 from core.registries import (  # noqa: F401
+    ABSENT,
+    is_absent,
     POPULATION_SLOTS,
     get_population_axes,
     population_axis,
@@ -472,7 +474,14 @@ def _region_shape_measurements(poly, observation, closed):
     _disc = math.sqrt(max(0.0, _tr * _tr / 4.0 - _det))
     _l1 = _tr / 2.0 + _disc
     _l2 = _tr / 2.0 - _disc
-    elong = math.sqrt(_l1 / (_l2 + 1e-9)) if _l2 > 1e-9 else 1.0
+    if _l2 > 1e-9:
+        elong = math.sqrt(_l1 / _l2)
+    elif _l1 > 1e-9:
+        # A collinear / straight point set: the minor eigenvalue is zero, so
+        # elongation is maximal (not 1.0, which would describe a circle).
+        elong = 1e6
+    else:
+        elong = 1.0
     elong_norm = min(1.0, (elong - 1.0) / 4.0)
 
     sym_score, axis_angle = _symmetry_measurements(poly)
@@ -549,7 +558,7 @@ class SurfaceLens(HigherLens):
                             sfs = np.asarray(f["sfs"], dtype=np.float64)
                             med_wl = float(np.median(
                                 1.0 / np.maximum(sfs, 1e-6)))
-                        except Exception:
+                        except (ValueError, TypeError, FloatingPointError):
                             med_wl = None
 
             # [O4] THE ENCLOSURE FIELD AND THE MATERIAL PLANES, computed ONCE
@@ -586,7 +595,7 @@ class SurfaceLens(HigherLens):
                         # boundaries are preserved in the interior field.
                         _chroma_p = np.stack([_rg_p, _by_p], axis=-1).astype(np.float32)
                         interior = interior_field_for(None, luminance=_lum_p, chroma=_chroma_p)
-                    except Exception:
+                    except (ValueError, TypeError, KeyError, FloatingPointError):
                         interior = None
                         pool_planes = None
 
@@ -605,7 +614,7 @@ class SurfaceLens(HigherLens):
                             fld.update(flank_signature_slots(fld))
                             fld["slots"] = fld
                             flank = fld
-                    except Exception:
+                    except (ValueError, TypeError, KeyError, FloatingPointError):
                         flank = None
                 if _LENS_ANCHOR_RES:
                     # [M36/AUDIT-C2] EACH LOOKUP GOES THROUGH ITS PRODUCER'S BAND.
@@ -750,7 +759,7 @@ class SurfaceLens(HigherLens):
                        * float(_SURFACE_SPEC["lum"].n_bins))
                 sat = (float(flank.get("mean_sat_contrast", 0.0))
                        * float(_SURFACE_SPEC["sat"].n_bins))
-                hue = _flank_lum_contrast(flank) * 16.0
+                hue = float(flank.get("mean_hue", 0.0)) / (2.0 * math.pi) * 16.0
             # [O4] The enclosure-pooled material, when available, is the
             # surface's OWN measurement and supersedes the flank estimate.
             # The spans are the same (lum/sat 0..1, hue 0..2*pi) mapped onto
@@ -896,7 +905,8 @@ class IllusoryContourLens(HigherLens):
                                         default=0.0)
                 s1 = d1.z
                 for d2, p2 in neigh[i + 1 :]:
-                    pair_key = (min(id(d1), id(d2)), max(id(d1), id(d2)))
+                    _a1, _a2 = serialize_value(d1.alpha), serialize_value(d2.alpha)
+                    pair_key = ((_a1, _a2) if _a1 <= _a2 else (_a2, _a1))
                     if pair_key in seen_pairs:
                         continue
                     seen_pairs.add(pair_key)
@@ -912,8 +922,12 @@ class IllusoryContourLens(HigherLens):
                     if dist < 1e-6 or dist > max_gap:
                         continue
 
-                    t1 = carrier_to_tangent((theta1_bin + 0.5) * math.pi / n_theta)
-                    t2 = carrier_to_tangent((theta2_bin + 0.5) * math.pi / n_theta)
+                    # EndStoppedLens stores the bar axis at theta_bin * pi / n_theta
+                    # with a round quantizer (perception/filters._gabor_kernel:
+                    # channel theta IS the bar tangent). No half-bin shift and no
+                    # +pi/2 carrier rotation.
+                    t1 = theta1_bin * math.pi / n_theta
+                    t2 = theta2_bin * math.pi / n_theta
                     if _aang(t1, t2) > angle_tol:
                         continue
                     phi = math.atan2(dy, dx) % math.pi
@@ -931,7 +945,8 @@ class IllusoryContourLens(HigherLens):
                     strength = s1 * s2 * math.exp(-dist / max_gap)
                     candidates.append((strength, t1, dist, p1, p2, d1, d2))
 
-        candidates.sort(key=lambda x: -x[0])
+        candidates.sort(key=lambda x: (-x[0], serialize_value(x[5].alpha),
+                                       serialize_value(x[6].alpha)))
 
         used, kept = set(), []
         for cand in candidates[: P.ILLUSORY_MAX_CANDIDATES]:
@@ -1047,6 +1062,9 @@ class CurveComplexLens(HigherLens):
             "candidates_evaluated": self._candidates_evaluated,
         }
 
+    # NOTE: retained as the documented reference implementation of the
+    # geometric component rule. On c2f44b3 no live caller invokes it; it is
+    # kept for A3 evaluation rather than silently deleted.
     @staticmethod
     def _geometric_components(
         node_id_to_detection: Dict[int, Detection],
@@ -1306,14 +1324,20 @@ class CurveComplexLens(HigherLens):
                 if len(cq) >= 27:
                     seq = cq[7:27]
                     for k in range(20):
+                        _v = float(seq[k])
+                        if is_absent(_v):
+                            continue
                         t_bin = int((k / 20.0) * P.CURVE_COMPLEX_TEMPLATE_BINS)
                         t_bin = min(P.CURVE_COMPLEX_TEMPLATE_BINS - 1, t_bin)
-                        template_hits[t_bin] += (float(seq[k]) - 4.0) / 4.0
+                        template_hits[t_bin] += (_v - 4.0) / 4.0
                 elif len(cq) >= 7:
                     for idx, k in enumerate((4, 5, 6)):
+                        _v = float(cq[k])
+                        if is_absent(_v):
+                            continue
                         t_bin = int((idx / 3.0) * P.CURVE_COMPLEX_TEMPLATE_BINS)
                         t_bin = min(P.CURVE_COMPLEX_TEMPLATE_BINS - 1, t_bin)
-                        template_hits[t_bin] += (float(cq[k]) - 3.5) / 3.5
+                        template_hits[t_bin] += (_v - 3.5) / 3.5
             _max_abs = max(1e-6, max(abs(h) for h in template_hits))
             # The CONTINUOUS template energies: each bin's accumulated
             # curvature energy, normalised by the bundle's strongest one.
@@ -1503,8 +1527,7 @@ class RegionShapeLens(HigherLens):
                 axis_bin_out = float(quantise(_REGION_SHAPE_SPEC["axis"],
                                               float(axis_angle)))
 
-            from core.registries import ABSENT
-            missing_area = False and not closed
+            missing_area = not closed
             _rs_pop = population_from_values(
                 "REGION_SHAPE",
                 tuple(float(v) for v in hist_values)
@@ -1512,7 +1535,7 @@ class RegionShapeLens(HigherLens):
                    float(elong_norm),
                    float(sym_score),
                    (float(axis_angle) if axis_angle is not None else None),
-                   float(fold_bin)),
+                   float(fold_bin) / 5.0 * 6.0),
             )
 
             quantized = hist_bins + ((ABSENT if missing_area else float(area_bin)),

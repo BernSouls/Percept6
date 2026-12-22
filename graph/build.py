@@ -128,6 +128,7 @@ def build_graph(image: np.ndarray, name: str = "",
         channels_by_step: List[Dict[str, Any]] = []
         for t in range(n_steps):
             v4_emitted = False
+            v2_emitted = False
             if t > 0:
                 # [STAGE 6 / 0a] close the previous presentation in
                 # Pipeline.step's order: the weight EMA, then the binder.
@@ -154,7 +155,7 @@ def build_graph(image: np.ndarray, name: str = "",
             D_v1: FrozenSet = frozenset(D_raw)
             if P.HIGHER_LENS_ENABLED:
                 D_v1 = surround_suppress(
-                    frozenset(D_raw), anchor_positions,
+                    frozenset(D_raw), binder_positions,
                     extraction_scale)
             D_bind = set(D_v1)
 
@@ -275,11 +276,14 @@ def build_graph(image: np.ndarray, name: str = "",
                         # copied
                         binder.note_tier_positions(anchor_positions)
                         binder.emit_pending_edges("v2")
+                        v2_emitted = True
                     elif lens_name == "CurveComplex":
                         binder.bind_intra_step(t, frozenset(out))
                         binder.note_tier_positions(anchor_positions)
                         binder.emit_pending_edges("v4")
                         v4_emitted = True
+        if not v2_emitted:
+            binder.emit_pending_edges("v2")
         if not v4_emitted:
             binder.emit_pending_edges("v4")
 
@@ -402,7 +406,7 @@ def without_classes(graph: ImageGraph, classes: Sequence[str]) -> ImageGraph:
     drop = set(classes)
     sub = graph.subgraph
     nodes = frozenset(n for n in sub.nodes
-                      if n not in graph.sigs or graph.sigs[n][0] not in drop)
+                      if n not in graph.sigs or graph.sigs[n][1].class_ not in drop)
     edges = frozenset(e for e in sub.edges if e[0] in nodes and e[1] in nodes)
 
     def restrict(mapping, keys):

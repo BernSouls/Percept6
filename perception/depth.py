@@ -172,7 +172,8 @@ def spatial_clustering(
     return components
 
 def _k(x):
-    return repr(x)
+    """Deterministic structural sort key (never object repr/id)."""
+    return serialize_value(x)
 
 def tarjan_scc(nodes, adj):
     index, low, on, stack, out, counter = {}, {}, set(), [], [], 0

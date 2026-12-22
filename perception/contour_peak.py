@@ -102,17 +102,21 @@ def _floor_bin(center: float, n_bins: int) -> int:
 
 
 def _unsigned_center(value, clip: float, n_bins: int) -> float:
-    """Continuous bin-index centre for a non-negative graded quantity."""
+    """Continuous bin-index centre for a non-negative graded quantity.
+
+    Linear bump centres span [0, n_bins - 1] so the top value lands on the last
+    neuron, not one neuron past it.
+    """
     v = max(0.0, min(clip, _num(value)))
-    return (v / clip) * n_bins
+    return (v / clip) * max(0, n_bins - 1)
 
 
 def _signed_center(value, clip: float, n_bins: int) -> float:
     """Continuous bin-index centre for a SIGNED graded quantity over
-    [-clip, +clip]. The old `_clip_bin(v, clip, n)` mapped every negative
-    curvature to bin 0 (sign discarded); this keeps the sign."""
+    [-clip, +clip], spanning [0, n_bins - 1].
+    """
     v = max(-clip, min(clip, _num(value)))
-    return ((v + clip) / (2.0 * clip)) * n_bins
+    return ((v + clip) / (2.0 * clip)) * max(0, n_bins - 1)
 
 
 def _theta_center(value) -> float:
@@ -168,12 +172,12 @@ def build_peak_population(pk: Dict) -> Tuple[Tuple[float, ...], ...]:
     # read (`axes[i]`) is not merely fragile: it silently pairs each
     # measurement with whichever axis the registry happens to list there.
     # The honesty gate is tests/perception/test_population_scramble_u22.py.
-    _names = ("theta", "sf", "curvature", "bend", "phase", "strength",
-              "coherence", "endstop")
+    _names = ("theta", "sf", "curvature", "bend", "phase", "endstop",
+              "strength", "coherence")
     _axes = tuple(population_axis(CLASS_PEAK, n) for n in _names)
     if any(ax is None for ax in _axes):
         return ()
-    ax_theta, ax_sf, ax_curv, ax_bend, ax_phase, ax_str, ax_coh, ax_end = _axes
+    ax_theta, ax_sf, ax_curv, ax_bend, ax_phase, ax_end, ax_str, ax_coh = _axes
     return (
         soft_bump_bins(_theta_center(pk.get("theta")), ax_theta),
         soft_bump_bins(_sf_center(pk), ax_sf),
@@ -182,12 +186,12 @@ def build_peak_population(pk: Dict) -> Tuple[Tuple[float, ...], ...]:
         soft_bump_bins(_unsigned_center(pk.get("bend_angle"),
                                         BEND_CLIP, N_BEND_BINS), ax_bend),
         soft_bump_bins(_phase_center(pk.get("phase")), ax_phase),
+        soft_bump_bins(_unsigned_center(pk.get("endstop_magnitude", 0.0),
+                                        1.0, 8), ax_end),
         soft_bump_bins(_unsigned_center(pk.get("integration_strength"),
                                         STRENGTH_CLIP, N_STRENGTH_BINS), ax_str),
         soft_bump_bins(_unsigned_center(pk.get("coherence"),
                                         COHERENCE_CLIP, N_COHERENCE_BINS), ax_coh),
-        soft_bump_bins(_unsigned_center(pk.get("endstop_magnitude", 0.0),
-                                        1.0, 8), ax_end),
     )
 
 

@@ -83,13 +83,30 @@ def chain_member_peaks(det: Any) -> List[int]:
     return out
 
 
+def _typed_anchor_key(anchor: Any) -> Any:
+    """Unwrap the canonical 4-tuple role anchor (id, surface, region, label).
+
+    Only that typed shape is unwrapped; tuple anchors that are themselves map
+    keys (keypoint ('kp', ...), segment (u, idx)) are returned unchanged.
+    """
+    if (isinstance(anchor, tuple) and len(anchor) == 4
+            and isinstance(anchor[0], int) and isinstance(anchor[1], int)
+            and isinstance(anchor[2], int)):
+        return anchor[0]
+    return anchor
+
+
 def _position(anchor_positions: Optional[Dict[Any, Any]], anchor: Any
               ) -> Optional[Tuple[float, float]]:
     if not anchor_positions or anchor is None:
         return None
     pos = anchor_positions.get(anchor)
     if pos is None:
-        return None
+        key = _typed_anchor_key(anchor)
+        if key is not anchor:
+            pos = anchor_positions.get(key)
+        if pos is None:
+            return None
     try:
         return float(pos[0]), float(pos[1])
     except (TypeError, IndexError, ValueError):

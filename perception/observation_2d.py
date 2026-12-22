@@ -50,7 +50,6 @@ from perception.filters import (  # noqa: F401
     opponent_channels,
     split_on_off,
 )
-from perception.contour_field import cache_v1_responses
 from perception.rich import (  # noqa: F401
     _B1_SLOT_WEIGHTS_BY_CLASS,
     b1_region_signature,
@@ -992,10 +991,6 @@ class Observation2D:
             complex_ = np.where(_m_by, _by_c, complex_)
             phase = np.where(_m_by, _by_r["phase"], phase)
             simple = np.where(_m_by[:, :, None, :, :], _by_r["simple"], simple)
-        # [O5] Hand the raw V1 triple to the field stage so PeakLens does not
-        # recompute the same 120 convolutions. compute_responses is byte-
-        # identical to contour_field.v1_responses for this (lum, scale).
-        cache_v1_responses(lum, _fe_scale, simple_lum, complex_, phase)
         # [M60 / AUDIT A1] AND ON THE OBSERVATION ITSELF.
         #
         # The module-level cache above is a ONE-ENTRY dict that clears itself on

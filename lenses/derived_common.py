@@ -829,7 +829,9 @@ def _arm_tangent_stats(
         # [U25 LEAD 4 / V4] THE SHARED FAMILY READER (see the JunctionLens arm
         # filter): the doubled-angle concentration uses the signature's own
         # orientation family, not bin arithmetic over ORIENTATION_N_THETA.
-        tan = carrier_to_tangent(orientation_theta_radians(orient_dets[m].sigma))
+        # orientation_theta_radians already returns the bar/segment tangent
+        # (the Gabor bank's channel theta is the bar axis); no +pi/2 rotation.
+        tan = orientation_theta_radians(orient_dets[m].sigma)
         ang2.append(2.0 * tan)
     if not ang2:
         return 0, 0.0
@@ -1008,8 +1010,9 @@ def _oriented_tangents(
             a, b = pts[max(i - 1, 0)], pts[min(i + 1, n - 1)]
         cx, cy = b[0] - a[0], b[1] - a[1]
         cn = math.hypot(cx, cy)
-        th = (float(bins[i]) + 0.5) * unit
-        tang_th = carrier_to_tangent(th)
+        # ORIENTATION_SEGMENT / ORIENTATION_GABOR bins are already bar
+        # tangents (filters._gabor_kernel); no carrier_to_tangent rotation.
+        tang_th = (float(bins[i]) + 0.5) * unit
         tx, ty = math.cos(tang_th), math.sin(tang_th)
         dot = cx * tx + cy * ty
         if cn < 1e-6 or abs(dot) < _TIE_MIN_COS * cn:
@@ -1189,7 +1192,13 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
     _disc = math.sqrt(max(0.0, _tr * _tr / 4.0 - _det))
     _l1 = _tr / 2.0 + _disc
     _l2 = _tr / 2.0 - _disc
-    elong = math.sqrt(_l1 / (_l2 + 1e-9)) if _l2 > 1e-9 else 1.0
+    if _l2 > 1e-9:
+        elong = math.sqrt(_l1 / _l2)
+    elif _l1 > 1e-9:
+        # straight / collinear points: maximal elongation, not a circle
+        elong = 1e6
+    else:
+        elong = 1.0
     elong_norm = min(1.0, (elong - 1.0) / 4.0)
     elong_bin = min(7.0, math.floor(elong_norm * P.REGION_SHAPE_ASPECT_BINS))
     sym_bin, axis_bin, fold_bin = contour_self_symmetry(poly)

@@ -90,9 +90,10 @@ def _tb_slot_dtheta(v: float) -> float:
     textured flanks, as a fraction of the span left -- a number on [0, 1], written where the slot's
     own span puts it.
     """
-    span = math.pi / 2.0 - _TB_DTHETA_FLOOR
-    frac = max(0.0, abs(float(v)) - _TB_DTHETA_FLOOR) / span if span > 0 else 0.0
-    return min(1.0, frac) * math.pi
+    # Map the axial divergence natively into the registered [0, pi] span
+    # (its first half); do not stretch [floor, pi/2] over the full pi axis,
+    # which doubled the measured orientation step.
+    return min(math.pi / 2.0, max(0.0, abs(float(v)) - _TB_DTHETA_FLOOR))
 
 
 def _tb_slot_dlogsf(v: float) -> float:
@@ -724,10 +725,6 @@ class ContourLens(HigherLens):
                 pos_v = anchor_positions[a_v]
                 dx = pos_v[0] - pos_u[0]
                 dy = pos_v[1] - pos_u[1]
-                edge_dir_bin = int(math.floor(
-                    ((math.atan2(dy, dx) % (2 * math.pi)) * 8)
-                    / (2 * math.pi)
-                ))
                 if _LENS_ANCHOR_RES:
                     # [M36/AUDIT-C2] `a_u` is an ORIENTATION anchor (a region id);
                     # `bo_by_anchor` is keyed by CONTOUR_PEAK anchors (1e9 + i),
@@ -1441,7 +1438,7 @@ class JunctionLens(HigherLens):
                 is_symmetric = (topo in (4, 5)) or (topo == 0 and n_ang == 2)
 
                 if is_symmetric or not ref_is_unambiguous:
-                    ref_theta_bin = (0.0)
+                    ref_theta_bin = ABSENT
                     emit_ref_arm = False
                 else:
                     ref_theta_bin = float(quantise(
@@ -1459,7 +1456,7 @@ class JunctionLens(HigherLens):
 
                 gap_bins = [
                     (float(quantise(_JUNCTION_SPEC[f"gap{i}"], float(gaps[i])))
-                     if i < n_ang else ((float(quantise(_JUNCTION_SPEC[f"gap{i}"], 0.0)))))
+                     if i < n_ang else ABSENT)
                     for i in range(4)
                 ]
 
@@ -1514,12 +1511,12 @@ class JunctionLens(HigherLens):
                 _jn_pop = population_from_values(
                     "JUNCTION",
                     (float(n_ang),
-                     float(ref_theta) if emit_ref_arm else ((0.0)),
+                     (float(ref_theta) if emit_ref_arm else None),
                      float(topo), float(spread_norm),
-                     float(gaps[0] if n_ang > 0 else 0.0),
-                     float(gaps[1] if n_ang > 1 else 0.0),
-                     float(gaps[2]) if n_ang > 2 else ((0.0)),
-                     float(gaps[3]) if n_ang > 3 else ((0.0)),
+                     (float(gaps[0]) if n_ang > 0 else None),
+                     (float(gaps[1]) if n_ang > 1 else None),
+                     (float(gaps[2]) if n_ang > 2 else None),
+                     (float(gaps[3]) if n_ang > 3 else None),
                      float(support),
                      float(sharp_mean) if measured else None,
                      float(sharp_min) if measured else None,
@@ -1871,7 +1868,7 @@ class TextureBoundaryLens(HigherLens):
                         ),
                         population=_pop,
                     ),
-                    alpha=anchor,
+                    alpha=(anchor, int(vidx)),
                     z=float(z_conf),
                     t=t,
                     rho=(("entity", anchor, 0, "+"),

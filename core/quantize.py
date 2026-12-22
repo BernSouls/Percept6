@@ -100,10 +100,14 @@ def _aang(a: float, b: float) -> float:
 # [AUDIT #7/#11] SINGLE SOURCE OF TRUTH for the orientation convention.
 # ---------------------------------------------------------------------------
 def carrier_to_tangent(theta_rad: float) -> float:
-    """Gabor/bank theta is the CARRIER (normal) axis; the edge tangent is
-    theta + pi/2. Every lens that reasons about edge DIRECTION (B5, B7, B17)
-    must call this exactly once. Do not re-derive it locally."""
-    return (theta_rad + math.pi / 2.0) % math.pi
+    """Return the bar tangent for an orientation theta.
+
+    Verified against perception/filters.py:_gabor_kernel: channel `it` responds
+    to a bar at exactly `it * pi / n_theta` in image coordinates, so the bank
+    theta IS the bar tangent. The old +pi/2 rotation was a 90-degree error;
+    this identity alias is kept for callers that still import the name.
+    """
+    return float(theta_rad) % math.pi
 
 
 def _opens_toward(det, vec, n_theta: int) -> bool:
@@ -121,9 +125,11 @@ def _opens_toward(det, vec, n_theta: int) -> bool:
     if ends == 0:
         return True
     # [O2] The terminator THETA, by name.
-    th = (slot_value(det.sigma, "ENDSTOPPED", "theta",
-                    default=0.0) + 0.5) * math.pi / n_theta
-    a = (-math.sin(th), math.cos(th))  # +a in (x, y)
+    # ENDSTOPPED uses a round quantizer with bin q at q * pi / n_theta and
+    # the bar axis is (cos(th), sin(th)) (no half-bin shift, no +pi/2).
+    th = slot_value(det.sigma, "ENDSTOPPED", "theta",
+                    default=0.0) * math.pi / n_theta
+    a = (math.cos(th), math.sin(th))  # +a in (x, y)
     return (ends == 2) == ((a[0] * vec[0] + a[1] * vec[1]) > 0)
 
 

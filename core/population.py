@@ -70,6 +70,7 @@ class PopAxis:
 def _wrapped_bin_distance(d: float, n_bins: int, circular: bool) -> float:
     d = abs(d)
     if circular and n_bins > 0:
+        d = d % n_bins
         d = min(d, n_bins - d)
     return d
 
@@ -106,6 +107,8 @@ def soft_bump_from_value(value: float, lo: float, hi: float,
     if span <= 0.0:
         center = 0.0
     else:
+        if not axis.circular:
+            value = min(max(float(value), float(lo)), float(hi))
         # [M38 / F7] THE BUMP LANDS ON A NEURON, NEVER PAST THE LAST ONE.  A linear axis maps its
         # span onto its n neurons (`t * (n - 1)`), so `hi` centres on neuron n-1 exactly and no
         # value can centre past it; the old `t * n` put `hi` a whole neuron outside the axis and

@@ -31,7 +31,6 @@ _HIGHER_LENS_OUTPUT_SORTED: Dict[str, bool] = {
     "RegionShape": False,
     "Polarity": False,
     "TextureBoundary": False,
-    "ColorBoundary": False,          # [M57 / B3.3] the colour role of the same lens
     "IllusoryContour": True,
     "CurveComplex": False,
 }

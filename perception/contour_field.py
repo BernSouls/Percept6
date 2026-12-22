@@ -322,39 +322,10 @@ def _gabor_bank_fingerprint() -> Tuple:
         _GABOR_KERNEL_SIZE_FROM_MAX_SIGMA, _GABOR_KERNEL_MAX,
     )
 
-# [O5] One-entry cache for the raw V1 triple. Observation2D.from_image already
-# runs the SAME bank on the SAME adapted luminance (compute_responses is
-# byte-identical to v1_responses), so the field stage can reuse it instead of
-# recomputing 120 convolutions. One entry bounds memory (~61 MB at 256^2); a
-# miss is a correct, silent recomputation, never a stale value.
-_V1_RESPONSE_CACHE: Dict[Tuple, Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-
-
-def _v1_cache_key(lum: np.ndarray, scale: float) -> Tuple:
-    digest = hashlib.blake2b(
-        np.ascontiguousarray(lum).tobytes(), digest_size=16
-    ).digest()
-    return (lum.shape, digest, float(scale), _gabor_bank_fingerprint())
-
-
-def cache_v1_responses(
-    lum: np.ndarray,
-    scale: float,
-    simple: np.ndarray,
-    complex_: np.ndarray,
-    phase: np.ndarray,
-) -> None:
-    """Store a raw V1 triple for reuse by v1_responses (value-preserving).
-
-    Callers must pass exactly the arrays produced by compute_responses(bank, lum)
-    for the same (lum, scale, parameter fingerprint). The arrays are expected to
-    be read-only downstream; from_image stores complex_ on the observation and
-    nothing mutates the triple in place.
-    """
-    if lum.dtype != np.float32:
-        return
-    _V1_RESPONSE_CACHE.clear()
-    _V1_RESPONSE_CACHE[_v1_cache_key(lum, scale)] = (simple, complex_, phase)
+# [A1] The module-global one-entry raw-V1 cache was removed: Observation2D now
+# carries its own `_v1_triple`, which a throwaway coarse observation cannot
+# evict. `v1_responses` recomputes deterministically when no observation triple
+# is supplied; there is no hidden cache eviction path left.
 
 
 # [BUG-04] Minimum peak-extraction margin; increase for wider kernels.
@@ -474,13 +445,7 @@ def v1_responses(
     # the DEFAULT bank: its key is (luminance, scale, parameter fingerprint) and
     # carries no identity for a caller-supplied bank, so caching a custom bank's
     # triple would serve the default bank's response for the same luminance.
-    default_bank = bank is None
     bank = _get_bank(scale, bank)
-    # [O5] Reuse the raw triple the observation front end already computed.
-    if default_bank and lum.dtype == np.float32:
-        hit = _V1_RESPONSE_CACHE.get(_v1_cache_key(lum, scale))
-        if hit is not None:
-            return hit
     n_theta, n_sf, n_phase = bank.kernels.shape[:3]
     H, W = lum.shape
     simple = np.zeros((n_theta, n_sf, n_phase, H, W), dtype=np.float32)
@@ -505,9 +470,6 @@ def v1_responses(
     )
     phase = np.arctan2(simple[:, :, 1], simple[:, :, 0])
     out = (simple, complex_.astype(np.float32), phase.astype(np.float32))
-    if default_bank and lum.dtype == np.float32:
-        _V1_RESPONSE_CACHE.clear()
-        _V1_RESPONSE_CACHE[_v1_cache_key(lum, scale)] = out
     return out
 
 
@@ -522,12 +484,14 @@ def _blur_sep(img: np.ndarray, radius: int, sigma: float) -> np.ndarray:
     """Separable Gaussian blur with reflect padding."""
     k = _gaussian_kernel_1d(radius, sigma)
     H, W = img.shape
-    pad = np.pad(img, ((0, 0), (radius, radius)), mode="reflect")
+    # numpy 'symmetric' == scipy.ndimage 'reflect' (the border mode _convolve_same
+    # uses on both its direct and FFT branches); numpy 'reflect' was 'mirror'.
+    pad = np.pad(img, ((0, 0), (radius, radius)), mode="symmetric")
     out = np.zeros_like(img)
     for i in range(k.shape[0]):
         w = k[i]
         out += w * pad[:, i:i + W]
-    pad = np.pad(out, ((radius, radius), (0, 0)), mode="reflect")
+    pad = np.pad(out, ((radius, radius), (0, 0)), mode="symmetric")
     out2 = np.zeros_like(out)
     for i in range(k.shape[0]):
         w = k[i]
@@ -1864,7 +1828,6 @@ def determinism_check(size: int = 128, seed: int = 0) -> Dict:
     rng = np.random.default_rng(seed)
     lum = rng.random((size, size), dtype=np.float32)
     _FIELD_CACHE.clear()
-    _V1_RESPONSE_CACHE.clear()
     a = field_from_luminance(lum)
     # [SPEED] The field cache would make the second call a cache HIT, which
     # would make this check vacuous. Clear it so the second run really
@@ -1873,7 +1836,6 @@ def determinism_check(size: int = 128, seed: int = 0) -> Dict:
     # luminance bytes, so a hit there also shortcuts the recomputation the check
     # is supposed to measure.
     _FIELD_CACHE.clear()
-    _V1_RESPONSE_CACHE.clear()
     b = field_from_luminance(lum)
     arrays = ("simple", "complex", "phase", "integration",
               "integration_driving", "endstop", "curvature_signed",
@@ -1919,7 +1881,6 @@ if __name__ == "__main__":
     for _ in range(5):
         # [A5#17] a warm cache would time _clone_result, not the field.
         _FIELD_CACHE.clear()
-        _V1_RESPONSE_CACHE.clear()
         t0 = time.perf_counter()
         _ = field_from_luminance(lum)
         times.append(time.perf_counter() - t0)

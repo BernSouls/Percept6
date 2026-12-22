@@ -122,7 +122,9 @@ def get_edge_similarity_ranges(class_name: str) -> Tuple[float, ...] | None:
     """Return constitutional ranges for edge parameter schemas, or None if unregistered."""
     return CONSTITUTIONAL_EDGE_RANGES.get(class_name)
 
-UNKNOWN: float = -1.0
+#: Sentinel for an unmeasured edge slot. It must not collide with any real
+#: quantised slot value (EDGE_CONTAINMENT.side legitimately uses -1.0/+1.0).
+UNKNOWN: float = -999.0
 
 EDGE_IDENTITY_SLOTS: Dict[str, Tuple[int, ...]] = {
     # (gap, perp, cocircular_asym, signed_turn, tail_role, head_role, polarity_relation)

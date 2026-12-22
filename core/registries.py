@@ -467,16 +467,11 @@ POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
         # graded comparison of the class keeps working.
         PopAxis("closure", 2, circular=False),
     ),
-    # CONTOUR_PEAK: the field peak. The axes are in the WRITER's order
-    # (theta, sf, curvature, bend, phase, strength, coherence), which is
-    # NOT the bins' order (the bins carry the end-stop FLAG at slot 5).
-    # [P2] THE END-STOP MAGNITUDE.  The field's end-stop array is GRADED
-    # (the normalised |forward - backward| of the terminator's channel);
-    # the FLAG (bins' slot 5) says only "this terminator is above half its
-    # channel's asymmetry", so the flag is the INDEX of the measurement and
-    # the magnitude is the measurement itself.  The magnitude therefore gets
-    # its OWN axis -- APPENDED, so the writer side's existing vectors keep
-    # their positions; until the writer fills it, the comparison skips it.
+    # CONTOUR_PEAK: the field peak. The axes are in the WRITER's slot order
+    # (theta, sf, curvature, bend, phase, endstop, strength, coherence), the
+    # same order as the quantized bins. Slot 5's index is the end-stop FLAG;
+    # the graded axis on that position carries the continuous end-stop
+    # MAGNITUDE, whose flag is its lookup key.
     "CONTOUR_PEAK": (
         PopAxis("theta", 12, circular=True,
                 sigma_bins=float(P.POP_ORIENTATION_SIGMA_BINS)),
@@ -484,9 +479,9 @@ POPULATION_AXES: Dict[str, Tuple[PopAxis, ...]] = {
         PopAxis("curvature", 8, circular=False),
         PopAxis("bend", 8, circular=False),
         PopAxis("phase", 4, circular=True),
+        PopAxis("endstop", 8, circular=False),
         PopAxis("strength", 8, circular=False),
         PopAxis("coherence", 8, circular=False),
-        PopAxis("endstop", 8, circular=False),
     ),
 }
 

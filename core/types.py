@@ -521,7 +521,7 @@ def _similarity_gaussian(self, other, context: Any = None) -> float:
         if (_pa and _pb and _pop_axes is not None
                 and P.POPULATION_CODING_ENABLED):
             _aligned = aligned_population_similarity(_pa, _pb, _pop_axes)
-            if _aligned is not None and _aligned > 0.0:      # None = nothing measured
+            if _aligned is not None:      # None = nothing measured; 0.0 is a reading
                 return _aligned
         if len(self.quantized) != len(other.quantized):
             return 0.0
@@ -621,7 +621,7 @@ def _similarity_linear(self, other, context: Any = None) -> float:
         if (_pa and _pb and _pop_axes is not None
                 and P.POPULATION_CODING_ENABLED):
             _aligned = aligned_population_similarity(_pa, _pb, _pop_axes)
-            if _aligned is not None and _aligned > 0.0:      # None = nothing measured
+            if _aligned is not None:      # None = nothing measured; 0.0 is a reading
                 return _aligned
         if len(self.quantized) != len(other.quantized):
             return 0.0
@@ -805,7 +805,7 @@ class Detection:
             and self.scale == other.scale
             and self.sigma == other.sigma
             and self.alpha == other.alpha
-            and abs(self.z - other.z) < 1e-9
+            and serialize_float(self.z) == serialize_float(other.z)
             and self.t == other.t
             and self.rho == other.rho
             and self.substrate_hash == other.substrate_hash

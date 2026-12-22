@@ -215,7 +215,8 @@ def population_of(p: Any) -> Tuple[Tuple[float, ...], ...]:
     # the graph harness's equivalence build is what caught that.
     axes = population_axes()
     th = float(p.theta) % math.pi
-    lvl = math.log2(max(float(p.scale), 1e-6) / 1.0)
+    _fe = max(float(getattr(p, "fe_scale", 1.0)), 1e-9)
+    lvl = math.log2(max(float(p.scale) / _fe, 1e-6) / 1.0)
     vals = ((th, 0.0, math.pi), (float(p.coherence), 0.0, 1.0), (lvl, 0.0, 2.0))
     out = []
     for (v, lo, hi), ax in zip(vals, axes):

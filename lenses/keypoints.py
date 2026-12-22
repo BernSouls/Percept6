@@ -243,6 +243,9 @@ class Keypoint:
     sharp_y: Optional[float] = None
     curv_x: Optional[float] = None
     curv_y: Optional[float] = None
+    #: front-end frame scale at detection (1.0 at the 256x256 reference), so
+    #: `scale / fe_scale` is the resolution-normalised sigma.
+    fe_scale: float = 1.0
 
     @property
     def lens(self) -> str:
@@ -481,7 +484,8 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                 _vx, _vy = _var_of(sx, val), _var_of(sy, val)
                 out.append(Keypoint("corner", x + ox, y + oy, float(sigma),
                                     theta, coh, float(val), _vx, _vy, 2,
-                                    sx, sy, _rel(sx, val), _rel(sy, val)))
+                                    sx, sy, _rel(sx, val), _rel(sy, val),
+                                    fe_scale=float(_fe)))
 
         # --- blobs: LoG, sub-pixel from the LoG response
         log = -float(sigma) ** 2 * gaussian_laplace(g, float(sigma),
@@ -504,7 +508,8 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                 _vx, _vy = _var_of(sx, val), _var_of(sy, val)
                 out.append(Keypoint("blob", x + ox, y + oy, float(sigma),
                                     theta, coh, float(val), _vx, _vy, 2,
-                                    sx, sy, _rel(sx, val), _rel(sy, val)))
+                                    sx, sy, _rel(sx, val), _rel(sy, val),
+                                    fe_scale=float(_fe)))
 
         # --- boundary arc points: gradient-magnitude ridge, flagged 1-D
         mag = np.hypot(gx, gy)
@@ -565,7 +570,8 @@ def detect(image: Any, sigmas: Sequence[float] = None,
                 out.append(Keypoint("edge", x + ox, y + oy, float(sigma),
                                     theta + np.pi / 2.0, coh, float(val),
                                     across, along, 1,
-                                    sx, sy, _rel(sx, val), _rel(sy, val)))
+                                    sx, sy, _rel(sx, val), _rel(sy, val),
+                                    fe_scale=float(_fe)))
 
     return _nms(out, float(min_sep))
 
@@ -619,7 +625,7 @@ def signature_of(p: Keypoint) -> Any:
         class_=LENS_OF_KIND.get(p.kind, "Keypoint"),
         quantized=(float(_q(th, 0.0, np.pi, THETA_BINS)),
                    float(_q(p.coherence, 0.0, 1.0, COHERENCE_BINS)),
-                   float(round(float(p.scale), 3)),
+                   float(round(float(p.scale) / max(float(getattr(p, "fe_scale", 1.0)), 1e-9), 3)),
                    float(KIND_INDEX.get(p.kind, 3)),
                    float(p.dim)),
         population=_KPC.population_of(p),

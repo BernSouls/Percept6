@@ -50,7 +50,7 @@ def test_2_every_caller_handles_undefined() -> None:
 
     * `core.types._population_skipping_absent`      -> None -> the next branch (bins)
     * `core.types._similarity_gaussian` strict      -> None -> the aligned branch, then bins
-    * `core.types._similarity_gaussian` aligned     -> None -> skipped (`is not None and > 0`)
+    * `core.types._similarity_gaussian` aligned     -> None -> skipped; 0.0 is a reading
     * `core.types._similarity_linear` (both)        -> same as the Gaussian branches
     * `core.schema` edge population                 -> `_base is None` -> the bins path
     * `matching.joint_mcs.graded_matrix`            -> NaN   -> `argpartition(-S)` sorts it last
@@ -60,7 +60,8 @@ def test_2_every_caller_handles_undefined() -> None:
     import core.types as T
     src = inspect.getsource(T)
     assert src.count("if _strict is not None:") == 2
-    assert src.count("if _aligned is not None and _aligned > 0.0:") == 2
+    # Build A1: a genuine 0.0 aligned reading must not fall back to the bins path.
+    assert src.count("if _aligned is not None:") == 2
     assert "if _without_absent is not None:" in src
     import core.schema as S
     ssrc = inspect.getsource(S)

@@ -58,8 +58,8 @@ def opponent_channels(rgb, *, linear_chroma: bool = True):
     # Luminance is always linear BT.709 before any configured output transfer.
     # The old encoded-chroma readout stays available for frozen experiments.
     lum = linear_grey(rgb)
-    if rgb.dtype == np.uint8 or (linear_chroma and (
-            np.issubdtype(rgb.dtype, np.integer) or (rgb.size and float(rgb.max()) > 1.5))):
+    if (rgb.dtype == np.uint8 or np.issubdtype(rgb.dtype, np.integer)
+            or (rgb.size and float(np.asarray(rgb).max()) > 1.5)):
         rgb = rgb.astype(np.float32) / 255.0
     if linear_chroma:
         rgb = srgb_to_linear(np.clip(rgb, 0.0, 1.0))

@@ -170,7 +170,7 @@ def _is_uniform(vec: Sequence[float]) -> bool:
         return True
     flat = 1.0 / n
     tv = 0.5 * math.fsum(abs(v / total - flat) for v in vals)
-    return tv < flat
+    return tv < 0.05
 
 
 def _cdf(vec: Sequence[float]) -> list:

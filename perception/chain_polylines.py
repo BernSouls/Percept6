@@ -124,7 +124,9 @@ def signed_curvature_sequence(pts: List[Tuple[float, float]]) -> List[float]:
         if chord <= 1e-9:
             continue
         turn = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
-        out.append(2.0 * math.sin(turn / 2.0) / chord)
+        # Menger curvature of the three consecutive points: for a circle arc
+        # of radius R this equals 1/R (the old sin(turn/2) numerator was half).
+        out.append(2.0 * math.sin(turn) / chord)
     return out
 
 

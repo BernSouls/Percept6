@@ -512,8 +512,8 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
     return {
         "lum_contrast_bin": _g(lum_c, 1.0),
         "sat_contrast_bin": _g(sat_c, 1.0),
-        #: [M57 / 3.8] the measured hue step in radians, binned on the class' 16-cycle.
-        "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)) / (2.0 * math.pi / 16.0), 1.0),
+        #: [M57 / 3.8] hue step in radians on the class' 16-cycle over 2*pi.
+        "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)), 2.0 * math.pi, n=16),
         "lum_level_bin": _g(f['mean_lum_left'], 1.0),
         "side_bin": _g(side, 1.0),
     }
