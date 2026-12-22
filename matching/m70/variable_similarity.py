@@ -712,9 +712,12 @@ def robust_fuse_channels(scores: Mapping[str, float],
     """
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
-    vals = np.asarray([float(scores[ch]) for ch in CHANNELS], dtype=np.float64)
+    channels = tuple(ch for ch in CHANNELS if ch in scores)
+    if not channels:
+        raise ValueError("at least one channel score is required")
+    vals = np.asarray([float(scores[ch]) for ch in channels], dtype=np.float64)
     rel = np.asarray([max(0.0, float(reliabilities.get(ch, 1.0)))
-                      for ch in CHANNELS], dtype=np.float64)
+                      for ch in channels], dtype=np.float64)
     if float(rel.sum()) <= 1e-12:
         rel = np.ones_like(rel)
     if channel_fuse_mode == "linear":

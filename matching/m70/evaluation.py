@@ -17,7 +17,7 @@ import argparse
 import json
 import math
 import os
-from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -32,7 +32,6 @@ from matching.m70 import correspondence as COR
 from matching.m70 import frontend
 from matching.m70 import motifs as MO
 from matching.m70 import placemap as PM
-from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import variable_similarity as VS
 
@@ -60,6 +59,17 @@ SPECS: Dict[str, dict] = {
                           spot=(232, 228, 228), nspots=5, amp=17.0,
                           phase=0.9, seed=22),
 }
+
+# Independent renders with different textures, palettes and placements.
+for index in range(10):
+    shape = ("triangle", "cross", "square", "ellipse")[index % 4]
+    oid = f"confirm_{shape}_{index}"
+    rng = np.random.default_rng(500 + index)
+    SPECS[oid] = dict(shape=shape, seed=500 + index, nspots=3 + index % 4,
+                     amp=12.0 + index, phase=index * 0.61,
+                     base=tuple(rng.integers(40, 185, size=3)),
+                     spot=tuple(rng.integers(55, 235, size=3)))
+    CONFIRM_OBJECTS += (oid,)
 
 ETH80_ENV = "ETH80_PATH"
 ETH80_CANDIDATES = (
@@ -146,82 +156,14 @@ def render_scene(spec: dict, variant: str = "base", size: int = SIZE,
     return img, mask
 
 
-def _fake_view(img: np.ndarray, *, rot90: bool = False,
-               base_view: Optional[frontend.ViewInput] = None
-               ) -> frontend.ViewInput:
-    """Deterministic mask-free ViewInput driven by the generated image."""
-    import types
-    h, w = img.shape[:2]
-    gray = img.astype(np.float64).mean(axis=2)
-    gy, gx = np.gradient(gray)
-    mag = np.hypot(gx, gy)
-
-    def pt(x: float, y: float) -> Tuple[float, float]:
-        if rot90:
-            return float(y), float(w - 1 - x)
-        return float(x), float(y)
-
-    if base_view is not None:
-        anchors = {u: pt(*p)
-                   for u, p in base_view.graph.subgraph.anchor_of_node.items()}
-        nodes = []
-        for n in base_view.fields.dense.nodes:
-            nx, ny = pt(n.x, n.y)
-            nodes.append(types.SimpleNamespace(
-                x=nx, y=ny, activity=n.activity,
-                theta=(n.theta + (-0.5 * math.pi if rot90 else 0.0)) % math.pi,
-                coh=n.coh,
-                chroma=(((n.chroma[0] + (-0.5 * math.pi if rot90 else 0.0))
-                         % math.pi), n.chroma[1])))
-        field = types.SimpleNamespace(nodes=tuple(nodes), maps={})
-        graph = types.SimpleNamespace(
-            subgraph=types.SimpleNamespace(anchor_of_node=anchors),
-            sigs=base_view.graph.sigs, node_positions={})
-        return frontend.ViewInput(frontend.ViewFields(img, field), graph)
-
-    anchors = {}
-    sigs = {}
-    u = 0
-    step = 8
-    for y in range(4, h - 3, step):
-        for x in range(4, w - 3, step):
-            anchors[u] = (float(x), float(y))
-            cls = ("Corner" if (x + y) % 3 == 0 else
-                   "Junction" if (x + y) % 3 == 1 else "Blob")
-            sigs[u] = (cls, types.SimpleNamespace(class_=cls.upper()))
-            u += 1
-    nodes = []
-    for y in range(4, h - 3, step):
-        for x in range(4, w - 3, step):
-            ix, iy = int(min(max(x, 0), w - 1)), int(min(max(y, 0), h - 1))
-            iy0, iy1 = max(0, iy - 2), min(h, iy + 3)
-            ix0, ix1 = max(0, ix - 2), min(w, ix + 3)
-            act = float(mag[iy0:iy1, ix0:ix1].mean() / 30.0)
-            theta = float((math.atan2(gy[iy, ix], gx[iy, ix]) + math.pi)
-                          % math.pi)
-            chroma = float(np.std(img[iy0:iy1, ix0:ix1].astype(np.float64)) / 80.0)
-            nodes.append(types.SimpleNamespace(
-                x=float(x), y=float(y),
-                activity=float(np.clip(0.2 + act, 0.0, 1.5)),
-                theta=theta, coh=float(np.clip(0.2 + act, 0.0, 1.0)),
-                chroma=((ix * 0.11 + iy * 0.07) % math.pi,
-                        float(np.clip(chroma, 0.0, 1.0)))))
-    field = types.SimpleNamespace(nodes=tuple(nodes), maps={})
-    graph = types.SimpleNamespace(
-        subgraph=types.SimpleNamespace(anchor_of_node=anchors),
-        sigs=sigs, node_positions={})
-    return frontend.ViewInput(frontend.ViewFields(img, field), graph)
-
-
 def build_synthetic_views(root: Path, *, size: int = SIZE) -> dict:
     """Build fit/confirm view graphs from generated >=128px images."""
     views = {"fit": {}, "confirm": {}}
     masks = {"fit": {}, "confirm": {}}
+    root.mkdir(parents=True, exist_ok=True)
     for split, names in (("fit", FIT_OBJECTS), ("confirm", CONFIRM_OBJECTS)):
         for oid in names:
             spec = SPECS[oid]
-            base_img, base_mask = render_scene(spec, "base", size)
-            base_fake = _fake_view(base_img)
             masks[split][oid] = {}
             views[split][oid] = {}
             variants = (("base", "base", False), ("rot90", "rot90", False),
@@ -230,18 +172,7 @@ def build_synthetic_views(root: Path, *, size: int = SIZE) -> dict:
                 if split == "fit" and vname == "clutter":
                     continue
                 img, mask = render_scene(spec, kind, size, clutter=clutter)
-                path = root / f"{oid}_{vname}.png"
-                Image.fromarray(img).save(path)
-                fake = (_fake_view(img, rot90=True, base_view=base_fake)
-                        if vname == "rot90" else _fake_view(img, base_view=base_fake))
-                pm = PM.build_place_map(str(path), view_id=f"{oid}:{vname}",
-                                        object_id=f"obj/{oid}",
-                                        view_input=fake, target=PM.PLACE_MIN)
-                geoms = CON.build_channel_geometries(
-                    pm, str(path), edge_graph_mode="hybrid",
-                    view_fields=fake.fields)
-                from matching.m70.recognition import ViewGraph
-                views[split][oid][vname] = ViewGraph(pm, geoms)
+                views[split][oid][vname] = _build_vg(root, oid, vname, img)
                 masks[split][oid][vname] = mask
     return {"views": views, "masks": masks, "size": int(size)}
 
@@ -270,13 +201,6 @@ def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
         sim += np.exp(-diff2[:, :, s:e] * float(dim)).mean(axis=2)
     sim /= float(len(slices))
     return float(sim.max(axis=1).mean())
-
-
-def _channel_subset_self(query_pm: PM.PlaceMap, keep: Sequence[str]
-                         ) -> QW.QuerySelfWeights:
-    q = QW.query_self_weights(query_pm, None)
-    cw = {ch: (1.0 if ch in keep else 0.0) for ch in CHANNELS}
-    return replace(q, channel_weights=cw)
 
 
 def _feature_row(scores: dict) -> np.ndarray:
@@ -363,85 +287,73 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
                      confirm_ids: Sequence[str] = CONFIRM_OBJECTS
                      ) -> dict:
     """Evaluate the untouched CONFIRM objects: M70 vs BAG."""
-    a, b = confirm_ids[0], confirm_ids[1]
-    conditions = [("rotated_views", None), ("uniform_backdrop", None),
-                  ("cluttered_backdrop", "clutter")]
+    conditions = {"M70_full": ("rot90", None, motif_model),
+                  "M70_no_motif": ("rot90", None, None),
+                  "uniform_backdrop": ("warm", None, motif_model),
+                  "cluttered_backdrop": ("clutter", None, motif_model)}
     for ch in CHANNELS:
-        conditions.append((f"leave_out_{ch.lower()}",
-                           ("remove", tuple(c for c in CHANNELS if c != ch))))
-        conditions.append((f"single_{ch.lower()}",
-                           ("keep", (ch,))))
-    out = {"m70": {}, "bag": {}, "positive_pairs": 2, "negative_pairs": 2,
-           "objects": {"confirm": list(confirm_ids)}}
-    for name, cond in conditions:
-        m70_pos, m70_neg, bag_pos, bag_neg = [], [], [], []
+        conditions[f"leave_out_{ch.lower()}"] = (
+            "rot90", tuple(c for c in CHANNELS if c != ch), None)
+        conditions[f"single_{ch.lower()}"] = ("rot90", (ch,), None)
+    out = {"m70": {}, "bag": {}, "objects": {"confirm": list(confirm_ids)}}
+    category = lambda oid: oid.split("_")[1]
+    for name, (variant, channels, motifs) in conditions.items():
+        totals = {method: ([], [], []) for method in ("m70", "bag")}
         for oid in confirm_ids:
-            other = b if oid == a else a
-            if name == "uniform_backdrop":
-                qv, pv, nv = "base", "base", "base"
-            elif name == "cluttered_backdrop":
-                qv, pv, nv = "base", "clutter", "clutter"
-            else:
-                qv, pv, nv = "base", "rot90", "rot90"
-            q = confirm_views[oid][qv]
-            pos = confirm_views[oid][pv]
-            neg = confirm_views[other][nv]
-            if cond is None or not isinstance(cond, tuple):
-                qw = QW.query_self_weights(q.places, q.channels)
-                bw = None
-            else:
-                kind, chs = cond
-                qw = _channel_subset_self(q.places, chs)
-                bw = chs
-            for cand, bucket in ((pos, m70_pos), (neg, m70_neg)):
-                r = COR.match_pair(
-                    q.places, cand.places, geoms_a=q.channels,
-                    geoms_b=cand.channels, vsim=profile,
-                    motif_model=motif_model, query_weighting=True,
-                    query_self=qw, repetition_weighting=True,
-                    motif_max_edges=2)
-                bucket.append(float(r["scores"]["combined"]))
-            for cand, bucket in ((pos, bag_pos), (neg, bag_neg)):
-                bucket.append(bag_score(q.places, cand.places, bw))
-        out["m70"][name] = {
-            "positive_mean": float(np.mean(m70_pos)),
-            "negative_mean": float(np.mean(m70_neg)),
-            "margin": float(np.mean(m70_pos) - np.mean(m70_neg)),
-            "top1_accuracy": float(sum(p > n for p, n in zip(m70_pos, m70_neg))
-                                   / max(len(m70_pos), 1)),
-        }
-        out["bag"][name] = {
-            "positive_mean": float(np.mean(bag_pos)),
-            "negative_mean": float(np.mean(bag_neg)),
-            "margin": float(np.mean(bag_pos) - np.mean(bag_neg)),
-            "top1_accuracy": float(sum(p > n for p, n in zip(bag_pos, bag_neg))
-                                   / max(len(bag_pos), 1)),
-        }
+            q = confirm_views[oid]["base"]
+            same = [o for o in confirm_ids if o != oid and category(o) == category(oid)]
+            cross = [o for o in confirm_ids if category(o) != category(oid)]
+            negatives = (same[:1] + cross[:1]) or [o for o in confirm_ids if o != oid][:1]
+            scores = {method: [] for method in totals}
+            for other in [oid] + negatives:
+                cand = confirm_views[other][variant]
+                r = COR.match_pair(q.places, cand.places, geoms_a=q.channels,
+                                   geoms_b=cand.channels, vsim=profile,
+                                   motif_model=motifs, query_weighting=True,
+                                   active_channels=channels, motif_max_edges=2)
+                scores["m70"].append(float(r["scores"]["combined"]))
+                scores["bag"].append(bag_score(q.places, cand.places, channels))
+            for method, (pos, neg, wins) in totals.items():
+                p, *ns = scores[method]
+                pos.append(p)
+                neg.extend(ns)
+                wins.append(p > max(ns))
+        for method, (pos, neg, wins) in totals.items():
+            out[method][name] = dict(n_pos=len(pos), n_neg=len(neg),
+                                     positive_mean=float(np.mean(pos)),
+                                     negative_mean=float(np.mean(neg)),
+                                     margin=float(np.mean(pos) - np.mean(neg)),
+                                     top1_accuracy=float(np.mean(wins)))
+    out["positive_pairs"] = out["m70"]["M70_full"]["n_pos"]
+    out["negative_pairs"] = out["m70"]["M70_full"]["n_neg"]
     return out
 
 
 def format_table(result: dict) -> str:
-    lines = ["condition                     M70 margin/acc      BAG margin/acc"]
+    lines = ["condition                    method  n_pos n_neg  pos_mean neg_mean   margin  top1"]
     for name in result["m70"]:
-        m = result["m70"][name]
-        g = result["bag"][name]
-        lines.append(f"{name:28s}  {m['margin']:.4f} / {m['top1_accuracy']:.2f}"
-                     f"       {g['margin']:.4f} / {g['top1_accuracy']:.2f}")
+        for method in ("m70", "bag"):
+            m = result[method][name]
+            lines.append(f"{name:28s} {method:6s} {m['n_pos']:5d} {m['n_neg']:5d}"
+                         f"  {m['positive_mean']:.4f}   {m['negative_mean']:.4f}"
+                         f"   {m['margin']:+.4f}  {m['top1_accuracy']:.3f}")
     return "\n".join(lines)
 
 
-def _build_vg(root: Path, label: str, vname: str, img: np.ndarray) -> Any:
+@lru_cache(maxsize=160)
+def _cached_view(root, label, vname, shape, pixels, target, edge_mode):
     from matching.m70.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
-    Image.fromarray(img).save(path)
-    fake = _fake_view(img)
+    Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
+    view = frontend.load_view(path)
     pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
-                            object_id=f"obj/{label}", view_input=fake,
-                            target=PM.PLACE_MIN)
-    geoms = CON.build_channel_geometries(pm, str(path),
-                                         edge_graph_mode="hybrid",
-                                         view_fields=fake.fields)
-    return ViewGraph(pm, geoms)
+                            object_id=f"obj/{label}", view_input=view, target=target)
+    return ViewGraph(pm, CON.build_channel_geometries(
+        pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
+
+
+def _build_vg(root: Path, label: str, vname: str, img: np.ndarray) -> Any:
+    return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN, "hybrid")
 
 
 def build_eth80_views(root: Path, size: int = SIZE) -> dict:
@@ -457,14 +369,16 @@ def build_eth80_views(root: Path, size: int = SIZE) -> dict:
         by_category.setdefault(rel.parts[0], []).append(png.parent)
     fit_ids, confirm_ids = [], []
     views = {"fit": {}, "confirm": {}}
-    chosen_cats = sorted(by_category)[:8]
-    all_ids = []
-    for ci, cat in enumerate(chosen_cats):
-        folder = sorted(set(by_category[cat]))[0]
-        label = f"eth_{cat}_{folder.name}"
-        all_ids.append((label, folder))
-    fit_pairs = all_ids[:6]
-    confirm_pairs = all_ids[6:8]
+    fit_pairs, confirm_pairs = [], []
+    for cat, paths in sorted(by_category.items()):
+        folders = sorted(set(paths))
+        if len(folders) < 4:
+            continue
+        pairs = [(f"eth_{cat}_{folder.name}", folder) for folder in folders[:4]]
+        fit_pairs.extend(pairs[:1])
+        confirm_pairs.extend(pairs[1:])
+    if len(confirm_pairs) < 24:
+        raise ValueError("ETH-80 needs at least 24 disjoint confirm object folders")
     fit_ids = [l for l, _ in fit_pairs]
     confirm_ids = [l for l, _ in confirm_pairs]
     for split, pairs in (("fit", fit_pairs), ("confirm", confirm_pairs)):
@@ -521,6 +435,8 @@ def run_clean_measurement(size: int = SIZE, seed_note: str = "",
             fit_ids = list(FIT_OBJECTS)
             confirm_ids = list(CONFIRM_OBJECTS)
             ds_name = "ETH-80 absent; synthetic >=128px benchmark used"
+        if set(fit_ids) & set(confirm_ids):
+            raise ValueError("FIT and CONFIRM must be object-disjoint")
         profile, motif_model, fit_info = fit_profile(
             bench["views"]["fit"], fit_ids)
         confirm = evaluate_confirm(profile, motif_model,

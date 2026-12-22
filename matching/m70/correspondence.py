@@ -167,7 +167,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                query_self: Optional[QW.QuerySelfWeights] = None,
                motif_model: Optional[Any] = None,
                motif_weight: float = 0.25,
-               motif_max_edges: int = 8
+               motif_max_edges: int = 8,
+               active_channels: Optional[Sequence[str]] = None
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -272,6 +273,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
     motif_score = 0.0
     query_motifs, cand_motifs = (), ()
+    # This is a scoring ablation: pose proposals still use the shared
+    # all-channel correspondence machinery, not a separate matcher.
+    included = tuple(CHANNELS if active_channels is None else active_channels)
+    if not included or len(set(included)) != len(included) or set(included) - set(CHANNELS):
+        raise ValueError("active_channels must be a nonempty subset of CHANNELS")
+    if set(included) != set(CHANNELS):
+        motif_model = None
     if motif_model is not None and geoms_a is not None and geoms_b is not None:
         from matching.m70 import motifs as MOT
         query_motifs = MOT.extract_motifs(pm_a, geoms_a,
@@ -515,7 +523,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        repetition_a=rep_a, repetition_b=rep_b,
                        repetition_weighting=bool(repetition_weighting),
                        query_self=qw_self, motif_score=motif_score,
-                       motif_weight=float(motif_weight))
+                       motif_weight=float(motif_weight), active_channels=included)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -1342,7 +1350,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            repetition_weighting: bool = False,
            query_self: Optional[QW.QuerySelfWeights] = None,
            motif_score: float = 0.0,
-           motif_weight: float = 0.25
+           motif_weight: float = 0.25,
+           active_channels: Sequence[str] = CHANNELS
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -1720,10 +1729,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                for ch in CHANNELS}
     if vsim_active or query_self is not None:
         final = VS.robust_fuse_channels(
-            by_channel, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
+            {ch: by_channel[ch] for ch in active_channels}, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
                                                    else "linear")) if pairs else 0.0
     else:
-        final = float(np.mean(list(by_channel.values()))) if pairs else 0.0
+        final = float(np.mean([by_channel[ch] for ch in active_channels])) if pairs else 0.0
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
     #: antipodal pose) must not be averaged away by three saturated generic
     #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
@@ -1735,7 +1744,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: [M70 Pack 1] ``use_struct_floor=False`` ablates the damp entirely
     #: (default True keeps the audited baseline byte-for-byte).
     struct = blended["STRUCTURE"]
-    if use_struct_floor and struct < STRUCT_FLOOR:
+    if use_struct_floor and "STRUCTURE" in active_channels and struct < STRUCT_FLOOR:
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
     #: [Build B2] optional fitted 3-Place motif evidence blended into the
     #: final score only (never overwrites raw node/topology evidence).

@@ -146,7 +146,5 @@ def test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline():
     s2 = EV.bag_score(pma, pmb)
     assert s1 == pytest.approx(s2)
     assert 0.0 <= s1 <= 1.0
-    # channel ablation weights drop the requested channel without hiding it
-    qw = EV._channel_subset_self(pma, ("COLOUR",))
-    assert qw.channel_weights["COLOUR"] == 1.0
-    assert all(qw.channel_weights[ch] == 0.0 for ch in CHANNELS if ch != "COLOUR")
+    assert len(EV.CONFIRM_OBJECTS) >= 12
+    assert VS.robust_fuse_channels({"COLOUR": 0.75}, {"COLOUR": 1.5}) == pytest.approx(0.75)
