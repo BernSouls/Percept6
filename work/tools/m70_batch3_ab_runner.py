@@ -238,6 +238,7 @@ def evaluate_arm(name: str, arm_spec: Dict[str, Any], dev: List[str],
                  fusion_model: Optional[Dict[str, Any]],
                  force: bool = False) -> Dict[str, Any]:
     cache_path = CACHE_DIR / ("b3_arm_%s.json" % name)
+    partial_path = CACHE_DIR / ("b3_arm_%s_partial.json" % name)
     if cache_path.exists() and not force:
         try:
             cached = json.loads(cache_path.read_text())
@@ -276,14 +277,31 @@ def evaluate_arm(name: str, arm_spec: Dict[str, Any], dev: List[str],
         arm_fm = fit_ex_count_nonneg_fusion()
 
     results_by_suite: Dict[str, List[Dict[str, Any]]] = {}
+    if partial_path.exists() and not force:
+        try:
+            partial_data = json.loads(partial_path.read_text())
+            results_by_suite = partial_data.get("results_by_suite", {})
+            print("arm %-28s: resuming from partial checkpoint (%d suites)" % (name, len(results_by_suite)), flush=True)
+        except Exception:
+            results_by_suite = {}
+
     suite_summaries: Dict[str, Any] = {}
 
     for suite in SUITES:
         qs = DE.query_sets(dev)[suite]
-        q_results = []
-        for o, v in qs:
+        q_results = results_by_suite.get(suite, [])
+        done_keys = {(r["obj"], r["view"]) for r in q_results}
+
+        for qi, (o, v) in enumerate(qs, 1):
+            if (o, v) in done_keys:
+                continue
             r = evaluate_query(o, v, dev, cand_pms, cand_meta, curves, arm_weights, arm_fm, arm_spec)
             q_results.append(r)
+            done_keys.add((o, v))
+            results_by_suite[suite] = q_results
+            partial_path.write_text(json.dumps({"results_by_suite": results_by_suite}))
+            print("  [%s %d/%d] %s:%s  elapsed=%.2fs  hit=%s" % (suite, qi, len(qs), o, v, r["elapsed_s"], r["gate_hit"]), flush=True)
+
         results_by_suite[suite] = q_results
 
         n = len(q_results)
@@ -326,6 +344,8 @@ def evaluate_arm(name: str, arm_spec: Dict[str, Any], dev: List[str],
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps(out, indent=1, sort_keys=True))
+    if partial_path.exists():
+        partial_path.unlink(missing_ok=True)
     print("arm %-28s: done in %.1fs -> %s" % (name, time.time() - t0, cache_path.name), flush=True)
     return out
 
@@ -516,6 +536,20 @@ def main() -> int:
     dev = DE.dev16()
 
     print("Batch 3 A/B Runner starting. Clean profile: %s" % CLEAN_PROFILE.name, flush=True)
+
+    # Pre-populate CACHE_DIR from REPORT_JSON if available
+    if REPORT_JSON.exists():
+        try:
+            cached_report = json.loads(REPORT_JSON.read_text())
+            for entry in cached_report:
+                en_name = entry.get("name")
+                if en_name:
+                    cp = CACHE_DIR / ("b3_arm_%s.json" % en_name)
+                    if not cp.exists():
+                        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                        cp.write_text(json.dumps(entry, indent=1, sort_keys=True))
+        except Exception:
+            pass
 
     # Always run baseline first
     base_spec = ARM_SPECS[0][1]
