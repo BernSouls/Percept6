@@ -148,3 +148,39 @@ def test_b3_evaluation_is_explicit_disjoint_and_has_bag_baseline():
     assert 0.0 <= s1 <= 1.0
     assert len(EV.CONFIRM_OBJECTS) >= 12
     assert VS.robust_fuse_channels({"COLOUR": 0.75}, {"COLOUR": 1.5}) == pytest.approx(0.75)
+
+
+def test_eth80_builder_split_and_view_cache(tmp_path, monkeypatch):
+    from PIL import Image
+
+    eth = tmp_path / 'eth'
+    for category in range(8):
+        for object_index in range(4):
+            folder = eth / str(category) / str(object_index)
+            folder.mkdir(parents=True)
+            for v, value in [('000-000', 100), ('090-022', 120)]:
+                Image.new('RGB', (8, 8), (value, 70, 80)).save(folder / f'obj-{v}.png')
+    monkeypatch.setattr(EV, 'find_eth80', lambda: eth)
+    calls = []
+
+    def load(path):
+        calls.append(path)
+        return types.SimpleNamespace(fields=None)
+
+    monkeypatch.setattr(EV.frontend, 'load_view', load)
+    monkeypatch.setattr(EV.PM, 'build_place_map', lambda *a, **k: object())
+    monkeypatch.setattr(EV.CON, 'build_channel_geometries', lambda *a, **k: {})
+    output = tmp_path / 'views'
+    EV._cached_view.cache_clear()
+    try:
+        fit = EV.build_eth80_views(output, fit_only=True)
+        assert len(calls) == 24
+        assert not fit['views']['confirm']
+        full = EV.build_eth80_views(output)
+        assert len(full['confirm_ids']) == 24
+        assert set(full['fit_ids']).isdisjoint(full['confirm_ids'])
+        assert len(calls) == 24 + 24 * 4
+        first = full['fit_ids'][0]
+        assert full['views']['fit'][first]['base'] is fit['views']['fit'][first]['base']
+    finally:
+        EV._cached_view.cache_clear()

@@ -177,6 +177,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     * ``selection="blended"`` -- non-negative cost = distance +
       FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
       -- geometry+typed edges decide the pair, readout is a tiny tie-break.
+    ``active_channels`` limits score fusion, not the shared correspondence
+    proposals. Proper subsets disable cross-channel motif scoring.
+
     [P0-6] ablation knobs:
     * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
     * ``coverage_mode="multiply"`` -- coverage multiplies every channel

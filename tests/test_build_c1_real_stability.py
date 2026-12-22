@@ -98,6 +98,9 @@ def test_real_scene_t_and_vertex_junction_signals(tmp_path):
     assert len(getattr(g, "t_junction_positions", ())) > 0
     assert len(getattr(g, "vertex_junction_positions", ())) > 0
     subtypes = {rec[0] for rec in g.vertex_junction_positions}
+    print("BUILD_C1 observation junction counts", "T=%d" % g.n_t_junctions,
+          *("%s=%d" % (kind, sum(r[0] == kind for r in g.vertex_junction_positions))
+            for kind in ("Y", "L", "ARROW")))
     assert subtypes & {"Y", "L", "ARROW"}
     assert len(getattr(g.subgraph, "t_junctions", ())) > 0
     pm = PM.build_place_map(str(path), view_id="real:junc",

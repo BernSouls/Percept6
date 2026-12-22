@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -289,7 +288,8 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
     """Evaluate the untouched CONFIRM objects: M70 vs BAG."""
     conditions = {"M70_full": ("rot90", None, motif_model),
                   "M70_no_motif": ("rot90", None, None),
-                  "uniform_backdrop": ("warm", None, motif_model),
+                  "uniform_backdrop": ("base", None, motif_model),
+                  "warm_cast": ("warm", None, motif_model),
                   "cluttered_backdrop": ("clutter", None, motif_model)}
     for ch in CHANNELS:
         conditions[f"leave_out_{ch.lower()}"] = (
@@ -356,7 +356,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray) -> Any:
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN, "hybrid")
 
 
-def build_eth80_views(root: Path, size: int = SIZE) -> dict:
+def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False) -> dict:
     """Load a deterministic object-level subset of real ETH-80 images."""
     eth = find_eth80()
     if eth is None:
@@ -381,12 +381,16 @@ def build_eth80_views(root: Path, size: int = SIZE) -> dict:
         raise ValueError("ETH-80 needs at least 24 disjoint confirm object folders")
     fit_ids = [l for l, _ in fit_pairs]
     confirm_ids = [l for l, _ in confirm_pairs]
-    for split, pairs in (("fit", fit_pairs), ("confirm", confirm_pairs)):
+    root.mkdir(parents=True, exist_ok=True)
+    splits = [("fit", fit_pairs)]
+    if not fit_only:
+        splits.append(("confirm", confirm_pairs))
+    for split, pairs in splits:
         for label, folder in pairs:
             files = sorted(folder.glob("*.png"))
             base_path = next((f for f in files if "-000-000" in f.name),
                              files[0])
-            rot_path = next((f for f in files if "-090." in f.name), None)
+            rot_path = next((f for f in files if f.stem.endswith("-090-022")), None)
             with Image.open(base_path) as im:
                 base = np.asarray(im.convert("RGB").resize((size, size)))
             if rot_path is not None:
@@ -408,8 +412,10 @@ def build_eth80_views(root: Path, size: int = SIZE) -> dict:
                 patch = obj_mask[y0:y1, x0:x1]
                 col = rng.integers(20, 235, 3).astype(np.uint8)
                 clutter[y0:y1, x0:x1][~patch] = col
-            for vname, img in (("base", base), ("rot90", rot),
-                               ("warm", warm), ("clutter", clutter)):
+            variants = [("base", base), ("rot90", rot), ("warm", warm)]
+            if split == "confirm":
+                variants.append(("clutter", clutter))
+            for vname, img in variants:
                 views[split].setdefault(label, {})[vname] = _build_vg(
                     root, label, vname, img)
     return {"views": views, "size": int(size), "fit_ids": fit_ids,
