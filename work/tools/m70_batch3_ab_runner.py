@@ -233,6 +233,13 @@ def evaluate_query(obj: str, view: str, dev: List[str], cand_pms: List[Any],
     }
 
 
+def _warm_one(job: Tuple[str, str, str, Dict[str, Any], Dict[str, Any]]) -> str:
+    path, key, obj, build_kw, geom_kw = job
+    MC.load_map(path, key, obj, **build_kw)
+    MC.load_geoms(path, key, obj, **build_kw, **geom_kw)
+    return key
+
+
 def evaluate_arm(name: str, arm_spec: Dict[str, Any], dev: List[str],
                  curves: Dict[str, Any], weights: Dict[str, float],
                  fusion_model: Optional[Dict[str, Any]],
@@ -251,7 +258,25 @@ def evaluate_arm(name: str, arm_spec: Dict[str, Any], dev: List[str],
     build_kw = arm_spec.get("build_kw", {})
     geom_kw = arm_spec.get("geom_kw", {})
 
-    # Warm candidate place maps & geoms for this arm
+    # Pre-warm DEV16 maps and geoms in parallel with 2 workers
+    if build_kw or geom_kw:
+        jobs = []
+        for o in dev:
+            for v in STORED_VIEWS:
+                p = LB.image_path(CORPUS, o, view=v)
+                k = "%s:%s" % (o, v)
+                jobs.append((p, k, o, build_kw, geom_kw))
+        for suite in SUITES:
+            for o, v in DE.query_sets(dev)[suite]:
+                p = LB.image_path(CORPUS, o, view=v)
+                k = "%s@%s" % (o, v)
+                jobs.append((p, k, o, build_kw, geom_kw))
+        from multiprocessing import Pool
+        with Pool(2) as pool:
+            for _ in pool.imap_unordered(_warm_one, jobs):
+                pass
+
+    # Load candidate place maps & geoms for this arm
     stored = {v: [] for v in STORED_VIEWS}
     cand_meta = {}
     for o in dev:
