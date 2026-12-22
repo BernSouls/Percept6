@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from time import perf_counter
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -283,11 +284,42 @@ def fit_profile(fit_views: dict,
 
 
 # ---------------------------------------------------------- confirm runner
+def _score_summary(pos, neg, wins, elapsed):
+    p = np.asarray([x for x in pos if x is not None])
+    n = np.asarray([x for x in neg if x is not None])
+    pm = float(p.mean()) if len(p) else None
+    nm = float(n.mean()) if len(n) else None
+    # Empirical ROC-AUC on observed scores, with half credit for ties.
+    auc = float(((p[:, None] > n) + .5 * (p[:, None] == n)).mean()) if len(p) and len(n) else None
+    return dict(n_pos=len(pos), n_neg=len(neg), abstain_pos=len(pos)-len(p),
+                abstain_neg=len(neg)-len(n), positive_mean=pm, negative_mean=nm,
+                margin=pm-nm if pm is not None and nm is not None else None,
+                roc_auc=auc, top1_accuracy=float(np.mean(wins)) if wins else None,
+                ms_per_pair=1000 * elapsed / (len(pos)+len(neg)))
+
+
+def _balanced_distractors(ids):
+    groups = {}
+    for oid in ids:
+        groups.setdefault(oid.split('_')[1], []).append(oid)
+    categories = sorted(groups)
+    if len(categories) < 2 or min(map(len, groups.values())) < 2:
+        raise ValueError("stratified evaluation needs multiple objects per category")
+    result = {}
+    for k, cat in enumerate(categories):
+        group = groups[cat]
+        for j, oid in enumerate(group):
+            other = groups[categories[(k + 1 + j % (len(categories)-1)) % len(categories)]]
+            result[oid] = (group[(j+1) % len(group)], other[j % len(other)])
+    return result
+
+
 def evaluate_confirm(profile: VS.VariableSimilarity,
                      motif_model: MO.MotifModel,
                      confirm_views: dict,
                      confirm_ids: Sequence[str] = CONFIRM_OBJECTS, *,
                      arms: Optional[dict] = None,
+                     stratified: bool = False,
                      ) -> dict:
     """Evaluate the untouched CONFIRM objects: M70 vs BAG."""
     conditions = {"M70_full": ("rot90", None, motif_model),
@@ -303,16 +335,23 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
         arms = {name: (*spec, "joint", "multiply") for name, spec in conditions.items()}
     out = {"m70": {}, "bag": {}, "objects": {"confirm": list(confirm_ids)}}
     category = lambda oid: oid.split("_")[1]
+    distractors = _balanced_distractors(confirm_ids) if stratified else None
     for name, (variant, channels, motifs, pool, coverage) in arms.items():
         totals = {method: ([], [], []) for method in ("m70", "bag")}
+        elapsed = dict.fromkeys(totals, 0.)
+        groups = {m: {g: ([], [], [], []) for g in ("within", "cross")} for m in totals}
         for oid in confirm_ids:
             q = confirm_views[oid]["base"]
             same = [o for o in confirm_ids if o != oid and category(o) == category(oid)]
             cross = [o for o in confirm_ids if category(o) != category(oid)]
             negatives = (same[:1] + cross[:1]) or [o for o in confirm_ids if o != oid][:1]
+            if distractors is not None:
+                negatives = list(distractors[oid])
             scores = {method: [] for method in totals}
+            timings = {method: [] for method in totals}
             for other in [oid] + negatives:
                 cand = confirm_views[other][variant]
+                start = perf_counter()
                 try:
                     r = COR.match_pair(q.places, cand.places, geoms_a=q.channels,
                                        geoms_b=cand.channels, vsim=profile,
@@ -322,7 +361,10 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
                     scores["m70"].append(float(r["scores"]["combined"]))
                 except COR.NoCorrespondence:
                     scores["m70"].append(None)
+                timings["m70"].append(perf_counter() - start)
+                start = perf_counter()
                 scores["bag"].append(bag_score(q.places, cand.places, channels))
+                timings["bag"].append(perf_counter() - start)
             for method, (pos, neg, wins) in totals.items():
                 p, *ns = scores[method]
                 pos.append(p)
@@ -330,17 +372,20 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
                 # Abstentions have no numeric evidence. For ranking only,
                 # an observed score ranks ahead of an abstention.
                 wins.append(p is not None and all(n is None or p > n for n in ns))
+                elapsed[method] += sum(timings[method])
+                if stratified:
+                    for j, (group, n) in enumerate(zip(groups[method], ns), 1):
+                        pp, nn, ww, times = groups[method][group]
+                        pp.append(p)
+                        nn.append(n)
+                        ww.append(p is not None and (n is None or p > n))
+                        times.append(timings[method][0] + timings[method][j])
         for method, (pos, neg, wins) in totals.items():
-            p_obs = [x for x in pos if x is not None]
-            n_obs = [x for x in neg if x is not None]
-            pm = float(np.mean(p_obs)) if p_obs else None
-            nm = float(np.mean(n_obs)) if n_obs else None
-            out[method][name] = dict(n_pos=len(pos), n_neg=len(neg),
-                                     abstain_pos=len(pos) - len(p_obs),
-                                     abstain_neg=len(neg) - len(n_obs),
-                                     positive_mean=pm, negative_mean=nm,
-                                     margin=(pm - nm if pm is not None and nm is not None else None),
-                                     top1_accuracy=float(np.mean(wins)))
+            summary = _score_summary(pos, neg, wins, elapsed[method])
+            if stratified:
+                summary["strata"] = {g: _score_summary(p, n, w, sum(times))
+                                     for g, (p, n, w, times) in groups[method].items()}
+            out[method][name] = summary
     out["positive_pairs"] = next(iter(out["m70"].values()))["n_pos"]
     out["negative_pairs"] = next(iter(out["m70"].values()))["n_neg"]
     return out
@@ -362,27 +407,28 @@ def format_table(result: dict) -> str:
 
 
 @lru_cache(maxsize=160)
-def _cached_view(root, label, vname, shape, pixels, target, edge_mode, colour_constancy):
+def _cached_view(root, label, vname, shape, pixels, target, edge_mode, colour_constancy, surface_lum_only=False):
     from matching.m70.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
     Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
     view = frontend.load_view(path)
     pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
                             object_id=f"obj/{label}", view_input=view, target=target,
-                            colour_constancy=colour_constancy)
+                            colour_constancy=colour_constancy, surface_lum_only=surface_lum_only)
     return ViewGraph(pm, CON.build_channel_geometries(
         pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
 
 
 def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
-              colour_constancy: str = "none") -> Any:
+              colour_constancy: str = "none", surface_lum_only: bool = False) -> Any:
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN,
-                        "hybrid", colour_constancy)
+                        "hybrid", colour_constancy, surface_lum_only)
 
 
 def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
                       colour_constancy: str = "none",
-                      confirm_variants: Optional[Sequence[str]] = None) -> dict:
+                      confirm_variants: Optional[Sequence[str]] = None,
+                      expanded: bool = False, surface_lum_only: bool = False) -> dict:
     """Load a deterministic object-level subset of real ETH-80 images."""
     eth = find_eth80()
     if eth is None:
@@ -402,9 +448,14 @@ def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
         folders = sorted(set(paths))
         if len(folders) < 4:
             continue
-        pairs = [(f"eth_{cat}_{folder.name}", folder) for folder in folders[:4]]
+        if expanded and (len(folders) != 10 or folders[0].name != "1"):
+            raise ValueError(f"expected 10 camera objects and FIT folder 1 for {cat}")
+        pairs = [(f"eth_{cat}_{folder.name}", folder)
+                 for folder in (folders if expanded else folders[:4])]
         fit_pairs.extend(pairs[:1])
         confirm_pairs.extend(pairs[1:])
+    if expanded and (len(fit_pairs), len(confirm_pairs)) != (8, 72):
+        raise ValueError("expanded ETH-80 requires exactly 8 FIT and 72 CONFIRM objects")
     if len(confirm_pairs) < 24:
         raise ValueError("ETH-80 needs at least 24 disjoint confirm object folders")
     fit_ids = [l for l, _ in fit_pairs]
@@ -419,6 +470,8 @@ def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
             base_path = next((f for f in files if "-000-000" in f.name),
                              files[0])
             rot_path = next((f for f in files if f.stem.endswith("-090-022")), None)
+            if expanded and (not base_path.stem.endswith("-000-000") or rot_path is None):
+                raise ValueError(f"missing required real viewpoints for {label}")
             with Image.open(base_path) as im:
                 base = np.asarray(im.convert("RGB").resize((size, size)))
             if rot_path is not None:
@@ -447,7 +500,7 @@ def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
                 if split == "confirm" and confirm_variants is not None and vname not in confirm_variants:
                     continue
                 views[split].setdefault(label, {})[vname] = _build_vg(
-                    root, label, vname, img, colour_constancy)
+                    root, label, vname, img, colour_constancy, surface_lum_only)
     return {"views": views, "size": int(size), "fit_ids": fit_ids,
             "confirm_ids": confirm_ids}
 
@@ -517,6 +570,33 @@ def run_proposal_comparison(size: int = SIZE) -> dict:
     return results
 
 
+def run_expanded_baseline(size: int = SIZE) -> None:
+    """E0 sequential profiles; print each complete block before the next."""
+    with TemporaryDirectory() as td:
+        for mode, lum in (("none", False), ("grey_world", False),
+                          ("retinex", False), ("none", True)):
+            bench = build_eth80_views(Path(td), size, expanded=True,
+                                      colour_constancy=mode, surface_lum_only=lum)
+            fit, confirm = bench["fit_ids"], bench["confirm_ids"]
+            if set(fit) & set(confirm):
+                raise ValueError("FIT and CONFIRM must be object-disjoint")
+            profile, motifs, info = fit_profile(bench["views"]["fit"], fit)
+            print(json.dumps(dict(colour_constancy=mode, surface_lum_only=lum,
+                                  fit=info, confirm=confirm)), flush=True)
+            settings = [("joint", "separate")]
+            if mode == "none" and not lum:
+                settings.extend((("joint", "multiply"), ("trimmed", "separate")))
+            for pool, coverage in settings:
+                for variant in ("rot90", "warm", "clutter", "base"):
+                    name = f"{mode}/lum={lum}/{pool}/{coverage}/{variant}"
+                    metrics = evaluate_confirm(profile, motifs, bench["views"]["confirm"],
+                                               confirm, stratified=True,
+                                               arms={name: (variant, None, motifs, pool, coverage)})
+                    print(json.dumps({m: metrics[m] for m in ("m70", "bag")}), flush=True)
+            del bench
+            _cached_view.cache_clear()
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", type=int, default=SIZE)
@@ -524,7 +604,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     default="auto")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--proposal-comparison", action="store_true")
+    ap.add_argument("--expanded-baseline", action="store_true")
     args = ap.parse_args(argv)
+    if args.expanded_baseline:
+        if args.dataset == "synthetic" or args.proposal_comparison:
+            ap.error("--expanded-baseline requires ETH-80 and its own run")
+        run_expanded_baseline(args.size)
+        return 0
     if args.proposal_comparison:
         if args.dataset == "synthetic":
             ap.error("--proposal-comparison requires ETH-80")

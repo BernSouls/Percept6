@@ -168,3 +168,18 @@ condition, compare `warm_trimmed` (no colour constancy) with `warm_grey_world`
 and `warm_retinex`. Both sides of each pair use the same colour-constancy
 mode and each mode's VS/motif profile is fitted on FIT only. The same CONFIRM
 queries and impostors are used throughout; BAG is reported alongside each arm.
+
+## E0 expanded ETH-80 decision protocol (opt-in)
+
+Run `OPENBLAS_NUM_THREADS=1 python -u -m matching.m70.evaluation --dataset eth80 --size 128 --expanded-baseline`.
+The legacy 24-query protocol and matching defaults are unchanged. E0 freezes
+camera folder `1` in each of eight categories as FIT; folders `2` through
+`10` are CONFIRM. Both `000-000` and `090-022` are required camera images.
+Each CONFIRM query has one deterministic same-category and one cross-category
+impostor, chosen by object/category index rather than by observed scores.
+The same pairs are used in every arm. The run emits JSON lines with the
+overall, within-category, and cross-category metrics, including ROC-AUC on
+observed scores only, attempted counts, abstention counts, and scoring time.
+An abstained positive loses top-1; a scored positive outranks an abstained
+negative. FIT profiles are rebuilt independently for each view configuration;
+no segmentation maps or CONFIRM scores enter fitting.
