@@ -858,8 +858,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     # Use the same rotation-aligned site selection regardless of whether the
     # border classifier supplied a pixel frame. Sites select measured
     # candidates only; the anchor frame is used when the border abstains.
-    # Rank scale-4 sites by median per-channel local contrast. A single
-    # clipped or boosted channel cannot dominate the candidate cutoff.
+    # Preserve dense activity in un-clipped views. As selective channel
+    # clipping increases, blend toward median per-channel local contrast
+    # so a clipped channel cannot dominate the candidate cutoff.
     rgb = np.asarray(img, dtype=np.float64)
     smooth = _gfilter(rgb, sigma=(1., 1., 0.))
     local = _gfilter(rgb, sigma=(3., 3., 0.))
@@ -868,8 +869,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     py = np.clip(np.rint(ys).astype(int), 0, rgb.shape[0] - 1)
     dense_ids = [i for i, k in enumerate(cand_node)
                  if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
-    dense_ids.sort(key=lambda i: (-round(float(contrast[py[i], px[i]]), 8),
-                                  *_seed_key(cands[i])[1:]))
+    high = np.clip((rgb - 248.) / 7., 0., 1.)
+    selective_clip = high.max(axis=2) - high.min(axis=2)
+    # A small saturated highlight should not switch the whole rank policy.
+    robust_mix = min(1., 12. * float(selective_clip.mean()))
+    if robust_mix == 0.:
+        rank = dense_acts
+    else:
+        fallback = contrast[py, px]
+        fallback = fallback / max(float(fallback.max()), 1e-12)
+        rank = (1. - robust_mix) * dense_acts / act_scale
+    def grid_key(i):
+        strength = rank[cand_node[i]]
+        if robust_mix:
+            strength += robust_mix * fallback[i]
+        return (-round(float(strength), 9), *_seed_key(cands[i])[1:3],
+                round(float(ys[i]), 6), round(float(xs[i]), 6), cand_node[i])
+    dense_ids.sort(key=grid_key)
     pool = dense_ids[:GRID_MAX_NODES]
     if len(pool) < want:
         preferred = set(pool)

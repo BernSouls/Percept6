@@ -145,3 +145,26 @@ agreement of `exp(-1)`. No CONFIRM images enter this procedure; object folders
 `10`, `2`, and `3` per category are reserved for CONFIRM (lexical order).
 Only direct camera PNGs in each object folder are loaded; segmentation map
 folders are excluded from FIT and CONFIRM.
+
+## Proposal pooling and pose-consistent motifs
+
+`match_views(..., proposal_pool="trimmed")` drops the lowest channel
+agreement per candidate pair for the geometric-mean proposal vote only.
+`"joint"` is the default. Neither option changes the raw channel readouts
+or feature costs. Fitted motif evidence uses the center pairs of each pose
+hypothesis and counts unsupported query centers as misses.
+
+Run the predeclared ETH-80 comparison with:
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m matching.m70.evaluation \
+  --dataset eth80 --size 128 --proposal-comparison
+```
+
+For the rotated and warm conditions, compare joint versus trimmed (both
+multiply coverage), trimmed multiply versus trimmed separate, and
+trimmed multiply with versus without pose-consistent motifs. For the warm
+condition, compare `warm_trimmed` (no colour constancy) with `warm_grey_world`
+and `warm_retinex`. Both sides of each pair use the same colour-constancy
+mode and each mode's VS/motif profile is fitted on FIT only. The same CONFIRM
+queries and impostors are used throughout; BAG is reported alongside each arm.
