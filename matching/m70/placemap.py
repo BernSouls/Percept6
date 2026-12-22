@@ -35,8 +35,8 @@ vectors and ``contracts.READOUT_SCALES`` the fixed physical cross-image scales):
             orientation double-angle, also canonical-frame relative) +
             smooth-shading gradient (magnitude, frame-relative dir cos,
             dir sin)                                                    = 33
-  STRUCTURE (r_norm, cos theta, sin theta) + local landmark density +
-            elongation                                                  = 5
+  STRUCTURE radius + axial canonical cos/sin + local landmark density +
+            elongation + directional dispersion + radial alignment      = 7
 
 [M70 v2] BOUNDARY slot 26 is now the SIGNED figure-side ownership in [-1, 1]
 (mean decoded signed ownership of nearby BORDER_OWNERSHIP detections; +1 =
@@ -91,7 +91,7 @@ RING_RADII: Tuple[float, ...] = tuple(
 BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 39
 COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 57
 SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 33
-STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 5
+STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 7
 
 #: [AUDIT 3] scale-proportional smoothing + polarity framing.
 #: gaussian sigma for the grey used by gradients/Hessians, as a fraction of

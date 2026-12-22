@@ -130,3 +130,16 @@ Removed parameter names:
 - `W_R`
 - `W_SYNC`
 - `W_T`
+
+## C4 STRUCTURE calibration
+
+Reproduce with `OPENBLAS_NUM_THREADS=1 python -m matching.m70.fit_structure`.
+The ETH-80 mirror was `chenchkx/ETH-80` at `9243466b9ca5f15765c88fdaf17c4f10c15a8574`.
+FIT used object folder `1` in each numeric category `1` through `8`: apple1,
+car1, cow1, cup1, dog1, horse1, pear1, and tomato1. The fit read `000-000`,
+`090-022`, and the warm transform of `000-000` at 128×128 (24 views, 2,400
+Places). The per-slot population standard deviations respect the physical
+floors. Temperature uses 400 independent Place draws per object across
+`000-000` and `090-022` (seed 0), solving for mean per-dimension Gaussian
+agreement of `exp(-1)`. No CONFIRM images enter this procedure; object folders
+`2`, `3`, and `4` per category are reserved for CONFIRM.
