@@ -1,0 +1,7 @@
+BUILD_C1 stability 90deg raw_drift_px median=0.000 mean=0.000 p90=0.000 max=0.000 d_over_support_r median=0.0000 mean=0.0000 p90=0.0000 max=0.0000 within2px=1.0000 within_0.15_support_r=1.0000 support_r=11.1643 n=150/150
+BUILD_C1 stability 0.7x raw_drift_px median=1.000 mean=0.863 p90=1.414 max=2.236 d_over_support_r median=0.0896 mean=0.0773 p90=0.1267 max=0.2003 within2px=0.9933 within_0.15_support_r=0.9667 support_r=11.1643 n=150/150
+.BUILD_C1 observation junction counts T=4 Y=0 L=8 ARROW=0
+BUILD_C1 junction signals t_nonzero=12 max=0.3935 vertex_nonzero=22 max=0.3935
+...BUILD_C1 regularity grating=1.000 blob=0.000 noise=0.000
+.
+5 passed in 24.14s
