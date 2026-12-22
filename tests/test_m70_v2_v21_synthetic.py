@@ -141,14 +141,17 @@ def test_collinear_requires_both_endpoints_aligned():
 
 def test_cocircular_curvature_sign_separates_c_and_s_curves():
     z_bnd = np.zeros((2, C.READOUT_DIMS["BOUNDARY"]))
-    tang = np.array([0.0, 0.0])
+    #: Build A3: an arc's endpoint tangents are +-20 deg about the chord
+    #: (parallel lines are now parallel_edge before cocircular).
+    _arc = math.radians(20.0)
+    tang = np.array([-_arc, _arc])
     coh = np.array([1.0, 1.0])
     zero = np.array([0.0, 0.0])
 
     def emit(curv):
         out = []
         CT._emit_boundary(out, 0, 1, 0.3, 0.0, 0.1,
-                          chord=math.pi / 2, tang=tang, coh=coh,
+                          chord=0.0, tang=tang, coh=coh,
                           corner=zero, junc=zero, curv=np.asarray(curv),
                           z_bnd=z_bnd)
         assert out and out[0][3] == "contour_cocircular", out

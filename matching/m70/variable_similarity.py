@@ -170,8 +170,16 @@ def validity_mask(*, same: int, cross: int, n_objects: int,
 
 
 def _fit_block(x: np.ndarray, labels: np.ndarray, shrink: float,
+               *, higher_is_more_similar: bool = True,
                ) -> Tuple[np.ndarray, np.ndarray]:
     """Smoothed Cohen's d per column -> bounded weights & tolerances.
+
+    SIGN CONTRACT (asserted): the default input must be HIGHER-IS-MORE-
+    SIMILAR (readout values / similarity scores).  A distance matrix such as
+    ``feature_mse`` (LOWER same-pair value is more similar) MUST be passed
+    with ``higher_is_more_similar=False``; otherwise informative distance
+    columns would get low weights (silently inverted).  This is enforced
+    explicitly, never guessed from values.
 
     d_j = (mean_same - mean_cross) / (pooled_std + eps), then shrunk by
     n_total / (n_total + shrink) so low-support columns stay near uniform.
@@ -180,6 +188,8 @@ def _fit_block(x: np.ndarray, labels: np.ndarray, shrink: float,
     TOL_MAX): more discriminative features become less tolerant, never sharp
     beyond TOL_MIN.  Weights are normalised to mean 1 (uniform when all 0).
     """
+    if not isinstance(higher_is_more_similar, bool):
+        raise TypeError("higher_is_more_similar must be an explicit bool")
     s = x[labels]
     c = x[~labels]
     ms = s.mean(axis=0)
@@ -187,7 +197,9 @@ def _fit_block(x: np.ndarray, labels: np.ndarray, shrink: float,
     vs = s.var(axis=0)
     vc = c.var(axis=0)
     pooled = np.sqrt(0.5 * (vs + vc)) + 1e-6
-    d = (ms - mc) / pooled
+    #: same pairs must score HIGHER on a similarity feature; for a distance
+    #: matrix the sign is reversed explicitly by the caller.
+    d = ((ms - mc) if higher_is_more_similar else (mc - ms)) / pooled
     n_tot = float(len(labels))
     d_shrunk = d * (n_tot / (n_tot + float(shrink)))
     w = np.clip(1.0 + d_shrunk, WEIGHT_MIN, WEIGHT_MAX)
@@ -218,11 +230,13 @@ def fit_variable_similarity(
         mode: str = "learned_static",
         channel_weights: Mapping[str, float] | None = None,
         structure_gain: float = 0.0,
+        higher_is_more_similar: bool = True,
 ) -> VariableSimilarity:
     """Fit bounded per-feature weights/tolerances on labelled fit32 pairs.
 
-    ``feature_matrix`` is (n_pairs, len(FEATURE_LAYOUT)) -- the per-channel
-    readout values (already fixed-scale normalized) of one matched pair.
+    ``feature_matrix`` is (n_pairs, len(FEATURE_LAYOUT)) and must follow the
+    HIGHER-IS-MORE-SIMILAR sign contract; for a distance matrix like
+    ``feature_mse`` pass ``higher_is_more_similar=False`` explicitly.
     Zero-signal / low-support input returns the exact default model.
     """
     X = np.atleast_2d(np.asarray(feature_matrix, dtype=np.float64))
@@ -241,7 +255,8 @@ def fit_variable_similarity(
     off = 0
     for ch in CHANNELS:
         dim = READOUT_DIMS[ch]
-        w, t = _fit_block(X[:, off:off + dim], y, shrink)
+        w, t = _fit_block(X[:, off:off + dim], y, shrink,
+                          higher_is_more_similar=higher_is_more_similar)
         weights[ch] = tuple(float(v) for v in w)
         tol[ch] = tuple(float(v) for v in t)
         off += dim

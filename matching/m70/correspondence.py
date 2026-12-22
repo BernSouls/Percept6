@@ -143,8 +143,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                edge_weight_mode: str = "coupled",
                refine_mode: str = "robust",
                kind_mode: str = "strict",
-               assign_mode: str = "union_best",
-               c_out: float = 1.0,
+               assign_mode: str = "hungarian",
+               c_out: float = 0.5,
                vsim: Optional[VS.VariableSimilarity] = None,
                vsim_mode: str = "fixed",
                diagnostics: bool = False,
@@ -159,14 +159,18 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                rel_max_pairs: Optional[int] = None,
                count_missing_edges: bool = False,
                rel_holdout: bool = False,
-               channel_fuse_mode: str = "tukey"
+               channel_fuse_mode: str = "tukey",
+               local_consistency: bool = True
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
-    [P0-6] ablation knobs (shipped defaults preserve the audited behavior):
-    * ``selection="blended"`` -- stage-1 cost = distance - FEAT_LAMBDA *
-      readout feature (shipped).  ``"geom_first"`` -- geometry+typed
-      edges decide the pair, the readout is a pure tie-break.
+    [Build A3] default assignment is one-to-one Hungarian with dustbin
+    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
+    * ``selection="blended"`` -- non-negative cost = distance +
+      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
+      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
+    [P0-6] ablation knobs:
+    * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
     * ``coverage_mode="multiply"`` -- coverage multiplies every channel
       score (shipped).  ``"separate"`` -- coverage is reported only, never
       multiplied into the similarity.
@@ -345,7 +349,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: upright pairs spread across quadrants and smeared the 0-degree Hough
     #: peak below the noise floor.  Near-centroid levers (unstable angles)
     #: are skipped, mirroring the placemap r_norm guard.
-    cb = pb_xy.mean(axis=0)
+    #: [Build A3] the old code overwrote the median ``cb`` with a mean at
+    #: line ~348, mixing a median ca with a mean cb.  Use the median centre
+    #: consistently for pose voting and the upright seed (robust to
+    #: occluded/outlier Places); ``cb`` is never overwritten.
     va_s = (pa_xy - ca) * np.array([sx, sy])       # A offsets -> B aspect
     vb_o = pb_xy - cb
     ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
@@ -406,7 +413,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: [root-cause fix] ALWAYS evaluate an upright (rot ~ 0) hypothesis
     #: centred on the two centroids, so a split/low-vote 0-degree peak is
     #: never dropped in favour of an antipodal or noise cell.
-    seed_key = (0, int(math.floor(cb[0] / bin_t)), int(math.floor(cb[1] / bin_t)))
+    seed_key = (0, int(math.floor(cb[0] / bin_t)),
+                int(math.floor(cb[1] / bin_t)))
     cand_cells = list(top_cells)
     if seed_key not in [key for key, _v in cand_cells]:
         cand_cells.append((seed_key, cells.get(seed_key, 0.0)))
@@ -445,6 +453,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               kind_mode=kind_mode, kernel_mode=kernel_mode,
                               assign_mode=assign_mode, c_out=c_out,
                               feature_mat=feat_mat,
+                              local_consistency=local_consistency,
                               idx_a=idx_a, idx_b=idx_b, target_b=target_b,
                               edge_cache=edge_cache, gate_frac=gate_frac,
                               diag_out=fam_diag)
@@ -456,8 +465,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
             continue                        #: [audit 1C] mirror flip
+        _pa = pa_xy[np.asarray([p[0] for p in pairs], dtype=int)]
+        _pb = pb_xy[np.asarray([p[1] for p in pairs], dtype=int)]
+        _res = np.linalg.norm(_warp(_pa, A, t, ca) - _pb, axis=1)
+        _med_res = float(np.median(_res)) if len(_res) else float("inf")
+        fam_r_geom = float(np.exp(-_med_res / max(float(pm_a.support_radius), 1e-9)))
         score = _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, A,
-                       coverage_mode=coverage_mode,
+                       coverage_mode=coverage_mode, r_geom=fam_r_geom,
                        edge_weight_mode=edge_weight_mode, kind_mode=kind_mode,
                        vsim=P0, vsim_mode=vsim_mode, diagnostics=diagnostics,
                        kernel_mode=kernel_mode, temperatures=temps,
@@ -476,6 +490,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         if best is None or score["combined"] > best["score"]:
             best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
                     "scores": score, "votes": float(votes), "rot": rot,
+                    "r_geom": fam_r_geom,
                     "family_key": (r_bin, bx, by)}
             best_key = (r_bin, bx, by)
             best_diag = dict(fam_diag)
@@ -503,6 +518,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "seconds": float(time.perf_counter() - t0),
         "n_matched": len(pairs),
         "assign_mode": assign_mode,
+        "c_out": float(c_out),
+        "local_consistency": bool(local_consistency),
         "assignment_efficiency": float(best_diag.get(
             "assignment_efficiency", 0.0)),
         "in_gate_frac": float(best_diag.get("in_gate_frac", 1.0)),
@@ -524,6 +541,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         #: [Item 6] pre-warp global extent ratios: the aspect-mismatch
         #: feature for the GEOM LLR curve (sx != sy = foreshortening).
         "global_scale": (float(sx), float(sy)),
+        #: [Build A3] explicit geometry reliability from alignment residual.
+        "r_geom": float(best.get("r_geom", 0.0)),
         "family_votes": best["votes"],
         "topology": {ch: float(best["scores"]["topology"][ch])
                      for ch in CHANNELS},
@@ -739,12 +758,13 @@ def _robust_affine(X: np.ndarray, Y: np.ndarray
 def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             selection: str = "blended", refine_mode: str = "robust",
             kind_mode: str = "strict", kernel_mode: str = KERNEL_MODE,
-            assign_mode: str = "union_best", c_out: float = 1.0,
+            assign_mode: str = "hungarian", c_out: float = 0.5,
             feature_mat: Optional[np.ndarray] = None,
             idx_a=None, idx_b=None, target_b=None,
             edge_cache: Optional[Dict[Any, float]] = None,
             gate_frac: Optional[float] = None,
-            diag_out: Optional[Dict[str, float]] = None
+            diag_out: Optional[Dict[str, float]] = None,
+            local_consistency: bool = True
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -791,15 +811,46 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             break
         A_inv = np.linalg.inv(A)
         pred = _warp(pa_xy, A, t, ca)
-        delta = (pb_xy[None, :, :] - pred[:, None, :]) @ A_inv.T
-        gate = float(gate_frac if gate_frac is not None else GATE_FRAC)
-        dnorm = (np.sqrt((delta ** 2).sum(axis=2))
-                 / (gate * max(float(pm_a.support_radius), 1e-9)))
-        _, ratio = _pose_ratio(A, pm_a, pm_b)
         #: previous round's match as place-id pairs (round-0: empty)
         prev_ids = {str(ids_a[int(i)]): str(ids_b[int(j)])
                     for i, j in pairs}
         prev_pairs = list(pairs)
+        #: [Build A3] LOCAL-CONSISTENCY warp: in addition to the single
+        #: global affine, a smooth local residual field estimated from the
+        #: nearest matched pairs absorbs depth variation / out-of-plane
+        #: rotation instead of misaligning the whole view under one warp.
+        pred_use = pred
+        if local_consistency and len(prev_pairs) >= 4:
+            ii_p = np.asarray([p[0] for p in prev_pairs], dtype=int)
+            jj_p = np.asarray([p[1] for p in prev_pairs], dtype=int)
+            res_p = pb_xy[jj_p] - pred[ii_p]
+            sig = max(2.0 * float(pm_a.support_radius), 1e-9)
+            corr = np.zeros_like(pred)
+            pa_p = pa_xy[ii_p]
+            for k in range(len(pa_xy)):
+                d2 = ((pa_p - pa_xy[k]) ** 2).sum(axis=1)
+                w = np.exp(-d2 / (2.0 * sig * sig))
+                sw = float(w.sum())
+                if sw <= 1e-9 or int((w > 1e-3).sum()) < 3:
+                    continue
+                #: local affine residual fit res(x) ~ c0 + c1*dx + c2*dy:
+                #: extrapolates the local slope (e.g. depth scale) to the
+                #: candidate anchor instead of only a translation residual.
+                D = np.column_stack([np.ones(len(pa_p)),
+                                     pa_p - pa_xy[k]])
+                WD = D * w[:, None]
+                M = D.T @ WD + np.eye(3) * 1e-6
+                try:
+                    c0 = np.linalg.solve(M, WD.T @ res_p)
+                except np.linalg.LinAlgError:
+                    continue
+                corr[k] = c0[0]
+            pred_use = pred + np.clip(corr, -4.0 * sig, 4.0 * sig)
+        delta = (pb_xy[None, :, :] - pred_use[:, None, :]) @ A_inv.T
+        gate = float(gate_frac if gate_frac is not None else GATE_FRAC)
+        dnorm = (np.sqrt((delta ** 2).sum(axis=2))
+                 / (gate * max(float(pm_a.support_radius), 1e-9)))
+        _, ratio = _pose_ratio(A, pm_a, pm_b)
         order = np.argsort(dnorm.min(axis=1), kind="stable")
         #: precompute each row's bridge-sample candidates once per round;
         #: shared by the union and local gate passes (identical to
@@ -875,16 +926,75 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                 from scipy.optimize import linear_sum_assignment
             except ImportError as exc:
                 raise ImportError("assign_mode='hungarian' requires scipy installed") from exc
-            cost = np.full((n_a, n_b), float(c_out) + 1.0, dtype=np.float64)
+            #: [Build A3] separate geometric feasibility (dnorm <= 1) from
+            #: a NON-NEGATIVE assignment cost; never compare a mixed-sign
+            #: (dj - FEAT_LAMBDA*feat) expression directly to c_out.
+            #: Topology / local-consistency credit is integrated here too.
+            big_val = float(c_out) + 1.0
+            cost = np.full((n_a, n_b), big_val, dtype=np.float64)
+            feasible = np.zeros((n_a, n_b), dtype=bool)
+            #: [Build A3] local-consistency seed: mutual best feature pairs
+            #: are allowed through the global gate (their local depth/warp
+            #: residual can exceed one global affine), while unrelated
+            #: occluded Places are not mutual and stay abstained.
+            mutual_feat: Dict[int, int] = {}
+            if local_consistency and n_a > 0 and n_b > 0:
+                f_ok = np.where(np.isfinite(feat_mat), feat_mat, -np.inf)
+                rb = np.argmax(f_ok, axis=1)
+                cb_idx = np.argmax(f_ok, axis=0)
+                f_sorted_col = np.sort(f_ok, axis=1)
+                for ii in range(n_a):
+                    jj = int(rb[ii])
+                    f_self = float(f_ok[ii, jj])
+                    #: require a real discriminative feature margin so a
+                    #: flat/uninformative feature matrix never admits
+                    #: arbitrary outside-gate pairs.
+                    f_second = (float(f_sorted_col[ii, -2])
+                                if f_sorted_col.shape[1] > 1 else -np.inf)
+                    if (int(cb_idx[jj]) == ii
+                            and math.isfinite(float(feat_mat[ii, jj]))
+                            and f_self > 0.0
+                            and f_self - f_second > 0.05):
+                        mutual_feat[ii] = jj
             for i in range(n_a):
                 for j in range(n_b):
-                    dj = float(dnorm[i, j]) if row_finite[i] and np.isfinite(dnorm[i, j]) else np.inf
-                    if dj <= 1.0:
-                        feat = float(feat_mat[i, j])
-                        if selection == "geom_first" or math.isfinite(feat):
-                            cost[i, j] = dj if selection == "geom_first" else (dj - FEAT_LAMBDA * feat)
+                    dj = (float(dnorm[i, j])
+                          if row_finite[i] and np.isfinite(dnorm[i, j])
+                          else float("inf"))
+                    feat = float(feat_mat[i, j])
+                    if not math.isfinite(feat):
+                        continue
+                    is_mut = (local_consistency
+                              and mutual_feat.get(i) == j)
+                    if not is_mut and (not math.isfinite(dj) or dj > 1.0):
+                        continue
+                    topo = (_pair_topology(i, j, prev_ids, ids_a, ids_b,
+                                           idx_a, idx_b, ratio,
+                                           kind_mode=kind_mode,
+                                           target_b=target_b,
+                                           edge_cache=edge_cache)
+                            if prev_ids else 0.0)
+                    #: bounded non-negative cost in [0, 1]: geometric
+                    #: feasibility (dnorm <= 1) is a separate hard gate;
+                    #: feature/topology are bounded adjustments, compared
+                    #: to c_out only after this normalization.
+                    has_topo = bool(prev_ids) and idx_a is not None and idx_b is not None
+                    topo_pen = 0.25 * (1.0 - topo) if has_topo else 0.0
+                    dj_term = (0.5 * min(dj, 1.0) if math.isfinite(dj)
+                               else 0.25)
+                    if selection == "geom_first":
+                        cv = ((dj_term if math.isfinite(dj) and dj <= 1.0
+                               else 0.25) + topo_pen
+                              + 1e-3 * (1.0 - feat))
+                    else:
+                        cv = (dj_term if (math.isfinite(dj) and dj <= 1.0)
+                              else 0.25) + 0.25 * (1.0 - feat) + topo_pen
+                    if math.isfinite(cv):
+                        cost[i, j] = cv
+                        feasible[i, j] = True
             c_half = 0.5 * float(c_out)
-            big = np.full((n_a + n_b, n_b + n_a), float(c_out) * 10.0, dtype=np.float64)
+            big = np.full((n_a + n_b, n_b + n_a), big_val * 10.0,
+                          dtype=np.float64)
             big[:n_a, :n_b] = cost
             for i in range(n_a):
                 big[i, n_b + i] = c_half
@@ -893,7 +1003,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             big[n_a:, n_b:] = 0.0
             r_ind, c_ind = linear_sum_assignment(big)
             pairs = [(int(r), int(c)) for r, c in zip(r_ind, c_ind)
-                     if r < n_a and c < n_b and cost[r, c] <= float(c_out)]
+                     if (r < n_a and c < n_b and feasible[r, c]
+                         and cost[r, c] <= float(c_out))]
             pairs.sort()
             candidates = [pairs] if len(pairs) >= 3 else []
         else:
@@ -969,6 +1080,147 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
     return pairs, A, t
 
 
+def _alignment_reliability(pairs, pm_a, pm_b, A, t, ca) -> float:
+    """[Build A3] Geometry reliability from the alignment residual itself.
+
+    ``r_geom = exp(-median residual / support_radius)`` in [0, 1]: 1 when the
+    fitted warp reproduces the matched anchors, dropping as residual grows.
+    Replaces edge-count reliability (EDGE_SMOOTH = 10.0) in the topology
+    blend and is reported explicitly on the result.
+    """
+    if A is None or not pairs:
+        return 0.0
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    ii = np.asarray([p[0] for p in pairs], dtype=int)
+    jj = np.asarray([p[1] for p in pairs], dtype=int)
+    try:
+        res = np.linalg.norm(_warp(pa_xy[ii], np.asarray(A, dtype=np.float64),
+                                   np.asarray(t, dtype=np.float64),
+                                   np.asarray(ca, dtype=np.float64)) - pb_xy[jj],
+                             axis=1)
+    except Exception:
+        return 0.0
+    med = float(np.median(res)) if len(res) else float("inf")
+    if not math.isfinite(med):
+        return 0.0
+    sr = max(float(getattr(pm_a, "support_radius", 1.0)), 1e-9)
+    return float(np.clip(math.exp(-med / sr), 0.0, 1.0))
+
+
+def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
+                        kind_mode: str = "strict") -> float:
+    """[Build A3] Independent pure-geometry confidence pass.
+
+    Runs its own geometry-only correspondence (normalized anchor layout,
+    dustbin c_out=0.5) and accumulates geometry_only_weight gated
+    bearing*distance_ratio agreement.  It never reads node readouts or the
+    readout-driven correspondence, so scrambling colour/surface features
+    cannot change ``conf``.  Returns 0.5 when no typed edges exist.
+    """
+    if geoms_a is None or geoms_b is None:
+        return 0.5
+    try:
+        idx_a = _typed_indexes(geoms_a)
+        idx_b = _typed_indexes(geoms_b)
+        target_b = _typed_target_indexes(geoms_b)
+    except Exception:
+        return 0.5
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    n_a, n_b = len(pa_xy), len(pb_xy)
+    if n_a == 0 or n_b == 0:
+        return 0.5
+    ext = max(float(getattr(pm_a, "extent", 1.0)),
+              float(getattr(pm_b, "extent", 1.0)), 1e-9)
+    da = (pa_xy - np.mean(pa_xy, axis=0)) / ext
+    db = (pb_xy - np.mean(pb_xy, axis=0)) / ext
+    c_out = 0.5
+    cost = np.sqrt(((da[:, None, :] - db[None, :, :]) ** 2).sum(axis=2))
+    gpairs: List[Tuple[int, int]] = []
+    try:
+        from scipy.optimize import linear_sum_assignment
+        c_half = 0.5 * c_out
+        big = np.full((n_a + n_b, n_b + n_a), c_out * 10.0,
+                      dtype=np.float64)
+        big[:n_a, :n_b] = cost
+        for i in range(n_a):
+            big[i, n_b + i] = c_half
+        for j in range(n_b):
+            big[n_a + j, j] = c_half
+        big[n_a:, n_b:] = 0.0
+        r_ind, c_ind = linear_sum_assignment(big)
+        gpairs = [(int(r), int(c)) for r, c in zip(r_ind, c_ind)
+                  if r < n_a and c < n_b and cost[r, c] <= c_out]
+    except Exception:
+        used_b = set()
+        for i in np.argsort(cost.min(axis=1), kind="stable"):
+            j = int(np.argmin(cost[int(i)]))
+            if j not in used_b and cost[int(i), j] <= c_out:
+                gpairs.append((int(i), j))
+                used_b.add(j)
+    if not gpairs:
+        return 0.5
+    ids_a = getattr(pm_a, "place_ids", None)
+    ids_b = getattr(pm_b, "place_ids", None)
+    if ids_a is None:
+        for _g in geoms_a.values():
+            if getattr(_g, "place_ids", None):
+                ids_a = _g.place_ids
+                break
+    if ids_b is None:
+        for _g in geoms_b.values():
+            if getattr(_g, "place_ids", None):
+                ids_b = _g.place_ids
+                break
+    if ids_a is None or ids_b is None:
+        return 0.5
+    match_ids = {str(ids_a[i]): str(ids_b[j]) for i, j in gpairs}
+    pair_pids = [(str(ids_a[i]), str(ids_b[j])) for i, j in gpairs]
+    typed_geom: Dict[str, float] = {}
+    co_present_geom: Dict[str, float] = {}
+    any_assert = False
+    for ch in CHANNELS:
+        tot = ceil = 0.0
+        gn = asserted = 0
+        for pid, pjd in pair_pids:
+            for ea in idx_a[ch].get(pid, ()):
+                x = match_ids.get(ea.b)
+                if x is None:
+                    continue
+                asserted += 1
+                any_assert = True
+                best_geom = 0.0
+                w_geom = 0.0
+                cands = target_b[ch].get((pjd, x), () if target_b is not None
+                                        else ())
+                if target_b is None:
+                    cands = (eb for eb in idx_b[ch].get(pjd, ())
+                             if eb.b == x)
+                for eb in cands:
+                    parts = _edge_parts(ea, eb, ratio=1.0,
+                                        kind_mode=kind_mode)
+                    ag_geom = parts["bearing"] * parts["distance_ratio"]
+                    if ag_geom > best_geom:
+                        best_geom = ag_geom
+                    wg = min(geometry_only_weight(ea),
+                             geometry_only_weight(eb))
+                    if wg > w_geom:
+                        w_geom = wg
+                if w_geom > 0.0:
+                    tot += w_geom * best_geom
+                    ceil += w_geom
+                    gn += 1
+        typed_geom[ch] = tot / max(ceil, 1e-9)
+        co_present_geom[ch] = (gn / asserted) if asserted else 0.0
+    if not any_assert:
+        return 0.5
+    return float(0.5 * (float(np.mean([co_present_geom[ch]
+                                       for ch in CHANNELS]))
+                        + float(np.mean([typed_geom[ch]
+                                         for ch in CHANNELS]))))
+
+
 def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            coverage_mode: str = "multiply",
            edge_weight_mode: str = "coupled",
@@ -986,7 +1238,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            count_missing_edges: bool = False,
            rel_holdout: bool = False,
            channel_fuse_mode: str = "tukey",
-           idx_a=None, idx_b=None, target_b=None
+           idx_a=None, idx_b=None, target_b=None,
+           r_geom: Optional[float] = None
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -1010,6 +1263,28 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     """
     n_a = max(len(pm_a.places), 1)
     n_b = max(len(pm_b.places), 1)
+    if r_geom is None:
+        if a_matrix is not None and pairs:
+            _pa_xy0 = np.asarray([p.anchor for p in pm_a.places],
+                                 dtype=np.float64)
+            _ca0 = np.median(_pa_xy0, axis=0)
+            _t0 = np.zeros(2, dtype=np.float64)
+            try:
+                _pb_xy0 = np.asarray([p.anchor for p in pm_b.places],
+                                     dtype=np.float64)
+                _ii0 = np.asarray([p[0] for p in pairs], dtype=int)
+                _jj0 = np.asarray([p[1] for p in pairs], dtype=int)
+                _t0 = np.mean(_pb_xy0[_jj0]
+                              - _warp(_pa_xy0[_ii0],
+                                      np.asarray(a_matrix, dtype=np.float64),
+                                      np.zeros(2), _ca0), axis=0)
+            except Exception:
+                pass
+            r_geom = _alignment_reliability(pairs, pm_a, pm_b,
+                                            a_matrix, _t0, _ca0)
+        else:
+            r_geom = 1.0
+    r_geom = float(np.clip(float(r_geom), 0.0, 1.0))
     ids_a = pm_a.place_ids
     ids_b = pm_b.place_ids
     match_ab = {int(i): int(j) for i, j in pairs}
@@ -1208,17 +1483,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: distance_ratio`` agreement only.  ZERO node-readout influence, ZERO
     #: ``_extra_agreement`` readout keys, independent of edge_weight_mode.
     #: 0.5 (neutral) when no typed edges exist at all.
-    if idx_a is not None and idx_b is not None and pairs:
-        typed_geom = {ch: geom_tot[ch] / max(geom_ceil[ch], 1e-9)
-                      for ch in CHANNELS}
-        co_present_geom = {ch: (geom_n[ch] / edge_asserted[ch]
-                                if edge_asserted[ch] else 0.0)
-                           for ch in CHANNELS}
-        conf = 0.5 * (float(np.mean([co_present_geom[ch]
-                                     for ch in CHANNELS]))
-                      + float(np.mean([typed_geom[ch] for ch in CHANNELS])))
-    else:
-        conf = 0.5
+    #: [Build A3] conf is computed by an INDEPENDENT geometry-only matching
+    #: pass -- never from the readout-driven correspondence below.
+    conf = _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
+                               kind_mode=kind_mode)
     #: [v2 design fix] structure modulation uses INDEPENDENT relational
     #: evidence (the pure-geometry ``conf`` above -- never the node
     #: readouts it would modulate, and since Pack 1 never the readout-
@@ -1238,8 +1506,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     by_channel: Dict[str, float] = {}
     blended: Dict[str, float] = {}
     es_ch: Dict[str, float] = {}
+    #: [Build A3] topology blend scaled by explicit residual reliability
+    #: r_geom (not the old EDGE_SMOOTH = 10.0 edge-count proxy).
     for ch in CHANNELS:
-        lam = (TOPO_LAMBDA * edge_n[ch] / (edge_n[ch] + EDGE_SMOOTH)
+        lam = (TOPO_LAMBDA * r_geom * edge_n[ch] / (edge_n[ch] + 1.0)
                if idx_a is not None and idx_b is not None else 0.0)
         if vsim_active:
             #: [v2 fix] ALL FOUR real geometry terms (bearing, distance_ratio,
@@ -1328,9 +1598,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "edge_endpoint_matched": dict(edge_asserted),
            "edge_evaluated": dict(edge_evaluated),
            "co_present_frac": co_present,
-           #: [M70 Pack 1 / A5] pure-geometry structure confidence
-           #: (bit-identical under recomputed readout weights).
+           #: [Build A3] independent geometry-only confidence + explicit
+           #: alignment-residual reliability (not edge-count EDGE_SMOOTH).
            "conf": float(conf),
+           "r_geom": float(r_geom),
            "node_cov": node_cov, "topology_cov": topology_cov,
            "matched_pair_count": int(len(pairs)),
            "relational": float(rel),

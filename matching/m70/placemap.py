@@ -149,6 +149,34 @@ def _family(class_name: str) -> str:
     return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
 
 
+_JUNCTION_RAW = frozenset({"T", "TJUNCTION", "T-JUNCTION", "Y", "L",
+                           "ARROW", "YJUNCTION", "LJUNCTION"})
+
+
+def _sig_family(sig) -> str:
+    """Family from a graph signature ``(Detection.k, TypedSignature)``.
+
+    [Build A3] Junction/vertex detections carry their subtype in ``k`` (T,
+    Y, L, Arrow) while ``class_`` may stay generic JUNCTION; read both so
+    T-junctions and 3D vertices reliably reach Place candidates.
+    """
+    raw = ""
+    cls = ""
+    if sig is not None:
+        try:
+            raw = str(sig[0]).upper() if sig[0] is not None else ""
+            cls = str(getattr(sig[1], "class_", "")).upper() if len(sig) > 1 else ""
+        except (TypeError, IndexError):
+            pass
+    if cls:
+        fam = _family(cls)
+        if fam != "sample":
+            return fam
+    if raw in _JUNCTION_RAW:
+        return "junction"
+    return _family(raw)
+
+
 # ------------------------------------------------------------------ figure
 #: [Build A2] Soft figure-ground weight from the UNIFORM-BORDER-GATED
 #: backdrop colour.  No mask is ever read.  If the frame border is cluttered
@@ -679,7 +707,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         if math.hypot(x - centroid[0], y - centroid[1]) > core_r:
             continue
         s = g.sigs.get(u)
-        fam = _family(getattr(s[1], "class_", "") if s else "")
+        fam = _sig_family(s)
         cands.append((x, y, _FAMILY_PRIORITY[fam], fam, "graph"))
     p90_act = (float(np.percentile(dense_acts[dense_core_mask], 90))
                if len(dense_acts) and dense_core_mask.any() else None)
@@ -698,9 +726,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         s = g.sigs.get(int(u))
         if s is None:
             continue
-        cls = (getattr(s[1], "class_", "") if s and len(s) > 1 and s[1]
-               is not None else "")
-        fam = _family(cls)
+        fam = _sig_family(s)
         cands.append((float(sx), float(sy), _FAMILY_PRIORITY[fam], fam,
                       "sidecar"))
     if len(cands) < PLACE_MIN:

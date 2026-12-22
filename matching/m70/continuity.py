@@ -54,9 +54,14 @@ TANGENT_COH_MIN: float = 0.05
 #: [v2.2] mutual tangent alignment: a V-shape (e.g. +-30 deg about the
 #: chord) passes per-endpoint chord alignment but fails mutual alignment.
 COLLINEAR_TURN_MAX: float = math.radians(35.0)
-#: [v2.2] bounded flag trigger for the saturated-presence encoding
-#: (1 - exp(-count) >= 0.30 means at least one nearby detection).
-FLAG_PRESENT_MIN: float = 0.30
+#: [Build A3] bounded flag trigger for the graded-presence encoding.
+#: Lowered from 0.30 to 0.20 so a single soft detection (1 - exp(-0.25) =
+#: 0.221) is never silently dropped while still rejecting zero.
+FLAG_PRESENT_MIN: float = 0.20
+#: [Build A3] hybrid edge graph: dense local spatial neighbours plus sparse
+#: typed long-range links to feature-similar Places (not O(n^2) all-pairs).
+LOCAL_K: int = 12
+LONG_RANGE_K: int = 8
 #: [v2.2] STRUCTURE distance bands (gap / extent) so long-range part_offset
 #: edges (>= 0.5 extent) survive TOP_K by reserving slots per band.
 STRUCTURE_BANDS: Tuple[Tuple[float, float], ...] = (
@@ -65,11 +70,13 @@ STRUCTURE_BAND_MIN: int = 2
 
 KINDS_BY_CHANNEL: Dict[str, Tuple[str, ...]] = {
     "BOUNDARY": ("contour_collinear", "contour_cocircular", "corner_turn",
-                 "junction_link", "parallel_edge", "termination"),
+                 "junction_link", "parallel_edge", "termination",
+                 "amodal_link", "border_ownership"),
     "COLOUR": ("colour_smooth", "colour_continues", "contrast_step"),
     "SURFACE": ("texture_consistent", "shading_continuity", "fold_step",
-                "texture_boundary"),
-    "STRUCTURE": ("part_offset", "radial_layout", "bilateral_symmetry"),
+                "texture_boundary", "surface_fold"),
+    "STRUCTURE": ("part_offset", "radial_layout", "bilateral_symmetry",
+                  "adjacency", "containment"),
 }
 #: [AUDIT 4] kind -> compatibility family: two typed edges correspond when
 #: their kinds are equal OR sit in the same family (contour edges may pair
@@ -79,12 +86,15 @@ KINDS_BY_CHANNEL: Dict[str, Tuple[str, ...]] = {
 KIND_FAMILY: Dict[str, str] = {
     "contour_collinear": "contour", "contour_cocircular": "contour",
     "parallel_edge": "contour", "termination": "contour",
+    "amodal_link": "occlusion", "border_ownership": "ownership",
     "corner_turn": "vertex", "junction_link": "vertex",
     "colour_smooth": "uniform", "colour_continues": "uniform",
     "contrast_step": "step",
     "texture_consistent": "planar", "shading_continuity": "planar",
     "fold_step": "discontinuity", "texture_boundary": "discontinuity",
+    "surface_fold": "discontinuity",
     "radial_layout": "layout", "part_offset": "layout",
+    "adjacency": "layout", "containment": "layout",
     "bilateral_symmetry": "mirror",
 }
 #: [v2 / section 4.4] SOFT typed edge-kind compatibility in [0, 1].
@@ -96,6 +106,8 @@ KIND_FAMILY: Dict[str, str] = {
 KIND_SOFT_SAME_FAMILY: float = 0.8
 _FAMILY_AFFINITY: Dict[Tuple[str, str], float] = {
     ("contour", "vertex"): 0.4, ("contour", "axis"): 0.5,
+    ("contour", "occlusion"): 0.6, ("contour", "ownership"): 0.5,
+    ("occlusion", "vertex"): 0.5, ("occlusion", "ownership"): 0.6,
     ("uniform", "step"): 0.1, ("planar", "discontinuity"): 0.15,
     ("layout", "mirror"): 0.6,
 }
@@ -208,7 +220,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                              top_k: int = TOP_K,
                              emit_mode: str = "hard",
                              kernel_mode: str = KERNEL_MODE,
-                             edge_graph_mode: str = "all_pairs",
+                             edge_graph_mode: str = "hybrid",
                              view_fields: Optional[frontend.ViewFields] = None
                              ) -> Dict[str, ChannelGeometry]:
     """The four typed continuity graphs for one view.
@@ -220,14 +232,16 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         still capped at ``top_k`` edges total, so a second near-tie kind
         can survive without bloating the graph beyond ``TOP_K``.
     ``kernel_mode`` (default ``per_dim``) selects the agreement kernel.
-    ``edge_graph_mode`` (default ``"all_pairs"``): ``"all_pairs"`` scans all
-    pairs O(n^2); ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
+    ``edge_graph_mode`` (default ``"hybrid"``): dense local spatial
+    neighbours (LOCAL_K) plus sparse typed long-range links to feature-similar
+    Places (LONG_RANGE_K); ``"all_pairs"`` scans every pair O(n^2) and
+    ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
     """
     if emit_mode not in ("hard", "top2"):
         raise ValueError("unknown emit_mode %r" % (emit_mode,))
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    if edge_graph_mode not in ("all_pairs", "knn"):
+    if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
     from matching.m70.placemap import (_polarity_and_coherence, colour_fields,
                                        smoothed_grey_grad)
@@ -302,8 +316,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     act = np.asarray([r.surface[26] for r in pm.readouts])
     corner = np.asarray([r.boundary[24] for r in pm.readouts])
     junc = np.asarray([r.boundary[25] for r in pm.readouts])
+    border_own = np.asarray([r.boundary[26] for r in pm.readouts],
+                            dtype=np.float64)
+    t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
+                         for r in pm.readouts], dtype=np.float64)
     term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
                        for r in pm.readouts], dtype=np.float64)
+    #: [Build A3] typed feature vectors for sparse long-range links:
+    #: concatenated normalized readouts of all four channels.
+    feat_vec = np.concatenate([z_bnd, z_col, z_srf, z_str], axis=1)
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
     #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
     mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
@@ -328,6 +349,39 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     SURFACE_ROUGH_STEP_MIN,
                                     SURFACE_ACT_STEP_MIN)
 
+    #: [Build A3] precompute sparse long-range feature-similar neighbours
+    #: once: for each i, the LONG_RANGE_K nearest feature vectors whose
+    #: spatial distance is at least one support radius (long-range).
+    feat_long: List[List[int]] = [[] for _ in range(n)]
+    long_pairs: set = set()
+    if edge_graph_mode == "hybrid" and n > 1:
+        fv = np.asarray(feat_vec, dtype=np.float64)
+        d_feat = np.sqrt(np.maximum(
+            ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
+        d_xy = np.hypot(anchors[:, None, 0] - anchors[None, :, 0],
+                        anchors[:, None, 1] - anchors[None, :, 1])
+        for ii in range(n):
+            order = np.argsort(d_feat[ii], kind="stable")
+            picked: List[int] = []
+            for jj in order:
+                j = int(jj)
+                if j == ii:
+                    continue
+                if d_xy[ii, j] >= supports:
+                    picked.append(j)
+                    if len(picked) >= LONG_RANGE_K:
+                        break
+            if len(picked) < LONG_RANGE_K:
+                for jj in order:
+                    j = int(jj)
+                    if j != ii and j not in picked:
+                        picked.append(j)
+                        if len(picked) >= LONG_RANGE_K:
+                            break
+            feat_long[ii] = picked
+            for j in picked:
+                long_pairs.add((ii, j))
+
     #: raw directed tuples per channel: (w, i, j, kind, bearing, dist, extra)
     out: Dict[str, List[Tuple[float, int, int, str, float, float,
                               Tuple[Tuple[str, float], ...]]]] = {
@@ -337,6 +391,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         if edge_graph_mode == "knn":
             dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
             cands_j = [int(j) for j in np.argsort(dists_i, kind="stable") if int(j) != i][:8]
+        elif edge_graph_mode == "hybrid":
+            dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
+            local = [int(j) for j in np.argsort(dists_i, kind="stable")
+                     if int(j) != i][:LOCAL_K]
+            cands_j = sorted(set(local) | set(feat_long[i]))
         else:
             cands_j = [j for j in range(n) if i != j]
         for j in cands_j:
@@ -351,7 +410,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             chord = math.atan2(dy, dx)
             _emit_boundary(out["BOUNDARY"], i, j, gap_n, bearing, dist,
                            chord, tang, coh_place, corner, junc, curv,
-                           z_bnd, kernel_mode, term=term)
+                           z_bnd, kernel_mode, term=term, t_junc=t_junc,
+                           border_own=border_own)
             _emit_colour(out["COLOUR"], i, j, gap_n, bearing, dist, anchors,
                          labs, L_map, A_map, B_map, z_col, med_dE,
                          kernel_mode)
@@ -361,6 +421,29 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             _emit_structure(out["STRUCTURE"], i, j, gap_n, bearing, dist, rs,
                             thetas, z_str, kernel_mode,
                             mirror_alpha=mirror_alpha)
+
+    #: [Build A3] store geometric continuity and photometric continuity
+    #: SEPARATELY on every edge (extra fields), never only as one coupled
+    #: weight.  The legacy ``weight`` remains for backward compatibility.
+    z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
+                "SURFACE": z_srf, "STRUCTURE": z_str}
+    for ch in CHANNELS:
+        rows2 = []
+        for w, i, j, kind, bearing, dist, extra in out[ch]:
+            tmp_edge = GeometryEdge(a=ids[i], b=ids[j], kind=kind, weight=w,
+                                    bearing=bearing, distance=dist, extra=extra)
+            geom_c = geometry_only_weight(tmp_edge)
+            photo_c = _agr(z_by_ch[ch], i, j,
+                           READOUT_TEMPERATURE[ch], kernel_mode)
+            ex = tuple((k, v) for k, v in extra
+                       if k not in ("geom_continuity", "photo_continuity",
+                                    "long_range"))
+            if (i, j) in long_pairs:
+                ex = ex + (("long_range", 1.0),)
+            rows2.append((w, i, j, kind, bearing, dist,
+                          ex + (("geom_continuity", float(geom_c)),
+                                ("photo_continuity", float(photo_c)))))
+        out[ch] = rows2
 
     geoms: Dict[str, ChannelGeometry] = {}
     for ch in CHANNELS:
@@ -387,8 +470,32 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     per_kind[t[3]] = ck + 1
                     capped.append(t)
                 rows = capped
+            if ch == "BOUNDARY":
+                #: [Build A3] termination is a node property first: at most
+                #: one termination edge per source, never a 45-78% swamp.
+                term_seen = 0
+                filtered = []
+                for t in rows:
+                    if t[3] == "termination":
+                        if term_seen >= 1:
+                            continue
+                        term_seen += 1
+                    filtered.append(t)
+                rows = filtered
             cap = max(int(top_k), 1)
-            if ch == "STRUCTURE":
+            #: [Build A3] reserve at most ONE sparse typed long-range link
+            #: per source so feature-similar distant Places are not starved
+            #: by dense local adjacency rows.
+            long_rows = [r for r in rows
+                         if dict(r[6]).get("long_range", 0.0) > 0.5]
+            if long_rows:
+                first_long = long_rows[0]
+                rest = [r for r in rows if r is not first_long]
+                if ch == "STRUCTURE":
+                    rows = [first_long] + _select_structure_rows(rest, cap - 1)
+                else:
+                    rows = ([first_long] + rest[:max(cap - 1, 0)])
+            elif ch == "STRUCTURE":
                 rows = _select_structure_rows(rows, cap)
             else:
                 rows = rows[:cap]
@@ -396,6 +503,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 kept.append(GeometryEdge(
                     a=ids[ia], b=ids[ib], kind=kind, weight=w, bearing=bearing,
                     distance=dist, extra=extra))
+        if ch == "BOUNDARY" and kept:
+            #: global cap: termination <= 15% of BOUNDARY edges (min 1).
+            term_edges = [e for e in kept if e.kind == "termination"]
+            max_term = max(1, int(0.15 * len(kept)))
+            if len(term_edges) > max_term:
+                term_edges.sort(key=lambda e: (-e.weight, e.a, e.b))
+                drop = {id(e) for e in term_edges[max_term:]}
+                kept = [e for e in kept if id(e) not in drop]
         kept.sort(key=lambda e: (e.a, e.b, e.kind))
         geoms[ch] = ChannelGeometry(channel=ch, view_id=pm.view_id,
                                     place_ids=ids, edges=tuple(kept))
@@ -537,6 +652,15 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
         out *= 0.7
     elif kind == "termination":
         out *= 0.7
+    elif kind == "amodal_link":
+        own = abs(float(extra.get("border_own_mean", 1.0)))
+        out *= 0.6 + 0.4 * min(1.0, own)
+    elif kind == "border_ownership":
+        own = min(1.0, abs(float(extra.get("border_own_mean", 1.0))))
+        out *= 0.6 + 0.4 * own
+    elif kind in ("surface_fold", "texture_boundary", "fold_step"):
+        ss = min(1.0, max(0.0, float(extra.get("step_strength", 1.0))))
+        out *= 0.5 + 0.5 * ss
     elif "normal_agree" in extra:
         na = min(1.0, max(0.0, float(extra["normal_agree"])))
         out *= 0.5 + 0.5 * na
@@ -545,7 +669,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
-                   term=None) -> None:
+                   term=None, t_junc=None, border_own=None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
@@ -578,7 +702,22 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                   "contour_collinear", bearing, dist,
                   extra=(("turn_rad", turn), ("gap_n", gap_n)))
             return
-        if mutual >= 0.6:
+        #: [Build A3] PARALLEL BEFORE COCIRCULAR: two parallel lines whose
+        #: tangents are ~perpendicular to the joining chord are parallel_edge,
+        #: never mislabeled as a circle because noise curvature is nonzero.
+        sin_chord = math.sin(chord - ta) ** 2
+        if sin_chord >= 0.7 and mutual >= 0.4:
+            _push(out, agr_b * decay * g_coh * sin_chord, i, j,
+                  "parallel_edge", bearing, dist,
+                  extra=(("sin_chord", sin_chord), ("gap_n", gap_n)))
+            return
+        #: [Build A3] COCIRCULAR compares each tangent to the JOINING CHORD
+        #: (not only to each other): an arc whose endpoint tangents are +-20
+        #: deg about the chord emits contour_cocircular (mutual cos^2(40deg)
+        #: is only 0.59 < the old 0.6 gate).
+        chord_aligned = (min(ca, cb) >= 0.70 and col >= 1.40
+                         and turn <= math.radians(70.0))
+        if chord_aligned or mutual >= 0.6:
             ki, kj = float(curv[i]), float(curv[j])
             if abs(ki) >= CURV_MIN and abs(kj) >= CURV_MIN:
                 curv_agree = 1.0 if ki * kj > 0.0 else 0.0
@@ -586,24 +725,42 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
             else:
                 curv_agree = 0.5
                 bend_sign = 0.0
-            _push(out, agr_b * decay * g_coh * mutual
+            _push(out, agr_b * decay * g_coh * max(mutual, min(ca, cb))
                   * (0.5 + 0.5 * curv_agree), i, j, "contour_cocircular",
                   bearing, dist,
                   extra=(("turn_rad", turn), ("gap_n", gap_n),
+                         ("chord_align", min(ca, cb)),
                          ("curv_agree", curv_agree),
                          ("bend_sign", bend_sign)))
             return
-        sin_chord = math.sin(chord - ta) ** 2
-        if sin_chord >= 0.7 and mutual >= 0.4:
-            _push(out, agr_b * decay * g_coh * sin_chord, i, j,
-                  "parallel_edge", bearing, dist,
-                  extra=(("sin_chord", sin_chord), ("gap_n", gap_n)))
+    #: [Build A3] border ownership as a typed Place-to-Place Gestalt cue:
+    #: nearby Places on the same figure side (same signed ownership) link.
+    if border_own is not None:
+        bo_i, bo_j = float(border_own[i]), float(border_own[j])
+        if (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15 and bo_i * bo_j > 0.0
+                and gap_n <= 2.0):
+            own_mean = 0.5 * (abs(bo_i) + abs(bo_j))
+            _push(out, agr_b * decay * (0.5 + 0.5 * own_mean), i, j,
+                  "border_ownership", bearing, dist,
+                  extra=(("border_own_i", bo_i), ("border_own_j", bo_j),
+                         ("border_own_mean", own_mean),
+                         ("gap_n", gap_n)))
             return
-    if term is not None and (term[i] >= FLAG_PRESENT_MIN
-                             or term[j] >= FLAG_PRESENT_MIN):
-        _push(out, decay * 0.7, i, j, "termination", bearing, dist,
-              extra=(("gap_n", gap_n),))
-        return
+    #: [Build A3] amodal link across an occluder: a T-junction endpoint with
+    #: border ownership connects to the other contour continuation.
+    if t_junc is not None:
+        tj = max(float(t_junc[i]), float(t_junc[j]))
+        bo_abs = 0.0
+        if border_own is not None:
+            bo_abs = max(abs(float(border_own[i])),
+                         abs(float(border_own[j])))
+        if tj >= FLAG_PRESENT_MIN and bo_abs >= 0.05 and gap_n <= 2.5:
+            _push(out, agr_b * decay * (0.5 + 0.5 * bo_abs)
+                  * (0.5 + 0.5 * max(mutual, min(ca, cb))), i, j,
+                  "amodal_link", bearing, dist,
+                  extra=(("t_junction", tj), ("border_own_mean", bo_abs),
+                         ("gap_n", gap_n)))
+            return
     if corner[i] >= FLAG_PRESENT_MIN or corner[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist,
@@ -611,6 +768,13 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         return
     if junc[i] >= FLAG_PRESENT_MIN or junc[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay, i, j, "junction_link", bearing, dist,
+              extra=(("gap_n", gap_n),))
+        return
+    #: [Build A3] termination is DEMOTED: checked only after geometric and
+    #: vertex/occlusion cues, and capped per source/global in selection.
+    if term is not None and (term[i] >= FLAG_PRESENT_MIN
+                             or term[j] >= FLAG_PRESENT_MIN):
+        _push(out, decay * 0.7, i, j, "termination", bearing, dist,
               extra=(("gap_n", gap_n),))
 
 
@@ -688,14 +852,19 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               extra=(("step", dr), ("step_strength", strength),
                      ("gap_n", gap_n)))
         return
+    agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
     if abs(act[i] - act[j]) > thr_acd:
         da = abs(act[i] - act[j])
         strength = 1.0 - math.exp(-da / thr_acd)
-        _push(out, decay * strength, i, j, "fold_step", bearing,
+        #: [Build A3] Gestalt surface_fold: activity step across a strong
+        #: normal/orientation discontinuity (surface folded out of plane).
+        kind = ("surface_fold" if (agree < 0.35
+                                   and min(near_coh[i], near_coh[j]) >= 0.1)
+                else "fold_step")
+        _push(out, decay * strength, i, j, kind, bearing,
               dist, extra=(("step", da), ("step_strength", strength),
-                           ("gap_n", gap_n)))
+                           ("normal_agree", agree), ("gap_n", gap_n)))
         return
-    agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
     #: [audit 1D] weight shading_continuity / texture_consistent by the
     #: local orientation coherence of BOTH endpoints: flat isotropic
     #: regions (random normals) would otherwise emit as many confident
@@ -794,22 +963,42 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
                         kernel_mode)
     mirror_err = abs((float(thetas[i]) + float(thetas[j])
                       - 2.0 * float(mirror_alpha) + math.pi) % TWO_PI - math.pi)
+    #: [Build A3] rotation-invariant relative cues stored on every edge:
+    #: relative angle, distance (radius) ratio, adjacency, containment.
+    rel_angle = abs(d_th)
+    r_lo, r_hi = sorted((float(rs[i]), float(rs[j])))
+    distance_ratio = ((r_lo + 1e-6) / (r_hi + 1e-6))
+    containment = (1.0 if (r_lo <= 0.15 and r_hi >= 0.45 and gap_n <= 4.0)
+                   else 0.0)
+    base_extra = (("d_r", d_r), ("d_theta", d_th),
+                  ("relative_angle", rel_angle),
+                  ("distance_ratio", distance_ratio),
+                  ("adjacency", math.exp(-gap_n)),
+                  ("containment", containment), ("gap_n", gap_n))
     if (abs(d_r) <= 0.05 and mirror_err <= math.pi / 6
             and sym >= 0.5):
         _push(out, sym * decay, i, j, "bilateral_symmetry", bearing, dist,
-              extra=(("d_r", d_r), ("d_theta", d_th),
-                     ("mirror_err", mirror_err), ("gap_n", gap_n)))
+              extra=base_extra + (("mirror_err", mirror_err),))
+        return
+    if containment > 0.0 and rel_angle <= math.pi / 3:
+        _push(out, (0.25 + 0.75 * agr) * math.exp(-gap_n / 2.0), i, j,
+              "containment", bearing, dist, extra=base_extra)
+        return
+    if gap_n <= 0.35 and rel_angle <= math.pi / 3:
+        _push(out, (0.25 + 0.75 * agr) * decay, i, j, "adjacency",
+              bearing, dist, extra=base_extra)
         return
     if abs(d_r) <= 0.06 and abs(d_th) <= math.pi / 4:
         _push(out, agr * decay, i, j, "radial_layout", bearing, dist,
-              extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
+              extra=base_extra)
         return
-    if gap_n >= 1.0 and agr >= 0.5:
-        #: [v2.2] slower part_offset decay (gap_n / 4) so edges reaching
-        #: >= 50% (and up to 100%) of object extent survive W_MIN = 0.05.
-        _push(out, agr * math.exp(-gap_n / 4.0), i, j, "part_offset",
-              bearing, dist,
-              extra=(("d_r", d_r), ("d_theta", d_th), ("gap_n", gap_n)))
+    if gap_n >= 1.0:
+        #: [Build A3] NO agr >= 0.5 gate: distinct object parts with low
+        #: surface/colour agreement must still connect by geometry.  The
+        #: 0.25 floor keeps the edge alive while readout agreement boosts it.
+        w_part = (0.25 + 0.75 * agr) * math.exp(-gap_n / 4.0)
+        _push(out, w_part, i, j, "part_offset", bearing, dist,
+              extra=base_extra)
 
 
 def edge_overlap_diagnostics(geoms: Dict[str, ChannelGeometry]
