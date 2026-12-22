@@ -6,32 +6,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple, Sequence
-from typing import TYPE_CHECKING
 import parameters as P
-from concept_graph import (  # noqa: F401
-    ARITY_MAX,
-    Concept,
-    ConceptStatus,
-    EPSILON,
-    Edge,
-    KAPPA_BIRTH,
-    TAU_EDGE_INACTIVE,
-    TAU_OP_COOLDOWN,
-    TAU_REVERT,
-    THETA_EDGE_ACTIVE,
-    THETA_HYST_OP,
-)
-from core.hashing import (  # noqa: F401
-    _detection_sort_key,
-    clamp,
-    hash_64,
-    serialize_bytes,
-    serialize_float,
-    serialize_int,
-    serialize_set,
-    serialize_tuple,
-    serialize_value,
-)
 from core.quantize import carrier_to_tangent  # noqa: F401
 from core.slots import orientation_theta_radians  # noqa: F401
 from core.registries import (  # noqa: F401
@@ -40,26 +15,8 @@ from core.registries import (  # noqa: F401
 from core.types import (  # noqa: F401
     Detection,
     EdgeType,
-    TypedSignature,
 )
 from core.spatial import _pos_dist  # noqa: F401
-from parameters._text import (  # noqa: F401
-    BO_TEXTURE_BIN_MAX,
-    B_MAX,
-    DELTA_CAT,
-    DELTA_THETA_CAT_MAX,
-    KAPPA_CAT,
-    K_CATEGORIZE,
-    RHO_CAT_TARGET,
-    RHO_PROGRESS_MIN,
-    TAU_PROGRESS,
-    THETA_CATEGORIZE,
-    THETA_CATEGORIZE_MAX,
-    THETA_CATEGORIZE_MIN,
-    THETA_SIM,
-    W_CHUNK,
-    W_PLAN_CHUNK,
-)
 from perception.depth import (  # noqa: F401
     _extract_member_anchors,
 )
@@ -67,58 +24,6 @@ from perception.filters import (  # noqa: F401
     _TINY,
 )
 
-"""lenses/derived.py -- extracted from derived.py
-(Move 3.5).
-
-MOVE ONLY: whole top-level statements, verbatim.
-"""
-
-"""
-derived_lenses.py — lenses that read from the concept graph.
-
-Under v31's flat extraction taxonomy (§2.1–§2.3), every extractor falls
-into one of three categories:
-
-    Lens         — one entity, one moment        → node
-    Cross-binder — two or more entities          → edge
-
-This module contains the lenses whose source is the concept graph
-itself rather than raw observations. They emit Detection nodes exactly
-like raw lenses; the only difference is what they read.
-
-The v30 "higher lens" model — layered lenses composing on top of lower
-lenses — is retired. Composition in v31 happens through binding: edges
-capture relations between nodes, and crystallization forms concepts
-from bound subgraphs. There is no lens hierarchy.
-
-Contents:
-
-  - Recognition lens (step_13_recognition): matches raw detections
-    against concept evidence registries; emits Recognition detections
-    consumed as activation evidence (z_rec).
-
-  - Operator emission lens (step_14_operator_emission): promoted
-    concepts emit OPERATOR_PATTERN detections (§11.2). These flow
-    through standard binding; this module does not crystallize.
-
-  - Chunk emission lens (step_15/16): co-activation clusters emit
-    CHUNK detections (§5.10). Fast approximate consolidation.
-
-  - Promotion gating: eligibility and scoring for operator promotion.
-
-Removed from v30 (absorbed by the flat taxonomy):
-
-  ConceptSequence   → SEQUENCE binder
-  ConceptDegree     → DEGREE binder
-  Convergence       → node in-degree, observable directly
-  Divergence        → node out-degree, observable directly
-
-The deleted lenses were concept-derived duplicates of edge-emitters.
-Under the flat taxonomy they are redundant: the same relation is already
-captured as an edge by the corresponding binder. Causality,
-in particular, is now expressed as edge structure — a SEQUENCE edge
-(temporal priority) inside a crystallizing candidate. Nothing is reified.
-"""
 
 EPSILON = 1e-9
 
@@ -491,76 +396,6 @@ def declared_lens_order() -> Tuple[str, ...]:
         )
     return tuple(out)
 
-
-from core.derived_constants import (
-    THETA_PROMO_OP,
-    RHO_PROMO_RF,
-    SIGMA_MAX_OP,
-    TAU_PROMO_MIN,
-    TAU_OP_COOLDOWN,
-    K_OP,
-    Y_FLOOR_OP,
-    THETA_FLOOR_OP,
-    ETA_CTX_OP,
-    ETA_FAT_OP,
-    ETA_FAT_DECAY_OP,
-    DELTA_OP,
-    THETA_HYST_OP,
-    KAPPA_OP,
-    RHO_OP_TARGET,
-    KAPPA_BIRTH,
-    RHO_BIRTH,
-    THETA_SIM,
-    W_CHUNK,
-    W_PLAN_CHUNK,
-    K_CHUNK_CAND,
-    K_CHUNK_PLAN,
-    K_CHUNK_STAR,
-    THETA_CHUNK_EMIT,
-    RHO_CHUNK_TARGET,
-    KAPPA_CHUNK_HOMEO,
-    THETA_CHUNK_EMIT_MIN,
-    THETA_CHUNK_EMIT_MAX,
-    D_CHUNK_MAX,
-    DELTA_CHUNK,
-    B_MAX,
-    THETA_CATEGORIZE,
-    K_CATEGORIZE,
-    KAPPA_CAT,
-    RHO_CAT_TARGET,
-    THETA_CATEGORIZE_MIN,
-    THETA_CATEGORIZE_MAX,
-    DELTA_THETA_CAT_MAX,
-    TAU_PROGRESS,
-    RHO_PROGRESS_MIN,
-    TAU_REVERT,
-    DELTA_CAT,
-    KAPPA_EMA,
-    THETA_EDGE_ACTIVE,
-    TAU_EDGE_INACTIVE,
-    ARITY_MAX,
-    RF_MAX,
-)
-
-from core.derived_constants import (
-    _sig_compatible,
-    _compat_key,
-    _sim_memo,
-    _SIM_MEMO,
-    _SIM_MEMO_CAP,
-)
-
-if TYPE_CHECKING:  # pragma: no cover
-    from concept_graph import Concept, ConceptStatus, Edge  # noqa: F401
-
-# [PHASE B] B.2: the higher-tier lens registry. Deliberately NOT added to
-# lenses._LENS_NAMES — these are a second tier that consumes V1 output, not
-# peers of it, and adding them there would make them run inside the V1
-# lens executor (and enter D_raw).
-HIGHER_LENS_NAMES: Tuple[str, ...] = (
-    "BorderOwnership", "Contour", "Junction",
-    "TextureBoundary", "Surface", "RegionShape", "IllusoryContour",
-)
 
 BO_CURVATURE_WEIGHT = getattr(P, "BO_CURVATURE_WEIGHT", 0.4)
 
@@ -1183,20 +1018,6 @@ def _oriented_tangents(
             sgn = 1.0 if dot > 0 else -1.0
             out.append((sgn * tx, sgn * ty))
     return out
-
-def diagnostic_derived_lenses(
-    dl: DerivedLenses,
-    D_rec: List[Detection],
-    D_op: List[Detection],
-    D_chunk: List[Detection],
-) -> Dict[str, Any]:
-    return {
-        "D_rec": len(D_rec),
-        "D_op": len(D_op),
-        "D_chunk": len(D_chunk),
-        "theta_categorize": dl.theta_categorize,
-        "theta_chunk_emit": dl.theta_chunk_emit,
-    }
 
 CURVATURE_TEMPLATES = [
     ("convex",       [ 1.0,  0.8,  0.6,  0.4,  0.2]),

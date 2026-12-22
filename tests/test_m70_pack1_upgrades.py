@@ -33,21 +33,12 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 
 from matching.m70 import dorsal, query_weighting                  # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def _m70_on():
-    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
 
 
 # ---------------------------------------------------------------- helpers
@@ -609,65 +600,11 @@ def test_struct_floor_toggle():
 
 
 # ------------------------------------- foveated build (Pack 1)
-_CORPUS = str(ROOT / "data" / "ETH-80-master")
-_HAS_CORPUS = (ROOT / "data" / "ETH-80-master" / "1" / "3").is_dir()
-
-
-@pytest.mark.skipif(not _HAS_CORPUS, reason="ETH-80 corpus not fetched")
-def test_build_foveated_place_map_validates_region():
-    import m58_labels as LB
-    path = LB.image_path(_CORPUS, "apple/3", view="000-000")
-    with pytest.raises(ValueError, match="region"):
-        PM_fov(path, view_id="x", object_id="apple/3", region=None)
-    with pytest.raises(ValueError, match="region"):
-        PM_fov(path, view_id="x", object_id="apple/3", region=(10.0, 10.0))
-    with pytest.raises(ValueError, match="region"):
-        PM_fov(path, view_id="x", object_id="apple/3",
-               region=(10.0, 10.0, 0.0))
-    with pytest.raises(ValueError, match="region"):
-        PM_fov(path, view_id="x", object_id="apple/3",
-               region=(float("nan"), 10.0, 50.0))
 
 
 def PM_fov(path, **kw):
     from matching.m70 import placemap as PM
     return PM.build_foveated_place_map(path, **kw)
-
-
-@pytest.mark.skipif(not _HAS_CORPUS, reason="ETH-80 corpus not fetched")
-def test_build_foveated_place_map_restricts_build_to_roi():
-    """True where-first foveation: Places are BUILT inside the salience
-    circle (not filtered afterwards) -- every anchor lies in the ROI disk
-    and the count is <= the full-frame build."""
-    import time
-    import m58_labels as LB
-    from matching.m70 import placemap as PM
-    path = LB.image_path(_CORPUS, "apple/3", view="000-000")
-    t0 = time.perf_counter()
-    full = PM.build_place_map(path, view_id="apple/3:000-000",
-                              object_id="apple/3")
-    t_full = time.perf_counter() - t0
-    # ROI: disk of radius extent/2 around the full map's centroid -- the
-    # natural salience circle for this view (extent is the object diameter)
-    cx, cy = full.centroid
-    region = (float(cx), float(cy), float(full.extent))
-    t0 = time.perf_counter()
-    fov = PM.build_foveated_place_map(path, view_id="apple/3:000-000:fov",
-                                      object_id="apple/3", region=region)
-    t_fov = time.perf_counter() - t0
-    # every foveated anchor is inside the ROI disk (radius extent / 2)
-    for p in fov.places:
-        d = math.hypot(p.anchor[0] - cx, p.anchor[1] - cy)
-        assert d <= 0.5 * full.extent + 1e-9, (p.place_id, d)
-    assert len(fov.places) <= len(full.places)
-    assert 0 < len(fov.places)
-    # readouts stay contract-shaped
-    assert len(fov.readouts) == len(fov.places)
-    assert all(len(getattr(r, ch.lower())) == C.READOUT_DIMS[ch]
-               for r in fov.readouts for ch in CHANNELS)
-    # diagnostics for the M3 report (not a hard gate: CI timing is noisy)
-    print("\nfoveated build: full=%d places %.3fs | region=%d places %.3fs"
-          % (len(full.places), t_full, len(fov.places), t_fov))
 
 
 # ------------------------------------- query_weighting modes (Pack 1)

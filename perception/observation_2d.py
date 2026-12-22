@@ -1,9 +1,4 @@
-"""perception/observation_2d.py -- extracted from sensory_floor.py (Move 3a).
-
-MOVE ONLY: whole top-level statements, verbatim. The re-export
-shim in sensory_floor.py keeps `from sensory_floor import X`
-working until the importer repoint retires it.
-"""
+"""Image observation, receptive-field responses and measured anchors."""
 from __future__ import annotations
 
 import numpy as np
@@ -54,7 +49,6 @@ from perception.filters import (  # noqa: F401
     luminance_adapt,
     opponent_channels,
     split_on_off,
-    srgb_to_linear,
 )
 from perception.contour_field import cache_v1_responses
 from perception.observation import (  # noqa: F401
@@ -1107,55 +1101,12 @@ class Observation2D(Observation):
         simple_lum = simple
         _combined_simple = None
         if bool(getattr(P, "CHROMATIC_ORIENTED_BANK", False)):
-            # [M54 / CLOSE-4, C1, D8] Run the same quadrature bank on opponent chroma planes
-            # (rg, by) and combine via elementwise max so isoluminant colour
-            # boundaries produce oriented responses, PEAK_CHAIN, and contours.
-            #
-            # [M57 / B3.1] NO SECOND DIVISION.  `opponent_channels` already returns the
-            # chromatic planes on the encoded image's own scale: `r - g` and
-            # `b - 0.5(r + g)` for an image in [0, 1], so both live in [-1, 1] (median
-            # |value| = 0.045 measured over 12 ETH-80 views).  The `/255` that used to sit
-            # here divided them a SECOND time, so every chromatic Gabor response came out
-            # 255x below the luminance response it is maxed against and the chromatic bank
-            # could never win: measured median rg/lum energy 1.69e-3, by/lum 3.68e-3, and a
-            # chromatic win share of 1.1e-5 (Topology/m57_b31_chroma_scale.json).  Removed,
-            # the same measurement is rg/lum 0.43 and by/lum 0.94 -- inside the required 10x
-            # window -- with the chromatic win share at 0.331.  The division is restored ONLY by
-            # the reproduction switch, which is off on the shipped tree; either spelling of it
-            # (the current name or the deprecated alias) turns it on.
-            _chroma_div = 255.0 if bool(
-                getattr(P, "LEGACY_REPRO_CHROMATIC_BANK_DIV255", False)
-                or getattr(P, "CHROMATIC_BANK_RESCALE", False)) else 1.0
-            if bool(getattr(P, "CHROMATIC_OPPONENT_LINEARIZED", False)):
-                # [M63 / D18 / ARM A] LINEARIZE THE OPPONENT PLANES.
-                #
-                # The luminance plane fed to `compute_responses` is BT.709 on LINEAR
-                # light (`linear_grey` gamma-decodes first), but `opponent[..., 1]` /
-                # `opponent[..., 2]` are `r - g` / `b - 0.5(r + g)` on the ENCODED image
-                # -- two different domains.  A chromatic Gabor on encoded values answers
-                # a different quadrature question than the linear-light luminance bank it
-                # is maxed against, so the elementwise-max combine is on unequal terms.
-                #
-                # Gamma-decode each channel, then form the opponent difference on linear
-                # light so both planes answer the SAME luminance-quadrature question.
-                _lin_rgb = srgb_to_linear(
-                    np.asarray(raw_image, dtype=np.float64)[..., :3])
-                _lin_r, _lin_g, _lin_b = (
-                    _lin_rgb[..., 0], _lin_rgb[..., 1], _lin_rgb[..., 2])
-                _rg_plane = (np.asarray(_lin_r - _lin_g, dtype=np.float32) / _chroma_div)
-                _by_plane = (np.asarray(_lin_b - 0.5 * (_lin_r + _lin_g), dtype=np.float32)
-                             / _chroma_div)
-            else:
-                #: [M64 / PHASE 2.2] by default the chromatic planes read the RAW opponent
-                #: (`opponent[..., 1]` / `opponent[..., 2]`, from `opponent_channels(raw_image)`).
-                #: With CHROMATIC_OPPONENT_COLOR_CONSTANCY ON they read the color_constancy-
-                #: corrected opponent (`corrected_opp`, computed just above), so the chromatic
-                #: Gabor bank runs on the same illuminant-corrected domain as the luminance bank
-                #: it is maxed against.  Default OFF: bit-identical to the shipped tree.
-                _opp = corrected_opp if bool(
-                    getattr(P, "CHROMATIC_OPPONENT_COLOR_CONSTANCY", False)) else opponent
-                _rg_plane = np.asarray(_opp[..., 1], dtype=np.float32) / _chroma_div
-                _by_plane = np.asarray(_opp[..., 2], dtype=np.float32) / _chroma_div
+            # The linear-light opponent planes already share the luminance
+            # bank's input scale; do not divide their responses by 255 again.
+            _opp = corrected_opp if bool(
+                getattr(P, "CHROMATIC_OPPONENT_COLOR_CONSTANCY", False)) else opponent
+            _rg_plane = np.asarray(_opp[..., 1], dtype=np.float32)
+            _by_plane = np.asarray(_opp[..., 2], dtype=np.float32)
             _rg_r = compute_responses(bank, _rg_plane)
             _by_r = compute_responses(bank, _by_plane)
             _rg_c = _rg_r["complex"]

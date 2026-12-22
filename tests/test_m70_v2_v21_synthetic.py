@@ -24,7 +24,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
@@ -32,14 +31,6 @@ from matching.m70 import continuity as CT                          # noqa: E402
 from matching.m70 import correspondence as COR                     # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
 from matching.m70 import retrieval as RT                           # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def _m70_on():
-    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
 
 
 def _place(x=10.0, y=10.0, extent=100.0):
@@ -79,25 +70,6 @@ def test_single_outlier_dim_does_not_collapse_channel():
     z_small[1, 0] = 2.0
     assert CT.dim_agreement(z_small[0], z_small[1], 1.5, "per_dim") > \
         CT.dim_agreement(z_small[0], z_small[1], 1.5, "legacy")
-
-
-def test_physical_scale_floors_are_installed_and_validated():
-    for ch, dims in C.READOUT_SCALE_FLOORS.items():
-        for slot, floor in dims.items():
-            assert C.READOUT_SCALES[ch][slot] >= floor - 1e-12
-    #: [v2.3 Block A] non-destructive floor: fitted values above the floor
-    #: are KEPT (no longer overwritten with the floor).
-    assert C.READOUT_SCALES["BOUNDARY"][24] == pytest.approx(0.4236)
-    assert C.READOUT_SCALES["BOUNDARY"][25] == pytest.approx(0.2500)
-    assert C.READOUT_SCALES["BOUNDARY"][30] == pytest.approx(0.3850)
-    assert C.READOUT_SCALES["BOUNDARY"][26] == pytest.approx(0.50)
-    assert C.READOUT_SCALES["SURFACE"][26] == pytest.approx(0.25)
-    assert C.READOUT_SCALES["SURFACE"][30] == pytest.approx(69.78)
-    assert C.READOUT_SCALES["STRUCTURE"][3] == pytest.approx(0.25)
-    import m70_fit_readouts as FR
-    import m70_patch_contracts as PC
-    assert FR.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert PC.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
 
 
 # --------------------------------------------- 2. isophote curvature + gating

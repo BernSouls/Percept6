@@ -1,9 +1,4 @@
-"""perception/observation.py -- extracted from sensory_floor.py (Move 3a).
-
-MOVE ONLY: whole top-level statements, verbatim. The re-export
-shim in sensory_floor.py keeps `from sensory_floor import X`
-working until the importer repoint retires it.
-"""
+"""Observation geometry and shared sensor records."""
 from __future__ import annotations
 
 import math

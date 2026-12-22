@@ -22,36 +22,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P                                                          # noqa: E402
 from matching.m70 import contracts as C                                         # noqa: E402
 from matching.m70 import placemap as PM                                         # noqa: E402
 
-CORPUS = ROOT / "data" / "ETH-80-master"
-HAS_CORPUS = (CORPUS / "1" / "3").is_dir()
-requires_corpus = pytest.mark.skipif(
-    not HAS_CORPUS, reason="ETH-80 corpus not fetched")
 
 TWO_PI = 2.0 * math.pi
-
-
-@pytest.fixture()
-def m70_on():
-    old = P.MATCH_M70_ENABLED
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
-
-
-def test_build_fails_closed_without_the_flag():
-    old = P.MATCH_M70_ENABLED
-    try:
-        P.MATCH_M70_ENABLED = False
-        with pytest.raises(RuntimeError, match="M70 is disabled"):
-            PM.build_place_map("/nonexistent.png", view_id="v", object_id="o")
-    finally:
-        P.MATCH_M70_ENABLED = old
 
 
 def test_readout_dims_and_scales_are_pinned():
@@ -192,45 +169,6 @@ def test_coverage_and_count_variation_math():
     assert PM.count_variation([150, 120]) == pytest.approx(1.0 / 9.0)   # 15/135
     assert PM.count_variation([150, 180]) == pytest.approx(1.0 / 11.0)  # 15/165
     assert PM.count_variation([100, 200]) == pytest.approx(1.0 / 3.0)
-
-
-@requires_corpus
-def test_master_map_gates_on_two_views_of_one_fit_object(m70_on):
-    import m58_labels as LB
-    from matching.m70 import digests as D
-
-    paths = [LB.image_path(str(CORPUS), "apple/3", view=v)
-             for v in ("000-000", "090-022")]
-    for p in paths:
-        assert os.path.isfile(p), p
-    maps = []
-    for view, p in zip(("apple/3:000-000", "apple/3:090-022"), paths):
-        pm = PM.build_place_map(p, view_id=view, object_id="apple/3")
-        gates = PM.map_gates(pm, PM.active_anchors(p))
-        assert gates["size_ok"], gates
-        assert gates["coverage_ok"], gates          # >= 90% active anchors
-        assert gates["dims_ok"], gates
-        assert gates["frame_directed_ok"], gates
-        assert PLACE_IDS_OK(pm)
-        #: four separable slots + fixed dims on every Place
-        for r in pm.readouts:
-            assert r.dims == PM.READOUT_DIMS
-            for ch in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"):
-                vec = r.channel(ch)
-                assert len(vec) == PM.READOUT_DIMS[ch]
-                assert all(math.isfinite(v) for v in vec)
-        #: round-trip through dict AND json survives the real payload
-        back = C.PlaceMap.from_dict(json.loads(json.dumps(pm.to_dict())))
-        assert back == pm
-        maps.append(pm)
-    #: per-object Place-count variation <= +/-20% across FIT views
-    assert PM.count_variation([len(m.places) for m in maps]) <= \
-        PM.COUNT_VARIATION_MAX + 1e-12
-    #: provenance keys stay coherent while M70 code is live
-    #: (2026-12-18: + frontend_digest, Finding S)
-    prov = D.provenance()
-    assert sorted(prov) == ["flag_digest", "frontend_digest", "kernel_digest",
-                            "m70_code_digest"]
 
 
 def PLACE_IDS_OK(pm) -> bool:

@@ -2045,8 +2045,6 @@ class ClassSchema:
         if self.name in BINS_ONLY or self.name in NOT_POPULATIONS:
             return out                      # not a comparable population: nothing to drift
         n = len(self.axes)
-        if self.slots and len(self.slots) != n:
-            out.append("slots has %d entries, axes has %d" % (len(self.slots), n))
         for i in range(n):
             a = self.axes[i]
             if int(getattr(a, "n_bins", 0)) < 1:

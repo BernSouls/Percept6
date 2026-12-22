@@ -46,16 +46,6 @@ from core.types import (  # noqa: F401
     TypedSignature,
 )
 from core.spatial import _pos_dist  # noqa: F401
-from parameters._text import (  # noqa: F401
-    BO_COLOR_WEIGHT,
-    BO_CUE_SCALE,
-    BO_CURVATURE_WEIGHT,
-    BO_GRAVITY_SCALE,
-    BO_GRAVITY_WEIGHT,
-    BO_RICHNESS_FALLBACK,
-    BO_TEXTURE_BIN_MAX,
-    BO_TEXTURE_WEIGHT,
-)
 from lenses.derived_common import (  # noqa: F401
     JUNCTION_FAMILY_KINDS,
     JUNCTION_RESIDUAL_KIND,

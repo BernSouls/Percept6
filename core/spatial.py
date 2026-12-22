@@ -100,7 +100,7 @@ def build_pyramid(img, n_levels=None):
     return levels
 
 
-# --- moved from orchestration/pipeline.py (Move 3.5): pure geometry ---
+# --- geometry ---
 def _pos_dist(a: Tuple[float, ...], b: Tuple[float, ...]) -> float:
     """Euclidean distance over at most 3 dims (workspace is 2D/3D)."""
     dims = min(len(a), len(b), 3)

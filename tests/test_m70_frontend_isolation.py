@@ -28,19 +28,14 @@ def test_image_to_segregated_structural_match_in_clean_process(tmp_path):
     script = """
 import sys
 from importlib.abc import MetaPathFinder
-import parameters as P
-P.MATCH_M70_ENABLED = True
-# Old join flags deliberately on: M70 must not touch either module.
-P.PLACEMENT_DENSE_JOIN = True
-P.PLACEMENT_DENSE_FIELD = True
-
 class DenyLegacy(MetaPathFinder):
     def find_spec(self, fullname, *args):
-        if (fullname.split('.')[0] in {'consolidator', 'memory', 'learning', 'work', 'Topology'}
+        if (fullname.split('.')[0] in {'eth80_frontend', 'derived_lenses', 'sensory_floor',
+                                      'action', 'consolidator', 'memory', 'learning',
+                                      'work', 'Topology', '_bootstrap'}
                 or fullname == 'orchestration.pipeline'
                 or (fullname.startswith('matching.') and
-                    not fullname.startswith('matching.m70') and
-                    fullname not in {'matching.core_digests', 'matching.placement_cache'})):
+                    fullname != 'matching.m70' and not fullname.startswith('matching.m70.'))):
             raise AssertionError(f'legacy dependency on M70 path: {fullname}')
 
 sys.meta_path.insert(0, DenyLegacy())
@@ -66,7 +61,7 @@ assert all(s > 0 for s in result['scores']['by_channel'].values())
 """
     root = Path(__file__).resolve().parents[1]
     run = subprocess.run([sys.executable, "-c", script, str(path)], cwd=root,
-                         env={**os.environ, "PLACEMENT_GRAPH_CACHE": str(tmp_path / "graphs")},
+                         env={**os.environ, "PERCEPT_GRAPH_CACHE": str(tmp_path / "graphs")},
                          capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr
 
@@ -74,7 +69,6 @@ assert all(s > 0 for s in result['scores']['by_channel'].values())
 def test_constancy_is_stored_and_used_by_colour_edges(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(P, "MATCH_M70_ENABLED", True)
     path = tmp_path / "colour.png"
     _image(path)
     with Image.open(path) as im:
@@ -109,19 +103,13 @@ def test_constancy_is_stored_and_used_by_colour_edges(tmp_path, monkeypatch):
     assert calls
 
 
-def test_disabled_frontend_refuses_before_file_io(monkeypatch):
-    monkeypatch.setattr(P, "MATCH_M70_ENABLED", False)
-    with pytest.raises(RuntimeError, match="M70 is disabled"):
-        frontend.load_view("nonexistent.png")
-
-
 def test_dense_frontend_uses_linear_opponents_and_reflected_borders(monkeypatch):
     from perception import filters, local_difference
     import scipy.ndimage
 
     mid_red = np.asarray([[[128, 0, 0]]], dtype=np.uint8)
-    encoded = filters.opponent_channels(mid_red)
-    linear = filters.opponent_channels(mid_red, linear_chroma=True)
+    encoded = filters.opponent_channels(mid_red, linear_chroma=False)
+    linear = filters.opponent_channels(mid_red)
     np.testing.assert_array_equal(encoded[..., 0], linear[..., 0])
     assert linear[0, 0, 1] == pytest.approx(float(filters.srgb_to_linear(np.array(128 / 255))))
     assert linear[0, 0, 1] < encoded[0, 0, 1]
@@ -136,7 +124,43 @@ def test_dense_frontend_uses_linear_opponents_and_reflected_borders(monkeypatch)
     monkeypatch.setattr(scipy.ndimage, "gaussian_filter", record)
     pixels = np.full((24, 24, 3), 30, dtype=np.uint8)
     pixels[6:18, 7:16] = (128, 24, 10)
-    field = local_difference.dense_field(pixels, scales=(0,), border_mode="reflect",
-                                         linear_chroma=True)
+    field = local_difference.dense_field(pixels, scales=(0,))
     assert modes and set(modes) == {"reflect"}
     assert field.maps and all(np.all(np.isfinite(a)) for a in field.maps.values())
+
+
+def test_dense_cache_keys_only_dense_settings(tmp_path, monkeypatch):
+    from perception import local_difference as dense
+
+    path = tmp_path / "source.png"
+    _image(path)
+    calls = []
+    monkeypatch.setattr(dense, "dense_field", lambda rgb: calls.append(rgb) or object())
+    before = frontend.load_fields(path)
+    monkeypatch.setattr(P, "FE_PLACE_LAYER", not P.FE_PLACE_LAYER)
+    assert frontend.load_fields(path) is before
+    monkeypatch.setattr(P, "LUM_ADAPT_A", P.LUM_ADAPT_A + 0.01)
+    assert frontend.load_fields(path) is not before
+    monkeypatch.setattr(P, "GREY_FORM", "lstar")
+    frontend.load_fields(path)
+    assert len(calls) == 3
+
+
+def test_grey_world_keeps_linear_channel_ratios_at_highlights():
+    from perception.filters import srgb_to_linear
+
+    # A mostly red field gives blue and green gains > 1 at the white highlight.
+    rgb = np.full((4, 4, 3), (230, 70, 45), dtype=np.uint8)
+    rgb[0, 0] = (255, 255, 255)
+    rgb[0, 1] = (238, 225, 210)
+    lin = srgb_to_linear(rgb.astype(float) / 255)
+    means = lin.mean(axis=(0, 1))
+    gain_adjusted = lin * (means.mean() / means)
+    peak = gain_adjusted.max()
+    assert peak > 1 and np.sum(gain_adjusted > 1) >= 2
+    balanced = gain_adjusted / peak
+    encoded = np.where(balanced <= 0.0031308, 12.92 * balanced,
+                       1.055 * balanced ** (1 / 2.4) - 0.055)
+    expected = placemap._rgb_to_lab(encoded * 255)
+    np.testing.assert_allclose(placemap._rgb_to_lab(rgb, grey_world=True), expected,
+                               atol=1e-10)

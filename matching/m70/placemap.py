@@ -48,7 +48,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import _require_enabled, frontend
+from matching.m70 import frontend
 from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
                                     Place, PlaceMap, PlaceReadouts)
 
@@ -322,17 +322,17 @@ def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """sRGB (uint8/float 0-255) -> CIELAB (D65), vectorized."""
     a = np.asarray(rgb, dtype=np.float64) / 255.0
-    from perception.filters import srgb_to_linear
+    from perception.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
     if grey_world:
         # Illuminant gains act on linear light, not gamma-coded samples.
         means = lin.mean(axis=(0, 1))
-        lin = np.clip(lin * (float(means.mean()) / np.maximum(means, 1e-4)), 0, 1)
-    m = np.array([[0.4124564, 0.3575761, 0.1804375],
-                  [0.2126729, 0.7151522, 0.0721750],
-                  [0.0193339, 0.1191920, 0.9503041]])
-    xyz = lin @ m.T
+        lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
+        # If any corrected channel exceeds 1, divide the entire image by
+        # that global peak. This preserves RGB ratios and highlight ordering.
+        lin /= max(1.0, float(lin.max()))
+    xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
     delta = 6.0 / 29.0
@@ -397,7 +397,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     view_input: Optional[frontend.ViewInput] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
-    Fail-closed on ``MATCH_M70_ENABLED``.  Sources are strictly
+    Sources are strictly
     ``frontend.load_view``: graph anchors, signatures and dense measurements,
     with no masks. A caller may supply that snapshot as ``view_input``.
 
@@ -416,7 +416,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" (default) or "canonical_moments".
     """
-    _require_enabled("m70.build_place_map")
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
     if frame_mode not in ("radial", "polarity_gated"):
@@ -522,6 +521,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                            else colour_fields(img, colour_constancy))
     #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
     #: sigma = support_r/8 grey, not raw 1-px noise.
+    # Illuminant correction is for colour evidence only. Geometry and
+    # shading measure the original scene luminance, without chromatic gains.
     grey, grey_sm, gx, gy, grad_mag = smoothed_grey_grad(img, support_r)
     gxx_map = np.gradient(gx, axis=1)               # d(gx)/dx on smoothed grey
     gyy_map = np.gradient(gy, axis=0)               # d(gy)/dy
@@ -549,10 +550,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                             dtype=np.float64) if nodes else np.zeros(0)
     act_scale = float(dense_acts.max()) if len(dense_acts) and dense_acts.max() > 0 else 1.0
     cands: List[Tuple[float, float, float, str, str]] = []   # x, y, salience, family, src
+    gids_set = set(gids)
     for u in sorted(anchors_u):
         a = anchors_u[u]
         x, y = float(a[0]), float(a[1])
-        if u not in set(gids):
+        if u not in gids_set:
             continue
         if math.hypot(x - centroid[0], y - centroid[1]) > core_r:
             continue
@@ -989,7 +991,7 @@ def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
     """[v2.2] Higher-tier detection positions as a READ-ONLY side-car.
 
     Reads ``g.node_positions`` (every graph node's minted (x, y), populated by
-    ``eth80_frontend.build_graph`` from the ConceptGraph position map).  Never
+    ``graph.build.build_graph`` from the ConceptGraph position map).  Never
     touches ``g.subgraph.anchor_of_node`` or any Stage 4/5 output.  Returns
     ``(sorted node ids, (N, 2) points)`` for every node with a finite
     position; an empty list/array when the graph carries no side-car.
@@ -1051,7 +1053,7 @@ def _graph_flags(g, near_ids: Sequence[int], *,
 
     [Finding F] ``corner`` reads ``class_ in {CORNER, CORNERPOINT}`` from
     the signature slots; those classes come from ``lenses.corner_lens``
-    (wired in orchestration/pipeline Phase-1), NOT from the Contour/Curve
+    (wired by the graph writer), NOT from the Contour/Curve
     lenses, so a legitimate 0 stays 0.
 
     [v2.1 audit] junction SUBTYPE (T occlusion vs Y/L/Arrow 3D vertex) is

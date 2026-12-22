@@ -1,9 +1,4 @@
-"""perception/filters.py -- extracted from sensory_floor.py (Move 3a).
-
-MOVE ONLY: whole top-level statements, verbatim. The re-export
-shim in sensory_floor.py keeps `from sensory_floor import X`
-working until the importer repoint retires it.
-"""
+"""Retinal, opponent-colour and oriented receptive-field filters."""
 from __future__ import annotations
 
 import numpy as np
@@ -56,7 +51,7 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     lbar = gaussian_filter(lum, sigma=s, mode="reflect")
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _SF_TINY)).astype(np.float32)
 
-def opponent_channels(rgb, *, linear_chroma: bool = False):
+def opponent_channels(rgb, *, linear_chroma: bool = True):
     """Retinal/LGN colour transform.
 
     Hurvich & Jameson 1957; De Valois 1960; Zeki 1980; Buchsbaum 1980.
@@ -122,9 +117,9 @@ def color_constancy(rgb, top_frac):
     return np.clip(rgb / (illum + 1e-6), 0.0, 1.0).astype(np.float32)
 
 M_srgb_to_xyz = np.array([
-    [0.4124, 0.3576, 0.1805],
-    [0.2126, 0.7152, 0.0722],
-    [0.0193, 0.1192, 0.9505],
+    [0.4124564, 0.3575761, 0.1804375],
+    [0.2126729, 0.7151522, 0.0721750],
+    [0.0193339, 0.1191920, 0.9503041],
 ], dtype=np.float64)
 
 M_xyz_to_lms = np.array([
@@ -151,8 +146,8 @@ BT709_Y = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
 def linear_grey(rgb: np.ndarray) -> np.ndarray:
     """sRGB (uint8, or float in [0, 1] / [0, 255]) -> BT.709 luminance on linear light.
 
-    One definition, used by `opponent_channels`, `lenses.keypoints._gray`,
-    `matching.placement_shape._gray` and `matching.placement_edges.node_frames_keypoint`.  A
+    Used by opponent channels, keypoint detection and gradient geometry.
+    A
     single-channel input is decoded as if R = G = B (a grey pixel), so the function is total.
     """
     a = np.asarray(rgb)

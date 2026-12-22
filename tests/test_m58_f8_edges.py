@@ -33,9 +33,6 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-CORPUS = os.path.join(ROOT, "data", "ETH-80-master")
-IMG = os.path.join(CORPUS, "1", "1", "apple1-000-000.png")
-
 
 # ---------------------------------------------------------------- 1. the cap
 def test_the_cap_is_the_measured_p95_not_a_round_number():
@@ -50,21 +47,6 @@ def test_the_cap_is_the_measured_p95_not_a_round_number():
     assert "6,051" in block
 
 
-def test_the_cap_does_not_trip_on_a_real_image():
-    """A cap that binds on ordinary content is a representation limit wearing a safety label."""
-    if not os.path.exists(IMG):
-        pytest.skip("corpus not fetched")
-    import numpy as np
-    from PIL import Image
-    from eth80_frontend import build_graph
-    img = np.asarray(Image.open(IMG).convert("RGB"), dtype=np.uint8)
-    g = build_graph(img, "f8test_cap")
-    assert not dict(g.binder_diag.get("candidate_cap_hits", {})), \
-        "the cap still binds on apple1/000-000: %r" % (dict(g.binder_diag["candidate_cap_hits"]),)
-    #: and more edges than the old cap's 2000+2000 arithmetic could ever allow
-    assert len(g.subgraph.edges) > 6000
-
-
 # ------------------------------------------------- 2. the dead edge family
 def test_the_containment_pass_is_not_called():
     src = open(os.path.join(ROOT, "orchestration", "binder.py")).read()
@@ -73,41 +55,10 @@ def test_the_containment_pass_is_not_called():
         "the containment pass is called again but CurveComplex is never emitted"
 
 
-def test_curve_complex_is_emitted_since_the_audit():
-    """[M60 / AUDIT A2 — INVERTED] This test used to assert the DEFECT.
-
-    Its old body asserted that `CurveComplex` was never emitted and always sat in
-    `skipped_lenses`, and it described that as "the premise of (2), measured: the only
-    thing containment could contain does not exist". The premise was true only because
-    the front end was starving: `rich=False` never wrote per-anchor quadrature, the
-    Orientation lens therefore never entered its Gabor branch, and Contour / Junction /
-    CurveComplex had nothing to build from. A2 fixed that.
-
-    Keeping the old assertion would mean the suite REQUIRES the bug. So the test now
-    asserts the repaired behaviour instead, and it fails if the repair is reverted --
-    which is the same guard pointing the right way.
-    """
-    if not os.path.exists(IMG):
-        pytest.skip("corpus not fetched")
-    import numpy as np
-    from PIL import Image
-    from eth80_frontend import build_graph
-    img = np.asarray(Image.open(IMG).convert("RGB"), dtype=np.uint8)
-    g = build_graph(img, "f8test_cc")
-    emitted = sum(1 for v in g.sigs.values() if v[0] == "CurveComplex")
-    assert emitted > 0, (
-        "CurveComplex emitted nothing; the rich=False quadrature (A2) or the "
-        "orientation family (PART 2b) has been reverted")
-    # the point the original test was making still holds where it was pointing:
-    # whatever containment runs on, it is no longer starved for lack of a producer.
-    assert not any("CurveComplex:RAN_EMPTY" in str(s) for s in g.skipped_lenses), (
-        "CurveComplex ran on non-empty input and still produced nothing")
-
-
 # --------------------------------------------- 3. the retired node class
 def test_surface_fragment_lens_is_not_wired():
     """Retired means NOT IMPORTED by the live chain, asserted rather than assumed."""
-    targets = [os.path.join(ROOT, "eth80_frontend.py"),
+    targets = [os.path.join(ROOT, "graph", "build.py"),
                os.path.join(ROOT, "perception", "observation_2d.py")]
     for f in targets:
         if os.path.exists(f):

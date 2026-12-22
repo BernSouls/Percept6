@@ -21,7 +21,6 @@ import pytest
 
 from core.registries import (CIRCULAR_CYCLE_LENGTHS, CONSTITUTIONAL_RANGES, POPULATION_AXES,
                              POPULATION_SLOTS, population_from_values)
-from perception import pooling as PL
 
 
 def _ramp(h=64, w=64, level=0.5, contrast=0.2, horizontal=False):
@@ -63,81 +62,12 @@ def test_unregistered_class_is_not_compared():
 
 
 # --------------------------------------------------------------- P3: divisive normalisation
-def test_level_invariance_and_contrast_sensitivity():
-    a = _ramp(level=0.5, contrast=0.2)
-    b = _ramp(level=0.9, contrast=0.2)          # a LEVEL change: the same pattern, brighter
-    c = _ramp(level=0.5, contrast=0.5)          # a CONTRAST change
-    pa = PL._to_grey(a)
-    pb = PL._to_grey(b)
-    pc = PL._to_grey(c)
-    place = {"x": 32.0, "y": 32.0, "scale": 8.0, "theta": 0.0}
-    sa = PL.pooled_signature(pa, place)
-    sb = PL.pooled_signature(pb, place)
-    sc = PL.pooled_signature(pc, place)
-    assert sa and sb and sc
-    from core import population as POP
-    sim_level, _cov = POP.population_similarity_measured(sa["population"], sb["population"],
-                                                         POPULATION_AXES["PLACE_POOL"])
-    sim_contrast, _cov2 = POP.population_similarity_measured(sa["population"], sc["population"],
-                                                             POPULATION_AXES["PLACE_POOL"])
-    assert sim_level is not None and sim_contrast is not None
-    assert sim_level > sim_contrast, (sim_level, sim_contrast)
-
-
-def test_weber_moves_nothing_on_a_constant_patch():
-    v = np.full(16, 0.5)
-    assert np.allclose(PL.weber(v), 0.0, atol=1e-12)
 
 
 # --------------------------------------------------------------- P1 / P4: the window and the gate
-def test_gaussian_window_is_normalised_and_symmetric():
-    w = PL.gaussian_weights(5)
-    assert w.shape == (11, 11)
-    assert abs(float(w.sum()) - 1.0) < 1e-12
-    assert np.allclose(w, w[::-1, :]) and np.allclose(w, w[:, ::-1])
-    assert w[5, 5] == w.max()
-
-
-def test_interior_gate_downweights_background():
-    w = PL.gaussian_weights(4)
-    interior = np.zeros(w.shape)
-    interior[4:, :] = 1.0                       # the lower half is "object"
-    plain = PL.gate(w, None)
-    gated = PL.gate(w, interior)
-    assert abs(float(gated.sum()) - 1.0) < 1e-12
-    assert gated[4:, :].sum() > gated[:4, :].sum()
-    #: an all-ones interior is a no-op up to the floor
-    ones = PL.gate(w, np.ones(w.shape))
-    assert np.allclose(ones, plain, atol=1e-12)
 
 
 # --------------------------------------------------------------- P5: multi-scale
-def test_multi_scale_reports_the_scales_it_used():
-    planes = PL._to_grey(_ramp())
-    place = {"x": 20.0, "y": 20.0, "scale": 6.0}
-    one = PL.pooled_signature(planes, place, scales=(1.0,))
-    three = PL.pooled_signature(planes, place, scales=PL.POOL_SCALES)
-    assert one["scales"] == 1 and three["scales"] == 3
-    assert one["population"] != three["population"]
 
 
 # --------------------------------------------------------------- purity
-def test_signature_is_a_pure_function_of_image_and_place():
-    planes = PL._to_grey(_ramp())
-    place = {"x": 30.0, "y": 30.0, "scale": 5.0}
-    a = PL.pooled_signature(planes, place)
-    b = PL.pooled_signature(planes, dict(place))
-    assert a == b
-    #: and a point near the frame's edge is still measurable (the patch is edge-padded)
-    edge = PL.pooled_signature(planes, {"x": 0.0, "y": 0.0, "scale": 5.0})
-    assert edge and edge["scales"] >= 1
-
-
-def test_place_pool_bag_is_a_unit_vector():
-    import numpy as np
-    img = _ramp()
-    places = [{"x": 16.0, "y": 16.0, "scale": 5.0}, {"x": 40.0, "y": 40.0, "scale": 7.0}]
-    bag = PL.place_pool_bag(img, places)
-    assert bag.size == 8 * 8
-    assert abs(float(np.linalg.norm(bag)) - 1.0) < 1e-9
-    assert float(bag.max()) > 0.0

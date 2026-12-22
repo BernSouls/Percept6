@@ -38,7 +38,7 @@ import parameters as P                                                       # n
 from core import registries as R                                             # noqa: E402
 from core.population import validate_population                              # noqa: E402
 from core.types import TypedSignature                                        # noqa: E402
-from sensory_floor import TypedSignature as _TS                              # noqa: E402,F401
+from core.types import TypedSignature as _TS                              # noqa: E402,F401
 
 
 @pytest.fixture(autouse=True)
@@ -105,75 +105,4 @@ def test_the_log_slot_names_the_emitters_own_bin():
     assert not bad, bad[:4]
 
 
-def test_the_lab_helper_is_the_matcher_s_own_conversion():
-    """`lenses/base._rgb_lab` and `matching/placement_content.lab` are the same standard."""
-    from lenses.base import _rgb_lab
-    from matching.placement_content import lab
-    u8 = np.asarray([[10, 200, 30], [255, 255, 255], [0, 0, 0], [128, 64, 192]], dtype=np.uint8)
-    want = lab(u8)
-    got = np.asarray([_rgb_lab(*(float(c) / 255.0 for c in row)) for row in u8])
-    assert float(np.abs(want - got).max()) < 1e-9
-
-
 # ------------------------------------------------------------------------ what they buy
-def test_similar_orientation_nodes_score_above_the_bar():
-    from matching import structural_similarity as SS
-    near_a = _sig("ORIENTATION", "MAJOR_AXIS", (10.0, 1.0, 5.0), (0.70, 0.30, 5.0))
-    near_b = _sig("ORIENTATION", "MAJOR_AXIS", (10.0, 1.0, 5.0), (0.75, 0.30, 5.0))
-    far_b = _sig("ORIENTATION", "MAJOR_AXIS", (10.0, 1.0, 5.0), (0.70 + 1.4, 0.30, 5.0))
-    # a near-duplicate on all three axes: the failure the mission's bar is about
-    assert SS._sig_sim(near_a, near_b) > 0.8
-    # one axis of three off by 10.7 bins: the UNIFORM axis weights make that 2/3, and the exact
-    # quotient (not "some small number") is what says the axis is being read at all
-    assert SS._sig_sim(near_a, far_b) == pytest.approx(2.0 / 3.0, abs=1e-9)
-
-
-def test_structural_similarity_reads_the_population():
-    """Identical BINS, different graded values: the population answers, not the bins."""
-    from matching import structural_similarity as SS
-    a = _sig("ORIENTATION", "MAJOR_AXIS", (10.0, 1.0, 5.0), (0.70, 0.30, 5.0))
-    b = _sig("ORIENTATION", "MAJOR_AXIS", (10.0, 1.0, 5.0), (0.90, 0.30, 5.0))
-    got = SS._sig_sim(a, b)
-    assert got < 0.999
-    no_pop_b = TypedSignature(kind="CANONICAL", class_="ORIENTATION", relation="MAJOR_AXIS",
-                              quantized=(10.0, 1.0, 5.0))
-    assert SS._sig_sim(a, no_pop_b) == pytest.approx(1.0)      # the bins agree exactly
-
-
-def test_the_content_prune_can_rank_them():
-    """An ORIENTATION node WITH a population is ranked (a far candidate can be pruned); the same
-    node with an empty payload cannot be ranked and is never pruned."""
-    from matching import joint_mcs as JM
-    pop = lambda th: R.population_from_values("ORIENTATION", (th, 0.2, 3.0))   # noqa: E731
-    sig = lambda th, with_pop: TypedSignature(                                  # noqa: E731
-        kind="CANONICAL", class_="ORIENTATION", relation="MAJOR_AXIS",
-        quantized=(1.0, 1.0, 3.0), population=(pop(th) if with_pop else ()))
-    nodes_b = [10, 11, 12]
-    sigs_b = {10: ("ORIENTATION", sig(0.70, True)),
-              11: ("ORIENTATION", sig(1.20, True)),
-              12: ("ORIENTATION", sig(2.60, True))}
-    sigs_a_pop = {1: ("ORIENTATION", sig(0.70, True)), 2: ("ORIENTATION", sig(2.60, True))}
-    sigs_a_no = {1: ("ORIENTATION", sig(0.70, False)), 2: ("ORIENTATION", sig(2.60, False))}
-    m_pop = JM.candidate_mask(sigs_a_pop, sigs_b, [1, 2], nodes_b, top_k=1)
-    m_no = JM.candidate_mask(sigs_a_no, sigs_b, [1, 2], nodes_b, top_k=1)
-    # ranked: node 1 keeps its own orientation, node 2 keeps its own
-    assert m_pop[0, 0] and not m_pop[0, 2]
-    assert m_pop[1, 2] and not m_pop[1, 0]
-    # unranked: nothing is pruned, every candidate stays
-    assert m_no.all()
-
-
-def test_the_population_ships_off(monkeypatch):
-    """The emitters attach nothing at the default; the payload appears when the flag is on."""
-    from matching import placement_frontend as FE
-    p = os.path.join(ROOT, "data/ETH-80-master/1/1/apple1-035-045.png")
-    if not os.path.exists(p):
-        pytest.skip("ETH-80 mirror not present")
-    P.PLACEMENT_DENSE_FIELD = P.PLACEMENT_DENSE_JOIN = P.PLACEMENT_DOOR_DENSE_WIRING = False
-    P.PLACEMENT_GRADED_POPULATIONS = False
-    FE.apply_recipe()
-    _img, g, _side = FE.cell(p, "core")
-    off = sum(1 for s in g.sigs.values()
-              if s[1].class_ in ("ORIENTATION", "TEXTURE", "COLOR_LEGACY")
-              and getattr(s[1], "population", ()))
-    assert off == 0

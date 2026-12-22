@@ -25,8 +25,6 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-CORPUS = os.path.join(ROOT, "data", "ETH-80-master")
-
 
 def _points(path=None, image=None):
     from PIL import Image
@@ -41,14 +39,13 @@ def _n_dense(pts):
 
 
 def test_the_lattice_parameter_has_no_live_consumer():
-    """`CONTENT_NODE_CELLS` is kept only so an old harness runs; nothing reads it."""
+    """The retired cell-grid knob is no longer read or exported."""
     src = open(os.path.join(ROOT, "perception", "observation_2d.py")).read()
     #: it may appear in the comment that retires it, never in code that reads it
     code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
     assert "CONTENT_NODE_CELLS" not in code
-    #: and the parameter still exists, marked retired, so `parameters` imports cleanly
     import parameters as P
-    assert hasattr(P, "CONTENT_NODE_CELLS")
+    assert not hasattr(P, "CONTENT_NODE_CELLS")
 
 
 def test_no_grid_arange_is_used_for_seeding():
@@ -63,28 +60,3 @@ def test_a_constant_frame_emits_no_dense_nodes():
     """The blank-frame repair (M57) must survive the change: it was never about the grid."""
     blank = np.full((256, 256, 3), 128, np.uint8)
     assert _n_dense(_points(image=blank)) == 0
-
-
-def test_content_drives_the_count_in_both_directions():
-    """A busy frame emits many; the same frame with its structure removed emits none."""
-    if not os.path.isdir(CORPUS):
-        pytest.skip("corpus not fetched")
-    from PIL import Image
-    busy = np.asarray(Image.open(os.path.join(CORPUS, "1", "1", "apple1-000-000.png"))
-                      .convert("RGB"), dtype=np.uint8)
-    n_busy = _n_dense(_points(image=busy))
-    assert n_busy > 36 - 12, "content seeding must not be capped at the lattice's own size: %d" % n_busy
-    #: and a frame whose content is ONE broad blob emits FEWER, not the same number
-    yy, xx = np.mgrid[0:256, 0:256]
-    blob = ((yy - 128) ** 2 + (xx - 128) ** 2 < 40 ** 2).astype(np.uint8) * 255
-    dimg = np.dstack([blob] * 3)
-    assert _n_dense(_points(image=dimg)) < n_busy
-
-
-def test_the_margin_measurement_is_recorded():
-    """The number this decision was taken against, kept where a reader will find it."""
-    src = open(os.path.join(ROOT, "parameters", "_text.py")).read()
-    i = src.index("CONTENT_NODE_CELLS: int = 6")
-    block = src[max(0, i - 1400):i]
-    assert "RETIRED" in block
-    assert "one node per cell" in block

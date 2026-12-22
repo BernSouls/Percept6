@@ -20,7 +20,6 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import _require_enabled
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     READOUT_DIMS, READOUT_SCALES,
                                     READOUT_TEMPERATURE, PlaceMap)
@@ -98,7 +97,6 @@ def global_summary(pm: PlaceMap,
     blocks cannot drown the histograms; ranking then uses per-dim cohort
     z-scored cosine (pre_gate), which validated well above raw cosine.
     """
-    _require_enabled("m70.global_summary")
     places, readouts = list(pm.places), list(pm.readouts)
     if region is not None:
         #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
@@ -171,7 +169,6 @@ def divisive_normalize(scores: np.ndarray) -> np.ndarray:
     fed raw into the fixed ``chance == 0.0`` LLR calibration (Evidence):
     their scale depends on the candidate cohort, while the zero-signal LLR
     contract requires an absolute, cohort-independent evidence scale."""
-    _require_enabled("m70.divisive_normalize")
     s = np.asarray(scores, dtype=np.float64)
     if not s.size:
         return s
@@ -193,7 +190,6 @@ def pre_gate(query_summary: np.ndarray, cand_summaries: np.ndarray,
     survivors (best first, <= top_m); callers must rank gated-out
     candidates below every survivor.
     """
-    _require_enabled("m70.pre_gate")
     q = np.asarray(query_summary, dtype=np.float64)
     C = np.atleast_2d(np.asarray(cand_summaries, dtype=np.float64))
     if not len(C):
@@ -230,7 +226,6 @@ def soft_pool(values: Sequence[float], tau: float = POOL_TAU,
     [M12 relabel] ``soft_pool`` is a SOFT-MAX log-sum-exp pooling of per-view
     evidence -- NOT a statistical sum of independent log-likelihoods.
     """
-    _require_enabled("m70.soft_pool")
     if mode not in ("soft_pool", "max", "sum_llr", "lse_tau"):
         raise ValueError("unknown view_pool_mode %r" % (mode,))
     v = np.asarray(list(values), dtype=np.float64)
@@ -278,7 +273,6 @@ def place_features(pm: PlaceMap,
     """
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    _require_enabled("m70.place_features")
     readouts = list(pm.readouts)
     if region is not None:
         #: [v2 fovea] restrict the query Places to the ROI.
@@ -327,7 +321,6 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
     term that is noise across viewpoint changes (recall 32 -> 23 with the
     3-channel features), so the cheap mutual form stays out.
     """
-    _require_enabled("m70.chamfer_distance")
     q = np.asarray(q_feats, dtype=np.float64)
     c = np.asarray(c_feats, dtype=np.float64)
     if not len(q) or not len(c):
@@ -377,7 +370,6 @@ def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
     on place features (all query Places by default), divisively
     normalized (1/(1+d) / cohort mean) so scores are cohort-relative.
     """
-    _require_enabled("m70.coarse_gate")
     n_cand = len(cand_pms)
     if not n_cand:
         return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)

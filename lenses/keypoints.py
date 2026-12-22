@@ -27,8 +27,7 @@ Nothing here reads truth: no masks, no depth, no tracks.  It takes pixels.
 NMS is applied in (x, y, scale) and NEVER MOVES A POSITION: a suppressed
 detection is dropped, the survivor keeps the position it measured.
 
-The layer is DARK (`parameters.FE_KEYPOINTS` is False), and the flag is in
-`eth80_frontend._FRONTEND_SWITCHES`, so a lit run cannot be served a dark graph.
+The graph recipe enables this layer and the graph cache keys that setting.
 """
 from __future__ import annotations
 
@@ -37,8 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-#: lens type registered for each detection kind.  All three are declared in
-#: `matching.relation_frame.FRAME_LENS_TYPES`.
+#: Graph lens type registered for each detection kind.
 LENS_OF_KIND: Dict[str, str] = {
     "corner": "CornerPoint",
     "blob": "Blob",

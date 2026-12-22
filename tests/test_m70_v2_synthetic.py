@@ -19,7 +19,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS                                  # noqa: E402
@@ -31,14 +30,6 @@ from matching.m70 import digests as D                              # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
 from matching.m70 import retrieval as RT                           # noqa: E402
 from matching.m70 import variable_similarity as VS                 # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def _m70_on():
-    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
 
 
 # ------------------------------------------------------------------ helpers
@@ -397,31 +388,6 @@ def test_fovea_region_isolates_frame_scale_and_summary():
                        RT.global_summary(only))
 
 
-def test_fit_vsim_channel_score_separates_synthetic_same_from_cross():
-    """[fix] rows store -mse <= 0; the scorer must NOT collapse to 1.0."""
-    import m70_fit_vsim as FV
-    p = VS.default_params()
-    off = sum(C.READOUT_DIMS[c] for c in CHANNELS[:CHANNELS.index("COLOUR")])
-    dim = C.READOUT_DIMS["COLOUR"]
-    same_row = np.zeros(len(VS.FEATURE_LAYOUT))
-    cross_row = np.zeros(len(VS.FEATURE_LAYOUT))
-    same_row[off:off + dim] = -0.05        # tiny same-object MSE
-    cross_row[off:off + dim] = -1.50       # large cross-object MSE
-    s_same = FV._channel_score(same_row, p, "COLOUR")
-    s_cross = FV._channel_score(cross_row, p, "COLOUR")
-    assert 0.0 < s_cross < s_same < 1.0
-    #: LOO AUC of the score over a synthetic 10/10 split is exactly 1.0
-    ys = [FV._channel_score(same_row, p, "COLOUR") for _ in range(10)]
-    cs = [FV._channel_score(cross_row, p, "COLOUR") for _ in range(10)]
-    auc = sum((a > b) + 0.5 * (a == b) for a in ys for b in cs) / 100.0
-    assert auc == pytest.approx(1.0)
-    #: profile notes must state the uniform edge placeholder and zero-signal
-    src = (ROOT / "work" / "tools" / "m70_fit_vsim.py").read_text(
-        encoding="utf-8")
-    assert "fit_edge_parameters" in src
-    assert "zero_signal" in src
-
-
 def test_readouts_for_rejects_mismatched_nodes_and_dense_pts():
     place = _place("v:p000", 10.0, 10.0)
     zero = np.zeros((20, 20))
@@ -521,30 +487,6 @@ def test_coarse_gate_ties_are_deterministic():
     c = np.ones((4, 8))
     top, _ = RT.pre_gate(q, c, top_m=3)
     assert list(top) == [0, 1, 2]
-
-
-def test_all_new_public_entry_points_fail_closed_when_off(monkeypatch):
-    monkeypatch.setattr(P, "MATCH_M70_ENABLED", False)
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.default_params()
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.fit_variable_similarity(
-            np.zeros((2, len(VS.FEATURE_LAYOUT))), [True, False],
-            ["a", "b"])
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.channel_similarity([0.0], [0.0], None, "BOUNDARY")  # type: ignore[arg-type]
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.edge_similarity({}, None)                         # type: ignore[arg-type]
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.modulation_scale(0.5, None)                       # type: ignore[arg-type]
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.reliability_from_auc({})
-    with pytest.raises(RuntimeError, match="disabled"):
-        VS.robust_fuse_channels({}, {})
-    with pytest.raises(RuntimeError, match="disabled"):
-        COR.match_pair(None, None)
-    with pytest.raises(RuntimeError, match="disabled"):
-        RT.global_summary(None)                              # type: ignore[arg-type]
 
 
 def test_every_m70_module_is_covered_by_the_code_digest(tmp_path):
@@ -739,42 +681,6 @@ def test_vsim_outputs_exposed_separately_and_raw_node_untouched():
         pm_a, pm_b, vsim_mode="fixed")["scores"]
 
 
-def test_dev_eval_view_evidence_uses_vsim_scores_when_requested():
-    import m70_dev_eval as DE
-
-    class _Id:
-        def score(self, x):
-            return float(x)
-    keys = [CAL.curve_key(ch, r) for ch in CHANNELS
-            for r in ("node", "edge")]
-    keys.append(CAL.curve_key(CAL.GEOM_CHANNEL, "geom"))
-    curves = {k: _Id() for k in keys}
-    sc = {
-        "node": {ch: 0.1 for ch in CHANNELS},
-        "topology": {ch: 0.2 for ch in CHANNELS},
-        "vsim_node": {ch: 0.3 for ch in CHANNELS},
-        "vsim_node_mod": {ch: 0.7 for ch in CHANNELS},
-        "vsim_edge": {ch: 0.4 for ch in CHANNELS},
-        "combined": 0.6,
-    }
-    res = {"scores": sc, "global_scale": (1.0, 1.0)}
-    raw = DE.view_evidence(res, curves)
-    for ch in CHANNELS:
-        assert raw[ch] == pytest.approx(0.3, abs=1e-12)
-    assert raw["vsim_node"] == pytest.approx(0.3)
-    assert raw["vsim_edge"] == pytest.approx(0.4)
-    assert raw["vsim_combined"] == pytest.approx(0.6)
-    vs = DE.view_evidence(res, curves, use_vsim=True)
-    for ch in CHANNELS:
-        assert vs[ch] == pytest.approx(0.7 + 0.4, abs=1e-12)
-    #: without vsim scores use_vsim falls back to raw node/topology
-    raw_res = {"scores": {"node": sc["node"], "topology": sc["topology"]},
-               "global_scale": (1.0, 1.0)}
-    fb = DE.view_evidence(raw_res, curves, use_vsim=True)
-    for ch in CHANNELS:
-        assert fb[ch] == pytest.approx(0.1 + 0.2, abs=1e-12)
-
-
 def test_coarse_gate_region_restricts_query_places():
     reg = (50.0, 50.0, 120.0)
     full = _placemap("o/1:0", "o/1", n=4, seed=7,
@@ -814,46 +720,6 @@ def test_border_ownership_opposite_detections_cancel_to_zero():
     assert b3 > 0.5
     b4 = PM._graph_flags(_bo_graph([(7, 7), (0, 1)]), [1, 2])["border_own"]
     assert b4 > 0.0
-
-
-def test_arena_ablation_cli_defaults_match_shipped_modes():
-    import m70_llr_fit as FIT
-    import m70_dev_eval as DE
-    import m70_fit_readouts as FR
-    #: shared defaults equal dev_eval CFG and match_pair signature defaults
-    assert FIT.ABLATION_DEFAULTS == DE.CFG
-    cfg = FIT.parse_ablation(["--vote-mode", "per_channel",
-                              "--edge-weight-mode", "geometry_only",
-                              "--pool-mode", "area",
-                              "--frame-mode", "polarity_gated",
-                              "--refine-mode", "ls", "--kind-mode", "soft",
-                              "--vsim-profile", "p.json",
-                              "--vsim-mode", "structure_modulated"])
-    assert cfg["vote_mode"] == "per_channel"
-    assert cfg["edge_weight_mode"] == "geometry_only"
-    assert cfg["pool_mode"] == "area"
-    assert cfg["refine_mode"] == "ls"
-    assert cfg["kind_mode"] == "soft"
-    assert cfg["vsim_mode"] == "structure_modulated"
-    assert cfg["vsim_profile"] == "p.json"
-    with pytest.raises(SystemExit):
-        FIT.parse_ablation(["--vote-mode", "bogus"])
-
-    class _P:
-        mode = "learned_static"
-    assert FIT.feature_source(dict(FIT.ABLATION_DEFAULTS), None) == \
-        "raw_node_topology"
-    c2 = dict(FIT.ABLATION_DEFAULTS, vsim_mode="learned_static")
-    assert FIT.feature_source(c2, _P()) == "vsim_node+vsim_edge"
-    c3 = dict(FIT.ABLATION_DEFAULTS, vsim_mode="structure_modulated")
-    assert FIT.feature_source(c3, _P()) == "vsim_node_mod+vsim_edge"
-    #: readouts refit CLI
-    rc = FR._parse(["--pool-mode", "area", "--frame-mode", "polarity_gated",
-                    "--all-places"])
-    assert rc == {"pool_mode": "area", "frame_mode": "polarity_gated",
-                  "all_places": True}
-    with pytest.raises(SystemExit):
-        FR._parse(["--pool-mode", "bogus"])
 
 
 def test_continuity_emit_mode_validates_and_hard_is_default():
@@ -899,193 +765,8 @@ def test_explicit_vsim_mode_overrides_learned_static_profile_mode():
     assert profile_like.mode == "learned_static"
 
 
-def test_dev_eval_cli_validation_and_profile_source_check(monkeypatch):
-    import m70_dev_eval as DE
-    old_cfg = dict(DE.CFG)
-    old_paths = dict(DE.PATHS)
-    try:
-        DE._parse_cfg(["--vote-mode", "per_channel",
-                       "--pool_mode", "area",
-                       "--frame-mode", "polarity_gated",
-                       "--llr-profile", "Topology/custom.json"])
-        assert DE.CFG["vote_mode"] == "per_channel"
-        assert DE.CFG["pool_mode"] == "area"
-        assert DE.CFG["frame_mode"] == "polarity_gated"
-        assert DE.PATHS["llr_profile"] == ROOT / "Topology" / "custom.json"
-        with pytest.raises(SystemExit):
-            DE._parse_cfg(["--vote-mode", "bogus"])
-        with pytest.raises(SystemExit):
-            DE._parse_cfg(["--pool-mode", "soft"])
-    finally:
-        DE.CFG.clear()
-        DE.CFG.update(old_cfg)
-        DE.PATHS.clear()
-        DE.PATHS.update(old_paths)
-
-    class _V:
-        mode = "learned_static"
-    v = _V()
-    #: legacy profile without feature_source == raw node/topology
-    assert DE.check_profile_source({}, None, "fixed") == "raw_node_topology"
-    with pytest.raises(ValueError, match="feature_source"):
-        DE.check_profile_source({}, v, "learned_static")
-    with pytest.raises(ValueError, match="feature_source"):
-        DE.check_profile_source({"feature_source": "raw_node_topology"},
-                                v, "structure_modulated")
-    assert DE.check_profile_source(
-        {"feature_source": "vsim_node+vsim_edge"},
-        v, "learned_static") == "vsim_node+vsim_edge"
-    #: vsim_combined joins the scorer order before gate_plus_llr
-    rows = [{"scorers": {"gate": {}, "vsim_combined": {},
-                          "gate_plus_llr": {}}}]
-    names = DE._scorer_names(rows)
-    assert "vsim_combined" in names
-    assert names.index("vsim_combined") < names.index("gate_plus_llr")
-    assert "vsim_combined" not in DE._scorer_names([{"scorers": {}}])
-
-
-def test_llr_fit_out_flag_and_per_flag_validation():
-    import m70_llr_fit as FIT
-    assert FIT.parse_out([]) == FIT.OUT
-    assert FIT.parse_out(["--out", "Topology/x.json"]) == \
-        ROOT / "Topology" / "x.json"
-    with pytest.raises(SystemExit):
-        FIT.parse_ablation(["--pool-mode", "soft"])
-    with pytest.raises(SystemExit):
-        FIT.parse_ablation(["--kind-mode", "area"])
-
 # ---------------------------------------------------- v2 Batch1 audit tests
-def test_dev_eval_out_flag_sha1_tag_and_vsim_validation(tmp_path):
-    import m70_dev_eval as DE
-    old_cfg = dict(DE.CFG)
-    old_paths = dict(DE.PATHS)
-    try:
-        p = tmp_path / "arm1.json"
-        DE._parse_cfg(["--out", str(p), "--llr-profile",
-                       "Topology/custom.json"])
-        assert DE.PATHS["out"] == p
-        assert DE.PATHS["llr_profile"] == ROOT / "Topology" / "custom.json"
-        #: mode != fixed without vsim-profile fails loudly
-        with pytest.raises(SystemExit, match="requires --vsim-profile"):
-            DE.validate_vsim_cfg({"vsim_mode": "learned_static",
-                                  "vsim_profile": None})
-        assert DE.validate_vsim_cfg({"vsim_mode": "fixed",
-                                     "vsim_profile": None})
-        assert DE.validate_vsim_cfg({"vsim_mode": "learned_static",
-                                     "vsim_profile": "x.json"})
-        #: file_sha1 changes when a profile is refit in place
-        f = tmp_path / "profile.json"
-        f.write_text('{"v": 1}')
-        h1 = DE.file_sha1(f)
-        assert h1 and len(h1) == 40
-        f.write_text('{"v": 2}')
-        assert DE.file_sha1(f) != h1
-        assert DE.file_sha1(None) is None
-        assert DE.file_sha1(tmp_path / "missing.json") is None
-    finally:
-        DE.CFG.clear()
-        DE.CFG.update(old_cfg)
-        DE.PATHS.clear()
-        DE.PATHS.update(old_paths)
 
-
-def test_dev_diag_code_digest_stamp_and_cli_hash(tmp_path):
-    import m70_dev_diag as DD
-    saved = (dict(DD.CFG), DD.VSIM, DD.FEATURE_SOURCE, DD.PROFILE,
-             DD.OUT, DD.CACHE_DIR)
-    try:
-        DD._configure(["--out", str(tmp_path / "diag.json"),
-                       "--vote-mode", "per_channel"])
-        assert DD.CFG["vote_mode"] == "per_channel"
-        assert DD.OUT == tmp_path / "diag.json"
-        assert DD.CACHE_DIR != DD.DEFAULT_CACHE_DIR
-        assert DD.CACHE_DIR.name.startswith("diag_")
-        with pytest.raises(SystemExit, match="requires --vsim-profile"):
-            DD._configure(["--vsim-mode", "learned_static"])
-        #: cached query JSON is refused when code_digest differs
-        c = tmp_path / "q.json"
-        good = {"cache_v": DD.CACHE_V, "code_digest": "abc",
-                "feature_source": "raw_node_topology", "query": ["o", "v"]}
-        c.write_text(json.dumps(good))
-        assert DD.load_query_cache(c, "abc", "raw_node_topology") == good
-        with pytest.raises(SystemExit, match="stale"):
-            DD.load_query_cache(c, "different-digest",
-                                "raw_node_topology")
-        with pytest.raises(SystemExit, match="stale"):
-            DD.load_query_cache(c, "abc", "vsim_node+vsim_edge")
-        old = dict(good, cache_v=2)
-        c.write_text(json.dumps(old))
-        with pytest.raises(SystemExit, match="stale"):
-            DD.load_query_cache(c, "abc", "raw_node_topology")
-    finally:
-        (cfg, DD.VSIM, DD.FEATURE_SOURCE, DD.PROFILE, DD.OUT,
-         DD.CACHE_DIR) = saved
-        DD.CFG.clear()
-        DD.CFG.update(cfg)
-
-
-def test_patch_contracts_validates_and_writes_real_metadata():
-    import m70_patch_contracts as PC
-    import ast
-    sds = {ch: [0.5] * C.READOUT_DIMS[ch] for ch in CHANNELS}
-    temps = {"BOUNDARY": 0.5, "COLOUR": 1.0, "SURFACE": 0.8,
-             "STRUCTURE": 0.6}
-    meta = {"n_total": 1234, "n_views": 96, "views": ["090-022", "000-000"],
-            "pool_mode": "area", "frame_mode": "polarity_gated",
-            "all_places": True, "n_per_view": "all", "kernel": "per_dim"}
-    assert PC.validate_meta(sds, temps, meta) is True
-    with pytest.raises(ValueError, match="n_total"):
-        PC.validate_meta(sds, temps, dict(meta, n_total=0))
-    with pytest.raises(ValueError, match="metadata missing"):
-        PC.validate_meta(sds, temps, {"n_total": 5})
-    with pytest.raises(ValueError, match="kernel"):
-        PC.validate_meta(sds, temps, dict(meta, kernel="legacy"))
-    #: [v2.1] physical scale floors are enforced per slot
-    low_own = list(sds["BOUNDARY"])
-    low_own[26] = 0.10
-    with pytest.raises(ValueError, match="below physical floor"):
-        PC.validate_meta(dict(sds, BOUNDARY=low_own), temps, meta)
-    bad = dict(sds, BOUNDARY=[0.5] * (C.READOUT_DIMS["BOUNDARY"] - 1))
-    with pytest.raises(ValueError, match="length"):
-        PC.validate_meta(bad, temps, meta)
-    with pytest.raises(ValueError, match="non-finite or <= 0"):
-        PC.validate_meta(dict(sds, STRUCTURE=[0.5, 0.5, 0.5, 0.5, 0.0]),
-                         temps, meta)
-    with pytest.raises(ValueError, match="finite > 0"):
-        PC.validate_meta(sds, dict(temps, COLOUR=-0.5), meta)
-    with pytest.raises(ValueError, match="non-finite or <= 0"):
-        PC.validate_meta(dict(sds, SURFACE=[0.5] * (C.READOUT_DIMS["SURFACE"] - 1)
-                              + [float("nan")]),
-                         temps, meta)
-    src = (ROOT / "matching" / "m70" / "contracts.py").read_text(
-        encoding="utf-8")
-    new_src = PC.patch_text(src, sds, temps, meta)
-    ast.parse(new_src)
-    assert "pool_mode=area, frame_mode=polarity_gated, all_places=True" \
-        in new_src
-    assert "n_total=1234 (96 views)" in new_src
-    assert "first 100 Places" not in new_src
-    assert '"BOUNDARY": (0.5000,' in new_src
-    assert '"BOUNDARY": 0.5000' in new_src
-    #: patching twice replaces the old note instead of duplicating it
-    again = PC.patch_text(new_src, sds, temps, meta)
-    assert again.count("re-fit] recomputed") == 1
-
-
-def test_ablation_fit32_stats_cache_default_check():
-    import m70_ablation_fit32 as AB
-    import m70_llr_fit as FIT
-    ok = {"ablation": {k: (bool(v) if k == "vsim_profile" else v)
-                       for k, v in FIT.ABLATION_DEFAULTS.items()},
-          "feature_source": "raw_node_topology"}
-    assert AB.cache_matches_defaults(ok)
-    assert not AB.cache_matches_defaults(
-        dict(ok, feature_source="vsim_node+vsim_edge"))
-    bad = dict(ok)
-    bad["ablation"] = dict(ok["ablation"], vote_mode="per_channel")
-    assert not AB.cache_matches_defaults(bad)
-    assert not AB.cache_matches_defaults({})
-    assert not AB.cache_matches_defaults({"ablation": "x"})
 
 # ---------------------------------------------------- v2 Batch2 audit tests
 def _edge_fixture(seed=21, n=240, n_objs=16):
@@ -1185,33 +866,6 @@ def test_missing_edge_rows_do_not_poison_geometric_edge_terms():
                                      if i != bi]))
 
 
-def test_fit_vsim_fit_reports_edge_and_fused_loo_with_fitted_edges():
-    import m70_fit_vsim as FV
-    E, y, objs = _edge_fixture(seed=24, n=160, n_objs=16)
-    rng = np.random.default_rng(25)
-    X = rng.normal(size=(160, len(VS.FEATURE_LAYOUT)))
-    yl = list(y)
-    bi = VS.EDGE_TERMS.index("bearing")
-    E[y, :, bi] = np.clip(E[y, :, bi] + 0.4, 0.0, 1.0)
-    oa = [objs[i] for i in range(160)]
-    ob = [objs[(i + 7) % 16] for i in range(160)]
-    held = sorted(set(objs))
-    params, loo_aucs, per_curve, reliab = FV.fit(X, E, yl, oa, ob, held)
-    assert set(per_curve) == set(CHANNELS) | {"edge", "fused"}
-    assert set(loo_aucs) == set(CHANNELS)
-    #: edge parameters are fitted (not uniform placeholders)
-    assert any(v != pytest.approx(1.0) for v in params.edge_weights)
-    assert all(VS.WEIGHT_MIN <= v <= VS.WEIGHT_MAX
-               for v in params.edge_weights)
-    assert all(VS.TOL_MIN <= v <= VS.TOL_MAX for v in params.edge_tolerances)
-    assert per_curve["edge"] is not None and per_curve["fused"] is not None
-    src = (ROOT / "work" / "tools" / "m70_fit_vsim.py").read_text(
-        encoding="utf-8")
-    assert "fit_edge_parameters" in src
-    assert "co_present_frac > 0" in src
-    assert "UNIFORM PLACEHOLDERS v1" not in src
-
-
 def _fake_eval_doc(scores, fs="raw_node_topology", off=True,
                    keys=None):
     keys = keys or ["a@v", "b@v"]
@@ -1241,49 +895,6 @@ def _fake_eval_doc(scores, fs="raw_node_topology", off=True,
         },
     }
 
-
-def test_compare_arms_table_parity_and_baseline_delta(tmp_path, monkeypatch,
-                                                       capsys):
-    import m70_compare_arms as CA
-    a = _fake_eval_doc([0.5, 1.0])
-    b = _fake_eval_doc([0.9, 0.9])
-    pa, pb = tmp_path / "arm_a.json", tmp_path / "arm_b.json"
-    pa.write_text(json.dumps(a))
-    pb.write_text(json.dumps(b))
-    rows = CA.build_rows([("arm_a", a), ("arm_b", b)],
-                         baseline=str(pa))
-    assert len(rows) == 2
-    ra, rb = rows
-    assert ra["delta_vs_baseline"] is None
-    assert rb["delta_vs_baseline"] == pytest.approx(0.15, abs=1e-6)
-    assert ra["delta_vs_gate"] == pytest.approx(0.25, abs=1e-6)
-    md = CA.to_markdown(rows)
-    assert "| arm | suite | top1 | top3 | w3_auc | full_auc" in md
-    assert "mean_vote_conflict" in md and "arm_b" in md
-    #: parity / provenance failures are loud
-    with pytest.raises(ValueError, match="alloff"):
-        CA.validate_arms([("x", _fake_eval_doc([0.5, 0.5], off=False))])
-    bad = _fake_eval_doc([0.5, 0.5])
-    bad.pop("feature_source")
-    with pytest.raises(ValueError, match="feature_source"):
-        CA.validate_arms([("x", bad)])
-    with pytest.raises(ValueError, match="provenance differs"):
-        CA.validate_arms([("arm_a", a),
-                          ("arm_b", _fake_eval_doc([0.5, 0.5],
-                                                   keys=["a@v", "c@v"]))])
-    bad2 = _fake_eval_doc([0.5, 0.5])
-    bad2["suites"]["m65_protocol_query"].pop("query_keys")
-    with pytest.raises(ValueError, match="query_keys"):
-        CA.validate_arms([("x", bad2)])
-    #: CLI main prints the table and writes --out
-    out = tmp_path / "arms.md"
-    monkeypatch.setattr(sys, "argv", ["m70_compare_arms.py", str(pa),
-                                      str(pb), "--baseline", str(pa),
-                                      "--out", str(out)])
-    assert CA.main() == 0
-    text = out.read_text(encoding="utf-8")
-    assert "| arm_b |" in text
-    assert "wrote" in capsys.readouterr().out
 
 # ---------------------------------------------------- v2 Batch3 audit tests
 def test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts():
@@ -1346,27 +957,3 @@ def test_geometry_only_weights_ignore_readout_swap_and_coupled_reacts():
                         bearing=e1.bearing, distance=e1.distance,
                         extra=(("turn_rad", 0.2), ("gap_n", 2.0)))
     assert CT.geometry_only_weight(e3) < w1
-
-
-def test_cache_build_tag_emit_mode_default_unchanged():
-    import m70_cache as MC
-    import m70_llr_fit as FIT
-    import m70_dev_eval as DE
-    assert MC._build_tag() == ""
-    assert MC._build_tag(pool_mode="area") == \
-        "region=;pool=area;frame=radial"
-    assert MC._build_tag(emit_mode="hard") == ""
-    assert MC._build_tag(emit_mode="top2") == \
-        "region=;pool=point;frame=radial;emit=top2"
-    assert MC._build_tag(pool_mode="area", frame_mode="polarity_gated",
-                         emit_mode="top2") == \
-        "region=;pool=area;frame=polarity_gated;emit=top2"
-    with pytest.raises(ValueError, match="unknown emit_mode"):
-        MC._build_tag(emit_mode="bogus")
-    assert FIT.ABLATION_DEFAULTS["emit_mode"] == "hard"
-    assert DE.CFG["emit_mode"] == "hard"
-    assert FIT.ABLATION_DEFAULTS == DE.CFG
-    cfg = FIT.parse_ablation(["--emit-mode", "top2"])
-    assert cfg["emit_mode"] == "top2"
-    with pytest.raises(SystemExit):
-        FIT.parse_ablation(["--emit-mode", "bogus"])

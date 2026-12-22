@@ -42,12 +42,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in __import__("sys").path:
-    import sys
-    sys.path.insert(0, str(_ROOT))
-
-from matching.m70 import _require_enabled, CHANNELS
+from matching.m70 import CHANNELS
 from matching.m70 import digests as MG
 
 #: Legacy uniform edges -- kept for direct curve construction (tests) and
@@ -86,14 +81,6 @@ GEOM_CHANNEL = "GEOM"
 #: [v2.3 Block E] coarse-gate chamfer agreement as an extra calibrated channel;
 #: GEOM (aspect ratio) is dropped from calibration and kept diagnostic only.
 BAG_CHANNEL = "BAG"
-
-
-def _cook_recipe() -> None:
-    """Apply the shipped PF recipe BEFORE any provenance stamp (the first
-    PF use flips 8 recipe attrs and would otherwise move flag_digest
-    between the stamping run and a later verify)."""
-    from matching import placement_frontend as PF
-    PF._recipe_once()
 
 
 def _pava_non_decreasing(y: Sequence[float],
@@ -253,7 +240,6 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     objects and PAVA is weighted by pair counts (n_same + n_cross).
     ``support`` = min(per-class distinct objects), audit-only.
     """
-    _require_enabled("m70.calibration.fit_evidence")
     vals = np.asarray(values, dtype=np.float64)
     labs = np.asarray(labels, dtype=bool)
     if vals.size == 0 or not np.any(labs) or not np.any(~labs):
@@ -329,7 +315,6 @@ def fit_loo_evidence(values: Sequence[float], labels: Sequence[bool],
                      channel: str, relation: str, held_out: str, *,
                      root: Optional[Path] = None) -> LLRCurve:
     """LOO: fit on fit32 pairs EXCLUDING every pair touching ``held_out``."""
-    _require_enabled("m70.calibration.fit_loo_evidence")
     keep = [i for i, (a, b) in enumerate(zip(objs_a, objs_b))
             if held_out not in (a, b)]
     return fit_evidence([values[i] for i in keep],
@@ -351,8 +336,6 @@ def save_profile(path: Path, curves: Mapping[str, LLRCurve], *,
                  extra: Optional[Mapping[str, object]] = None) -> None:
     """Atomic save stamped with kind='code' provenance (P0-9: ``root`` is
     the package root; the frontend closure hashes the real repo root)."""
-    _require_enabled("m70.calibration.save_profile")
-    _cook_recipe()
     payload = {"schema": SCHEMA,
                "chance": 0.0,
                "curves": {k: c.as_dict() for k, c in curves.items()},
@@ -369,8 +352,6 @@ def save_profile(path: Path, curves: Mapping[str, LLRCurve], *,
 def load_profile(path: Path, root: Optional[Path] = None
                  ) -> Tuple[Dict[str, LLRCurve], Dict[str, object]]:
     """Verified load: schema + digests checked, stale refused (fail loud)."""
-    _require_enabled("m70.calibration.load_profile")
-    _cook_recipe()
     import json
     data = json.loads(path.read_text())
     if data.get("schema") != SCHEMA:

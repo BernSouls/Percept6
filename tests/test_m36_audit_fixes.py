@@ -231,15 +231,8 @@ def test_image_area_comes_from_the_frame_shape():
     class Obs:
         image_shape = (256, 256)
 
-    for fn, mod in ((v4_area, "lenses.v4"), (dc_area, "lenses.derived_common")):
-        import importlib
-        m = importlib.import_module(mod)
-        assert fn(Obs()) == 1.0            # shipped (flag off)
-        m._AREA_FROM_SHAPE = True
-        try:
-            assert fn(Obs()) == 256.0 * 256.0
-        finally:
-            m._AREA_FROM_SHAPE = False
+    for area in (v4_area, dc_area):
+        assert area(Obs()) == 256.0 * 256.0
 
     obs = observation_2d.Observation2D
     assert not hasattr(obs, "image_area")

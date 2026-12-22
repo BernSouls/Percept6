@@ -17,7 +17,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
@@ -26,39 +25,11 @@ from matching.m70 import correspondence as COR                     # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _m70_on():
-    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
-
-
 def _place(x=10.0, y=10.0):
     return C.Place(place_id="v:p000", view_id="o/1:0", object_id="o/1",
                    landmark="sample", anchor=(x, y), centroid=(50.0, 50.0),
                    extent=100.0, frame_angle=0.0, r_norm=0.0, theta=0.0,
                    curvature_norm=0.0, n_rings=3, n_sectors=8)
-
-
-def test_v21_contract_dims_and_roundtrip():
-    assert C.READOUT_DIMS == {"BOUNDARY": 39, "COLOUR": 57,
-                              "SURFACE": 33, "STRUCTURE": 5}
-    r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.1 for _ in range(39)),
-                        colour=tuple(0.1 for _ in range(57)),
-                        surface=tuple(0.1 for _ in range(33)),
-                        structure=tuple(0.1 for _ in range(5)))
-    assert C.PlaceReadouts.from_dict(r.to_dict()) == r
-    import m70_fit_readouts as FR
-    import m70_patch_contracts as PC
-    assert FR.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert PC.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert set(FR.SCALE_FLOORS) == set(C.CHANNELS)
-    #: readouts refit dims agree with the contract
-    src = (ROOT / "work" / "tools" / "m70_fit_readouts.py").read_text(
-        encoding="utf-8")
-    assert '"BOUNDARY": 39, "COLOUR": 57' in src
 
 
 def test_colour_anchor_lab_slice_excludes_coarse_dims():

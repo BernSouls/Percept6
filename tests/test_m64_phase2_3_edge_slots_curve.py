@@ -45,17 +45,11 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "work", "tools"))
 
 import parameters as P  # noqa: E402
 
 
 # --------------------------------------------------------------------------- 2.3a
-def test_cross_scale_identity_flag_default_off_and_registered():
-    """EDGE_CROSS_SCALE_IDENTITY_ENABLED defaults OFF and is in _FRONTEND_SWITCHES."""
-    assert P.EDGE_CROSS_SCALE_IDENTITY_ENABLED is False
-    import eth80_frontend as FE
-    assert "EDGE_CROSS_SCALE_IDENTITY_ENABLED" in FE._FRONTEND_SWITCHES
 
 
 def test_cross_scale_identity_call_site_gated():
@@ -117,28 +111,12 @@ def test_curvature_chord_none_when_same_point():
 
 
 # --------------------------------------------------------------------------- 2R.3b
-def test_surface_grouping_post_tier3_flag_default_off_and_registered():
-    """2R.3b: EDGE_SURFACE_GROUPING_POST_TIER3 defaults OFF + in switches."""
-    assert P.EDGE_SURFACE_GROUPING_POST_TIER3 is False
-    import eth80_frontend as FE
-    assert "EDGE_SURFACE_GROUPING_POST_TIER3" in FE._FRONTEND_SWITCHES
 
 
 def test_surface_grouping_post_tier3_method_present():
     """2R.3b: the binder exposes run_surface_grouping_post_tier3."""
     import orchestration.binder as binder
     assert hasattr(binder.Binder, "run_surface_grouping_post_tier3")
-
-
-def test_surface_grouping_post_tier3_pipeline_call_gated():
-    """2R.3b: the pipeline calls run_surface_grouping_post_tier3 behind the flag."""
-    import orchestration.pipeline as pipeline
-    src = inspect.getsource(pipeline)
-    idx = src.find("run_surface_grouping_post_tier3")
-    assert idx != -1, "pipeline does not call run_surface_grouping_post_tier3"
-    window = src[max(0, idx - 300): idx]
-    assert "EDGE_SURFACE_GROUPING_POST_TIER3" in window, \
-        "the post-tier-3 surface grouping call is not gated by the flag"
 
 
 def test_surface_grouping_emitted_counter_exists():
@@ -155,32 +133,7 @@ def test_recurrent_grouping_steps_parameter_exists():
     assert P.RECURRENT_GROUPING_STEPS >= 2
 
 
-def test_recurrent_grouping_advances_n_steps_in_build_graph():
-    """2R.3c: build_graph advances n_steps to RECURRENT_GROUPING_STEPS when
-    n_steps == 1 and RECURRENT_GROUPING_ENABLED is True."""
-    import eth80_frontend as FE
-    src = inspect.getsource(FE.build_graph)
-    # The advancement logic must reference both the flag and the steps param.
-    assert "RECURRENT_GROUPING_ENABLED" in src
-    assert "RECURRENT_GROUPING_STEPS" in src
-    assert "n_steps = _rg_steps" in src, \
-        "build_graph does not advance n_steps to the settling count"
-
-
-def test_recurrent_grouping_off_at_n_steps_1_bit_identical():
-    """2R.3c: with RECURRENT_GROUPING_ENABLED False, n_steps stays 1 (no advance)."""
-    import inspect
-    import eth80_frontend as FE
-    src = inspect.getsource(FE.build_graph)
-    # The advance is guarded by `n_steps == 1 and RECURRENT_GROUPING_ENABLED`.
-    assert "n_steps == 1 and bool(getattr(P, \"RECURRENT_GROUPING_ENABLED\", False))" in src
-
-
 # --------------------------------------------------------------------------- 2R.3d
-def test_recurrent_grouping_registered_in_frontend_switches():
-    """RECURRENT_GROUPING_ENABLED is now in _FRONTEND_SWITCHES (cache-key gap)."""
-    import eth80_frontend as FE
-    assert "RECURRENT_GROUPING_ENABLED" in FE._FRONTEND_SWITCHES
 
 
 def test_derived_circular_slot_bin_count_metadata():
@@ -216,16 +169,6 @@ def test_derived_circular_radian_range_keeps_radians():
     assert found, "no derived radian-range circular slot found to verify"
 
 
-def test_d21_chromatic_winner_symmetric_documented():
-    """2R.3d: D21 (CHROMATIC_WINNER_SYMMETRIC) is documented as a resolved
-    bit-identical arm (the -519 was a stale F5 cache artifact)."""
-    import inspect
-    from parameters import _text as PTEXT
-    # The flag declaration in _text must carry the D21 resolution note.
-    src = inspect.getsource(PTEXT)
-    assert "D21 RESOLUTION" in src, \
-        "the CHROMATIC_WINNER_SYMMETRIC flag lacks the D21 resolution note"
-    assert "stale-cache" in src or "stale cache" in src
 
 
 # --------------------------------------------------------------------------- 2.3e

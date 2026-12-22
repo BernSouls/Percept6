@@ -1,21 +1,4 @@
-"""core/types.py -- representation types shared by every layer.
-
-MOVE ONLY. Blocks copied verbatim from binder.py (EdgeType + the edge-type
-registries) and sensory_floor.py (TypedSignature, its similarity dispatch,
-Detection and their serializers). binder.py and sensory_floor.py now import
-these from here, so modules that only wanted an enum or a signature no longer pull
-in the whole binder/perception stack.
-
-Contract: core/ imports NOTHING else from the project.
-EXCEPTIONS (documented, transitional):
-  * `import parameters as P` -- parameters.py is a leaf config
-    module (imports no project module), so it cannot cycle.
-  * the schema lookups `get_similarity_ranges`, `get_slot_weights`,
-    `CIRCULAR_CYCLE_LENGTHS`, `EPSILON` come from primitives.py.
-    primitives is the module that BECOMES core/schema.py, so this is
-    a seam that collapses when primitives is split (next move);
-    primitives itself imports only `parameters`, so no cycle.
-"""
+"""Signatures, detections, and edge types shared across layers."""
 from __future__ import annotations
 
 import math
@@ -340,7 +323,7 @@ HEBBIAN_BOOST_TYPES: FrozenSet[EdgeType] = frozenset({
 })
 
 
-# --- from sensory_floor.py: typed signatures ---
+# --- typed signatures ---
 _SIM_MODE = P.SIMILARITY_MODE
 
 def _typed_signature_bytes(sig: "TypedSignature") -> bytes:
@@ -431,7 +414,7 @@ class TypedSignature:
         from core.graded_features import feature_similarity
         return feature_similarity(self, other, base)
 
-# --- from sensory_floor.py: detections ---
+# --- detections ---
 _SIGMA_FALLBACK_RANGE0 = P.SIGMA_FALLBACK_FOR_RANGE0
 
 _SIM_MODE = P.SIMILARITY_MODE

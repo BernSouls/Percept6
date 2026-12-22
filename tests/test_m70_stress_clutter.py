@@ -280,7 +280,6 @@ def test_common_fate_socket_cases():
 def test_diagnostics_pre_gate_differential(monkeypatch):
     params = pytest.importorskip('parameters')
     retrieval = pytest.importorskip('matching.m70.retrieval')
-    monkeypatch.setattr(params, 'MATCH_M70_ENABLED', True, raising=False)
     rng = np.random.default_rng(17)
     for case in range(50):
         n = int(rng.integers(1, 90))
@@ -301,7 +300,6 @@ def test_diagnostics_pre_gate_differential(monkeypatch):
 def test_diagnostics_affine_differential(monkeypatch):
     params = pytest.importorskip('parameters')
     corr = pytest.importorskip('matching.m70.correspondence')
-    monkeypatch.setattr(params, 'MATCH_M70_ENABLED', True, raising=False)
     rng = np.random.default_rng(23)
     pts = rng.normal(size=(8, 2)) * 20. + 60.
     A = np.array([[1.12, .31], [.07, .88]])
@@ -351,7 +349,6 @@ def test_query_view_imbalance_and_extremes(monkeypatch):
     try:
         params = pytest.importorskip('parameters')
         vs = pytest.importorskip('matching.m70.variable_similarity')
-        monkeypatch.setattr(params, 'MATCH_M70_ENABLED', True, raising=False)
     except pytest.skip.Exception:
         return
     rel = vs.reliability_from_auc({'BOUNDARY': .91, 'COLOUR': .68, 'SURFACE': .5, 'STRUCTURE': .82})
@@ -534,7 +531,6 @@ def test_knob_adversarial_and_stack_guard(monkeypatch):
     try:
         params = pytest.importorskip('parameters')
         vs = pytest.importorskip('matching.m70.variable_similarity')
-        monkeypatch.setattr(params, 'MATCH_M70_ENABLED', True, raising=False)
     except pytest.skip.Exception:
         return
     vp = vs.default_params()

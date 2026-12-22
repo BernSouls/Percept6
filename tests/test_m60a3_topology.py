@@ -100,23 +100,3 @@ def test_the_refusal_is_an_early_return_not_a_comment():
 # ---------------------------------------------------------------------------
 # 3. THE LIVE GRAPH PROVES IT
 # ---------------------------------------------------------------------------
-def test_the_2d_graph_emits_topology_or_degree_edges():
-    """Fails on old code: both emitted exactly zero on every image."""
-    import numpy as np
-    from PIL import Image
-    from eth80_frontend import build_graph
-
-    img = np.asarray(
-        Image.open(ROOT / "data" / "ETH-80-master" / "3/1/cow1-000-000.png")
-        .convert("RGB"), dtype=np.uint8)
-    g = build_graph(img, "a3_probe")
-    sg = g.subgraph
-    kinds = {}
-    # count by EdgeType: `edge_params` only carries edges that HAVE arrangement
-    # parameters, so it reports TOPOLOGY/DEGREE as zero even when they exist.
-    for _s, _d, _et in sg.edges:
-        k = "EDGE_" + str(getattr(_et, "name", _et))
-        kinds[k] = kinds.get(k, 0) + 1
-    assert kinds.get("EDGE_TOPOLOGY", 0) + kinds.get("EDGE_DEGREE", 0) > 0, (
-        "a 2-D image produced neither EDGE_TOPOLOGY nor EDGE_DEGREE; the "
-        "dimensional gate is still refusing positions that exist")

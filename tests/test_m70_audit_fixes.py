@@ -13,54 +13,26 @@ from matching.m70 import CHANNELS
 from matching.m70 import bundle3d, calibration, digests
 from matching.m70 import dorsal, query_weighting, variable_similarity as VS
 from matching.m70.contracts import Place
-from work.tools import _m70_cache_manifest as cache_manifest
-
-
-@pytest.fixture(autouse=True)
-def _enabled():
-    old = P.MATCH_M70_ENABLED
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
 
 
 def test_calibration_profile_load_refuses_missing_stale_and_tampered_provenance(
         tmp_path, monkeypatch):
-    monkeypatch.setattr(calibration, "_cook_recipe", lambda: None)
     path = tmp_path / "profile.json"
     base = {"schema": calibration.SCHEMA, "chance": 0.0, "curves": {}}
     path.write_text(json.dumps(base))
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         calibration.load_profile(path)
     good = dict(base, provenance=digests.provenance(kind="code"))
     path.write_text(json.dumps(good))
     assert calibration.load_profile(path)[0] == {}
     stale = dict(good, provenance={**good["provenance"], "m70_code_digest": "old"})
     path.write_text(json.dumps(stale))
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         calibration.load_profile(path)
-    tampered = dict(good, provenance={**good["provenance"], "flag_digest": "tampered"})
+    tampered = dict(good, provenance={**good["provenance"], "settings_digest": "tampered"})
     path.write_text(json.dumps(tampered))
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         calibration.load_profile(path)
-
-
-def test_content_manifest_rejects_stale_cache(tmp_path):
-    cache = tmp_path / "cache.json"
-    cache.write_text("{}")
-    expected = cache_manifest.manifest(
-        code_digest="code", profile_sha="profile", config={"x": 1},
-        pair_set=[("a", "b")])
-    cache_manifest.write_manifest(cache, expected)
-    cache_manifest.verify_manifest(cache, expected)
-    changed = cache_manifest.manifest(
-        code_digest="code", profile_sha="profile", config={"x": 2},
-        pair_set=[("a", "b")])
-    with pytest.raises(ValueError, match="stale cache manifest"):
-        cache_manifest.verify_manifest(cache, changed)
-    cache_manifest.sidecar_path(cache).unlink()
-    with pytest.raises(ValueError, match="manifest missing"):
-        cache_manifest.verify_manifest(cache, expected)
 
 
 def test_depth_frame_roundtrip_and_mixed_frame_rejection():
@@ -171,24 +143,6 @@ def test_place_bundles_falls_back_to_lifted_place_depth_and_rejects_conflicts():
             frame_view_id="view-A")])
 
 
-def test_fusion_rejects_degenerate_oof_and_nonfinite_model():
-    from work.tools import m70_fusion as fusion
-    rows = []
-    for fold in (0, 1):
-        for label in (False, True):
-            values = {name: float(label) for name in fusion.FEATURE_NAMES}
-            rows.append({"features": values, "label": label, "fold": fold})
-    valid = fusion.fit_fusion_model(rows, l2_grid=(0.1,))
-    assert fusion.validate_model(valid)
-    with pytest.raises(ValueError, match="two effective folds"):
-        fusion.fit_fusion_model([dict(r, fold=0) for r in rows], l2_grid=(0.1,))
-    with pytest.raises(ValueError, match="coefficients must be finite"):
-        fusion.validate_model(dict(valid, coef=[float("nan")] + valid["coef"][1:]))
-    with pytest.raises(ValueError, match="oof_auc is missing"):
-        fusion.validate_model(dict(valid, oof_auc=None))
-    assert fusion.validate_model(dict(valid, oof_auc=None), allow_unvalidated=True)
-
-
 def test_dense_field_cache_invalidates_same_path_rewrite(tmp_path, monkeypatch):
     from matching.m70 import frontend
     from perception import local_difference
@@ -208,18 +162,6 @@ def test_dense_field_cache_invalidates_same_path_rewrite(tmp_path, monkeypatch):
     second = frontend.load_fields(str(path))
     assert second is not first and int(second.image[0, 0, 0]) == 2
     assert len(calls) == 2
-
-
-def test_run_suite_row_errors_are_invalid_unless_allowed(monkeypatch):
-    from work.tools import m70_dev_eval as dev_eval
-    monkeypatch.setattr(dev_eval, "eval_query",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("injected")))
-    args = ("synthetic", [("object", "view")], [], [], {}, {})
-    with pytest.raises(RuntimeError, match="1 row errors"):
-        dev_eval.run_suite(*args)
-    summary = dev_eval.run_suite(*args, allow_errors=True)
-    assert summary["n"] == 1 and summary["effective_n"] == 0
-    assert summary["error_count"] == 1
 
 
 def test_refine_stable_ties_and_edge_denominators():
@@ -313,18 +255,6 @@ def test_batch3_retrieval_and_pooling():
     assert RT.soft_pool(vals, mode="sum_llr") == 6.0
     assert RT.soft_pool(vals, mode="soft_pool") < RT.soft_pool(vals, mode="lse_tau")
     assert RT.soft_pool(vals, mode="soft_pool") == RT.soft_pool(vals)  # default parity
-
-
-def test_batch3_nonnegative_fusion():
-    from work.tools import m70_fusion as fusion
-    rng = np.random.default_rng(42)
-    X = rng.normal(size=(50, 4))
-    # True coefs have a negative element
-    y = (X @ [2.0, -3.0, 1.0, 0.5] > 0)
-    m_std = fusion.fit_logistic(X, y, l2=0.1, nonnegative=False)
-    m_nonneg = fusion.fit_logistic(X, y, l2=0.1, nonnegative=True)
-    assert any(c < 0 for c in m_std["coef"])
-    assert all(c >= 0 for c in m_nonneg["coef"])
 
 
 def test_batch3_continuity_and_correspondence_hooks():
@@ -428,80 +358,6 @@ def test_batch3_bag_channel_weights():
     assert feats_drop_struct.shape[1] == feats_full.shape[1] - READOUT_DIMS["STRUCTURE"]
 
 
-def test_batch3_llr_fit_flags():
-    from work.tools import m70_llr_fit
-    with pytest.raises(NotImplementedError):
-        m70_llr_fit.parse_ablation(["--all-places"])
-
-    cfg = m70_llr_fit.parse_ablation(["--nested-object-cv"])
-    assert cfg.get("nested_object_cv") is True
-    akey = m70_llr_fit.ablation_key(cfg)
-    assert '"nested_object_cv": true' in akey
-
-
-def test_item1_stats_manifest_cache_check(tmp_path, monkeypatch):
-    from work.tools import m70_llr_fit, _m70_cache_manifest
-    from matching.m70 import digests as MG
-
-    fake_cache = tmp_path / "llr_fit_stats.json"
-    cfg = m70_llr_fit.ABLATION_DEFAULTS
-    skey = m70_llr_fit.stats_ablation_key(cfg)
-    feature = "raw_node_topology"
-    pairs = [("o1", "v1", "o1", "v2")]
-    r_pairs = [("o2", "v1", "o3", "v2")]
-
-    stats_manifest = _m70_cache_manifest.manifest(
-        code_digest=MG.m70_code_digest(), profile_sha=None,
-        config={"cfg": cfg, "skey": skey, "feature": feature},
-        pair_set={"pairs": pairs, "r_pairs": r_pairs},
-    )
-    fake_cache.write_text(json.dumps({
-        "pairs": [list(p) for p in pairs],
-        "r_pairs": [list(p) for p in r_pairs],
-        "stats_ablation": skey,
-        "feature_source": feature,
-        "node": {}, "edge": {}, "geom": {}, "bag": [],
-        "coverage": [], "matched_count": [], "relational": [],
-        "r_node": {}, "r_edge": {}, "r_geom": {}, "r_bag": [],
-        "r_coverage": [], "r_matched_count": [], "r_relational": [],
-    }))
-    _m70_cache_manifest.write_manifest(fake_cache, stats_manifest)
-
-    # Verify that verify_manifest executes cleanly against this manifest (no NameError)
-    _m70_cache_manifest.verify_manifest(fake_cache, stats_manifest)
-
-
-def test_item1_nested_object_cv_disjoint_folds():
-    from work.tools import m70_llr_fit as FIT
-    objs = FIT.fit_objects()
-    same = FIT.same_pairs(objs)
-    rng = np.random.default_rng(FIT.SEED)
-    cross = FIT.cross_pairs(objs, rng)
-    pairs = same + cross
-    labs = [True] * len(same) + [False] * len(cross)
-
-    splits = FIT.build_nested_object_folds(pairs, labs, n_folds=4)
-    assert len(splits) == 4
-    for tr_idx, va_idx in splits:
-        # Zero leakage: train and val are disjoint indices
-        assert len(set(tr_idx) & set(va_idx)) == 0
-        # Zero object leakage: no object in val appears in train
-        va_objs = set([pairs[i][0] for i in va_idx] + [pairs[i][2] for i in va_idx])
-        tr_objs = set([pairs[i][0] for i in tr_idx] + [pairs[i][2] for i in tr_idx])
-        assert len(va_objs & tr_objs) == 0
-        # Both classes in every train and val fold
-        assert any(labs[i] for i in tr_idx)
-        assert any(not labs[i] for i in tr_idx)
-        assert any(labs[i] for i in va_idx)
-        assert any(not labs[i] for i in va_idx)
-
-    # stats_ablation_key stability: nested_object_cv and all_places do not alter skey
-    cfg_base = dict(FIT.ABLATION_DEFAULTS)
-    skey_base = FIT.stats_ablation_key(cfg_base)
-    cfg_nested = dict(cfg_base, nested_object_cv=True, all_places=True)
-    assert FIT.stats_ablation_key(cfg_nested) == skey_base
-
-
 def test_item2_hungarian_c_out_validation_and_no_drop():
     from matching.m70 import correspondence as COR
     from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
@@ -582,45 +438,6 @@ def test_item2_rel_holdout_guard():
     assert sc_flip["relational"] == 0.0
 
 
-def test_item3_nonnegative_logistic_kkt_optimality():
-    from work.tools import m70_fusion as FU
-    # Generate data where unconstrained logistic regression assigns a negative coefficient to feature 1
-    n = 200
-    rng = np.random.default_rng(123)
-    x0 = rng.normal(size=n)
-    x1 = rng.normal(size=n)
-    X = np.column_stack([x0, x1])
-    y = (x0 - 2.0 * x1 > 0).astype(bool)
-
-    # Unconstrained has negative coef for feature 1
-    m_uncon = FU.fit_logistic(X, y, l2=0.01, nonnegative=False)
-    assert m_uncon["coef"][1] < -0.5
-
-    # Nonnegative solver
-    m_nn = FU.fit_logistic(X, y, l2=0.01, nonnegative=True)
-    assert m_nn["converged"] is True
-    assert m_nn["coef"][1] == 0.0
-    assert m_nn["coef"][0] > 0.0
-
-    # Check KKT conditions directly on the unstandardized/standardized objective
-    mean = np.asarray(m_nn["train_mean"])
-    std = np.asarray(m_nn["train_std"])
-    Xs = (X - mean) / std
-    Xa = np.hstack([Xs, np.ones((n, 1))])
-    w_std = np.array([m_nn["coef"][0] * std[0], m_nn["coef"][1] * std[1],
-                      m_nn["intercept"] + np.dot(m_nn["coef"], mean)])
-    p = 1.0 / (1.0 + np.exp(-Xa @ w_std))
-    grad = (Xa.T @ (p - y.astype(float))) / float(n)
-    grad[:2] += 0.01 * w_std[:2]
-
-    # Active constraint (w[1] == 0): grad[1] >= 0
-    assert grad[1] >= -1e-4
-    # Inactive constraint (w[0] > 0): grad[0] == 0
-    assert abs(grad[0]) < 1e-3
-    # Intercept unconstrained: grad[2] == 0
-    assert abs(grad[2]) < 1e-3
-
-
 def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkeypatch):
     from matching.m70 import continuity as CONT
     from matching.m70.contracts import Place, PlaceMap, PlaceReadouts, READOUT_DIMS
@@ -649,29 +466,6 @@ def test_item4_continuity_knn_duplicate_anchors_zero_self_loops(tmp_path, monkey
     for ch, geom in geoms_knn.items():
         for edge in geom.edges:
             assert edge.a != edge.b, f"Found self-loop in channel {ch}: {edge}"
-
-
-def test_item5_qw_weight_sets_manifest_profile_sha(tmp_path, monkeypatch):
-    from work.tools import m70_pack1_wiring_eval as WE
-    from matching.m70 import CHANNELS
-
-    # Monkeypatch the slow/corpus steps to run real qw_weight_sets logic:
-    monkeypatch.setattr(WE, "fit32_stats", lambda **kwargs: None)
-    monkeypatch.setattr(WE.DA, "load_fit32", lambda: ({"pairs": [("apple/1", "000-000", "apple/1", "045-000")]}, {}))
-    monkeypatch.setattr(WE.DA, "_pair_channel_evidence", lambda stats, curves, i: {ch: 0.5 for ch in CHANNELS})
-    monkeypatch.setattr(WE.CAL, "load_profile", lambda path: ({}, {}))
-
-    out = WE.qw_weight_sets(workers=1, force=True)
-    assert "sets" in out
-    cache_path = WE.CACHE / "pack1_qw_weights.json"
-    assert cache_path.exists()
-
-    # Mutating AUDIT_JSON invalidates cache
-    fake_audit = tmp_path / "mutated_audit.json"
-    fake_audit.write_text('{"mutated": true}')
-    monkeypatch.setattr(WE, "AUDIT_JSON", fake_audit)
-    with pytest.raises(ValueError, match="stale cache manifest"):
-        WE.qw_weight_sets(workers=1, force=False)
 
 
 def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
@@ -706,7 +500,6 @@ def test_item6_surface_lum_only_dark_background_guard(tmp_path, monkeypatch):
         surf = r.channel("SURFACE")
         assert np.all(np.isfinite(surf))
         assert np.all(np.abs(surf) < 100.0)
-
 
 
 def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):

@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import _require_enabled, frontend
+from matching.m70 import frontend
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     READOUT_TEMPERATURE,
                                     ChannelGeometry, GeometryEdge, PlaceMap,
@@ -211,7 +211,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                              edge_graph_mode: str = "all_pairs",
                              view_fields: Optional[frontend.ViewFields] = None
                              ) -> Dict[str, ChannelGeometry]:
-    """The four typed continuity graphs for one view (fail-closed on the flag).
+    """The four typed continuity graphs for one view.
 
     ``emit_mode`` (opt-in, default ``"hard"``):
       * ``"hard"`` -- each source Place keeps its ``top_k`` strongest edges
@@ -229,7 +229,6 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    _require_enabled("m70.build_channel_geometries")
     from matching.m70.placemap import (_polarity_and_coherence, colour_fields,
                                        smoothed_grey_grad)
 
@@ -845,7 +844,6 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
     n x dim matrices are divided once per (readouts, channel), not per
     pair.
     """
-    _require_enabled("m70.place_channel_scores")
     za = {ch: _normed(pm_a.readouts, ch)[i] for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}
@@ -871,7 +869,6 @@ def cross_view_discrimination(pm_a: PlaceMap, pm_b: PlaceMap, *,
     draws.  The object PASSES when its mean positive score exceeds its mean
     random score.
     """
-    _require_enabled("m70.cross_view_discrimination")
 
     def _eval(i: int, j: int) -> float:
         s = place_channel_scores(pm_a, int(i), pm_b, j)

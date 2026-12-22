@@ -19,7 +19,6 @@ model:
 * reliability-aware, outlier-resistant channel fusion derived from fit32
   calibration statistics (never a hardcoded channel exemption).
 
-Every public function is fail-closed behind ``parameters.MATCH_M70_ENABLED``.
 This module is pure math + data: no images, no ETH-80 reads, no learning of
 edge-kind classifiers, no per-view centering.
 """
@@ -31,7 +30,7 @@ from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import CHANNELS, _require_enabled
+from matching.m70 import CHANNELS
 from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 
 __all__ = [
@@ -155,7 +154,6 @@ class VariableSimilarity:
 
 def default_params() -> VariableSimilarity:
     """The uniform, neutral baseline (every weight 1, tolerance 1)."""
-    _require_enabled("m70.variable_similarity.default_params")
     return VariableSimilarity(
         weights={ch: (1.0,) * READOUT_DIMS[ch] for ch in CHANNELS},
         tolerances={ch: (1.0,) * READOUT_DIMS[ch] for ch in CHANNELS},
@@ -227,7 +225,6 @@ def fit_variable_similarity(
     readout values (already fixed-scale normalized) of one matched pair.
     Zero-signal / low-support input returns the exact default model.
     """
-    _require_enabled("m70.variable_similarity.fit_variable_similarity")
     X = np.atleast_2d(np.asarray(feature_matrix, dtype=np.float64))
     y = np.asarray(labels, dtype=bool)
     if X.shape[0] != y.size or X.shape[1] != len(FEATURE_LAYOUT):
@@ -285,7 +282,6 @@ def fit_edge_parameters(
     ALL rows because 0 is its real missing-edge value.  A term with no
     usable same/cross observations gets d = 0 (uniform 1.0).
     """
-    _require_enabled("m70.variable_similarity.fit_edge_parameters")
     E = np.asarray(edge_matrix, dtype=np.float64)
     y = np.asarray(labels, dtype=bool)
     T = len(EDGE_TERMS)
@@ -345,7 +341,6 @@ def fit_loo_variable_similarity(
         **kwargs: object,
 ) -> VariableSimilarity:
     """Object-level LOO: refit with every pair touching ``held_out`` removed."""
-    _require_enabled("m70.variable_similarity.fit_loo_variable_similarity")
     keep = [i for i, (a, b) in enumerate(zip(objects_a, objects_b))
             if held_out not in (a, b)]
     X = np.atleast_2d(np.asarray(feature_matrix, dtype=np.float64))[keep]
@@ -395,7 +390,6 @@ def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
     by bounded non-negative per-dim weights (uniform mean when all 0).
     With default params this equals the fixed temperature kernel.
     """
-    _require_enabled("m70.variable_similarity.channel_similarity")
     a = np.asarray(x_a, dtype=np.float64)
     b = np.asarray(x_b, dtype=np.float64)
     if a.shape != b.shape or a.shape[0] != READOUT_DIMS[channel]:
@@ -409,7 +403,6 @@ def similarity_from_mse(mse: Sequence[float], params: VariableSimilarity,
     """Same kernel applied to a per-dimension mean squared difference
     vector (the fitter's ``feature_mse``).  Shared by the fitter and any
     evaluation so both use ONE formula and ONE temperature convention."""
-    _require_enabled("m70.variable_similarity.similarity_from_mse")
     m = np.asarray(mse, dtype=np.float64)
     if m.shape[0] != READOUT_DIMS[channel]:
         raise ValueError("vsim %s mse length mismatch" % channel)
@@ -427,7 +420,6 @@ def edge_similarity(terms: Mapping[str, float],
     ``extra`` (extra-structure agreement).  Tolerance is applied as a
     sharpening exponent: sim ** (1 / tolerance), clipped to [0, 1].
     """
-    _require_enabled("m70.variable_similarity.edge_similarity")
     vals: list[float] = []
     wts: list[float] = []
     for k, name in enumerate(EDGE_TERMS):
@@ -453,7 +445,6 @@ def modulation_scale(confidence: float, params: VariableSimilarity) -> float:
     on the matched set).  The scale is a symmetric gain around 1: with gain
     0, or mode != structure_modulated, it is exactly 1.0.
     """
-    _require_enabled("m70.variable_similarity.modulation_scale")
     if params.mode != "structure_modulated" or params.structure_gain <= 0.0:
         return 1.0
     c = float(confidence)
@@ -474,7 +465,6 @@ def modulate_similarity(similarity: float, confidence: float,
     ``channel_similarity(..., confidence=...)``), so high similarities are
     never clipped at 1.0 and raw node scores stay untouched for LLR.
     """
-    _require_enabled("m70.variable_similarity.modulate_similarity")
     s = float(np.clip(similarity, 0.0, 1.0))
     return float(np.clip(s * modulation_scale(confidence, params), 0.0, 1.0))
 
@@ -488,7 +478,6 @@ def reliability_from_auc(loo_aucs: Mapping[str, float], *,
     strongly calibrated channel gets more say.  Pure function of measured
     fit32 statistics -- no hardcoded channel exemption.
     """
-    _require_enabled("m70.variable_similarity.reliability_from_auc")
     missing = set(CHANNELS) - set(loo_aucs)
     if missing:
         raise ValueError("missing AUC channels: %s" % sorted(missing))
@@ -520,7 +509,6 @@ def robust_fuse_channels(scores: Mapping[str, float],
 
     ``channel_fuse_mode``: "tukey" (default) or "linear" (bypasses Tukey biweight).
     """
-    _require_enabled("m70.variable_similarity.robust_fuse_channels")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
     vals = np.asarray([float(scores[ch]) for ch in CHANNELS], dtype=np.float64)

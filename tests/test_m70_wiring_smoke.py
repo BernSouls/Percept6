@@ -22,14 +22,6 @@ from matching.m70 import attention_wiring as wa                  # noqa: E402
 from matching.m70 import salience                                # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def m70_on(monkeypatch):
-    params = pytest.importorskip('parameters')
-    monkeypatch.setattr(params, 'MATCH_M70_ENABLED', True, raising=False)
-    from matching.m70 import enabled
-    assert enabled()
-
-
 def _readout_rows(ids, seed=5):
     rng = np.random.default_rng(seed)
     cache = {}
@@ -233,39 +225,3 @@ def test_dorsal_geometry_edge_schema_matches_repo():
     assert dorsal.GeometryEdge.schema == contracts.SCHEMA_EDGE
     assert edge.to_dict()['schema'] == contracts.SCHEMA_EDGE
     assert dorsal.GeometryEdge.from_dict(edge.to_dict()) == edge
-
-
-def test_optional_eth80_tiny_smoke():
-    root = Path(__file__).resolve().parents[1] / 'data' / 'ETH-80-master'
-    base = sorted(root.glob('*/*/*-000-000.png'))[:1] if root.is_dir() else []
-    if not base:
-        pytest.skip('ETH-80 corpus absent (read-only optional smoke)')
-    path_a = base[0]
-    path_b = path_a.with_name(path_a.name.replace('-000-000.png', '-045-000.png'))
-    if not path_b.is_file():
-        pytest.skip('000-000 / 045-000 pair absent')
-    from matching.m70.frontend import load_fields
-    from matching.m70 import placemap
-    object_id = path_a.name.rsplit('-', 2)[0]
-    pm_a = placemap.build_place_map(str(path_a), view_id='000-000', object_id=object_id)
-    pm_b = placemap.build_place_map(str(path_b), view_id='045-000', object_id=object_id)
-    img = load_fields(str(path_a)).image
-    smap = salience.build_salience_map(img)
-    circle = salience.propose_circles(smap)[0]
-    geom = salience.circle_geometry(pm_a, circle, smap)
-    shift = float(np.linalg.norm(np.subtract(geom.centroid, pm_a.centroid))) \
-        if geom.observable else None
-    geoms_a = continuity.build_channel_geometries(pm_a, str(path_a))
-    geoms_b = continuity.build_channel_geometries(pm_b, str(path_b))
-    matched = wa.match_with_residual(pm_a, pm_b, geoms_a=geoms_a, geoms_b=geoms_b)
-    residual = matched['residual']
-    print('REAL_ETH80_SMOKE', object_id, 'pairs', len(matched['alignment'].pairs),
-          'circle_centroid_shift_px', None if shift is None else round(shift, 3),
-          'residual_observable', residual.get('observable'),
-          'residual_median_px', (round(residual['px']['median'], 3)
-                                 if residual.get('observable') else None),
-          'residual_max_px', (round(residual['px']['max'], 3)
-                              if residual.get('observable') else None),
-          'reconstructed_without_shear', residual.get('reconstructed_without_shear'))
-    assert pm_a.places and pm_b.places
-    assert residual.get('observable')

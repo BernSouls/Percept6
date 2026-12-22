@@ -87,9 +87,3 @@ def test_null_reader_skips_absent_slots():
     assert mean_excl == 0.0 and mean_incl == 0.5, \
         "skipping ABSENT must change the null mean when real slots differ (got %r vs %r)" % (
             mean_excl, mean_incl)
-
-
-def test_absent_constant_matches_kernel():
-    """The emitters' ABSENT and the kernel's ABSENT must be the same value."""
-    from matching.placement_kernel import ABSENT as K_ABSENT
-    assert K_ABSENT == ABSENT, "registries ABSENT (%r) != kernel ABSENT (%r)" % (ABSENT, K_ABSENT)

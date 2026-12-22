@@ -11,7 +11,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 from matching.m70 import CHANNELS, correspondence as COR
-from work.tools import m70_fusion as FU
 from matching.m70 import geometry_ops as GO, graph_keys as GK
 from matching.m70.contracts import READOUT_TEMPERATURE
 from matching.m70.continuity import dim_agreement
@@ -162,58 +161,6 @@ def test_relational_term_vectorized_matches_scalar_formula():
 
 
 # ---------------------------------------------------- fusion standardize
-def _fusion_rows():
-    rows = []
-    for i in range(40):
-        lab = i < 20
-        fold = 0 if (i % 2 == 0) else 1
-        rng = np.random.default_rng(100 + i)
-        bag = (0.8 if lab else 0.2) + float(rng.normal(scale=0.05))
-        rel = (0.7 if lab else 0.3) + float(rng.normal(scale=0.05))
-        node = {}
-        edge = {}
-        for ch in CHANNELS:
-            node[ch] = (0.9 if lab else 0.1) + float(rng.normal(scale=0.05))
-            edge[ch] = (0.6 if lab else 0.4) + float(rng.normal(scale=0.05))
-        fd = FU.feature_dict(bag=bag, node=node, edge=edge, coverage=0.8,
-                             matched_count=20.0, relational=rel)
-        rows.append({"features": fd, "label": lab, "fold": fold})
-    return rows
-
-
-def test_fusion_standardize_flag_default_preserves_baseline_and_no_leak():
-    rows = _fusion_rows()
-    base = FU.fit_fusion_model(rows, l2_grid=(0.1, 1.0))
-    assert "standardize" not in base
-    std = FU.fit_fusion_model(rows, l2_grid=(0.1, 1.0), standardize=True)
-    FU.validate_model(std)
-    assert std["standardize"] is True
-    assert std["coef_space"] == "standardized"
-    names = std["feature_names"]
-    X = FU.matrix_from_dicts([r["features"] for r in rows], names)
-    assert np.asarray(std["train_mean"]) == pytest.approx(X.mean(axis=0))
-    assert np.asarray(std["train_std"]) == pytest.approx(
-        np.where(X.std(axis=0) < 1e-9, 1.0, X.std(axis=0)))
-    # OOF predictions exactly reproduce fold-local train-only standardization
-    y = np.asarray([r["label"] for r in rows], dtype=bool)
-    folds = np.asarray([r["fold"] for r in rows], dtype=int)
-    recon = np.zeros(len(rows))
-    for f in sorted(set(folds)):
-        tr, te = folds != f, folds == f
-        mu = X[tr].mean(axis=0)
-        sd = X[tr].std(axis=0)
-        sd = np.where(sd < 1e-9, 1.0, sd)
-        m = FU.fit_logistic((X[tr] - mu) / sd, y[tr], l2=std["l2"],
-                            standardize=False)
-        recon[te] = FU._sigmoid(((X[te] - mu) / sd) @ np.asarray(m["coef"])
-                                + float(m["intercept"]))
-    assert std["oof_predictions"] == pytest.approx(
-        [round(float(v), 6) for v in recon], abs=1e-9)
-    # predictions are ranking-equivalent to baseline and model_score applies
-    # the stored standardization
-    sample = rows[0]["features"]
-    assert 0.0 <= FU.model_score(std, sample) <= 1.0
-    assert std["oof_auc"] == pytest.approx(base["oof_auc"])
 
 
 # ------------------------------------------------------ binder isolation
@@ -231,40 +178,6 @@ def test_m70_hot_path_never_imports_binder():
                 assert all("binder" not in a.name for a in node.names), p.name
 
 
-def test_binder_retirement_doc_lists_live_callers():
-    doc = (ROOT / "Topology" / "BINDER_RETIREMENT.md").read_text(
-        encoding="utf-8")
-    for caller in ("eth80_frontend.py", "memory/cores.py",
-                   "memory/builder.py", "matching/canonical_order.py",
-                   "tests/test_m61_step4a_clique.py"):
-        assert caller in doc
-    for name in ("geometry_ops.py", "graph_keys.py", "symmetric_knn_filter",
-                 "containment_values", "canonical_node_key"):
-        assert name in doc
-
-
-def test_fusion_feature_filters_and_defaults():
-    assert FU.active_feature_names() == list(FU.FEATURE_NAMES)
-    assert FU.active_feature_names(exclude_features=["STRUCTURE"]) == [
-        n for n in FU.FEATURE_NAMES if not n.startswith("STRUCTURE:")]
-    assert FU.active_feature_names(exclude_features=["edges"]) == [
-        n for n in FU.FEATURE_NAMES if not n.endswith(":edge")]
-    assert FU.active_feature_names(include_features=["nodes", "coverage"]) == [
-        n for n in FU.FEATURE_NAMES
-        if n.endswith(":node") or n == "coverage"]
-    with pytest.raises(ValueError, match="unknown fusion feature filter"):
-        FU.active_feature_names(exclude_features=["NOPE"])
-    rows = _fusion_rows()
-    full = FU.fit_fusion_model(rows, standardize=True)
-    drop = FU.fit_fusion_model(rows, standardize=True,
-                               exclude_features=["matched_count"])
-    assert len(full["feature_names"]) == 12
-    assert len(drop["feature_names"]) == 11
-    assert "matched_count" not in drop["feature_names"]
-    assert not hasattr(__import__("matching.m70.correspondence", fromlist=["x"]),
-                       "_filter")  # no module-level leak
-
-
 def test_vote_conflict_is_none_for_non_per_channel_source_contract():
     # The return contract is exercised on real pairs in M70 tests; here pin
     # the source literal so a future edit cannot silently restore 0.0.
@@ -272,27 +185,3 @@ def test_vote_conflict_is_none_for_non_per_channel_source_contract():
         encoding="utf-8")
     assert '"vote_conflict": _vote_conflict(channel_top, best_key)' in txt
     assert 'if vote_mode == "per_channel" else None' in txt
-
-
-def test_fitter_stats_cache_key_ignores_fusion_only_toggles():
-    sys_path_added = False
-    import sys
-    tools = str(ROOT / "work" / "tools")
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-        sys_path_added = True
-    import parameters as P
-    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
-    try:
-        P.MATCH_M70_ENABLED = True
-        import m70_llr_fit as FIT
-        cfg = dict(FIT.ABLATION_DEFAULTS)
-        k1 = FIT.stats_ablation_key(cfg)
-        cfg2 = dict(cfg, use_bag=False, use_relational=False)
-        assert FIT.stats_ablation_key(cfg2) == k1
-        cfg3 = dict(cfg, assign_mode="local")
-        assert FIT.stats_ablation_key(cfg3) != k1
-        assert FIT.parse_workers(["--workers", "1"]) == 1
-        assert FIT.parse_workers([]) == FIT.DEFAULT_WORKERS
-    finally:
-        P.MATCH_M70_ENABLED = old

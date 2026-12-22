@@ -17,24 +17,9 @@ from core.types import (  # noqa: F401
 )
 
 
-# Original module docstring (kept as a comment so the module has
-# exactly one docstring):
-
-# Shared helpers for higher-lens construction and V2+ edge emitters.
-# 
-# Both binder.py (emitters) and derived_lenses.py (lenses) import from here,
-# so the two modules cannot drift on how a member list is read out of
-# Detection.rho or how a distance is measured.
-# 
-# Imports only from primitives and sensory_floor — no binder, no
-# concept_graph — so it sits below both consumers in the dependency graph and
-# cannot introduce an import cycle.
-# 
-# Every extractor here is TOTAL and ORDER-INDEPENDENT: a malformed role is
-# skipped rather than raising, and results are ordered by the explicit ordinal
-# carried in rho[2] (ties broken on canonical bytes) rather than by rho order.
-# §9 determinism depends on that — a higher-tier edge's endpoints must not
-# depend on dict or set iteration order.
+# The Binder and higher lenses share one interpretation of Detection.rho.
+# Ignore malformed roles and use explicit ordinals, with canonical bytes as
+# a tie-break, so results do not depend on extraction or set iteration order.
 def _extract_member_anchors(det: Detection) -> List[Any]:
     """Observation anchors of a higher-tier detection's members, in rho
     ordinal order."""

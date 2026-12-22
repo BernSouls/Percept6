@@ -178,7 +178,7 @@ class DenseField:
 
 
 # ---------------------------------------------------------------------------
-def _planes(rgb: Any, *, linear_chroma: bool = False) -> Dict[str, np.ndarray]:
+def _planes(rgb: Any, *, linear_chroma: bool = True) -> Dict[str, np.ndarray]:
     """The front end's own planes: lum, rg, by (one luminance path, as the chains use)."""
     from perception.chain_flanks import planes_from_rgb
     pl = planes_from_rgb(np.asarray(rgb), linear_chroma=linear_chroma)
@@ -220,7 +220,7 @@ def _local_maxima(activity: np.ndarray, sigma: float, border_mode: str) -> np.nd
 
 def _pack(activity: np.ndarray, sigma: float, tau: float,
           spacing_frac: Optional[float] = None, peak_only: Optional[bool] = None,
-          *, border_mode: str = "nearest") -> np.ndarray:
+          *, border_mode: str = "reflect") -> np.ndarray:
     """The node mask at one scale: greedy packing of the above-threshold sites.
 
     Order is by activity, descending, so a local maximum always wins its own
@@ -261,9 +261,20 @@ def _pack(activity: np.ndarray, sigma: float, tau: float,
     return taken
 
 
+def dense_settings_key() -> tuple:
+    """Runtime inputs to the RGB dense field, not graph or matcher settings."""
+    import parameters as P
+
+    return (_normaliser(), bool(P.CHROMATIC_ORIENTED_BANK), P.GREY_FORM,
+            P.LUM_ADAPT_FRAC, P.LUM_ADAPT_L0, P.LUM_ADAPT_A,
+            P.GABOR_N_THETA, P.GABOR_SF_MIN, P.GABOR_SF_MAX, P.GABOR_N_SF,
+            P.GABOR_SIGMA_X_FRAC, P.GABOR_ASPECT, P.GABOR_KERNEL_SIZE_FROM_MAX_SIGMA,
+            P.GABOR_KERNEL_MAX, P.FFT_KERNEL_THRESHOLD)
+
+
 def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
-                tau: Optional[float] = None, border_mode: str = "nearest",
-                linear_chroma: bool = False) -> DenseField:
+                tau: Optional[float] = None, border_mode: str = "reflect",
+                linear_chroma: bool = True) -> DenseField:
     """The dense local-difference field of one image.
 
     Returns the nodes (canonically ordered by scale, then y, then x) and the maps
@@ -536,7 +547,7 @@ def content_variation(rgb: Any) -> float:
     """
     from scipy.ndimage import laplace
     lum = _norm_planes_lum(_planes(rgb)["lum"])
-    return float(np.abs(laplace(lum, mode="nearest")).mean())
+    return float(np.abs(laplace(lum, mode="reflect")).mean())
 
 
 def content_matrix(field_: DenseField) -> np.ndarray:

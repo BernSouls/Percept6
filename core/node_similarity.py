@@ -73,3 +73,14 @@ def _tolerant_node_similarity(base: float, a: Any, b: Any) -> float:
             if sim is not None:
                 base = max(base, float(sim))
     return base
+
+
+def _sig_compatible(sig1: TypedSignature, sig2: TypedSignature) -> bool:
+    """Structural compatibility (§A.4)."""
+    if sig1.kind == "CANONICAL" and sig2.kind == "CANONICAL":
+        return (
+            sig1.class_ == sig2.class_
+            and sig1.relation == sig2.relation
+            and len(sig1.quantized) == len(sig2.quantized)
+        )
+    return False

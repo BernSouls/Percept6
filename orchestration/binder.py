@@ -57,7 +57,7 @@ from core.slots import (  # noqa: F401
 from core.spatial import SpatialHash  # noqa: F401
 import parameters as P
 
-from sensory_floor import Detection, TypedSignature
+from core.types import Detection, TypedSignature
 from lenses.base import _LENS_NAMES
 from perception.depth import (
     _extract_cc_node_ids,
@@ -4982,7 +4982,7 @@ class Binder:
         Biology: end-stopped hypercomplex cells respond to line ends and
         corners (Hubel & Wiesel; V2 end-stopping). The ENDSTOPPED signature
         slots are (theta_bin, sf_bin, ends, strength_bin) -- see
-        EndStoppedLens in derived_lenses.py.
+        EndStoppedLens in lenses.v4.
 
         Audit fix vs. the blueprint draft: the draft read slot 0 as
         "raw_sharpness" and slot 1 as "curvature". Those are the terminator's

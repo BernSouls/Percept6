@@ -23,17 +23,11 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "work", "tools"))
 
 import parameters as P  # noqa: E402
 
 
 # --------------------------------------------------------------------------- 2.2a
-def test_chroma_constancy_flag_default_off_and_registered():
-    """The flag defaults OFF and is declared in _FRONTEND_SWITCHES."""
-    assert P.CHROMATIC_OPPONENT_COLOR_CONSTANCY is False
-    import eth80_frontend as FE
-    assert "CHROMATIC_OPPONENT_COLOR_CONSTANCY" in FE._FRONTEND_SWITCHES
 
 
 def test_chroma_constancy_wires_corrected_opp_behind_flag():
@@ -82,12 +76,6 @@ class _MockObs:
 def _field_simple(h=8, w=8):
     """A valid 5-D simple array (n_theta, n_sf, n_phase, H, W) for _field_quadrature_at."""
     return np.zeros((2, 2, 2, h, w), dtype=np.float64)
-
-
-def test_polarity_unification_flag_default_off_and_registered():
-    assert P.POLARITY_RICH_FIELD_UNIFIED is False
-    import eth80_frontend as FE
-    assert "POLARITY_RICH_FIELD_UNIFIED" in FE._FRONTEND_SWITCHES
 
 
 def test_polarity_rich_path_tried_first_when_unified_off():

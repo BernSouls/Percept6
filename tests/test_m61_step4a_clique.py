@@ -32,8 +32,8 @@ def test_k_zero_returns_the_same_list_object():
     assert _clique(cands, -3) is cands
 
 
-def test_the_flag_defaults_off():
-    assert P.MATERIAL_CLIQUE_KNN_K == 0, "the clique limit defaults ON; it must default OFF"
+def test_current_graph_defaults():
+    assert P.MATERIAL_CLIQUE_KNN_K == 6
     assert P.MATERIAL_DIVERGENCE_FLOOR == 0.0
 
 
@@ -143,27 +143,3 @@ def test_a_star_is_the_case_the_union_rule_keeps_whole():
     from orchestration.binder import Binder
     star = [(0, i, 0.5, (0, i)) for i in range(1, 21)]
     assert len(Binder._material_clique(list(star), 6)) == 20
-
-
-def test_the_graph_cache_key_moves_with_the_clique_parameters():
-    """THE OTHER HALF OF THE SAME DEFECT. `MATERIAL_CLIQUE_KNN_K` prunes edges inside the binder, so
-    two different K produce two different graphs -- but neither it nor the divergence floor was in
-    `_FRONTEND_SWITCHES`, so the graph cache served the SAME graph for every K and the binder was
-    never entered on a warm cache. Measured before the fix: `apple/1` emitted an identical 38,571
-    edges at K=0 and K=6."""
-    import eth80_frontend as F
-    import parameters as P
-    assert "MATERIAL_CLIQUE_KNN_K" in F._FRONTEND_SWITCHES
-    assert "MATERIAL_DIVERGENCE_FLOOR" in F._FRONTEND_SWITCHES
-    saved = (P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR)
-    try:
-        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = 0, 0.0
-        a = F.switch_suffix()
-        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = 6, 0.0
-        b = F.switch_suffix()
-        assert a != b, "the cache key does not move with MATERIAL_CLIQUE_KNN_K"
-        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = 6, 0.05
-        c = F.switch_suffix()
-        assert c != b, "the cache key does not move with MATERIAL_DIVERGENCE_FLOOR"
-    finally:
-        P.MATERIAL_CLIQUE_KNN_K, P.MATERIAL_DIVERGENCE_FLOOR = saved

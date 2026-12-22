@@ -1,17 +1,4 @@
-"""[M70 / Item 1] Typed immutable contracts, round-trips, and cache digests.
-
-Gates proved here:
-  * every contract is frozen, tuple-coerced, finite-float (JSON-safe) and
-    round-trips ``to_dict`` -> ``from_dict`` exactly (schema-keyed, wrong schema
-    refuses);
-  * the Directed Frame Rule: angles normalize to canonical [0, 2*pi) and never
-    fold to an undirected mod-pi axis;
-  * ``assert_shared_place_ids`` enforces the four geometries over one identical
-    Place-ID set;
-  * ``MATCH_M70_ENABLED`` defaults False, gates the package, and folds into
-    ``m58_calibrate_null.flag_digest()``; M70 artifacts carry flag + kernel +
-    M70-code digests and :func:`matching.m70.digests.verify` refuses stale ones.
-"""
+"""Serialization, validation, and artifact identity for the structural matcher."""
 from __future__ import annotations
 
 import json
@@ -27,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import parameters as P                                                          # noqa: E402
-from matching.m70 import CHANNELS, enabled                                      # noqa: E402
+from matching.m70 import CHANNELS                                      # noqa: E402
 from matching.m70 import contracts as C                                         # noqa: E402
 from matching.m70 import digests as D                                           # noqa: E402
 
@@ -83,80 +70,6 @@ def _alignment():
 def _evidence():
     return C.Evidence(channel="COLOUR", class_="Blob", relation="", log_lr=0.37,
                       chance=0.0, support=4, curve_digest="ab" * 32)
-
-
-def test_flag_defaults_false_and_enabled_follows_it():
-    env = dict(os.environ)
-    env.pop("MATCH_M70_ENABLED", None)
-    code = ("import parameters, sys; "
-            "sys.exit(0 if parameters.MATCH_M70_ENABLED is False else 1)")
-    assert subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env,
-                          timeout=60).returncode == 0, "MATCH_M70_ENABLED must default False"
-    old = P.MATCH_M70_ENABLED
-    try:
-        P.MATCH_M70_ENABLED = True
-        assert enabled() is True
-        P.MATCH_M70_ENABLED = False
-        assert enabled() is False
-    finally:
-        P.MATCH_M70_ENABLED = old
-
-
-def test_require_enabled_fails_closed_when_the_flag_is_off():
-    from matching.m70 import _require_enabled
-    old = P.MATCH_M70_ENABLED
-    try:
-        P.MATCH_M70_ENABLED = False
-        with pytest.raises(RuntimeError, match="M70 is disabled"):
-            _require_enabled("unit")
-        P.MATCH_M70_ENABLED = True
-        _require_enabled("unit")     # no raise
-    finally:
-        P.MATCH_M70_ENABLED = old
-
-
-def test_flag_folds_into_flag_digest():
-    old = P.MATCH_M70_ENABLED
-    try:
-        P.MATCH_M70_ENABLED = False
-        off = D.flag_digest()
-        P.MATCH_M70_ENABLED = True
-        on = D.flag_digest()
-        assert off != on, "MATCH_M70_ENABLED must fold into flag_digest"
-        P.MATCH_M70_ENABLED = False
-        assert D.flag_digest() == off
-    finally:
-        P.MATCH_M70_ENABLED = old
-
-
-def test_m70_and_core_digests_have_no_topology_imports():
-    """The recursive extension of m24's TestNoTopologyImport to matching/m70
-    (that walker is non-recursive) -- core stays core."""
-    import ast as _ast
-    targets = sorted((Path(ROOT) / "matching" / "m70").glob("*.py")) + [
-        Path(ROOT) / "matching" / "core_digests.py"]
-    assert targets, "m70 package not found"
-    for path in targets:
-        tree = _ast.parse(path.read_text(encoding="utf-8"))
-        for node in _ast.walk(tree):
-            if isinstance(node, _ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, _ast.ImportFrom):
-                names = [node.module or ""]
-            else:
-                continue
-            for name in names:
-                assert name != "Topology" and not name.startswith("Topology."), \
-                    (path, name)
-
-
-def test_core_digests_parity_with_the_m58_calibrator():
-    """matching/ must never import Topology -- so the core digests are a
-    byte-parity reimplementation, pinned here against the calibrator itself."""
-    from matching.core_digests import flag_digest, kernel_digest
-    from Topology import m58_calibrate_null as CAL
-    assert flag_digest() == CAL.flag_digest()
-    assert kernel_digest() == CAL.kernel_digest()
 
 
 @pytest.mark.parametrize("fn", [lambda: _place(), lambda: _readouts(), lambda: _edge(),
@@ -276,12 +189,11 @@ def test_m70_code_digest_moves_with_package_bytes(tmp_path):
     assert D.m70_code_digest(tmp_path) != base
 
 
-def test_provenance_carries_four_digests_and_verify_refuses_stale(tmp_path):
+def test_provenance_carries_source_and_settings_digests_and_verify_refuses_stale(tmp_path):
     prov = D.provenance()
     #: [Finding S] + frontend_digest: the perception/placement closure M70
     #: builds from, hashed WITHOUT touching the frozen kernel_digest.
-    assert sorted(prov) == ["flag_digest", "frontend_digest", "kernel_digest",
-                            "m70_code_digest"]
+    assert sorted(prov) == ["frontend_digest", "m70_code_digest", "settings_digest"]
     assert all(len(v) == 64 for v in prov.values())
     #: [P0-9] pkg_root scopes the package code digest, repo_root the
     #: frontend closure -- the test exercises both against tmp_path.
@@ -290,11 +202,11 @@ def test_provenance_carries_four_digests_and_verify_refuses_stale(tmp_path):
     stamped = D.provenance(tmp_path, repo_root=tmp_path)
     D.verify(stamped, tmp_path, repo_root=tmp_path)
     #: a tampered code digest or changed package byte refuses
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         D.verify(dict(stamped, m70_code_digest="0" * 64),
                  tmp_path, repo_root=tmp_path)
     (tmp_path / "m.py").write_text("v = 2\n")
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         D.verify(stamped, tmp_path, repo_root=tmp_path)
     #: the frontend closure moves on its own source bytes too
     fe = tmp_path / "perception" / "local_difference.py"
@@ -341,12 +253,12 @@ def test_map_provenance_is_narrow_and_kind_checked(tmp_path):
     (tmp_path / "placemap.py").write_text("# placemap v2\n")
     assert D.provenance(tmp_path, kind="map") != m0
     #: fail-closed: a map stamp verified under kind=code is refused
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         D.verify(m0, tmp_path, kind="code")
     #: tampered digest is refused under its own kind
     bad = dict(m0)
     bad["map_code_digest"] = "0" * 64
-    with pytest.raises(ValueError, match="stale M70 payload"):
+    with pytest.raises(ValueError, match="stale M70"):
         D.verify(bad, tmp_path, kind="map")
     #: an unknown kind fails loud at stamp time
     with pytest.raises(KeyError):

@@ -5,24 +5,18 @@ import os
 import numpy as np
 import pytest
 
-DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                    "data", "ETH-80-master")
-QA = os.path.join(DATA, "1/1/apple1-035-045.png")
-QB = os.path.join(DATA, "1/1/apple1-022-000.png")
-
 
 def _isoluminant_red_green_disc(size: int = 64) -> np.ndarray:
     """Red disc on green background with equal linear BT.709 luminance."""
     # Linear Y = 0.2126*R + 0.7152*G + 0.0722*B = 0.2126
-    # Red: linear (1.0, 0.0, 0.0) -> sRGB (255, 0, 0)
-    # Green: linear (0.0, 0.2126/0.7152, 0.0) = (0.0, 0.29726, 0.0) -> sRGB ~ (0, 148, 0)
+    # Use floating-point sRGB so rounding to 8 bits cannot create a luminance edge.
     g_lin = 0.2126 / 0.7152
-    g_srgb = int(round((1.055 * (g_lin ** (1.0 / 2.4)) - 0.055) * 255.0))
-    img = np.zeros((size, size, 3), dtype=np.uint8)
+    g_srgb = 1.055 * (g_lin ** (1.0 / 2.4)) - 0.055
+    img = np.zeros((size, size, 3), dtype=np.float32)
     img[:, :, 1] = g_srgb
     yy, xx = np.ogrid[:size, :size]
     mask = (xx - size / 2.0) ** 2 + (yy - size / 2.0) ** 2 <= (size / 4.0) ** 2
-    img[mask] = (255, 0, 0)
+    img[mask] = (1.0, 0, 0)
     return img
 
 
@@ -68,57 +62,6 @@ def test_a4_surface_population_abstains_when_unmeasured():
         assert np.max(np.abs(vec - 1.0 / len(vec))) < 1e-9, f"pooled None {name} not flat: {vec}"
 
 
-@pytest.mark.skipif(not os.path.exists(QA), reason="ETH-80 corpus not present")
-def test_a2_gated_differs_from_ungated_on_real_pair():
-    from Topology.m52_c1_pins_and_ablation import _score_pair
-
-    r_full = _score_pair(QA, QB, {"PLACEMENT_PLACE_SIG": True, "PLACEMENT_POOL_SEED": True,
-                                  "PLACEMENT_PLACE_SIG_GATED": True})
-    r_ung = _score_pair(QA, QB, {"PLACEMENT_PLACE_SIG": True, "PLACEMENT_POOL_SEED": True,
-                                 "PLACEMENT_PLACE_SIG_GATED": False})
-    print(f"\n[A2 -GATED CHECK] FULL={r_full['score']:.10f} -GATED={r_ung['score']:.10f} "
-          f"delta={r_full['score'] - r_ung['score']:+.10f}")
-    assert r_full["score"] != r_ung["score"], "-GATED is still identical to FULL!"
-
-
-def test_c2_c3_flags_and_flip():
-    import parameters as P
-    import eth80_frontend as E
-    base = E.switch_suffix()
-    for fl in ("OBSERVATION_RETINEX_ON_SPARSE", "INTERIOR_TEXTURE_BARRIER"):
-        assert hasattr(P, fl) and fl in E._FRONTEND_SWITCHES
-        orig = getattr(P, fl)
-        try:
-            setattr(P, fl, not bool(orig))
-            assert E.switch_suffix() != base
-        finally:
-            setattr(P, fl, orig)
-
-
-@pytest.mark.skipif(not os.path.exists(QA), reason="ETH-80 corpus not present")
-def test_c2_retinex_on_sparse_populates_color_nodes():
-    import parameters as P
-    from matching import placement_frontend as FE
-    from eth80_frontend import build_graph
-
-    img = FE.load_image(QA)
-    P.OBSERVATION_RETINEX_ON_SPARSE = False
-    g_off = build_graph(img)
-    c_off = [ts for (_tag, ts) in g_off.sigs.values() if _tag == "Color"]
-    n_opp_off = sum(1 for ts in c_off if getattr(ts, "class_", None) == "COLOR")
-
-    P.OBSERVATION_RETINEX_ON_SPARSE = True
-    try:
-        g_on = build_graph(img)
-    finally:
-        P.OBSERVATION_RETINEX_ON_SPARSE = False
-    c_on = [ts for (_tag, ts) in g_on.sigs.values() if _tag == "Color"]
-    n_opp_on = sum(1 for ts in c_on if getattr(ts, "class_", None) == "COLOR")
-    print(f"\n[C2 RETINEX_ON_SPARSE] opponent COLOR nodes (vs COLOR_LEGACY): "
-          f"OFF={n_opp_off}/{len(c_off)} ON={n_opp_on}/{len(c_on)}")
-    assert n_opp_off == 0 and n_opp_on > 0
-
-
 def test_c3_texture_barrier_separates_orthogonal_gratings():
     import parameters as P
     from perception.interior_field import interior_field
@@ -146,4 +89,3 @@ def test_c3_texture_barrier_separates_orthogonal_gratings():
     seam_on = float(res_on["edge"][seam].mean())
     print(f"\n[C3 TEXTURE BARRIER] seam mean edge: OFF={seam_off:.4f} ON={seam_on:.4f}")
     assert seam_on > seam_off + 0.05
-

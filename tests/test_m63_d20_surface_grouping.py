@@ -22,12 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "Topology"))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
-import guard
-guard.activate()
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 
 def test_surface_grouping_abstains_without_measurements():
@@ -40,15 +35,3 @@ def test_surface_grouping_abstains_without_measurements():
         assert binder.run_surface_grouping_post_tier3((), {}) == 0
     finally:
         binder.finalize_step()
-
-
-def test_surface_detections_are_not_in_binder_dets_ordering():
-    """The pipeline drives the higher tier (Surface) AFTER binder.step, so Surface detections
-    cannot reach _run_surface_grouping's dets in the same step."""
-    from orchestration import pipeline as PL
-    src = inspect.getsource(PL.Pipeline.step)
-    #: binder.step call site must appear BEFORE the higher-lens tier driver (_run_higher_lens)
-    bi = src.find("self.binder.step")
-    hi = src.find("_run_higher_lens")
-    assert bi != -1 and hi != -1 and bi < hi, (
-        "binder.step does not run before the higher tier (D20 ordering)")

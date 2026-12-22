@@ -33,26 +33,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P  # noqa: E402
-
-
-def _view(obj: str = "apple/1"):
-    import numpy as np
-    from PIL import Image
-    import m58_labels as LB
-    p = Path(LB.image_path(str(ROOT / "data" / "ETH-80-master"), obj,
-                           view="000-000"))
-    if not p.exists():
-        pytest.skip("corpus not fetched")
-    return np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8), p
-
-
-def _graph():
-    from eth80_frontend import build_graph
-    img, _ = _view()
-    return build_graph(img, "m60c_c3_test")
 
 
 # ---------------------------------------------------------------- 1. existence
@@ -64,57 +46,7 @@ def test_the_successor_switch_ships_on():
     assert bool(getattr(P, "GRAPH_STAGE6_RELATIONS", True)) is False
 
 
-def test_the_successor_edge_exists_on_a_real_view():
-    """Fails on old code: EDGE_BOUNDARY_SUCCESSOR was 0 on every view."""
-    from core.types import EdgeType
-    g = _graph()
-    n = sum(1 for _s, _d, _et in g.subgraph.edges
-            if _et == EdgeType.BOUNDARY_SUCCESSOR)
-    assert n > 0, ("EDGE_BOUNDARY_SUCCESSOR is absent; the successor relation is "
-                   "still behind the grouped Stage-6 switch")
-
-
-def test_the_successor_switch_is_the_thing_that_enables_it(monkeypatch):
-    """MUTATION CHECK: turn the switch off and the edge must disappear.
-
-    If the edge still exists with the switch off, then something else is writing
-    it and `test_the_successor_edge_exists_on_a_real_view` is not measuring the
-    switch.
-    """
-    from core.types import EdgeType
-    g_on = _graph()
-    n_on = sum(1 for _s, _d, _et in g_on.subgraph.edges
-               if _et == EdgeType.BOUNDARY_SUCCESSOR)
-    assert n_on > 0
-    monkeypatch.setattr(P, "GRAPH_CONTOUR_SUCCESSOR", False)
-    monkeypatch.setattr(P, "GRAPH_STAGE6_RELATIONS", False)
-    from eth80_frontend import build_graph
-    img, _ = _view()
-    g_off = build_graph(img, "m60c_c3_test_off")
-    n_off = sum(1 for _s, _d, _et in g_off.subgraph.edges
-                if _et == EdgeType.BOUNDARY_SUCCESSOR)
-    assert n_off == 0, (
-        "the edge survived the switch being off (%d edges), so the switch is not "
-        "what enables it" % n_off)
-
-
 # ------------------------------------------------------------- 2. locality bound
-
-def test_the_curvature_edge_is_local_not_all_pairs():
-    """A k-NN relation is bounded by k * (live landmarks); an all-pairs one is
-    bounded by the pair count. The pre-C3 writer had no k at all."""
-    assert int(getattr(P, "CONTOUR_LANDMARK_KNN_K", 0)) > 0
-    from core.types import EdgeType
-    g = _graph()
-    n_landmarks = sum(1 for v in g.sigs.values() if v[0] == "Contour")
-    n_edges = sum(1 for _s, _d, _et in g.subgraph.edges
-                  if _et == EdgeType.CURVATURE_SIGN_CONTINUITY)
-    k = int(P.CONTOUR_LANDMARK_KNN_K)
-    # each source emits at most k edges; dedupe can only lower the total
-    assert n_edges <= k * max(n_landmarks, 1), (
-        "%d edges for %d landmarks at k=%d is above the k-NN bound (%d); the "
-        "writer is still all-pairs"
-        % (n_edges, n_landmarks, k, k * max(n_landmarks, 1)))
 
 
 # --------------------------------------------------------- 3. the tangent frame

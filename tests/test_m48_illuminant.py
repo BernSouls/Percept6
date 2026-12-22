@@ -73,19 +73,3 @@ def test_on_is_monotone_in_light_not_in_code_value():
         P.PLACEMENT_ILLUMINANT_LINEAR = old
     #: on a neutral patch both agree that it is white -- the difference is in WHICH patch is chosen
     assert np.allclose(got, enc, atol=1e-5)
-
-
-def test_the_switch_moves_the_graph_cache_key():
-    import eth80_frontend as E
-    from matching import placement_cache as GC
-    assert "PLACEMENT_ILLUMINANT_LINEAR" in E._FRONTEND_SWITCHES
-    img = (np.random.RandomState(7).rand(16, 16, 3) * 255.0).astype(np.uint8)
-    old = bool(getattr(P, "PLACEMENT_ILLUMINANT_LINEAR", False))
-    try:
-        P.PLACEMENT_ILLUMINANT_LINEAR = False
-        k0 = GC.key_for(np.stack([img, img, img], axis=0))
-        P.PLACEMENT_ILLUMINANT_LINEAR = True
-        k1 = GC.key_for(np.stack([img, img, img], axis=0))
-    finally:
-        P.PLACEMENT_ILLUMINANT_LINEAR = old
-    assert k0 != k1

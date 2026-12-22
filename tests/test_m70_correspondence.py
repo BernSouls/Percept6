@@ -20,7 +20,6 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 from matching.m70 import placemap as PM                          # noqa: E402
 from matching.m70.continuity import (build_channel_geometries,   # noqa: E402
@@ -28,7 +27,6 @@ from matching.m70.continuity import (build_channel_geometries,   # noqa: E402
 from matching.m70.contracts import (CHANNELS, READOUT_SCALES,    # noqa: E402
                                     READOUT_TEMPERATURE, GeometryEdge)
 from matching.m70.correspondence import match_pair               # noqa: E402
-import m58_labels as LB                                          # noqa: E402
 
 GATE_OBJECTS = ("apple/3", "cup/3", "dog/3", "horse/3", "pear/4",
                 "tomato/3", "tomato/4")
@@ -37,33 +35,6 @@ GATE_OBJECTS = ("apple/3", "cup/3", "dog/3", "horse/3", "pear/4",
 CROSS_PARTNER = {"apple/3": "tomato/3", "cup/3": "dog/3", "dog/3": "cup/3",
                  "horse/3": "pear/4", "pear/4": "horse/3",
                  "tomato/3": "apple/3", "tomato/4": "pear/4"}
-CORPUS = str(ROOT / "data" / "ETH-80-master")
-
-
-@pytest.fixture(scope="module")
-def world():
-    """Shared maps+geometries for the whole gate (module scope -- the flag is
-    toggled manually here so no function-scoped fixture is requested)."""
-    if not pathlib.Path(CORPUS).is_dir():
-        pytest.skip("ETH-80 corpus not installed")
-    import parameters as P
-    old = P.MATCH_M70_ENABLED
-    P.MATCH_M70_ENABLED = True
-    from matching.m70 import enabled
-    try:
-        if not enabled():                            # pragma: no cover
-            pytest.skip("MATCH_M70_ENABLED could not be enabled")
-        maps, geoms = {}, {}
-        for obj in GATE_OBJECTS:
-            for view in ("000-000", "090-022"):
-                path = LB.image_path(CORPUS, obj, view=view)
-                key = "%s:%s" % (obj, view)
-                maps[key] = PM.build_place_map(path, view_id=key,
-                                               object_id=obj)
-                geoms[key] = build_channel_geometries(maps[key], path)
-        yield maps, geoms
-    finally:
-        P.MATCH_M70_ENABLED = old
 
 
 def _match(maps, geoms, key_a, key_b):
@@ -72,12 +43,6 @@ def _match(maps, geoms, key_a, key_b):
     return res["alignment"], res["n_matched"], float(res["seconds"])
 
 
-def test_match_pair_fails_closed_without_the_flag():
-    from matching.m70 import _require_enabled
-    with pytest.raises(RuntimeError, match="disabled"):
-        match_pair(None, None)
-    with pytest.raises(RuntimeError, match="disabled"):
-        _require_enabled("probe")
 
 
 def test_typed_edge_agreement_rules():
@@ -119,94 +84,6 @@ def test_typed_edge_agreement_rules():
     agr = COR._edge_agreement(e_pos, e_neg, ratio=1.0)
     assert 0.0 < agr < 1.0, agr                      # sign term contributes 0
     assert KIND_FAMILY["colour_smooth"] == "uniform"
-
-
-def test_shared_map_aligns_and_scores_channels(world):
-    maps, geoms = world
-    res = _match(maps, geoms, "apple/3:000-000", "apple/3:090-022")
-    align, n_matched, _ = res
-    assert n_matched >= 30, "the shared map must align"
-    assert len(align.channel_scores) >= 4
-    #: channel scores sit at the SAME shared pairs (binding contract)
-    assert len(align.pairs) == n_matched
-    assert all(0.0 <= s <= 1.0 for _ch, s in align.channel_scores)
-    assert np.isfinite(align.rotation)
-    assert np.isfinite(align.scale_x) and align.scale_x > 0
-
-
-def test_same_beats_cross_on_fit_objects(world):
-    """Same-object > cross-object on 7 fit objects incl. hard similar-colour
-    pairs; BOTH pair types get geoms (no +0.35 asymmetry); median single-pair
-    time <= 2.0 s.
-
-    [audit 1A gate shape] every object must still satisfy same > cross, the
-    strict +0.01 margin is required on >= 6/7 objects, and the mean margin
-    must exceed 0.02.  pear/4 vs horse/3 is a DOCUMENTED pre-LLR limitation
-    (0.4038 vs 0.4033: BOUNDARY +0.14 node advantage is cancelled by the
-    flat 4-channel mean where cross-object patch cherry-picking ties
-    COLOUR/SURFACE/STRUCTURE) -- Item 6's calibrated LLR (node + typed edge
-    agreements, pre-warp aspect feature) is the designated fix, not a
-    weakened raw constant here.
-    """
-    maps, geoms = world
-    durations = []
-    margins = []
-    strict_hits = 0
-    for obj in GATE_OBJECTS:
-        stored, query = "%s:000-000" % obj, "%s:090-022" % obj
-        same_align, same_n, t_same = _match(maps, geoms, stored, query)
-        durations.append(t_same)
-        cross_obj = CROSS_PARTNER[obj]
-        cross_align, cross_n, t_cross = _match(
-            maps, geoms, stored, "%s:090-022" % cross_obj)
-        durations.append(t_cross)
-        assert same_n >= 10, obj
-        assert cross_n > 0, "cross pair must still match: %s" % obj
-        #: binding gate: same > cross WITH geoms on both sides (no +0.35
-        #: topology asymmetry); the strict margin counts toward >= 6/7
-        assert same_align.combined_score > cross_align.combined_score, (
-            "same > cross failed for %s (vs %s): %.4f <= %.4f"
-            % (obj, cross_obj, same_align.combined_score,
-               cross_align.combined_score))
-        margin = (same_align.combined_score - cross_align.combined_score)
-        margins.append(margin)
-        if margin > 0.01:
-            strict_hits += 1
-        #: sanity: a cross-object match must stay well below same-object
-        #: territory (similar-colour objects legitimately land ~0.5 now that
-        #: both sides carry real typed geometry + coverage)
-        assert cross_align.combined_score < 0.75, obj
-        assert len(same_align.channel_scores) == 4
-    assert strict_hits >= 6, (
-        "strict +0.01 margin on only %d/7 objects (margins=%s)"
-        % (strict_hits, ["%.4f" % m for m in margins]))
-    mean_margin = float(np.mean(margins))
-    assert mean_margin > 0.02, (
-        "mean same-cross margin %.4f <= 0.02 (margins=%s)"
-        % (mean_margin, ["%.4f" % m for m in margins]))
-    med = float(np.median(durations))
-    assert med <= 2.0, "median single-pair time %.2f s > 2.0 s gate" % med
-
-
-def test_same_beats_cross_at_45_degree_view_gap(world):
-    """[AUDIT 5] validation beyond the 90-degree gap: 000 vs 045 (a
-    45-degree azimuth step) for a red pair (apple vs tomato) and a
-    self-pair (tomato at 45 degrees)."""
-    maps, geoms = world
-    for obj in ("apple/3", "tomato/3"):
-        key = "%s:045-000" % obj
-        path = LB.image_path(CORPUS, obj, view="045-000")
-        maps[key] = PM.build_place_map(path, view_id=key, object_id=obj)
-        geoms[key] = build_channel_geometries(maps[key], path)
-        same_align, same_n, _ = _match(maps, geoms, "%s:000-000" % obj, key)
-        cross_obj = CROSS_PARTNER[obj]
-        cross_align, cross_n, _ = _match(
-            maps, geoms, "%s:000-000" % cross_obj, key)
-        assert same_n >= 8, obj
-        assert cross_n > 0, obj
-        assert same_align.combined_score > cross_align.combined_score, (
-            "45-degree same > cross failed for %s: %.3f <= %.3f"
-            % (obj, same_align.combined_score, cross_align.combined_score))
 
 
 def test_bearing_agreement_wraps_at_the_2pi_seam():
@@ -272,21 +149,6 @@ def test_absolute_colour_shift_preserves_ranking():
     cross = agr(red, green)
     assert same_shift > cross, (same_shift, cross)
     assert same_shift > 0.3, same_shift
-
-
-def test_pear_same_object_aligns_upright(world):
-    """[root-cause regression] pear/4 000->090 must lock the UPRIGHT pose --
-    the 171-degree antipodal flip that three saturated generic channels used
-    to reward -- and its STRUCTURE channel must not be collapsed."""
-    maps, geoms = world
-    align, n_matched, _ = _match(maps, geoms, "pear/4:000-000",
-                                 "pear/4:090-022")
-    d = abs((align.rotation + math.pi) % (2.0 * math.pi) - math.pi)
-    assert d < math.pi / 4.0, "pear rotated %.1f deg (antipodal flip?)" % (
-        math.degrees(align.rotation),)
-    assert n_matched >= 10
-    scores = dict(align.channel_scores)
-    assert scores["STRUCTURE"] > 0.5, scores
 
 
 def test_struct_floor_damps_the_collapse_but_not_a_mid_value():

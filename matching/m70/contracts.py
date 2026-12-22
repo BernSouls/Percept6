@@ -23,7 +23,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Tuple
 
-from matching.m70 import CHANNELS, enabled  # noqa: F401  (package re-export anchor)
+from matching.m70 import CHANNELS
 
 TWO_PI = 2.0 * math.pi
 

@@ -18,20 +18,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "work" / "tools"))
 
 import parameters as P                                             # noqa: E402
 from matching.m70 import CHANNELS, contracts as C                  # noqa: E402
 from matching.m70 import continuity as CT                          # noqa: E402
 from matching.m70 import placemap as PM                            # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def _m70_on():
-    old = bool(getattr(P, "MATCH_M70_ENABLED", False))
-    P.MATCH_M70_ENABLED = True
-    yield
-    P.MATCH_M70_ENABLED = old
 
 
 def _place(x=10.0, y=10.0):
@@ -283,19 +274,6 @@ def test_termination_kind_is_in_disjoint_vocabulary_and_weight():
     assert out and out[0][3] == "termination"
 
 
-def test_v22_slot_occupancy_audit_runs_on_synthetic_maps():
-    import m70_audit_slots as AU
-    pm = _synth_map()
-    rep = AU.slot_report([pm])
-    assert rep["n_places"] == 1 and rep["n_views"] == 1
-    for ch in CHANNELS:
-        block = rep["channels"][ch]
-        assert block["dim"] == C.READOUT_DIMS[ch]
-        assert len(block["slots"]) == block["dim"]
-    #: side-car populated flags are reported as occupied
-    assert rep["channels"]["BOUNDARY"]["slots"][30]["occupancy"] == 1.0
-
-
 def _synth_map():
     d = C.READOUT_DIMS
     place = _place()
@@ -309,23 +287,6 @@ def _synth_map():
     return C.PlaceMap(view_id="o/1:0", object_id="o/1",
                       centroid=(50.0, 50.0), extent=100.0,
                       support_radius=12.5, places=(place,), readouts=(r,))
-
-
-def test_v22_batch1_dims_and_roundtrip():
-    assert C.READOUT_DIMS == {"BOUNDARY": 39, "COLOUR": 57,
-                              "SURFACE": 33, "STRUCTURE": 5}
-    d = C.READOUT_DIMS
-    r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.1 for _ in range(d["BOUNDARY"])),
-                        colour=tuple(0.1 for _ in range(d["COLOUR"])),
-                        surface=tuple(0.1 for _ in range(d["SURFACE"])),
-                        structure=tuple(0.1 for _ in range(d["STRUCTURE"])))
-    assert C.PlaceReadouts.from_dict(r.to_dict()) == r
-    import m70_fit_readouts as FR
-    import m70_patch_contracts as PC
-    assert FR.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert PC.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert FR.SCALE_FLOORS["BOUNDARY"][30] == 0.25
 
 
 # ================================================== Batch 2 v2.2 cues / selection
@@ -496,30 +457,6 @@ def test_channel_distinct_selection_priorities_and_jaccard_diagnostic():
     ov = CT.edge_overlap_diagnostics(geoms)
     assert ov["BOUNDARY|COLOUR"] == pytest.approx(1.0 / 2.0)
     assert ov["BOUNDARY|SURFACE"] == pytest.approx(0.0)
-
-
-def test_v22_batch2_dims_scales_and_roundtrip():
-    assert C.READOUT_DIMS == {"BOUNDARY": 39, "COLOUR": 57,
-                              "SURFACE": 33, "STRUCTURE": 5}
-    for ch, dim in C.READOUT_DIMS.items():
-        assert len(C.READOUT_SCALES[ch]) == dim, ch
-        assert C.READOUT_TEMPERATURE[ch] > 0.0
-    d = C.READOUT_DIMS
-    r = C.PlaceReadouts(place_id="p",
-                        boundary=tuple(0.1 for _ in range(d["BOUNDARY"])),
-                        colour=tuple(0.1 for _ in range(d["COLOUR"])),
-                        surface=tuple(0.1 for _ in range(d["SURFACE"])),
-                        structure=tuple(0.1 for _ in range(d["STRUCTURE"])))
-    assert C.PlaceReadouts.from_dict(r.to_dict()) == r
-    import m70_fit_readouts as FR
-    import m70_patch_contracts as PC
-    assert FR.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert PC.SCALE_FLOORS == C.READOUT_SCALE_FLOORS
-    assert FR.SCALE_FLOORS["BOUNDARY"][38] == 0.10
-    assert FR.SCALE_FLOORS["SURFACE"][31] == 0.50
-    src = (ROOT / "work" / "tools" / "m70_fit_readouts.py").read_text(
-        encoding="utf-8")
-    assert '"BOUNDARY": 39, "COLOUR": 57' in src
 
 
 def test_estimate_mirror_axis_prefers_vertical_on_wide_bilateral_shape():

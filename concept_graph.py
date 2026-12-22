@@ -79,7 +79,7 @@ from core.schema import (  # noqa: F401
 )
 import parameters as P
 
-from sensory_floor import TypedSignature, Detection
+from core.types import TypedSignature, Detection
 from core.registries import SELF_BINDER_TYPES
 from core.hashing import _node_signature_hash
 from core.types import (

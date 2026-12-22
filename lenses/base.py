@@ -90,18 +90,9 @@ from core.quantize import (  # noqa: F401
 import numpy as np
 import parameters as P
 
-# TypedSignature and Detection are defined in sensory_floor. Importing
-# them here is safe as long as sensory_floor does NOT import lenses at
-# module scope. The eventual pipeline integration must lazy-import
-# LensExecutor inside SensoryFloor.__init__ or _execute_raw_lenses.
-from sensory_floor import (
-    TypedSignature,
-    Detection,
-    ACTION_LENS_NAME,
-    ACTION_ROLE_NAME,
-    action_signature,
-    polar_boundary_fragments,
-)
+from core.types import TypedSignature, Detection
+from perception.observation import ACTION_LENS_NAME, ACTION_ROLE_NAME, action_signature
+from perception.polar import polar_boundary_fragments
 from scipy.ndimage import gaussian_filter
 
 

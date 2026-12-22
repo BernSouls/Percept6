@@ -21,7 +21,6 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from matching.m70 import _require_enabled
 from matching.m70 import variable_similarity as VS
 from matching.m70.placemap import _in_region
 from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
@@ -162,7 +161,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                rel_holdout: bool = False,
                channel_fuse_mode: str = "tukey"
                ) -> Dict[str, Any]:
-    """The one shared correspondence for (pm_a -> pm_b).  Fail-closed flag.
+    """The one shared correspondence for (pm_a -> pm_b).
 
     [P0-6] ablation knobs (shipped defaults preserve the audited behavior):
     * ``selection="blended"`` -- stage-1 cost = distance - FEAT_LAMBDA *
@@ -187,7 +186,6 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     but changing readouts may change the selected pairs and hence the
     conditional statistic. It is not a marginal geometry-only re-match.
     """
-    _require_enabled("m70.match_pair")
     if selection not in ("blended", "geom_first"):
         raise ValueError("unknown selection %r" % (selection,))
     if coverage_mode not in ("multiply", "separate"):
