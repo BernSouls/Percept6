@@ -699,16 +699,14 @@ def reliability_from_auc(loo_aucs: Mapping[str, float], *,
 def robust_fuse_channels(scores: Mapping[str, float],
                          reliabilities: Mapping[str, float],
                          *, c: float = 2.0,
-                         channel_fuse_mode: str = "tukey") -> float:
-    """Reliability-weighted, outlier-resistant fusion of channel scores.
+                         channel_fuse_mode: str = "linear") -> float:
+    """Reliability-weighted fusion of channel scores.
 
-    Start from reliability weights (fit32 calibration, bounded non-negative).
-    Then apply Tukey biweight downweighting on each channel's residual from
-    the weighted median score, so ONE erratic channel far from a unanimous
-    set cannot veto the others.  Deterministic, symmetric, and reduces to
-    the weighted mean when channels agree or all residuals are small.
-
-    ``channel_fuse_mode``: "tukey" (default) or "linear" (bypasses Tukey biweight).
+    [Build F] Default is ``"linear"``: the plain reliability-weighted
+    arithmetic mean.  The old default ``"tukey"`` silently discarded a single
+    dissenting channel (e.g. [.70,.20,.71,.69] -> ~.698 instead of .575),
+    which is channel contamination of the fused evidence.  ``"tukey"`` stays
+    only as an explicit opt-in ablation; it is no longer used by default.
     """
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))

@@ -180,15 +180,19 @@ def build_synthetic_views(root: Path, *, size: int = SIZE) -> dict:
 def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
               keep_channels: Optional[Sequence[str]] = None) -> float:
     """Plain patch-matching baseline: bag-of-Places chamfer similarity."""
+    version = CT.descriptor_version_of_readouts(query_pm.readouts)
+    if CT.descriptor_version_of_readouts(cand_pm.readouts) != version:
+        raise ValueError("descriptor version mismatch in bag_score")
     fa = RT.place_features(query_pm)
     fb = RT.place_features(cand_pm)
     kq = RT.PRE_GATE_KQ
     q = fa[:int(kq)] if kq is not None and len(fa) > int(kq) else fa
     c = fb
+    dims = CT.readout_dims_for(version)
     slices = []
     off = 0
     for ch in CHANNELS:
-        dim = int(CT.READOUT_DIMS[ch])
+        dim = int(dims[ch])
         if keep_channels is None or ch in keep_channels:
             slices.append((off, off + dim, dim))
         off += dim
@@ -207,9 +211,15 @@ def _feature_row(scores: dict) -> np.ndarray:
     if fm is None:
         raise ValueError("diagnostics missing feature_mse")
     parts = []
+    try:
+        version = CT.descriptor_version_for_dims(
+            {ch: len(fm[ch]) for ch in CHANNELS})
+        temps = CT.readout_temperature_for(version)
+    except (ValueError, KeyError):
+        temps = CT.READOUT_TEMPERATURE
     for ch in CHANNELS:
         m = np.asarray(fm[ch], dtype=np.float64)
-        T = float(CT.READOUT_TEMPERATURE[ch])
+        T = float(temps[ch])
         parts.append(np.exp(-m / max(T, 1e-9)))
     return np.concatenate(parts)
 
@@ -332,7 +342,7 @@ def evaluate_confirm(profile: VS.VariableSimilarity,
             "rot90", tuple(c for c in CHANNELS if c != ch), None)
         conditions[f"single_{ch.lower()}"] = ("rot90", (ch,), None)
     if arms is None:
-        arms = {name: (*spec, "joint", "multiply") for name, spec in conditions.items()}
+        arms = {name: (*spec, "trimmed", "multiply") for name, spec in conditions.items()}
     out = {"m70": {}, "bag": {}, "objects": {"confirm": list(confirm_ids)}}
     category = lambda oid: oid.split("_")[1]
     distractors = _balanced_distractors(confirm_ids) if stratified else None
@@ -407,28 +417,35 @@ def format_table(result: dict) -> str:
 
 
 @lru_cache(maxsize=160)
-def _cached_view(root, label, vname, shape, pixels, target, edge_mode, colour_constancy, surface_lum_only=False):
+def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
+                 colour_constancy, surface_lum_only=True,
+                 descriptor_version="v1"):
     from matching.m70.recognition import ViewGraph
     path = root / f"{label}_{vname}.png"
     Image.fromarray(np.frombuffer(pixels, dtype=np.uint8).reshape(shape)).save(path)
     view = frontend.load_view(path)
     pm = PM.build_place_map(str(path), view_id=f"{label}:{vname}",
                             object_id=f"obj/{label}", view_input=view, target=target,
-                            colour_constancy=colour_constancy, surface_lum_only=surface_lum_only)
+                            colour_constancy=colour_constancy,
+                            surface_lum_only=surface_lum_only,
+                            descriptor_version=descriptor_version)
     return ViewGraph(pm, CON.build_channel_geometries(
         pm, str(path), edge_graph_mode=edge_mode, view_fields=view.fields))
 
 
 def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
-              colour_constancy: str = "none", surface_lum_only: bool = False) -> Any:
+              colour_constancy: str = "none", surface_lum_only: bool = True,
+              descriptor_version: str = "v1") -> Any:
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN,
-                        "hybrid", colour_constancy, surface_lum_only)
+                        "hybrid", colour_constancy, surface_lum_only,
+                        descriptor_version)
 
 
 def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
                       colour_constancy: str = "none",
                       confirm_variants: Optional[Sequence[str]] = None,
-                      expanded: bool = False, surface_lum_only: bool = False) -> dict:
+                      expanded: bool = False, surface_lum_only: bool = True,
+                      descriptor_version: str = "v1") -> dict:
     """Load a deterministic object-level subset of real ETH-80 images."""
     eth = find_eth80()
     if eth is None:
@@ -500,7 +517,8 @@ def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
                 if split == "confirm" and confirm_variants is not None and vname not in confirm_variants:
                     continue
                 views[split].setdefault(label, {})[vname] = _build_vg(
-                    root, label, vname, img, colour_constancy, surface_lum_only)
+                    root, label, vname, img, colour_constancy, surface_lum_only,
+                    descriptor_version)
     return {"views": views, "size": int(size), "fit_ids": fit_ids,
             "confirm_ids": confirm_ids}
 
@@ -549,7 +567,8 @@ def run_proposal_comparison(size: int = SIZE) -> dict:
         for mode in ("none", "grey_world", "retinex"):
             bench = build_eth80_views(Path(td), size, colour_constancy=mode,
                                       confirm_variants=("base", "rot90", "warm") if mode == "none"
-                                      else ("base", "warm"))
+                                      else ("base", "warm"),
+                                      surface_lum_only=True)
             if set(bench["fit_ids"]) & set(bench["confirm_ids"]):
                 raise ValueError("FIT and CONFIRM must be object-disjoint")
             profile, motifs, _ = fit_profile(bench["views"]["fit"], bench["fit_ids"])

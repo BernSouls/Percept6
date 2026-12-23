@@ -1,6 +1,6 @@
 """Ranking only, after independent calibrated channel LLRs are available."""
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 import numpy as np
 
@@ -206,6 +206,9 @@ class QuerySelfWeights:
     reliability: Mapping
     reason: str = "ok"
     abstained: bool = False
+    #: [Build F] per-channel node repetition weights: a readout change in
+    #: one channel can only move that channel's node weights, never another.
+    node_weights_by_channel: Mapping = field(default_factory=dict)
     schema = "m70-query-self-v1"
 
     def __post_init__(self):
@@ -213,9 +216,18 @@ class QuerySelfWeights:
             raise ValueError("invalid query self-weight channels")
         if set(self.feature_weights) != set(CHANNELS):
             raise ValueError("invalid feature_weights channels")
+        if not self.node_weights_by_channel:
+            object.__setattr__(self, "node_weights_by_channel",
+                               {ch: dict(self.node_weights) for ch in CHANNELS})
+        elif set(self.node_weights_by_channel) != set(CHANNELS):
+            raise ValueError("invalid node_weights_by_channel channels")
         for key in ("channel_weights", "feature_weights", "node_weights",
                     "edge_weights", "placement_weights", "reliability"):
             object.__setattr__(self, key, MappingProxyType(dict(getattr(self, key))))
+        object.__setattr__(
+            self, "node_weights_by_channel",
+            MappingProxyType({ch: MappingProxyType(dict(row))
+                              for ch, row in self.node_weights_by_channel.items()}))
 
     def to_dict(self):
         return {
@@ -226,6 +238,8 @@ class QuerySelfWeights:
             "edge_weights": dict(self.edge_weights),
             "placement_weights": dict(self.placement_weights),
             "reliability": dict(self.reliability),
+            "node_weights_by_channel": {
+                k: dict(v) for k, v in self.node_weights_by_channel.items()},
             "reason": self.reason,
             "abstained": bool(self.abstained),
         }
@@ -238,7 +252,9 @@ def _neutral_self_weights(pm, reason):
         feature_weights={c: tuple(1.0 for _ in range(len(getattr(pm.readouts[0], c.lower())))) for c in CHANNELS},
         node_weights={p.place_id: 1.0 for p in pm.places},
         edge_weights=dict(ch), placement_weights={p.place_id: 1.0 for p in pm.places},
-        reliability=dict(ch), reason=reason, abstained=True)
+        reliability=dict(ch), reason=reason, abstained=True,
+        node_weights_by_channel={c: {p.place_id: 1.0 for p in pm.places}
+                                 for c in CHANNELS})
 
 
 def _bounded_mean_one(raw, lo, hi):
@@ -253,31 +269,23 @@ def _bounded_mean_one(raw, lo, hi):
     return np.clip(a, lo, hi)
 
 
-def repetition_weights(pm, *, threshold=0.90, feature_scale=True):
-    """Within-view inverse near-identical-density weights (deterministic).
-
-    Near-identical Places (readout similarity >= threshold) share weight:
-    each duplicate gets weight ~ 1/group_size before mean-one normalization,
-    so a dense repeated texture cannot drown out rare structural Places.
-    All-unique or all-identical views return uniform 1.0 weights.
-    """
+def _repetition_channel(pm, channel, threshold, feature_scale=True):
+    """Inverse near-identical density from ONE channel's own readouts only."""
     n = len(pm.places)
     if n <= 1:
         return {p.place_id: 1.0 for p in pm.places}
     if not (0.0 <= float(threshold) <= 1.0):
         raise ValueError("threshold must be in [0, 1]")
-    blocks = []
-    for ch in CHANNELS:
-        mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
-        if feature_scale:
-            from matching.m70.contracts import READOUT_SCALES
-            mat = mat / np.asarray(READOUT_SCALES[ch], dtype=float)
-        blocks.append(mat)
-    z = np.concatenate(blocks, axis=1)
-    # squared euclidean distance mean per feature -> bounded similarity
-    sq = np.sum(z * z, axis=1)
-    d2 = sq[:, None] + sq[None, :] - 2.0 * (z @ z.T)
-    d2 = np.maximum(d2, 0.0) / max(z.shape[1], 1)
+    mat = np.asarray([getattr(r, channel.lower()) for r in pm.readouts],
+                     dtype=float)
+    if feature_scale:
+        from matching.m70 import contracts as CT
+        version = CT.descriptor_version_of_readouts(pm.readouts)
+        mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
+                               dtype=float)
+    sq = np.sum(mat * mat, axis=1)
+    d2 = sq[:, None] + sq[None, :] - 2.0 * (mat @ mat.T)
+    d2 = np.maximum(d2, 0.0) / max(mat.shape[1], 1)
     sim = np.exp(-d2)
     close = sim >= float(threshold)
     np.fill_diagonal(close, False)
@@ -286,6 +294,41 @@ def repetition_weights(pm, *, threshold=0.90, feature_scale=True):
     mean = float(raw.mean())
     w = raw / mean if mean > 1e-12 else np.ones_like(raw)
     return {p.place_id: float(v) for p, v in zip(pm.places, w)}
+
+
+def repetition_weights_by_channel(pm, *, threshold=0.90, feature_scale=True):
+    """Per-channel repetition weights (strict channel independence).
+
+    [Build F] Each channel's inverse-density weights come ONLY from that
+    channel's normalized readouts.  Changing or shuffling COLOUR readouts
+    therefore cannot reweight nodes in BOUNDARY / SURFACE / STRUCTURE.
+    """
+    return {ch: _repetition_channel(pm, ch, threshold, feature_scale)
+            for ch in CHANNELS}
+
+
+def repetition_weights(pm, *, threshold=0.90, feature_scale=True,
+                       channel=None):
+    """Within-view inverse near-identical-density weights (deterministic).
+
+    With ``channel`` supplied, returns that channel's isolated weights.
+    Without it, returns a legacy scalar summary = mean of the four isolated
+    per-channel weight vectors (kept so old callers still get one dict;
+    downstream scoring uses :func:`repetition_weights_by_channel`).
+    All-unique or all-identical views return uniform 1.0 weights.
+    """
+    if channel is not None:
+        if channel not in CHANNELS:
+            raise ValueError("unknown channel %r" % (channel,))
+        return _repetition_channel(pm, channel, threshold, feature_scale)
+    by_ch = repetition_weights_by_channel(pm, threshold=threshold,
+                                          feature_scale=feature_scale)
+    ids = [p.place_id for p in pm.places]
+    if not ids:
+        return {}
+    w = np.mean([np.asarray([by_ch[ch][pid] for pid in ids], dtype=float)
+                 for ch in CHANNELS], axis=0)
+    return {pid: float(v) for pid, v in zip(ids, w)}
 
 
 def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
@@ -311,8 +354,10 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
         if not np.isfinite(mat).all():
             return _neutral_self_weights(pm, "invalid_query")
-        from matching.m70.contracts import READOUT_SCALES
-        scaled = mat / np.asarray(READOUT_SCALES[ch], dtype=float)
+        from matching.m70 import contracts as CT
+        version = CT.descriptor_version_of_readouts(pm.readouts)
+        scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
+                                  dtype=float)
         mats[ch] = scaled
         stds[ch] = np.std(scaled, axis=0)
     rel = {}
@@ -334,6 +379,7 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
             # normalize to mean 1 inside this feature group, bounded
             fw = _bounded_mean_one(1.0 + 0.5 * (sd / (sd + 1.0)), 0.5, 1.5)
             feat[ch] = tuple(float(v) for v in fw)
+    node_by_ch = repetition_weights_by_channel(pm)
     node_w = repetition_weights(pm)
     fw_place = np.asarray([float(getattr(p, "figure_weight", 1.0))
                            for p in pm.places], dtype=float)
@@ -360,4 +406,4 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
     return QuerySelfWeights(
         channel_weights=ch_w, feature_weights=feat, node_weights=node_w,
         edge_weights=edge_w, placement_weights=placement, reliability=rel,
-        reason="ok", abstained=False)
+        reason="ok", abstained=False, node_weights_by_channel=node_by_ch)

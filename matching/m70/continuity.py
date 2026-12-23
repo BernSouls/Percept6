@@ -157,7 +157,8 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
-def _normed(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
+def _normed(readouts: Sequence[PlaceReadouts], channel: str,
+            descriptor_version: Optional[str] = None) -> np.ndarray:
     """[AUDIT 2] FIXED physical-scale normalization: division by
     contracts.READOUT_SCALES only.  NO per-view mean/std subtraction -- each
     view's own centering erases absolute colour/texture identity across
@@ -165,13 +166,16 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str) -> np.ndarray:
     readout vectors incomparable.  The same units apply to every view/object,
     so absolute L*, a*, b*, roughness, contrast and curvature survive.
 
-    [Build B3 audit] the old module-global id(readouts)-keyed cache is
-    removed: deterministic code never keys behaviour on Python object ids.
+    [Build F] descriptor version is detected from the readout dims; v1 and
+    v2 have separate FIT-only scale tables (never shared across versions).
     """
-    from matching.m70.contracts import READOUT_SCALES
+    from matching.m70 import contracts as CT
+    version = (descriptor_version if descriptor_version is not None
+               else CT.descriptor_version_of_readouts(readouts))
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
                      dtype=np.float64)
-    return mat / np.asarray(READOUT_SCALES[channel], dtype=np.float64)
+    return mat / np.asarray(CT.readout_scales_for(version)[channel],
+                            dtype=np.float64)
 
 
 def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
@@ -291,27 +295,56 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             near_th[i] = float(node.theta)
             near_coh[i] = float(getattr(node, "coh", 0.0) or 0.0)
 
-    z_bnd = _normed(pm.readouts, "BOUNDARY")
-    z_col = _normed(pm.readouts, "COLOUR")
-    z_srf = _normed(pm.readouts, "SURFACE")
-    z_str = _normed(pm.readouts, "STRUCTURE")
+    from matching.m70 import contracts as CT
+    descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
+    v2_temps = CT.readout_temperature_for(descriptor_version)
+    z_bnd = _normed(pm.readouts, "BOUNDARY", descriptor_version)
+    z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
+    z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
+    z_str = _normed(pm.readouts, "STRUCTURE", descriptor_version)
     #: [v2.1 audit] anchor Lab is [n48+3 : n48+6] = [51:54]; the coarse
     #: low-frequency colour dims are appended AFTER it at [54:57].
-    labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
-                      dtype=np.float64)
-    rough = np.asarray([r.surface[24] for r in pm.readouts])
-    act = np.asarray([r.surface[26] for r in pm.readouts])
-    corner = np.asarray([r.boundary[24] for r in pm.readouts])
-    junc = np.asarray([r.boundary[25] for r in pm.readouts])
-    border_own = np.asarray([r.boundary[26] for r in pm.readouts],
+    if descriptor_version == "v2":
+        col_v = np.asarray([r.colour for r in pm.readouts],
+                           dtype=np.float64)
+        # COLOUR v2 is 6 dims: inner a*/b*, outer a*/b*, spread a*/b*.
+        # It deliberately carries no L*; continuity uses chromatic a*/b*
+        # only (anchor = mean of inner and outer rings).
+        labs = np.column_stack([
+            np.zeros(len(pm.readouts), dtype=np.float64),
+            0.5 * (col_v[:, 0] + col_v[:, 2]),
+            0.5 * (col_v[:, 1] + col_v[:, 3]),
+        ]) if len(pm.readouts) else np.zeros((0, 3), dtype=np.float64)
+        srf_v = np.asarray([r.surface for r in pm.readouts],
+                           dtype=np.float64)
+        rough = srf_v[:, 2] if len(pm.readouts) else np.zeros(0)
+        act = srf_v[:, 3] if len(pm.readouts) else np.zeros(0)
+        # BOUNDARY v2 has no node-level flags (they live on edges): use
+        # the Place graph landmark family for corner/junction edges.
+        corner = np.asarray([1.0 if str(getattr(p, "landmark", "")).lower()
+                             == "corner" else 0.0 for p in pm.places],
                             dtype=np.float64)
-    t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
-                         for r in pm.readouts], dtype=np.float64)
-    term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
-                       for r in pm.readouts], dtype=np.float64)
-    #: [Build A3] typed feature vectors for sparse long-range links:
-    #: concatenated normalized readouts of all four channels.
-    feat_vec = np.concatenate([z_bnd, z_col, z_srf, z_str], axis=1)
+        junc = np.asarray([1.0 if str(getattr(p, "landmark", "")).lower()
+                           in ("junction", "t_junction", "vertex_junction")
+                           else 0.0 for p in pm.places], dtype=np.float64)
+        border_own = np.zeros(len(pm.readouts), dtype=np.float64)
+        t_junc = np.zeros(len(pm.readouts), dtype=np.float64)
+        term = np.zeros(len(pm.readouts), dtype=np.float64)
+    else:
+        labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
+                          dtype=np.float64)
+        rough = np.asarray([r.surface[24] for r in pm.readouts])
+        act = np.asarray([r.surface[26] for r in pm.readouts])
+        corner = np.asarray([r.boundary[24] for r in pm.readouts])
+        junc = np.asarray([r.boundary[25] for r in pm.readouts])
+        border_own = np.asarray([r.boundary[26] for r in pm.readouts],
+                                dtype=np.float64)
+        t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
+                             for r in pm.readouts], dtype=np.float64)
+        term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
+                           for r in pm.readouts], dtype=np.float64)
+    z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
+                "SURFACE": z_srf, "STRUCTURE": z_str}
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
     #: object-centered Place cloud); used by STRUCTURE bilateral_symmetry.
     mirror_alpha = _estimate_mirror_axis(anchors, pm.centroid)
@@ -336,38 +369,43 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     SURFACE_ROUGH_STEP_MIN,
                                     SURFACE_ACT_STEP_MIN)
 
-    #: [Build A3] precompute sparse long-range feature-similar neighbours
-    #: once: for each i, the LONG_RANGE_K nearest feature vectors whose
-    #: spatial distance is at least one support radius (long-range).
-    feat_long: List[List[int]] = [[] for _ in range(n)]
-    long_pairs: set = set()
+    #: [Build A3 / Build F] sparse long-range feature-similar neighbours,
+    #: computed INDEPENDENTLY PER CHANNEL from only that channel's normalized
+    #: readouts (plus the shared spatial distance).  Concatenating all four
+    #: channels here made shuffling COLOUR change STRUCTURE/SURFACE/BOUNDARY
+    #: edges.  Each channel now has its own neighbour lists and its own
+    #: long_range markers.
+    feat_long: Dict[str, List[List[int]]] = {
+        ch: [[] for _ in range(n)] for ch in CHANNELS}
+    long_pairs_by_ch: Dict[str, set] = {ch: set() for ch in CHANNELS}
     if edge_graph_mode == "hybrid" and n > 1:
-        fv = np.asarray(feat_vec, dtype=np.float64)
-        d_feat = np.sqrt(np.maximum(
-            ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
         d_xy = np.hypot(anchors[:, None, 0] - anchors[None, :, 0],
                         anchors[:, None, 1] - anchors[None, :, 1])
-        for ii in range(n):
-            order = np.argsort(d_feat[ii], kind="stable")
-            picked: List[int] = []
-            for jj in order:
-                j = int(jj)
-                if j == ii:
-                    continue
-                if d_xy[ii, j] >= supports:
-                    picked.append(j)
-                    if len(picked) >= LONG_RANGE_K:
-                        break
-            if len(picked) < LONG_RANGE_K:
+        for ch in CHANNELS:
+            fv = np.asarray(z_by_ch[ch], dtype=np.float64)
+            d_feat = np.sqrt(np.maximum(
+                ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
+            for ii in range(n):
+                order = np.argsort(d_feat[ii], kind="stable")
+                picked: List[int] = []
                 for jj in order:
                     j = int(jj)
-                    if j != ii and j not in picked:
+                    if j == ii:
+                        continue
+                    if d_xy[ii, j] >= supports:
                         picked.append(j)
                         if len(picked) >= LONG_RANGE_K:
                             break
-            feat_long[ii] = picked
-            for j in picked:
-                long_pairs.add((ii, j))
+                if len(picked) < LONG_RANGE_K:
+                    for jj in order:
+                        j = int(jj)
+                        if j != ii and j not in picked:
+                            picked.append(j)
+                            if len(picked) >= LONG_RANGE_K:
+                                break
+                feat_long[ch][ii] = picked
+                for j in picked:
+                    long_pairs_by_ch[ch].add((ii, j))
 
     #: raw directed tuples per channel: (w, i, j, kind, bearing, dist, extra)
     out: Dict[str, List[Tuple[float, int, int, str, float, float,
@@ -377,43 +415,56 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         xi, yi = anchors[i]
         if edge_graph_mode == "knn":
             dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
-            cands_j = [int(j) for j in np.argsort(dists_i, kind="stable") if int(j) != i][:8]
+            base_cands = [int(j) for j in np.argsort(dists_i, kind="stable")
+                          if int(j) != i][:8]
+            hybrid_local = None
         elif edge_graph_mode == "hybrid":
             dists_i = np.hypot(anchors[:, 0] - xi, anchors[:, 1] - yi)
-            local = [int(j) for j in np.argsort(dists_i, kind="stable")
-                     if int(j) != i][:LOCAL_K]
-            cands_j = sorted(set(local) | set(feat_long[i]))
+            hybrid_local = [int(j) for j in np.argsort(dists_i, kind="stable")
+                            if int(j) != i][:LOCAL_K]
+            base_cands = None
         else:
-            cands_j = [j for j in range(n) if i != j]
-        for j in cands_j:
-            xj, yj = anchors[j]
-            dx, dy = xj - xi, yj - yi
-            gap_px = math.hypot(dx, dy)
-            if gap_px <= 0.0:                               # pragma: no cover
-                continue
-            bearing = _wrap(math.atan2(dy, dx) - frames[i])
-            dist = gap_px / extents
-            gap_n = gap_px / supports
-            chord = math.atan2(dy, dx)
-            _emit_boundary(out["BOUNDARY"], i, j, gap_n, bearing, dist,
-                           chord, tang, coh_place, corner, junc, curv,
-                           z_bnd, kernel_mode, term=term, t_junc=t_junc,
-                           border_own=border_own)
-            _emit_colour(out["COLOUR"], i, j, gap_n, bearing, dist, anchors,
-                         labs, L_map, A_map, B_map, z_col, med_dE,
-                         kernel_mode)
-            _emit_surface(out["SURFACE"], i, j, gap_n, bearing, dist, z_srf,
-                          rough, act, near_th, near_coh, med_rgh, med_acd,
-                          kernel_mode)
-            _emit_structure(out["STRUCTURE"], i, j, gap_n, bearing, dist, rs,
-                            thetas, z_str, kernel_mode,
-                            mirror_alpha=mirror_alpha)
+            base_cands = [j for j in range(n) if i != j]
+            hybrid_local = None
+        for ch in CHANNELS:
+            if hybrid_local is not None:
+                cands_j = sorted(set(hybrid_local) | set(feat_long[ch][i]))
+            else:
+                cands_j = base_cands
+            for j in cands_j:
+                xj, yj = anchors[j]
+                dx, dy = xj - xi, yj - yi
+                gap_px = math.hypot(dx, dy)
+                if gap_px <= 0.0:                           # pragma: no cover
+                    continue
+                bearing = _wrap(math.atan2(dy, dx) - frames[i])
+                dist = gap_px / extents
+                gap_n = gap_px / supports
+                chord = math.atan2(dy, dx)
+                if ch == "BOUNDARY":
+                    _emit_boundary(out[ch], i, j, gap_n, bearing, dist,
+                                   chord, tang, coh_place, corner, junc, curv,
+                                   z_bnd, kernel_mode, term=term, t_junc=t_junc,
+                                   border_own=border_own,
+                                   temp=v2_temps["BOUNDARY"])
+                elif ch == "COLOUR":
+                    _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
+                                 labs, L_map, A_map, B_map, z_col, med_dE,
+                                 kernel_mode, temp=v2_temps["COLOUR"])
+                elif ch == "SURFACE":
+                    _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
+                                  rough, act, near_th, near_coh, med_rgh,
+                                  med_acd, kernel_mode,
+                                  temp=v2_temps["SURFACE"])
+                else:
+                    _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
+                                    thetas, z_str, kernel_mode,
+                                    mirror_alpha=mirror_alpha,
+                                    temp=v2_temps["STRUCTURE"])
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
     #: weight.  The legacy ``weight`` remains for backward compatibility.
-    z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
-                "SURFACE": z_srf, "STRUCTURE": z_str}
     for ch in CHANNELS:
         rows2 = []
         for w, i, j, kind, bearing, dist, extra in out[ch]:
@@ -421,21 +472,22 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     bearing=bearing, distance=dist, extra=extra)
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
-                           READOUT_TEMPERATURE[ch], kernel_mode)
+                           v2_temps[ch], kernel_mode)
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
                                     "long_range", "figure_weight"))
-            #: [Build A3-patch] soft figure weight modulates edge strength:
-            #: backdrop-to-backdrop edges shrink/drop, object edges stay
-            #: untouched when figure_weight sits at its abstain default 1.0.
+            #: [Build A3-patch] soft figure weight is stored separately as
+            #: edge metadata.  [Build F] It NEVER overwrites the raw
+            #: structural/geometric edge weight: colour-derived figure
+            #: weighting is applied explicitly only by the pooling/scoring
+            #: stages that opt in.
             fw_i = float(getattr(pm.places[i], "figure_weight", 1.0))
             fw_j = float(getattr(pm.places[j], "figure_weight", 1.0))
             fw_pair = min(max(fw_i, 0.0), max(fw_j, 0.0))
-            w_eff = float(w) * fw_pair
             ex = ex + (("figure_weight", fw_pair),)
-            if (i, j) in long_pairs:
+            if (i, j) in long_pairs_by_ch[ch]:
                 ex = ex + (("long_range", 1.0),)
-            rows2.append((w_eff, i, j, kind, bearing, dist,
+            rows2.append((float(w), i, j, kind, bearing, dist,
                           ex + (("geom_continuity", float(geom_c)),
                                 ("photo_continuity", float(photo_c)))))
         out[ch] = rows2
@@ -664,7 +716,8 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
-                   term=None, t_junc=None, border_own=None) -> None:
+                   term=None, t_junc=None, border_own=None,
+                   temp: Optional[float] = None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
@@ -684,7 +737,8 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
     mutual = math.cos(ta - tb) ** 2
     turn = _axial_diff(ta, tb)
     decay = math.exp(-gap_n)
-    agr_b = _agr(z_bnd, i, j, READOUT_TEMPERATURE["BOUNDARY"], kernel_mode)
+    _t = READOUT_TEMPERATURE["BOUNDARY"] if temp is None else float(temp)
+    agr_b = _agr(z_bnd, i, j, _t, kernel_mode)
     g_coh = min(float(coh[i]), float(coh[j]))
     if g_coh >= TANGENT_COH_MIN:
         #: [v2.2] Field-Hayes-Hess good continuation needs the TWO tangents
@@ -772,8 +826,10 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
 
 def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE,
-                 kernel_mode: str = KERNEL_MODE) -> None:
-    agr = _agr(z_col, i, j, READOUT_TEMPERATURE["COLOUR"], kernel_mode)
+                 kernel_mode: str = KERNEL_MODE,
+                 temp: Optional[float] = None) -> None:
+    _t = READOUT_TEMPERATURE["COLOUR"] if temp is None else float(temp)
+    agr = _agr(z_col, i, j, _t, kernel_mode)
     dL = abs(float(labs[j][0] - labs[i][0]))
     dAB = float(math.hypot(labs[j][1] - labs[i][1],
                            labs[j][2] - labs[i][2]))
@@ -832,8 +888,10 @@ def _sample_lab(L_map, A_map, B_map, x, y) -> Tuple[float, float, float]:
 
 def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
                   near_th, near_coh, thr_rgh, thr_acd,
-                  kernel_mode: str = KERNEL_MODE) -> None:
-    agr = _agr(z_srf, i, j, READOUT_TEMPERATURE["SURFACE"], kernel_mode)
+                  kernel_mode: str = KERNEL_MODE,
+                  temp: Optional[float] = None) -> None:
+    _t = READOUT_TEMPERATURE["SURFACE"] if temp is None else float(temp)
+    agr = _agr(z_srf, i, j, _t, kernel_mode)
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
         dr = abs(rough[i] - rough[j])
@@ -939,8 +997,10 @@ def _estimate_mirror_axis(anchors: np.ndarray, centroid: Sequence[float]) -> flo
 
 def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
                     kernel_mode: str = KERNEL_MODE, *,
-                    mirror_alpha: float = 0.0) -> None:
-    agr = _agr(z_str, i, j, READOUT_TEMPERATURE["STRUCTURE"], kernel_mode)
+                    mirror_alpha: float = 0.0,
+                    temp: Optional[float] = None) -> None:
+    _t = READOUT_TEMPERATURE["STRUCTURE"] if temp is None else float(temp)
+    agr = _agr(z_str, i, j, _t, kernel_mode)
     decay = math.exp(-gap_n)
     d_r = float(rs[j] - rs[i])
     d_th = _wrap_signed_pi(thetas[i], thetas[j])
@@ -949,10 +1009,15 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     #: [v2.2] REAL bilateral mirror symmetry about the estimated object axis
     #: alpha: theta_i + theta_j == 2*alpha (mod 2*pi), NOT the old 180-deg
     #: point-reflection check abs(d_th) == pi (which is a rotation).
-    a3 = z_str[i][[0, 3, 4]]
-    b3 = z_str[j][[0, 3, 4]]
-    sym = dim_agreement(a3, b3, READOUT_TEMPERATURE["STRUCTURE"],
-                        kernel_mode)
+    #: [Build F] reflection-invariant slots exist in v1 (0,3,4).  For v2
+    #: the 24-dim canonical contour layout is already rotation-consistent;
+    #: bilateral symmetry uses the full v2 vector as shape descriptor.
+    if z_str.shape[1] == 7:
+        a3 = z_str[i][[0, 3, 4]]
+        b3 = z_str[j][[0, 3, 4]]
+    else:
+        a3, b3 = z_str[i], z_str[j]
+    sym = dim_agreement(a3, b3, _t, kernel_mode)
     mirror_err = abs((float(thetas[i]) + float(thetas[j])
                       - 2.0 * float(mirror_alpha) + math.pi) % TWO_PI - math.pi)
     #: [Build A3] rotation-invariant relative cues stored on every edge:
@@ -1021,11 +1086,15 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
     n x dim matrices are divided once per (readouts, channel), not per
     pair.
     """
-    za = {ch: _normed(pm_a.readouts, ch)[i] for ch in CHANNELS}
-    zb = {ch: _normed(pm_b.readouts, ch)[j] for ch in CHANNELS}
+    version = CT.descriptor_version_of_readouts(pm_a.readouts)
+    if CT.descriptor_version_of_readouts(pm_b.readouts) != version:
+        raise ValueError("descriptor version mismatch between views")
+    temps = CT.readout_temperature_for(version)
+    za = {ch: _normed(pm_a.readouts, ch, version)[i] for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch, version)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}
     for ch in CHANNELS:
-        out[ch] = dim_agreement(za[ch], zb[ch], READOUT_TEMPERATURE[ch],
+        out[ch] = dim_agreement(za[ch], zb[ch], temps[ch],
                                 kernel_mode)
     out["combined"] = float(np.mean([out[ch] for ch in CHANNELS]))
     return out

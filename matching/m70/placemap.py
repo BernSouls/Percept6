@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import frontend
+from matching.m70 import contracts as CT
 from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
                                     Place, PlaceMap, PlaceReadouts)
 
@@ -601,9 +602,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     boundary_flag_mode: str = "soft",
                     separate_border_own: bool = False,
                     colour_constancy: str = "none",
-                    surface_lum_only: bool = False,
+                    surface_lum_only: bool = True,
                     frame_source: str = "anchors",
                     structure_mode: str = "canonical_moments",
+                    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
@@ -623,9 +625,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
     * ``separate_border_own`` -- False (default) or True (separate presence vs sign).
     * ``colour_constancy`` -- "none" (default), "retinex", or "grey_world".
-    * ``surface_lum_only`` -- False (default) or True (decouple SURFACE from COLOUR).
+      [Build F] Illuminant correction is applied ONLY on a uniform border;
+      on a cluttered / non-uniform border it abstains (raw Lab is used).
+    * ``surface_lum_only`` -- True (default; SURFACE never reads chromatic
+      activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
+    * ``descriptor_version`` -- "v1" (default 39/57/33/7) or "v2"
+      (17/6/10/24 compact descriptors, see contracts.READOUT_DIMS_V2).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -641,6 +648,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown frame_source %r" % (frame_source,))
     if structure_mode not in ("image_polar", "canonical_moments"):
         raise ValueError("unknown structure_mode %r" % (structure_mode,))
+    if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
+        raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
     view = frontend.load_view(path) if view_input is None else view_input
     img, field, g = view.fields.image, view.fields.dense, view.graph
     nodes = getattr(field, "nodes", ())
@@ -751,9 +760,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
               else core_graph)
 
     # --- per-view measurement fields ---------------------------------------
+    #: [Build F] Illuminant correction is only trusted on a uniform border;
+    #: cluttered borders make the estimate unreliable, so it abstains.
+    effective_constancy = (colour_constancy if (colour_constancy == "none"
+                                                or uniform_border) else "none")
     raw_L, raw_A, raw_B = _rgb_to_lab(img)
-    L_map, A_map, B_map = ((raw_L, raw_A, raw_B) if colour_constancy == "none"
-                           else colour_fields(img, colour_constancy))
+    L_map, A_map, B_map = ((raw_L, raw_A, raw_B)
+                           if effective_constancy == "none"
+                           else colour_fields(img, effective_constancy))
     #: [AUDIT 3] scale-proportional smoothing: gradients/Hessians over
     #: sigma = support_r/8 grey, not raw 1-px noise.
     # Illuminant correction is for colour evidence only. Geometry and
@@ -772,17 +786,36 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     coarse_sigma = max(1.0, 0.5 * float(support_r))
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
-    #: [v2.2] smooth-shading gradient of the coarse L* pass.
-    shade_L = coarse_L if colour_constancy == "none" else _gfilter(raw_L, sigma=coarse_sigma)
+    #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
+    shade_L = _gfilter(raw_L, sigma=coarse_sigma)
     _shade_gy, _shade_gx = np.gradient(shade_L)
     if not surface_lum_only:
         act_key = "activity_2" if "activity_2" in maps else next(
             (k for k in sorted(maps) if k.startswith("activity_")), None)
         act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
+    #: [Build F] brightness-only local activity for Place ranking (the dense
+    #: node activity mixes chromatic energy and must not steer anchor choice).
+    _lum_bg = _gfilter(grey, sigma=max(1.0, float(support_r)))
+    _lum_floor = max(0.05, 0.05 * float(np.max(grey)))
+    lum_act_map = np.abs(grey - _lum_bg) / np.maximum(_lum_bg, _lum_floor)
+    v2_surface_maps = None
+    if descriptor_version == "v2":
+        _sig = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+        _b1 = _gfilter(grey, sigma=_sig)
+        _b2 = _gfilter(grey, sigma=2.0 * _sig)
+        _b3 = _gfilter(grey, sigma=4.0 * _sig)
+        v2_surface_maps = (np.abs(grey - _b1), np.abs(_b1 - _b2),
+                           np.abs(_b2 - _b3))
 
     # --- candidates ---------------------------------------------------------
-    dense_acts = np.asarray([max(float(n.activity), 0.0) for n in nodes],
-                            dtype=np.float64) if nodes else np.zeros(0)
+    if len(dense_pts) and len(dense_pts) == len(nodes):
+        _dix = np.clip(np.rint(dense_pts[:, 0]).astype(int), 0,
+                       lum_act_map.shape[1] - 1)
+        _diy = np.clip(np.rint(dense_pts[:, 1]).astype(int), 0,
+                       lum_act_map.shape[0] - 1)
+        dense_acts = np.asarray(lum_act_map[_diy, _dix], dtype=np.float64)
+    else:
+        dense_acts = np.zeros(len(nodes), dtype=np.float64)
     act_scale = float(dense_acts.max()) if len(dense_acts) and dense_acts.max() > 0 else 1.0
     cands: List[Tuple[float, float, float, str, str]] = []   # x, y, salience, family, src
     cand_node: List[int] = []                # dense node list index or -1
@@ -803,7 +836,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     for k, n in enumerate(nodes):
         if len(dense_core_mask) and not dense_core_mask[k]:
             continue
-        act = float(n.activity)
+        act = float(dense_acts[k])
         fam = "peak" if (p90_act is not None and act >= p90_act) else "sample"
         sal = _FAMILY_PRIORITY[fam] - 3.0 + 1.0 + act / act_scale   # dense vs graph
         cands.append((float(n.x), float(n.y), sal, fam, "dense"))
@@ -861,16 +894,17 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     # Preserve dense activity in un-clipped views. As selective channel
     # clipping increases, blend toward median per-channel local contrast
     # so a clipped channel cannot dominate the candidate cutoff.
-    rgb = np.asarray(img, dtype=np.float64)
-    smooth = _gfilter(rgb, sigma=(1., 1., 0.))
-    local = _gfilter(rgb, sigma=(3., 3., 0.))
-    contrast = np.median(np.abs(smooth - local) / np.maximum(local, 1.), axis=2)
-    px = np.clip(np.rint(xs).astype(int), 0, rgb.shape[1] - 1)
-    py = np.clip(np.rint(ys).astype(int), 0, rgb.shape[0] - 1)
+    #: [Build F] ranking contrast and saturation fallback use raw scene
+    #: luminance only (never RGB chroma / chromatic dense activity).
+    smooth = _gfilter(grey, sigma=1.0)
+    local = _gfilter(grey, sigma=3.0)
+    contrast = np.abs(smooth - local) / np.maximum(local, 1e-6)
+    px = np.clip(np.rint(xs).astype(int), 0, grey.shape[1] - 1)
+    py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
     dense_ids = [i for i, k in enumerate(cand_node)
                  if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
-    high = np.clip((rgb - 248.) / 7., 0., 1.)
-    selective_clip = high.max(axis=2) - high.min(axis=2)
+    high = np.clip((grey - (248.0 / 255.0)) / (7.0 / 255.0), 0.0, 1.0)
+    selective_clip = high
     # A small saturated highlight should not switch the whole rank policy.
     robust_mix = min(1., 12. * float(selective_clip.mean()))
     if robust_mix == 0.:
@@ -1032,13 +1066,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             surface_lum_only=surface_lum_only,
             structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
+            descriptor_version=descriptor_version,
+            v2_surface_maps=v2_surface_maps,
             precomputed_flags=_flags))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
                     extent=extent, support_radius=support_r,
                     places=tuple(places), readouts=tuple(reads),
-                    colour_constancy=colour_constancy)
+                    colour_constancy=effective_constancy)
 
 
 def build_foveated_place_map(path: str, *, view_id: str, object_id: str,
@@ -1106,6 +1142,149 @@ def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
     return out
 
 
+def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
+                     gx=None, gy=None, support_r: float,
+                     structure_mode: str = "canonical_moments",
+                     canonical_orientation: float = 0.0,
+                     v2_surface_maps=None) -> PlaceReadouts:
+    """Compact v2 descriptors: BOUNDARY 17 / COLOUR 6 / SURFACE 10 /
+    STRUCTURE 24.  Brightness-only except COLOUR; all values finite."""
+    dims = CT.READOUT_DIMS_V2
+    x0, y0 = place.anchor
+    phi = float(place.frame_angle)
+    r = max(float(support_r), 0.5)
+    grey_arr = np.asarray(grey, dtype=np.float64)
+    h, w = grey_arr.shape[:2]
+    xmin = max(0, int(math.floor(x0 - r)))
+    xmax = min(w, int(math.ceil(x0 + r)) + 1)
+    ymin = max(0, int(math.floor(y0 - r)))
+    ymax = min(h, int(math.ceil(y0 + r)) + 1)
+    if xmax <= xmin or ymax <= ymin:
+        return PlaceReadouts(place.place_id,
+                             (0.0,) * dims["BOUNDARY"],
+                             (0.0,) * dims["COLOUR"],
+                             (0.0,) * dims["SURFACE"],
+                             (0.0,) * dims["STRUCTURE"])
+    yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
+    dx = xx.astype(np.float64) - x0
+    dy = yy.astype(np.float64) - y0
+    rr = np.hypot(dx, dy)
+    disk = rr <= r
+    if not disk.any():
+        return PlaceReadouts(place.place_id,
+                             (0.0,) * dims["BOUNDARY"],
+                             (0.0,) * dims["COLOUR"],
+                             (0.0,) * dims["SURFACE"],
+                             (0.0,) * dims["STRUCTURE"])
+    gx_arr = None if gx is None else np.asarray(gx, dtype=np.float64)
+    gy_arr = None if gy is None else np.asarray(gy, dtype=np.float64)
+    have_grad = (gx_arr is not None and gy_arr is not None
+                 and gx_arr.shape == grey_arr.shape
+                 and gy_arr.shape == grey_arr.shape)
+    if have_grad:
+        gxm = gx_arr[ymin:ymax, xmin:xmax]
+        gym = gy_arr[ymin:ymax, xmin:xmax]
+        mag = np.hypot(gxm, gym)
+    else:
+        gxm = gym = None
+        mag = (np.asarray(grad_mag, dtype=np.float64)[ymin:ymax, xmin:xmax]
+               if grad_mag is not None else np.zeros_like(grey_arr[ymin:ymax, xmin:xmax]))
+    mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0)
+    # ---------------- BOUNDARY v2: 2 rings x 8 axial dirs + strength
+    boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)
+    inner = disk & (rr <= 0.5 * r)
+    outer = disk & (rr > 0.5 * r)
+    if have_grad:
+        ang = (np.arctan2(gym, gxm) - phi) % math.pi
+        for ring_i, ring_mask in enumerate((inner, outer)):
+            if ring_mask.any():
+                idx = np.clip((ang[ring_mask] / math.pi * 8).astype(int), 0, 7)
+                hist = np.bincount(idx, weights=mag[ring_mask], minlength=8).astype(float)
+                tot = float(hist.sum())
+                if tot > 1e-12:
+                    boundary[ring_i * 8:(ring_i + 1) * 8] = hist / tot
+    strength = float(mag[disk].mean()) * float(place.extent) if disk.any() else 0.0
+    boundary[16] = float(strength) if math.isfinite(strength) else 0.0
+    # ---------------- COLOUR v2: inner/outer a*b + a*b spread (no L*)
+    colour = np.zeros(dims["COLOUR"], dtype=np.float64)
+    A_arr = np.asarray(A, dtype=np.float64)[ymin:ymax, xmin:xmax]
+    B_arr = np.asarray(B, dtype=np.float64)[ymin:ymax, xmin:xmax]
+    A_arr = np.nan_to_num(A_arr, nan=0.0, posinf=0.0, neginf=0.0)
+    B_arr = np.nan_to_num(B_arr, nan=0.0, posinf=0.0, neginf=0.0)
+    for base, mask in ((0, inner), (2, outer)):
+        if mask.any():
+            colour[base] = float(A_arr[mask].mean())
+            colour[base + 1] = float(B_arr[mask].mean())
+    colour[4] = float(A_arr[disk].std())
+    colour[5] = float(B_arr[disk].std())
+    # ---------------- SURFACE v2: brightness-only texture (no colour)
+    surface = np.zeros(dims["SURFACE"], dtype=np.float64)
+    gray_vals = grey_arr[ymin:ymax, xmin:xmax][disk]
+    den = max(abs(float(gray_vals.mean())), 0.05) if gray_vals.size else 0.05
+    if v2_surface_maps is None:
+        from scipy.ndimage import gaussian_filter as _gf2
+        if grey_arr.ndim == 2 and min(h, w) >= 2:
+            sig = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+            b1 = _gf2(grey_arr, sigma=sig)
+            b2 = _gf2(grey_arr, sigma=2.0 * sig)
+            b3 = _gf2(grey_arr, sigma=4.0 * sig)
+            maps_local = (np.abs(grey_arr - b1), np.abs(b1 - b2),
+                          np.abs(b2 - b3))
+        else:
+            maps_local = (np.zeros_like(grey_arr),) * 3
+    else:
+        maps_local = tuple(np.asarray(m, dtype=np.float64)
+                           for m in v2_surface_maps)
+    e_vals = []
+    for k in range(3):
+        mk = maps_local[k]
+        val = (float(np.nan_to_num(mk[ymin:ymax, xmin:xmax][disk],
+                                   nan=0.0, posinf=0.0, neginf=0.0).mean())
+               / den) if disk.any() else 0.0
+        e_vals.append(val if math.isfinite(val) else 0.0)
+    surface[0:3] = e_vals
+    surface[3] = float(gray_vals.std() / den) if gray_vals.size else 0.0
+    if have_grad and disk.any():
+        gx_d = gxm[disk]
+        gy_d = gym[disk]
+        jxx = float(np.mean(gx_d * gx_d))
+        jyy = float(np.mean(gy_d * gy_d))
+        jxy = float(np.mean(gx_d * gy_d))
+        tr = jxx + jyy
+        if tr > 1e-12:
+            c2 = (jxx - jyy) / tr
+            s2 = 2.0 * jxy / tr
+            surface[4] = float(c2 * math.cos(2.0 * phi) + s2 * math.sin(2.0 * phi))
+            surface[5] = float(-c2 * math.sin(2.0 * phi) + s2 * math.cos(2.0 * phi))
+            surface[6] = float(min(1.0, math.hypot(c2, s2)))
+    ef = maps_local[0][ymin:ymax, xmin:xmax][disk]
+    if ef.size:
+        ef = np.nan_to_num(ef, nan=0.0, posinf=0.0, neginf=0.0)
+        mu = float(ef.mean())
+        sd = float(ef.std())
+        surface[7] = float(sd / den)
+        surface[8] = float(np.percentile(ef, 90) / den)
+        surface[9] = float(np.mean(ef > mu + sd))
+    # ---------------- STRUCTURE v2: 3 rings x 8 dirs bright contours
+    structure = np.zeros(dims["STRUCTURE"], dtype=np.float64)
+    if disk.any() and float(mag[disk].sum()) > 1e-12:
+        ref = float(place.theta)
+        ang = (np.arctan2(dy, dx) - ref) % TWO_PI
+        sector = np.clip((ang / TWO_PI * 8.0).astype(int), 0, 7) % 8
+        ring = np.clip((rr / r * 3.0).astype(int), 0, 2)
+        bin_idx = (ring * 8 + sector)[disk]
+        w = np.maximum(mag[disk], 0.0) ** 2
+        hist = np.bincount(bin_idx, weights=w, minlength=24).astype(float)
+        tot = float(hist.sum())
+        if tot > 1e-12:
+            structure[:] = hist / tot
+    return PlaceReadouts(place.place_id,
+                         tuple(float(v) for v in boundary),
+                         tuple(float(v) for v in colour),
+                         tuple(float(v) for v in surface),
+                         tuple(float(v) for v in structure))
+
+
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point",
@@ -1115,10 +1294,20 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
                   separate_border_own: bool = False,
-                  surface_lum_only: bool = False,
+                  surface_lum_only: bool = True,
                   structure_mode: str = "canonical_moments",
                   canonical_orientation: float = 0.0,
+                  descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
+                  v2_surface_maps=None,
                   precomputed_flags=None) -> PlaceReadouts:
+    if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
+        raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
+    if descriptor_version == "v2":
+        return _readouts_v2_for(
+            place=place, grey=grey, grad_mag=grad_mag, L=L, A=A, B=B,
+            gx=gx, gy=gy, support_r=support_r, structure_mode=structure_mode,
+            canonical_orientation=canonical_orientation,
+            v2_surface_maps=v2_surface_maps)
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).
@@ -1644,6 +1833,8 @@ def map_gates(pm: PlaceMap, anchors: np.ndarray) -> Dict[str, Any]:
     #: dict): a truncated vector is then visible as dims != READOUT_DIMS
     #: instead of being masked by echoing the contract back.
     observed = (dict(pm.readouts[0].dims) if pm.readouts else {})
+    expected = (CT.readout_dims_for(CT.descriptor_version_of_readouts(pm.readouts))
+                if pm.readouts else READOUT_DIMS)
     return {
         "view_id": pm.view_id,
         "n_places": len(pm.places),
@@ -1651,7 +1842,7 @@ def map_gates(pm: PlaceMap, anchors: np.ndarray) -> Dict[str, Any]:
         "coverage_ok": cov >= COVERAGE_GATE,
         "size_ok": PLACE_MIN <= len(pm.places) <= PLACE_MAX,
         "dims": observed,
-        "dims_ok": bool(pm.readouts) and all(r.dims == READOUT_DIMS
+        "dims_ok": bool(pm.readouts) and all(r.dims == expected
                                              for r in pm.readouts),
         "frame_directed_ok": bool(np.all((taus >= 0.0) & (taus < TWO_PI))),
     }

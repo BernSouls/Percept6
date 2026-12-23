@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from matching.m70 import contracts as CT
 from matching.m70 import frontend
 from matching.m70.continuity import build_channel_geometries
 from matching.m70.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
@@ -18,12 +19,17 @@ class ViewConfig:
     colour_constancy: Literal["none", "grey_world", "retinex"] = "none"
     #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
     edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
+    #: [Build F] SURFACE luminance-only default; v2 descriptor opt-in.
+    surface_lum_only: bool = True
+    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION
 
     def __post_init__(self) -> None:
         if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
             raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
         if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
             raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
+        if self.descriptor_version not in CT.DESCRIPTOR_VERSIONS:
+            raise ValueError(f"unknown descriptor_version {self.descriptor_version!r}")
 
 
 @dataclass(frozen=True)
@@ -37,7 +43,10 @@ def build_view(path: str, *, view_id: str, object_id: str,
     """Build shared Places and their four separate channel geometries."""
     view = frontend.load_view(path)
     places = build_place_map(path, view_id=view_id, object_id=object_id,
-                             colour_constancy=config.colour_constancy, view_input=view)
+                             colour_constancy=config.colour_constancy,
+                             surface_lum_only=config.surface_lum_only,
+                             descriptor_version=config.descriptor_version,
+                             view_input=view)
     channels = build_channel_geometries(places, path,
                                         edge_graph_mode=config.edge_graph_mode,
                                         view_fields=view.fields)
@@ -49,7 +58,8 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
                 query_weighting: bool = False,
                 query_self=None,
                 repetition_weighting: bool = True, region=None,
-                proposal_pool: str = "joint", coverage_mode: str = "multiply") -> dict:
+                proposal_pool: str = "trimmed",
+                coverage_mode: str = "multiply") -> dict:
     """Score ONE shared correspondence with optional fitted M70 modules."""
     return match_pair(
         query.places, candidate.places,

@@ -56,9 +56,60 @@ KERNEL_MODE: str = "per_dim"
 #: activity/mean coh/cos2phi/sin2phi + 3 smooth-shading gradient dims;
 #: STRUCTURE (radius, axial canonical cos/sin, local landmark density,
 #: elongation, directional dispersion, radial alignment) = 7.
-READOUT_DIMS: Dict[str, int] = {
+READOUT_DIMS_V1: Dict[str, int] = {
     "BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7,
 }
+#: [Build F] Compact descriptor v2 (clean replacement candidate, opt-in):
+#:   BOUNDARY 17 = 2 rings x 8 axial brightness contour directions + strength;
+#:   COLOUR    6 = inner/outer (a*, b*) + (a*, b*) spread, no L* doubling;
+#:   SURFACE  10 = fine/med/coarse energy + contrast + directionality (3)
+#:                + patchiness (3), brightness-only, no shading/fold;
+#:   STRUCTURE 24 = 3 rings x 8 directions of strong brightness contours
+#:                relative to the object centroid ray.
+READOUT_DIMS_V2: Dict[str, int] = {
+    "BOUNDARY": 17, "COLOUR": 6, "SURFACE": 10, "STRUCTURE": 24,
+}
+DESCRIPTOR_VERSIONS: Tuple[str, ...] = ("v1", "v2")
+DEFAULT_DESCRIPTOR_VERSION: str = "v1"
+_DESCRIPTOR_DIMS: Dict[str, Dict[str, int]] = {
+    "v1": READOUT_DIMS_V1, "v2": READOUT_DIMS_V2,
+}
+#: [Build F] v1 stays the default contract so every Build A-E artifact and
+#: fitted profile remains valid.  v2 is selected explicitly by
+#: ``descriptor_version="v2"`` on the map builder; the PC calibration script
+#: fits its FIT-only scales/temperatures.
+READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
+
+
+def readout_dims_for(version: str = DEFAULT_DESCRIPTOR_VERSION) -> Dict[str, int]:
+    """Readout dimensions for a descriptor version (fail loud on unknown)."""
+    if version not in _DESCRIPTOR_DIMS:
+        raise ValueError("unknown descriptor_version %r" % (version,))
+    return dict(_DESCRIPTOR_DIMS[version])
+
+
+def descriptor_version_for_dims(dims: Mapping[str, int]) -> str:
+    """Recover the descriptor version from an exact four-channel dim map."""
+    got = {ch: int(dims.get(ch, -1)) for ch in CHANNELS}
+    for version, ref in _DESCRIPTOR_DIMS.items():
+        if got == ref:
+            return version
+    raise ValueError("readout dims do not match any descriptor version: %r"
+                     % (got,))
+
+
+def descriptor_version_of_readouts(readouts) -> str:
+    """Recover descriptor version from PlaceReadouts (never guesses)."""
+    seq = tuple(readouts)
+    if not seq:
+        raise ValueError("cannot infer descriptor version from empty readouts")
+    dims = {ch: len(getattr(seq[0], ch.lower())) for ch in CHANNELS}
+    return descriptor_version_for_dims(dims)
+
+
+def descriptor_version_of_map(pm) -> str:
+    """Recover descriptor version from a PlaceMap's readouts."""
+    return descriptor_version_of_readouts(pm.readouts)
 
 #: [AUDIT 2] FIXED cross-image scales for readout comparison -- division
 #: only, NO per-view mean/std subtraction (a per-view z-score erases
@@ -97,6 +148,27 @@ READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
     "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
     "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10},
 }
+#: [Build F] v2 FIT-ONLY calibration slots.  The values below are explicit
+#: UNFITTED placeholders (documented in docs/verification/f-handoff.md);
+#: scripts/pc_eval_build_f.py fits them on eth_1_1..eth_8_1 only before
+#: any CONFIRM/EVAL scoring.  No CONFIRM/EVAL image is read here.
+V2_FIT_STATUS: str = "unfitted_placeholder"
+READOUT_SCALES_V2: Dict[str, Tuple[float, ...]] = {
+    "BOUNDARY": (0.10,) * 16 + (0.50,),
+    "COLOUR": (15.0, 15.0, 15.0, 15.0, 10.0, 10.0),
+    "SURFACE": (0.15, 0.15, 0.15, 0.20, 0.50, 0.50, 0.30,
+                0.20, 0.15, 0.15),
+    "STRUCTURE": (0.08,) * 24,
+}
+READOUT_SCALE_FLOORS_V2: Dict[str, Dict[int, float]] = {
+    "BOUNDARY": {sl: 0.05 for sl in range(17)},
+    "COLOUR": {},
+    "SURFACE": {sl: 0.05 for sl in range(10)},
+    "STRUCTURE": {sl: 0.05 for sl in range(24)},
+}
+READOUT_TEMPERATURE_V2: Dict[str, float] = {
+    "BOUNDARY": 0.30, "COLOUR": 0.30, "SURFACE": 0.30, "STRUCTURE": 0.30,
+}
 SD_FLOOR: float = 0.05
 #: [v2.1] slots above carry their physical floor (not the old 0.05).
 for _ch, _dims in READOUT_SCALE_FLOORS.items():
@@ -127,6 +199,17 @@ for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
     if len(READOUT_SCALES.get(_ch, ())) != _dim:
         raise ImportError("READOUT_SCALES[%s] length %d != READOUT_DIMS %d"
                           % (_ch, len(READOUT_SCALES.get(_ch, ())), _dim))
+for _ch, _dim in READOUT_DIMS_V2.items():             # v2 fail loud too
+    if len(READOUT_SCALES_V2.get(_ch, ())) != _dim:
+        raise ImportError("READOUT_SCALES_V2[%s] length %d != dim %d"
+                          % (_ch, len(READOUT_SCALES_V2.get(_ch, ())), _dim))
+    for _slot, _floor in READOUT_SCALE_FLOORS_V2.get(_ch, {}).items():
+        if float(READOUT_SCALES_V2[_ch][_slot]) < float(_floor) - 1e-12:
+            raise ImportError("READOUT_SCALES_V2[%s][%d] below floor"
+                              % (_ch, _slot))
+    if not (math.isfinite(READOUT_TEMPERATURE_V2.get(_ch, 0.0))
+            and READOUT_TEMPERATURE_V2[_ch] > 0.0):
+        raise ImportError("READOUT_TEMPERATURE_V2[%s] must be > 0" % _ch)
 
 #: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE.
 #: [v2.1] Calibrated for the DEFAULT per-dim kernel
@@ -144,6 +227,36 @@ READOUT_TEMPERATURE: Dict[str, float] = {
 for _ch in READOUT_DIMS:
     if READOUT_TEMPERATURE.get(_ch, 0.0) <= 0.0:
         raise ImportError("READOUT_TEMPERATURE[%s] must be > 0" % _ch)
+
+
+def readout_scales_for(version: str = DEFAULT_DESCRIPTOR_VERSION
+                       ) -> Dict[str, Tuple[float, ...]]:
+    """Per-version readout scales (v1 fitted; v2 placeholder until FIT)."""
+    if version == "v1":
+        return READOUT_SCALES
+    if version == "v2":
+        return READOUT_SCALES_V2
+    raise ValueError("unknown descriptor_version %r" % (version,))
+
+
+def readout_temperature_for(version: str = DEFAULT_DESCRIPTOR_VERSION
+                            ) -> Dict[str, float]:
+    """Per-version similarity temperatures (fit-only; never shared)."""
+    if version == "v1":
+        return READOUT_TEMPERATURE
+    if version == "v2":
+        return READOUT_TEMPERATURE_V2
+    raise ValueError("unknown descriptor_version %r" % (version,))
+
+
+def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
+                             ) -> Dict[str, Dict[int, float]]:
+    """Per-version physical scale floors."""
+    if version == "v1":
+        return READOUT_SCALE_FLOORS
+    if version == "v2":
+        return READOUT_SCALE_FLOORS_V2
+    raise ValueError("unknown descriptor_version %r" % (version,))
 
 #: Landmark families the master map may declare (Item 2 fills the extractor).
 LANDMARK_FAMILIES = ("corner", "junction", "blob", "peak", "sample")
@@ -329,12 +442,16 @@ class PlaceReadouts:
                   colour=tuple(d.get("colour", ())), surface=tuple(d.get("surface", ())),
                   structure=tuple(d.get("structure", ())))
         #: [Finding B] deserialization must not silently default missing /
-        #: short vectors to (): the channel contract is READOUT_DIMS.
-        bad = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS
-               if len(getattr(out, ch.lower())) != READOUT_DIMS[ch]}
-        if bad:
-            raise ValueError("PlaceReadouts dims violate READOUT_DIMS: %r "
-                             "(expected %r)" % (bad, READOUT_DIMS))
+        #: short vectors to (): the channel contract is READOUT_DIMS and
+        #: [Build F] also accepts the clean v2 descriptor layout.
+        dims = {ch: len(getattr(out, ch.lower())) for ch in CHANNELS}
+        try:
+            descriptor_version_for_dims(dims)
+        except ValueError:
+            bad = {ch: dims[ch] for ch in CHANNELS
+                   if dims[ch] != READOUT_DIMS[ch]}
+            raise ValueError("PlaceReadouts dims violate v1/v2 contracts: %r "
+                             "(v1 expected %r)" % (bad, READOUT_DIMS))
         return out
 
 

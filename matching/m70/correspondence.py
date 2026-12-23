@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from matching.m70 import contracts as CT
 from matching.m70 import variable_similarity as VS
 from matching.m70 import query_weighting as QW
 from matching.m70.placemap import _in_region
@@ -158,13 +159,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                temperature_override: Optional[Dict[str, float]] = None,
                sharpening: float = 1.0,
                gate_frac: Optional[float] = None,
-               use_struct_floor: bool = True,
+               use_struct_floor: bool = False,
                rel_pool: str = "mean",
                rel_use_warp: bool = True,
                rel_max_pairs: Optional[int] = None,
                count_missing_edges: bool = False,
                rel_holdout: bool = False,
-               channel_fuse_mode: str = "tukey",
+               channel_fuse_mode: str = "linear",
                local_consistency: bool = True,
                repetition_weighting: bool = True,
                query_weighting: bool = False,
@@ -173,7 +174,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                motif_weight: float = 0.25,
                motif_max_edges: int = 8,
                active_channels: Optional[Sequence[str]] = None,
-               proposal_pool: str = "joint"
+               proposal_pool: str = "trimmed"
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -184,8 +185,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
       -- geometry+typed edges decide the pair, readout is a tiny tie-break.
     ``active_channels`` limits score fusion, not the shared correspondence
     proposals. Proper subsets disable cross-channel motif scoring.
-    ``proposal_pool="trimmed"`` drops the weakest channel from each joint
-    proposal vote, without changing channel readouts or assignment costs.
+    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
+    (build-F default; drops the single weakest channel per pair so one
+    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
+    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+
+    [Build F] ``channel_fuse_mode="linear"`` and ``use_struct_floor=False"
+    are the defaults: no Tukey outlier discard and no STRUCTURE hard veto.
 
     [P0-6] ablation knobs:
     * ``assign_mode`` may be set to ``"union_best"`` or ``"local"``.
@@ -195,7 +201,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
 
     [M70 Pack 1] additive knobs (defaults preserve baseline):
     * ``use_struct_floor`` -- the STRUCT_FLOOR pose-collapse damp (default
-      True; False ablates it for the struct_floor_off arm).
+      False; True opts back into the old hard veto ablation).
     * ``rel_pool`` -- pooling of ``_relational_term`` over pair-of-pairs:
       "mean" (shipped) | "trimmed" (10% each tail) | "median".
     * ``rel_use_warp`` -- True warps the A inter-place vector by the fitted
@@ -226,7 +232,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
-    if proposal_pool not in ("joint", "trimmed"):
+    if proposal_pool not in ("joint", "trimmed", "linear"):
         raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
     #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
     #: supplied fitted profile uses its own active mode unless the caller
@@ -252,11 +258,17 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
         if bad:
             raise ValueError("invalid temperature override: %r" % (bad,))
+    descriptor_version = CT.descriptor_version_of_readouts(pm_a.readouts)
+    if CT.descriptor_version_of_readouts(pm_b.readouts) != descriptor_version:
+        raise ValueError("descriptor version mismatch between views")
+    version_temps = CT.readout_temperature_for(descriptor_version)
     temps = {ch: float((temperature_override or {}).get(
-        ch, READOUT_TEMPERATURE[ch])) for ch in CHANNELS}
+        ch, version_temps[ch])) for ch in CHANNELS}
     t0 = time.perf_counter()
-    za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
-    zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
+    za = {ch: _normed(pm_a.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
     pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
     ca = np.median(pa_xy, axis=0)
@@ -279,8 +291,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         vsim if vsim is not None else VS.default_params())
     #: [Build B2] within-view repetition weights (fit-free, query/own view
     #: only), optional query-only weights, and optional fitted motif model.
-    rep_a = QW.repetition_weights(pm_a) if repetition_weighting else None
-    rep_b = QW.repetition_weights(pm_b) if repetition_weighting else None
+    rep_a = (QW.repetition_weights_by_channel(pm_a)
+             if repetition_weighting else None)
+    rep_b = (QW.repetition_weights_by_channel(pm_b)
+             if repetition_weighting else None)
     qw_self = (query_self if query_self is not None else
                QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
     query_motifs, cand_motifs = (), ()
@@ -665,16 +679,30 @@ def _place_feature(i: int, j: int, za, zb,
                    kernel_mode: str = KERNEL_MODE) -> float:
     """[0, 1] temperature-scaled readout agreement between places i and j --
     the Place-feature term of the refinement cost (not bare proximity)."""
+    try:
+        version = CT.descriptor_version_for_dims(
+            {ch: int(za[ch].shape[1]) for ch in CHANNELS})
+        temps = CT.readout_temperature_for(version)
+    except (ValueError, KeyError):
+        temps = READOUT_TEMPERATURE
     return float(np.mean([
         dim_agreement(za[ch][int(i)], zb[ch][int(j)],
-                      READOUT_TEMPERATURE[ch], kernel_mode)
+                      temps[ch], kernel_mode)
         for ch in CHANNELS]))
 
 
 def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
-    """Trim only proposal evidence; never mutate agreement matrices."""
+    """Proposal-vote matrix; never mutates agreement matrices.
+
+    [Build F] ``joint`` (legacy geometric mean) is opt-in only.  The default
+    ``trimmed`` drops the single weakest channel per candidate pair, so one
+    collapsed channel cannot poison proposals.  ``linear`` is the plain
+    channel arithmetic mean.
+    """
     if proposal_pool == "joint":
         return comb_mat
+    if proposal_pool == "linear":
+        return np.mean(np.asarray(channel_mats, dtype=np.float64), axis=0)
     # Drop the single lowest agreement independently for each candidate
     # pair, so a strongly shifted channel need not veto the proposal.
     top = np.sort(channel_mats, axis=0)[1:]
@@ -700,7 +728,15 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
     if n_a == 0 or n_b == 0:
         z = np.zeros((n_a, n_b), dtype=np.float64)
         return ch_mats, z, z.copy()
-    temps = temperatures or READOUT_TEMPERATURE
+    if temperatures is None:
+        try:
+            _ver = CT.descriptor_version_for_dims(
+                {ch: int(np.asarray(za[ch]).shape[1]) for ch in chans})
+            temps = CT.readout_temperature_for(_ver)
+        except (ValueError, KeyError):
+            temps = READOUT_TEMPERATURE
+    else:
+        temps = temperatures
     legacy_q_sum = (np.zeros((n_a, n_b), dtype=np.float64)
                     if kernel_mode == "legacy" else None)
     for ci, ch in enumerate(chans):
@@ -1366,13 +1402,13 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            kernel_mode: str = KERNEL_MODE,
            temperatures: Optional[Mapping[str, float]] = None,
            sharpening: float = 1.0,
-           use_struct_floor: bool = True,
+           use_struct_floor: bool = False,
            rel_pool: str = "mean",
            rel_use_warp: bool = True,
            rel_max_pairs: Optional[int] = None,
            count_missing_edges: bool = False,
            rel_holdout: bool = False,
-           channel_fuse_mode: str = "tukey",
+           channel_fuse_mode: str = "linear",
            idx_a=None, idx_b=None, target_b=None,
            r_geom: Optional[float] = None,
            repetition_a: Optional[Mapping[str, float]] = None,
@@ -1439,44 +1475,82 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         for p in pm_a.places], dtype=np.float64)
     _fw_b = np.asarray([float(getattr(p, "figure_weight", 1.0))
                         for p in pm_b.places], dtype=np.float64)
-    if repetition_a is None and repetition_weighting:
-        repetition_a = QW.repetition_weights(pm_a)
-    if repetition_b is None and repetition_weighting:
-        repetition_b = QW.repetition_weights(pm_b)
-    _rep_a = np.asarray([float(repetition_a.get(p.place_id, 1.0))
-                         if repetition_a is not None else 1.0
-                         for p in pm_a.places], dtype=np.float64)
-    _rep_b = np.asarray([float(repetition_b.get(p.place_id, 1.0))
-                         if repetition_b is not None else 1.0
-                         for p in pm_b.places], dtype=np.float64)
-    _q_node = np.ones(n_a, dtype=np.float64)
+    def _rep_vectors(rep, pm, n):
+        """Per-channel repetition vectors (isolated; never cross-channel)."""
+        if not repetition_weighting:
+            return {ch: np.ones(n, dtype=np.float64) for ch in CHANNELS}
+        if rep is None:
+            by = QW.repetition_weights_by_channel(pm)
+        elif isinstance(rep, Mapping) and rep and isinstance(
+                next(iter(rep.values())), Mapping):
+            by = rep
+        elif isinstance(rep, Mapping):
+            by = {ch: rep for ch in CHANNELS}
+        else:
+            by = QW.repetition_weights_by_channel(pm)
+        return {ch: np.asarray(
+            [float(by.get(ch, {}).get(p.place_id, 1.0))
+             if isinstance(by.get(ch), Mapping) else 1.0
+             for p in pm.places], dtype=np.float64) for ch in CHANNELS}
+
+    _rep_by_a = _rep_vectors(repetition_a, pm_a, n_a)
+    _rep_by_b = _rep_vectors(repetition_b, pm_b, n_b)
     _q_place = np.ones(n_a, dtype=np.float64)
+    _q_node_by_ch = {ch: np.ones(n_a, dtype=np.float64) for ch in CHANNELS}
     if query_self is not None:
-        _q_node = np.asarray([float(query_self.node_weights.get(p.place_id, 1.0))
-                              for p in pm_a.places], dtype=np.float64)
         _q_place = np.asarray([float(query_self.placement_weights.get(p.place_id, 1.0))
                                for p in pm_a.places], dtype=np.float64)
-    #: figure weight * repetition sharing * query-only node/placement weight
-    pair_fw = np.asarray([
-        min(max(_fw_a[int(i)], 0.0) * _rep_a[int(i)],
-            max(_fw_b[int(j)], 0.0) * _rep_b[int(j)])
-        * max(_q_node[int(i)], 0.0)
-        * max(_q_place[int(i)], 0.0)
-        for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
+        _q_by = getattr(query_self, "node_weights_by_channel", None) or {}
+        for ch in CHANNELS:
+            src = _q_by.get(ch, query_self.node_weights)
+            if not isinstance(src, Mapping):
+                src = query_self.node_weights
+            _q_node_by_ch[ch] = np.asarray(
+                [float(src.get(p.place_id, 1.0)) for p in pm_a.places],
+                dtype=np.float64)
+    #: [Build F] figure_weight is derived from border/colour contrast.  It
+    #: may weight COLOUR/foreground pooling only; non-colour channels use raw
+    #: repetition/query weights so colour cannot leak into them.
+    pair_fw = {}
+    for ch in CHANNELS:
+        if ch == "COLOUR":
+            pair_fw[ch] = np.asarray([
+                min(max(_fw_a[int(i)], 0.0) * _rep_by_a[ch][int(i)],
+                    max(_fw_b[int(j)], 0.0) * _rep_by_b[ch][int(j)])
+                * max(_q_node_by_ch[ch][int(i)], 0.0)
+                * max(_q_place[int(i)], 0.0)
+                for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
+        else:
+            pair_fw[ch] = np.asarray([
+                min(max(_rep_by_a[ch][int(i)], 0.0),
+                    max(_rep_by_b[ch][int(j)], 0.0))
+                * max(_q_node_by_ch[ch][int(i)], 0.0)
+                for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
 
-    def _pair_mean(vals) -> float:
+    def _pair_mean(vals, ch=None) -> float:
         arr = np.asarray(vals, dtype=np.float64)
         if not arr.size:
             return 0.0
-        wsum = float(pair_fw.sum()) if pair_fw.size == arr.size else 0.0
+        w = pair_fw.get(ch) if ch is not None else None
+        if w is None:
+            w = np.mean([pair_fw[c] for c in CHANNELS], axis=0)
+        wsum = float(w.sum()) if w.size == arr.size else 0.0
         if wsum > 1e-12:
-            return float(np.sum(arr * pair_fw) / wsum)
+            return float(np.sum(arr * w) / wsum)
         return float(np.mean(arr))
 
     cov_a = len(match_ab) / n_a
     cov_b = len(set(match_ab.values())) / n_b
     coverage = math.sqrt(cov_a * cov_b)
-    temps = temperatures or READOUT_TEMPERATURE
+    if temperatures is None:
+        try:
+            _ver = CT.descriptor_version_for_dims(
+                {ch: int(np.asarray(za[ch]).shape[1]) for ch in CHANNELS})
+            temps = CT.readout_temperature_for(_ver)
+        except (ValueError, KeyError):
+            temps = READOUT_TEMPERATURE
+    else:
+        temps = temperatures
     sharp = float(sharpening)
 
     means: Dict[str, float] = {}
@@ -1511,11 +1585,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                 else:
                     qv = dim_agreement(a, b, temps[ch], kernel_mode)
                 qvals.append(float(qv))
-            mval = _pair_mean(qvals)
+            mval = _pair_mean(qvals, ch)
         else:
             mval = _pair_mean([
                 dim_agreement(za[ch][i], zb[ch][j], temps[ch], kernel_mode)
-                for i, j in pairs])
+                for i, j in pairs], ch)
         if sharp != 1.0:
             mval = float(max(0.0, min(1.0, mval)) ** sharp)
         means[ch] = mval
@@ -1524,7 +1598,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             #: UNMODULATED vsim node agreement (vsim_node).
             vnode[ch] = _pair_mean([
                 VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch)
-                for i, j in pairs])
+                for i, j in pairs], ch)
 
     typed = {ch: 0.0 for ch in CHANNELS}
     edge_n = {ch: 0 for ch in CHANNELS}
@@ -1721,7 +1795,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         mod_means = {ch: _pair_mean([
             VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
                                   confidence=conf, support=mod_support)
-            for i, j in pairs]) for ch in CHANNELS}
+            for i, j in pairs], ch) for ch in CHANNELS}
     elif vsim_active:
         mod_means = dict(vnode)
     else:
@@ -1775,6 +1849,8 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: (default True keeps the audited baseline byte-for-byte).
     struct = blended["STRUCTURE"]
     if use_struct_floor and "STRUCTURE" in active_channels and struct < STRUCT_FLOOR:
+        #: [Build F] Legacy opt-in ONLY; default False so STRUCTURE cannot
+        #: veto the other three channels down to 0.4x.
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
     #: [Build B2] optional fitted 3-Place motif evidence blended into the
     #: final score only (never overwrites raw node/topology evidence).

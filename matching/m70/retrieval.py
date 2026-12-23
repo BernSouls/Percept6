@@ -20,9 +20,18 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from matching.m70 import contracts as CT
 from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
                                     READOUT_DIMS, READOUT_SCALES,
                                     READOUT_TEMPERATURE, PlaceMap)
+
+def _version_from_width(width: int) -> str:
+    """Recover descriptor version from the concatenated feature width."""
+    for ver in CT.DESCRIPTOR_VERSIONS:
+        dims = CT.readout_dims_for(ver)
+        if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
+            return ver
+    raise ValueError("unknown feature width %r" % (width,))
 from matching.m70.placemap import _in_region
 
 __all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
@@ -99,6 +108,7 @@ def global_summary(pm: PlaceMap,
     z-scored cosine (pre_gate), which validated well above raw cosine.
     """
     places, readouts = list(pm.places), list(pm.readouts)
+    version = CT.descriptor_version_of_readouts(readouts)
     if region is not None:
         #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
         #: the ROI; out-of-region anchors cannot shift the summary.
@@ -119,42 +129,69 @@ def global_summary(pm: PlaceMap,
     w_fig = np.clip(w_fig, 0.0, 1.0)
     w_tot = float(w_fig.sum())
     blocks: List[np.ndarray] = []
-    #: 1. pooled sector a*b (colour layout: interleaved a,b pairs [0:48])
-    sa = mats["COLOUR"][:, 0:48:2].ravel()
-    sb = mats["COLOUR"][:, 1:48:2].ravel()
-    h1, _, _ = np.histogram2d(sa, sb, bins=10,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)],
-                              weights=np.repeat(w_fig, 24))
-    blocks.append(h1.ravel())
-    #: 2. anchor a*b (colour [51:54] = anchor L, a, b -> a*,b* = [52:54];
-    #:    the v2.1 coarse colour dims live AFTER it at [54:57])
-    ab = mats["COLOUR"][:, 52:54]
-    h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)],
-                              weights=w_fig)
-    blocks.append(h2.ravel())
-    #: 3. chroma-edge orientation (AXIAL double-angle; colour [48:51] =
-    #: cos 2t, sin 2t, coh; canonical-frame relative, NOT a hue angle)
-    cos_t = mats["COLOUR"][:, 48]
-    sin_t = mats["COLOUR"][:, 49]
-    coh_c = np.clip(mats["COLOUR"][:, 50], 0.0, None)
-    #: [Finding G] decode the double-angle back to theta in [0, pi) and
-    #: histogram THERE: the old [0, 2pi) range on a half-circle input left
-    #: 4 of 8 bins permanently empty.
-    chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
-    hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
-                         weights=coh_c * w_fig)
-    mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
-                else float(coh_c.mean()))
-    blocks.append(np.concatenate([hh, [mean_coh]]))
-    #: 4/5. per-channel means and stds / frozen scales (figure-weighted)
+    col = mats["COLOUR"]
+    srf = mats["SURFACE"]
+    if version == "v1":
+        #: 1. pooled sector a*b (v1 colour layout: interleaved [0:48])
+        sa = col[:, 0:48:2].ravel()
+        sb = col[:, 1:48:2].ravel()
+        h1, _, _ = np.histogram2d(sa, sb, bins=10,
+                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
+                                  weights=np.repeat(w_fig, 24))
+        blocks.append(h1.ravel())
+        #: 2. anchor a*b (v1 [51:54] = anchor L, a, b -> a*,b* = [52:54])
+        ab = col[:, 52:54]
+        h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
+                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
+                                  weights=w_fig)
+        blocks.append(h2.ravel())
+        #: 3. chroma-edge orientation (AXIAL double-angle [48:51])
+        cos_t = col[:, 48]
+        sin_t = col[:, 49]
+        coh_c = np.clip(col[:, 50], 0.0, None)
+        chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
+        hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
+                             weights=coh_c * w_fig)
+        mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
+                    else float(coh_c.mean()))
+        blocks.append(np.concatenate([hh, [mean_coh]]))
+    else:
+        #: v2 COLOUR = [inner a, inner b, outer a, outer b, spread a, spread b]
+        sa = col[:, [0, 2]].ravel()
+        sb = col[:, [1, 3]].ravel()
+        h1, _, _ = np.histogram2d(sa, sb, bins=10,
+                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
+                                  weights=np.repeat(w_fig, 2))
+        blocks.append(h1.ravel())
+        ab = np.column_stack([col[:, [0, 2]].mean(axis=1),
+                              col[:, [1, 3]].mean(axis=1)])
+        h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
+                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
+                                  weights=w_fig)
+        blocks.append(h2.ravel())
+        sp = col[:, 4:6]
+        if w_tot > 1e-12:
+            sp_mean = np.sum(sp * w_fig[:, None], axis=0) / w_tot
+        else:
+            sp_mean = sp.mean(axis=0)
+        blocks.append(np.concatenate([sp_mean,
+                                      [float(np.mean(sp_mean))]]))
+    #: 4/5. per-channel means and stds / version-specific scales
+    scales = CT.readout_scales_for(version)
+    #: [Build F] figure_weight is border/colour-derived: only COLOUR pooling
+    #: uses it.  BOUNDARY / SURFACE / STRUCTURE statistics stay unweighted
+    #: so colour cannot leak into non-colour retrieval blocks.
+    w_ones = np.ones_like(w_fig)
+    w_tot_ones = float(w_ones.sum())
     means, stds = [], []
     for ch in CHANNELS:
-        sd = np.asarray(READOUT_SCALES[ch])
-        if w_tot > 1e-12:
-            mu = np.sum(mats[ch] * w_fig[:, None], axis=0) / w_tot
+        sd = np.asarray(scales[ch])
+        w_ch = w_fig if ch == "COLOUR" else w_ones
+        tot_ch = w_tot if ch == "COLOUR" else w_tot_ones
+        if tot_ch > 1e-12:
+            mu = np.sum(mats[ch] * w_ch[:, None], axis=0) / tot_ch
             var = np.sum(((mats[ch] - mu[None, :]) ** 2)
-                         * w_fig[:, None], axis=0) / w_tot
+                         * w_ch[:, None], axis=0) / tot_ch
             sdev = np.sqrt(np.maximum(var, 0.0))
         else:
             mu = mats[ch].mean(axis=0)
@@ -163,13 +200,14 @@ def global_summary(pm: PlaceMap,
         stds.append(sdev / sd)
     blocks.append(np.concatenate(means))
     blocks.append(np.concatenate(stds))
-    #: 6. texture hists (surface: roughness [24] clipped to [0, 50] by the
-    #: placemap -- audit 2D: the old (0, 3) range collapsed it to a single
-    #: bin; activity [26] keeps (0, 3))
-    rh, _ = np.histogram(mats["SURFACE"][:, 24], bins=6, range=(0.0, 50.0),
-                         weights=w_fig)
-    ah, _ = np.histogram(mats["SURFACE"][:, 26], bins=6, range=(0.0, 3.0),
-                         weights=w_fig)
+    if version == "v1":
+        rh, _ = np.histogram(srf[:, 24], bins=6, range=(0.0, 50.0))
+        ah, _ = np.histogram(srf[:, 26], bins=6, range=(0.0, 3.0))
+    else:
+        #: v2 SURFACE = [fine, med, coarse, contrast, ...]; coarse energy
+        #: and contrast keep non-collapsed absolute ranges.
+        rh, _ = np.histogram(srf[:, 2], bins=6, range=(0.0, 5.0))
+        ah, _ = np.histogram(srf[:, 3], bins=6, range=(0.0, 3.0))
     blocks.append(np.concatenate([rh.astype(np.float64),
                                   ah.astype(np.float64)]))
     normed = []
@@ -297,6 +335,7 @@ def place_features(pm: PlaceMap,
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     readouts = list(pm.readouts)
+    version = CT.descriptor_version_of_readouts(readouts)
     if region is not None:
         #: [v2 fovea] restrict the query Places to the ROI.
         keep = _in_region(np.asarray([p.anchor for p in pm.places],
@@ -305,6 +344,8 @@ def place_features(pm: PlaceMap,
             raise ValueError("region contains no Places for %r"
                              % (pm.view_id,))
         readouts = [r for r, k in zip(readouts, keep) if k]
+    scales = CT.readout_scales_for(version)
+    temps = CT.readout_temperature_for(version)
     blocks = []
     for ch in FEATURE_CHANNELS:
         w_ch = 1.0
@@ -314,8 +355,8 @@ def place_features(pm: PlaceMap,
                 continue
         z = (np.asarray([getattr(r, ch.lower()) for r in readouts],
                         dtype=np.float64)
-             / np.asarray(READOUT_SCALES[ch]))
-        block = z / math.sqrt(z.shape[1] * READOUT_TEMPERATURE[ch])
+             / np.asarray(scales[ch]))
+        block = z / math.sqrt(z.shape[1] * temps[ch])
         if w_ch != 1.0:
             block = block * math.sqrt(w_ch)
         blocks.append(block)
@@ -356,10 +397,14 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
         d2 = ((q[:, None, :] - c[None, :, :]) ** 2).sum(-1)
         return float(np.sqrt(d2.min(axis=1)).mean())
     diff2 = (q[:, None, :] - c[None, :, :]) ** 2
+    version = _version_from_width(int(q.shape[1]))
+    if int(c.shape[1]) != int(q.shape[1]):
+        raise ValueError("query/candidate descriptor version mismatch")
+    dims = CT.readout_dims_for(version)
     slices: List[Tuple[int, int, int]] = []
     off = 0
     for ch in FEATURE_CHANNELS:
-        dim = READOUT_DIMS[ch]
+        dim = dims[ch]
         slices.append((off, off + dim, dim))
         off += dim
     sim = np.zeros(diff2.shape[:2], dtype=np.float64)

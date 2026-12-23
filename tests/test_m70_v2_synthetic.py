@@ -447,16 +447,30 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     pairs = [(pm_a.place_ids.index(a), pm_b.place_ids.index(b))
              for a, b in res["alignment"].pairs]
     assert pairs
-    raw = float(np.mean([
-        VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
-                              params, "COLOUR") for i, j in pairs]))
     #: [v2.1] raw ``node`` uses the default bounded per-dim kernel
     #: mean_d exp(-dz_d^2 / T); vsim unmodulated agreement is exposed
-    #: separately as ``vsim_node``.
-    raw_plain = float(np.mean([
-        float(np.mean(np.exp(
-            -((za["COLOUR"][i] - zb["COLOUR"][j]) ** 2)
-            / COR.READOUT_TEMPERATURE["COLOUR"]))) for i, j in pairs]))
+    #: separately as ``vsim_node``.  Build F: per-channel repetition and
+    #: figure weights are isolated per channel, so expected pair weighting
+    #: uses the COLOUR-only repetition weights.
+    from matching.m70 import query_weighting as QW
+    rep_a_d = QW.repetition_weights_by_channel(pm_a)["COLOUR"]
+    rep_b_d = QW.repetition_weights_by_channel(pm_b)["COLOUR"]
+    rep_a = np.asarray([rep_a_d[p.place_id] for p in pm_a.places])
+    rep_b = np.asarray([rep_b_d[p.place_id] for p in pm_b.places])
+    fw_a = np.asarray([float(getattr(p, "figure_weight", 1.0))
+                       for p in pm_a.places])
+    fw_b = np.asarray([float(getattr(p, "figure_weight", 1.0))
+                       for p in pm_b.places])
+    pw = np.asarray([min(fw_a[i] * rep_a[i], fw_b[j] * rep_b[j])
+                     for i, j in pairs], dtype=float)
+    raw_vals = np.asarray([
+        VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
+                              params, "COLOUR") for i, j in pairs])
+    raw = float(np.sum(raw_vals * pw) / max(pw.sum(), 1e-12))
+    vals = [float(np.mean(np.exp(
+        -((za["COLOUR"][i] - zb["COLOUR"][j]) ** 2)
+        / COR.READOUT_TEMPERATURE["COLOUR"]))) for i, j in pairs]
+    raw_plain = float(np.sum(np.asarray(vals) * pw) / max(pw.sum(), 1e-12))
     assert sc["node"]["COLOUR"] == pytest.approx(raw_plain, abs=1e-9)
     assert sc["vsim_node"]["COLOUR"] == pytest.approx(raw, abs=1e-9)
     assert sc["vsim_node_mod"]["COLOUR"] != pytest.approx(raw, abs=1e-9)
@@ -466,11 +480,12 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
     #: [Build B1] matching applies modulation with support=len(pairs), so
     #: low-support modulation shrinks toward neutral 1.0.  Reproduce the
     #: same support contract here.
-    mod = float(np.mean([
+    mod_vals = np.asarray([
         VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
                               params, "COLOUR", confidence=conf,
                               support=float(len(pairs)))
-        for i, j in pairs]))
+        for i, j in pairs])
+    mod = float(np.sum(mod_vals * pw) / max(pw.sum(), 1e-12))
     assert mod != pytest.approx(raw, abs=1e-9)
     #: tolerance modulation never pushes similarity outside [0, 1]; COLOUR has
     #: no typed edges so lam = 0 and by_channel == modulated_mean * coverage

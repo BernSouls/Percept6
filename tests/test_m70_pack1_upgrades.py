@@ -560,8 +560,8 @@ def test_match_pair_rejects_bad_rel_knob_values():
 
 # ------------------------------------- struct floor toggle (Pack 1)
 def test_struct_floor_toggle():
-    """use_struct_floor=True (default) keeps the audited damp; False
-    ablates it -- the collapse is no longer multiplied down."""
+    """use_struct_floor defaults to False (Build F); True is the opt-in
+    legacy hard veto that multiplies the collapse down."""
     from matching.m70.contracts import READOUT_TEMPERATURE
     n = 4
     pm_a = NS(places=[object()] * n, place_ids=tuple("p%d" % k
@@ -575,7 +575,8 @@ def test_struct_floor_toggle():
     zb = {ch: za[ch].copy() for ch in CHANNELS}
     zb["STRUCTURE"] = za["STRUCTURE"] + delta
     pairs = [(0, 0)]
-    sc_on = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    sc_on = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+                       use_struct_floor=True)
     sc_off = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
                         use_struct_floor=False)
     s = float(np.exp(-4.0))
@@ -585,15 +586,17 @@ def test_struct_floor_toggle():
     assert sc_on["combined"] == pytest.approx(undamped * factor, abs=1e-9)
     assert sc_off["combined"] == pytest.approx(undamped, abs=1e-9)
     assert sc_off["combined"] > sc_on["combined"]
-    # default path unchanged (no kwarg == True)
+    # Build F default path: no kwarg == False (no hard veto)
     sc_default = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
-    assert sc_default["combined"] == sc_on["combined"]
+    assert sc_default["combined"] == pytest.approx(undamped, abs=1e-9)
+    assert sc_default["combined"] == sc_off["combined"]
     # above the floor both agree
     delta2 = math.sqrt(0.25 * T)
     za2 = {ch: za[ch].copy() for ch in CHANNELS}
     zb2 = {ch: za2[ch].copy() for ch in CHANNELS}
     zb2["STRUCTURE"] = za2["STRUCTURE"] + delta2
-    on2 = COR._score(pairs, za2, zb2, pm_a, pm_b, None, None)
+    on2 = COR._score(pairs, za2, zb2, pm_a, pm_b, None, None,
+                     use_struct_floor=True)
     off2 = COR._score(pairs, za2, zb2, pm_a, pm_b, None, None,
                       use_struct_floor=False)
     assert on2["combined"] == pytest.approx(off2["combined"], abs=1e-12)

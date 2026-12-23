@@ -181,7 +181,11 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
     delta_collapse = math.sqrt(4.0 * T)    #: k = 4.0 -> s = exp(-4) < 0.5
     delta_mid = math.sqrt(0.25 * T)        #: k = 0.25 -> s = exp(-0.25) >= 0.5
     za, zb = zb_for(delta_collapse)
-    sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    #: [Build F] the hard STRUCTURE floor is OFF by default; test the
+    #: opt-in legacy veto explicitly.
+    sc_def = COR._score(pairs, za, zb, pm_a, pm_b, None, None)
+    sc = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
+                    use_struct_floor=True)
     s = float(np.exp(-4.0))
     assert s < 0.5, s
     assert sc["node"]["STRUCTURE"] == pytest.approx(s, abs=1e-9)
@@ -192,6 +196,7 @@ def test_struct_floor_damps_the_collapse_but_not_a_mid_value():
     factor = 0.4 + 0.6 * s / 0.5
     assert sc["combined"] == pytest.approx(undamped * factor, abs=1e-9)
     assert sc["combined"] < undamped, "collapse must be damped"
+    assert sc_def["combined"] == pytest.approx(undamped, abs=1e-9)
     #: boundary: small delta -> s >= 0.5 -> no damping (factor 1.0)
     za, zb = zb_for(delta_mid)
     sc2 = COR._score(pairs, za, zb, pm_a, pm_b, None, None)

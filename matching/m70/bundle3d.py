@@ -13,7 +13,7 @@ except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
     CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
-    READOUT_DIMS = dict(zip(CHANNELS, (39, 57, 33, 5)))
+    READOUT_DIMS = dict(zip(CHANNELS, (39, 57, 33, 7)))
 
     @dataclass(frozen=True)
     class PlaceReadouts:
