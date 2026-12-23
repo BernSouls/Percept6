@@ -230,6 +230,10 @@ Evidence = LLRCurve
 def fit_evidence(values: Sequence[float], labels: Sequence[bool],
                  objs_a: Sequence[str], objs_b: Sequence[str],
                  channel: str, relation: str, *,
+                 alpha: Optional[float] = None,
+                 shrink: Optional[float] = None,
+                 max_abs_llr: Optional[float] = None,
+                 smooth_knots: bool = False,
                  root: Optional[Path] = None) -> LLRCurve:
     """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
 
@@ -239,6 +243,14 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     Jeffreys-smoothed log-odds; knots shrink by the bin's total distinct
     objects and PAVA is weighted by pair counts (n_same + n_cross).
     ``support`` = min(per-class distinct objects), audit-only.
+
+    [Build K / L2-fix] opt-in smoothing knobs (all default to the exact
+    legacy behaviour): ``alpha`` pseudo-count replacing ALPHA,
+    ``shrink`` replacing SHRINK, ``max_abs_llr`` hard bound on |LLR|
+    (applied after PAVA; clipping preserves monotonicity), and
+    ``smooth_knots`` one monotone-preserving 3-tap ([0.25, 0.5, 0.25])
+    smoothing pass over the PAVA knots so a pure-tail jump ramps over
+    neighbouring bins instead of stepping at a single knot.
     """
     vals = np.asarray(values, dtype=np.float64)
     labs = np.asarray(labels, dtype=bool)
@@ -283,6 +295,18 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
         #: [P0-2] TOTAL distinct objects in the bin -- the shrink weight
         tot[b] = len(s_objs | c_objs)
 
+    a_s = ALPHA if alpha is None else float(alpha)
+    s_k = SHRINK if shrink is None else float(shrink)
+    if not (math.isfinite(a_s) and a_s > 0.0):
+        raise ValueError("alpha must be finite > 0, got %r" % (alpha,))
+    if not (math.isfinite(s_k) and s_k >= 0.0):
+        raise ValueError("shrink must be finite >= 0, got %r" % (shrink,))
+    cap = None
+    if max_abs_llr is not None:
+        cap = float(max_abs_llr)
+        if not (math.isfinite(cap) and cap >= 0.0):
+            raise ValueError("max_abs_llr must be finite >= 0, got %r"
+                             % (max_abs_llr,))
     n_s = int(n_same.sum())
     n_c = int(n_cross.sum())
     raw = np.zeros(k, dtype=np.float64)
@@ -291,16 +315,31 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
         #: [bugfix] Jeffreys-smoothed log-odds for EVERY bin, pure tails
         #: included (the old `continue` wiped exactly the most
         #: discriminative bins and their evidence)
-        raw[b] = (math.log((n_same[b] + ALPHA) / (n_s + ALPHA * k))
-                  - math.log((n_cross[b] + ALPHA) / (n_c + ALPHA * k)))
+        raw[b] = (math.log((n_same[b] + a_s) / (n_s + a_s * k))
+                  - math.log((n_cross[b] + a_s) / (n_c + a_s * k)))
         #: PAVA weight = pair counts: empty/sparse knots never distort
         #: well-supported neighbours
         w[b] = float(n_same[b] + n_cross[b])
     #: [P0-2] shrink by TOTAL bin distinct objects BEFORE the isotonic fit
     #: (so PAVA's output stays non-decreasing; min(same,cross) here would
     #: zero every pure-tail bin -- the Phase-B floor bug)
-    shrunk = [raw[b] * (tot[b] / (tot[b] + SHRINK)) for b in range(k)]
-    llr = tuple(float(x) for x in _pava_non_decreasing(shrunk, w))
+    shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
+    llr_list = _pava_non_decreasing(shrunk, w)
+    if smooth_knots and len(llr_list) >= 3:
+        #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
+        #: non-decreasing (each output difference is a non-negative
+        #: combination of input differences) while spreading a tail
+        #: jump over the neighbouring knots.
+        sm = list(llr_list)
+        sm[0] = 0.75 * llr_list[0] + 0.25 * llr_list[1]
+        sm[-1] = 0.25 * llr_list[-2] + 0.75 * llr_list[-1]
+        for i in range(1, len(llr_list) - 1):
+            sm[i] = (0.25 * llr_list[i - 1] + 0.5 * llr_list[i]
+                     + 0.25 * llr_list[i + 1])
+        llr_list = sm
+    if cap is not None:
+        llr_list = [min(cap, max(-cap, float(x))) for x in llr_list]
+    llr = tuple(float(x) for x in llr_list)
     return LLRCurve(channel=channel, relation=relation,
                     edges=tuple(float(x) for x in edges),
                     llr=llr,
@@ -395,9 +434,41 @@ def fit_dustbin_llr(values: Sequence[float], labels: Sequence[bool],
                         DUSTBIN_CHANNEL, DUSTBIN_RELATION, root=root)
 
 
+#: [Build K / L2-fix] stronger shrinkage used by the opt-in smoothed
+#: fit (legacy SHRINK=8 stays the default for unsmoothed callers).
+SMOOTH_SHRINK: float = 24.0
+
+
+def _smooth_defaults(labels: Sequence[bool], pseudo_count, shrink_k,
+                     max_abs_llr):
+    """FIT-support-derived smoothing defaults (never tuned downstream).
+
+    pseudo-count ``alpha = max(1, 0.25*sqrt(min(n_same, n_cross)))`` and
+    bound ``|LLR| <= log1p(min(n_same, n_cross)/alpha)`` grow with the
+    FIT support actually behind the curve, so a sparse tail cannot
+    produce an arbitrarily large logit.
+    """
+    labs = [bool(x) for x in labels]
+    n_s = int(sum(labs))
+    n_c = int(len(labs) - n_s)
+    n_min = float(min(n_s, n_c))
+    if pseudo_count is None:
+        pseudo_count = max(1.0, 0.25 * math.sqrt(n_min)) if n_min > 0 else 1.0
+    if shrink_k is None:
+        shrink_k = SMOOTH_SHRINK
+    if max_abs_llr is None:
+        max_abs_llr = (math.log1p(n_min / float(pseudo_count))
+                       if n_min > 0 else 0.0)
+    return float(pseudo_count), float(shrink_k), float(max_abs_llr)
+
+
 def fit_channel_llr(values: Sequence[float], labels: Sequence[bool],
                     objs_a: Sequence[str], objs_b: Sequence[str],
                     channel: str, *,
+                    smooth: bool = False,
+                    pseudo_count: Optional[float] = None,
+                    shrink_k: Optional[float] = None,
+                    max_abs_llr: Optional[float] = None,
                     root: Optional[Path] = None) -> LLRCurve:
     """[Build J / L2] Fit one channel's PAVA agreement -> LLR curve.
 
@@ -406,9 +477,24 @@ def fit_channel_llr(values: Sequence[float], labels: Sequence[bool],
     callers MUST include same-category different-object hard negatives.
     A dead channel (no separable signal, or curve-level zero-signal
     guard) returns the exact neutral curve: LLR == 0.0 everywhere.
+
+    [Build K / L2-fix] ``smooth=True`` (opt-in; default is the exact
+    Build J curve) applies stronger pseudo-count shrinkage, stronger
+    knot shrinkage, 3-tap knot smoothing and a FIT-support-derived
+    ``|LLR|`` bound -- see :func:`_smooth_defaults`.  Explicit
+    ``pseudo_count``/``shrink_k``/``max_abs_llr`` override the
+    support-derived defaults (and imply smoothing of their aspect).
     """
     if channel not in CHANNELS:
         raise ValueError("unknown channel %r" % (channel,))
+    if smooth or pseudo_count is not None or shrink_k is not None \
+            or max_abs_llr is not None:
+        pc, sk, cap = _smooth_defaults(labels, pseudo_count, shrink_k,
+                                       max_abs_llr)
+        return fit_evidence(values, labels, objs_a, objs_b,
+                            channel, CHANNEL_RELATION,
+                            alpha=pc, shrink=sk, max_abs_llr=cap,
+                            smooth_knots=True, root=root)
     return fit_evidence(values, labels, objs_a, objs_b,
                         channel, CHANNEL_RELATION, root=root)
 
@@ -416,11 +502,17 @@ def fit_channel_llr(values: Sequence[float], labels: Sequence[bool],
 def fit_channel_llrs(channel_values: Mapping[str, Sequence[float]],
                      labels: Sequence[bool],
                      objs_a: Sequence[str], objs_b: Sequence[str], *,
+                     smooth: bool = False,
                      root: Optional[Path] = None
                      ) -> Dict[str, LLRCurve]:
-    """[Build J / L2] Fit all four per-channel LLR curves on FIT pairs."""
+    """[Build J / L2] Fit all four per-channel LLR curves on FIT pairs.
+
+    [Build K] ``smooth=True`` fits the opt-in smoothed curves (see
+    :func:`fit_channel_llr`); default False is byte-identical legacy.
+    """
     return {ch: fit_channel_llr(channel_values[ch], labels, objs_a, objs_b,
-                                ch, root=root) for ch in CHANNELS}
+                                ch, smooth=smooth, root=root)
+            for ch in CHANNELS}
 
 
 def fit_combo_weights(llr_matrix: Sequence[Sequence[float]],

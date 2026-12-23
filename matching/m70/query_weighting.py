@@ -458,8 +458,27 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         reason="ok", abstained=False, node_weights_by_channel=node_by_ch)
 
 
+def _cohort_matrix(cohort_llrs):
+    rows = []
+    items = cohort_llrs.values() if isinstance(cohort_llrs, dict) \
+        else cohort_llrs
+    for r in items:
+        try:
+            rows.append([float(r.get(ch, 0.0)) for ch in CHANNELS])
+        except (TypeError, ValueError, AttributeError):
+            continue
+    if not rows:
+        return None
+    arr = np.asarray(rows, dtype=float)
+    arr = arr[np.isfinite(arr).all(axis=1)] if arr.size else arr
+    return arr if arr.size else None
+
+
 def condition_confidence(reliabilities, *, cohort_llrs=None,
-                         visibility_fraction=None, knob_scales=None):
+                         visibility_fraction=None, knob_scales=None,
+                         mode: str = "cohort",
+                         agreement_floor: float = 0.15,
+                         agreement_temp: float = 0.5):
     """[Build J / L4] Per-channel condition confidence in [0, 1] for the
     unified fusion (``model_prior * condition_confidence * combo * LLR``).
 
@@ -484,7 +503,32 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
 
     Returns a plain {channel: float} dict; channels missing from
     ``reliabilities`` default to 1.0 (no evidence either way).
+
+    [Build K / L4-fix] ``mode`` selects the agreement composition
+    (default "cohort" = the exact Build J behaviour above):
+    * "reliability_only" (K3a): NO cohort agreement and NO knob
+      scales -- confidence is the clipped reliability alone (the
+      config that scored best on warm in Build J's ablation).
+    * "smoothed_agreement" (K3b): soft sigmoid-mapped agreement,
+      ``factor_ch = floor + (1-floor)*sigmoid(maxLLR_ch/temp)`` with
+      ``floor=agreement_floor`` (default 0.15) and ``temp=0.5`` logit.
+      A channel whose cohort max straddles zero is downweighted
+      toward the floor but NEVER hard-zeroed by one boundary
+      straddler; uniformly weak-but-separating channels (Build J's
+      warm STRUCTURE case, max LLR -0.19) keep ~half weight instead
+      of 0.003.  Knob scales still apply afterwards, as in "cohort".
+    Visibility scaling applies in every mode.
     """
+    if mode not in ("cohort", "reliability_only", "smoothed_agreement"):
+        raise ValueError("unknown condition_confidence mode %r" % (mode,))
+    if not (math.isfinite(float(agreement_floor))
+            and 0.0 <= float(agreement_floor) <= 1.0):
+        raise ValueError("agreement_floor must be in [0, 1], got %r"
+                         % (agreement_floor,))
+    if not (math.isfinite(float(agreement_temp))
+            and float(agreement_temp) > 0.0):
+        raise ValueError("agreement_temp must be finite > 0, got %r"
+                         % (agreement_temp,))
     conf = {}
     for ch in CHANNELS:
         try:
@@ -492,26 +536,25 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
         except (TypeError, ValueError):
             v = 1.0
         conf[ch] = float(np.clip(v if math.isfinite(v) else 0.0, 0.0, 1.0))
-    if cohort_llrs is not None:
-        rows = []
-        items = cohort_llrs.values() if isinstance(cohort_llrs, dict) \
-            else cohort_llrs
-        for r in items:
-            try:
-                rows.append([float(r.get(ch, 0.0)) for ch in CHANNELS])
-            except (TypeError, ValueError, AttributeError):
-                continue
-        if rows:
-            arr = np.asarray(rows, dtype=float)
-            arr = arr[np.isfinite(arr).all(axis=1)] if arr.size else arr
-            if arr.size:
+    if mode != "reliability_only" and cohort_llrs is not None:
+        arr = _cohort_matrix(cohort_llrs)
+        if arr is not None and arr.size:
+            if mode == "cohort":
                 pos = np.clip(arr.max(axis=0), 0.0, None)
                 if not pos.max():
                     return {ch: 0.0 for ch in CHANNELS}
                 fac = pos / pos.max()
                 for j, ch in enumerate(CHANNELS):
                     conf[ch] *= float(fac[j])
-    if knob_scales:
+            else:  # smoothed_agreement
+                m = arr.max(axis=0)
+                z = np.clip(m / float(agreement_temp), -60.0, 60.0)
+                sig = 1.0 / (1.0 + np.exp(-z))
+                fl = float(agreement_floor)
+                fac = fl + (1.0 - fl) * sig
+                for j, ch in enumerate(CHANNELS):
+                    conf[ch] *= float(fac[j])
+    if knob_scales and mode != "reliability_only":
         for ch in CHANNELS:
             s = knob_scales.get(ch)
             if s is not None:

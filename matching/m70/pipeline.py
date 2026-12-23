@@ -90,6 +90,12 @@ class PipelineConfig:
     #: Legacy weighting (vsim x query weights x knob) is NOT stacked on
     #: top when this is on.  Default False = pre-J behaviour exactly.
     unified_fusion: bool = False
+    #: [Build K / L4-fix] condition-confidence mode for the unified
+    #: path: "cohort" (Build J legacy), "reliability_only" (K3a) or
+    #: "smoothed_agreement" (K3b) -- see
+    #: query_weighting.condition_confidence.  Consumed ONLY when
+    #: unified_fusion is on; validated in run_query.
+    condition_mode: str = "cohort"
 
 
 def _score_rows_to_matrix(rows) -> np.ndarray:
@@ -103,8 +109,31 @@ def _score_rows_to_matrix(rows) -> np.ndarray:
     return np.asarray(out, dtype=np.float64).reshape(len(out), 4)
 
 
+def _normalize_mean_one(weights: Mapping[str, float]) -> dict:
+    """[Build K / L3-fix] Rescale a weight dict to mean exactly ~1.0.
+
+    Two divide-by-mean passes (with the ENROLL bounds re-clipped after
+    each) converge to mean 1.0 unless clipping is active.  An all-equal
+    vector (the Build J saturation case: every channel clipped at the
+    same cap, blended to an identical constant) carries NO
+    differentiation evidence, so it returns the exact uniform model
+    instead of a fake ``c != 1`` constant shared by all objects.
+    """
+    vals = np.array([float(weights.get(ch, 1.0)) for ch in QW.CHANNELS],
+                    dtype=np.float64)
+    if not np.isfinite(vals).all() or float(vals.std()) < 1e-9:
+        return {ch: 1.0 for ch in QW.CHANNELS}
+    for _ in range(2):
+        m = float(vals.mean())
+        if not (math.isfinite(m) and m > 0.0):
+            return {ch: 1.0 for ch in QW.CHANNELS}
+        vals = np.clip(vals / m, ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX)
+    return {ch: float(vals[j]) for j, ch in enumerate(QW.CHANNELS)}
+
+
 def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
-                                    prior=None, shrink_k: float = 8.0
+                                    prior=None, shrink_k: float = 8.0,
+                                    mean_normalize: bool = False
                                     ) -> dict:
     """[Build J / L3] Shrunk per-model channel weights from agreements.
 
@@ -118,6 +147,12 @@ def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
     (min(n_pos, n_neg) + shrink_k)``.  Zero-signal (no pos or no neg)
     returns the prior unchanged.  Pure math on caller-supplied scores:
     no query, no test labels, nothing to leak.
+
+    [Build K / L3-fix] ``mean_normalize=True`` (opt-in; legacy default
+    False) rescales the blended weights to per-object mean 1.0 via
+    :func:`_normalize_mean_one` so a model whose discriminative
+    channels all saturate is no longer indistinguishable from one
+    whose weights merely sit at a higher overall level.
     """
     prior_d = {ch: 1.0 for ch in QW.CHANNELS}
     if prior:
@@ -143,6 +178,8 @@ def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
                               ENROLL_WEIGHT_MAX))
         w = (1.0 - blend) * w_raw + blend * prior_d[ch]
         out[ch] = float(np.clip(w, ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX))
+    if mean_normalize:
+        out = _normalize_mean_one(out)
     return out
 
 
@@ -168,7 +205,10 @@ def fit_stored_object_weights(obj: StoredObject,
                               hard_negative_objects: Sequence[StoredObject],
                               *, prior=None, shrink_k: float = 8.0,
                               scorer=None, max_neg_pairs: int = 30,
-                              max_pos_pairs: int = 45) -> StoredObject:
+                              max_pos_pairs: int = 45,
+                              mean_normalize: bool = False,
+                              counts_out: Optional[dict] = None
+                              ) -> StoredObject:
     """[Build J / L3] Learn ``obj``'s 4 channel weights AT ENROLLMENT.
 
     Positives: obj's own enrolled view pairs (multi-view consistency).
@@ -179,6 +219,15 @@ def fit_stored_object_weights(obj: StoredObject,
     spaced).  Returns a NEW StoredObject with channel_weights set; the
     input is untouched (frozen).  By construction this function cannot
     read any query or test label -- its inputs are gallery objects.
+
+    [Build K / L3-fix] ``mean_normalize=True`` forwards to
+    :func:`fit_channel_weights_from_scores` (per-object mean-1.0
+    rescaling).  ``counts_out`` (an optional mutable dict) receives the
+    ACTUAL scored counts ``n_pos``/``n_neg`` (after scorer abstentions)
+    plus the enumerated ``n_pos_pairs``/``n_neg_pairs`` so callers can
+    audit that no object was fitted on a tiny pair count -- e.g. build
+    enrollment objects with more enrolled views (multi-view rings)
+    instead of the 3-view minimum that saturated Build J's L3.
     """
     sc = scorer if scorer is not None else _by_channel_scorer
     views = list(obj.views)
@@ -190,8 +239,13 @@ def fit_stored_object_weights(obj: StoredObject,
     neg_pairs = _evenly_cap(neg_pairs, max_neg_pairs)
     pos = [s for s in (sc(a, b) for a, b in pos_pairs) if s is not None]
     neg = [s for s in (sc(a, b) for a, b in neg_pairs) if s is not None]
+    if counts_out is not None:
+        counts_out.update(n_pos=int(len(pos)), n_neg=int(len(neg)),
+                          n_pos_pairs=int(len(pos_pairs)),
+                          n_neg_pairs=int(len(neg_pairs)))
     weights = fit_channel_weights_from_scores(pos, neg, prior=prior,
-                                              shrink_k=shrink_k)
+                                              shrink_k=shrink_k,
+                                              mean_normalize=mean_normalize)
     return replace(obj, channel_weights=weights)
 
 
@@ -212,6 +266,10 @@ def run_query(query: ViewGraph,
         raise ValueError(
             "unified_fusion requires PipelineConfig.llr_profile with "
             "per-channel curves")
+    if config.condition_mode not in ("cohort", "reliability_only",
+                                     "smoothed_agreement"):
+        raise ValueError("unknown condition_mode %r"
+                         % (config.condition_mode,))
 
     # ---- 1. retrieval: coarse pre-gate (with circle if caller supplied one)
     top_idx, retrieval_scores = AW.coarse_gate_with_circle(
@@ -249,8 +307,14 @@ def run_query(query: ViewGraph,
                     else frozenset())
         _dec = BK.decide_channel_scales(
             dict(rel), params=params, already_modulated=_already)
+        #: [Build K / L4-fix] cohort-based modes need per-candidate
+        #: LLRs (computed by two-pass callers / the eval harness);
+        #: run_query scores candidates in one pass, so no cohort rows
+        #: exist here yet -- condition_confidence degrades to
+        #: reliability (x knob for cohort/smoothed modes) exactly as
+        #: in Build J, and reliability_only drops the knob entirely.
         cond_conf = QW.condition_confidence(
-            dict(rel),
+            dict(rel), mode=config.condition_mode,
             knob_scales={ch: float(d.scale) for ch, d in _dec.items()})
         stages.append({"stage": "query_weighting_bounded_knobs",
                        "query_weights": qweights.to_dict(),
@@ -258,6 +322,7 @@ def run_query(query: ViewGraph,
                        "knob_accepted": bool(knob.accepted),
                        "knob_reason": knob.reason,
                        "unified_fusion": True,
+                       "condition_mode": config.condition_mode,
                        "knob_bypassed": True,
                        "condition_confidence": dict(cond_conf),
                        "channel_knob_scales": {
