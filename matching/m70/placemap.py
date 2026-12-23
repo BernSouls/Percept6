@@ -655,14 +655,16 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
     helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
     a uint8 frame and its float [0, 1] twin produce identical Lab.
-    After illuminant gains, linear values above 1.0 (only possible where
-    a gain > 1 pushes a bright sample past saturation) are clipped to
-    1.0 per pixel: that is sensor saturation, handled locally.  This is
-    deliberately NOT a global ``lin /= lin.max()`` rescale, which would
-    multiply every (including unclipped) pixel by 1/max and shift a*, b*
-    exposure-dependently.  [Build F3b doc check] The ``grey_world``
-    branch below follows exactly this contract: linear-light gains,
-    then ``np.clip(lin, 0, 1)`` per pixel -- no peak rescale anywhere.
+    After illuminant gains, linear values above 1.0 (possible where a
+    gain > 1 amplifies a bright sample) are kept as-is on the
+    ``border_illuminant`` path [Build H]: clipping them saturates a
+    gain-dependent (hence view-dependent) pixel set and distorts a*, b*
+    asymmetrically between views of one object.  This is deliberately
+    NOT a global ``lin /= lin.max()`` rescale either, which would
+    multiply every (including unsaturated) pixel by 1/max and shift
+    a*, b* exposure-dependently.  [Build F3b doc check] The
+    ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
+    saturation handling -- no peak rescale anywhere.
     """
     a = _rgb01(rgb)
     from perception.filters import M_srgb_to_xyz, srgb_to_linear
@@ -676,8 +678,14 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     elif border_illuminant:
         # No global peak rescale: forcing highlights below 1.0 would
         # multiply every channel by k and shift a*, b* by ~k^(1/3).
-        # Per-pixel saturation clip only (see docstring).
-        lin = np.clip(lin * _border_illuminant_gains(lin), 0.0, 1.0)
+        # [Build H] NO per-pixel saturation clip after gains: gains are
+        # view-dependent (e.g. R x2.8 on a dark blue backdrop), so clipping
+        # at 1.0 saturates DIFFERENT pixel sets in different views of the
+        # same object -- a view-dependent a*/b* distortion measured on
+        # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
+        # (scene-referred); the cube-root Lab branch handles t > 1.
+        # Sensor saturation belongs to the image itself, upstream.
+        lin = lin * _border_illuminant_gains(lin)
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp

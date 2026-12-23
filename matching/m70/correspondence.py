@@ -226,7 +226,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                local_warp: bool = False,
                warp_budget_frac: float = 1.0,
                warp_kernel_frac: float = 1.0,
-               orbit_views: Optional[Sequence[Any]] = None
+               orbit_views: Optional[Sequence[Any]] = None,
+               pose_known_views: Optional[Sequence[Any]] = None,
+               pose_band_width_extent_frac: float = 0.05
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -241,6 +243,12 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     (build-F default; drops the single weakest channel per pair so one
     collapsed channel cannot veto proposals), ``"linear"`` (plain channel
     mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+
+    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
+    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
+    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
+    proposals/pose/assignment.  It is never part of the camera-free
+    headline metric; invalid angles raise ``ValueError``.
 
     [Build F] ``channel_fuse_mode="linear"`` and ``use_struct_floor=False"
     are the defaults: no Tukey outlier discard and no STRUCTURE hard veto.
@@ -314,6 +322,21 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                 "finite warp_budget_frac/warp_kernel_frac")
     if orbit_views is not None and len(tuple(orbit_views)) != 2:
         raise ValueError("orbit_views must be a (view_a, view_b) pair")
+    #: [Build H] pose-known candidate restriction (ORACLE diagnostic only,
+    #: default OFF): known camera angles (elev-azim view specs) restrict
+    #: the correspondence candidate set via bundle3d.filter_candidates
+    #: BEFORE any proposal/pose step.  Invalid angles fail loudly here --
+    #: an explicit opt-in must never silently degrade to unfiltered.
+    _pose_known_diag: Optional[Dict[str, Any]] = None
+    if pose_known_views is not None:
+        _pk = tuple(pose_known_views)
+        if len(_pk) != 2:
+            raise ValueError("pose_known_views must be a (view_a, view_b) pair")
+        _pw = float(pose_band_width_extent_frac)
+        if not (math.isfinite(_pw) and _pw >= 0.0):
+            raise ValueError("pose_band_width_extent_frac must be finite >= 0")
+        from matching.m70 import bundle3d as _B3D
+        _B3D._degrees(_pk[0]); _B3D._degrees(_pk[1])  # validate loudly
     #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
     #: supplied fitted profile uses its own active mode unless the caller
     #: explicitly overrides vsim_mode.
@@ -438,6 +461,35 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     channel_mats, feat_mat, comb_mat = _agreement_matrices(
         za, zb, kernel_mode, temperatures=temps,
         col_abst_a=col_abst_a, col_abst_b=col_abst_b)
+    if pose_known_views is not None:
+        #: [Build H] restrict candidates UPSTREAM: every agreement matrix
+        #: (per-channel, combined, feature) is zeroed outside the epipolar
+        #: bands, so proposals, Hough votes, pose fits and assignment costs
+        #: all see only pose-feasible pairs.  NaN abstention semantics
+        #: INSIDE the bands are preserved (np.where keeps them).
+        _allowed_map = _B3D.filter_candidates(
+            pm_a, pm_b, _pk[0], _pk[1],
+            width_extent_frac=_pw) if _pw > 0 else _B3D.filter_candidates(
+            pm_a, pm_b, _pk[0], _pk[1])
+        _idx_b = {p.place_id: j for j, p in enumerate(pm_b.places)}
+        _allowed = np.zeros((len(pm_a.places), len(pm_b.places)), dtype=bool)
+        for _i, _p in enumerate(pm_a.places):
+            for _qid in _allowed_map.get(_p.place_id, ()):
+                _j = _idx_b.get(_qid)
+                if _j is not None:
+                    _allowed[_i, _j] = True
+        channel_mats = np.where(_allowed[None, :, :], channel_mats, 0.0)
+        comb_mat = np.where(_allowed, comb_mat, 0.0)
+        feat_mat = np.where(_allowed, feat_mat, 0.0)
+        _n_tot = int(_allowed.size)
+        _n_all = int(_allowed.sum())
+        _pose_known_diag = dict(
+            view_a=str(_pk[0]), view_b=str(_pk[1]),
+            width_extent_frac=float(_pw),
+            n_allowed_pairs=_n_all, n_total_pairs=_n_tot,
+            allowed_frac=(float(_n_all / _n_tot) if _n_tot else 0.0),
+            mean_candidates_per_query=(
+                float(_n_all / len(pm_a.places)) if len(pm_a.places) else 0.0))
     prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
 
     # --- sparse proposals ---------------------------------------------------
@@ -704,6 +756,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
     #: are opt-in: legacy calls (no flags) see neither key.
     _extra_result: Dict[str, Any] = {}
+    if _pose_known_diag is not None:
+        #: [Build H] oracle-diagnostic provenance (pose-known arm only).
+        _extra_result["pose_known"] = dict(_pose_known_diag)
     if local_warp:
         _extra_result["local_warp"] = {
             "enabled": True,
