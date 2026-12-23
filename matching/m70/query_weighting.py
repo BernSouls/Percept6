@@ -283,16 +283,31 @@ def _repetition_channel(pm, channel, threshold, feature_scale=True):
         version = CT.descriptor_version_of_readouts(pm.readouts)
         mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
                                dtype=float)
-    sq = np.sum(mat * mat, axis=1)
-    d2 = sq[:, None] + sq[None, :] - 2.0 * (mat @ mat.T)
+    #: [Build F3 / #2] v2 COLOUR abstained rows carry no measurement:
+    #: they neither count as neighbours nor receive a density penalty
+    #: (all-zero rows would otherwise look maximally repetitive).
+    abst = np.zeros(n, dtype=bool)
+    if channel == "COLOUR":
+        try:
+            from matching.m70 import contracts as _CT
+            if _CT.descriptor_version_of_readouts(pm.readouts) == "v2":
+                abst = (np.asarray([r.colour for r in pm.readouts],
+                                   dtype=float)[:, 7] > 0.5)
+        except Exception:
+            abst = np.zeros(n, dtype=bool)
+    mat_ok = mat[~abst] if abst.any() else mat
+    sq = np.sum(mat_ok * mat_ok, axis=1)
+    d2 = sq[:, None] + sq[None, :] - 2.0 * (mat_ok @ mat_ok.T)
     d2 = np.maximum(d2, 0.0) / max(mat.shape[1], 1)
     sim = np.exp(-d2)
     close = sim >= float(threshold)
     np.fill_diagonal(close, False)
-    density = 1.0 + close.sum(axis=1).astype(float)
-    raw = 1.0 / density
-    mean = float(raw.mean())
-    w = raw / mean if mean > 1e-12 else np.ones_like(raw)
+    density_ok = 1.0 + close.sum(axis=1).astype(float)
+    raw_ok = 1.0 / density_ok
+    mean = float(raw_ok.mean()) if raw_ok.size else 1.0
+    w_ok = raw_ok / mean if mean > 1e-12 else np.ones_like(raw_ok)
+    w = np.ones(n)
+    w[~abst] = w_ok
     return {p.place_id: float(v) for p, v in zip(pm.places, w)}
 
 
@@ -359,7 +374,14 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
                                   dtype=float)
         mats[ch] = scaled
-        stds[ch] = np.std(scaled, axis=0)
+        if ch == "COLOUR" and version == "v2" and scaled.shape[1] == 8:
+            #: [Build F3 / #2] dispersion over MEASURED Places only.
+            _ab = np.asarray([r.colour for r in pm.readouts],
+                             dtype=float)[:, 7] > 0.5
+            _sub = scaled[~_ab] if (~_ab).sum() >= 2 else scaled
+            stds[ch] = np.std(_sub, axis=0)
+        else:
+            stds[ch] = np.std(scaled, axis=0)
     rel = {}
     for ch in CHANNELS:
         s = float(np.mean(stds[ch]))

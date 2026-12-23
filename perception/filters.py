@@ -72,13 +72,48 @@ def color_contrast(channel, radius):
     surround = gaussian_filter(channel, sigma=radius / 2.0, mode="reflect")
     return np.abs(channel - surround).astype(np.float32)
 
+def _rgb01(rgb) -> np.ndarray:
+    """[Build F3] ONE input-scale normalisation for the illuminant helpers.
+
+    Any integer dtype is scaled by 1/255 (the project's 8-bit convention,
+    shared with ``opponent_channels``); float arrays with ``max > 1.5`` are
+    on a 0..255 scale and are scaled identically; float arrays already in
+    [0, 1] pass through.  Returning one canonical float64 [0, 1] sRGB array
+    here stops ``color_constancy`` and ``illuminant_estimate`` disagreeing
+    about what a float [0, 255] frame means.
+    """
+    arr = np.asarray(rgb)
+    if np.issubdtype(arr.dtype, np.integer):
+        return arr.astype(np.float64) / 255.0
+    arr = arr.astype(np.float64)
+    if arr.size and float(np.max(arr)) > 1.5:
+        arr = arr / 255.0
+    return arr
+
+
+def _linear_to_srgb(lin: np.ndarray) -> np.ndarray:
+    """Inverse of ``srgb_to_linear`` (standard sRGB electro-optical transfer)."""
+    lin = np.asarray(lin, dtype=np.float64)
+    return np.where(lin <= 0.0031308, 12.92 * lin,
+                    1.055 * np.power(np.clip(lin, 0.0, None), 1.0 / 2.4) - 0.055)
+
+
 def illuminant_estimate(rgb, top_frac):
-    """Mean encoded RGB of the brightest pixels by linear-light BT.709 luminance."""
-    if rgb.dtype == np.uint8:
-        rgb = rgb.astype(np.float32) / 255.0
-    _lin = srgb_to_linear(np.clip(np.asarray(rgb, dtype=np.float64), 0.0, 1.0)[..., :3])
-    lum = (_lin[..., 0] * BT709_Y[0] + _lin[..., 1] * BT709_Y[1]
-           + _lin[..., 2] * BT709_Y[2]).astype(np.float32)
+    """Mean LINEAR-light RGB of the brightest pixels by BT.709 luminance.
+
+    [Build F3] The estimate itself is computed in linear light: the
+    brightest-pixel selection ranks by linear BT.709 luminance and the
+    returned illuminant is the mean of the selected pixels' LINEAR RGB
+    (normalised so its max component is 1).  Averaging gamma-encoded
+    samples instead biases the estimate toward whichever channel the
+    encoding inflates least.  The return value is therefore a linear-light
+    illuminant, ready for a Von Kries division in linear light (see
+    ``color_constancy``); callers must not treat it as sRGB.
+    """
+    srgb = np.clip(_rgb01(rgb)[..., :3], 0.0, 1.0)
+    lin = srgb_to_linear(srgb)
+    lum = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
+           + lin[..., 2] * BT709_Y[2]).astype(np.float32)
 
     flat = lum.flatten()
     k = max(1, int(len(flat) * top_frac))
@@ -86,23 +121,32 @@ def illuminant_estimate(rgb, top_frac):
     mask = lum >= thresh
     if mask.sum() == 0:
         return np.ones(3, dtype=np.float32)
-    mean_rgb = rgb[mask].mean(axis=0)
-    m = float(mean_rgb.max())
+    mean_lin = lin[mask].mean(axis=0)
+    m = float(mean_lin.max())
     if m > 0:
-        return (mean_rgb / m).astype(np.float32)
+        return (mean_lin / m).astype(np.float32)
     return np.ones(3, dtype=np.float32)
 
 def color_constancy(rgb, top_frac):
-    """Illuminant normalization, total on the pinned from_image contract.
+    """Illuminant normalization in LINEAR light, re-encoded to sRGB.
 
-    uint8/integer inputs are normalised to float32 [0, 1] exactly as
-    ``opponent_channels`` and ``illuminant_estimate`` already do; float
-    inputs are assumed to be in [0, 1].
+    [Build F3] Von Kries division is physically a linear-light operation:
+    decode sRGB to linear, estimate the illuminant in linear light
+    (``illuminant_estimate``), divide per channel, then re-encode to sRGB
+    so callers keep receiving a float32 [0, 1] sRGB array exactly as
+    before (``opponent_channels(corrected_rgb)`` in ``observation_2d``
+    gamma-decodes again, so the round trip is consistent).  Integer
+    dtypes and float arrays with max > 1.5 are normalised by the shared
+    ``_rgb01`` helper.
     """
-    if rgb.dtype == np.uint8 or np.issubdtype(rgb.dtype, np.integer):
-        rgb = rgb.astype(np.float32) / 255.0
-    illum = illuminant_estimate(rgb, top_frac)
-    return np.clip(rgb / (illum + 1e-6), 0.0, 1.0).astype(np.float32)
+    srgb = np.clip(_rgb01(rgb), 0.0, 1.0)
+    illum = illuminant_estimate(srgb, top_frac).astype(np.float64)
+    lin = srgb_to_linear(srgb[..., :3])
+    corrected_lin = lin / np.maximum(illum, 1e-6)
+    out = np.array(srgb, dtype=np.float64, copy=True)
+    out[..., :3] = np.clip(_linear_to_srgb(np.clip(corrected_lin, 0.0, None)),
+                           0.0, 1.0)
+    return out.astype(np.float32)
 
 M_srgb_to_xyz = np.array([
     [0.4124564, 0.3575761, 0.1804375],

@@ -148,6 +148,18 @@ def test_dense_cache_keys_only_dense_settings(tmp_path, monkeypatch):
 
 
 def test_grey_world_keeps_linear_channel_ratios_at_highlights():
+    """[Build F3 / #3] Grey-world gains are applied in LINEAR light with
+    per-pixel saturation clipping -- NOT a global peak rescale.
+
+    The previous pin expected `gain_adjusted / peak` (a global rescale),
+    which multiplied every unclipped pixel by 1/peak and shifted a*, b*
+    exposure-dependently -- the exact behaviour audit #3 and
+    `test_border_illuminant_does_not_rescale_global_peak` rule out.
+    The audited contract: channel ratios are preserved up to the
+    per-pixel clip at 1.0 (sensor saturation), so a pixel below the
+    clip matches the gains-only Lab exactly, and clipped channels sit
+    exactly at the saturated value.
+    """
     from perception.filters import srgb_to_linear
 
     # A mostly red field gives blue and green gains > 1 at the white highlight.
@@ -156,12 +168,13 @@ def test_grey_world_keeps_linear_channel_ratios_at_highlights():
     rgb[0, 1] = (238, 225, 210)
     lin = srgb_to_linear(rgb.astype(float) / 255)
     means = lin.mean(axis=(0, 1))
-    gain_adjusted = lin * (means.mean() / means)
+    gains = means.mean() / means
+    gain_adjusted = lin * gains
     peak = gain_adjusted.max()
     assert peak > 1 and np.sum(gain_adjusted > 1) >= 2
-    balanced = gain_adjusted / peak
-    encoded = np.where(balanced <= 0.0031308, 12.92 * balanced,
-                       1.055 * balanced ** (1 / 2.4) - 0.055)
+    clipped = np.clip(gain_adjusted, 0.0, 1.0)
+    encoded = np.where(clipped <= 0.0031308, 12.92 * clipped,
+                       1.055 * clipped ** (1 / 2.4) - 0.055)
     expected = placemap._rgb_to_lab(encoded * 255)
     np.testing.assert_allclose(placemap._rgb_to_lab(rgb, grey_world=True), expected,
                                atol=1e-10)

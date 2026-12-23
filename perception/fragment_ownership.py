@@ -12,6 +12,19 @@ module makes ownership a property of the ORIENTED EDGE FRAGMENT itself:
     side bit     = the SIGN of the signed ownership: + means the owner (figure)
                    lies on the LEFT of the travel direction
 
+[Build F3 / #15 left-right convention -- READ BEFORE COMPARING SIGNS]
+"Left" here is the MATHEMATICAL (y-up) convention: the normal is the
+tangent rotated +90 degrees, n = (-ty, tx)/|t|.  Image coordinates have
+y pointing DOWN, so on screen that +n side is the VISUAL RIGHT of
+travel (eastward travel: n = (0, +1), downward on screen).  This is the
+OPPOSITE side-labelling from ``perception/chain_flanks`` flank slots,
+whose "left" flank sits at centre - n*offset (visual left) -- see the
+convention note at the top of that module.  Signed ownership > 0 here
+(owner on the +n side) therefore corresponds to chain_flanks' RIGHT
+flank, not its left.  Neither convention is changed (both signs are
+pinned by stored signatures); convert explicitly when crossing between
+the modules.
+
 A closed chain's members arrive in index order, not traversal order, so the ring
 is reordered with `order_ring_positions` before any tangent is taken. Ownership
 is then blended with a chain-wide consensus along the contour; a lone opposite

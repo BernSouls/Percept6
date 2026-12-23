@@ -579,7 +579,12 @@ def divisive_normalize(
     w_sf = np.exp(-0.5 * (d_sf / max(float(P.DIVISIVE_SIGMA_SF), 1e-6)) ** 2)
     # (theta_a, theta_b) x (sf_a, sf_b) -> a four-way kernel over (b_theta, b_sf) for one
     # source channel: no broadcasting, the outer product is explicit.
-    w_cross = ((w_th * (1.0 - w_co))[:, None, :, None]
+    # [Build F3 / #10] the cross pool must NOT be multiplied by w_th: w_th
+    # is ~0.03 at Delta-theta = pi/2, which silently removed orthogonal
+    # (cross-orientation) energy from the divisor.  (1 - w_co) alone is
+    # ~1 away from the coaxial band and 0 inside it -- i.e. exactly the
+    # isotropic sum minus the coaxial part, as the SCALE note below says.
+    w_cross = (((1.0 - w_co))[:, None, :, None]
                * w_sf[None, :, None, :])
     w_own = (w_co[:, None, :, None] * w_sf[None, :, None, :])
     # SCALE.  The divisor must stay on the SAME scale as the isotropic sum it replaces (a
@@ -752,6 +757,22 @@ def _bent_beam(
     exp(-0.5 * (2*joff / AF_SIGMA_THETA)^2). This term carries NO mass scale of
     its own; the caller normalises it by the collinear weight total and applies
     it modulatory. direction = +1 forward, -1 backward (psi += pi).
+
+    [Build F3 / #4 cocircular-sign audit] `_accumulate_shift_subpixel`
+    shifts the SOURCE by (+px, +py), so at a target pixel this beam reads
+    source energy at (target - offset): the direction=+1 beam samples
+    the arc BEHIND the target, and the direction=-1 beam samples ahead.
+    That is NOT a bug in the summed facilitation: negating the offsets
+    maps beam (dir, joff) exactly onto beam (-dir, joff) -- same spatial
+    sample set (offset(-dir, joff) == -offset(dir, joff)) and the same
+    predicted channel (theta_pred shifts by 2*pi) -- and
+    `integration_field` always sums both directions.  Measured on
+    synthetic 1-px curves at the arc centre (wavelength 8, beam radius
+    K/(2*half) = 119.8 px, both directions summed): true circular arc
+    facilitation 18.8865 vs S-bend (inflection at centre, identical
+    length/contrast) 18.8739 -- the S-bend does NOT beat the arc, so per
+    the audit instruction the offset sign is left unchanged (a flip
+    would be a pure relabelling).  See tests/test_build_f3_audit_fixes.py.
     """
     K = int(round(_AF_LONGITUDINAL_MULT * wavelength))
     sigma_along = _AF_LONGITUDINAL_MULT * wavelength / 2.0
@@ -1624,10 +1645,15 @@ def field_from_luminance(
     # energy (the array the field is built from).
     cache_key = _field_cache_key(lum, scale)
     if v1_triple is not None:
-        cache_key = cache_key + (
+        # [Build F3 / #10] key on ALL THREE components (simple, complex,
+        # phase), not just complex: the field consumed below is built
+        # from the whole triple (phase drives peak descriptors), so a
+        # triple differing only in simple/phase must not hit this entry.
+        cache_key = cache_key + tuple(
             hashlib.blake2b(
-                np.ascontiguousarray(np.asarray(v1_triple[1], dtype=np.float32)
-                                     ).tobytes(), digest_size=16).digest(),)
+                np.ascontiguousarray(np.asarray(comp, dtype=np.float32)
+                                     ).tobytes(), digest_size=16).digest()
+            for comp in v1_triple)
     hit = _FIELD_CACHE.get(cache_key)
     if hit is not None:
         # [U25 C7] The arrays are shared (the consumers only read them); the

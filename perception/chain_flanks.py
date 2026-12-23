@@ -11,8 +11,25 @@ This module re-keys those descriptors to CHAIN membership instead. For every
 chain member it looks at both flanks of the local contour direction:
 
     offset = PERPENDICULAR_SCALE * median_wavelength      (scale-free)
-    left flank  = centre + offset * ( -dy,  dx) / |d|
-    right flank = centre + centre + offset * (  dy, -dx) / |d|
+    left flank  = centre - offset * ( -dy,  dx) / |d|
+    right flank = centre + offset * ( -dy,  dx) / |d|
+
+[Build F3 / #15 left-right convention -- READ BEFORE COMPARING SIGNS]
+Image coordinates have y pointing DOWN.  With travel direction
+d = (dx, dy), the rotated normal n = (-dy, dx)/|d| points to the VISUAL
+RIGHT of travel on screen (e.g. eastward travel: n = (0, +1) = downward
+on screen).  ``perpendicular_offsets`` therefore returns the "left"
+flank at ``centre - n * offset`` (visual left of travel) and the "right"
+flank at ``centre + n * offset``.  This is the OPPOSITE side-labelling
+from ``perception/fragment_ownership.py``, whose `normal` IS +n (its
+"left" follows the mathematical y-up convention, so on screen it points
+visual-right) and whose signed ownership is + when the owner lies on
+the +n side.  The two modules' left/right (+/-) signs are therefore
+negations of each other for the same physical side; neither is moved,
+because flank slot signs and ownership signs are pinned by stored
+signatures downstream.  Convert explicitly at any boundary between
+them: flank_left == fragment_ownership(-normal side) == ownership < 0
+for that side.
 
 Each flank yields (luminance, opponent) sampled from the channels the front
 end already computed. Ownership is then the signed difference of flank

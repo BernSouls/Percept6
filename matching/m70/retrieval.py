@@ -193,6 +193,13 @@ def global_summary(pm: PlaceMap,
         blocks.append(np.concatenate([sp_mean, [float(np.mean(sp_mean)),
                                                 conf_mean, abst_mean]]))
     #: 4/5. per-channel means and stds / version-specific scales
+    #: [Build F3 / #2] for v2 COLOUR the mean/std blocks pool with `w_col`
+    #: (figure_weight x confidence x NOT-abstained): abstained Places are
+    #: EXCLUDED from the denominator, not 0.0 samples.
+    if version == "v2":
+        _w_col_pool = w_col
+    else:
+        _w_col_pool = w_fig
     scales = CT.readout_scales_for(version)
     #: [Build F] figure_weight is border/colour-derived: only COLOUR pooling
     #: uses it.  BOUNDARY / SURFACE / STRUCTURE statistics stay unweighted
@@ -202,8 +209,8 @@ def global_summary(pm: PlaceMap,
     means, stds = [], []
     for ch in CHANNELS:
         sd = np.asarray(scales[ch])
-        w_ch = w_fig if ch == "COLOUR" else w_ones
-        tot_ch = w_tot if ch == "COLOUR" else w_tot_ones
+        w_ch = _w_col_pool if ch == "COLOUR" else w_ones
+        tot_ch = float(_w_col_pool.sum()) if ch == "COLOUR" else w_tot_ones
         if tot_ch > 1e-12:
             mu = np.sum(mats[ch] * w_ch[:, None], axis=0) / tot_ch
             var = np.sum(((mats[ch] - mu[None, :]) ** 2)
@@ -373,6 +380,13 @@ def place_features(pm: PlaceMap,
                         dtype=np.float64)
              / np.asarray(scales[ch]))
         block = z / math.sqrt(z.shape[1] * temps[ch])
+        if ch == "COLOUR" and version == "v2" and block.shape[1] == 8:
+            #: [Build F3 / #2] abstained rows (colour[7] > 0.5) carry NO
+            #: colour measurement: NaN block -> excluded from chamfer
+            #: channel means, never a fabricated zero match.
+            _abst = np.asarray([r.colour for r in readouts],
+                                dtype=np.float64)[:, 7] > 0.5
+            block[_abst] = np.nan
         if w_ch != 1.0:
             block = block * math.sqrt(w_ch)
         blocks.append(block)
@@ -410,7 +424,11 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
     if kq is not None and len(q) > int(kq):
         q = q[np.linspace(0, len(q) - 1, int(kq)).astype(int)]
     if kernel_mode == "legacy":
-        d2 = ((q[:, None, :] - c[None, :, :]) ** 2).sum(-1)
+        _diff = q[:, None, :] - c[None, :, :]
+        #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
+        #: in the ablation kernel rather than poisoning the sum.
+        _diff = np.where(np.isfinite(_diff), _diff, 1e6)
+        d2 = (_diff ** 2).sum(-1)
         return float(np.sqrt(d2.min(axis=1)).mean())
     diff2 = (q[:, None, :] - c[None, :, :]) ** 2
     version = _version_from_width(int(q.shape[1]))
@@ -424,10 +442,28 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
         slices.append((off, off + dim, dim))
         off += dim
     sim = np.zeros(diff2.shape[:2], dtype=np.float64)
-    for s, e, dim in slices:
+    chan_ok = np.zeros(diff2.shape[:2], dtype=np.float64)
+    for (s, e, dim), ch in zip(slices, FEATURE_CHANNELS):
         #: stored v_d = z_d / sqrt(dim * T_ch) -> dz_d^2 / T_ch = dim * dv_d^2
-        sim += np.exp(-diff2[:, :, s:e] * float(dim)).mean(axis=2)
-    sim /= float(len(slices))
+        blk = np.exp(-diff2[:, :, s:e] * float(dim))
+        if ch == "COLOUR" and version == "v2":
+            #: [Build F3 / #2] pairs touching an abstained Place (NaN
+            #: COLOUR block) are EXCLUDED from that channel's mean --
+            #: the pair's similarity averages the remaining channels
+            #: only (never 0.0/1.0 fabricated colour agreement).
+            fin = np.isfinite(blk)
+            pair_ok = fin.any(axis=2)
+            cnt = fin.sum(axis=2)
+            # explicit masked mean (no nanmean empty-slice warning)
+            m = np.where(cnt > 0,
+                         np.where(fin, blk, 0.0).sum(axis=2)
+                         / np.maximum(cnt, 1), 0.0)
+            sim += np.where(pair_ok, m, 0.0)
+            chan_ok += pair_ok.astype(np.float64)
+        else:
+            sim += blk.mean(axis=2)
+            chan_ok += 1.0
+    sim = np.where(chan_ok > 0, sim / np.maximum(chan_ok, 1e-12), 0.0)
     return float((1.0 - sim.max(axis=1)).mean())
 
 

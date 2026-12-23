@@ -54,6 +54,7 @@ from matching.m70 import diagnostics as DIAG                        # noqa: E402
 from matching.m70 import evaluation as EV                           # noqa: E402
 from matching.m70 import frontend                                   # noqa: E402
 from matching.m70 import motifs as MO                               # noqa: E402
+from matching.m70 import digests as DG                               # noqa: E402
 from matching.m70 import placemap as PM                             # noqa: E402
 from matching.m70.recognition import ViewGraph                      # noqa: E402
 
@@ -170,14 +171,32 @@ def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
     return path, label
 
 
+def _code_digests() -> Dict[str, str]:
+    """[Build F3 / #9] live code provenance digests for cache keys.
+
+    ``digests.provenance`` stamps settings + frontend + the artifact-kind
+    code digest.  Cache entries keyed WITHOUT these (the old behaviour)
+    were silently reused after perception/placemap/continuity edits --
+    the exact stale-cache failure mode that makes a PC run lie.
+    """
+    try:
+        return dict(DG.provenance(kind="code"))
+    except Exception:
+        return {"m70_code_digest": DG.m70_code_digest()}
+
+
 def _places_cache_key(label: str, variant: str, size: int,
                       colour_constancy: Optional[str],
                       surface_lum_only: bool,
-                      descriptor_version: str) -> str:
+                      descriptor_version: str,
+                      code_digests: Optional[Dict[str, str]] = None) -> str:
     return _sha1(dict(label=label, variant=variant, size=size,
                       colour_constancy=colour_constancy,
                       surface_lum_only=bool(surface_lum_only),
-                      descriptor_version=descriptor_version))
+                      descriptor_version=descriptor_version,
+                      code_digests=(code_digests
+                                    if code_digests is not None
+                                    else _code_digests())))
 
 
 def load_or_build_places(cache_dir: Path, path: Path, label: str,
@@ -213,11 +232,16 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
         descriptor_version=descriptor_version)
     scales = CT.readout_scales_for(descriptor_version)
     temps = CT.readout_temperature_for(descriptor_version)
+    #: [Build F3 / #9] geoms key carries the edge-graph mode + descriptor
+    #: version + code digests (was: scales/temps only -- stale geometries
+    #: survived continuity/perception edits).
     key = _sha1(dict(label=label, variant=variant, size=size,
+                     edge_graph_mode="hybrid",
                      colour_constancy=colour_constancy,
                      surface_lum_only=bool(surface_lum_only),
                      descriptor_version=descriptor_version,
-                     scales=scales, temps=temps))
+                     scales=scales, temps=temps,
+                     code_digests=_code_digests()))
     fp = cache_dir / "geoms" / (key + ".json")
     if fp.exists():
         raw = json.loads(fp.read_text("utf-8"))
@@ -269,9 +293,14 @@ def _match_v2_pair(ga: ViewGraph, gb: ViewGraph, *,
 def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
                      fit: Dict[str, Path], refit: bool) -> Dict[str, Any]:
     fp = cache_dir / "fit_v2.json"
+    _fit_key = dict(size=int(size), code_digests=_code_digests())
     if fp.exists() and not refit:
         try:
             data = json.loads(fp.read_text("utf-8"))
+            #: [Build F3 / #9] a stored fit is reusable ONLY for the same
+            #: (size, code) key it was written under.
+            if data.get("cache_key") != _fit_key:
+                raise ValueError("fit_v2.json cache_key mismatch")
             _apply_v2_fit(data)
             print("[fit] loaded FIT-only v2 calibration from %s" % fp)
             return data
@@ -355,9 +384,15 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
     for label in labels:
         pair_specs.append((label, "base", label, "rot90", True))
         pair_specs.append((label, "base", label, "warm", True))
+        pair_specs.append((label, "rot90", label, "warm", True))
+    #: [Build F3 / #9] symmetric cross-object pairing over ALL view
+    #: combinations (was base-base only): the coverage/dustbin negative
+    #: class must see rot90/warm view effects too.
     for i, a in enumerate(labels):
         for b in labels[i + 1:]:
-            pair_specs.append((a, "base", b, "base", False))
+            for va in ("base", "rot90", "warm"):
+                for vb in ("base", "rot90", "warm"):
+                    pair_specs.append((a, va, b, vb, False))
 
     cov_vals: List[float] = []
     cov_labels: List[bool] = []
@@ -381,7 +416,12 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
             n_same += 1
         else:
             n_cross += 1
-        for q in res.get("pair_qualities", ()):
+        #: [Build F3 / #9] dustbin LLR is fitted on ALL FEASIBLE candidate
+        #: pairs (the assignment's candidate distribution), not only the
+        #: Hungarian survivors (`pair_qualities`) -- fitting on survivors
+        #: truncates the negative class at exactly the dustbin's job.
+        _cand = res.get("candidate_qualities") or res.get("pair_qualities", ())
+        for q in _cand:
             q_vals.append(float(q))
             q_labels.append(bool(same))
             q_oa.append(la)
@@ -394,6 +434,7 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
         q_vals, q_labels, q_oa, q_ob) if q_vals else CAL.LLRCurve.neutral(
             CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION)
     out = dict(
+        cache_key=_fit_key,
         status="fit_only_calibrated_atomic_v2",
         fit_objects=labels,
         fit_folders=[str(fit[k]) for k in labels],
@@ -409,6 +450,8 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
             cross_category_fit_pairs=n_cross,
             coverage_values=len(cov_vals),
             dustbin_candidate_values=len(q_vals),
+            dustbin_statistic_source=("all feasible candidate pairs "
+                                      "(candidate_qualities)"),
             same_category_definition=("same FIT object across base/rot90/warm "
                                       "views; FIT has one object/category"),
             cross_category_definition="different FIT objects/categories"),
@@ -458,10 +501,16 @@ def motif_pair_llr(keys_by_view: Dict[Tuple[str, str], Any], *,
         present = [v for v in views if (label, v) in keys_by_view]
         for va, vb in combinations(present, 2):
             specs.append((label, va, label, vb, True))
+    #: [Build F3 / #9] SYMMETRIC cross-object pairing: every ordered
+    #: (va, vb) view combination across different objects (was base-base
+    #: only, so the negative class never saw rot90/warm view effects).
     if all((lab, "base") in keys_by_view for lab in labels):
         for i, a in enumerate(labels):
             for b in labels[i + 1:]:
-                specs.append((a, "base", b, "base", False))
+                for va in views:
+                    for vb in views:
+                        if (a, va) in keys_by_view and (b, vb) in keys_by_view:
+                            specs.append((a, va, b, vb, False))
     vals: List[float] = []
     labs: List[bool] = []
     oa: List[str] = []
@@ -484,11 +533,18 @@ def motif_pair_llr(keys_by_view: Dict[Tuple[str, str], Any], *,
         curve = CAL.fit_evidence(vals, labs, oa, ob,
                                  "MOTIF", "pair_key_jaccard")
     q = _quantiles([abs(float(x)) for x in curve.llr])
+    by_viewpair: Dict[str, Dict[str, Any]] = {}
+    for (la, va, lb, vb, same), val in zip(specs, vals):
+        bk = "%s:%s|%s" % (va, vb, "same" if same else "cross")
+        by_viewpair.setdefault(bk, []).append(float(val))
+    breakdown = {k: dict(n=len(v), mean=float(np.mean(v)))
+                 for k, v in sorted(by_viewpair.items())}
     return dict(
         llr_curve=curve.as_dict(),
         abs_llr_distribution=q,
         n_same_pairs=int(len(same_vals)),
         n_cross_pairs=int(len(diff_vals)),
+        jaccard_by_viewpair=breakdown,
         mean_motif_jaccard_same=(float(np.mean(same_vals))
                                  if same_vals else None),
         mean_motif_jaccard_cross=(float(np.mean(diff_vals))
@@ -514,6 +570,11 @@ def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
             motifs = MO.extract_motifs(vg.places, vg.channels)
             keys_by_view[(label, vname)] = {m.key for m in motifs}
     model = MO.MotifModel.fit(fit_views, min_views=2)
+    #: [Build F3 / #9] the LLR is over the keys the MotifModel actually
+    #: carries (recurrence-weight > 0), not every extracted key --
+    #: unfiltered keys include single-view flukes the model never uses.
+    _live = {k for k, w in model.weights.items() if float(w) > 0.0}
+    keys_by_view = {kk: (vv & _live) for kk, vv in keys_by_view.items()}
     stats = motif_pair_llr(keys_by_view)
     q = stats["abs_llr_distribution"]
     recommend_park = (q["n"] == 0 or q["p95"] <= 0.05
@@ -669,7 +730,9 @@ def smoke_same_category(views: Dict[Tuple[str, str], ViewGraph],
         for ch in CHANNELS:
             vecs[ch].append(float(sc["by_channel"][ch]))
         vecs["COMBINED"].append(float(sc["combined"]))
-        conflicts.append(1.0 if res.get("vote_conflict") else 0.0)
+        #: [Build F3 / #9] vote_conflict is already a raw [0, 1] fraction
+        #: (differing channels / all channels); average it RAW.
+        conflicts.append(float(res.get("vote_conflict") or 0.0))
         n_ok += 1
     mat = np.zeros((len(names), len(names)), dtype=np.float64)
     for i in range(len(names)):
@@ -697,7 +760,10 @@ def smoke_same_category(views: Dict[Tuple[str, str], ViewGraph],
         correlation_matrix=np.round(mat, 4).tolist(),
         decorrelation_checks=checks,
         vote_conflict_rate=(float(np.mean(conflicts)) if conflicts else None),
-        vote_conflict_count=int(sum(conflicts)),
+        vote_conflict_median=(float(np.median(conflicts))
+                              if conflicts else None),
+        vote_conflict_count=int(sum(1 for c in conflicts if c > 0)),
+        vote_conflict_sum=float(sum(conflicts)),
         llr_profile_applied=bool(llr_profile is not None),
         c_out=(0.0 if llr_profile is not None else 0.5))
 

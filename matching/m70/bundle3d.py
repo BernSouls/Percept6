@@ -8,12 +8,23 @@ from typing import Optional, Tuple
 import numpy as np
 
 try:
-    from matching.m70.contracts import CHANNELS, READOUT_DIMS, PlaceReadouts
+    from matching.m70.contracts import (CHANNELS, READOUT_DIMS,
+                                        READOUT_DIMS_V2, PlaceReadouts,
+                                        descriptor_version_for_dims)
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
     CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
     READOUT_DIMS = dict(zip(CHANNELS, (39, 57, 33, 7)))
+    READOUT_DIMS_V2 = dict(zip(CHANNELS, (17, 8, 10, 24)))
+
+    def descriptor_version_for_dims(dims):
+        got = {ch: int(dims.get(ch, -1)) for ch in CHANNELS}
+        if got == READOUT_DIMS:
+            return "v1"
+        if got == READOUT_DIMS_V2:
+            return "v2"
+        raise ValueError("readout dims do not match any descriptor version")
 
     @dataclass(frozen=True)
     class PlaceReadouts:
@@ -120,10 +131,20 @@ class PlaceBundle3D:
             raise ValueError('invalid z_frame_view_id')
         for name in ('observable_mask', 'provenance', 'summary_sig', 'summary_mask'):
             object.__setattr__(self, name, tuple(getattr(self, name)))
+        #: [Build F3 / #12] accept EITHER descriptor version: the four
+        #: slots must jointly match v1 or v2 dims exactly (mixed-slot
+        #: bundles fail loud via `descriptor_version_for_dims`).
+        _dims = {ch: len(tuple(map(float, getattr(self, ch.lower()))))
+                 for ch in CHANNELS}
+        try:
+            _version = descriptor_version_for_dims(_dims)
+        except ValueError:
+            raise ValueError('invalid slot dims: %r' % (_dims,))
+        _expected = READOUT_DIMS if _version == "v1" else READOUT_DIMS_V2
         for ch in CHANNELS:
             name = ch.lower()
             v = tuple(map(float, getattr(self, name)))
-            if len(v) != READOUT_DIMS[ch] or not all(map(isfinite, v)):
+            if len(v) != _expected[ch] or not all(map(isfinite, v)):
                 raise ValueError('invalid slot: ' + name)
             object.__setattr__(self, name, v)
 

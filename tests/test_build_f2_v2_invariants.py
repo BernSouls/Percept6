@@ -180,12 +180,18 @@ def test_v2_edge_flags_populated_and_chroma_only_colour_edges():
                                         edge_graph_mode="hybrid")
     bs = [dict(e.extra) for e in geoms["BOUNDARY"].edges]
     assert bs
-    for key in ("t_junction", "vertex_junction", "termination", "border_own"):
-        assert all(key in d for d in bs)
-    assert max(d["t_junction"] for d in bs) == pytest.approx(0.8)
-    assert max(d["vertex_junction"] for d in bs) == pytest.approx(0.7)
-    assert max(d["termination"] for d in bs) == pytest.approx(0.6)
-    assert max(d["border_own"] for d in bs) == pytest.approx(0.55)
+    #: [Build F3 / #6] v2 BOUNDARY flags attach ONLY when non-zero (a
+    #: both-absent flag is not compared evidence downstream; the old
+    #: "attached on every edge" pin is superseded by the audit).
+    # Only place p000 carries flags -> only edges touching p000 carry them.
+    for e, d in zip(geoms["BOUNDARY"].edges, bs):
+        touches = e.a.endswith("p000") or e.b.endswith("p000")
+        for key in ("t_junction", "vertex_junction", "termination", "border_own"):
+            assert (key in d) == touches, (key, d)
+    assert max(d.get("t_junction", 0.0) for d in bs) == pytest.approx(0.8)
+    assert max(d.get("vertex_junction", 0.0) for d in bs) == pytest.approx(0.7)
+    assert max(d.get("termination", 0.0) for d in bs) == pytest.approx(0.6)
+    assert max(d.get("border_own", 0.0) for d in bs) == pytest.approx(0.55)
     out = []
     labs = np.array([[10.0, 20.0], [-30.0, 40.0]])
     anchors = np.array([[0.0, 0.0], [5.0, 0.0]])
@@ -389,7 +395,9 @@ def test_pc_motif_llr_is_real_same_vs_diff_fit_evidence():
                               ("v", i, v)}
     out = pc.motif_pair_llr(keys)
     assert out["n_same_pairs"] == 24
-    assert out["n_cross_pairs"] == 28
+    #: [Build F3 / #9] symmetric cross pairing: C(8,2)=28 object pairs x
+    #: 3x3 view combinations = 252 (was base-base only = 28).
+    assert out["n_cross_pairs"] == 252
     assert out["mean_motif_jaccard_same"] > out["mean_motif_jaccard_cross"]
     assert len(out["llr_curve"]["llr"]) >= 2
     assert max(abs(x) for x in out["llr_curve"]["llr"]) > 0.0

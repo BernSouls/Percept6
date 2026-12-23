@@ -311,7 +311,19 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
         _rg_c = np.asarray(compute_responses(bank, np.asarray(planes["rg"], dtype=np.float32))["complex"], dtype=np.float32)
         _by_c = np.asarray(compute_responses(bank, np.asarray(planes["by"], dtype=np.float32))["complex"], dtype=np.float32)
         energy_chroma = np.maximum(_rg_c, _by_c)
-        energy_all = np.maximum(energy_all, energy_chroma)
+        #: [Build F3 / #5 DECOUPLING] `energy_chroma` is NEVER folded into
+        #: `energy_all` any more: `energy_all` here is the purely
+        #: luminance tensor driving `DenseNode.theta` / `DenseNode.coh`
+        #: and the luminance activity term.  Chromatic
+        #: orientation/coherence live strictly on `DenseNode.chroma`,
+        #: read from `energy_chroma` via `theta_marg_c`.  Previously the
+        #: max() meant an isoluminant chromatic edge overwrote the
+        #: luminance orientation marginal, leaking colour into every
+        #: downstream SURFACE orientation read from `node.theta`.
+        #: Chromatic energy still contributes to node PLACEMENT through
+        #: the separate `act_col` term (exposed per-scale as
+        #: `activity_col_<isf>`), so isoluminant edges still mint nodes
+        #: that carry a real `.chroma` measurement.
     nt = int(energy_all.shape[0])
 
     thr = float(DENSE_TAU if tau is None else tau)
@@ -377,6 +389,12 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
                 cden = np.maximum(den_mag, max(_WEBER_EPS, DENOM_FLOOR_FRAC * _gc))
             act_col = np.maximum(act_col, np.abs(centre_s - surround_s) / cden)
 
+        #: [Build F3 / #5] placement activity may combine luminance and
+        #: chromatic local difference (an isoluminant edge should still
+        #: mint a node), but the two terms stay SEPARATE measurements:
+        #: `act_lum` (from the luminance tensor only) is the luminance
+        #: node activity, `act_col` is stored on its own map below and
+        #: never feeds `theta`/`coh`.
         activity = np.maximum(act_lum, act_col).astype(np.float32)
         mask = _pack(activity, sigma, float(thr), border_mode=border_mode)
 
@@ -440,6 +458,8 @@ def dense_field(rgb: Any, *, scales: Sequence[int] = DENSE_SCALES,
                 chroma=((float(theta_c_c), float(coh_c))
                         if energy_chroma is not None else None)))
         maps[f"activity_{isf}"] = activity
+        maps[f"activity_lum_{isf}"] = act_lum.astype(np.float32)
+        maps[f"activity_col_{isf}"] = act_col.astype(np.float32)
         maps[f"mask_{isf}"] = mask
         stats["scales"].append({
             "scale_index": isf, "sigma_px": round(float(sigma), 3),

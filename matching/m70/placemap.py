@@ -588,8 +588,35 @@ def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     return np.asarray(v, dtype=np.float64)
 
 
+def _rgb01(rgb: np.ndarray) -> np.ndarray:
+    """[Build F3 / #3] ONE input-scale normalisation to float sRGB [0, 1].
+
+    Integer dtypes (uint8 frames from PIL/frontend) are divided by 255;
+    float arrays with ``max > 1.5`` are on a 0..255 scale and divided the
+    same way; float arrays already in [0, 1] pass through untouched.
+    ``_rgb_to_lab`` used to divide by 255 unconditionally, so a float
+    [0, 1] caller (and ``figure_weight_map`` on one) was double-scaled
+    into near-black.  Every Lab entry point now goes through here.
+    """
+    arr = np.asarray(rgb)
+    if np.issubdtype(arr.dtype, np.integer):
+        return arr.astype(np.float64) / 255.0
+    arr = arr.astype(np.float64)
+    if arr.size and float(np.max(arr)) > 1.5:
+        arr = arr / 255.0
+    return np.clip(arr, 0.0, 1.0)
+
+
 def _border_illuminant_gains(lin: np.ndarray) -> np.ndarray:
-    """Estimate illuminant gains from the image border only (no object bias)."""
+    """Estimate illuminant gains from the image border only (no object bias).
+
+    [Build F3 / #3] A (near-)black uniform border ABSTAINS (unit gains):
+    its channel means are ~0, so ``target / means`` would be ~0/0 -- the
+    old code floored the denominator at 1e-4 with target = 0.0, yielding
+    gains [0, 0, 0] and turning the entire image black.  Abstention when
+    the target (or any single border channel mean) is at/below
+    ``V2_SHADOW_MIN`` returns raw Lab instead.
+    """
     h, w = lin.shape[:2]
     b = max(1, int(round(0.06 * min(h, w))))
     border = np.concatenate([
@@ -597,13 +624,45 @@ def _border_illuminant_gains(lin: np.ndarray) -> np.ndarray:
         lin[:, :b, :].reshape(-1, 3), lin[:, -b:, :].reshape(-1, 3)], axis=0)
     means = border.mean(axis=0)
     target = float(np.mean(means))
+    if target <= V2_SHADOW_MIN or float(np.min(means)) <= V2_SHADOW_MIN:
+        return np.ones(3, dtype=np.float64)
     return target / np.maximum(means, 1e-4)
+
+
+def surface_activity_map(grey_sm: np.ndarray, support_r: float,
+                         gaussian=None) -> np.ndarray:
+    """[Build F3 / #1] v1 luminance-only activity: PURE log-difference.
+
+    ``grey_sm`` is log-luminance (``<= ~0`` everywhere, ~-9.21 in shadow),
+    so the old Weber form ``|grey_sm - bg| / max(bg, max(0.05, 0.05*max))``
+    divided by the 0.05 floor almost everywhere and multiplied every
+    log-contrast by ~20x.  The fixed map subtracts a Gaussian background
+    in log space with NO division: multiplicative exposure changes are
+    additive constants and cancel, and the result is a genuine
+    log-contrast in [0, ~2] rather than a floor-amplified ratio.
+    """
+    if gaussian is None:
+        from scipy.ndimage import gaussian_filter as gaussian
+    sm = np.asarray(grey_sm, dtype=np.float64)
+    bg = gaussian(sm, sigma=max(1.0, float(support_r)))
+    return np.abs(sm - bg)
 
 
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
                 border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """sRGB (uint8/float 0-255) -> CIELAB (D65), vectorized."""
-    a = np.asarray(rgb, dtype=np.float64) / 255.0
+    """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
+
+    [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
+    helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
+    a uint8 frame and its float [0, 1] twin produce identical Lab.
+    After illuminant gains, linear values above 1.0 (only possible where
+    a gain > 1 pushes a bright sample past saturation) are clipped to
+    1.0 per pixel: that is sensor saturation, handled locally.  This is
+    deliberately NOT a global ``lin /= lin.max()`` rescale, which would
+    multiply every (including unclipped) pixel by 1/max and shift a*, b*
+    exposure-dependently.
+    """
+    a = _rgb01(rgb)
     from perception.filters import M_srgb_to_xyz, srgb_to_linear
 
     lin = srgb_to_linear(a)
@@ -611,10 +670,12 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
         # Illuminant gains act on linear light, not gamma-coded samples.
         means = lin.mean(axis=(0, 1))
         lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
+        lin = np.clip(lin, 0.0, 1.0)
     elif border_illuminant:
         # No global peak rescale: forcing highlights below 1.0 would
         # multiply every channel by k and shift a*, b* by ~k^(1/3).
-        lin = lin * _border_illuminant_gains(lin)
+        # Per-pixel saturation clip only (see docstring).
+        lin = np.clip(lin * _border_illuminant_gains(lin), 0.0, 1.0)
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
@@ -632,17 +693,17 @@ def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, n
     if mode == "border_illuminant":
         #: [Build F2] direct mode uses the SAME CIELAB uniform-border gate
         #: as figure_weight_map: a non-uniform border abstains to "none".
-        arr = np.asarray(rgb, dtype=np.float64)
+        #: [Build F3 / #3] scale normalisation lives in `_rgb_to_lab`
+        #: (`_rgb01`); the old manual *255 here double-handled float
+        #: [0, 1] inputs against `_rgb_to_lab`'s own /255.
+        arr = np.asarray(rgb)
         if arr.ndim != 3 or arr.shape[-1] < 3:
             return _rgb_to_lab(rgb, grey_world=False)
-        rgb_lab = arr
-        if rgb_lab.size and float(np.max(rgb_lab)) <= 1.5:
-            rgb_lab = rgb_lab * 255.0
-        L0, A0, B0 = _rgb_to_lab(rgb_lab, grey_world=False)
+        L0, A0, B0 = _rgb_to_lab(arr, grey_world=False)
         uniform, _mL, _mA, _mB = _uniform_border_stats(L0, A0, B0)
         if not uniform:
             return L0, A0, B0
-        return _rgb_to_lab(rgb_lab, grey_world=False, border_illuminant=True)
+        return _rgb_to_lab(arr, grey_world=False, border_illuminant=True)
     if mode in ("none", "grey_world"):
         return _rgb_to_lab(rgb, grey_world=(mode == "grey_world"))
     if mode == "retinex":
@@ -876,9 +937,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: stable L* identity / contrast and coarse chroma (fast gaussian_filter).
     from scipy.ndimage import gaussian_filter as _gfilter
     if surface_lum_only:
-        grey_bg = _gfilter(grey_sm, sigma=max(1.0, float(support_r)))
-        bg_floor = max(0.05, 0.05 * float(np.max(grey_sm)))
-        act_map = np.abs(grey_sm - grey_bg) / np.maximum(grey_bg, bg_floor)
+        #: [Build F3 / #1] PURE log-difference (see `surface_activity_map`):
+        #: `grey_sm` is log-luminance (<= ~0), so the old Weber division by
+        #: max(grey_bg, 0.05-floor) was ~1/0.05 = 20x almost everywhere.
+        act_map = surface_activity_map(grey_sm, support_r, gaussian=_gfilter)
     coarse_sigma = max(1.0, 0.5 * float(support_r))
     coarse_L = _gfilter(L_map, sigma=coarse_sigma)
     coarse_chroma = _gfilter(np.hypot(A_map, B_map), sigma=coarse_sigma)
@@ -907,6 +969,23 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         v2_surface_maps = (np.abs(_lg - _b1), np.abs(_b1 - _b2),
                            np.abs(_b2 - _b3))
         v2_log_grey = _b1
+    #: [Build F3 / #8] per-view v2 precompute (sliced by every Place) and
+    #: the white-studio-backdrop test: a uniform border whose median
+    #: linear grey is at/above the v2 clip threshold means the object
+    #: silhouette against the backdrop must survive (see `_v2_precompute`).
+    _bright_border = False
+    _v2_precomputed_view = None
+    if descriptor_version == "v2":
+        _uniform, _mL, _mA, _mB = _uniform_border_stats(L_map, A_map, B_map)
+        if _uniform:
+            _bh, _bw = grey.shape[:2]
+            _bb = max(1, int(round(0.06 * min(_bh, _bw))))
+            _bvals = np.concatenate([
+                grey[:_bb, :].ravel(), grey[-_bb:, :].ravel(),
+                grey[:, :_bb].ravel(), grey[:, -_bb:].ravel()])
+            _bright_border = bool(np.median(_bvals) >= V2_CLIP_MAX)
+        _v2_precomputed_view = _v2_precompute(
+            grey, img, support_r, bright_uniform_border=_bright_border)
 
     # --- candidates ---------------------------------------------------------
     if len(dense_pts) and len(dense_pts) == len(nodes):
@@ -1004,7 +1083,16 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
     dense_ids = [i for i, k in enumerate(cand_node)
                  if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
-    high = np.clip((grey - (248.0 / 255.0)) / (7.0 / 255.0), 0.0, 1.0)
+    #: [Build F3 / #14] `grey` here is LINEAR light: the 248/255 and 7/255
+    #: sRGB-code thresholds must be converted with `srgb_to_linear`
+    #: BEFORE comparing against it (the old raw comparison treated
+    #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
+    #: ~251 instead of 248 and compressing the blend window).
+    from perception.filters import srgb_to_linear
+    _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
+    _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
+    high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
+                   0.0, 1.0)
     selective_clip = high
     # A small saturated highlight should not switch the whole rank policy.
     robust_mix = min(1., 12. * float(selective_clip.mean()))
@@ -1176,7 +1264,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             v2_surface_maps=v2_surface_maps,
             v2_log_grey=v2_log_grey,
             rgb=img,
-            precomputed_flags=_flags))
+            precomputed_flags=_flags,
+            v2_precomputed=_v2_precomputed_view,
+            bright_uniform_border=_bright_border))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -1250,12 +1340,150 @@ def _sample_area(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray,
     return out
 
 
+def _grad2_full(a: np.ndarray):
+    """(gy, gx) of a 2-D array (zeros for degenerate shapes)."""
+    if a.ndim == 2 and a.shape[0] >= 2 and a.shape[1] >= 2:
+        gy_, gx_ = np.gradient(a)
+        return gy_, gx_
+    z0 = np.zeros_like(np.asarray(a, dtype=np.float64))
+    return z0, z0
+
+
+def _structure_ref_angle(place: Place) -> float:
+    """[Build F3 / #8] STRUCTURE reference angle with a tiny-r fallback.
+
+    ``place.theta`` is the outward radial from the centroid: at
+    ``r_norm ~ 0`` a 1-px centroid jitter flips it by ~180 deg and every
+    sector of the 24-bin histogram rotates with it.  Below
+    ``RADIAL_BLEND_LO`` the (stable) directed ``frame_angle`` is the
+    reference; between LO and HI the two are circularly blended with the
+    same smoothstep band ``_directed_frame`` uses; beyond HI the radial
+    ``theta`` is used unchanged.
+    """
+    r_norm = float(getattr(place, "r_norm", 1.0))
+    if r_norm <= RADIAL_BLEND_LO:
+        return float(place.frame_angle) % TWO_PI
+    if r_norm >= RADIAL_BLEND_HI:
+        return float(place.theta) % TWO_PI
+    u = (r_norm - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
+    u = u * u * (3.0 - 2.0 * u)
+    w_frame = 1.0 - u
+    vx = (w_frame * math.cos(float(place.frame_angle))
+          + u * math.cos(float(place.theta)))
+    vy = (w_frame * math.sin(float(place.frame_angle))
+          + u * math.sin(float(place.theta)))
+    if math.hypot(vx, vy) > 1e-12:
+        return math.atan2(vy, vx) % TWO_PI
+    return float(place.theta) % TWO_PI
+
+
+def _v2_precompute(grey, rgb, support_r: float, *,
+                   bright_uniform_border: bool = False) -> Dict[str, Any]:
+    """[Build F3 / #8 PERF_TRAP] Per-view v2 maps, computed ONCE per view.
+
+    Previously ``_readouts_v2_for`` recomputed ~10 Gaussian filters over
+    a slice around EVERY Place (~150x redundant work per view).  This
+    helper computes, once on the full frame: masked (normalized-
+    convolution over ``valid``) ``log_lum_s`` at sigma, sigma*2 and
+    sigma*4; log-opponent planes smoothed over ``valid_col``; their
+    gradients; the Di Zenzo tensor components with ``mag`` and the
+    dominant gradient angle ``ang0`` (frame rotation applied per Place);
+    and the raw-gradient pair for STRUCTURE.  ``_readouts_v2_for`` then
+    only slices these views.
+
+    Masking: dark (log ~ -9.21) and clipped pixels are excluded by
+    normalized convolution instead of bleeding across sigma into valid
+    disks.  ``valid_col`` (per-channel clip, strict) gates only the
+    chromatic gradients.  With ``bright_uniform_border`` (a uniform
+    border whose median linear grey is at/above ``V2_CLIP_MAX`` -- a
+    white studio backdrop), LUMINANCE validity waives the upper clip so
+    the 1-px erosion of ``valid_grad`` cannot erase the object's outer
+    silhouette against a 254-255 backdrop; chromatic validity stays
+    strict.
+    """
+    from scipy.ndimage import gaussian_filter as _gf
+    from scipy.ndimage import binary_erosion as _erode
+    g = np.nan_to_num(np.asarray(grey, dtype=np.float64),
+                      nan=0.0, posinf=0.0, neginf=0.0)
+    sigma = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+    rgb_arr = None
+    if rgb is not None:
+        arr = np.asarray(rgb)
+        if arr.ndim == 3 and arr.shape[:2] == g.shape[:2]:
+            rgb_arr = arr
+    valid_col, lin = _snr_valid_mask(g, rgb_arr)
+    if bright_uniform_border:
+        valid = (g > V2_SHADOW_MIN) & (g <= 1.0)
+    else:
+        valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
+    valid_col = valid_col & (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX) \
+        if not bright_uniform_border else valid_col
+    valid_grad = (_erode(valid, iterations=1, border_value=1)
+                  if valid.size else valid)
+    valid_col_grad = (_erode(valid_col, iterations=1, border_value=1)
+                      if valid_col.size else valid_col)
+
+    def _masked_smooth(vals, mask, sig, fallback):
+        den = _gf(mask.astype(np.float64), sigma=sig)
+        safe = den > 1e-8
+        num = _gf(np.where(mask, vals, 0.0), sigma=sig)
+        return np.where(safe, num / np.maximum(den, 1e-8), fallback)
+
+    log_raw = np.log(np.maximum(g, 0.0) + V2_LOG_EPS)
+    log_lum_s = _masked_smooth(log_raw, valid, sigma, log_raw)
+    m2 = _masked_smooth(log_raw, valid, 2.0 * sigma, log_lum_s)
+    m3 = _masked_smooth(log_raw, valid, 4.0 * sigma, log_lum_s)
+    surface_maps = (np.abs(np.where(valid, log_raw, log_lum_s) - log_lum_s),
+                    np.abs(log_lum_s - m2),
+                    np.abs(m2 - m3))
+    gy_lg, gx_lg = _grad2_full(log_lum_s)
+    gx_lg = np.where(valid_grad, gx_lg, 0.0)
+    gy_lg = np.where(valid_grad, gy_lg, 0.0)
+    eps = V2_LOG_EPS
+    r_ch, g_ch, b_ch = lin[..., 0], lin[..., 1], lin[..., 2]
+    o1 = (np.log(np.maximum(r_ch, 0.0) + eps)
+          - np.log(np.maximum(g_ch, 0.0) + eps))
+    o2 = (np.log(np.maximum(0.5 * (r_ch + g_ch), 0.0) + eps)
+          - np.log(np.maximum(b_ch, 0.0) + eps))
+    o1_s = _masked_smooth(o1, valid_col, sigma, 0.0)
+    o2_s = _masked_smooth(o2, valid_col, sigma, 0.0)
+    gy_o1, gx_o1 = _grad2_full(o1_s)
+    gy_o2, gx_o2 = _grad2_full(o2_s)
+    gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
+    gy_o1 = np.where(valid_col_grad, gy_o1, 0.0)
+    gx_o2 = np.where(valid_col_grad, gx_o2, 0.0)
+    gy_o2 = np.where(valid_col_grad, gy_o2, 0.0)
+    jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
+    jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
+    jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
+    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    lam_max = 0.5 * (jxx + jyy + disc)
+    mag = np.sqrt(np.maximum(lam_max, 0.0))
+    ang0 = 0.5 * np.arctan2(2.0 * jxy, jxx - jyy)
+    log_struct = np.where(valid, log_raw, log_lum_s)
+    gy_raw, gx_raw = _grad2_full(log_struct)
+    gx_raw = np.where(valid_grad, gx_raw, 0.0)
+    gy_raw = np.where(valid_grad, gy_raw, 0.0)
+    return {
+        "valid": valid, "valid_col": valid_col,
+        "valid_grad": valid_grad, "valid_col_grad": valid_col_grad,
+        "log_raw": log_raw, "log_lum_s": log_lum_s,
+        "gx_lg": gx_lg, "gy_lg": gy_lg,
+        "gx_o1": gx_o1, "gy_o1": gy_o1, "gx_o2": gx_o2, "gy_o2": gy_o2,
+        "mag": mag, "ang0": ang0,
+        "gx_raw": gx_raw, "gy_raw": gy_raw,
+        "surface_maps": surface_maps, "sigma": sigma,
+    }
+
+
 def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
                      gx=None, gy=None, support_r: float,
                      structure_mode: str = "canonical_moments",
                      canonical_orientation: float = 0.0,
                      v2_surface_maps=None, v2_log_grey=None,
-                     rgb=None, precomputed_flags=None) -> PlaceReadouts:
+                     rgb=None, precomputed_flags=None,
+                     v2_precomputed=None,
+                     bright_uniform_border: bool = False) -> PlaceReadouts:
     """Atomic v2 descriptor: BOUNDARY 17 / COLOUR 8 / SURFACE 10 /
     STRUCTURE 24.
 
@@ -1272,6 +1500,13 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     from scipy.ndimage import gaussian_filter as _gf
     from scipy.ndimage import binary_erosion as _erode
     dims = CT.READOUT_DIMS_V2
+    #: [Build F3 / #8] one per-view precompute (or a slice-local fallback
+    #: for direct callers that pass raw arrays).  Everything below slices
+    #: these full-frame views instead of re-filtering per Place.
+    if v2_precomputed is None:
+        v2_precomputed = _v2_precompute(grey, rgb, support_r,
+                                        bright_uniform_border=
+                                        bright_uniform_border)
     x0, y0 = place.anchor
     phi = float(place.frame_angle)
     r = max(float(support_r), 0.5)
@@ -1304,21 +1539,25 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
         if arr.ndim == 3 and arr.shape[:2] == (h, w):
             rgb_slice = arr[ymin:ymax, xmin:xmax, :3]
     valid_col, lin = _snr_valid_mask(g_slice, rgb_slice)
-    #: [Build F2] luminance SNR validity is independent of chromatic content
-    #: so SURFACE / BOUNDARY stay log-luminance-only under warm casts;
-    #: COLOUR additionally abstains when any RGB channel is clipped.
-    valid = (g_slice > V2_SHADOW_MIN) & (g_slice < V2_CLIP_MAX)
-    valid_col = valid & valid_col
+    #: [Build F3 / #8] validity masks come from the per-view precompute
+    #: (sliced), not a per-Place recomputation.  `valid` is luminance-only
+    #: so SURFACE / BOUNDARY stay independent of chromatic content under
+    #: warm casts; `valid_col` additionally abstains when any RGB channel
+    #: is clipped.
+    valid = v2_precomputed["valid"][ymin:ymax, xmin:xmax]
+    valid_col = v2_precomputed["valid_col"][ymin:ymax, xmin:xmax] & valid_col
     #: erosion by 1 px keeps gradients away from clipped/ultra-dark borders
     #: so a clip boundary cannot invent a fake luminance edge.
-    valid_grad = (_erode(valid, iterations=1, border_value=1)
-                  if valid.size else valid)
+    valid_grad = v2_precomputed["valid_grad"][ymin:ymax, xmin:xmax]
     #: per-channel RGB clipping uses its own eroded mask: a single clipped
     #: channel must not leak a fake chromatic edge into BOUNDARY v2, while
     #: luminance gradients stay on luminosity-only valid_grad (SURFACE is
-    #: chroma-free).
-    valid_col_grad = (_erode(valid_col, iterations=1, border_value=1)
-                      if valid_col.size else valid_col)
+    #: chroma-free).  The strict per-channel clip applies ONLY to the
+    #: chromatic masks (valid_col_grad); the luminance path never sees it,
+    #: so with a white studio backdrop the object's outer silhouette
+    #: survives the erosion.
+    valid_col_grad = v2_precomputed["valid_col_grad"][ymin:ymax, xmin:xmax] \
+        & valid_col
     yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
     dx = xx.astype(np.float64) - x0
     dy = yy.astype(np.float64) - y0
@@ -1331,53 +1570,21 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     disk_v = disk & valid_grad
     use_disk = disk_v if disk_v.any() else disk
 
-    # ---------------- log-luminance + log-opponent gradients (SNR gated)
+    # ---------------- SNR-gated gradients (sliced from the precompute)
     def _grad2(a):
-        if a.ndim == 2 and a.shape[0] >= 2 and a.shape[1] >= 2:
-            gy_, gx_ = np.gradient(a)
-            return gy_, gx_
-        z0 = np.zeros_like(a, dtype=np.float64)
-        return z0, z0
+        return _grad2_full(a)
 
-    log_lum_raw = np.log(np.maximum(g_slice, 0.0) + V2_LOG_EPS)
-    log_lum_s = _gf(log_lum_raw, sigma=sigma)
-    gy_lg, gx_lg = _grad2(log_lum_s)
-    # opponent logs: log(r+eps)-log(g+eps), log(0.5*(r+g)+eps)-log(b+eps)
-    eps = V2_LOG_EPS
-    r_ch, g_ch, b_ch = lin[..., 0], lin[..., 1], lin[..., 2]
-    o1 = np.log(np.maximum(r_ch, 0.0) + eps) - np.log(np.maximum(g_ch, 0.0) + eps)
-    o2 = (np.log(np.maximum(0.5 * (r_ch + g_ch), 0.0) + eps)
-          - np.log(np.maximum(b_ch, 0.0) + eps))
-    #: normalized convolution over valid_col ignores clipped RGB pixels so
-    #: their log-opponent values cannot bleed across the clip seam.
-    _wc = valid_col.astype(np.float64)
-    _den = _gf(_wc, sigma=sigma)
-    _safe = _den > 1e-8
-    o1_s = np.where(_safe,
-                    _gf(np.where(valid_col, o1, 0.0), sigma=sigma)
-                    / np.maximum(_den, 1e-8), 0.0)
-    o2_s = np.where(_safe,
-                    _gf(np.where(valid_col, o2, 0.0), sigma=sigma)
-                    / np.maximum(_den, 1e-8), 0.0)
-    gy_o1, gx_o1 = _grad2(o1_s)
-    gy_o2, gx_o2 = _grad2(o2_s)
-    gx_lg = np.where(valid_grad, gx_lg, 0.0)
-    gy_lg = np.where(valid_grad, gy_lg, 0.0)
-    gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
-    gy_o1 = np.where(valid_col_grad, gy_o1, 0.0)
-    gx_o2 = np.where(valid_col_grad, gx_o2, 0.0)
-    gy_o2 = np.where(valid_col_grad, gy_o2, 0.0)
+    log_lum_raw = v2_precomputed["log_raw"][ymin:ymax, xmin:xmax]
+    log_lum_s = v2_precomputed["log_lum_s"][ymin:ymax, xmin:xmax]
+    gx_lg = v2_precomputed["gx_lg"][ymin:ymax, xmin:xmax]
+    gy_lg = v2_precomputed["gy_lg"][ymin:ymax, xmin:xmax]
+    mag = v2_precomputed["mag"][ymin:ymax, xmin:xmax]
+    # dominant gradient orientation from the Di Zenzo structure tensor
+    # (ang0 is frame-independent; the Place frame is applied here)
+    ang = (v2_precomputed["ang0"][ymin:ymax, xmin:xmax] - phi) % math.pi
 
     # ---------------- BOUNDARY v2: Di Zenzo tensor, 2 rings x 8 + strength
     boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)
-    jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
-    jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
-    jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
-    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
-    lam_max = 0.5 * (jxx + jyy + disc)
-    mag = np.sqrt(np.maximum(lam_max, 0.0))
-    # dominant gradient orientation from the Di Zenzo structure tensor
-    ang = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - phi) % math.pi
     for ring_i, ring_mask in enumerate((inner, outer)):
         rm = ring_mask & valid_grad
         if rm.any() and float(mag[rm].sum()) > 1e-12:
@@ -1428,11 +1635,10 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     # ---------------- SURFACE v2: log-luminance DoG, brightness only
     surface = np.zeros(dims["SURFACE"], dtype=np.float64)
     if v2_surface_maps is None:
-        b1 = _gf(log_lum_raw, sigma=sigma)
-        b2 = _gf(log_lum_raw, sigma=2.0 * sigma)
-        b3 = _gf(log_lum_raw, sigma=4.0 * sigma)
-        maps_local = (np.abs(log_lum_raw - b1), np.abs(b1 - b2),
-                      np.abs(b2 - b3))
+        # [Build F3 / #8] masked per-view DoG bands, sliced -- no per-Place
+        # re-filtering.  (A caller-supplied `v2_surface_maps` still wins.)
+        maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
+                           for m in v2_precomputed["surface_maps"])
     else:
         maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
                            for m in v2_surface_maps)
@@ -1469,23 +1675,32 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     # strictly beyond BOUNDARY's disk r, in canonical frame relative to
     # the object centroid ray; normalised layout, no self-position term.
     structure = np.zeros(dims["STRUCTURE"], dtype=np.float64)
-    #: replace shadow/clipped pixels with smoothed log-luminance before the
-    #: raw gradient so a dark/clipped neighbour cannot explode the derivative
-    log_struct = np.where(valid, log_lum_raw, log_lum_s)
-    gy_raw, gx_raw = _grad2(log_struct)
-    gx_raw = np.where(valid_grad, gx_raw, 0.0)
-    gy_raw = np.where(valid_grad, gy_raw, 0.0)
+    #: raw log-luminance gradient (shadow/clipped pixels replaced by the
+    #: smoothed plane in the precompute) -- sliced, not recomputed
+    gx_raw = v2_precomputed["gx_raw"][ymin:ymax, xmin:xmax]
+    gy_raw = v2_precomputed["gy_raw"][ymin:ymax, xmin:xmax]
     mag_raw = np.hypot(gx_raw, gy_raw)
     ann = (rr > r_in) & (rr <= r_nl) & valid_grad
     if ann.any() and float(mag_raw[ann].sum()) > 1e-12:
-        ref = float(place.theta)
+        #: [Build F3 / #8] stable reference angle (frame_angle fallback
+        #: for r_norm ~ 0 Places) + circular soft binning in BOTH sector
+        #: and ring so quantisation jitter cannot flip hard bins.
+        ref = _structure_ref_angle(place)
         ang_pos = (np.arctan2(dy, dx) - ref) % TWO_PI
-        sector = np.clip((ang_pos / TWO_PI * 8.0).astype(int), 0, 7) % 8
-        span = max(r_nl - r_in, 1e-9)
-        ring = np.clip(((rr - r_in) / span * 3.0).astype(int), 0, 2)
-        bin_idx = (ring * 8 + sector)[ann]
         wgt = np.maximum(mag_raw[ann], 0.0) ** 2
-        hist = np.bincount(bin_idx, weights=wgt, minlength=24).astype(float)
+        spos = (ang_pos[ann] / TWO_PI * 8.0) % 8.0
+        si0 = np.floor(spos).astype(int) % 8
+        sf = spos - np.floor(spos)
+        span = max(r_nl - r_in, 1e-9)
+        rpos = np.clip((rr[ann] - r_in) / span * 3.0, 0.0, 2.999999)
+        ri0 = np.floor(rpos).astype(int)
+        rf = rpos - ri0
+        hist = np.zeros(24, dtype=np.float64)
+        for dr, wr in ((0, 1.0 - rf), (1, rf)):
+            for ds, ws in ((0, 1.0 - sf), (1, sf)):
+                idx = np.clip(ri0 + dr, 0, 2) * 8 + ((si0 + ds) % 8)
+                hist += np.bincount(idx, weights=wgt * wr * ws,
+                                    minlength=24).astype(float)
         tot = float(hist.sum())
         if tot > 1e-12:
             structure[:] = hist / tot
@@ -1506,6 +1721,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
+                  v2_precomputed=None,
+                  bright_uniform_border: bool = False,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
                   separate_border_own: bool = False,
@@ -1523,7 +1740,9 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             gx=gx, gy=gy, support_r=support_r, structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
             v2_surface_maps=v2_surface_maps, v2_log_grey=v2_log_grey,
-            rgb=rgb, precomputed_flags=precomputed_flags)
+            rgb=rgb, precomputed_flags=precomputed_flags,
+            v2_precomputed=v2_precomputed,
+            bright_uniform_border=bright_uniform_border)
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).

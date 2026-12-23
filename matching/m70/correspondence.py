@@ -69,6 +69,26 @@ BEARING_TOL: float = math.pi / 3.0             # angular slack, radians
 RATIO_TOL: float = math.log(1.5)               # multiplicative ratio slack
 FEAT_LAMBDA: float = 0.5                       # place-feature credit in refine
 TOPO_COST_LAMBDA: float = 0.3                  # typed-topology credit in refine
+#: [Build F3 / #6] ALLOWLIST for `_extra_agreement`: only typed,
+#: comparable EDGE-STRUCTURE cues.  Derived/accidental extras are NEVER
+#: compared: `figure_weight` (view-level weighting, not edge geometry),
+#: `photo_continuity` / `geom_continuity` (already the compared signals
+#: themselves -- comparing them again double-counts), `long_range`
+#: (graph-construction provenance), and the zeroed v2 BOUNDARY flags
+#: (`t_junction` / `vertex_junction` / `termination` / `border_own` when
+#: both sides are 0 -- absence of a junction is not agreement evidence).
+EXTRA_AGREEMENT_KEYS = frozenset({
+    "turn_rad", "gap_n", "chord_align", "curv_agree", "bend_sign",
+    "sin_chord", "delta_e", "d_l", "d_chroma", "chroma_share",
+    "step_strength", "d_opponent_a", "d_opponent_b", "continue_dir",
+    "chroma_only", "step", "normal_agree", "d_r", "d_theta",
+    "relative_angle", "distance_ratio", "adjacency", "containment",
+    "mirror_err", "reciprocal", "border_own_i", "border_own_j",
+    "border_own_mean",
+})
+#: v2 BOUNDARY flag keys compared ONLY when at least one side is non-zero.
+_EXTRA_FLAG_KEYS = frozenset({
+    "t_junction", "vertex_junction", "termination", "border_own"})
 #: edge-extra keys whose SIGN must agree between corresponding edges.
 #: [v2 / section 4.6] affine refinement guards: an anisotropic pose may
 #: shear/foreshorten, but not without bound.  cond(A) = smax / smin must stay
@@ -688,6 +708,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "coverage_llr": bool(coverage_llr is not None),
         "dustbin_llr": bool(dustbin_llr is not None),
         "pair_qualities": list(best_diag.get("pair_qualities", ())),
+        "candidate_qualities": list(best_diag.get("candidate_qualities", ())),
     }
 
 
@@ -1261,6 +1282,15 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             float(np.min(margins)) if margins else 0.0)
         diag_out["pair_qualities"] = [float(quality_mat[int(i), int(j)])
                                       for i, j in pairs]
+        #: [Build F3 / #9] EVERY feasible candidate pair's quality (the
+        #: full feasible mask of the final refinement round), so the
+        #: dustbin LLR can be fitted on the candidate distribution the
+        #: assignment actually faced -- not only the Hungarian survivors.
+        try:
+            diag_out["candidate_qualities"] = [
+                float(v) for v in quality_mat[feasible]]
+        except (NameError, IndexError):
+            diag_out["candidate_qualities"] = []
     return pairs, A, t
 
 
@@ -1601,6 +1631,34 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                 * max(_q_node_by_ch[ch][int(i)], 0.0)
                 for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
 
+    #: [Build F3 / #2] v2 COLOUR abstention mask (za/zb COLOUR dim 7):
+    #: abstained Places are EXCLUDED from COLOUR means (never counted as
+    #: a 0.0 or 1.0 match).  Pairs touching an abstained Place keep their
+    #: slot in `pairs` for the other channels but contribute weight 0 to
+    #: the COLOUR mean; if ALL pairs abstain the COLOUR mean is 0.0 with
+    #: zero denom (excluded upstream via `colour_abstained_frac`).
+    _col_abst_a = np.zeros(n_a, dtype=bool)
+    _col_abst_b = np.zeros(n_b, dtype=bool)
+    _is_v2 = False
+    try:
+        _ver_dims = {ch: int(np.asarray(za[ch]).shape[1]) for ch in CHANNELS}
+        _is_v2 = (CT.descriptor_version_for_dims(_ver_dims) == "v2")
+    except (ValueError, KeyError):
+        _is_v2 = False
+    if _is_v2:
+        #: raw-readout abstain flags (za/zb are scale-normalized here --
+        #: a measured colour[7]=0.31 normalizes to 1.24 > 0.5!)
+        _col_abst_a = np.array([r.colour[7] > 0.5 for r in pm_a.readouts],
+                               dtype=bool)
+        _col_abst_b = np.array([r.colour[7] > 0.5 for r in pm_b.readouts],
+                               dtype=bool)
+    _pair_col_ok = np.array(
+        [not (_col_abst_a[int(i)] or _col_abst_b[int(j)])
+         for i, j in pairs], dtype=bool) if pairs else np.zeros(0, bool)
+    colour_abstained_frac = (float(1.0 - _pair_col_ok.mean())
+                             if _pair_col_ok.size else 0.0)
+    colour_pairs_n = int(_pair_col_ok.sum()) if _pair_col_ok.size else 0
+
     def _pair_mean(vals, ch=None) -> float:
         arr = np.asarray(vals, dtype=np.float64)
         if not arr.size:
@@ -1608,6 +1666,14 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         w = pair_fw.get(ch) if ch is not None else None
         if w is None:
             w = np.mean([pair_fw[c] for c in CHANNELS], axis=0)
+        if ch == "COLOUR" and _is_v2 and _pair_col_ok.size == arr.size:
+            #: [Build F3 / #2] denominator excludes abstained pairs
+            w = np.asarray(w, dtype=np.float64) * _pair_col_ok.astype(float)
+            arr = arr * _pair_col_ok.astype(float)
+            wsum = float(w.sum()) if w.size == arr.size else 0.0
+            if wsum > 1e-12:
+                return float(np.sum(arr * w) / wsum)
+            return 0.0
         wsum = float(w.sum()) if w.size == arr.size else 0.0
         if wsum > 1e-12:
             return float(np.sum(arr * w) / wsum)
@@ -2002,6 +2068,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "matched_pair_count": int(len(pairs)),
            "relational": float(rel),
            "coverage": coverage,            "combined": final,
+           #: [Build F3 / #2] abstention diagnostics (v2 COLOUR)
+           "colour_abstained_frac": colour_abstained_frac,
+           "colour_pairs_n": colour_pairs_n,
            "coverage_base": coverage_base,
            "coverage_llr_applied": bool(coverage_llr is not None),
            "coverage_mode": ("llr" if coverage_llr is not None else coverage_mode),
@@ -2205,9 +2274,13 @@ def _extra_agreement(extra_a, extra_b) -> float:
         get_b = db.get
     vals: List[float] = []
     for k, v in items_a:
+        if k not in EXTRA_AGREEMENT_KEYS and k not in _EXTRA_FLAG_KEYS:
+            continue  #: [Build F3 / #6] derived extras never compared
         w = get_b(k)
         if w is None:
             continue
+        if k in _EXTRA_FLAG_KEYS and float(v) == 0.0 and float(w) == 0.0:
+            continue  #: both-absent flag is not agreement evidence
         vf, wf = float(v), float(w)
         if k in ("d_opponent_a", "d_opponent_b"):
             if abs(vf) < OPPONENT_DEADBAND or abs(wf) < OPPONENT_DEADBAND:

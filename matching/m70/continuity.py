@@ -179,14 +179,24 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
 
 
 def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
-         kernel_mode: str = KERNEL_MODE) -> float:
+         kernel_mode: str = KERNEL_MODE,
+         abstain: Optional[np.ndarray] = None) -> float:
     """Readout agreement in (0, 1].
 
     ``kernel_mode`` (default ``per_dim``): ``mean_d exp(-dz_d^2 / T)`` --
     one outlier dimension can no longer collapse the whole channel to 0
     (identical to variable_similarity's fixed kernel).  ``legacy``:
     ``exp(-mean_d dz_d^2 / T)``, kept for ablation / old-number comparison.
+
+    [Build F3 / #2] ``abstain`` (v2 COLOUR rows with ``colour[7] > 0.5``):
+    an abstained endpoint carries NO colour measurement -- agreement is
+    neutral 0.0 (never a fabricated 1.0 "match" of two zero rows), and
+    the caller (edge weight) collapses to zero weight.  The mean is over
+    non-abstained rows only in any caller-side aggregation.
     """
+    if abstain is not None and len(abstain) > max(i, j) and (
+            bool(abstain[i]) or bool(abstain[j])):
+        return 0.0
     return dim_agreement(z[i], z[j], temp, kernel_mode)
 
 
@@ -298,6 +308,49 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     from matching.m70 import contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
     v2_temps = CT.readout_temperature_for(descriptor_version)
+    #: [Build F3 / #5 + #7] v2 orientation sources are LUMINANCE-only
+    #: gradients from the per-view precompute: near_th/near_coh derive from
+    #: `gx_lg/gy_lg` (SNR-gated smoothed log-luminance -- never DenseNode
+    #: theta, which still carries the chromatic bank contribution at
+    #: placement), and BOUNDARY tangents/coherence derive from the Di
+    #: Zenzo tensor over the SAME log-luminance + log-opponent gradients
+    #: the v2 BOUNDARY readout uses.  `valid_col` also masks `_sample_lab`.
+    valid_col_map = None
+    if descriptor_version == "v2":
+        from matching.m70.placemap import _v2_precompute
+        _pc = _v2_precompute(grey, img, supports)
+        valid_col_map = _pc["valid_col"]
+        _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
+        for i, (x, y) in enumerate(anchors):
+            ix = int(round(np.clip(x, 0, gw - 1)))
+            iy = int(round(np.clip(y, 0, gh - 1)))
+            gxv, gyv = float(_gx_lg[iy, ix]), float(_gy_lg[iy, ix])
+            mag2 = gxv * gxv + gyv * gyv
+            if mag2 > 1e-12:
+                # axial directionality of the local log-lum gradient
+                # (structure-tensor coherence over the anchor pixel)
+                tang[i] = (math.atan2(gyv, gxv) + math.pi / 2.0) % math.pi
+                # [Build F3 / #7] coherence from the Di Zenzo tensor:
+                # (lam_max - lam_min) / (lam_max + lam_min) at the anchor
+                jxx = float(_pc["gx_lg"][iy, ix] ** 2 + _pc["gx_o1"][iy, ix] ** 2
+                            + _pc["gx_o2"][iy, ix] ** 2)
+                jyy = float(_pc["gy_lg"][iy, ix] ** 2 + _pc["gy_o1"][iy, ix] ** 2
+                            + _pc["gy_o2"][iy, ix] ** 2)
+                jxy = float(_pc["gx_lg"][iy, ix] * _pc["gy_lg"][iy, ix]
+                            + _pc["gx_o1"][iy, ix] * _pc["gy_o1"][iy, ix]
+                            + _pc["gx_o2"][iy, ix] * _pc["gy_o2"][iy, ix])
+                disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+                lam_max = 0.5 * (jxx + jyy + disc)
+                lam_min = 0.5 * (jxx + jyy - disc)
+                coh_place[i] = ((lam_max - lam_min) / (lam_max + lam_min)
+                                if (lam_max + lam_min) > 1e-12 else 0.0)
+                # dominant Di Zenzo gradient direction -> tangent
+                tang[i] = (float(_pc["ang0"][iy, ix]) + math.pi / 2.0) % math.pi
+                # v2 SURFACE orientation: axial log-luminance gradient
+                # direction (theta axis of the gradient), coherence from
+                # magnitude-normalised local anisotropy proxy.
+                near_th[i] = math.atan2(gyv, gxv) % math.pi
+                near_coh[i] = float(coh_place[i])
     z_bnd = _normed(pm.readouts, "BOUNDARY", descriptor_version)
     z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
     z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
@@ -316,8 +369,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 0.5 * (col_v[:, 0] + col_v[:, 2]),
                 0.5 * (col_v[:, 1] + col_v[:, 3]),
             ])
-            labs[abst] = 0.0
+            #: [Build F3 / #2] abstained Places carry NO colour: NaN rows
+            #: (propagate to "no edge"), never the fabricated (0, 0) grey
+            #: that made two abstained Places a perfect colour match.
+            labs[abst] = np.nan
         else:
+            abst = np.zeros(0, dtype=bool)
             labs = np.zeros((0, 2), dtype=np.float64)
         srf_v = np.asarray([r.surface for r in pm.readouts],
                            dtype=np.float64)
@@ -347,6 +404,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         term = np.asarray([_ff(p, "termination") for p in pm.places],
                           dtype=np.float64)
     else:
+        abst = np.zeros(n, dtype=bool)  # v1 has no COLOUR abstention
         labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
                           dtype=np.float64)
         rough = np.asarray([r.surface[24] for r in pm.readouts])
@@ -373,15 +431,29 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: / fold_step edges instead of turning noise into ~25% of all pairs.
     pair_i, pair_j = np.triu_indices(n, k=1)
     if len(pair_i):
-        dE = np.linalg.norm(labs[pair_i] - labs[pair_j], axis=1)
+        #: [Build F3 / #2] abstained COLOUR Places are EXCLUDED from the
+        #: percentile denominator (their NaN labs are not 0.0 samples).
+        _pair_ok = ~(abst[pair_i] | abst[pair_j]) if len(abst) == n \
+            else np.ones(len(pair_i), dtype=bool)
+        dE_all = np.linalg.norm(labs[pair_i] - labs[pair_j], axis=1)
+        dE = dE_all[_pair_ok] if _pair_ok.any() else dE_all[:0]
         med_dE = max(COLOUR_STEP_MIN_LAB,
-                     float(np.percentile(dE, STEP_PERCENTILE)))
+                     float(np.percentile(dE, STEP_PERCENTILE))
+                     if dE.size else COLOUR_STEP_MIN_LAB)
         rgh = np.abs(rough[pair_i] - rough[pair_j])
-        med_rgh = max(SURFACE_ROUGH_STEP_MIN,
-                      float(np.percentile(rgh, STEP_PERCENTILE)))
         acd = np.abs(act[pair_i] - act[pair_j])
-        med_acd = max(SURFACE_ACT_STEP_MIN,
-                      float(np.percentile(acd, STEP_PERCENTILE)))
+        if descriptor_version == "v2":
+            #: [Build F3 / #7] v2 SURFACE thresholds are the PURE absolute
+            #: physical floors: rough/act there are log-DoG magnitudes
+            #: with fixed units, so a view-internal p75 replacement would
+            #: let a uniformly textured view erase its own steps.
+            med_rgh = SURFACE_ROUGH_STEP_MIN
+            med_acd = SURFACE_ACT_STEP_MIN
+        else:
+            med_rgh = max(SURFACE_ROUGH_STEP_MIN,
+                          float(np.percentile(rgh, STEP_PERCENTILE)))
+            med_acd = max(SURFACE_ACT_STEP_MIN,
+                          float(np.percentile(acd, STEP_PERCENTILE)))
     else:                                                     # pragma: no cover
         med_dE, med_rgh, med_acd = (COLOUR_STEP_MIN_LAB,
                                     SURFACE_ROUGH_STEP_MIN,
@@ -471,12 +543,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, temp=v2_temps["COLOUR"],
-                                 chroma_only=(descriptor_version == "v2"))
+                                 chroma_only=(descriptor_version == "v2"),
+                                 abstain=abst, valid_col=valid_col_map)
                 elif ch == "SURFACE":
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
                                   med_acd, kernel_mode,
-                                  temp=v2_temps["SURFACE"])
+                                  temp=v2_temps["SURFACE"],
+                                  abstain=abst)
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
@@ -493,7 +567,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     bearing=bearing, distance=dist, extra=extra)
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
-                           v2_temps[ch], kernel_mode)
+                           v2_temps[ch], kernel_mode,
+                           abstain=abst if ch == "COLOUR" else None)
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
                                     "long_range", "figure_weight"))
@@ -520,7 +595,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                       abs(float(border_own[j]))),
                 }
                 ex = ex + tuple((k, float(v)) for k, v in flag_vals.items()
-                                if not any(ek == k for ek, _ev in ex))
+                                if float(v) != 0.0
+                                and not any(ek == k for ek, _ev in ex))
             rows2.append((float(w), i, j, kind, bearing, dist,
                           ex + (("geom_continuity", float(geom_c)),
                                 ("photo_continuity", float(photo_c)))))
@@ -804,10 +880,15 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         if chord_aligned or mutual >= 0.6:
             ki, kj = float(curv[i]), float(curv[j])
             if curv_gate_border is not False and border_own is not None:
-                #: [Build F2] curvature is a stable material cue only on
-                #: owned markings; silhouette curvature is view-dependent.
-                ki *= max(0.0, min(1.0, abs(float(border_own[i]))))
-                kj *= max(0.0, min(1.0, abs(float(border_own[j]))))
+                #: [Build F3 / #7 FIX] the gate was INVERTED (`*= |border_own|`
+                #: kept curvature ONLY on silhouette borders and zeroed it on
+                #: owned markings).  Curvature agrees reliably on owned
+                #: markings/texture and is view-dependent at the silhouette
+                #: (border_own ~ +-1), so gate DOWN the silhouette:
+                #: `1 - |border_own|`.  Markings (border_own ~ 0) keep their
+                #: full curvature signal.
+                ki *= max(0.0, min(1.0, 1.0 - abs(float(border_own[i]))))
+                kj *= max(0.0, min(1.0, 1.0 - abs(float(border_own[j]))))
             if abs(ki) >= CURV_MIN and abs(kj) >= CURV_MIN:
                 curv_agree = 1.0 if ki * kj > 0.0 else 0.0
                 bend_sign = 1.0 if ki * kj > 0.0 else -1.0
@@ -872,7 +953,8 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE,
                  kernel_mode: str = KERNEL_MODE,
                  temp: Optional[float] = None,
-                 chroma_only: bool = False) -> None:
+                 chroma_only: bool = False,
+                 abstain=None, valid_col=None) -> None:
     """Emit COLOUR continuity.
 
     [Build F2] v2 passes chroma-only rows ``[a*, b*]`` and
@@ -881,7 +963,15 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     ``d_l`` field.  v1 keeps the full Lab dL/dAB split.
     """
     _t = READOUT_TEMPERATURE["COLOUR"] if temp is None else float(temp)
-    agr = _agr(z_col, i, j, _t, kernel_mode)
+    #: [Build F3 / #2] an abstained endpoint (v2 `colour[7] > 0.5`) has NO
+    #: colour measurement: emit nothing (the pair is excluded, never a
+    #: 0.0-step or a perfect-match smooth edge).
+    if abstain is not None and len(abstain) > max(i, j) and (
+            bool(abstain[i]) or bool(abstain[j])):
+        return
+    if not (np.all(np.isfinite(labs[i])) and np.all(np.isfinite(labs[j]))):
+        return
+    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain)
     rows_chroma = (chroma_only or np.asarray(labs).shape[1] == 2)
     if rows_chroma:
         dL = None
@@ -927,7 +1017,8 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     xi, yi = anchors[i]
     xj, yj = anchors[j]
     mid_lab = np.mean([_sample_lab(L_map, A_map, B_map,
-                                   xi + f * (xj - xi), yi + f * (yj - yi))
+                                   xi + f * (xj - xi), yi + f * (yj - yi),
+                                   valid_col=valid_col)
                        for f in (0.25, 0.5, 0.75)], axis=0)
     if rows_chroma:
         # compare chromatic a*,b* only; no fabricated lightness plane
@@ -954,26 +1045,46 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
           extra=ex_s)
 
 
-def _sample_lab(L_map, A_map, B_map, x, y) -> Tuple[float, float, float]:
+def _sample_lab(L_map, A_map, B_map, x, y,
+                valid_col=None) -> Tuple[float, float, float]:
     """[audit 1D] lightly smoothed (3x3 box) Lab read at (x, y) -- a single
     pixel made colour_continues/contrast_step hinge on sensor noise.
     [Finding L] returns a plain tuple: this runs O(n^2) times inside the
-    edge builder, so per-call ``np.array`` allocations are avoided."""
+    edge builder, so per-call ``np.array`` allocations are avoided.
+
+    [Build F3 / #7] ``valid_col`` (optional boolean mask of the same
+    shape): when given, the 3x3 box mean is over VALID pixels only
+    (dark/clipped samples are masked out instead of dragging the read
+    toward black/white).  When no pixel in the box is valid, the centre
+    pixel value is returned (the caller then sees a clipped read and
+    the step logic treats it as before).
+    """
     from matching.m70.placemap import _box_mean
     h, w = L_map.shape[:2]
     ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
     iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
-    return (_box_mean(L_map, ix, iy),
-            _box_mean(A_map, ix, iy),
-            _box_mean(B_map, ix, iy))
+    if valid_col is None:
+        return (_box_mean(L_map, ix, iy),
+                _box_mean(A_map, ix, iy),
+                _box_mean(B_map, ix, iy))
+    y0, y1 = max(iy - 1, 0), min(iy + 2, h)
+    x0, x1 = max(ix - 1, 0), min(ix + 2, w)
+    m = np.asarray(valid_col)[y0:y1, x0:x1].astype(bool)
+    if not m.any():
+        return (float(L_map[iy, ix]), float(A_map[iy, ix]),
+                float(B_map[iy, ix]))
+    return (float(L_map[y0:y1, x0:x1][m].mean()),
+            float(A_map[y0:y1, x0:x1][m].mean()),
+            float(B_map[y0:y1, x0:x1][m].mean()))
 
 
 def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
                   near_th, near_coh, thr_rgh, thr_acd,
                   kernel_mode: str = KERNEL_MODE,
-                  temp: Optional[float] = None) -> None:
+                  temp: Optional[float] = None,
+                  abstain=None) -> None:
     _t = READOUT_TEMPERATURE["SURFACE"] if temp is None else float(temp)
-    agr = _agr(z_srf, i, j, _t, kernel_mode)
+    agr = _agr(z_srf, i, j, _t, kernel_mode, abstain=abstain)
     decay = math.exp(-gap_n)
     if abs(rough[i] - rough[j]) > thr_rgh:
         dr = abs(rough[i] - rough[j])
@@ -1100,6 +1211,18 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     else:
         a3, b3 = z_str[i], z_str[j]
     sym = dim_agreement(a3, b3, _t, kernel_mode)
+    #: [Build F3 / #7] STRUCTURE v2 (24-dim canonical layout histograms):
+    #: reflection across `mirror_alpha` sends the canonical frame angle of
+    #: the mirrored partner to the CONTINUOUS mirror-reverse of the
+    #: sector index within each ring band: bin (r, s) <-> bin (r, 7 - s).
+    #: The angle gate below already requires thetas to be mirrored, so the
+    #: shape gate is also evaluated on the sector-reversed partner vector.
+    if z_str.shape[1] == 24:
+        b_arr = np.asarray(z_str[j], dtype=np.float64).reshape(3, 8)
+        b_mirror = b_arr[:, ::-1].reshape(-1)
+        sym_rev = dim_agreement(np.asarray(z_str[i], dtype=np.float64),
+                                b_mirror, _t, kernel_mode)
+        sym = max(sym, sym_rev)
     mirror_err = abs((float(thetas[i]) + float(thetas[j])
                       - 2.0 * float(mirror_alpha) + math.pi) % TWO_PI - math.pi)
     #: [Build A3] rotation-invariant relative cues stored on every edge:

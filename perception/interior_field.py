@@ -317,9 +317,16 @@ def _texture_orientation_barrier(arr: np.ndarray) -> np.ndarray:
     dsy[1:-1, :] = 0.5 * (s2[2:, :] - s2[:-2, :])
     mag = np.sqrt(dcx * dcx + dcy * dcy + dsx * dsx + dsy * dsy)
     peak = float(np.percentile(mag, 99.0)) if mag.size else 0.0
-    if peak <= 1e-6:
+    #: [Build F3 / #16] absolute floor before the relative normalisation:
+    #: on a flat frame `mag` is pure float noise (~1e-7) and dividing by
+    #: its own p99 would amplify that noise to a full-strength barrier.
+    #: `INTERIOR_EDGE_ABS_MIN` is the same absolute gradient floor
+    #: `_normalise_magnitude` already applies to ordinary edges.  Below
+    #: the floor there is no texture seam to report -> zeros.
+    abs_min = float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0))
+    if peak <= abs_min:
         return np.zeros_like(arr, dtype=np.float64)
-    return np.clip(mag / peak, 0.0, 1.0)
+    return np.clip(mag / max(peak, abs_min), 0.0, 1.0)
 
 
 def _bilinear(field: np.ndarray, y: float, x: float) -> float:
