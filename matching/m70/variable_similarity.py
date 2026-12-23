@@ -31,7 +31,22 @@ from typing import Dict, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import CHANNELS
+from matching.m70 import contracts as CT
 from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
+
+#: [Build F2] Fitted vsim profiles are v1-only.  v2 descriptors have their
+#: own atomic dims and must never silently read v1 fitted indices.
+def _check_v1_dims(channel: str, length: int) -> None:
+    if length == READOUT_DIMS[channel]:
+        return
+    v2 = getattr(CT, "READOUT_DIMS_V2", {})
+    if length == v2.get(channel):
+        raise ValueError(
+            "variable_similarity fitted profiles are v1-only: %s has "
+            "descriptor v2 dims (%d); refit a v2 profile instead of "
+            "reading v1 indices" % (channel, length))
+    raise ValueError("vsim %s length mismatch: got %d, expected v1 %d"
+                     % (channel, length, READOUT_DIMS[channel]))
 
 __all__ = [
     "EDGE_TERMS", "FEATURE_LAYOUT", "VariableSimilarity", "default_params",
@@ -107,8 +122,8 @@ class VariableSimilarity:
         for ch in CHANNELS:
             w = tuple(float(x) for x in self.weights[ch])
             t = tuple(float(x) for x in self.tolerances[ch])
-            if len(w) != READOUT_DIMS[ch] or len(t) != READOUT_DIMS[ch]:
-                raise ValueError("vsim %s length mismatch" % ch)
+            _check_v1_dims(ch, len(w))
+            _check_v1_dims(ch, len(t))
             if any((not math.isfinite(x)) or x < WEIGHT_MIN or x > WEIGHT_MAX
                    for x in w) or any(
                        (not math.isfinite(x)) or x < TOL_MIN or x > TOL_MAX
@@ -573,8 +588,9 @@ def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
     """
     a = np.asarray(x_a, dtype=np.float64)
     b = np.asarray(x_b, dtype=np.float64)
-    if a.shape != b.shape or a.shape[0] != READOUT_DIMS[channel]:
-        raise ValueError("vsim %s vector length mismatch" % channel)
+    if a.shape != b.shape:
+        raise ValueError("vsim %s vector shape mismatch" % channel)
+    _check_v1_dims(channel, int(a.shape[0]))
     return _eval_mse((a - b) ** 2, params, channel, confidence,
                      support=support)
 
@@ -587,8 +603,7 @@ def similarity_from_mse(mse: Sequence[float], params: VariableSimilarity,
     vector (the fitter's ``feature_mse``).  Shared by the fitter and any
     evaluation so both use ONE formula and ONE temperature convention."""
     m = np.asarray(mse, dtype=np.float64)
-    if m.shape[0] != READOUT_DIMS[channel]:
-        raise ValueError("vsim %s mse length mismatch" % channel)
+    _check_v1_dims(channel, int(m.shape[0]))
     return _eval_mse(m, params, channel, confidence, support=support)
 
 

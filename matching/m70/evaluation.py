@@ -434,7 +434,8 @@ def _cached_view(root, label, vname, shape, pixels, target, edge_mode,
 
 
 def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
-              colour_constancy: str = "none", surface_lum_only: bool = True,
+              colour_constancy: Optional[str] = None,
+              surface_lum_only: bool = True,
               descriptor_version: str = "v1") -> Any:
     return _cached_view(root, label, vname, img.shape, img.tobytes(), PM.PLACE_MIN,
                         "hybrid", colour_constancy, surface_lum_only,
@@ -442,7 +443,7 @@ def _build_vg(root: Path, label: str, vname: str, img: np.ndarray,
 
 
 def build_eth80_views(root: Path, size: int = SIZE, *, fit_only: bool = False,
-                      colour_constancy: str = "none",
+                      colour_constancy: Optional[str] = None,
                       confirm_variants: Optional[Sequence[str]] = None,
                       expanded: bool = False, surface_lum_only: bool = True,
                       descriptor_version: str = "v1") -> dict:

@@ -112,8 +112,10 @@ RADIAL_BLEND_HI: float = 0.24
 CURVATURE_COHERENCE_MIN: float = 0.15
 #: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
 #: a weak gradient cannot support a reliable curvature claim either.
-#: [v2.2 BUG FIX] `smoothed_grey_grad` gradients are on the LINEAR-LIGHT
-#: grey `linear_grey` returns in [0, 1] (gradients 1e-4 .. 1e-1 per px), NOT
+#: [Build F2] `smoothed_grey_grad` now returns log(linear_grey + eps)
+#: gradients (exposure invariant); gradients are d/dpx of log luminance.
+#: [v2.2 BUG FIX] historical linear-light grey gradient units were in [0, 1]
+#: (gradients 1e-4 .. 1e-1 per px), NOT
 #: on a 0..255 scale -- the 0.5 floor was above the whole distribution
 #: (max ~0.10), so `isophote_curvature` returned 0.0 at EVERY real anchor
 #: and BOUNDARY[27] / Place.curvature_norm were identically zero.  0.5 on a
@@ -423,18 +425,59 @@ def isophote_curvature(gx: float, gy: float, gxx: float, gxy: float,
     return float(np.clip(kappa * float(extent), -5.0, 5.0))
 
 
+#: [Build F2] log-luminance and SNR constants shared by v2 descriptors.
+V2_LOG_EPS = 1e-4
+V2_SHADOW_MIN = 0.004          # linear luminance floor (ultra-dark abstains)
+V2_CLIP_MAX = 0.985            # linear value near 1.0 = clipped highlight
+V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
+V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
+V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
+
+
+def _snr_valid_mask(grey, rgb=None):
+    """Pixel validity from shadow/clip SNR: valid dark texture ok, pure
+    black / clipped highlights / noisy ultra-dark pixels abstain."""
+    g = np.asarray(grey, dtype=np.float64)
+    if rgb is not None:
+        from perception.filters import srgb_to_linear
+        arr = np.asarray(rgb, dtype=np.float64)
+        if arr.ndim == 3 and arr.shape[-1] >= 3:
+            a = arr[..., :3]
+            if a.size and float(np.max(a)) > 1.5:
+                a = a / 255.0
+            lin = srgb_to_linear(np.clip(a, 0.0, 1.0))
+            max_ch = lin.max(axis=-1)
+            valid = (g > V2_SHADOW_MIN) & (max_ch < V2_CLIP_MAX)
+            return valid, lin
+    valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
+    lin = np.stack([g, g, g], axis=-1)
+    return valid, lin
+
+
+def _luminance_snr_conf(grey, valid):
+    g = np.maximum(np.asarray(grey, dtype=np.float64), 0.0)
+    return np.where(valid, g / (g + V2_SHADOW_CONF), 0.0)
+
+
 def smoothed_grey_grad(img, support_r):
-    """[AUDIT 3] linear grey Gaussian-smoothed at sigma = support_r/8 ->
-    (grey, grey_sm, gx, gy, grad_mag): gradients/Hessians that reflect true
-    contour structure rather than 1-px noise.  scipy is used here, inside
-    matching/m70/ -- perception/ is never edited.  Shared with continuity's
-    tangent field so both modules read the same smoothed structure."""
+    """[Build F2] log-luminance Gaussian-smoothed at sigma = support_r/8.
+
+    Computes log(linear_grey + eps) so multiplicative dimming/exposure
+    changes become additive constants and gradients are exposure invariant.
+    A shadow/clip SNR mask zeros gradients in ultra-dark or clipped pixels
+    (no explosion of dark noise, no fake edges from clipped highlights).
+    Returns ``(grey, log_sm, gx, gy, grad_mag)``.
+    """
     from scipy.ndimage import gaussian_filter
     from perception.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
     sigma = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
-    sm = gaussian_filter(grey, sigma=sigma)
+    log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
+    sm = gaussian_filter(log_g, sigma=sigma)
+    valid, _lin = _snr_valid_mask(grey, img)
     gy, gx = np.gradient(sm)
+    gx = np.where(valid, gx, 0.0)
+    gy = np.where(valid, gy, 0.0)
     return grey, sm, gx, gy, np.hypot(gx, gy)
 
 
@@ -530,7 +573,20 @@ def _sample(arr: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     return np.asarray(v, dtype=np.float64)
 
 
-def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _border_illuminant_gains(lin: np.ndarray) -> np.ndarray:
+    """Estimate illuminant gains from the image border only (no object bias)."""
+    h, w = lin.shape[:2]
+    b = max(1, int(round(0.06 * min(h, w))))
+    border = np.concatenate([
+        lin[:b, :, :].reshape(-1, 3), lin[-b:, :, :].reshape(-1, 3),
+        lin[:, :b, :].reshape(-1, 3), lin[:, -b:, :].reshape(-1, 3)], axis=0)
+    means = border.mean(axis=0)
+    target = float(np.mean(means))
+    return target / np.maximum(means, 1e-4)
+
+
+def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
+                border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """sRGB (uint8/float 0-255) -> CIELAB (D65), vectorized."""
     a = np.asarray(rgb, dtype=np.float64) / 255.0
     from perception.filters import M_srgb_to_xyz, srgb_to_linear
@@ -542,6 +598,9 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False) -> Tuple[np.ndarra
         lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
         # If any corrected channel exceeds 1, divide the entire image by
         # that global peak. This preserves RGB ratios and highlight ordering.
+        lin /= max(1.0, float(lin.max()))
+    elif border_illuminant:
+        lin = lin * _border_illuminant_gains(lin)
         lin /= max(1.0, float(lin.max()))
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
@@ -557,6 +616,30 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False) -> Tuple[np.ndarra
 
 def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Shared colour planes for node readouts and continuity along a chord."""
+    if mode == "border_illuminant":
+        #: [Build F2] direct mode is also clutter-gated: a non-uniform
+        #: border abstains to "none" (raw Lab) instead of trusting clutter.
+        arr = np.asarray(rgb, dtype=np.float64)
+        if arr.ndim == 3 and arr.shape[-1] >= 3:
+            a = arr[..., :3]
+            if a.size and float(np.max(a)) > 1.5:
+                a = a / 255.0
+            from perception.filters import srgb_to_linear
+            lin0 = srgb_to_linear(np.clip(a, 0.0, 1.0))
+            h, w = lin0.shape[:2]
+            b = max(1, int(round(0.06 * min(h, w))))
+            border = np.concatenate([
+                lin0[:b, :, :].reshape(-1, 3), lin0[-b:, :, :].reshape(-1, 3),
+                lin0[:, :b, :].reshape(-1, 3), lin0[:, -b:, :].reshape(-1, 3)],
+                axis=0)
+            med = np.median(border, axis=0)
+            dev = np.max(np.abs(border - med), axis=1)
+            uniform = float(np.mean(dev <= 0.10)) >= 0.90
+        else:
+            uniform = False
+        if not uniform:
+            return _rgb_to_lab(rgb, grey_world=False)
+        return _rgb_to_lab(rgb, grey_world=False, border_illuminant=True)
     if mode in ("none", "grey_world"):
         return _rgb_to_lab(rgb, grey_world=(mode == "grey_world"))
     if mode == "retinex":
@@ -601,7 +684,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     boundary_orient_mode: str = "hist8",
                     boundary_flag_mode: str = "soft",
                     separate_border_own: bool = False,
-                    colour_constancy: str = "none",
+                    colour_constancy: Optional[str] = None,
                     surface_lum_only: bool = True,
                     frame_source: str = "anchors",
                     structure_mode: str = "canonical_moments",
@@ -624,7 +707,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``boundary_flag_mode`` -- "soft" (default, graded presence scaling
       matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
     * ``separate_border_own`` -- False (default) or True (separate presence vs sign).
-    * ``colour_constancy`` -- "none" (default), "retinex", or "grey_world".
+    * ``colour_constancy`` -- None (v1 -> "none", v2 -> clutter-gated
+      "border_illuminant"), "none", "grey_world", "retinex", or
+      "border_illuminant" (direct border-pixel illuminant estimate).
       [Build F] Illuminant correction is applied ONLY on a uniform border;
       on a cluttered / non-uniform border it abstains (raw Lab is used).
     * ``surface_lum_only`` -- True (default; SURFACE never reads chromatic
@@ -632,7 +717,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
     * ``descriptor_version`` -- "v1" (default 39/57/33/7) or "v2"
-      (17/6/10/24 compact descriptors, see contracts.READOUT_DIMS_V2).
+      (17/8/10/24 compact descriptors, see contracts.READOUT_DIMS_V2).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -642,7 +727,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown boundary_orient_mode %r" % (boundary_orient_mode,))
     if boundary_flag_mode not in ("kernel", "soft"):
         raise ValueError("unknown boundary_flag_mode %r" % (boundary_flag_mode,))
-    if colour_constancy not in COLOUR_CONSTANCY_MODES:
+    if (colour_constancy is not None
+            and colour_constancy not in COLOUR_CONSTANCY_MODES):
         raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
     if frame_source not in ("anchors", "objectness"):
         raise ValueError("unknown frame_source %r" % (frame_source,))
@@ -650,6 +736,13 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown structure_mode %r" % (structure_mode,))
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
+    #: [Build F2] v2 defaults to clutter-gated border_illuminant constancy;
+    #: v1 keeps the historical explicit default "none".
+    if colour_constancy is None:
+        colour_constancy = ("border_illuminant" if descriptor_version == "v2"
+                            else "none")
+    if colour_constancy not in COLOUR_CONSTANCY_MODES:
+        raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
     view = frontend.load_view(path) if view_input is None else view_input
     img, field, g = view.fields.image, view.fields.dense, view.graph
     nodes = getattr(field, "nodes", ())
@@ -793,19 +886,24 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         act_key = "activity_2" if "activity_2" in maps else next(
             (k for k in sorted(maps) if k.startswith("activity_")), None)
         act_map = np.asarray(maps[act_key], dtype=np.float64) if act_key else None
-    #: [Build F] brightness-only local activity for Place ranking (the dense
-    #: node activity mixes chromatic energy and must not steer anchor choice).
-    _lum_bg = _gfilter(grey, sigma=max(1.0, float(support_r)))
-    _lum_floor = max(0.05, 0.05 * float(np.max(grey)))
-    lum_act_map = np.abs(grey - _lum_bg) / np.maximum(_lum_bg, _lum_floor)
+    #: [Build F2] brightness-only local activity for Place ranking, in
+    #: log-luminance so 0.7x dimming/exposure is a constant offset and the
+    #: ranking is invariant (never chromatic dense activity).
+    _lg_rank = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
+    _lum_bg = _gfilter(_lg_rank, sigma=max(1.0, float(support_r)))
+    lum_act_map = np.abs(_lg_rank - _lum_bg)
     v2_surface_maps = None
+    v2_log_grey = None
     if descriptor_version == "v2":
+        #: [Build F2] log-luminance DoG bands (exposure-invariant texture).
+        _lg = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
         _sig = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
-        _b1 = _gfilter(grey, sigma=_sig)
-        _b2 = _gfilter(grey, sigma=2.0 * _sig)
-        _b3 = _gfilter(grey, sigma=4.0 * _sig)
-        v2_surface_maps = (np.abs(grey - _b1), np.abs(_b1 - _b2),
+        _b1 = _gfilter(_lg, sigma=_sig)
+        _b2 = _gfilter(_lg, sigma=2.0 * _sig)
+        _b3 = _gfilter(_lg, sigma=4.0 * _sig)
+        v2_surface_maps = (np.abs(_lg - _b1), np.abs(_b1 - _b2),
                            np.abs(_b2 - _b3))
+        v2_log_grey = _b1
 
     # --- candidates ---------------------------------------------------------
     if len(dense_pts) and len(dense_pts) == len(nodes):
@@ -896,9 +994,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     # so a clipped channel cannot dominate the candidate cutoff.
     #: [Build F] ranking contrast and saturation fallback use raw scene
     #: luminance only (never RGB chroma / chromatic dense activity).
-    smooth = _gfilter(grey, sigma=1.0)
-    local = _gfilter(grey, sigma=3.0)
-    contrast = np.abs(smooth - local) / np.maximum(local, 1e-6)
+    smooth = _gfilter(_lg_rank, sigma=1.0)
+    local = _gfilter(_lg_rank, sigma=3.0)
+    contrast = np.abs(smooth - local)
     px = np.clip(np.rint(xs).astype(int), 0, grey.shape[1] - 1)
     py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
     dense_ids = [i for i, k in enumerate(cand_node)
@@ -1044,13 +1142,18 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             theta = phi                        #: exact-centre degenerate
         else:
             theta = math.atan2(dy_c, dx_c) % TWO_PI
+        edge_flags = tuple()
+        if descriptor_version == "v2":
+            edge_flags = tuple((k, float(_flags[k])) for k in (
+                "corner", "junction", "border_own", "t_junction",
+                "vertex_junction", "termination"))
         place = Place(place_id=pid, view_id=view_id, object_id=object_id,
                       landmark=fam, anchor=(x, y),
                       centroid=(float(centroid[0]), float(centroid[1])),
                       extent=extent, frame_angle=phi, r_norm=r_norm,
                       theta=theta, curvature_norm=curv_norm,
                       n_rings=N_RINGS, n_sectors=N_SECTORS,
-                      figure_weight=fw)
+                      figure_weight=fw, edge_flags=edge_flags)
         reads.append(_readouts_for(
             place=place, grey=grey, grad_mag=grad_mag,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
@@ -1068,6 +1171,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             canonical_orientation=canonical_orientation,
             descriptor_version=descriptor_version,
             v2_surface_maps=v2_surface_maps,
+            v2_log_grey=v2_log_grey,
+            rgb=img,
             precomputed_flags=_flags))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
@@ -1146,143 +1251,235 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
                      gx=None, gy=None, support_r: float,
                      structure_mode: str = "canonical_moments",
                      canonical_orientation: float = 0.0,
-                     v2_surface_maps=None) -> PlaceReadouts:
-    """Compact v2 descriptors: BOUNDARY 17 / COLOUR 6 / SURFACE 10 /
-    STRUCTURE 24.  Brightness-only except COLOUR; all values finite."""
+                     v2_surface_maps=None, v2_log_grey=None,
+                     rgb=None, precomputed_flags=None) -> PlaceReadouts:
+    """Atomic v2 descriptor: BOUNDARY 17 / COLOUR 8 / SURFACE 10 /
+    STRUCTURE 24.
+
+    * BOUNDARY: Di Zenzo max-eigenvalue tensor of log-luminance and
+      log-opponent chromatic gradients, SNR gated, pure strength (no
+      extent multiplier).
+    * COLOUR: chroma-only inner/outer a*,b* + spread + SNR confidence
+      and abstain flag; valid low-chroma gray/white/black are measured.
+    * SURFACE: log-luminance DoG bands/contrast/patchiness and
+      brightness-only directionality (never chromatic or shade_grad).
+    * STRUCTURE: non-local object-scale contour layout strictly beyond
+      BOUNDARY's support radius r (no local-disk duplication).
+    """
+    from scipy.ndimage import gaussian_filter as _gf
+    from scipy.ndimage import binary_erosion as _erode
     dims = CT.READOUT_DIMS_V2
     x0, y0 = place.anchor
     phi = float(place.frame_angle)
     r = max(float(support_r), 0.5)
     grey_arr = np.asarray(grey, dtype=np.float64)
     h, w = grey_arr.shape[:2]
-    xmin = max(0, int(math.floor(x0 - r)))
-    xmax = min(w, int(math.ceil(x0 + r)) + 1)
-    ymin = max(0, int(math.floor(y0 - r)))
-    ymax = min(h, int(math.ceil(y0 + r)) + 1)
+    sigma = max(1.0, r * SMOOTH_SIGMA_FRAC)
+    # Non-local STRUCTURE annulus begins strictly beyond the local support
+    # disk (plus a small neighbour guard so interior perturbations cannot
+    # leak into its raw log-luminance gradient).
+    r_in = r + 2.0
+    r_nl = max(2.5 * r, float(place.extent), r_in + 1.5 * r)
+    margin = int(math.ceil(3.0 * sigma)) + 2
+    rad = r_nl + margin
+    xmin = max(0, int(math.floor(x0 - rad)))
+    xmax = min(w, int(math.ceil(x0 + rad)) + 1)
+    ymin = max(0, int(math.floor(y0 - rad)))
+    ymax = min(h, int(math.ceil(y0 + rad)) + 1)
+    zero = PlaceReadouts(place.place_id,
+                         (0.0,) * dims["BOUNDARY"],
+                         (0.0,) * dims["COLOUR"],
+                         (0.0,) * dims["SURFACE"],
+                         (0.0,) * dims["STRUCTURE"])
     if xmax <= xmin or ymax <= ymin:
-        return PlaceReadouts(place.place_id,
-                             (0.0,) * dims["BOUNDARY"],
-                             (0.0,) * dims["COLOUR"],
-                             (0.0,) * dims["SURFACE"],
-                             (0.0,) * dims["STRUCTURE"])
+        return zero
+    g_slice = np.nan_to_num(grey_arr[ymin:ymax, xmin:xmax],
+                            nan=0.0, posinf=0.0, neginf=0.0)
+    rgb_slice = None
+    if rgb is not None:
+        arr = np.asarray(rgb)
+        if arr.ndim == 3 and arr.shape[:2] == (h, w):
+            rgb_slice = arr[ymin:ymax, xmin:xmax, :3]
+    valid_col, lin = _snr_valid_mask(g_slice, rgb_slice)
+    #: [Build F2] luminance SNR validity is independent of chromatic content
+    #: so SURFACE / BOUNDARY stay log-luminance-only under warm casts;
+    #: COLOUR additionally abstains when any RGB channel is clipped.
+    valid = (g_slice > V2_SHADOW_MIN) & (g_slice < V2_CLIP_MAX)
+    valid_col = valid & valid_col
+    #: erosion by 1 px keeps gradients away from clipped/ultra-dark borders
+    #: so a clip boundary cannot invent a fake luminance edge.
+    valid_grad = (_erode(valid, iterations=1, border_value=1)
+                  if valid.size else valid)
     yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
     dx = xx.astype(np.float64) - x0
     dy = yy.astype(np.float64) - y0
     rr = np.hypot(dx, dy)
     disk = rr <= r
     if not disk.any():
-        return PlaceReadouts(place.place_id,
-                             (0.0,) * dims["BOUNDARY"],
-                             (0.0,) * dims["COLOUR"],
-                             (0.0,) * dims["SURFACE"],
-                             (0.0,) * dims["STRUCTURE"])
-    gx_arr = None if gx is None else np.asarray(gx, dtype=np.float64)
-    gy_arr = None if gy is None else np.asarray(gy, dtype=np.float64)
-    have_grad = (gx_arr is not None and gy_arr is not None
-                 and gx_arr.shape == grey_arr.shape
-                 and gy_arr.shape == grey_arr.shape)
-    if have_grad:
-        gxm = gx_arr[ymin:ymax, xmin:xmax]
-        gym = gy_arr[ymin:ymax, xmin:xmax]
-        mag = np.hypot(gxm, gym)
-    else:
-        gxm = gym = None
-        mag = (np.asarray(grad_mag, dtype=np.float64)[ymin:ymax, xmin:xmax]
-               if grad_mag is not None else np.zeros_like(grey_arr[ymin:ymax, xmin:xmax]))
-    mag = np.nan_to_num(mag, nan=0.0, posinf=0.0, neginf=0.0)
-    # ---------------- BOUNDARY v2: 2 rings x 8 axial dirs + strength
-    boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)
+        return zero
     inner = disk & (rr <= 0.5 * r)
     outer = disk & (rr > 0.5 * r)
-    if have_grad:
-        ang = (np.arctan2(gym, gxm) - phi) % math.pi
-        for ring_i, ring_mask in enumerate((inner, outer)):
-            if ring_mask.any():
-                idx = np.clip((ang[ring_mask] / math.pi * 8).astype(int), 0, 7)
-                hist = np.bincount(idx, weights=mag[ring_mask], minlength=8).astype(float)
-                tot = float(hist.sum())
-                if tot > 1e-12:
-                    boundary[ring_i * 8:(ring_i + 1) * 8] = hist / tot
-    strength = float(mag[disk].mean()) * float(place.extent) if disk.any() else 0.0
-    boundary[16] = float(strength) if math.isfinite(strength) else 0.0
-    # ---------------- COLOUR v2: inner/outer a*b + a*b spread (no L*)
+    disk_v = disk & valid_grad
+    use_disk = disk_v if disk_v.any() else disk
+
+    # ---------------- log-luminance + log-opponent gradients (SNR gated)
+    def _grad2(a):
+        if a.ndim == 2 and a.shape[0] >= 2 and a.shape[1] >= 2:
+            gy_, gx_ = np.gradient(a)
+            return gy_, gx_
+        z0 = np.zeros_like(a, dtype=np.float64)
+        return z0, z0
+
+    log_lum_raw = np.log(np.maximum(g_slice, 0.0) + V2_LOG_EPS)
+    log_lum_s = _gf(log_lum_raw, sigma=sigma)
+    gy_lg, gx_lg = _grad2(log_lum_s)
+    # opponent logs: log(r+eps)-log(g+eps), log(0.5*(r+g)+eps)-log(b+eps)
+    eps = V2_LOG_EPS
+    r_ch, g_ch, b_ch = lin[..., 0], lin[..., 1], lin[..., 2]
+    o1 = np.log(np.maximum(r_ch, 0.0) + eps) - np.log(np.maximum(g_ch, 0.0) + eps)
+    o2 = (np.log(np.maximum(0.5 * (r_ch + g_ch), 0.0) + eps)
+          - np.log(np.maximum(b_ch, 0.0) + eps))
+    o1_s = _gf(o1, sigma=sigma)
+    o2_s = _gf(o2, sigma=sigma)
+    gy_o1, gx_o1 = _grad2(o1_s)
+    gy_o2, gx_o2 = _grad2(o2_s)
+    gx_lg = np.where(valid_grad, gx_lg, 0.0)
+    gy_lg = np.where(valid_grad, gy_lg, 0.0)
+    gx_o1 = np.where(valid_grad, gx_o1, 0.0)
+    gy_o1 = np.where(valid_grad, gy_o1, 0.0)
+    gx_o2 = np.where(valid_grad, gx_o2, 0.0)
+    gy_o2 = np.where(valid_grad, gy_o2, 0.0)
+
+    # ---------------- BOUNDARY v2: Di Zenzo tensor, 2 rings x 8 + strength
+    boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)
+    jxx = gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2
+    jyy = gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2
+    jxy = gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2
+    disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    lam_max = 0.5 * (jxx + jyy + disc)
+    mag = np.sqrt(np.maximum(lam_max, 0.0))
+    # dominant gradient orientation from the Di Zenzo structure tensor
+    ang = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - phi) % math.pi
+    for ring_i, ring_mask in enumerate((inner, outer)):
+        rm = ring_mask & valid_grad
+        if rm.any() and float(mag[rm].sum()) > 1e-12:
+            #: [Build F2] circular linear soft binning: small exposure/
+            #: quantisation orientation jitter no longer flips hard bins.
+            pos = (ang[rm] / math.pi * 8.0) % 8.0
+            i0 = np.floor(pos).astype(int) % 8
+            frac = pos - np.floor(pos)
+            w0 = mag[rm] * (1.0 - frac)
+            w1 = mag[rm] * frac
+            hist = (np.bincount(i0, weights=w0, minlength=8)
+                    + np.bincount((i0 + 1) % 8, weights=w1, minlength=8)
+                    ).astype(float)
+            tot = float(hist.sum())
+            if tot > 1e-12:
+                boundary[ring_i * 8:(ring_i + 1) * 8] = hist / tot
+    # pure edge strength: mean Di Zenzo magnitude over valid disk, NO extent
+    boundary[16] = (float(mag[use_disk].mean())
+                    if use_disk.any() and math.isfinite(float(mag[use_disk].mean()))
+                    else 0.0)
+
+    # ---------------- COLOUR v2: inner/outer a*b + spread + SNR metadata
     colour = np.zeros(dims["COLOUR"], dtype=np.float64)
-    A_arr = np.asarray(A, dtype=np.float64)[ymin:ymax, xmin:xmax]
-    B_arr = np.asarray(B, dtype=np.float64)[ymin:ymax, xmin:xmax]
-    A_arr = np.nan_to_num(A_arr, nan=0.0, posinf=0.0, neginf=0.0)
-    B_arr = np.nan_to_num(B_arr, nan=0.0, posinf=0.0, neginf=0.0)
-    for base, mask in ((0, inner), (2, outer)):
-        if mask.any():
-            colour[base] = float(A_arr[mask].mean())
-            colour[base + 1] = float(B_arr[mask].mean())
-    colour[4] = float(A_arr[disk].std())
-    colour[5] = float(B_arr[disk].std())
-    # ---------------- SURFACE v2: brightness-only texture (no colour)
-    surface = np.zeros(dims["SURFACE"], dtype=np.float64)
-    gray_vals = grey_arr[ymin:ymax, xmin:xmax][disk]
-    den = max(abs(float(gray_vals.mean())), 0.05) if gray_vals.size else 0.05
-    if v2_surface_maps is None:
-        from scipy.ndimage import gaussian_filter as _gf2
-        if grey_arr.ndim == 2 and min(h, w) >= 2:
-            sig = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
-            b1 = _gf2(grey_arr, sigma=sig)
-            b2 = _gf2(grey_arr, sigma=2.0 * sig)
-            b3 = _gf2(grey_arr, sigma=4.0 * sig)
-            maps_local = (np.abs(grey_arr - b1), np.abs(b1 - b2),
-                          np.abs(b2 - b3))
-        else:
-            maps_local = (np.zeros_like(grey_arr),) * 3
+    A_arr = np.nan_to_num(np.asarray(A, dtype=np.float64)[ymin:ymax, xmin:xmax],
+                          nan=0.0, posinf=0.0, neginf=0.0)
+    B_arr = np.nan_to_num(np.asarray(B, dtype=np.float64)[ymin:ymax, xmin:xmax],
+                          nan=0.0, posinf=0.0, neginf=0.0)
+    pix_conf = _luminance_snr_conf(g_slice, valid_col)
+    valid_frac = float((disk & valid_col).sum()) / max(1, int(disk.sum()))
+    conf = float(np.clip(pix_conf[disk].mean(), 0.0, 1.0)) if disk.any() else 0.0
+    if valid_frac < V2_VALID_FRAC_MIN or conf < V2_SNR_ABSTAIN:
+        colour[6] = conf
+        colour[7] = 1.0
     else:
-        maps_local = tuple(np.asarray(m, dtype=np.float64)
+        for base, mask in ((0, inner & valid_col), (2, outer & valid_col)):
+            if not mask.any():
+                mask = disk & valid_col
+            if mask.any():
+                colour[base] = float(A_arr[mask].mean())
+                colour[base + 1] = float(B_arr[mask].mean())
+        vm = disk & valid_col
+        if vm.any():
+            colour[4] = float(A_arr[vm].std())
+            colour[5] = float(B_arr[vm].std())
+        colour[6] = conf
+        colour[7] = 0.0
+
+    # ---------------- SURFACE v2: log-luminance DoG, brightness only
+    surface = np.zeros(dims["SURFACE"], dtype=np.float64)
+    if v2_surface_maps is None:
+        b1 = _gf(log_lum_raw, sigma=sigma)
+        b2 = _gf(log_lum_raw, sigma=2.0 * sigma)
+        b3 = _gf(log_lum_raw, sigma=4.0 * sigma)
+        maps_local = (np.abs(log_lum_raw - b1), np.abs(b1 - b2),
+                      np.abs(b2 - b3))
+    else:
+        maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
                            for m in v2_surface_maps)
-    e_vals = []
     for k in range(3):
-        mk = maps_local[k]
-        val = (float(np.nan_to_num(mk[ymin:ymax, xmin:xmax][disk],
-                                   nan=0.0, posinf=0.0, neginf=0.0).mean())
-               / den) if disk.any() else 0.0
-        e_vals.append(val if math.isfinite(val) else 0.0)
-    surface[0:3] = e_vals
-    surface[3] = float(gray_vals.std() / den) if gray_vals.size else 0.0
-    if have_grad and disk.any():
-        gx_d = gxm[disk]
-        gy_d = gym[disk]
-        jxx = float(np.mean(gx_d * gx_d))
-        jyy = float(np.mean(gy_d * gy_d))
-        jxy = float(np.mean(gx_d * gy_d))
-        tr = jxx + jyy
-        if tr > 1e-12:
-            c2 = (jxx - jyy) / tr
-            s2 = 2.0 * jxy / tr
+        mk = np.nan_to_num(maps_local[k], nan=0.0, posinf=0.0, neginf=0.0)
+        surface[k] = float(mk[use_disk].mean()) if use_disk.any() else 0.0
+    if use_disk.any():
+        surface[3] = float(np.nan_to_num(log_lum_s[use_disk]).std())
+        # brightness-only directionality (log-luminance tensor, never colour)
+        gxd, gyd = gx_lg[use_disk], gy_lg[use_disk]
+        jxx_s = float(np.mean(gxd * gxd))
+        jyy_s = float(np.mean(gyd * gyd))
+        jxy_s = float(np.mean(gxd * gyd))
+        tr_s = jxx_s + jyy_s
+        if tr_s > 1e-12:
+            c2 = (jxx_s - jyy_s) / tr_s
+            s2 = 2.0 * jxy_s / tr_s
             surface[4] = float(c2 * math.cos(2.0 * phi) + s2 * math.sin(2.0 * phi))
             surface[5] = float(-c2 * math.sin(2.0 * phi) + s2 * math.cos(2.0 * phi))
             surface[6] = float(min(1.0, math.hypot(c2, s2)))
-    ef = maps_local[0][ymin:ymax, xmin:xmax][disk]
-    if ef.size:
-        ef = np.nan_to_num(ef, nan=0.0, posinf=0.0, neginf=0.0)
-        mu = float(ef.mean())
-        sd = float(ef.std())
-        surface[7] = float(sd / den)
-        surface[8] = float(np.percentile(ef, 90) / den)
-        surface[9] = float(np.mean(ef > mu + sd))
-    # ---------------- STRUCTURE v2: 3 rings x 8 dirs bright contours
+        ef = np.nan_to_num(maps_local[0][use_disk], nan=0.0, posinf=0.0, neginf=0.0)
+        if ef.size:
+            mu, sd = float(ef.mean()), float(ef.std())
+            surface[7] = float(sd)
+            surface[8] = float(np.percentile(ef, 90))
+            #: [Build F2] continuous patchiness fraction (soft indicator) so
+            #: quantisation of exposure does not flip discrete bin counts.
+            z_patch = (ef - mu) / max(sd, 1e-6)
+            surface[9] = float(np.mean(1.0 / (1.0 + np.exp(
+                -np.clip(z_patch - 1.0, -30.0, 30.0)))))
+
+    # ---------------- STRUCTURE v2: strictly non-local contour layout
+    # Uses raw log-luminance gradient (neighbour support only) and pixels
+    # strictly beyond BOUNDARY's disk r, in canonical frame relative to
+    # the object centroid ray; normalised layout, no self-position term.
     structure = np.zeros(dims["STRUCTURE"], dtype=np.float64)
-    if disk.any() and float(mag[disk].sum()) > 1e-12:
+    #: replace shadow/clipped pixels with smoothed log-luminance before the
+    #: raw gradient so a dark/clipped neighbour cannot explode the derivative
+    log_struct = np.where(valid, log_lum_raw, log_lum_s)
+    gy_raw, gx_raw = _grad2(log_struct)
+    gx_raw = np.where(valid_grad, gx_raw, 0.0)
+    gy_raw = np.where(valid_grad, gy_raw, 0.0)
+    mag_raw = np.hypot(gx_raw, gy_raw)
+    ann = (rr > r_in) & (rr <= r_nl) & valid_grad
+    if ann.any() and float(mag_raw[ann].sum()) > 1e-12:
         ref = float(place.theta)
-        ang = (np.arctan2(dy, dx) - ref) % TWO_PI
-        sector = np.clip((ang / TWO_PI * 8.0).astype(int), 0, 7) % 8
-        ring = np.clip((rr / r * 3.0).astype(int), 0, 2)
-        bin_idx = (ring * 8 + sector)[disk]
-        w = np.maximum(mag[disk], 0.0) ** 2
-        hist = np.bincount(bin_idx, weights=w, minlength=24).astype(float)
+        ang_pos = (np.arctan2(dy, dx) - ref) % TWO_PI
+        sector = np.clip((ang_pos / TWO_PI * 8.0).astype(int), 0, 7) % 8
+        span = max(r_nl - r_in, 1e-9)
+        ring = np.clip(((rr - r_in) / span * 3.0).astype(int), 0, 2)
+        bin_idx = (ring * 8 + sector)[ann]
+        wgt = np.maximum(mag_raw[ann], 0.0) ** 2
+        hist = np.bincount(bin_idx, weights=wgt, minlength=24).astype(float)
         tot = float(hist.sum())
         if tot > 1e-12:
             structure[:] = hist / tot
-    return PlaceReadouts(place.place_id,
-                         tuple(float(v) for v in boundary),
-                         tuple(float(v) for v in colour),
-                         tuple(float(v) for v in surface),
-                         tuple(float(v) for v in structure))
+    b_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
+                  for v in boundary)
+    c_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
+                  for v in colour)
+    s_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
+                  for v in surface)
+    st_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
+                   for v in structure)
+    return PlaceReadouts(place.place_id, b_out, c_out, s_out, st_out)
 
 
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
@@ -1298,7 +1495,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   structure_mode: str = "canonical_moments",
                   canonical_orientation: float = 0.0,
                   descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
-                  v2_surface_maps=None,
+                  v2_surface_maps=None, v2_log_grey=None, rgb=None,
                   precomputed_flags=None) -> PlaceReadouts:
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
@@ -1307,7 +1504,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             place=place, grey=grey, grad_mag=grad_mag, L=L, A=A, B=B,
             gx=gx, gy=gy, support_r=support_r, structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
-            v2_surface_maps=v2_surface_maps)
+            v2_surface_maps=v2_surface_maps, v2_log_grey=v2_log_grey,
+            rgb=rgb, precomputed_flags=precomputed_flags)
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).

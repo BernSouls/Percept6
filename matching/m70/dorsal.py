@@ -62,6 +62,8 @@ except ModuleNotFoundError as exc:
         def from_dict(cls, d):
             return cls(**dict(d, anchor=tuple(d['anchor']), centroid=tuple(d['centroid'])))
 
+    #: [Build F2] fallback is v1-only; descriptor v2 uses contracts.PlaceReadouts
+    #: with its own atomic dims (17/8/10/24) and never silently loads here.
     READOUT_DIMS = {'BOUNDARY': 39, 'COLOUR': 57, 'SURFACE': 33, 'STRUCTURE': 7}
 
     @dataclass(frozen=True)
@@ -79,7 +81,12 @@ except ModuleNotFoundError as exc:
             for ch, dim in READOUT_DIMS.items():
                 name = ch.lower()
                 v = tuple(map(float, getattr(self, name)))
-                if len(v) != dim or not all(map(isfinite, v)):
+                if len(v) != dim:
+                    raise ValueError(
+                        'invalid readout: ' + ch + ' (dorsal fallback is '
+                        'v1-only: expected %d dims, got %d; use contracts '
+                        'for descriptor v2)' % (dim, len(v)))
+                if not all(map(isfinite, v)):
                     raise ValueError('invalid readout: ' + ch)
                 object.__setattr__(self, name, v)
 

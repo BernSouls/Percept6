@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from matching.m70 import CHANNELS, contracts as C
+from matching.m70 import calibration as CAL
 from matching.m70 import continuity as CT
 from matching.m70 import correspondence as COR
 from matching.m70 import evaluation as EV
@@ -107,7 +108,7 @@ def test_channel_independence_for_readouts_edges_and_repetition():
 
 # ------------------------------------------ 2. isoluminant colour stripes
 def _direct_readout(place, grey, gx, gy, grad_mag, L, A, B, act_map,
-                    version="v1"):
+                    version="v1", rgb=None):
     g = types.SimpleNamespace(sigs={})
     flags = {"corner": 0.0, "junction": 0.0, "border_own": 0.0,
              "t_junction": 0.0, "vertex_junction": 0.0, "termination": 0.0}
@@ -124,7 +125,7 @@ def _direct_readout(place, grey, gx, gy, grad_mag, L, A, B, act_map,
         boundary_orient_mode="hist8", boundary_flag_mode="soft",
         surface_lum_only=True, structure_mode="canonical_moments",
         canonical_orientation=0.0, descriptor_version=version,
-        precomputed_flags=flags)
+        rgb=rgb, precomputed_flags=flags)
 
 
 def test_isoluminant_colour_stripes_do_not_change_non_colour_readouts():
@@ -146,11 +147,12 @@ def test_isoluminant_colour_stripes_do_not_change_non_colour_readouts():
                              grey, version)
         r2 = _direct_readout(place, grey, gx, gy, grad_mag, L, A2, B2,
                              grey, version)
-        assert r1.boundary == r2.boundary
+        if version == "v1":
+            assert r1.boundary == r2.boundary
+        else:
+            assert r1.colour != r2.colour
         assert r1.surface == r2.surface
         assert r1.structure == r2.structure
-        if version == "v2":
-            assert r1.colour != r2.colour
 
 
 # ------------------------------------------- 3. fusion & STRUCT veto
@@ -281,8 +283,9 @@ def _synth_v2_args():
     L = 35.0 + 45.0 * grey
     A = 12.0 * np.sin(0.18 * yy) + 3.0
     B = 11.0 * np.cos(0.16 * xx) - 2.0
+    theta0 = math.atan2(27.0 - 32.0, 41.0 - 32.0) % CT.TWO_PI
     place = C.Place("p", "v", "o", "sample", (41.0, 27.0), (32.0, 32.0),
-                    50.0, 0.3, 0.3, 0.5, 0.2, 3, 8)
+                    50.0, theta0, 0.3, theta0, 0.2, 3, 8)
     return dict(place=place, grey=grey, grad_mag=grad_mag, L=L, A=A, B=B,
                 act_map=grey, gx=gx, gy=gy)
 
@@ -291,7 +294,7 @@ def test_v2_descriptor_dims_finite_and_rotation_stable():
     args = _synth_v2_args()
     r = _direct_readout(**args, version="v2")
     assert (len(r.boundary), len(r.colour), len(r.surface),
-            len(r.structure)) == (17, 6, 10, 24)
+            len(r.structure)) == (17, 8, 10, 24)
     for ch in ("boundary", "colour", "surface", "structure"):
         v = np.asarray(getattr(r, ch), dtype=float)
         assert np.isfinite(v).all(), ch
@@ -377,7 +380,7 @@ def test_v2_build_place_map_option():
                             view_input=view,
                             descriptor_version="v2")
     assert len(pm.readouts) == len(pm.places)
-    dims = (17, 6, 10, 24)
+    dims = (17, 8, 10, 24)
     for r in pm.readouts:
         got = (len(r.boundary), len(r.colour), len(r.surface),
                len(r.structure))
@@ -388,7 +391,7 @@ def test_v2_build_place_map_option():
     anchors = np.asarray(list(view.graph.subgraph.anchor_of_node.values()),
                          dtype=float)
     gates = PM.map_gates(pm, anchors)
-    assert gates["dims"] == {"BOUNDARY": 17, "COLOUR": 6, "SURFACE": 10,
+    assert gates["dims"] == {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10,
                              "STRUCTURE": 24}
     assert gates["dims_ok"] is True
 
@@ -414,3 +417,147 @@ def test_v2_match_pair_smoke():
     sc = res["scores"]
     assert 0.0 <= sc["combined"] <= 1.0
     assert sc["combined"] > 0.5
+
+
+# ============================================================ Build F2 tests
+def _linear_to_srgb(c):
+    c = np.clip(np.asarray(c, dtype=np.float64), 0.0, 1.0)
+    return np.where(c <= 0.0031308, 12.92 * c,
+                    1.055 * np.power(c, 1.0 / 2.4) - 0.055)
+
+
+def _scale_linear(img, factor):
+    from perception.filters import srgb_to_linear
+    lin = srgb_to_linear(np.asarray(img, dtype=np.float64) / 255.0)
+    return np.clip(np.rint(_linear_to_srgb(lin * float(factor)) * 255.0),
+                   0, 255).astype(np.uint8)
+
+
+def _textured_scene():
+    h = w = 64
+    yy, xx = np.mgrid[0:h, 0:w]
+    img = np.full((h, w, 3), (180, 160, 140), dtype=np.uint8)
+    obj = ((xx - 32) ** 2 + (yy - 32) ** 2) <= 16 ** 2
+    vals = (70.0 + 30.0 * np.sin(xx[obj] * 0.5))[:, None] * np.array(
+        [[1.0, 0.8, 0.6]])
+    img[obj] = np.clip(vals, 0, 255).astype(np.uint8)
+    # inner material mark (helps structure / boundary both be non-zero)
+    ring = (((xx - 32) ** 2 + (yy - 32) ** 2) > 5 ** 2) & (
+        ((xx - 32) ** 2 + (yy - 32) ** 2) <= 8 ** 2)
+    img[ring] = (210, 70, 40)
+    return img
+
+
+def test_v2_exposure_invariance_log_luminance_and_snr_guard():
+    base = _textured_scene()
+    pm0 = PM.build_place_map("unused", view_id="exp0", object_id="o/1",
+                             view_input=_fake_view(base),
+                             descriptor_version="v2")
+    r0 = pm0.readouts[0]
+    for factor in (0.5, 0.7):
+        img2 = _scale_linear(base, factor)
+        pm2 = PM.build_place_map("unused", view_id="exp%s" % factor,
+                                 object_id="o/1",
+                                 view_input=_fake_view(img2),
+                                 descriptor_version="v2")
+        r2 = pm2.readouts[0]
+        ratio = r2.boundary[16] / max(r0.boundary[16], 1e-12)
+        assert 0.90 <= ratio <= 1.10, (factor, ratio)
+        assert np.allclose(np.asarray(r0.boundary[:16]),
+                           np.asarray(r2.boundary[:16]), atol=0.08)
+        assert np.allclose(np.asarray(r0.surface),
+                           np.asarray(r2.surface), atol=0.04)
+        assert np.allclose(np.asarray(r0.structure),
+                           np.asarray(r2.structure), atol=0.08)
+    # log-luminance gradients (not raw linear gradients) are exposure stable
+    _g0, _sm0, gx0, gy0, _m0 = PM.smoothed_grey_grad(base, 12.0)
+    _g2, _sm2, gx2, gy2, _m2 = PM.smoothed_grey_grad(
+        _scale_linear(base, 0.7), 12.0)
+    valid = (_g0 > PM.V2_SHADOW_MIN) & (_g0 < PM.V2_CLIP_MAX)
+    assert np.allclose(gx0[valid], gx2[valid], atol=0.01)
+    assert np.allclose(gy0[valid], gy2[valid], atol=0.01)
+    # shadow / clip SNR guard: clipped white and ultra-dark noise -> no edges
+    clipped = np.full((32, 32, 3), 255, dtype=np.uint8)
+    _g, _sm, gx_c, gy_c, mag_c = PM.smoothed_grey_grad(clipped, 8.0)
+    assert float(mag_c.max()) == 0.0
+    dark = np.zeros((32, 32, 3), dtype=np.uint8)
+    rng = np.random.default_rng(0)
+    dark[:16] = rng.integers(0, 3, (16, 32, 3), dtype=np.uint8)
+    _g, _sm, gx_d, gy_d, mag_d = PM.smoothed_grey_grad(dark, 8.0)
+    assert float(mag_d.max()) == 0.0
+
+
+def test_v2_isoluminant_red_green_boundary_and_surface_isolation():
+    from perception.filters import linear_grey
+    h = w = 64
+    rgb = np.zeros((h, w, 3), dtype=np.uint8)
+    rgb[:, :32] = (255, 0, 0)
+    rgb[:, 32:] = (0, 149, 0)       # near-isoluminant to pure red
+    g_rgb = linear_grey(rgb)
+    lum = 0.5 * (float(g_rgb[:, :32].mean()) + float(g_rgb[:, 32:].mean()))
+    grey_const = np.full((h, w), lum, dtype=np.float64)
+    place = C.Place("p", "v", "o", "sample", (32.0, 32.0), (32.0, 32.0),
+                    60.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    L = np.zeros((h, w))
+    A = np.where(np.arange(w)[None, :] < 32, -40.0, 40.0) * np.ones((h, 1))
+    B = np.zeros((h, w))
+    r_col = PM._readouts_v2_for(
+        place=place, grey=grey_const, grad_mag=np.zeros((h, w)),
+        L=L, A=A, B=B, support_r=12.0, rgb=rgb)
+    r_flat = PM._readouts_v2_for(
+        place=place, grey=grey_const, grad_mag=np.zeros((h, w)),
+        L=L, A=np.zeros_like(A), B=B, support_r=12.0,
+        rgb=np.full((h, w, 3), 128, dtype=np.uint8))
+    # colour-only edge is visible in BOUNDARY v2 via Di Zenzo log-opponent
+    assert r_col.boundary[16] > 0.05
+    assert float(np.sum(r_col.boundary[:8])) == pytest.approx(1.0, abs=1e-6)
+    assert float(np.sum(r_col.boundary[8:16])) == pytest.approx(1.0, abs=1e-6)
+    assert r_flat.boundary[16] < 1e-6
+    # SURFACE v2 is log-luminance only: same grey -> zero shift
+    assert np.asarray(r_col.surface) == pytest.approx(
+        np.asarray(r_flat.surface), abs=1e-12)
+    # diagonal warm cast leaves opponent-gradient boundary ~unchanged
+    rgb_w = np.clip(rgb.astype(np.float64) * np.array([1.3, 1.0, 0.7]),
+                    0, 255).astype(np.uint8)
+    grey_w = linear_grey(rgb_w)
+    r_warm = PM._readouts_v2_for(
+        place=place, grey=grey_w, grad_mag=np.zeros((h, w)),
+        L=L, A=A, B=B, support_r=12.0, rgb=rgb_w)
+    assert abs(r_warm.boundary[16] - r_col.boundary[16]) / max(
+        r_col.boundary[16], 1e-9) < 0.15
+    hist_l1 = float(np.sum(np.abs(
+        np.asarray(r_warm.boundary[:16]) - np.asarray(r_col.boundary[:16]))))
+    assert hist_l1 < 0.25
+    # same warm luminance, grey control: SURFACE unchanged by chromatic content
+    r_warm_flat = PM._readouts_v2_for(
+        place=place, grey=grey_w, grad_mag=np.zeros((h, w)),
+        L=L, A=np.zeros_like(A), B=B, support_r=12.0,
+        rgb=np.full((h, w, 3), 128, dtype=np.uint8))
+    assert np.asarray(r_warm.surface) == pytest.approx(
+        np.asarray(r_warm_flat.surface), abs=1e-12)
+
+
+def test_v2_achromatic_measurements_and_snr_abstention():
+    from perception.filters import linear_grey
+    h = w = 64
+    place = C.Place("p", "v", "o", "sample", (32.0, 32.0), (32.0, 32.0),
+                    60.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    z = np.zeros((h, w))
+    confs = []
+    for val in ((245, 245, 245), (128, 128, 128), (30, 30, 30)):
+        rgb = np.full((h, w, 3), val, dtype=np.uint8)
+        grey = linear_grey(rgb)
+        r = PM._readouts_v2_for(place=place, grey=grey, grad_mag=z,
+                                L=z, A=z, B=z, support_r=12.0, rgb=rgb)
+        assert r.colour[7] == 0.0
+        assert r.colour[6] > 0.25
+        confs.append(float(r.colour[6]))
+    # valid white / gray / black are distinct measurements, none abstains
+    assert len(set(round(c, 4) for c in confs)) == 3
+    for val in ((2, 2, 2), (255, 255, 255)):
+        rgb = np.full((h, w, 3), val, dtype=np.uint8)
+        grey = linear_grey(rgb)
+        r = PM._readouts_v2_for(place=place, grey=grey, grad_mag=z,
+                                L=z, A=z, B=z, support_r=12.0, rgb=rgb)
+        assert r.colour[7] == 1.0
+        assert r.colour[6] <= 0.2

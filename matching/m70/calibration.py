@@ -366,3 +366,57 @@ def load_profile(path: Path, root: Optional[Path] = None
         raise ValueError("profile chance must be 0.0, got %r"
                          % (data.get("chance"),))
     return curves, extra
+
+
+#: [Build F2] Weighted-PAVA hooks for coverage and dustbin assignment cost.
+COVERAGE_CHANNEL = "COVERAGE"
+COVERAGE_RELATION = "score"
+DUSTBIN_CHANNEL = "DUSTBIN"
+DUSTBIN_RELATION = "quality"
+
+
+def fit_coverage_llr(values: Sequence[float], labels: Sequence[bool],
+                     objs_a: Sequence[str], objs_b: Sequence[str], *,
+                     root: Optional[Path] = None) -> LLRCurve:
+    """Fit PAVA coverage -> LLR from same/cross FIT pairs."""
+    return fit_evidence(values, labels, objs_a, objs_b,
+                        COVERAGE_CHANNEL, COVERAGE_RELATION, root=root)
+
+
+def fit_dustbin_llr(values: Sequence[float], labels: Sequence[bool],
+                    objs_a: Sequence[str], objs_b: Sequence[str], *,
+                    root: Optional[Path] = None) -> LLRCurve:
+    """Fit PAVA pair-quality -> dustbin LLR from same/cross FIT pairs."""
+    return fit_evidence(values, labels, objs_a, objs_b,
+                        DUSTBIN_CHANNEL, DUSTBIN_RELATION, root=root)
+
+
+@dataclass(frozen=True)
+class CalibratedLLRProfile:
+    """[Build F2] Two calibrated curves applied additively in log domain.
+
+    With a profile supplied, coverage enters as ``logit(base) + LLR(cov)``
+    (no multiplicative veto / hard floor) and the assignment dustbin uses
+    ``-LLR(pair_quality)`` against ``c_out = 0`` when requested.
+    """
+    coverage: LLRCurve
+    dustbin: LLRCurve
+
+    def to_dict(self) -> Dict[str, object]:
+        return {"coverage": self.coverage.as_dict(),
+                "dustbin": self.dustbin.as_dict()}
+
+    def as_dict(self) -> Dict[str, object]:
+        return self.to_dict()
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, object]) -> "CalibratedLLRProfile":
+        def curve(key: str, fallback_channel: str, fallback_relation: str):
+            obj = d.get(key)
+            if isinstance(obj, LLRCurve):
+                return obj
+            if isinstance(obj, Mapping):
+                return LLRCurve.from_dict(obj)
+            return LLRCurve.neutral(fallback_channel, fallback_relation)
+        return cls(curve("coverage", COVERAGE_CHANNEL, COVERAGE_RELATION),
+                   curve("dustbin", DUSTBIN_CHANNEL, DUSTBIN_RELATION))

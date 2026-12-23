@@ -1,91 +1,74 @@
-# Build F PC handoff
+# Build F2 PC handoff
 
-Build F is committed on `arena/build-f-independent-channels` (base `3c8235a`).
-This handoff runs the heavy real-image checks that were intentionally kept
-out of the time-limited build.
+## Single command
 
-## One command (from repository root)
+From the repository root (`percept7/`):
 
 ```bash
-python scripts/pc_eval_build_f.py --cache-dir pc_eval_build_f_cache --size 128 --per-category 3
+python scripts/pc_eval_build_f.py \
+    --cache-dir pc_eval_build_f_cache \
+    --size 128 --per-category 3
 ```
 
-Windows PowerShell equivalent:
+Optional flags: `--eth-path PATH`, `--out PATH`, `--max-pairs 64`,
+`--refit-v2` (otherwise `fit_v2.json` is reused if complete and valid).
 
-```powershell
-python scripts/pc_eval_build_f.py --cache-dir pc_eval_build_f_cache --size 128 --per-category 3
-```
+## What the script does (one atomic FIT calibration + 2 diagnostics + smoke)
 
-Optional: pass `--eth-path PATH` if ETH-80 is not auto-found via `ETH80_PATH`
-or the repository candidates (`ETH-80-master/`, `../ETH-80-master`, etc.).
-Use `--refit-v2` only when you want to overwrite the FIT-only v2 calibration.
+1. **FIT-only atomic v2 calibration** (`[fit]`):
+   - FIT objects are strictly `eth_1_1..eth_8_1` (folder 1 of each
+     category; disjoint from CONFIRM folders 2..10).
+   - Fits `READOUT_SCALES_V2` and `READOUT_TEMPERATURE_V2` for
+     BOUNDARY 17 / COLOUR 8 / SURFACE 10 / STRUCTURE 24.
+   - Builds FIT views (base/rot90/warm) with fitted scales/temps and fits
+     both weighted-PAVA curves strictly from FIT pairs:
+     `LLR(coverage)` and `LLR(dustbin)` at `c_out = 0` using same-object
+     same-category FIT view pairs (base<->rot90, base<->warm) and
+     cross-category FIT object pairs (base_i<->base_j). No CONFIRM/EVAL
+     outcome is read.
+   - Writes `<cache-dir>/fit_v2.json` with `scales`, `temps`,
+     `coverage_llr`, `dustbin_llr` and pair counts.
+2. **Phase 3 Diagnostic #1 -- Motif `|LLR|` distribution on FIT** (`[diag1]`):
+   fits `MotifModel` on FIT base+rot90 views, reports the `|LLR|` quantiles
+   from recurrence weights and `recommend_park_motif` when `|LLR| ~ 0`.
+3. **Phase 3 Diagnostic #2 -- post-affine residual distribution** (`[diag2]`):
+   measures confirm same-object `000-000 -> 090-022` turns with
+   `diagnostics.post_affine_residual_report`, quantifies plane vs smooth
+   depth vs occlusion discontinuity classes, and recommends whether to wire
+   `dorsal.orbit_depth` / bounded local warp next.
+4. **Compact same-category smoke check** (`--per-category 3`, `[smoke]`):
+   matches same-category confirm view pairs with the calibrated v2 profile
+   (`c_out=0`, `vote_mode="per_channel"`), reports the per-channel +
+   combined correlation matrix, decorrelation checks
+   (COLOUR<->SURFACE and BOUNDARY<->STRUCTURE), and `vote_conflict` rate.
 
-## What the runner does
+Results are written to `<cache-dir>/results.json` (or `--out`).
 
-1. **FIT-only v2 calibration** (`[fit]`):
-   - Builds raw v2 readouts only on `eth_1_1..eth_8_1` (base + rot90).
-   - Fits per-dimension `READOUT_SCALES_V2` (std with physical floors) and
-     `READOUT_TEMPERATURE_V2` (bisection so cross-object per-dim agreement
-     equals `e^-1`), then caches to `<cache-dir>/fit_v2.json`.
-   - No CONFIRM/EVAL object is touched during fit. The script applies the
-     fitted values at runtime; repository defaults stay placeholders until
-     you choose to commit the fitted vectors.
-2. **v1 vs v2 same-category discrimination** (`[v1/v2]`):
-   - Uses `--per-category` objects per category (default 3; must be >= 2 so
-     same-category pairs are real, e.g. apple object 2 vs 3, car object 2 vs 3).
-   - Query `base` vs candidate `rot90`; reports combined, per-channel on the
-     joint alignment, single-channel arms, and bag reference placeholder.
-   - v1 dims `39/57/33/7` vs v2 dims `17/6/10/24`; use this block to check
-     whether dropping corner/junction node flags, curvature/shading/fold and
-     spatial `(a*,b*)` detail hurts within-category matching.
-3. **Clutter-gated colour constancy** (`[constancy]`):
-   - `none` vs `grey_world` vs `retinex` on `base`, `warm`, `clutter` frames
-     (v2 views; `--constancy-per-category` default 2).
-   - Records effective `PlaceMap.colour_constancy` counts per variant to prove
-     the gate abstains on cluttered borders.
-4. **Coverage / proposal / vote** (`[coverage/proposal]`):
-   - `coverage_mode="multiply"` vs `"separate"`, including low-coverage
-     same-category vs cross-category means/counts for false-positive review.
-   - `proposal_pool` `"trimmed"` vs `"joint"` crossed with `vote_mode`
-     `"joint"` vs `"per_channel"`.
-5. **Motif on v2** (`[motif_v2]`):
-   - Fits `MotifModel` on the 8 FIT objects' v2 views only, then compares
-     motif off vs on on CONFIRM same/cross pairs; reports `margin_delta`.
-6. **Follow-up hook**:
-   - JSON includes a note to test global 2D affine (`assign_mode="hungarian"`)
-     vs soft/local non-rigid (`sinkhorn` / local warp) on 3D out-of-plane turns
-     (`000-000 -> 090-022`) once v2 settles.
+## Disk cache
 
-Results go to `<cache-dir>/results.json` (override with `--out`).
-
-## Caching
-
-- Resized variant PNGs: `<cache-dir>/images/`
-- `PlaceMap` JSON caches: `<cache-dir>/maps/`
-- Channel geometry JSON caches: `<cache-dir>/geoms/` (key includes descriptor
+- Variant PNGs: `<cache-dir>/images/`
+- `PlaceMap` JSON: `<cache-dir>/maps/`
+- Channel geometry JSON: `<cache-dir>/geoms/` (key includes descriptor
   version, scales and temperatures)
 - FIT-only v2 calibration: `<cache-dir>/fit_v2.json`
 - Results: `<cache-dir>/results.json`
 
-Runs reuse cached images/maps/geometries; the first run is the expensive one.
-If disk space is tight, delete `<cache-dir>/geoms/` to rebuild only geometry.
+## Inspecting results
 
-## Interpreting results
+- `results["fit_calibration"]`: scales/temps + `coverage_llr`/`dustbin_llr`
+  PAVA knots, same/cross FIT pair counts, `c_out=0`.
+- `results["diagnostic_1_motif_llr"]`: `abs_llr_distribution` and
+  `recommend_park_motif`.
+- `results["diagnostic_2_post_affine_residual"]`: `class_fractions`,
+  `residual_norm_distribution`, `per_pair`, `recommendation`.
+- `results["smoke_same_category"]`: `correlation_matrix` (labels in
+  `correlation_labels`), `decorrelation_checks`, `vote_conflict_rate`.
+- If v2 is accepted after review, copy fitted `scales`/`temps` from
+  `fit_v2.json` into `contracts.py` in a separate commit.
 
-- Primary comparison: `results["v1_v2"]["comparison"]` and each version's
-  `combined.margin` / `roc_auc`, plus `single_channel` and
-  `by_channel_joint` to see which channel pays for compacting.
-- Constancy: compare each mode's `base`, `warm`, `clutter` margins; high
-  `clutter` margin with `effective_constancy_counts["clutter"]["none"]`
-  confirms the gate does its job.
-- Coverage: separate vs multiply margins and low-coverage false-positive
-  means on same-category pairs.
-- Proposal/motif: trimmed vs joint, vote modes, and `motif_v2.margin_delta`.
-- If v2 wins or ties, copy fitted values from `fit_v2.json` into
-  `matching/m70/contracts.py` as a separate commit after review.
+## Guardrails
 
-## Guardrails already checked in Build F
-
+- `git diff 163589f -- orchestration/binder.py` is empty.
 - `git diff 3c8235a -- orchestration/binder.py` is empty.
-- Fast channel-independence and invariant checks (`tests/test_build_f_*.py`)
-  run in seconds; full details are in `docs/verification/f-audit.md`.
+- Fast local tests do not run ETH-80 sweeps; full details are in
+  `docs/verification/f-audit.md`.

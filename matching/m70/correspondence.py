@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
 from matching.m70 import variable_similarity as VS
 from matching.m70 import query_weighting as QW
 from matching.m70.placemap import _in_region
@@ -140,17 +141,44 @@ class NoCorrespondence(ValueError):
     """No supported shared pose/assignment; no score is available."""
 
 
+def _resolve_llr_profile(profile):
+    """[Build F2] Accept CalibratedLLRProfile / dict / curve pair."""
+    if profile is None:
+        return None, None
+    if isinstance(profile, CAL.CalibratedLLRProfile):
+        return profile.coverage, profile.dustbin
+    if isinstance(profile, Mapping):
+        cov = profile.get("coverage", profile.get("coverage_llr"))
+        dust = profile.get("dustbin", profile.get("dustbin_llr"))
+    else:
+        cov = getattr(profile, "coverage", None)
+        dust = getattr(profile, "dustbin", None)
+    def _coerce(obj, ch, rel):
+        if obj is None:
+            return None
+        if isinstance(obj, CAL.LLRCurve):
+            return obj
+        if isinstance(obj, Mapping):
+            return CAL.LLRCurve.from_dict(obj)
+        if hasattr(obj, "score"):
+            return obj
+        raise ValueError("invalid LLR profile curve for %s" % ch)
+    return (_coerce(cov, CAL.COVERAGE_CHANNEL, CAL.COVERAGE_RELATION),
+            _coerce(dust, CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION))
+
+
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
                geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
                selection: str = "blended",
                coverage_mode: str = "multiply",
-               vote_mode: str = "joint",
+               vote_mode: str = "per_channel",
                edge_weight_mode: str = "coupled",
                refine_mode: str = "robust",
                kind_mode: str = "strict",
                assign_mode: str = "hungarian",
-               c_out: float = 0.5,
+               c_out: Optional[float] = 0.5,
+               llr_profile=None,
                vsim: Optional[VS.VariableSimilarity] = None,
                vsim_mode: Optional[str] = None,
                diagnostics: bool = False,
@@ -228,7 +256,22 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown kind_mode %r" % (kind_mode,))
     if assign_mode not in ("union_best", "local", "hungarian"):
         raise ValueError("unknown assign_mode %r" % (assign_mode,))
-    if not (math.isfinite(float(c_out)) and float(c_out) > 0.0):
+    #: [Build F2] calibrated PAVA hooks: a supplied dustbin LLR curve
+    #: replaces the uncalibrated 0.5/0.25/0.25 cost against c_out=0.
+    coverage_llr, dustbin_llr = _resolve_llr_profile(llr_profile)
+    if c_out is None:
+        c_out = 0.5
+    c_out = float(c_out)
+    #: [Build F2] calibrated dustbin profile switches the default dustbin
+    #: threshold from the uncalibrated 0.5 to calibrated c_out = 0.
+    if dustbin_llr is not None and c_out == 0.5:
+        c_out = 0.0
+    if not math.isfinite(c_out):
+        raise ValueError("c_out must be finite")
+    if dustbin_llr is not None:
+        if c_out < 0.0:
+            raise ValueError("c_out must be >= 0 with dustbin_llr")
+    elif c_out <= 0.0:
         raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
@@ -512,6 +555,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               selection=selection, refine_mode=refine_mode,
                               kind_mode=kind_mode, kernel_mode=kernel_mode,
                               assign_mode=assign_mode, c_out=c_out,
+                              dustbin_llr=dustbin_llr,
                               feature_mat=feat_mat,
                               local_consistency=local_consistency,
                               idx_a=idx_a, idx_b=idx_b, target_b=target_b,
@@ -556,7 +600,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        repetition_a=rep_a, repetition_b=rep_b,
                        repetition_weighting=bool(repetition_weighting),
                        query_self=qw_self, motif_score=fam_motif_score,
-                       motif_weight=float(motif_weight), active_channels=included)
+                       motif_weight=float(motif_weight), active_channels=included,
+                       coverage_llr=coverage_llr)
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -641,6 +686,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         else {},
         "vote_conflict": _vote_conflict(channel_top, best_key)
         if vote_mode == "per_channel" else None,
+        "llr_profile": bool(llr_profile is not None),
+        "coverage_llr": bool(coverage_llr is not None),
+        "dustbin_llr": bool(dustbin_llr is not None),
+        "pair_qualities": list(best_diag.get("pair_qualities", ())),
     }
 
 
@@ -870,6 +919,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             selection: str = "blended", refine_mode: str = "robust",
             kind_mode: str = "strict", kernel_mode: str = KERNEL_MODE,
             assign_mode: str = "hungarian", c_out: float = 0.5,
+            dustbin_llr=None,
             feature_mat: Optional[np.ndarray] = None,
             idx_a=None, idx_b=None, target_b=None,
             edge_cache: Optional[Dict[Any, float]] = None,
@@ -1030,8 +1080,12 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     used_b.add(best_j)
             return out
 
+        quality_mat = np.zeros((n_a, n_b), dtype=np.float64)
         if assign_mode == "hungarian":
-            if not (math.isfinite(float(c_out)) and float(c_out) > 0.0):
+            if dustbin_llr is not None:
+                if not math.isfinite(float(c_out)) or float(c_out) < 0.0:
+                    raise ValueError("c_out must be finite and >= 0 with dustbin_llr")
+            elif not (math.isfinite(float(c_out)) and float(c_out) > 0.0):
                 raise ValueError("c_out must be finite and > 0")
             try:
                 from scipy.optimize import linear_sum_assignment
@@ -1091,15 +1145,25 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     #: to c_out only after this normalization.
                     has_topo = bool(prev_ids) and idx_a is not None and idx_b is not None
                     topo_pen = 0.25 * (1.0 - topo) if has_topo else 0.0
-                    dj_term = (0.5 * min(dj, 1.0) if math.isfinite(dj)
-                               else 0.25)
-                    if selection == "geom_first":
-                        cv = ((dj_term if math.isfinite(dj) and dj <= 1.0
-                               else 0.25) + topo_pen
-                              + 1e-3 * (1.0 - feat))
+                    #: bounded pair quality: geometric gate closeness + feature
+                    q_geom = max(0.0, 1.0 - min(dj, 1.0)) if math.isfinite(dj) else 0.0
+                    q_feat = max(0.0, min(1.0, feat))
+                    pair_q = 0.5 * q_geom + 0.5 * q_feat
+                    quality_mat[i, j] = pair_q
+                    if dustbin_llr is not None:
+                        #: [Build F2] calibrated dustbin cost: additive LLR
+                        #: over pair quality vs c_out=0; no arbitrary weights.
+                        cv = -float(dustbin_llr.score(pair_q)) + topo_pen
                     else:
-                        cv = (dj_term if (math.isfinite(dj) and dj <= 1.0)
-                              else 0.25) + 0.25 * (1.0 - feat) + topo_pen
+                        dj_term = (0.5 * min(dj, 1.0) if math.isfinite(dj)
+                                   else 0.25)
+                        if selection == "geom_first":
+                            cv = ((dj_term if math.isfinite(dj) and dj <= 1.0
+                                   else 0.25) + topo_pen
+                                  + 1e-3 * (1.0 - feat))
+                        else:
+                            cv = (dj_term if (math.isfinite(dj) and dj <= 1.0)
+                                  else 0.25) + 0.25 * (1.0 - feat) + topo_pen
                     if math.isfinite(cv):
                         cost[i, j] = cv
                         feasible[i, j] = True
@@ -1188,6 +1252,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             float(np.mean(margins)) if margins else 0.0)
         diag_out["uniqueness_margin_min"] = (
             float(np.min(margins)) if margins else 0.0)
+        diag_out["pair_qualities"] = [float(quality_mat[int(i), int(j)])
+                                      for i, j in pairs]
     return pairs, A, t
 
 
@@ -1403,6 +1469,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            temperatures: Optional[Mapping[str, float]] = None,
            sharpening: float = 1.0,
            use_struct_floor: bool = False,
+           coverage_llr=None,
            rel_pool: str = "mean",
            rel_use_warp: bool = True,
            rel_max_pairs: Optional[int] = None,
@@ -1822,7 +1889,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         else:
             es_ch[ch] = typed[ch]
             blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
-        if coverage_mode == "multiply":
+        if coverage_llr is not None:
+            #: [Build F2] calibrated coverage enters additively in logit
+            #: space after fusion (no multiplicative veto / hard floor).
+            by_channel[ch] = blended[ch]
+        elif coverage_mode == "multiply":
             by_channel[ch] = blended[ch] * coverage
         else:
             #: [P0-6c] coverage is a SEPARATE reported term -- never
@@ -1837,6 +1908,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                                                    else "linear")) if pairs else 0.0
     else:
         final = float(np.mean([by_channel[ch] for ch in active_channels])) if pairs else 0.0
+    coverage_base = float(final)
+    if coverage_llr is not None:
+        #: additive calibrated coverage LLR in log domain; chance at 0
+        p_cov = min(max(float(final), 1e-6), 1.0 - 1e-6)
+        logit = math.log(p_cov / (1.0 - p_cov)) + float(coverage_llr.score(coverage))
+        final = float(1.0 / (1.0 + math.exp(-max(min(logit, 60.0), -60.0))))
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
     #: antipodal pose) must not be averaged away by three saturated generic
     #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
@@ -1917,8 +1994,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "node_cov": node_cov, "topology_cov": topology_cov,
            "matched_pair_count": int(len(pairs)),
            "relational": float(rel),
-           "coverage": coverage, "combined": final,
-           "coverage_mode": coverage_mode,
+           "coverage": coverage,            "combined": final,
+           "coverage_base": coverage_base,
+           "coverage_llr_applied": bool(coverage_llr is not None),
+           "coverage_mode": ("llr" if coverage_llr is not None else coverage_mode),
            "edge_weight_mode": edge_weight_mode,
            "kind_mode": kind_mode, "vsim_mode": vsim_mode,
            "kernel_mode": kernel_mode,

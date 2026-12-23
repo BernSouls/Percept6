@@ -156,26 +156,42 @@ def global_summary(pm: PlaceMap,
                     else float(coh_c.mean()))
         blocks.append(np.concatenate([hh, [mean_coh]]))
     else:
-        #: v2 COLOUR = [inner a, inner b, outer a, outer b, spread a, spread b]
+        #: [Build F2] v2 COLOUR (8 dims) = inner/outer a*,b* (0:4),
+        #: spread a*,b* (4:6), SNR confidence (6), abstain flag (7).
+        #: Abstained Places do not contribute colour histograms/spread.
+        if col.shape[1] != 8:
+            raise ValueError("v2 COLOUR expects 8 dims, got %d" % col.shape[1])
+        conf = np.clip(np.nan_to_num(col[:, 6], nan=0.0), 0.0, 1.0)
+        valid = col[:, 7] <= 0.5
+        w_col = w_fig * np.where(valid, np.maximum(conf, 1e-6), 0.0)
+        w_col_tot = float(w_col.sum())
         sa = col[:, [0, 2]].ravel()
         sb = col[:, [1, 3]].ravel()
         h1, _, _ = np.histogram2d(sa, sb, bins=10,
                                   range=[(-60.0, 80.0), (-60.0, 80.0)],
-                                  weights=np.repeat(w_fig, 2))
+                                  weights=np.repeat(w_col, 2))
         blocks.append(h1.ravel())
         ab = np.column_stack([col[:, [0, 2]].mean(axis=1),
                               col[:, [1, 3]].mean(axis=1)])
         h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
                                   range=[(-60.0, 80.0), (-60.0, 80.0)],
-                                  weights=w_fig)
+                                  weights=w_col)
         blocks.append(h2.ravel())
         sp = col[:, 4:6]
-        if w_tot > 1e-12:
+        if w_col_tot > 1e-12:
+            sp_mean = np.sum(sp * w_col[:, None], axis=0) / w_col_tot
+            conf_mean = float(np.sum(conf * w_col) / w_col_tot)
+            abst_mean = float(np.sum(col[:, 7] * w_fig) / max(w_tot, 1e-12))
+        elif w_tot > 1e-12:
             sp_mean = np.sum(sp * w_fig[:, None], axis=0) / w_tot
+            conf_mean = 0.0
+            abst_mean = 1.0
         else:
             sp_mean = sp.mean(axis=0)
-        blocks.append(np.concatenate([sp_mean,
-                                      [float(np.mean(sp_mean))]]))
+            conf_mean = 0.0
+            abst_mean = 1.0
+        blocks.append(np.concatenate([sp_mean, [float(np.mean(sp_mean)),
+                                                conf_mean, abst_mean]]))
     #: 4/5. per-channel means and stds / version-specific scales
     scales = CT.readout_scales_for(version)
     #: [Build F] figure_weight is border/colour-derived: only COLOUR pooling

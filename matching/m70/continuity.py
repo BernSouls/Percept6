@@ -307,29 +307,45 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     if descriptor_version == "v2":
         col_v = np.asarray([r.colour for r in pm.readouts],
                            dtype=np.float64)
-        # COLOUR v2 is 6 dims: inner a*/b*, outer a*/b*, spread a*/b*.
-        # It deliberately carries no L*; continuity uses chromatic a*/b*
-        # only (anchor = mean of inner and outer rings).
-        labs = np.column_stack([
-            np.zeros(len(pm.readouts), dtype=np.float64),
-            0.5 * (col_v[:, 0] + col_v[:, 2]),
-            0.5 * (col_v[:, 1] + col_v[:, 3]),
-        ]) if len(pm.readouts) else np.zeros((0, 3), dtype=np.float64)
+        # COLOUR v2 is 8 dims: inner/outer a*,b*, spread a*,b*, SNR
+        # confidence, abstain.  It deliberately carries no L*: continuity
+        # passes chroma-only rows [a*, b*] (no fabricated L = 0).
+        if len(pm.readouts):
+            abst = col_v[:, 7] > 0.5
+            labs = np.column_stack([
+                0.5 * (col_v[:, 0] + col_v[:, 2]),
+                0.5 * (col_v[:, 1] + col_v[:, 3]),
+            ])
+            labs[abst] = 0.0
+        else:
+            labs = np.zeros((0, 2), dtype=np.float64)
         srf_v = np.asarray([r.surface for r in pm.readouts],
                            dtype=np.float64)
         rough = srf_v[:, 2] if len(pm.readouts) else np.zeros(0)
         act = srf_v[:, 3] if len(pm.readouts) else np.zeros(0)
-        # BOUNDARY v2 has no node-level flags (they live on edges): use
-        # the Place graph landmark family for corner/junction edges.
-        corner = np.asarray([1.0 if str(getattr(p, "landmark", "")).lower()
-                             == "corner" else 0.0 for p in pm.places],
+        # [Build F2] Actual Place edge_flags (populated by placemap) drive
+        # v2 edges; never silently hardcode zeros when flags exist.
+        def _ff(p, key, default=0.0):
+            for k, v in (getattr(p, "edge_flags", ()) or ()):
+                if k == key:
+                    return float(v)
+            return float(default)
+        corner = np.asarray([_ff(p, "corner",
+                                 1.0 if str(getattr(p, "landmark", "")).lower()
+                                 == "corner" else 0.0)
+                             for p in pm.places], dtype=np.float64)
+        junc = np.asarray([_ff(p, "junction",
+                               1.0 if str(getattr(p, "landmark", "")).lower()
+                               in ("junction", "t_junction", "vertex_junction")
+                               else 0.0) for p in pm.places], dtype=np.float64)
+        border_own = np.asarray([_ff(p, "border_own") for p in pm.places],
+                                dtype=np.float64)
+        t_junc = np.asarray([_ff(p, "t_junction") for p in pm.places],
                             dtype=np.float64)
-        junc = np.asarray([1.0 if str(getattr(p, "landmark", "")).lower()
-                           in ("junction", "t_junction", "vertex_junction")
-                           else 0.0 for p in pm.places], dtype=np.float64)
-        border_own = np.zeros(len(pm.readouts), dtype=np.float64)
-        t_junc = np.zeros(len(pm.readouts), dtype=np.float64)
-        term = np.zeros(len(pm.readouts), dtype=np.float64)
+        vertex_junc = np.asarray([_ff(p, "vertex_junction") for p in pm.places],
+                                 dtype=np.float64)
+        term = np.asarray([_ff(p, "termination") for p in pm.places],
+                          dtype=np.float64)
     else:
         labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
                           dtype=np.float64)
@@ -341,6 +357,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                 dtype=np.float64)
         t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
                              for r in pm.readouts], dtype=np.float64)
+        vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
+                                  for r in pm.readouts], dtype=np.float64)
         term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
                            for r in pm.readouts], dtype=np.float64)
     z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
@@ -445,12 +463,15 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     _emit_boundary(out[ch], i, j, gap_n, bearing, dist,
                                    chord, tang, coh_place, corner, junc, curv,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
+                                   vertex_junc=vertex_junc,
                                    border_own=border_own,
+                                   curv_gate_border=(descriptor_version == "v2"),
                                    temp=v2_temps["BOUNDARY"])
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
-                                 kernel_mode, temp=v2_temps["COLOUR"])
+                                 kernel_mode, temp=v2_temps["COLOUR"],
+                                 chroma_only=(descriptor_version == "v2"))
                 elif ch == "SURFACE":
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
@@ -487,6 +508,19 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             ex = ex + (("figure_weight", fw_pair),)
             if (i, j) in long_pairs_by_ch[ch]:
                 ex = ex + (("long_range", 1.0),)
+            if ch == "BOUNDARY" and descriptor_version == "v2":
+                #: [Build F2] actual v2 edge flags populated on every
+                #: BOUNDARY edge (no silent zeros / missing side-car).
+                flag_vals = {
+                    "t_junction": max(float(t_junc[i]), float(t_junc[j])),
+                    "vertex_junction": max(float(vertex_junc[i]),
+                                           float(vertex_junc[j])),
+                    "termination": max(float(term[i]), float(term[j])),
+                    "border_own": max(abs(float(border_own[i])),
+                                      abs(float(border_own[j]))),
+                }
+                ex = ex + tuple((k, float(v)) for k, v in flag_vals.items()
+                                if not any(ek == k for ek, _ev in ex))
             rows2.append((float(w), i, j, kind, bearing, dist,
                           ex + (("geom_continuity", float(geom_c)),
                                 ("photo_continuity", float(photo_c)))))
@@ -716,7 +750,8 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
-                   term=None, t_junc=None, border_own=None,
+                   term=None, t_junc=None, border_own=None, vertex_junc=None,
+                   curv_gate_border: Optional[bool] = None,
                    temp: Optional[float] = None) -> None:
     """BOUNDARY typed edge (v2.1).
 
@@ -768,6 +803,11 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                          and turn <= math.radians(70.0))
         if chord_aligned or mutual >= 0.6:
             ki, kj = float(curv[i]), float(curv[j])
+            if curv_gate_border is not False and border_own is not None:
+                #: [Build F2] curvature is a stable material cue only on
+                #: owned markings; silhouette curvature is view-dependent.
+                ki *= max(0.0, min(1.0, abs(float(border_own[i]))))
+                kj *= max(0.0, min(1.0, abs(float(border_own[j]))))
             if abs(ki) >= CURV_MIN and abs(kj) >= CURV_MIN:
                 curv_agree = 1.0 if ki * kj > 0.0 else 0.0
                 bend_sign = 1.0 if ki * kj > 0.0 else -1.0
@@ -813,9 +853,13 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist,
               extra=(("turn_rad", turn), ("gap_n", gap_n)))
-    if junc[i] >= FLAG_PRESENT_MIN or junc[j] >= FLAG_PRESENT_MIN:
+    vj = 0.0
+    if vertex_junc is not None:
+        vj = max(float(vertex_junc[i]), float(vertex_junc[j]))
+    if (junc[i] >= FLAG_PRESENT_MIN or junc[j] >= FLAG_PRESENT_MIN
+            or vj >= FLAG_PRESENT_MIN):
         _push(out, agr_b * decay, i, j, "junction_link", bearing, dist,
-              extra=(("gap_n", gap_n),))
+              extra=(("gap_n", gap_n), ("vertex_junction", vj)))
     #: [Build A3] termination is DEMOTED: checked only after geometric and
     #: vertex/occlusion cues, and capped per source/global in selection.
     if term is not None and (term[i] >= FLAG_PRESENT_MIN
@@ -827,49 +871,87 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
 def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE,
                  kernel_mode: str = KERNEL_MODE,
-                 temp: Optional[float] = None) -> None:
+                 temp: Optional[float] = None,
+                 chroma_only: bool = False) -> None:
+    """Emit COLOUR continuity.
+
+    [Build F2] v2 passes chroma-only rows ``[a*, b*]`` and
+    ``chroma_only=True``.  Then ``dL`` is genuinely absent (``None``),
+    never a fabricated ``0.0``: steps carry chroma-only metadata and no
+    ``d_l`` field.  v1 keeps the full Lab dL/dAB split.
+    """
     _t = READOUT_TEMPERATURE["COLOUR"] if temp is None else float(temp)
     agr = _agr(z_col, i, j, _t, kernel_mode)
-    dL = abs(float(labs[j][0] - labs[i][0]))
-    dAB = float(math.hypot(labs[j][1] - labs[i][1],
-                           labs[j][2] - labs[i][2]))
-    dE = float(np.linalg.norm(labs[i] - labs[j]))
+    rows_chroma = (chroma_only or np.asarray(labs).shape[1] == 2)
+    if rows_chroma:
+        dL = None
+        dAB = float(math.hypot(labs[j][0] - labs[i][0],
+                               labs[j][1] - labs[i][1]))
+        dE = dAB
+    else:
+        dL = abs(float(labs[j][0] - labs[i][0]))
+        dAB = float(math.hypot(labs[j][1] - labs[i][1],
+                               labs[j][2] - labs[i][2]))
+        dE = float(np.linalg.norm(labs[i] - labs[j]))
     decay = math.exp(-gap_n)
     if dE > thr_dE:
         step = 1.0 - math.exp(-dE / thr_dE)
-        #: [v2.1] chromatic share: a shadow edge is mostly dL (low chroma
-        #: share), a material change is mostly dAB.  Weight chroma steps
-        #: cleanly so the two are distinguishable (0.4 .. 1.0).
-        chroma_share = dAB / (dL + dAB + 1e-9)
-        step_w = step * (0.4 + 0.6 * chroma_share)
-        #: [v2.2] STEP weight = step strength x gap decay, NOT full-patch
-        #: endpoint agreement agr (a step is defined by dissimilarity).
+        if rows_chroma:
+            chroma_share = 1.0
+            step_w = step
+            ex_step = (("delta_e", dE),
+                       ("chroma_only", 1.0),
+                       ("d_chroma", dAB),
+                       ("chroma_share", chroma_share),
+                       ("step_strength", step),
+                       ("d_opponent_a", labs[j][0] - labs[i][0]),
+                       ("d_opponent_b", labs[j][1] - labs[i][1]),
+                       ("gap_n", gap_n))
+        else:
+            #: [v2.1] chromatic share: a shadow edge is mostly dL (low
+            #: chroma share), a material change is mostly dAB.
+            chroma_share = dAB / (dL + dAB + 1e-9)
+            step_w = step * (0.4 + 0.6 * chroma_share)
+            ex_step = (("delta_e", dE),
+                       ("d_l", dL),
+                       ("chroma_only", 0.0),
+                       ("d_chroma", dAB),
+                       ("chroma_share", chroma_share),
+                       ("step_strength", step),
+                       ("d_opponent_a", labs[j][1] - labs[i][1]),
+                       ("d_opponent_b", labs[j][2] - labs[i][2]),
+                       ("gap_n", gap_n))
         _push(out, decay * step_w, i, j, "contrast_step",
-              bearing, dist,
-              extra=(("delta_e", dE),
-                     ("d_l", dL),
-                     ("d_chroma", dAB),
-                     ("chroma_share", chroma_share),
-                     ("step_strength", step),
-                     ("d_opponent_a", labs[j][1] - labs[i][1]),
-                     ("d_opponent_b", labs[j][2] - labs[i][2]),
-                     ("gap_n", gap_n)))
+              bearing, dist, extra=ex_step)
         return
     xi, yi = anchors[i]
     xj, yj = anchors[j]
     mid_lab = np.mean([_sample_lab(L_map, A_map, B_map,
                                    xi + f * (xj - xi), yi + f * (yj - yi))
                        for f in (0.25, 0.5, 0.75)], axis=0)
-    d_mid_a = float(np.linalg.norm(mid_lab - labs[i]))
-    d_mid_b = float(np.linalg.norm(mid_lab - labs[j]))
+    if rows_chroma:
+        # compare chromatic a*,b* only; no fabricated lightness plane
+        d_mid_a = float(math.hypot(mid_lab[1] - labs[i][0],
+                                   mid_lab[2] - labs[i][1]))
+        d_mid_b = float(math.hypot(mid_lab[1] - labs[j][0],
+                                   mid_lab[2] - labs[j][1]))
+    else:
+        d_mid_a = float(np.linalg.norm(mid_lab - labs[i]))
+        d_mid_b = float(np.linalg.norm(mid_lab - labs[j]))
     if abs(d_mid_a - d_mid_b) > 0.5 * thr_dE:
         continue_dir = 1.0 if d_mid_a < d_mid_b else -1.0
+        ex_c = (("continue_dir", continue_dir), ("delta_e", dE),
+                ("gap_n", gap_n))
+        if rows_chroma:
+            ex_c = ex_c + (("chroma_only", 1.0),)
         _push(out, agr * decay, i, j, "colour_continues", bearing, dist,
-              extra=(("continue_dir", continue_dir), ("delta_e", dE),
-                     ("gap_n", gap_n)))
+              extra=ex_c)
         return
+    ex_s = (("delta_e", dE), ("gap_n", gap_n))
+    if rows_chroma:
+        ex_s = ex_s + (("chroma_only", 1.0),)
     _push(out, agr * decay, i, j, "colour_smooth", bearing, dist,
-          extra=(("delta_e", dE), ("gap_n", gap_n)))
+          extra=ex_s)
 
 
 def _sample_lab(L_map, A_map, B_map, x, y) -> Tuple[float, float, float]:

@@ -1,36 +1,32 @@
 #!/usr/bin/env python3
-"""Build F PC handoff runner: heavy ETH-80 evaluation, disk-cached views.
+"""Build F2 PC handoff runner: one atomic FIT-only v2 calibration + 2 fast
+diagnostics + compact same-category smoke check.
 
-This script is intended for a non-time-limited PC run.  It is a single
-self-contained runner that:
+This script is intentionally compact and disk-cached.  It does NOT run
+multi-axis sweeps.  A non-time-limited PC run does exactly:
 
-1. Fits v2 descriptor scales/temperatures on FIT-only objects
-   (eth_1_1..eth_8_1; no CONFIRM/EVAL outcome is touched).
-2. Compares v1 (39/57/33/7) vs v2 (17/6/10/24) same-category matching on real
-   ETH-80 objects, with at least 2-3 objects per category by default.
-3. Tests clutter-gated colour constancy: none vs grey_world vs retinex on
-   uniform base, warm cast, and cluttered frames.
-4. Compares coverage_mode multiply vs separate (low-coverage false positives
-   on same-category pairs).
-5. Compares proposal_pool joint vs trimmed, vote_mode joint vs per_channel,
-   and MotifModel on/off margin on v2.
-6. Documents where to add the global-affine-vs-local-warp follow-up on
-   3D out-of-plane turns (000-000 -> 090-022).
-
-All image-derived views and geometries are cached on disk under
-``--cache-dir`` (JSON view caches + resized PNG images), so repeated runs or
-opened follow-up experiments do not rebuild the frontend.
+1. ONE atomic v2 FIT-only calibration on ``eth_1_1..eth_8_1`` (strictly
+   disjoint from CONFIRM): fits ``READOUT_SCALES_V2`` and
+   ``READOUT_TEMPERATURE_V2``, then fits weighted-PAVA ``LLR(coverage)`` and
+   ``LLR(dustbin)`` at ``c_out = 0`` from same-category + cross-category FIT
+   pairs and writes ``fit_v2.json``.
+2. Phase 3 Diagnostic #1 -- Motif ``|LLR|`` distribution fitted on FIT;
+   recommends parking motifs if ``|LLR| ~ 0``.
+3. Phase 3 Diagnostic #2 -- post-affine residual distribution on confirm
+   same-object 000-000 -> 090-022 turns: quantifies plane vs smooth depth vs
+   occlusion discontinuity residuals to size ``dorsal.orbit_depth`` / bounded
+   local warp follow-up.
+4. Compact same-category smoke check (``--per-category 3``): per-channel +
+   combined correlation matrix (COLOUR<->SURFACE and BOUNDARY<->STRUCTURE
+   decorrelation) and ``vote_conflict`` rate.
 
 Example (from the repository root):
 
     python scripts/pc_eval_build_f.py --cache-dir pc_eval_build_f_cache \
         --size 128 --per-category 3
 
-Optional flags:
-    --eth-path PATH       explicit ETH-80 directory (else ETH80_PATH/auto)
-    --refit-v2            refit FIT-only v2 scales even if fit_v2.json exists
-    --skip-constancy      skip the constancy block
-    --skip-motif          skip the motif/proposal block
+All image-derived views and geometries are cached under ``--cache-dir``;
+repeated runs reuse them and reuse ``fit_v2.json`` unless ``--refit-v2``.
 """
 from __future__ import annotations
 
@@ -40,7 +36,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image
@@ -50,8 +46,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from matching.m70 import CHANNELS, contracts as CT                   # noqa: E402
-from matching.m70 import continuity as CON                          # noqa: E402
+from matching.m70 import calibration as CAL                          # noqa: E402
+from matching.m70 import continuity as CON                           # noqa: E402
 from matching.m70 import correspondence as COR                      # noqa: E402
+from matching.m70 import diagnostics as DIAG                        # noqa: E402
 from matching.m70 import evaluation as EV                           # noqa: E402
 from matching.m70 import frontend                                   # noqa: E402
 from matching.m70 import motifs as MO                               # noqa: E402
@@ -79,21 +77,19 @@ def _json_write(path: Path, data: Any) -> None:
 def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cache-dir", default="pc_eval_build_f_cache",
-                    help="disk cache directory for resized images and views")
+                    help="disk cache directory for images, views and fit_v2.json")
     ap.add_argument("--out", default=None,
                     help="results JSON (default: <cache-dir>/results.json)")
     ap.add_argument("--eth-path", default=None,
                     help="ETH-80 directory (default: ETH80_PATH/auto)")
     ap.add_argument("--size", type=int, default=DEFAULT_SIZE)
     ap.add_argument("--per-category", type=int, default=3,
-                    help="confirm objects per category for v1/v2 comparison "
-                         "(must be >= 2; default 3)")
-    ap.add_argument("--constancy-per-category", type=int, default=2)
-    ap.add_argument("--max-cross", type=int, default=2,
-                    help="cross-category pairs sampled per category pair")
-    ap.add_argument("--refit-v2", action="store_true")
-    ap.add_argument("--skip-constancy", action="store_true")
-    ap.add_argument("--skip-motif", action="store_true")
+                    help="confirm objects per category for smoke check "
+                         "(default 3; must be >= 2)")
+    ap.add_argument("--max-pairs", type=int, default=64,
+                    help="deterministic cap on same-category smoke pairs")
+    ap.add_argument("--refit-v2", action="store_true",
+                    help="refit FIT-only v2 calibration even if fit_v2.json exists")
     return ap.parse_args(argv)
 
 
@@ -122,6 +118,8 @@ def _category_folders(eth: Path, cat: str) -> List[Path]:
 
 def _split_selection(eth: Path, per_category: int
                      ) -> Tuple[Dict[str, Path], Dict[str, List[Path]]]:
+    if per_category < 2:
+        raise ValueError("--per-category must be >= 2")
     fit: Dict[str, Path] = {}
     confirm: Dict[str, List[Path]] = {}
     cats = sorted(c.name for c in eth.iterdir()
@@ -143,7 +141,6 @@ def _split_selection(eth: Path, per_category: int
 # ------------------------------------------------------- image/view cache
 def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
                    size: int, cache_dir: Path) -> Tuple[Path, str]:
-    """Create (or reuse) a resized PNG for a label/variant; return path,label."""
     label = "eth_%s_%s" % (cat, folder.name)
     img_dir = cache_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
@@ -166,19 +163,6 @@ def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
     elif variant == "warm":
         img = np.clip(base.astype(np.float64) * np.array([1.25, 1.02, 0.80]),
                       0, 255).astype(np.uint8)
-    elif variant == "clutter":
-        rng = np.random.default_rng(sum(ord(c) for c in label) % (2 ** 31))
-        img = base.copy()
-        bg = np.median(base.reshape(-1, 3)[::97], axis=0)
-        obj_mask = np.abs(base.astype(np.float64) - bg).max(axis=2) > 25
-        for _k in range(16):
-            gx, gy = int(rng.integers(0, size)), int(rng.integers(0, size))
-            half = int(rng.integers(2, max(3, size // 20)))
-            x0, x1 = max(0, gx - half), min(size, gx + half)
-            y0, y1 = max(0, gy - half), min(size, gy + half)
-            patch = obj_mask[y0:y1, x0:x1]
-            col = rng.integers(20, 235, 3).astype(np.uint8)
-            img[y0:y1, x0:x1][~patch] = col
     else:
         raise ValueError("unknown variant %r" % (variant,))
     Image.fromarray(img).save(path)
@@ -186,7 +170,8 @@ def _variant_image(eth: Path, cat: str, folder: Path, variant: str,
 
 
 def _places_cache_key(label: str, variant: str, size: int,
-                      colour_constancy: str, surface_lum_only: bool,
+                      colour_constancy: Optional[str],
+                      surface_lum_only: bool,
                       descriptor_version: str) -> str:
     return _sha1(dict(label=label, variant=variant, size=size,
                       colour_constancy=colour_constancy,
@@ -196,7 +181,7 @@ def _places_cache_key(label: str, variant: str, size: int,
 
 def load_or_build_places(cache_dir: Path, path: Path, label: str,
                          variant: str, *, size: int,
-                         colour_constancy: str = "none",
+                         colour_constancy: Optional[str] = None,
                          surface_lum_only: bool = True,
                          descriptor_version: str = "v1") -> PM.PlaceMap:
     key = _places_cache_key(label, variant, size, colour_constancy,
@@ -217,7 +202,7 @@ def load_or_build_places(cache_dir: Path, path: Path, label: str,
 
 def load_or_build_view(cache_dir: Path, path: Path, label: str,
                        variant: str, *, size: int,
-                       colour_constancy: str = "none",
+                       colour_constancy: Optional[str] = None,
                        surface_lum_only: bool = True,
                        descriptor_version: str = "v1") -> ViewGraph:
     pm = load_or_build_places(
@@ -246,20 +231,51 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
     return ViewGraph(pm, geoms)
 
 
-# -------------------------------------------- FIT-only v2 calibration
+def _apply_v2_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
+    scales = fit.get("scales", fit.get("READOUT_SCALES_V2"))
+    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE_V2"))
+    for ch in CHANNELS:
+        floors = CT.READOUT_SCALE_FLOORS_V2.get(ch, {})
+        vals = []
+        for k, raw in enumerate(scales[ch]):
+            vals.append(max(float(raw), float(floors.get(k, 0.0)), 1e-6))
+        CT.READOUT_SCALES_V2[ch] = tuple(vals)
+        CT.READOUT_TEMPERATURE_V2[ch] = float(temps[ch])
+    cov = fit.get("coverage_llr")
+    dust = fit.get("dustbin_llr")
+    if not isinstance(cov, dict) or not isinstance(dust, dict):
+        raise ValueError("fit_v2.json missing PAVA coverage_llr/dustbin_llr")
+    return CAL.CalibratedLLRProfile.from_dict(
+        {"coverage": cov, "dustbin": dust})
+
+
+# ------------------------------------------- 1. FIT-only v2 calibration
 def _dim_agreement_mean(d2: np.ndarray, temp: float) -> float:
     return float(np.mean(np.exp(-d2 / max(temp, 1e-12))))
+
+
+def _match_v2_pair(ga: ViewGraph, gb: ViewGraph, *,
+                   llr_profile=None) -> Optional[Dict[str, Any]]:
+    try:
+        return COR.match_pair(
+            ga.places, gb.places, geoms_a=ga.channels, geoms_b=gb.channels,
+            vote_mode="per_channel", llr_profile=llr_profile,
+            c_out=(0.0 if llr_profile is not None else None))
+    except COR.NoCorrespondence:
+        return None
 
 
 def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
                      fit: Dict[str, Path], refit: bool) -> Dict[str, Any]:
     fp = cache_dir / "fit_v2.json"
     if fp.exists() and not refit:
-        data = json.loads(fp.read_text("utf-8"))
-        _apply_v2_fit(data)
-        print("[fit] loaded FIT-only v2 calibration from %s" % fp)
-        return data
-    # Build raw v2 readouts on FIT objects only (base + rot90).
+        try:
+            data = json.loads(fp.read_text("utf-8"))
+            _apply_v2_fit(data)
+            print("[fit] loaded FIT-only v2 calibration from %s" % fp)
+            return data
+        except (ValueError, KeyError):
+            print("[fit] stale/incomplete %s -> refitting" % fp)
     mats: Dict[Tuple[str, str], np.ndarray] = {}
     for label, folder in sorted(fit.items()):
         cat = label.split("_")[1]
@@ -286,7 +302,6 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
         sc = np.asarray([max(float(std[k]), float(floors.get(k, 0.05)),
                             1e-6) for k in range(dim)], dtype=np.float64)
         scales[ch] = [float(v) for v in sc]
-        # Cross-object random-place pairs (label-free distance statistics).
         cross_d2 = []
         for i, a in enumerate(labels):
             A = mats[(a, "base")][ch] / sc
@@ -315,313 +330,359 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
                 else:
                     hi = mid
             temps[ch] = float(math.sqrt(lo * hi))
-    out = dict(status="fit_only_calibrated", fit_objects=labels,
-               fit_folders=[str(fit[k]) for k in labels],
-               scales=scales, temps=temps,
-               note="FIT-only (eth_*_1); no CONFIRM/EVAL outcomes used")
-    _json_write(fp, out)
-    _apply_v2_fit(out)
-    print("[fit] wrote FIT-only v2 calibration to %s (temps=%s)"
-          % (fp, {k: round(v, 4) for k, v in temps.items()}))
-    return out
-
-
-def _apply_v2_fit(fit: Dict[str, Any]) -> None:
+    base_fit = {"scales": scales, "temps": temps}
+    # Apply scales/temps before building scored FIT geometries.
     for ch in CHANNELS:
         floors = CT.READOUT_SCALE_FLOORS_V2.get(ch, {})
-        vals = []
-        for k, raw in enumerate(fit["scales"][ch]):
-            vals.append(max(float(raw), float(floors.get(k, 0.0)), 1e-6))
-        CT.READOUT_SCALES_V2[ch] = tuple(vals)
-        CT.READOUT_TEMPERATURE_V2[ch] = float(fit["temps"][ch])
+        CT.READOUT_SCALES_V2[ch] = tuple(
+            max(float(x), float(floors.get(k, 0.0)), 1e-6)
+            for k, x in enumerate(scales[ch]))
+        CT.READOUT_TEMPERATURE_V2[ch] = float(temps[ch])
 
-
-# ----------------------------------------------------- pair evaluation
-def _selected_views(cache_dir: Path, eth: Path, confirm: Dict[str, List[Path]],
-                    size: int, variants: Sequence[str], *,
-                    descriptor_version: str, colour_constancy: str = "none",
-                    surface_lum_only: bool = True) -> Dict[str, Dict[str, ViewGraph]]:
-    out: Dict[str, Dict[str, ViewGraph]] = {}
-    for cat, folders in confirm.items():
-        for folder in folders:
-            label = "eth_%s_%s" % (cat, folder.name)
-            out.setdefault(label, {})
-            for variant in variants:
-                path, _ = _variant_image(eth, cat, folder, variant, size,
-                                         cache_dir)
-                out[label][variant] = load_or_build_view(
-                    cache_dir, path, label, variant, size=size,
-                    colour_constancy=colour_constancy,
-                    surface_lum_only=surface_lum_only,
-                    descriptor_version=descriptor_version)
-    return out
-
-
-def _make_pairs(confirm: Dict[str, List[Path]], max_cross: int
-                ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
-    same: List[Tuple[str, str]] = []
-    by_cat: Dict[str, List[str]] = {}
-    for cat, folders in confirm.items():
-        labels = ["eth_%s_%s" % (cat, f.name) for f in folders]
-        by_cat[cat] = labels
-        for i in range(len(labels)):
-            for j in range(i + 1, len(labels)):
-                same.append((labels[i], labels[j]))
-    cross: List[Tuple[str, str]] = []
-    cats = sorted(by_cat)
-    for i, c1 in enumerate(cats):
-        for c2 in cats[i + 1:]:
-            a_labels = by_cat[c1]
-            b_labels = by_cat[c2]
-            taken = 0
-            for a in a_labels:
-                for b in b_labels:
-                    if taken >= max_cross:
-                        break
-                    cross.append((a, b))
-                    taken += 1
-                if taken >= max_cross:
-                    break
-    return same, cross
-
-
-def _summarize(pos: List[Optional[float]], neg: List[Optional[float]]) -> dict:
-    p = np.asarray([x for x in pos if x is not None], dtype=float)
-    n = np.asarray([x for x in neg if x is not None], dtype=float)
-    auc = None
-    if len(p) and len(n):
-        auc = float(((p[:, None] > n) + 0.5 * (p[:, None] == n)).mean())
-    return dict(n_pos=len(pos), n_neg=len(neg),
-                abstain_pos=len(pos) - len(p), abstain_neg=len(neg) - len(n),
-                positive_mean=float(p.mean()) if len(p) else None,
-                negative_mean=float(n.mean()) if len(n) else None,
-                margin=(float(p.mean() - n.mean())
-                        if len(p) and len(n) else None),
-                roc_auc=auc)
-
-
-def _match_score(q: ViewGraph, cand: ViewGraph, **kw) -> Tuple[
-        Optional[float], Dict[str, float], float]:
-    try:
-        r = COR.match_pair(q.places, cand.places,
-                           geoms_a=q.channels, geoms_b=cand.channels, **kw)
-    except COR.NoCorrespondence:
-        return None, {}, 0.0
-    sc = r["scores"]
-    by = {ch: float(sc.get("by_channel", {}).get(ch, 0.0))
-          for ch in CHANNELS}
-    return float(sc["combined"]), by, float(sc.get("coverage", 0.0))
-
-
-def _pair_metrics(views: Dict[str, Dict[str, ViewGraph]],
-                  same: List[Tuple[str, str]], cross: List[Tuple[str, str]],
-                  qvar: str, cvar: str, **kw) -> Tuple[dict, dict]:
-    """Evaluate same-cat pos and cross-cat neg pairs; return metrics/by_channel."""
-    pos, neg = [], []
-    pos_by = {ch: [] for ch in CHANNELS}
-    neg_by = {ch: [] for ch in CHANNELS}
-    low_pos, low_neg = [], []
-    cov_all = []
-    for pair_list, store, by_store, low_store in (
-            (same, pos, pos_by, low_pos), (cross, neg, neg_by, low_neg)):
-        for a, b in pair_list:
-            score, by, cov = _match_score(
-                views[a][qvar], views[b][cvar], **kw)
-            store.append(score)
-            cov_all.append(cov)
-            for ch in CHANNELS:
-                by_store[ch].append(by.get(ch))
-            if cov < 0.5:
-                low_store.append(score)
-    metrics = _summarize(pos, neg)
-    per_ch = {ch: _summarize(pos_by[ch], neg_by[ch]) for ch in CHANNELS}
-    metrics["low_coverage_same_mean"] = (
-        float(np.mean([x for x in low_pos if x is not None]))
-        if any(x is not None for x in low_pos) else None)
-    metrics["low_coverage_cross_mean"] = (
-        float(np.mean([x for x in low_neg if x is not None]))
-        if any(x is not None for x in low_neg) else None)
-    metrics["low_coverage_same_n"] = len(low_pos)
-    metrics["low_coverage_cross_n"] = len(low_neg)
-    metrics["mean_coverage"] = float(np.mean(cov_all)) if cov_all else 0.0
-    return metrics, per_ch
-
-
-# ----------------------------------------------------- result blocks
-def run_v1_v2(cache_dir: Path, eth: Path, confirm: Dict[str, List[Path]],
-              size: int, per_category: int, max_cross: int) -> dict:
-    same, cross = _make_pairs(confirm, max_cross)
-    out: Dict[str, Any] = {"pairs": {"same": len(same), "cross": len(cross)}}
-    for version in ("v1", "v2"):
-        views = _selected_views(cache_dir, eth, confirm, size,
-                                ("base", "rot90"),
-                                descriptor_version=version)
-        combined, per_channel = _pair_metrics(
-            views, same, cross, "base", "rot90")
-        arms: Dict[str, dict] = {"combined": combined}
-        for ch in CHANNELS:
-            m, _ = _pair_metrics(
-                views, same, cross, "base", "rot90",
-                active_channels=(ch,))
-            arms["single_" + ch] = m
-        out[version] = {
-            "dims": CT.readout_dims_for(version),
-            "combined": arms["combined"],
-            "by_channel_joint": per_channel,
-            "single_channel": {ch: arms["single_" + ch] for ch in CHANNELS},
-            "bag_reference": None,
-        }
-        print("[v1/v2] %s done: pos=%.4f neg=%.4f margin=%.4f auc=%s"
-              % (version,
-                 arms["combined"]["positive_mean"] or float("nan"),
-                 arms["combined"]["negative_mean"] or float("nan"),
-                 arms["combined"]["margin"] or float("nan"),
-                 arms["combined"]["roc_auc"]), flush=True)
-    out["comparison"] = {
-        "v1_minus_v2_combined_margin": (
-            (out["v1"]["combined"]["margin"] or 0.0)
-            - (out["v2"]["combined"]["margin"] or 0.0)),
-        "note": ("v2 removes v1 corner/junction node flags, shading/fold "
-                 "channels, curvature slots and spatial a*/b* detail; "
-                 "use single_channel blocks to see which channel pays."),
-    }
-    return out
-
-
-def run_constancy(cache_dir: Path, eth: Path, confirm: Dict[str, List[Path]],
-                  size: int, per_category: int, max_cross: int) -> dict:
-    # Use the first N objects per category (default 2 -> >= 2/category).
-    sub = {cat: folders[:max(2, per_category)]
-           for cat, folders in confirm.items()}
-    same, cross = _make_pairs(sub, max_cross)
-    out: Dict[str, Any] = {}
-    for mode in ("none", "grey_world", "retinex"):
-        views = _selected_views(cache_dir, eth, sub, size,
-                                ("base", "warm", "clutter"),
-                                descriptor_version="v2",
-                                colour_constancy=mode)
-        # Record whether clutter gating abstained on cluttered frames.
-        eff = {}
-        for label, vv in views.items():
-            for v in ("base", "warm", "clutter"):
-                vg = vv[v]
-                eff.setdefault(v, {})
-                c = str(getattr(vg.places, "colour_constancy", "?"))
-                eff[v][c] = eff[v].get(c, 0) + 1
-        block = {"effective_constancy_counts": eff}
-        for vname in ("base", "warm", "clutter"):
-            block[vname] = _pair_metrics(
-                views, same, cross, "base", vname,
-                proposal_pool="trimmed")[0]
-        out[mode] = block
-        print("[constancy] %s done" % mode, flush=True)
-    return out
-
-
-def run_coverage_proposal(cache_dir: Path, eth: Path,
-                          confirm: Dict[str, List[Path]], size: int,
-                          max_cross: int) -> dict:
-    same, cross = _make_pairs(confirm, max_cross)
-    views = _selected_views(cache_dir, eth, confirm, size,
-                            ("base", "rot90"), descriptor_version="v2")
-    out: Dict[str, Any] = {}
-    # coverage_mode comparison
-    cov = {}
-    for mode in ("multiply", "separate"):
-        m, _ = _pair_metrics(views, same, cross, "base", "rot90",
-                             proposal_pool="trimmed", coverage_mode=mode)
-        cov[mode] = m
-    out["coverage_mode"] = cov
-    # proposal_pool x vote_mode
-    pv = {}
-    for pool in ("trimmed", "joint"):
-        for vote in ("joint", "per_channel"):
-            m, _ = _pair_metrics(views, same, cross, "base", "rot90",
-                                 proposal_pool=pool, vote_mode=vote)
-            pv["%s/%s" % (pool, vote)] = m
-    out["proposal_vote"] = pv
-    print("[coverage/proposal] done", flush=True)
-    return out
-
-
-def run_motif(cache_dir: Path, eth: Path,
-              fit: Dict[str, Path],
-              confirm: Dict[str, List[Path]], size: int,
-              max_cross: int) -> dict:
-    # Fit MotifModel on FIT objects only, v2 geometry.
-    items = []
+    # Build FIT views (base/rot90/warm) with the fitted scales/temps.
+    views: Dict[Tuple[str, str], ViewGraph] = {}
     for label, folder in sorted(fit.items()):
         cat = label.split("_")[1]
         for vname in ("base", "rot90", "warm"):
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
-            vg = load_or_build_view(cache_dir, path, label, vname, size=size,
-                                    descriptor_version="v2")
-            items.append((label, "%s:%s" % (label, vname),
-                          vg.places, vg.channels))
-    motif_model = MO.MotifModel.fit(
-        items, min_views=2, vsim=None, max_edges_per_center=2)
-    same, cross = _make_pairs(confirm, max_cross)
-    views = _selected_views(cache_dir, eth, confirm, size,
-                            ("base", "rot90"), descriptor_version="v2")
-    off, _ = _pair_metrics(views, same, cross, "base", "rot90",
-                           proposal_pool="trimmed")
-    on, _ = _pair_metrics(views, same, cross, "base", "rot90",
-                          proposal_pool="trimmed", motif_model=motif_model,
-                          motif_max_edges=2)
-    return {
-        "motif_weights": len(motif_model.weights),
-        "motif_off": off,
-        "motif_on": on,
-        "margin_delta": ((on["margin"] or 0.0) - (off["margin"] or 0.0)),
+            views[(label, vname)] = load_or_build_view(
+                cache_dir, path, label, vname, size=size,
+                descriptor_version="v2")
+    # Same-category FIT pairs = same FIT object across views; cross-object
+    # FIT pairs = different FIT objects.  Never uses CONFIRM/EVAL.
+    pair_specs: List[Tuple[str, str, str, str, bool]] = []
+    for label in labels:
+        pair_specs.append((label, "base", label, "rot90", True))
+        pair_specs.append((label, "base", label, "warm", True))
+    for i, a in enumerate(labels):
+        for b in labels[i + 1:]:
+            pair_specs.append((a, "base", b, "base", False))
+
+    cov_vals: List[float] = []
+    cov_labels: List[bool] = []
+    cov_oa: List[str] = []
+    cov_ob: List[str] = []
+    q_vals: List[float] = []
+    q_labels: List[bool] = []
+    q_oa: List[str] = []
+    q_ob: List[str] = []
+    n_same = n_cross = 0
+    for la, va, lb, vb, same in pair_specs:
+        res = _match_v2_pair(views[(la, va)], views[(lb, vb)])
+        if res is None:
+            continue
+        scores = res["scores"]
+        cov_vals.append(float(scores["coverage"]))
+        cov_labels.append(bool(same))
+        cov_oa.append(la)
+        cov_ob.append(lb)
+        if same:
+            n_same += 1
+        else:
+            n_cross += 1
+        for q in res.get("pair_qualities", ()):
+            q_vals.append(float(q))
+            q_labels.append(bool(same))
+            q_oa.append(la)
+            q_ob.append(lb)
+    if not cov_vals or n_same == 0 or n_cross == 0:
+        raise RuntimeError("FIT LLR calibration needs same and cross FIT pairs")
+    coverage_curve = CAL.fit_coverage_llr(
+        cov_vals, cov_labels, cov_oa, cov_ob)
+    dustbin_curve = CAL.fit_dustbin_llr(
+        q_vals, q_labels, q_oa, q_ob) if q_vals else CAL.LLRCurve.neutral(
+            CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION)
+    out = dict(
+        status="fit_only_calibrated_atomic_v2",
+        fit_objects=labels,
+        fit_folders=[str(fit[k]) for k in labels],
+        fit_scope="eth_1_1..eth_8_1 (strictly disjoint from CONFIRM)",
+        descriptor_dims=dict(CT.READOUT_DIMS_V2),
+        scales=scales, temps=temps,
+        READOUT_SCALES_V2=scales, READOUT_TEMPERATURE_V2=temps,
+        c_out=0.0,
+        coverage_llr=coverage_curve.as_dict(),
+        dustbin_llr=dustbin_curve.as_dict(),
+        calibration_pairs=dict(
+            same_category_fit_pairs=n_same,
+            cross_category_fit_pairs=n_cross,
+            coverage_values=len(cov_vals),
+            dustbin_candidate_values=len(q_vals),
+            same_category_definition=("same FIT object across base/rot90/warm "
+                                      "views; FIT has one object/category"),
+            cross_category_definition="different FIT objects/categories"),
+        dustbin=dict(c_out=0.0, statistic="pair_quality in [0,1]",
+                     cost="-LLR(pair_quality) + topology_penalty"),
+        coverage_hook="logit(base) + LLR(coverage) after fusion; no multiply/floor",
+        note="FIT-only (eth_*_1); no CONFIRM/EVAL outcomes used")
+    _json_write(fp, out)
+    print("[fit] wrote FIT-only atomic v2 calibration to %s (temps=%s)"
+          % (fp, {k: round(v, 4) for k, v in temps.items()}))
+    return out
+
+
+# ----------------------------------- 2. Phase 3 Diagnostic #1: motifs
+def _quantiles(vals: Sequence[float]) -> Dict[str, float]:
+    a = np.asarray([float(v) for v in vals if np.isfinite(float(v))],
+                   dtype=np.float64)
+    if not a.size:
+        return dict(n=0, median=0.0, p90=0.0, p95=0.0, max=0.0)
+    return dict(n=int(a.size), median=float(np.median(a)),
+                p90=float(np.percentile(a, 90)),
+                p95=float(np.percentile(a, 95)),
+                max=float(a.max()))
+
+
+def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
+                       fit: Dict[str, Path],
+                       fit_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Diagnostic #1: Motif |LLR| distribution fitted on FIT views."""
+    fit_views = []
+    for label, folder in sorted(fit.items()):
+        cat = label.split("_")[1]
+        for vname in ("base", "rot90"):
+            path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
+            vg = load_or_build_view(
+                cache_dir, path, label, vname, size=size,
+                descriptor_version="v2")
+            fit_views.append((label, "%s:%s" % (label, vname),
+                              vg.places, vg.channels))
+    model = MO.MotifModel.fit(fit_views, min_views=2)
+    weights = list(model.weights.values())
+    # Direct zero-at-no-signal LLR proxy: log((1+w)/(1-w)); w in [0,1).
+    llr_vals = [float(math.log((1.0 + min(w, 1.0 - 1e-9)) /
+                               (1.0 - min(w, 1.0 - 1e-9))))
+                for w in weights]
+    abs_llr = [abs(x) for x in llr_vals]
+    q = _quantiles(abs_llr)
+    recommend_park = (q["n"] == 0 or q["p95"] <= 0.05
+                      or q["max"] <= 0.10)
+    return dict(
+        diagnostic="phase3_motif_llr_on_FIT",
+        source="MotifModel.fit on FIT base+rot90 (min_views=2)",
+        n_motif_keys=int(len(weights)),
+        abs_llr_distribution=q,
+        llr_definition="log((1+w)/(1-w)) from FIT motif recurrence weights",
+        recommend_park_motif=bool(recommend_park),
+        interpretation=("|LLR| ~ 0: park motif wiring"
+                        if recommend_park else
+                        "non-trivial FIT motif |LLR|: keep wiring"))
+
+
+# --------------------------- 3. Phase 3 Diagnostic #2: residual distributions
+def _smoke_views(cache_dir: Path, eth: Path,
+                 confirm: Dict[str, List[Path]], size: int
+                 ) -> Dict[Tuple[str, str], ViewGraph]:
+    views: Dict[Tuple[str, str], ViewGraph] = {}
+    for cat, folders in confirm.items():
+        for folder in folders:
+            label = "eth_%s_%s" % (cat, folder.name)
+            for variant in ("base", "rot90"):
+                path, _ = _variant_image(eth, cat, folder, variant, size,
+                                         cache_dir)
+                views[(label, variant)] = load_or_build_view(
+                    cache_dir, path, label, variant, size=size,
+                    descriptor_version="v2")
+    return views
+
+
+def _classify_residual(norm_vals: Sequence[float]) -> str:
+    a = np.asarray(norm_vals, dtype=np.float64)
+    if not a.size:
+        return "unobservable"
+    p90 = float(np.percentile(a, 90))
+    mx = float(a.max())
+    if p90 <= 0.02:
+        return "plane"
+    if p90 <= 0.10 and mx <= 0.25:
+        return "smooth_depth"
+    return "occlusion_discontinuity"
+
+
+def diagnose_post_affine_residual(views: Dict[Tuple[str, str], ViewGraph],
+                                  labels: Sequence[str], *,
+                                  llr_profile=None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Diagnostic #2 on confirm same-object base -> rot90 turns."""
+    rows: List[Dict[str, Any]] = []
+    all_norms: List[float] = []
+    counts = {"plane": 0, "smooth_depth": 0, "occlusion_discontinuity": 0,
+              "unobservable": 0}
+    match_cache: List[Dict[str, Any]] = []
+    for label in labels:
+        if (label, "base") not in views or (label, "rot90") not in views:
+            continue
+        res = _match_v2_pair(views[(label, "base")],
+                             views[(label, "rot90")],
+                             llr_profile=llr_profile)
+        if res is None:
+            counts["unobservable"] += 1
+            continue
+        rep = DIAG.post_affine_residual_report(
+            views[(label, "base")].places, views[(label, "rot90")].places,
+            res["alignment"], a_matrix=res.get("a_matrix"),
+            translation=res.get("translation"),
+            source_center=res.get("a_center"))
+        if not rep.get("observable"):
+            counts["unobservable"] += 1
+            rows.append(dict(label=label, observable=False,
+                             reason=rep.get("reason")))
+            continue
+        norms = [float(r["norm_normalized"]) for r in rep["pairs"]]
+        all_norms.extend(norms)
+        cls = _classify_residual(norms)
+        counts[cls] += 1
+        rows.append(dict(
+            label=label, observable=True, residual_class=cls,
+            n_pairs=int(rep["n_pairs"]),
+            median_norm=float(rep["normalized"]["median"]),
+            p90_norm=float(rep["normalized"]["p90"]),
+            max_norm=float(rep["normalized"]["max"]),
+            frac_gt_5pct=float(rep["normalized"]["frac_gt_threshold"])))
+        match_cache.append(res)
+    n_obs = sum(counts[k] for k in ("plane", "smooth_depth",
+                                    "occlusion_discontinuity"))
+    frac = {k: (float(counts[k]) / n_obs if n_obs else 0.0)
+            for k in counts}
+    rec = []
+    if frac["smooth_depth"] > 0.20:
+        rec.append("wire bounded local warp / smooth depth residual")
+    if frac["occlusion_discontinuity"] > 0.10:
+        rec.append("wire dorsal.orbit_depth for discontinuity residual")
+    if not rec:
+        rec.append("global affine adequate on FIT/CONFIRM turns; defer "
+                   "orbit_depth / local warp")
+    out = dict(
+        diagnostic="phase3_post_affine_residual_distribution",
+        scope="confirm same-object 000-000 -> 090-022 turns",
+        n_pairs_observable=int(n_obs),
+        class_counts=counts,
+        class_fractions=frac,
+        residual_norm_distribution=_quantiles(all_norms),
+        per_pair=rows,
+        recommendation=rec)
+    return out, match_cache
+
+
+# --------------------------- 4. compact same-category smoke check
+def _sample_pairs(seq: Sequence[Any], cap: int) -> List[Any]:
+    if cap <= 0 or len(seq) <= cap:
+        return list(seq)
+    idx = np.linspace(0, len(seq) - 1, int(cap)).astype(int)
+    return [seq[int(i)] for i in idx]
+
+
+def smoke_same_category(views: Dict[Tuple[str, str], ViewGraph],
+                        confirm: Dict[str, List[Path]], *,
+                        max_pairs: int,
+                        llr_profile=None) -> Dict[str, Any]:
+    labels = ["eth_%s_%s" % (cat, f.name)
+              for cat, fs in confirm.items() for f in fs]
+    specs: List[Tuple[str, str, str, str]] = []
+    for cat, folders in confirm.items():
+        cats_labels = ["eth_%s_%s" % (cat, f.name) for f in folders]
+        for i, la in enumerate(cats_labels):
+            for lb in cats_labels[i + 1:]:
+                for va, vb in (("base", "base"), ("base", "rot90"),
+                               ("rot90", "base"), ("rot90", "rot90")):
+                    specs.append((la, va, lb, vb))
+    specs = _sample_pairs(specs, max_pairs)
+    names = list(CHANNELS) + ["COMBINED"]
+    vecs: Dict[str, List[float]] = {n: [] for n in names}
+    conflicts: List[float] = []
+    n_ok = 0
+    for la, va, lb, vb in specs:
+        res = _match_v2_pair(views[(la, va)], views[(lb, vb)],
+                             llr_profile=llr_profile)
+        if res is None:
+            continue
+        sc = res["scores"]
+        for ch in CHANNELS:
+            vecs[ch].append(float(sc["by_channel"][ch]))
+        vecs["COMBINED"].append(float(sc["combined"]))
+        conflicts.append(1.0 if res.get("vote_conflict") else 0.0)
+        n_ok += 1
+    mat = np.zeros((len(names), len(names)), dtype=np.float64)
+    for i in range(len(names)):
+        for j in range(len(names)):
+            a = np.asarray(vecs[names[i]], dtype=np.float64)
+            b = np.asarray(vecs[names[j]], dtype=np.float64)
+            if a.size >= 2 and float(np.std(a)) > 1e-12 and float(np.std(b)) > 1e-12:
+                mat[i, j] = float(np.corrcoef(a, b)[0, 1])
+            else:
+                mat[i, j] = 1.0 if i == j else 0.0
+    idx = {n: k for k, n in enumerate(names)}
+    checks = {
+        "COLOUR_vs_SURFACE_abs_corr": abs(float(mat[idx["COLOUR"], idx["SURFACE"]])),
+        "BOUNDARY_vs_STRUCTURE_abs_corr": abs(float(mat[idx["BOUNDARY"], idx["STRUCTURE"]])),
+        "COLOUR_vs_SURFACE_decorrelated": abs(float(mat[idx["COLOUR"], idx["SURFACE"]])) < 0.5,
+        "BOUNDARY_vs_STRUCTURE_decorrelated": abs(float(mat[idx["BOUNDARY"], idx["STRUCTURE"]])) < 0.5,
     }
+    return dict(
+        smoke="same_category_confirm",
+        per_category=int(len(next(iter(confirm.values())))) if confirm else 0,
+        n_objects=len(labels),
+        n_pairs_requested=len(specs),
+        n_pairs_matched=n_ok,
+        correlation_labels=names,
+        correlation_matrix=np.round(mat, 4).tolist(),
+        decorrelation_checks=checks,
+        vote_conflict_rate=(float(np.mean(conflicts)) if conflicts else None),
+        vote_conflict_count=int(sum(conflicts)),
+        llr_profile_applied=bool(llr_profile is not None),
+        c_out=(0.0 if llr_profile is not None else 0.5))
 
 
-# --------------------------------------------------------------- main
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _parse_args(argv)
-    if args.per_category < 2:
-        raise SystemExit("--per-category must be >= 2 (same-category check "
-                         "requires more than one object per category)")
-    size = int(args.size)
-    cache_dir = Path(args.cache_dir)
-    if not cache_dir.is_absolute():
-        cache_dir = ROOT / cache_dir
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    out_path = Path(args.out) if args.out else cache_dir / "results.json"
     eth = _find_eth80(args.eth_path)
+    cache_dir = Path(args.cache_dir)
+    out_path = Path(args.out) if args.out else cache_dir / "results.json"
     fit, confirm = _split_selection(eth, args.per_category)
-    print("[setup] ETH-80=%s fit=%d confirm=%d categories=%d"
-          % (eth, len(fit), sum(len(v) for v in confirm.values()), len(confirm)),
-          flush=True)
+    print("[setup] ETH-80=%s FIT=%d confirm_categories=%d per_category=%d"
+          % (eth, len(fit), len(confirm), args.per_category))
 
-    fit_info = calibrate_v2_fit(eth, cache_dir, size, fit, args.refit_v2)
-    results: Dict[str, Any] = {
-        "build": "F",
-        "eth_path": str(eth),
-        "size": size,
-        "fit_objects": sorted(fit),
-        "confirm_objects": {c: [f.name for f in fs]
-                            for c, fs in confirm.items()},
-        "v2_fit": fit_info,
-        "v1_v2": run_v1_v2(cache_dir, eth, confirm, size,
-                           args.per_category, args.max_cross),
-        "coverage_proposal": run_coverage_proposal(
-            cache_dir, eth, confirm, size, args.max_cross),
-    }
-    if not args.skip_constancy:
-        results["constancy"] = run_constancy(
-            cache_dir, eth, confirm, size, args.constancy_per_category,
-            args.max_cross)
-    if not args.skip_motif:
-        results["motif_v2"] = run_motif(
-            cache_dir, eth, fit, confirm, size, args.max_cross)
-    results["followup_hook"] = {
-        "note": ("After v2 settles, compare global 2D affine assignment "
-                 "(assign_mode='hungarian') vs soft/local non-rigid matching "
-                 "(sinkhorn / local warp) on 3D out-of-plane turns "
-                 "000-000 -> 090-022.")
-    }
-    _json_write(out_path, results)
+    fit_data = calibrate_v2_fit(eth, cache_dir, args.size, fit, args.refit_v2)
+    profile = _apply_v2_fit(fit_data)
+    print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0"
+          % (len(fit_data["coverage_llr"]["llr"]),
+             len(fit_data["dustbin_llr"]["llr"])))
+
+    motif_diag = diagnose_motif_llr(eth, cache_dir, args.size, fit, fit_data)
+    print("[diag1] motif |LLR| median=%.4f p95=%.4f max=%.4f park=%s"
+          % (motif_diag["abs_llr_distribution"]["median"],
+             motif_diag["abs_llr_distribution"]["p95"],
+             motif_diag["abs_llr_distribution"]["max"],
+             motif_diag["recommend_park_motif"]))
+
+    views = _smoke_views(cache_dir, eth, confirm, args.size)
+    confirm_labels = ["eth_%s_%s" % (cat, f.name)
+                      for cat, fs in confirm.items() for f in fs]
+    residual_diag, _ = diagnose_post_affine_residual(
+        views, confirm_labels, llr_profile=profile)
+    print("[diag2] post-affine residual classes=%s norm_median=%.4f "
+          "norm_p90=%.4f"
+          % (residual_diag["class_fractions"],
+             residual_diag["residual_norm_distribution"]["median"],
+             residual_diag["residual_norm_distribution"]["p90"]))
+
+    smoke = smoke_same_category(views, confirm, max_pairs=args.max_pairs,
+                                llr_profile=profile)
+    print("[smoke] pairs=%d vote_conflict_rate=%s COLOUR-SURFACE=%.3f "
+          "BOUNDARY-STRUCTURE=%.3f"
+          % (smoke["n_pairs_matched"], smoke["vote_conflict_rate"],
+             smoke["decorrelation_checks"]["COLOUR_vs_SURFACE_abs_corr"],
+             smoke["decorrelation_checks"]["BOUNDARY_vs_STRUCTURE_abs_corr"]))
+
+    out = dict(
+        schema="pc_eval_build_f2_v1",
+        engine=dict(descriptor_version="v2", dims=dict(CT.READOUT_DIMS_V2),
+                    c_out_for_profile=0.0,
+                    fit_v2_path=str(cache_dir / "fit_v2.json")),
+        fit_calibration=fit_data,
+        diagnostic_1_motif_llr=motif_diag,
+        diagnostic_2_post_affine_residual=residual_diag,
+        smoke_same_category=smoke)
+    _json_write(out_path, out)
     print("[done] wrote %s" % out_path)
     return 0
 

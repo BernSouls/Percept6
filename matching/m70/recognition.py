@@ -16,7 +16,10 @@ from matching.m70.placemap import build_place_map
 class ViewConfig:
     """Settings for a view representation, not score or benchmark switches."""
 
-    colour_constancy: Literal["none", "grey_world", "retinex"] = "none"
+    #: [Build F2] None resolves per descriptor version: v1 -> "none",
+    #: v2 -> clutter-gated "border_illuminant".
+    colour_constancy: Literal["none", "grey_world", "retinex",
+                              "border_illuminant"] | None = None
     #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
     edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
     #: [Build F] SURFACE luminance-only default; v2 descriptor opt-in.
@@ -24,12 +27,17 @@ class ViewConfig:
     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION
 
     def __post_init__(self) -> None:
-        if self.colour_constancy not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {self.colour_constancy!r}")
-        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
-            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
         if self.descriptor_version not in CT.DESCRIPTOR_VERSIONS:
             raise ValueError(f"unknown descriptor_version {self.descriptor_version!r}")
+        cc = self.colour_constancy
+        if cc is None:
+            cc = ("border_illuminant" if self.descriptor_version == "v2"
+                  else "none")
+            object.__setattr__(self, "colour_constancy", cc)
+        if cc not in COLOUR_CONSTANCY_MODES:
+            raise ValueError(f"unknown colour_constancy {cc!r}")
+        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
+            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
 
 
 @dataclass(frozen=True)
@@ -59,7 +67,9 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
                 query_self=None,
                 repetition_weighting: bool = True, region=None,
                 proposal_pool: str = "trimmed",
-                coverage_mode: str = "multiply") -> dict:
+                coverage_mode: str = "multiply",
+                vote_mode: str = "per_channel",
+                c_out=None, llr_profile=None) -> dict:
     """Score ONE shared correspondence with optional fitted M70 modules."""
     return match_pair(
         query.places, candidate.places,
@@ -67,4 +77,5 @@ def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
         vsim=vsim, motif_model=motif_model, motif_weight=motif_weight,
         query_weighting=query_weighting, query_self=query_self,
         repetition_weighting=repetition_weighting, region=region,
-        proposal_pool=proposal_pool, coverage_mode=coverage_mode)
+        proposal_pool=proposal_pool, coverage_mode=coverage_mode,
+        vote_mode=vote_mode, c_out=c_out, llr_profile=llr_profile)

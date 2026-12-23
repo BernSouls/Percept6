@@ -10,9 +10,28 @@ from matching.m70.evaluation import build_eth80_views
 
 
 def fit_structure(views):
-    """Population SD with physical floors and seeded cross-view calibration."""
-    values = [np.asarray([r.structure for r in vg.places.readouts])
-              for obj in views.values() for vg in obj.values()]
+    """Population SD with physical floors and seeded cross-view calibration.
+
+    [Build F2] v1-only: refuses v2 STRUCTURE vectors loudly instead of
+    reading v1 fitted indices (v2 has its own atomic scale/temperature fit).
+    """
+    values = []
+    for obj in views.values():
+        for vg in obj.values():
+            for r in vg.places.readouts:
+                dim = len(r.structure)
+                if dim == C.READOUT_DIMS_V2["STRUCTURE"]:
+                    raise ValueError(
+                        "fit_structure is v1-only: got v2 STRUCTURE dims %d; "
+                        "use the atomic v2 FIT calibration instead" % dim)
+                if dim != C.READOUT_DIMS["STRUCTURE"]:
+                    raise ValueError("fit_structure expected v1 STRUCTURE %d, "
+                                     "got %d" % (C.READOUT_DIMS["STRUCTURE"],
+                                                 dim))
+            values.append(np.asarray([r.structure
+                                      for r in vg.places.readouts]))
+    if not values:
+        raise ValueError("fit_structure requires at least one view")
     pooled = np.concatenate(values)
     floors = [C.READOUT_SCALE_FLOORS['STRUCTURE'].get(i, C.SD_FLOOR)
               for i in range(C.READOUT_DIMS['STRUCTURE'])]

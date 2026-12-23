@@ -35,7 +35,7 @@ SCHEMA_GEOMETRY = "m70-channel-geometry-v4"  #: [v2.2] channel-distinct selectio
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
 SCHEMA_PLACEMAP = "m70-place-map-v4"
-COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex")
+COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 
 #: [v2.1] Fixed-mode agreement kernel selectable in every entry point.
 #: ``per_dim`` (DEFAULT): mean_d exp(-dz_d^2 / T_ch) -- one outlier
@@ -59,15 +59,20 @@ KERNEL_MODE: str = "per_dim"
 READOUT_DIMS_V1: Dict[str, int] = {
     "BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7,
 }
-#: [Build F] Compact descriptor v2 (clean replacement candidate, opt-in):
-#:   BOUNDARY 17 = 2 rings x 8 axial brightness contour directions + strength;
-#:   COLOUR    6 = inner/outer (a*, b*) + (a*, b*) spread, no L* doubling;
-#:   SURFACE  10 = fine/med/coarse energy + contrast + directionality (3)
-#:                + patchiness (3), brightness-only, no shading/fold;
-#:   STRUCTURE 24 = 3 rings x 8 directions of strong brightness contours
-#:                relative to the object centroid ray.
+#: [Build F2] Atomic compact descriptor v2 (opt-in, one schema version):
+#:   BOUNDARY 17 = 2 rings x 8 axial contour directions + strength; gradients
+#:                combine log-luminance and log-opponent chromatic channels
+#:                via the Di Zenzo tensor (SNR gated, no extent multiplier);
+#:   COLOUR    8 = inner/outer (a*, b*) + (a*, b*) spread + SNR confidence
+#:                + abstain flag; chroma-only (no L*), valid low-chroma
+#:                gray/white/black are measured, clipped/ultra-dark abstain;
+#:   SURFACE  10 = log-luminance fine/med/coarse energy + contrast +
+#:                brightness-only directionality (3) + patchiness (3);
+#:   STRUCTURE 24 = non-local object-scale 3 rings x 8 directions of strong
+#:                log-luminance contours strictly beyond BOUNDARY's support
+#:                radius (no local-disk duplication of BOUNDARY).
 READOUT_DIMS_V2: Dict[str, int] = {
-    "BOUNDARY": 17, "COLOUR": 6, "SURFACE": 10, "STRUCTURE": 24,
+    "BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24,
 }
 DESCRIPTOR_VERSIONS: Tuple[str, ...] = ("v1", "v2")
 DEFAULT_DESCRIPTOR_VERSION: str = "v1"
@@ -155,14 +160,14 @@ READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
 V2_FIT_STATUS: str = "unfitted_placeholder"
 READOUT_SCALES_V2: Dict[str, Tuple[float, ...]] = {
     "BOUNDARY": (0.10,) * 16 + (0.50,),
-    "COLOUR": (15.0, 15.0, 15.0, 15.0, 10.0, 10.0),
+    "COLOUR": (15.0, 15.0, 15.0, 15.0, 10.0, 10.0, 0.25, 0.25),
     "SURFACE": (0.15, 0.15, 0.15, 0.20, 0.50, 0.50, 0.30,
                 0.20, 0.15, 0.15),
     "STRUCTURE": (0.08,) * 24,
 }
 READOUT_SCALE_FLOORS_V2: Dict[str, Dict[int, float]] = {
     "BOUNDARY": {sl: 0.05 for sl in range(17)},
-    "COLOUR": {},
+    "COLOUR": {6: 0.05, 7: 0.05},
     "SURFACE": {sl: 0.05 for sl in range(10)},
     "STRUCTURE": {sl: 0.05 for sl in range(24)},
 }
@@ -329,6 +334,10 @@ class Place:
     #: the figure gate abstained (cluttered / non-uniform backdrop) or the
     #: Place is fully figure; 0.0 means backdrop. Never a hard delete.
     figure_weight: float = 1.0
+    #: [Build F2] boundary side-car flags carried on the Place for v2 edges
+    #: (corner/junction/border_own/t_junction/vertex_junction/termination).
+    #: Empty for v1 so the v1 serialized schema is byte-identical.
+    edge_flags: Tuple[Tuple[str, float], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("place_id", "view_id", "object_id"):
@@ -366,6 +375,9 @@ class Place:
         if fw < 0.0 or fw > 1.0:
             raise ValueError("figure_weight must be in [0, 1], got %r" % (fw,))
         object.__setattr__(self, "figure_weight", fw)
+        flags = tuple((str(k), _finite(v, "edge_flags"))
+                      for k, v in (self.edge_flags or ()))
+        object.__setattr__(self, "edge_flags", flags)
         for name in ("n_rings", "n_sectors"):
             n = int(getattr(self, name))
             if n < 1:
@@ -373,7 +385,7 @@ class Place:
             object.__setattr__(self, name, n)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out = {
             "schema": SCHEMA_PLACE, "place_id": self.place_id, "view_id": self.view_id,
             "object_id": self.object_id, "landmark": self.landmark,
             "anchor": list(self.anchor), "centroid": list(self.centroid),
@@ -385,6 +397,11 @@ class Place:
             "observable_z": self.observable_z,
             "figure_weight": self.figure_weight,
         }
+        #: v1 keeps the exact old serialization; v2 side-car flags are added
+        #: only when present (atomic v2 metadata, no v1 schema break).
+        if self.edge_flags:
+            out["edge_flags"] = [[k, float(v)] for k, v in self.edge_flags]
+        return out
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "Place":
@@ -401,7 +418,9 @@ class Place:
                                  if isinstance(d.get("observable_z", False), bool)
                                  else (_ for _ in ()).throw(ValueError(
                                      "observable_z must be a JSON boolean"))),
-                   figure_weight=float(d.get("figure_weight", 1.0)))
+                   figure_weight=float(d.get("figure_weight", 1.0)),
+                   edge_flags=tuple((str(k), float(v)) for k, v in
+                                    (d.get("edge_flags") or ())))
 
 
 @dataclass(frozen=True)
