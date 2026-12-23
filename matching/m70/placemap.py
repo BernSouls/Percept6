@@ -660,7 +660,9 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     1.0 per pixel: that is sensor saturation, handled locally.  This is
     deliberately NOT a global ``lin /= lin.max()`` rescale, which would
     multiply every (including unclipped) pixel by 1/max and shift a*, b*
-    exposure-dependently.
+    exposure-dependently.  [Build F3b doc check] The ``grey_world``
+    branch below follows exactly this contract: linear-light gains,
+    then ``np.clip(lin, 0, 1)`` per pixel -- no peak rescale anywhere.
     """
     a = _rgb01(rgb)
     from perception.filters import M_srgb_to_xyz, srgb_to_linear

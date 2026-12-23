@@ -505,3 +505,184 @@ def test_texture_barrier_absolute_floor():
     out = IF._texture_orientation_barrier(arr)
     assert float(np.max(np.abs(out))) == 0.0 or \
         float(np.max(np.abs(out))) < 0.05
+
+
+# ================================================================ Build F3b
+# Final COLOUR v2 abstention leaks: fusion exclusion + proposal masking.
+
+def _all_abst_score():
+    from matching.m70.continuity import _normed
+    ra = [_v2_reads("a:p%03d" % k, abstain=True, seed=50 + k)
+          for k in range(3)]
+    rb = [_v2_reads("b:p%03d" % k, abstain=True, seed=50 + k)
+          for k in range(3)]
+    pm_a, pm_b = _v2_map("a", ra), _v2_map("b", rb)
+    za = {ch: _normed(ra, ch, "v2") for ch in CHANNELS}
+    zb = {ch: _normed(rb, ch, "v2") for ch in CHANNELS}
+    return COR._score([(k, k) for k in range(3)], za, zb, pm_a, pm_b,
+                      None, None), pm_a
+
+
+def test_f3b_all_abstained_colour_excluded_from_fusion():
+    sc, _pm = _all_abst_score()
+    assert sc["colour_pairs_n"] == 0
+    assert sc["colour_abstained_frac"] == pytest.approx(1.0)
+    assert sc["abstained_channels"] == ["COLOUR"]
+    assert sc["fuse_channels"] == ["BOUNDARY", "SURFACE", "STRUCTURE"]
+    # final == exact fusion of the remaining three channels (no 25% drag)
+    expected = float(np.mean([sc["by_channel"][ch]
+                              for ch in ("BOUNDARY", "SURFACE", "STRUCTURE")]))
+    assert sc["combined"] == pytest.approx(expected, abs=1e-12)
+    dragged = float(np.mean(list(sc["by_channel"].values())))
+    assert sc["combined"] > dragged  # COLOUR's fabricated 0.0 not averaged in
+    assert np.isfinite(sc["combined"])
+
+
+def test_f3b_all_abstained_colour_query_weighted_fusion_finite():
+    from matching.m70 import query_weighting as QW
+    from matching.m70.continuity import _normed
+    sc, pm_a = _all_abst_score()
+    # re-score through the robust_fuse path (query_self weights)
+    ra = list(pm_a.readouts)
+    rb = [_v2_reads("b:p%03d" % k, abstain=True, seed=50 + k)
+          for k in range(3)]
+    pm_b = _v2_map("b", rb)
+    za = {ch: _normed(ra, ch, "v2") for ch in CHANNELS}
+    zb = {ch: _normed(rb, ch, "v2") for ch in CHANNELS}
+    qw = QW.query_self_weights(pm_a, None)
+    sc2 = COR._score([(k, k) for k in range(3)], za, zb, pm_a, pm_b,
+                     None, None, query_self=qw)
+    assert sc2["abstained_channels"] == ["COLOUR"]
+    assert np.isfinite(sc2["combined"])
+    assert 0.0 <= sc2["combined"] <= 1.0
+
+
+def _v2_zmats(n=3, seed=7):
+    rng = np.random.default_rng(seed)
+    dims = C.readout_dims_for("v2")
+    za = {ch: rng.normal(size=(n, dims[ch])) for ch in CHANNELS}
+    zb = {ch: rng.normal(size=(n, dims[ch])) for ch in CHANNELS}
+    return za, zb
+
+
+def test_f3b_agreement_matrices_mask_abstained_colour():
+    za, zb = _v2_zmats()
+    abst_a = np.array([True, False, False])
+    abst_b = np.array([False, True, False])
+    ch_mats, feat, comb = COR._agreement_matrices(
+        za, zb, "per_dim", col_abst_a=abst_a, col_abst_b=abst_b)
+    ci = CHANNELS.index("COLOUR")
+    # pairs touching an abstained row: COLOUR cell NaN; others finite
+    for i in range(3):
+        for j in range(3):
+            if abst_a[i] or abst_b[j]:
+                assert np.isnan(ch_mats[ci, i, j])
+            else:
+                assert np.isfinite(ch_mats[ci, i, j])
+    # feat/comb over remaining channels only, finite everywhere
+    assert np.isfinite(feat).all() and np.isfinite(comb).all()
+    i, j = 0, 0  # abstained pair
+    finite_ch = [ch_mats[c, i, j] for c in range(4)
+                 if np.isfinite(ch_mats[c, i, j])]
+    assert feat[i, j] == pytest.approx(float(np.mean(finite_ch)), abs=1e-12)
+    assert comb[i, j] == pytest.approx(
+        float(np.exp(np.mean(np.log(np.maximum(finite_ch, 1e-6))))),
+        abs=1e-12)
+    # unmasked call is unchanged (no NaNs anywhere)
+    ch2, feat2, comb2 = COR._agreement_matrices(za, zb, "per_dim")
+    assert np.isfinite(ch2).all() and np.isfinite(feat2).all()
+
+
+def test_f3b_agreement_matrices_full_abstention_finite():
+    za, zb = _v2_zmats(n=2, seed=11)
+    abst = np.array([True, True])
+    ch_mats, feat, comb = COR._agreement_matrices(
+        za, zb, "per_dim", col_abst_a=abst, col_abst_b=abst)
+    ci = CHANNELS.index("COLOUR")
+    assert np.isnan(ch_mats[ci]).all()
+    assert np.isfinite(feat).all() and np.isfinite(comb).all()
+    assert feat[0, 0] == pytest.approx(
+        float(np.mean([ch_mats[c, 0, 0] for c in range(4) if c != ci])),
+        abs=1e-12)
+
+
+def test_f3b_proposal_matrix_ignores_masked_colour():
+    scores = np.array([0.9, 0.8, np.nan, 0.7]).reshape(4, 1, 1)
+    joint = np.array([[0.5]])
+    # linear: mean of finite three
+    assert COR._proposal_matrix(scores, joint, "linear")[0, 0] == \
+        pytest.approx((0.9 + 0.8 + 0.7) / 3.0)
+    # trimmed: drop lowest finite (0.7), geometric mean of the rest
+    assert COR._proposal_matrix(scores, joint, "trimmed")[0, 0] == \
+        pytest.approx(math.sqrt(0.9 * 0.8))
+    # joint with NaNs: masked geometric mean (recomputed, not the object)
+    pj = COR._proposal_matrix(scores, joint, "joint")
+    assert pj is not joint
+    assert pj[0, 0] == pytest.approx((0.9 * 0.8 * 0.7) ** (1.0 / 3.0))
+    # finite path preserves the identity contract
+    finite_scores = np.array([0.8, 0.8, 0.8, 0.8]).reshape(4, 1, 1)
+    assert COR._proposal_matrix(finite_scores, joint, "joint") is joint
+    # never mutates inputs
+    assert np.isnan(scores[2, 0, 0])
+
+
+def test_f3b_vote_conflict_denominator_excludes_removed_colour():
+    key = (1, 0, 0)
+    others = {ch: key for ch in CHANNELS if ch != "COLOUR"}
+    # COLOUR removed entirely (no valid pairs -> no vote): denominator 3
+    assert COR._vote_conflict(others, key) == 0.0
+    one_bad = dict(others)
+    one_bad["STRUCTURE"] = (5, 0, 0)
+    assert COR._vote_conflict(one_bad, key) == pytest.approx(1.0 / 3.0)
+    # COLOUR present-but-None still counts as missing (F3b semantics pin)
+    present_none = dict(others)
+    present_none["COLOUR"] = None
+    assert COR._vote_conflict(present_none, key) == pytest.approx(0.25)
+
+
+def test_f3b_match_pair_all_abstained_colour_finite_no_inflation():
+    coords = [(10.0 + 14.0 * (k % 4), 12.0 + 14.0 * (k // 4))
+              for k in range(12)]
+    ra = [_v2_reads("a:p%03d" % k, abstain=True, seed=60 + k)
+          for k in range(12)]
+    rb = [_v2_reads("b:p%03d" % k, abstain=True, seed=60 + k)
+          for k in range(12)]
+    pm_a = _v2_map("a", ra, coords)
+    pm_b = _v2_map("b", rb, coords)
+    for pool in ("trimmed", "linear", "joint"):
+        res = COR.match_pair(pm_a, pm_b, vote_mode="per_channel",
+                             proposal_pool=pool)
+        sc = res["scores"]
+        assert sc["colour_pairs_n"] == 0
+        assert sc["colour_abstained_frac"] == pytest.approx(1.0)
+        assert sc["abstained_channels"] == ["COLOUR"]
+        assert np.isfinite(sc["combined"])
+        assert np.isfinite(res["vote_conflict"])
+        assert 0.0 <= res["vote_conflict"] <= 1.0
+        # COLOUR cast no vote -> reported None, not a disagreeing channel.
+        # (The other three channels agree on identical maps, so conflict
+        # must be exactly 0 rather than 0.25 from a phantom COLOUR miss.)
+        assert res["channel_votes"]["COLOUR"] is None
+        assert res["vote_conflict"] == pytest.approx(0.0)
+        for q in list(res["pair_qualities"]) + list(res["candidate_qualities"]):
+            assert np.isfinite(q)
+
+
+def test_f3b_match_pair_partial_abstention_finite():
+    coords = [(10.0 + 14.0 * (k % 4), 12.0 + 14.0 * (k // 4))
+              for k in range(12)]
+    ra = [_v2_reads("a:p%03d" % k, abstain=(k % 2 == 0), seed=70 + k)
+          for k in range(12)]
+    rb = [_v2_reads("b:p%03d" % k, abstain=(k % 2 == 0), seed=70 + k)
+          for k in range(12)]
+    pm_a = _v2_map("a", ra, coords)
+    pm_b = _v2_map("b", rb, coords)
+    res = COR.match_pair(pm_a, pm_b, vote_mode="per_channel",
+                         proposal_pool="trimmed")
+    sc = res["scores"]
+    assert np.isfinite(sc["combined"])
+    assert 0.0 < sc["colour_pairs_n"] < res["n_matched"] + 1
+    assert sc["abstained_channels"] == []
+    assert np.isfinite(res["vote_conflict"]) and 0.0 <= res["vote_conflict"] <= 1.0
+    for q in list(res["pair_qualities"]) + list(res["candidate_qualities"]):
+        assert np.isfinite(q)

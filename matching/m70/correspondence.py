@@ -407,8 +407,18 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
     #: matrices, feature matrix and proposal-vote matrix, computed once per
     #: pair and shared by every pose-family assignment refinement.
+    #: [Build F3b] RAW v2 COLOUR abstention masks from the un-normalized
+    #: readouts (za/zb are scale-normalized: a measured colour[7]=0.31
+    #: normalizes to 1.24 > 0.5, so abstention is NEVER read off za).
+    col_abst_a = col_abst_b = None
+    if descriptor_version == "v2":
+        col_abst_a = np.array([r.colour[7] > 0.5 for r in pm_a.readouts],
+                              dtype=bool)
+        col_abst_b = np.array([r.colour[7] > 0.5 for r in pm_b.readouts],
+                              dtype=bool)
     channel_mats, feat_mat, comb_mat = _agreement_matrices(
-        za, zb, kernel_mode, temperatures=temps)
+        za, zb, kernel_mode, temperatures=temps,
+        col_abst_a=col_abst_a, col_abst_b=col_abst_b)
     prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
 
     # --- sparse proposals ---------------------------------------------------
@@ -515,6 +525,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                     * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
             for ci, ch in enumerate(CHANNELS):
                 ch_comb = float(channel_mats[ci, i, j])
+                if not math.isfinite(ch_comb):
+                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
+                    continue
                 cells_ch[ch][key] = (cells_ch[ch].get(key, 0.0)
                                      + base * ch_comb)
     if vote_mode == "per_channel":
@@ -528,6 +541,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                     * math.exp(-(abs(float(rs_a[i] - rs_b[j])) / 0.25) ** 2))
             for ci, ch in enumerate(CHANNELS):
                 ch_comb = float(channel_mats[ci, i, j])
+                if not math.isfinite(ch_comb):
+                    #: [Build F3b] abstained COLOUR pair: no COLOUR vote
+                    continue
                 cells_all_ch[ch][key] = (cells_all_ch[ch].get(key, 0.0)
                                          + base * ch_comb)
     top_cells = sorted(cells.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_FAMILIES]
@@ -554,6 +570,19 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                 if key not in seen_keys:
                     cand_cells.append((key, float(cells.get(key, val))))
                     seen_keys.add(key)
+
+    if vote_mode == "per_channel" and descriptor_version == "v2" \
+            and col_abst_a is not None and all_prop:
+        #: [Build F3b] COLOUR with NO valid (non-abstained) pair among all
+        #: proposals cast no vote at all: remove it from ``channel_top``
+        #: so `_vote_conflict` excludes it from the denominator (the
+        #: ``channel_votes`` report still shows COLOUR -> None via .get).
+        _ci_col = CHANNELS.index("COLOUR")
+        _ii = np.array([i for _c, i, _j in all_prop], dtype=int)
+        _jj = np.array([j for _c, _i, j in all_prop], dtype=int)
+        if not bool(np.isfinite(
+                channel_mats[_ci_col, _ii, _jj]).any()):
+            channel_top.pop("COLOUR", None)
 
     idx_a = _typed_indexes(geoms_a)
     idx_b = _typed_indexes(geoms_b)
@@ -728,14 +757,24 @@ def _vote_conflict(channel_top: Dict[str, Optional[Tuple[int, int, int]]],
                    bin_tol: int = 1) -> float:
     """[v2.3 Block F] Fraction of typed channels whose own top pose family
     disagrees with the fused winner beyond +-bin_tol (default +-1 bin).
-    0.0 = full cross-channel agreement, 1.0 = every channel disagrees."""
-    tops = [k for k in channel_top.values() if k is not None]
+    0.0 = full cross-channel agreement, 1.0 = every channel disagrees.
+
+    [Build F3b] The denominator is the channels PRESENT in
+    ``channel_top``: a channel the caller removed entirely (COLOUR with
+    no valid -- non-abstained -- pairs, hence no vote) is excluded from
+    the denominator rather than counted as a disagreeing channel.  A
+    channel present with value ``None`` still counts as missing
+    (differing), preserving the pre-F3b semantics for present channels.
+    """
+    present = [ch for ch in CHANNELS if ch in channel_top]
+    tops = [channel_top[ch] for ch in present
+            if channel_top[ch] is not None]
     if not tops or best_key is None:
         return 0.0
-    missing = len(CHANNELS) - len(tops)
+    missing = len(present) - len(tops)
     differ = sum(1 for k in tops
                  if not _pose_bins_agree(k, best_key, bin_tol)) + missing
-    return float(differ) / float(len(CHANNELS))
+    return float(differ) / float(len(present))
 
 
 def _rot_scale(rot: float, sx: float, sy: float) -> np.ndarray:
@@ -766,19 +805,45 @@ def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
     ``trimmed`` drops the single weakest channel per candidate pair, so one
     collapsed channel cannot poison proposals.  ``linear`` is the plain
     channel arithmetic mean.
+
+    [Build F3b] NaN channel entries (abstained v2 COLOUR pairs, see
+    :func:`_agreement_matrices`) are IGNORED per pair: ``linear`` averages
+    the finite channels, ``trimmed`` drops the lowest FINITE channel and
+    geometric-means the remaining finite ones, ``joint`` recomputes the
+    masked geometric mean (only when NaNs are present; the finite path
+    returns ``comb_mat`` itself, preserving the identity contract).  An
+    abstained COLOUR cell therefore never votes as 0.0 or 1.0.  A pair
+    with no finite channel at all scores 0.0.
     """
+    arr = np.asarray(channel_mats, dtype=np.float64)
+    finite = np.isfinite(arr)
     if proposal_pool == "joint":
-        return comb_mat
+        if finite.all():
+            return comb_mat
+        cnt = finite.sum(axis=0)
+        logs = np.where(finite, np.log(np.maximum(arr, 1e-6)), 0.0)
+        return np.where(cnt > 0,
+                        np.exp(logs.sum(axis=0) / np.maximum(cnt, 1)), 0.0)
     if proposal_pool == "linear":
-        return np.mean(np.asarray(channel_mats, dtype=np.float64), axis=0)
-    # Drop the single lowest agreement independently for each candidate
-    # pair, so a strongly shifted channel need not veto the proposal.
-    top = np.sort(channel_mats, axis=0)[1:]
-    return np.exp(np.mean(np.log(np.maximum(top, 1e-6)), axis=0))
+        cnt = finite.sum(axis=0)
+        return np.where(cnt > 0,
+                        np.where(finite, arr, 0.0).sum(axis=0)
+                        / np.maximum(cnt, 1), 0.0)
+    # Drop the single lowest FINITE agreement independently for each
+    # candidate pair; NaNs sort last (+inf) and are never included.
+    sorted_vals = np.sort(np.where(finite, arr, np.inf), axis=0)
+    rest = sorted_vals[1:]                      # lowest finite dropped
+    rest_finite = np.isfinite(rest)
+    cnt = rest_finite.sum(axis=0)
+    logs = np.where(rest_finite, np.log(np.maximum(rest, 1e-6)), 0.0)
+    return np.where(cnt > 0,
+                    np.exp(logs.sum(axis=0) / np.maximum(cnt, 1)), 0.0)
 
 
 def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
-                        temperatures: Optional[Mapping[str, float]] = None):
+                        temperatures: Optional[Mapping[str, float]] = None,
+                        col_abst_a: Optional[np.ndarray] = None,
+                        col_abst_b: Optional[np.ndarray] = None):
     """Vectorized channel matrices, feature matrix and vote matrix.
 
     Uses NumPy broadcasting over the feature dimension (no per-dimension
@@ -787,6 +852,14 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
         vote = geometric mean of the four channel agreements (1e-6 floor).
       * legacy: channel = exp(-mean_d dz^2 / T); feature = mean_ch channel;
         vote = exp(-mean_ch mean_d dz^2 / T).
+
+    [Build F3b] ``col_abst_a`` / ``col_abst_b`` are OPTIONAL RAW v2 COLOUR
+    abstention masks (``colour[7] > 0.5`` on the un-normalized readouts --
+    never inferred from normalized ``za["COLOUR"][:, 7]``; see F3 #2).
+    For any pair (i, j) touching an abstained row,
+    ``ch_mats[COLOUR, i, j]`` is NaN and ``feat_mat`` / ``comb_mat`` are
+    computed over the remaining valid channels only.  With no masks the
+    matrices are bit-identical to the pre-F3b computation.
     """
     chans = tuple(CHANNELS)
     first = chans[0]
@@ -805,8 +878,20 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
             temps = READOUT_TEMPERATURE
     else:
         temps = temperatures
+    _has_mask = (col_abst_a is not None or col_abst_b is not None)
+    _col_ci = chans.index("COLOUR") if "COLOUR" in chans else -1
+    _pair_abst = None
+    if _has_mask and _col_ci >= 0:
+        _aa = (np.zeros(n_a, dtype=bool) if col_abst_a is None
+               else np.asarray(col_abst_a, dtype=bool))
+        _bb = (np.zeros(n_b, dtype=bool) if col_abst_b is None
+               else np.asarray(col_abst_b, dtype=bool))
+        _pair_abst = _aa[:, None] | _bb[None, :]
     legacy_q_sum = (np.zeros((n_a, n_b), dtype=np.float64)
-                    if kernel_mode == "legacy" else None)
+                    if kernel_mode == "legacy" and _pair_abst is None
+                    else None)
+    legacy_qs = [] if (kernel_mode == "legacy"
+                       and _pair_abst is not None) else None
     for ci, ch in enumerate(chans):
         a = np.asarray(za[ch], dtype=np.float64)
         b = np.asarray(zb[ch], dtype=np.float64)
@@ -816,9 +901,36 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
         if kernel_mode == "legacy":
             q = (np.sum(d2, axis=2) / max(a.shape[1], 1)) / t
             ch_mats[ci] = np.exp(-q)
-            legacy_q_sum += q
+            if legacy_qs is not None:
+                legacy_qs.append(q)
+            else:
+                legacy_q_sum += q
         else:
             ch_mats[ci] = np.mean(np.exp(-d2 / t), axis=2)
+    if _pair_abst is not None:
+        #: [Build F3b] abstained COLOUR pairs: NaN channel cell; feature
+        #: and vote matrices average the remaining valid channels only.
+        ch_mats[_col_ci][_pair_abst] = np.nan
+        finite = np.isfinite(ch_mats)
+        cnt = finite.sum(axis=0)
+        feat_mat = np.where(cnt > 0,
+                            np.where(finite, ch_mats, 0.0).sum(axis=0)
+                            / np.maximum(cnt, 1), 0.0)
+        if kernel_mode == "legacy":
+            q_stack = np.stack(legacy_qs, axis=0)
+            q_stack[_col_ci][_pair_abst] = np.nan
+            q_fin = np.isfinite(q_stack)
+            q_cnt = q_fin.sum(axis=0)
+            comb_mat = np.where(
+                q_cnt > 0,
+                np.exp(-(np.where(q_fin, q_stack, 0.0).sum(axis=0)
+                         / np.maximum(q_cnt, 1))), 0.0)
+        else:
+            logs = np.where(finite, np.log(np.maximum(ch_mats, 1e-6)), 0.0)
+            comb_mat = np.where(cnt > 0,
+                                np.exp(logs.sum(axis=0)
+                                       / np.maximum(cnt, 1)), 0.0)
+        return ch_mats, feat_mat, comb_mat
     feat_mat = np.mean(ch_mats, axis=0)
     if kernel_mode == "legacy":
         comb_mat = np.exp(-(legacy_q_sum / float(len(chans))))
@@ -828,14 +940,19 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
 
 
 def _feature_matrix(za, zb, kernel_mode: str = KERNEL_MODE,
-                    temperatures: Optional[Mapping[str, float]] = None
+                    temperatures: Optional[Mapping[str, float]] = None,
+                    col_abst_a: Optional[np.ndarray] = None,
+                    col_abst_b: Optional[np.ndarray] = None
                     ) -> np.ndarray:
     """[v2.3 Block D] Full vectorized A x B feature-agreement matrix.
 
     Entry (i, j) = mean_ch mean_d exp(-dz_d^2 / T_ch) (or the legacy
-    channel form), computed once per view pair.
+    channel form), computed once per view pair.  [Build F3b] optional
+    raw COLOUR abstention masks exclude the COLOUR channel per pair.
     """
-    return _agreement_matrices(za, zb, kernel_mode, temperatures)[1]
+    return _agreement_matrices(za, zb, kernel_mode, temperatures,
+                               col_abst_a=col_abst_a,
+                               col_abst_b=col_abst_b)[1]
 
 
 def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
@@ -1975,12 +2092,26 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     weights = {ch: (vsim.channel_weights.get(ch, 1.0) if vsim_active else 1.0)
                * (query_self.channel_weights.get(ch, 1.0) if query_self else 1.0)
                for ch in CHANNELS}
-    if vsim_active or query_self is not None:
+    #: [Build F3b] a fully-abstained v2 COLOUR (``colour_pairs_n == 0``
+    #: over non-empty pairs) carries NO evidence: exclude it from fusion
+    #: entirely instead of dragging ``final`` down with a fabricated 0.0.
+    #: ``by_channel["COLOUR"]`` / ``node["COLOUR"]`` stay 0.0 diagnostics;
+    #: ``abstained_channels`` records the exclusion.  If every active
+    #: channel abstains, ``final`` is 0.0 (never a divide by zero).
+    abstained_channels: List[str] = []
+    fuse_channels = list(active_channels)
+    if (_is_v2 and pairs and colour_pairs_n == 0
+            and "COLOUR" in fuse_channels):
+        fuse_channels.remove("COLOUR")
+        abstained_channels.append("COLOUR")
+    if not pairs or not fuse_channels:
+        final = 0.0
+    elif vsim_active or query_self is not None:
         final = VS.robust_fuse_channels(
-            {ch: by_channel[ch] for ch in active_channels}, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
-                                                   else "linear")) if pairs else 0.0
+            {ch: by_channel[ch] for ch in fuse_channels}, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
+                                                   else "linear"))
     else:
-        final = float(np.mean([by_channel[ch] for ch in active_channels])) if pairs else 0.0
+        final = float(np.mean([by_channel[ch] for ch in fuse_channels]))
     coverage_base = float(final)
     if coverage_llr is not None:
         #: additive calibrated coverage LLR in log domain; chance at 0
@@ -2071,6 +2202,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            #: [Build F3 / #2] abstention diagnostics (v2 COLOUR)
            "colour_abstained_frac": colour_abstained_frac,
            "colour_pairs_n": colour_pairs_n,
+           #: [Build F3b] channels excluded from fusion (fully abstained)
+           "abstained_channels": list(abstained_channels),
+           "fuse_channels": list(fuse_channels),
            "coverage_base": coverage_base,
            "coverage_llr_applied": bool(coverage_llr is not None),
            "coverage_mode": ("llr" if coverage_llr is not None else coverage_mode),

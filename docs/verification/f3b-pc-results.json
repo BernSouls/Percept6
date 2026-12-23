@@ -1,0 +1,325 @@
+{
+  "colour_abstention_places": {
+    "abstained_frac": 0.0089,
+    "abstained_places": 64,
+    "fully_abstained_views": 0,
+    "maps": 72,
+    "max_single_view": {
+      "abstained": 21,
+      "places": 100,
+      "view": "eth_4_1:warm"
+    },
+    "note": "derived from the 72 cached PlaceMaps of this run (readouts colour[7] > 0.5); the smoke block itself does not aggregate it",
+    "places": 7220
+  },
+  "diagnostic_1_motif_llr": {
+    "abs_llr_distribution": {
+      "max": 0.9306355064629019,
+      "median": 0.24589069893173898,
+      "n": 10,
+      "p90": 0.421351117344966,
+      "p95": 0.6759933119039334
+    },
+    "interpretation": "non-trivial FIT same-vs-different motif |LLR|: keep wiring",
+    "jaccard_by_viewpair": {
+      "base:base|cross": {
+        "mean": 0.3213145107244465,
+        "n": 28
+      },
+      "base:rot90|cross": {
+        "mean": 0.2688643231666314,
+        "n": 28
+      },
+      "base:rot90|same": {
+        "mean": 0.31416738152248647,
+        "n": 8
+      },
+      "base:warm|cross": {
+        "mean": 0.28688241329003317,
+        "n": 28
+      },
+      "base:warm|same": {
+        "mean": 0.3814248940809994,
+        "n": 8
+      },
+      "rot90:base|cross": {
+        "mean": 0.2970074111687964,
+        "n": 28
+      },
+      "rot90:rot90|cross": {
+        "mean": 0.2773677185266915,
+        "n": 28
+      },
+      "rot90:warm|cross": {
+        "mean": 0.2748094812727147,
+        "n": 28
+      },
+      "rot90:warm|same": {
+        "mean": 0.35277398491373296,
+        "n": 8
+      },
+      "warm:base|cross": {
+        "mean": 0.2897681996610529,
+        "n": 28
+      },
+      "warm:rot90|cross": {
+        "mean": 0.2763268916636445,
+        "n": 28
+      },
+      "warm:warm|cross": {
+        "mean": 0.28370958895025095,
+        "n": 28
+      }
+    },
+    "mean_motif_jaccard_cross": 0.28622783760269577,
+    "mean_motif_jaccard_same": 0.34945542017240633,
+    "n_cross_pairs": 252,
+    "n_motif_keys": 707,
+    "n_same_pairs": 24,
+    "recommend_park_motif": false
+  },
+  "diagnostic_2_post_affine_residual": {
+    "class_counts": {
+      "occlusion_discontinuity": 5,
+      "plane": 0,
+      "smooth_depth": 19,
+      "unobservable": 0
+    },
+    "class_fractions": {
+      "occlusion_discontinuity": 0.20833333333333334,
+      "plane": 0.0,
+      "smooth_depth": 0.7916666666666666,
+      "unobservable": 0.0
+    },
+    "n_pairs_observable": 24,
+    "recommendation": [
+      "wire bounded local warp / smooth depth residual",
+      "wire dorsal.orbit_depth for discontinuity residual"
+    ],
+    "residual_norm_distribution": {
+      "max": 0.28150805423513137,
+      "median": 0.03999450544005099,
+      "n": 1851,
+      "p90": 0.08976489326494924,
+      "p95": 0.11981706937713839
+    },
+    "scope": "confirm same-object 000-000 -> 090-022 turns"
+  },
+  "fit_v2": {
+    "c_out": 0.0,
+    "calibration_pairs": {
+      "coverage_values": 276,
+      "cross_category_definition": "different FIT objects/categories",
+      "cross_category_fit_pairs": 252,
+      "dustbin_candidate_values": 374677,
+      "dustbin_statistic_source": "all feasible candidate pairs (candidate_qualities)",
+      "same_category_definition": "same FIT object across base/rot90/warm views; FIT has one object/category",
+      "same_category_fit_pairs": 24
+    },
+    "caveat": "FIT has one object per category: same-category pairs are same FIT-object view pairs (base<->rot90/warm), cross-category pairs are different FIT objects. Treat this first fit_v2.json as provisional until recalibrated on multi-object same-category pairs (e.g. apple1 vs apple2).",
+    "coverage_llr": {
+      "edges": [
+        0.1890570661,
+        0.29777771,
+        0.3448652474,
+        0.3842784185,
+        0.41,
+        0.45,
+        0.4729580535,
+        0.5310389051,
+        0.58,
+        0.64,
+        0.91
+      ],
+      "llr": [
+        -0.868593,
+        -0.507102,
+        -0.507102,
+        -0.101344,
+        -0.101344,
+        -0.101344,
+        -0.101344,
+        -0.029465,
+        0.078699,
+        0.659235
+      ],
+      "llr_max": 0.659235,
+      "llr_min": -0.868593
+    },
+    "dustbin_llr": {
+      "edges": [
+        0.0584436907,
+        0.2010446387,
+        0.2445941043,
+        0.2843915181,
+        0.3247414472,
+        0.3666406929,
+        0.4113688518,
+        0.4598300117,
+        0.5151709271,
+        0.5841521392,
+        0.9575204711
+      ],
+      "llr": [
+        -0.39531,
+        -0.219206,
+        -0.123037,
+        -0.07026,
+        -0.050053,
+        -0.006597,
+        0.01965,
+        0.044364,
+        0.059464,
+        0.408361
+      ],
+      "llr_max": 0.408361,
+      "llr_min": -0.39531
+    },
+    "scales": {
+      "BOUNDARY": [
+        0.28164922172131446,
+        0.1672871768893215,
+        0.13522113007490802,
+        0.11374564248676694,
+        0.10358394708677669,
+        0.12033134825074446,
+        0.14257695035190016,
+        0.16893528997288806,
+        0.19237425605816574,
+        0.13603164647942395,
+        0.1101527991550748,
+        0.0953070422178753,
+        0.09114890069661441,
+        0.09869474855454435,
+        0.1279325194070742,
+        0.13980275440984205,
+        0.09796768314317984
+      ],
+      "COLOUR": [
+        9.615431695696106,
+        29.741560544297002,
+        8.823891180152941,
+        27.188582477596857,
+        5.113731210640518,
+        10.540725163207593,
+        0.0633652015701275,
+        0.05
+      ],
+      "STRUCTURE": [
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05770045192146878,
+        0.09844246000119582,
+        0.061487603207535685,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.06711471216729632,
+        0.11494717220598467,
+        0.0674533988017335,
+        0.05,
+        0.05
+      ],
+      "SURFACE": [
+        0.12042930247778326,
+        0.09015682622329878,
+        0.10746813622723979,
+        0.34366232690386345,
+        0.45489390675302294,
+        0.3888698225120394,
+        0.26947238370044607,
+        0.13594115039501659,
+        0.3222974646135125,
+        0.05
+      ]
+    },
+    "status": "fit_only_calibrated_atomic_v2",
+    "temps": {
+      "BOUNDARY": 0.24010331758873416,
+      "COLOUR": 0.26763101721422333,
+      "STRUCTURE": 0.0216986922733164,
+      "SURFACE": 0.32284716532365115
+    }
+  },
+  "run": {
+    "command": "python scripts/pc_eval_build_f.py --eth-path /tmp/ETH-80-master --cache-dir /tmp/pc_eval_f3b_cache --size 128 --per-category 3",
+    "date": "2026-12-23",
+    "entrypoint_exit": "completed; wrote results.json (22 KB) in cache dir",
+    "eth80_source": "github.com/chenchkx/ETH-80 (depth-1 clone, /tmp; not committed)"
+  },
+  "schema": "f3b-pc-results-compact-v1",
+  "smoke_same_category": {
+    "c_out": 0.0,
+    "correlation_labels": [
+      "BOUNDARY",
+      "COLOUR",
+      "SURFACE",
+      "STRUCTURE",
+      "COMBINED"
+    ],
+    "correlation_matrix": [
+      [
+        1.0,
+        0.5156,
+        0.8327,
+        0.6867,
+        0.6363
+      ],
+      [
+        0.5156,
+        1.0,
+        0.6624,
+        0.6097,
+        0.781
+      ],
+      [
+        0.8327,
+        0.6624,
+        1.0,
+        0.6558,
+        0.7191
+      ],
+      [
+        0.6867,
+        0.6097,
+        0.6558,
+        1.0,
+        0.8392
+      ],
+      [
+        0.6363,
+        0.781,
+        0.7191,
+        0.8392,
+        1.0
+      ]
+    ],
+    "decorrelation_checks": {
+      "BOUNDARY_vs_STRUCTURE_abs_corr": 0.6867462094248881,
+      "BOUNDARY_vs_STRUCTURE_decorrelated": false,
+      "COLOUR_vs_SURFACE_abs_corr": 0.662434385828044,
+      "COLOUR_vs_SURFACE_decorrelated": false
+    },
+    "llr_profile_applied": true,
+    "n_objects": 24,
+    "n_pairs_matched": 64,
+    "n_pairs_requested": 64,
+    "per_category": 3,
+    "smoke": "same_category_confirm",
+    "vote_conflict_count": 35,
+    "vote_conflict_median": 0.5,
+    "vote_conflict_rate": 0.453125,
+    "vote_conflict_sum": 29.0
+  }
+}
