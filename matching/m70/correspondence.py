@@ -228,7 +228,12 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                warp_kernel_frac: float = 1.0,
                orbit_views: Optional[Sequence[Any]] = None,
                pose_known_views: Optional[Sequence[Any]] = None,
-               pose_band_width_extent_frac: float = 0.05
+               pose_band_width_extent_frac: float = 0.05,
+               unified_fusion: bool = False,
+               unified_coverage: bool = False,
+               model_channel_weights=None,
+               condition_confidence=None,
+               coverage_llr_weight: float = 1.0
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -291,6 +296,24 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: [Build F2] calibrated PAVA hooks: a supplied dustbin LLR curve
     #: replaces the uncalibrated 0.5/0.25/0.25 cost against c_out=0.
     coverage_llr, dustbin_llr = _resolve_llr_profile(llr_profile)
+    #: [Build J / L4] unified fusion consumes the profile's per-channel
+    #: curves + combo weights; fail loud without them (no silent legacy
+    #: fallback that would mask a misconfigured caller).
+    _ch_curves, _combo_w = None, None
+    if unified_fusion:
+        _prof = llr_profile
+        if isinstance(_prof, CAL.CalibratedLLRProfile):
+            _ch_curves, _combo_w = _prof.channels, _prof.combo_weights
+        elif isinstance(_prof, Mapping):
+            _ch_curves = _prof.get("channels")
+            _combo_w = _prof.get("combo_weights")
+        elif _prof is not None:
+            _ch_curves = getattr(_prof, "channels", None)
+            _combo_w = getattr(_prof, "combo_weights", None)
+        if not _ch_curves:
+            raise ValueError(
+                "unified_fusion requires an LLR profile with per-channel "
+                "curves")
     if c_out is None:
         c_out = 0.5
     c_out = float(c_out)
@@ -305,6 +328,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
+    if not (math.isfinite(float(coverage_llr_weight))
+            and float(coverage_llr_weight) >= 0.0):
+        raise ValueError("coverage_llr_weight must be finite and >= 0")
     if proposal_pool not in ("joint", "trimmed", "linear"):
         raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
     #: [Build G] bounded local warp (default OFF: legacy _refine field).
@@ -728,7 +754,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                        repetition_weighting=bool(repetition_weighting),
                        query_self=qw_self, motif_score=fam_motif_score,
                        motif_weight=float(motif_weight), active_channels=included,
-                       coverage_llr=coverage_llr)
+                       coverage_llr=coverage_llr,
+                       unified_fusion=bool(unified_fusion),
+                       unified_coverage=bool(unified_coverage),
+                       channel_curves=_ch_curves, combo_weights=_combo_w,
+                       model_prior=model_channel_weights,
+                       condition_confidence=condition_confidence,
+                       coverage_llr_weight=float(coverage_llr_weight))
         families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                          "n": len(pairs),
                          "combined": float(score["combined"])})
@@ -1786,6 +1818,36 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
     return _pack(conf_val, r_geom_geo, rot, len(gpairs))
 
 
+def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
+                         combo_weights, model_prior,
+                         condition_confidence) -> float:
+    """[Build J / L4] Single-multiplication unified channel evidence:
+
+        S = sum_ch model_prior[ch] * condition_confidence[ch]
+                 * combo_weight[ch] * LLR_ch(by_channel[ch])
+
+    over ``fuse_channels`` only (abstained channels contribute nothing --
+    never a fabricated 0.0 agreement penalized by its curve).  Missing
+    prior/confidence/combo entries default to 1.0; a channel without a
+    curve contributes 0.  This is the ONLY weighting in unified mode:
+    vsim channel weights / query-self channel weights / knob scales are
+    NOT multiplied on top (non-stacking contract, unit-tested).
+    """
+    total = 0.0
+    prior_d = model_prior or {}
+    conf_d = condition_confidence or {}
+    combo_d = combo_weights or {}
+    for ch in fuse_channels:
+        curve = channel_curves.get(ch) if channel_curves else None
+        if curve is None:
+            continue
+        llr = float(curve.score(float(by_channel[ch])))
+        w = (float(prior_d.get(ch, 1.0)) * float(conf_d.get(ch, 1.0))
+             * float(combo_d.get(ch, 1.0)))
+        total += w * llr
+    return float(total)
+
+
 def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            coverage_mode: str = "multiply",
            edge_weight_mode: str = "coupled",
@@ -1812,7 +1874,14 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            query_self: Optional[QW.QuerySelfWeights] = None,
            motif_score: float = 0.0,
            motif_weight: float = 0.25,
-           active_channels: Sequence[str] = CHANNELS
+           active_channels: Sequence[str] = CHANNELS,
+           unified_fusion: bool = False,
+           unified_coverage: bool = False,
+           channel_curves=None,
+           combo_weights=None,
+           model_prior=None,
+           condition_confidence=None,
+           coverage_llr_weight: float = 1.0
            ) -> Dict[str, Any]:
     """[AUDIT 4] Combined separable similarity + TYPED continuity agreement at
     the SAME pairs, coverage-balanced.
@@ -2278,8 +2347,23 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             and "COLOUR" in fuse_channels):
         fuse_channels.remove("COLOUR")
         abstained_channels.append("COLOUR")
+    unified_sum = None
     if not pairs or not fuse_channels:
         final = 0.0
+    elif unified_fusion:
+        #: [Build J / L4] unified single-multiplication fusion.  The
+        #: legacy ``weights`` dict (vsim x query-self) and
+        #: robust_fuse_channels are deliberately NOT consulted here:
+        #: stacking them on top of model_prior*conf*combo would
+        #: double-count the same channel evidence (non-stacking).
+        if not channel_curves:
+            raise ValueError(
+                "unified_fusion requires per-channel LLR curves")
+        unified_sum = _unified_channel_sum(
+            by_channel, fuse_channels, channel_curves, combo_weights,
+            model_prior, condition_confidence)
+        final = float(1.0 / (1.0 + math.exp(
+            -max(min(unified_sum, 60.0), -60.0))))
     elif vsim_active or query_self is not None:
         final = VS.robust_fuse_channels(
             {ch: by_channel[ch] for ch in fuse_channels}, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
@@ -2287,10 +2371,29 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     else:
         final = float(np.mean([by_channel[ch] for ch in fuse_channels]))
     coverage_base = float(final)
-    if coverage_llr is not None:
+    if unified_fusion:
+        if unified_coverage and coverage_llr is not None \
+                and unified_sum is not None:
+            #: ablation only: coverage LLR as one additive term inside
+            #: the unified sum (off = Part 1A-affected path bypassed).
+            _logit = max(min(unified_sum, 60.0), -60.0) \
+                + float(coverage_llr_weight) \
+                * float(coverage_llr.score(coverage))
+            final = float(1.0 / (1.0 + math.exp(
+                -max(min(_logit, 60.0), -60.0))))
+    elif coverage_llr is not None:
         #: additive calibrated coverage LLR in log domain; chance at 0
+        #: [Build J / Part 1A] ``coverage_llr_weight`` temperature-scales
+        #: the term (default 1.0 = legacy bit-identical).  The warm-gap
+        #: trace showed the unweighted term flips 7/24 warm queries:
+        #: warm positives lose surviving pairs to the dustbin while a
+        #: dense false candidate crosses the fitted curve's high-
+        #: coverage cliff (+1.06 logit at coverage >= ~0.86) -- an
+        #: intended penalty miscalibrated under corruption, ablated
+        #: here (weight 0) and bypassed by unified fusion.
         p_cov = min(max(float(final), 1e-6), 1.0 - 1e-6)
-        logit = math.log(p_cov / (1.0 - p_cov)) + float(coverage_llr.score(coverage))
+        logit = math.log(p_cov / (1.0 - p_cov)) \
+            + float(coverage_llr_weight) * float(coverage_llr.score(coverage))
         final = float(1.0 / (1.0 + math.exp(-max(min(logit, 60.0), -60.0))))
     #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
     #: antipodal pose) must not be averaged away by three saturated generic
@@ -2391,7 +2494,13 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
            "motif_score": _motif_s,
            "motif_weight": _motif_w,
            "modulated": bool(vsim_active
-                            and vsim_mode == "structure_modulated")}
+                            and vsim_mode == "structure_modulated"),
+           #: [Build J / L4] unified-fusion audit fields (additive only)
+           "unified_fusion": bool(unified_fusion),
+           "unified_coverage": bool(unified_fusion and unified_coverage),
+           "unified_sum": (None if unified_sum is None
+                           else float(unified_sum)),
+           "coverage_llr_weight": float(coverage_llr_weight)}
     if vsim_active:
         #: [v2] explicit vsim outputs (raw ``node``/``topology`` stay untouched
         #: for LLR calibration): unmodulated vsim node, tolerance-modulated

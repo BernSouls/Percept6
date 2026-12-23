@@ -16,6 +16,7 @@ No masks are read here.  Missing inputs abstain with an explicit reason.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
@@ -27,14 +28,43 @@ from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import salience as SAL
 from matching.m70 import variable_similarity as VS
-from matching.m70.correspondence import match_pair
+from matching.m70.correspondence import NoCorrespondence, match_pair
 from matching.m70.recognition import ViewGraph
+
+
+#: [Build J / L3] enrollment channel-weight bounds (same caps as the
+#: query-weighting weights they replace in unified mode).
+ENROLL_WEIGHT_MIN = 0.25
+ENROLL_WEIGHT_MAX = 2.5
 
 
 @dataclass(frozen=True)
 class StoredObject:
     object_id: str
     views: Tuple[ViewGraph, ...]
+    #: [Build J / L3] per-model channel weights, learned AT ENROLLMENT
+    #: (see :func:`fit_stored_object_weights`); None = uniform 1.0
+    #: (legacy behaviour).  Test-time scoring uses the CANDIDATE's own
+    #: weights -- the query's identity/labels are never read.
+    channel_weights: Optional[Mapping[str, float]] = None
+    #: Optional enrollment-time category tag used ONLY as a shrinkage
+    #: prior source at enrollment; never guessed at test time.
+    category: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.channel_weights is not None:
+            cw: dict = {}
+            for k, v in dict(self.channel_weights).items():
+                if str(k) not in QW.CHANNELS:
+                    raise ValueError("unknown channel weight %r" % (k,))
+                fv = float(v)
+                if not np.isfinite(fv) or not (
+                        ENROLL_WEIGHT_MIN <= fv <= ENROLL_WEIGHT_MAX):
+                    raise ValueError(
+                        "stored channel weight %s=%r out of bounds"
+                        % (k, fv))
+                cw[str(k)] = fv
+            object.__setattr__(self, "channel_weights", cw)
 
 
 @dataclass(frozen=True)
@@ -52,6 +82,117 @@ class PipelineConfig:
     video: bool = False
     motion_field: Optional[Any] = None
     eye: Optional[Any] = None
+    #: [Build J / L2+L4] calibrated LLR profile (per-channel curves +
+    #: combo weights) consumed ONLY by the unified fusion path.
+    llr_profile: Optional[Any] = None
+    #: [Build J / L4] opt-in unified single-multiplication fusion:
+    #: score = sum_ch model_prior*condition_confidence*combo_weight*LLR_ch.
+    #: Legacy weighting (vsim x query weights x knob) is NOT stacked on
+    #: top when this is on.  Default False = pre-J behaviour exactly.
+    unified_fusion: bool = False
+
+
+def _score_rows_to_matrix(rows) -> np.ndarray:
+    """Per-pair channel agreements -> (n, 4) array in CHANNELS order."""
+    out = []
+    for r in rows:
+        if isinstance(r, Mapping):
+            out.append([float(r.get(ch, 0.0)) for ch in QW.CHANNELS])
+        else:
+            out.append([float(v) for v in r])
+    return np.asarray(out, dtype=np.float64).reshape(len(out), 4)
+
+
+def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
+                                    prior=None, shrink_k: float = 8.0
+                                    ) -> dict:
+    """[Build J / L3] Shrunk per-model channel weights from agreements.
+
+    ``pos_scores``: per-pair channel agreements for SAME-object enrolled
+    view pairs (enrolled multi-view consistency).  ``neg_scores``: same
+    for hard negatives (different-object enrolled views).  Per channel:
+    smoothed Cohen's d (same > cross) shrunk by ``n/(n+shrink_k)`` toward
+    0, mapped ``w = clip(1 + d_shrunk, MIN, MAX)``, then blended toward
+    ``prior`` (default uniform 1.0; a category prior learned from OTHER
+    enrolled objects may be passed) with blend ``s = shrink_k /
+    (min(n_pos, n_neg) + shrink_k)``.  Zero-signal (no pos or no neg)
+    returns the prior unchanged.  Pure math on caller-supplied scores:
+    no query, no test labels, nothing to leak.
+    """
+    prior_d = {ch: 1.0 for ch in QW.CHANNELS}
+    if prior:
+        for ch, v in prior.items():
+            if str(ch) in prior_d:
+                prior_d[str(ch)] = float(np.clip(
+                    float(v), ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX))
+    P = _score_rows_to_matrix(pos_scores)
+    N = _score_rows_to_matrix(neg_scores)
+    if len(P) == 0 or len(N) == 0:
+        return dict(prior_d)
+    n_tot = float(len(P) + len(N))
+    shrink = n_tot / (n_tot + float(shrink_k))
+    n_eff = float(min(len(P), len(N)))
+    blend = float(shrink_k) / (n_eff + float(shrink_k))
+    out = {}
+    for j, ch in enumerate(QW.CHANNELS):
+        ms, mc = float(P[:, j].mean()), float(N[:, j].mean())
+        pooled = math.sqrt(0.5 * (float(P[:, j].var())
+                                  + float(N[:, j].var()))) + 1e-6
+        d = (ms - mc) / pooled * shrink
+        w_raw = float(np.clip(1.0 + d, ENROLL_WEIGHT_MIN,
+                              ENROLL_WEIGHT_MAX))
+        w = (1.0 - blend) * w_raw + blend * prior_d[ch]
+        out[ch] = float(np.clip(w, ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX))
+    return out
+
+
+def _by_channel_scorer(ga, gb):
+    """Default enrollment scorer: match_pair raw by_channel agreements."""
+    try:
+        res = match_pair(ga.places, gb.places, geoms_a=ga.channels,
+                         geoms_b=gb.channels)
+    except (NoCorrespondence, ValueError):
+        return None
+    return {ch: float(res["scores"]["by_channel"][ch])
+            for ch in QW.CHANNELS}
+
+
+def _evenly_cap(rows, cap):
+    if cap is None or len(rows) <= int(cap):
+        return rows
+    idx = np.linspace(0, len(rows) - 1, int(cap)).round().astype(int)
+    return [rows[i] for i in sorted(set(idx.tolist()))]
+
+
+def fit_stored_object_weights(obj: StoredObject,
+                              hard_negative_objects: Sequence[StoredObject],
+                              *, prior=None, shrink_k: float = 8.0,
+                              scorer=None, max_neg_pairs: int = 30,
+                              max_pos_pairs: int = 45) -> StoredObject:
+    """[Build J / L3] Learn ``obj``'s 4 channel weights AT ENROLLMENT.
+
+    Positives: obj's own enrolled view pairs (multi-view consistency).
+    Negatives: obj views vs hard-negative objects' enrolled views
+    (other ENROLLED gallery objects -- enrollment-time data only).
+    ``scorer(a, b) -> {channel: agreement}`` defaults to match_pair's
+    raw by_channel.  Pair lists are capped deterministically (evenly
+    spaced).  Returns a NEW StoredObject with channel_weights set; the
+    input is untouched (frozen).  By construction this function cannot
+    read any query or test label -- its inputs are gallery objects.
+    """
+    sc = scorer if scorer is not None else _by_channel_scorer
+    views = list(obj.views)
+    pos_pairs = [(views[i], views[j])
+                 for i in range(len(views)) for j in range(i + 1, len(views))]
+    pos_pairs = _evenly_cap(pos_pairs, max_pos_pairs)
+    neg_pairs = [(a, b) for a in views
+                 for other in hard_negative_objects for b in other.views]
+    neg_pairs = _evenly_cap(neg_pairs, max_neg_pairs)
+    pos = [s for s in (sc(a, b) for a, b in pos_pairs) if s is not None]
+    neg = [s for s in (sc(a, b) for a, b in neg_pairs) if s is not None]
+    weights = fit_channel_weights_from_scores(pos, neg, prior=prior,
+                                              shrink_k=shrink_k)
+    return replace(obj, channel_weights=weights)
 
 
 def run_query(query: ViewGraph,
@@ -67,6 +208,10 @@ def run_query(query: ViewGraph,
             cand_pms.append(v.places)
     if not cand_pms:
         raise ValueError("stored gallery is empty")
+    if config.unified_fusion and config.llr_profile is None:
+        raise ValueError(
+            "unified_fusion requires PipelineConfig.llr_profile with "
+            "per-channel curves")
 
     # ---- 1. retrieval: coarse pre-gate (with circle if caller supplied one)
     top_idx, retrieval_scores = AW.coarse_gate_with_circle(
@@ -92,15 +237,43 @@ def run_query(query: ViewGraph,
                           secondary_threshold=0.0,
                           params=params, already_modulated=already,
                           require_unmodulated=False)
-    if knob.accepted and knob.scale != 1.0:
-        cw = dict(qweights.channel_weights)
-        cw[mod_ch] = float(np.clip(cw[mod_ch] * knob.scale, 0.25, 2.5))
-        qweights = replace(qweights, channel_weights=cw)
-    stages.append({"stage": "query_weighting_bounded_knobs",
-                   "query_weights": qweights.to_dict(),
-                   "knob_scale": float(knob.scale),
-                   "knob_accepted": bool(knob.accepted),
-                   "knob_reason": knob.reason})
+    cond_conf = None
+    if config.unified_fusion:
+        #: [Build J / L4] NON-STACKING: the legacy knob mutation of
+        #: qweights.channel_weights is BYPASSED.  Per-channel bounded
+        #: scales (decide_channel_scales, anti-stacking guard intact)
+        #: fold into condition_confidence instead -- the single place
+        #: query-side confidence enters the unified sum.
+        _already = (frozenset({"STRUCTURE"})
+                    if (already and config.vsim is not None)
+                    else frozenset())
+        _dec = BK.decide_channel_scales(
+            dict(rel), params=params, already_modulated=_already)
+        cond_conf = QW.condition_confidence(
+            dict(rel),
+            knob_scales={ch: float(d.scale) for ch, d in _dec.items()})
+        stages.append({"stage": "query_weighting_bounded_knobs",
+                       "query_weights": qweights.to_dict(),
+                       "knob_scale": float(knob.scale),
+                       "knob_accepted": bool(knob.accepted),
+                       "knob_reason": knob.reason,
+                       "unified_fusion": True,
+                       "knob_bypassed": True,
+                       "condition_confidence": dict(cond_conf),
+                       "channel_knob_scales": {
+                           ch: float(d.scale) for ch, d in _dec.items()},
+                       "channel_knob_reasons": {
+                           ch: d.reason for ch, d in _dec.items()}})
+    else:
+        if knob.accepted and knob.scale != 1.0:
+            cw = dict(qweights.channel_weights)
+            cw[mod_ch] = float(np.clip(cw[mod_ch] * knob.scale, 0.25, 2.5))
+            qweights = replace(qweights, channel_weights=cw)
+        stages.append({"stage": "query_weighting_bounded_knobs",
+                       "query_weights": qweights.to_dict(),
+                       "knob_scale": float(knob.scale),
+                       "knob_accepted": bool(knob.accepted),
+                       "knob_reason": knob.reason})
 
     # ---- 3. 3D bundle for stored multi-view objects; dorsal video-only
     top_objects = []
@@ -162,7 +335,14 @@ def run_query(query: ViewGraph,
             motif_max_edges=config.motif_max_edges,
             query_weighting=config.query_weighting,
             query_self=qweights if config.query_weighting else None,
-            repetition_weighting=config.repetition_weighting)
+            repetition_weighting=config.repetition_weighting,
+            llr_profile=(config.llr_profile if config.unified_fusion
+                         else None),
+            unified_fusion=bool(config.unified_fusion),
+            model_channel_weights=(obj.channel_weights
+                                   if config.unified_fusion else None),
+            condition_confidence=(cond_conf
+                                  if config.unified_fusion else None))
         sc = float(res["scores"]["combined"])
         per_view.append({"object_id": obj.object_id, "view_id": v.places.view_id,
                          "combined": sc,

@@ -129,3 +129,42 @@ def decide_knob(confidence, *, modulated_channel, secondary_cue_channel=None,
                pin_id=pin_id, place_id=place_id, query_id=query_id,
                scale=scale, accepted=accepted, reason=reason)
     return KnobDecision(scale, accepted, reason, MappingProxyType(log))
+
+
+def decide_channel_scales(confidences, *, gain=None, params=None,
+                          already_modulated=frozenset(),
+                          secondary_threshold: float = 0.0):
+    """[Build J / L4] Per-channel bounded knob scales (all 4 channels).
+
+    Generalizes :func:`decide_knob` from the single modulated channel
+    (pipeline:79-103 pattern) to every channel: each channel's scale is
+    decided from its own confidence, verified against the strongest
+    OTHER channel's confidence as secondary cue (deterministic
+    tie-break by CHANNELS order).  Channels listed in
+    ``already_modulated`` are refused with scale 1.0
+    (``already_structure_modulated``) -- the anti-stacking guard now
+    applies per channel.  Exactly one of ``gain``/``params`` (enforced
+    by decide_knob).  Returns {channel: KnobDecision} for CHANNELS.
+    """
+    if (gain is None) == (params is None):
+        raise ValueError('provide gain or params')
+    conf = {ch: confidences.get(ch) for ch in CHANNELS}
+    already = frozenset(str(c) for c in already_modulated)
+    out = {}
+    for ch in CHANNELS:
+        others = [c for c in CHANNELS if c != ch]
+        sec = max(others, key=lambda c: (
+            -1.0 if conf.get(c) is None else float(conf[c]),))
+        # max() picks first on ties -> deterministic CHANNELS order
+        sec_val = conf.get(sec)
+        evidence = (SecondaryEvidence(sec, float(sec_val),
+                                      modulated=(sec in already))
+                    if sec_val is not None else None)
+        out[ch] = decide_knob(
+            conf.get(ch), modulated_channel=ch,
+            secondary_cue_channel=sec, secondary_cue_score=evidence,
+            secondary_threshold=float(secondary_threshold),
+            gain=gain, params=params,
+            already_modulated=(ch in already),
+            require_unmodulated=False)
+    return out

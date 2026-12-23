@@ -34,19 +34,27 @@ from matching.m70 import CHANNELS
 from matching.m70 import contracts as CT
 from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 
-#: [Build F2] Fitted vsim profiles are v1-only.  v2 descriptors have their
-#: own atomic dims and must never silently read v1 fitted indices.
-def _check_v1_dims(channel: str, length: int) -> None:
-    if length == READOUT_DIMS[channel]:
+#: [Build F2] Fitted vsim profiles are versioned: a profile fitted on v1
+#: dims must never silently read v2 indices (and vice versa).
+#: [Build J / L1] validation is descriptor-version-aware: dims must match
+#: the model's declared version EXACTLY (v1 39/57/33/7, v2 17/8/10/24);
+#: a vector from the other version, or any bad length, raises ValueError.
+def _check_dims(channel: str, length: int, version: str) -> None:
+    dims = CT.readout_dims_for(version)          # raises on unknown version
+    if length == dims[channel]:
         return
-    v2 = getattr(CT, "READOUT_DIMS_V2", {})
-    if length == v2.get(channel):
+    _other = "v2" if version == "v1" else "v1"
+    if length == CT.readout_dims_for(_other)[channel]:
         raise ValueError(
-            "variable_similarity fitted profiles are v1-only: %s has "
-            "descriptor v2 dims (%d); refit a v2 profile instead of "
-            "reading v1 indices" % (channel, length))
-    raise ValueError("vsim %s length mismatch: got %d, expected v1 %d"
-                     % (channel, length, READOUT_DIMS[channel]))
+            "vsim %s has descriptor %s dims (%d) but this profile is %s: "
+            "refit a %s profile instead of reading across versions"
+            % (channel, _other, length, version, _other))
+    raise ValueError("vsim %s length mismatch: got %d, expected %s %d"
+                     % (channel, length, version, dims[channel]))
+
+
+def _check_v1_dims(channel: str, length: int) -> None:
+    _check_dims(channel, length, "v1")
 
 __all__ = [
     "EDGE_TERMS", "FEATURE_LAYOUT", "VariableSimilarity", "default_params",
@@ -74,6 +82,13 @@ EDGE_KINDS: Tuple[str, ...] = (
 FEATURE_LAYOUT: Tuple[str, ...] = tuple(
     "%s:%d" % (ch, k) for ch in CHANNELS for k in range(READOUT_DIMS[ch])
 )
+
+
+def feature_layout_for(version: str = "v1") -> Tuple[str, ...]:
+    """Flat per-dimension layout for one descriptor version [Build J/L1]."""
+    dims = CT.readout_dims_for(version)
+    return tuple("%s:%d" % (ch, k) for ch in CHANNELS
+                 for k in range(dims[ch]))
 
 #: Selectable similarity modes.  ``fixed`` is the shipped uniform/default
 #: model; ``learned_static`` uses fitted weights/tolerances; ``structure_modulated``
@@ -115,15 +130,21 @@ class VariableSimilarity:
     edge_kind_weights: Dict[str, float] = field(default_factory=dict)
     edge_kind_tolerances: Dict[str, float] = field(default_factory=dict)
     modulation_support_k: float = MOD_SUPPORT_K
+    #: [Build J / L1] descriptor version this profile was fitted for.
+    #: Default "v1" keeps every pre-J profile bit-identical.
+    descriptor_version: str = "v1"
 
     def __post_init__(self) -> None:
         if self.mode not in VSIM_MODES:
             raise ValueError("vsim mode %r not in %r" % (self.mode, VSIM_MODES))
+        object.__setattr__(self, "descriptor_version",
+                           str(self.descriptor_version))
+        CT.readout_dims_for(self.descriptor_version)   # fail loud if unknown
         for ch in CHANNELS:
             w = tuple(float(x) for x in self.weights[ch])
             t = tuple(float(x) for x in self.tolerances[ch])
-            _check_v1_dims(ch, len(w))
-            _check_v1_dims(ch, len(t))
+            _check_dims(ch, len(w), self.descriptor_version)
+            _check_dims(ch, len(t), self.descriptor_version)
             if any((not math.isfinite(x)) or x < WEIGHT_MIN or x > WEIGHT_MAX
                    for x in w) or any(
                        (not math.isfinite(x)) or x < TOL_MIN or x > TOL_MAX
@@ -183,6 +204,7 @@ class VariableSimilarity:
             "edge_kind_tolerances": {str(k): float(v)
                                      for k, v in self.edge_kind_tolerances.items()},
             "modulation_support_k": float(self.modulation_support_k),
+            "descriptor_version": str(self.descriptor_version),
         }
 
     @classmethod
@@ -205,17 +227,23 @@ class VariableSimilarity:
             edge_kind_tolerances={str(k): float(v)
                                   for k, v in dict(d.get("edge_kind_tolerances", {})).items()},
             modulation_support_k=float(d.get("modulation_support_k", MOD_SUPPORT_K)),
+            descriptor_version=str(d.get("descriptor_version", "v1")),
         )
 
 
-def default_params() -> VariableSimilarity:
-    """The uniform, neutral baseline (every weight 1, tolerance 1)."""
+def default_params(descriptor_version: str = "v1") -> VariableSimilarity:
+    """The uniform, neutral baseline (every weight 1, tolerance 1).
+
+    [Build J / L1] ``descriptor_version="v2"`` returns the uniform model
+    at v2 dims; the default stays v1 (bit-identical to pre-J)."""
+    dims = CT.readout_dims_for(descriptor_version)
     return VariableSimilarity(
-        weights={ch: (1.0,) * READOUT_DIMS[ch] for ch in CHANNELS},
-        tolerances={ch: (1.0,) * READOUT_DIMS[ch] for ch in CHANNELS},
+        weights={ch: (1.0,) * dims[ch] for ch in CHANNELS},
+        tolerances={ch: (1.0,) * dims[ch] for ch in CHANNELS},
         edge_weights=(1.0,) * len(EDGE_TERMS),
         edge_tolerances=(1.0,) * len(EDGE_TERMS),
         channel_weights={ch: 1.0 for ch in CHANNELS},
+        descriptor_version=str(descriptor_version),
     )
 
 
@@ -276,6 +304,32 @@ def _fit_block(x: np.ndarray, labels: np.ndarray, shrink: float,
     return w, tol
 
 
+def _infer_version_from_width(width: int,
+                              descriptor_version: Optional[str]) -> str:
+    """[Build J / L1] resolve the descriptor version for a feature matrix.
+
+    Explicit version wins (and is validated against the width); otherwise
+    the width must match exactly one version's total dim (v1: 134,
+    v2: 59) -- ambiguous/bad widths raise ValueError, never guessed."""
+    totals = {v: sum(CT.readout_dims_for(v).values())
+              for v in CT.DESCRIPTOR_VERSIONS}
+    if descriptor_version is not None:
+        v = str(descriptor_version)
+        if v not in totals:
+            raise ValueError("unknown descriptor_version %r" % (v,))
+        if int(width) != totals[v]:
+            raise ValueError(
+                "feature_matrix width %d != %s total %d"
+                % (int(width), v, totals[v]))
+        return v
+    hits = [v for v, tot in totals.items() if int(width) == tot]
+    if len(hits) != 1:
+        raise ValueError(
+            "feature_matrix width %d matches no descriptor version %r; "
+            "pass descriptor_version explicitly" % (int(width), totals))
+    return hits[0]
+
+
 def fit_variable_similarity(
         feature_matrix: np.ndarray,
         labels: Sequence[bool],
@@ -287,30 +341,40 @@ def fit_variable_similarity(
         channel_weights: Mapping[str, float] | None = None,
         structure_gain: float = 0.0,
         higher_is_more_similar: bool = True,
+        descriptor_version: Optional[str] = None,
 ) -> VariableSimilarity:
-    """Fit bounded per-feature weights/tolerances on labelled fit32 pairs.
+    """Fit bounded per-feature weights/tolerances on labelled pairs.
 
-    ``feature_matrix`` is (n_pairs, len(FEATURE_LAYOUT)) and must follow the
-    HIGHER-IS-MORE-SIMILAR sign contract; for a distance matrix like
-    ``feature_mse`` pass ``higher_is_more_similar=False`` explicitly.
-    Zero-signal / low-support input returns the exact default model.
+    ``feature_matrix`` is (n_pairs, len(feature_layout_for(version))) and
+    must follow the HIGHER-IS-MORE-SIMILAR sign contract; for a distance
+    matrix like ``feature_mse`` pass ``higher_is_more_similar=False``
+    explicitly.  Zero-signal / low-support input returns the exact
+    default model FOR THAT VERSION.
+
+    [Build J / L1] v2 is supported by width inference (59) or explicit
+    ``descriptor_version="v2"``; v1 input (134) fits exactly as before.
+    The v2 fit uses the same smoothed Cohen's d shrunk toward uniform.
+    Callers fitting on FIT must supply same-instance positives and
+    same-category-different-object (+ cross-category) negatives.
     """
     X = np.atleast_2d(np.asarray(feature_matrix, dtype=np.float64))
     y = np.asarray(labels, dtype=bool)
-    if X.shape[0] != y.size or X.shape[1] != len(FEATURE_LAYOUT):
-        raise ValueError("feature_matrix shape %r != (%d, %d)"
-                         % (X.shape, y.size, len(FEATURE_LAYOUT)))
+    if X.ndim != 2 or X.shape[0] != y.size:
+        raise ValueError("feature_matrix shape %r incompatible with %d labels"
+                         % (X.shape, y.size))
+    version = _infer_version_from_width(int(X.shape[1]), descriptor_version)
+    dims = CT.readout_dims_for(version)
     if y.size == 0 or not np.isfinite(X).all():
-        return default_params()
+        return default_params(version)
     n_obj = len(set(objects))
     if not validity_mask(same=int(y.sum()), cross=int((~y).sum()),
                          n_objects=n_obj, min_support=min_support):
-        return default_params()
+        return default_params(version)
     weights: Dict[str, Tuple[float, ...]] = {}
     tol: Dict[str, Tuple[float, ...]] = {}
     off = 0
     for ch in CHANNELS:
-        dim = READOUT_DIMS[ch]
+        dim = dims[ch]
         w, t = _fit_block(X[:, off:off + dim], y, shrink,
                           higher_is_more_similar=higher_is_more_similar)
         weights[ch] = tuple(float(v) for v in w)
@@ -325,7 +389,8 @@ def fit_variable_similarity(
         weights=weights, tolerances=tol,
         edge_weights=(1.0,) * len(EDGE_TERMS),
         edge_tolerances=(1.0,) * len(EDGE_TERMS),
-        channel_weights=chw, mode=mode, structure_gain=gain)
+        channel_weights=chw, mode=mode, structure_gain=gain,
+        descriptor_version=version)
 
 
 def fit_edge_parameters(
@@ -468,6 +533,7 @@ def fit_m70_similarity(
         shrink: float = SHRINK,
         min_support: int = MIN_SUPPORT,
         higher_is_more_similar: bool = True,
+        descriptor_version: Optional[str] = None,
 ) -> VariableSimilarity:
     """The active fitted M70 profile: node + edge + edge-kind parameters.
 
@@ -476,12 +542,15 @@ def fit_m70_similarity(
     can be passed directly to ``match_pair(..., vsim=profile)``.  Object
     splitting and the untouched confirm split are the caller's contract; no
     object ids are accepted from or leaked to candidates here.
+    [Build J / L1] ``descriptor_version`` forwards to the node fitter
+    (default: inferred from the matrix width, v1 or v2).
     """
     base = fit_variable_similarity(
         feature_matrix, labels, objects, shrink=shrink,
         min_support=min_support, mode=mode,
         channel_weights=channel_weights, structure_gain=structure_gain,
-        higher_is_more_similar=higher_is_more_similar)
+        higher_is_more_similar=higher_is_more_similar,
+        descriptor_version=descriptor_version)
     ew, et = base.edge_weights, base.edge_tolerances
     if edge_matrix is not None:
         ew, et = fit_edge_parameters(edge_matrix, labels, objects,
@@ -500,22 +569,26 @@ def fit_m70_similarity(
         channel_weights=base.channel_weights, mode=mode,
         structure_gain=base.structure_gain, min_scale=base.min_scale,
         max_scale=base.max_scale, edge_kind_weights=kw,
-        edge_kind_tolerances=kt, modulation_support_k=base.modulation_support_k)
+        edge_kind_tolerances=kt, modulation_support_k=base.modulation_support_k,
+        descriptor_version=base.descriptor_version)
 
 
-def active_params() -> VariableSimilarity:
+def active_params(descriptor_version: str = "v1") -> VariableSimilarity:
     """Neutral but ACTIVE M70 path (structure_modulated, bounded gain).
 
     ``default_params()`` stays ``fixed`` for old callers; this helper lets a
     new M70 caller opt into the active tolerance-modulation path before a
     fitted profile is available (gain 0.25 with uniform tolerances).
+    [Build J / L1] ``descriptor_version="v2"`` gives the v2 neutral active
+    model; the default remains v1 (bit-identical to pre-J).
     """
-    p = default_params()
+    p = default_params(descriptor_version)
     return VariableSimilarity(
         weights=p.weights, tolerances=p.tolerances,
         edge_weights=p.edge_weights, edge_tolerances=p.edge_tolerances,
         channel_weights=p.channel_weights, mode=ACTIVE_VSIM_MODE,
-        structure_gain=0.25, min_scale=MOD_MIN_SCALE, max_scale=MOD_MAX_SCALE)
+        structure_gain=0.25, min_scale=MOD_MIN_SCALE, max_scale=MOD_MAX_SCALE,
+        descriptor_version=p.descriptor_version)
 
 
 def fit_loo_variable_similarity(
@@ -564,9 +637,14 @@ def _dim_scale(params: VariableSimilarity, channel: str,
 def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
               confidence: Optional[float] = None,
               support: Optional[float] = None) -> float:
-    """Weighted mean of exp(-mse_d / (T_ch * t_eff_d^2)) in [0, 1]."""
+    """Weighted mean of exp(-mse_d / (T_ch * t_eff_d^2)) in [0, 1].
+
+    [Build J / L1] the temperature is the PROFILE's descriptor version
+    (``readout_temperature_for`` returns the v1 dict itself for v1
+    profiles, so the v1 kernel stays bit-identical)."""
     w, t = _dim_scale(params, channel, confidence, support=support)
-    scale = float(READOUT_TEMPERATURE[channel]) * (t ** 2)
+    scale = float(CT.readout_temperature_for(
+        params.descriptor_version)[channel]) * (t ** 2)
     sub = np.exp(-np.maximum(mse, 0.0) / scale)
     tot = float(w.sum())
     if tot <= 1e-12:
@@ -590,7 +668,7 @@ def channel_similarity(x_a: Sequence[float], x_b: Sequence[float],
     b = np.asarray(x_b, dtype=np.float64)
     if a.shape != b.shape:
         raise ValueError("vsim %s vector shape mismatch" % channel)
-    _check_v1_dims(channel, int(a.shape[0]))
+    _check_dims(channel, int(a.shape[0]), params.descriptor_version)
     return _eval_mse((a - b) ** 2, params, channel, confidence,
                      support=support)
 
@@ -603,7 +681,7 @@ def similarity_from_mse(mse: Sequence[float], params: VariableSimilarity,
     vector (the fitter's ``feature_mse``).  Shared by the fitter and any
     evaluation so both use ONE formula and ONE temperature convention."""
     m = np.asarray(mse, dtype=np.float64)
-    _check_v1_dims(channel, int(m.shape[0]))
+    _check_dims(channel, int(m.shape[0]), params.descriptor_version)
     return _eval_mse(m, params, channel, confidence, support=support)
 
 

@@ -373,6 +373,10 @@ COVERAGE_CHANNEL = "COVERAGE"
 COVERAGE_RELATION = "score"
 DUSTBIN_CHANNEL = "DUSTBIN"
 DUSTBIN_RELATION = "quality"
+#: [Build J / L2] per-channel agreement curves (one per real channel).
+CHANNEL_RELATION = "agreement"
+#: Combo weights are bounded multipliers on channel LLRs (never a veto).
+COMBO_WEIGHT_MAX: float = 4.0
 
 
 def fit_coverage_llr(values: Sequence[float], labels: Sequence[bool],
@@ -391,6 +395,94 @@ def fit_dustbin_llr(values: Sequence[float], labels: Sequence[bool],
                         DUSTBIN_CHANNEL, DUSTBIN_RELATION, root=root)
 
 
+def fit_channel_llr(values: Sequence[float], labels: Sequence[bool],
+                    objs_a: Sequence[str], objs_b: Sequence[str],
+                    channel: str, *,
+                    root: Optional[Path] = None) -> LLRCurve:
+    """[Build J / L2] Fit one channel's PAVA agreement -> LLR curve.
+
+    ``values`` are the channel's raw agreement in [0, 1] per FIT pair;
+    labels are same-instance (True) vs different-object (False) --
+    callers MUST include same-category different-object hard negatives.
+    A dead channel (no separable signal, or curve-level zero-signal
+    guard) returns the exact neutral curve: LLR == 0.0 everywhere.
+    """
+    if channel not in CHANNELS:
+        raise ValueError("unknown channel %r" % (channel,))
+    return fit_evidence(values, labels, objs_a, objs_b,
+                        channel, CHANNEL_RELATION, root=root)
+
+
+def fit_channel_llrs(channel_values: Mapping[str, Sequence[float]],
+                     labels: Sequence[bool],
+                     objs_a: Sequence[str], objs_b: Sequence[str], *,
+                     root: Optional[Path] = None
+                     ) -> Dict[str, LLRCurve]:
+    """[Build J / L2] Fit all four per-channel LLR curves on FIT pairs."""
+    return {ch: fit_channel_llr(channel_values[ch], labels, objs_a, objs_b,
+                                ch, root=root) for ch in CHANNELS}
+
+
+def fit_combo_weights(llr_matrix: Sequence[Sequence[float]],
+                      labels: Sequence[bool], *,
+                      channels: Sequence[str] = CHANNELS,
+                      ridge: float = 1.0, shrink_k: float = 8.0,
+                      max_iter: int = 100) -> Dict[str, float]:
+    """[Build J / L2] Non-negative combo weights for channel LLRs.
+
+    Ridge-regularized logistic regression (IRLS/Newton, intercept
+    unpenalized) of same-instance on the per-channel LLRs, fitted on
+    FIT pairs only; weights are clipped to [0, COMBO_WEIGHT_MAX] and
+    shrunk toward their own mean (uniform) by ``s = shrink_k /
+    (min(n_same, n_cross) + shrink_k)`` so low-support fits stay near
+    equal weighting.  The ridge is what stops two correlated channels
+    (e.g. BOUNDARY/SURFACE, corr ~0.7 on same-category lookalikes)
+    from double-counting: the penalty prefers splitting one unit of
+    evidence across duplicates over stacking two units.  Zero-signal
+    input (single class, empty, or all-nonpositive fit) returns the
+    uniform model {ch: 1.0}.
+    """
+    chs = tuple(str(c) for c in channels)
+    uniform = {ch: 1.0 for ch in chs}
+    X = np.atleast_2d(np.asarray(llr_matrix, dtype=np.float64))
+    y = np.asarray(labels, dtype=bool)
+    if y.size == 0 or X.ndim != 2 or X.shape[0] != y.size \
+            or X.shape[1] != len(chs) or not np.isfinite(X).all():
+        raise ValueError("llr_matrix shape %r incompatible with %d labels / "
+                         "%d channels" % (X.shape, y.size, len(chs)))
+    n_same = int(y.sum())
+    n_cross = int((~y).sum())
+    if n_same == 0 or n_cross == 0:
+        return dict(uniform)
+    k = len(chs)
+    Xa = np.hstack([X, np.ones((X.shape[0], 1))])
+    beta = np.zeros(k + 1, dtype=np.float64)
+    pen = np.full(k + 1, float(ridge))
+    pen[k] = 0.0                                   # intercept unpenalized
+    yf = y.astype(np.float64)
+    for _ in range(int(max_iter)):
+        z = Xa @ beta
+        p = 1.0 / (1.0 + np.exp(-np.clip(z, -60.0, 60.0)))
+        wgt = np.maximum(p * (1.0 - p), 1e-9)
+        grad = Xa.T @ (p - yf) + pen * beta
+        if float(np.linalg.norm(grad)) < 1e-10:
+            break
+        H = (Xa * wgt[:, None]).T @ Xa + np.diag(pen + 1e-9)
+        try:
+            step = np.linalg.solve(H, grad)
+        except np.linalg.LinAlgError:
+            step = np.linalg.lstsq(H, grad, rcond=None)[0]
+        beta = beta - step
+    w = np.clip(beta[:k], 0.0, COMBO_WEIGHT_MAX)
+    if float(w.max()) <= 0.0:
+        return dict(uniform)
+    n_eff = float(min(n_same, n_cross))
+    s = float(shrink_k) / (n_eff + float(shrink_k))
+    w = (1.0 - s) * w + s * float(w.mean())
+    w = np.clip(w, 0.0, COMBO_WEIGHT_MAX)
+    return {ch: float(w[i]) for i, ch in enumerate(chs)}
+
+
 @dataclass(frozen=True)
 class CalibratedLLRProfile:
     """[Build F2] Two calibrated curves applied additively in log domain.
@@ -398,13 +490,55 @@ class CalibratedLLRProfile:
     With a profile supplied, coverage enters as ``logit(base) + LLR(cov)``
     (no multiplicative veto / hard floor) and the assignment dustbin uses
     ``-LLR(pair_quality)`` against ``c_out = 0`` when requested.
+
+    [Build J / L2] optional per-channel agreement LLR curves + combo
+    weights for the unified fusion path.  Both default to empty (legacy
+    F2 behaviour, byte-identical dicts); a dead channel's curve is the
+    exact neutral curve, so its LLR contributes 0.
     """
     coverage: LLRCurve
     dustbin: LLRCurve
+    channels: Mapping[str, LLRCurve] = field(default_factory=dict)
+    combo_weights: Mapping[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        chs: Dict[str, LLRCurve] = {}
+        for k, v in dict(self.channels or {}).items():
+            if str(k) not in CHANNELS:
+                raise ValueError("unknown channel curve %r" % (k,))
+            if isinstance(v, Mapping):
+                v = LLRCurve.from_dict(v)
+            if not isinstance(v, LLRCurve):
+                raise ValueError("channel curve %r is not an LLRCurve"
+                                 % (k,))
+            chs[str(k)] = v
+        cw: Dict[str, float] = {}
+        for k, v in dict(self.combo_weights or {}).items():
+            if str(k) not in CHANNELS:
+                raise ValueError("unknown combo-weight channel %r" % (k,))
+            fv = float(v)
+            if not math.isfinite(fv) or fv < 0.0 or fv > COMBO_WEIGHT_MAX:
+                raise ValueError("combo weight %s=%r out of bounds"
+                                 % (k, fv))
+            cw[str(k)] = fv
+        object.__setattr__(self, "channels", chs)
+        object.__setattr__(self, "combo_weights", cw)
+
+    def channel_llr(self, channel: str, value: float) -> float:
+        """Calibrated LLR of one channel agreement (0.0 without a curve)."""
+        curve = self.channels.get(channel)
+        return float(curve.score(value)) if curve is not None else 0.0
 
     def to_dict(self) -> Dict[str, object]:
-        return {"coverage": self.coverage.as_dict(),
-                "dustbin": self.dustbin.as_dict()}
+        out: Dict[str, object] = {"coverage": self.coverage.as_dict(),
+                                  "dustbin": self.dustbin.as_dict()}
+        if self.channels:
+            out["channels"] = {ch: c.as_dict()
+                               for ch, c in self.channels.items()}
+        if self.combo_weights:
+            out["combo_weights"] = {ch: float(w) for ch, w in
+                                    self.combo_weights.items()}
+        return out
 
     def as_dict(self) -> Dict[str, object]:
         return self.to_dict()
@@ -419,4 +553,6 @@ class CalibratedLLRProfile:
                 return LLRCurve.from_dict(obj)
             return LLRCurve.neutral(fallback_channel, fallback_relation)
         return cls(curve("coverage", COVERAGE_CHANNEL, COVERAGE_RELATION),
-                   curve("dustbin", DUSTBIN_CHANNEL, DUSTBIN_RELATION))
+                   curve("dustbin", DUSTBIN_CHANNEL, DUSTBIN_RELATION),
+                   channels=dict(d.get("channels") or {}),
+                   combo_weights=dict(d.get("combo_weights") or {}))

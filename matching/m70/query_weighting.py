@@ -1,4 +1,5 @@
 """Ranking only, after independent calibrated channel LLRs are available."""
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -455,3 +456,67 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         channel_weights=ch_w, feature_weights=feat, node_weights=node_w,
         edge_weights=edge_w, placement_weights=placement, reliability=rel,
         reason="ok", abstained=False, node_weights_by_channel=node_by_ch)
+
+
+def condition_confidence(reliabilities, *, cohort_llrs=None,
+                         visibility_fraction=None, knob_scales=None):
+    """[Build J / L4] Per-channel condition confidence in [0, 1] for the
+    unified fusion (``model_prior * condition_confidence * combo * LLR``).
+
+    Composition (in order):
+    * SNR/abstention base: ``clip(reliability_ch, 0, 1)`` -- the
+      dispersion reliability from :func:`query_self_weights` (a fully
+      abstained v2 COLOUR reads ~0 dispersion on measured Places).
+    * signed-LLR agreement: when ``cohort_llrs`` (per-candidate
+      {channel: signed LLR} rows) is supplied, each channel is scaled by
+      its best cohort LLR relative to the best channel -- the
+      agreement_scaled mechanism on REAL LLRs instead of raw
+      agreements.  A channel whose LLR never goes positive cohort-wide
+      (warm COLOUR under corruption) is suppressed to 0; if EVERY
+      channel collapses, all confidences are 0 (clean abstention).
+    * bounded knob scales (``bounded_knobs.decide_channel_scales``),
+      applied then re-clipped to [0, 1].
+    * visibility: when ``visibility_fraction`` (fraction of candidate
+      pins predicted visible, e.g. from 3D verification) is supplied,
+      STRUCTURE confidence is scaled by it -- occlusion breaks
+      geometric correspondence; the visible subset's appearance
+      channels remain valid as measured.
+
+    Returns a plain {channel: float} dict; channels missing from
+    ``reliabilities`` default to 1.0 (no evidence either way).
+    """
+    conf = {}
+    for ch in CHANNELS:
+        try:
+            v = float(dict(reliabilities).get(ch, 1.0))
+        except (TypeError, ValueError):
+            v = 1.0
+        conf[ch] = float(np.clip(v if math.isfinite(v) else 0.0, 0.0, 1.0))
+    if cohort_llrs is not None:
+        rows = []
+        items = cohort_llrs.values() if isinstance(cohort_llrs, dict) \
+            else cohort_llrs
+        for r in items:
+            try:
+                rows.append([float(r.get(ch, 0.0)) for ch in CHANNELS])
+            except (TypeError, ValueError, AttributeError):
+                continue
+        if rows:
+            arr = np.asarray(rows, dtype=float)
+            arr = arr[np.isfinite(arr).all(axis=1)] if arr.size else arr
+            if arr.size:
+                pos = np.clip(arr.max(axis=0), 0.0, None)
+                if not pos.max():
+                    return {ch: 0.0 for ch in CHANNELS}
+                fac = pos / pos.max()
+                for j, ch in enumerate(CHANNELS):
+                    conf[ch] *= float(fac[j])
+    if knob_scales:
+        for ch in CHANNELS:
+            s = knob_scales.get(ch)
+            if s is not None:
+                conf[ch] = float(np.clip(conf[ch] * float(s), 0.0, 1.0))
+    if visibility_fraction is not None:
+        vis = float(np.clip(float(visibility_fraction), 0.0, 1.0))
+        conf["STRUCTURE"] *= vis
+    return conf
