@@ -522,8 +522,9 @@ def fit_combo_weights(llr_matrix: Sequence[Sequence[float]],
                       max_iter: int = 100) -> Dict[str, float]:
     """[Build J / L2] Non-negative combo weights for channel LLRs.
 
-    Ridge-regularized logistic regression (IRLS/Newton, intercept
-    unpenalized) of same-instance on the per-channel LLRs, fitted on
+    Ridge-regularized logistic regression ([Build L] bounded L-BFGS-B
+    on the summed NLL, intercept unpenalized) of same-instance on the
+    per-channel LLRs, fitted on
     FIT pairs only; weights are clipped to [0, COMBO_WEIGHT_MAX] and
     shrunk toward their own mean (uniform) by ``s = shrink_k /
     (min(n_same, n_cross) + shrink_k)`` so low-support fits stay near
@@ -548,23 +549,33 @@ def fit_combo_weights(llr_matrix: Sequence[Sequence[float]],
         return dict(uniform)
     k = len(chs)
     Xa = np.hstack([X, np.ones((X.shape[0], 1))])
-    beta = np.zeros(k + 1, dtype=np.float64)
-    pen = np.full(k + 1, float(ridge))
-    pen[k] = 0.0                                   # intercept unpenalized
     yf = y.astype(np.float64)
-    for _ in range(int(max_iter)):
+    #: [Build L / #4] bounded L-BFGS-B on the SUMMED (not mean) NLL +
+    #: ridge — the same gradient scaling the undamped Newton loop had
+    #: (Xa.T @ (p - y) + ridge*beta), but with box bounds [0, MAX] on
+    #: the channel weights enforced DURING the fit instead of a
+    #: post-fit np.clip that inflated post-clip logits.  The intercept
+    #: stays free.  ``max_iter`` caps the L-BFGS-B iterations.
+    from scipy.optimize import minimize
+
+    def _nll(beta):
+        z = Xa @ beta
+        return float(np.sum(np.logaddexp(0.0, z) - yf * z)
+                     + 0.5 * float(ridge) * np.sum(beta[:k] ** 2))
+
+    def _grad(beta):
         z = Xa @ beta
         p = 1.0 / (1.0 + np.exp(-np.clip(z, -60.0, 60.0)))
-        wgt = np.maximum(p * (1.0 - p), 1e-9)
-        grad = Xa.T @ (p - yf) + pen * beta
-        if float(np.linalg.norm(grad)) < 1e-10:
-            break
-        H = (Xa * wgt[:, None]).T @ Xa + np.diag(pen + 1e-9)
-        try:
-            step = np.linalg.solve(H, grad)
-        except np.linalg.LinAlgError:
-            step = np.linalg.lstsq(H, grad, rcond=None)[0]
-        beta = beta - step
+        g = Xa.T @ (p - yf)
+        g[:k] += float(ridge) * beta[:k]
+        return g
+
+    res = minimize(_nll, np.zeros(k + 1, dtype=np.float64), jac=_grad,
+                   method="L-BFGS-B",
+                   bounds=[(0.0, COMBO_WEIGHT_MAX)] * k + [(None, None)],
+                   options={"ftol": 1e-12, "gtol": 1e-10,
+                            "maxiter": int(max_iter)})
+    beta = np.asarray(res.x, dtype=np.float64)
     w = np.clip(beta[:k], 0.0, COMBO_WEIGHT_MAX)
     if float(w.max()) <= 0.0:
         return dict(uniform)

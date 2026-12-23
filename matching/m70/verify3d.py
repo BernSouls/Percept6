@@ -182,11 +182,33 @@ def _refine_pose(R, t, X, x, scale, *, huber_px: float = 4.0,
     return best_R, best_t
 
 
-def _affine_pose(X, x, scale):
-    """Orthonormalised affine-rows pose from one point set (no refine).
+#: [Build L / #1] near-planar threshold: third singular value of the
+#: centred cloud at most this fraction of the first -> planar branch.
+PLANAR_SV_REL: float = 1e-4
 
-    Returns ``(R, t, s)``; raises ValueError on degenerate rows/scale.
-    With ``scale=None`` the scale is the mean affine row norm."""
+
+def _affine_pose_candidates(X, x, scale):
+    """Analytic pose candidates (no refine) as ``[(R, t, s, sign)]``.
+
+    Non-planar clouds return the single legacy orthonormalised-affine
+    candidate (``sign=0``).  NEAR-PLANAR clouds (third singular value
+    ``sv[2] <= PLANAR_SV_REL * sv[0]``) return the EXACT closed-form
+    ``±tilt`` twin pair [Build L / #1 CRITICAL]:
+
+    the min-norm affine rows ``m/s`` are the true rotation rows
+    PROJECTED onto the cloud plane (the normal component is
+    unobservable from image points alone, and orthonormalising the
+    projection lands on a saddle — the broken wide-baseline pose of
+    Build K).  With plane basis ``(e1, e2, n=e1×e2)`` from the SVD of
+    ``X - xm``, ``B = (m/s) @ [e1 e2]`` is ``R[:2] @ [e1 e2]``; its
+    2×2 SVD ``B = U2 diag(σ1, σ2) V2ᵀ`` gives the normal components
+    ``c = ±√(1−r²)·U2[:,1]`` with ``r = min(1, σ2/max(σ1, 1))``.
+    ``[B, +c]`` / ``[B, −c]`` (mapped back to world coordinates,
+    third row ``u1×u2`` so ``det=+1``) are the two exact candidate
+    poses; both are scored by reprojection cost and the sign is
+    resolved downstream (depth-order agreement when edges are given).
+    Raises ValueError on degenerate rows/scale.
+    """
     xm = X.mean(axis=0)
     ym = x.mean(axis=0)
     sol, *_ = np.linalg.lstsq(X - xm, x - ym, rcond=None)
@@ -200,15 +222,51 @@ def _affine_pose(X, x, scale):
         s = float(scale)
     if not (math.isfinite(s) and s > 0):
         raise ValueError("invalid pose scale")
+    _U, sv, Vt = np.linalg.svd(X - xm)
+    if sv[0] > 0 and sv[2] <= PLANAR_SV_REL * sv[0]:
+        e1, e2 = Vt[0], Vt[1]
+        n = np.cross(e1, e2)
+        B = (m / s) @ np.column_stack([e1, e2])       # 2x2
+        U2, sv2, _V2t = np.linalg.svd(B)
+        r = min(1.0, float(sv2[1]) / max(float(sv2[0]), 1.0)) \
+            if len(sv2) > 1 else 1.0
+        c = math.sqrt(max(0.0, 1.0 - r * r)) * U2[:, 1]
+        basis = np.vstack([e1, e2, n])                # rows: e1, e2, n
+        out = []
+        for sign in (1.0, -1.0):
+            Rp = np.hstack([B, sign * c[:, None]])    # rows in (e1,e2,n)
+            R2 = _orthonormal_rows(Rp @ basis)
+            t = ym - s * (R2 @ xm)[:2]
+            out.append((R2, t, s, int(sign)))
+        return out
     R = _orthonormal_rows(m / s)
     t = ym - s * (R @ xm)[:2]
+    return [(R, t, s, 0)]
+
+
+def _affine_pose(X, x, scale):
+    """Orthonormalised affine-rows pose from one point set (no refine).
+
+    Returns ``(R, t, s)``; raises ValueError on degenerate rows/scale.
+    With ``scale=None`` the scale is the mean affine row norm.
+    [Build L] planar clouds return the ``+tilt`` candidate here;
+    :func:`estimate_orthographic_pose` scores BOTH twins via
+    :func:`_affine_pose_candidates`."""
+    R, t, s, _sign = _affine_pose_candidates(X, x, scale)[0]
     return R, t, s
+
+
+#: [Build L / #16] analytic-RANSAC shortlist size: LM refinement runs
+#: only on these top-K subsets (never inside the 512-trial loop).
+RANSAC_TOP_K: int = 8
 
 
 def estimate_orthographic_pose(points3d, points2d, *, scale=None,
                                huber_px: float = 4.0,
                                ransac_trials: int = 512,
-                               ransac_seed: int = 12345):
+                               ransac_seed: int = 12345,
+                               depth_order_edges=None,
+                               points_by_id=None):
     """Fixed-scale orthographic pose from >= 4 non-collinear pairs.
 
     ``scale`` is FIXED when supplied (the caller passes the gallery/query
@@ -224,7 +282,19 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
     carry a heavy-tailed error floor (Build I Step 2: median 2.50px,
     p90 8.51px, p99 16.23px), so the plain whole-set lstsq initializer
     could be dragged by a minority of gross mismatches; with exact
-    inputs every subset is exact and recovery is unchanged."""
+    inputs every subset is exact and recovery is unchanged.
+
+    [Build L / #1, #16] subsets are scored ANALYTICALLY only (exact
+    closed-form candidates from :func:`_affine_pose_candidates`,
+    including both ``±tilt`` twins for near-planar clouds); the LM
+    refiner runs afterwards ONLY on the winning candidate (plus the
+    best candidate of each planar sign, so both twins are always
+    refined — never inside the 512-trial loop).  The signature is
+    unchanged for existing callers:
+    ``depth_order_edges``/``points_by_id`` are OPTIONAL — when supplied
+    (``verify_cloud`` does), near-tied refined candidates (the ±tilt
+    twins project identically on planar clouds) are disambiguated by
+    depth-order agreement instead of cost alone."""
     X = np.asarray(points3d, dtype=float)
     x = np.asarray(points2d, dtype=float)
     if X.ndim != 2 or X.shape[1] != 3 or x.shape != (X.shape[0], 2):
@@ -257,41 +327,46 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
         rng = np.random.default_rng(int(ransac_seed))
         subsets = [rng.choice(n, size=4, replace=False)
                    for _ in range(int(ransac_trials))]
-    best = None                                   # (cost, R, t, s, resid)
+    #: [Build L / #16] ANALYTIC scoring only inside the trial loop:
+    #: closed-form candidates (both ±tilt twins when planar) scored by
+    #: full-set Huber cost; LM refinement is deferred to the top-K.
+    scored = []                                   # (cost, R, t, s, sign)
+    best_by_sign = {}
     for idx in subsets:
         if not _subset_non_collinear(idx):
             continue
         try:
-            R_i, t_i, s_i = _affine_pose(X[idx], x[idx], scale)
+            cands_i = _affine_pose_candidates(X[idx], x[idx], scale)
         except ValueError:
             continue
-        resid = _residual_norms(R_i, t_i, X, x, s_i)
-        cost = _huber_rho(resid, huber_px)
-        if best is None or cost < best[0]:
-            best = (cost, R_i, t_i, s_i, resid)
-    if best is None:
-        # every minimal subset degenerate: whole-set initializer (the
-        # pre-J behaviour); raises ValueError if truly degenerate.
-        R, t, s = _affine_pose(X, x, scale)
-        R, t = _refine_pose(R, t, X, x, s, huber_px=huber_px)
-        scale = s
-    else:
-        _, R, t, s, resid = best
-        inl = np.nonzero(resid <= 3.0 * float(huber_px))[0]
+        for R_i, t_i, s_i, sign_i in cands_i:
+            resid = _residual_norms(R_i, t_i, X, x, s_i)
+            entry = (_huber_rho(resid, huber_px), R_i, t_i, s_i, sign_i)
+            scored.append(entry)
+            if sign_i not in best_by_sign \
+                    or entry[0] < best_by_sign[sign_i][0]:
+                best_by_sign[sign_i] = entry
+
+    def _refine_candidate(R0, t0, s0, sign0):
+        """Inlier refit + iterated MAD re-gating + LM polish for ONE
+        analytic candidate; returns (full_cost, R, t, s).  Candidates
+        compete on the full-set Huber cost (the RANSAC objective), so
+        a collapsing gate can never make the answer worse."""
+        resid0 = _residual_norms(R0, t0, X, x, s0)
+        cands = [(_huber_rho(resid0, huber_px), R0, t0, s0)]
+        inl = np.nonzero(resid0 <= 3.0 * float(huber_px))[0]
         if len(inl) >= 4 and _subset_non_collinear(inl):
-            #: iterated MAD re-gating: a gross mismatch can land INSIDE
-            #: the first gate (<= 3*huber) and still bias the refit, so
-            #: re-gate on each refined pose at 5*MAD-sigma of the current
-            #: inliers and refit on the survivors.  Candidates compete
-            #: on the full-set Huber cost (the RANSAC objective), so a
-            #: collapsing gate can never make the answer worse.
-            cands = [(best[0], R, t, s)]
             cur = inl
             for _pass in range(3):
                 try:
-                    Rc, tc, sc = _affine_pose(X[cur], x[cur], scale)
+                    icands = _affine_pose_candidates(X[cur], x[cur],
+                                                     scale)
                 except ValueError:
                     break
+                Rc, tc, sc, _sgn_c = min(
+                    icands,
+                    key=lambda c: (0 if c[3] == sign0 else 1,
+                                   float(np.linalg.norm(c[0] - R0))))
                 Rc, tc = _refine_pose(Rc, tc, X[cur], x[cur], sc,
                                       huber_px=huber_px)
                 resid_c = _residual_norms(Rc, tc, X, x, sc)
@@ -303,9 +378,62 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
                         or not _subset_non_collinear(nxt)):
                     break
                 cur = nxt
-            _, R, t, s = min(cands, key=lambda c: c[0])
         else:
-            R, t = _refine_pose(R, t, X, x, s, huber_px=huber_px)
+            Rr, tr = _refine_pose(R0, t0, X, x, s0, huber_px=huber_px)
+            cands.append((_huber_rho(_residual_norms(Rr, tr, X, x, s0),
+                                     huber_px), Rr, tr, s0))
+        return min(cands, key=lambda c: c[0])
+
+    if not scored:
+        # every minimal subset degenerate: whole-set initializer (the
+        # pre-J behaviour); raises ValueError if truly degenerate.
+        R, t, s = _affine_pose(X, x, scale)
+        R, t = _refine_pose(R, t, X, x, s, huber_px=huber_px)
+        scale = s
+    else:
+        scored.sort(key=lambda e: e[0])
+        #: [Build L / #16] LM runs ONLY on the winning analytic
+        #: candidate (the Build J winner procedure — refining a
+        #: contaminated runner-up can beat the exact truth on raw
+        #: Huber cost by trading quadratic inlier error against
+        #: linear outlier gains) plus, for planar clouds, the best
+        #: candidate of EACH ±tilt sign so both twins are always
+        #: refined and available for depth-order selection.  At most
+        #: 1 + 2 <= RANSAC_TOP_K refinements, never inside the loop.
+        pool = [scored[0]]
+        for _sign in (1, -1):
+            if _sign in best_by_sign \
+                    and all(best_by_sign[_sign] is not e for e in pool):
+                pool.append(best_by_sign[_sign])
+        #: Primary = refinement of the winning analytic candidate
+        #: (the Build J procedure).  Per-sign extras are refined ONLY
+        #: as ±tilt twins for depth-order selection below — they must
+        #: never win on raw Huber cost alone: a twin/contaminated
+        #: refinement can trade quadratic inlier error against linear
+        #: outlier gains and undercut the exact pose's cost.
+        _pc, _pR, _pt0, _ps0, _psign0 = pool[0]
+        refined = [_refine_candidate(_pR, _pt0, _ps0, _psign0)]
+        for _c0, R0, t0, s0, sign0 in pool[1:]:
+            refined.append(_refine_candidate(R0, t0, s0, sign0))
+        _bcost, R, t, s = refined[0]
+        if depth_order_edges and points_by_id and len(refined) > 1:
+            #: ±tilt twins project identically on (near-)planar clouds,
+            #: so their reprojection costs tie; depth-order agreement
+            #: is the ONLY signal that separates them.  Among refined
+            #: candidates within 5% of the PRIMARY's cost, pick the
+            #: best depth agreement (cost breaks remaining ties).
+            near = [c for c in refined
+                    if c[0] <= _bcost * 1.05 + 1e-9]
+            if len(near) > 1:
+                def _agree(c):
+                    _p = OrthographicPose(
+                        R=tuple(tuple(float(v) for v in row)
+                                for row in c[1]),
+                        t=tuple(map(float, c[2])), scale=c[3])
+                    return depth_order_agreement(
+                        _p, points_by_id, depth_order_edges)
+                _bcost, R, t, s = max(
+                    near, key=lambda c: (_agree(c), -c[0]))
         scale = s
     pose = OrthographicPose(
         R=tuple(tuple(float(v) for v in row) for row in R),
@@ -425,6 +553,10 @@ def _cloud_arrays(cloud):
     X = np.asarray(pts, dtype=float)
     if X.ndim != 2 or X.shape[1] != 3 or len(set(ids)) != len(ids):
         raise ValueError("cloud must be unique (pin_id, xyz) triples")
+    if not np.isfinite(X).all():
+        #: [Build L / #15] an unpaired NaN/Inf pin would silently poison
+        #: every downstream pose/residual — reject loudly instead.
+        raise ValueError("cloud points must be finite (NaN/Inf rejected)")
     return ids, X
 
 
@@ -471,6 +603,9 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
     try:
         pose = estimate_orthographic_pose(
             Xp, xp, scale=scale,
+            depth_order_edges=(list(depth_order_edges)
+                               if depth_order_edges else None),
+            points_by_id=by_id,
             **({} if pose_huber_px is None
                else {"huber_px": float(pose_huber_px)}))
     except ValueError as exc:

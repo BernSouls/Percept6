@@ -665,6 +665,8 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
     a*, b* exposure-dependently.  [Build F3b doc check] The
     ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
     saturation handling -- no peak rescale anywhere.
+    [Build L / #14 audit] the asymmetry is intentional and pinned by
+    tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
     """
     a = _rgb01(rgb)
     from perception.filters import M_srgb_to_xyz, srgb_to_linear

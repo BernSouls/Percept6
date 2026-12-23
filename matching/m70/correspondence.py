@@ -554,6 +554,12 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                 break
         return out
 
+    #: [Build L / audit #17-note] "sample" bridges only TOP-UP small
+    #: families: when a family already has >= BRIDGE_SAMPLE (=50)
+    #: candidates the bridge sample is skipped for that row — bridges
+    #: exist to give sparse families cross-family proposals, not to
+    #: dilute well-populated ones.  (Verified: this guard is the
+    #: existing `len(cands) < BRIDGE_SAMPLE` condition; unchanged.)
     bridges = _stratified(fam_b_idx.get("sample", []), BRIDGE_SAMPLE)
     prop: List[Tuple[float, int, int]] = []        # coarse, i, j
     for i in range(n_a):
@@ -1580,38 +1586,70 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
         chosen, best_avail, margins = [], [], []
         for i, j in pairs:
             row = feat_mat[int(i)]
-            chosen.append(float(row[int(j)]))
+            #: [Build L / #2] feat_mat rows can carry NaN (abstained v2
+            #: COLOUR features): a plain np.max poisons best_avail,
+            #: margins and assignment_efficiency with NaN downstream.
+            #: Mask to finite entries (0.0 when a row has none).
+            _fin = np.isfinite(row)
+            _ch = float(row[int(j)]) if _fin[int(j)] else 0.0
+            chosen.append(_ch)
             if n_b > 0:
-                best_avail.append(float(np.max(row)))
+                best_avail.append(
+                    float(np.nanmax(row)) if _fin.any() else 0.0)
             #: [M70 Pack 1] uniqueness margin: best_feat - second_best_feat
             #: over the SAME A row (the assigned j excluded), so a 1-vs-1
             #: decisive match scores high and an ambiguous row scores ~0
             #: (or negative when the geometric gate forced a non-best j).
             if row.size > 1:
                 jj = int(j)
-                second = float(np.max(np.concatenate((row[:jj], row[jj + 1:]))))
-                margins.append(float(row[jj]) - second)
+                off = np.concatenate((row[:jj], row[jj + 1:]))
+                off_fin = off[np.isfinite(off)]
+                second = float(off_fin.max()) if off_fin.size else 0.0
+                margins.append(_ch - second)
             else:
-                margins.append(float(row[0]))
+                margins.append(_ch)
         mean_ch = float(np.mean(chosen)) if chosen else 0.0
         mean_best = float(np.mean(best_avail)) if best_avail else 0.0
         eff = (mean_ch / mean_best) if mean_best > 1e-12 else 0.0
         diag_out["assignment_efficiency"] = float(np.clip(eff, 0.0, 1.0))
         diag_out["in_gate_frac"] = float(np.clip(last_in_gate, 0.0, 1.0))
         diag_out["n_matched"] = float(len(pairs))
+        #: [Build L / #17] warp_* diagnostics measure the FINAL accepted
+        #: pairs (recomputed from the last round's pred/corr), not the
+        #: prev_pairs of the round in which they were first recorded.
+        if "warp_median_disp_px" in diag_out and pairs:
+            try:
+                _ii = np.asarray([int(i) for i, _j in pairs], dtype=int)
+                _jj = np.asarray([int(j) for _i, j in pairs], dtype=int)
+                _dn = np.linalg.norm(corr[_ii], axis=1)
+                diag_out["warp_median_disp_px"] = float(np.median(_dn))
+                diag_out["warp_max_disp_px"] = float(np.max(_dn))
+                diag_out["warp_median_residual_px"] = float(np.median(
+                    np.linalg.norm(pb_xy[_jj]
+                                   - (pred[_ii] + corr[_ii]), axis=1)))
+                diag_out["warp_median_global_residual_px"] = float(
+                    np.median(np.linalg.norm(pb_xy[_jj] - pred[_ii],
+                                             axis=1)))
+            except (NameError, IndexError, ValueError):
+                pass
         diag_out["uniqueness_margin_mean"] = (
             float(np.mean(margins)) if margins else 0.0)
         diag_out["uniqueness_margin_min"] = (
             float(np.min(margins)) if margins else 0.0)
-        diag_out["pair_qualities"] = [float(quality_mat[int(i), int(j)])
-                                      for i, j in pairs]
+        #: [Build L / #2] non-finite qualities (NaN feat rows) read as
+        #: 0.0 — diag_out must never carry NaN into fit32 consumers.
+        diag_out["pair_qualities"] = [
+            float(quality_mat[int(i), int(j)])
+            if math.isfinite(float(quality_mat[int(i), int(j)])) else 0.0
+            for i, j in pairs]
         #: [Build F3 / #9] EVERY feasible candidate pair's quality (the
         #: full feasible mask of the final refinement round), so the
         #: dustbin LLR can be fitted on the candidate distribution the
         #: assignment actually faced -- not only the Hungarian survivors.
         try:
             diag_out["candidate_qualities"] = [
-                float(v) for v in quality_mat[feasible]]
+                float(v) if math.isfinite(float(v)) else 0.0
+                for v in quality_mat[feasible]]
         except (NameError, IndexError):
             diag_out["candidate_qualities"] = []
     return pairs, A, t
@@ -2322,9 +2360,13 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         else:
             es_ch[ch] = typed[ch]
             blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
-        if coverage_llr is not None:
+        if coverage_llr is not None or unified_fusion:
             #: [Build F2] calibrated coverage enters additively in logit
             #: space after fusion (no multiplicative veto / hard floor).
+            #: [Build L / #9] unified fusion likewise NEVER multiplies
+            #: by coverage (even with no coverage curve supplied):
+            #: coverage would double-count pair survival against the
+            #: per-channel LLRs.
             by_channel[ch] = blended[ch]
         elif coverage_mode == "multiply":
             by_channel[ch] = blended[ch] * coverage
@@ -2406,7 +2448,12 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: [M70 Pack 1] ``use_struct_floor=False`` ablates the damp entirely
     #: (default True keeps the audited baseline byte-for-byte).
     struct = blended["STRUCTURE"]
-    if use_struct_floor and "STRUCTURE" in active_channels and struct < STRUCT_FLOOR:
+    #: [Build L / #9] post-sigmoid modifiers (struct floor, motif boost)
+    #: are BYPASSED under unified fusion — the unified sum is the final
+    #: score by definition; re-modifying it would stack a second
+    #: weighting on top of prior*conf*combo*LLR.
+    if use_struct_floor and not unified_fusion \
+            and "STRUCTURE" in active_channels and struct < STRUCT_FLOOR:
         #: [Build F] Legacy opt-in ONLY; default False so STRUCTURE cannot
         #: veto the other three channels down to 0.4x.
         final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
@@ -2414,7 +2461,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
     #: final score only (never overwrites raw node/topology evidence).
     _motif_s = float(np.clip(float(motif_score), 0.0, 1.0))
     _motif_w = float(np.clip(float(motif_weight), 0.0, 1.0))
-    if _motif_s > 0.0 and _motif_w > 0.0:
+    if _motif_s > 0.0 and _motif_w > 0.0 and not unified_fusion:
         #: bounded additive boost: a high motif score helps weak/ambiguous
         #: matches without lowering an already-perfect match.
         final = final + _motif_w * _motif_s * (1.0 - final)
@@ -2523,13 +2570,27 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                 mse[ch] = [0.0] * za[ch].shape[1]
                 pair_dz[ch] = []
                 continue
+            #: [Build L / #3a] abstained-COLOUR pairs (~_pair_col_ok,
+            #: v2 colour[7] > 0.5 on either side) carry saturated
+            #: placeholder features ((1/0.05)^2 = 400 spikes, fake 0.0
+            #: matches): exclude them from COLOUR feature_mse entirely
+            #: so they cannot pollute the vsim_v2 fit.  Other channels
+            #: keep every pair (abstention is COLOUR-only by design).
+            _keep = list(range(len(pairs)))
+            if ch == "COLOUR" and _is_v2 and _pair_col_ok.size == len(pairs):
+                _keep = [k for k in range(len(pairs)) if _pair_col_ok[k]]
+                if not _keep:
+                    mse[ch] = [0.0] * za[ch].shape[1]
+                    pair_dz[ch] = []
+                    continue
             acc = np.zeros(za[ch].shape[1], dtype=np.float64)
             rows_ch: List[List[float]] = []
-            for i, j in pairs:
+            for k in _keep:
+                i, j = pairs[k]
                 d = (za[ch][i] - zb[ch][j]) ** 2
                 acc += d
                 rows_ch.append([float(v) for v in d])
-            mse[ch] = [float(v) for v in (acc / len(pairs))]
+            mse[ch] = [float(v) for v in (acc / len(_keep))]
             pair_dz[ch] = rows_ch
         out["feature_mse"] = mse
         out["feature_mse_pairs"] = pair_dz

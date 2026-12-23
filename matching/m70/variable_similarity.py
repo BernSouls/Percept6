@@ -377,6 +377,12 @@ def fit_variable_similarity(
         dim = dims[ch]
         w, t = _fit_block(X[:, off:off + dim], y, shrink,
                           higher_is_more_similar=higher_is_more_similar)
+        if version == "v2" and ch == "COLOUR" and len(w) >= 8:
+            #: [Build L / #3b] metadata slots [6, 7] (conf/abstain) fit
+            #: to artifact weights from placeholder values — zero them
+            #: (length stays 8; _eval_mse masks them at runtime too).
+            w = np.asarray(w, dtype=np.float64).copy()
+            w[6:8] = 0.0
         weights[ch] = tuple(float(v) for v in w)
         tol[ch] = tuple(float(v) for v in t)
         off += dim
@@ -641,8 +647,19 @@ def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
 
     [Build J / L1] the temperature is the PROFILE's descriptor version
     (``readout_temperature_for`` returns the v1 dict itself for v1
-    profiles, so the v1 kernel stays bit-identical)."""
+    profiles, so the v1 kernel stays bit-identical).
+
+    [Build L / #3b] COLOUR v2 slots [6, 7] are constant METADATA
+    (``conf``, ``abstain``), not chromatic evidence: they are masked
+    out of the weighted mean whenever (version == "v2" and
+    channel == "COLOUR").  The raw continuity/correspondence
+    ``dim_agreement`` path is untouched, so READOUT_TEMPERATURE_V2 and
+    v1 behaviour are bit-identical; weights stay length 8."""
     w, t = _dim_scale(params, channel, confidence, support=support)
+    if params.descriptor_version == "v2" and channel == "COLOUR" \
+            and len(w) >= 8:
+        w = np.asarray(w, dtype=np.float64).copy()
+        w[6:8] = 0.0
     scale = float(CT.readout_temperature_for(
         params.descriptor_version)[channel]) * (t ** 2)
     sub = np.exp(-np.maximum(mse, 0.0) / scale)

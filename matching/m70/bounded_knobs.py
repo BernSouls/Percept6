@@ -148,7 +148,17 @@ def decide_channel_scales(confidences, *, gain=None, params=None,
     """
     if (gain is None) == (params is None):
         raise ValueError('provide gain or params')
-    conf = {ch: confidences.get(ch) for ch in CHANNELS}
+    #: [Build L / #18] non-finite confidences are treated as MISSING
+    #: before the secondary-cue max() — a NaN key would otherwise win
+    #: or poison the comparison unpredictably.
+    conf = {}
+    for ch in CHANNELS:
+        _v = confidences.get(ch)
+        try:
+            _f = float(_v) if _v is not None else None
+        except (TypeError, ValueError):
+            _f = None
+        conf[ch] = _f if (_f is not None and isfinite(_f)) else None
     already = frozenset(str(c) for c in already_modulated)
     out = {}
     for ch in CHANNELS:

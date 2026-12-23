@@ -105,6 +105,14 @@ def perpendicular_offsets(pts: List[Tuple[float, float]],
 
 
 def planes_from_rgb(rgb: Any, *, linear_chroma: bool = False) -> Optional[Dict[str, Any]]:
+    #: [Build L / #13 audit] the ``linear_chroma=False`` default is
+    #: DELIBERATE: the lens consumers (lenses/v2.py, lenses/v4.py) and
+    #: tests/test_m57_surface_hue.py call this with the default and
+    #: were built on gamma-coded opponent channels, while
+    #: local_difference._planes passes ``linear_chroma=True``
+    #: explicitly.  Flipping the default here would silently change
+    #: every lens flank plane; consumers that want linear chroma must
+    #: say so (as local_difference does).
     """The front-end planes, from ONE luminance path, for every flank consumer.
 
     Before this existed, chain geometry came from

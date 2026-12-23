@@ -28,7 +28,8 @@ from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import salience as SAL
 from matching.m70 import variable_similarity as VS
-from matching.m70.correspondence import NoCorrespondence, match_pair
+from matching.m70.correspondence import (
+    NoCorrespondence, _unified_channel_sum, match_pair)
 from matching.m70.recognition import ViewGraph
 
 
@@ -133,7 +134,7 @@ def _normalize_mean_one(weights: Mapping[str, float]) -> dict:
 
 def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
                                     prior=None, shrink_k: float = 8.0,
-                                    mean_normalize: bool = False
+                                    mean_normalize: bool = True
                                     ) -> dict:
     """[Build J / L3] Shrunk per-model channel weights from agreements.
 
@@ -148,11 +149,15 @@ def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
     returns the prior unchanged.  Pure math on caller-supplied scores:
     no query, no test labels, nothing to leak.
 
-    [Build K / L3-fix] ``mean_normalize=True`` (opt-in; legacy default
-    False) rescales the blended weights to per-object mean 1.0 via
-    :func:`_normalize_mean_one` so a model whose discriminative
-    channels all saturate is no longer indistinguishable from one
-    whose weights merely sit at a higher overall level.
+    [Build K / L3-fix] ``mean_normalize=True`` rescales the blended
+    weights to per-object mean 1.0 via :func:`_normalize_mean_one` so
+    a model whose discriminative channels all saturate is no longer
+    indistinguishable from one whose weights merely sit at a higher
+    overall level.  [Build L / #6] it is now the DEFAULT (bounds
+    [ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX] always applied): no caller
+    can accidentally produce unnormalized per-candidate logit
+    temperatures; pass ``mean_normalize=False`` only to reproduce the
+    legacy raw-clip behaviour.
     """
     prior_d = {ch: 1.0 for ch in QW.CHANNELS}
     if prior:
@@ -206,7 +211,7 @@ def fit_stored_object_weights(obj: StoredObject,
                               *, prior=None, shrink_k: float = 8.0,
                               scorer=None, max_neg_pairs: int = 30,
                               max_pos_pairs: int = 45,
-                              mean_normalize: bool = False,
+                              mean_normalize: bool = True,
                               counts_out: Optional[dict] = None
                               ) -> StoredObject:
     """[Build J / L3] Learn ``obj``'s 4 channel weights AT ENROLLMENT.
@@ -296,6 +301,8 @@ def run_query(query: ViewGraph,
                           params=params, already_modulated=already,
                           require_unmodulated=False)
     cond_conf = None
+    _knob_scales = None
+    _unified_stage = None
     if config.unified_fusion:
         #: [Build J / L4] NON-STACKING: the legacy knob mutation of
         #: qweights.channel_weights is BYPASSED.  Per-channel bounded
@@ -307,28 +314,27 @@ def run_query(query: ViewGraph,
                     else frozenset())
         _dec = BK.decide_channel_scales(
             dict(rel), params=params, already_modulated=_already)
-        #: [Build K / L4-fix] cohort-based modes need per-candidate
-        #: LLRs (computed by two-pass callers / the eval harness);
-        #: run_query scores candidates in one pass, so no cohort rows
-        #: exist here yet -- condition_confidence degrades to
-        #: reliability (x knob for cohort/smoothed modes) exactly as
-        #: in Build J, and reliability_only drops the knob entirely.
-        cond_conf = QW.condition_confidence(
-            dict(rel), mode=config.condition_mode,
-            knob_scales={ch: float(d.scale) for ch, d in _dec.items()})
-        stages.append({"stage": "query_weighting_bounded_knobs",
-                       "query_weights": qweights.to_dict(),
-                       "knob_scale": float(knob.scale),
-                       "knob_accepted": bool(knob.accepted),
-                       "knob_reason": knob.reason,
-                       "unified_fusion": True,
-                       "condition_mode": config.condition_mode,
-                       "knob_bypassed": True,
-                       "condition_confidence": dict(cond_conf),
-                       "channel_knob_scales": {
-                           ch: float(d.scale) for ch, d in _dec.items()},
-                       "channel_knob_reasons": {
-                           ch: d.reason for ch, d in _dec.items()}})
+        _knob_scales = {ch: float(d.scale) for ch, d in _dec.items()}
+        #: [Build L / #7] condition_confidence is computed in the
+        #: matching stage from a SINGLE pass-1 match_pair per
+        #: candidate (cohort LLRs from pass-1 by_channel), then the
+        #: unified sum is scored once from those stored terms — no
+        #: second match_pair call, and config.condition_mode is
+        #: forwarded faithfully (never silently cohort).  The stage
+        #: dict is appended NOW (stage order preserved) and its
+        #: confidence/cohort entries filled in during matching.
+        _unified_stage = {"stage": "query_weighting_bounded_knobs",
+                          "query_weights": qweights.to_dict(),
+                          "knob_scale": float(knob.scale),
+                          "knob_accepted": bool(knob.accepted),
+                          "knob_reason": knob.reason,
+                          "unified_fusion": True,
+                          "condition_mode": config.condition_mode,
+                          "knob_bypassed": True,
+                          "channel_knob_scales": dict(_knob_scales),
+                          "channel_knob_reasons": {
+                              ch: d.reason for ch, d in _dec.items()}}
+        stages.append(_unified_stage)
     else:
         if knob.accepted and knob.scale != 1.0:
             cw = dict(qweights.channel_weights)
@@ -391,29 +397,89 @@ def run_query(query: ViewGraph,
     # ---- 5. ONE shared correspondence per surviving view pair
     per_view = []
     per_object = {}
-    for idx in top_idx:
-        obj, v = cand_refs[int(idx)]
-        res = match_pair(
-            query.places, v.places, geoms_a=query.channels,
-            geoms_b=v.channels, region=region, vsim=config.vsim,
-            motif_model=config.motif_model, motif_weight=config.motif_weight,
-            motif_max_edges=config.motif_max_edges,
-            query_weighting=config.query_weighting,
-            query_self=qweights if config.query_weighting else None,
-            repetition_weighting=config.repetition_weighting,
-            llr_profile=(config.llr_profile if config.unified_fusion
-                         else None),
-            unified_fusion=bool(config.unified_fusion),
-            model_channel_weights=(obj.channel_weights
-                                   if config.unified_fusion else None),
-            condition_confidence=(cond_conf
-                                  if config.unified_fusion else None))
-        sc = float(res["scores"]["combined"])
-        per_view.append({"object_id": obj.object_id, "view_id": v.places.view_id,
-                         "combined": sc,
-                         "motif_score": float(res.get("motif_score", 0.0)),
-                         "query_weights": res.get("query_weights")})
-        per_object.setdefault(obj.object_id, []).append(sc)
+    if config.unified_fusion:
+        #: [Build L / #7] SINGLE pass-1 match_pair per candidate
+        #: (llr_profile attached so pairs/by_channel are identical to
+        #: the unified call; its legacy combined is DISCARDED),
+        #: cohort LLRs from pass-1 by_channel, ONE condition_confidence
+        #: (config.condition_mode forwarded — reliability_only /
+        #: smoothed_agreement survive intact), then the unified sum
+        #: scored once from the stored pass-1 terms.  Strict
+        #: non-stacking: prior*conf*combo*LLR is the only weighting.
+        _pass1 = []
+        _cohort_rows = []
+        for idx in top_idx:
+            obj, v = cand_refs[int(idx)]
+            res1 = match_pair(
+                query.places, v.places, geoms_a=query.channels,
+                geoms_b=v.channels, region=region, vsim=config.vsim,
+                motif_model=config.motif_model,
+                motif_weight=config.motif_weight,
+                motif_max_edges=config.motif_max_edges,
+                query_weighting=config.query_weighting,
+                query_self=qweights if config.query_weighting else None,
+                repetition_weighting=config.repetition_weighting,
+                llr_profile=config.llr_profile,
+                unified_fusion=False)
+            _pass1.append((obj, v, res1))
+            _sc1 = res1["scores"]
+            _bc1 = _sc1.get("by_channel") or {}
+            _cohort_rows.append({
+                ch: float(config.llr_profile.channel_llr(
+                    ch, _bc1.get(ch, 0.0)))
+                for ch in _sc1.get("fuse_channels", ())})
+        cond_conf = QW.condition_confidence(
+            dict(rel), cohort_llrs=_cohort_rows,
+            knob_scales=_knob_scales, mode=config.condition_mode)
+        if _unified_stage is not None:
+            _unified_stage["condition_confidence"] = dict(cond_conf)
+            _unified_stage["cohort_n"] = int(len(_cohort_rows))
+        _curves = getattr(config.llr_profile, "channels", {}) or {}
+        _combo = getattr(config.llr_profile, "combo_weights", {}) or {}
+        for obj, v, res1 in _pass1:
+            _sc1 = res1["scores"]
+            if "by_channel" not in _sc1:
+                #: degenerate/abstain scores without channel terms:
+                #: keep the legacy combined verbatim (never fabricate).
+                sc = float(_sc1.get("combined", 0.0))
+                per_view.append({"object_id": obj.object_id,
+                                 "view_id": v.places.view_id,
+                                 "combined": sc,
+                                 "motif_score": float(res1.get("motif_score", 0.0)),
+                                 "query_weights": res1.get("query_weights")})
+                per_object.setdefault(obj.object_id, []).append(sc)
+                continue
+            _sum = _unified_channel_sum(
+                _sc1["by_channel"], _sc1.get("fuse_channels", ()),
+                _curves, _combo, obj.channel_weights, cond_conf)
+            sc = float(1.0 / (1.0 + math.exp(-max(min(_sum, 60.0), -60.0))))
+            per_view.append({"object_id": obj.object_id,
+                             "view_id": v.places.view_id,
+                             "combined": sc,
+                             "motif_score": float(res1.get("motif_score", 0.0)),
+                             "query_weights": res1.get("query_weights")})
+            per_object.setdefault(obj.object_id, []).append(sc)
+    else:
+        for idx in top_idx:
+            obj, v = cand_refs[int(idx)]
+            res = match_pair(
+                query.places, v.places, geoms_a=query.channels,
+                geoms_b=v.channels, region=region, vsim=config.vsim,
+                motif_model=config.motif_model,
+                motif_weight=config.motif_weight,
+                motif_max_edges=config.motif_max_edges,
+                query_weighting=config.query_weighting,
+                query_self=qweights if config.query_weighting else None,
+                repetition_weighting=config.repetition_weighting,
+                unified_fusion=False, model_channel_weights=None,
+                condition_confidence=None)
+            sc = float(res["scores"]["combined"])
+            per_view.append({"object_id": obj.object_id,
+                             "view_id": v.places.view_id,
+                             "combined": sc,
+                             "motif_score": float(res.get("motif_score", 0.0)),
+                             "query_weights": res.get("query_weights")})
+            per_object.setdefault(obj.object_id, []).append(sc)
     pooled = {oid: float(RT.soft_pool(vals)) for oid, vals in per_object.items()}
     ranking = sorted(pooled, key=lambda oid: (-round(pooled[oid], 12), oid))
     stages.append({"stage": "matching", "n_pairs": len(per_view)})

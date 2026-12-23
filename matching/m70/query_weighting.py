@@ -392,6 +392,7 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         return _neutral_self_weights(pm, "insufficient_query")
     mats = {}
     stds = {}
+    _col_v2 = False
     for ch in CHANNELS:
         mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
         if not np.isfinite(mat).all():
@@ -402,16 +403,32 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
                                   dtype=float)
         mats[ch] = scaled
         if ch == "COLOUR" and version == "v2" and scaled.shape[1] == 8:
+            _col_v2 = True
             #: [Build F3 / #2] dispersion over MEASURED Places only.
+            #: [Build L / #5] over CHROMATIC slots 0:6 only — slots
+            #: [6, 7] are (conf, abstain) metadata whose "dispersion"
+            #: is an artifact of the abstain flag itself.  With < 2
+            #: measured Places there is NO colour evidence: stds are
+            #: exactly zero and rel["COLOUR"] == 0.0 (never fall back
+            #: to dispersion over abstained placeholder rows).
             _ab = np.asarray([r.colour for r in pm.readouts],
                              dtype=float)[:, 7] > 0.5
-            _sub = scaled[~_ab] if (~_ab).sum() >= 2 else scaled
-            stds[ch] = np.std(_sub, axis=0)
+            if int((~_ab).sum()) < 2:
+                stds[ch] = np.zeros(scaled.shape[1], dtype=np.float64)
+            else:
+                _sd = np.zeros(scaled.shape[1], dtype=np.float64)
+                _sd[:6] = np.std(scaled[~_ab][:, :6], axis=0)
+                stds[ch] = _sd
         else:
             stds[ch] = np.std(scaled, axis=0)
     rel = {}
     for ch in CHANNELS:
-        s = float(np.mean(stds[ch]))
+        if ch == "COLOUR" and _col_v2:
+            #: [Build L / #5] v2 COLOUR reliability from chromatic
+            #: slots 0:6 only (zero stds -> rel exactly 0.0).
+            s = float(np.mean(stds[ch][:6]))
+        else:
+            s = float(np.mean(stds[ch]))
         rel[ch] = float(np.clip(s / (s + 1.0), 0.0, 1.0))
     rvals = np.asarray([rel[ch] for ch in CHANNELS])
     if float(rvals.max()) <= eps:
@@ -557,9 +574,16 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
     if knob_scales and mode != "reliability_only":
         for ch in CHANNELS:
             s = knob_scales.get(ch)
-            if s is not None:
+            #: [Build L / #10] a non-finite knob scale is IGNORED
+            #: (treated as absent), never propagated into conf.
+            if s is not None and math.isfinite(float(s)):
                 conf[ch] = float(np.clip(conf[ch] * float(s), 0.0, 1.0))
     if visibility_fraction is not None:
-        vis = float(np.clip(float(visibility_fraction), 0.0, 1.0))
+        #: [Build L / #10] non-finite visibility clamps to 0.0 (no
+        #: visible fraction is trustworthy) instead of NaN-poisoning
+        #: STRUCTURE confidence.
+        _vis_raw = float(visibility_fraction)
+        vis = float(np.clip(_vis_raw, 0.0, 1.0)) \
+            if math.isfinite(_vis_raw) else 0.0
         conf["STRUCTURE"] *= vis
     return conf

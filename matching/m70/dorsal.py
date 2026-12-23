@@ -773,6 +773,11 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
     [Build I] ``rigidity_split=True`` additionally splits any common-fate
     component whose structured residual exceeds ``rigidity_floor``
     (default: ``tolerance``); see :func:`_rigidity_split`.
+    [Build L / #13 doc] ``rigidity_floor`` (and ``tolerance``) are in
+    px/frame — per-frame velocity-residual units, NOT static epipolar
+    px: the floor is compared against structured residuals of the
+    per-sample flow velocities, so a static-image caller must supply
+    an explicitly converted value, not a reprojection threshold.
     """
     if tolerance <= 0 or pm.extent <= 0 or not isinstance(top_k, int) or not 0 <= top_k <= TOP_K:
         raise ValueError('invalid tolerance, extent or edge budget')

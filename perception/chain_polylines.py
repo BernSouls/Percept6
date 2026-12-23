@@ -44,8 +44,9 @@ CHAIN_MIN_POLYLINE = 3
 CURV_CLIP = 0.35
 N_CURV_BINS = 8
 
-# [SPEED] Memo of the ring traversal, keyed by the exact (points, indices)
-# pair. The traversal is a pure function of that pair, and the four
+# [SPEED] Memo of the ring traversal, keyed by the exact (points, indices,
+# link_order) triple [Build L / #13]. The traversal is a pure function of
+# that triple, and the four
 # callers ask for the same ring several times per closed chain. The cache
 # is bounded; the oldest entry is evicted first.
 _RING_ORDER_CACHE: Dict[Any, Optional[List[int]]] = {}
@@ -302,11 +303,12 @@ def order_ring_positions(pts: List[Tuple[float, float]],
     the cycle; where two unvisited continuations tie, the lower index wins,
     keeping the order deterministic.
 
-    [SPEED] The traversal is a PURE function of (points, indices), and the
+    [SPEED] The traversal is a PURE function of (points, indices,
+    link_order) [Build L / #13: the memo key includes link_order], and the
     four callers that need it (chain_formation, chain_flanks,
     fragment_ownership, anti_phase) ask for the SAME ring of the SAME chain
     up to four times per closed chain. The result is therefore memoised on
-    the exact (points, indices) pair. The key is the point coordinates
+    the exact (points, indices, link_order) triple [Build L / #13]. The key is the point coordinates
     THEMSELVES, not their identity, so a re-derived chain with the same
     geometry hits the cache; the returned list is a copy, so a consumer that
     mutated it could not corrupt the cache. The cache is bounded and
@@ -320,8 +322,15 @@ def order_ring_positions(pts: List[Tuple[float, float]],
     if len(indices) != n:
         return None
 
+    #: [Build L / #13] the memo key MUST include link_order: the
+    #: result is a function of (points, indices, link_order), not of
+    #: (points, indices) alone.  Keying on the pair alone would serve
+    #: a link-order-derived traversal to a geometry-only caller (and
+    #: vice versa) for identical geometry.
+    _lo_key = (tuple(int(i) for i in link_order)
+               if link_order is not None else None)
     key = (tuple((float(p[0]), float(p[1])) for p in pts),
-           tuple(int(i) for i in indices))
+           tuple(int(i) for i in indices), _lo_key)
     cached = _RING_ORDER_CACHE.get(key, _RING_ORDER_MISS)
     if link_order is not None:
         lo = [int(i) for i in link_order]

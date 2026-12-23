@@ -686,13 +686,25 @@ def test_pipeline_unified_wiring_bypasses_knob(tmp_path):
     def fake_gate(qpm, cand_pms, circle=None, region=None, top_m=None):
         return [0, 1], [0.5, 0.4]
 
+    _CHS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+
     def fake_mp(pm_a, pm_b, **kw):
         calls.append(kw)
-        return {"scores": {"combined": 0.5}, "motif_score": 0.0,
-                "query_weights": None}
+        return {"scores": {"combined": 0.5,
+                           "by_channel": {ch: 0.5 for ch in _CHS},
+                           "fuse_channels": list(_CHS)},
+                "motif_score": 0.0, "query_weights": None}
 
     class _Prof:
-        channels = {"BOUNDARY": object()}
+        #: [Build L / #7] single-pass: profile supplies pass-1 cohort
+        #: LLRs (channel_llr) and empty curves/combo here, so the
+        #: unified sum is 0 and combined == sigmoid(0) == 0.5.
+        channels = {}
+        combo_weights = {}
+
+        @staticmethod
+        def channel_llr(ch, x):
+            return 0.0
 
     try:
         AW.coarse_gate_with_circle = fake_gate
@@ -703,16 +715,22 @@ def test_pipeline_unified_wiring_bypasses_knob(tmp_path):
     finally:
         AW.coarse_gate_with_circle = orig_gate
         PL.match_pair = orig_mp
+    #: [Build L / #7] SINGLE pass-1 match_pair per candidate: unified
+    #: kwargs are NOT forwarded (cohort/confidence computed in
+    #: pipeline from pass-1 terms; candidate prior enters the
+    #: pipeline-side unified sum, not the correspondence call).
     assert len(calls) == 2
-    assert calls[0]["unified_fusion"] is True
-    assert calls[0]["model_channel_weights"] == wts_a   # candidate's own
-    assert calls[1]["model_channel_weights"] == wts_b
+    assert calls[0]["unified_fusion"] is False
+    assert calls[0].get("model_channel_weights") is None
+    assert calls[0].get("condition_confidence") is None
     assert calls[0]["llr_profile"] is not None
-    assert set(calls[0]["condition_confidence"]) == {
-        "BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"}
     st2 = [s for s in out["stages"]
            if s["stage"] == "query_weighting_bounded_knobs"][0]
     assert st2["unified_fusion"] is True and st2["knob_bypassed"] is True
+    assert set(st2["condition_confidence"]) == {
+        "BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"}
+    assert st2["cohort_n"] == 2
+    assert all(v["combined"] == 0.5 for v in out["views"])
     # legacy contrast: no unified kwargs content
     calls.clear()
     try:

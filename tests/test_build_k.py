@@ -126,8 +126,11 @@ def test_l3_mean_one_normalization_and_differentiation():
     assert max(wA, key=wA.get) == "BOUNDARY"
     assert max(wB, key=wB.get) == "COLOUR"
     assert float(np.sum([abs(wA[ch] - wB[ch]) for ch in CHANNELS])) > 0.05
-    # legacy (unnormalized) means sit off 1.0 -- normalization is the fix
-    wA_leg = PL.fit_channel_weights_from_scores(posA, negA)
+    # legacy (unnormalized) means sit off 1.0 -- normalization is the
+    # fix.  [Build L / #6] mean_normalize=True is now the DEFAULT;
+    # the legacy behaviour is the explicit opt-out.
+    wA_leg = PL.fit_channel_weights_from_scores(posA, negA,
+                                                mean_normalize=False)
     assert abs(float(np.mean(list(wA_leg.values()))) - 1.0) > 0.02
 
 
@@ -283,9 +286,25 @@ def test_l4_nonstacking_invariant_k3_modes():
         assert abs(base["unified_sum"] - expect_s) < 1e-12
         assert abs(base["combined"]
                    - 1.0 / (1.0 + math.exp(-expect_s))) < 1e-12
-        # legacy weights cannot stack on top in either K3 mode
-        assert run(conf, vsim=p_a)["combined"] == base["combined"]
-        assert run(conf, vsim=p_b)["combined"] == base["combined"]
+        # legacy weights cannot stack on top in either K3 mode.
+        # [Build L / #3b] the old fixture `vsim(default) == fixed`
+        # no longer holds for COLOUR: fixed-mode dim_agreement reads
+        # the conf/abstain metadata slots [6, 7], learned_static now
+        # masks them -- they are different metrics BY DESIGN.  The
+        # non-stacking invariant is therefore asserted directly:
+        # rescaling/permuting vsim CHANNEL weights (the legacy
+        # stacking path) cannot move the unified combined at all.
+        p_a_scaled = VS.VariableSimilarity(
+            weights=p_a.weights, tolerances=p_a.tolerances,
+            edge_weights=p_a.edge_weights,
+            edge_tolerances=p_a.edge_tolerances,
+            channel_weights={ch: 4.0 * p_a.channel_weights.get(ch, 1.0)
+                             for ch in CHANNELS},
+            mode="fixed", descriptor_version="v2")
+        assert run(conf, vsim=p_a)["combined"] == \
+            run(conf, vsim=p_a_scaled)["combined"]
+        assert run(conf, vsim=p_b)["combined"] == \
+            run(conf, vsim=p_a)["combined"]
         assert run(conf, qw=fake_qw(4.0))["combined"] == base["combined"]
         assert run(conf, qw=fake_qw(0.25))["combined"] == base["combined"]
 
