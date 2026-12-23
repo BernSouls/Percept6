@@ -233,18 +233,14 @@ def test_carrier_to_tangent_matches_gabor_bar_axis():
     assert diff <= math.pi / n_theta + 1e-6
 
 
-def test_v2_pending_edges_fallback_runs_without_illusory_contour(monkeypatch):
+def test_build_graph_mints_nodes_without_binder_edges():
+    """Build G: build_graph runs with NO binder -- pattern nodes and
+    signatures are minted, subgraph.edges is empty (the binder's typed
+    edges were never consumed by matching/m70)."""
     import graph.build as GB
-    import orchestration.binder as binder_mod
 
-    called = []
-    orig = binder_mod.Binder.emit_pending_edges
-
-    def spy(self, phase):
-        called.append(phase)
-        return orig(self, phase)
-
-    monkeypatch.setattr(binder_mod.Binder, "emit_pending_edges", spy)
     img = np.zeros((24, 24, 3), dtype=np.uint8)
-    GB.build_graph(img, name="tiny", record_co_located=False, n_steps=1)
-    assert "v2" in called, called
+    g = GB.build_graph(img, name="tiny", record_co_located=False, n_steps=1)
+    assert g.subgraph.edges == frozenset(), g.subgraph.edges
+    assert isinstance(g.sigs, dict)
+    assert isinstance(g.node_positions, dict)

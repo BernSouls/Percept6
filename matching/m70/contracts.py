@@ -153,17 +153,20 @@ READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
     "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
     "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10},
 }
-#: [Build F] v2 FIT-ONLY calibration slots.  The values below are explicit
-#: UNFITTED placeholders (documented in docs/verification/f-handoff.md);
-#: scripts/pc_eval_build_f.py fits them on eth_1_1..eth_8_1 only before
-#: any CONFIRM/EVAL scoring.  No CONFIRM/EVAL image is read here.
-V2_FIT_STATUS: str = "unfitted_placeholder"
+#: [Build G] v2 FIT-ONLY calibration slots, FITTED 2026-12-23 on ETH-80
+#: objects 1-3 of every category (24 objects; same-instance positives,
+#: same-category different-object hard negatives, seeded cross-category
+#: negatives) by scripts/pc_eval_build_g.py.  CONFIRM objects 4-6 were
+#: never touched during fitting.  Full provenance (scales, temps,
+#: coverage/dustbin LLR curves, split manifest) lives in
+#: docs/verification/g-results.json; this block carries the fitted
+#: scales/temperatures those curves were calibrated against.
+V2_FIT_STATUS: str = "fitted_build_g_multi_object_2026-12-23"
 READOUT_SCALES_V2: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (0.10,) * 16 + (0.50,),
-    "COLOUR": (15.0, 15.0, 15.0, 15.0, 10.0, 10.0, 0.25, 0.25),
-    "SURFACE": (0.15, 0.15, 0.15, 0.20, 0.50, 0.50, 0.30,
-                0.20, 0.15, 0.15),
-    "STRUCTURE": (0.08,) * 24,
+    "BOUNDARY": (0.283834, 0.177408, 0.14458, 0.122555, 0.110954, 0.122141, 0.14509, 0.167924, 0.193061, 0.142892, 0.11936, 0.0999835, 0.0950283, 0.101687, 0.123936, 0.145151, 0.0928983),
+    "COLOUR": (9.35881, 28.425, 8.76823, 26.2076, 5.05692, 10.2688, 0.0548195, 0.05),
+    "SURFACE": (0.10795, 0.0811269, 0.0968187, 0.316751, 0.470832, 0.40604, 0.264067, 0.121067, 0.284892, 0.05),
+    "STRUCTURE": (0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.0598162, 0.0896331, 0.0618804, 0.05, 0.05, 0.05, 0.05, 0.05, 0.0739441, 0.119, 0.0722056, 0.05, 0.05),
 }
 READOUT_SCALE_FLOORS_V2: Dict[str, Dict[int, float]] = {
     "BOUNDARY": {sl: 0.05 for sl in range(17)},
@@ -172,7 +175,10 @@ READOUT_SCALE_FLOORS_V2: Dict[str, Dict[int, float]] = {
     "STRUCTURE": {sl: 0.05 for sl in range(24)},
 }
 READOUT_TEMPERATURE_V2: Dict[str, float] = {
-    "BOUNDARY": 0.30, "COLOUR": 0.30, "SURFACE": 0.30, "STRUCTURE": 0.30,
+    "BOUNDARY": 0.209048,
+    "COLOUR": 0.25505,
+    "SURFACE": 0.292807,
+    "STRUCTURE": 0.0241346,
 }
 SD_FLOOR: float = 0.05
 #: [v2.1] slots above carry their physical floor (not the old 0.05).

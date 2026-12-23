@@ -19,6 +19,7 @@ from core.hashing import (  # noqa: F401
     _detection_sort_key,
     _node_signature_hash,
     clamp,
+    serialize_tuple,
     serialize_value,
 )
 from core.slots import (  # noqa: F401
@@ -1182,6 +1183,42 @@ def junction_family(topo: int, n_arms: int) -> str:
     return JUNCTION_RESIDUAL_KIND
 
 
+def _junction_percentile(values: List[float], q: float) -> float:
+    """Deterministic q-th percentile (linear interp); transplanted from the
+    deleted binder's soft channel gate so JunctionLens keeps gating its
+    pattern edges identically without the binder."""
+    if not values:
+        return 0.0
+    s = sorted(values)
+    if len(s) == 1:
+        return float(s[0])
+    idx = q * (len(s) - 1)
+    lo = int(math.floor(idx))
+    hi = int(math.ceil(idx))
+    if lo == hi:
+        return float(s[lo])
+    return float(s[lo] + (s[hi] - s[lo]) * (idx - lo))
+
+
+def _junction_soft_gate_weight(norm_sig: float, threshold: float,
+                               band: float, noise_floor: float) -> float:
+    """Graded weight in [0,1] rising smoothly across a band around
+    `threshold` (deleted binder's `_soft_gate_weight`, transplanted)."""
+    if norm_sig <= 0.0:
+        return 0.0
+    if norm_sig <= threshold - band:
+        w = 0.0
+    elif norm_sig >= threshold + band:
+        w = 1.0
+    else:
+        w = (norm_sig - (threshold - band)) / (2.0 * band) if band > 0.0 else 1.0
+    return clamp(w, 0.0, 1.0)
+
+
+def _junction_candidate_key_bytes(key) -> bytes:
+    return serialize_tuple([serialize_value(v) for v in key])
+
+
 class JunctionLens(HigherLens):
     """B.7 + B21 — V2 junctions over Orientation segments.
 
@@ -1191,6 +1228,220 @@ class JunctionLens(HigherLens):
     anchored by the absolute reference angle of the canonical arm,
     with arm support, arm sharpness, and pairwise angle distribution (arity 19).
     """
+
+    def __init__(self) -> None:
+        super().__init__()
+        # [Build G] Local ORIENTATION_BEND / ORIENTATION_JUNCTION channel
+        # state (the deleted binder's homeostatic gate, transplanted so
+        # this lens keeps its pattern-edge gate without the binder).
+        self._pattern_channels: Dict[str, Dict[str, Any]] = {}
+        self._pattern_steps_done: int = 0
+        self._pattern_key_cache: Dict[int, Tuple[Any, ...]] = {}
+
+    def _spine_classes(self) -> Tuple[str, ...]:
+        if getattr(P, "ORIENTATION_SPINE_WIRED", True):
+            base = ("ORIENTATION", "ORIENTATION_POL", "ORIENTATION_GABOR")
+        else:
+            base = ("ORIENTATION", "ORIENTATION_POL")
+        extra = tuple(cls for _lens, cls in
+                      (getattr(P, "ORIENTATION_SPINE_EXTRA", ()) or ()))
+        return tuple(base) + extra
+
+    def _canonical_pair_key(self, cg: Any, u: int, v: int) -> Tuple[Any, ...]:
+        table = getattr(cg, "_pattern_node_id_by_key", None) or {}
+
+        def node_key(nid: int):
+            got = self._pattern_key_cache.get(int(nid))
+            if got is not None:
+                return got
+            key = (str(nid),)
+            for k, n in table.items():
+                if int(n) == int(nid):
+                    key = (str(k[0]), bytes(k[1]))
+                    break
+            self._pattern_key_cache[int(nid)] = key
+            return key
+
+        a, b = node_key(u), node_key(v)
+        return (a, b) if a <= b else (b, a)
+
+    def _pattern_channel_gate(self, name: str, candidates, cg: Any, t: int,
+                              first_step: bool) -> List[Tuple[int, int]]:
+        """One bend/junction channel's gate: cap, soft/hard threshold with
+        hysteresis, M_prev bookkeeping and the homeostatic update --
+        the deleted binder's `_channel_process` restricted to presence
+        (this lens only ever read WHICH pairs were emitted)."""
+        cap = 9712
+        if len(candidates) > cap:
+            from heapq import nlargest
+            candidates = nlargest(
+                cap, candidates,
+                key=lambda c: (c[2], bytes(
+                    255 - b for b in _junction_candidate_key_bytes(
+                        self._canonical_pair_key(cg, c[0], c[1])))))
+        st = self._pattern_channels.get(name)
+        if st is None:
+            st = {"theta": float(P.THETA_CHANNEL_BASE_INIT), "r_bar": 0.0,
+                  "C": 0.0, "F": 0.0, "M_prev": {}, "last_seen": {}}
+            self._pattern_channels[name] = st
+        max_sig = max((c[2] for c in candidates), default=0.0)
+        passing: List[Tuple[int, int]] = []
+        if max_sig > 0.0:
+            theta_eff = clamp(
+                st["theta"] - P.ETA_CTX_CHANNEL * st["C"]
+                + P.ETA_FAT_CHANNEL * st["F"],
+                P.THETA_ACT_FLOOR, P.THETA_ACT_MAX)
+            soft = bool(getattr(P, "FE_SOFT_CHANNEL_GATE", False))
+            band = float(getattr(P, "FE_SOFT_GATE_BAND", 0.10))
+            noise_floor = float(getattr(P, "FE_SOFT_GATE_NOISE_FLOOR", 0.05))
+            norm_denom = max_sig
+            if soft:
+                norm_denom = _junction_percentile(
+                    [c[2] for c in candidates],
+                    float(getattr(P, "FE_SOFT_GATE_PERCENTILE", 0.95)))
+                if norm_denom <= 0.0:
+                    norm_denom = max_sig
+            centre_shift = float(getattr(P, "FE_SOFT_GATE_CENTRE_SHIFT", 0.0))
+            M_prev: Dict[bytes, float] = st["M_prev"]
+            passing_weights: Dict[bytes, float] = {}
+            for a_id, b_id, signal, key in candidates:
+                key_b = _junction_candidate_key_bytes(key)
+                norm_sig = signal / norm_denom if norm_denom > 0.0 else 0.0
+                if first_step:
+                    threshold = theta_eff
+                else:
+                    prev = M_prev.get(key_b, 0.0)
+                    threshold = theta_eff + P.DELTA_CHANNEL_HYST * (1 - 2 * prev)
+                if soft:
+                    w = _junction_soft_gate_weight(
+                        norm_sig, threshold + centre_shift, band, noise_floor)
+                    if w >= noise_floor:
+                        passing.append((a_id, b_id))
+                        passing_weights[key_b] = w
+                else:
+                    if norm_sig >= threshold:
+                        passing.append((a_id, b_id))
+                        passing_weights[key_b] = 1.0
+            new_M_prev = dict(M_prev)
+            for _a, _b, _s, key in candidates:
+                key_b = _junction_candidate_key_bytes(key)
+                new_M_prev[key_b] = passing_weights.get(key_b, 0.0)
+                st["last_seen"][key_b] = t
+            if len(new_M_prev) > 50_000:
+                to_drop = len(new_M_prev) - 25_000
+                ordered = sorted(new_M_prev.keys(),
+                                 key=lambda k: (st["last_seen"].get(k, -1), k))
+                for k in ordered[:to_drop]:
+                    new_M_prev.pop(k, None)
+                    st["last_seen"].pop(k, None)
+            st["M_prev"] = new_M_prev
+        emitted = len(passing)
+        n_active = len(candidates)
+        r = emitted / (n_active + P.EPSILON) if n_active > 0 else 0.0
+        st["r_bar"] = (1.0 - P.KAPPA_R_CHANNEL) * st["r_bar"] + P.KAPPA_R_CHANNEL * r
+        st["theta"] = clamp(
+            st["theta"] + P.KAPPA_CHANNEL_THETA * (st["r_bar"] - P.RHO_CHANNEL_TARGET),
+            P.THETA_CHANNEL_MIN, P.THETA_CHANNEL_MAX)
+        had = 1.0 if emitted > 0 else 0.0
+        st["C"] = (1.0 - P.KAPPA_C_CHANNEL) * st["C"] + P.KAPPA_C_CHANNEL * had
+        st["F"] = P.BETA_F_CHANNEL * st["F"] + (1.0 - P.BETA_F_CHANNEL) * had
+        return passing
+
+    def _local_pattern_edges(self, concept_graph: Any, orient_dets, det_to_nid,
+                             anchor_positions, extraction_scale, t) -> Set[Tuple[int, int]]:
+        """Bend/junction pattern pairs computed locally (Build G).
+
+        Replicates the deleted binder's `_run_orientation_angle_relation`
+        candidate generation + channel gate, restricted to the pairs this
+        lens can use.  Returns empty when the binder's own early returns
+        would have fired (no positions / <2 anchors / no scale)."""
+        if not anchor_positions or len(anchor_positions) < 2:
+            return set()
+        if extraction_scale <= 0.0:
+            return set()
+        spine_classes = self._spine_classes()
+        rep: Dict[Any, Any] = {}
+        rep_idx: Dict[Any, int] = {}
+        for i, d in enumerate(orient_dets):
+            if d.sigma.class_ not in spine_classes:
+                continue
+            if d.alpha not in anchor_positions:
+                continue
+            if d.alpha not in rep:
+                rep[d.alpha] = d
+                rep_idx[d.alpha] = i
+        anchors = sorted(rep.keys(), key=serialize_value)
+        if len(anchors) < 2:
+            return set()
+        if len(anchors) > 4096:
+            anchors = anchors[:4096]
+        tau_gap = P.ORIENTATION_ANGLE_RELATION_KAPPA * extraction_scale
+        sigma_theta = P.ORIENTATION_ANGLE_RELATION_SIGMA_THETA
+        bend: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
+        junc: List[Tuple[int, int, float, Tuple[Any, ...]]] = []
+        # [Build G speed] The binder scanned ALL anchor pairs and rejected
+        # dist > 3*tau_gap; a grid of cell 3*tau_gap examines exactly the
+        # pairs that can pass that gate, so the candidate set (and hence
+        # the gate outcome) is identical -- only the wasted tests are gone.
+        reach = 3.0 * tau_gap
+        cell = reach if reach > 0 else 1.0
+        thetas: List[float] = []
+        nids: List[Any] = []
+        for a in anchors:
+            d = rep[a]
+            thetas.append(orientation_theta_radians(d.sigma)
+                          if len(d.sigma.quantized) >= 1 else 0.0)
+            nids.append(det_to_nid.get(rep_idx[a])
+                        if len(d.sigma.quantized) >= 1 else None)
+        grid: Dict[Tuple[int, int], List[int]] = defaultdict(list)
+        for ii, a in enumerate(anchors):
+            pa = anchor_positions[a]
+            grid[(int(pa[0] // cell), int(pa[1] // cell))].append(ii)
+        for ii in range(len(anchors)):
+            nid_a = nids[ii]
+            if nid_a is None:
+                continue
+            pa = anchor_positions[anchors[ii]]
+            theta_a = thetas[ii]
+            cx, cy = int(pa[0] // cell), int(pa[1] // cell)
+            for gx in (cx - 1, cx, cx + 1):
+                for gy in (cy - 1, cy, cy + 1):
+                    for jj in grid.get((gx, gy), ()):
+                        if jj <= ii:
+                            continue
+                        nid_b = nids[jj]
+                        if nid_b is None or nid_b == nid_a:
+                            continue
+                        d_theta = abs(theta_a - thetas[jj])
+                        d_theta = min(d_theta, math.pi - d_theta)
+                        in_bend = math.pi / 6.0 <= d_theta < math.pi / 3.0
+                        in_junc = math.pi / 3.0 <= d_theta <= math.pi / 2.0
+                        if not (in_bend or in_junc):
+                            continue
+                        pb = anchor_positions[anchors[jj]]
+                        dist = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+                        if dist > reach:
+                            continue
+                        centre = (math.pi / 4.0 if in_bend
+                                  else 5.0 * math.pi / 12.0)
+                        signal = (math.exp(-((d_theta - centre) / sigma_theta) ** 2)
+                                  * math.exp(-dist / (tau_gap + P.EPSILON)))
+                        if signal <= 0.0:
+                            continue
+                        a_id, b_id = ((nid_a, nid_b) if nid_a < nid_b
+                                      else (nid_b, nid_a))
+                        (bend if in_bend else junc).append(
+                            (a_id, b_id, signal, (a_id, b_id)))
+        first_step = self._pattern_steps_done == 0
+        out: Set[Tuple[int, int]] = set()
+        for name, cands in (("ORIENTATION_BEND", bend),
+                            ("ORIENTATION_JUNCTION", junc)):
+            for a_id, b_id in self._pattern_channel_gate(
+                    name, cands, concept_graph, t, first_step):
+                out.add((a_id, b_id))
+                out.add((b_id, a_id))
+        self._pattern_steps_done += 1
+        return out
 
     def step(
         self,
@@ -1256,6 +1507,13 @@ class JunctionLens(HigherLens):
                 if edge.edge_type in (EdgeType.ORIENTATION_BEND, EdgeType.ORIENTATION_JUNCTION):
                     pattern_edges.add((edge.parent, nid))
                     pattern_edges.add((nid, edge.parent))
+
+        # [Build G] The binder that used to lay these pattern edges is
+        # deleted; compute the bend/junction pairs locally and union them
+        # with any edges a caller did lay down (legacy callers).
+        pattern_edges |= self._local_pattern_edges(
+            concept_graph, orient_dets, det_to_nid, anchor_positions,
+            extraction_scale, t)
 
         G_j: Dict[int, Set[int]] = defaultdict(set)
         junction_radius = getattr(P, "KAPPA_JUNCTION_RADIUS", 2.0) * extraction_scale

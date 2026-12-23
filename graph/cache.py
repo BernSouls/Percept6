@@ -17,7 +17,7 @@ from graph.recipe import ensure_recipe
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = Path(os.environ.get("PERCEPT_GRAPH_CACHE", ROOT / ".cache" / "graphcache"))
 _SOURCE_DIRS = ("core", "perception", "lenses", "graph", "dynamics", "parameters")
-_SOURCE_FILES = ("concept_graph.py", "orchestration/binder.py")
+_SOURCE_FILES = ("concept_graph.py",)
 
 
 def frontend_source_digest(root: Path = ROOT) -> str:

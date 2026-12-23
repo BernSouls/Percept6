@@ -222,7 +222,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                motif_weight: float = 0.25,
                motif_max_edges: int = 8,
                active_channels: Optional[Sequence[str]] = None,
-               proposal_pool: str = "trimmed"
+               proposal_pool: str = "trimmed",
+               local_warp: bool = False,
+               warp_budget_frac: float = 1.0,
+               warp_kernel_frac: float = 1.0,
+               orbit_views: Optional[Sequence[Any]] = None
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -295,6 +299,21 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise ValueError("unknown channel_fuse_mode %r" % (channel_fuse_mode,))
     if proposal_pool not in ("joint", "trimmed", "linear"):
         raise ValueError("unknown proposal_pool %r" % (proposal_pool,))
+    #: [Build G] bounded local warp (default OFF: legacy _refine field).
+    #: The budget is a single fixed displacement cap as a fraction of the
+    #: query support radius; the kernel localizes the residual field.
+    local_warp = bool(local_warp)
+    warp_budget_frac = float(warp_budget_frac)
+    warp_kernel_frac = float(warp_kernel_frac)
+    if local_warp:
+        if not (local_consistency and math.isfinite(warp_budget_frac)
+                and warp_budget_frac > 0.0 and math.isfinite(warp_kernel_frac)
+                and warp_kernel_frac > 0.0):
+            raise ValueError(
+                "local_warp requires local_consistency=True and positive "
+                "finite warp_budget_frac/warp_kernel_frac")
+    if orbit_views is not None and len(tuple(orbit_views)) != 2:
+        raise ValueError("orbit_views must be a (view_a, view_b) pair")
     #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
     #: supplied fitted profile uses its own active mode unless the caller
     #: explicitly overrides vsim_mode.
@@ -607,7 +626,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               local_consistency=local_consistency,
                               idx_a=idx_a, idx_b=idx_b, target_b=target_b,
                               edge_cache=edge_cache, gate_frac=gate_frac,
-                              diag_out=fam_diag)
+                              diag_out=fam_diag,
+                              warp_kernel_frac=(warp_kernel_frac
+                                                if local_warp else None),
+                              warp_budget_frac=(warp_budget_frac
+                                                if local_warp else None))
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
@@ -678,7 +701,47 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         tilt_deg=float(tilt), combined_score=float(best["score"]),
         channel_scores=tuple((ch, float(best["scores"]["by_channel"][ch]))
                              for ch in CHANNELS))
+    #: [Build G] bounded-warp diagnostics + optional orbit depth.  Both
+    #: are opt-in: legacy calls (no flags) see neither key.
+    _extra_result: Dict[str, Any] = {}
+    if local_warp:
+        _extra_result["local_warp"] = {
+            "enabled": True,
+            "warp_budget_frac": float(warp_budget_frac),
+            "warp_kernel_frac": float(warp_kernel_frac),
+            "budget_px": float(warp_budget_frac
+                               * float(pm_a.support_radius)),
+            "median_disp_px": float(best_diag.get(
+                "warp_median_disp_px", 0.0)),
+            "max_disp_px": float(best_diag.get("warp_max_disp_px", 0.0)),
+            "median_warped_residual_px": float(best_diag.get(
+                "warp_median_residual_px", 0.0)),
+            "median_global_residual_px": float(best_diag.get(
+                "warp_median_global_residual_px", 0.0)),
+        }
+    if orbit_views is not None:
+        try:
+            from matching.m70 import dorsal as _dorsal
+            _lifted, _depths, _meta = _dorsal.orbit_depth(
+                pm_a, pm_b, alignment, orbit_views[0], orbit_views[1])
+            _obs = [bool(d.observable) for d in _depths]
+            _extra_result["orbit_depth"] = {
+                "observable_frac": (float(np.mean(_obs)) if _obs else 0.0),
+                "n_observable": int(sum(_obs)),
+                "n_places": int(len(_obs)),
+                "depths": [d.to_dict() for d in _depths],
+                "meta": {k: (list(v) if isinstance(v, tuple) else v)
+                         for k, v in _meta.items()},
+            }
+        except (ValueError, TypeError, KeyError, IndexError,
+                AttributeError) as exc:  # graceful abstention, never fabricated z
+            _extra_result["orbit_depth"] = {
+                "observable_frac": 0.0, "n_observable": 0,
+                "n_places": int(len(pm_a.places)),
+                "depths": [], "reason": "abstain: %s" % (exc,),
+            }
     return {
+        **_extra_result,
         "alignment": alignment,
         "seconds": float(time.perf_counter() - t0),
         "n_matched": len(pairs),
@@ -1061,7 +1124,9 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             edge_cache: Optional[Dict[Any, float]] = None,
             gate_frac: Optional[float] = None,
             diag_out: Optional[Dict[str, float]] = None,
-            local_consistency: bool = True
+            local_consistency: bool = True,
+            warp_kernel_frac: Optional[float] = None,
+            warp_budget_frac: Optional[float] = None
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -1124,7 +1189,19 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             ii_p = np.asarray([p[0] for p in prev_pairs], dtype=int)
             jj_p = np.asarray([p[1] for p in prev_pairs], dtype=int)
             res_p = pb_xy[jj_p] - pred[ii_p]
-            sig = max(2.0 * float(pm_a.support_radius), 1e-9)
+            #: [Build G] bounded local warp: with warp params set, the
+            #: residual field is LOCAL (kernel_frac * support radius) and
+            #: its displacement NORM is clipped to budget_frac * support
+            #: radius, so an impostor cannot warp freely into matching.
+            #: Without them the legacy field (sigma = 2R, elementwise
+            #: +-4-sigma clip) is bit-identical to the pre-G behaviour.
+            bounded_warp = (warp_kernel_frac is not None
+                            and warp_budget_frac is not None)
+            if bounded_warp:
+                sig = max(float(warp_kernel_frac)
+                          * float(pm_a.support_radius), 1e-9)
+            else:
+                sig = max(2.0 * float(pm_a.support_radius), 1e-9)
             corr = np.zeros_like(pred)
             pa_p = pa_xy[ii_p]
             for k in range(len(pa_xy)):
@@ -1145,7 +1222,25 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                 except np.linalg.LinAlgError:
                     continue
                 corr[k] = c0[0]
-            pred_use = pred + np.clip(corr, -4.0 * sig, 4.0 * sig)
+            if bounded_warp:
+                budget = max(float(warp_budget_frac)
+                             * float(pm_a.support_radius), 0.0)
+                norms = np.linalg.norm(corr, axis=1)
+                scale = np.where(norms > budget,
+                                 budget / np.maximum(norms, 1e-12), 1.0)
+                corr = corr * scale[:, None]
+                if diag_out is not None:
+                    dn = norms[ii_p] * scale[ii_p]
+                    diag_out["warp_median_disp_px"] = float(np.median(dn))
+                    diag_out["warp_max_disp_px"] = float(np.max(dn))
+                    warped_res = np.linalg.norm(
+                        pb_xy[jj_p] - (pred[ii_p] + corr[ii_p]), axis=1)
+                    diag_out["warp_median_residual_px"] = float(
+                        np.median(warped_res))
+                    diag_out["warp_median_global_residual_px"] = float(
+                        np.median(np.linalg.norm(res_p, axis=1)))
+            pred_use = pred + (corr if bounded_warp
+                               else np.clip(corr, -4.0 * sig, 4.0 * sig))
         delta = (pb_xy[None, :, :] - pred_use[:, None, :]) @ A_inv.T
         gate = float(gate_frac if gate_frac is not None else GATE_FRAC)
         dnorm = (np.sqrt((delta ** 2).sum(axis=2))

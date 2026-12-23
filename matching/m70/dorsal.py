@@ -594,6 +594,15 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
     Positive azimuth turns +z toward +x, then positive elevation turns +z
     toward -y. R = C_b @ C_a.T. Depth is signed relative to the object
     center in A, in pixel units, not absolute range. Alignment supplies IDs only.
+
+    [Build G] Descriptor-agnostic by construction: this reads ONLY
+    ``Place.anchor`` / map centroids and the alignment pair IDs (plus the
+    informational alignment scales in meta).  No readout column is ever
+    touched, so it is safe on descriptor v2 maps exactly as on v1 -- the
+    v1-only fallback ``PlaceReadouts`` above can never be reached from
+    here.  Unobservable places abstain (`Depth.observable` False with a
+    reason; the lifted place keeps the z=0.0 SENTINEL with
+    ``observable_z=False`` -- never presented as a measured depth).
     """
     if not (all(map(isfinite, (sigma_px, min_sin_angle, max_rigidity_px))) and
             sigma_px > 0 and 0 <= min_sin_angle <= 1 and max_rigidity_px >= 0):

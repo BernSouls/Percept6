@@ -55,34 +55,7 @@ import parameters as P  # noqa: E402
 
 
 # --------------------------------------------------------------------------- 2.3b
-def test_surface_grouping_dead_path_guard_removed():
-    """The D20 dead-path `return` before the EDGE_SURFACE_GROUPING body is gone."""
-    import orchestration.binder as binder
-    src = inspect.getsource(binder)
-    # The guard was `self._dead_surface_grouping += 1` followed by a `return`.
-    assert "_dead_surface_grouping" not in src, \
-        "the D20 dead-path guard counter is still present"
-    # The body must still contain its real early returns (no-op without surfaces).
-    assert "EDGE_SURFACE_GROUPING" in src
-
-
 # --------------------------------------------------------------------------- 2R.3a
-def test_curvature_no_double_entity_anchor_fallback():
-    """2R.3a: the double `anchor_positions.get(entity)` fallback is REMOVED.
-    It mapped both segments of one entity to the identical point, fabricating
-    chord_w = 0.0 instead of None."""
-    import orchestration.binder as binder
-    src = inspect.getsource(binder)
-    # The Phase 2.3 fallback lines must be gone.
-    assert "pi_a = anchor_positions.get(entity)" not in src, \
-        "the double entity-anchor fallback for pi_a is still present"
-    assert "pi_b = anchor_positions.get(entity)" not in src, \
-        "the double entity-anchor fallback for pi_b is still present"
-    # The chord must be computed only from DISTINCT positioned anchors.
-    assert "_chord > 1e-6" in src, \
-        "chord_w is not guarded by a distinct-anchor check"
-
-
 def test_curvature_chord_none_when_same_point():
     """2R.3a: when both endpoints resolve to the SAME point, chord_w stays None
     (absent), never 0.0 (fabricated)."""
@@ -101,19 +74,8 @@ def test_curvature_chord_none_when_same_point():
 
 
 # --------------------------------------------------------------------------- 2R.3b
-
-
-def test_surface_grouping_post_tier3_method_present():
-    """2R.3b: the binder exposes run_surface_grouping_post_tier3."""
-    import orchestration.binder as binder
-    assert hasattr(binder.Binder, "run_surface_grouping_post_tier3")
-
-
-def test_surface_grouping_emitted_counter_exists():
-    """2R.3b: the binder tracks a _surface_grouping_emitted counter."""
-    import orchestration.binder as binder
-    src = inspect.getsource(binder)
-    assert "_surface_grouping_emitted" in src
+# RETIRED (Build G): binder surface-grouping tests deleted with
+# orchestration/binder.py (the post-tier grouping path was binder-only).
 
 
 # --------------------------------------------------------------------------- 2R.3c

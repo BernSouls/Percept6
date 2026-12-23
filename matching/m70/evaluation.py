@@ -199,10 +199,21 @@ def bag_score(query_pm: PM.PlaceMap, cand_pm: PM.PlaceMap,
     if not slices:
         return 0.0
     diff2 = (q[:, None, :] - c[None, :, :]) ** 2
-    sim = np.zeros(diff2.shape[:2], dtype=np.float64)
+    sim_sum = np.zeros(diff2.shape[:2], dtype=np.float64)
+    sim_cnt = np.zeros(diff2.shape[:2], dtype=np.float64)
     for s, e, dim in slices:
-        sim += np.exp(-diff2[:, :, s:e] * float(dim)).mean(axis=2)
-    sim /= float(len(slices))
+        part = np.exp(-diff2[:, :, s:e] * float(dim))
+        #: [Build G] abstained COLOUR rows are NaN blocks by design
+        #: (retrieval.place_features): exclude non-finite channel slices
+        #: from this pair's channel mean instead of poisoning the score.
+        #: Identical numerics when no slice is non-finite.
+        fin = np.isfinite(part)
+        cnt = fin.sum(axis=2)
+        m = np.where(fin, part, 0.0).sum(axis=2) / np.maximum(cnt, 1)
+        ok = cnt > 0
+        sim_sum += np.where(ok, m, 0.0)
+        sim_cnt += ok
+    sim = sim_sum / np.maximum(sim_cnt, 1.0)
     return float(sim.max(axis=1).mean())
 
 

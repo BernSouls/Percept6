@@ -1,4 +1,19 @@
-"""Build one view graph without loading the episode or matching pipeline."""
+"""Build one view graph without loading the episode or matching pipeline.
+
+Build G: ``orchestration/binder.py`` is deleted.  The binder used to mint
+pattern nodes AND emit ~500k candidate typed edges per view (~98% discarded);
+``matching/m70/`` never consumed those edges -- it reads only
+
+* ``subgraph.anchor_of_node`` (anchor positions of place-lens nodes),
+* ``node_positions`` (the read-only side-car for higher-tier nodes), and
+* ``sigs`` (landmark family + corner/junction/termination/border-ownership
+  flags, via the signature provider).
+
+This builder therefore keeps the binder's NODE-MINTING choreography exactly
+(same detections, same order, same dedupe, same position gate -- so node ids,
+anchors, positions and signatures are unchanged) and simply never builds
+edges.  ``subgraph.edges`` / ``edge_params`` / ``weights`` come back empty.
+"""
 from __future__ import annotations
 
 import math
@@ -30,11 +45,9 @@ class ImageGraph:
     node_positions: Dict[int, Tuple[float, float]] = field(default_factory=dict)
     #: per-lens detection counts: raw V1, after surround suppression, higher
     det_counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
-    #: binder channel diagnostics (candidates / emitted / dropped per type)
-    binder_diag: Dict[str, Dict[str, int]] = field(default_factory=dict)
     #: the lenses of the higher tier that were skipped (empty declared input)
     skipped_lenses: List[str] = field(default_factory=list)
-    #: number of T-junction sites the observation handed to the binder
+    #: number of T-junction sites the observation handed to the writer
     n_t_junctions: int = 0
     #: [Build C1] read-only observation geometry side-cars: T-junction contact
     #: points ``(x, y, confidence)`` and 3D-vertex / corner junctions
@@ -42,10 +55,9 @@ class ImageGraph:
     t_junction_positions: List[Tuple[float, float, float]] = field(default_factory=list)
     vertex_junction_positions: List[Tuple[str, float, float, float]] = field(default_factory=list)
     n_vertex_junctions: int = 0
-    #: raw CO_LOCATED writer measurements (audit A); see ``build_graph``
-    co_located_raw: List[Dict[str, Any]] = field(default_factory=list)
-    #: (lens, anchor, z, Detection.scale) of every V1 detection handed to the
-    #: binder -- the two Detection fields the CO_LOCATED writer reads
+    #: (lens, anchor, z, Detection.scale) of every V1 detection kept after
+    #: surround suppression -- the two Detection fields the old CO_LOCATED
+    #: writer read (kept as a measurement side-car).
     v1_dets: List[Tuple[str, Any, float, Any]] = field(default_factory=list)
     seconds: float = 0.0
 
@@ -93,49 +105,56 @@ def _vertex_junction_sidecar(records: Sequence[Any]
     return out
 
 
-def _channel_snapshot(binder) -> Dict[str, Any]:
-    """Per edge channel: the homeostatic state and the running counters."""
-    d = binder.get_diagnostics()
-    out = {}
-    for et, st in d["channels"].items():
-        name = getattr(et, "name", str(et))
-        out[name] = {
-            "theta": float(st["theta"]), "r_bar": float(st["r_bar"]),
-            "candidates": int(d["candidates_by_type"].get(name, 0)),
-            "emitted": int(d["emitted_by_type"].get(name, 0)),
-        }
-    return out
+def _remember_position(cg: Any, nid: int, det: Any,
+                       positions: Optional[Dict[Any, Tuple[float, ...]]]) -> None:
+    """Record ``det``'s (x, y) on node ``nid`` -- the old binder's gate, kept.
+
+    A detection that measured its own place (``_place_pos``) wins.  Otherwise
+    the step position map is consulted ONLY for place lenses while the place
+    layer is on, so a folded attribute node (one signature class standing for
+    dozens of locations) is never pinned to whichever anchor sorted first.
+    First write wins downstream (ConceptGraph), exactly as before.
+    """
+    p = getattr(det, "_place_pos", None)
+    if p is None:
+        if positions is None:
+            return
+        from core.place_key import is_place_lens, place_layer_on
+        k = str(getattr(det, "k", "") or "")
+        if k and not (place_layer_on() and is_place_lens(k)):
+            return
+        p = positions.get(getattr(det, "alpha", None))
+    if p is not None:
+        cg.note_pattern_node_position(nid, p)
 
 
 def build_graph(image: np.ndarray, name: str = "",
                 record_co_located: bool = True, *,
                 n_steps: int = 1,
                 trace: Optional[Dict[str, Any]] = None) -> ImageGraph:
-    """Observe, settle, suppress, bind and read one uint8 RGB view.
+    """Observe, settle, suppress, mint pattern nodes, and read one view.
 
     ``n_steps`` [STAGE 6 / 0a] THE MULTI-STEP ROUTE.  With ``n_steps = N > 1``
     the SAME image is presented N times (t = 0 .. N-1) to ONE ConceptGraph /
-    Binder / SettleLoop. Between presentations the writer closes the step in
-    this order:
-    ``ConceptGraph.step_28_update_edges`` (the weight EMA) and
-    ``Binder.finalize_step``.  The graph read out is the LAST presentation's
-    window, exactly as the single-step route reads its one step.
-    ``n_steps = 1`` is the single-step route, unchanged.
+    SettleLoop; between presentations the writer closes the step with
+    ``ConceptGraph.step_28_update_edges`` (a no-op now that no edges are
+    written, kept so the multi-step contract is unchanged).  The graph read
+    out is the LAST presentation's window, exactly as the single-step route
+    reads its one step.  ``n_steps = 1`` is the single-step route, unchanged.
 
     ``trace``: a dict the caller owns; filled with the last step's working
-    objects (observation, concept graph, binder, detections, the position
-    maps, node ids) and ``channels_by_step``, the binder's per-channel state
-    after each presentation.  Diagnostics only.
+    objects (observation, concept graph, detections, the position maps, node
+    ids).  Diagnostics only.  (The pre-Build-G ``binder`` / ``channels_by_step``
+    trace keys are gone with the binder.)
 
-    ``record_co_located`` wraps (does not replace) the binder's edge-params
-    constructor for the duration of the call, to capture the CONTINUOUS values
-    the CO_LOCATED writer hands it -- the instrument audit A reads.  The
-    wrapper forwards its arguments untouched and returns the original result.
+    ``record_co_located`` is accepted for backward compatibility and ignored:
+    the CO_LOCATED edge writer it instrumented was deleted with the binder;
+    ``co_located_raw`` is no longer produced.
     """
     import parameters as P
-    import orchestration.binder as binder_mod
     from concept_graph import ConceptGraph
     from core.hashing import _detection_sort_key
+    from core.place_key import sig_hash_of
     from dynamics.settle import SettleLoop
     from graph.higher import HigherLensTier, _HIGHER_LENS_OUTPUT_SORTED
     from graph.observation import (
@@ -145,49 +164,66 @@ def build_graph(image: np.ndarray, name: str = "",
     from lenses.derived_common import (LENS_DECLARATION_BY_NAME,
                                        declared_lens_order, junction_alias,
                                        missing_inputs_runs_empty)
-    from orchestration.binder import Binder
     from perception.observation_2d import Observation2D
 
     t_start = time.time()
     n_steps = max(1, int(n_steps))
     t = 0
     cg = ConceptGraph()
-    binder = Binder(cg)
     host = HigherLensTier(cg)
 
-    co_raw: List[Dict[str, Any]] = []
     t_junction_positions: List[Tuple[float, float, float]] = []
     vertex_junction_positions: List[Tuple[str, float, float, float]] = []
-    orig_edge_params = binder_mod._edge_params
 
-    def _recording_edge_params(class_name, values, *a, **kw):
-        ep = orig_edge_params(class_name, values, *a, **kw)
-        if class_name == "EDGE_CO_LOCATED":
-            co_raw.append({
-                "scale_ratio": values.get("scale_ratio"),
-                "salience_ratio": values.get("salience_ratio"),
-                "bins": tuple(ep.quantized),
-            })
-        return ep
+    # --- node minting (the binder's registration half, without its edges) ---
+    # Per-step pattern-presence sets, mirroring the binder's lifecycle:
+    #   * V1 patterns are minted for EVERY V1 detection (population folding
+    #     per detection, as the binder's dict comprehension did);
+    #   * higher-tier patterns are minted once per (lens, hash) per step and
+    #     skipped when the pattern is already present as V1 or higher.
+    v1_present: set = set()
+    higher_present: set = set()
+    v1_node_ids: Dict[Any, int] = {}
+    higher_node_ids: Dict[Any, int] = {}
 
-    if record_co_located:
-        binder_mod._edge_params = _recording_edge_params
+    def _mint_v1(dets_sorted, positions) -> Dict[Any, int]:
+        node_ids: Dict[Any, int] = {}
+        for d in dets_sorted:
+            node_ids[d] = cg.get_or_create_pattern_node(
+                d.k, sig_hash_of(d), signature=d.sigma)
+        for d, nid in node_ids.items():
+            cg.note_pattern_node_anchor(nid, d.alpha)
+        # Delayed position pass (the binder assigned its step map only after
+        # minting V1 nodes; capturing inline would read the previous step).
+        for d, nid in node_ids.items():
+            _remember_position(cg, nid, d, positions)
+        return node_ids
+
+    def _mint_higher(dets, positions) -> None:
+        for d in tuple(sorted(set(dets), key=_detection_sort_key)):
+            pat = (d.k, sig_hash_of(d))
+            if pat in higher_present or pat in v1_present:
+                continue
+            nid = cg.get_or_create_pattern_node(d.k, pat[1], signature=d.sigma)
+            higher_node_ids[d] = nid
+            cg.note_pattern_node_anchor(nid, d.alpha)
+            _remember_position(cg, nid, d, positions)
+            higher_present.add(pat)
+
     try:
         # 1. observation (the same image at every presentation)
         obs = Observation2D.from_image(image, rich=False)
         # one settle loop for the whole run, as Pipeline keeps one
         loop = SettleLoop()
-        channels_by_step: List[Dict[str, Any]] = []
         for t in range(n_steps):
-            v4_emitted = False
-            v2_emitted = False
             if t > 0:
-                # [STAGE 6 / 0a] close the previous presentation in
-                # Pipeline.step's order: the weight EMA, then the binder.
-                channels_by_step.append(_channel_snapshot(binder))
+                # Close the previous presentation (weight EMA over edges;
+                # no edges are written any more, so this is a no-op walk).
                 cg.step_28_update_edges(t - 1)
-                binder.finalize_step()
-            binder.note_step_begin(t)
+            v1_present = set()
+            higher_present = set()
+            v1_node_ids = {}
+            higher_node_ids = {}
             # 2. V1 lens tier through the settle route (Pipeline.step,
             #    "Step 2", raw-image branch; Pipeline._settle_loop_step).
             #    `_ap` is the caller-owned map the GABOR runner writes its
@@ -208,6 +244,15 @@ def build_graph(image: np.ndarray, name: str = "",
                 vertex_junctions)
             extraction_scale = derive_extraction_scale(obs)
 
+            def _merged_positions() -> Dict[Any, Tuple[float, ...]]:
+                # The binder's completed step map: the tier's registered
+                # positions with the step's own map winning on conflict
+                # (the old `note_tier_positions` merge under
+                # BINDER_COMPLETE_POSITION_MAP=True).
+                merged = dict(anchor_positions)
+                merged.update(binder_positions)
+                return merged
+
             # 3. surround suppression
             D_v1: FrozenSet = frozenset(D_raw)
             if P.HIGHER_LENS_ENABLED:
@@ -220,7 +265,7 @@ def build_graph(image: np.ndarray, name: str = "",
             #
             # The layer is added AFTER surround suppression, so it cannot
             # be thinned by a rule written for the tiling lenses, and each
-            # detection hands the binder both its own sub-pixel position and
+            # detection hands the writer both its own sub-pixel position and
             # its signature.  Dark by default: with FE_KEYPOINTS off nothing
             # below runs and the graph is bit-identical by construction.
             if bool(getattr(P, "FE_KEYPOINTS", False)):
@@ -230,16 +275,10 @@ def build_graph(image: np.ndarray, name: str = "",
                 D_bind |= set(_kpd)
                 binder_positions.update(_kpp)
 
-            # 4. binder
-            binder.step(
-                t, frozenset(D_bind),
-                anchor_positions=(binder_positions if binder_positions else None),
-                t_junctions=t_junctions,
-                extraction_scale=extraction_scale,
-                structural_anchors=obs.get_structural_anchors(),
-                surface_anchors=obs.get_surface_anchors(),
-                contour_surface_contacts=obs.get_contour_surface_contacts(),
-            )
+            # 4. mint the V1 pattern nodes (no edges are emitted)
+            _v1_sorted = tuple(sorted(D_bind, key=_detection_sort_key))
+            v1_node_ids = _mint_v1(_v1_sorted, binder_positions)
+            v1_present = {(d.k, sig_hash_of(d)) for d in _v1_sorted}
 
             # 5. higher lens tier (transcription of Pipeline.step's tier loop)
             tier_dets: Dict[str, List[Any]] = {}
@@ -287,28 +326,19 @@ def build_graph(image: np.ndarray, name: str = "",
                     if lens_name in ("EndStopped", "RegionShape", "Polarity",
                                      "TextureBoundary"):
                         lens_dets.extend(out)
-                    # [T4/PART0 root-cause fix] The lens tier's positions are
-                    # written into `anchor_positions` by each _run_higher_lens
-                    # call above. They must be merged into the binder's step
-                    # map BEFORE any bind_intra_step mints a node, otherwise
-                    # _remember_node_position finds nothing for tier-lens nodes
-                    # (CONTOUR_PEAK, PEAK_CHAIN, EndStopped, ...) and they get
-                    # zero positions -- the matcher then sees no geometry for
-                    # them. Merging here, once per iteration, is idempotent
-                    # (the binder's own entries always win) and complete.
-                    binder.note_tier_positions(anchor_positions)
-                    # --- the bind choreography, per lens ---
+                    # --- the mint choreography, per lens (the old binder's
+                    # bind_intra_step call sites, minus edge emission) ---
                     if lens_name in ("BorderOwnership", "Surface"):
-                        binder.bind_intra_step(t, frozenset(out))
+                        _mint_higher(out, _merged_positions())
                     elif lens_name == "Corner":
-                        binder.bind_intra_step(t, frozenset(
+                        _mint_higher(
                             list(tier_dets.get("Contour", []))
                             + list(tier_dets.get("Junction", []))
                             + list(tier_dets.get("Peak", []))
                             + list(tier_dets.get("Chain", []))
-                            + list(out)))
+                            + list(out), _merged_positions())
                     elif lens_name == "TextureBoundary":
-                        binder.bind_intra_step(t, frozenset(lens_dets))
+                        _mint_higher(lens_dets, _merged_positions())
                     elif lens_name == "IllusoryContour":
                         for d in out:
                             inds = [r for r in d.rho
@@ -320,29 +350,16 @@ def build_graph(image: np.ndarray, name: str = "",
                                     (pts[0][0] + pts[1][0]) / 2.0,
                                     (pts[0][1] + pts[1][1]) / 2.0,
                                     0.0)
-                        binder.bind_intra_step(t, frozenset(out))
-                        binder.bind_intra_step(t, frozenset(
+                        _mint_higher(out, _merged_positions())
+                        _mint_higher(
                             list(tier_dets.get("Contour", []))
                             + list(tier_dets.get("Junction", []))
                             + list(tier_dets.get("Peak", []))
                             + list(tier_dets.get("Chain", []))
                             + list(tier_dets.get("Corner", []))
-                            + list(out)))
-                        # [STAGE 6 / direction 1] as Pipeline.step: the tier
-                        # registered positions after the binder's map was
-                        # copied
-                        binder.note_tier_positions(anchor_positions)
-                        binder.emit_pending_edges("v2")
-                        v2_emitted = True
+                            + list(out), _merged_positions())
                     elif lens_name == "CurveComplex":
-                        binder.bind_intra_step(t, frozenset(out))
-                        binder.note_tier_positions(anchor_positions)
-                        binder.emit_pending_edges("v4")
-                        v4_emitted = True
-        if not v2_emitted:
-            binder.emit_pending_edges("v2")
-        if not v4_emitted:
-            binder.emit_pending_edges("v4")
+                        _mint_higher(out, _merged_positions())
 
         # D_bind_all, in the pipeline's fixed union order
         D_v2 = (list(tier_dets.get("Contour", []))
@@ -371,8 +388,6 @@ def build_graph(image: np.ndarray, name: str = "",
                 t_junctions=frozenset(
                     (round(x, 6), round(y, 6))
                     for x, y, _c in t_junction_positions))
-        diag = binder.get_diagnostics()
-        channels_by_step.append(_channel_snapshot(binder))
         # [v2.2 fix] keep only LIVE subgraph nodes, exactly like node_anchor
         # above; a pruned/stale ConceptGraph node must not leak into M70.
         node_positions = {int(n): p
@@ -381,21 +396,14 @@ def build_graph(image: np.ndarray, name: str = "",
         # [v2.2 BUG FIX] The ConceptGraph position registry only holds nodes
         # whose minting detection carried its own measured place
         # (`Detection._place_pos`, keypoint/place lenses under
-        # FE_PLACE_LAYER) -- `Binder._remember_node_position` skips every
-        # other lens type, so the higher-tier classes the side-car exists FOR
-        # (BORDER_OWNERSHIP, ENDSTOPPED, JUNCTION, CORNER, CONTOUR_PEAK,
-        # SURFACE_PATCH, COLOR_BOUNDARY, ...) were absent and
-        # `placemap._sidecar_positions` returned an empty set on real images
-        # (BOUNDARY slots 25/26/28/29/30 read constant 0.0).
-        #
-        # Fill the missing LIVE nodes from THIS step's own position maps via
-        # the node -> anchor registry (`cg.pattern_node_anchor_map()`): the
-        # same lookup `Binder._remember_node_position` performs, resolved
-        # here in a read-only side-car.  `subgraph.anchor_of_node` and Stage
-        # 4/5 outputs are never touched; first source wins, like the registry.
+        # FE_PLACE_LAYER).  Fill the missing LIVE nodes from THIS step's own
+        # position maps via the node -> anchor registry
+        # (`cg.pattern_node_anchor_map()`): the tier-completed map first, then
+        # the tier map, then the step map -- first source wins, like the
+        # registry.  `subgraph.anchor_of_node` is never touched.
         if len(node_positions) < len(subgraph.nodes):
             _node_anchor = cg.pattern_node_anchor_map()
-            _anchor_maps = (dict(binder._step_anchor_positions or {}),
+            _anchor_maps = (_merged_positions(),
                             anchor_positions, binder_positions)
             for _n in subgraph.nodes:
                 if int(_n) in node_positions:
@@ -410,23 +418,21 @@ def build_graph(image: np.ndarray, name: str = "",
                         break
         if trace is not None:
             trace.update({
-                "obs": obs, "cg": cg, "binder": binder, "t": t,
+                "obs": obs, "cg": cg, "t": t,
                 "extraction_scale": extraction_scale,
                 "anchor_positions": anchor_positions,
                 "binder_positions": binder_positions,
-                "step_positions": dict(binder._step_anchor_positions or {}),
+                "step_positions": _merged_positions(),
                 "node_positions": node_positions,
                 "D_v1": D_v1, "tier_dets": tier_dets,
                 "t_junction_positions": list(t_junction_positions),
                 "vertex_junction_positions": list(vertex_junction_positions),
-                "v1_node_ids": dict(binder._v1_node_ids),
-                "higher_node_ids": dict(binder._higher_node_ids),
+                "v1_node_ids": dict(v1_node_ids),
+                "higher_node_ids": dict(higher_node_ids),
                 "skipped": list(skipped),
-                "channels_by_step": channels_by_step,
             })
-        binder.finalize_step()
     finally:
-        binder_mod._edge_params = orig_edge_params
+        pass
 
     provider = make_signature_provider(cg)
     sigs: Dict[int, Tuple[str, Any]] = {}
@@ -441,13 +447,6 @@ def build_graph(image: np.ndarray, name: str = "",
         "v1_kept": dict(Counter(d.k for d in D_v1)),
         "higher": {k: len(v) for k, v in tier_dets.items()},
     }
-    binder_diag = {
-        key: {str(k): int(v) for k, v in diag.get(key, {}).items() if v}
-        for key in ("candidates_by_type", "emitted_by_type",
-                    "dropped_below_threshold", "candidate_cap_hits",
-                    "stage6_attachment")
-        if key != "stage6_attachment" or diag.get(key)
-    }
     return ImageGraph(
         name=name,
         subgraph=subgraph,
@@ -456,13 +455,11 @@ def build_graph(image: np.ndarray, name: str = "",
                      if n in anchor_map},
         node_positions=node_positions,
         det_counts=counts,
-        binder_diag=binder_diag,
         skipped_lenses=skipped,
         n_t_junctions=len(t_junctions or ()),
         t_junction_positions=t_junction_positions,
         vertex_junction_positions=vertex_junction_positions,
         n_vertex_junctions=len(vertex_junction_positions),
-        co_located_raw=co_raw,
         v1_dets=sorted(((d.k, d.alpha, float(d.z), d.scale) for d in D_v1),
                        key=repr),
         seconds=time.time() - t_start,
