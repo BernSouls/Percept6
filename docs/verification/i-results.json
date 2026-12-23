@@ -1,0 +1,517 @@
+{
+ "build": "I",
+ "eth80": "/tmp/ETH-80-master",
+ "size": 128,
+ "source_note": "Build H fit reused (FIT objects 1-3); CONFIRM objects 4-6; maps/ excluded by the H split.",
+ "step0_leak_fix": {
+  "arm_d_post_fix": {
+   "COMBINED": {
+    "n_queries": 24,
+    "n_pos_observed": 24,
+    "top1_accuracy": 0.2916666666666667,
+    "top1_vs_samecat_negatives": 0.4583333333333333,
+    "top1_vs_crosscat_negatives": 0.3333333333333333,
+    "pos_mean": 0.44081921473556557,
+    "neg_mean": 0.3363576161211904,
+    "margin_mean": 0.10446159861437515,
+    "margin_per_query_mean": 0.10446159861437516,
+    "top1_margin_mean": -0.06078391160706609
+   },
+   "BAG": {
+    "n_queries": 24,
+    "n_pos_observed": 24,
+    "top1_accuracy": 0.3333333333333333,
+    "top1_vs_samecat_negatives": 0.5,
+    "top1_vs_crosscat_negatives": 0.4166666666666667,
+    "pos_mean": 0.567077363353229,
+    "neg_mean": 0.49080123816612703,
+    "margin_mean": 0.07627612518710197,
+    "margin_per_query_mean": 0.07627612518710188,
+    "top1_margin_mean": -0.05136068823101814
+   }
+  },
+  "orbit_depth_observable_frac_mean": 0.15338378069674471,
+  "orbit_depth_observable_frac_per_query": [
+   0.15,
+   0.24,
+   0.11650485436893204,
+   0.2,
+   0.09,
+   0.15,
+   0.18,
+   0.34,
+   0.1,
+   0.12,
+   0.14,
+   0.21,
+   0.17,
+   0.2,
+   0.08,
+   0.1,
+   0.13,
+   0.17,
+   0.16,
+   0.05,
+   0.1,
+   0.13,
+   0.09,
+   0.2647058823529412
+  ],
+  "vote_conflict_mean": 0.3333333333333333,
+  "pairs_subset_violations": 0,
+  "pairs_subset_pairs_checked": 24,
+  "build_h_pre_fix": {
+   "top1_combined": 0.292,
+   "orbit_observable_frac": 0.153,
+   "vote_conflict_pos": 0.333
+  },
+  "note": "Build H Arm D numbers were computed WITH the Step 0 leak (finite-0.0 masked features inside _refine); deltas here are leak-fix effects, not matcher changes."
+ },
+ "step1_recall": {
+  "gallery_views": 117,
+  "objects": [
+   "eth_1_4",
+   "eth_1_5",
+   "eth_1_6",
+   "eth_2_4",
+   "eth_2_5",
+   "eth_2_6",
+   "eth_3_4",
+   "eth_3_5",
+   "eth_3_6"
+  ],
+  "views_per_object": 13,
+  "recall_at": {
+   "K1": 0.6495726495726496,
+   "K3": 0.7948717948717948,
+   "K5": 0.8547008547008547,
+   "K8": 0.8803418803418803
+  },
+  "mean_first_hit_rank": 4.6752136752136755,
+  "median_first_hit_rank": 1.0
+ },
+ "step2_chaining": {
+  "segment": [
+   "000-000",
+   "022-000",
+   "045-000",
+   "068-000",
+   "090-000"
+  ],
+  "ref_frame": "000-000",
+  "overlap_inflation": 1.4142135623730951,
+  "rigidity_residual_px": {
+   "n": 5806,
+   "median": 2.5031756282261455,
+   "p90": 8.507001764749639,
+   "p99": 16.230208053360045,
+   "max": 23.421679069957193
+  },
+  "adjacent_orbit_depth_observable_frac_mean": 0.4285499745357961,
+  "build_g_blind_90deg_observable_frac": 0.053,
+  "per_object": {
+   "eth_1_4": {
+    "n_pins": 91,
+    "n_fused_observable": 91,
+    "n_rigidity_residuals": 778,
+    "orbit_frac_cf_mean": 0.605
+   },
+   "eth_1_5": {
+    "n_pins": 71,
+    "n_fused_observable": 71,
+    "n_rigidity_residuals": 552,
+    "orbit_frac_cf_mean": 0.2834993205202873
+   },
+   "eth_1_6": {
+    "n_pins": 87,
+    "n_fused_observable": 87,
+    "n_rigidity_residuals": 708,
+    "orbit_frac_cf_mean": 0.37728708396524385
+   },
+   "eth_2_4": {
+    "n_pins": 108,
+    "n_fused_observable": 108,
+    "n_rigidity_residuals": 610,
+    "orbit_frac_cf_mean": 0.5175
+   },
+   "eth_2_5": {
+    "n_pins": 115,
+    "n_fused_observable": 115,
+    "n_rigidity_residuals": 604,
+    "orbit_frac_cf_mean": 0.40750000000000003
+   },
+   "eth_2_6": {
+    "n_pins": 110,
+    "n_fused_observable": 110,
+    "n_rigidity_residuals": 650,
+    "orbit_frac_cf_mean": 0.5299999999999999
+   },
+   "eth_3_4": {
+    "n_pins": 102,
+    "n_fused_observable": 102,
+    "n_rigidity_residuals": 602,
+    "orbit_frac_cf_mean": 0.4325
+   },
+   "eth_3_5": {
+    "n_pins": 90,
+    "n_fused_observable": 90,
+    "n_rigidity_residuals": 722,
+    "orbit_frac_cf_mean": 0.3875
+   },
+   "eth_3_6": {
+    "n_pins": 88,
+    "n_fused_observable": 88,
+    "n_rigidity_residuals": 580,
+    "orbit_frac_cf_mean": 0.31616336633663367
+   }
+  },
+  "note": "Residuals are epipolar-perpendicular triangulation errors (matcher noise + correspondence error floor), NOT object non-rigidity: ETH-80 objects are rigid.  Cloud pin xyz = mean of reframed point_ref observations; fused z from fuse_depths(overlap_inflation=sqrt(2)) in the ref frame."
+ },
+ "step3_verification": {
+  "interpolation": {
+   "held_out_view": "045-000",
+   "queries": [
+    {
+     "query": "eth_1_4",
+     "shortlist": [
+      "eth_1_4",
+      "eth_1_5",
+      "eth_2_6",
+      "eth_2_5",
+      "eth_2_4",
+      "eth_1_6",
+      "eth_3_4",
+      "eth_3_6"
+     ],
+     "true_object_rank": 1,
+     "true_accepted": true,
+     "true_median_residual_px": 1.7960189354882807,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_1_5",
+     "shortlist": [
+      "eth_1_5",
+      "eth_2_6",
+      "eth_1_4",
+      "eth_2_5",
+      "eth_2_4",
+      "eth_1_6",
+      "eth_3_4",
+      "eth_3_6"
+     ],
+     "true_object_rank": 3,
+     "true_accepted": false,
+     "true_median_residual_px": 6.364385446411461,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_1_6",
+     "shortlist": [
+      "eth_2_4",
+      "eth_1_6",
+      "eth_2_5",
+      "eth_2_6",
+      "eth_3_4",
+      "eth_3_6",
+      "eth_1_5",
+      "eth_1_4"
+     ],
+     "true_object_rank": 1,
+     "true_accepted": false,
+     "true_median_residual_px": 2.352379181333948,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_2_4",
+     "shortlist": [
+      "eth_2_4",
+      "eth_1_6",
+      "eth_2_5",
+      "eth_3_4",
+      "eth_3_6",
+      "eth_2_6",
+      "eth_3_5",
+      "eth_1_5"
+     ],
+     "true_object_rank": 2,
+     "true_accepted": false,
+     "true_median_residual_px": 3.1434986930309945,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_2_5",
+     "shortlist": [
+      "eth_2_5",
+      "eth_1_6",
+      "eth_2_4",
+      "eth_3_4",
+      "eth_3_6",
+      "eth_2_6",
+      "eth_3_5",
+      "eth_1_5"
+     ],
+     "true_object_rank": 2,
+     "true_accepted": false,
+     "true_median_residual_px": 4.238295458739234,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_2_6",
+     "shortlist": [
+      "eth_1_4",
+      "eth_1_5",
+      "eth_2_6",
+      "eth_2_5",
+      "eth_2_4",
+      "eth_1_6",
+      "eth_3_4",
+      "eth_3_6"
+     ],
+     "true_object_rank": 2,
+     "true_accepted": false,
+     "true_median_residual_px": 4.030761081192095,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_3_4",
+     "shortlist": [
+      "eth_2_5",
+      "eth_2_4",
+      "eth_1_6",
+      "eth_2_6",
+      "eth_1_5",
+      "eth_3_4",
+      "eth_1_4",
+      "eth_3_6"
+     ],
+     "true_object_rank": 8,
+     "true_accepted": false,
+     "true_median_residual_px": 3.8033522338692163,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_3_5",
+     "shortlist": [
+      "eth_3_5",
+      "eth_3_6",
+      "eth_3_4",
+      "eth_1_6",
+      "eth_2_5",
+      "eth_2_4",
+      "eth_2_6",
+      "eth_1_5"
+     ],
+     "true_object_rank": 1,
+     "true_accepted": true,
+     "true_median_residual_px": 2.816789437818189,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    },
+    {
+     "query": "eth_3_6",
+     "shortlist": [
+      "eth_1_6",
+      "eth_2_4",
+      "eth_2_5",
+      "eth_3_4",
+      "eth_3_6",
+      "eth_2_6",
+      "eth_1_5",
+      "eth_3_5"
+     ],
+     "true_object_rank": 5,
+     "true_accepted": false,
+     "true_median_residual_px": 4.228188053037998,
+     "true_depth_order": [
+      0,
+      0
+     ]
+    }
+   ],
+   "true_object_rank1_rate": 0.3333333333333333,
+   "accepted_rate": 0.2222222222222222
+  },
+  "wide_baseline": {
+   "query_view": "090-000",
+   "gallery_ref_view": "000-000",
+   "queries": [
+    {
+     "query": "eth_1_4",
+     "bag_top1": "eth_1_4",
+     "verify_top1": "eth_1_4",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 4.248031062621157
+    },
+    {
+     "query": "eth_1_5",
+     "bag_top1": "eth_1_5",
+     "verify_top1": "eth_1_4",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 6.137809621436382
+    },
+    {
+     "query": "eth_1_6",
+     "bag_top1": "eth_1_5",
+     "verify_top1": "eth_1_6",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 5.248910281410247
+    },
+    {
+     "query": "eth_2_4",
+     "bag_top1": "eth_2_4",
+     "verify_top1": "eth_2_6",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 4.244170410043939
+    },
+    {
+     "query": "eth_2_5",
+     "bag_top1": "eth_3_5",
+     "verify_top1": "eth_2_6",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 5.3995897444662795
+    },
+    {
+     "query": "eth_2_6",
+     "bag_top1": "eth_3_5",
+     "verify_top1": "eth_2_6",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 5.618546903061242
+    },
+    {
+     "query": "eth_3_4",
+     "bag_top1": "eth_3_4",
+     "verify_top1": "eth_2_6",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 6.234192125659856
+    },
+    {
+     "query": "eth_3_5",
+     "bag_top1": "eth_3_6",
+     "verify_top1": "eth_1_4",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 5.431789509067956
+    },
+    {
+     "query": "eth_3_6",
+     "bag_top1": "eth_3_6",
+     "verify_top1": "eth_2_6",
+     "true_in_shortlist": true,
+     "true_accepted": false,
+     "true_median_residual_px": 6.78873744289687
+    }
+   ],
+   "n": 9,
+   "bag_top1_accuracy": 0.5555555555555556,
+   "verify_top1_accuracy": 0.3333333333333333
+  },
+  "note": "Interpolation (held-out intermediate angle, cloud built without any pair touching the held-out view) and wide-baseline camera-free verification are reported separately from BAG and from each other; never blended."
+ },
+ "step4_scrambled": {
+  "descriptor_level": [
+   {
+    "label": "eth_1_4",
+    "bag_delta": 0.0,
+    "verify_accepted": false,
+    "verify_median_residual_px": 33.67203196831082
+   },
+   {
+    "label": "eth_2_4",
+    "bag_delta": 0.0,
+    "verify_accepted": false,
+    "verify_median_residual_px": 32.52958724994909
+   },
+   {
+    "label": "eth_3_4",
+    "bag_delta": 0.0,
+    "verify_accepted": false,
+    "verify_median_residual_px": 33.77520668903163
+   }
+  ],
+  "image_level": [
+   {
+    "label": "eth_1_4",
+    "bag": 0.4456759393305581,
+    "verify_accepted": false,
+    "verify_median_residual_px": 16.42644905424279,
+    "n_correspondences": 97
+   },
+   {
+    "label": "eth_2_4",
+    "bag": 0.4821843157117165,
+    "verify_accepted": false,
+    "verify_median_residual_px": 22.513016326885534,
+    "n_correspondences": 86
+   },
+   {
+    "label": "eth_3_4",
+    "bag": 0.46991152670192327,
+    "verify_accepted": false,
+    "verify_median_residual_px": 10.496773009506237,
+    "n_correspondences": 76
+   }
+  ],
+  "note": "Tier 1 asserts BAG delta ~= 0 with 3D rejection; tier 2 reports BAG vs 3D verification separately (features re-measured at moved locations)."
+ },
+ "step5_rigidity": {
+  "measured_floor_px_step2_p99": 16.230208053360045,
+  "hook": "dorsal.analyze(rigidity_split=True, rigidity_floor=<floor>)",
+  "synthetic_outcomes": "unit tests: rigid whole-object -> components==[] (len<=1 asserted); 2-part hinged -> exactly 2 components, hook off -> 1"
+ },
+ "step6_warm_weighting": {
+  "n_queries": 24,
+  "bag_top1": 0.9166666666666666,
+  "build_h_bag_top1": 0.917,
+  "combined_top1": 0.6666666666666666,
+  "structure_top1": 0.9166666666666666,
+  "colour_top1": 0.6666666666666666,
+  "equal_weight_agreement_fused_top1": 0.9583333333333334,
+  "standard_query_weights_top1": 0.9583333333333334,
+  "agreement_scaled_top1": 0.9583333333333334,
+  "mean_weights_standard": {
+   "BOUNDARY": 0.9019551866964344,
+   "COLOUR": 1.0222132906655188,
+   "SURFACE": 1.16365356332098,
+   "STRUCTURE": 0.912177959317067
+  },
+  "mean_weights_agreement_scaled": {
+   "BOUNDARY": 0.8780678956923244,
+   "COLOUR": 1.0063065852545623,
+   "SURFACE": 1.2290305176920968,
+   "STRUCTURE": 0.8865950013610168
+  },
+  "note": "Warm matches run WITHOUT channel geometries (isolated weighting arm; BAG is geometry-free and reproduces the Build H pool exactly).  Cohort rows are per-candidate by_channel agreements (no per-channel LLR curves are shipped; the mode's max-positive-agreement scaling is what is isolated here). Synthetic sRGB-clipping caveat applies to warm COLOUR (Build H s1: residual distortion is in the cast itself)."
+ },
+ "runtime_s": 1000.404648065567
+}

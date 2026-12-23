@@ -54,7 +54,18 @@ class QueryWeights:
 #:                          STRUCTURE rescued the cow/4 & horse/9 hard
 #:                          quadrupeds on fit32, so a global below-chance
 #:                          veto can break real cases.
-RELIABILITY_MODES = ('standard', 'uniform', 'veto_below_chance')
+#:   "agreement_scaled" -- [Build I] corruption-aware (EXPERIMENTAL, never
+#:                          default): after rel*spread, scale each channel
+#:                          by its relative top-candidate LLR (max positive
+#:                          cohort LLR, normalized to the best channel).  A
+#:                          high-spread channel that never agrees with any
+#:                          candidate (warm COLOUR under corruption) is
+#:                          dispersion without signal and must not be
+#:                          upweighted by spread alone.  If every channel
+#:                          collapses (max LLR <= 0 cohort-wide) the result
+#:                          is a clean abstention.
+RELIABILITY_MODES = ('standard', 'uniform', 'veto_below_chance',
+                     'agreement_scaled')
 
 
 def _cap(x, lo, hi, target_sum=None):
@@ -157,6 +168,21 @@ def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
     raw = (rel/rel.max()) * (sd/sd.max())
     if not raw.max():
         return abstain('no_reliable_spread')
+    if reliability_mode == 'agreement_scaled':
+        #: [Build I] scale rel*spread by relative top-candidate agreement
+        #: (max positive LLR over the cohort rows).  Clean abstention when
+        #: every channel has collapsed to non-positive LLRs.
+        try:
+            _all = np.array([vector(r) for _views in groups.values()
+                             for _rows in _views.values() for r in _rows])
+        except (KeyError, TypeError, ValueError):
+            return abstain('invalid_llr')
+        _pos = np.clip(_all.max(axis=0), 0.0, None)
+        if not _pos.max():
+            return abstain('all_channels_collapsed')
+        raw = raw * (_pos/_pos.max())
+        if not raw.max():
+            return abstain('no_reliable_spread')
     normed = raw/raw.mean()
     alpha_eff = alpha
     if alpha_mode == 'cohort_scaled':

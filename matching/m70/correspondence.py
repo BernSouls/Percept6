@@ -453,6 +453,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: readouts (za/zb are scale-normalized: a measured colour[7]=0.31
     #: normalizes to 1.24 > 0.5, so abstention is NEVER read off za).
     col_abst_a = col_abst_b = None
+    _allowed = None  #: [Build I] hard gate handed to _refine (pose-known)
     if descriptor_version == "v2":
         col_abst_a = np.array([r.colour[7] > 0.5 for r in pm_a.readouts],
                               dtype=bool)
@@ -480,7 +481,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                     _allowed[_i, _j] = True
         channel_mats = np.where(_allowed[None, :, :], channel_mats, 0.0)
         comb_mat = np.where(_allowed, comb_mat, 0.0)
-        feat_mat = np.where(_allowed, feat_mat, 0.0)
+        #: [Build I] NaN (not 0.0) outside the bands: _refine treats only
+        #: non-finite feat as abstention; a finite 0.0 scored
+        #: pair_q = 0.5*(1-dj) and could beat the dustbin (Step 0 leak).
+        feat_mat = np.where(_allowed, feat_mat, np.nan)
         _n_tot = int(_allowed.size)
         _n_all = int(_allowed.sum())
         _pose_known_diag = dict(
@@ -675,6 +679,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               assign_mode=assign_mode, c_out=c_out,
                               dustbin_llr=dustbin_llr,
                               feature_mat=feat_mat,
+                              allowed=_allowed,
                               local_consistency=local_consistency,
                               idx_a=idx_a, idx_b=idx_b, target_b=target_b,
                               edge_cache=edge_cache, gate_frac=gate_frac,
@@ -1175,6 +1180,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             assign_mode: str = "hungarian", c_out: float = 0.5,
             dustbin_llr=None,
             feature_mat: Optional[np.ndarray] = None,
+            allowed: Optional[np.ndarray] = None,
             idx_a=None, idx_b=None, target_b=None,
             edge_cache: Optional[Dict[Any, float]] = None,
             gate_frac: Optional[float] = None,
@@ -1200,16 +1206,27 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
     if feature_mat is None:
         feature_mat = _feature_matrix(za, zb, kernel_mode)
     feat_mat = np.asarray(feature_mat, dtype=np.float64)
+    if allowed is not None:
+        #: [Build I] hard pose-known gate: out-of-band pairs are NaN here
+        #: and explicitly skipped below (mutual-best, row candidates,
+        #: local consistency, assignment) -- never finite-zero scored
+        #: against the dustbin.
+        allowed = np.asarray(allowed, dtype=bool)
+        feat_mat = np.where(allowed, feat_mat, np.nan)
+    #: NaN-safe best lookups (argmax would otherwise treat NaN as maximal).
+    feat_finite = np.where(np.isfinite(feat_mat), feat_mat, -np.inf)
     n_a = len(pm_a.places)
     n_b = len(pm_b.places)
     use_union = assign_mode == "union_best"
     mutual: Dict[int, int] = {}
     if use_union and n_a > 0 and n_b > 0:
-        row_best = np.argmax(feat_mat, axis=1)
-        col_best = np.argmax(feat_mat, axis=0)
+        row_best = np.argmax(feat_finite, axis=1)
+        col_best = np.argmax(feat_finite, axis=0)
         for i in range(n_a):
             j = int(row_best[i])
-            if int(col_best[j]) == i:
+            if (int(col_best[j]) == i
+                    and math.isfinite(float(feat_mat[i, j]))
+                    and (allowed is None or bool(allowed[i, j]))):
                 mutual[i] = j
     if idx_a is None:
         idx_a = _typed_indexes(geoms_a)
@@ -1314,6 +1331,10 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             cand: List[Tuple[int, float, float]] = []
             for jj in top_js[ii]:
                 j = int(jj)
+                #: [Build I] out-of-band candidates never enter _collect
+                #: (their feat is NaN and would poison the stage-1 sort).
+                if allowed is not None and not allowed[ii, j]:
+                    continue
                 dj = float(row[j])
                 if math.isfinite(dj) and dj <= 1.0:
                     cand.append((j, dj, float(feat_mat[ii, j])))
@@ -1407,6 +1428,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                                 if f_sorted_col.shape[1] > 1 else -np.inf)
                     if (int(cb_idx[jj]) == ii
                             and math.isfinite(float(feat_mat[ii, jj]))
+                            and (allowed is None or bool(allowed[ii, jj]))
                             and f_self > 0.0
                             and f_self - f_second > 0.05):
                         mutual_feat[ii] = jj
@@ -1418,6 +1440,8 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     feat = float(feat_mat[i, j])
                     if not math.isfinite(feat):
                         continue
+                    if allowed is not None and not allowed[i, j]:
+                        continue  #: [Build I] hard pose-known gate
                     is_mut = (local_consistency
                               and mutual_feat.get(i) == j)
                     if not is_mut and (not math.isfinite(dj) or dj > 1.0):

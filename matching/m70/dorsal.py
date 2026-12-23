@@ -697,10 +697,87 @@ def _candidates(points):
     return rows
 
 
-def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, top_k=TOP_K):
-    """Sparse local graph; component connectivity uses candidates before edge pruning."""
+def _rigidity_split(components, points, residual, place_ids, floor):
+    """[Build I] thin opt-in rigidity split (default off; existing
+    behaviour is bit-identical when ``rigidity_split=False``).
+
+    Within ONE common-fate component, if residual velocities deviate from
+    their median by more than ``floor`` (the caller-supplied measured
+    Step 2 rigidity noise floor, in residual-speed units -- no angle or
+    motion constants are invented here), split once along the principal
+    residual-velocity axis (deterministic 1-D 2-means on projections).
+    The split is accepted only when both halves have >= 2 places and each
+    half's max deviation strictly shrinks versus the parent.  Chains of
+    gradual hinge drift (single-linkage neighbours all within tolerance)
+    are exactly what this catches."""
+    index = {pid: i for i, pid in enumerate(place_ids)}
+    out = []
+    for comp in components:
+        idx = [index[pid] for pid in comp.place_ids]
+        if len(idx) < 4:
+            out.append(comp)
+            continue
+        vel = np.array([(residual[i].vx, residual[i].vy) for i in idx],
+                       dtype=float)
+        med = np.median(vel, axis=0)
+        dev_max = float(np.linalg.norm(vel - med, axis=1).max())
+        if not dev_max > floor:
+            out.append(comp)
+            continue
+        cen = vel - vel.mean(axis=0)
+        evals, evecs = np.linalg.eigh(cen.T @ cen)
+        axis = evecs[:, int(np.argmax(evals))]
+        proj = cen @ axis
+        if not float(proj.max()) > float(proj.min()):
+            out.append(comp)
+            continue
+        c_lo, c_hi = float(proj.min()), float(proj.max())
+        assign = np.abs(proj - c_hi) < np.abs(proj - c_lo)
+        for _ in range(20):
+            if assign.all() or not assign.any():
+                break
+            c_lo = float(proj[~assign].mean())
+            c_hi = float(proj[assign].mean())
+            new = np.abs(proj - c_hi) < np.abs(proj - c_lo)
+            if bool((new == assign).all()):
+                break
+            assign = new
+        groups = [[idx[i] for i in np.flatnonzero(~assign)],
+                  [idx[i] for i in np.flatnonzero(assign)]]
+        def _maxdev(gidx):
+            v = np.array([(residual[i].vx, residual[i].vy) for i in gidx],
+                         dtype=float)
+            return float(np.linalg.norm(v - np.median(v, axis=0),
+                                        axis=1).max())
+        if min(len(groups[0]), len(groups[1])) < 2 or \
+                not (_maxdev(groups[0]) < dev_max
+                     and _maxdev(groups[1]) < dev_max):
+            out.append(comp)
+            continue
+        for gidx in groups:
+            gidx = sorted(gidx)
+            pts = np.array([points[i] for i in gidx])
+            vels = [(residual[i].vx, residual[i].vy) for i in gidx]
+            out.append(Component(
+                tuple(place_ids[i] for i in gidx),
+                tuple(map(float, pts.mean(0))),
+                tuple(map(float, np.r_[pts.min(0), pts.max(0)])),
+                tuple(map(float, np.mean(vels, axis=0)))))
+    return out
+
+
+def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, top_k=TOP_K,
+            rigidity_split: bool = False, rigidity_floor=None):
+    """Sparse local graph; component connectivity uses candidates before edge pruning.
+
+    [Build I] ``rigidity_split=True`` additionally splits any common-fate
+    component whose structured residual exceeds ``rigidity_floor``
+    (default: ``tolerance``); see :func:`_rigidity_split`.
+    """
     if tolerance <= 0 or pm.extent <= 0 or not isinstance(top_k, int) or not 0 <= top_k <= TOP_K:
         raise ValueError('invalid tolerance, extent or edge budget')
+    if rigidity_floor is not None and not (isfinite(rigidity_floor) and rigidity_floor > 0):
+        raise ValueError('invalid rigidity floor')
     g = dominant(pm, field, tolerance)
     _, depths = lift_places_3d(pm, field, camera_motion=camera_motion)
     ids = pm.place_ids
@@ -770,6 +847,9 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
         components.append(Component(tuple(ids[i] for i in idx), tuple(map(float, p.mean(0))),
                           tuple(map(float, np.r_[p.min(0), p.max(0)])),
                           tuple(map(float, np.mean(vel, axis=0)))))
+    if rigidity_split:
+        floor = tolerance if rigidity_floor is None else float(rigidity_floor)
+        components = _rigidity_split(components, points, residual, ids, floor)
     geometry = DorsalGeometry(pm.view_id, ids, tuple(edges))
     return Scene(field, g, MotionField(tuple(residual)), geometry, tuple(components), depths)
 

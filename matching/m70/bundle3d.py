@@ -287,6 +287,92 @@ class FusedDepth:
     z_frame_view_id: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class ChainedObservation:
+    """[Build I] one rigid point observation re-expressed in a single
+    canonical (reference) camera frame for multi-view chaining.
+
+    ``point_ref`` / ``cov_ref`` carry the rotated 3D point (centroid-
+    centred, pixel units) and its FULL 3x3 covariance ``M Sigma M^T``
+    with ``M = C_ref @ C_src.T``.  The scalar ``z`` / ``sigma_z`` fields
+    are the Depth-facing projection consumed by :func:`fuse_depths`:
+    ``sigma_z = sqrt(cov_ref[2][2])`` -- off-diagonal covariance terms
+    are RETAINED in ``cov_ref`` and dropped only in that scalar
+    interface (documented here, never silently).  ``frame_view_id`` is
+    always the reference view, so correctly chained observations never
+    trip ``ValueError('mixed_z_frames')`` in :func:`fuse_depths`.
+    """
+
+    place_id: str
+    point_ref: tuple
+    cov_ref: tuple
+    sigma_axis_ref: tuple
+    z: float
+    sigma_z: float
+    observable: bool = True
+    reason: str = 'ok'
+    rigidity_err: float = 0.0
+    frame_view_id: str = ''
+    src_view_id: str = ''
+
+
+def _rotation_between(src_view, ref_view):
+    """Rotation mapping src-camera coordinates into ref-camera ones."""
+    return _camera(ref_view) @ _camera(src_view).T
+
+
+def rotate_covariance(cov, src_view, ref_view):
+    """``M Sigma M^T`` for ``M = C_ref @ C_src.T`` (3x3 tuple out)."""
+    m = _rotation_between(src_view, ref_view)
+    c = np.asarray(cov, dtype=float)
+    if c.shape != (3, 3) or not np.isfinite(c).all():
+        raise ValueError('covariance must be a finite 3x3')
+    r = m @ c @ m.T
+    return tuple(tuple(float(v) for v in row) for row in r)
+
+
+def reframe_observation(place_id, anchor, centroid, z_src, sigma_z_src,
+                        src_view, ref_view, *, sigma_px=0.5,
+                        rigidity_err=0.0, observable=True, reason='ok'):
+    """Rotate one point (anchor xy + signed depth in the src frame) into
+    the reference frame.  Source covariance is diag(sigma_px^2,
+    sigma_px^2, sigma_z_src^2): anchor noise isotropic in-plane, depth
+    noise along the src optical axis (the ``dorsal.orbit_depth``
+    convention ``sigma_z = hypot(sigma_px, err) / sin_angle``)."""
+    vals = (float(anchor[0]), float(anchor[1]), float(centroid[0]),
+            float(centroid[1]), float(z_src), float(sigma_z_src),
+            float(sigma_px), float(rigidity_err))
+    if not all(map(isfinite, vals)) or sigma_px <= 0 or sigma_z_src < 0:
+        raise ValueError('invalid reframing inputs')
+    m = _rotation_between(src_view, ref_view)
+    p_src = np.array([anchor[0] - centroid[0], anchor[1] - centroid[1],
+                      z_src], dtype=float)
+    cov_src = np.diag([sigma_px ** 2, sigma_px ** 2, sigma_z_src ** 2])
+    cov_ref = m @ cov_src @ m.T
+    p_ref = m @ p_src
+    axis = tuple(float(sqrt(max(float(cov_ref[i, i]), 0.0)))
+                 for i in range(3))
+    return ChainedObservation(
+        place_id=place_id,
+        point_ref=tuple(map(float, p_ref)),
+        cov_ref=tuple(tuple(float(v) for v in row) for row in cov_ref),
+        sigma_axis_ref=axis,
+        z=float(p_ref[2]), sigma_z=axis[2],
+        observable=bool(observable), reason=str(reason),
+        rigidity_err=float(rigidity_err),
+        frame_view_id=str(ref_view), src_view_id=str(src_view))
+
+
+def reframe_depth(depth, anchor, centroid, src_view, ref_view, *,
+                  sigma_px=0.5):
+    """Reframe a ``dorsal.Depth`` observation into the reference frame."""
+    return reframe_observation(
+        depth.place_id, anchor, centroid, depth.z, depth.sigma_z,
+        src_view, ref_view, sigma_px=sigma_px,
+        rigidity_err=float(getattr(depth, 'rigidity_err', 0.0) or 0.0),
+        observable=bool(depth.observable), reason=depth.reason)
+
+
 def _tag_views(tag):
     """All view IDs in a provenance tag (e.g. aux:A/B -> {A, B})."""
     if tag is None:
