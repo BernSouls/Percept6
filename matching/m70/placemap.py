@@ -192,6 +192,30 @@ FIGURE_RAMP_LO: float = 4.0
 FIGURE_RAMP_MIN_HI: float = 12.0
 
 
+def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray
+                          ) -> Tuple[bool, float, float, float]:
+    """Shared CIELAB uniform-border gate (one rule for figure and colour).
+
+    Returns ``(uniform_border, median_L, median_A, median_B)``.  The same
+    border strip, CIELAB median and delta-E <= FIGURE_BORDER_DELTA_E rule
+    must be used by figure_weight_map and border_illuminant.
+    """
+    h, w = int(L.shape[0]), int(L.shape[1])
+    if h < 4 or w < 4:
+        return False, 0.0, 0.0, 0.0
+    bw = max(1, int(round(min(h, w) * FIGURE_BORDER_FRAC)))
+    border = np.zeros((h, w), dtype=bool)
+    border[:bw, :] = True
+    border[-bw:, :] = True
+    border[:, :bw] = True
+    border[:, -bw:] = True
+    bL, bA, bB = L[border], A[border], B[border]
+    mL, mA, mB = float(np.median(bL)), float(np.median(bA)), float(np.median(bB))
+    bd = np.sqrt((bL - mL) ** 2 + (bA - mA) ** 2 + (bB - mB) ** 2)
+    inlier = float(np.mean(bd <= FIGURE_BORDER_DELTA_E))
+    return bool(inlier >= FIGURE_BORDER_INLIER_FRAC), mL, mA, mB
+
+
 def figure_weight_map(img: np.ndarray
                       ) -> Tuple[np.ndarray, bool]:
     """Return ``(weight_map, uniform_border)`` for one RGB view.
@@ -208,17 +232,8 @@ def figure_weight_map(img: np.ndarray
     if h < 4 or w < 4:
         return np.ones((h, w), dtype=np.float64), False
     L, A, B = _rgb_to_lab(rgb)
-    bw = max(1, int(round(min(h, w) * FIGURE_BORDER_FRAC)))
-    border = np.zeros((h, w), dtype=bool)
-    border[:bw, :] = True
-    border[-bw:, :] = True
-    border[:, :bw] = True
-    border[:, -bw:] = True
-    bL, bA, bB = L[border], A[border], B[border]
-    mL, mA, mB = float(np.median(bL)), float(np.median(bA)), float(np.median(bB))
-    bd = np.sqrt((bL - mL) ** 2 + (bA - mA) ** 2 + (bB - mB) ** 2)
-    inlier = float(np.mean(bd <= FIGURE_BORDER_DELTA_E))
-    if inlier < FIGURE_BORDER_INLIER_FRAC:
+    uniform, mL, mA, mB = _uniform_border_stats(L, A, B)
+    if not uniform:
         return np.ones((h, w), dtype=np.float64), False
     d = np.sqrt((L - mL) ** 2 + (A - mA) ** 2 + (B - mB) ** 2)
     p995 = float(np.percentile(d, 99.5)) if d.size else 0.0
@@ -596,12 +611,10 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
         # Illuminant gains act on linear light, not gamma-coded samples.
         means = lin.mean(axis=(0, 1))
         lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
-        # If any corrected channel exceeds 1, divide the entire image by
-        # that global peak. This preserves RGB ratios and highlight ordering.
-        lin /= max(1.0, float(lin.max()))
     elif border_illuminant:
+        # No global peak rescale: forcing highlights below 1.0 would
+        # multiply every channel by k and shift a*, b* by ~k^(1/3).
         lin = lin * _border_illuminant_gains(lin)
-        lin /= max(1.0, float(lin.max()))
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
@@ -617,29 +630,19 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
 def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Shared colour planes for node readouts and continuity along a chord."""
     if mode == "border_illuminant":
-        #: [Build F2] direct mode is also clutter-gated: a non-uniform
-        #: border abstains to "none" (raw Lab) instead of trusting clutter.
+        #: [Build F2] direct mode uses the SAME CIELAB uniform-border gate
+        #: as figure_weight_map: a non-uniform border abstains to "none".
         arr = np.asarray(rgb, dtype=np.float64)
-        if arr.ndim == 3 and arr.shape[-1] >= 3:
-            a = arr[..., :3]
-            if a.size and float(np.max(a)) > 1.5:
-                a = a / 255.0
-            from perception.filters import srgb_to_linear
-            lin0 = srgb_to_linear(np.clip(a, 0.0, 1.0))
-            h, w = lin0.shape[:2]
-            b = max(1, int(round(0.06 * min(h, w))))
-            border = np.concatenate([
-                lin0[:b, :, :].reshape(-1, 3), lin0[-b:, :, :].reshape(-1, 3),
-                lin0[:, :b, :].reshape(-1, 3), lin0[:, -b:, :].reshape(-1, 3)],
-                axis=0)
-            med = np.median(border, axis=0)
-            dev = np.max(np.abs(border - med), axis=1)
-            uniform = float(np.mean(dev <= 0.10)) >= 0.90
-        else:
-            uniform = False
-        if not uniform:
+        if arr.ndim != 3 or arr.shape[-1] < 3:
             return _rgb_to_lab(rgb, grey_world=False)
-        return _rgb_to_lab(rgb, grey_world=False, border_illuminant=True)
+        rgb_lab = arr
+        if rgb_lab.size and float(np.max(rgb_lab)) <= 1.5:
+            rgb_lab = rgb_lab * 255.0
+        L0, A0, B0 = _rgb_to_lab(rgb_lab, grey_world=False)
+        uniform, _mL, _mA, _mB = _uniform_border_stats(L0, A0, B0)
+        if not uniform:
+            return L0, A0, B0
+        return _rgb_to_lab(rgb_lab, grey_world=False, border_illuminant=True)
     if mode in ("none", "grey_world"):
         return _rgb_to_lab(rgb, grey_world=(mode == "grey_world"))
     if mode == "retinex":
@@ -1310,6 +1313,12 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     #: so a clip boundary cannot invent a fake luminance edge.
     valid_grad = (_erode(valid, iterations=1, border_value=1)
                   if valid.size else valid)
+    #: per-channel RGB clipping uses its own eroded mask: a single clipped
+    #: channel must not leak a fake chromatic edge into BOUNDARY v2, while
+    #: luminance gradients stay on luminosity-only valid_grad (SURFACE is
+    #: chroma-free).
+    valid_col_grad = (_erode(valid_col, iterations=1, border_value=1)
+                      if valid_col.size else valid_col)
     yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
     dx = xx.astype(np.float64) - x0
     dy = yy.astype(np.float64) - y0
@@ -1339,16 +1348,25 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     o1 = np.log(np.maximum(r_ch, 0.0) + eps) - np.log(np.maximum(g_ch, 0.0) + eps)
     o2 = (np.log(np.maximum(0.5 * (r_ch + g_ch), 0.0) + eps)
           - np.log(np.maximum(b_ch, 0.0) + eps))
-    o1_s = _gf(o1, sigma=sigma)
-    o2_s = _gf(o2, sigma=sigma)
+    #: normalized convolution over valid_col ignores clipped RGB pixels so
+    #: their log-opponent values cannot bleed across the clip seam.
+    _wc = valid_col.astype(np.float64)
+    _den = _gf(_wc, sigma=sigma)
+    _safe = _den > 1e-8
+    o1_s = np.where(_safe,
+                    _gf(np.where(valid_col, o1, 0.0), sigma=sigma)
+                    / np.maximum(_den, 1e-8), 0.0)
+    o2_s = np.where(_safe,
+                    _gf(np.where(valid_col, o2, 0.0), sigma=sigma)
+                    / np.maximum(_den, 1e-8), 0.0)
     gy_o1, gx_o1 = _grad2(o1_s)
     gy_o2, gx_o2 = _grad2(o2_s)
     gx_lg = np.where(valid_grad, gx_lg, 0.0)
     gy_lg = np.where(valid_grad, gy_lg, 0.0)
-    gx_o1 = np.where(valid_grad, gx_o1, 0.0)
-    gy_o1 = np.where(valid_grad, gy_o1, 0.0)
-    gx_o2 = np.where(valid_grad, gx_o2, 0.0)
-    gy_o2 = np.where(valid_grad, gy_o2, 0.0)
+    gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
+    gy_o1 = np.where(valid_col_grad, gy_o1, 0.0)
+    gx_o2 = np.where(valid_col_grad, gx_o2, 0.0)
+    gy_o2 = np.where(valid_col_grad, gy_o2, 0.0)
 
     # ---------------- BOUNDARY v2: Di Zenzo tensor, 2 rings x 8 + strength
     boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)

@@ -262,15 +262,13 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     if c_out is None:
         c_out = 0.5
     c_out = float(c_out)
-    #: [Build F2] calibrated dustbin profile switches the default dustbin
-    #: threshold from the uncalibrated 0.5 to calibrated c_out = 0.
-    if dustbin_llr is not None and c_out == 0.5:
-        c_out = 0.0
     if not math.isfinite(c_out):
         raise ValueError("c_out must be finite")
+    #: [Build F2] calibrated dustbin profile ALWAYS uses c_out = 0 (the
+    #: LLR zero-crossing); a caller cannot silently keep the uncalibrated
+    #: 0.5 threshold or another value.
     if dustbin_llr is not None:
-        if c_out < 0.0:
-            raise ValueError("c_out must be >= 0 with dustbin_llr")
+        c_out = 0.0
     elif c_out <= 0.0:
         raise ValueError("c_out must be finite and > 0")
     if channel_fuse_mode not in ("tukey", "linear"):
@@ -935,6 +933,9 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
     displaced by out-of-plane rotation is not silently dropped.
     ``assign_mode="local"`` preserves the old gate-only behavior.
     """
+    if dustbin_llr is not None:
+        #: calibrated dustbin LLR is always evaluated at its zero-crossing
+        c_out = 0.0
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
     za = {ch: _normed(pm_a.readouts, ch) for ch in CHANNELS}
     zb = {ch: _normed(pm_b.readouts, ch) for ch in CHANNELS}
@@ -1144,16 +1145,22 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                     #: feature/topology are bounded adjustments, compared
                     #: to c_out only after this normalization.
                     has_topo = bool(prev_ids) and idx_a is not None and idx_b is not None
-                    topo_pen = 0.25 * (1.0 - topo) if has_topo else 0.0
+                    #: [Build F2] with a calibrated dustbin LLR the cost is
+                    #: pure -LLR(pair_q) vs c_out=0; the uncalibrated 0.25
+                    #: topology penalty is disabled (zero) so no arbitrary
+                    #: heuristic is mixed into the LLR.
+                    topo_pen = (0.0 if dustbin_llr is not None else
+                                (0.25 * (1.0 - topo) if has_topo else 0.0))
                     #: bounded pair quality: geometric gate closeness + feature
                     q_geom = max(0.0, 1.0 - min(dj, 1.0)) if math.isfinite(dj) else 0.0
                     q_feat = max(0.0, min(1.0, feat))
                     pair_q = 0.5 * q_geom + 0.5 * q_feat
                     quality_mat[i, j] = pair_q
                     if dustbin_llr is not None:
-                        #: [Build F2] calibrated dustbin cost: additive LLR
-                        #: over pair quality vs c_out=0; no arbitrary weights.
-                        cv = -float(dustbin_llr.score(pair_q)) + topo_pen
+                        #: [Build F2] calibrated dustbin cost: pure additive
+                        #: LLR over pair quality vs c_out=0; no arbitrary
+                        #: weights and no uncalibrated topology penalty.
+                        cv = -float(dustbin_llr.score(pair_q))
                     else:
                         dj_term = (0.5 * min(dj, 1.0) if math.isfinite(dj)
                                    else 0.25)

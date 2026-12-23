@@ -2,9 +2,11 @@
 vote mode, and calibrated PAVA hooks (seconds, no ETH-80 sweeps)."""
 from __future__ import annotations
 
+import importlib.util
 import inspect
 import math
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -264,6 +266,10 @@ def test_pava_coverage_and_dustbin_llr_hooks():
                      for k in range(n)], "v1")
     res = COR.match_pair(pm_map, pm_map_b, llr_profile=profile)
     assert res["c_out"] == 0.0
+    # Even an explicit/forgotten non-zero c_out is forced to 0 with dustbin LLR.
+    res_forced = COR.match_pair(pm_map, pm_map_b, llr_profile=profile,
+                                c_out=0.5)
+    assert res_forced["c_out"] == 0.0
     assert res["dustbin_llr"] is True
     assert res["coverage_llr"] is True
     assert res["llr_profile"] is True
@@ -283,3 +289,107 @@ def test_pava_coverage_and_dustbin_llr_hooks():
         assert len(c.llr) >= 2
         assert all(c.llr[k] <= c.llr[k + 1] + 1e-9
                    for k in range(len(c.llr) - 1))
+
+
+def test_v2_boundary_clipped_chromatic_channel_does_not_leak():
+    from perception.filters import srgb_to_linear
+    h = w = 64
+    lum = 0.75
+    r_lo, r_hi = 0.70, 1.00
+    g_lo = (lum - 0.2126 * r_lo) / 0.7152
+    g_hi = (lum - 0.2126 * r_hi) / 0.7152
+
+    def _enc(c):
+        return np.where(c <= 0.0031308, 12.92 * c,
+                        1.055 * np.power(c, 1.0 / 2.4) - 0.055) * 255.0
+
+    img = np.zeros((h, w, 3), dtype=np.float64)
+    seam = 32
+    img[:, :seam] = (_enc(r_lo), _enc(g_lo), 0.0)
+    img[:, seam:] = (_enc(r_hi), _enc(g_hi), 0.0)
+    grey = np.full((h, w), lum, dtype=np.float64)
+    place = C.Place("p", "v", "o", "sample", (24.0, 32.0), (32.0, 32.0),
+                    50.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    r = PM._readouts_v2_for(
+        place=place, grey=grey, grad_mag=np.zeros((h, w)),
+        L=40.0 + 40.0 * grey,
+        A=np.zeros((h, w)), B=np.zeros((h, w)),
+        support_r=10.0, rgb=img)
+    # Constant linear luminance + one clipped red channel: no chroma seam.
+    assert float(r.boundary[16]) < 1e-6
+    assert float(np.sum(r.boundary[:16])) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_border_gate_is_one_shared_cielab_rule():
+    h = w = 64
+    img = np.full((h, w, 3), 60, dtype=np.uint8)
+    bw = max(1, int(round(min(h, w) * PM.FIGURE_BORDER_FRAC)))
+    border = np.zeros((h, w), dtype=bool)
+    border[:bw, :] = True
+    border[-bw:, :] = True
+    border[:, :bw] = True
+    border[:, -bw:] = True
+    yy, xx = np.mgrid[0:h, 0:w]
+    # Linear values ~0.01 / 0.09: old RGB gate was <=0.10, Lab delta-E > 16.
+    pat = np.where((yy + xx) % 2 == 0, 10, 97).astype(np.uint8)
+    img[border] = pat[border][:, None]
+    img[20:44, 20:44] = (180, 120, 80)
+    _, uniform = PM.figure_weight_map(img)
+    assert uniform is False
+    Lb, Ab, Bb = PM.colour_fields(img, "border_illuminant")
+    Ln, An, Bn = PM.colour_fields(img, "none")
+    assert Lb == pytest.approx(Ln, abs=1e-12)
+    assert Ab == pytest.approx(An, abs=1e-12)
+    assert Bb == pytest.approx(Bn, abs=1e-12)
+
+
+def test_border_illuminant_does_not_rescale_global_peak():
+    from perception.filters import srgb_to_linear
+    h = w = 64
+    scene = np.full((h, w, 3), (200, 150, 100), dtype=np.uint8)
+    scene[20:44, 20:44] = (255, 255, 255)
+    lin_bg = srgb_to_linear(np.array([200, 150, 100], dtype=float) / 255.0)
+    target = float(lin_bg.mean())
+    enc = np.where(target <= 0.0031308, 12.92 * target,
+                   1.055 * target ** (1.0 / 2.4) - 0.055)
+    Lexp, _, _ = PM._rgb_to_lab(
+        np.full((1, 1, 3), enc * 255.0, dtype=float))
+    L, A, B = PM.colour_fields(scene, "border_illuminant")
+    assert float(L[2, 2]) == pytest.approx(float(Lexp[0, 0]), abs=0.5)
+    assert float(A[2, 2]) == pytest.approx(0.0, abs=1e-3)
+    assert float(B[2, 2]) == pytest.approx(0.0, abs=1e-3)
+
+
+def _load_pc_script():
+    path = Path(__file__).resolve().parents[1] / "scripts" / "pc_eval_build_f.py"
+    spec = importlib.util.spec_from_file_location("pc_eval_build_f_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_pc_motif_llr_is_real_same_vs_diff_fit_evidence():
+    pc = _load_pc_script()
+    labels = ["eth_cat%d_1" % i for i in range(8)]
+    generic = {}
+    for lab in labels:
+        for v in ("base", "rot90", "warm"):
+            generic[(lab, v)] = {("generic",)}
+    g = pc.motif_pair_llr(generic)
+    assert g["llr_curve"]["channel"] == "MOTIF"
+    assert g["llr_curve"]["relation"] == "pair_key_jaccard"
+    assert g["llr_curve"]["llr"] == [0.0] * len(g["llr_curve"]["llr"])
+    assert g["abs_llr_distribution"]["max"] == 0.0
+
+    keys = {}
+    for i, lab in enumerate(labels):
+        half = ("half", i // 2)
+        for v in ("base", "rot90", "warm"):
+            keys[(lab, v)] = {("generic",), ("lab", i), half,
+                              ("v", i, v)}
+    out = pc.motif_pair_llr(keys)
+    assert out["n_same_pairs"] == 24
+    assert out["n_cross_pairs"] == 28
+    assert out["mean_motif_jaccard_same"] > out["mean_motif_jaccard_cross"]
+    assert len(out["llr_curve"]["llr"]) >= 2
+    assert max(abs(x) for x in out["llr_curve"]["llr"]) > 0.0

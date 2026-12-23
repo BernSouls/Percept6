@@ -33,6 +33,23 @@ smoke check on the PC agent.
 - v1 remains default 39/57/33/7; v2 is opt-in `descriptor_version="v2"`.
 - Zero `orchestration/binder.py` diff versus `163589f` and `3c8235a`.
 
+## Pre-PC review fixes (after 43cb1e6)
+
+- `diagnose_motif_llr` now fits a real PAVA LLR with
+  `calibration.fit_evidence` on FIT same-object vs different-object motif-key
+  Jaccard pairs; removed the fake `log((1+w)/(1-w))` recurrence proxy.
+- BOUNDARY v2 masks log-opponent gradients with a separately eroded per-channel
+  RGB `valid_col_grad` and uses normalized smoothing over valid chromatic
+  pixels; luminance gradients keep luminance-only `valid_grad` so SURFACE v2
+  stays chroma-free.
+- `figure_weight_map` and `colour_fields("border_illuminant")` share one
+  CIELAB `_uniform_border_stats` gate; removed the global peak rescale in
+  `grey_world`/`border_illuminant` that shifted a*/b*.
+- Calibrated dustbin LLR always forces `c_out = 0.0` (in `match_pair` and
+  `_refine`) and disables the uncalibrated 0.25 topology penalty.
+- Script metadata marks `fit_v2.json` provisional on multi-object
+  same-category lookalikes because FIT has one object per category.
+
 ## Fast verification
 
 - `tests/test_build_f_channel_independence.py` + `tests/test_build_f2_v2_invariants.py`:

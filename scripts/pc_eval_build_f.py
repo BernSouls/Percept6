@@ -35,6 +35,7 @@ import hashlib
 import json
 import math
 import sys
+from itertools import combinations
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -412,8 +413,16 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
                                       "views; FIT has one object/category"),
             cross_category_definition="different FIT objects/categories"),
         dustbin=dict(c_out=0.0, statistic="pair_quality in [0,1]",
-                     cost="-LLR(pair_quality) + topology_penalty"),
+                     cost="-LLR(pair_quality) at c_out=0; no uncalibrated "
+                          "topology penalty"),
         coverage_hook="logit(base) + LLR(coverage) after fusion; no multiply/floor",
+        provisional_on_same_category_lookalikes=True,
+        same_category_caveat=(
+            "FIT has one object per category: same-category pairs are same "
+            "FIT-object view pairs (base<->rot90/warm), cross-category pairs "
+            "are different FIT objects. Treat this first fit_v2.json as "
+            "provisional until recalibrated on multi-object same-category "
+            "pairs (e.g. apple1 vs apple2)."),
         note="FIT-only (eth_*_1); no CONFIRM/EVAL outcomes used")
     _json_write(fp, out)
     print("[fit] wrote FIT-only atomic v2 calibration to %s (temps=%s)"
@@ -433,40 +442,101 @@ def _quantiles(vals: Sequence[float]) -> Dict[str, float]:
                 max=float(a.max()))
 
 
+def motif_pair_llr(keys_by_view: Dict[Tuple[str, str], Any], *,
+                   views: Sequence[str] = ("base", "rot90", "warm")
+                   ) -> Dict[str, Any]:
+    """Real motif LLR from FIT same-object vs different-object pairs.
+
+    For every FIT pair compute motif-key Jaccard agreement in [0,1], then fit
+    a calibrated PAVA LLR curve with ``calibration.fit_evidence``.  Generic
+    motifs present in all objects give no same-vs-different separation, so
+    the curve stays near zero (unlike a recurrence-weight log-odds proxy).
+    """
+    labels = sorted({lab for lab, _v in keys_by_view})
+    specs: List[Tuple[str, str, str, str, bool]] = []
+    for label in labels:
+        present = [v for v in views if (label, v) in keys_by_view]
+        for va, vb in combinations(present, 2):
+            specs.append((label, va, label, vb, True))
+    if all((lab, "base") in keys_by_view for lab in labels):
+        for i, a in enumerate(labels):
+            for b in labels[i + 1:]:
+                specs.append((a, "base", b, "base", False))
+    vals: List[float] = []
+    labs: List[bool] = []
+    oa: List[str] = []
+    ob: List[str] = []
+    same_vals: List[float] = []
+    diff_vals: List[float] = []
+    for la, va, lb, vb, same in specs:
+        ka = set(keys_by_view[(la, va)])
+        kb = set(keys_by_view[(lb, vb)])
+        union = ka | kb
+        val = (len(ka & kb) / float(len(union))) if union else 0.0
+        vals.append(float(val))
+        labs.append(bool(same))
+        oa.append(la)
+        ob.append(lb)
+        (same_vals if same else diff_vals).append(float(val))
+    if not vals or not same_vals or not diff_vals:
+        curve = CAL.LLRCurve.neutral("MOTIF", "pair_key_jaccard")
+    else:
+        curve = CAL.fit_evidence(vals, labs, oa, ob,
+                                 "MOTIF", "pair_key_jaccard")
+    q = _quantiles([abs(float(x)) for x in curve.llr])
+    return dict(
+        llr_curve=curve.as_dict(),
+        abs_llr_distribution=q,
+        n_same_pairs=int(len(same_vals)),
+        n_cross_pairs=int(len(diff_vals)),
+        mean_motif_jaccard_same=(float(np.mean(same_vals))
+                                 if same_vals else None),
+        mean_motif_jaccard_cross=(float(np.mean(diff_vals))
+                                  if diff_vals else None),
+        n_pairs=int(len(vals)))
+
+
 def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
                        fit: Dict[str, Path],
                        fit_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Diagnostic #1: Motif |LLR| distribution fitted on FIT views."""
+    """Diagnostic #1: real FIT same-vs-different motif LLR distribution."""
     fit_views = []
+    keys_by_view: Dict[Tuple[str, str], Any] = {}
     for label, folder in sorted(fit.items()):
         cat = label.split("_")[1]
-        for vname in ("base", "rot90"):
+        for vname in ("base", "rot90", "warm"):
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             vg = load_or_build_view(
                 cache_dir, path, label, vname, size=size,
                 descriptor_version="v2")
             fit_views.append((label, "%s:%s" % (label, vname),
                               vg.places, vg.channels))
+            motifs = MO.extract_motifs(vg.places, vg.channels)
+            keys_by_view[(label, vname)] = {m.key for m in motifs}
     model = MO.MotifModel.fit(fit_views, min_views=2)
-    weights = list(model.weights.values())
-    # Direct zero-at-no-signal LLR proxy: log((1+w)/(1-w)); w in [0,1).
-    llr_vals = [float(math.log((1.0 + min(w, 1.0 - 1e-9)) /
-                               (1.0 - min(w, 1.0 - 1e-9))))
-                for w in weights]
-    abs_llr = [abs(x) for x in llr_vals]
-    q = _quantiles(abs_llr)
+    stats = motif_pair_llr(keys_by_view)
+    q = stats["abs_llr_distribution"]
     recommend_park = (q["n"] == 0 or q["p95"] <= 0.05
                       or q["max"] <= 0.10)
     return dict(
         diagnostic="phase3_motif_llr_on_FIT",
-        source="MotifModel.fit on FIT base+rot90 (min_views=2)",
-        n_motif_keys=int(len(weights)),
+        source="MotifModel.fit + calibration.fit_evidence on FIT "
+               "base/rot90/warm pairs",
+        n_motif_keys=int(len(model.weights)),
+        motif_pair_llr=stats,
+        n_same_pairs=stats["n_same_pairs"],
+        n_cross_pairs=stats["n_cross_pairs"],
+        mean_motif_jaccard_same=stats["mean_motif_jaccard_same"],
+        mean_motif_jaccard_cross=stats["mean_motif_jaccard_cross"],
+        llr_curve=stats["llr_curve"],
         abs_llr_distribution=q,
-        llr_definition="log((1+w)/(1-w)) from FIT motif recurrence weights",
+        llr_definition=("calibration.fit_evidence PAVA LLR of FIT "
+                        "same-object vs different-object motif key Jaccard"),
         recommend_park_motif=bool(recommend_park),
         interpretation=("|LLR| ~ 0: park motif wiring"
                         if recommend_park else
-                        "non-trivial FIT motif |LLR|: keep wiring"))
+                        "non-trivial FIT same-vs-different motif |LLR|: "
+                        "keep wiring"))
 
 
 # --------------------------- 3. Phase 3 Diagnostic #2: residual distributions

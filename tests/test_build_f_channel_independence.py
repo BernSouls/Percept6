@@ -491,8 +491,9 @@ def test_v2_isoluminant_red_green_boundary_and_surface_isolation():
     from perception.filters import linear_grey
     h = w = 64
     rgb = np.zeros((h, w, 3), dtype=np.uint8)
-    rgb[:, :32] = (255, 0, 0)
-    rgb[:, 32:] = (0, 149, 0)       # near-isoluminant to pure red
+    # unclipped colours so warm cast (r*1.3, b*0.7) stays below clip too
+    rgb[:, :32] = (150, 0, 0)
+    rgb[:, 32:] = (0, 85, 0)        # near-isoluminant red/green edge
     g_rgb = linear_grey(rgb)
     lum = 0.5 * (float(g_rgb[:, :32].mean()) + float(g_rgb[:, 32:].mean()))
     grey_const = np.full((h, w), lum, dtype=np.float64)

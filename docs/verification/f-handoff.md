@@ -57,8 +57,12 @@ Results are written to `<cache-dir>/results.json` (or `--out`).
 
 - `results["fit_calibration"]`: scales/temps + `coverage_llr`/`dustbin_llr`
   PAVA knots, same/cross FIT pair counts, `c_out=0`.
-- `results["diagnostic_1_motif_llr"]`: `abs_llr_distribution` and
-  `recommend_park_motif`.
+- `results["diagnostic_1_motif_llr"]`: real same-vs-different FIT
+  `abs_llr_distribution` from `calibration.fit_evidence`, `llr_curve`,
+  `mean_motif_jaccard_same/cross`, and `recommend_park_motif`.
+- `fit_v2.json` is provisional on multi-object same-category lookalikes:
+  FIT has one object per category, so same-category pairs are same-object
+  view pairs. Recalibrate on multi-object same-category pairs when available.
 - `results["diagnostic_2_post_affine_residual"]`: `class_fractions`,
   `residual_norm_distribution`, `per_pair`, `recommendation`.
 - `results["smoke_same_category"]`: `correlation_matrix` (labels in
