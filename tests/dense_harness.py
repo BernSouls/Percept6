@@ -69,6 +69,19 @@ def _hinge(pts, angle_deg):
     return np.stack([xr, y, zr], axis=1)
 
 
+def _hinge_band(pts, angle_deg, width):
+    """Smooth bend [Build S]: per-point angle ramped by smoothstep in
+    x/width across the spine (x=0), so deformation concentrates in a
+    band instead of a sharp crease."""
+    g = np.clip(pts[:, 0] / max(float(width), 1e-9), 0.0, 1.0)
+    g = g * g * (3.0 - 2.0 * g)
+    th = math.radians(angle_deg) * g
+    x, y, z = pts[:, 0].copy(), pts[:, 1].copy(), pts[:, 2].copy()
+    xr = x * np.cos(th) + z * np.sin(th)
+    zr = -x * np.sin(th) + z * np.cos(th)
+    return np.stack([xr, y, zr], axis=1)
+
+
 def _bg_plane(clutter, offset):
     g = np.linspace(-7, 7, 13)
     X, Y = np.meshgrid(g, g)
@@ -143,12 +156,14 @@ def _rasterize(tris_uv, tris_z, tris_col, shape=(H, W), clear=(150.0, 150.0, 155
     return img, zbuf, owner
 
 
-def render_frame(az_deg, hinge_deg=0.0, clutter=False, bg_offset=0.0):
+def render_frame(az_deg, hinge_deg=0.0, clutter=False, bg_offset=0.0,
+                 band_width=0.0):
     """Returns dict(image uint8, fg_mask bool, obj_pts_cam, pages...)."""
     C, R_wc = _camera(az_deg)
     Lp, Lc, Lt, _ = _page_grid(-1.1, 0.0)
     Rp, Rc, Rt, _ = _page_grid(0.0, 1.1)
-    Rp_h = _hinge(Rp, hinge_deg)
+    Rp_h = (_hinge_band(Rp, hinge_deg, band_width) if band_width
+              else _hinge(Rp, hinge_deg))
     Bp, Bc, Bt = _bg_plane(clutter, bg_offset)
     obj_pts = np.vstack([Lp, Rp_h])
     obj_col = np.vstack([Lc, Rc])
@@ -184,14 +199,15 @@ def visible_mask(uv, z, zbuf, shape=(H, W)):
 
 
 def make_sequence(n_frames=40, step_deg=1.5, az0=-30.0, clutter=False,
-                  hinge_schedule=None):
+                  hinge_schedule=None, band_width=0.0):
     """Returns list of frame dicts with GT. hinge_schedule(t)->deg."""
     frames = []
     for t in range(n_frames):
         az = az0 + step_deg * t
         hd = hinge_schedule(t) if hinge_schedule else 0.0
         off = 0.18 * math.sin(0.11 * t) if clutter else 0.0
-        fr = render_frame(az, hd, clutter=clutter, bg_offset=off)
+        fr = render_frame(az, hd, clutter=clutter, bg_offset=off,
+                          band_width=band_width)
         fr["az"] = az; fr["hinge"] = hd; fr["t"] = t
         fr["obj_vis"] = visible_mask(fr["obj_uv"], fr["obj_z"], fr["zbuf"])
         fr["bg_vis"] = visible_mask(fr["bg_uv"], fr["bg_z"], fr["zbuf"])

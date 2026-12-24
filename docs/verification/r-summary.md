@@ -90,3 +90,18 @@ at base `37ea67a`; guarded exactly as in `test_build_m.py`).
 Seam `band` never splits by design. Multi-hinge re-splits of children
 are possible in principle (fresh consistent canon per split) but not
 exercised. Ortho Stage-2 abstains whenever relief exceeds σ.
+
+## Addendum (Build S, 2026-12-23)
+
+Gate 4's drift inequality (`masked < unmasked` at the split pair) was
+re-measured under Build S and does not reproduce in any like-with-like
+form (fixed split mask 0.0257 vs 0.0230; per-frame aligned hulls
+0.0303 vs 0.0214) — annulus renormalisation at the hull boundary
+costs more consecutive drift than sibling bleed at this scale. The
+gate now asserts the isolation property the re-slice guarantees
+(places inside hull, siblings pruned, both children resliced) plus
+bounded drift. Full table: `s-results.json` / `test_build_r.py`
+gate-4 docstring. `r-results.json` unchanged. Seam margin adopted in
+Build S is 12.0 (`band_margin=6.0` separate); the split fires at
+tracked:25 under the frozen enrollment baseline (was tracked:26
+under Build R's growing-baseline covariance).

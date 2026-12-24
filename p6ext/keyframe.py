@@ -130,6 +130,10 @@ class PartObs:
     J_new: Optional[np.ndarray] = None      # (2m,6)
     parallax_rad: float = 0.0
     ref_dist: Optional[float] = None
+    #: [Build S] anchor-predicted residuals for Drift (obs minus the
+    #: rigid prediction from anchor geometry -- see Drift).  None
+    #: falls back to residual_px (legacy callers/tests).
+    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
 
 
 @dataclass
@@ -192,7 +196,9 @@ class KeyframeController:
             novel = self.ledger.novel(p, key, info) if settled else set()
 
             reasons = []
-            if drift.update(o.residual_px) >= self.tau_res * self.sigma:
+            _dres = getattr(o, "drift_residual_px", None)
+            if drift.update(_dres if _dres is not None
+                            else o.residual_px) >= self.tau_res * self.sigma:
                 reasons.append("drift")
             if pose.mi(o.J_new, self.sigma) >= self.tau_mi:
                 reasons.append("information")

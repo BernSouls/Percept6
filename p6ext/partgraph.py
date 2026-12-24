@@ -74,6 +74,7 @@ def match(A, B, z, gamma=1.0):
     M, N = len(A.nodes), len(B.nodes)
     U = _compat(A.nodes[:, None], B.nodes[None], NODE_TAU)
     C = _compat(A.edges[:, :, None, None], B.edges[None, None], EDGE_TAU)
+    # self terms (i==k in A, j==l in B) carry no compat evidence
     C[np.arange(M), np.arange(M)] = 0
     C[:, :, np.arange(N), np.arange(N)] = 0
     bonus, pairs = np.zeros((M, N)), []
@@ -91,11 +92,26 @@ def match(A, B, z, gamma=1.0):
         bonus[i], bonus[:, j] = -10, -10
         bonus[i, j] = 10
     score = sum(U[i, j] - z for i, j in pairs)
-    score += gamma * sum(C[i, k, j, l] for i, j in pairs for k, l in pairs) / max(len(pairs) - 1, 1)
+    # [Build S] edge-term denominator harmonised with _solve
+    # (min(M, N) - 1): the decoded-pairs denominator made the greedy
+    # decode optimise a different objective than the reported
+    # score.  calibrate() stays self-consistent (pos and null both
+    # go through match()).
+    score += gamma * sum(C[i, k, j, l] for i, j in pairs for k, l in pairs) / max(min(M, N) - 1, 1)
     return float(score / max(M, N)), sorted(pairs)
 
 
 def _scramble(E, rng):
+    """Permutation null: each edge channel permuted independently
+    over the upper triangle.
+
+    [Build S honesty note] independent per-channel permutation
+    destroys cross-channel structure, so the null is EASIER to beat
+    than a structure-preserving graph null (thresholds optimistic).
+    On symmetric graphs (equal leg offsets) this channel is
+    invariant under permutation, so null ~= positive there and
+    calibrate abstains (None) -- conservative, correct, but driven
+    by isomorphism of the scrambled channel, not by evidence."""
     out = E.copy()
     i, j = np.triu_indices(len(E), 1)
     for c in range(E.shape[2]):

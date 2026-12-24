@@ -127,27 +127,37 @@ def _geometric_mean(values) -> float:
 
 
 def _global_scale(pm_a: PlaceMap, pm_b: PlaceMap,
+                  region_a: Optional[Sequence[float]] = None,
+                  region_b: Optional[Sequence[float]] = None,
                   region: Optional[Sequence[float]] = None
                   ) -> Tuple[float, float]:
     """(sx, sy): robust bbox extent ratios of the two maps' Place anchors.
 
     Anisotropic on purpose -- vertical foreshortening (45-90 degree ETH-80
     views) shows up as sx != sy instead of failing a rigid scale test.
-    ``region`` (fovea) restricts the anchors to the ROI before the percentiles
-    so out-of-region distractors cannot move the global scale.
+    ``region_a``/``region_b`` (fovea disks) restrict EACH side's anchors
+    to its own ROI before the percentiles so out-of-region distractors
+    cannot move the global scale [Build S: per-side regions -- map A's
+    ROI must never scope map B].  Legacy ``region`` applies to both
+    sides when a per-side region is not given.
     """
-    def wh(pm: PlaceMap) -> Tuple[float, float]:
+    if region_a is None:
+        region_a = region
+    if region_b is None:
+        region_b = region
+
+    def wh(pm: PlaceMap, reg: Optional[Sequence[float]]) -> Tuple[float, float]:
         xy = np.asarray([p.anchor for p in pm.places], dtype=np.float64)
-        if region is not None:
-            keep = _in_region(xy, region)
+        if reg is not None:
+            keep = _in_region(xy, reg)
             if keep.any():
                 xy = xy[keep]
         lo = np.percentile(xy, 5, axis=0)
         hi = np.percentile(xy, 95, axis=0)
         d = np.maximum(hi - lo, 1.0)
         return float(d[0]), float(d[1])
-    wa, ha = wh(pm_a)
-    wb, hb = wh(pm_b)
+    wa, ha = wh(pm_a, region_a)
+    wb, hb = wh(pm_b, region_b)
     return max(wb / wa, 1e-3), max(hb / ha, 1e-3)
 
 
@@ -449,7 +459,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     fam_a = [p.landmark for p in pm_a.places]
     fam_b = [p.landmark for p in pm_b.places]
     n_a, n_b = len(pm_a.places), len(pm_b.places)
-    sx, sy = _global_scale(pm_a, pm_b, region=_reg_a)
+    sx, sy = _global_scale(pm_a, pm_b, region_a=_reg_a, region_b=_reg_b)
     if vsim is not None and vsim_mode != "fixed" and vsim.mode != vsim_mode:
         #: [P0 fix] the EXPLICIT vsim_mode wins over the mode stored in the
         #: profile.  Without this, a learned_static profile passed with

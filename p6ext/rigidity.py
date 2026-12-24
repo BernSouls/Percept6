@@ -9,14 +9,27 @@ from .projectors import fit_pose, whitener
 
 
 def reference_cov(X_ref, f, baseline, sigma_px):
-    """Pinhole two-view covariance from REFERENCE geometry only."""
+    """Pinhole two-view covariance from REFERENCE geometry only.
+
+    [Build S] rows with non-finite or non-positive metric Z (cannot
+    occur for enrolled visible points, but CAN under Ortho/relative-z
+    callers) get a consistent isotropic fallback instead of ray=None
+    division blowups: finite, PD, and honestly wide."""
+    X_ref = np.asarray(X_ref, float)
     Z = X_ref[:, 2]
-    ray = X_ref / Z[:, None]
-    sz = Z ** 2 * np.sqrt(2) * sigma_px / (f * baseline)
+    f = max(float(f), 1e-9)
+    baseline = max(float(baseline), 1e-9)
+    ok = np.isfinite(Z) & (Z > 1e-9)
+    Zc = np.where(ok, Z, float(np.median(Z[ok])) if ok.any() else 1.0)
+    ray = X_ref / Zc[:, None]
+    sz = Zc ** 2 * np.sqrt(2) * sigma_px / (f * baseline)
     C = sz[:, None, None] ** 2 * ray[:, :, None] * ray[:, None, :]
-    lat = (Z * sigma_px / f) ** 2
+    lat = (Zc * sigma_px / f) ** 2
     C[:, 0, 0] += lat
     C[:, 1, 1] += lat
+    if not ok.all():
+        bad_var = lat + sz ** 2
+        C[~ok] = np.eye(3)[None] * bad_var[~ok][:, None, None]
     return C
 
 
@@ -66,8 +79,16 @@ class SeamResult:
     rotvec: Optional[np.ndarray] = None
 
 
-def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35), margin=6.0):
+def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
+              margin=6.0, band_margin=6.0):
     """Shared-visible, finite points only. Prismatic joints are not modelled.
+
+    ``margin`` penalises deformable models (hinge/band) against the
+    rigid fit; ``band_margin`` [Build S] separately penalises "band"
+    against "hinge" in model selection -- raising ``margin`` to
+    suppress rigid false splits must not misclassify smooth
+    deformation as a sharp hinge (the pre-S code charged the full
+    rigid margin against band in BOTH comparisons).
 
     [Build Q note] The whitener W is frozen at the rigid fit
     (computed once from the rigid pose/covariances and reused for
@@ -118,7 +139,8 @@ def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35), margin=6.
                     best[name] = (score, float(b), float(wd), q[9:], q[6:9])
     if not best:
         return SeamResult("unknown")
-    name = min(best, key=lambda k: best[k][0] + (margin if k == "band" else 0))
+    name = min(best, key=lambda k: best[k][0]
+               + (band_margin if k == "band" else 0.0))
     if best[name][0] + margin >= c_rigid + 6 * pen:
         return SeamResult("rigid")
     return SeamResult(name, *best[name][1:])

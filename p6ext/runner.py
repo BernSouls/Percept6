@@ -3,8 +3,11 @@ M70 contracts (L0 ego guard, L1 tracked-frame placemap, L2 Phase A/B
 tracking, L4<->L5 glue via adapters + KeyframeController + Evidence).
 
 OPT-IN ONLY: nothing in live code imports this module and every live
-default is unchanged.  Deliberately NOT wired yet (Stage 2/3):
-``p6ext.rigidity``, ``p6ext.partgraph``, ``p6ext.stage0b``.
+default is unchanged.  Stage 2 (``p6ext.rigidity``) is wired behind
+``enable_stage2``; Stage 3 (``p6ext.partgraph``) behind
+``enable_stage3`` [Build S] with scores kept in a separate
+``partgraph_*`` namespace (never stacked into L5 evidence).
+``p6ext.stage0b`` remains unwired.
 """
 from __future__ import annotations
 
@@ -21,7 +24,9 @@ from matching.m70.continuity import build_channel_geometries
 from matching.m70.contracts import CHANNELS, PlaceMap
 from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
 from matching.m70.placemap import build_place_map
-from matching.m70.verify3d import cloud_depth_order_edges, flipped_pose, verify_cloud
+from matching.m70.verify3d import (cloud_depth_order_edges,
+                                   depth_order_agreement, planar_twin,
+                                   verify_cloud)
 from perception.local_difference import DenseField
 
 from .accumulate import Evidence
@@ -32,6 +37,34 @@ from .keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
 from .projectors import Ortho, Pinhole, fit_pose
 from .rigidity import (Persist, reference_cov, rigidity_test, seam_test,
                        perspective_relief_px)
+from . import partgraph as _partgraph
+
+
+def _corr_arrays(cloud, corr, kw):
+    """(by_id, X, x) aligned cloud/correspondence arrays, or None.
+
+    Mirrors verify_cloud's resolution: correspondences map pin_id ->
+    query anchor, or pin_id -> place_id when kw carries query_pm."""
+    try:
+        if hasattr(cloud, "items"):
+            by = {k: tuple(map(float, v)) for k, v in cloud.items()}
+        else:
+            by = {pid: tuple(map(float, xyz)) for pid, xyz in cloud}
+        qpm = kw.get("query_pm") if kw else None
+        pairs = []
+        if qpm is not None:
+            anchors = {pl.place_id: pl.anchor for pl in qpm.places}
+            pairs = [(by[k], anchors[v]) for k, v in corr.items()
+                     if k in by and v in anchors]
+        else:
+            pairs = [(by[k], tuple(map(float, v)))
+                     for k, v in corr.items() if k in by]
+        if not pairs:
+            return by, np.zeros((0, 3)), np.zeros((0, 2))
+        return (by, np.array([a for a, _b in pairs], float),
+                np.array([b for _a, b in pairs], float))
+    except Exception:
+        return None, None, None
 
 
 # --------------------------------------------------------------- track map
@@ -93,8 +126,47 @@ class TrackIDMap:
 
 
 # ------------------------------------------- tracked-frame placemap (L1)
+def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
+    """Prune a (deep-copied) ImageGraph to ``keep_ids`` nodes.
+
+    [Build S] mirrors ``graph.build.without_classes``: the node set,
+    edge set and every per-node/per-edge side dict are restricted
+    together so no dangling edge or signature reference survives.
+    Id matching is type-tolerant (graph node ids are ints; runner
+    position maps may key them as str)."""
+    from dataclasses import replace as _dc_rep
+    keep = set(keep_ids) | {str(k) for k in keep_ids}
+
+    def _keep(n):
+        return n in keep or str(n) in keep
+
+    sub = graph.subgraph
+    nodes = frozenset(n for n in sub.nodes if _keep(n))
+    if not nodes:
+        return graph
+    edges = frozenset(e for e in sub.edges if _keep(e[0]) and _keep(e[1]))
+
+    def restrict(mapping, keys):
+        return {k: v for k, v in dict(mapping).items()
+                if k in keys or _keep(k)}
+
+    return _dc_rep(
+        graph,
+        subgraph=_dc_rep(sub, nodes=nodes, edges=edges,
+                         edge_params=restrict(sub.edge_params, edges),
+                         weights=restrict(sub.weights, edges),
+                         node_weights=restrict(sub.node_weights, nodes),
+                         anchor_of_node=restrict(sub.anchor_of_node, nodes),
+                         signature_overrides=restrict(
+                             sub.signature_overrides, nodes)),
+        sigs=restrict(graph.sigs, nodes),
+        node_anchor=restrict(graph.node_anchor, nodes),
+        node_positions=restrict(graph.node_positions, nodes))
+
+
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
-                       positions: Mapping[Any, Sequence[float]]
+                       positions: Mapping[Any, Sequence[float]],
+                       keep_ids: Any = None
                        ) -> frontend.ViewInput:
     """Zero-Gabor tracked snapshot: previous graph, moved anchors.
 
@@ -103,6 +175,10 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
     the new frame; nodes absent from the map keep their old anchor
     (the caller controls the tracked population).
+
+    ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
+    from the copied graph (child re-slicing), so the built map
+    cannot carry parent/sibling Places.
     """
     graph = copy.deepcopy(prev_graph)
     anchors = getattr(graph.subgraph, "anchor_of_node", None)
@@ -115,6 +191,8 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
         for nid, xy in positions.items():
             if nid in node_positions:
                 node_positions[nid] = (float(xy[0]), float(xy[1]))
+    if keep_ids is not None:
+        graph = _restrict_graph_nodes(graph, keep_ids)
     empty_dense = DenseField(nodes=(), maps={}, stats={})
     return frontend.ViewInput(
         frontend.ViewFields(np.asarray(image), empty_dense), graph)
@@ -197,7 +275,10 @@ class Stage1Runner:
                  focal_px: Optional[float] = None,
                  enable_stage2: bool = False,
                  stage2_baseline: float = 1.0,
-                 keyframe_buffer: int = 8) -> None:
+                 keyframe_buffer: int = 8,
+                 enable_stage3: bool = False,
+                 stage3_z: float = 0.0,
+                 stage3_gamma: float = 1.0) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -210,6 +291,18 @@ class Stage1Runner:
         #: Default OFF: Stage-1 behaviour above is bit-identical.
         self.enable_stage2 = bool(enable_stage2)
         self.stage2_baseline = float(stage2_baseline)
+        #: [Build S] Stage-3 part-graph matching, opt-in.  Scores live
+        #: in ``stage3_scores`` / ``stage3_log`` ONLY -- never folded
+        #: into the L5 Evidence totals (non-stacking contract).
+        self.enable_stage3 = bool(enable_stage3)
+        self.stage3_z = float(stage3_z)
+        self.stage3_gamma = float(stage3_gamma)
+        self._stage3_prev_graph: Any = None
+        self._stage3_prev_pids: Optional[List[str]] = None
+        self._stage3_sig: Any = None
+        self._stage3_abstained = False
+        self.stage3_scores: Dict[str, float] = {}
+        self.stage3_log: List[Dict[str, Any]] = []
         self._parts: Dict[str, Dict[str, Any]] = {}
         self._track_part: Dict[str, str] = {}
         self._keyframes: deque = deque(maxlen=int(keyframe_buffer))
@@ -238,6 +331,9 @@ class Stage1Runner:
         self._pm: Optional[PlaceMap] = None
         self._geoms: Optional[Dict[str, Any]] = None
         self._depths: List[Any] = []
+        self._depths_view_id: Optional[str] = None
+        self._head_place_by_tid: Dict[str, Any] = {}
+        self._drift_by_tid: Dict[str, np.ndarray] = {}
         self._prev_graph: Any = None
         self._image: Optional[np.ndarray] = None
         self._positions2d: Dict[Any, Tuple[float, float]] = {}
@@ -250,19 +346,23 @@ class Stage1Runner:
         self.frame_log: List[Dict[str, Any]] = []
 
     # ------------------------------------------------ pass-1 cache (shared)
-    def _pass1(self, view: Any) -> Optional[Dict[str, Any]]:
-        """One pass-1 `match_pair` per (current map, stored view).
+    def _pass1(self, view: Any, pm: Any = None) -> Optional[Dict[str, Any]]:
+        """One pass-1 `match_pair` per (map, stored view).
 
         Cached per frame by map identity so the anchor port and the
         scorer share exactly one correspondence computation.
+        [Build S] ``pm`` defaults to the full-frame tracked map; a
+        split child's own keyframe map may be scored instead.
         """
-        if self._pm is None:
+        pm = self._pm if pm is None else pm
+        if pm is None:
             return None
-        key = (id(self._pm), view.places.view_id)
+        geoms_a = self._geoms if pm is self._pm else None
+        key = (id(pm), view.places.view_id)
         if key in self._pass1_cache:
             return self._pass1_cache[key]
         try:
-            res = match_pair(self._pm, view.places, geoms_a=self._geoms,
+            res = match_pair(pm, view.places, geoms_a=geoms_a,
                              geoms_b=view.channels, unified_fusion=False)
         except NoCorrespondence:
             res = None
@@ -270,7 +370,8 @@ class Stage1Runner:
         return res
 
     # ---------------------------------------------------------- L5 scorer
-    def _score(self, part_id: str, info: Mapping[str, float]
+    def _score(self, part_id: str, info: Mapping[str, float],
+               place_map: Any = None
                ) -> Dict[str, Optional[float]]:
         """{object_id: unified LLR} for the tracked part this call.
 
@@ -280,17 +381,37 @@ class Stage1Runner:
         the cohort, then `_unified_channel_sum` once per object with
         (model_prior=obj.channel_weights, condition_confidence).
         No profile -> abstain ({}), never a fabricated LLR.
+
+        [Build S] the query map is resolved as: explicit
+        ``place_map`` > ``info["place_map"]`` (when a mapping carries
+        one) > the part's own latest child-keyframe map > the
+        full-frame tracked map.  Split children are scored on their
+        own re-sliced PlaceMap, not always the full frame.
         """
         if self.profile is None or self._pm is None:
             return {}
-        rel = QW.query_self_weights(self._pm, self._geoms).reliability
+        pm = place_map
+        if pm is None:
+            try:
+                pm = info.get("place_map")  # tid->quality maps: absent
+            except Exception:
+                pm = None
+        if pm is None:
+            for _ent in reversed(self.child_keyframes.get(part_id) or []):
+                if _ent.get("place_map") is not None:
+                    pm = _ent["place_map"]
+                    break
+        if pm is None:
+            pm = self._pm
+        rel = QW.query_self_weights(
+            pm, self._geoms if pm is self._pm else None).reliability
         curves = getattr(self.profile, "channels", {}) or {}
         combo = getattr(self.profile, "combo_weights", {}) or {}
         pass1 = []
         cohort_rows = []
         for obj in self.stored:
             for view in obj.views:
-                res = self._pass1(view)
+                res = self._pass1(view, pm)
                 pass1.append((obj, res))
                 if res is None:
                     cohort_rows.append({})
@@ -347,11 +468,39 @@ class Stage1Runner:
                 and r.n_visible > 0
                 and r.n_visible_matched / max(1, r.n_visible) >= float(
                     kw.get("min_visible_fraction", 0.5))):
-            from dataclasses import replace as _dc_replace
-            r = _dc_replace(r, accepted=True, pose=flipped_pose(r.pose),
-                            depth_order=r.flipped_depth_order,
+            # [Build S / A1] proper SO(3) twin (det=+1), NEVER the
+            # det=-1 mirror: reflect across the cloud plane, assert
+            # det>0, and re-check the twin's OWN median residual and
+            # depth-order agreement before accepting.  Any doubt
+            # leaves the rejection standing (honest abstention).
+            try:
+                _by, _X, _x = _corr_arrays(cloud, corr, kw)
+                _gate = float(kw.get("accept_median_px",
+                                     self.accept_median_px))
+                _twin = planar_twin(r.pose, _X) if _X is not None \
+                    and len(_X) >= 4 else None
+                _agree = None
+                if _twin is not None and abs(_twin.det - 1.0) < 1e-6 \
+                        and kw.get("depth_order_edges"):
+                    _agree = depth_order_agreement(
+                        _twin, _by, kw["depth_order_edges"])
+                if _twin is not None and abs(_twin.det - 1.0) < 1e-6 \
+                        and (_agree is None
+                             or _agree[0] > r.depth_order[0]):
+                    _xy, _ = _twin.project(_X)
+                    _med = float(np.median(
+                        np.linalg.norm(_x - _xy, axis=1))) if len(_X) \
+                        else None
+                    if _med is not None and _med <= _gate:
+                        from dataclasses import replace as _dc_replace
+                        r = _dc_replace(
+                            r, accepted=True, pose=_twin,
+                            depth_order=(_agree if _agree is not None
+                                         else r.flipped_depth_order),
                             flipped_depth_order=r.depth_order,
                             reason="ok_twin_corrected")
+            except Exception:
+                pass
         return r
 
     def _anchor_port(self, obs: PartObs, reasons: Sequence[str],
@@ -377,9 +526,10 @@ class Stage1Runner:
         """(cloud, correspondences, depth_order_edges, inlier_ids) or None.
 
         Frame discipline: caller-supplied depths MUST belong to the
-        current view (`require_frame`); a mismatch aborts the 3D
-        attempt (None -> adapter abstains/refreshes) instead of
-        mixing frames.  The cloud is the best-aligned stored view's
+        previous map's view (recorded in ``_depths_view_id`` at lift
+        time; `require_frame`); a mismatch -- including internally
+        consistent but STALE depths -- aborts the 3D attempt (None ->
+        adapter abstains/refreshes) instead of mixing frames.  The cloud is the best-aligned stored view's
         observable-depth places (canonical = that view's frame);
         correspondences come from the same-frame pass-1 cache.
         """
@@ -387,8 +537,7 @@ class Stage1Runner:
             return None
         if self._depths:
             try:
-                require_frame(self._depths,
-                              self._depths[0].frame_view_id)
+                require_frame(self._depths, self._depths_view_id)
             except ValueError:
                 return None
         best = None  # (n_pairs, view, pairs)
@@ -409,7 +558,16 @@ class Stage1Runner:
             # metric frame: unproject stored anchors with their z.
             # (x_px, y_px, z_world) mixes scales ~f/Z apart and the
             # ortho fit then rejects every true correspondence.
-            cx0, cy0 = float(view.places.centroid[0]), float(view.places.centroid[1])
+            # [Build S] image principal point, NOT the perception
+            # centroid (an object-frame point that skewed every
+            # unprojected ray).  Stored views carry no shape, so the
+            # session image size stands in (same-sensor enrollment).
+            if self._image is not None:
+                _hh, _ww = self._image.shape[:2]
+                cx0, cy0 = (_ww - 1) / 2.0, (_hh - 1) / 2.0
+            else:
+                cx0, cy0 = (float(view.places.centroid[0]),
+                            float(view.places.centroid[1]))
             for p in view.places.places:
                 if p.observable_z:
                     z = float(p.z)
@@ -443,7 +601,13 @@ class Stage1Runner:
         np.fill_diagonal(d2, np.inf)
         nn = np.argmin(d2, axis=1)
         pin_pairs = [(ids[i], ids[int(nn[i])]) for i in range(len(ids))]
-        edges = cloud_depth_order_edges(cloud, pin_pairs)
+        # [Build S] drop near-zero canonical-dz pairs: canonical
+        # ordering is pose-invariant, but pairs with |dz| ~ 0 flip
+        # arbitrarily under large relative rotation and only dilute
+        # twin depth-order agreement (the >90deg staleness mode).
+        _zs_cloud = np.array([v[2] for v in cloud.values()], float)
+        _min_dz = 0.05 * float(np.ptp(_zs_cloud)) if len(_zs_cloud) else 0.0
+        edges = cloud_depth_order_edges(cloud, pin_pairs, min_dz=_min_dz)
         paired = [pid for pid in cloud if pid in corr]  # verify_cloud order
         # [Build R] relief-scaled acceptance: the ortho model error on a
         # near deep-relief cloud is ~0.5-0.75 x perspective relief (px);
@@ -493,6 +657,26 @@ class Stage1Runner:
         self._deform = None
         self._par_px = 0.0
         self._pass1_cache.clear()
+        # [Build S] recycled track ids (t00001...) must inherit NO
+        # stale Stage-2 state: parts, track->part map, split tree,
+        # retained keyframes, child reslices and the depths vintage
+        # all reset together with the Stage-1 state above.
+        self._parts.clear()
+        self._track_part.clear()
+        self._split_children.clear()
+        self._keyframes.clear()
+        self.child_keyframes.clear()
+        self._depths_view_id = None
+        self._head_z_by_tid = {}
+        self._head_pid_by_tid = {}
+        self._head_place_by_tid = {}
+        self._drift_by_tid = {}
+        self._cur_positions = {}
+        self._stage3_prev_graph = None
+        self._stage3_prev_pids = None
+        self._stage3_sig = None
+        self._stage3_abstained = False
+        self.stage3_scores.clear()
         self.reinit_reasons.append(str(reason))
 
     # ------------------------------------------------------------- one frame
@@ -513,8 +697,10 @@ class Stage1Runner:
         ``prev_xy``/``cur_xy`` are aligned 2D tracks (background +
         foreground); ``bg_mask`` marks camera-motion witnesses;
         ``tracked_ids`` labels the foreground tracks (graph node ids
-        for the tracked rebuild).  Depths, when supplied, must be
-        stamped with THIS frame's ``view_id`` (see `require_frame`).
+        for the tracked rebuild).  Depths, when supplied, belong to
+        the PREVIOUS map's view (lifted from it); they are gated by
+        `require_frame` against the view recorded at lift time
+        (``_depths_view_id``), never by self-consistency.
         """
         self._image = np.asarray(image)
         self._frame_fg_mask = (None if fg_mask is None
@@ -538,6 +724,14 @@ class Stage1Runner:
         if ego_T is not None:
             self._par_px += float(np.linalg.norm(np.asarray(ego_T[2], float)))
         self._depths = list(depths or [])
+        # [Build S / A2] the view the lifted depths actually belong
+        # to (the previous map, still self._pm at this point).
+        # require_frame gates check against THIS recorded vintage --
+        # never self-consistency (depths[0].frame_view_id), which
+        # would wave through internally consistent STALE depths.
+        self._depths_view_id = (self._pm.view_id
+                                if (self._depths
+                                    and self._pm is not None) else None)
         self._pass1_cache.clear()
         self._staged_scale = None
         self._staged_accept = None
@@ -547,14 +741,21 @@ class Stage1Runner:
             self._cur_positions = {str(n): tuple(cur_xy[i])
                                    for n, i in zip(tracked_ids, fg_idx)}
         z_by_place: Dict[str, float] = {}
+        sig_by_place: Dict[str, float] = {}
         if self._depths and self._pm is not None:
             try:
-                for d in require_frame(self._depths, self._pm.view_id):
+                for d in require_frame(self._depths,
+                                       self._depths_view_id):
                     z_by_place[d.place_id] = float(d.z)
+                    _sg = getattr(d, "sigma_z", None)
+                    if _sg is not None:
+                        sig_by_place[d.place_id] = float(_sg)
             except ValueError:
                 z_by_place = {}  # mismatch: no 3D claim this frame
+                sig_by_place = {}
         self._head_z_by_tid: Dict[str, float] = {}
         self._head_pid_by_tid: Dict[str, str] = {}
+        self._head_place_by_tid: Dict[str, Any] = {}
         if z_by_place and self._pm is not None:
             # [Build R fix] prev-epoch depths keyed by PERSISTENT track
             # id (lookup only).  Consumers below must use track ids,
@@ -569,6 +770,7 @@ class Stage1Runner:
                         self._head_z_by_tid[_tid0] = float(
                             z_by_place[_pl.place_id])
                         self._head_pid_by_tid[_tid0] = _pl.place_id
+                        self._head_place_by_tid[_tid0] = _pl
         if self.enable_stage2 and z_by_place and self._pm is not None:
             # [Build R fix] canonical enrollment HERE, while self._pm is
             # still the map the depths belong to: (anchor, z) pairs are
@@ -582,8 +784,10 @@ class Stage1Runner:
                     self._head_z_by_tid[_tid] = float(
                         z_by_place[_pl.place_id])
                     self._head_pid_by_tid[_tid] = _pl.place_id
+                    self._head_place_by_tid[_tid] = _pl
                     self._stage2_enroll(
-                        _tid, _pl, float(z_by_place[_pl.place_id]), view_id)
+                        _tid, _pl, float(z_by_place[_pl.place_id]), view_id,
+                        sigma_z=sig_by_place.get(_pl.place_id))
 
         # ---- L2 Phase A (always on foreground tracks)
         pred_xy = cur_xy.copy()
@@ -607,23 +811,60 @@ class Stage1Runner:
                         [p.anchor[0], p.anchor[1],
                          z_by_place[p.place_id]], dtype=float)
             if len(rest) >= 4:
-                if self._deform is None or set(self._deform.rest) != set(rest):
-                    dg = DeformGraph(Ortho(1.0),
-                                     sigma_px=self.controller.sigma)
-                    try:
+                # [Build S] incremental graph: keep the learned
+                # (Q, R, cut_set) across frames; add newborns and
+                # drop vanished tracks instead of rebuilding (which
+                # wiped the deformation state every track change).
+                try:
+                    dg = self._deform
+                    if dg is None or not getattr(dg, "rest", None):
+                        dg = DeformGraph(Ortho(1.0),
+                                         sigma_px=self.controller.sigma)
                         dg.build(rest)
-                        self._deform = dg
-                    except ValueError:
+                    else:
+                        dg.remove([t for t in list(dg.rest)
+                                   if t not in rest])
+                        for _t3, _xyz3 in rest.items():
+                            if _t3 not in dg.rest:
+                                dg.add(_t3, _xyz3)
+                        if not dg.rest:
+                            dg.build(rest)
+                    self._deform = dg
+                except Exception:
+                    try:
+                        _dg2 = DeformGraph(Ortho(1.0),
+                                           sigma_px=self.controller.sigma)
+                        _dg2.build(rest)
+                        self._deform = _dg2
+                    except Exception:
                         self._deform = None
                 if self._deform is not None:
+                    # [Build S] observations matched by TRACK ID:
+                    # tid -> head place (prev epoch) -> node whose
+                    # previous position (_positions2d) sits at that
+                    # anchor -> its current fg row.  No current-frame
+                    # <0.5*support_radius proximity guessing.
+                    _node_cur = {tracked_ids[k]: cur_xy[gi]
+                                 for k, gi in enumerate(fg_idx)
+                                 if k < len(tracked_ids)}
+                    _prev_by_node = self._positions2d or {}
+                    _sr = float(getattr(self._pm, "support_radius", 0.0)
+                                or 0.0)
                     obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
-                    for tid3, xyz in rest.items():
-                        # observed uv: foreground track nearest the anchor
-                        a = xyz[:2]
-                        d = np.linalg.norm(cur_xy[fg_idx] - a, axis=1) \
-                            if len(fg_idx) else np.array([])
-                        if len(d) and float(d.min()) < 0.5 * float(self._pm.support_radius):
-                            obs_uv[tid3] = (cur_xy[fg_idx[int(np.argmin(d))]], 1.0)
+                    for tid3 in rest:
+                        _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
+                        if _hp3 is None or not _prev_by_node:
+                            continue
+                        _a3 = np.asarray(_hp3.anchor, float)
+                        _bn, _bd = None, None
+                        for _nid, _pxy in _prev_by_node.items():
+                            _dd = float(np.hypot(_pxy[0] - _a3[0],
+                                                 _pxy[1] - _a3[1]))
+                            if _bd is None or _dd < _bd:
+                                _bn, _bd = _nid, _dd
+                        if _bn is not None and _bn in _node_cur \
+                                and (_sr <= 0 or _bd < _sr):
+                            obs_uv[tid3] = (_node_cur[_bn], 1.0)
                     if obs_uv:
                         self._deform.step(obs_uv)
                         for tid3, xyz in self._deform.positions().items():
@@ -689,6 +930,7 @@ class Stage1Runner:
         info: Dict[str, float] = {}
         residual: Dict[str, np.ndarray] = {}
         canon: Dict[str, np.ndarray] = {}
+        drift_resid: Dict[str, np.ndarray] = {}
         _records: List[Tuple[str, float, np.ndarray, Optional[np.ndarray]]] = []
         parallax = 0.0
         if self._pm is not None:
@@ -713,14 +955,51 @@ class Stage1Runner:
                 place = self._pm.by_id[best_pid]
                 info[tid] = float(place.figure_weight)
                 residual[tid] = rvec
+                # [Build S] Drift input: obs - rigid prediction from
+                # ANCHOR geometry (background ego similarity applied
+                # to the prev-epoch anchor), NOT the post-L2
+                # residual (keyframe.Drift contract).  Falls back to
+                # the post-L2 residual when ego is unobservable.
+                _drift_tid = rvec
+                _hp_d = getattr(self, "_head_place_by_tid", {}).get(tid)
+                if ego_T is not None and _hp_d is not None:
+                    _es, _eR, _et = ego_T
+                    _drift_tid = cur_xy[gi] - (
+                        _es * (_eR @ np.asarray(_hp_d.anchor, float))
+                        + _et)
+                drift_resid[tid] = _drift_tid
                 _canon_tid = None
                 _z_tid = getattr(self, "_head_z_by_tid", {}).get(tid)
-                if _z_tid is not None:
-                    _canon_tid = np.array(
-                        [place.anchor[0] - self._pm.centroid[0],
-                         place.anchor[1] - self._pm.centroid[1],
-                         _z_tid], dtype=float) \
-                        / max(float(self._pm.extent), 1e-9)
+                _hp = getattr(self, "_head_place_by_tid", {}).get(tid)
+                if _z_tid is not None and _hp is not None:
+                    # [Build S] same-epoch head point (prev anchor +
+                    # prev z), expressed in the PART frame when the
+                    # track is enrolled -- never a current-anchor /
+                    # prev-z mix in a camera-rotating frame.
+                    # Scale-normalised to O(1) for PatchMap.
+                    _P = self._backproject(_hp, float(_z_tid))
+                    _f_used = (float(self.focal_px) if self.focal_px
+                               else max(float(self._pm.extent), 1.0))
+                    _ent = (self._parts.get(
+                        self._track_part.get(tid, part_id))
+                        if self.enable_stage2 else None)
+                    if _ent is not None and _ent.get("R_ref") is not None:
+                        _Pw = self._to_part_frame(
+                            _P, _ent,
+                            getattr(self, "_prev_R", "cur"),
+                            getattr(self, "_prev_t", "cur"))
+                        _vals = _ent.get("canon") or {}
+                        _L = (float(np.ptp(np.array(
+                            list(_vals.values()), float), axis=0).max())
+                            if _vals else 0.0)
+                        if not (_L > 1e-9):
+                            _L = max(float(self._pm.extent), 1e-9) \
+                                * (float(_z_tid) / _f_used)
+                        _canon_tid = _Pw / _L
+                    else:
+                        _L0 = max(float(self._pm.extent), 1e-9) \
+                            * (float(_z_tid) / _f_used)
+                        _canon_tid = _P / _L0
                     canon[tid] = _canon_tid
                     # (Stage-2 canonical enrollment happens at the
                     # step head from prev-epoch consistent pairs.)
@@ -736,6 +1015,7 @@ class Stage1Runner:
                     else:
                         parallax = float(math.atan2(
                             float(np.linalg.norm(ego_T[2])), med_z))
+        self._drift_by_tid = drift_resid
         self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
                              for k, gi in enumerate(fg_idx)
                              if k < len(tracked_ids)}
@@ -756,10 +1036,13 @@ class Stage1Runner:
                                 residual_px=residual, R_cam_part=R_cam_part,
                                 c_cam=c_cam, canon=canon, parents={},
                                 J_new=None, parallax_rad=parallax,
-                                ref_dist=ref_dist)]
+                                ref_dist=ref_dist,
+                                drift_residual_px=drift_resid)]
         why = self.controller.step(obs_list)
         if self.enable_stage2:
             self._stage2_check(view_id, z_by_place, _records)
+        if self.enable_stage3:
+            self._stage3_update(str(view_id))
         return why
 
     # ------------------------------------------------------------ accessors
@@ -797,10 +1080,17 @@ class Stage1Runner:
             "ref_dist": (float(self._cur_ref_dist)
                          if getattr(self, "_cur_ref_dist", None) else None),
             "focal_px": self.focal_px,
+            # [Build S] {place_id: track_id} snapshot: TrackIDMap.bind
+            # pops old place_ids on rebind, so retroactive keyframe
+            # consumers must read identity from HERE, not the live map.
+            "track_ids": {pl.place_id: self.tracks.track_of(pl.place_id)
+                          for pl in self._pm.places
+                          if self.tracks.track_of(pl.place_id) is not None},
         })
 
     def _stage2_enroll(self, tid: str, place: Any, z: float,
-                       view_id: str) -> None:
+                       view_id: str,
+                       sigma_z: Optional[float] = None) -> None:
         """Canonical enrollment: the FIRST measured depth for a track,
         back-projected into the part frame.  The part frame is the
         reference camera frame (origin at its centre), frozen at the
@@ -831,7 +1121,31 @@ class Stage1Runner:
                 self._track_part[tid] = cid
                 return
         part = self._parts.setdefault(
-            pid, {"canon": {}, "persist": Persist(n=3)})
+            pid, {"canon": {}, "persist": Persist(n=3),
+                  "baseline": float(self.stage2_baseline)})
+        if not part.get("_baseline_calibrated") and sigma_z is not None:
+            # [Build S] enrollment baseline: freeze the effective
+            # triangulation baseline that makes reference_cov's
+            # depth sigma match the ENROLLMENT depth sensor's
+            # sigma_z (at the tracker-fixed sigma_px=2.0 used by the
+            # rigidity test):  sz = Z^2 sqrt(2) sigma_px / (f b)
+            # == sigma_z  =>  b = Z^2 sqrt(2) * 2 / (f * sigma_z).
+            # Frozen thereafter -- X_ref uncertainty must not shrink
+            # (or grow) as the camera moves.
+            try:
+                _sz = float(sigma_z)
+                _zz = float(z)
+                _f = (float(self.focal_px) if self.focal_px
+                      else (max(float(self._pm.extent), 1.0)
+                            if self._pm is not None else 0.0))
+                if (_sz > 0 and _zz > 0 and _f > 0
+                        and np.isfinite([_sz, _zz, _f]).all()):
+                    _b = _zz * _zz * math.sqrt(2.0) * 2.0 / (_f * _sz)
+                    if np.isfinite(_b) and 1e-3 < _b < 1e4:
+                        part["baseline"] = float(_b)
+                        part["_baseline_calibrated"] = True
+            except Exception:
+                pass
         if "R_ref" not in part:
             R = getattr(self, "_cur_R", None)
             t = getattr(self, "_cur_t", None)
@@ -885,7 +1199,13 @@ class Stage1Runner:
                            parallax, ref_dist):
         """Group step records by current part. Unpartitioned records go
         to the primary part ('root'); children keep their pose inputs
-        verbatim so Phase A/B selection is unchanged."""
+        verbatim so Phase A/B selection is unchanged.
+
+        [Build S] split children carry their OWN pinned
+        (R_cam_part, c_cam) = (R_ref, t_ref) into ViewBins -- the
+        frame-level extrinsic describes the root part, and feeding
+        it to children made their bins track the root's viewpoint.
+        Anchor-predicted Drift residuals ride along per track."""
         groups: Dict[str, List] = {}
         for rec in records:
             groups.setdefault(self._track_part.get(rec[0], part_id), []).append(rec)
@@ -894,11 +1214,99 @@ class Stage1Runner:
             info = {tid: w for tid, w, _r, _c in recs}
             residual = {tid: r for tid, _w, r, _c in recs}
             canon = {tid: c for tid, _w, _r, c in recs if c is not None}
+            _dbt = getattr(self, "_drift_by_tid", {}) or {}
+            drift = {tid: (_dbt[tid] if tid in _dbt else r)
+                     for tid, _w, r, _c in recs}
+            R_use, c_use, rd_use = R_cam_part, c_cam, ref_dist
+            centry = self._parts.get(pid)
+            if pid != part_id and centry is not None \
+                    and centry.get("R_ref") is not None:
+                R_use = np.array(centry["R_ref"], float)
+                c_use = np.array(centry.get("t_ref", np.zeros(3)), float)
+                _cn = float(np.linalg.norm(c_use))
+                rd_use = _cn if _cn > 1e-9 else None
             out.append(PartObs(part_id=pid, info=info, residual_px=residual,
-                               R_cam_part=R_cam_part, c_cam=c_cam,
+                               R_cam_part=R_use, c_cam=c_use,
                                canon=canon, parents={}, J_new=None,
-                               parallax_rad=parallax, ref_dist=ref_dist))
+                               parallax_rad=parallax, ref_dist=rd_use,
+                               drift_residual_px=drift))
         return out
+
+    # ================= [Build S Stage 3] =================
+    # Part-relational graph matching over CONFIRMED Stage-2 parts'
+    # frozen canonical 3D clouds.  Geometry only -- no appearance,
+    # no L5 stacking: scores land in stage3_scores/stage3_log and
+    # Evidence.totals() is untouched.  Functional/affordance (L6c)
+    # is abstained (logged as None), never fabricated.
+    @staticmethod
+    def _stage3_top(clouds: List[np.ndarray]) -> Optional[int]:
+        """Index of the unambiguous anisotropic (flat) part, else None.
+
+        Mirrors partgraph.build's polarity gate (ev[2]/ev[1] <
+        plane_ratio): with zero or several candidates the top is
+        ambiguous and polarity abstains (top=None)."""
+        cands = []
+        for i, X in enumerate(clouds):
+            if len(X) < 2:
+                continue
+            ev = np.maximum(np.linalg.eigvalsh(
+                np.cov((X - X.mean(0)).T))[::-1], 1e-12)
+            if len(ev) >= 3 and ev[1] > 0 and ev[2] / ev[1] < 0.2:
+                cands.append(i)
+        return cands[0] if len(cands) == 1 else None
+
+    def _stage3_update(self, view_id: str) -> None:
+        """Rebuild the part graph when the confirmed part set changes
+        and match it against the previous graph (dustbin z).
+
+        Abstentions are logged, never forced: <2 usable parts (each
+        >=2 finite canon points, so np.cov is never NaN from a
+        singleton) -> no graph; first graph -> no match yet."""
+        sig = tuple(sorted((pid, len(part.get("canon", {}) or {}))
+                           for pid, part in self._parts.items()))
+        if sig == self._stage3_sig:
+            return
+        self._stage3_sig = sig
+        clouds, pids = [], []
+        for pid in sorted(self._parts):
+            pts = self._parts[pid].get("canon") or {}
+            if len(pts) < 2:
+                continue
+            X = np.array(list(pts.values()), float)
+            if X.ndim == 2 and X.shape[1] == 3 and np.isfinite(X).all():
+                clouds.append(X)
+                pids.append(pid)
+        if len(clouds) < 2:
+            if not self._stage3_abstained:
+                self.stage3_log.append({"kind": "partgraph_abstain",
+                                        "why": "fewer_than_2_parts",
+                                        "view_id": view_id,
+                                        "functional": None})
+                self._stage3_abstained = True
+            self._stage3_prev_graph = None
+            self._stage3_prev_pids = None
+            return
+        self._stage3_abstained = False
+        top = self._stage3_top(clouds)
+        graph = _partgraph.build(clouds, top=top)
+        entry: Dict[str, Any] = {"kind": "partgraph", "view_id": view_id,
+                                 "parts": list(pids), "top": top,
+                                 "score": None, "pairs": None,
+                                 "functional": None}
+        if self._stage3_prev_graph is not None:
+            try:
+                score, pairs = _partgraph.match(
+                    self._stage3_prev_graph, graph, self.stage3_z,
+                    gamma=self.stage3_gamma)
+                entry["score"] = float(score)
+                entry["pairs"] = [list(map(int, pr)) for pr in pairs]
+                entry["prev_parts"] = list(self._stage3_prev_pids or [])
+                self.stage3_scores[view_id] = float(score)
+            except Exception as exc:  # graph abstention, never crash
+                entry["error"] = repr(exc)
+        self.stage3_log.append(entry)
+        self._stage3_prev_graph = graph
+        self._stage3_prev_pids = list(pids)
 
     def _stage2_check(self, view_id: str, z_by_place: Dict[str, float],
                       records) -> None:
@@ -1002,20 +1410,22 @@ class Stage1Runner:
         else:
             span = max(float(np.ptp(X_ref[:, 0])), float(np.ptp(X_ref[:, 1])),
                        1e-9)
-            scale = float(np.ptp(uv)) / span if np.ptp(uv) > 0 else 1.0
+            # [Build S] per-axis spans: np.ptp(uv) without axis spans
+            # BOTH axes jointly, inflating scale on off-diagonal data.
+            _uv_span = float(np.max(np.ptp(uv, axis=0))) if len(uv) else 0.0
+            scale = _uv_span / span if _uv_span > 0 else 1.0
             proj = Ortho(scale, 0.0, 0.0)
             t0 = np.array([uv[:, 0].mean() - scale * X_ref[:, 0].mean(),
                            uv[:, 1].mean() - scale * X_ref[:, 1].mean(), 0.0])
             if zs.mean():
                 relief = perspective_relief_px(
                     uv, np.array(pm.centroid, float), zs, float(zs.mean()))
-        baseline = float(self.stage2_baseline)
-        if R_cur is not None:
-            C_ref = -R_ref.T @ t_ref
-            C_cur = -np.array(R_cur, float).T @ np.array(t_cur, float)
-            b = float(np.linalg.norm(C_cur - C_ref))
-            if b > 1e-9:
-                baseline = b
+        # [Build S] frozen enrollment baseline (calibrated from the
+        # enrollment depth sigma in _stage2_enroll): the reference
+        # covariance must NOT shrink (or grow) as the camera moves;
+        # ||C_cur - C_ref|| made X_ref's uncertainty a function of
+        # the current viewpoint.
+        baseline = float(part.get("baseline", self.stage2_baseline))
         cov = reference_cov(
             X_ref, float(self.focal_px or max(float(pm.extent), 1.0)),
             baseline, sigma)
@@ -1040,8 +1450,12 @@ class Stage1Runner:
         except np.linalg.LinAlgError:
             ax = np.array([1.0, 0.0, 0.0])
         s_coord = Xc @ ax
+        # [Build S] margin=12.0 adopted from the Phase-1.3 sweep
+        # (lowest clean: rigid 0 splits, hinge-50 exactly 1; margin
+        # 6 cascades, 18/30 no cleaner).  band_margin stays 6.0 --
+        # see rigidity.seam_test and s-results.json.
         seam = seam_test(X_ref, cov, uv, s_coord, proj, sigma, R0, t0,
-                           margin=30.0)
+                           margin=12.0, band_margin=6.0)
         self.stage2_log.append({"kind": "seam", "part": pid,
                                 "model": seam.model,
                                 "break_at": seam.break_at,
@@ -1094,11 +1508,46 @@ class Stage1Runner:
         parent = self._parts[pid]
         pm = self._pm
         self.evidence.drop_part(pid)   # pre-split logs cleared first
+        # [Build S] assign EVERY parent-enrolled track (measured or
+        # occluded) by the parent-frame seam coordinate, and build
+        # child canon by pure frame transform of the FROZEN parent
+        # canon into each child's pinned frame -- same-epoch by
+        # construction (frame-t (u,v) is never mixed with
+        # frame-(t-1) z) and no zombie parent tracks left behind.
+        _pcanon = parent.get("canon", {}) or {}
+        _tall = list(_pcanon)
+        if _tall:
+            _Xall = np.array([_pcanon[t] for t in _tall], float)
+            _Xc = _Xall - _Xall.mean(0)
+            try:
+                _, _, _Vt = np.linalg.svd(_Xc, full_matrices=False)
+                _ax = _Vt[0]
+            except np.linalg.LinAlgError:
+                _ax = np.array([1.0, 0.0, 0.0])
+            _s_all = {t: float(sv) for t, sv in zip(_tall, _Xc @ _ax)}
+        else:
+            _s_all = {}
+        _meas_s = {t: float(sv) for t, sv in zip(tids, s_coord)}
+        _assign: Dict[str, List[str]] = {"a": [], "b": []}
+        for t in _tall:
+            _assign["a" if _s_all.get(t, 0.0) <= break_at else "b"].append(t)
+        for t in tids:   # measured but (defensively) not parent-enrolled
+            if t not in _pcanon:
+                _assign["a" if _meas_s.get(t, 0.0) <= break_at
+                        else "b"].append(t)
+        _meas_by_child = {"a": left, "b": right}
         children: Dict[str, List[str]] = {}
         child_entries: Dict[str, Any] = {}
-        for suffix, ctids in (("a", left), ("b", right)):
+        for suffix in ("a", "b"):
             cid = "%s:%s" % (pid, suffix)
-            cset = set(ctids)
+            ctids = _meas_by_child[suffix]
+            ctids_all = _assign[suffix]
+            if not ctids_all:
+                self.stage2_log.append({"kind": "split_abstain",
+                                        "part": pid, "why": "empty_child",
+                                        "child": cid})
+                continue
+            cset = set(ctids_all)
             # child canonical frame pinned NOW: re-enroll child points
             # in the child part frame (current camera frame), so the
             # child's own rigid motion is what later tests measure --
@@ -1111,16 +1560,30 @@ class Stage1Runner:
                 "t_ref": (np.array(self._cur_t, float).copy()
                           if getattr(self, "_cur_t", None) is not None
                           else parent.get("t_ref"))}
-            canon = {t: self._to_part_frame(
-                self._backproject(meas[t][0], meas[t][1]), child_part)
-                for t in ctids}
+            canon: Dict[str, np.ndarray] = {}
+            for t in ctids_all:
+                if t in _pcanon:
+                    canon[t] = self._world_to_frame(
+                        self._frame_to_world(
+                            np.array(_pcanon[t], float), parent),
+                        child_part)
+                elif t in meas:
+                    # defensive fallback: same-epoch HEAD place + head
+                    # z (never current place with stale z), expressed
+                    # via the previous step's extrinsic.
+                    _hp = getattr(self, "_head_place_by_tid", {}).get(t)
+                    _pl = _hp if _hp is not None else meas[t][0]
+                    canon[t] = self._to_part_frame(
+                        self._backproject(_pl, meas[t][1]), child_part,
+                        getattr(self, "_prev_R", "cur"),
+                        getattr(self, "_prev_t", "cur"))
             fvid = str(pm.view_id)
             pinned: List[str] = []
             if self._depths:
                 try:
                     kept = require_frame(list(self._depths),
-                                         self._depths[0].frame_view_id)
-                    fvid = str(self._depths[0].frame_view_id)
+                                         self._depths_view_id)
+                    fvid = str(self._depths_view_id)
                     kept_ids = {d.place_id for d in kept}
                     _hpid = getattr(self, "_head_pid_by_tid", {})
                     pinned = [_hpid[t] for t in ctids
@@ -1135,45 +1598,35 @@ class Stage1Runner:
                 "R_ref": child_part["R_ref"],
                 "t_ref": child_part["t_ref"],
                 "part_fg_mask": mask,
-                "observable": {t: bool(meas[t][2].observable)
-                               if meas[t][2] is not None else True
-                               for t in ctids}}
+                "baseline": float(parent.get("baseline",
+                                             self.stage2_baseline)),
+                "observable": {t: (bool(meas[t][2].observable)
+                                   if meas[t][2] is not None else True)
+                               if t in meas else False
+                               for t in ctids_all}}
             child_entries[cid] = self._parts[cid]
-            for t in ctids:
+            for t in ctids_all:
                 self._track_part[t] = cid
-            children[cid] = ctids
+            children[cid] = ctids_all
             self._reslice_child(cid, ctids, meas, mask)
             # re-accumulate L5 per child: exactly once per retained
             # keyframe via the Evidence scorer (prior x conf x combo
             # x LLR applied once inside score()).
             for kf in self._keyframes:
                 info: Dict[str, float] = {}
+                _snap = kf.get("track_ids") or {}
                 for pl in kf["place_map"].places:
-                    t = self.tracks.track_of(pl.place_id)
+                    # [Build S] identity from the keyframe's own
+                    # {place_id: track_id} snapshot (bind() pops old
+                    # place_ids from the live map).
+                    t = _snap.get(pl.place_id) \
+                        or self.tracks.track_of(pl.place_id)
                     if t in cset:
                         info[t] = float(pl.figure_weight)
                 if info:
                     self.evidence(cid, str(kf["view_id"]), info)
-        # carry over parent-enrolled tracks not measurable at the split
-        # frame: re-express in the nearest child's pinned frame
-        moved = set(left) | set(right)
-        for t in list(parent.get("canon", {})):
-            if t in moved or self._track_part.get(t, pid) != pid:
-                continue
-            Pw = self._frame_to_world(np.array(parent["canon"][t], float),
-                                      parent)
-            best = None
-            for cid, centry in child_entries.items():
-                if not centry.get("canon"):
-                    continue
-                Xc = self._world_to_frame(Pw, centry)
-                cen = np.mean(np.array(list(centry["canon"].values())), axis=0)
-                dd = float(np.linalg.norm(Xc - cen))
-                if best is None or dd < best[0]:
-                    best = (dd, cid, Xc)
-            if best is not None:
-                _dd, cid, Xc = best
-                self._track_part[t] = cid
+        # (occluded parent tracks are already assigned above via
+        # _assign -- no separate carry-over pass needed.)
         self._split_children[pid] = list(children)
         self._parts.pop(pid, None)
         self.split_log.append({
@@ -1226,11 +1679,31 @@ class Stage1Runner:
                 if len(child_xy) and float(np.min(np.linalg.norm(
                         child_xy - np.array(xy, float), axis=1))) < 2.0:
                     positions[nid] = xy
-            view = tracked_view_input(self._prev_graph, self._image, positions)
-            entry["place_map"] = build_place_map(
-                "unused", view_id="%s@%s" % (cid, pm.view_id),
-                object_id=getattr(pm, "object_id", "part"),
-                descriptor_version="v2", view_input=view, fg_mask=mask)
+            # [Build S] prune non-child nodes from the tracked graph
+            # so the child PlaceMap cannot carry parent/sibling
+            # Places (the hull mask remains the hard boundary).  If
+            # the pruned graph is too sparse for build_place_map's
+            # candidate floor, fall back to the unpruned tracked
+            # view (Build R behaviour) -- mask retained regardless.
+            entry["n_child_nodes"] = len(positions)
+            try:
+                view = tracked_view_input(self._prev_graph, self._image,
+                                          positions,
+                                          keep_ids=set(positions))
+                entry["place_map"] = build_place_map(
+                    "unused", view_id="%s@%s" % (cid, pm.view_id),
+                    object_id=getattr(pm, "object_id", "part"),
+                    descriptor_version="v2", view_input=view, fg_mask=mask)
+                entry["pruned"] = True
+            except Exception as _exc:
+                entry["prune_error"] = repr(_exc)
+                view = tracked_view_input(self._prev_graph, self._image,
+                                          positions)
+                entry["place_map"] = build_place_map(
+                    "unused", view_id="%s@%s" % (cid, pm.view_id),
+                    object_id=getattr(pm, "object_id", "part"),
+                    descriptor_version="v2", view_input=view, fg_mask=mask)
+                entry["pruned"] = False
             cset = set(ctids)
             entry["observable_places"] = {
                 d.place_id: bool(d.observable) for d in self._depths

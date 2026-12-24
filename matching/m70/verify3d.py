@@ -226,7 +226,19 @@ def _affine_pose_candidates(X, x, scale):
     if sv[0] > 0 and sv[2] <= PLANAR_SV_REL * sv[0]:
         e1, e2 = Vt[0], Vt[1]
         n = np.cross(e1, e2)
-        B = (m / s) @ np.column_stack([e1, e2])       # 2x2
+        _basis2 = np.column_stack([e1, e2])
+        if scale is None:
+            #: [Build S] unforeshortened tilt-axis singular value:
+            #: affine row norms underestimate s on tilted planes
+            #: (rows shrink by cos(tilt)); B_raw's top singular
+            #: value is the untilted-axis scale.
+            _sv_raw = np.linalg.svd(m @ _basis2, compute_uv=False)
+            s = float(_sv_raw[0]) if len(_sv_raw) else 0.0
+            if not (math.isfinite(s) and s > 0):
+                raise ValueError("degenerate pose scale")
+            B = (m @ _basis2) / s                       # 2x2
+        else:
+            B = (m / s) @ _basis2                       # 2x2
         U2, sv2, _V2t = np.linalg.svd(B)
         #: [Build O] guard only the near-zero singular value: dividing
         #: by max(sv1, 1.0) invented foreshortening at any sub-unit
@@ -419,14 +431,35 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
         for _c0, R0, t0, s0, sign0 in pool[1:]:
             refined.append(_refine_candidate(R0, t0, s0, sign0))
         _bcost, R, t, s = refined[0]
-        if depth_order_edges and points_by_id and len(refined) > 1:
+        if depth_order_edges and points_by_id:
+            cands = list(refined)
+            if sv[2] <= 0.35 * sv[0]:
+                #: [Build S / A1] on moderately planar clouds the
+                #: legacy single-candidate path has NO +-tilt pool,
+                #: and an independently refined twin can land >5%
+                #: above primary cost through inlier-gating
+                #: divergence (measured twin/primary Huber ratios
+                #: 1.1-1.8 on near-planar clouds).  Add the exact
+                #: proper-SO(3) planar twin of the primary (det=+1;
+                #: identical on-plane projection) as a candidate.
+                _tw = planar_twin(
+                    OrthographicPose(
+                        R=tuple(tuple(float(v) for v in row) for row in R),
+                        t=tuple(map(float, t)), scale=s), X)
+                _tc = _huber_rho(
+                    _residual_norms(np.asarray(_tw.R), np.asarray(_tw.t),
+                                    X, x, _tw.scale), huber_px)
+                cands.append((_tc, np.asarray(_tw.R),
+                              np.asarray(_tw.t), _tw.scale))
             #: ±tilt twins project identically on (near-)planar clouds,
-            #: so their reprojection costs tie; depth-order agreement
-            #: is the ONLY signal that separates them.  Among refined
-            #: candidates within 5% of the PRIMARY's cost, pick the
-            #: best depth agreement (cost breaks remaining ties).
-            near = [c for c in refined
-                    if c[0] <= _bcost * 1.05 + 1e-9]
+            #: so their reprojection costs tie in the planar limit;
+            #: depth-order agreement is the ONLY signal that separates
+            #: them.  Among candidates within 2.5x the PRIMARY's cost
+            #: (measured twin ratios 1.1-1.8; the old 5% window let
+            #: gating divergence exclude the true twin), pick the best
+            #: depth agreement (cost breaks remaining ties).
+            near = [c for c in cands
+                    if c[0] <= _bcost * 2.5 + 1e-9]
             if len(near) > 1:
                 def _agree(c):
                     _p = OrthographicPose(
@@ -447,12 +480,43 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
 
 
 def flipped_pose(pose: OrthographicPose) -> OrthographicPose:
-    """Depth-sign twin: third row negated (det = -1).  Projects to the
-    identical image points; only depth ordering / ownership differs."""
+    """Depth-sign mirror twin: third row negated (det = -1).  Projects
+    to the identical image points; only depth ordering differs.
+    [Build S / A1] AGREEMENT COMPARISON ONLY -- a det=-1 reflection
+    must never be returned as an accepted pose; use
+    :func:`planar_twin` (proper SO(3)) for that."""
     R = [list(map(float, pose.R[0])), list(map(float, pose.R[1])),
          [-float(v) for v in pose.R[2]]]
     return OrthographicPose(R=tuple(tuple(r) for r in R), t=pose.t,
                             scale=pose.scale)
+
+
+def planar_twin(pose: OrthographicPose, points3d) -> OrthographicPose:
+    """Proper-SO(3) depth-sign twin (det = +1) of ``pose`` for a
+    (near-)planar cloud [Build S / A1]: reflect rows 0-1 across the
+    cloud plane (their plane-normal components flip sign), rebuild
+    row 3 as u1 x u2, and shift t so the cloud centroid projects
+    identically.  Projects identically on the cloud plane; off-plane
+    it is the other +-tilt twin.  Exact involution.  Unlike
+    :func:`flipped_pose` (det = -1) this twin is a valid rotation
+    and may be returned as a pose."""
+    X = np.asarray(points3d, dtype=float)
+    R = np.asarray(pose.R, dtype=float)
+    t = np.asarray(pose.t, dtype=float)
+    xm = X.mean(axis=0)
+    _, _, Vt = np.linalg.svd(X - xm)
+    n = Vt[2]
+    H = np.eye(3) - 2.0 * np.outer(n, n)
+    rows = R[:2] @ H
+    u1 = rows[0] / float(np.linalg.norm(rows[0]))
+    w = rows[1] - float(rows[1] @ u1) * u1
+    u2 = w / float(np.linalg.norm(w))
+    Rp = np.array([u1, u2, np.cross(u1, u2)])
+    tp = t + pose.scale * (R[:2] @ xm - Rp[:2] @ xm)
+    out = OrthographicPose(R=tuple(tuple(map(float, r)) for r in Rp),
+                           t=tuple(map(float, tp)), scale=pose.scale)
+    assert abs(out.det - 1.0) < 1e-9
+    return out
 
 
 def predict_points(pose: OrthographicPose, points3d):

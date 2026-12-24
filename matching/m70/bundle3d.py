@@ -428,42 +428,75 @@ def fuse_chained_points(observations):
     :func:`reframe_observation`; the fused estimate is
     ``(sum L_i)^-1 sum L_i x_i`` with ``L_i = cov_ref^-1`` (the BLUE
     for independent Gaussian observations), returning
-    ``(point, cov)`` with ``cov = (sum L_i)^-1``.  Degenerate input
-    (singular / non-finite / non-PD covariance anywhere) falls back
-    cleanly per pin: inverse-variance weighting on the scalar
-    ``sigma_z``, then the plain mean -- returning ``(point, None)``.
-    Raises ValueError on empty input.
-    """
+    ``(point, cov)`` with ``cov = (sum L_i)^-1``.
+
+    [Build S] validation mirrors :func:`fuse_depths`: consistent
+    ``place_id`` and ``frame_view_id`` across inputs (mixed ->
+    ``ValueError``); strictly ``observable`` observations with finite
+    ``point_ref`` enter ANY fallback -- unobservable sentinels
+    (``z=0, sigma_z=0``) never collapse the fusion into a plain mean.
+    BLUE runs over the observable PD-covariance subset; singular-cov
+    observable inputs fall back to inverse-variance on ``sigma_z``,
+    then the plain mean OF THE OBSERVABLE SET.  Abstains
+    (``ValueError``) on empty input or when nothing observable
+    remains."""
     obs = list(observations)
     if not obs:
         raise ValueError("fuse_chained_points: no observations")
-    pts = [np.asarray(o.point_ref, dtype=float) for o in obs]
-    try:
-        lsum = np.zeros((3, 3))
-        lx = np.zeros(3)
-        for o, x in zip(obs, pts):
+    pins = [getattr(o, "place_id", None) for o in obs]
+    named_pins = {p_ for p_ in pins if p_}
+    if len(named_pins) > 1 or (named_pins and any(not p_ for p_ in pins)):
+        raise ValueError('mixed place ids')
+    frames = [getattr(o, "frame_view_id", "") or "" for o in obs]
+    named_frames = {f_ for f_ in frames if f_}
+    if len(named_frames) > 1 or (named_frames
+                                  and any(not f_ for f_ in frames)):
+        raise ValueError('mixed_z_frames')
+    valid = []
+    for o in obs:
+        if not getattr(o, "observable", True):
+            continue
+        try:
+            pt = np.asarray(o.point_ref, dtype=float)
+        except Exception:
+            continue
+        if pt.shape != (3,) or not np.isfinite(pt).all():
+            continue
+        valid.append((o, pt))
+    if not valid:
+        raise ValueError("fuse_chained_points: no observable observations")
+    pd = []
+    for o, pt in valid:
+        try:
             cov = np.asarray(o.cov_ref, dtype=float)
             if cov.shape != (3, 3) or not np.isfinite(cov).all():
-                raise np.linalg.LinAlgError("bad cov_ref")
-            np.linalg.cholesky(cov)  # PD gate (raises if not PD)
+                continue
+            np.linalg.cholesky(cov)  # PD gate
+            pd.append((o, pt, cov))
+        except Exception:
+            continue
+    if pd:
+        lsum = np.zeros((3, 3))
+        lx = np.zeros(3)
+        for _o, pt, cov in pd:
             prec = np.linalg.inv(cov)
             lsum += prec
-            lx += prec @ x
+            lx += prec @ pt
         point = np.linalg.solve(lsum, lx)
         cov_out = np.linalg.inv(lsum)
         return (tuple(map(float, point)),
                 tuple(tuple(float(v) for v in row) for row in cov_out))
-    except np.linalg.LinAlgError:
-        w = []
-        for o in obs:
-            sz = float(getattr(o, "sigma_z", 0.0) or 0.0)
-            w.append(1.0 / (sz * sz) if (sz > 0 and isfinite(sz)) else 0.0)
-        tw = float(sum(w))
-        if tw > 0:
-            point = sum(wi * xi for wi, xi in zip(w, pts)) / tw
-        else:
-            point = np.mean(np.asarray(pts, dtype=float), axis=0)
-        return tuple(map(float, point)), None
+    w = []
+    for o, _pt in valid:
+        sz = float(getattr(o, "sigma_z", 0.0) or 0.0)
+        w.append(1.0 / (sz * sz) if (sz > 0 and isfinite(sz)) else 0.0)
+    tw = float(sum(w))
+    if tw > 0:
+        point = sum(wi * pt for wi, (_o, pt) in zip(w, valid)) / tw
+    else:
+        point = np.mean(np.asarray([pt for _o, pt in valid], dtype=float),
+                        axis=0)
+    return tuple(map(float, point)), None
 
 
 def _tag_views(tag):
