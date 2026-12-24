@@ -1,0 +1,207 @@
+{
+ "build": "R",
+ "base": "37ea67a",
+ "checkpoint": "cf568af",
+ "coarse_baseline_build_q_eth80": {
+  "chained_std_px": 2.12,
+  "chained_median_px": 2.95,
+  "n": 224,
+  "source": "docs/verification/q-results.json (Build Q chained protocol)"
+ },
+ "dense_question": "does 1-3deg/frame stepping drive residual < 1.0px @128px?",
+ "dense_answer": "clean: pooled std 0.865px < 1.0 (median 0.264); cluttered: median 0.16-0.18px < 1.0, pooled std 1.15-1.17 (tail outliers), vs coarse std 2.12 / median 2.95",
+ "real_herzjesu_co3d_128": {
+  "step_deg_min": 3.6331304674801927,
+  "step_deg_median": 6.655967430115322,
+  "step_deg_max": 9.803000394314445,
+  "chained_n": 709,
+  "chained_std": 3.286989317172286,
+  "chained_median": 4.462130598144691,
+  "note": "real sequence steps are 3.63-9.80deg (median 6.66deg), NOT 1-3deg dense; chained residuals at coarse steps reported as-is, no dense real sequence exists on disk"
+ },
+ "synthetic_dense": {
+  "generator": "tests/dense_harness.py hinged-book renderer, F_PX=110, 128px, 40 frames @1.5deg",
+  "variants": {
+   "clean": {
+    "chained_n": 5697,
+    "chained_std": 0.8652442334672917,
+    "chained_median": 0.2641065063420576,
+    "runner_resid_median_of_medians": 0.1296688544340056,
+    "phaseA_gt_median": 0.08451007809183247,
+    "anchor_jitter_med": 1.62739304128106,
+    "counters": {
+     "reasons": {
+      "novel_view": 7
+     },
+     "anchor_status": {
+      "ABSTAINED": 1,
+      "ACCEPTED": 6
+     }
+    },
+    "evidence_n": 6,
+    "evidence_totals": {
+     "book": 1.5997061800010064
+    },
+    "reinit_reasons": [],
+    "tracked_frames": 40,
+    "l4_attempts": 7,
+    "dual_rate_tracked_per_l4": 5.714285714285714,
+    "drift_vs_enrollment": {
+     "mean": 0.06359378327308071,
+     "last10": 0.08207443869876187,
+     "max": 0.09265365458168007,
+     "n": 40
+    },
+    "drift_consecutive": {
+     "mean": 0.01075394573865342,
+     "last10": 0.011244633281644932,
+     "max": 0.022303048028062614,
+     "n": 39
+    },
+    "seconds": 225.7
+   },
+   "clutter_nomask": {
+    "chained_n": 5754,
+    "chained_std": 1.1503423605736482,
+    "chained_median": 0.17772784178589213,
+    "runner_resid_median_of_medians": 0.14221978753702655,
+    "phaseA_gt_median": 0.08546406701394965,
+    "anchor_jitter_med": 1.4115917443175543,
+    "counters": {
+     "reasons": {
+      "novel_view": 8
+     },
+     "anchor_status": {
+      "ABSTAINED": 2,
+      "REJECTED": 3,
+      "ACCEPTED": 3
+     }
+    },
+    "evidence_n": 3,
+    "evidence_totals": {
+     "book": 0.0
+    },
+    "reinit_reasons": [],
+    "tracked_frames": 40,
+    "l4_attempts": 8,
+    "dual_rate_tracked_per_l4": 5.0,
+    "drift_vs_enrollment": {
+     "mean": 0.09695004092653056,
+     "last10": 0.1320320618121251,
+     "max": 0.15373019392320308,
+     "n": 40
+    },
+    "drift_consecutive": {
+     "mean": 0.03674210003396959,
+     "last10": 0.03949015739969236,
+     "max": 0.06195125719992551,
+     "n": 39
+    },
+    "seconds": 243.5
+   },
+   "clutter_mask": {
+    "chained_n": 5764,
+    "chained_std": 1.1740253947241617,
+    "chained_median": 0.1593171178280125,
+    "runner_resid_median_of_medians": 0.14221978753702655,
+    "phaseA_gt_median": 0.08546406701394965,
+    "anchor_jitter_med": 1.4115917443175543,
+    "counters": {
+     "reasons": {
+      "novel_view": 8
+     },
+     "anchor_status": {
+      "ABSTAINED": 2,
+      "REJECTED": 4,
+      "ACCEPTED": 2
+     }
+    },
+    "evidence_n": 1,
+    "evidence_totals": {
+     "book": 0.0
+    },
+    "reinit_reasons": [
+     "mostly unattached"
+    ],
+    "tracked_frames": 40,
+    "l4_attempts": 8,
+    "dual_rate_tracked_per_l4": 5.0,
+    "drift_vs_enrollment": {
+     "mean": 0.11387500148132342,
+     "last10": 0.12636200882957932,
+     "max": 0.21361513596543655,
+     "n": 40
+    },
+    "drift_consecutive": {
+     "mean": 0.0325160645934584,
+     "last10": 0.034986165072298736,
+     "max": 0.06257283140346084,
+     "n": 39
+    },
+    "seconds": 243.8
+   }
+  },
+  "fg_mask_ablation": "clutter consecutive STRUCTURE drift 0.0367 (no mask) -> 0.0325 (GT mask), -11%; enrollment drift like-with-like 0.0970 -> 0.1139 (mask renormalizes annulus pool; consecutive stability is the honest comparator)",
+  "stage_diagnosis": "tracking/matching residuals already <1px median pre-fix; the failing stage was L4 anchor acceptance (flipped-twin false depth_order_inverted + vintage-keyed depth/canon lookups), fixed in runner.py"
+ },
+ "stage1_bugs_fixed": [
+  {
+   "bug": "flipped-twin false rejection: estimator depth-order-disambiguates only within 5% cost; runner flips pose when flipped twin strictly dominates depth-order agreement and median/visibility gates pass",
+   "file": "p6ext/runner.py _verify_staged"
+  },
+  {
+   "bug": "_build_inputs depth gate required prev-map depths stamped with NEW map view id -> silent abstention of every anchor verify under unique-per-frame view ids (L5 starved)",
+   "file": "p6ext/runner.py _build_inputs (validates internal consistency)"
+  },
+  {
+   "bug": "obs canon/depth lookups by raw place_id across map vintages (ids re-minted per rebuild) -> empty canon, controller blind, no novel_view anchors",
+   "file": "p6ext/runner.py head _head_z_by_tid/_head_pid_by_tid keyed by persistent track id"
+  },
+  {
+   "bug": "Stage-2 canonical enrollment mixed vintages (current anchor + prev depth by colliding pid) polluting reference cloud",
+   "file": "p6ext/runner.py step-head enrollment from prev-epoch consistent pairs"
+  }
+ ],
+ "stage2": {
+  "wiring": "p6ext/runner.py behind enable_stage2=False (default bit-identical Stage-1); reference_cov from reference geometry only; rigidity_test + seam_test behind Persist(n=3); split only on Persist-confirmed non_rigid AND seam hinge AND trim-confirmation; Evidence.drop_part(parent) then exactly-once re-accumulation per retained keyframe (bounded deque(8)); child hull part_fg_mask (n fg_mask) re-slice via build_place_map; per-slot observable masks (unborn absent, occluded False)",
+  "gates": {
+   "rigid_orbit_35f_gate": {
+    "false_splits": 0,
+    "frames": 35,
+    "step_deg": 1.5
+   },
+   "hinge_gate": {
+    "splits": 1,
+    "children": {
+     "part:a": 44,
+     "part:b": 11
+    },
+    "pinned_frame_view_id": "tracked:26",
+    "resliced_place_maps": true,
+    "opening_deg": "0 (8f rigid) -> 50deg ramp -> hold"
+   },
+   "part_hull_drift": "like-with-like consecutive STRUCTURE drift, masked child series < unmasked child-side (test_build_r gate 4)",
+   "drop_part": "no pre-split parent entries remain in evidence.log post-split",
+   "exactly_once": "keyframe-namespace bin_keys unique per (part, bin, obj)",
+   "abstention": {
+    "observable_z_false": "unknown/observable_z_false logged, no split",
+    "ortho_relief_gt_sigma": "all verdicts unknown, no split"
+   }
+  },
+  "suite": {
+   "passed": 673,
+   "skipped": 1,
+   "xfailed": 4,
+   "deselected": 0,
+   "base_build_q": "665 passed, 1 skipped, 1 deselected, 4 xfailed",
+   "note": "binder test in test_build_g_warp_orbit.py failed identically at base 37ea67a (find_spec raises when parent package orchestration/ is absent); fixed minimally mirroring test_build_m.py guard; +7 new test_build_r tests"
+  },
+  "unwired_remainder": [
+   "p6ext/partgraph.py (Stage 3) untouched/unwired",
+   "p6ext/stage0b.py untouched/unwired",
+   "seam 'band' verdicts logged distinctly, never split (by design)",
+   "child canon frozen at split epoch; late tracks join children for tracking/evidence without canon",
+   "ortho Stage-2 path abstains whenever relief_px > sigma"
+  ]
+ }
+}

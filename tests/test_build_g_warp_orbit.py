@@ -99,7 +99,11 @@ def _warp_scene():
 def test_binder_module_is_deleted_and_unimported():
     assert not (ROOT / "orchestration" / "binder.py").exists()
     import importlib.util
-    assert importlib.util.find_spec("orchestration.binder") is None
+    try:
+        found = importlib.util.find_spec("orchestration.binder")
+    except (ModuleNotFoundError, ValueError):
+        found = None
+    assert found is None
     for rel in ("graph/build.py", "graph/cache.py", "lenses/v2.py",
                 "matching/m70/correspondence.py", "matching/m70/dorsal.py"):
         tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
