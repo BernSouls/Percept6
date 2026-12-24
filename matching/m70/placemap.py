@@ -765,7 +765,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     frame_source: str = "anchors",
                     structure_mode: str = "canonical_moments",
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
-                    view_input: Optional[frontend.ViewInput] = None) -> PlaceMap:
+                    view_input: Optional[frontend.ViewInput] = None,
+                    fg_mask: Optional[np.ndarray] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -794,6 +795,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
     * ``descriptor_version`` -- "v1" (default 39/57/33/7) or "v2"
       (17/8/10/24 compact descriptors, see contracts.READOUT_DIMS_V2).
+    * ``fg_mask`` -- [Build Q opt-in] optional full-frame boolean
+      foreground mask consumed ONLY by the v2 STRUCTURE non-local
+      annulus (pixels outside the mask never vote); ``None`` (default)
+      is bit-identical to the historical build.  Passing a mask with
+      ``descriptor_version="v1"`` raises (fail-closed, no silent drop).
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -812,6 +818,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown structure_mode %r" % (structure_mode,))
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
+    if fg_mask is not None and descriptor_version != "v2":
+        raise ValueError("fg_mask is only consumed by descriptor_version='v2'")
     #: [Build F2] v2 defaults to clutter-gated border_illuminant constancy;
     #: v1 keeps the historical explicit default "none".
     if colour_constancy is None:
@@ -821,6 +829,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
     view = frontend.load_view(path) if view_input is None else view_input
     img, field, g = view.fields.image, view.fields.dense, view.graph
+    if fg_mask is not None:
+        _fm = np.asarray(fg_mask)
+        if _fm.shape != np.asarray(img).shape[:2]:
+            raise ValueError("fg_mask shape %r does not match image %r"
+                             % (_fm.shape, np.asarray(img).shape[:2]))
+        fg_mask = _fm.astype(bool)
     nodes = getattr(field, "nodes", ())
     maps = dict(getattr(field, "maps", {}) or {})
 
@@ -1271,7 +1285,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             rgb=img,
             precomputed_flags=_flags,
             v2_precomputed=_v2_precomputed_view,
-            bright_uniform_border=_bright_border))
+            bright_uniform_border=_bright_border,
+            fg_mask=fg_mask))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -1488,7 +1503,8 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
                      v2_surface_maps=None, v2_log_grey=None,
                      rgb=None, precomputed_flags=None,
                      v2_precomputed=None,
-                     bright_uniform_border: bool = False) -> PlaceReadouts:
+                     bright_uniform_border: bool = False,
+                     fg_mask=None) -> PlaceReadouts:
     """Atomic v2 descriptor: BOUNDARY 17 / COLOUR 8 / SURFACE 10 /
     STRUCTURE 24.
 
@@ -1699,6 +1715,10 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     gy_raw = v2_precomputed["gy_raw"][ymin:ymax, xmin:xmax]
     mag_raw = np.hypot(gx_raw, gy_raw)
     ann = (rr > r_in) & (rr <= r_nl) & valid_grad
+    if fg_mask is not None:
+        #: [Build Q opt-in] foreground-gated STRUCTURE: only mask pixels
+        #: vote in the non-local annulus.  None (default) is untouched.
+        ann = ann & np.asarray(fg_mask, dtype=bool)[ymin:ymax, xmin:xmax]
     if ann.any() and float(mag_raw[ann].sum()) > 1e-12:
         #: [Build F3 / #8] stable reference angle (frame_angle fallback
         #: for r_norm ~ 0 Places) + circular soft binning in BOTH sector
@@ -1749,7 +1769,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   canonical_orientation: float = 0.0,
                   descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                   v2_surface_maps=None, v2_log_grey=None, rgb=None,
-                  precomputed_flags=None) -> PlaceReadouts:
+                  precomputed_flags=None,
+                  fg_mask=None) -> PlaceReadouts:
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
     if descriptor_version == "v2":
@@ -1760,7 +1781,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             v2_surface_maps=v2_surface_maps, v2_log_grey=v2_log_grey,
             rgb=rgb, precomputed_flags=precomputed_flags,
             v2_precomputed=v2_precomputed,
-            bright_uniform_border=bright_uniform_border)
+            bright_uniform_border=bright_uniform_border,
+            fg_mask=fg_mask)
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).

@@ -1,0 +1,63 @@
+{
+  "build": "Q (from Build P 0edceda): p6ext test+audit, Phase-1 numeric guards, Phase-2 live-repo compatibility audit, Phase-3 Stage-1 wiring behind opt-in p6ext/runner.py; stops before rigidity/partgraph/stage0b production wiring",
+  "Phase1_placement_and_baseline": {
+    "source": "uploaded p6ext/*.txt (CRLF->LF) + tests/test_p6ext.py, placed unmodified first",
+    "baseline_unmodified_run": "8/8 passed, zero failures (test_pose_fit_recovers_rotation, test_static_camera_moving_lid_reaches_l5, test_lifecycle_and_liveness, test_rigid_vs_hinge, test_sparse_deformation_follows_translation, test_ego_static, test_polarity_separates_legs_from_spokes, test_stage0b_recovers_known_slope)",
+    "post_guard_rerun": "8/8 passed"
+  },
+  "Phase1_guards": {
+    "projectors.fit_pose": "whitener jittered-Cholesky retry (8 tries, escalating jitter, re-raises LinAlgError only if all fail); fit_pose empty-input return (R0,t0,inf,0); lam clamped [1e-12,1e12]; singular-solve escalates lam (break at >=1e12); linearise failure stops cleanly keeping current estimate; well-posed numerics unchanged",
+    "views.ViewBins.observe": "ref_dist tested with `is not None` (ref_dist=0.0 is degenerate, not missing) + finite/positive z0 guard returning (None, False)",
+    "adapters.verify_anchor": "allow_3d=False enforced before any build/verify: drift+refresh_2d -> REFRESHED_2D else ABSTAINED; verify_cloud/build_inputs never run",
+    "rigidity.seam_test": "docstring: frozen rigid-pose whitener limitation at large hinge angles + n=4 subsets rely on fit_pose guards (Stage 2, not wired)",
+    "deform.DeformGraph.add": "docstring: attaches by current-frame Q distance, rest G[a]+R[a]^T(X-Q[a]), new node only if >spacing, tear-neighbour caveat; M==1/len(E)==0 degrade cleanly (unit-pinned)",
+    "partgraph": "permutation-null median below true match score + calibrate() threshold below true score (unit-pinned; Stage 3, not wired)"
+  },
+  "Phase2_audit": "docs/verification/q-audit.md (exact file:line for Place ID persistence, ortho convention, scorer contracts, tracked-frame seam)",
+  "Phase2_key_verdicts": {
+    "place_id_persistence": "place_id re-minted per rebuild (placemap.py:1221 f'{view_id}:p{idx:03d}'); no TrackIDMap exists in repo -> runner owns persistent track_id<->place_id map propagated by correspondence (p6ext/runner.py TrackIDMap.inherit)",
+    "ortho_from_pose_vs_live": "bit-identical at scale=1.0; max diff 1.1e-13 @scale=100, 2.8e-14 @37.5 (t/scale round-trip) -> live OrthographicPose used for verify_cloud, Ortho only inside p6ext fits",
+    "scorer_non_stacking": "CalibratedLLRProfile.channel_llr (calibration.py:630); _unified_channel_sum (correspondence.py:1942) = sum prior*conf*combo*LLR once; model_prior=StoredObject.channel_weights [0.25,2.5] (pipeline.py:44-64); condition_confidence (query_weighting.py:521) computed once per query; pipeline.py:512 is the template -> runner._score copies it exactly (pass-1 match_pair + one unified sum)",
+    "tracked_frame_seam": "build_place_map view_input seam (placemap.py:755): zero-Gabor = ViewFields(image, DenseField(nodes=())) + deepcopy'd graph with moved anchors; geom reuse iff place_ids tuple-equal (match_pair looks edges up by place_id string, correspondence.py:1887); fg_mask opt-in threaded to STRUCTURE v2 annulus (placemap.py:1701), default None bit-identical"
+  },
+  "Phase3_stage1_wiring": {
+    "entrypoint": "p6ext/runner.py Stage1Runner (opt-in; live pipeline.py untouched, no live module imports it)",
+    "L0_ego": "ego.estimate_ego guard per frame; unobservable -> empty observation/no tracked map (liveness handles), never fits noise",
+    "L2": "Phase A fit_similarity_2d residuals pre-parallax; Phase B DeformGraph stepped only with observable depth (require_frame-gated); no depth -> no 3D claim",
+    "L1": "build_tracked_map: tracked persistent view_id, zero-Gabor, geom reuse guarded by exact place_ids equality, optional fg_mask; insufficient candidates -> honest (None,...) abstention",
+    "L4_L5_glue": "adapters.verify_anchor(verify_cloud staged-scale wrapper, _build_inputs, _refresh_2d) + Evidence + KeyframeController; my_scorer applies prior/conf exactly once; reinit resets evidence+tracks+deform; pass-1 cache shared anchor<->scorer per frame",
+    "placemap_edit": "matching/m70/placemap.py: fg_mask=None opt-in (build_place_map -> _readouts_for -> _readouts_v2_for annulus); fail-closed on v1/bad shape; default None bit-identical (all-True mask == no mask, unit-pinned)"
+  },
+  "Phase4_gates": {
+    "static_inplane_no_l5": "PASS: 3 pan frames, ego static, tracked maps built, evidence {} (no depth/no parallax -> refresh path only)",
+    "high_parallax_180_novelty": "PASS: anchor(allow_3d=True) precedes accumulate on novel (part,bin); unseen 180deg bin accumulates with a different key (per-(part,bin) ledger)",
+    "repeated_rejection_liveness": "PASS: 'repeated anchor rejection' -> reinit port -> evidence reset (controller-level + runner._reinit unit)",
+    "require_frame_and_allow3d": "PASS: frame mismatch raises in require_frame, aborts 3D attempt in runner (parallax 0, no crash); allow_3d=False never verifies (Phase-1 test)",
+    "non_stacking_scorer": "PASS: runner._score == manual single _unified_channel_sum (abs 1e-12) and != prior-squared double application; profile=None abstains {}",
+    "synthetic_sequential_residual": "PASS: DeformGraph 5-frame sequential median reprojection < 1.5px/frame",
+    "eth80_sequential_residual_cached": "PASS: chained consecutive-view ortho residuals @128 (eth_1_1 orbit 000->090): pooled n=224 std 2.12px (< Build P Stage0b baseline 2.86px), median 2.95px (< 4.0 gate); skips cleanly when cache absent",
+    "fg_mask_gates": "PASS: all-True bit-identical; half-mask changes STRUCTURE only (150/150 places); v1/bad-shape raise"
+  },
+  "test_counts": {
+    "test_p6ext": "8 passed (baseline == post-guard)",
+    "test_build_q": "26 passed (10 Phase-1 guards + 16 Phase-2/3/4 gates)",
+    "full_suite": "665 passed, 1 skipped, 1 deselected (pre-existing Build G binder test), 4 xfailed in 570s (Build P baseline 631 + 8 + 26)"
+  },
+  "explicitly_not_wired": [
+    "p6ext/rigidity.py (Stage 2: seam/rigidity tests standalone only)",
+    "p6ext/partgraph.py (Stage 3: polarity graph standalone only)",
+    "p6ext/stage0b.py (projection test standalone only)",
+    "pipeline.py recognition path (unchanged; runner is a separate opt-in entrypoint)",
+    "no fusion weights tuned on CONFIRM; historical {g..p}-results.json untouched; no dataset committed"
+  ],
+  "invariants_held": [
+    "orchestration/binder.py deleted (still absent)",
+    "READOUT_TEMPERATURE_V2['STRUCTURE']==0.0241346 untouched",
+    "Build I pose_known_views hard gate intact",
+    "verify3d.py tag-free (unchanged)",
+    "grey_world clip kept / border_illuminant unclipped (unchanged)",
+    "'elev-azim'/v1/existing matching/m70/* public entrypoints bit-identical unless opt-in (fg_mask default None)",
+    "StoredObject.__post_init__ [0.25,2.5] untouched",
+    "no fabricated depths (observable_z/require_frame gates)"
+  ]
+}
