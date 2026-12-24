@@ -34,8 +34,28 @@ def reference_cov(X_ref, f, baseline, sigma_px):
 
 
 def perspective_relief_px(xy_px, centre_px, z, Z_mean):
-    r = np.linalg.norm(xy_px - centre_px, axis=1)
-    return float(np.max(np.abs(r * (z - z.mean()) / Z_mean)))
+    """90th-percentile perspective relief (px).
+
+    [Build V] was np.max: a single outlier depth pin inflated the
+    relief-scaled acceptance gate arbitrarily (measured: one z=30
+    pin -> _staged_accept 26.2px = 20% of image width).  p90 keeps
+    the relief magnitude of the bulk surface while ignoring the
+    extreme tail.  Non-finite pins are dropped; a non-positive or
+    non-finite Z_mean (only possible when callers pass un-offset
+    orbit z -- see runner._build_inputs) returns 0.0 so callers
+    fall back to their absolute acceptance floor instead of an
+    exploded/infinite gate."""
+    z = np.asarray(z, float)
+    Z_mean = float(Z_mean)
+    if not np.isfinite(Z_mean) or Z_mean <= 0:
+        return 0.0
+    ok = np.isfinite(z)
+    if not ok.any():
+        return 0.0
+    r = np.linalg.norm(np.asarray(xy_px, float)[ok]
+                       - np.asarray(centre_px, float), axis=1)
+    vals = np.abs(r * (z[ok] - float(z[ok].mean())) / Z_mean)
+    return float(np.percentile(vals, 90)) if len(vals) else 0.0
 
 
 def rigidity_test(X_ref, cov, uv, visible, proj, sigma, R0, t0, observable_z,

@@ -247,8 +247,25 @@ def test_score_uses_child_place_map(case2):
 
     r._pass1 = spy
     r.child_keyframes = {"part:a": [{"place_map": child_pm}]}
+    # [Build V] a STALE child-keyframe map (view_id not built for
+    # the current frame) must never be scored again -- the Build S
+    # "latest child map" fallback replayed the frozen t_split view
+    # on every later frame.  Falls back to the current map here
+    # (no tracks enrolled to part:a, so no masked subset exists).
     r._score("part:a", {})
-    assert seen and all(pm is child_pm for pm in seen)   # child's own map
+    assert seen and all(pm is r._pm for pm in seen)
+    # Same-frame reslice (view_id "<cid>@<current>") IS honoured.
+    child_pm2 = build_place_map(path, view_id="part:a@%s" % r._pm.view_id,
+                                object_id="book",
+                                descriptor_version="v2")
+    r.child_keyframes = {"part:a": [{"place_map": child_pm2}]}
+    seen.clear()
+    r._score("part:a", {})
+    assert seen and all(pm is child_pm2 for pm in seen)  # child's own map
+    # Explicit place_map wins over everything.
+    seen.clear()
+    r._score("part:a", {}, place_map=child_pm)
+    assert seen and all(pm is child_pm for pm in seen)
     seen.clear()
     r._score("part", {})
     assert seen and all(pm is r._pm for pm in seen)      # root: full frame

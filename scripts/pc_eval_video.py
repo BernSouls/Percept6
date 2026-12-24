@@ -635,20 +635,29 @@ def _conv_for_frame(conv0, C_t, X_scene, ring_dist):
     return a_t, float(conv0[1] * a_t / conv0[0])
 
 
-def compute_step_depths(pm_prev, pos_prev, pos_next, R_prev, R_next,
-                        a_t, b_t, sigma_px=1.0, match_tol=3.0):
-    """Real per-step depths for pm_prev places via orbit_depth.
+def _synth_map_b(pm_prev, pos_prev, pos_next, match_tol=3.0,
+                 view_id="synth_next"):
+    """Synthetic next-epoch map for orbit_depth (extracted [Build V]
+    from compute_step_depths so the centroid/depth bias can be
+    gated directly).
 
     Correspondences: pm_prev anchor -> nearest LK track position at
-    t-1 (pos_prev) -> same track at t2 (pos_next).  Synthetic map_b
-    carries the t2 anchors; orbit_depth solves ortho depths in the
-    pm_prev frame; converted to metric (a_t, b_t).  Returns
-    (depths, diag) with per-place honest abstentions dropped."""
+    the anchor epoch (pos_prev) -> same track at the other epoch
+    (pos_next).  The synthetic map carries ALL pm_prev places:
+    matched anchors at their real tracked positions, unmatched
+    anchors similarity-predicted from the matched fit -- so its
+    centroid is the full-map corresponding origin, not a biased
+    matched-subset centroid (Build U measured ~20px origin offset
+    -> median rigidity err 11.4px with the subset centroid).
+    Alignment pairs include ONLY actually-matched places: the
+    similarity-filled anchors set the origin but are never
+    triangulated (no fabricated pins).
+
+    Returns (synth_b | None, pairs, match_of, sim)."""
     if not pos_prev or not pos_next or pm_prev is None:
-        return [], {"n_places": 0, "n_matched": 0, "n_observable": 0}
+        return None, [], {}, None
     ids_prev = list(pos_prev.keys())
     Pprev = np.array([pos_prev[i] for i in ids_prev], float)
-    # matched LK correspondences first (place anchor -> track alive at t2)
     match_of = {}
     for pl in pm_prev.places:
         d2 = np.linalg.norm(Pprev - np.asarray(pl.anchor, float), axis=1)
@@ -658,15 +667,8 @@ def compute_step_depths(pm_prev, pos_prev, pos_next, R_prev, R_next,
         tid = ids_prev[k]
         if tid in pos_next:
             match_of[pl.place_id] = tid
-    diag = {"n_places": len(pm_prev.places), "n_matched": len(match_of),
-            "n_observable": 0}
     if len(match_of) < 4:
-        return [], diag
-    # [Build U] synth map_b must carry ALL pm_prev places (unmatched
-    # anchors similarity-predicted from the matched LK fit) so its
-    # centroid is the full-map corresponding origin.  A matched-subset
-    # centroid biased every orbit_depth residual past the rigidity
-    # gate (measured: origin offset ~20px -> median err 11.4px).
+        return None, [], match_of, None
     _mp = np.array([pos_prev[match_of[pid]] for pid in match_of], float)
     _mc = np.array([pos_next[match_of[pid]] for pid in match_of], float)
     _sim = fit_similarity_2d(_mp, _mc)
@@ -681,14 +683,36 @@ def compute_step_depths(pm_prev, pos_prev, pos_next, R_prev, R_next,
             b_xy = tuple(map(float, _s * (_R @ np.asarray(pl.anchor, float)) + _t))
         else:
             continue
-        syn_places.append(_dc_replace(pl, place_id=syn_id, view_id="synth_next",
+        syn_places.append(_dc_replace(pl, place_id=syn_id, view_id=view_id,
                                       anchor=b_xy))
         syn_reads.append(_dc_replace(rd, place_id=syn_id))
+    if not syn_places:
+        return None, [], match_of, _sim
     cent_b = tuple(float(v) for v in np.mean(
         np.array([pl.anchor for pl in syn_places], float), axis=0))
-    synth_b = _dc_replace(pm_prev, view_id="synth_next",
+    synth_b = _dc_replace(pm_prev, view_id=view_id,
                           places=tuple(syn_places), readouts=tuple(syn_reads),
                           centroid=cent_b)
+    return synth_b, pairs, match_of, _sim
+
+
+def compute_step_depths(pm_prev, pos_prev, pos_next, R_prev, R_next,
+                        a_t, b_t, sigma_px=1.0, match_tol=3.0):
+    """Real per-step depths for pm_prev places via orbit_depth.
+
+    Correspondences: pm_prev anchor -> nearest LK track position at
+    t-1 (pos_prev) -> same track at t2 (pos_next).  Synthetic map_b
+    carries the t2 anchors; orbit_depth solves ortho depths in the
+    pm_prev frame; converted to metric (a_t, b_t).  Returns
+    (depths, diag) with per-place honest abstentions dropped."""
+    if not pos_prev or not pos_next or pm_prev is None:
+        return [], {"n_places": 0, "n_matched": 0, "n_observable": 0}
+    synth_b, pairs, match_of, _sim = _synth_map_b(
+        pm_prev, pos_prev, pos_next, match_tol=match_tol)
+    diag = {"n_places": len(pm_prev.places), "n_matched": len(match_of),
+            "n_observable": 0}
+    if synth_b is None:
+        return [], diag
     alignment = _NS(pairs=pairs, scale_x=1.0, scale_y=1.0)
     try:
         # min_sin 0.10 (driver parameter, production default 0.15
@@ -734,7 +758,8 @@ def enroll(frames, tag, tmp_root):
 
 def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
                  seed=0, bg_disp_px=1.0, verbose=True, geom=None,
-                 extra_frames=None, extra_tag=None, lift_idx=(0, 1, 2, 3)):
+                 extra_frames=None, extra_tag=None, lift_idx=(0, 1, 2, 3),
+                 causal=False):
     from collections import Counter
     diag = {"verify": [], "channels": [], "deform": []}
     _vs, _cu, _dg = R.Stage1Runner._verify_staged, R._unified_channel_sum, DeformGraph.step
@@ -774,7 +799,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
         return _run(frames, tag, stage2=stage2, stage3=stage3, focal=focal,
                     seed=seed, bg_disp_px=bg_disp_px, verbose=verbose,
                     diag=diag, geom=geom, extra_frames=extra_frames,
-                    extra_tag=extra_tag, lift_idx=lift_idx)
+                    extra_tag=extra_tag, lift_idx=lift_idx, causal=causal)
     finally:
         R.Stage1Runner._verify_staged = _vs
         R._unified_channel_sum = _cu
@@ -783,7 +808,7 @@ def run_sequence(frames, tag, *, stage2=False, stage3=False, focal=None,
 
 def _run(frames, tag, *, stage2, stage3, focal, seed, bg_disp_px, verbose,
          diag, geom=None, extra_frames=None, extra_tag=None,
-         lift_idx=(0, 1, 2, 3)):
+         lift_idx=(0, 1, 2, 3), causal=False):
     from collections import Counter
     tmp_root = tempfile.mkdtemp(prefix="pc_eval_video_")
     lift_diag = {}
@@ -869,11 +894,16 @@ def _run(frames, tag, *, stage2, stage3, focal, seed, bg_disp_px, verbose,
             c_cam = R_cam_part @ (-C_t)
             ref_dist = float(np.linalg.norm(C_t))
             if t >= 1 and runner.current_map is not None:
-                t2 = min(t + 1, len(frames) - 1)
-                a_t, b_t = convs[t - 1]
-                depths, depth_diag = compute_step_depths(
-                    runner.current_map, pos_hist[t - 1], pos_hist[t2],
-                    geom["R"][t - 1], geom["R"][t2], a_t, b_t)
+                # [Build V] --causal: (t-1 -> t-2) past pair instead
+                # of the (t-1 -> t+1) look-ahead.  Same anchor epoch
+                # (t-1 map + convs[t-1]); the other view is the past
+                # frame t-2.  t=1 abstains (no past pair exists).
+                t2 = (t - 2) if causal else min(t + 1, len(frames) - 1)
+                if t2 >= 0 and t2 != t - 1:
+                    a_t, b_t = convs[t - 1]
+                    depths, depth_diag = compute_step_depths(
+                        runner.current_map, pos_hist[t - 1], pos_hist[t2],
+                        geom["R"][t - 1], geom["R"][t2], a_t, b_t)
         runner.step_frame(
             image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg_mask,
             tracked_ids=fg_ids, view_id=f"tracked:{t}", object_id=tag,
@@ -946,6 +976,7 @@ def _run(frames, tag, *, stage2, stage3, focal, seed, bg_disp_px, verbose,
                 [f["phaseA_med_px"] for f in per_frame
                  if f["phaseA_med_px"] is not None] or [float("nan")]))},
         "mode": (geom.get("mode", "geom") if geom is not None else "none"),
+        "causal": bool(causal),
         "lift_diag": lift_diag,
         "n_depths_total": sum(f.get("n_depths", 0) for f in per_frame),
         "buffers": {"keyframes": len(r._keyframes),
@@ -980,6 +1011,9 @@ def main():
     ap.add_argument("--ring-sign", type=int, default=1, choices=[1, -1])
     ap.add_argument("--ring-focal", type=float, default=110.0,
                     help="assumed COIL focal px@128 (relief scale probe)")
+    ap.add_argument("--causal", action="store_true",
+                    help="use (t-1 -> t-2) past-pair depths instead of "
+                         "the (t-1 -> t+1) look-ahead [Build V]")
     ap.add_argument("--ring-bsign", type=int, default=1, choices=[1, -1],
                     help="ortho->metric depth sign (ring mode, probed)")
     ap.add_argument("--extra-frames-dir", default=None)
@@ -1023,7 +1057,8 @@ def main():
         frames = perturb(frames, a.perturb, a.seed)
     out = run_sequence(frames, a.tag, stage2=a.stage2, stage3=a.stage3,
                        focal=focal_run, seed=a.seed, geom=geom,
-                       extra_frames=extra_frames, extra_tag=a.extra_tag)
+                       extra_frames=extra_frames, extra_tag=a.extra_tag,
+                       causal=a.causal)
     out["perturb"] = a.perturb
     out["seed"] = a.seed
     Path(a.out).write_text(json.dumps(out, indent=1, default=str))

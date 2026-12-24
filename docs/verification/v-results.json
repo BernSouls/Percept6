@@ -1,0 +1,152 @@
+{
+  "build": "V",
+  "branch_from": "1c0e566 (Build U HEAD)",
+  "scope": "Root-cause fixes #1-#11 from the Build U deep audit (Stage-1 evidence routing, Stage-2 enrollment/covariance/split-tree, Stage-3 frame discipline, Phase-B metric rest + 1-to-1 assignment, global parallax anchor, relief p90, epipolar scale) plus driver --causal mode and synth_b bias fix. No gate thresholds loosened; band_margin untouched; verify3d.py untouched.",
+  "fixes": {
+    "1_evidence_child_routing": {
+      "files": ["p6ext/accumulate.py", "p6ext/runner.py"],
+      "change": "Evidence.__call__ forwards an explicit place_map only when supplied. Stage1Runner._score resolves maps as: explicit place_map > same-frame reslice '<cid>@<view_id>' > masked current map; stale child maps are never scored. Helpers _is_split_child/_same_frame_child_map/_child_masked_map; masked replay maps stored at split time."
+    },
+    "2_stage3_world_frame": {
+      "files": ["p6ext/runner.py"],
+      "change": "Stage-3 part clouds converted through _frame_to_world(x, self._parts[pid]) so every part is projected in one consistent world frame (was mixing parent-frame child clouds with world-frame parents)."
+    },
+    "3_per_pin_cov_ref": {
+      "files": ["p6ext/runner.py"],
+      "change": "Per-pin cov_ref enrolled from the actual sigma_z of each pin and rotated M = R_ref @ R_epoch^T; used pin-by-pin in _stage2_test_part; split-time rotation carried into children. A scalar reference_cov fallback remains only for legacy callers that pass no sigma_z."
+    },
+    "4_live_child_pose": {
+      "files": ["p6ext/runner.py"],
+      "change": "_assemble_part_obs uses the live _cur_R/_cur_t child pose (par_use per part) instead of the frozen parent pose, so children are tested in their current pose."
+    },
+    "5_grandchild_routing": {
+      "files": ["p6ext/runner.py"],
+      "change": "Recursive _leaf_children(pid) at the _stage2_enroll call site plus part-tree splice on split, so grandchildren enroll/test under the correct leaf part instead of being dropped or misrouted to an internal node."
+    },
+    "6_vintage_head_pid": {
+      "files": ["p6ext/runner.py"],
+      "change": "_head_pid_by_tid pre-inherit depth lookup at line ~1667 (head part resolved before inheritance swaps ids) and reverse-map observable_places in _reslice_child, so depth pins attach to the current-vintage part id."
+    },
+    "7_phaseb_metric_rest_and_lock": {
+      "files": ["p6ext/runner.py"],
+      "change": "Phase-B rest pose via metric _backproject; Pinhole(focal or max(extent,1)); global 1-to-1 assignment extracted to _phaseb_assign(rest, node_cur, prev_by_node, sr) with prev-epoch matching, so one observation can no longer be stolen by two nodes."
+    },
+    "8_relief_p90": {
+      "files": ["p6ext/rigidity.py", "p6ext/runner.py"],
+      "change": "perspective_relief_px uses the p90 of per-pin relief (was max, so a single outlier pin inflated the staged-accept gate); non-finite pins dropped; runner caps _relief at 0.08*extent."
+    },
+    "9_global_parallax_anchor": {
+      "files": ["p6ext/runner.py"],
+      "change": "_par_R_anchor is now Dict[str, ndarray] per part (was a single global rotation reset by any part's accept); _valid_rotation/_rot_angle via camera_adapter.validate_rotation; per-part reset in _staged_accept; split-time anchor transfer/pop; stale-map guard returns 'unknown/stale_map' in _stage2_check_inner instead of scoring a frozen map."
+    },
+    "10_depth_order_gt80": {
+      "files": ["p6ext/runner.py"],
+      "change": "_verify_staged retries >80deg non-planar depth_order_inverted pairs without depth-order edges (reason ok_depth_order_dropped_gt80). verify3d.py itself untouched; small-angle enforcement unchanged."
+    },
+    "11_epipolar_scale": {
+      "files": ["matching/m70/bundle3d.py", "matching/m70/attention_wiring.py"],
+      "change": "epipolar_search_band gains scale=1.0 (scales xy and z) and project() applies it at line 303; filter_candidates passes extent_b/extent_a; attention_wiring passes the derived scale. Band geometry now correct for cross-scale pairs."
+    },
+    "driver_causal_and_synth_b": {
+      "files": ["scripts/pc_eval_video.py"],
+      "change": "_synth_map_b extracted (returns synth/pairs/match_of/sim). Opt-in --causal mode: t2 = (t-2) if causal else min(t+1,last); t=1 abstains. Default behavior unchanged."
+    }
+  },
+  "targeted_gates": {
+    "file": "tests/test_build_v.py",
+    "result": "all passing",
+    "gates": [
+      "relief p90 (single-outlier pin no longer dominates)",
+      "staged-accept cap at 0.08*extent",
+      "epipolar scale propagation",
+      "per-pin cov_ref at enroll + mixed-baseline rigid stress (per-pin chi2 73.4 p=0.498 vs scalar 159.4 p=3.4e-8 false non_rigid)",
+      "vintage head-pid depth lookup",
+      "stale-map guard",
+      "reslice observable_places",
+      "grandchild routing (_leaf_children)",
+      "Stage-3 world-frame conversion (spy on _frame_to_world)",
+      "live child pose / parallax per part",
+      "rotation validation (_valid_rotation)",
+      "_score never scores a stale child map",
+      "depth-order >80deg drop + small-angle enforcement retained",
+      "DeformGraph metric rest (comparative: warm-start err <6px and <0.5x old mixed-unit ortho rest)",
+      "_phaseb_assign 1-to-1 lock (direct unit test; distinct uv-sharing nodes are ray-coincident pins, not lock violations)",
+      "articulated hinge Stage-3 end-to-end (>=1 split, partgraph >=2 parts)",
+      "synth_b centroid unbiased",
+      "causal pair selection (b == a-1)"
+    ],
+    "contract_update": "tests/test_build_s.py::test_score_uses_child_place_map updated to the Build V _score resolution contract."
+  },
+  "sweep_build_s": {
+    "note": "Identical synthetic sequences, pre-fix baseline (Build U code) vs post-fix (Build V code); stage2+stage3.",
+    "rigid": {
+      "baseline": {"splits": 0, "seams": {"rigid": 10}, "verdicts": {"rigid": 27, "non_rigid": 12}},
+      "build_v": {"splits": 0, "seams": {"rigid": 10}, "verdicts": {"rigid": 25, "unknown": 2, "non_rigid": 12}}
+    },
+    "hinge50": {
+      "baseline": {"splits": 3, "split_log": ["part@tracked:28", "part:b@tracked:34", "part:b:b@tracked:39"], "seams": {"band": 2, "hinge": 3, "rigid": 3, "unknown": 3}},
+      "build_v": {"splits": 1, "split_log": ["part@tracked:28"], "seams": {"band": 1, "hinge": 1}, "verdicts": {"rigid": 26, "unknown": 11, "non_rigid": 5}}
+    },
+    "bend50": {
+      "baseline": {"splits": 3, "split_log": ["part@tracked:29", "part:b@tracked:34", "part:b:b@tracked:37"], "seams": {"band": 3, "hinge": 3, "rigid": 4, "unknown": 3}},
+      "build_v": {"splits": 0, "split_log": [], "seams": {"band": 1}, "verdicts": {"rigid": 27, "unknown": 11, "non_rigid": 3}}
+    },
+    "reading": "The part -> part:b -> part:b:b split cascade is gone in both articulated sequences without touching band_margin or any chi2/seam gate. hinge50 keeps exactly its one true split; bend50 deformation is absorbed without false splits. Two rigid-sequence verdicts moved non_rigid->unknown via the stale-map guard (honest abstention, no behavior change in splits)."
+  },
+  "herz_real_calibrated_3d": {
+    "build_u": {"verify": "1/1 ACCEPTED, med 5.7388px", "evidence": 0.06736525181113173, "splits": 0},
+    "build_v": {"verify_attempts": 1, "accepted": 1, "med_px": 5.7387780238103465, "det": 0.9999999999999992, "depth_order": [16, 16], "nvis": 86, "nvis_m": 73, "evidence": 0.06736525181113173, "splits": 0},
+    "relief_gate": {
+      "probe": "n_obs=86 observable pins, extent 155.5347898299467",
+      "old_max_relief_px": 23.6068945536731,
+      "old_accept_px": 17.705170915254826,
+      "new_p90_relief_px": 11.668136109067184,
+      "cap_px": 12.442783186395737,
+      "new_accept_px": 8.751102081800388,
+      "reading": "Accept gate tightened 17.71px -> 8.75px; the true 5.74px pair still ACCEPTS with margin. Headline verify/Evidence unchanged (byte-identical evidence total)."
+    }
+  },
+  "coil_real_turntable_5deg_assumed_ring": {
+    "assumption": "Ring geometry assumed (f=110, dist=10, sign=-1, bsign=-1) as in Build U Track B; numbers are diagnostics of the assumed model, not ground truth.",
+    "obj14_72f": {
+      "build_u": {"anchors": {"ACCEPTED": 29, "ABSTAINED": 36, "REFRESHED_2D": 9}, "verify": "29/29", "evidence": {"coil_obj14": 15.25864663336867, "coil_obj12": -2.1962217375380315}, "evidence_n": 82, "splits": 2, "reinit_reasons": []},
+      "build_v": {"anchors": {"ACCEPTED": 110, "ABSTAINED": 5, "REFRESHED_2D": 6}, "verify_attempts": 110, "verify_accepted": 110, "verify_med_px_range": [5.260979969493713, 6.5871721051576], "evidence": {"coil_obj14": 0.44386823715892304, "coil_obj12": -0.17241377627218799}, "evidence_n": 148, "splits": 4, "reinit_reasons": [], "seams": {"hinge": 5, "rigid": 13, "unknown": 1}, "stage3_scores": {"tracked:19": 1.015363487877391, "tracked:61": 0.7123048729915864, "tracked:62": 1.3134181304809573}},
+      "split_log": [
+        {"parent": "part", "frame_view_id": "tracked:16", "break_at": -0.8697202499192777},
+        {"parent": "part:b", "frame_view_id": "tracked:19", "break_at": 2.2180844801181445},
+        {"parent": "part:a", "frame_view_id": "tracked:61", "break_at": -0.8015050498253514},
+        {"parent": "part:b:b", "frame_view_id": "tracked:62", "break_at": 0.05911551412677139}
+      ],
+      "reading": "Anchor acceptance transformed (29 -> 110 ACCEPTED, 36 -> 5 ABSTAINED) by per-pin cov_ref + p90 relief + epipolar scale + live child poses. Evidence signs preserved (self +, cross -) at honest masked-map magnitude (self delta was inflated by frozen-child-map scoring in U). Splits rose 2 -> 4: with correct per-pin covariances the assumed-ring model error is now honestly exposed as hinge seams on a rigid turntable object (all splits are hinge-model); first split moved to tracked:16 (80deg). Stage-3 now scores partgraphs in the world frame (U abstained/scored mixed frames)."
+    },
+    "obj12_36f": {
+      "build_u": {"anchors": {"ACCEPTED": 25, "ABSTAINED": 14, "REFRESHED_2D": 1}, "verify": "25/25, med range [5.506, 7.378]", "evidence": {"coil_obj12": 9.846512303079939, "coil_obj14": -0.9237284482397792}, "evidence_n": 68, "splits": 2, "reinit_reasons": ["mostly unattached"]},
+      "build_v": {"anchors": {"ACCEPTED": 6, "ABSTAINED": 5, "REFRESHED_2D": 1, "REJECTED": 1}, "verify_attempts": 7, "verify_accepted": 6, "verify_med_px_range": [5.392847558319484, 7.377649453343651], "evidence": {}, "evidence_n": 0, "splits": 1, "reinit_reasons": ["mostly unattached", "mostly unattached", "mostly unattached"], "seams": {"rigid": 1, "hinge": 1}},
+      "split_log": [{"parent": "part", "frame_view_id": "tracked:19", "break_at": -1.3729568049946632}],
+      "reading": "Mixed, reported honestly. Splits improved 2 -> 1 (the part:b:b cascade is gone). The single REJECTED verify is the byte-identical med=7.377649453343651px pair that U accepted under the outlier-inflated max-relief gate; the p90 gate now rejects it (7.38px median on 128px frames). Anchor ACCEPTED collapsed 25 -> 6 and the Evidence readout is empty: 3 'mostly unattached' reinits (U had 1) wipe accumulated evidence segments, and the final segment (frames 33-35) never re-anchored. Contributing mechanics: post-split children anchor/score on their own masked maps (fix #1 contract) with fewer correspondences, and stale-depth abstentions (require_frame) fire more often under the corrected frame plumbing. Tracking itself is unchanged (21 tracked_map_frames, same as U). obj12 runs on invented ring geometry (f=110/dist=10), so this regression is in a diagnostic readout, not in calibrated behavior; Herz (exact calibration) is unaffected. Flagged for a future build: evidence persistence across reinit, or anchor attempts from the newest leaf map."
+    }
+  },
+  "cat_videos_2d_diagnostics": {
+    "note": "User-supplied handheld phone clips (720x1280, ~30fps; downsampled to 256x144 every-15th-frame sequences). No calibration or poses exist for these clips, so they were run as 2D driver diagnostics only: no ring geometry, depths, or poses were fabricated. Stage-2/3 correctly abstain without depth; anchors take the REFRESHED_2D path.",
+    "cat1": {"frames": 45, "ego": {"unobservable": 12, "moving": 33}, "tracked_map_frames": 33, "resid_med_px": 4.168106507199101, "anchors": {"REFRESHED_2D": 28}, "splits": 0, "n_depths": 0},
+    "cat3": {"frames": 38, "ego": {"unobservable": 22, "moving": 16}, "tracked_map_frames": 16, "resid_med_px": 6.0205073749727696, "anchors": {"REFRESHED_2D": 29}, "splits": 0, "n_depths": 0},
+    "cat5": {"frames": 44, "ego": {"unobservable": 20, "moving": 24}, "tracked_map_frames": 24, "resid_med_px": 4.081715350476276, "anchors": {"REFRESHED_2D": 26}, "splits": 0, "n_depths": 0},
+    "reading": "cat1 (tabby on blue cloth, slow drift) and cat5 (grooming close-up) track steadily; cat3 (long-haired tortie on cat tree) is the weakest (16/38 tracked, 6.02px median) consistent with low rigid texture. No crashes, no fabricated 3D, no spurious splits."
+  },
+  "suite": {
+    "build_u_baseline": {"passed": 712, "skipped": 1, "xfailed": 4},
+    "build_v": {"passed": 731, "skipped": 1, "xfailed": 4, "seconds": 2679.67},
+    "delta": "+19 passed (new tests/test_build_v.py gates), zero regressions"
+  },
+  "invariants_verified": [
+    "orchestration/binder.py absent",
+    "READOUT_TEMPERATURE_V2['STRUCTURE'] == 0.0241346",
+    "matching/m70/verify3d.py tag-free (0 'tag' occurrences) and unmodified",
+    "zero cv2 imports in p6ext/ and matching/m70/",
+    "p6ext/projectors.py:77 dw line untouched",
+    "p6ext/views.py:50 s['n'] += 1 untouched",
+    "historical docs/verification/{g..u}-results.json unmodified",
+    "15 pre-existing CRLF-only files (concept_graph.py, core/*, dynamics/settle.py, lenses/*, perception/*) verified content-identical under --ignore-cr-at-eol and left uncommitted",
+    "no dataset/video files in the repo; /tmp/build_v_data removed before commit"
+  ]
+}

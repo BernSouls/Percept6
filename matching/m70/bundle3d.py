@@ -270,12 +270,20 @@ class SearchBand:
 
 def epipolar_search_band(anchor_a, centroid_a, centroid_b, view_a, view_b, *,
                           z_range=None, extent=None, band_half_width_px=4.,
-                          width_extent_frac=None):
+                          width_extent_frac=None, scale=1.0):
     """Signed A-camera depth in pixels sweeps a 1D strip, not a tight circle.
     Supply z_range or a positive extent for symmetric bounds.  Optional
     ``width_extent_frac`` scales the half-width to ``frac * extent`` (robust
     to self-occlusion centroid shifts that invalidate a fixed 4 px band).
+
+    [Build V] ``scale`` converts view_a pixel units to view_b pixel
+    units (pass ``extent_b / extent_a`` when the two views' pixel
+    scales differ, e.g. handheld range changes); default 1.0 keeps
+    every legacy caller bit-identical.  xy and z are both scaled --
+    they share view_a units.
     """
+    if (not isfinite(scale) or scale <= 0):
+        raise ValueError('invalid scale')
     if width_extent_frac is not None:
         if (extent is None or not isfinite(extent) or extent <= 0 or
                 not isfinite(width_extent_frac) or width_extent_frac < 0):
@@ -292,7 +300,8 @@ def epipolar_search_band(anchor_a, centroid_a, centroid_b, view_a, view_b, *,
     R = _resolve_camera(view_b) @ _resolve_camera(view_a).T
     xy = np.subtract(anchor_a, centroid_a)
     def project(z):
-        return tuple(map(float, R[:2] @ [*xy, z] + centroid_b))
+        return tuple(map(float, R[:2] @ [scale * xy[0], scale * xy[1],
+                                        scale * z] + centroid_b))
     return SearchBand(project(lo), project(hi), band_half_width_px)
 
 
@@ -313,10 +322,13 @@ def filter_candidates(map_a, map_b, view_a, view_b, *, z_range=None,
     """Occluded points may have no in-band matches. Never force a nearest card."""
     result = {}
     for p in map_a.places:
+        _ea, _eb = float(map_a.extent), float(map_b.extent)
+        _scale = (_eb / _ea) if (_ea > 0 and _eb > 0) else 1.0
         band = epipolar_search_band(p.anchor, map_a.centroid, map_b.centroid,
                                     view_a, view_b, z_range=z_range, extent=map_a.extent,
                                     band_half_width_px=band_half_width_px,
-                                    width_extent_frac=width_extent_frac)
+                                    width_extent_frac=width_extent_frac,
+                                    scale=_scale)
         result[p.place_id] = tuple(q.place_id for q in map_b.places if in_band(q.anchor, band))
     return result
 

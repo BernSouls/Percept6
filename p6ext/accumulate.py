@@ -8,8 +8,12 @@ class Evidence:
     def __init__(self, score):
         self.score, self.log = score, []
 
-    def __call__(self, part_id, bin_key, info):
-        for obj, llr in self.score(part_id, info).items():
+    def __call__(self, part_id, bin_key, info, place_map=None):
+        # [Build V] place_map is forwarded only when explicitly
+        # supplied (split-keyframe replay scoring a masked per-child
+        # map); legacy 2-arg scorers and callers are untouched.
+        _kw = {} if place_map is None else {"place_map": place_map}
+        for obj, llr in self.score(part_id, info, **_kw).items():
             if llr is not None and np.isfinite(llr):
                 self.log.append((part_id, bin_key, obj, float(llr)))
 

@@ -20,6 +20,7 @@ import numpy as np
 
 from matching.m70 import frontend
 from matching.m70 import query_weighting as QW
+from matching.m70.camera_adapter import validate_rotation
 from matching.m70.continuity import build_channel_geometries
 from matching.m70.contracts import CHANNELS, PlaceMap
 from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
@@ -288,7 +289,9 @@ class Stage1Runner:
         self.focal_px = (float(focal_px) if focal_px else None)
         self._par_px = 0.0
         #: [Build U] caller-pose parallax anchor (see step_frame).
-        self._par_R_anchor = None
+        #: [Build V] per-part dict {part_id: R_anchor} (was one
+        #: global scalar reset by ANY part's acceptance).
+        self._par_R_anchor: Dict[str, np.ndarray] = {}
         #: [Build R Stage 2] opt-in articulated-rigidity wiring.
         #: Default OFF: Stage-1 behaviour above is bit-identical.
         self.enable_stage2 = bool(enable_stage2)
@@ -372,6 +375,47 @@ class Stage1Runner:
         return res
 
     # ---------------------------------------------------------- L5 scorer
+    def _is_split_child(self, part_id: str) -> bool:
+        if self.child_keyframes.get(part_id):
+            return True
+        return any(part_id in (kids or [])
+                   for kids in self._split_children.values())
+
+    def _same_frame_child_map(self, part_id: str):
+        """The part's re-sliced map iff _reslice_child built it for
+        the CURRENT frame (view_id "<cid>@<current view_id>").
+        Cross-frame entries are stale by construction and never
+        scored on [Build V]."""
+        want = "%s@%s" % (part_id, self._pm.view_id)
+        for _ent in reversed(self.child_keyframes.get(part_id) or []):
+            _pmc = _ent.get("place_map")
+            if _pmc is not None and _pmc.view_id == want:
+                return _pmc
+        return None
+
+    def _child_masked_map(self, part_id: str):
+        """Current frame's PlaceMap restricted to this part's tracks
+        (live vintage -- the honest post-split scoring surface when
+        no same-frame reslice exists).  None when <2 places match
+        (caller falls back to the full current map)."""
+        pm = self._pm
+        if pm is None:
+            return None
+        _want = {self.tracks.place_of(t) for t, p
+                 in self._track_part.items() if p == part_id}
+        _want.discard(None)
+        if not _want:
+            return None
+        _idx = [i for i, pl in enumerate(pm.places)
+                if pl.place_id in _want]
+        if len(_idx) < 2:
+            return None
+        from dataclasses import replace as _dc_replace
+        return _dc_replace(
+            pm,
+            places=tuple(pm.places[i] for i in _idx),
+            readouts=tuple(pm.readouts[i] for i in _idx))
+
     def _score(self, part_id: str, info: Mapping[str, float],
                place_map: Any = None
                ) -> Dict[str, Optional[float]]:
@@ -386,9 +430,19 @@ class Stage1Runner:
 
         [Build S] the query map is resolved as: explicit
         ``place_map`` > ``info["place_map"]`` (when a mapping carries
-        one) > the part's own latest child-keyframe map > the
-        full-frame tracked map.  Split children are scored on their
-        own re-sliced PlaceMap, not always the full frame.
+        one) > the part's own re-sliced child map > the full-frame
+        tracked map.  Split children are scored on their own
+        re-sliced PlaceMap, not always the full frame.
+        [Build V] the Build S "latest child-keyframe map" fallback
+        scored the FROZEN t_split view on every later frame (and on
+        every replayed historical keyframe): a split child's
+        post-split Evidence accumulated the split-epoch image
+        forever.  A child-keyframe map is now honoured only when
+        its view_id proves it was resliced for the CURRENT frame
+        ("<cid>@<current view_id>", written by _reslice_child);
+        otherwise the current map masked to the child's tracks is
+        scored.  Keyframe replay in _stage2_split passes the
+        masked keyframe map explicitly.
         """
         if self.profile is None or self._pm is None:
             return {}
@@ -398,11 +452,9 @@ class Stage1Runner:
                 pm = info.get("place_map")  # tid->quality maps: absent
             except Exception:
                 pm = None
-        if pm is None:
-            for _ent in reversed(self.child_keyframes.get(part_id) or []):
-                if _ent.get("place_map") is not None:
-                    pm = _ent["place_map"]
-                    break
+        if pm is None and self._is_split_child(part_id):
+            pm = self._same_frame_child_map(part_id) \
+                or self._child_masked_map(part_id)
         if pm is None:
             pm = self._pm
         rel = QW.query_self_weights(
@@ -503,7 +555,57 @@ class Stage1Runner:
                             reason="ok_twin_corrected")
             except Exception:
                 pass
+        if (not r.accepted and r.reason == "depth_order_inverted"
+                and r.pose is not None
+                and kw.get("depth_order_edges")):
+            # [Build V] stored-view (pose=None) depth-order edges
+            # are only meaningful near the stored viewpoint: past
+            # ~80deg on a NON-PLANAR cloud the canonical ordering
+            # anti-correlates with the query view and vetoes true
+            # poses (COIL backside).  Retry once WITHOUT the edges
+            # (every other gate re-checked inside verify_cloud);
+            # planar clouds keep the edge discipline -- their
+            # depth-sign ambiguity is the twin path's job above.
+            try:
+                _ang80 = self._rot_angle(np.asarray(r.pose.R, float),
+                                         np.eye(3))
+                _by8, _X8, _x8 = _corr_arrays(cloud, corr, kw)
+                _nonplanar = False
+                if _X8 is not None and len(_X8) >= 4:
+                    _sv8 = np.linalg.svd(_X8 - _X8.mean(0),
+                                         compute_uv=False)
+                    _nonplanar = (len(_sv8) >= 3 and _sv8[0] > 0
+                                  and _sv8[2] > 0.35 * _sv8[0])
+                if _ang80 > math.radians(80.0) and _nonplanar:
+                    _kw8 = dict(kw)
+                    _kw8["depth_order_edges"] = ()
+                    _r8 = verify_cloud(cloud, corr, **_kw8)
+                    if _r8.accepted:
+                        from dataclasses import replace as _dcr8
+                        r = _dcr8(_r8,
+                                  reason="ok_depth_order_dropped_gt80")
+            except Exception:
+                pass
         return r
+
+    @staticmethod
+    def _valid_rotation(R: Any) -> bool:
+        """Proper-rotation check for caller poses [Build V]: finite,
+        orthonormal, det=+1 (via camera_adapter.validate_rotation).
+        Invalid caller rotations never become parallax anchors."""
+        try:
+            validate_rotation(R)
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _rot_angle(Ra: Any, Rb: Any) -> float:
+        """Rotation angle (rad) of Ra @ Rb^T."""
+        _dR = np.asarray(Ra, float) @ np.asarray(Rb, float).T
+        return float(math.acos(max(-1.0, min(1.0,
+                                             (float(np.trace(_dR)) - 1.0)
+                                             / 2.0))))
 
     def _anchor_port(self, obs: PartObs, reasons: Sequence[str],
                      allow_3d: bool) -> AnchorResult:
@@ -519,8 +621,16 @@ class Stage1Runner:
             self.counters["anchor_status"].get(res.status.name, 0) + 1
         if res.status is Status.ACCEPTED:
             self._par_px = 0.0   # parallax now measured from this anchor
-            if getattr(self, "_cur_R", None) is not None:
-                self._par_R_anchor = np.array(self._cur_R, float).copy()
+            # [Build V] reset only THIS part's caller-pose anchor
+            # (one child's accept must not starve its siblings);
+            # invalid rotations never become anchors.
+            _Rc = getattr(self, "_cur_R", None)
+            if _Rc is not None and self._valid_rotation(_Rc):
+                if not isinstance(getattr(self, "_par_R_anchor", None),
+                                  dict):
+                    self._par_R_anchor = {}
+                self._par_R_anchor[getattr(obs, "part_id", "part")] = \
+                    np.array(_Rc, float).copy()
             if self.enable_stage2:
                 self._retain_keyframe()
         return res
@@ -624,6 +734,13 @@ class Stage1Runner:
             np.array(view.places.centroid, dtype=float),
             np.array([pp.z for pp in _obs_places], dtype=float),
             float(np.mean([pp.z for pp in _obs_places])))
+        # [Build V] hard cap: relief-scaled acceptance may never
+        # exceed 8% of the stored view extent (p90 in
+        # perspective_relief_px already removes single-pin blowups;
+        # the cap bounds bulk-relief misestimates on deep clouds).
+        _ext_v = float(view.places.extent)
+        if np.isfinite(_ext_v) and _ext_v > 0:
+            _relief = min(_relief, 0.08 * _ext_v)
         self._staged_accept = float(max(self.accept_median_px,
                                         0.75 * _relief))
         thresh = self._staged_accept
@@ -660,7 +777,7 @@ class Stage1Runner:
         self.tracks.reset()
         self._deform = None
         self._par_px = 0.0
-        self._par_R_anchor = None
+        self._par_R_anchor = {}
         self._pass1_cache.clear()
         # [Build S] recycled track ids (t00001...) must inherit NO
         # stale Stage-2 state: parts, track->part map, split tree,
@@ -683,6 +800,43 @@ class Stage1Runner:
         self._stage3_abstained = False
         self.stage3_scores.clear()
         self.reinit_reasons.append(str(reason))
+
+    def _phaseb_assign(self, rest, node_cur, prev_by_node, sr):
+        """Global 1-to-1 Phase-B observation assignment [Build V].
+
+        Every (dist, tid, node) triple within the support radius
+        competes nearest-first; each living node is claimed by at
+        most one graph track and each track gets at most one node.
+        (Build U's per-track greedy scan let several Places collapse
+        onto one surviving track; the pre-U single-nearest rule
+        starved Phase B when the nearest node was a dead
+        replenishment track.)  Returns {tid: (cur_xy_row, 1.0)}."""
+        obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
+        if not prev_by_node:
+            return obs_uv
+        _triples = []
+        for tid3 in rest:
+            _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
+            if _hp3 is None:
+                continue
+            _a3 = np.asarray(_hp3.anchor, float)
+            for _nid, _pxy in prev_by_node.items():
+                if _nid not in node_cur:
+                    continue
+                _bd = float(np.hypot(_pxy[0] - _a3[0], _pxy[1] - _a3[1]))
+                if sr > 0 and _bd >= sr:
+                    continue
+                _triples.append((_bd, tid3, _nid))
+        _triples.sort(key=lambda _x: _x[0])
+        _claimed_t: set = set()
+        _claimed_n: set = set()
+        for _bd, tid3, _bn in _triples:
+            if tid3 in _claimed_t or _bn in _claimed_n:
+                continue
+            obs_uv[tid3] = (node_cur[_bn], 1.0)
+            _claimed_t.add(tid3)
+            _claimed_n.add(_bn)
+        return obs_uv
 
     # ------------------------------------------------------------- one frame
     def step_frame(self, *, image: np.ndarray,
@@ -718,6 +872,16 @@ class Stage1Runner:
         self._cur_t = (None if c_cam is None
                        else np.array(c_cam, float).copy())
         self._cur_ref_dist = ref_dist
+        # [Build V] parallax anchor origin = enrollment / first
+        # VALID caller pose (any ego state -- not first static
+        # frame), so the origin survives early unobservable streaks
+        # and moving<->static alternation unchanged.
+        if self._cur_R is not None and self._valid_rotation(self._cur_R):
+            if not isinstance(getattr(self, "_par_R_anchor", None), dict):
+                self._par_R_anchor = {}
+            self._par_R_anchor.setdefault(part_id,
+                                          np.array(self._cur_R,
+                                                   float).copy())
         if prev_graph is not None:
             self._prev_graph = prev_graph
         prev_xy = np.asarray(prev_xy, dtype=float).reshape(-1, 2)
@@ -812,10 +976,23 @@ class Stage1Runner:
             rest: Dict[str, np.ndarray] = {}
             for p in self._pm.places:
                 if p.place_id in z_by_place:
-                    rest[self.tracks.register(p.place_id)] = np.array(
-                        [p.anchor[0], p.anchor[1],
-                         z_by_place[p.place_id]], dtype=float)
+                    # [Build V] ONE consistent unit system: metric
+                    # XYZ via _backproject.  Was [x_px, y_px, z_m]
+                    # under Ortho(1.0) -- Z flattened by f/Z (~11-15x)
+                    # in the ARAP rest shape, so out-of-plane rotation
+                    # read as ~11x strain.
+                    rest[self.tracks.register(p.place_id)] = \
+                        self._backproject(p, z_by_place[p.place_id])
             if len(rest) >= 4:
+                # [Build V] graph projector matching the metric rest
+                # frame: calibrated Pinhole when focal_px is known,
+                # else the _backproject f=extent convention -- never
+                # Ortho(1.0) on mixed units again.
+                _hh2, _ww2 = self._image.shape[:2]
+                _f_used = (float(self.focal_px) if self.focal_px
+                           else max(float(self._pm.extent), 1.0))
+                _dg_proj = Pinhole(_f_used, (_ww2 - 1) / 2.0,
+                                   (_hh2 - 1) / 2.0)
                 # [Build S] incremental graph: keep the learned
                 # (Q, R, cut_set) across frames; add newborns and
                 # drop vanished tracks instead of rebuilding (which
@@ -823,7 +1000,7 @@ class Stage1Runner:
                 try:
                     dg = self._deform
                     if dg is None or not getattr(dg, "rest", None):
-                        dg = DeformGraph(Ortho(1.0),
+                        dg = DeformGraph(_dg_proj,
                                          sigma_px=self.controller.sigma)
                         dg.build(rest)
                     else:
@@ -837,7 +1014,7 @@ class Stage1Runner:
                     self._deform = dg
                 except Exception:
                     try:
-                        _dg2 = DeformGraph(Ortho(1.0),
+                        _dg2 = DeformGraph(_dg_proj,
                                            sigma_px=self.controller.sigma)
                         _dg2.build(rest)
                         self._deform = _dg2
@@ -856,40 +1033,27 @@ class Stage1Runner:
                     _sr = float(getattr(self._pm, "support_radius", 0.0)
                                 or 0.0)
                     obs_uv: Dict[str, Tuple[np.ndarray, float]] = {}
-                    for tid3 in rest:
-                        _hp3 = getattr(self, "_head_place_by_tid", {}).get(tid3)
-                        if _hp3 is None or not _prev_by_node:
-                            continue
-                        _a3 = np.asarray(_hp3.anchor, float)
-                        # [Build U] try prev-node candidates in
-                        # distance order, taking the first that is
-                        # alive in the current fg rows within the
-                        # support radius.  The single-nearest rule
-                        # silently starved Phase B on real tracks:
-                        # the nearest prev node is often a short-lived
-                        # replenishment track (negative driver ids)
-                        # sitting closer to the anchor than the
-                        # graph node that generated the place; when it
-                        # died, the observation was dropped although
-                        # the generating node was alive 1-2px away
-                        # (measured Herz t6: 32/33 obs lost this way).
-                        # Gates unchanged: same radius, same current-
-                        # fg membership; harness behaviour identical
-                        # (nearest candidate is alive there).
-                        _cands = sorted(
-                            ((float(np.hypot(_pxy[0] - _a3[0],
-                                             _pxy[1] - _a3[1])), _nid)
-                             for _nid, _pxy in _prev_by_node.items()))
-                        for _bd, _bn in _cands:
-                            if _sr > 0 and _bd >= _sr:
-                                break
-                            if _bn in _node_cur:
-                                obs_uv[tid3] = (_node_cur[_bn], 1.0)
-                                break
+                    # [Build U] prev-node candidates in distance
+                    # order (the single-nearest rule starved Phase B
+                    # when the nearest node was a dead replenishment
+                    # track).  [Build V] the scan is now a GLOBAL
+                    # 1-to-1 assignment: every (dist, tid, node)
+                    # triple within the support radius competes
+                    # nearest-first and each living node is claimed
+                    # by at most one graph track -- the Build U
+                    # per-track greedy let several Places collapse
+                    # onto one surviving track across seams/parts.
+                    obs_uv = self._phaseb_assign(rest, _node_cur,
+                                                 _prev_by_node, _sr)
                     if obs_uv:
                         self._deform.step(obs_uv)
-                        for tid3, xyz in self._deform.positions().items():
-                            deform_pred[tid3] = xyz[:2]
+                        _dpos = self._deform.positions()
+                        if _dpos:
+                            _pxy_all = self._deform.proj.project(
+                                np.array(list(_dpos.values()), float))
+                            for _tid3, _xy3 in zip(_dpos, _pxy_all):
+                                deform_pred[_tid3] = np.asarray(_xy3,
+                                                              float)
 
         # [Build R] Phase B refinement engages only when Phase A is
         # actually failing (median fg residual > 2 sigma): on dense
@@ -917,9 +1081,15 @@ class Stage1Runner:
                     pred = pred_xy[gi]
                     best_pid, best_d = None, None
                     base_places = self._pm.places if self._pm is not None else ()
+                    # [Build V] match in the PREVIOUS epoch: self._pm
+                    # anchors live at t-1, so compare against
+                    # prev_xy[gi] (same epoch), not the frame-t
+                    # Phase-A prediction (epoch mixing snapped
+                    # tracks to wrong deform nodes under motion).
+                    _prev_gi = prev_xy[gi]
                     for place in base_places:
-                        dd = float(np.hypot(place.anchor[0] - pred[0],
-                                            place.anchor[1] - pred[1]))
+                        dd = float(np.hypot(place.anchor[0] - _prev_gi[0],
+                                            place.anchor[1] - _prev_gi[1]))
                         if best_d is None or dd < best_d:
                             best_pid, best_d = place.place_id, dd
                     tid_prev = self.tracks.track_of(best_pid) \
@@ -1045,13 +1215,19 @@ class Stage1Runner:
                 # in (verify_cloud calls = 0).  Angle of
                 # R_cur @ R_anchor^T since the last ACCEPTED anchor;
                 # ego-moving frames keep the legacy proxy bit-identical.
-                if self._par_R_anchor is None:
-                    self._par_R_anchor = np.array(self._cur_R, float).copy()
-                _dR = (np.asarray(self._cur_R, float)
-                       @ np.asarray(self._par_R_anchor, float).T)
-                _ang = math.acos(max(-1.0, min(1.0,
-                                                (float(np.trace(_dR)) - 1.0) / 2.0)))
-                parallax = max(parallax, float(_ang))
+                # [Build V] per-part validated anchors (dict);
+                # unvalidated caller rotations never enter acos.
+                if not isinstance(getattr(self, "_par_R_anchor", None),
+                                  dict):
+                    self._par_R_anchor = {}
+                _anch4 = self._par_R_anchor.get(part_id)
+                if _anch4 is None and self._valid_rotation(self._cur_R):
+                    _anch4 = np.array(self._cur_R, float).copy()
+                    self._par_R_anchor[part_id] = _anch4
+                if _anch4 is not None \
+                        and self._valid_rotation(self._cur_R):
+                    parallax = max(parallax,
+                                   self._rot_angle(self._cur_R, _anch4))
         self._drift_by_tid = drift_resid
         self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
                              for k, gi in enumerate(fg_idx)
@@ -1125,6 +1301,24 @@ class Stage1Runner:
                           if self.tracks.track_of(pl.place_id) is not None},
         })
 
+    def _leaf_children(self, pid: str) -> List[str]:
+        """Active leaf descendants of ``pid`` in the split tree.
+
+        [Build V] was a direct-children lookup: after a SECOND-level
+        split (part:a -> part:a:a/b) _parts["part:a"] is popped, so
+        direct lookup skipped the whole part:a subtree and newborn
+        tracks routed unconditionally into part:b.  Leaves are
+        children still present in _parts with enrolled canon;
+        popped intermediates are walked through recursively."""
+        out: List[str] = []
+        for cid in list(self._split_children.get(pid) or []):
+            cp = self._parts.get(cid)
+            if cp is not None and cp.get("canon"):
+                out.append(cid)
+            else:
+                out.extend(self._leaf_children(cid))
+        return out
+
     def _stage2_enroll(self, tid: str, place: Any, z: float,
                        view_id: str,
                        sigma_z: Optional[float] = None) -> None:
@@ -1135,7 +1329,7 @@ class Stage1Runner:
         if tid in self._track_part:
             return
         pid = getattr(self, "_cur_part_id", "part")
-        kids = self._split_children.get(pid)
+        kids = self._leaf_children(pid)
         if kids:
             # parent already split: late tracks join the nearest child
             # (in that child's pinned frame), never a resurrected parent
@@ -1190,9 +1384,43 @@ class Stage1Runner:
                              else np.array(R, float).copy())
             part["t_ref"] = (np.zeros(3) if t is None
                              else np.array(t, float).copy())
+        _P_cam = self._backproject(place, z)
         part["canon"][tid] = self._to_part_frame(
-            self._backproject(place, z), part,
+            _P_cam, part,
             getattr(self, "_prev_R", "cur"), getattr(self, "_prev_t", "cur"))
+        # [Build V] per-pin enrollment covariance in the part frame,
+        # built from THIS pin's triangulated sigma_z (ray term) plus
+        # lateral tracker term at the sigma_px=2.0 convention shared
+        # with the scalar-baseline calibration above, then rotated
+        # by the same linear map that took the point into the part
+        # frame (M = R_ref @ R_epoch^T).  _stage2_test_part consumes
+        # these pin by pin (split rotates them -- never re-rays), so
+        # low-parallax noisy pins carry honestly wide depth
+        # uncertainty instead of Track 0's scalar baseline.
+        if sigma_z is not None:
+            try:
+                _sz = float(sigma_z)
+                if (_sz > 0 and np.isfinite(_sz)
+                        and _P_cam[2] > 1e-9 and np.isfinite(_P_cam).all()):
+                    _f_used = (float(self.focal_px) if self.focal_px
+                               else (max(float(self._pm.extent), 1.0)
+                                     if self._pm is not None else 0.0))
+                    if _f_used > 0:
+                        _ray = _P_cam / _P_cam[2]
+                        _lat = (_P_cam[2] * 2.0 / _f_used) ** 2
+                        _C_cam = (_sz ** 2) * np.outer(_ray, _ray)
+                        _C_cam[0, 0] += _lat
+                        _C_cam[1, 1] += _lat
+                        _R_ep = getattr(self, "_prev_R", None)
+                        if isinstance(_R_ep, str):
+                            _R_ep = getattr(self, "_cur_R", None)
+                        _M = (np.array(part["R_ref"], float)
+                              @ (np.eye(3) if _R_ep is None
+                                 else np.array(_R_ep, float).T))
+                        part.setdefault("cov_ref", {})[tid] = \
+                            _M @ _C_cam @ _M.T
+            except Exception:
+                pass
         self._track_part[tid] = pid
 
     def _backproject(self, place: Any, z: float) -> np.ndarray:
@@ -1258,14 +1486,43 @@ class Stage1Runner:
             centry = self._parts.get(pid)
             if pid != part_id and centry is not None \
                     and centry.get("R_ref") is not None:
-                R_use = np.array(centry["R_ref"], float)
-                c_use = np.array(centry.get("t_ref", np.zeros(3)), float)
-                _cn = float(np.linalg.norm(c_use))
-                rd_use = _cn if _cn > 1e-9 else None
+                # [Build V] LIVE camera-to-child extrinsic (mirrors
+                # _stage2_test_part's R0/t0), so ViewBins bins the
+                # child's viewpoint as the camera orbits.  Was the
+                # constant split-epoch (R_ref, t_ref): one frozen
+                # bin forever.  Pinned pair only as no-extrinsic
+                # fallback.
+                _Rcur = getattr(self, "_cur_R", None)
+                _tcur = getattr(self, "_cur_t", None)
+                _Rr = np.array(centry["R_ref"], float)
+                _tr = np.array(centry.get("t_ref", np.zeros(3)), float)
+                if _Rcur is not None:
+                    _R0 = np.array(_Rcur, float) @ _Rr.T
+                    _t0 = (np.zeros(3) if _tcur is None
+                           else np.array(_tcur, float) - _R0 @ _tr)
+                    R_use, c_use = _R0, _t0
+                    _cn = float(np.linalg.norm(_t0))
+                    rd_use = _cn if _cn > 1e-9 else ref_dist
+                else:
+                    R_use = _Rr
+                    c_use = _tr
+                    _cn = float(np.linalg.norm(c_use))
+                    rd_use = _cn if _cn > 1e-9 else None
+            # [Build V] per-part caller-pose parallax: a split
+            # child's anchor origin is its own (reset on ITS
+            # acceptance), not the root frame's.
+            par_use = parallax
+            if pid != part_id:
+                _ad = getattr(self, "_par_R_anchor", None)
+                _anch_c = _ad.get(pid) if isinstance(_ad, dict) else None
+                _Rc2 = getattr(self, "_cur_R", None)
+                if _anch_c is not None and _Rc2 is not None \
+                        and self._valid_rotation(_Rc2):
+                    par_use = self._rot_angle(_Rc2, _anch_c)
             out.append(PartObs(part_id=pid, info=info, residual_px=residual,
                                R_cam_part=R_use, c_cam=c_use,
                                canon=canon, parents={}, J_new=None,
-                               parallax_rad=parallax, ref_dist=rd_use,
+                               parallax_rad=par_use, ref_dist=rd_use,
                                drift_residual_px=drift))
         return out
 
@@ -1311,6 +1568,14 @@ class Stage1Runner:
                 continue
             X = np.array(list(pts.values()), float)
             if X.ndim == 2 and X.shape[1] == 3 and np.isfinite(X).all():
+                # [Build V] canon clouds live in SPLIT-EPOCH part
+                # frames (part:a pinned at t_split_1, part:b:a at
+                # t_split_2) -- feeding them raw collapsed centroid
+                # separations and compared rotated axes across
+                # camera epochs.  Express every cloud in the common
+                # root/world frame first.
+                X = np.array([self._frame_to_world(x, self._parts[pid])
+                              for x in X], float)
                 clouds.append(X)
                 pids.append(pid)
         if len(clouds) < 2:
@@ -1374,6 +1639,19 @@ class Stage1Runner:
         pm = self._pm
         if pm is None or not records:
             return
+        # [Build V] stale-map guard: during unobservable streaks
+        # build_tracked_map is skipped and self._pm freezes at an
+        # old frame while cur_xy/R_cur advance -- testing frozen
+        # anchors against the live pose manufactured false
+        # non_rigid verdicts.  Honest abstention instead.
+        if pm.view_id != view_id:
+            for pid0, part0 in self._parts.items():
+                if part0.get("canon"):
+                    self.stage2_log.append(
+                        {"kind": "rigidity", "part": pid0,
+                         "verdict": "unknown", "why": "stale_map",
+                         "n": 0})
+            return
         depth_by_place = {d.place_id: d for d in self._depths}
         rec_by_tid = {tid: (w, r) for tid, w, r, _c in records}
         cand: Dict[str, List[str]] = {}
@@ -1395,7 +1673,15 @@ class Stage1Runner:
             _hz = getattr(self, "_head_z_by_tid", {})
             if place is None or tid not in _hz:
                 continue
-            d = depth_by_place.get(place_id)
+            # [Build V] self._depths are keyed by PREVIOUS-epoch
+            # place_ids (the map they were lifted from), but
+            # `place_id` above is the CURRENT map's -- post-inherit
+            # tracks.place_of returns the new vintage, so the lookup
+            # missed systematically (d always None).  _head_pid_by_tid
+            # (saved at the step head, before tracks.inherit pops the
+            # old ids) is the same-epoch key.
+            d = depth_by_place.get(
+                getattr(self, "_head_pid_by_tid", {}).get(tid, place_id))
             z = float(_hz[tid])
             cand.setdefault(pid, []).append(tid)
             meas[tid] = (place, z, d)
@@ -1466,6 +1752,21 @@ class Stage1Runner:
         cov = reference_cov(
             X_ref, float(self.focal_px or max(float(pm.extent), 1.0)),
             baseline, sigma)
+        # [Build V] per-pin enrollment covariances replace the
+        # scalar-baseline rows pin by pin (pins enrolled without
+        # sigma_z keep the legacy reference_cov row).  Uniform
+        # (sigma/2)^2 rescaling reproduces reference_cov's sigma
+        # scaling of both components -- the stored matrices were
+        # built at the sigma_px=2.0 calibration convention.
+        _cov_ref = part.get("cov_ref") or {}
+        if _cov_ref:
+            _scale = (sigma / 2.0) ** 2
+            for _i, _t in enumerate(tids):
+                _c0 = _cov_ref.get(_t)
+                if _c0 is not None:
+                    _c0a = np.asarray(_c0, float)
+                    if _c0a.shape == (3, 3) and np.isfinite(_c0a).all():
+                        cov[_i] = _c0a * _scale
         # sigma stays FIXED from tracker residuals (rvec, above):
         # adapting it from the rigid-fit residuals would let the
         # deformation itself inflate sigma and normalise the hinge
@@ -1614,6 +1915,24 @@ class Stage1Runner:
                         self._backproject(_pl, meas[t][1]), child_part,
                         getattr(self, "_prev_R", "cur"),
                         getattr(self, "_prev_t", "cur"))
+            # [Build V] rotate per-pin enrollment covariances into
+            # the child frame with the same linear map as canon
+            # (R_child @ R_parent^T).  Re-raying reference_cov along
+            # Z_split discarded the enrollment-axis depth
+            # uncertainty the pins were actually triangulated with.
+            _pcov = parent.get("cov_ref") or {}
+            child_cov: Dict[str, np.ndarray] = {}
+            if _pcov:
+                _Rp = parent.get("R_ref")
+                _Rc = child_part.get("R_ref")
+                _dR = ((np.eye(3) if _Rc is None
+                        else np.array(_Rc, float))
+                       @ (np.eye(3) if _Rp is None
+                          else np.array(_Rp, float)).T)
+                for _t in ctids_all:
+                    if _t in _pcov:
+                        child_cov[_t] = _dR @ np.asarray(_pcov[_t],
+                                                         float) @ _dR.T
             fvid = str(pm.view_id)
             pinned: List[str] = []
             if self._depths:
@@ -1637,6 +1956,7 @@ class Stage1Runner:
                 "part_fg_mask": mask,
                 "baseline": float(parent.get("baseline",
                                              self.stage2_baseline)),
+                "cov_ref": child_cov,
                 "observable": {t: (bool(meas[t][2].observable)
                                    if meas[t][2] is not None else True)
                                if t in meas else False
@@ -1652,7 +1972,9 @@ class Stage1Runner:
             for kf in self._keyframes:
                 info: Dict[str, float] = {}
                 _snap = kf.get("track_ids") or {}
-                for pl in kf["place_map"].places:
+                _kf_pm = kf["place_map"]
+                _keep = []
+                for _i, pl in enumerate(_kf_pm.places):
                     # [Build S] identity from the keyframe's own
                     # {place_id: track_id} snapshot (bind() pops old
                     # place_ids from the live map).
@@ -1660,11 +1982,45 @@ class Stage1Runner:
                         or self.tracks.track_of(pl.place_id)
                     if t in cset:
                         info[t] = float(pl.figure_weight)
+                        _keep.append(_i)
                 if info:
-                    self.evidence(cid, str(kf["view_id"]), info)
+                    # [Build V] score THIS keyframe's map masked to
+                    # the child -- not the frozen t_split reslice
+                    # (the old fallback replayed the split view for
+                    # every historical keyframe).
+                    _kf_child = None
+                    if len(_keep) >= 2:
+                        from dataclasses import replace as _dcr
+                        _kf_child = _dcr(
+                            _kf_pm,
+                            places=tuple(_kf_pm.places[i] for i in _keep),
+                            readouts=tuple(_kf_pm.readouts[i]
+                                           for i in _keep))
+                    self.evidence(cid, str(kf["view_id"]), info,
+                                  place_map=_kf_child)
         # (occluded parent tracks are already assigned above via
         # _assign -- no separate carry-over pass needed.)
         self._split_children[pid] = list(children)
+        # [Build V] parallax anchors: children start fresh from the
+        # split pose; the popped parent's anchor is dropped.
+        if isinstance(getattr(self, "_par_R_anchor", None), dict):
+            self._par_R_anchor.pop(pid, None)
+            _Rc3 = getattr(self, "_cur_R", None)
+            if _Rc3 is not None and self._valid_rotation(_Rc3):
+                for _cid in children:
+                    self._par_R_anchor[_cid] = np.array(_Rc3,
+                                                         float).copy()
+        # [Build V] replace the popped parent in ITS parent's child
+        # list with the new children, so the tree never references
+        # dead intermediates (defence in depth alongside the
+        # recursive _leaf_children walk in _stage2_enroll).
+        for _par0, _kids0 in list(self._split_children.items()):
+            if _par0 != pid and pid in _kids0:
+                _i0 = _kids0.index(pid)
+                self._split_children[_par0] = (_kids0[:_i0]
+                                               + list(children)
+                                               + _kids0[_i0 + 1:])
+                break
         self._parts.pop(pid, None)
         self.split_log.append({
             "parent": pid,
@@ -1742,9 +2098,16 @@ class Stage1Runner:
                     descriptor_version="v2", view_input=view, fg_mask=mask)
                 entry["pruned"] = False
             cset = set(ctids)
+            # [Build V] self._depths carry PREVIOUS-epoch place_ids,
+            # popped from the live track map by tracks.inherit --
+            # resolve identity via the head-pid snapshot instead
+            # (was always {} post-inherit).
+            _hpid_rev = {pid_: tid_ for tid_, pid_ in
+                         getattr(self, "_head_pid_by_tid", {}).items()}
             entry["observable_places"] = {
                 d.place_id: bool(d.observable) for d in self._depths
-                if self.tracks.track_of(d.place_id) in cset}
+                if _hpid_rev.get(d.place_id) in cset
+                or self.tracks.track_of(d.place_id) in cset}
         except Exception as exc:  # mask retained regardless
             entry["error"] = repr(exc)
         lst = self.child_keyframes.setdefault(cid, [])

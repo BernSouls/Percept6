@@ -181,9 +181,12 @@ def place_bundles(pm, depths=None, *, provenance=(), source_views=None,
 
 def epipolar_band(anchor_a, pm_a, pm_b, view_a, view_b, **kwargs):
     """Wrap bundle3d.epipolar_search_band with map centroids/extent."""
+    _ea, _eb = float(pm_a.extent), float(pm_b.extent)
+    _scale = (_eb / _ea) if (_ea > 0 and _eb > 0) else 1.0
     return bundle3d.epipolar_search_band(
         anchor_a, pm_a.centroid, pm_b.centroid, view_a, view_b,
-        extent=kwargs.pop('extent', pm_a.extent), **kwargs)
+        extent=kwargs.pop('extent', pm_a.extent),
+        scale=kwargs.pop('scale', _scale), **kwargs)
 
 
 def filter_epipolar_candidates(pm_a, pm_b, view_a, view_b, **kwargs):
