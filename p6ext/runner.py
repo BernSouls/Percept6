@@ -287,6 +287,8 @@ class Stage1Runner:
         #: Without it the legacy per-frame atan2(|t|, med_z) stands.
         self.focal_px = (float(focal_px) if focal_px else None)
         self._par_px = 0.0
+        #: [Build U] caller-pose parallax anchor (see step_frame).
+        self._par_R_anchor = None
         #: [Build R Stage 2] opt-in articulated-rigidity wiring.
         #: Default OFF: Stage-1 behaviour above is bit-identical.
         self.enable_stage2 = bool(enable_stage2)
@@ -517,6 +519,8 @@ class Stage1Runner:
             self.counters["anchor_status"].get(res.status.name, 0) + 1
         if res.status is Status.ACCEPTED:
             self._par_px = 0.0   # parallax now measured from this anchor
+            if getattr(self, "_cur_R", None) is not None:
+                self._par_R_anchor = np.array(self._cur_R, float).copy()
             if self.enable_stage2:
                 self._retain_keyframe()
         return res
@@ -656,6 +660,7 @@ class Stage1Runner:
         self.tracks.reset()
         self._deform = None
         self._par_px = 0.0
+        self._par_R_anchor = None
         self._pass1_cache.clear()
         # [Build S] recycled track ids (t00001...) must inherit NO
         # stale Stage-2 state: parts, track->part map, split tree,
@@ -856,15 +861,31 @@ class Stage1Runner:
                         if _hp3 is None or not _prev_by_node:
                             continue
                         _a3 = np.asarray(_hp3.anchor, float)
-                        _bn, _bd = None, None
-                        for _nid, _pxy in _prev_by_node.items():
-                            _dd = float(np.hypot(_pxy[0] - _a3[0],
-                                                 _pxy[1] - _a3[1]))
-                            if _bd is None or _dd < _bd:
-                                _bn, _bd = _nid, _dd
-                        if _bn is not None and _bn in _node_cur \
-                                and (_sr <= 0 or _bd < _sr):
-                            obs_uv[tid3] = (_node_cur[_bn], 1.0)
+                        # [Build U] try prev-node candidates in
+                        # distance order, taking the first that is
+                        # alive in the current fg rows within the
+                        # support radius.  The single-nearest rule
+                        # silently starved Phase B on real tracks:
+                        # the nearest prev node is often a short-lived
+                        # replenishment track (negative driver ids)
+                        # sitting closer to the anchor than the
+                        # graph node that generated the place; when it
+                        # died, the observation was dropped although
+                        # the generating node was alive 1-2px away
+                        # (measured Herz t6: 32/33 obs lost this way).
+                        # Gates unchanged: same radius, same current-
+                        # fg membership; harness behaviour identical
+                        # (nearest candidate is alive there).
+                        _cands = sorted(
+                            ((float(np.hypot(_pxy[0] - _a3[0],
+                                             _pxy[1] - _a3[1])), _nid)
+                             for _nid, _pxy in _prev_by_node.items()))
+                        for _bd, _bn in _cands:
+                            if _sr > 0 and _bd >= _sr:
+                                break
+                            if _bn in _node_cur:
+                                obs_uv[tid3] = (_node_cur[_bn], 1.0)
+                                break
                     if obs_uv:
                         self._deform.step(obs_uv)
                         for tid3, xyz in self._deform.positions().items():
@@ -1015,6 +1036,22 @@ class Stage1Runner:
                     else:
                         parallax = float(math.atan2(
                             float(np.linalg.norm(ego_T[2])), med_z))
+            if getattr(self, "_cur_R", None) is not None and state == "static":
+                # [Build U] caller-supplied poses define the viewpoint
+                # change directly.  The ego-translation proxy above is
+                # identically zero on a static-camera turntable (the
+                # OBJECT rotates), which starved L4 3D verification on
+                # real COIL-20 despite correct depths + poses flowing
+                # in (verify_cloud calls = 0).  Angle of
+                # R_cur @ R_anchor^T since the last ACCEPTED anchor;
+                # ego-moving frames keep the legacy proxy bit-identical.
+                if self._par_R_anchor is None:
+                    self._par_R_anchor = np.array(self._cur_R, float).copy()
+                _dR = (np.asarray(self._cur_R, float)
+                       @ np.asarray(self._par_R_anchor, float).T)
+                _ang = math.acos(max(-1.0, min(1.0,
+                                                (float(np.trace(_dR)) - 1.0) / 2.0)))
+                parallax = max(parallax, float(_ang))
         self._drift_by_tid = drift_resid
         self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
                              for k, gi in enumerate(fg_idx)

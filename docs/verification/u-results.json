@@ -1,0 +1,606 @@
+{
+ "build": "U",
+ "branch_from": "1be21cf (Build T)",
+ "step1_audit": {
+  "coil14_24f_ego": {
+   "unobservable": 16,
+   "static": 8,
+   "moving": 0
+  },
+  "coil12_24f_ego": {
+   "unobservable": 11,
+   "static": 13,
+   "moving": 0
+  },
+  "herz_8f_ego": {
+   "unobservable": 5,
+   "moving": 3
+  },
+  "root_cause": "13/15 spurious moving came from the loose static set itself (slow rotating-object points disp<=1px), only 2 from dominant promotion; strict 0.35px zero-motion witnesses + featureless-border promotion refusal",
+  "border_grad_frac": {
+   "coil_obj14_range": "0.10-0.228",
+   "herz_range": "0.284-0.437",
+   "threshold": 0.25
+  }
+ },
+ "trackA_herz_real_calibrated_3d": {
+  "tag": "herz_real3d",
+  "mode": "herz-real-calibrated-3D",
+  "n_frames": 8,
+  "ego": {
+   "unobservable": 5,
+   "moving": 3
+  },
+  "split_modes": {
+   "init": 1,
+   "static_sparse": 1,
+   "static_consensus_spread_fail": 1,
+   "dominant": 5
+  },
+  "tracked_map_frames": 3,
+  "resid_med_px": 1.5964,
+  "n_depths_total": 73,
+  "lift_diag": {
+   "n_places0": 150,
+   "n_fused": 86,
+   "n_obs_direct": 78,
+   "n_obs_seq": 46,
+   "X_scene": [
+    4.673403254122775,
+    -8.849178613834207,
+    -2.9350367765132903
+   ],
+   "fit_j": 2,
+   "fit_n": 40,
+   "fit_a": 12.854540010143108,
+   "fit_b": 0.04904848905708739,
+   "n_lifted": 86,
+   "conv0": [
+    12.854540010143108,
+    0.04904848905708739
+   ]
+  },
+  "anchors": {
+   "ACCEPTED": 1
+  },
+  "verify": {
+   "attempts": 1,
+   "accepted": 1,
+   "reasons": {
+    "ok": 1
+   },
+   "det_min": 0.9999999999999992,
+   "det_max": 0.9999999999999992,
+   "med_px_range": [
+    5.7387780238103465,
+    5.7387780238103465
+   ],
+   "depth_order_pass": 1,
+   "depth_order_flipped_pass": 0
+  },
+  "evidence_totals": {
+   "herz_real3d": 0.06736525181113173
+  },
+  "evidence_n": 1,
+  "channel_sums": {
+   "calls": 1,
+   "zero_sums": 0,
+   "all_channel_none": 0
+  },
+  "stage2": {
+   "verdicts": {
+    "rigid": 2
+   },
+   "seams": {},
+   "splits": 0,
+   "split_log": [],
+   "parts": [
+    "part"
+   ]
+  },
+  "stage3": {
+   "scores": {},
+   "log": [
+    {
+     "kind": "partgraph_abstain",
+     "why": "fewer_than_2_parts",
+     "view_id": "tracked:0",
+     "functional": null
+    }
+   ]
+  },
+  "deform": {
+   "steps_with_obs": 2,
+   "steps_total": 2,
+   "max_n_obs": 25,
+   "sample": [
+    {
+     "n_obs": 3,
+     "prior_frac": 0.8,
+     "M": 5,
+     "cut": 0
+    },
+    {
+     "n_obs": 25,
+     "prior_frac": 0.5,
+     "M": 8,
+     "cut": 0
+    }
+   ]
+  },
+  "reinit_reasons": [],
+  "buffers": {
+   "keyframes": 1,
+   "child_keyframes": {},
+   "deform_M_final": 8,
+   "tracks_map": 95
+  },
+  "counters": {
+   "reasons": {
+    "novel_view": 1
+   },
+   "anchor_status": {
+    "ACCEPTED": 1
+   }
+  }
+ },
+ "trackB_coil_real_turntable_5deg": {
+  "obj14_72f": {
+   "tag": "coil_obj14",
+   "mode": "ring-real-turntable-5deg",
+   "n_frames": 72,
+   "ego": {
+    "unobservable": 48,
+    "static": 24
+   },
+   "split_modes": {
+    "init": 1,
+    "static_strict_featureless": 47,
+    "static_strict": 24
+   },
+   "tracked_map_frames": 24,
+   "resid_med_px": 1.3098,
+   "n_depths_total": 3904,
+   "lift_diag": {
+    "n_places0": 150,
+    "n_fused": 97,
+    "n_obs_direct": 132,
+    "n_obs_seq": 0,
+    "X_scene": null,
+    "n_lifted": 97,
+    "extra": {
+     "n_places0": 150,
+     "n_fused": 83,
+     "n_obs_direct": 121,
+     "n_obs_seq": 0,
+     "X_scene": null,
+     "n_lifted": 83
+    },
+    "conv0": [
+     10.0,
+     -0.09090909090909091
+    ]
+   },
+   "anchors": {
+    "ABSTAINED": 36,
+    "ACCEPTED": 29,
+    "REFRESHED_2D": 9
+   },
+   "verify": {
+    "attempts": 29,
+    "accepted": 29,
+    "reasons": {
+     "ok": 29
+    },
+    "det_min": 0.9999999999999987,
+    "det_max": 1.0000000000000013,
+    "med_px_range": [
+     5.407230825914678,
+     6.5871721051576
+    ],
+    "depth_order_pass": 29,
+    "depth_order_flipped_pass": 0
+   },
+   "evidence_totals": {
+    "coil_obj14": 15.25864663336867,
+    "coil_obj12": -2.1962217375380315
+   },
+   "evidence_n": 82,
+   "channel_sums": {
+    "calls": 92,
+    "zero_sums": 0,
+    "all_channel_none": 0
+   },
+   "stage2": {
+    "verdicts": {
+     "rigid": 89,
+     "non_rigid": 33,
+     "unknown": 46
+    },
+    "seams": {
+     "hinge": 4,
+     "rigid": 6,
+     "unknown": 2
+    },
+    "splits": 2,
+    "split_log": [
+     {
+      "parent": "part",
+      "children": {
+       "part:a": 45,
+       "part:b": 85
+      },
+      "frame_view_id": "tracked:9",
+      "break_at": -1.5633509921562647
+     },
+     {
+      "parent": "part:a",
+      "children": {
+       "part:a:a": 35,
+       "part:a:b": 10
+      },
+      "frame_view_id": "tracked:21",
+      "break_at": 4.138403046137144
+     }
+    ],
+    "parts": [
+     "part:a:a",
+     "part:a:b",
+     "part:b"
+    ]
+   },
+   "stage3": {
+    "scores": {
+     "tracked:30": 0.8933581159759337
+    },
+    "log": [
+     {
+      "kind": "partgraph_abstain",
+      "why": "fewer_than_2_parts",
+      "view_id": "tracked:0",
+      "functional": null
+     },
+     {
+      "kind": "partgraph",
+      "view_id": "tracked:11",
+      "parts": [
+       "part:a",
+       "part:b"
+      ],
+      "top": null,
+      "score": null,
+      "pairs": null,
+      "functional": null
+     },
+     {
+      "kind": "partgraph",
+      "view_id": "tracked:30",
+      "parts": [
+       "part:a:a",
+       "part:a:b",
+       "part:b"
+      ],
+      "top": 1,
+      "score": 0.8933581159759337,
+      "pairs": [
+       [
+        0,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ],
+      "functional": null,
+      "prev_parts": [
+       "part:a",
+       "part:b"
+      ]
+     }
+    ]
+   },
+   "deform": {
+    "steps_with_obs": 63,
+    "steps_total": 63,
+    "max_n_obs": 98,
+    "sample": [
+     {
+      "n_obs": 57,
+      "prior_frac": 0.0,
+      "M": 10,
+      "cut": 0
+     },
+     {
+      "n_obs": 46,
+      "prior_frac": 0.0,
+      "M": 10,
+      "cut": 0
+     },
+     {
+      "n_obs": 68,
+      "prior_frac": 0.0,
+      "M": 10,
+      "cut": 0
+     }
+    ]
+   },
+   "reinit_reasons": [],
+   "buffers": {
+    "keyframes": 8,
+    "child_keyframes": {
+     "part:a": 1,
+     "part:b": 1,
+     "part:a:a": 1,
+     "part:a:b": 1
+    },
+    "deform_M_final": 13,
+    "tracks_map": 234
+   },
+   "counters": {
+    "reasons": {
+     "novel_view": 70,
+     "drift": 18
+    },
+    "anchor_status": {
+     "ABSTAINED": 36,
+     "ACCEPTED": 29,
+     "REFRESHED_2D": 9
+    }
+   }
+  },
+  "obj12_36f": {
+   "tag": "coil_obj12",
+   "mode": "ring-real-turntable-5deg",
+   "n_frames": 36,
+   "ego": {
+    "unobservable": 15,
+    "static": 21
+   },
+   "split_modes": {
+    "init": 1,
+    "static_strict_featureless": 14,
+    "static_strict": 21
+   },
+   "tracked_map_frames": 21,
+   "resid_med_px": 0.7706,
+   "n_depths_total": 2272,
+   "lift_diag": {
+    "n_places0": 150,
+    "n_fused": 83,
+    "n_obs_direct": 121,
+    "n_obs_seq": 0,
+    "X_scene": null,
+    "n_lifted": 83,
+    "extra": {
+     "n_places0": 150,
+     "n_fused": 97,
+     "n_obs_direct": 132,
+     "n_obs_seq": 0,
+     "X_scene": null,
+     "n_lifted": 97
+    },
+    "conv0": [
+     10.0,
+     -0.09090909090909091
+    ]
+   },
+   "anchors": {
+    "ACCEPTED": 25,
+    "ABSTAINED": 14,
+    "REFRESHED_2D": 1
+   },
+   "verify": {
+    "attempts": 25,
+    "accepted": 25,
+    "reasons": {
+     "ok": 25
+    },
+    "det_min": 0.9999999999999998,
+    "det_max": 1.0000000000000007,
+    "med_px_range": [
+     5.506188200275059,
+     7.377649453343651
+    ],
+    "depth_order_pass": 25,
+    "depth_order_flipped_pass": 0
+   },
+   "evidence_totals": {
+    "coil_obj12": 9.846512303079939,
+    "coil_obj14": -0.9237284482397792
+   },
+   "evidence_n": 68,
+   "channel_sums": {
+    "calls": 80,
+    "zero_sums": 0,
+    "all_channel_none": 0
+   },
+   "stage2": {
+    "verdicts": {
+     "rigid": 20,
+     "non_rigid": 31,
+     "unknown": 10
+    },
+    "seams": {
+     "rigid": 6,
+     "hinge": 6,
+     "band": 1,
+     "unknown": 3
+    },
+    "splits": 2,
+    "split_log": [
+     {
+      "parent": "part",
+      "children": {
+       "part:a": 23,
+       "part:b": 120
+      },
+      "frame_view_id": "tracked:17",
+      "break_at": -3.220138405051053
+     },
+     {
+      "parent": "part:b",
+      "children": {
+       "part:b:a": 95,
+       "part:b:b": 25
+      },
+      "frame_view_id": "tracked:22",
+      "break_at": 2.736714164591494
+     }
+    ],
+    "parts": [
+     "part:a",
+     "part:b:a",
+     "part:b:b"
+    ]
+   },
+   "stage3": {
+    "scores": {
+     "tracked:22": 1.0444603262919363
+    },
+    "log": [
+     {
+      "kind": "partgraph_abstain",
+      "why": "fewer_than_2_parts",
+      "view_id": "tracked:0",
+      "functional": null
+     },
+     {
+      "kind": "partgraph_abstain",
+      "why": "fewer_than_2_parts",
+      "view_id": "tracked:7",
+      "functional": null
+     },
+     {
+      "kind": "partgraph",
+      "view_id": "tracked:17",
+      "parts": [
+       "part:a",
+       "part:b"
+      ],
+      "top": 1,
+      "score": null,
+      "pairs": null,
+      "functional": null
+     },
+     {
+      "kind": "partgraph",
+      "view_id": "tracked:22",
+      "parts": [
+       "part:a",
+       "part:b:a",
+       "part:b:b"
+      ],
+      "top": null,
+      "score": 1.0444603262919363,
+      "pairs": [
+       [
+        0,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ],
+      "functional": null,
+      "prev_parts": [
+       "part:a",
+       "part:b"
+      ]
+     }
+    ]
+   },
+   "deform": {
+    "steps_with_obs": 30,
+    "steps_total": 30,
+    "max_n_obs": 103,
+    "sample": [
+     {
+      "n_obs": 67,
+      "prior_frac": 0.0,
+      "M": 11,
+      "cut": 0
+     },
+     {
+      "n_obs": 62,
+      "prior_frac": 0.0,
+      "M": 11,
+      "cut": 0
+     },
+     {
+      "n_obs": 68,
+      "prior_frac": 0.0,
+      "M": 11,
+      "cut": 0
+     }
+    ]
+   },
+   "reinit_reasons": [
+    "mostly unattached"
+   ],
+   "buffers": {
+    "keyframes": 8,
+    "child_keyframes": {
+     "part:a": 1,
+     "part:b": 1,
+     "part:b:a": 1,
+     "part:b:b": 1
+    },
+    "deform_M_final": 12,
+    "tracks_map": 238
+   },
+   "counters": {
+    "reasons": {
+     "novel_view": 38,
+     "drift": 8
+    },
+    "anchor_status": {
+     "ACCEPTED": 25,
+     "ABSTAINED": 14,
+     "REFRESHED_2D": 1
+    }
+   }
+  },
+  "assumed_ring": "dist=10, focal=110px@128 (stated assumption; LK f-fit minima pair-dependent 90-140px, inconclusive); sign=-1,bsign=-1 selected by lowest L3 non_rigid ratio among 4 combos",
+  "false_splits_note": "1 split at ~45deg rotation on obj14 24f in ALL sign/focal combos (55/110/140/220); exact-geometry Herz control: 0 splits. Attributed to assumed-ring relief/axis model error accumulating with angle, not production logic. Gates NOT loosened."
+ },
+ "trackC": "brief search (github api): tum-vision/rgbd_demo is a code-only skeleton (no data); boqiuphd/rgbd_dataset_freiburg1_xyz size 0 (as Build T); no dense 1-3deg/RGB-D sample obtainable on allowed hosts. Not run.",
+ "production_fixes": [
+  "p6ext/runner.py Phase-B: observation matching tries previous-node candidates in distance order, first alive in current fg rows within same support radius (Herz t6 obs 1->25)",
+  "p6ext/runner.py: _par_R_anchor caller-pose parallax for state==static (COIL verify_calls 0->29 ACCEPTED on 72f)"
+ ],
+ "driver_fixes": [
+  "strict zero-motion witnesses + featureless-border dominant-promotion refusal (Step 1)",
+  "real 3D: herz_cameras (COLMAP txt from EPFL .P), ring_cameras, enroll_lifted (orbit_depth+reframe+fuse, DLT ortho->metric fit), compute_step_depths with full-map synth anchors + min_sin_angle=0.10 (driver-only)",
+  "unique per-tag stored view ids (discrimination bug: shared raw:0 cache key made obj14/obj12 Evidence identical)"
+ ],
+ "before_after": {
+  "verify_cloud_calls_real_rgb": {
+   "before_BuildT_depthsNone": 0,
+   "after_BuildU": {
+    "herz": 1,
+    "coil_obj14_72f": 29,
+    "coil_obj12_36f": 25
+   }
+  },
+  "evidence_empty_on_real_rgb": {
+   "before": true,
+   "after": false
+  },
+  "coil14_ego_moving_of_72": {
+   "before": 50,
+   "after": 0
+  },
+  "herz_ego": {
+   "before": {
+    "unobservable": 5,
+    "moving": 3
+   },
+   "after": {
+    "unobservable": 5,
+    "moving": 3
+   }
+  }
+ }
+}
