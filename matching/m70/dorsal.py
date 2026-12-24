@@ -572,6 +572,25 @@ def lift_places_3d(place_map, motion_field, *, camera_motion=None):
 
 
 def _view(view):
+    #: [Build M] explicit camera pose / raw SO(3) matrix (opaque IDs
+    #: only via CameraPose); tag/tuple path below is verbatim legacy.
+    if not isinstance(view, str):
+        try:
+            from matching.m70.camera_adapter import CameraPose as _CP
+            from matching.m70.camera_adapter import validate_rotation
+        except Exception:
+            _CP = None
+        if _CP is not None and isinstance(view, _CP):
+            return np.asarray(view.R, dtype=float)
+        try:
+            _arr = np.asarray(view, dtype=float)
+        except (ValueError, TypeError):
+            _arr = None
+        if _arr is not None and _arr.shape == (3, 3):
+            if _CP is None:
+                raise ValueError(
+                    "matrix views require matching.m70.camera_adapter")
+            return validate_rotation(_arr)
     if isinstance(view, str):
         import re
         view = re.fullmatch(r'([+-]?[\d.]+)-([+-]?[\d.]+)', view)
@@ -592,7 +611,10 @@ def orbit_depth(map_a, map_b, alignment, view_a, view_b, *, sigma_px=.5,
     Right-handed camera axes: x right, y down, z into the image. For column
     vectors world-to-camera C(elev,azim) = Rx(+elev) @ Ry(+azim), degrees.
     Positive azimuth turns +z toward +x, then positive elevation turns +z
-    toward -y. R = C_b @ C_a.T. Depth is signed relative to the object
+    toward -y. R = C_b @ C_a.T. [Build M] ``view_a``/``view_b`` may also
+    be ``camera_adapter.CameraPose`` objects or raw 3x3 SO(3) matrices
+    (opaque string IDs only via CameraPose); tag/tuple inputs take the
+    verbatim legacy path. Depth is signed relative to the object
     center in A, in pixel units, not absolute range. Alignment supplies IDs only.
 
     [Build G] Descriptor-agnostic by construction: this reads ONLY

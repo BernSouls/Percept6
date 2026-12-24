@@ -79,8 +79,14 @@ Views `{022,045,068,090}-000` only (never 000-000/warm/rot90/090-022
 query views). Audited counts uniform: `n_pos=6, n_neg=32` per object.
 Channel std over 24 models: B0.046 C0.066 S0.047 ST0.073 (K, with
 000-000 enrolled: B0.069 C0.101 S0.046 ST0.095) — differentiation is
-present but smaller from the orbit-only views. No saturation-guard
-uniforms this time.
+present but smaller from the orbit-only views. [Build M correction]
+5/24 objects are exact saturation-guard uniforms (1.0 on all four
+channels: `eth_1_4`, `eth_1_6`, `eth_3_5`, `eth_5_5`, `eth_7_5`) —
+up from 3/24 in Build K under the smaller zero-overlap
+`n_pos=6, n_neg=32` pool — while all 24 still pass per-object
+mean = 1.0. (An earlier draft of this paragraph wrongly claimed
+there were no uniforms; `l-results.json["l3"]["weights"]` is the
+source of truth and is unchanged.)
 
 ### Fair multi-view benchmark (n=24, 0 parity violations everywhere)
 

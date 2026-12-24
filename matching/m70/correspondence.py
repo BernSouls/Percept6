@@ -254,6 +254,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
     proposals/pose/assignment.  It is never part of the camera-free
     headline metric; invalid angles raise ``ValueError``.
+    [Build M] each entry may instead be a ``camera_adapter.CameraPose``
+    or raw 3x3 SO(3) matrix (arbitrary calibrated cameras, opaque
+    string view IDs); the ``pairs ⊆ allowed`` hard gate is identical.
 
     [Build F] ``channel_fuse_mode="linear"`` and ``use_struct_floor=False"
     are the defaults: no Tukey outlier discard and no STRUCTURE hard veto.
@@ -362,7 +365,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         if not (math.isfinite(_pw) and _pw >= 0.0):
             raise ValueError("pose_band_width_extent_frac must be finite >= 0")
         from matching.m70 import bundle3d as _B3D
-        _B3D._degrees(_pk[0]); _B3D._degrees(_pk[1])  # validate loudly
+        #: [Build M] validate via the resolver: elev-azim tags take the
+        #: verbatim legacy path; CameraPose / raw SO(3) matrices are
+        #: accepted directly (opaque IDs only via CameraPose).
+        _B3D._resolve_camera(_pk[0]); _B3D._resolve_camera(_pk[1])
     #: [Build B1] vsim=None stays backward-compatible (fixed kernel); a
     #: supplied fitted profile uses its own active mode unless the caller
     #: explicitly overrides vsim_mode.
@@ -513,8 +519,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         feat_mat = np.where(_allowed, feat_mat, np.nan)
         _n_tot = int(_allowed.size)
         _n_all = int(_allowed.sum())
+        #: [Build M] JSON-safe view labels: opaque view_id strings for
+        #: CameraPose inputs (never a dataclass repr), str() for tags.
         _pose_known_diag = dict(
-            view_a=str(_pk[0]), view_b=str(_pk[1]),
+            view_a=_B3D._view_label(_pk[0]), view_b=_B3D._view_label(_pk[1]),
             width_extent_frac=float(_pw),
             n_allowed_pairs=_n_all, n_total_pairs=_n_tot,
             allowed_frac=(float(_n_all / _n_tot) if _n_tot else 0.0),

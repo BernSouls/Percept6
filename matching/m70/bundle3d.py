@@ -8,6 +8,17 @@ from typing import Optional, Tuple
 import numpy as np
 
 try:
+    from matching.m70.camera_adapter import CameraPose as _CameraPose
+    from matching.m70.camera_adapter import validate_rotation as \
+        _validate_rotation
+except Exception:  # standalone module use: tag path only
+    _CameraPose = None
+    _validate_rotation = None
+
+#: [Build M] public re-export (None only in standalone module use).
+CameraPose = _CameraPose
+
+try:
     from matching.m70.contracts import (CHANNELS, READOUT_DIMS,
                                         READOUT_DIMS_V2, PlaceReadouts,
                                         descriptor_version_for_dims)
@@ -207,11 +218,47 @@ def is_summary_fresh(bundle):
             == _derived(bundle))
 
 
-def _camera(view):
+def _camera_from_tag(view):
     e, a = map(radians, _degrees(view))
     rx = np.array([[1, 0, 0], [0, cos(e), -sin(e)], [0, sin(e), cos(e)]])
     ry = np.array([[cos(a), 0, sin(a)], [0, 1, 0], [-sin(a), 0, cos(a)]])
     return rx @ ry
+
+
+def _resolve_camera(view):
+    """[Build M] Resolve any view spec to a 3x3 world-to-camera R.
+
+    ``CameraPose`` instances and raw 3x3 rotation matrices are used
+    directly (matrices validated finite/proper-SO(3)); everything
+    else falls back VERBATIM to the ``"elev-azim"`` tag path
+    (:func:`_camera_from_tag`), so existing ETH-80 callers are
+    bit-identical.  Opaque string IDs are only valid wrapped in a
+    ``CameraPose`` -- a bare non-tag string fails in ``_degrees``.
+    """
+    if _CameraPose is not None and isinstance(view, _CameraPose):
+        return np.asarray(view.R, dtype=float)
+    try:
+        arr = np.asarray(view, dtype=float)
+    except (ValueError, TypeError):
+        arr = None
+    if arr is not None and arr.shape == (3, 3):
+        if _validate_rotation is None:
+            raise ValueError(
+                "matrix views require matching.m70.camera_adapter")
+        return _validate_rotation(arr)
+    return _camera_from_tag(view)
+
+
+def _view_label(view):
+    """Stable string label for provenance fields: the opaque
+    ``view_id`` for CameraPose, else ``str(view)`` (tag path)."""
+    if _CameraPose is not None and isinstance(view, _CameraPose):
+        return str(view.view_id)
+    return str(view)
+
+
+def _camera(view):
+    return _resolve_camera(view)
 
 
 @dataclass(frozen=True)
@@ -242,7 +289,7 @@ def epipolar_search_band(anchor_a, centroid_a, centroid_b, view_a, view_b, *,
     if (lo > hi or band_half_width_px < 0 or not all(map(isfinite, (
             *anchor_a, *centroid_a, *centroid_b, lo, hi, band_half_width_px)))):
         raise ValueError('invalid band')
-    R = _camera(view_b) @ _camera(view_a).T
+    R = _resolve_camera(view_b) @ _resolve_camera(view_a).T
     xy = np.subtract(anchor_a, centroid_a)
     def project(z):
         return tuple(map(float, R[:2] @ [*xy, z] + centroid_b))
@@ -318,7 +365,7 @@ class ChainedObservation:
 
 def _rotation_between(src_view, ref_view):
     """Rotation mapping src-camera coordinates into ref-camera ones."""
-    return _camera(ref_view) @ _camera(src_view).T
+    return _resolve_camera(ref_view) @ _resolve_camera(src_view).T
 
 
 def rotate_covariance(cov, src_view, ref_view):
@@ -360,7 +407,8 @@ def reframe_observation(place_id, anchor, centroid, z_src, sigma_z_src,
         z=float(p_ref[2]), sigma_z=axis[2],
         observable=bool(observable), reason=str(reason),
         rigidity_err=float(rigidity_err),
-        frame_view_id=str(ref_view), src_view_id=str(src_view))
+        frame_view_id=_view_label(ref_view),
+        src_view_id=_view_label(src_view))
 
 
 def reframe_depth(depth, anchor, centroid, src_view, ref_view, *,

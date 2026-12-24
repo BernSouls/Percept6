@@ -1,0 +1,301 @@
+"""Build M: ready-to-run CO3D/COLMAP camera-table adapter CLI.
+
+Usage (once a local CO3D sequence / COLMAP sparse reconstruction is
+mounted):
+
+  CO3D:
+    .venv/bin/python scripts/co3d_eval_adapter.py --source co3d \
+        --annotations /path/to/<category>.json[.gz/.jgz] \
+        --image-root /path/to/co3d_images \
+        --out /tmp/co3d_out.json
+
+  COLMAP:
+    .venv/bin/python scripts/co3d_eval_adapter.py --source colmap \
+        --annotations /path/to/sparse/0/images.txt \
+        --cameras /path/to/sparse/0/cameras.txt \
+        --image-root /path/to/images \
+        --out /tmp/colmap_out.json
+
+Pipeline: CameraTable -> per-sequence scale normalization ->
+parallax-band frame graph -> place extraction per view (shared
+frontend cache) -> pose-known matching along graph edges ->
+orbit_depth + bundle3d reframing/chaining into the root frame ->
+verify3d per non-root view.  View IDs are opaque strings throughout;
+no "elev-azim" parsing happens on this path.
+
+Smoke checks without a dataset:
+  .venv/bin/python scripts/co3d_eval_adapter.py --help
+  .venv/bin/python scripts/co3d_eval_adapter.py --source co3d \
+      --annotations <file> --out /tmp/out.json --no-chain
+(the latter writes table/graph/scale metadata only).
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import math
+import re
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+spec = importlib.util.spec_from_file_location(
+    "pc_eval_build_h", str(ROOT / "scripts" / "pc_eval_build_h.py"))
+H = importlib.util.module_from_spec(spec)
+sys.modules["pc_eval_build_h"] = H
+spec.loader.exec_module(H)
+
+import numpy as np  # noqa: E402
+
+from matching.m70 import bundle3d as B3D  # noqa: E402
+from matching.m70 import correspondence as COR  # noqa: E402
+from matching.m70 import dorsal as DOR  # noqa: E402
+from matching.m70 import verify3d as V3  # noqa: E402
+from matching.m70.camera_adapter import (  # noqa: E402
+    CameraTable, build_frame_graph, normalize_scale)
+from matching.m70.recognition import ViewGraph  # noqa: E402
+
+
+def _log(msg):
+    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+
+
+def _sanitize(view_id: str) -> str:
+    s = re.sub(r"[^A-Za-z0-9_.\-]", "_", str(view_id))
+    return s[:100] or "view"
+
+
+def _resolve_image(image_root: Path, view_id: str):
+    cand = image_root / str(view_id)
+    if cand.exists():
+        return cand
+    cand2 = image_root / Path(str(view_id)).name
+    if cand2.exists():
+        return cand2
+    matches = sorted(image_root.rglob(Path(str(view_id)).name))
+    return matches[0] if matches else None
+
+
+def _load_places(cache_dir: Path, image_root: Path, view_id: str, size: int):
+    pth = _resolve_image(image_root, view_id)
+    if pth is None:
+        return None
+    pm = H.load_or_build_places(cache_dir, pth, _sanitize(view_id),
+                                "frame", size=size,
+                                descriptor_version="v2")
+    return ViewGraph(pm, None)
+
+
+def _knn_pairs(cloud, anchors_by_pin, k=4):
+    pins = [p for p in anchors_by_pin if p in cloud]
+    if len(pins) < 2:
+        return []
+    arr = np.array([anchors_by_pin[p] for p in pins], dtype=float)
+    pairs = []
+    for i, pin in enumerate(pins):
+        d = np.linalg.norm(arr - arr[i], axis=1)
+        for j in np.argsort(d)[1:k + 1]:
+            if d[int(j)] <= 60.0:
+                pairs.append((pin, pins[int(j)]))
+    return pairs
+
+
+def run(args) -> dict:
+    t0 = time.time()
+    if args.source == "co3d":
+        table = CameraTable.from_co3d_annotations(args.annotations)
+    else:
+        table = CameraTable.from_colmap_txt(args.annotations,
+                                            args.cameras)
+    _log("camera table: %d views (%s)" % (len(table), args.source))
+    table, scale = normalize_scale(table)
+    _log("scale normalization: scale=%.6g" % scale)
+    graph = build_frame_graph(table, max_neighbors=args.max_neighbors)
+    n_edges = sum(len(v) for v in graph.values()) // 2
+    _log("frame graph: %d undirected parallax edges" % n_edges)
+    summary = dict(
+        source=args.source, n_views=len(table), scale=scale,
+        n_frame_edges=n_edges,
+        view_ids=table.view_ids,
+        note="table/scale/graph built; chaining requires --image-root "
+             "with images resolvable per view_id")
+    if args.no_chain:
+        summary["chained"] = False
+        return summary
+
+    cache_dir = Path(args.cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    image_root = Path(args.image_root)
+    view_ids = table.view_ids
+    if args.max_views:
+        view_ids = view_ids[:args.max_views]
+    views = {}
+    for vid in view_ids:
+        vg = _load_places(cache_dir, image_root, vid, args.size)
+        if vg is not None:
+            views[vid] = vg
+    _log("places extracted for %d/%d views" % (len(views), len(view_ids)))
+    if len(views) < 2:
+        summary["chained"] = False
+        summary["note"] = ("fewer than 2 views resolved under "
+                           "--image-root; place extraction skipped")
+        return summary
+    root = sorted(views.keys())[0]
+    root_pm = views[root].places
+    root_pose = table[root]
+    # BFS over the parallax graph from the root (deterministic order)
+    parent = {root: None}
+    order = [root]
+    for v in order:
+        for nb in graph.get(v, []):
+            if nb in views and nb not in parent:
+                parent[nb] = v
+                order.append(nb)
+    _log("chaining BFS from %r reaches %d views" % (root, len(order)))
+
+    # union-find over matched places + reframed observations in root frame
+    uf = {}
+
+    def find(x):
+        uf.setdefault(x, x)
+        while uf[x] != x:
+            uf[x] = uf[uf[x]]
+            x = uf[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            uf[max(ra, rb)] = min(ra, rb)
+
+    obs = {}   # pin -> list of root-frame (x, y, z) in root pixel coords
+    matches = {}  # (va, vb) -> {place_a: place_b}
+    for v in order[1:]:
+        p = parent[v]
+        ga, gb = views[p], views[v]
+        res = None
+        for kwargs in (dict(pose_known_views=(table[p], table[v])),
+                       dict()):
+            try:
+                res = COR.match_pair(ga.places, gb.places, **kwargs)
+                break
+            except COR.NoCorrespondence:
+                continue
+        if res is None:
+            _log("  no correspondence %r -> %r" % (p, v))
+            continue
+        pairs = dict(res["alignment"].pairs)
+        matches[(p, v)] = pairs
+        for a, b in pairs.items():
+            union((p, a), (v, b))
+        try:
+            _lifted, depths, _meta = DOR.orbit_depth(
+                ga.places, gb.places, res["alignment"],
+                table[p], table[v])
+        except Exception as exc:  # pragma: no cover - defensive
+            _log("  orbit_depth failed %r->%r: %s" % (p, v, exc))
+            continue
+        anchor_of = {pl.place_id: pl.anchor for pl in gb.places}
+        for d in depths:
+            if not getattr(d, "observable", False):
+                continue
+            b = pairs.get(d.place_id)
+            if b is None or b not in anchor_of:
+                continue
+            ref = B3D.reframe_depth(
+                d, anchor_of[b], gb.places.centroid,
+                table[v], root_pose, sigma_px=0.5)
+            pin = find((v, b))
+            x = ref.point_ref[0] + float(root_pm.centroid[0])
+            y = ref.point_ref[1] + float(root_pm.centroid[1])
+            obs.setdefault(pin, []).append((x, y, ref.point_ref[2]))
+    cloud = {str(pin): tuple(float(np.mean(
+        [o[k] for o in ol])) for k in range(3))
+        for pin, ol in obs.items() if ol}
+    _log("cloud pins: %d" % len(cloud))
+
+    # per-view verification against the chained cloud
+    member_anchor = {}
+    for (p, v), pairs in matches.items():
+        for a, b in pairs.items():
+            member_anchor.setdefault(find((p, a)), {})[a] = (p, a)
+            member_anchor.setdefault(find((v, b)), {})[b] = (v, b)
+    verify_rows = []
+    for vid in order[1:]:
+        vg = views[vid]
+        corr = {}
+        anch = {}
+        for pin, members in member_anchor.items():
+            if str(pin) not in cloud:
+                continue
+            for _pid, (mv, mpl) in members.items():
+                if mv == vid:
+                    a = next(pl.anchor for pl in vg.places.places
+                             if pl.place_id == mpl)
+                    corr[str(pin)] = tuple(a)
+                    anch[str(pin)] = a
+        if len(corr) < 4:
+            verify_rows.append(dict(view_id=vid, n_corr=len(corr),
+                                    accepted=False, reason="too_few"))
+            continue
+        edges = V3.cloud_depth_order_edges(
+            cloud, _knn_pairs(cloud, anch), pose=None, min_dz=1.0)
+        vr = V3.verify_cloud(
+            cloud, corr,
+            scale=float(vg.places.extent) / float(root_pm.extent),
+            depth_order_edges=edges, accept_median_px=3.0)
+        verify_rows.append(dict(
+            view_id=vid, n_corr=len(corr), accepted=bool(vr.accepted),
+            score=float(vr.score),
+            median_residual_px=vr.median_residual_px,
+            depth_order=[int(x) for x in vr.depth_order],
+            n_edges=int(len(edges))))
+    summary.update(
+        chained=True, root_view=root, n_cloud_pins=len(cloud),
+        verify=verify_rows, runtime_s=float(time.time() - t0))
+    return summary
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        description="CO3D/COLMAP camera-table adapter: build a "
+                    "CameraTable, normalize scale, select the "
+                    "parallax frame graph, chain views and verify "
+                    "with verify3d (opaque view IDs, no elev-azim "
+                    "parsing).")
+    ap.add_argument("--source", choices=["co3d", "colmap"], required=True,
+                    help="annotation format")
+    ap.add_argument("--annotations", required=True,
+                    help="CO3D .json/.jsonl/.jgz file, or COLMAP "
+                         "sparse images.txt")
+    ap.add_argument("--cameras", default=None,
+                    help="COLMAP cameras.txt (colmap source only)")
+    ap.add_argument("--image-root", default=None,
+                    help="root directory containing view images")
+    ap.add_argument("--out", required=True, help="output JSON path")
+    ap.add_argument("--cache-dir", default="/tmp/co3d_adapter_cache",
+                    help="places frontend cache directory")
+    ap.add_argument("--size", type=int, default=128,
+                    help="frontend working size (default 128)")
+    ap.add_argument("--max-views", type=int, default=0,
+                    help="limit to first N sorted views (0 = all)")
+    ap.add_argument("--max-neighbors", type=int, default=None,
+                    help="cap frame-graph neighbors per view")
+    ap.add_argument("--no-chain", action="store_true",
+                    help="only build table/scale/graph (no image "
+                         "extraction or matching)")
+    args = ap.parse_args(argv)
+    summary = run(args)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, indent=1, default=str), "utf-8")
+    _log("wrote %s" % out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
