@@ -206,27 +206,40 @@ def _places_cache_key(label: str, variant: str, size: int,
                       colour_constancy: Optional[str],
                       surface_lum_only: bool,
                       descriptor_version: str,
-                      code_digests: Optional[Dict[str, str]] = None) -> str:
-    return _sha1(dict(label=label, variant=variant, size=size,
-                      colour_constancy=colour_constancy,
-                      surface_lum_only=bool(surface_lum_only),
-                      descriptor_version=descriptor_version,
-                      code_digests=(code_digests
-                                    if code_digests is not None
-                                    else _code_digests())))
+                      code_digests: Optional[Dict[str, str]] = None,
+                      load_size: Optional[int] = None) -> str:
+    _d = dict(label=label, variant=variant, size=size,
+              colour_constancy=colour_constancy,
+              surface_lum_only=bool(surface_lum_only),
+              descriptor_version=descriptor_version,
+              code_digests=(code_digests
+                            if code_digests is not None
+                            else _code_digests()))
+    if load_size is not None:
+        #: [Build P] resized pixels are different evidence: the key
+        #: must distinguish them (omitted when None so historical
+        #: cache keys -- and ETH-80 behaviour -- are untouched).
+        _d["load_size"] = int(load_size)
+    return _sha1(_d)
 
 
 def load_or_build_places(cache_dir: Path, path: Path, label: str,
                          variant: str, *, size: int,
                          colour_constancy: Optional[str] = None,
                          surface_lum_only: bool = True,
-                         descriptor_version: str = "v1") -> PM.PlaceMap:
+                         descriptor_version: str = "v1",
+                         load_size: Optional[int] = None) -> PM.PlaceMap:
+    #: [Build P] `load_size` (opt-in): resize pixels at load_view
+    #: time.  Default None = historical native-res path, so ETH-80
+    #: eval callers stay bit-identical; the CO3D adapter passes
+    #: load_size=size to bound native-res memory.
     key = _places_cache_key(label, variant, size, colour_constancy,
-                            surface_lum_only, descriptor_version)
+                            surface_lum_only, descriptor_version,
+                            load_size=load_size)
     fp = cache_dir / "maps" / (key + ".json")
     if fp.exists():
         return CT.PlaceMap.from_dict(json.loads(fp.read_text("utf-8")))
-    view = frontend.load_view(str(path))
+    view = frontend.load_view(str(path), size=load_size)
     pm = PM.build_place_map(
         str(path), view_id="%s:%s" % (label, variant),
         object_id="obj/%s" % label, view_input=view,
@@ -241,31 +254,36 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
                        variant: str, *, size: int,
                        colour_constancy: Optional[str] = None,
                        surface_lum_only: bool = True,
-                       descriptor_version: str = "v1") -> ViewGraph:
+                       descriptor_version: str = "v1",
+                       load_size: Optional[int] = None) -> ViewGraph:
     pm = load_or_build_places(
         cache_dir, path, label, variant, size=size,
         colour_constancy=colour_constancy,
         surface_lum_only=surface_lum_only,
-        descriptor_version=descriptor_version)
+        descriptor_version=descriptor_version,
+        load_size=load_size)
     scales = CT.readout_scales_for(descriptor_version)
     temps = CT.readout_temperature_for(descriptor_version)
     #: [Build F3 / #9] geoms key carries the edge-graph mode + descriptor
     #: version + code digests (was: scales/temps only -- stale geometries
     #: survived continuity/perception edits).
-    key = _sha1(dict(label=label, variant=variant, size=size,
-                     edge_graph_mode="hybrid",
-                     colour_constancy=colour_constancy,
-                     surface_lum_only=bool(surface_lum_only),
-                     descriptor_version=descriptor_version,
-                     scales=scales, temps=temps,
-                     code_digests=_code_digests()))
+    _gd = dict(label=label, variant=variant, size=size,
+               edge_graph_mode="hybrid",
+               colour_constancy=colour_constancy,
+               surface_lum_only=bool(surface_lum_only),
+               descriptor_version=descriptor_version,
+               scales=scales, temps=temps,
+               code_digests=_code_digests())
+    if load_size is not None:
+        _gd["load_size"] = int(load_size)
+    key = _sha1(_gd)
     fp = cache_dir / "geoms" / (key + ".json")
     if fp.exists():
         raw = json.loads(fp.read_text("utf-8"))
         geoms = {ch: CT.ChannelGeometry.from_dict(raw["channels"][ch])
                  for ch in CHANNELS}
         return ViewGraph(pm, geoms)
-    view = frontend.load_view(str(path))
+    view = frontend.load_view(str(path), size=load_size)
     geoms = CON.build_channel_geometries(
         pm, str(path), edge_graph_mode="hybrid", view_fields=view.fields)
     _json_write(fp, {"channels": {ch: geoms[ch].to_dict()

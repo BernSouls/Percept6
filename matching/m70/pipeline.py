@@ -446,18 +446,28 @@ def run_query(query: ViewGraph,
         _cohort_rows = []
         for idx in top_idx:
             obj, v = cand_refs[int(idx)]
-            res1 = match_pair(
-                query.places, v.places, geoms_a=query.channels,
-                geoms_b=v.channels, region=region, vsim=config.vsim,
-                motif_model=config.motif_model,
-                motif_weight=config.motif_weight,
-                motif_max_edges=config.motif_max_edges,
-                query_weighting=config.query_weighting,
-                query_self=qweights if config.query_weighting else None,
-                repetition_weighting=config.repetition_weighting,
-                llr_profile=config.llr_profile,
-                unified_fusion=False)
+            try:
+                res1 = match_pair(
+                    query.places, v.places, geoms_a=query.channels,
+                    geoms_b=v.channels, region_a=region, region_b=None,
+                    vsim=config.vsim,
+                    motif_model=config.motif_model,
+                    motif_weight=config.motif_weight,
+                    motif_max_edges=config.motif_max_edges,
+                    query_weighting=config.query_weighting,
+                    query_self=qweights if config.query_weighting else None,
+                    repetition_weighting=config.repetition_weighting,
+                    llr_profile=config.llr_profile,
+                    unified_fusion=False)
+            except NoCorrespondence:
+                #: [Build P] abstained candidate (no correspondence
+                #: family survived): missing evidence downstream,
+                #: never a crash of run_query.
+                res1 = None
             _pass1.append((obj, v, res1))
+            if res1 is None:
+                _cohort_rows.append({})
+                continue
             _sc1 = res1["scores"]
             _bc1 = _sc1.get("by_channel") or {}
             #: [Build O] absent channels propagate as None (absent
@@ -477,6 +487,16 @@ def run_query(query: ViewGraph,
         _curves = getattr(config.llr_profile, "channels", {}) or {}
         _combo = getattr(config.llr_profile, "combo_weights", {}) or {}
         for obj, v, res1 in _pass1:
+            if res1 is None:
+                #: [Build P] pass-1 abstention: combined evidence 0.0.
+                per_view.append({"object_id": obj.object_id,
+                                 "view_id": v.places.view_id,
+                                 "combined": 0.0,
+                                 "motif_score": 0.0,
+                                 "query_weights": None,
+                                 "no_correspondence": True})
+                per_object.setdefault(obj.object_id, []).append(0.0)
+                continue
             _sc1 = res1["scores"]
             if "by_channel" not in _sc1:
                 #: degenerate/abstain scores without channel terms:
@@ -502,17 +522,32 @@ def run_query(query: ViewGraph,
     else:
         for idx in top_idx:
             obj, v = cand_refs[int(idx)]
-            res = match_pair(
-                query.places, v.places, geoms_a=query.channels,
-                geoms_b=v.channels, region=region, vsim=config.vsim,
-                motif_model=config.motif_model,
-                motif_weight=config.motif_weight,
-                motif_max_edges=config.motif_max_edges,
-                query_weighting=config.query_weighting,
-                query_self=qweights if config.query_weighting else None,
-                repetition_weighting=config.repetition_weighting,
-                unified_fusion=False, model_channel_weights=None,
-                condition_confidence=None)
+            try:
+                res = match_pair(
+                    query.places, v.places, geoms_a=query.channels,
+                    geoms_b=v.channels, region_a=region, region_b=None,
+                    vsim=config.vsim,
+                    motif_model=config.motif_model,
+                    motif_weight=config.motif_weight,
+                    motif_max_edges=config.motif_max_edges,
+                    query_weighting=config.query_weighting,
+                    query_self=qweights if config.query_weighting else None,
+                    repetition_weighting=config.repetition_weighting,
+                    unified_fusion=False, model_channel_weights=None,
+                    condition_confidence=None)
+            except NoCorrespondence:
+                #: [Build P] abstained candidate: missing evidence,
+                #: never a crash of run_query.
+                res = None
+            if res is None:
+                per_view.append({"object_id": obj.object_id,
+                                 "view_id": v.places.view_id,
+                                 "combined": 0.0,
+                                 "motif_score": 0.0,
+                                 "query_weights": None,
+                                 "no_correspondence": True})
+                per_object.setdefault(obj.object_id, []).append(0.0)
+                continue
             sc = float(res["scores"]["combined"])
             per_view.append({"object_id": obj.object_id,
                              "view_id": v.places.view_id,

@@ -64,7 +64,15 @@ def match_with_residual(pm_a, pm_b, *, circle=None, region=None, **match_kwargs)
     """
     if region is None and circle is not None:
         region = circle_region(circle)
-    result = correspondence.match_pair(pm_a, pm_b, region=region, **match_kwargs)
+    if region is None and "region" in match_kwargs:
+        region = match_kwargs.pop("region")
+    #: [Build P] the circle region lives in map-A (query) pixel
+    #: coordinates: scope it to side A only.  The candidate map may
+    #: live in a centered/different frame (smoke fixtures warp B
+    #: into centered coords), where a both-sides gate keeps 0
+    #: places and relied on the degenerate-region fallback.
+    match_kwargs.setdefault("region_a", region)
+    result = correspondence.match_pair(pm_a, pm_b, **match_kwargs)
     alignment = result['alignment']
     a_matrix = result.get('a_matrix', result.get('A'))
     translation = result.get('translation', result.get('t'))

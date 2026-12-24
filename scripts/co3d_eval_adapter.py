@@ -90,8 +90,11 @@ def _load_places(cache_dir: Path, image_root: Path, view_id: str, size: int):
     #: [Build O] load_or_build_view (not _places): the returned
     #: ViewGraph carries channel geometries, which match_pair needs
     #: -- the Build N adapter passed geoms=None on every real match.
+    #: [Build P] load_size=size: working images are pre-resized on
+    #: disk for Herz-Jesu (identity there), but native-res inputs
+    #: now resize at load instead of OOMing the dense field/graph.
     return H.load_or_build_view(cache_dir, pth, _sanitize(view_id),
-                                "frame", size=size,
+                                "frame", size=size, load_size=size,
                                 descriptor_version="v2")
 
 
@@ -186,7 +189,8 @@ def _knn_pairs(cloud, anchors_by_pin, k=4, max_dist=60.0):
     return pairs
 
 
-def _fit_view_pose(cloud, anch, fallback_pose, px_scale):
+def _fit_view_pose(cloud, anch, fallback_pose, px_scale, *,
+                 hint_pose=None):
     """Fit an orthographic pose for one target view from its anchors.
 
     [Build O] depth-order edges must be computed under the EVALUATED
@@ -195,6 +199,17 @@ def _fit_view_pose(cloud, anch, fallback_pose, px_scale):
     (the synthetic 0007 case: 42.4deg from the root).  Mirrors the
     pose_root fit (canonical-z edges first disambiguate planar
     twins); falls back to `fallback_pose` when underdetermined.
+
+    [Build P] `hint_pose` (optional): when the camera table is
+    available, pass the relative-rotation pose R_v @ R_root^T so
+    the twin-disambiguating edges are ordered under the TARGET
+    view's true camera geometry instead of canonical root z.
+    Canonical-z ordering inverts on most edges once the target is
+    rotated >30deg from the root with strong relief, and the
+    fitter then adopts the flipped twin (depth edges inverted
+    downstream).  The hint is non-circular: it comes from the
+    calibrated table, not from the fit.  Without a hint the
+    canonical-z behavior (and its >30deg boundary) is unchanged.
     """
     pins = [pp for pp in anch if pp in cloud]
     if len(pins) < 4:
@@ -204,7 +219,7 @@ def _fit_view_pose(cloud, anch, fallback_pose, px_scale):
         ys = [anch[pp] for pp in pins]
         knn = _knn_pairs(cloud, anch, max_dist=60.0 * px_scale)
         e0 = V3.cloud_depth_order_edges(
-            cloud, knn, pose=None, min_dz=1.0 * px_scale)
+            cloud, knn, pose=hint_pose, min_dz=1.0 * px_scale)
         return V3.estimate_orthographic_pose(
             xs, ys, scale=1.0, depth_order_edges=e0 or None,
             points_by_id=cloud)
@@ -415,7 +430,19 @@ def run(args) -> dict:
             continue
         #: [Build O] edges under THIS view's fitted pose (pose_root
         #: only as fallback) -- never solely under the root pose.
-        _pose_v = _fit_view_pose(cloud, anch, pose_root, _px_scale)
+        #: [Build P] twin disambiguation hinted by the calibrated
+        #: relative rotation R_v @ R_root^T when the table has both.
+        _hint = None
+        try:
+            _Rrel = (np.asarray(table[vid].R, dtype=float)
+                     @ np.asarray(table[root].R, dtype=float).T)
+            _hint = V3.OrthographicPose(
+                R=tuple(tuple(float(x) for x in row) for row in _Rrel),
+                t=(0.0, 0.0), scale=1.0)
+        except Exception:
+            _hint = None
+        _pose_v = _fit_view_pose(cloud, anch, pose_root, _px_scale,
+                                 hint_pose=_hint)
         edges = V3.cloud_depth_order_edges(
             cloud, _knn_pairs(cloud, anch, max_dist=60.0 * _px_scale),
             pose=_pose_v, min_dz=1.0 * _px_scale)

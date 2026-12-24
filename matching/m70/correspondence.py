@@ -203,6 +203,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                vsim_mode: Optional[str] = None,
                diagnostics: bool = False,
                region: Optional[Sequence[float]] = None,
+               region_a: Optional[Sequence[float]] = None,
+               region_b: Optional[Sequence[float]] = None,
                kernel_mode: str = KERNEL_MODE,
                temperature_override: Optional[Dict[str, float]] = None,
                sharpening: float = 1.0,
@@ -252,6 +254,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     to in-region Places on both sides [Build O] (index masks into
     _refine; places/geoms are never sliced so ids stay aligned);
     ``region=None`` (default) keeps every Place a candidate.
+    [Build P] ``region_a`` / ``region_b`` override the legacy
+    both-sides ``region`` per side (a side's effective region is its
+    ``region_*`` if given, else ``region``); pass ``region_a=region,
+    region_b=None`` semantics via ``region=None, region_a=region``
+    when the region lives in map A's frame only (pipeline).
 
     [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
     explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
@@ -415,16 +422,20 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: (pm places/geoms are never sliced, so place_ids and geoms keys
     #: stay aligned with the full anchor arrays).  It previously only
     #: moved _global_scale's percentiles.
-    keep_a = _in_region(pa_xy, region) if region is not None else None
-    keep_b = _in_region(pb_xy, region) if region is not None else None
-    #: [Build O] degenerate-region fallback: a side keeping fewer
-    #: than 4 places cannot determine any correspondence family
-    #: (4 is the codebase's pose/correspondence floor), so that
-    #: side is non-restrictive instead of collapsing matching to
-    #: NoCorrespondence.  This matters in practice: the pipeline
-    #: passes ONE query-frame salience region for both sides, and
-    #: the candidate map's frame need not coincide with it (the
-    #: B3/smoke fixtures keep 2 and 0 places on a side).
+    #: [Build P] per-side region resolution (see docstring).
+    _reg_a = region_a if region_a is not None else region
+    _reg_b = region_b if region_b is not None else region
+    keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
+    keep_b = _in_region(pb_xy, _reg_b) if _reg_b is not None else None
+    #: [Build O, clarified Build P] degenerate-region fallback: a
+    #: side keeping fewer than 4 places cannot determine any
+    #: correspondence family (4 is the codebase's pose/
+    #: correspondence floor), so that side is non-restrictive
+    #: instead of collapsing matching to NoCorrespondence.  Still
+    #: triggers on the B3 fixture (2/6 kept: its 32x32 salience
+    #: image is scale-mismatched to the synthetic placemap); after
+    #: Build P's per-side scoping it no longer triggers on the
+    #: wiring-smoke fixture (candidate side unrestricted).
     if keep_a is not None and int(keep_a.sum()) < 4:
         keep_a = np.ones(len(pa_xy), dtype=bool)
     if keep_b is not None and int(keep_b.sum()) < 4:
@@ -438,7 +449,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     fam_a = [p.landmark for p in pm_a.places]
     fam_b = [p.landmark for p in pm_b.places]
     n_a, n_b = len(pm_a.places), len(pm_b.places)
-    sx, sy = _global_scale(pm_a, pm_b, region=region)
+    sx, sy = _global_scale(pm_a, pm_b, region=_reg_a)
     if vsim is not None and vsim_mode != "fixed" and vsim.mode != vsim_mode:
         #: [P0 fix] the EXPLICIT vsim_mode wins over the mode stored in the
         #: profile.  Without this, a learned_static profile passed with
@@ -1509,12 +1520,23 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                 #: they exist to admit LOCAL warp/depth-offset pairs
                 #: outside the global affine gate (dj <= 1.0).  Unbounded,
                 #: a repetitive facade admits cross-image mutual-best
-                #: aliases.  Cap anchor displacement at 40% of the larger
-                #: map extent (support_radius is 10-15% of extent, so
-                #: this allows several patch diameters of parallax,
-                #: never a cross-image jump; cap disabled if extent ~ 0).
+                #: aliases.  Cap at 40% of the larger map extent
+                #: (support_radius is 10-15% of extent, so this allows
+                #: several patch diameters of parallax, never a
+                #: cross-image jump; cap disabled if extent ~ 0).
+                #: [Build P] the cap applies to the PREDICTED-AFFINE
+                #: residual ||A@(pa-ca)+t - pb|| in px (the _warp
+                #: convention, line-identical to `pred` above), NOT
+                #: raw anchor distance: raw distance rejects every
+                #: true pair under a pure pan/translation > cap
+                #: (video-like inputs) while admitting frame-aligned
+                #: aliases; the affine residual is frame-free -- true
+                #: pairs sit near 0 under the refined global affine
+                #: regardless of pan, cross-repeat aliases sit ~one
+                #: facade period away.
                 _mut_cap = 0.4 * max(float(getattr(pm_a, "extent", 0.0) or 0.0),
                                      float(getattr(pm_b, "extent", 0.0) or 0.0))
+                _pred_g = _warp(pa_xy, A, t, ca) if _mut_cap > 0.0 else None
                 for ii in range(n_a):
                     jj = int(rb[ii])
                     f_self = float(f_ok[ii, jj])
@@ -1529,7 +1551,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                             and f_self > 0.0
                             and f_self - f_second > 0.05
                             and (_mut_cap <= 0.0 or float(np.linalg.norm(
-                                pa_xy[ii] - pb_xy[jj])) <= _mut_cap)):
+                                _pred_g[ii] - pb_xy[jj])) <= _mut_cap)):
                         mutual_feat[ii] = jj
             for i in range(n_a):
                 for j in range(n_b):

@@ -1,0 +1,640 @@
+{
+  "build": "P + Stage 0b (from Build O d0379a0): 4 pre-Stage-1 bug fixes + pin-drop ablation + decisive projection-vs-deformation test",
+  "PartA_fixes": {
+    "P1_mutcap_affine_residual": "correspondence.py _refine mutual-seed cap now on predicted-affine residual ||A@(pa-ca)+t - pb|| (_warp convention, computed via _pred_g), not raw anchor distance; cap unchanged 0.4*max(extent), disabled at extent~0. Raw form rejected every true mutual pair under pan>cap (video/cross-frame inputs).",
+    "P2_region_scoping_and_abstain": "match_pair gains region_a/region_b (legacy region= keeps Build O both-sides semantics); pipeline passes region_a=region, region_b=None (query-frame salience region scoped to side A) at both run_query loops and catches NoCorrespondence -> abstained candidate (combined 0.0, no_correspondence flag, all-NaN cohort row); attention_wiring.match_with_residual scopes circle region to side A; <4 degenerate fallback retained (still triggers on B3 fixture 2/6; no longer on wiring-smoke).",
+    "P3_load_view_resize": "frontend.load_view/load_fields gain size= working-width resize BEFORE dense field/graph (aspect preserved, BICUBIC); None or already-matching width is bit-identical. Threaded opt-in via pc_eval_build_h load_size (cache keys distinguish resized evidence); co3d adapter passes load_size=size; ETH-80 callers default None -> untouched.",
+    "P4_fit_view_pose_hint": "co3d_eval_adapter._fit_view_pose gains hint_pose: twin-disambiguating edges ordered under calibrated relative rotation R_v@R_root^T (from camera table, non-circular) instead of canonical root z when available. Canonical-z boundary documented+tested: at 42deg with relief it drifts (R[2][2] 0.861 vs true 0.743)."
+  },
+  "pin_drop_ablation_384": {
+    "configs": {
+      "Nfix_ref_band0.05_nogeom_rawcap": {
+        "n_cloud_pins": 103,
+        "n_accepted": 0,
+        "median_residual_px_min": 13.57,
+        "median_residual_px_max": 25.7,
+        "source": "n-results.json run_384 (Build N-fix, unwired adapter)"
+      },
+      "O_band0.05_geoms_rawcap": {
+        "n_cloud_pins": 97,
+        "n_accepted": 0,
+        "pose_band_width": 0.05,
+        "geoms_wired": true,
+        "median_residual_px_min": 11.328393128661624,
+        "median_residual_px_max": 29.079565515004724,
+        "median_of_medians_px": 17.81303207345842,
+        "per_view_median_px": {
+          "0004.png": 17.379719683276573,
+          "0003.png": 17.81303207345842,
+          "0005.png": 11.328393128661624,
+          "0006.png": 12.024087068224327,
+          "0002.png": 28.536511203802625,
+          "0001.png": 29.079565515004724,
+          "0007.png": 19.21738609200151
+        },
+        "per_view_ncorr": {
+          "0004.png": 63,
+          "0003.png": 52,
+          "0005.png": 48,
+          "0006.png": 51,
+          "0002.png": 64,
+          "0001.png": 40,
+          "0007.png": 37
+        }
+      },
+      "O_band0.2_geoms_rawcap": {
+        "n_cloud_pins": 73,
+        "n_accepted": 0,
+        "pose_band_width": 0.2,
+        "geoms_wired": true,
+        "median_residual_px_min": 13.279153477307625,
+        "median_residual_px_max": 22.170909606172618,
+        "median_of_medians_px": 19.05732261544782,
+        "per_view_median_px": {
+          "0004.png": 13.895592812766852,
+          "0003.png": 21.664666348070387,
+          "0005.png": 19.806208881870035,
+          "0006.png": 13.279153477307625,
+          "0002.png": 14.824090825706428,
+          "0001.png": 19.05732261544782,
+          "0007.png": 22.170909606172618
+        },
+        "per_view_ncorr": {
+          "0004.png": 47,
+          "0003.png": 43,
+          "0005.png": 39,
+          "0006.png": 41,
+          "0002.png": 48,
+          "0001.png": 36,
+          "0007.png": 33
+        }
+      },
+      "P_band0.05_geoms_affinecap": {
+        "n_cloud_pins": 97,
+        "n_accepted": 0,
+        "pose_band_width": 0.05,
+        "geoms_wired": true,
+        "median_residual_px_min": 11.328393128661624,
+        "median_residual_px_max": 29.079565515004724,
+        "median_of_medians_px": 17.81303207345842,
+        "per_view_median_px": {
+          "0004.png": 17.379719683276573,
+          "0003.png": 17.81303207345842,
+          "0005.png": 11.328393128661624,
+          "0006.png": 12.024087068224327,
+          "0002.png": 28.536511203802625,
+          "0001.png": 29.079565515004724,
+          "0007.png": 19.21738609200151
+        },
+        "per_view_ncorr": {
+          "0004.png": 63,
+          "0003.png": 52,
+          "0005.png": 48,
+          "0006.png": 51,
+          "0002.png": 64,
+          "0001.png": 40,
+          "0007.png": 37
+        }
+      },
+      "P_band0.2_geoms_affinecap": {
+        "n_cloud_pins": 73,
+        "n_accepted": 0,
+        "pose_band_width": 0.2,
+        "geoms_wired": true,
+        "median_residual_px_min": 13.168760791769019,
+        "median_residual_px_max": 22.915436877248414,
+        "median_of_medians_px": 18.91718181611119,
+        "per_view_median_px": {
+          "0004.png": 13.98851682373145,
+          "0003.png": 20.28828866946573,
+          "0005.png": 18.91718181611119,
+          "0006.png": 13.168760791769019,
+          "0002.png": 13.981965669355624,
+          "0001.png": 19.05732261544782,
+          "0007.png": 22.915436877248414
+        },
+        "per_view_ncorr": {
+          "0004.png": 47,
+          "0003.png": 43,
+          "0005.png": 36,
+          "0006.png": 41,
+          "0002.png": 48,
+          "0001.png": 36,
+          "0007.png": 33
+        }
+      },
+      "P_band0.05_nogeom_affinecap": {
+        "n_cloud_pins": 102,
+        "n_accepted": 1,
+        "pose_band_width": 0.05,
+        "geoms_wired": true,
+        "median_residual_px_min": 7.975968335651947,
+        "median_residual_px_max": 26.756451626405248,
+        "median_of_medians_px": 22.747984529936637,
+        "per_view_median_px": {
+          "0004.png": 7.975968335651947,
+          "0003.png": 26.43929338642392,
+          "0005.png": 22.77775768254373,
+          "0006.png": 26.756451626405248,
+          "0002.png": 20.007032537101693,
+          "0001.png": 22.747984529936637,
+          "0007.png": 21.438250413660914
+        },
+        "per_view_ncorr": {
+          "0004.png": 82,
+          "0003.png": 72,
+          "0005.png": 67,
+          "0006.png": 71,
+          "0002.png": 78,
+          "0001.png": 59,
+          "0007.png": 67
+        }
+      },
+      "P_band0.2_nogeom_affinecap": {
+        "n_cloud_pins": 87,
+        "n_accepted": 0,
+        "pose_band_width": 0.2,
+        "geoms_wired": true,
+        "median_residual_px_min": 14.371102356451015,
+        "median_residual_px_max": 26.35413076335384,
+        "median_of_medians_px": 21.517930020801025,
+        "per_view_median_px": {
+          "0004.png": 14.371102356451015,
+          "0003.png": 20.21787436690056,
+          "0005.png": 26.35413076335384,
+          "0006.png": 21.517930020801025,
+          "0002.png": 19.52585058391311,
+          "0001.png": 22.872437465331494,
+          "0007.png": 22.130684498161095
+        },
+        "per_view_ncorr": {
+          "0004.png": 76,
+          "0003.png": 74,
+          "0005.png": 72,
+          "0006.png": 79,
+          "0002.png": 79,
+          "0001.png": 68,
+          "0007.png": 67
+        }
+      }
+    },
+    "reading": "band 0.05->0.2 is the dominant pin-drop factor (97->73 geoms-on, 102->87 geoms-off); geoms wiring secondary (-5 @0.05, -14 @0.2); _mut_cap raw->affine neutral here (delta pins 0 at both bands; medians identical @0.05). Dropped pins were mostly BAD: geoms-on has better median-of-medians than geoms-off at both bands (17.81 vs 22.75 @0.05; 18.92 vs 21.52 @0.2) with fewer pins -- geometry voting suppresses high-residual aliases. One geoms-off @0.05 view accepted (0004, 7.98px < 9.0 gate) amid worse overall medians. Headline config for Stage 1 input: P band0.2 geoms-on (73 pins, 0/7, med 13.17-22.92) vs O identical-within-noise."
+  },
+  "stage0b_projection_test": {
+    "protocol": "per matched pair: r_vec = pb - A@(pa-ca)-t (match_pair affine), predictor p = (pb - centroid_B)*z_rel, z_rel = orbit_depth relief median-centered per (object,view); through-origin OLS slope estimates -1/Z_eff. ETH-80 @128 cached maps (objects eth_1_4..eth_4_5, root 000-000 vs 045/090, pose-known gate band 0.2); Herz-Jesu-P8 @384 chained BFS edges (adapter-identical path), n=126 pooled (edge 0000->0004 unobservable, n=0). Regression helper = tests/test_build_p.radial_relief_regression (unit-validated).",
+    "expected_slope_if_perspective_material": "ETH @128 turntable Z_eff ~250-450px -> slope ~ -0.0022..-0.004; Herz @384 Z_eff ~3x working width -> ~ -0.001 (order-of-magnitude; sign is the robust prediction)",
+    "eth": {
+      "eth_1_4": {
+        "per_view": {
+          "045-000": {
+            "slope": -0.001197024178370739,
+            "r2": 0.021152451323235733,
+            "cosine": -0.14543882330119343,
+            "n": 47,
+            "resid_std": 1.7789553335737895,
+            "slope_se": 0.0008443813356870778,
+            "slope_ci95": [
+              -0.0028520115963174115,
+              0.00045796323957593334
+            ],
+            "pred_std": 0.25924732597956024,
+            "label": "eth_1_4/045-000",
+            "lambda_eiv": 0.9436634809730221,
+            "slope_eiv_corrected": -0.0012684862798086388,
+            "var_z_rel": 71.95515039279348,
+            "median_sigma_z": 2.0726089671640335,
+            "snr_signal_to_resid": 0.14573009287352456
+          },
+          "090-000": {
+            "slope": -0.0006251188055276227,
+            "r2": 0.016673049834238562,
+            "cosine": -0.12912416440867622,
+            "n": 46,
+            "resid_std": 1.7711546262754436,
+            "slope_se": 0.0005032494568100558,
+            "slope_ci95": [
+              -0.001611487740875332,
+              0.00036125012982008656
+            ],
+            "pred_std": 0.22102719720637562,
+            "label": "eth_1_4/090-000",
+            "lambda_eiv": 0.991431055986285,
+            "slope_eiv_corrected": -0.0006305217107666136,
+            "var_z_rel": 248.9738646518039,
+            "median_sigma_z": 1.466929605491478,
+            "snr_signal_to_resid": 0.12479271652931462
+          }
+        },
+        "pooled": {
+          "slope": -0.0007759944845774165,
+          "r2": 0.017143559458159596,
+          "cosine": -0.13093341612498907,
+          "n": 93,
+          "resid_std": 1.7719285408370908,
+          "slope_se": 0.0004319836555393805,
+          "slope_ci95": [
+            -0.0016226824494346022,
+            7.069348027976933e-05
+          ],
+          "pred_std": 0.23136282818513862,
+          "label": "eth_1_4",
+          "lambda_eiv": 0.9823517384380265,
+          "slope_eiv_corrected": -0.0007899354724116178,
+          "var_z_rel": 160.16177073659105,
+          "median_sigma_z": 1.6962774461171715,
+          "snr_signal_to_resid": 0.13057119565094802
+        }
+      },
+      "eth_2_5": {
+        "per_view": {
+          "045-000": {
+            "slope": -0.0011811293740187398,
+            "r2": 0.0030951243771558667,
+            "cosine": -0.05563384201325576,
+            "n": 48,
+            "resid_std": 3.5380946958911323,
+            "slope_se": 0.0021748207841946147,
+            "slope_ci95": [
+              -0.005443778111040185,
+              0.0030815193630027047
+            ],
+            "pred_std": 0.1836424711842929,
+            "label": "eth_2_5/045-000",
+            "lambda_eiv": 0.9620130491369474,
+            "slope_eiv_corrected": -0.001227768557898844,
+            "var_z_rel": 49.035010497744715,
+            "median_sigma_z": 1.3914893037261855,
+            "snr_signal_to_resid": 0.05190434032123588
+          },
+          "090-000": {
+            "slope": 0.003654865336270974,
+            "r2": 0.06206876883290835,
+            "cosine": 0.2491360448287406,
+            "n": 40,
+            "resid_std": 1.927171083310436,
+            "slope_se": 0.0015984783828702734,
+            "slope_ci95": [
+              0.0005218477058452379,
+              0.00678788296669671
+            ],
+            "pred_std": 0.48752421556613784,
+            "label": "eth_2_5/090-000",
+            "lambda_eiv": 0.9656338535903821,
+            "slope_eiv_corrected": 0.003784939107801157,
+            "var_z_rel": 42.649375,
+            "median_sigma_z": 1.2320136287395667,
+            "snr_signal_to_resid": 0.252974019685208
+          }
+        },
+        "pooled": {
+          "slope": 0.0005332691199784173,
+          "r2": 0.00077436460468161,
+          "cosine": 0.02782740743730514,
+          "n": 88,
+          "resid_std": 2.932155319988696,
+          "slope_se": 0.001448059637077163,
+          "slope_ci95": [
+            -0.002304927768692822,
+            0.0033714660086496566
+          ],
+          "pred_std": 0.08046714349606404,
+          "label": "eth_2_5",
+          "lambda_eiv": 0.9641035032099272,
+          "slope_eiv_corrected": 0.0005531243462998822,
+          "var_z_rel": 52.00335206099888,
+          "median_sigma_z": 1.3914893037261855,
+          "snr_signal_to_resid": 0.027443001722151014
+        }
+      },
+      "eth_3_6": {
+        "per_view": {
+          "045-000": {
+            "slope": 0.0035839254469155497,
+            "r2": 0.04354714960268469,
+            "cosine": 0.20867953805460818,
+            "n": 25,
+            "resid_std": 3.5917181990881466,
+            "slope_se": 0.0023994562905445163,
+            "slope_ci95": [
+              -0.0011190088825517022,
+              0.008286859776382802
+            ],
+            "pred_std": 0.7183141337463239,
+            "label": "eth_3_6/045-000",
+            "lambda_eiv": 0.95196224790338,
+            "slope_eiv_corrected": 0.0037647768646381263,
+            "var_z_rel": 50.73230030004294,
+            "median_sigma_z": 1.6000138891696283,
+            "snr_signal_to_resid": 0.19999178497040415
+          },
+          "090-000": {
+            "slope": 0.002038327819002275,
+            "r2": 0.016177283821030786,
+            "cosine": 0.12718995172980768,
+            "n": 24,
+            "resid_std": 3.9815620374001797,
+            "slope_se": 0.002318626116283594,
+            "slope_ci95": [
+              -0.0025061793689135693,
+              0.006582835006918119
+            ],
+            "pred_std": 0.49481365017719325,
+            "label": "eth_3_6/090-000",
+            "lambda_eiv": 0.9772069291504354,
+            "slope_eiv_corrected": 0.0020858712297244526,
+            "var_z_rel": 131.9097222222222,
+            "median_sigma_z": 1.7540685192695347,
+            "snr_signal_to_resid": 0.12427626281575892
+          }
+        },
+        "pooled": {
+          "slope": 0.0027056748657983665,
+          "r2": 0.02678711666205913,
+          "cosine": 0.16366770195142064,
+          "n": 49,
+          "resid_std": 3.7721802971456526,
+          "slope_se": 0.001655886938031362,
+          "slope_ci95": [
+            -0.0005398635327431029,
+            0.005951213264339836
+          ],
+          "pred_std": 0.6016146211810421,
+          "label": "eth_3_6",
+          "lambda_eiv": 0.972187660977719,
+          "slope_eiv_corrected": 0.0027830787968212817,
+          "var_z_rel": 90.643160993104,
+          "median_sigma_z": 1.6103164375846757,
+          "snr_signal_to_resid": 0.15948723915351398
+        }
+      },
+      "eth_4_5": {
+        "per_view": {
+          "045-000": {
+            "slope": 0.002240935929348648,
+            "r2": 0.133844587593819,
+            "cosine": 0.3658477655990524,
+            "n": 31,
+            "resid_std": 2.632672464890961,
+            "slope_se": 0.0007298977537382638,
+            "slope_ci95": [
+              0.0008103363320216507,
+              0.003671535526675645
+            ],
+            "pred_std": 0.7124302429401997,
+            "label": "eth_4_5/045-000",
+            "lambda_eiv": 0.9698788631415464,
+            "slope_eiv_corrected": 0.0023105317731020605,
+            "var_z_rel": 240.34711166753968,
+            "median_sigma_z": 2.7320987087266553,
+            "snr_signal_to_resid": 0.2706110435084855
+          },
+          "090-000": {
+            "slope": 0.0013352630080358157,
+            "r2": 0.04488929711221945,
+            "cosine": 0.2118709444737988,
+            "n": 32,
+            "resid_std": 3.578993675624839,
+            "slope_se": 0.0007759826232193609,
+            "slope_ci95": [
+              -0.0001856629334741316,
+              0.002856188949545763
+            ],
+            "pred_std": 0.7451572712398877,
+            "label": "eth_4_5/090-000",
+            "lambda_eiv": 0.9952585626180712,
+            "slope_eiv_corrected": 0.0013416242353377476,
+            "var_z_rel": 423.9912109375,
+            "median_sigma_z": 1.4212336297622672,
+            "snr_signal_to_resid": 0.20820301424807475
+          }
+        },
+        "pooled": {
+          "slope": 0.0016789569168111857,
+          "r2": 0.07249516685772361,
+          "cosine": 0.26924926528724974,
+          "n": 63,
+          "resid_std": 3.145014754153797,
+          "slope_se": 0.0005371407599465027,
+          "slope_ci95": [
+            0.0006261610273160404,
+            0.002731752806306331
+          ],
+          "pred_std": 0.7811738548657584,
+          "label": "eth_4_5",
+          "lambda_eiv": 0.9915740727798151,
+          "slope_eiv_corrected": 0.0016932238981444284,
+          "var_z_rel": 361.4743209463797,
+          "median_sigma_z": 1.752608831457442,
+          "snr_signal_to_resid": 0.24838479814252648
+        }
+      },
+      "_pooled_all": {
+        "slope": 0.0010055094745141742,
+        "r2": 0.01259582607333809,
+        "cosine": 0.11223112791618038,
+        "n": 293,
+        "resid_std": 2.8605530028796453,
+        "slope_se": 0.00036808014037425233,
+        "slope_ci95": [
+          0.0002840723993806397,
+          0.0017269465496477087
+        ],
+        "pred_std": 0.3126089541471739,
+        "label": "ETH pooled",
+        "lambda_eiv": 0.9822420387504018,
+        "slope_eiv_corrected": 0.0010236880879109724,
+        "var_z_rel": 168.02019444414907,
+        "median_sigma_z": 1.7428822009796288,
+        "snr_signal_to_resid": 0.10928269947540858
+      }
+    },
+    "herz": {
+      "0000.png->0002.png": {
+        "slope": -6.985655567994584e-05,
+        "r2": 0.006072278253200225,
+        "cosine": -0.0779248243706743,
+        "n": 36,
+        "resid_std": 11.14386826942781,
+        "slope_se": 0.00010606682381833523,
+        "slope_ci95": [
+          -0.00027774753036388287,
+          0.0001380344190039912
+        ],
+        "pred_std": 0.8557772913512466,
+        "label": "herzjesu_dense/urd/0002.png",
+        "lambda_eiv": 0.9846450037226343,
+        "slope_eiv_corrected": -7.094593017365658e-05,
+        "var_z_rel": 16244.508617939544,
+        "median_sigma_z": 15.91616036937737,
+        "snr_signal_to_resid": 0.07679355773605058
+      },
+      "0000.png->0003.png": {
+        "slope": 0.0008647436502442472,
+        "r2": 0.2424546724282185,
+        "cosine": 0.49239686476278327,
+        "n": 22,
+        "resid_std": 10.675857039894472,
+        "slope_se": 0.00023309995348844799,
+        "slope_ci95": [
+          0.00040786774140688913,
+          0.0013216195590816052
+        ],
+        "pred_std": 5.952529675084289,
+        "label": "herzjesu_dense/urd/0003.png",
+        "lambda_eiv": 0.9459240537357486,
+        "slope_eiv_corrected": 0.0009141787301307175,
+        "var_z_rel": 5404.416312545326,
+        "median_sigma_z": 17.57714467626643,
+        "snr_signal_to_resid": 0.557569256766961
+      },
+      "0000.png->0004.png": {
+        "label": "herzjesu_dense/urd/0004.png",
+        "n": 0
+      },
+      "0000.png->0005.png": {
+        "slope": -0.00045007166380455404,
+        "r2": 0.09066689291997188,
+        "cosine": -0.3011094367833259,
+        "n": 13,
+        "resid_std": 12.536746686355052,
+        "slope_se": 0.00028506821849280656,
+        "slope_ci95": [
+          -0.0010088053720504549,
+          0.00010866204444134685
+        ],
+        "pred_std": 3.869085328544845,
+        "label": "herzjesu_dense/urd/0005.png",
+        "lambda_eiv": 0.9954748649502777,
+        "slope_eiv_corrected": -0.0004521175568074583,
+        "var_z_rel": 8490.92625517779,
+        "median_sigma_z": 6.212668166857553,
+        "snr_signal_to_resid": 0.3086195665703243
+      },
+      "0000.png->0006.png": {
+        "slope": 0.0012119163051837224,
+        "r2": 0.11687365428701668,
+        "cosine": 0.3418678901081771,
+        "n": 16,
+        "resid_std": 8.94104992578532,
+        "slope_se": 0.0005983356647625622,
+        "slope_ci95": [
+          3.917840224910052e-05,
+          0.0023846542081183445
+        ],
+        "pred_std": 3.1702480300924187,
+        "label": "herzjesu_dense/urd/0006.png",
+        "lambda_eiv": 0.9690536988662924,
+        "slope_eiv_corrected": 0.0012506183162001837,
+        "var_z_rel": 1079.8538815183801,
+        "median_sigma_z": 5.8723637442894026,
+        "snr_signal_to_resid": 0.3545722321658959
+      },
+      "0002.png->0007.png": {
+        "slope": -0.00016973789345419094,
+        "r2": 0.026421224868497628,
+        "cosine": -0.16254606998785687,
+        "n": 23,
+        "resid_std": 9.421608251815568,
+        "slope_se": 0.0001535966084330023,
+        "slope_ci95": [
+          -0.0004707872459828754,
+          0.00013131145907449354
+        ],
+        "pred_std": 1.3949452647104035,
+        "label": "herzjesu_dense/urd/0007.png",
+        "lambda_eiv": 0.9741744700862157,
+        "slope_eiv_corrected": -0.00017423767370866217,
+        "var_z_rel": 4788.644383973713,
+        "median_sigma_z": 11.267110200720031,
+        "snr_signal_to_resid": 0.14805808386711408
+      },
+      "0003.png->0001.png": {
+        "slope": 0.0004883901798462197,
+        "r2": 0.029858486805807383,
+        "cosine": 0.17279608446318268,
+        "n": 16,
+        "resid_std": 10.766851539913613,
+        "slope_se": 0.0004999996763465135,
+        "slope_ci95": [
+          -0.0004916091857929466,
+          0.001468389545485386
+        ],
+        "pred_std": 1.8567483486632568,
+        "label": "herzjesu_dense/urd/0001.png",
+        "lambda_eiv": 0.7623146350428056,
+        "slope_eiv_corrected": 0.0006406674585472121,
+        "var_z_rel": 1765.5675408575598,
+        "median_sigma_z": 23.46260666651841,
+        "snr_signal_to_resid": 0.17245044586898373
+      },
+      "_pooled_all": {
+        "slope": 1.5741132661192762e-06,
+        "r2": 1.5975905015563896e-06,
+        "cosine": 0.0012639582673297002,
+        "n": 126,
+        "resid_std": 10.98256947221086,
+        "slope_se": 7.860787143352894e-05,
+        "slope_ci95": [
+          -0.00015249731474359742,
+          0.000155645541275836
+        ],
+        "pred_std": 0.013853350521225664,
+        "label": "Herz pooled",
+        "lambda_eiv": 0.9792494054898206,
+        "slope_eiv_corrected": 1.607469207838737e-06,
+        "var_z_rel": 8381.261560131701,
+        "median_sigma_z": 13.326721155698799,
+        "snr_signal_to_resid": 0.00126139429905531
+      }
+    },
+    "controls": {
+      "eth_pooled_z_shuffled": {
+        "slope": -0.00041338700874493704,
+        "r2": 0.0018571121748418573,
+        "cosine": -0.04309422437916765,
+        "n": 293,
+        "resid_std": 2.876066199229143,
+        "slope_se": 0.0003962380529105956,
+        "slope_ci95": [
+          -0.0011900135924497045,
+          0.0003632395749598303
+        ],
+        "pred_std": 0.1232333260979567
+      },
+      "herz_pooled_z_shuffled": {
+        "slope": 2.7415183032849576e-05,
+        "r2": 0.00046720265243427317,
+        "cosine": 0.021614871094548717,
+        "n": 126,
+        "resid_std": 10.98001240047502,
+        "slope_se": 8.003872534108477e-05,
+        "slope_ci95": [
+          -0.00012946071863567657,
+          0.00018429108470137572
+        ],
+        "pred_std": 0.23680820905416533
+      },
+      "synthetic_projective_Z400": {
+        "slope": -0.0024895145427155955,
+        "r2": 0.9990247918670847,
+        "cosine": -0.999512276996678,
+        "n": 120,
+        "resid_std": 0.020021287431496095,
+        "slope_se": 5.031253982080239e-06,
+        "slope_ci95": [
+          -0.0024993758005204727,
+          -0.0024796532849107183
+        ],
+        "pred_std": 0.6170770906206733,
+        "expected_slope": -0.0025
+      }
+    },
+    "eiv_note": "lambda_eiv = Var(z_rel)/(Var(z_rel)+median(sigma_z)^2) from orbit_depth sigma_z: 0.96-0.99 everywhere -> errors-in-variables attenuation <=4%, cannot hide a material slope. SNR (pred_std/resid_std): ETH pooled 0.11, Herz pooled 0.001.",
+    "synthetic_control": "clean projective target (Z=400) through the same helper: slope -0.00249 (expected -0.0025), R^2=0.999 -- the test CAN detect perspective when present; shuffled-relief and pure-noise controls give R^2~0 (tests/test_build_p)."
+  },
+  "verdict": {
+    "perspective_material_share": false,
+    "statement": "Orthographic perspective error does NOT explain a material share of measured residuals. ETH pooled R^2=0.013 with wrong-signed slope (+0.0010 vs expected ~-0.003; per-object slopes mixed-sign, the only CI-excluding-zero slope is positive); Herz chained pooled slope ~0 (1.6e-6), R^2~0, identical to shuffle control. Residuals are dominated by matcher/correspondence error (ETH resid_std 2.9px@128; Herz 11.0px@384 vs perfect-anchor floor 2.4-5.4px@384 from Build O).",
+    "recommendation": "NO-GO for pinhole K<->PnP first. Build Stage 1 tracker/matching first (correspondence quality is the binding error term); revisit perspective only after matcher noise approaches the ~0.3px@128 signal scale, where EIV attenuation would need re-examination. A pinhole upgrade now would fit noise."
+  }
+}

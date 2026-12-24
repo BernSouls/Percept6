@@ -547,7 +547,7 @@ def test_adapter_load_places_wires_geoms(tmp_path, monkeypatch):
     seen = {}
 
     def fake_load(cache_dir, pth, label, mode, size=None,
-                  descriptor_version=None):
+                  descriptor_version=None, load_size=None):
         seen.update(cache_dir=cache_dir, pth=pth, label=label,
                     mode=mode, size=size,
                     descriptor_version=descriptor_version)
