@@ -294,7 +294,99 @@ def test_cli_nochain_summary_defaults_and_counters(tmp_path):
 
 
 # ----------------------------------------------------------------------
-# 5. standing hygiene
+# 3b. Build N-fix: parent-frame lift in the chaining loop + pixel
+#     threshold scaling with working width
+# ----------------------------------------------------------------------
+
+def test_lift_edge_obs_parent_frame_exact_pins():
+    #: Regression for the Herz-Jesu frame-mismatch bug: orbit_depth
+    #: returns depths in the PARENT (map_a) frame keyed by the parent's
+    #: place_id with frame_view_id == map_a.view_id.  _lift_edge_obs
+    #: must reframe with the parent's anchor/centroid/pose -- the child
+    #: view (here a wildly different Ry(35) pose with absurd anchors)
+    #: must not enter the computation at all.
+    from types import SimpleNamespace
+    from matching.m70 import dorsal as DOR
+    mod = _load_adapter_module()
+    ga = SimpleNamespace(places=SimpleNamespace(
+        view_id="va:frame", centroid=(100.0, 100.0),
+        places=[SimpleNamespace(place_id=0, anchor=(110.0, 90.0)),
+                SimpleNamespace(place_id=1, anchor=(80.0, 120.0))]))
+    depths = [
+        DOR.Depth(place_id=0, z=5.0, sigma_z=1.0, rigidity_err=0.1,
+                  observable=True, reason="ok", frame_view_id="va:frame"),
+        DOR.Depth(place_id=1, z=-3.0, sigma_z=2.0, rigidity_err=0.0,
+                  observable=True, reason="ok", frame_view_id="va:frame"),
+        DOR.Depth(place_id=1, observable=False, reason="low_sin_angle",
+                  frame_view_id="va:frame"),  # skipped: unobservable
+    ]
+    pose_p = _pose("vp", _ry(20))
+    root_pose = _pose("vroot", np.eye(3))
+    uf = mod._UnionFind()
+    uf.union(("vp", 0), ("vc", 7))
+    uf.union(("vp", 1), ("vc", 3))
+    obs = mod._lift_edge_obs(ga, "vp", depths, pose_p, root_pose,
+                             (50.0, 60.0), uf.find)
+    assert set(obs.keys()) == {uf.find(("vp", 0)), uf.find(("vp", 1))}
+    # independent expectation: M = R_root @ R_p^T transports the
+    # centroid-relative parent point (anchor - centroid, z) to root.
+    for place_id, src in ((0, (10.0, -10.0, 5.0)),
+                          (1, (-20.0, 20.0, -3.0))):
+        expect = _ry(20).T @ np.array(src)
+        got = obs[uf.find(("vp", place_id))]
+        assert len(got) == 1
+        np.testing.assert_allclose(
+            got[0],
+            (expect[0] + 50.0, expect[1] + 60.0, expect[2]), atol=1e-9)
+
+
+def test_lift_edge_obs_asserts_parent_frame():
+    #: A depth stamped with any other frame (e.g. the child view's, the
+    #: Build N corruption) must be refused loudly, not reframed.
+    from types import SimpleNamespace
+    from matching.m70 import dorsal as DOR
+    mod = _load_adapter_module()
+    ga = SimpleNamespace(places=SimpleNamespace(
+        view_id="va:frame", centroid=(0.0, 0.0),
+        places=[SimpleNamespace(place_id=0, anchor=(1.0, 2.0))]))
+    bad = DOR.Depth(place_id=0, z=1.0, sigma_z=1.0, observable=True,
+                    reason="ok", frame_view_id="vb:frame")
+    uf = mod._UnionFind()
+    with pytest.raises(AssertionError):
+        mod._lift_edge_obs(ga, "vp", [bad], _pose("vp", np.eye(3)),
+                           _pose("vroot", np.eye(3)), (0.0, 0.0), uf.find)
+
+
+def test_cli_nochain_px_thresholds_scale_with_size(tmp_path):
+    #: Pixel thresholds are tuned at 128px; --size 384 must report the
+    #: 3x-scaled values (3.0px at 128 == 9.0px at 384).
+    frames = [{
+        "image": {"path": "seq/f%d.png" % i},
+        "viewpoint": {"R": _ry(10.0 * i).tolist(), "T": [5.0 * i, 0.0, 0.0],
+                      "focal_length": 500.0},
+    } for i in range(2)]
+    ann = tmp_path / "ann.json"
+    ann.write_text(json.dumps({"frames": frames}), "utf-8")
+
+    def run_extra(*extra):
+        out = tmp_path / "out.json"
+        r = _run_cli("--source", "co3d", "--annotations", str(ann),
+                     "--no-chain", "--out", str(out), *extra)
+        assert r.returncode == 0, r.stderr[-2000:]
+        return json.loads(out.read_text("utf-8"))
+
+    s128 = run_extra()
+    assert s128["px_scale"] == 1.0
+    assert s128["accept_median_px"] == 3.0
+    assert s128["max_rigidity_px"] == 3.0
+    s384 = run_extra("--size", "384")
+    assert s384["px_scale"] == 3.0
+    assert s384["accept_median_px"] == 9.0
+    assert s384["max_rigidity_px"] == 9.0
+
+
+# ----------------------------------------------------------------------
+# 6. standing hygiene
 # ----------------------------------------------------------------------
 
 def test_binder_module_deleted():

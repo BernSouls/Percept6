@@ -124,8 +124,44 @@ def _build_member_anchor(matches, uf):
             member_anchor.setdefault(uf.find((v, b)), {})[(v, b)] = (v, b)
     return member_anchor
 
+def _lift_edge_obs(ga, p, depths, pose_p, root_pose, root_centroid, find):
+    """Reframe one BFS edge's ``orbit_depth`` output into root-frame obs.
 
-def _knn_pairs(cloud, anchors_by_pin, k=4):
+    [Build N-fix] ``dorsal.orbit_depth(map_a=ga, ...)`` measures depth
+    in the PARENT frame (map_a == ga, pose table[p]): each
+    ``d.place_id`` is a ga place, ``d.frame_view_id`` equals
+    ``ga.places.view_id`` and ``d.z`` is relative to ga's centroid
+    plane.  The anchor, centroid and source pose fed to
+    ``reframe_depth`` must therefore come from ga/table[p] -- never
+    from the child view (gb/table[v] pixels turn parent depth into a
+    pin twisted by the full inter-view rotation).  The frame assert
+    pins this contract; pin identity is ``find((p, d.place_id))``.
+    """
+    anchor_of = {pl.place_id: pl.anchor for pl in ga.places.places}
+    out = {}
+    for d in depths:
+        if not getattr(d, "observable", False):
+            continue
+        assert getattr(d, "frame_view_id", None) == ga.places.view_id, (
+            "depth for place %r measured in frame %r; expected parent "
+            "frame %r" % (d.place_id,
+                          getattr(d, "frame_view_id", None),
+                          ga.places.view_id))
+        anchor = anchor_of.get(d.place_id)
+        if anchor is None:
+            continue
+        ref = B3D.reframe_depth(
+            d, anchor, ga.places.centroid, pose_p, root_pose,
+            sigma_px=0.5)
+        pin = find((p, d.place_id))
+        out.setdefault(pin, []).append((
+            ref.point_ref[0] + float(root_centroid[0]),
+            ref.point_ref[1] + float(root_centroid[1]),
+            ref.point_ref[2]))
+    return out
+
+
+def _knn_pairs(cloud, anchors_by_pin, k=4, max_dist=60.0):
     pins = [p for p in anchors_by_pin if p in cloud]
     if len(pins) < 2:
         return []
@@ -134,7 +170,7 @@ def _knn_pairs(cloud, anchors_by_pin, k=4):
     for i, pin in enumerate(pins):
         d = np.linalg.norm(arr - arr[i], axis=1)
         for j in np.argsort(d)[1:k + 1]:
-            if d[int(j)] <= 60.0:
+            if d[int(j)] <= max_dist:
                 pairs.append((pin, pins[int(j)]))
     return pairs
 
@@ -155,10 +191,19 @@ def run(args) -> dict:
     graph = build_frame_graph(table, max_neighbors=args.max_neighbors)
     n_edges = sum(len(v) for v in graph.values()) // 2
     _log("frame graph: %d undirected parallax edges" % n_edges)
+    #: [Build N-fix] pixel thresholds were tuned at the 128px working
+    #: width; scale them linearly with --size (which MUST equal the
+    #: working image width -- load_view does not resize, so the
+    #: contract is documented in --help and the applied values are
+    #: reported in the summary).
+    _px_scale = max(float(getattr(args, "size", 128) or 128), 1.0) / 128.0
     summary = dict(
         source=args.source, n_views=len(table), scale=scale,
         convention=convention,
         scale_mode=getattr(args, "scale_mode", "unit"),
+        px_scale=_px_scale,
+        accept_median_px=3.0 * _px_scale,
+        max_rigidity_px=3.0 * _px_scale,
         n_pose_known=0, n_fallback_unconstrained=0,
         n_frame_edges=n_edges,
         view_ids=table.view_ids,
@@ -234,24 +279,18 @@ def run(args) -> dict:
         try:
             _lifted, depths, _meta = DOR.orbit_depth(
                 ga.places, gb.places, res["alignment"],
-                table[p], table[v])
+                table[p], table[v], max_rigidity_px=3.0 * _px_scale)
         except Exception as exc:  # pragma: no cover - defensive
             _log("  orbit_depth failed %r->%r: %s" % (p, v, exc))
             continue
-        anchor_of = {pl.place_id: pl.anchor for pl in gb.places.places}
-        for d in depths:
-            if not getattr(d, "observable", False):
-                continue
-            b = pairs.get(d.place_id)
-            if b is None or b not in anchor_of:
-                continue
-            ref = B3D.reframe_depth(
-                d, anchor_of[b], gb.places.centroid,
-                table[v], root_pose, sigma_px=0.5)
-            pin = find((v, b))
-            x = ref.point_ref[0] + float(root_pm.centroid[0])
-            y = ref.point_ref[1] + float(root_pm.centroid[1])
-            obs.setdefault(pin, []).append((x, y, ref.point_ref[2]))
+        #: [Build N-fix] depths are parent-frame (ga/table[p]); see
+        #: _lift_edge_obs.  (Build N reframed with the child gb
+        #: anchor/centroid/table[v], twisting every pin by the
+        #: inter-view rotation before verify3d ever saw it.)
+        for pin, pts in _lift_edge_obs(
+                ga, p, depths, table[p], root_pose,
+                root_pm.centroid, find).items():
+            obs.setdefault(pin, []).extend(pts)
     cloud = {str(pin): tuple(float(np.mean(
         [o[k] for o in ol])) for k in range(3))
         for pin, ol in obs.items() if ol}
@@ -278,9 +317,10 @@ def run(args) -> dict:
                     _pins.append(str(pin))
         if len(_xs) >= 4:
             _knn_root = _knn_pairs(
-                cloud, dict(zip(_pins, _ys)))
+                cloud, dict(zip(_pins, _ys)),
+                max_dist=60.0 * _px_scale)
             _edges0 = V3.cloud_depth_order_edges(
-                cloud, _knn_root, pose=None, min_dz=1.0)
+                cloud, _knn_root, pose=None, min_dz=1.0 * _px_scale)
             pose_root = V3.estimate_orthographic_pose(
                 _xs, _ys, scale=1.0,
                 depth_order_edges=_edges0 or None,
@@ -307,7 +347,8 @@ def run(args) -> dict:
                                     accepted=False, reason="too_few"))
             continue
         edges = V3.cloud_depth_order_edges(
-            cloud, _knn_pairs(cloud, anch), pose=pose_root, min_dz=1.0)
+            cloud, _knn_pairs(cloud, anch, max_dist=60.0 * _px_scale),
+            pose=pose_root, min_dz=1.0 * _px_scale)
         _extent_ratio = float(vg.places.extent) / float(root_pm.extent)
         #: [Build N] default unit scale (Build M finding: extent_ratio
         #: has +-30-70% bbox outliers); --scale-mode extent ablates.
@@ -315,7 +356,8 @@ def run(args) -> dict:
             else _extent_ratio
         vr = V3.verify_cloud(
             cloud, corr, scale=_scale,
-            depth_order_edges=edges, accept_median_px=3.0)
+            depth_order_edges=edges,
+            accept_median_px=3.0 * _px_scale)
         verify_rows.append(dict(
             view_id=vid, n_corr=len(corr), accepted=bool(vr.accepted),
             score=float(vr.score), scale_used=float(_scale),
@@ -360,7 +402,10 @@ def main(argv=None):
     ap.add_argument("--cache-dir", default="/tmp/co3d_adapter_cache",
                     help="places frontend cache directory")
     ap.add_argument("--size", type=int, default=128,
-                    help="frontend working size (default 128)")
+                    help="frontend working size in px (default 128); "
+                         "MUST equal the working image width: pixel "
+                         "thresholds (rigidity/accept/KNN/min_dz) "
+                         "scale as size/128 [Build N-fix]")
     ap.add_argument("--max-views", type=int, default=0,
                     help="limit to first N sorted views (0 = all)")
     ap.add_argument("--max-neighbors", type=int, default=None,

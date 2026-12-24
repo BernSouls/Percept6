@@ -1,5 +1,5 @@
 {
- "build": "N",
+ "build": "N-fix (supersedes the Build N Part 4 run; see superseded_buggy_run)",
  "part4_dataset": {
   "name": "Herz-Jesu-P8 (EPFL multi-view dense MVS benchmark)",
   "upstream_url": "http://cvlabwww.epfl.ch/data/multiview/denseMVS.html",
@@ -14,15 +14,6 @@
   "pose_source": "shipped PMVS .camera calibration (EPFL SBA calibration), converted R_cv = R_file^T, t_cv = -R_cv @ C with C = T_file; verified against shipped .P matrices: fit scale 1.0000, relative error <= 1.7e-6 per view, det(R)=+1",
   "convention": "colmap (x_cam = R x_world + t, +x right, +y down, +z fwd)",
   "local_path": "/tmp/real_mv_seq (never committed)"
- },
- "part4_run": {
-  "command": ".venv/bin/python scripts/co3d_eval_adapter.py --source co3d --annotations /tmp/real_mv_seq/herzjesu_co3d_384.json --image-root /tmp/real_mv_seq/images384 --co3d-convention colmap --scale-mode unit --max-views 8 --size 384 --cache-dir /tmp/real_mv_seq/cache --out /tmp/real_mv_seq/adapter_out.json",
-  "working_size": [
-   384,
-   256
-  ],
-  "downscale": "x8 from native (intrinsics scaled identically). Required: frontend.load_view materialises full-res float fields (the adapter --size is a cache key, not a resize); a native-res run was OOM-killed on this 4 GB host (exit 137, anon-rss 3.85 GB) after the frame-graph log line.",
-  "runtime_s": 1421.9875679016113
  },
  "camera_sanity": {
   "centres": [
@@ -83,136 +74,583 @@
    "n_fallback_unconstrained": 0
   }
  },
- "adapter_output": {
-  "source": "co3d",
-  "n_views": 8,
-  "scale": 5.08468094566525,
-  "convention": "colmap",
-  "scale_mode": "unit",
-  "n_pose_known": 7,
-  "n_fallback_unconstrained": 0,
-  "n_frame_edges": 18,
-  "view_ids": [
-   "herzjesu_dense/urd/0000.png",
-   "herzjesu_dense/urd/0001.png",
-   "herzjesu_dense/urd/0002.png",
-   "herzjesu_dense/urd/0003.png",
-   "herzjesu_dense/urd/0004.png",
-   "herzjesu_dense/urd/0005.png",
-   "herzjesu_dense/urd/0006.png",
-   "herzjesu_dense/urd/0007.png"
-  ],
-  "note": "table/scale/graph built; chaining requires --image-root with images resolvable per view_id",
-  "chained": true,
-  "root_view": "herzjesu_dense/urd/0000.png",
-  "n_cloud_pins": 65,
-  "verify": [
-   {
-    "view_id": "herzjesu_dense/urd/0004.png",
-    "n_corr": 54,
-    "accepted": false,
-    "score": -2900.6880417402463,
-    "scale_used": 1.0,
-    "extent_ratio": 0.8347834061410311,
-    "median_residual_px": 14.768469984745119,
-    "depth_order": [
-     118,
-     121
+ "superseded_buggy_run": {
+  "note": "Original Build N Herz-Jesu run (384x256, thresholds NOT scaled). INVALIDATED by the Build N-fix frame-mismatch bug: orbit_depth depths (parent ga/table[p] frame) were reframed with the child gb anchor/centroid/table[v], twisting every pin by the inter-view rotation before verify3d saw it. Retained verbatim for the record; do not quote its residuals.",
+  "adapter_output": {
+   "source": "co3d",
+   "n_views": 8,
+   "scale": 5.08468094566525,
+   "convention": "colmap",
+   "scale_mode": "unit",
+   "n_pose_known": 7,
+   "n_fallback_unconstrained": 0,
+   "n_frame_edges": 18,
+   "view_ids": [
+    "herzjesu_dense/urd/0000.png",
+    "herzjesu_dense/urd/0001.png",
+    "herzjesu_dense/urd/0002.png",
+    "herzjesu_dense/urd/0003.png",
+    "herzjesu_dense/urd/0004.png",
+    "herzjesu_dense/urd/0005.png",
+    "herzjesu_dense/urd/0006.png",
+    "herzjesu_dense/urd/0007.png"
+   ],
+   "note": "table/scale/graph built; chaining requires --image-root with images resolvable per view_id",
+   "chained": true,
+   "root_view": "herzjesu_dense/urd/0000.png",
+   "n_cloud_pins": 65,
+   "verify": [
+    {
+     "view_id": "herzjesu_dense/urd/0004.png",
+     "n_corr": 54,
+     "accepted": false,
+     "score": -2900.6880417402463,
+     "scale_used": 1.0,
+     "extent_ratio": 0.8347834061410311,
+     "median_residual_px": 14.768469984745119,
+     "depth_order": [
+      118,
+      121
+     ],
+     "n_edges": 121
+    },
+    {
+     "view_id": "herzjesu_dense/urd/0003.png",
+     "n_corr": 50,
+     "accepted": false,
+     "score": -3592.8523829291616,
+     "scale_used": 1.0,
+     "extent_ratio": 0.8731609705721209,
+     "median_residual_px": 21.529501350359375,
+     "depth_order": [
+      98,
+      100
+     ],
+     "n_edges": 100
+    },
+    {
+     "view_id": "herzjesu_dense/urd/0005.png",
+     "n_corr": 50,
+     "accepted": false,
+     "score": -3589.725146070592,
+     "scale_used": 1.0,
+     "extent_ratio": 0.7870189504507654,
+     "median_residual_px": 20.419166176193112,
+     "depth_order": [
+      106,
+      107
+     ],
+     "n_edges": 107
+    },
+    {
+     "view_id": "herzjesu_dense/urd/0006.png",
+     "n_corr": 49,
+     "accepted": false,
+     "score": -3599.73427677738,
+     "scale_used": 1.0,
+     "extent_ratio": 0.804180878558895,
+     "median_residual_px": 18.96177571775632,
+     "depth_order": [
+      103,
+      103
+     ],
+     "n_edges": 103
+    },
+    {
+     "view_id": "herzjesu_dense/urd/0002.png",
+     "n_corr": 53,
+     "accepted": false,
+     "score": -2667.703612479583,
+     "scale_used": 1.0,
+     "extent_ratio": 0.9364215362449184,
+     "median_residual_px": 12.956882142709164,
+     "depth_order": [
+      122,
+      123
+     ],
+     "n_edges": 123
+    },
+    {
+     "view_id": "herzjesu_dense/urd/0001.png",
+     "n_corr": 40,
+     "accepted": false,
+     "score": -4966.835555143891,
+     "scale_used": 1.0,
+     "extent_ratio": 0.987486353787221,
+     "median_residual_px": 25.056966041720536,
+     "depth_order": [
+      72,
+      72
+     ],
+     "n_edges": 72
+    },
+    {
+     "view_id": "herzjesu_dense/urd/0007.png",
+     "n_corr": 42,
+     "accepted": false,
+     "score": -4513.645103558614,
+     "scale_used": 1.0,
+     "extent_ratio": 0.7980717614117816,
+     "median_residual_px": 22.149720767324904,
+     "depth_order": [
+      83,
+      86
+     ],
+     "n_edges": 86
+    }
+   ],
+   "runtime_s": 1421.9875679016113
+  }
+ },
+ "fixed_runs": {
+  "run_384": {
+   "command": ".venv/bin/python scripts/co3d_eval_adapter.py --source co3d --annotations /tmp/real_mv_seq/herzjesu_co3d_384.json --image-root /tmp/real_mv_seq/images384 --co3d-convention colmap --scale-mode unit --max-views 8 --size 384 --cache-dir /tmp/real_mv_seq/cache --out /tmp/real_mv_seq/adapter_out_fixed384.json",
+   "note": "Parent-frame fix; thresholds scaled x3 (accept 9.0px, rigidity 9.0px) for the 384px working width; places from cache.",
+   "summary": {
+    "px_scale": 3.0,
+    "accept_median_px": 9.0,
+    "max_rigidity_px": 9.0,
+    "scale": 5.08468094566525,
+    "convention": "colmap",
+    "scale_mode": "unit",
+    "n_pose_known": 7,
+    "n_fallback_unconstrained": 0,
+    "n_frame_edges": 18,
+    "n_cloud_pins": 103,
+    "chained": true,
+    "root_view": "herzjesu_dense/urd/0000.png",
+    "n_accepted": 0,
+    "median_residual_px_range": [
+     13.57,
+     25.7
     ],
-    "n_edges": 121
+    "runtime_s": 3.82794189453125
    },
-   {
-    "view_id": "herzjesu_dense/urd/0003.png",
-    "n_corr": 50,
-    "accepted": false,
-    "score": -3592.8523829291616,
-    "scale_used": 1.0,
-    "extent_ratio": 0.8731609705721209,
-    "median_residual_px": 21.529501350359375,
-    "depth_order": [
-     98,
-     100
+   "adapter_output": {
+    "source": "co3d",
+    "n_views": 8,
+    "scale": 5.08468094566525,
+    "convention": "colmap",
+    "scale_mode": "unit",
+    "px_scale": 3.0,
+    "accept_median_px": 9.0,
+    "max_rigidity_px": 9.0,
+    "n_pose_known": 7,
+    "n_fallback_unconstrained": 0,
+    "n_frame_edges": 18,
+    "view_ids": [
+     "herzjesu_dense/urd/0000.png",
+     "herzjesu_dense/urd/0001.png",
+     "herzjesu_dense/urd/0002.png",
+     "herzjesu_dense/urd/0003.png",
+     "herzjesu_dense/urd/0004.png",
+     "herzjesu_dense/urd/0005.png",
+     "herzjesu_dense/urd/0006.png",
+     "herzjesu_dense/urd/0007.png"
     ],
-    "n_edges": 100
-   },
-   {
-    "view_id": "herzjesu_dense/urd/0005.png",
-    "n_corr": 50,
-    "accepted": false,
-    "score": -3589.725146070592,
-    "scale_used": 1.0,
-    "extent_ratio": 0.7870189504507654,
-    "median_residual_px": 20.419166176193112,
-    "depth_order": [
-     106,
-     107
+    "note": "table/scale/graph built; chaining requires --image-root with images resolvable per view_id",
+    "chained": true,
+    "root_view": "herzjesu_dense/urd/0000.png",
+    "n_cloud_pins": 103,
+    "verify": [
+     {
+      "view_id": "herzjesu_dense/urd/0004.png",
+      "n_corr": 83,
+      "accepted": false,
+      "score": -4551.7591657369485,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8347834061410311,
+      "median_residual_px": 13.5657090610795,
+      "depth_order": [
+       204,
+       208
+      ],
+      "n_edges": 208
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0003.png",
+      "n_corr": 74,
+      "accepted": false,
+      "score": -6756.846120689395,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8731609705721209,
+      "median_residual_px": 22.090420081372955,
+      "depth_order": [
+       186,
+       192
+      ],
+      "n_edges": 192
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0005.png",
+      "n_corr": 69,
+      "accepted": false,
+      "score": -7349.598004106057,
+      "scale_used": 1.0,
+      "extent_ratio": 0.7870189504507654,
+      "median_residual_px": 25.704353798630642,
+      "depth_order": [
+       166,
+       172
+      ],
+      "n_edges": 172
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0006.png",
+      "n_corr": 72,
+      "accepted": false,
+      "score": -6599.562820753543,
+      "scale_used": 1.0,
+      "extent_ratio": 0.804180878558895,
+      "median_residual_px": 17.560962151340057,
+      "depth_order": [
+       178,
+       182
+      ],
+      "n_edges": 182
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0002.png",
+      "n_corr": 79,
+      "accepted": false,
+      "score": -5384.297461154685,
+      "scale_used": 1.0,
+      "extent_ratio": 0.9364215362449184,
+      "median_residual_px": 15.68337266645539,
+      "depth_order": [
+       188,
+       192
+      ],
+      "n_edges": 192
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0001.png",
+      "n_corr": 61,
+      "accepted": false,
+      "score": -8467.308167382625,
+      "scale_used": 1.0,
+      "extent_ratio": 0.987486353787221,
+      "median_residual_px": 24.96335833892822,
+      "depth_order": [
+       153,
+       156
+      ],
+      "n_edges": 156
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0007.png",
+      "n_corr": 67,
+      "accepted": false,
+      "score": -7621.029522173737,
+      "scale_used": 1.0,
+      "extent_ratio": 0.7980717614117816,
+      "median_residual_px": 21.83343118149263,
+      "depth_order": [
+       160,
+       163
+      ],
+      "n_edges": 163
+     }
     ],
-    "n_edges": 107
-   },
-   {
-    "view_id": "herzjesu_dense/urd/0006.png",
-    "n_corr": 49,
-    "accepted": false,
-    "score": -3599.73427677738,
-    "scale_used": 1.0,
-    "extent_ratio": 0.804180878558895,
-    "median_residual_px": 18.96177571775632,
-    "depth_order": [
-     103,
-     103
-    ],
-    "n_edges": 103
-   },
-   {
-    "view_id": "herzjesu_dense/urd/0002.png",
-    "n_corr": 53,
-    "accepted": false,
-    "score": -2667.703612479583,
-    "scale_used": 1.0,
-    "extent_ratio": 0.9364215362449184,
-    "median_residual_px": 12.956882142709164,
-    "depth_order": [
-     122,
-     123
-    ],
-    "n_edges": 123
-   },
-   {
-    "view_id": "herzjesu_dense/urd/0001.png",
-    "n_corr": 40,
-    "accepted": false,
-    "score": -4966.835555143891,
-    "scale_used": 1.0,
-    "extent_ratio": 0.987486353787221,
-    "median_residual_px": 25.056966041720536,
-    "depth_order": [
-     72,
-     72
-    ],
-    "n_edges": 72
-   },
-   {
-    "view_id": "herzjesu_dense/urd/0007.png",
-    "n_corr": 42,
-    "accepted": false,
-    "score": -4513.645103558614,
-    "scale_used": 1.0,
-    "extent_ratio": 0.7980717614117816,
-    "median_residual_px": 22.149720767324904,
-    "depth_order": [
-     83,
-     86
-    ],
-    "n_edges": 86
+    "runtime_s": 3.82794189453125
    }
-  ],
-  "runtime_s": 1421.9875679016113
+  },
+  "run_128": {
+   "command": ".venv/bin/python scripts/co3d_eval_adapter.py --source co3d --annotations /tmp/real_mv_seq/herzjesu_co3d_128.json --image-root /tmp/real_mv_seq/images128 --co3d-convention colmap --scale-mode unit --max-views 8 --size 128 --cache-dir /tmp/real_mv_seq/cache128 --out /tmp/real_mv_seq/adapter_out_fixed128.json",
+   "note": "Parent-frame fix at ETH-80-native operating point: 128x85 working images (x24 from native), thresholds unscaled (3.0px). Fresh places extraction.",
+   "summary": {
+    "px_scale": 1.0,
+    "accept_median_px": 3.0,
+    "max_rigidity_px": 3.0,
+    "scale": 5.08468094566525,
+    "convention": "colmap",
+    "scale_mode": "unit",
+    "n_pose_known": 7,
+    "n_fallback_unconstrained": 0,
+    "n_frame_edges": 18,
+    "n_cloud_pins": 101,
+    "chained": true,
+    "root_view": "herzjesu_dense/urd/0000.png",
+    "n_accepted": 0,
+    "median_residual_px_range": [
+     4.47,
+     9.34
+    ],
+    "runtime_s": 442.5145661830902
+   },
+   "adapter_output": {
+    "source": "co3d",
+    "n_views": 8,
+    "scale": 5.08468094566525,
+    "convention": "colmap",
+    "scale_mode": "unit",
+    "px_scale": 1.0,
+    "accept_median_px": 3.0,
+    "max_rigidity_px": 3.0,
+    "n_pose_known": 7,
+    "n_fallback_unconstrained": 0,
+    "n_frame_edges": 18,
+    "view_ids": [
+     "herzjesu_dense/urd/0000.png",
+     "herzjesu_dense/urd/0001.png",
+     "herzjesu_dense/urd/0002.png",
+     "herzjesu_dense/urd/0003.png",
+     "herzjesu_dense/urd/0004.png",
+     "herzjesu_dense/urd/0005.png",
+     "herzjesu_dense/urd/0006.png",
+     "herzjesu_dense/urd/0007.png"
+    ],
+    "note": "table/scale/graph built; chaining requires --image-root with images resolvable per view_id",
+    "chained": true,
+    "root_view": "herzjesu_dense/urd/0000.png",
+    "n_cloud_pins": 101,
+    "verify": [
+     {
+      "view_id": "herzjesu_dense/urd/0004.png",
+      "n_corr": 88,
+      "accepted": false,
+      "score": -1321.024142069335,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8183412348288273,
+      "median_residual_px": 4.46535740273655,
+      "depth_order": [
+       204,
+       210
+      ],
+      "n_edges": 210
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0003.png",
+      "n_corr": 78,
+      "accepted": false,
+      "score": -1900.464755424193,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8022660373358463,
+      "median_residual_px": 6.396064142203144,
+      "depth_order": [
+       180,
+       185
+      ],
+      "n_edges": 185
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0005.png",
+      "n_corr": 68,
+      "accepted": false,
+      "score": -2486.6675268411864,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8328068165888438,
+      "median_residual_px": 6.43686529729149,
+      "depth_order": [
+       151,
+       156
+      ],
+      "n_edges": 156
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0006.png",
+      "n_corr": 67,
+      "accepted": false,
+      "score": -2632.6516836213978,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8378679239138932,
+      "median_residual_px": 7.675032649468287,
+      "depth_order": [
+       153,
+       160
+      ],
+      "n_edges": 160
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0002.png",
+      "n_corr": 85,
+      "accepted": false,
+      "score": -1419.6051954137315,
+      "scale_used": 1.0,
+      "extent_ratio": 1.0388117149085543,
+      "median_residual_px": 5.210657947185365,
+      "depth_order": [
+       196,
+       202
+      ],
+      "n_edges": 202
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0001.png",
+      "n_corr": 63,
+      "accepted": false,
+      "score": -2868.275374148514,
+      "scale_used": 1.0,
+      "extent_ratio": 0.9928476119483298,
+      "median_residual_px": 9.337385368826041,
+      "depth_order": [
+       138,
+       143
+      ],
+      "n_edges": 143
+     },
+     {
+      "view_id": "herzjesu_dense/urd/0007.png",
+      "n_corr": 73,
+      "accepted": false,
+      "score": -2297.1180444701195,
+      "scale_used": 1.0,
+      "extent_ratio": 0.8345539744447806,
+      "median_residual_px": 7.666650622725386,
+      "depth_order": [
+       156,
+       163
+      ],
+      "n_edges": 163
+     }
+    ],
+    "runtime_s": 442.5145661830902
+   }
+  }
+ },
+ "perspective_floor_experiment": {
+  "note": "Stage-0b-equivalent (no perspective-residual regression exists in-repo). Synthetic facade points (plane x=26 + sparse x=22 layer) projected through the TRUE Herz-Jesu pinhole cameras at 384px with PERFECT anchors/identity matches, pushed through orbit_depth -> _lift_edge_obs -> cloud -> verify_cloud. Residuals are pure model mismatch (perspective + per-view centroid shift); matching noise is zero. Thresholds x3-scaled.",
+  "observable_depths": {
+   "n_obs": 84,
+   "n_tot": 210
+  },
+  "fixed": {
+   "herzjesu_dense/urd/0004.png": {
+    "n_corr": 20,
+    "accepted": true,
+    "median_residual_px": 3.417072863798354,
+    "depth_order": [
+     40,
+     43
+    ]
+   },
+   "herzjesu_dense/urd/0003.png": {
+    "n_corr": 21,
+    "accepted": true,
+    "median_residual_px": 2.3382042488594568,
+    "depth_order": [
+     45,
+     45
+    ]
+   },
+   "herzjesu_dense/urd/0005.png": {
+    "n_corr": 16,
+    "accepted": true,
+    "median_residual_px": 4.028466258313913,
+    "depth_order": [
+     32,
+     35
+    ]
+   },
+   "herzjesu_dense/urd/0006.png": {
+    "n_corr": 16,
+    "accepted": true,
+    "median_residual_px": 3.8187378970647226,
+    "depth_order": [
+     35,
+     36
+    ]
+   },
+   "herzjesu_dense/urd/0002.png": {
+    "n_corr": 24,
+    "accepted": true,
+    "median_residual_px": 2.3395800331371523,
+    "depth_order": [
+     49,
+     49
+    ]
+   },
+   "herzjesu_dense/urd/0001.png": {
+    "n_corr": 20,
+    "accepted": true,
+    "median_residual_px": 2.073164700460967,
+    "depth_order": [
+     44,
+     44
+    ]
+   },
+   "herzjesu_dense/urd/0007.png": {
+    "n_corr": 16,
+    "accepted": true,
+    "median_residual_px": 3.814139297710783,
+    "depth_order": [
+     10,
+     36
+    ]
+   }
+  },
+  "buggy_buildN_variant": {
+   "herzjesu_dense/urd/0004.png": {
+    "n_corr": 20,
+    "accepted": true,
+    "median_residual_px": 2.3170283678818038,
+    "depth_order": [
+     42,
+     44
+    ]
+   },
+   "herzjesu_dense/urd/0003.png": {
+    "n_corr": 21,
+    "accepted": true,
+    "median_residual_px": 2.009392573346793,
+    "depth_order": [
+     44,
+     46
+    ]
+   },
+   "herzjesu_dense/urd/0005.png": {
+    "n_corr": 16,
+    "accepted": true,
+    "median_residual_px": 2.526475260100571,
+    "depth_order": [
+     35,
+     35
+    ]
+   },
+   "herzjesu_dense/urd/0006.png": {
+    "n_corr": 16,
+    "accepted": true,
+    "median_residual_px": 2.392471364820535,
+    "depth_order": [
+     36,
+     36
+    ]
+   },
+   "herzjesu_dense/urd/0002.png": {
+    "n_corr": 24,
+    "accepted": true,
+    "median_residual_px": 2.771133026719747,
+    "depth_order": [
+     49,
+     50
+    ]
+   },
+   "herzjesu_dense/urd/0001.png": {
+    "n_corr": 20,
+    "accepted": true,
+    "median_residual_px": 2.980661145929724,
+    "depth_order": [
+     43,
+     45
+    ]
+   },
+   "herzjesu_dense/urd/0007.png": {
+    "n_corr": 16,
+    "accepted": true,
+    "median_residual_px": 4.5036618701454945,
+    "depth_order": [
+     5,
+     36
+    ]
+   }
+  },
+  "reading": "Fixed-chain medians 2.07-4.03px@384 (0.7-1.3px at 128-equiv): even perfect anchors breach the unscaled 3.0px gate at 384px for 3/7 views. The buggy reframing variant lands in the same 2-4.5px band on this near-planar scene (verify's per-view pose fit absorbs most of the twist) -- the frame bug was real corruption of pin positions, but second-order for verify residuals on a planar frontage. Real-run medians (4.5-9.3px@128-equiv) sit 3-6x above this floor, so after the fix the dominant term is place-anchor correspondence error."
  },
  "diagnosis": [
-  "Pose-known hard gate (Build I Step-0): 7/7 BFS chain edges matched under pose_known_views on the first attempt; 0 unconstrained fallbacks. Real SBA poses satisfy the gate -- no silent fallback.",
-  "Depth-order verification (pose transported from the enrolled root view): 97-100% of edges consistent per view (72/72, 83/86, 103/103, 106/107, 118/121, ...).",
-  "Reprojection acceptance: 0/7 views accepted; median residuals 12.96-25.06 px at 384x256 working size vs the 3.0px accept threshold (accept_median_px). scale_used = 1.0 (unit mode) in every row; extent_ratio 0.79-0.99 means extent mode would move the scale by <=21% -- nowhere near enough to explain the residuals, so scale choice is not the rejection driver.",
-  "Likely correspondence-quality limit (hypothesis): place anchors are region centroids matched by descriptor on a repetitive church facade; aliased matches on repeated bays/windows keep depth order consistent (near-planar frontage) while shifting reprojection by 13-25px. Chain accumulation over up to 7 BFS hops and the x8 working downscale contribute (quantization alone is ~1-3px, so downscale is not the main term).",
-  "Scene type mismatch (context): the places frontend was developed on ETH-80 object crops; Herz-Jesu is an unbounded scene-filling facade (centres span ~17m along the street). Part 4 therefore validates the camera/pose plumbing on real data, not end-to-end verification quality."
+  "frame bug (FIXED, regression-tested): _lift_edge_obs reframes parent-frame depths with ga anchor/centroid/table[p] and asserts d.frame_view_id == ga.places.view_id; pin = find((p, d.place_id)). Pins grew 65 -> 101-103 and correspondences/view 40-54 -> 61-88.",
+  "threshold scaling (FIXED): accept_median_px / max_rigidity_px / KNN radius / min_dz now scale as --size/128 (reported in summary as px_scale/accept_median_px/max_rigidity_px). At 384px the Build N 3.0px gate was 3x stricter than its ETH-80 tuning.",
+  "pose-known hard gate: 7/7 edges first-try in both fixed runs, 0 fallbacks (unchanged, still clean on RB real SBA poses).",
+  "verification still 0/7 in both fixed runs: medians 13.6-25.7px@384 (accept 9.0) and 4.5-9.3px@128 (accept 3.0); depth-order 96-98% consistent. scale_used=1.0 throughout; extent_ratio 0.79-0.99 still rules out scale as the driver.",
+  "residual budget (128-equivalents): model floor (perspective + centroid shift, perfect anchors) 0.7-1.3px; observed 4.5-9.3px. Dominant remaining term is place-anchor correspondence/localization error on real repetitive-facade imagery -- now the measured leading hypothesis, no longer confounded by the frame twist or threshold mismatch. Score remains uncalibrated raw pixel penalty (dustbin_llr=None by design; not a correctness issue)."
  ]
 }

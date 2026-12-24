@@ -60,8 +60,11 @@ primary scale=1.0 results. Corrected in place against `m-results.json`
    as `pose=` into `cloud_depth_order_edges`. `--co3d-convention`
    defaults to `pytorch3d` for CO3D source (raw CO3D files) and is
    reported as `convention` in the summary JSON.
+   [Build N-fix] pixel thresholds (accept /
+   rigidity / KNN / min_dz) scale as `--size/128` and are
+   reported (`px_scale`, `accept_median_px`, `max_rigidity_px`).
 
-## Part 3 — `tests/test_build_n.py` (30 tests)
+## Part 3 — `tests/test_build_n.py` (33 tests)
 
 - Frame graph: keeps 20–35° neighbours; rejects 150° flip
   (theta cap), opposite-hemisphere axes (dot clause, isolated at
@@ -77,6 +80,10 @@ primary scale=1.0 results. Corrected in place against `m-results.json`
 - `member_anchor`: 3-view regression — place 0 chained A→B→C plus
   place 1 A→B; all five `(view, place)` members preserved across two
   pins (the old keying dropped members of the chained pin).
+- Build N-fix: `_lift_edge_obs` reframes with exact expected
+  root-frame pin positions (child view provably not consulted)
+  and asserts `d.frame_view_id == ga.places.view_id`; CLI summary
+  reports px-scaled thresholds (384 → 9.0px).
 - CLI: `--help` shows the Build N defaults; a `--no-chain` run on
   synthetic annotations yields clean JSON with
   `convention="pytorch3d"`, `scale_mode="unit"`, both counters
@@ -106,37 +113,65 @@ float fields and the adapter `--size` is only a cache key, so a
 native-res run OOM-killed this 4 GB host (exit 137) — recorded here
 rather than worked around silently.
 
-Run (CPU): `--source co3d --co3d-convention colmap
---scale-mode unit --max-views 8 --size 384`, 1422 s wall (places
-extraction ~3 min/view dominates; matching+verify ~3 s).
+Runs (CPU): `--source co3d --co3d-convention colmap --scale-mode unit
+--max-views 8` at two operating points (details in `n-results.json`).
 
-Results (full rows in `n-results.json`):
+> **Build N-fix correction.** The first Part 4 run was invalidated by
+> a frame-mismatch bug in the adapter chaining loop (caught in review):
+> `orbit_depth` depths are measured in the **parent** frame (keyed by
+> the parent's `place_id`, `frame_view_id` == parent map), but the code
+> reframed them with the **child** view's anchor, centroid and pose —
+> twisting every pin by the inter-view rotation before `verify3d` saw
+> it. Fixed in `_lift_edge_obs` (parent anchor/centroid/`table[p]`,
+> `pin = find((p, d.place_id))`, frame assert) with exact-pin
+> regression tests; the buggy output is retained in `n-results.json`
+> under `superseded_buggy_run` — do not quote it.
+>
+> The same fix round scales the pixel thresholds (accept / rigidity /
+> KNN radius / min_dz) as `--size/128`, reported in the summary: at
+> 384px the unscaled 3.0px gate was 3× stricter than its ETH-80
+> tuning. `--size` must equal the working image width (documented in
+> `--help`).
+
+| run | working size | thresholds | pins | pose-known / fallback | accepted | median residual |
+|---|---|---|---|---|---|---|
+| fixed 384 | 384×256 | ×3 (9.0px) | 103 | 7 / 0 | 0/7 | 13.57–25.70px |
+| fixed 128 | 128×85 | ×1 (3.0px) | 101 | 7 / 0 | 0/7 | 4.47–9.34px |
 
 - Camera sanity: centres form a smooth track (street in front of the
   church); consecutive-pair angles 3.6–9.8°, max pair 42.4°.
-  Frame graph: 18/28 edges (band θ∈[11.5°, 36.9°]; consecutive
-  pairs fall below the band, so chaining hops 2–4 views). BFS from
-  the root reaches 8/8 views.
-- **Pose-known gate: 7/7 chain edges matched with
-  `pose_known_views` on the first attempt;
-  `n_fallback_unconstrained = 0`.** The Build I hard gate works on
-  real SBA poses with no silent unconstrained fallback.
-- Cloud: 65 pins; per-view correspondences 40–54.
-- Verification at scale 1.0 (unit mode, all rows): **0/7 accepted**;
-  median residuals 12.96–25.06px vs the 3.0px threshold, while
-  depth-order consistency is 97–100% per view (e.g. 103/103, 72/72).
-  `extent_ratio` 0.79–0.99 ⇒ extent mode would shift scale by ≤21%,
-  so scale choice is not the rejection driver.
+  Frame graph: 18/28 edges (band θ∈[11.5°, 36.9°]; consecutive pairs
+  fall below the band, so chaining hops 2–4 views). BFS reaches 8/8.
+- **Pose-known gate: 7/7 chain edges matched with `pose_known_views`
+  on the first attempt in both fixed runs;
+  `n_fallback_unconstrained = 0`.**
+- Per-view correspondences rose to 61–88 (from 40–54 buggy);
+  depth-order consistency 96–98%. `scale_used = 1.0` in every row;
+  extent ratios 0.79–0.99 rule out scale choice as the driver.
 
-Honest diagnosis: Part 4 validates the camera/pose plumbing on real
-data (gate, graph, chaining, unit scale, pose-transported depth
-order all behave), but place-anchor correspondence quality on a
-real, repetitive, scene-filling facade is not yet at verification
-grade — aliased anchors on repeated bays likely keep depth order
-consistent while shifting reprojection (chain accumulation over
-≤7 hops and the ×8 working downscale contribute; quantization
-alone is ~1–3px). This is the known ETH-80-meaning of the accept
-threshold meeting an unbounded scene, not an adapter defect.
+Perspective-floor experiment (Stage-0b-equivalent — no such
+regression exists in-repo; checked working tree and all branches):
+synthetic facade points projected through the true Herz-Jesu pinhole
+cameras at 384px with **perfect** anchors and identity matches,
+pushed through the real orbit/reframe/verify chain, give median
+residuals 2.07–4.03px — pure model mismatch (perspective + per-view
+centroid shift), already breaching the unscaled 3.0px gate for 3/7
+views at 384px. The buggy reframing variant lands in the same
+2–4.5px band on this near-planar scene (the per-view pose fit absorbs
+most of the twist): the frame bug corrupted pin positions but was
+second-order for verify residuals here. Real-run medians
+(4.5–9.3px at 128-equivalent) sit 3–6× above that floor.
+
+Honest diagnosis (revised): after removing the frame twist and the
+threshold mismatch, the dominant residual term is place-anchor
+correspondence/localization error on real repetitive-facade imagery —
+previously the leading hypothesis, now the measured one. The
+camera/pose plumbing (gate, graph, chaining, unit scale,
+pose-transported depth order) is validated on real data at both
+operating points; verification acceptance on this scene remains
+0/7, and the verify score remains an uncalibrated raw pixel penalty
+(`dustbin_llr=None` by design — scores like −2667…−4966 in the buggy
+run were never calibrated LLRs).
 
 ## Constraints held
 
@@ -150,6 +185,6 @@ threshold meeting an unbounded scene, not an adapter defect.
 - No numbers fabricated: Part 4 is a real run on real data
   (`n-results.json` embeds the adapter output verbatim).
 
-Full test suite: **598 passed, 1 skipped, 1 deselected (pre-existing
-Build G binder grep test), 4 xfailed** in 419s — the 568-test Build M
-baseline plus the 30 new Build N tests.
+Full test suite: **601 passed, 1 skipped, 1 deselected (pre-existing
+Build G binder grep test), 4 xfailed** in 426s — the 568-test Build M
+baseline plus the 33 Build N/N-fix tests.
