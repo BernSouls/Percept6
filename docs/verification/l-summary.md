@@ -114,9 +114,16 @@ depths), exactly as labelled.
 
 ## Corrections to Build J summary wording (historical JSONs untouched)
 
-1. A normalization described as `pos/pos.max()` is in fact the
-   per-object **mean-1.0** normalization (`_normalize_mean_one`,
-   Build K L3-fix, now the default) — there is no max-normalization.
+1. Two different normalizations were conflated. The Build J
+   `pos/pos.max()` description is correct for the **cohort** path
+   (`query_weighting` cohort scoring: per-channel
+   `fac = pos / pos.max()` over cohort column maxima — since
+   Build O via `_cohort_colmax`). The **enrollment** path
+   (Build K L3-fix, `pipeline._normalize_mean_one` — since
+   Build O the exact `_cap` projection) is mean-1.0 and has no
+   max-normalization. The previous wording of this correction
+   ("there is no max-normalization") was wrong for the cohort
+   path: both normalizations coexist and are not interchangeable.
 2. "pairs ⊆ cloud" and "pairs ⊆ allowed" are two different
    invariants that the J summary conflated: the Build I Step-0 gate
    is **pairs ⊆ allowed** (epipolar-band candidate filter under

@@ -218,23 +218,32 @@ class CameraTable:
                     model=model, width=width, height=height, params=params)
         poses = []
         lines = Path(images_path).read_text("utf-8").splitlines()
-        i = 0
-        while i < len(lines):
-            raw = lines[i]
-            i += 1
+        #: [Build O] explicit 2-line record state machine: a header
+        #: line (IMAGE_ID QW QX QY QZ TX TY TZ CAMERA_ID NAME, >= 10
+        #: tokens) is followed by exactly one 2D-points line (possibly
+        #: blank).  The old int(tok[0]) heuristic misread long numeric
+        #: points lines as headers and dropped images following a
+        #: blank points line.
+        expect_points = False
+        for raw in lines:
             line = raw.strip()
-            if not line or line.startswith("#"):
+            if line.startswith("#"):
                 continue
+            if expect_points:
+                expect_points = False
+                continue  # the 2D-points line (any content, incl. blank)
+            if not line:
+                continue  # blank separator before a header
             tok = line.split()
-            # header: at least IMAGE_ID + 7 numbers + CAMERA_ID + NAME
+            if len(tok) < 10:
+                raise ValueError("malformed images.txt header: %r" % line)
             try:
                 int(tok[0])
                 qw, qx, qy, qz = (float(tok[k]) for k in (1, 2, 3, 4))
                 tx, ty, tz = (float(tok[k]) for k in (5, 6, 7))
-            except (ValueError, IndexError):
-                continue  # 2D-points line of the previous image
-            if len(tok) < 10:
-                raise ValueError("malformed images.txt header: %r" % line)
+            except ValueError as exc:
+                raise ValueError(
+                    "malformed images.txt header: %r" % line) from exc
             cam_id, name = tok[8], tok[9]
             if not all(math.isfinite(v)
                        for v in (qw, qx, qy, qz, tx, ty, tz)):
@@ -245,8 +254,11 @@ class CameraTable:
             poses.append(CameraPose(
                 view_id=name, R=tuple(map(tuple, R)), centre=centre,
                 intrinsics=intrinsics_by_cam.get(cam_id)))
-            if i < len(lines):
-                i += 1  # skip the 2D-points line belonging to this image
+            expect_points = True
+        if expect_points:
+            raise ValueError(
+                "images.txt ends after a header without its "
+                "2D-points line: %r" % (lines[-1].strip(),))
         if not poses:
             raise ValueError("no images parsed from %s" % (images_path,))
         return cls(poses)

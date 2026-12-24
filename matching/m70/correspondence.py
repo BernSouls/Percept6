@@ -248,6 +248,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     (build-F default; drops the single weakest channel per pair so one
     collapsed channel cannot veto proposals), ``"linear"`` (plain channel
     mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
+    to in-region Places on both sides [Build O] (index masks into
+    _refine; places/geoms are never sliced so ids stay aligned);
+    ``region=None`` (default) keeps every Place a candidate.
 
     [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
     explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
@@ -406,8 +410,29 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
           for ch in CHANNELS}
     pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
     pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
-    ca = np.median(pa_xy, axis=0)
-    cb = np.median(pb_xy, axis=0)
+    #: [Build O] `region` (fovea disk) restricts MATCHING to in-region
+    #: places on both sides via index masks threaded into _refine
+    #: (pm places/geoms are never sliced, so place_ids and geoms keys
+    #: stay aligned with the full anchor arrays).  It previously only
+    #: moved _global_scale's percentiles.
+    keep_a = _in_region(pa_xy, region) if region is not None else None
+    keep_b = _in_region(pb_xy, region) if region is not None else None
+    #: [Build O] degenerate-region fallback: a side keeping fewer
+    #: than 4 places cannot determine any correspondence family
+    #: (4 is the codebase's pose/correspondence floor), so that
+    #: side is non-restrictive instead of collapsing matching to
+    #: NoCorrespondence.  This matters in practice: the pipeline
+    #: passes ONE query-frame salience region for both sides, and
+    #: the candidate map's frame need not coincide with it (the
+    #: B3/smoke fixtures keep 2 and 0 places on a side).
+    if keep_a is not None and int(keep_a.sum()) < 4:
+        keep_a = np.ones(len(pa_xy), dtype=bool)
+    if keep_b is not None and int(keep_b.sum()) < 4:
+        keep_b = np.ones(len(pb_xy), dtype=bool)
+    ca = (np.median(pa_xy[keep_a], axis=0) if (keep_a is not None
+          and keep_a.any()) else np.median(pa_xy, axis=0))
+    cb = (np.median(pb_xy[keep_b], axis=0) if (keep_b is not None
+          and keep_b.any()) else np.median(pb_xy, axis=0))
     rs_a = np.asarray([p.r_norm for p in pm_a.places])
     rs_b = np.asarray([p.r_norm for p in pm_b.places])
     fam_a = [p.landmark for p in pm_a.places]
@@ -422,8 +447,12 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         #: scores reported modulated=True (silent no-op).
         from dataclasses import replace as _dc_replace
         vsim = _dc_replace(vsim, mode=vsim_mode)
-    P0 = VS.default_params() if vsim_mode == "fixed" else (
-        vsim if vsim is not None else VS.default_params())
+    #: [Build O] the vsim=None default takes the INPUTS' descriptor
+    #: version -- v1-dim params on v2 readouts silently mis-scored.
+    P0 = VS.default_params(descriptor_version) \
+        if vsim_mode == "fixed" else (
+            vsim if vsim is not None
+            else VS.default_params(descriptor_version))
     #: [Build B2] within-view repetition weights (fit-free, query/own view
     #: only), optional query-only weights, and optional fitted motif model.
     rep_a = (QW.repetition_weights_by_channel(pm_a)
@@ -720,6 +749,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               dustbin_llr=dustbin_llr,
                               feature_mat=feat_mat,
                               allowed=_allowed,
+                              keep_a=keep_a, keep_b=keep_b,
                               local_consistency=local_consistency,
                               idx_a=idx_a, idx_b=idx_b, target_b=target_b,
                               edge_cache=edge_cache, gate_frac=gate_frac,
@@ -1233,7 +1263,9 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             diag_out: Optional[Dict[str, float]] = None,
             local_consistency: bool = True,
             warp_kernel_frac: Optional[float] = None,
-            warp_budget_frac: Optional[float] = None
+            warp_budget_frac: Optional[float] = None,
+            keep_a: Optional[np.ndarray] = None,
+            keep_b: Optional[np.ndarray] = None
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -1258,6 +1290,15 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
         #: local consistency, assignment) -- never finite-zero scored
         #: against the dustbin.
         allowed = np.asarray(allowed, dtype=bool)
+        feat_mat = np.where(allowed, feat_mat, np.nan)
+    if keep_a is not None and keep_b is not None:
+        #: [Build O] region restriction composed with the pose gate:
+        #: out-of-region pairs become NaN + allowed=False here, so
+        #: mutual-best, greedy stages and hungarian assignment all
+        #: skip them (index masks only -- ids/geoms stay aligned).
+        _kmask = (np.asarray(keep_a, dtype=bool)[:, None]
+                  & np.asarray(keep_b, dtype=bool)[None, :])
+        allowed = _kmask if allowed is None else (allowed & _kmask)
         feat_mat = np.where(allowed, feat_mat, np.nan)
     #: NaN-safe best lookups (argmax would otherwise treat NaN as maximal).
     feat_finite = np.where(np.isfinite(feat_mat), feat_mat, -np.inf)
@@ -1464,6 +1505,16 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                 rb = np.argmax(f_ok, axis=1)
                 cb_idx = np.argmax(f_ok, axis=0)
                 f_sorted_col = np.sort(f_ok, axis=1)
+                #: [Build O] geometric locality cap for mutual seeds:
+                #: they exist to admit LOCAL warp/depth-offset pairs
+                #: outside the global affine gate (dj <= 1.0).  Unbounded,
+                #: a repetitive facade admits cross-image mutual-best
+                #: aliases.  Cap anchor displacement at 40% of the larger
+                #: map extent (support_radius is 10-15% of extent, so
+                #: this allows several patch diameters of parallax,
+                #: never a cross-image jump; cap disabled if extent ~ 0).
+                _mut_cap = 0.4 * max(float(getattr(pm_a, "extent", 0.0) or 0.0),
+                                     float(getattr(pm_b, "extent", 0.0) or 0.0))
                 for ii in range(n_a):
                     jj = int(rb[ii])
                     f_self = float(f_ok[ii, jj])
@@ -1476,7 +1527,9 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                             and math.isfinite(float(feat_mat[ii, jj]))
                             and (allowed is None or bool(allowed[ii, jj]))
                             and f_self > 0.0
-                            and f_self - f_second > 0.05):
+                            and f_self - f_second > 0.05
+                            and (_mut_cap <= 0.0 or float(np.linalg.norm(
+                                pa_xy[ii] - pb_xy[jj])) <= _mut_cap)):
                         mutual_feat[ii] = jj
             for i in range(n_a):
                 for j in range(n_b):

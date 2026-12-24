@@ -475,19 +475,46 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         reason="ok", abstained=False, node_weights_by_channel=node_by_ch)
 
 
+def _cohort_colmax(arr, *, fill: float = 0.0):
+    """Per-channel cohort maximum ignoring absent (NaN) entries.
+
+    [Build O] an all-NaN channel yields `fill` (0.0 in cohort mode --
+    the channel was never evidenced; -inf in smoothed mode, which
+    maps to the agreement floor).  Rows are NOT dropped for partial
+    absence: evidence is masked per channel, per candidate.
+    """
+    out = np.full(arr.shape[1], float(fill), dtype=float)
+    for j in range(arr.shape[1]):
+        col = arr[:, j]
+        fin = col[np.isfinite(col)]
+        if fin.size:
+            out[j] = float(fin.max())
+    return out
+
+
 def _cohort_matrix(cohort_llrs):
     rows = []
     items = cohort_llrs.values() if isinstance(cohort_llrs, dict) \
         else cohort_llrs
     for r in items:
-        try:
-            rows.append([float(r.get(ch, 0.0)) for ch in CHANNELS])
-        except (TypeError, ValueError, AttributeError):
+        if not isinstance(r, Mapping):
             continue
+        row = []
+        for ch in CHANNELS:
+            #: [Build O] missing/abstained channels are ABSENT evidence
+            #: (NaN), never a fabricated 0.0 LLR (the old float(None)
+            #: raised TypeError and the finite-row filter then dropped
+            #: the ENTIRE candidate row for one abstained channel).
+            v = r.get(ch, None)
+            try:
+                fv = float(v) if v is not None else math.nan
+            except (TypeError, ValueError):
+                fv = math.nan
+            row.append(fv if math.isfinite(fv) else math.nan)
+        rows.append(row)
     if not rows:
         return None
     arr = np.asarray(rows, dtype=float)
-    arr = arr[np.isfinite(arr).all(axis=1)] if arr.size else arr
     return arr if arr.size else None
 
 
@@ -557,14 +584,14 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
         arr = _cohort_matrix(cohort_llrs)
         if arr is not None and arr.size:
             if mode == "cohort":
-                pos = np.clip(arr.max(axis=0), 0.0, None)
+                pos = np.clip(_cohort_colmax(arr, fill=0.0), 0.0, None)
                 if not pos.max():
                     return {ch: 0.0 for ch in CHANNELS}
                 fac = pos / pos.max()
                 for j, ch in enumerate(CHANNELS):
                     conf[ch] *= float(fac[j])
             else:  # smoothed_agreement
-                m = arr.max(axis=0)
+                m = _cohort_colmax(arr, fill=-np.inf)
                 z = np.clip(m / float(agreement_temp), -60.0, 60.0)
                 sig = 1.0 / (1.0 + np.exp(-z))
                 fl = float(agreement_floor)

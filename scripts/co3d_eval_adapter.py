@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+from dataclasses import replace as _dc_replace
 import json
 import math
 import re
@@ -55,6 +56,8 @@ from matching.m70 import bundle3d as B3D  # noqa: E402
 from matching.m70 import correspondence as COR  # noqa: E402
 from matching.m70 import dorsal as DOR  # noqa: E402
 from matching.m70 import verify3d as V3  # noqa: E402
+from matching.m70 import calibration as CAL  # noqa: E402
+from matching.m70 import variable_similarity as VS  # noqa: E402
 from matching.m70.camera_adapter import (  # noqa: E402
     CameraTable, build_frame_graph, normalize_scale)
 from matching.m70.recognition import ViewGraph  # noqa: E402
@@ -84,10 +87,12 @@ def _load_places(cache_dir: Path, image_root: Path, view_id: str, size: int):
     pth = _resolve_image(image_root, view_id)
     if pth is None:
         return None
-    pm = H.load_or_build_places(cache_dir, pth, _sanitize(view_id),
+    #: [Build O] load_or_build_view (not _places): the returned
+    #: ViewGraph carries channel geometries, which match_pair needs
+    #: -- the Build N adapter passed geoms=None on every real match.
+    return H.load_or_build_view(cache_dir, pth, _sanitize(view_id),
                                 "frame", size=size,
                                 descriptor_version="v2")
-    return ViewGraph(pm, None)
 
 
 class _UnionFind:
@@ -124,7 +129,8 @@ def _build_member_anchor(matches, uf):
             member_anchor.setdefault(uf.find((v, b)), {})[(v, b)] = (v, b)
     return member_anchor
 
-def _lift_edge_obs(ga, p, depths, pose_p, root_pose, root_centroid, find):
+def _lift_edge_obs(ga, p, depths, pose_p, root_pose, root_centroid, find,
+                 *, sigma_px=0.5):
     """Reframe one BFS edge's ``orbit_depth`` output into root-frame obs.
 
     [Build N-fix] ``dorsal.orbit_depth(map_a=ga, ...)`` measures depth
@@ -152,12 +158,17 @@ def _lift_edge_obs(ga, p, depths, pose_p, root_pose, root_centroid, find):
             continue
         ref = B3D.reframe_depth(
             d, anchor, ga.places.centroid, pose_p, root_pose,
-            sigma_px=0.5)
+            sigma_px=sigma_px)
         pin = find((p, d.place_id))
-        out.setdefault(pin, []).append((
+        #: [Build O] keep the full ChainedObservation (point_ref +
+        #: cov_ref) for information-form fusion in the caller; the
+        #: root-centroid offset is a pure translation applied to
+        #: point_ref now (covariance unchanged).
+        ref = _dc_replace(ref, point_ref=(
             ref.point_ref[0] + float(root_centroid[0]),
             ref.point_ref[1] + float(root_centroid[1]),
             ref.point_ref[2]))
+        out.setdefault(pin, []).append(ref)
     return out
 
 
@@ -173,6 +184,32 @@ def _knn_pairs(cloud, anchors_by_pin, k=4, max_dist=60.0):
             if d[int(j)] <= max_dist:
                 pairs.append((pin, pins[int(j)]))
     return pairs
+
+
+def _fit_view_pose(cloud, anch, fallback_pose, px_scale):
+    """Fit an orthographic pose for one target view from its anchors.
+
+    [Build O] depth-order edges must be computed under the EVALUATED
+    view's pose: edges ordered solely under pose_root (the root view)
+    invert genuine camera-z order for targets rotated >30deg away
+    (the synthetic 0007 case: 42.4deg from the root).  Mirrors the
+    pose_root fit (canonical-z edges first disambiguate planar
+    twins); falls back to `fallback_pose` when underdetermined.
+    """
+    pins = [pp for pp in anch if pp in cloud]
+    if len(pins) < 4:
+        return fallback_pose
+    try:
+        xs = [cloud[pp] for pp in pins]
+        ys = [anch[pp] for pp in pins]
+        knn = _knn_pairs(cloud, anch, max_dist=60.0 * px_scale)
+        e0 = V3.cloud_depth_order_edges(
+            cloud, knn, pose=None, min_dz=1.0 * px_scale)
+        return V3.estimate_orthographic_pose(
+            xs, ys, scale=1.0, depth_order_edges=e0 or None,
+            points_by_id=cloud)
+    except Exception:
+        return fallback_pose
 
 
 def run(args) -> dict:
@@ -196,6 +233,18 @@ def run(args) -> dict:
     #: working image width -- load_view does not resize, so the
     #: contract is documented in --help and the applied values are
     #: reported in the summary).
+    #: [Build O] optional fitted-profile wiring via CLI flags (never
+    #: hardcoded paths): serialized VariableSimilarity /
+    #: CalibratedLLRProfile dicts.
+    _vsim = None
+    if getattr(args, "vsim_json", None):
+        _vsim = VS.VariableSimilarity.from_dict(
+            json.loads(Path(args.vsim_json).read_text("utf-8")))
+    _llr_profile = None
+    if getattr(args, "llr_profile_json", None):
+        _llr_profile = CAL.CalibratedLLRProfile.from_dict(
+            json.loads(Path(args.llr_profile_json).read_text("utf-8")))
+    _band = float(getattr(args, "pose_band_width", 0.2))
     _px_scale = max(float(getattr(args, "size", 128) or 128), 1.0) / 128.0
     summary = dict(
         source=args.source, n_views=len(table), scale=scale,
@@ -204,6 +253,9 @@ def run(args) -> dict:
         px_scale=_px_scale,
         accept_median_px=3.0 * _px_scale,
         max_rigidity_px=3.0 * _px_scale,
+        pose_band_width=_band,
+        llr_profile=_llr_profile is not None,
+        vsim=_vsim is not None,
         n_pose_known=0, n_fallback_unconstrained=0,
         n_frame_edges=n_edges,
         view_ids=table.view_ids,
@@ -257,8 +309,20 @@ def run(args) -> dict:
         p = parent[v]
         ga, gb = views[p], views[v]
         res = None
+        #: [Build O] mirror pc_eval_build_h._match_v2_pair wiring:
+        #: channel geometries unconditionally (load_or_build_view),
+        #: per-channel voting, dustbin convention tied to the LLR
+        #: profile, pose band 0.05 -> _band (default 0.2, matching
+        #: Build H/I POSE_WIDTH_EXTENT_FRAC).
+        _mkw = dict(geoms_a=ga.channels, geoms_b=gb.channels,
+                    vote_mode="per_channel", llr_profile=_llr_profile,
+                    c_out=(0.0 if _llr_profile is not None else None),
+                    pose_band_width_extent_frac=_band)
+        if _vsim is not None:
+            _mkw["vsim"] = _vsim
         for _attempt, kwargs in enumerate(
-                (dict(pose_known_views=(table[p], table[v])), dict())):
+                (dict(_mkw, pose_known_views=(table[p], table[v])),
+                 dict(_mkw))):
             try:
                 res = COR.match_pair(ga.places, gb.places, **kwargs)
                 if _attempt == 0:
@@ -279,7 +343,8 @@ def run(args) -> dict:
         try:
             _lifted, depths, _meta = DOR.orbit_depth(
                 ga.places, gb.places, res["alignment"],
-                table[p], table[v], max_rigidity_px=3.0 * _px_scale)
+                table[p], table[v], sigma_px=0.5 * _px_scale,
+                max_rigidity_px=3.0 * _px_scale)
         except Exception as exc:  # pragma: no cover - defensive
             _log("  orbit_depth failed %r->%r: %s" % (p, v, exc))
             continue
@@ -287,13 +352,15 @@ def run(args) -> dict:
         #: _lift_edge_obs.  (Build N reframed with the child gb
         #: anchor/centroid/table[v], twisting every pin by the
         #: inter-view rotation before verify3d ever saw it.)
-        for pin, pts in _lift_edge_obs(
+        for pin, refs in _lift_edge_obs(
                 ga, p, depths, table[p], root_pose,
-                root_pm.centroid, find).items():
-            obs.setdefault(pin, []).extend(pts)
-    cloud = {str(pin): tuple(float(np.mean(
-        [o[k] for o in ol])) for k in range(3))
-        for pin, ol in obs.items() if ol}
+                root_pm.centroid, find,
+                sigma_px=0.5 * _px_scale).items():
+            obs.setdefault(pin, []).extend(refs)
+    #: [Build O] information-form fusion over cov_ref (clean scalar /
+    #: unweighted fallbacks inside) -- replaces the unweighted mean.
+    cloud = {str(pin): B3D.fuse_chained_points(ol)[0]
+             for pin, ol in obs.items() if ol}
     _log("cloud pins: %d" % len(cloud))
 
     # per-view verification against the chained cloud
@@ -346,9 +413,12 @@ def run(args) -> dict:
             verify_rows.append(dict(view_id=vid, n_corr=len(corr),
                                     accepted=False, reason="too_few"))
             continue
+        #: [Build O] edges under THIS view's fitted pose (pose_root
+        #: only as fallback) -- never solely under the root pose.
+        _pose_v = _fit_view_pose(cloud, anch, pose_root, _px_scale)
         edges = V3.cloud_depth_order_edges(
             cloud, _knn_pairs(cloud, anch, max_dist=60.0 * _px_scale),
-            pose=pose_root, min_dz=1.0 * _px_scale)
+            pose=_pose_v, min_dz=1.0 * _px_scale)
         _extent_ratio = float(vg.places.extent) / float(root_pm.extent)
         #: [Build N] default unit scale (Build M finding: extent_ratio
         #: has +-30-70% bbox outliers); --scale-mode extent ablates.
@@ -357,6 +427,7 @@ def run(args) -> dict:
         vr = V3.verify_cloud(
             cloud, corr, scale=_scale,
             depth_order_edges=edges,
+            pose_huber_px=4.0 * _px_scale,
             accept_median_px=3.0 * _px_scale)
         verify_rows.append(dict(
             view_id=vid, n_corr=len(corr), accepted=bool(vr.accepted),
@@ -367,6 +438,7 @@ def run(args) -> dict:
             n_edges=int(len(edges))))
     summary.update(
         chained=True, root_view=root, n_cloud_pins=len(cloud),
+        geoms_wired=True,
         verify=verify_rows, runtime_s=float(time.time() - t0))
     return summary
 
@@ -396,6 +468,19 @@ def main(argv=None):
                     help="verify3d scale: unit = 1.0 (default, "
                          "Build M finding), extent = bbox extent "
                          "ratio ablation")
+    ap.add_argument("--pose-band-width", type=float, default=0.2,
+                    help="match_pair pose_band_width_extent_frac "
+                         "(default 0.2, matching Build H/I; the "
+                         "Build M/N adapter silently used 0.05) "
+                         "[Build O]")
+    ap.add_argument("--vsim-json", default=None,
+                    help="optional VariableSimilarity JSON dict path "
+                         "(omit = version-correct neutral default) "
+                         "[Build O]")
+    ap.add_argument("--llr-profile-json", default=None,
+                    help="optional CalibratedLLRProfile JSON dict "
+                         "path (omit = raw agreement scoring) "
+                         "[Build O]")
     ap.add_argument("--image-root", default=None,
                     help="root directory containing view images")
     ap.add_argument("--out", required=True, help="output JSON path")

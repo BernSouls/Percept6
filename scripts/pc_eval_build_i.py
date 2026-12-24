@@ -317,8 +317,10 @@ def _chain_object(cache_dir, folder, label, profile, *, segment,
         fused = B3D.fuse_depths(obs_list, overlap_inflation=math.sqrt(2.0))
         if fused.observable:
             fused_ok += 1
-        pts = np.asarray([o.point_ref for _t, o in obs_list], dtype=float)
-        cloud[pin] = tuple(map(float, pts.mean(axis=0)))
+        #: [Build O] information-form fusion over the reframed
+        #: observations (full cov_ref weighting; clean fallbacks
+        #: inside) -- replaces the unweighted point mean.
+        cloud[pin] = B3D.fuse_chained_points([o for _t, o in obs_list])[0]
     return dict(views=views, cloud=cloud, membership=membership,
                 residuals=residuals, orbit_fracs_cf=orbit_fracs_cf,
                 n_pins=len(obs_by_pin), n_fused_observable=fused_ok,

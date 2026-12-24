@@ -330,14 +330,19 @@ def test_lift_edge_obs_parent_frame_exact_pins():
     assert set(obs.keys()) == {uf.find(("vp", 0)), uf.find(("vp", 1))}
     # independent expectation: M = R_root @ R_p^T transports the
     # centroid-relative parent point (anchor - centroid, z) to root.
+    # [Build O] the helper now returns full ChainedObservations
+    # (point_ref + cov_ref) for information-form fusion downstream.
     for place_id, src in ((0, (10.0, -10.0, 5.0)),
                           (1, (-20.0, 20.0, -3.0))):
         expect = _ry(20).T @ np.array(src)
         got = obs[uf.find(("vp", place_id))]
         assert len(got) == 1
         np.testing.assert_allclose(
-            got[0],
+            got[0].point_ref,
             (expect[0] + 50.0, expect[1] + 60.0, expect[2]), atol=1e-9)
+        cov = np.asarray(got[0].cov_ref, dtype=float)
+        assert cov.shape == (3, 3) and np.isfinite(cov).all()
+        assert float(np.linalg.det(cov)) > 0.0
 
 
 def test_lift_edge_obs_asserts_parent_frame():

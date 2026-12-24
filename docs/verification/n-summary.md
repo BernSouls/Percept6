@@ -188,3 +188,25 @@ run were never calibrated LLRs).
 Full test suite: **601 passed, 1 skipped, 1 deselected (pre-existing
 Build G binder grep test), 4 xfailed** in 426s — the 568-test Build M
 baseline plus the 33 Build N/N-fix tests.
+
+## Build O addendum (appended later; history above unchanged)
+
+Two omissions in the N-fix account above, corrected here:
+
+1. **Perspective floor, 0007.png**: the fixed-chain floor row for
+   0007 was median 3.81px, depth order **[10, 36], accepted: true**
+   (see `n-results.json` `perspective_floor_experiment`). 0007 sits
+   42.4° from `pose_root`, so its depth order legitimately
+   disagrees with root-frame ordering on most edges; the text
+   above did not state this row's acceptance.
+2. **Real-run match wiring**: in both N-fix Herz-Jesu runs the
+   adapter called `match_pair` **without** channel geometries
+   (`ViewGraph(pm, None)`), **without** a `vsim`, and **without**
+   an `llr_profile`, at the `match_pair` default pose band **0.05**.
+   The N-fix numbers are therefore the unwired-adapter numbers.
+   Build O rewires: geometries unconditional via
+   `load_or_build_view`, band default 0.2 (matching Build H/I
+   `POSE_WIDTH_EXTENT_FRAC`), per-view depth-order edges,
+   information-form pin fusion, and optional `--vsim-json` /
+   `--llr-profile-json` CLI flags (never hardcoded cache paths).
+   See `o-summary.md` / `o-results.json` for the re-measurement.

@@ -1,0 +1,632 @@
+{
+  "build": "O (verified-bug fixes A1-A4, B5-B7 + clean Herz-Jesu-P8 re-measurement); base N-fix 2313f94",
+  "changes": {
+    "A1_continuity": "SURFACE emit no longer propagates abstain (weight-0 agreement edges on clipped places); v2 Di Zenzo gate any-channel (lum+opponent); v2 near_th/near_coh matched luminance pair, near_coh windowed via _polarity_and_coherence; v2 floors SURFACE_ROUGH_STEP_MIN_V2=0.10 / SURFACE_ACT_STEP_MIN_V2=0.15 (measured on 24 cached v2 maps), v1 floors unchanged (0.10/0.05)",
+    "A2_placemap": "main v2 build path uses masked _v2_precompute surface_maps; unmasked per-place maps only as no-precompute fallback (previously unmasked maps silently overrode masked ones)",
+    "A3_correspondence": "vsim=None default takes inputs' descriptor_version; mutual_feat seeds capped at 0.4*max(extent) anchor displacement; region=(cx,cy,extent) restricts matching via keep_a/keep_b index masks into _refine (places/geoms never sliced), ca/cb median over kept, degenerate side (<4 kept) falls back non-restrictive",
+    "A4_pipeline_query_weighting": "enrollment asymmetric tanh (enroll_mode='tanh' default, 'clip' legacy) bounded [0.25,2.5]; _normalize_mean_one -> query_weighting._cap exact mean-1 projection; cohort absent channels propagate None -> NaN per channel via _cohort_colmax/_cohort_matrix (no row drop, no fabricated 0.0); _already={'STRUCTURE'} retained (structure_modulated scaling is geometry-driven; double-count otherwise); VS fallback version-threaded via query.places.readouts",
+    "B5_verify3d": "affine tilt r guard sv2[0]>1e-12 (no max(sv2[0],1.0) floor distortion); depth-order rejection only when total>=8 AND agree<agree_flip (reason depth_order_inverted); empty-edges path unchanged",
+    "B6_camera_adapter": "from_colmap_txt rewritten as explicit 2-line state machine (comments skipped, blanks before headers skipped, exactly one points line per header, <10 tokens / non-numeric / dangling-header-at-EOF -> ValueError)",
+    "B7_adapter": "co3d_eval_adapter wires geoms unconditionally via load_or_build_view (was ViewGraph(pm,None)); match_pair kwargs mirror pc_eval_build_h._match_v2_pair (per_channel votes, dustbin convention tied to llr_profile); pose band 0.05 -> --pose-band-width default 0.2; vsim/llr_profile ONLY via --vsim-json/--llr-profile-json flags; sigma_px/pose_huber_px scale with --size/128; per-view depth_order_edges via _fit_view_pose (never solely pose_root); pins fused information-form (bundle3d.fuse_chained_points over cov_ref, scalar/unweighted fallbacks) instead of np.mean; pc_eval_build_i cloud fusion likewise"
+  },
+  "perspective_floor_rerun": {
+    "note": "same synthetic facade/perfect-anchor protocol as N-fix (384px working width); FIXED path now uses sigma_px scaled x3 and information-form fusion; BUGGY replica unchanged (plain-tuple mean). 0007 sits 42.4deg from pose_root.",
+    "fixed_O": {
+      "herzjesu_dense/urd/0004.png": {
+        "n_corr": 20,
+        "accepted": true,
+        "median_residual_px": 4.235974829416206,
+        "depth_order": [
+          41,
+          43
+        ]
+      },
+      "herzjesu_dense/urd/0003.png": {
+        "n_corr": 21,
+        "accepted": true,
+        "median_residual_px": 2.364905749639803,
+        "depth_order": [
+          45,
+          45
+        ]
+      },
+      "herzjesu_dense/urd/0005.png": {
+        "n_corr": 16,
+        "accepted": true,
+        "median_residual_px": 3.9906741418367253,
+        "depth_order": [
+          31,
+          33
+        ]
+      },
+      "herzjesu_dense/urd/0006.png": {
+        "n_corr": 16,
+        "accepted": true,
+        "median_residual_px": 4.216891868927828,
+        "depth_order": [
+          33,
+          34
+        ]
+      },
+      "herzjesu_dense/urd/0002.png": {
+        "n_corr": 24,
+        "accepted": true,
+        "median_residual_px": 2.8217440411409553,
+        "depth_order": [
+          49,
+          49
+        ]
+      },
+      "herzjesu_dense/urd/0001.png": {
+        "n_corr": 20,
+        "accepted": true,
+        "median_residual_px": 2.3497156487066504,
+        "depth_order": [
+          44,
+          44
+        ]
+      },
+      "herzjesu_dense/urd/0007.png": {
+        "n_corr": 16,
+        "accepted": true,
+        "median_residual_px": 5.439505496202219,
+        "depth_order": [
+          32,
+          34
+        ]
+      }
+    },
+    "buggy_buildN_replica": {
+      "herzjesu_dense/urd/0004.png": {
+        "n_corr": 20,
+        "accepted": true,
+        "median_residual_px": 2.3170283678818038,
+        "depth_order": [
+          42,
+          44
+        ]
+      },
+      "herzjesu_dense/urd/0003.png": {
+        "n_corr": 21,
+        "accepted": true,
+        "median_residual_px": 2.009392573346793,
+        "depth_order": [
+          44,
+          46
+        ]
+      },
+      "herzjesu_dense/urd/0005.png": {
+        "n_corr": 16,
+        "accepted": true,
+        "median_residual_px": 2.526475260100571,
+        "depth_order": [
+          35,
+          35
+        ]
+      },
+      "herzjesu_dense/urd/0006.png": {
+        "n_corr": 16,
+        "accepted": true,
+        "median_residual_px": 2.392471364820535,
+        "depth_order": [
+          36,
+          36
+        ]
+      },
+      "herzjesu_dense/urd/0002.png": {
+        "n_corr": 24,
+        "accepted": true,
+        "median_residual_px": 2.771133026719747,
+        "depth_order": [
+          49,
+          50
+        ]
+      },
+      "herzjesu_dense/urd/0001.png": {
+        "n_corr": 20,
+        "accepted": true,
+        "median_residual_px": 2.980661145929724,
+        "depth_order": [
+          43,
+          45
+        ]
+      },
+      "herzjesu_dense/urd/0007.png": {
+        "n_corr": 16,
+        "accepted": false,
+        "median_residual_px": 4.5036618701454945,
+        "depth_order": [
+          5,
+          36
+        ]
+      }
+    },
+    "observable": {
+      "n_obs": 84,
+      "n_tot": 210
+    },
+    "nfix_fixed_reference": "0004:3.42 0003:2.34 0005:4.03 0006:3.82 0002:2.34 0001:2.07 0007:3.81px, all accepted; 0007 depth [10,36]"
+  },
+  "herzjesu_runs_O": {
+    "run_384_band0.2_primary": {
+      "n_cloud_pins": 73,
+      "n_pose_known": 7,
+      "n_fallback_unconstrained": 0,
+      "n_accepted": 0,
+      "pose_band_width": 0.2,
+      "geoms_wired": true,
+      "llr_profile": false,
+      "vsim": false,
+      "scale_mode": "unit",
+      "px_scale": 3.0,
+      "accept_median_px": 9.0,
+      "runtime_s": 79.64717531204224,
+      "per_view": {
+        "0004.png": {
+          "n_corr": 47,
+          "median_residual_px": 13.895592812766852,
+          "accepted": false,
+          "depth_order": [
+            117,
+            117
+          ],
+          "score": -4914.752990453085
+        },
+        "0003.png": {
+          "n_corr": 43,
+          "median_residual_px": 21.664666348070387,
+          "accepted": false,
+          "depth_order": [
+            108,
+            108
+          ],
+          "score": -5474.333191180211
+        },
+        "0005.png": {
+          "n_corr": 39,
+          "median_residual_px": 19.806208881870035,
+          "accepted": false,
+          "depth_order": [
+            98,
+            98
+          ],
+          "score": -6043.944302413931
+        },
+        "0006.png": {
+          "n_corr": 41,
+          "median_residual_px": 13.279153477307625,
+          "accepted": false,
+          "depth_order": [
+            103,
+            103
+          ],
+          "score": -5529.638692700833
+        },
+        "0002.png": {
+          "n_corr": 48,
+          "median_residual_px": 14.824090825706428,
+          "accepted": false,
+          "depth_order": [
+            116,
+            116
+          ],
+          "score": -4617.069477992073
+        },
+        "0001.png": {
+          "n_corr": 36,
+          "median_residual_px": 19.05732261544782,
+          "accepted": false,
+          "depth_order": [
+            87,
+            87
+          ],
+          "score": -6451.445145524456
+        },
+        "0007.png": {
+          "n_corr": 33,
+          "median_residual_px": 22.170909606172618,
+          "accepted": false,
+          "depth_order": [
+            86,
+            86
+          ],
+          "score": -6968.687403660455
+        }
+      },
+      "note": "fresh cache_o384; geoms wired; band 0.2 explicit"
+    },
+    "run_384_band0.05_ablation": {
+      "n_cloud_pins": 97,
+      "n_pose_known": 7,
+      "n_fallback_unconstrained": 0,
+      "n_accepted": 0,
+      "pose_band_width": 0.05,
+      "geoms_wired": true,
+      "llr_profile": false,
+      "vsim": false,
+      "scale_mode": "unit",
+      "px_scale": 3.0,
+      "accept_median_px": 9.0,
+      "runtime_s": 7.127642869949341,
+      "per_view": {
+        "0004.png": {
+          "n_corr": 63,
+          "median_residual_px": 17.379719683276573,
+          "accepted": false,
+          "depth_order": [
+            153,
+            153
+          ],
+          "score": -8696.936120086068
+        },
+        "0003.png": {
+          "n_corr": 52,
+          "median_residual_px": 17.81303207345842,
+          "accepted": false,
+          "depth_order": [
+            123,
+            123
+          ],
+          "score": -10429.404703334514
+        },
+        "0005.png": {
+          "n_corr": 48,
+          "median_residual_px": 11.328393128661624,
+          "accepted": false,
+          "depth_order": [
+            115,
+            115
+          ],
+          "score": -10914.039143094245
+        },
+        "0006.png": {
+          "n_corr": 51,
+          "median_residual_px": 12.024087068224327,
+          "accepted": false,
+          "depth_order": [
+            127,
+            127
+          ],
+          "score": -10355.777290349912
+        },
+        "0002.png": {
+          "n_corr": 64,
+          "median_residual_px": 28.536511203802625,
+          "accepted": false,
+          "depth_order": [
+            165,
+            165
+          ],
+          "score": -9080.649537372059
+        },
+        "0001.png": {
+          "n_corr": 40,
+          "median_residual_px": 29.079565515004724,
+          "accepted": false,
+          "depth_order": [
+            95,
+            95
+          ],
+          "score": -13424.240854086751
+        },
+        "0007.png": {
+          "n_corr": 37,
+          "median_residual_px": 19.21738609200151,
+          "accepted": false,
+          "depth_order": [
+            91,
+            91
+          ],
+          "score": -13426.925773822362
+        }
+      },
+      "note": "same cache_o384 (warm); band 0.05 = the band the Build M/N adapter silently used"
+    },
+    "run_128_band0.2": {
+      "n_cloud_pins": 81,
+      "n_pose_known": 7,
+      "n_fallback_unconstrained": 0,
+      "n_accepted": 2,
+      "pose_band_width": 0.2,
+      "geoms_wired": true,
+      "llr_profile": false,
+      "vsim": false,
+      "scale_mode": "unit",
+      "px_scale": 1.0,
+      "accept_median_px": 3.0,
+      "runtime_s": 26.499413013458252,
+      "per_view": {
+        "0004.png": {
+          "n_corr": 62,
+          "median_residual_px": 1.480975126504866,
+          "accepted": true,
+          "depth_order": [
+            156,
+            156
+          ],
+          "score": -1166.8540917715718
+        },
+        "0003.png": {
+          "n_corr": 37,
+          "median_residual_px": 4.750851329369529,
+          "accepted": false,
+          "depth_order": [
+            83,
+            83
+          ],
+          "score": -2449.397256029889
+        },
+        "0005.png": {
+          "n_corr": 26,
+          "median_residual_px": 3.9223396695039394,
+          "accepted": false,
+          "depth_order": [
+            62,
+            62
+          ],
+          "score": -2961.9012761123968
+        },
+        "0006.png": {
+          "n_corr": 34,
+          "median_residual_px": 4.575960740343909,
+          "accepted": false,
+          "depth_order": [
+            75,
+            75
+          ],
+          "score": -2598.2516264584865
+        },
+        "0002.png": {
+          "n_corr": 52,
+          "median_residual_px": 2.504316623766548,
+          "accepted": true,
+          "depth_order": [
+            124,
+            124
+          ],
+          "score": -1688.5539757938839
+        },
+        "0001.png": {
+          "n_corr": 38,
+          "median_residual_px": 5.237085859817553,
+          "accepted": false,
+          "depth_order": [
+            85,
+            85
+          ],
+          "score": -2479.0800614338364
+        },
+        "0007.png": {
+          "n_corr": 46,
+          "median_residual_px": 3.2415063341154005,
+          "accepted": false,
+          "depth_order": [
+            110,
+            110
+          ],
+          "score": -2012.1860231367655
+        }
+      },
+      "note": "fresh cache_o128; ETH-80-native operating point"
+    }
+  },
+  "nfix_baseline": {
+    "run_384": {
+      "n_cloud_pins": 103,
+      "n_pose_known": 7,
+      "n_fallback_unconstrained": 0,
+      "per_view": {
+        "0004.png": {
+          "n_corr": 83,
+          "median_residual_px": 13.5657090610795,
+          "accepted": false,
+          "depth_order": [
+            204,
+            208
+          ],
+          "score": -4551.7591657369485
+        },
+        "0003.png": {
+          "n_corr": 74,
+          "median_residual_px": 22.090420081372955,
+          "accepted": false,
+          "depth_order": [
+            186,
+            192
+          ],
+          "score": -6756.846120689395
+        },
+        "0005.png": {
+          "n_corr": 69,
+          "median_residual_px": 25.704353798630642,
+          "accepted": false,
+          "depth_order": [
+            166,
+            172
+          ],
+          "score": -7349.598004106057
+        },
+        "0006.png": {
+          "n_corr": 72,
+          "median_residual_px": 17.560962151340057,
+          "accepted": false,
+          "depth_order": [
+            178,
+            182
+          ],
+          "score": -6599.562820753543
+        },
+        "0002.png": {
+          "n_corr": 79,
+          "median_residual_px": 15.68337266645539,
+          "accepted": false,
+          "depth_order": [
+            188,
+            192
+          ],
+          "score": -5384.297461154685
+        },
+        "0001.png": {
+          "n_corr": 61,
+          "median_residual_px": 24.96335833892822,
+          "accepted": false,
+          "depth_order": [
+            153,
+            156
+          ],
+          "score": -8467.308167382625
+        },
+        "0007.png": {
+          "n_corr": 67,
+          "median_residual_px": 21.83343118149263,
+          "accepted": false,
+          "depth_order": [
+            160,
+            163
+          ],
+          "score": -7621.029522173737
+        }
+      },
+      "command": ".venv/bin/python scripts/co3d_eval_adapter.py --source co3d --annotations /tmp/real_mv_seq/herzjesu_co3d_384.json --image-root /tmp/real_mv_seq/images384 --co3d-convention colmap --scale-mode unit --max-views 8 --size 384 --cache-dir /tmp/real_mv_seq/cache --out /tmp/real_mv_seq/adapter_out_fixed384.json",
+      "source": "docs/verification/n-results.json fixed_runs.run_384 (historical, unmodified)"
+    },
+    "run_128": {
+      "n_cloud_pins": 101,
+      "n_pose_known": 7,
+      "n_fallback_unconstrained": 0,
+      "per_view": {
+        "0004.png": {
+          "n_corr": 88,
+          "median_residual_px": 4.46535740273655,
+          "accepted": false,
+          "depth_order": [
+            204,
+            210
+          ],
+          "score": -1321.024142069335
+        },
+        "0003.png": {
+          "n_corr": 78,
+          "median_residual_px": 6.396064142203144,
+          "accepted": false,
+          "depth_order": [
+            180,
+            185
+          ],
+          "score": -1900.464755424193
+        },
+        "0005.png": {
+          "n_corr": 68,
+          "median_residual_px": 6.43686529729149,
+          "accepted": false,
+          "depth_order": [
+            151,
+            156
+          ],
+          "score": -2486.6675268411864
+        },
+        "0006.png": {
+          "n_corr": 67,
+          "median_residual_px": 7.675032649468287,
+          "accepted": false,
+          "depth_order": [
+            153,
+            160
+          ],
+          "score": -2632.6516836213978
+        },
+        "0002.png": {
+          "n_corr": 85,
+          "median_residual_px": 5.210657947185365,
+          "accepted": false,
+          "depth_order": [
+            196,
+            202
+          ],
+          "score": -1419.6051954137315
+        },
+        "0001.png": {
+          "n_corr": 63,
+          "median_residual_px": 9.337385368826041,
+          "accepted": false,
+          "depth_order": [
+            138,
+            143
+          ],
+          "score": -2868.275374148514
+        },
+        "0007.png": {
+          "n_corr": 73,
+          "median_residual_px": 7.666650622725386,
+          "accepted": false,
+          "depth_order": [
+            156,
+            163
+          ],
+          "score": -2297.1180444701195
+        }
+      },
+      "command": ".venv/bin/python scripts/co3d_eval_adapter.py --source co3d --annotations /tmp/real_mv_seq/herzjesu_co3d_128.json --image-root /tmp/real_mv_seq/images128 --co3d-convention colmap --scale-mode unit --max-views 8 --size 128 --cache-dir /tmp/real_mv_seq/cache128 --out /tmp/real_mv_seq/adapter_out_fixed128.json",
+      "source": "docs/verification/n-results.json fixed_runs.run_128 (historical, unmodified)"
+    }
+  },
+  "comparison_median_residual_px": {
+    "0001.png": {
+      "nfix_384_med_px": 24.96335833892822,
+      "o_384_b005_med_px": 29.079565515004724,
+      "o_384_b020_med_px": 19.05732261544782,
+      "nfix_128_med_px": 9.337385368826041,
+      "o_128_b020_med_px": 5.237085859817553,
+      "accepted_o_128": false
+    },
+    "0002.png": {
+      "nfix_384_med_px": 15.68337266645539,
+      "o_384_b005_med_px": 28.536511203802625,
+      "o_384_b020_med_px": 14.824090825706428,
+      "nfix_128_med_px": 5.210657947185365,
+      "o_128_b020_med_px": 2.504316623766548,
+      "accepted_o_128": true
+    },
+    "0003.png": {
+      "nfix_384_med_px": 22.090420081372955,
+      "o_384_b005_med_px": 17.81303207345842,
+      "o_384_b020_med_px": 21.664666348070387,
+      "nfix_128_med_px": 6.396064142203144,
+      "o_128_b020_med_px": 4.750851329369529,
+      "accepted_o_128": false
+    },
+    "0004.png": {
+      "nfix_384_med_px": 13.5657090610795,
+      "o_384_b005_med_px": 17.379719683276573,
+      "o_384_b020_med_px": 13.895592812766852,
+      "nfix_128_med_px": 4.46535740273655,
+      "o_128_b020_med_px": 1.480975126504866,
+      "accepted_o_128": true
+    },
+    "0005.png": {
+      "nfix_384_med_px": 25.704353798630642,
+      "o_384_b005_med_px": 11.328393128661624,
+      "o_384_b020_med_px": 19.806208881870035,
+      "nfix_128_med_px": 6.43686529729149,
+      "o_128_b020_med_px": 3.9223396695039394,
+      "accepted_o_128": false
+    },
+    "0006.png": {
+      "nfix_384_med_px": 17.560962151340057,
+      "o_384_b005_med_px": 12.024087068224327,
+      "o_384_b020_med_px": 13.279153477307625,
+      "nfix_128_med_px": 7.675032649468287,
+      "o_128_b020_med_px": 4.575960740343909,
+      "accepted_o_128": false
+    },
+    "0007.png": {
+      "nfix_384_med_px": 21.83343118149263,
+      "o_384_b005_med_px": 19.21738609200151,
+      "o_384_b020_med_px": 22.170909606172618,
+      "nfix_128_med_px": 7.666650622725386,
+      "o_128_b020_med_px": 3.2415063341154005,
+      "accepted_o_128": false
+    }
+  },
+  "reading": "Acceptance: 384 O 0/7 at both bands (N-fix 0/7); 128 O 2/7 accepted (0004 1.48px, 0002 2.50px vs 3.0px gate) where N-fix was 0/7 (4.47-9.34px). Residuals remain far above the perfect-anchor floor (2.35-5.44px at 384) at 384, closer at 128-equivalent; dominant term remains anchor correspondence error on repetitive facade imagery, unchanged by wiring. Band 0.2 vs 0.05 at 384: fewer pins (73 vs 97) and correspondences, tighter worst-case medians (max 22.17 vs 29.08), similar median-of-medians (19.06 vs 17.81). No acceptance discriminator at 384 either way."
+}

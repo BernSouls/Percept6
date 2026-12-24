@@ -228,8 +228,11 @@ def _affine_pose_candidates(X, x, scale):
         n = np.cross(e1, e2)
         B = (m / s) @ np.column_stack([e1, e2])       # 2x2
         U2, sv2, _V2t = np.linalg.svd(B)
-        r = min(1.0, float(sv2[1]) / max(float(sv2[0]), 1.0)) \
-            if len(sv2) > 1 else 1.0
+        #: [Build O] guard only the near-zero singular value: dividing
+        #: by max(sv1, 1.0) invented foreshortening at any sub-unit
+        #: scale (B = 0.9I read r=0.9 -> a spurious 25.8deg tilt twin).
+        r = (min(1.0, float(sv2[1]) / float(sv2[0]))
+             if float(sv2[0]) > 1e-12 else 1.0) if len(sv2) > 1 else 1.0
         c = math.sqrt(max(0.0, 1.0 - r * r)) * U2[:, 1]
         basis = np.vstack([e1, e2, n])                # rows: e1, e2, n
         out = []
@@ -560,6 +563,11 @@ def _cloud_arrays(cloud):
     return ids, X
 
 
+#: [Build O] minimum edge total before depth_order can reject (below
+#: this the ordering evidence is uninformative and never gates).
+DEPTH_ORDER_MIN_TOTAL: int = 8
+
+
 def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
                  visibility_dustbin: bool = False, scale=None,
                  visibility_radius_px=None, gate_px=None,
@@ -642,12 +650,23 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
         score += penalty * occ_unmatched
     median_resid = float(np.median(residuals))
     frac = vis_matched / max(1, int(visible.sum()))
+    #: [Build O] coherent depth_order use: reject only GENUINE gross
+    #: inversions -- enough edges to mean something AND strictly
+    #: fewer agreements than the flipped twin (agree < agree_flip).
+    #: Uninformative depth order (few/no edges, ties) never rejects;
+    #: the empty-edges path is unchanged (agree total 0).
+    _depth_inverted = bool(
+        depth_order_edges and agree[1] >= DEPTH_ORDER_MIN_TOTAL
+        and agree[0] < agree_flip[0])
     accepted = bool(median_resid <= accept_median_px
                     and vis_matched >= min_correspondences
-                    and frac >= min_visible_fraction)
+                    and frac >= min_visible_fraction
+                    and not _depth_inverted)
+    _reason = ("depth_order_inverted" if _depth_inverted
+               else ("ok" if accepted else "rejected"))
     return VerificationResult(
         accepted, pose, tuple(map(float, residuals)), median_resid,
         len(ids), len(corr), tuple(bool(v) for v in visible),
         int(visible.sum()), vis_matched, vis_unmatched, occ_unmatched,
         float(score), agree, agree_flip,
-        "ok" if accepted else "rejected")
+        _reason)

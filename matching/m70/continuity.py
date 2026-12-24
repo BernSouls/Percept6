@@ -45,6 +45,16 @@ TWO_PI = 2.0 * math.pi
 COLOUR_STEP_MIN_LAB: float = 8.0
 SURFACE_ROUGH_STEP_MIN: float = 0.10
 SURFACE_ACT_STEP_MIN: float = 0.05
+#: [Build O audit] v2 step floors are the PURE absolute thresholds (no
+#: p75 replacement -- see the v2 branch below), so they must sit inside
+#: the measured v2 log-DoG difference distribution.  Measured on cached
+#: ETH-80 v2 maps: |dRough| med 0.052 / p75 0.099 (the shared 0.10 sits
+#: at p75 -- kept), but |dAct| med 0.175 / p75 0.34, so the shared 0.05
+#: floor fired on 82% of pairs at saturated strength (1-exp(-d/thr)~1),
+#: debasing the activity-step signal.  Act gets a v2-specific floor in
+#: the measured bulk; v1 constants and the v1 adaptive branch unchanged.
+SURFACE_ROUGH_STEP_MIN_V2: float = 0.10
+SURFACE_ACT_STEP_MIN_V2: float = 0.15
 #: [v2.1] curvature magnitude below which a bend sign is not asserted.
 _COLOUR_ANCHOR: slice = slice(51, 54)
 CURV_MIN: float = 0.05
@@ -325,20 +335,22 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             ix = int(round(np.clip(x, 0, gw - 1)))
             iy = int(round(np.clip(y, 0, gh - 1)))
             gxv, gyv = float(_gx_lg[iy, ix]), float(_gy_lg[iy, ix])
-            mag2 = gxv * gxv + gyv * gyv
+            ox1, oy1 = float(_pc["gx_o1"][iy, ix]), float(_pc["gy_o1"][iy, ix])
+            ox2, oy2 = float(_pc["gx_o2"][iy, ix]), float(_pc["gy_o2"][iy, ix])
+            mag2_lum = gxv * gxv + gyv * gyv
+            #: [Build O] Di Zenzo gate is ANY-channel (luminance or
+            #: opponent): chromatic-only edges are real edges and were
+            #: previously skipped entirely at lum-mag ~ 0.
+            mag2 = (mag2_lum + ox1 * ox1 + oy1 * oy1
+                    + ox2 * ox2 + oy2 * oy2)
             if mag2 > 1e-12:
                 # axial directionality of the local log-lum gradient
-                # (structure-tensor coherence over the anchor pixel)
                 tang[i] = (math.atan2(gyv, gxv) + math.pi / 2.0) % math.pi
                 # [Build F3 / #7] coherence from the Di Zenzo tensor:
                 # (lam_max - lam_min) / (lam_max + lam_min) at the anchor
-                jxx = float(_pc["gx_lg"][iy, ix] ** 2 + _pc["gx_o1"][iy, ix] ** 2
-                            + _pc["gx_o2"][iy, ix] ** 2)
-                jyy = float(_pc["gy_lg"][iy, ix] ** 2 + _pc["gy_o1"][iy, ix] ** 2
-                            + _pc["gy_o2"][iy, ix] ** 2)
-                jxy = float(_pc["gx_lg"][iy, ix] * _pc["gy_lg"][iy, ix]
-                            + _pc["gx_o1"][iy, ix] * _pc["gy_o1"][iy, ix]
-                            + _pc["gx_o2"][iy, ix] * _pc["gy_o2"][iy, ix])
+                jxx = gxv * gxv + ox1 * ox1 + ox2 * ox2
+                jyy = gyv * gyv + oy1 * oy1 + oy2 * oy2
+                jxy = gxv * gyv + ox1 * oy1 + ox2 * oy2
                 disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
                 lam_max = 0.5 * (jxx + jyy + disc)
                 lam_min = 0.5 * (jxx + jyy - disc)
@@ -346,11 +358,18 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                 if (lam_max + lam_min) > 1e-12 else 0.0)
                 # dominant Di Zenzo gradient direction -> tangent
                 tang[i] = (float(_pc["ang0"][iy, ix]) + math.pi / 2.0) % math.pi
-                # v2 SURFACE orientation: axial log-luminance gradient
-                # direction (theta axis of the gradient), coherence from
-                # magnitude-normalised local anisotropy proxy.
+            #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
+            #: direction from the log-lum gradient, coherence windowed
+            #: over the Place support (v1 coh_place semantics via
+            #: _polarity_and_coherence).  The single-pixel Di Zenzo
+            #: coherence is rank-1-degenerate for one gradient
+            #: (== 1 identically) and must not feed near_coh; the
+            #: multi-channel coherence stays in coh_place (BOUNDARY).
+            if mag2_lum > 1e-12:
                 near_th[i] = math.atan2(gyv, gxv) % math.pi
-                near_coh[i] = float(coh_place[i])
+            _pol_i, _coh_i = _polarity_and_coherence(
+                _gx_lg, _gy_lg, float(x), float(y), supports)
+            near_coh[i] = float(_coh_i)
     z_bnd = _normed(pm.readouts, "BOUNDARY", descriptor_version)
     z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
     z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
@@ -447,8 +466,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             #: physical floors: rough/act there are log-DoG magnitudes
             #: with fixed units, so a view-internal p75 replacement would
             #: let a uniformly textured view erase its own steps.
-            med_rgh = SURFACE_ROUGH_STEP_MIN
-            med_acd = SURFACE_ACT_STEP_MIN
+            med_rgh = SURFACE_ROUGH_STEP_MIN_V2
+            med_acd = SURFACE_ACT_STEP_MIN_V2
         else:
             med_rgh = max(SURFACE_ROUGH_STEP_MIN,
                           float(np.percentile(rgh, STEP_PERCENTILE)))
@@ -546,11 +565,14 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                  chroma_only=(descriptor_version == "v2"),
                                  abstain=abst, valid_col=valid_col_map)
                 elif ch == "SURFACE":
+                    #: [Build O] NO abstain= here: `abst` is COLOUR's
+                    #: mask (COLOUR slot 7) and must never suppress
+                    #: SURFACE edges when RGB clips.  SURFACE abstains
+                    #: only on its own non-finite readout data (_agr).
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
                                   med_acd, kernel_mode,
-                                  temp=v2_temps["SURFACE"],
-                                  abstain=abst)
+                                  temp=v2_temps["SURFACE"])
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,

@@ -969,18 +969,13 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _lg_rank = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
     _lum_bg = _gfilter(_lg_rank, sigma=max(1.0, float(support_r)))
     lum_act_map = np.abs(_lg_rank - _lum_bg)
-    v2_surface_maps = None
-    v2_log_grey = None
-    if descriptor_version == "v2":
-        #: [Build F2] log-luminance DoG bands (exposure-invariant texture).
-        _lg = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
-        _sig = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
-        _b1 = _gfilter(_lg, sigma=_sig)
-        _b2 = _gfilter(_lg, sigma=2.0 * _sig)
-        _b3 = _gfilter(_lg, sigma=4.0 * _sig)
-        v2_surface_maps = (np.abs(_lg - _b1), np.abs(_b1 - _b2),
-                           np.abs(_b2 - _b3))
-        v2_log_grey = _b1
+    #: [Build O] v2 SURFACE bands come from the MASKED per-view
+    #: precompute (_v2_precomputed_view["surface_maps"], valid_col
+    #: masked) inside _readouts_v2_for.  The old code computed
+    #: UNMASKED full-frame DoG bands here and passed them in, which
+    #: bypassed the masked path entirely (its `is None` branch was
+    #: dead on the main build path) and let invalid/clipped pixels
+    #: contaminate every v2 SURFACE readout.
     #: [Build F3 / #8] per-view v2 precompute (sliced by every Place) and
     #: the white-studio-backdrop test: a uniform border whose median
     #: linear grey is at/above the v2 clip threshold means the object
@@ -1273,8 +1268,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
             descriptor_version=descriptor_version,
-            v2_surface_maps=v2_surface_maps,
-            v2_log_grey=v2_log_grey,
             rgb=img,
             precomputed_flags=_flags,
             v2_precomputed=_v2_precomputed_view,
@@ -1646,11 +1639,24 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
 
     # ---------------- SURFACE v2: log-luminance DoG, brightness only
     surface = np.zeros(dims["SURFACE"], dtype=np.float64)
-    if v2_surface_maps is None:
+    if v2_surface_maps is None and v2_precomputed is not None:
         # [Build F3 / #8] masked per-view DoG bands, sliced -- no per-Place
         # re-filtering.  (A caller-supplied `v2_surface_maps` still wins.)
         maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
                            for m in v2_precomputed["surface_maps"])
+    elif v2_surface_maps is None:
+        #: [Build O fallback] no precompute supplied (direct caller):
+        #: unmasked DoG bands from grey -- the legacy behaviour, kept
+        #: only so this branch can never crash on a missing precompute.
+        _lg_f = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
+        _sig_f = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+        _b1_f = _gfilter(_lg_f, sigma=_sig_f)
+        _b2_f = _gfilter(_lg_f, sigma=2.0 * _sig_f)
+        _b3_f = _gfilter(_lg_f, sigma=4.0 * _sig_f)
+        maps_local = tuple(
+            np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
+            for m in (np.abs(_lg_f - _b1_f), np.abs(_b1_f - _b2_f),
+                      np.abs(_b2_f - _b3_f)))
     else:
         maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
                            for m in v2_surface_maps)

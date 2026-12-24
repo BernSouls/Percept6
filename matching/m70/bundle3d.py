@@ -421,6 +421,51 @@ def reframe_depth(depth, anchor, centroid, src_view, ref_view, *,
         observable=bool(depth.observable), reason=depth.reason)
 
 
+def fuse_chained_points(observations):
+    """Information-form fusion of ChainedObservation point_refs.
+
+    [Build O] Each observation carries the full 3x3 ``cov_ref`` from
+    :func:`reframe_observation`; the fused estimate is
+    ``(sum L_i)^-1 sum L_i x_i`` with ``L_i = cov_ref^-1`` (the BLUE
+    for independent Gaussian observations), returning
+    ``(point, cov)`` with ``cov = (sum L_i)^-1``.  Degenerate input
+    (singular / non-finite / non-PD covariance anywhere) falls back
+    cleanly per pin: inverse-variance weighting on the scalar
+    ``sigma_z``, then the plain mean -- returning ``(point, None)``.
+    Raises ValueError on empty input.
+    """
+    obs = list(observations)
+    if not obs:
+        raise ValueError("fuse_chained_points: no observations")
+    pts = [np.asarray(o.point_ref, dtype=float) for o in obs]
+    try:
+        lsum = np.zeros((3, 3))
+        lx = np.zeros(3)
+        for o, x in zip(obs, pts):
+            cov = np.asarray(o.cov_ref, dtype=float)
+            if cov.shape != (3, 3) or not np.isfinite(cov).all():
+                raise np.linalg.LinAlgError("bad cov_ref")
+            np.linalg.cholesky(cov)  # PD gate (raises if not PD)
+            prec = np.linalg.inv(cov)
+            lsum += prec
+            lx += prec @ x
+        point = np.linalg.solve(lsum, lx)
+        cov_out = np.linalg.inv(lsum)
+        return (tuple(map(float, point)),
+                tuple(tuple(float(v) for v in row) for row in cov_out))
+    except np.linalg.LinAlgError:
+        w = []
+        for o in obs:
+            sz = float(getattr(o, "sigma_z", 0.0) or 0.0)
+            w.append(1.0 / (sz * sz) if (sz > 0 and isfinite(sz)) else 0.0)
+        tw = float(sum(w))
+        if tw > 0:
+            point = sum(wi * xi for wi, xi in zip(w, pts)) / tw
+        else:
+            point = np.mean(np.asarray(pts, dtype=float), axis=0)
+        return tuple(map(float, point)), None
+
+
 def _tag_views(tag):
     """All view IDs in a provenance tag (e.g. aux:A/B -> {A, B})."""
     if tag is None:

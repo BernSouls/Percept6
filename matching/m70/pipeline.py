@@ -24,6 +24,7 @@ import numpy as np
 
 from matching.m70 import attention_wiring as AW
 from matching.m70 import bounded_knobs as BK
+from matching.m70 import contracts as CT
 from matching.m70 import query_weighting as QW
 from matching.m70 import retrieval as RT
 from matching.m70 import salience as SAL
@@ -113,8 +114,10 @@ def _score_rows_to_matrix(rows) -> np.ndarray:
 def _normalize_mean_one(weights: Mapping[str, float]) -> dict:
     """[Build K / L3-fix] Rescale a weight dict to mean exactly ~1.0.
 
-    Two divide-by-mean passes (with the ENROLL bounds re-clipped after
-    each) converge to mean 1.0 unless clipping is active.  An all-equal
+    [Build O] exact bounded projection via ``query_weighting._cap``
+    (water-filling to sum == n_channels): the old 2-pass divide-and-
+    clip only converged to mean 1.0 when no bound was active.  An
+    all-equal
     vector (the Build J saturation case: every channel clipped at the
     same cap, blended to an identical constant) carries NO
     differentiation evidence, so it returns the exact uniform model
@@ -124,17 +127,18 @@ def _normalize_mean_one(weights: Mapping[str, float]) -> dict:
                     dtype=np.float64)
     if not np.isfinite(vals).all() or float(vals.std()) < 1e-9:
         return {ch: 1.0 for ch in QW.CHANNELS}
-    for _ in range(2):
-        m = float(vals.mean())
-        if not (math.isfinite(m) and m > 0.0):
-            return {ch: 1.0 for ch in QW.CHANNELS}
-        vals = np.clip(vals / m, ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX)
+    _m = float(vals.mean())
+    if not (math.isfinite(_m) and _m > 0.0):
+        return {ch: 1.0 for ch in QW.CHANNELS}
+    vals = QW._cap(vals, ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX,
+                   target_sum=float(len(vals)))
     return {ch: float(vals[j]) for j, ch in enumerate(QW.CHANNELS)}
 
 
 def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
                                     prior=None, shrink_k: float = 8.0,
-                                    mean_normalize: bool = True
+                                    mean_normalize: bool = True,
+                                    enroll_mode: str = "tanh"
                                     ) -> dict:
     """[Build J / L3] Shrunk per-model channel weights from agreements.
 
@@ -142,7 +146,10 @@ def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
     view pairs (enrolled multi-view consistency).  ``neg_scores``: same
     for hard negatives (different-object enrolled views).  Per channel:
     smoothed Cohen's d (same > cross) shrunk by ``n/(n+shrink_k)`` toward
-    0, mapped ``w = clip(1 + d_shrunk, MIN, MAX)``, then blended toward
+    0, mapped ``w = 1 + gain*tanh(d_shrunk/2)`` with asymmetric gains
+    (MAX-1 above, 1-MIN below; [Build O] saturates at the bounds
+    without hard-pinning the tail -- ``enroll_mode="clip"`` reproduces
+    the legacy ``clip(1 + d)`` exactly), then blended toward
     ``prior`` (default uniform 1.0; a category prior learned from OTHER
     enrolled objects may be passed) with blend ``s = shrink_k /
     (min(n_pos, n_neg) + shrink_k)``.  Zero-signal (no pos or no neg)
@@ -159,6 +166,9 @@ def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
     temperatures; pass ``mean_normalize=False`` only to reproduce the
     legacy raw-clip behaviour.
     """
+    if enroll_mode not in ("tanh", "clip"):
+        raise ValueError("enroll_mode must be 'tanh' or 'clip', got %r"
+                         % (enroll_mode,))
     prior_d = {ch: 1.0 for ch in QW.CHANNELS}
     if prior:
         for ch, v in prior.items():
@@ -179,8 +189,24 @@ def fit_channel_weights_from_scores(pos_scores, neg_scores, *,
         pooled = math.sqrt(0.5 * (float(P[:, j].var())
                                   + float(N[:, j].var()))) + 1e-6
         d = (ms - mc) / pooled * shrink
-        w_raw = float(np.clip(1.0 + d, ENROLL_WEIGHT_MIN,
-                              ENROLL_WEIGHT_MAX))
+        #: [Build O] asymmetric tanh replaces the hard pre-clip:
+        #: clip(1+d) pinned every |d| beyond the bound at the cap, so
+        #: after blending + mean-normalization whole objects collapsed
+        #: to the exact uniform model (the Build J/L3 saturation
+        #: uniforms).  Tanh preserves strict ordering in the tail
+        #: while saturating at [MIN, MAX] (gains MAX-1 / 1-MIN).
+        if enroll_mode == "tanh":
+            if d >= 9.0:
+                w_raw = float(ENROLL_WEIGHT_MAX)
+            elif d <= -9.0:
+                w_raw = float(ENROLL_WEIGHT_MIN)
+            elif d >= 0.0:
+                w_raw = 1.0 + (ENROLL_WEIGHT_MAX - 1.0) * math.tanh(d / 2.0)
+            else:
+                w_raw = 1.0 + (1.0 - ENROLL_WEIGHT_MIN) * math.tanh(d / 2.0)
+        else:
+            w_raw = float(np.clip(1.0 + d, ENROLL_WEIGHT_MIN,
+                                  ENROLL_WEIGHT_MAX))
         w = (1.0 - blend) * w_raw + blend * prior_d[ch]
         out[ch] = float(np.clip(w, ENROLL_WEIGHT_MIN, ENROLL_WEIGHT_MAX))
     if mean_normalize:
@@ -289,7 +315,12 @@ def run_query(query: ViewGraph,
     order_ch = sorted(rel, key=lambda c: (-float(rel[c]), c))
     mod_ch = order_ch[0]
     sec_ch = order_ch[1] if len(order_ch) > 1 else None
-    params = config.vsim if config.vsim is not None else VS.active_params()
+    #: [Build O] the vsim=None fallback takes the QUERY's descriptor
+    #: version (active_params() defaults to v1 -- wrong dims/gain on
+    #: v2 queries).
+    params = config.vsim if config.vsim is not None else VS.active_params(
+        descriptor_version=CT.descriptor_version_of_readouts(
+            query.places.readouts))
     already = (params.mode == "structure_modulated")
     confidence = float(np.mean(list(rel.values())))
     secondary = (BK.SecondaryEvidence(sec_ch, float(rel[sec_ch]), modulated=False)
@@ -309,6 +340,11 @@ def run_query(query: ViewGraph,
         #: scales (decide_channel_scales, anti-stacking guard intact)
         #: fold into condition_confidence instead -- the single place
         #: query-side confidence enters the unified sum.
+        #: [Build O audit] STRUCTURE-only guard stands: vsim's
+        #: structure_modulated tolerance scaling is driven by the
+        #: geometry confidence (structural signal), so re-scaling
+        #: STRUCTURE by its own reliability would double-count that
+        #: signal; other channels' reliability is independent.
         _already = (frozenset({"STRUCTURE"})
                     if (already and config.vsim is not None)
                     else frozenset())
@@ -424,9 +460,13 @@ def run_query(query: ViewGraph,
             _pass1.append((obj, v, res1))
             _sc1 = res1["scores"]
             _bc1 = _sc1.get("by_channel") or {}
+            #: [Build O] absent channels propagate as None (absent
+            #: evidence), never a fabricated 0.0 agreement; the cohort
+            #: matrix masks them per channel instead of dropping rows.
             _cohort_rows.append({
-                ch: float(config.llr_profile.channel_llr(
-                    ch, _bc1.get(ch, 0.0)))
+                ch: (float(config.llr_profile.channel_llr(
+                        ch, float(_bc1[ch])))
+                     if _bc1.get(ch) is not None else None)
                 for ch in _sc1.get("fuse_channels", ())})
         cond_conf = QW.condition_confidence(
             dict(rel), cohort_llrs=_cohort_rows,
