@@ -1,0 +1,502 @@
+{
+ "build": "T",
+ "base_commit": "ce71e15 (Build S)",
+ "driver": "scripts/pc_eval_video.py",
+ "driver_contract": {
+  "inputs": "real LK tracks seeded from enrollment graph anchors + Shi-Tomasi replenishment (negative ids); bg/fg split estimated by driver (static consensus, else dominant-motion RANSAC similarity consensus); fg_mask=None; depths=None; R_cam_part/c_cam/ref_dist=None (no oracle poses, no GT depth, no GT masks)",
+  "working_width_px": 128,
+  "flags": "enable_stage2=True, enable_stage3=True on all reported runs",
+  "perturbations": "applied to delivered frames before tracking/enrollment, deterministic seed"
+ },
+ "data_provenance": {
+  "dense_video_1_3deg": "NOT OBTAINED. No local video on disk; allowed hosts (github.com/codeload/api.github.com) searched for a small dense 1-3deg or RGB-D sequence (incl. rgdb_dataset_freiburg1_xyz mirror -- empty repo). Fallback executed per Build T Step 1.",
+  "real_image_sequences": [
+   {
+    "name": "COIL-20 obj14 + obj12 (BeiCunNan/Image_Classfiation_Coil20 mirror)",
+    "kind": "real turntable stills, 72 views/object at 5deg steps, native 128px grayscale (driver loads as RGB)",
+    "honesty": "densest real sequence obtained; stills, NOT video; 5deg steps exceed the 1-3deg video target"
+   },
+   {
+    "name": "Herz-Jesu-P8 (dkosaty/Herz-Jesu-3D-reconstruction mirror, herzjesu_dense 0000-0007)",
+    "kind": "real EPFL multi-view stills, 8 sparse views (3072x2048 -> 128px wide)",
+    "honesty": "the mirror .P/.camera files were NOT read by the driver (no oracle poses); sparse inter-view steps, LK stressed"
+   },
+   {
+    "name": "ETH-80 apple#1 elevation-90 ring (chenchkx/ETH-80, sparse checkout 1/1)",
+    "kind": "real stills, 16 azimuths at 22.5deg steps (256px -> 128px)",
+    "honesty": "sparse ring, smooth textureless object -- hardest tracking case"
+   }
+  ],
+  "synthetic_stress": "seeded perturbations of real COIL-14 frames: jitter/exposure/blur/jpeg/occlusion/handheld (24f each)",
+  "depth_bearing_dynamics": "no real depth on any sequence -> L2 Phase B / L3 rigidity / L4 3D acceptance abstain by design (see priority1_trace); depth-bearing behaviour remains gated by the synthetic dense harness (tests/test_build_r.py, test_build_s.py)"
+ },
+ "priority1_trace": {
+  "question": "exact cause of 0.0 LLR abstentions / L4 non-acceptance on real data",
+  "finding": "On every real run verify_cloud was NEVER called (verify_attempts=0, channel calls=0, Evidence totals {} with 0 log entries). Two stacked gates, both honest abstentions, neither a bug to loosen:",
+  "gate1_parallax": "p6ext/runner.py:935 parallax=0.0 default; parallax only computed when z_by_place present (runner.py:1008) -- depths=None on all real sequences, so parallax_rad stays 0 < min_parallax 2deg (keyframe.py:213 allow_3d=False) -> adapters.py:35 verify_anchor never runs 3D.",
+  "gate2_cloud": "p6ext/runner.py:591 len(cloud) < min_correspondences -> build_inputs None because enrolled stored places have observable_z=False (no depth sensor). Even with parallax, no metric cloud exists.",
+  "consequence": "L4 returns REFRESHED_2D on drift (2D refresh, no L5) or ABSTAINED; Evidence.accumulate never fires; _unified_channel_sum (matching/m70/correspondence.py:1952) never called -- so the Build S synthetic 0.0 entries (scored entries whose fused channels all abstain) do not arise on real RGB data; the honest real-data outcome is stricter: no entries at all.",
+  "fix_applied": "none (by design: fabricating depth/cloud to force L5 would violate the no-fabricated-depths constraint)"
+ },
+ "fixes": [
+  {
+   "id": "T1",
+   "file": "scripts/pc_eval_video.py:176 (LKTracks.step)",
+   "bug": "track acceptance used OpenCV LK patch SSD `err < 3.0` as if it were pixels; on real photos the SSD is O(10-1000) for geometrically perfect tracks, dropping ~93% of them",
+   "fix": "forward-backward consistency check (<=1.0px) + status, standard LK practice; patch SSD ignored",
+   "before": "COIL-14 frames0-2 probe: t1 137 tracks, t2 44 tracks, ego unobservable 3/3, tracked maps 0",
+   "after": "same probe: t1 1452 tracks (10.6x); 12-frame run: tracked maps on 8/12 frames"
+  },
+  {
+   "id": "T2",
+   "file": "scripts/pc_eval_video.py:148 (_detect replenishment)",
+   "bug": "Shi-Tomasi qualityLevel=0.01 + minDistance=4 returned only ~166 features/frame on COIL (530 available at q=0.001); track population decayed 1452 -> ~300 over 72 frames despite cap=900",
+   "fix": "qualityLevel 0.001, minDistance 2, maxCorners 4000 (acceptance still capped/spaced by tracker)",
+   "before": "COIL-14 first-24 median tracks 362.5 (FB-only driver, 72f run)",
+   "after": "COIL-14 24f pilot median tracks 856.5; final 72f median tracks 821.5"
+  },
+  {
+   "id": "T3",
+   "file": "scripts/pc_eval_video.py:233 (split_bg_fg)",
+   "bug": "bg witnesses = displacement<=1px static consensus only. On moving-camera sequences (Herz-Jesu orbit) every real track moves, so bg set is empty and L0 ego is unobservable on every frame",
+   "fix": "prefer static consensus when >=12 spread witnesses exist; else deterministic RANSAC similarity dominant-motion consensus (inliers <=2px = ego witnesses). Estimated input, documented; no oracle mask",
+   "before": "Herz-Jesu 8f: ego unobservable 8/8, tracked maps 0/8",
+   "after": "Herz-Jesu 8f (split-fix run): ego moving 4/8, tracked maps 4/8 (final driver incl. T4: moving 3/8, maps 3/8; remaining unobservable frames are the age<2 warm-up + consensus-spread failures, logged honestly)"
+  },
+  {
+   "id": "T4",
+   "file": "scripts/pc_eval_video.py:213 (_track_gray, applied :355)",
+   "bug": "raw grays under +-40% per-frame gain steps violate LK brightness constancy; exposure stress lost most ego frames",
+   "fix": "tracking-only per-frame affine intensity standardisation (mean/std) before LK; enrollment + runner always receive unaltered frames",
+   "before": "COIL-14 exposure 24f: ego unobservable 17/24, tracked maps 7/24, resid med-of-meds 2.34px",
+   "after": "same seed/perturbation: unobservable 7/24, tracked maps 17/24, resid med-of-meds 1.29px"
+  }
+ ],
+ "runs_final_driver": {
+  "coil14_72": {
+   "tag": "coil_obj14_final",
+   "n": 72,
+   "perturb": "none",
+   "ego": {
+    "unobservable": 20,
+    "static": 2,
+    "moving": 50
+   },
+   "tracked_map_frames": 52,
+   "resid_med_of_meds": 1.3334587423613093,
+   "phaseA_med_of_meds": 1.272045546165773,
+   "median_tracks": 821.5,
+   "median_fg": 546.0,
+   "median_bg": 178.5,
+   "anchors": {
+    "REFRESHED_2D": 9
+   },
+   "reasons": {
+    "drift": 9
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 329
+   },
+   "seconds": 211.9
+  },
+  "coil12_36": {
+   "tag": "coil_obj12",
+   "n": 36,
+   "perturb": "none",
+   "ego": {
+    "unobservable": 10,
+    "moving": 23,
+    "static": 3
+   },
+   "tracked_map_frames": 26,
+   "resid_med_of_meds": 1.4103496189667668,
+   "phaseA_med_of_meds": 1.1768811538061201,
+   "median_tracks": 858.0,
+   "median_fg": 294.5,
+   "median_bg": 523.5,
+   "anchors": {
+    "REFRESHED_2D": 1
+   },
+   "reasons": {
+    "drift": 1
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 209
+   },
+   "seconds": 104.1
+  },
+  "herz8": {
+   "tag": "herz_final",
+   "n": 8,
+   "perturb": "none",
+   "ego": {
+    "unobservable": 5,
+    "moving": 3
+   },
+   "tracked_map_frames": 3,
+   "resid_med_of_meds": 1.5964074297220057,
+   "phaseA_med_of_meds": 1.323893405518504,
+   "median_tracks": 854.0,
+   "median_fg": 209.5,
+   "median_bg": 568.5,
+   "anchors": {},
+   "reasons": {},
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 59
+   },
+   "seconds": 10.7
+  },
+  "eth_ring16": {
+   "tag": "eth_ring_final",
+   "n": 16,
+   "perturb": "none",
+   "ego": {
+    "unobservable": 6,
+    "moving": 10
+   },
+   "tracked_map_frames": 10,
+   "resid_med_of_meds": 4.1197052354690005,
+   "phaseA_med_of_meds": 3.587443076479592,
+   "median_tracks": 314.0,
+   "median_fg": 259.5,
+   "median_bg": 45.5,
+   "anchors": {
+    "REFRESHED_2D": 10
+   },
+   "reasons": {
+    "drift": 10
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 314
+   },
+   "seconds": 43.9
+  },
+  "coil14_blur24": {
+   "tag": "coil14_blur_final",
+   "n": 24,
+   "perturb": "blur",
+   "ego": {
+    "unobservable": 9,
+    "static": 2,
+    "moving": 13
+   },
+   "tracked_map_frames": 15,
+   "resid_med_of_meds": 1.3552362338330988,
+   "phaseA_med_of_meds": 1.2228231958762406,
+   "median_tracks": 709.0,
+   "median_fg": 479.0,
+   "median_bg": 131.5,
+   "anchors": {
+    "REFRESHED_2D": 3
+   },
+   "reasons": {
+    "drift": 3
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 172
+   },
+   "seconds": 54.6
+  },
+  "coil14_exposure24": {
+   "tag": "coil14_exposure_v2",
+   "n": 24,
+   "perturb": "exposure",
+   "ego": {
+    "unobservable": 7,
+    "static": 2,
+    "moving": 15
+   },
+   "tracked_map_frames": 17,
+   "resid_med_of_meds": 1.2870902416441117,
+   "phaseA_med_of_meds": 1.287039691887163,
+   "median_tracks": 713.5,
+   "median_fg": 479.5,
+   "median_bg": 151.0,
+   "anchors": {
+    "REFRESHED_2D": 2
+   },
+   "reasons": {
+    "drift": 2
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 205
+   },
+   "seconds": 66.8
+  },
+  "coil14_occlusion24": {
+   "tag": "coil14_occlusion_final",
+   "n": 24,
+   "perturb": "occlusion",
+   "ego": {
+    "unobservable": 8,
+    "static": 2,
+    "moving": 14
+   },
+   "tracked_map_frames": 16,
+   "resid_med_of_meds": 1.4100581598165658,
+   "phaseA_med_of_meds": 1.3022501589637758,
+   "median_tracks": 747.5,
+   "median_fg": 476.0,
+   "median_bg": 162.0,
+   "anchors": {
+    "REFRESHED_2D": 3
+   },
+   "reasons": {
+    "drift": 3
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 190
+   },
+   "seconds": 60.4
+  },
+  "coil14_handheld24": {
+   "tag": "coil14_handheld_final",
+   "n": 24,
+   "perturb": "handheld",
+   "ego": {
+    "unobservable": 6,
+    "moving": 18
+   },
+   "tracked_map_frames": 18,
+   "resid_med_of_meds": 1.5394565208118216,
+   "phaseA_med_of_meds": 1.361061471345392,
+   "median_tracks": 751.0,
+   "median_fg": 235.0,
+   "median_bg": 214.0,
+   "anchors": {
+    "REFRESHED_2D": 2
+   },
+   "reasons": {
+    "drift": 2
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 183
+   },
+   "seconds": 66.1
+  },
+  "coil14_jpeg24": {
+   "tag": "coil14_jpeg_final",
+   "n": 24,
+   "perturb": "jpeg",
+   "ego": {
+    "unobservable": 9,
+    "static": 1,
+    "moving": 14
+   },
+   "tracked_map_frames": 15,
+   "resid_med_of_meds": 1.3020057402556093,
+   "phaseA_med_of_meds": 1.2377395733948389,
+   "median_tracks": 825.0,
+   "median_fg": 484.5,
+   "median_bg": 167.5,
+   "anchors": {
+    "REFRESHED_2D": 2
+   },
+   "reasons": {
+    "drift": 2
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 174
+   },
+   "seconds": 56.1
+  },
+  "coil14_jitter24": {
+   "tag": "coil14_jitter_final",
+   "n": 24,
+   "perturb": "jitter",
+   "ego": {
+    "unobservable": 3,
+    "moving": 21
+   },
+   "tracked_map_frames": 21,
+   "resid_med_of_meds": 1.4402700061601978,
+   "phaseA_med_of_meds": 1.4383983559735491,
+   "median_tracks": 752.5,
+   "median_fg": 206.0,
+   "median_bg": 485.5,
+   "anchors": {
+    "REFRESHED_2D": 5
+   },
+   "reasons": {
+    "drift": 5
+   },
+   "evidence": {},
+   "evidence_n": 0,
+   "verify_attempts": 0,
+   "channel_calls": 0,
+   "splits": 0,
+   "stage2_verdicts": {},
+   "stage3_log_kinds": [
+    "partgraph_abstain"
+   ],
+   "reinit": [],
+   "buffers": {
+    "keyframes": 0,
+    "child_keyframes": {},
+    "deform_M_final": 0,
+    "tracks_map": 191
+   },
+   "seconds": 79.3
+  }
+ },
+ "stage0b_verdict": {
+  "rule": "wire p6ext/stage0b.py only if real dense residuals ~= 0.5px @128px",
+  "measured": {
+   "coil14_phaseA_med_of_meds_px": 1.272045546165773,
+   "coil14_runner_resid_med_px": 1.3334587423613093,
+   "herz_phaseA_med_of_meds_px": 1.323893405518504,
+   "eth_phaseA_med_of_meds_px": 3.587443076479592
+  },
+  "verdict": "NOT WIRED. Best real Phase-A residual 1.18-1.27px (COIL) is 2.4-2.5x above the 0.5px gate; Herz 1.32px, ETH 3.59px. Residual-vs-0.5px gap remains open; stage0b stays unwired per Build T Step 3 Priority 4."
+ },
+ "stage2_stage3_on_real": {
+  "false_splits_rigid": "0 splits on COIL obj14 (72f) and obj12 (36f) -- but Stage-2 verdicts also 0: enrollment abstains without depth (observable_z unknown), so this is abstention, not a rigidity PASS. Dense depth-bearing false-split evidence remains Build R/S harness gates.",
+  "stage3": "abstains fewer_than_2_parts on all real runs (no confirmed parts without depth); scores dict empty; Evidence.totals() {} -- non-stacking verified by test_stage3_scores_never_stack_into_evidence"
+ },
+ "open_limits": [
+  "No true dense 1-3deg video or RGB-D sequence run: COIL is 5deg-spaced stills; Herz/ETH sparser. L4 3D acceptance, L2 Phase B, L3 seam/split and L5 evidence remain unexercised on real data (honest abstention traced above).",
+  "Ego still unobservable on 20/72 COIL-14 frames (featureless black background + rotation-axis points contaminate static consensus); Herz 5/8 (warm-up ages + spread); ETH 6/16.",
+  "Residuals 1.2-1.3px Phase-A on COIL (vs 0.5px stage0b gate); ETH apple 3.6px (textureless, 22.5deg steps).",
+  "Driver depends on opencv-python-headless (not in requirements.txt); Build T tests skip cleanly without cv2.",
+  "Actor-object dynamics (articulated/cluttered real video) not run: no such real sequence obtained; clutter behaviour on real data untested beyond occlusion perturbation (16/24 tracked maps, 0 crashes)."
+ ],
+ "tests": {
+  "file": "tests/test_build_t.py",
+  "gates": 8,
+  "full_suite": {
+   "passed": 703,
+   "skipped": 1,
+   "xfailed": 4,
+   "seconds": 1793.41,
+   "baseline_build_s": {
+    "passed": 695,
+    "skipped": 1,
+    "xfailed": 4
+   }
+  },
+  "production_code_changed": false,
+  "new_files": [
+   "scripts/pc_eval_video.py",
+   "tests/test_build_t.py",
+   "docs/verification/t-results.json",
+   "docs/verification/t-summary.md"
+  ]
+ }
+}
