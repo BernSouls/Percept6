@@ -85,9 +85,13 @@ at 0.292 — i.e. 3D evidence now actually contributes on top of
 appearance instead of being swamped by the LLR sum, and the fixed
 sweep brackets the FIT fit ((1,1) matches it on interp/wide, (1,2)
 on extrapolation), so nothing here depends on CONFIRM tuning.
-Accepted rates/residuals at scale=1.0: interp 0.292 / 3.12px,
-extrap 0.083 / 5.20px (extent 5.20px), wide 0.125 / 4.09px —
-unchanged from L (fusion is a ranking layer, not a pose change).
+Accepted rates/residuals (true-candidate, verified against
+`m-results.json` [Build N correction]): interpolation scale=1.0
+0.292 / 3.12px (extent 0.292 / 3.22px); extrapolation_4view
+scale=1.0 0.083 / 5.18px (extent 0.083 / 5.20px); wide_delta90
+scale=1.0 **0.250 / 3.84px** (extent 0.125 / 4.09px — scale=1.0
+doubled the accepted rate vs extent and improved the median
+residual there).
 Depth-order agreement (extent headline, as L): interp 2102/2132,
 extrap 3160/3252, wide 0/0 by construction.
 

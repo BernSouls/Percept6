@@ -90,6 +90,41 @@ def _load_places(cache_dir: Path, image_root: Path, view_id: str, size: int):
     return ViewGraph(pm, None)
 
 
+class _UnionFind:
+    """Tiny union-find over (view_id, place_id) members [Build N helper]."""
+
+    def __init__(self):
+        self.uf = {}
+
+    def find(self, x):
+        uf = self.uf
+        uf.setdefault(x, x)
+        while uf[x] != x:
+            uf[x] = uf[uf[x]]
+            x = uf[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.uf[max(ra, rb)] = min(ra, rb)
+
+
+def _build_member_anchor(matches, uf):
+    """pin -> {(view_id, place_id): (view_id, place_id)} membership.
+
+    [Build N regression] the inner dict MUST be keyed by the full
+    (view_id, place_id) tuple: keying by bare local place_id lets
+    identical local IDs from different views overwrite each other
+    and silently drops correspondences at verify time."""
+    member_anchor = {}
+    for (p, v), pairs in matches.items():
+        for a, b in pairs.items():
+            member_anchor.setdefault(uf.find((p, a)), {})[(p, a)] = (p, a)
+            member_anchor.setdefault(uf.find((v, b)), {})[(v, b)] = (v, b)
+    return member_anchor
+
+
 def _knn_pairs(cloud, anchors_by_pin, k=4):
     pins = [p for p in anchors_by_pin if p in cloud]
     if len(pins) < 2:
@@ -106,8 +141,11 @@ def _knn_pairs(cloud, anchors_by_pin, k=4):
 
 def run(args) -> dict:
     t0 = time.time()
+    convention = (getattr(args, "co3d_convention", "pytorch3d")
+                  if args.source == "co3d" else "colmap")
     if args.source == "co3d":
-        table = CameraTable.from_co3d_annotations(args.annotations)
+        table = CameraTable.from_co3d_annotations(
+            args.annotations, convention=convention)
     else:
         table = CameraTable.from_colmap_txt(args.annotations,
                                             args.cameras)
@@ -119,12 +157,18 @@ def run(args) -> dict:
     _log("frame graph: %d undirected parallax edges" % n_edges)
     summary = dict(
         source=args.source, n_views=len(table), scale=scale,
+        convention=convention,
+        scale_mode=getattr(args, "scale_mode", "unit"),
+        n_pose_known=0, n_fallback_unconstrained=0,
         n_frame_edges=n_edges,
         view_ids=table.view_ids,
         note="table/scale/graph built; chaining requires --image-root "
              "with images resolvable per view_id")
-    if args.no_chain:
+    if args.no_chain or not args.image_root:
         summary["chained"] = False
+        if not args.image_root and not args.no_chain:
+            summary["note"] = ("no --image-root given; table/scale/"
+                               "graph only (pass --image-root to chain)")
         return summary
 
     cache_dir = Path(args.cache_dir)
@@ -158,19 +202,9 @@ def run(args) -> dict:
     _log("chaining BFS from %r reaches %d views" % (root, len(order)))
 
     # union-find over matched places + reframed observations in root frame
-    uf = {}
-
-    def find(x):
-        uf.setdefault(x, x)
-        while uf[x] != x:
-            uf[x] = uf[uf[x]]
-            x = uf[x]
-        return x
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            uf[max(ra, rb)] = min(ra, rb)
+    _uf = _UnionFind()
+    find = _uf.find
+    union = _uf.union
 
     obs = {}   # pin -> list of root-frame (x, y, z) in root pixel coords
     matches = {}  # (va, vb) -> {place_a: place_b}
@@ -178,10 +212,15 @@ def run(args) -> dict:
         p = parent[v]
         ga, gb = views[p], views[v]
         res = None
-        for kwargs in (dict(pose_known_views=(table[p], table[v])),
-                       dict()):
+        for _attempt, kwargs in enumerate(
+                (dict(pose_known_views=(table[p], table[v])), dict())):
             try:
                 res = COR.match_pair(ga.places, gb.places, **kwargs)
+                if _attempt == 0:
+                    summary["n_pose_known"] += 1
+                else:
+                    #: pose-gate fallback must never be hidden [Build N]
+                    summary["n_fallback_unconstrained"] += 1
                 break
             except COR.NoCorrespondence:
                 continue
@@ -199,7 +238,7 @@ def run(args) -> dict:
         except Exception as exc:  # pragma: no cover - defensive
             _log("  orbit_depth failed %r->%r: %s" % (p, v, exc))
             continue
-        anchor_of = {pl.place_id: pl.anchor for pl in gb.places}
+        anchor_of = {pl.place_id: pl.anchor for pl in gb.places.places}
         for d in depths:
             if not getattr(d, "observable", False):
                 continue
@@ -219,11 +258,36 @@ def run(args) -> dict:
     _log("cloud pins: %d" % len(cloud))
 
     # per-view verification against the chained cloud
-    member_anchor = {}
-    for (p, v), pairs in matches.items():
-        for a, b in pairs.items():
-            member_anchor.setdefault(find((p, a)), {})[a] = (p, a)
-            member_anchor.setdefault(find((v, b)), {})[b] = (v, b)
+    member_anchor = _build_member_anchor(matches, _uf)
+    # enrolled-view pose (root view): transports depth ordering into
+    # the reference frame for every verify_cloud call below [Build N,
+    # matching Build L/M].  Canonical-z edges first disambiguate the
+    # root pose fit itself on near-planar clouds.
+    pose_root = None
+    try:
+        _xs, _ys, _pins = [], [], []
+        _root_anchor = {pl.place_id: pl.anchor
+                        for pl in root_pm.places}
+        for pin, members in member_anchor.items():
+            if str(pin) not in cloud:
+                continue
+            for (mv, mpl) in members.values():
+                if mv == root and mpl in _root_anchor:
+                    _xs.append(cloud[str(pin)])
+                    _ys.append(_root_anchor[mpl])
+                    _pins.append(str(pin))
+        if len(_xs) >= 4:
+            _knn_root = _knn_pairs(
+                cloud, dict(zip(_pins, _ys)))
+            _edges0 = V3.cloud_depth_order_edges(
+                cloud, _knn_root, pose=None, min_dz=1.0)
+            pose_root = V3.estimate_orthographic_pose(
+                _xs, _ys, scale=1.0,
+                depth_order_edges=_edges0 or None,
+                points_by_id=cloud)
+    except Exception as exc:  # pragma: no cover - defensive
+        _log("  root pose fit failed (%s); canonical edges" % exc)
+        pose_root = None
     verify_rows = []
     for vid in order[1:]:
         vg = views[vid]
@@ -243,14 +307,19 @@ def run(args) -> dict:
                                     accepted=False, reason="too_few"))
             continue
         edges = V3.cloud_depth_order_edges(
-            cloud, _knn_pairs(cloud, anch), pose=None, min_dz=1.0)
+            cloud, _knn_pairs(cloud, anch), pose=pose_root, min_dz=1.0)
+        _extent_ratio = float(vg.places.extent) / float(root_pm.extent)
+        #: [Build N] default unit scale (Build M finding: extent_ratio
+        #: has +-30-70% bbox outliers); --scale-mode extent ablates.
+        _scale = 1.0 if getattr(args, "scale_mode", "unit") == "unit" \
+            else _extent_ratio
         vr = V3.verify_cloud(
-            cloud, corr,
-            scale=float(vg.places.extent) / float(root_pm.extent),
+            cloud, corr, scale=_scale,
             depth_order_edges=edges, accept_median_px=3.0)
         verify_rows.append(dict(
             view_id=vid, n_corr=len(corr), accepted=bool(vr.accepted),
-            score=float(vr.score),
+            score=float(vr.score), scale_used=float(_scale),
+            extent_ratio=_extent_ratio,
             median_residual_px=vr.median_residual_px,
             depth_order=[int(x) for x in vr.depth_order],
             n_edges=int(len(edges))))
@@ -274,6 +343,17 @@ def main(argv=None):
                          "sparse images.txt")
     ap.add_argument("--cameras", default=None,
                     help="COLMAP cameras.txt (colmap source only)")
+    ap.add_argument("--co3d-convention",
+                    choices=["colmap", "pytorch3d"],
+                    default="pytorch3d",
+                    help="CO3D viewpoint convention (default "
+                         "pytorch3d: raw CO3D v1/v2 files; use "
+                         "colmap only for already-converted files)")
+    ap.add_argument("--scale-mode", choices=["unit", "extent"],
+                    default="unit",
+                    help="verify3d scale: unit = 1.0 (default, "
+                         "Build M finding), extent = bbox extent "
+                         "ratio ablation")
     ap.add_argument("--image-root", default=None,
                     help="root directory containing view images")
     ap.add_argument("--out", required=True, help="output JSON path")

@@ -1,0 +1,218 @@
+{
+ "build": "N",
+ "part4_dataset": {
+  "name": "Herz-Jesu-P8 (EPFL multi-view dense MVS benchmark)",
+  "upstream_url": "http://cvlabwww.epfl.ch/data/multiview/denseMVS.html",
+  "mirror_repo": "https://github.com/dkosaty/Herz-Jesu-3D-reconstruction",
+  "mirror_commit": "3c1f868ee573e8488024db8f0c7ddaa65e4da1f8",
+  "license": "EPFL dataset terms (research use); mirror repo carries no SPDX license",
+  "n_images": 8,
+  "native_size": [
+   3072,
+   2048
+  ],
+  "pose_source": "shipped PMVS .camera calibration (EPFL SBA calibration), converted R_cv = R_file^T, t_cv = -R_cv @ C with C = T_file; verified against shipped .P matrices: fit scale 1.0000, relative error <= 1.7e-6 per view, det(R)=+1",
+  "convention": "colmap (x_cam = R x_world + t, +x right, +y down, +z fwd)",
+  "local_path": "/tmp/real_mv_seq (never committed)"
+ },
+ "part4_run": {
+  "command": ".venv/bin/python scripts/co3d_eval_adapter.py --source co3d --annotations /tmp/real_mv_seq/herzjesu_co3d_384.json --image-root /tmp/real_mv_seq/images384 --co3d-convention colmap --scale-mode unit --max-views 8 --size 384 --cache-dir /tmp/real_mv_seq/cache --out /tmp/real_mv_seq/adapter_out.json",
+  "working_size": [
+   384,
+   256
+  ],
+  "downscale": "x8 from native (intrinsics scaled identically). Required: frontend.load_view materialises full-res float fields (the adapter --size is a cache key, not a resize); a native-res run was OOM-killed on this 4 GB host (exit 137, anon-rss 3.85 GB) after the frame-graph log line.",
+  "runtime_s": 1421.9875679016113
+ },
+ "camera_sanity": {
+  "centres": [
+   [
+    -6.719987654320605,
+    -14.25510475902979,
+    0.2795372014383001
+   ],
+   [
+    -4.232308663726805,
+    -12.86489094262934,
+    0.0678944897913734
+   ],
+   [
+    -5.2347915606063244,
+    -10.182896005749836,
+    0.28567095055518804
+   ],
+   [
+    -5.672962984633202,
+    -8.269798803803678,
+    0.35411480110052423
+   ],
+   [
+    -4.580937486845464,
+    -5.845325319905837,
+    0.2984328047687515
+   ],
+   [
+    -4.0579906550996725,
+    -2.7730311157490988,
+    0.6001822655495272
+   ],
+   [
+    -3.389357059587017,
+    -0.13222436316130864,
+    0.8971979188114899
+   ],
+   [
+    -1.3534612698116166,
+    2.36884139522601,
+    0.8695139586158701
+   ]
+  ],
+  "consecutive_pair_angles_deg": [
+   3.63,
+   9.8,
+   5.67,
+   7.07,
+   6.66,
+   4.0,
+   8.22
+  ],
+  "max_pair_angle_deg": 42.43,
+  "frame_graph": "18/28 undirected edges; band sin(theta) in [0.2, 0.6] (theta in [11.5deg, 36.9deg]) -- consecutive pairs (3.6-9.8deg) fall BELOW the band (too little parallax), so BFS chaining hops 2-4 views (11.7-34.3deg); farthest pair 0-7 (42.4deg) is above the band. Graph connected: BFS from root reaches 8/8 views.",
+  "counters": {
+   "n_pose_known": 7,
+   "n_fallback_unconstrained": 0
+  }
+ },
+ "adapter_output": {
+  "source": "co3d",
+  "n_views": 8,
+  "scale": 5.08468094566525,
+  "convention": "colmap",
+  "scale_mode": "unit",
+  "n_pose_known": 7,
+  "n_fallback_unconstrained": 0,
+  "n_frame_edges": 18,
+  "view_ids": [
+   "herzjesu_dense/urd/0000.png",
+   "herzjesu_dense/urd/0001.png",
+   "herzjesu_dense/urd/0002.png",
+   "herzjesu_dense/urd/0003.png",
+   "herzjesu_dense/urd/0004.png",
+   "herzjesu_dense/urd/0005.png",
+   "herzjesu_dense/urd/0006.png",
+   "herzjesu_dense/urd/0007.png"
+  ],
+  "note": "table/scale/graph built; chaining requires --image-root with images resolvable per view_id",
+  "chained": true,
+  "root_view": "herzjesu_dense/urd/0000.png",
+  "n_cloud_pins": 65,
+  "verify": [
+   {
+    "view_id": "herzjesu_dense/urd/0004.png",
+    "n_corr": 54,
+    "accepted": false,
+    "score": -2900.6880417402463,
+    "scale_used": 1.0,
+    "extent_ratio": 0.8347834061410311,
+    "median_residual_px": 14.768469984745119,
+    "depth_order": [
+     118,
+     121
+    ],
+    "n_edges": 121
+   },
+   {
+    "view_id": "herzjesu_dense/urd/0003.png",
+    "n_corr": 50,
+    "accepted": false,
+    "score": -3592.8523829291616,
+    "scale_used": 1.0,
+    "extent_ratio": 0.8731609705721209,
+    "median_residual_px": 21.529501350359375,
+    "depth_order": [
+     98,
+     100
+    ],
+    "n_edges": 100
+   },
+   {
+    "view_id": "herzjesu_dense/urd/0005.png",
+    "n_corr": 50,
+    "accepted": false,
+    "score": -3589.725146070592,
+    "scale_used": 1.0,
+    "extent_ratio": 0.7870189504507654,
+    "median_residual_px": 20.419166176193112,
+    "depth_order": [
+     106,
+     107
+    ],
+    "n_edges": 107
+   },
+   {
+    "view_id": "herzjesu_dense/urd/0006.png",
+    "n_corr": 49,
+    "accepted": false,
+    "score": -3599.73427677738,
+    "scale_used": 1.0,
+    "extent_ratio": 0.804180878558895,
+    "median_residual_px": 18.96177571775632,
+    "depth_order": [
+     103,
+     103
+    ],
+    "n_edges": 103
+   },
+   {
+    "view_id": "herzjesu_dense/urd/0002.png",
+    "n_corr": 53,
+    "accepted": false,
+    "score": -2667.703612479583,
+    "scale_used": 1.0,
+    "extent_ratio": 0.9364215362449184,
+    "median_residual_px": 12.956882142709164,
+    "depth_order": [
+     122,
+     123
+    ],
+    "n_edges": 123
+   },
+   {
+    "view_id": "herzjesu_dense/urd/0001.png",
+    "n_corr": 40,
+    "accepted": false,
+    "score": -4966.835555143891,
+    "scale_used": 1.0,
+    "extent_ratio": 0.987486353787221,
+    "median_residual_px": 25.056966041720536,
+    "depth_order": [
+     72,
+     72
+    ],
+    "n_edges": 72
+   },
+   {
+    "view_id": "herzjesu_dense/urd/0007.png",
+    "n_corr": 42,
+    "accepted": false,
+    "score": -4513.645103558614,
+    "scale_used": 1.0,
+    "extent_ratio": 0.7980717614117816,
+    "median_residual_px": 22.149720767324904,
+    "depth_order": [
+     83,
+     86
+    ],
+    "n_edges": 86
+   }
+  ],
+  "runtime_s": 1421.9875679016113
+ },
+ "diagnosis": [
+  "Pose-known hard gate (Build I Step-0): 7/7 BFS chain edges matched under pose_known_views on the first attempt; 0 unconstrained fallbacks. Real SBA poses satisfy the gate -- no silent fallback.",
+  "Depth-order verification (pose transported from the enrolled root view): 97-100% of edges consistent per view (72/72, 83/86, 103/103, 106/107, 118/121, ...).",
+  "Reprojection acceptance: 0/7 views accepted; median residuals 12.96-25.06 px at 384x256 working size vs the 3.0px accept threshold (accept_median_px). scale_used = 1.0 (unit mode) in every row; extent_ratio 0.79-0.99 means extent mode would move the scale by <=21% -- nowhere near enough to explain the residuals, so scale choice is not the rejection driver.",
+  "Likely correspondence-quality limit (hypothesis): place anchors are region centroids matched by descriptor on a repetitive church facade; aliased matches on repeated bays/windows keep depth order consistent (near-planar frontage) while shifting reprojection by 13-25px. Chain accumulation over up to 7 BFS hops and the x8 working downscale contribute (quantization alone is ~1-3px, so downscale is not the main term).",
+  "Scene type mismatch (context): the places frontend was developed on ETH-80 object crops; Herz-Jesu is an unbounded scene-filling facade (centres span ~17m along the street). Part 4 therefore validates the camera/pose plumbing on real data, not end-to-end verification quality."
+ ]
+}

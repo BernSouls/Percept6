@@ -252,7 +252,9 @@ class CameraTable:
         return cls(poses)
 
     @classmethod
-    def from_co3d_annotations(cls, records_or_path) -> "CameraTable":
+    def from_co3d_annotations(cls, records_or_path, *,
+                              convention: str = "colmap"
+                              ) -> "CameraTable":
         """Parse CO3D annotations into a CameraTable.
 
         Accepted inputs: a path (``.json`` / ``.jsonl`` / ``.jgz``
@@ -265,17 +267,35 @@ class CameraTable:
         - rotation: ``viewpoint.R`` / ``viewpoint.camera_R`` /
           top-level ``camera_R`` / ``R`` (3x3 nested or flat-9);
         - translation: ``viewpoint.T`` / ``viewpoint.camera_t`` /
-          top-level ``camera_t`` / ``T``.
+          top-level ``camera_t`` / ``T``;
+        - intrinsics (optional): ``focal_length`` and
+          ``principal_point`` as scalars or ``[fx, fy]`` / ``[px, py]``
+          pairs (finite positive values required).
 
-        CONVENTION (explicit): CO3D viewpoint ``(R, T)`` is treated as
-        WORLD-TO-CAMERA, ``x_cam = R @ x_world + T`` -- the same
-        convention as COLMAP output (CO3D reconstructions are COLMAP
-        based): ``R`` proper SO(3) (det +1, right-handed), camera
-        centre ``C = -R^T T``.  A camera-to-world reading would put
-        centres at mirrored locations; the unit tests pin this
-        orientation by projecting known world points.  Missing keys,
+        CONVENTIONS (explicit, ``convention=`` parameter):
+
+        - ``"colmap"`` (default): ``(R, T)`` is OpenCV/COLMAP
+          world-to-camera, ``x_cam = R @ x_world + T`` (+x right,
+          +y down, +z forward).  ``R_cv = R``, ``t_cv = T``,
+          centre ``C = -R^T T``.
+        - ``"pytorch3d"``: real CO3D v1/v2 annotations use the
+          PyTorch3D convention ``X_cam = X_world @ R_p3d + T``
+          (row-vector form; camera axes +x LEFT, +y UP, +z forward).
+          With the proper rotation ``D = diag(-1, -1, 1)`` mapping
+          p3d axes to OpenCV axes, ``R_cv = D @ R_p3d^T``,
+          ``t_cv = D @ T``, centre ``C = -R_cv^T t_cv = -R_p3d @ T``.
+          Use this for raw CO3D files.
+
+        Either way the stored pose is OpenCV world-to-camera with
+        det(R) = +1 validated.  Unknown conventions, missing keys,
         non-finite values and improper rotations raise ValueError.
+        The unit tests pin both orientations by projecting known
+        world points.
         """
+        if convention not in ("colmap", "pytorch3d"):
+            raise ValueError(
+                "convention must be 'colmap' or 'pytorch3d' (got %r)"
+                % (convention,))
         records = _co3d_records(records_or_path)
         poses = []
         for rec in records:
@@ -288,29 +308,73 @@ class CameraTable:
                 raise ValueError("CO3D record missing view id: %r"
                                  % (sorted(rec.keys()),))
             vp = rec.get("viewpoint") or {}
-            Rraw = _first_present(vp, ("R", "camera_R")) \
-                or _first_present(rec, ("camera_R", "R"))
-            Traw = _first_present(vp, ("T", "camera_t")) \
-                or _first_present(rec, ("camera_t", "T"))
+            #: explicit None checks (never `or`): R/T may be np.ndarray
+            #: values whose truthiness is ambiguous [Build N].
+            Rraw = _first_present(vp, ("R", "camera_R"))
+            if Rraw is None:
+                Rraw = _first_present(rec, ("camera_R", "R"))
+            Traw = _first_present(vp, ("T", "camera_t"))
+            if Traw is None:
+                Traw = _first_present(rec, ("camera_t", "T"))
             if Rraw is None or Traw is None:
                 raise ValueError(
                     "CO3D record %r missing R/T (viewpoint.R/camera_R, "
                     "viewpoint.T/camera_t)" % (vid,))
-            R = _as_rotation_3x3(Rraw, vid)
-            t = np.asarray(Traw, dtype=np.float64)
-            if t.shape != (3,) or not np.isfinite(t).all():
+            R_in = _as_rotation_3x3(Rraw, vid)
+            t_in = np.asarray(Traw, dtype=np.float64)
+            if t_in.shape != (3,) or not np.isfinite(t_in).all():
                 raise ValueError("CO3D translation for %r must be 3 "
                                  "finite numbers" % (vid,))
+            if convention == "pytorch3d":
+                D = np.diag([-1.0, -1.0, 1.0])
+                R = validate_rotation(D @ R_in.T)
+                t = D @ t_in
+            else:
+                R, t = R_in, t_in
             centre = tuple(float(x) for x in (-(R.T @ t)))
-            intr = None
-            if isinstance(vp, Mapping) and vp.get("focal_length") is not None:
-                intr = dict(focal_length=float(vp["focal_length"]))
+            intr = _parse_co3d_intrinsics(vp, rec, vid)
             poses.append(CameraPose(
                 view_id=str(vid), R=tuple(map(tuple, R)),
                 centre=centre, intrinsics=intr))
         if not poses:
             raise ValueError("no CO3D frames parsed")
         return cls(poses)
+
+
+def _parse_pair(value, name: str, vid: str) -> List[float]:
+    """Scalar -> ``(f, f)``; length-2 sequence -> ``[float(x), float(y)]``.
+    Both entries must be finite and positive (CO3D stores focal length
+    and principal point as ``[fx, fy]`` / ``[px, py]`` pairs)."""
+    try:
+        arr = np.asarray(value, dtype=np.float64)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("%s for %r is not numeric" % (name, vid)) from exc
+    if arr.shape == ():
+        pair = [float(arr), float(arr)]
+    elif arr.shape == (2,):
+        pair = [float(arr[0]), float(arr[1])]
+    else:
+        raise ValueError(
+            "%s for %r must be a scalar or length-2 pair" % (name, vid))
+    if not all(math.isfinite(x) and x > 0 for x in pair):
+        raise ValueError(
+            "%s values for %r must be finite and positive" % (name, vid))
+    return pair
+
+
+def _parse_co3d_intrinsics(vp, rec, vid: str):
+    intr = {}
+    focal = _first_present(vp, ("focal_length",))
+    if focal is None:
+        focal = _first_present(rec, ("focal_length",))
+    if focal is not None:
+        intr["focal_length"] = _parse_pair(focal, "focal_length", vid)
+    pp = _first_present(vp, ("principal_point",))
+    if pp is None:
+        pp = _first_present(rec, ("principal_point",))
+    if pp is not None:
+        intr["principal_point"] = _parse_pair(pp, "principal_point", vid)
+    return intr or None
 
 
 def _dig(d, *keys):
@@ -411,11 +475,15 @@ def build_frame_graph(table: CameraTable, *, sin_min: float = 0.2,
     For each ordered view pair (a, b): relative rotation
     ``R_b @ R_a^T`` with angle theta, and optical-axis angle phi
     between the cameras' world-frame z axes.  The edge a->b is kept
-    when ``sin_min <= sin(theta) <= sin_max`` AND
-    ``sin(phi) >= sin_min``.  The axis clause is what rejects
-    roll-only pairs (pure rotation about the optical axis: theta can
-    sit in-band while parallax is exactly zero), duplicate views
-    (theta = 0) and wide >=90-degree pairs (sin above the band).
+    when ALL of: ``theta <= 90deg``, the optical axes share a
+    hemisphere (``dot(Ra[2], Rb[2]) > 0``),
+    ``sin_min <= sin(theta) <= sin_max``, and
+    ``sin(phi) >= sin_min``.  The angle cap + hemisphere clause are
+    essential [Build N]: sin(150deg) = 0.5 lies inside the band, so
+    a sin-only test admits 150-degree flips and opposite-hemisphere
+    axis pairs.  The axis clause rejects roll-only pairs (pure
+    rotation about the optical axis: theta can sit in-band while
+    parallax is exactly zero) and duplicate views (theta = 0).
 
     Neighbors are sorted deterministically -- closest sin(theta) to
     the band midpoint first, ties by view_id -- and optionally
@@ -439,10 +507,19 @@ def build_frame_graph(table: CameraTable, *, sin_min: float = 0.2,
                 continue
             Rb = table[b].R_array
             rel = Rb @ Ra.T
-            s_rel = math.sin(rotation_angle(rel))
+            theta = rotation_angle(rel)
+            s_rel = math.sin(theta)
             axis_sin = float(np.linalg.norm(
                 np.cross(Ra[2], Rb[2])))
-            if sin_min <= s_rel <= sin_max and axis_sin >= sin_min:
+            #: [Build N] sin alone is NOT enough: sin(150deg) = 0.5 sits
+            #: inside the band, so cap the angle at <= 90deg and require
+            #: the optical axes to share a hemisphere (dot > 0).  This
+            #: rejects 150deg flips and opposite-hemisphere axis pairs
+            #: (phi ~ 150deg, axis_sin = 0.5) that sin(theta) admits.
+            if (theta <= math.pi / 2.0
+                    and float(np.dot(Ra[2], Rb[2])) > 0.0
+                    and sin_min <= s_rel <= sin_max
+                    and axis_sin >= sin_min):
                 scored.append((abs(s_rel - mid), b))
         scored.sort(key=lambda kv: (kv[0], kv[1]))
         nbrs = [b for _d, b in scored]
