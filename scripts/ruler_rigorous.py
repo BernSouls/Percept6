@@ -1,0 +1,181 @@
+"""Track A depth ruler: rigorous ortho-z vs metric-depth measurement.
+
+Collects (raw ortho z, metric sensor depth_G) pairs across ALL strided steps
+via dorsal.orbit_depth + bundle3d.reframe_depth + fuse_chained_points, then
+reports BOTH raw correlation and best-fit linear scale metrics. Caches
+place-maps to disk for fast re-runs.
+"""
+from __future__ import annotations
+
+import json, math, sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, "E:/Percept6/percept6_buildw")
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.correspondence import match_pair as _match_pair
+from matching.m70 import dorsal as _DOR
+from matching.m70 import bundle3d as _B3D
+
+T_m = np.array([[1.0157,0.1828,-0.2389,0.0113],[0.0009,-0.8431,-0.6413,-0.0098],[-0.3009,0.6147,-0.8085,0.0111],[0,0,0,1.0]],float)
+T_ROS=np.array([[-1,0,0,0],[0,0,1,0],[0,1,0,0],[0,0,0,1.0]],float)
+FX,FY=542.822841,542.576870; CX,CY=315.593520,237.756098
+DIST=np.array([0.039903,-0.099343,-0.000730,-0.000144,0.0],float)
+
+def _quat_to_R(qx,qy,qz,qw):
+    x,y,z,w=qx,qy,qz,qw
+    return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],
+                     [2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],
+                     [2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]],float)
+
+def _nearest(ts,lst): return min(lst,key=lambda r:abs(r[0]-ts))
+def _load_assoc(p):
+    rows=[]
+    for line in Path(p).read_text().splitlines():
+        line=line.strip()
+        if not line or line.startswith("#"): continue
+        tok=line.split(); rows.append((float(tok[0]),tok[1]))
+    return rows
+
+def load_bonn(stride):
+    seq=Path("E:/Percept6/percept7/dataset/rgbd_bonn_balloon")
+    rgb=_load_assoc(seq/"rgb.txt"); dep=_load_assoc(seq/"depth.txt")
+    gt=[]
+    for line in (seq/"groundtruth.txt").read_text().splitlines():
+        line=line.strip()
+        if not line or line.startswith("#"): continue
+        tok=line.split(); gt.append((float(tok[0]),[float(v) for v in tok[1:]]))
+    if stride>1: rgb=rgb[::stride]
+    frames=[];recs=[];depth_m=[];first_wh=None
+    for ts,name in rgb:
+        gts=_nearest(ts,gt); v=gts[1]
+        R=T_ROS[:3,:3]@_quat_to_R(*v[3:])
+        U,_,Vt=np.linalg.svd(R); R=U@Vt
+        if float(np.linalg.det(R))<0: U[:,-1]*=-1; R=U@Vt
+        C=np.asarray(v[:3],float)
+        im=Image.open(seq/name).convert("RGB")
+        if first_wh is None: first_wh=im.size
+        sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))
+        im=im.resize((128,h),Image.BILINEAR)
+        Ks=np.array([[FX*sx,0,CX*sx],[0,FY*sx,CY*sx],[0,0,1]],float)
+        frames.append(cv2.undistort(np.asarray(im,np.uint8),Ks,DIST))
+        recs.append(NS(R_wc=R,C=C))
+        dts=_nearest(ts,dep); dimg=Image.open(seq/dts[1]).resize((128,h),Image.NEAREST)
+        depth_m.append(np.asarray(dimg,np.float32)/5000.0)
+    return frames,recs,depth_m,first_wh
+
+def build_pm_cache(frames,cache_dir,tag):
+    cache_dir=Path(cache_dir); cache_dir.mkdir(parents=True,exist_ok=True)
+    out={}
+    for i,fr in enumerate(frames):
+        p=cache_dir/f"{tag}_{i}.png"
+        if not p.exists(): Image.fromarray(fr.astype(np.uint8)).save(p)
+        if p.exists():
+            view=frontend.load_view(str(p))
+            pm=build_place_map(str(p),view_id=f"{tag}:{i}",object_id=tag,
+                               descriptor_version="v2",view_input=view)
+            out[i]=(pm,view)
+    return out
+
+def main():
+    stride=20
+    frames,recs,depth_m,first_wh=load_bonn(stride)
+    n=len(frames)
+    print(f"{n} strided frames stride={stride} {first_wh}",flush=True)
+    cache=Path(tempfile.mkdtemp(prefix="bonn_ruler_cache"))
+    pms=build_pm_cache(frames,cache,"ruler")
+    print(f"built {len(pms)} place-maps in {cache}",flush=True)
+    R_list=[r.R_wc for r in recs]; C_list=[r.C for r in recs]
+    all_z=[];all_g=[];pair_info=[];n_total=0;n_lifted=0;n_pairs=0
+    Ht,Wt=depth_m[0].shape
+    for t in range(1,n):
+        try: al=_match_pair(pms[t-1][0],pms[t][0])["alignment"]
+        except Exception as e:
+            print(f"t={t}: match_pair failed {e}",flush=True); continue
+        if al is None:
+            print(f"t={t}: no alignment",flush=True); continue
+        n_pairs+=1
+        try:
+            _lift,depths,_=_DOR.orbit_depth(pms[t-1][0],pms[t][0],al,R_list[t-1],R_list[t],
+                                            sigma_px=1.0,min_sin_angle=0.10,max_rigidity_px=3.0)
+        except Exception as e:
+            print(f"t={t}: orbit_depth failed {e}",flush=True); continue
+        nobs=sum(1 for d in depths if d.observable)
+        by={pl.place_id:pl for pl in pms[t-1][0].places}
+        obs={}
+        for d in depths:
+            if not d.observable: continue
+            o=_B3D.reframe_depth(d,by[d.place_id].anchor,pms[t-1][0].centroid,R_list[t-1],R_list[t-1],sigma_px=1.0)
+            obs.setdefault(d.place_id,[]).append(o)
+        fused={}
+        for pid,ol in obs.items():
+            try:
+                pt,cov=_B3D.fuse_chained_points(ol); fused[pid]=(pt,cov)
+            except: continue
+        n_total+=len(pms[t-1][0].places); n_lifted+=len(fused)
+        errs=[];compared=0
+        for pid,(pt,cov) in fused.items():
+            z= float(pt[2])
+            pl=by[pid]; u,v=pl.anchor; ui,vi=int(round(u)),int(round(v))
+            if not(0<=ui<Wt and 0<=vi<Ht): continue
+            g=float(depth_m[t-1][vi,ui])
+            if not np.isfinite(g) or g<=0: continue
+            all_z.append(z); all_g.append(g); compared+=1
+        if compared:
+            pair_info.append({"t":t,"n_places":len(pms[t-1][0].places),"n_lifted":len(fused),"n_compared":compared})
+        print(f"t={t}: observable={nobs} fused={len(fused)} compared={compared}",flush=True)
+    Z=np.array(all_z,float); G=np.array(all_g,float)
+    msk=np.isfinite(Z)&np.isfinite(G)&(G>0)&(Z!=0)
+    print(f"\n=== RAW (ortho z vs metric G), n_compared={int(msk.sum())} ===",flush=True)
+    if msk.sum()>=8:
+        Zr,Gz=Z[msk],G[msk]
+        print(f"z: min={float(Zr.min()):.3f} median={float(np.median(Zr)):.3f} max={float(Zr.max()):.3f}",flush=True)
+        print(f"G: min={float(Gz.min()):.3f} median={float(np.median(Gz)):.3f} max={float(Gz.max()):.3f}",flush=True)
+        r_raw=float(np.corrcoef(Zr,Gz)[0,1])
+        A=np.vstack([Zr,np.ones_like(Zr)]).T
+        coef,_=np.linalg.lstsq(A,Gz,rcond=None)[:2]
+        pred=A@coef
+        ss_res=float(np.sum((Gz-pred)**2)); ss_tot=float(np.sum((Gz-Gz.mean())**2))
+        r2_raw=1-ss_res/max(ss_tot,1e-9)
+        print(f"raw pearson_r={r_raw:.4f} raw r2={r2_raw:.4f} (z in pixel units, no scale)",flush=True)
+        print(f"best linear fit G = {coef[0]:.6f} + {coef[1]:.6f} * z",flush=True)
+        # metrics with best-fit scale
+        Zm=coef[0]+coef[1]*Zr
+        err=Zm-Gz
+        print(f"\n=== WITH best-fit linear scale (a0={coef[0]:.6f}, b0={coef[1]:.6f}) ===",flush=True)
+        print(f"median abs err m={float(np.median(np.abs(err))):.4f}",flush=True)
+        print(f"RMSE m={float(np.sqrt(np.mean(err**2))):.4f}",flush=True)
+        print(f"median rel err={float(np.median(np.abs(err/Gz))):.4f}",flush=True)
+        print(f"mean rel err={float(np.mean(np.abs(err/Gz))):.4f}",flush=True)
+        print(f"pearson_r={float(np.corrcoef(Zm,Gz)[0,1]):.4f} r2={r2_raw:.4f}",flush=True)
+    print(f"\nn_pairs_with_data={len(pair_info)} n_total_places={n_total} n_lifted={n_lifted} lifted_frac={n_lifted/max(n_total,1):.4f}",flush=True)
+    out={"stride":stride,"n_frames":n,"first_wh":list(first_wh),
+         "n_compared_raw":int(msk.sum()),"n_pairs_with_data":len(pair_info),
+         "n_total_places":n_total,"n_lifted":n_lifted,
+         "raw_pearson_r": (float(np.corrcoef(Z[msk],G[msk])[0,1]) if msk.sum()>=8 else None),
+         "raw_r2": (r2_raw if msk.sum()>=8 else None),
+         "z_min":float(Z[msk].min()) if msk.sum() else None,
+         "z_median":float(np.median(Z[msk])) if msk.sum() else None,
+         "z_max":float(Z[msk].max()) if msk.sum() else None,
+         "G_min":float(G[msk].min()) if msk.sum() else None,
+         "G_median":float(np.median(G[msk])) if msk.sum() else None,
+         "G_max":float(G[msk].max()) if msk.sum() else None,
+         "best_fit_a0":float(coef[0]) if msk.sum()>=8 else None,
+         "best_fit_b0":float(coef[1]) if msk.sum()>=8 else None,
+         "fit_median_abs_err_m":float(np.median(np.abs(err))) if msk.sum()>=8 else None,
+         "fit_rmse_m":float(np.sqrt(np.mean(err**2))) if msk.sum()>=8 else None,
+         "fit_median_rel_err":float(np.median(np.abs(err/Gz))) if msk.sum()>=8 else None,
+         "fit_pearson_r":float(np.corrcoef(Zm,Gz)[0,1]) if msk.sum()>=8 else None,
+         "fit_r2":r2_raw if msk.sum()>=8 else None,
+         "pair_info":pair_info,
+         "cache_dir":str(cache)}
+    Path("/tmp/percept6_w_probe/ruler_rigorous.json").write_text(json.dumps(out,indent=1,default=str))
+    print("wrote /tmp/percept6_w_probe/ruler_rigorous.json",flush=True)
+
+if __name__=="__main__":
+    main()
