@@ -1,0 +1,1049 @@
+{
+ "config": {
+  "videos": [
+   "cat1.mov",
+   "cat3.mov",
+   "cat5.mov"
+  ],
+  "cues": "both",
+  "top_down": "on",
+  "ablate": null,
+  "max_frames": 0,
+  "stride": 2,
+  "width": 128,
+  "seed": 0,
+  "contract": "depths=None R_cam_part=None c_cam=None ref_dist=None fg_mask=None (2D-only)",
+  "modes": [
+   "off",
+   "cues_on",
+   "closed_loop_on"
+  ],
+  "notes": [
+   "cat3 off rerun fresh under Z3 code (bit-identical to Z2); cat1/cat5 off reused from Z2 (same stride/width, OFF path unchanged)",
+   "enable_video_depth_build not enabled in script modes (pose-less cats would abstain no_camera_pose)"
+  ]
+ },
+ "videos": {
+  "cat1": {
+   "off": {
+    "video": "cat1.mov",
+    "tag": "cat1",
+    "cues": "off",
+    "ablate": null,
+    "frames_in_file_read": 672,
+    "frames_processed": 336,
+    "seconds": 1866.8,
+    "ego_regime_counts": {
+     "STATIC": 30,
+     "PLANAR_2D": 282,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 23
+    },
+    "ego_source": "driver-side classify_ego_regime diagnostic (runner gate OFF, read-only)",
+    "legacy_ego_counts": {
+     "unobservable": 24,
+     "moving": 282,
+     "static": 30
+    },
+    "tracked_map_frames": 312,
+    "drift_valid_frames": 312,
+    "ref2d_refreshes": 0,
+    "rigidity_2d": {
+     "verdict_counts": {},
+     "split_ready_frames": 0,
+     "top_abstain_reasons": {}
+    },
+    "common_fate": {
+     "evaluated_frames": 0,
+     "observable_frames": 0,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "occlusion": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "texture_gradient": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "common_fate": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 0.0,
+      "frames_with_edges": 0,
+      "evaluated_frames": 0
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "crashes": 0,
+    "crash_messages": [],
+    "top_down": {
+     "active_frames": 0,
+     "decay_events": 0,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {},
+     "matches": 0
+    },
+    "ref2d_grace_hits": 0,
+    "parts_2d": [],
+    "object_model_2d": {
+     "present": false,
+     "parts": []
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "provenance": "Z2 run reused: Z3 OFF path verified bit-identical on cat3 fresh rerun"
+   },
+   "cues_on": {
+    "video": "cat1.mov",
+    "tag": "cat1",
+    "cues": "cues_on",
+    "ablate": null,
+    "frames_in_file_read": 672,
+    "frames_processed": 336,
+    "seconds": 2036.9,
+    "ego_regime_counts": {
+     "STATIC": 30,
+     "PLANAR_2D": 282,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 24
+    },
+    "ego_source": "runner.last_ego_obs",
+    "legacy_ego_counts": {
+     "unobservable": 24,
+     "moving": 282,
+     "static": 30
+    },
+    "tracked_map_frames": 312,
+    "drift_valid_frames": 312,
+    "ref2d_refreshes": 189,
+    "rigidity_2d": {
+     "verdict_counts": {
+      "unknown": 232,
+      "rigid": 84,
+      "non_rigid": 19
+     },
+     "split_ready_frames": 4,
+     "top_abstain_reasons": {
+      "insufficient_motion": 142,
+      "fewer_than_6_tracks": 90
+     }
+    },
+    "common_fate": {
+     "evaluated_frames": 312,
+     "observable_frames": 90,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 312,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "no_translation_parallax": 312
+      }
+     },
+     "occlusion": {
+      "evaluated_frames": 312,
+      "observable_frames": 44,
+      "mean_edges": 1.080128205128205,
+      "top_abstain_reasons": {
+       "no_occlusion_evidence": 268
+      }
+     },
+     "texture_gradient": {
+      "evaluated_frames": 312,
+      "observable_frames": 108,
+      "mean_edges": 0.9230769230769231,
+      "top_abstain_reasons": {
+       "no_texture_gradient": 204
+      }
+     },
+     "common_fate": {
+      "evaluated_frames": 312,
+      "observable_frames": 90,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "insufficient_tracked_places": 221,
+       "no_independent_motion": 1
+      }
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 1.25,
+      "frames_with_edges": 122,
+      "evaluated_frames": 336
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 0,
+     "decay_events": 0,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {
+      "part": 0.0
+     },
+     "matches": 3
+    },
+    "ref2d_grace_hits": 18,
+    "parts_2d": [
+     "part:a",
+     "part:b"
+    ],
+    "object_model_2d": {
+     "present": true,
+     "parts": [
+      "part:a",
+      "part:b"
+     ]
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   },
+   "closed_loop_on": {
+    "video": "cat1.mov",
+    "tag": "cat1",
+    "cues": "closed_loop_on",
+    "ablate": null,
+    "frames_in_file_read": 672,
+    "frames_processed": 336,
+    "seconds": 1282.6,
+    "ego_regime_counts": {
+     "STATIC": 30,
+     "PLANAR_2D": 282,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 24
+    },
+    "ego_source": "runner.last_ego_obs",
+    "legacy_ego_counts": {
+     "unobservable": 24,
+     "moving": 282,
+     "static": 30
+    },
+    "tracked_map_frames": 312,
+    "drift_valid_frames": 312,
+    "ref2d_refreshes": 189,
+    "rigidity_2d": {
+     "verdict_counts": {
+      "unknown": 232,
+      "rigid": 84,
+      "non_rigid": 19
+     },
+     "split_ready_frames": 4,
+     "top_abstain_reasons": {
+      "insufficient_motion": 142,
+      "fewer_than_6_tracks": 90
+     }
+    },
+    "common_fate": {
+     "evaluated_frames": 312,
+     "observable_frames": 90,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 312,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "no_translation_parallax": 312
+      }
+     },
+     "occlusion": {
+      "evaluated_frames": 312,
+      "observable_frames": 44,
+      "mean_edges": 1.080128205128205,
+      "top_abstain_reasons": {
+       "no_occlusion_evidence": 268
+      }
+     },
+     "texture_gradient": {
+      "evaluated_frames": 312,
+      "observable_frames": 108,
+      "mean_edges": 0.9230769230769231,
+      "top_abstain_reasons": {
+       "no_texture_gradient": 204
+      }
+     },
+     "common_fate": {
+      "evaluated_frames": 312,
+      "observable_frames": 90,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "insufficient_tracked_places": 221,
+       "no_independent_motion": 1
+      }
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 1.25,
+      "frames_with_edges": 122,
+      "evaluated_frames": 336
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 111,
+     "decay_events": 12,
+     "final_active": true,
+     "final_confidence": 1.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {
+      "part": 0.0
+     },
+     "matches": 3
+    },
+    "ref2d_grace_hits": 18,
+    "parts_2d": [
+     "part:a",
+     "part:b"
+    ],
+    "object_model_2d": {
+     "present": true,
+     "parts": [
+      "part:a",
+      "part:b"
+     ]
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   }
+  },
+  "cat3": {
+   "off": {
+    "video": "cat3.mov",
+    "tag": "cat3",
+    "cues": "off",
+    "ablate": null,
+    "frames_in_file_read": 567,
+    "frames_processed": 284,
+    "seconds": 836.1,
+    "ego_regime_counts": {
+     "STATIC": 20,
+     "PLANAR_2D": 72,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 191
+    },
+    "ego_source": "driver-side classify_ego_regime diagnostic (runner gate OFF, read-only)",
+    "legacy_ego_counts": {
+     "unobservable": 192,
+     "moving": 72,
+     "static": 20
+    },
+    "tracked_map_frames": 92,
+    "drift_valid_frames": 92,
+    "ref2d_refreshes": 0,
+    "rigidity_2d": {
+     "verdict_counts": {},
+     "split_ready_frames": 0,
+     "top_abstain_reasons": {}
+    },
+    "common_fate": {
+     "evaluated_frames": 0,
+     "observable_frames": 0,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "occlusion": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "texture_gradient": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "common_fate": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 0.0,
+      "frames_with_edges": 0,
+      "evaluated_frames": 0
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 0,
+     "decay_events": 0,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {},
+     "matches": 0
+    },
+    "ref2d_grace_hits": 0,
+    "parts_2d": [],
+    "object_model_2d": {
+     "present": false,
+     "parts": []
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   },
+   "cues_on": {
+    "video": "cat3.mov",
+    "tag": "cat3",
+    "cues": "cues_on",
+    "ablate": null,
+    "frames_in_file_read": 567,
+    "frames_processed": 284,
+    "seconds": 846.5,
+    "ego_regime_counts": {
+     "STATIC": 20,
+     "PLANAR_2D": 72,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 192
+    },
+    "ego_source": "runner.last_ego_obs",
+    "legacy_ego_counts": {
+     "unobservable": 192,
+     "moving": 72,
+     "static": 20
+    },
+    "tracked_map_frames": 92,
+    "drift_valid_frames": 92,
+    "ref2d_refreshes": 54,
+    "rigidity_2d": {
+     "verdict_counts": {
+      "unknown": 82,
+      "rigid": 82,
+      "non_rigid": 119
+     },
+     "split_ready_frames": 1,
+     "top_abstain_reasons": {
+      "fewer_than_6_tracks": 64,
+      "insufficient_motion": 18
+     }
+    },
+    "common_fate": {
+     "evaluated_frames": 92,
+     "observable_frames": 17,
+     "static_object_hold": 3
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 92,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "no_translation_parallax": 92
+      }
+     },
+     "occlusion": {
+      "evaluated_frames": 92,
+      "observable_frames": 13,
+      "mean_edges": 0.8478260869565217,
+      "top_abstain_reasons": {
+       "no_occlusion_evidence": 79
+      }
+     },
+     "texture_gradient": {
+      "evaluated_frames": 92,
+      "observable_frames": 19,
+      "mean_edges": 0.42391304347826086,
+      "top_abstain_reasons": {
+       "no_texture_gradient": 73
+      }
+     },
+     "common_fate": {
+      "evaluated_frames": 92,
+      "observable_frames": 17,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "insufficient_tracked_places": 72,
+       "static_object_hold": 3
+      }
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 0.11619718309859155,
+      "frames_with_edges": 15,
+      "evaluated_frames": 284
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 0,
+     "decay_events": 0,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {},
+     "matches": 0
+    },
+    "ref2d_grace_hits": 3,
+    "parts_2d": [
+     "part:a",
+     "part:b"
+    ],
+    "object_model_2d": {
+     "present": true,
+     "parts": [
+      "part:a",
+      "part:b"
+     ]
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   },
+   "closed_loop_on": {
+    "video": "cat3.mov",
+    "tag": "cat3",
+    "cues": "closed_loop_on",
+    "ablate": null,
+    "frames_in_file_read": 567,
+    "frames_processed": 284,
+    "seconds": 609.8,
+    "ego_regime_counts": {
+     "STATIC": 20,
+     "PLANAR_2D": 72,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 192
+    },
+    "ego_source": "runner.last_ego_obs",
+    "legacy_ego_counts": {
+     "unobservable": 192,
+     "moving": 72,
+     "static": 20
+    },
+    "tracked_map_frames": 92,
+    "drift_valid_frames": 92,
+    "ref2d_refreshes": 54,
+    "rigidity_2d": {
+     "verdict_counts": {
+      "unknown": 82,
+      "rigid": 82,
+      "non_rigid": 119
+     },
+     "split_ready_frames": 1,
+     "top_abstain_reasons": {
+      "fewer_than_6_tracks": 64,
+      "insufficient_motion": 18
+     }
+    },
+    "common_fate": {
+     "evaluated_frames": 92,
+     "observable_frames": 17,
+     "static_object_hold": 3
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 92,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "no_translation_parallax": 92
+      }
+     },
+     "occlusion": {
+      "evaluated_frames": 92,
+      "observable_frames": 13,
+      "mean_edges": 0.8478260869565217,
+      "top_abstain_reasons": {
+       "no_occlusion_evidence": 79
+      }
+     },
+     "texture_gradient": {
+      "evaluated_frames": 92,
+      "observable_frames": 19,
+      "mean_edges": 0.42391304347826086,
+      "top_abstain_reasons": {
+       "no_texture_gradient": 73
+      }
+     },
+     "common_fate": {
+      "evaluated_frames": 92,
+      "observable_frames": 17,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "insufficient_tracked_places": 72,
+       "static_object_hold": 3
+      }
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 0.11619718309859155,
+      "frames_with_edges": 15,
+      "evaluated_frames": 284
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 18,
+     "decay_events": 1,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {},
+     "matches": 0
+    },
+    "ref2d_grace_hits": 3,
+    "parts_2d": [
+     "part:a",
+     "part:b"
+    ],
+    "object_model_2d": {
+     "present": true,
+     "parts": [
+      "part:a",
+      "part:b"
+     ]
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   }
+  },
+  "cat5": {
+   "off": {
+    "video": "cat5.mov",
+    "tag": "cat5",
+    "cues": "off",
+    "ablate": null,
+    "frames_in_file_read": 653,
+    "frames_processed": 327,
+    "seconds": 1234.5,
+    "ego_regime_counts": {
+     "STATIC": 25,
+     "PLANAR_2D": 163,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 138
+    },
+    "ego_source": "driver-side classify_ego_regime diagnostic (runner gate OFF, read-only)",
+    "legacy_ego_counts": {
+     "unobservable": 139,
+     "moving": 163,
+     "static": 25
+    },
+    "tracked_map_frames": 188,
+    "drift_valid_frames": 188,
+    "ref2d_refreshes": 0,
+    "rigidity_2d": {
+     "verdict_counts": {},
+     "split_ready_frames": 0,
+     "top_abstain_reasons": {}
+    },
+    "common_fate": {
+     "evaluated_frames": 0,
+     "observable_frames": 0,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "occlusion": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "texture_gradient": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "common_fate": {
+      "evaluated_frames": 0,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {}
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 0.0,
+      "frames_with_edges": 0,
+      "evaluated_frames": 0
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "crashes": 0,
+    "crash_messages": [],
+    "top_down": {
+     "active_frames": 0,
+     "decay_events": 0,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {},
+     "matches": 0
+    },
+    "ref2d_grace_hits": 0,
+    "parts_2d": [],
+    "object_model_2d": {
+     "present": false,
+     "parts": []
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "provenance": "Z2 run reused: Z3 OFF path verified bit-identical on cat3 fresh rerun"
+   },
+   "cues_on": {
+    "video": "cat5.mov",
+    "tag": "cat5",
+    "cues": "cues_on",
+    "ablate": null,
+    "frames_in_file_read": 653,
+    "frames_processed": 327,
+    "seconds": 1497.1,
+    "ego_regime_counts": {
+     "STATIC": 25,
+     "PLANAR_2D": 163,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 139
+    },
+    "ego_source": "runner.last_ego_obs",
+    "legacy_ego_counts": {
+     "unobservable": 139,
+     "moving": 163,
+     "static": 25
+    },
+    "tracked_map_frames": 188,
+    "drift_valid_frames": 188,
+    "ref2d_refreshes": 67,
+    "rigidity_2d": {
+     "verdict_counts": {
+      "unknown": 90,
+      "rigid": 78,
+      "non_rigid": 158
+     },
+     "split_ready_frames": 5,
+     "top_abstain_reasons": {
+      "insufficient_motion": 50,
+      "fewer_than_6_tracks": 36,
+      "collinear_reference": 4
+     }
+    },
+    "common_fate": {
+     "evaluated_frames": 188,
+     "observable_frames": 125,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 188,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "no_translation_parallax": 188
+      }
+     },
+     "occlusion": {
+      "evaluated_frames": 188,
+      "observable_frames": 99,
+      "mean_edges": 7.595744680851064,
+      "top_abstain_reasons": {
+       "no_occlusion_evidence": 89
+      }
+     },
+     "texture_gradient": {
+      "evaluated_frames": 188,
+      "observable_frames": 14,
+      "mean_edges": 0.42021276595744683,
+      "top_abstain_reasons": {
+       "no_texture_gradient": 174
+      }
+     },
+     "common_fate": {
+      "evaluated_frames": 188,
+      "observable_frames": 125,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "insufficient_tracked_places": 63
+      }
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 2.853211009174312,
+      "frames_with_edges": 86,
+      "evaluated_frames": 327
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 0,
+     "decay_events": 0,
+     "final_active": false,
+     "final_confidence": 0.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {
+      "part": 1.254436587022735
+     },
+     "matches": 4
+    },
+    "ref2d_grace_hits": 17,
+    "parts_2d": [
+     "part:a",
+     "part:b"
+    ],
+    "object_model_2d": {
+     "present": true,
+     "parts": [
+      "part:a",
+      "part:b"
+     ]
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   },
+   "closed_loop_on": {
+    "video": "cat5.mov",
+    "tag": "cat5",
+    "cues": "closed_loop_on",
+    "ablate": null,
+    "frames_in_file_read": 653,
+    "frames_processed": 327,
+    "seconds": 811.0,
+    "ego_regime_counts": {
+     "STATIC": 24,
+     "PLANAR_2D": 163,
+     "TRANSLATION_PARALLAX": 0,
+     "UNOBSERVABLE": 140
+    },
+    "ego_source": "runner.last_ego_obs",
+    "legacy_ego_counts": {
+     "unobservable": 140,
+     "moving": 163,
+     "static": 24
+    },
+    "tracked_map_frames": 187,
+    "drift_valid_frames": 187,
+    "ref2d_refreshes": 67,
+    "rigidity_2d": {
+     "verdict_counts": {
+      "unknown": 90,
+      "rigid": 78,
+      "non_rigid": 158
+     },
+     "split_ready_frames": 5,
+     "top_abstain_reasons": {
+      "insufficient_motion": 50,
+      "fewer_than_6_tracks": 36,
+      "collinear_reference": 4
+     }
+    },
+    "common_fate": {
+     "evaluated_frames": 187,
+     "observable_frames": 124,
+     "static_object_hold": 0
+    },
+    "per_cue": {
+     "motion_parallax": {
+      "evaluated_frames": 187,
+      "observable_frames": 0,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "no_translation_parallax": 187
+      }
+     },
+     "occlusion": {
+      "evaluated_frames": 187,
+      "observable_frames": 98,
+      "mean_edges": 7.374331550802139,
+      "top_abstain_reasons": {
+       "no_occlusion_evidence": 89
+      }
+     },
+     "texture_gradient": {
+      "evaluated_frames": 187,
+      "observable_frames": 14,
+      "mean_edges": 0.42245989304812837,
+      "top_abstain_reasons": {
+       "no_texture_gradient": 173
+      }
+     },
+     "common_fate": {
+      "evaluated_frames": 187,
+      "observable_frames": 124,
+      "mean_edges": 0.0,
+      "top_abstain_reasons": {
+       "insufficient_tracked_places": 63
+      }
+     },
+     "fused_ordinal_edges": {
+      "mean_edges": 2.7553516819571864,
+      "frames_with_edges": 85,
+      "evaluated_frames": 327
+     }
+    },
+    "evidence_totals": {},
+    "evidence_n": 0,
+    "anchor_status": {},
+    "reinit_reasons": [],
+    "top_down": {
+     "active_frames": 146,
+     "decay_events": 8,
+     "final_active": true,
+     "final_confidence": 1.0
+    },
+    "accumulate_2d_n": 0,
+    "stage3_2d": {
+     "scores": {
+      "part": 1.254436587022735
+     },
+     "matches": 4
+    },
+    "ref2d_grace_hits": 17,
+    "parts_2d": [
+     "part:a",
+     "part:b"
+    ],
+    "object_model_2d": {
+     "present": true,
+     "parts": [
+      "part:a",
+      "part:b"
+     ]
+    },
+    "video_depth": {
+     "abstain": null,
+     "max_observable_built": 0
+    },
+    "ordinal_consistency": {
+     "checked": 0,
+     "agree": 0,
+     "frac": null
+    },
+    "crashes": 0,
+    "crash_messages": []
+   }
+  }
+ }
+}

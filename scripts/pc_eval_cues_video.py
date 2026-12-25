@@ -48,6 +48,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import pc_eval_video as PEV  # noqa: E402
+from p6ext.accumulate import Evidence  # noqa: E402
 from p6ext.ego import EgoRegime, classify_ego_regime  # noqa: E402
 from p6ext.runner import Stage1Runner  # noqa: E402
 
@@ -82,17 +83,26 @@ def _top(counter, n=5):
     return dict(counter.most_common(n))
 
 
-def run_one(path, frames, total_read, *, cues_on, ablate, seed):
+def run_one(path, frames, total_read, *, mode, ablate, seed):
+    cues_on = mode != "off"
     tag = Path(path).stem
-    tmp_root = tempfile.mkdtemp(prefix="z2_cues_")
+    tmp_root = tempfile.mkdtemp(prefix="z3_cues_")
     stored, view0 = PEV.enroll(frames, tag, tmp_root)
     kw = {}
     if cues_on:
         kw = dict(enable_ego_gate=True, enable_rigidity_2d=True,
                   allow_ordinal_depth_edges=True,
                   ablate_cues=(ablate,) if ablate else ())
+        if mode == "closed_loop_on":
+            kw["enable_top_down_feedback"] = True
     runner = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                           **kw)
+    evidence2d = None
+    if mode == "closed_loop_on":
+        # [Build Z3] SEPARATE 2D Evidence sink: REFRESHED_2D keyframe
+        # activity is logged here, never in 3D Evidence.totals().
+        evidence2d = Evidence(runner._score)
+        runner.controller.ports.accumulate_2d = evidence2d
     tracker = PEV.LKTracks()
     tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     grays = [PEV._track_gray(f) for f in frames]
@@ -115,6 +125,9 @@ def run_one(path, frames, total_read, *, cues_on, ablate, seed):
     fused_edges = []
     crashes = 0
     crash_msgs = []
+    td_active_frames = 0
+    ord_checked = ord_agree = 0
+    vid_max = 0
     t0 = time.time()
     for t, fr in enumerate(frames):
         if t == 0:
@@ -178,6 +191,15 @@ def run_one(path, frames, total_read, *, cues_on, ablate, seed):
                 cf_observable += 1
             if cf.abstain_reason == "static_object_hold":
                 cf_hold += 1
+        if mode == "closed_loop_on":
+            _b = getattr(runner, "last_top_down_belief", None)
+            if _b is not None and _b.active:
+                td_active_frames += 1
+            _oc = getattr(runner, "last_ordinal_consistency", {}) or {}
+            ord_checked += int(_oc.get("checked", 0))
+            ord_agree += int(_oc.get("agree", 0))
+            vid_max = max(vid_max, int(getattr(
+                runner, "last_video_depths", 0) or 0))
         if cues_on:
             for c in getattr(runner, "last_cue_results", ()) or ():
                 cue_eval[c.source_cue] += 1
@@ -204,7 +226,7 @@ def run_one(path, frames, total_read, *, cues_on, ablate, seed):
     }
     return {
         "video": str(path), "tag": tag,
-        "cues": "on" if cues_on else "off",
+        "cues": mode,
         "ablate": ablate if cues_on else None,
         "frames_in_file_read": int(total_read),
         "frames_processed": int(len(frames)),
@@ -232,6 +254,41 @@ def run_one(path, frames, total_read, *, cues_on, ablate, seed):
         "evidence_n": int(runner.evidence.n_total),
         "anchor_status": dict(runner.counters.get("anchor_status", {})),
         "reinit_reasons": list(runner.reinit_reasons),
+        "top_down": {
+            "active_frames": int(td_active_frames),
+            "decay_events": int(getattr(runner, "top_down_decay_events", 0)),
+            "final_active": bool(
+                (getattr(runner, "last_top_down_belief", None) is not None
+                 and runner.last_top_down_belief.active)),
+            "final_confidence": float(
+                runner.last_top_down_belief.confidence)
+            if getattr(runner, "last_top_down_belief", None) is not None
+            else 0.0,
+        },
+        "accumulate_2d_n": int(evidence2d.n_total) if evidence2d else 0,
+        "stage3_2d": {
+            "scores": {k: float(v) for k, v in
+                       getattr(runner, "stage3_2d_scores", {}).items()},
+            "matches": int(sum(1 for e in runner.stage3_log
+                                if e.get("kind") == "stage3_2d")),
+        },
+        "ref2d_grace_hits": int(getattr(runner, "ref2d_grace_hits", 0)),
+        "parts_2d": sorted(getattr(runner, "_parts2d", {}) or {}),
+        "object_model_2d": {
+            "present": getattr(runner, "last_object_model_2d", None)
+            is not None,
+            "parts": list(runner.last_object_model_2d.parts)
+            if getattr(runner, "last_object_model_2d", None) is not None
+            else [],
+        },
+        "video_depth": {
+            "abstain": getattr(runner, "video_depth_abstain", None),
+            "max_observable_built": int(vid_max),
+        },
+        "ordinal_consistency": {
+            "checked": int(ord_checked), "agree": int(ord_agree),
+            "frac": (ord_agree / ord_checked) if ord_checked else None,
+        },
         "crashes": int(crashes),
         "crash_messages": crash_msgs,
     }
@@ -245,6 +302,9 @@ def main():
     ap.add_argument("--cues", default="off", choices=["off", "on", "both"],
                     help="off=strict legacy; on=ego gate + rigidity2d "
                          "+ ordinal edges; both=off then on")
+    ap.add_argument("--top-down", default="off", choices=["off", "on"],
+                    help="on adds closed_loop_on mode (cues + top-down "
+                         "feedback + separate accumulate_2d Evidence)")
     ap.add_argument("--ablate", default=None,
                     help="single cue name to ablate in ON mode "
                          "(e.g. motion_parallax)")
@@ -256,7 +316,14 @@ def main():
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     videos = [v for grp in a.videos for v in grp]
-    modes = ["off", "on"] if a.cues == "both" else [a.cues]
+    if a.cues == "both":
+        modes = ["off", "cues_on"]
+        if a.top_down == "on":
+            modes.append("closed_loop_on")
+    elif a.cues == "on":
+        modes = ["closed_loop_on" if a.top_down == "on" else "cues_on"]
+    else:
+        modes = ["off"]
     out_videos = {}
     for vp in videos:
         frames, total = load_video(vp, a.width, a.max_frames, a.stride)
@@ -265,7 +332,7 @@ def main():
         tag = Path(vp).stem
         per_mode = {}
         for m in modes:
-            res = run_one(vp, frames, total, cues_on=(m == "on"),
+            res = run_one(vp, frames, total, mode=m,
                           ablate=a.ablate, seed=a.seed)
             per_mode[m] = res
             print(json.dumps({
@@ -283,11 +350,15 @@ def main():
                     res["per_cue"]["fused_ordinal_edges"]["mean_edges"], 3),
                 "evidence": res["evidence_totals"],
                 "evidence_n": res["evidence_n"],
+                "td_active": res["top_down"]["active_frames"],
+                "acc2d": res["accumulate_2d_n"],
+                "stage3_2d_matches": res["stage3_2d"]["matches"],
                 "crashes": res["crashes"]}, default=str), flush=True)
         out_videos[tag] = (per_mode if len(modes) > 1
                            else per_mode[modes[0]])
     out = {
         "config": {"videos": videos, "cues": a.cues,
+                   "top_down": a.top_down,
                    "ablate": a.ablate, "max_frames": a.max_frames,
                    "stride": a.stride, "width": a.width,
                    "seed": a.seed,

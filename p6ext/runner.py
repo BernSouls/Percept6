@@ -21,6 +21,7 @@ import numpy as np
 from matching.m70 import frontend
 from matching.m70 import query_weighting as QW
 from matching.m70.camera_adapter import validate_rotation
+from matching.m70 import bundle3d as _bundle3d
 from matching.m70 import dorsal as _dorsal
 from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
@@ -35,7 +36,8 @@ from .accumulate import Evidence
 from .adapters import require_frame, verify_anchor
 from .deform import DeformGraph, fit_similarity_2d
 from .ego import EgoRegime, classify_ego_regime, estimate_ego
-from .keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
+from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
+                       Status, TopDownBelief)
 from .projectors import Ortho, Pinhole, fit_pose
 from .rigidity import (Persist, reference_cov, rigidity_2d_test,
                        rigidity_test, seam_test, perspective_relief_px)
@@ -279,6 +281,74 @@ def nearest_place_by_tid(pm, xy_by_tid, max_px=2.0):
     return out
 
 
+# ---- [Build Z3] pose-less object model, ordinal consistency, attention ----
+from dataclasses import dataclass as _dc_dataclass
+
+
+@_dc_dataclass(frozen=True)
+class ObjectModel2D:
+    """Lightweight pose-less object summary (2.5D path).
+
+    Parts + the latest 2D part graph + fused ordinal pairs with
+    confidences + common-fate foreground weights/bbox + segregated
+    form-cue summary.  NEVER metric 3D: no poses/depths are claimed.
+    """
+    object_id: str = ""
+    parts: Tuple[str, ...] = ()
+    graph_2d: Any = None
+    ordinal_pairs: Tuple[Tuple[str, str], ...] = ()
+    ordinal_confidence: Dict[Tuple[str, str], float] = None
+    fg_weights: Dict[str, float] = None
+    fg_bbox: Optional[Tuple[float, float, float, float]] = None
+    form_summary: Any = None
+
+
+def ordinal_depth_agreement(pairs, z_by_place):
+    """Fraction of fused (near, far) pairs with z_near < z_far.
+
+    Diagnostic only: measures whether matched correspondences respect
+    ordinal cues.  Never loosens verify3d gates."""
+    checked = agree = 0
+    for near, far in pairs or ():
+        if near in z_by_place and far in z_by_place:
+            checked += 1
+            if float(z_by_place[near]) < float(z_by_place[far]):
+                agree += 1
+    return {"checked": int(checked), "agree": int(agree),
+            "frac": (agree / checked) if checked else None}
+
+
+def top_down_attention_mask(image_shape, belief, pad_px=8.0):
+    """Pure helper: bool mask over the belief bbox (+pad) when active.
+
+    Inactive belief -> all-False mask (zero stale attention).  Callers
+    may focus search/re-acquisition inside the mask; absence of pixels
+    there must never fabricate matches."""
+    h, w = int(image_shape[0]), int(image_shape[1])
+    mask = np.zeros((h, w), bool)
+    if belief is None or not getattr(belief, "active", False):
+        return mask
+    bbox = getattr(belief, "expected_fg_bbox", None)
+    if bbox is None:
+        return mask
+    x0 = max(0, int(np.floor(float(bbox[0]) - pad_px)))
+    y0 = max(0, int(np.floor(float(bbox[1]) - pad_px)))
+    x1 = min(w, int(np.ceil(float(bbox[2]) + pad_px)) + 1)
+    y1 = min(h, int(np.ceil(float(bbox[3]) + pad_px)) + 1)
+    if x1 > x0 and y1 > y0:
+        mask[y0:y1, x0:x1] = True
+    return mask
+
+
+def _is_2d_graph(g) -> bool:
+    """True only for pose-less build_2d graphs (NaN node channel 1).
+
+    Stage-3 2D matching must never compare a 2D Graph to a 3D Graph."""
+    nodes = getattr(g, "nodes", None)
+    return (nodes is not None and np.ndim(nodes) == 2
+            and nodes.shape[1] >= 2 and bool(np.isnan(nodes[:, 1]).all()))
+
+
 class Stage1Runner:
     """Sequential Stage-1 driver for ONE tracked part.
 
@@ -315,7 +385,10 @@ class Stage1Runner:
                  enable_ego_gate: bool = False,
                  allow_ordinal_depth_edges: bool = False,
                  enable_rigidity_2d: bool = False,
-                 ablate_cues: Sequence[str] = ()) -> None:
+                 ablate_cues: Sequence[str] = (),
+                 enable_video_depth_build: bool = False,
+                 enable_top_down_feedback: bool = False,
+                 ablate_top_down: Sequence[str] = ()) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -372,6 +445,30 @@ class Stage1Runner:
         self._cf_weights: Dict[str, float] = {}
         self._track_age: Dict[Any, int] = {}
         self._pred2d: Dict[Any, Tuple[float, float]] = {}
+        #: [Build Z3] loop-closing state (all opt-in, default OFF).
+        self.enable_video_depth_build = bool(enable_video_depth_build)
+        self.enable_top_down_feedback = bool(enable_top_down_feedback)
+        self.ablate_top_down = frozenset(str(c) for c in ablate_top_down)
+        self._lk_by_track2d: Dict[str, Any] = {}   # TrackIDMap tid -> LK tid
+        self._ref2d_low: Dict[str, int] = {}
+        self.ref2d_grace_hits = 0
+        self._parts2d: Dict[str, Dict[str, Any]] = {}
+        self._split_children2d: Dict[str, List[str]] = {}
+        self._prev_graph_2d = None
+        self.stage3_2d_scores: Dict[str, float] = {}
+        self.last_object_model_2d = None
+        self.last_form_summary = None
+        self._last_place_to_tid: Dict[str, Any] = {}
+        self.last_ordinal_consistency = {"checked": 0, "agree": 0,
+                                         "frac": None}
+        self.video_depth_abstain = None
+        self.last_video_depths = 0
+        self._pending_video_depths = ()
+        self._video_window = deque(maxlen=3)
+        self.last_top_down_belief = TopDownBelief()
+        self._td_confirmed = False
+        self._td_stale = 0
+        self.top_down_decay_events = 0
         self._stage3_prev_graph: Any = None
         self._stage3_prev_pids: Optional[List[str]] = None
         self._stage3_sig: Any = None
@@ -937,25 +1034,36 @@ class Stage1Runner:
         # track ages (occlusion accretion): survivors +1, dead pruned
         self._track_age = {t: int(self._track_age.get(t, 0)) + 1
                            for t in cur_pos}
-        # tid -> place_id for the CURRENT map: depth-anchored
-        # _head_pid_by_tid wins; otherwise nearest-place link against
-        # the Phase-A PREDICTED positions (pm anchors live at the
-        # predictions, not at cur_xy), falling back to cur positions.
+        # tid -> place_id for the CURRENT map.  [Build Z3 fix for
+        # common-fate starvation: cat1 linked only 0-8 of ~70 fg
+        # tracks at the old 2px neighbourhood] the primary link is
+        # IDENTITY: pm place -> TrackIDMap tid -> caller LK tid
+        # (recorded at assembly), which does not depend on anchor
+        # proximity at all.  Geometry fallback links the rest by
+        # nearest Phase-A PREDICTED position within a support-capped
+        # tolerance; _head_pid_by_tid (depth-anchored) still wins.
         pid_by_tid = {}
+        _lk_map = getattr(self, "_lk_by_track2d", {}) or {}
+        for _pl in pm.places:
+            _tk = self.tracks.track_of(_pl.place_id)
+            _lk = _lk_map.get(_tk) if _tk is not None else None
+            if _lk is not None:
+                pid_by_tid[_lk] = _pl.place_id
+        _sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
+        _max_px = max(2.0, min(_sup, 12.0)) if _sup > 0 else 2.0
         try:
-            pid_by_tid = nearest_place_by_tid(
-                pm, getattr(self, "_pred2d", {}) or cur_pos)
+            _near = nearest_place_by_tid(
+                pm, getattr(self, "_pred2d", {}) or cur_pos,
+                max_px=_max_px)
         except Exception:
-            pid_by_tid = {}
-        if not pid_by_tid:
-            try:
-                pid_by_tid = nearest_place_by_tid(pm, cur_pos)
-            except Exception:
-                pid_by_tid = {}
+            _near = {}
+        for _tid, _pid in _near.items():
+            pid_by_tid.setdefault(_tid, _pid)
         pid_by_tid.update(getattr(self, "_head_pid_by_tid", {}) or {})
         place_to_tid = {}
         for _tid, _pid in pid_by_tid.items():
             place_to_tid.setdefault(_pid, _tid)
+        self._last_place_to_tid = dict(place_to_tid)
         # raw per-place displacements by persistent track id
         disp = {}
         for _pid, _tid in place_to_tid.items():
@@ -970,10 +1078,24 @@ class Stage1Runner:
         # common fate only under a drift-valid ego (Build Z
         # contract); its weights gate the parallax static set.
         if ego_obs is not None and getattr(ego_obs, "drift_valid", False):
+            # [Build Z3 grouping channel] an active belief seeds
+            # prev_fg_weights for its labelled tids (object survives
+            # brief pauses/occlusions); ablatable via "grouping".
+            _seed_w = dict(getattr(self, "_cf_weights", {}) or {})
+            _td2 = getattr(self, "last_top_down_belief", None)
+            if (getattr(self, "enable_top_down_feedback", False)
+                    and _td2 is not None and _td2.active
+                    and "grouping" not in getattr(
+                        self, "ablate_top_down", frozenset())):
+                _labs = getattr(_td2, "part_labels", {}) or {}
+                for _pid2, _tid2 in place_to_tid.items():
+                    if _tid2 in _labs:
+                        _seed_w[_pid2] = max(float(_seed_w.get(_pid2, 0.0)),
+                                             0.9)
             cf, cf_scene, _sock = _dorsal.common_fate_fg_weights(
                 pm, prev_pos, cur_pos, place_to_tid,
                 ego_transform=getattr(ego_obs, "transform_2d", None),
-                prev_fg_weights=dict(getattr(self, "_cf_weights", {}) or {}))
+                prev_fg_weights=_seed_w)
             self.last_common_fate = cf
             self._cf_weights = dict(cf.place_weights or {})
             results.append(cf)
@@ -1010,6 +1132,7 @@ class Stage1Runner:
         # verified in-repo surface bands: 0=finest, 2=coarsest
         _ch, _summ, _tex = extract_form_cues(
             pm, geoms, surface_convention=(0, 2, True))
+        self.last_form_summary = _summ
         if _tex:
             # cue confidence = SURFACE channel coverage confidence
             # (extract_form_cues' designed confidence); per-edge
@@ -1038,6 +1161,252 @@ class Stage1Runner:
             ablate_cues=frozenset(getattr(self, "ablate_cues", frozenset())))
         self._ordinal_pairs = tuple(pairs)
         self.last_ordinal_conf = dict(conf)
+        # [Build Z3] diagnostic: do depth-anchored correspondences
+        # respect the fused ordinal pairs?  (never gates anything)
+        _hz = getattr(self, "_head_z_by_tid", {}) or {}
+        _hp = getattr(self, "_head_pid_by_tid", {}) or {}
+        _z_by_place = {_hp[_t]: _hz[_t] for _t in _hp if _t in _hz}
+        self.last_ordinal_consistency = ordinal_depth_agreement(
+            self._ordinal_pairs, _z_by_place)
+
+    # ---------------------------------------------- [Build Z3] 2D splits
+    def _register_split_2d(self, part_id, labels, ids, now):
+        """Register 2 pose-less child parts mirroring _stage2_split's
+        naming ("<part>:a"/"<part>:b") without requiring observable_z."""
+        children = []
+        for k, suffix in ((0, "a"), (1, "b")):
+            ctids = [t for t in ids if labels.get(t) == k]
+            if len(ctids) < 3:
+                continue
+            cid = "%s:%s" % (part_id, suffix)
+            self._parts2d[cid] = {
+                "parent": part_id, "tids": list(ctids),
+                "positions": {t: tuple(map(float, now[t]))
+                              for t in ctids if t in now},
+                "frame": getattr(self, "_cur_view_id", None)}
+            children.append(cid)
+        if len(children) == 2:
+            self._split_children2d[part_id] = children
+            self.stage2_log.append(
+                {"kind": "split_2d", "part": part_id,
+                 "children": list(children),
+                 "view": getattr(self, "_cur_view_id", None)})
+        return children
+
+    def _part_label_for_tid(self, tid):
+        for cid, ent in (getattr(self, "_parts2d", {}) or {}).items():
+            if tid in (ent.get("tids", ()) or ()):
+                return cid
+        return str(getattr(self, "_cur_part_id", "part"))
+
+    # ------------------------------------------- [Build Z3] top-down belief
+    def _decay_top_down(self):
+        """Decay the stored belief at frame start (flag-gated): x0.7
+        per unconfirmed frame, forced inactive at confidence < 0.6 or
+        after 3 consecutive unconfirmed frames (sanitized: no stale
+        suppression/points/labels persist while inactive)."""
+        if not getattr(self, "enable_top_down_feedback", False):
+            return
+        b = getattr(self, "last_top_down_belief", None)
+        if b is None:
+            self.last_top_down_belief = TopDownBelief()
+            return
+        if getattr(self, "_td_confirmed", False):
+            return
+        if not (b.confidence > 0 or b.active):
+            return
+        conf = float(b.confidence) * 0.7
+        self._td_stale = int(getattr(self, "_td_stale", 0)) + 1
+        active = bool(conf >= 0.6 and self._td_stale < 3)
+        if b.active and not active:
+            self.top_down_decay_events += 1
+        self.last_top_down_belief = TopDownBelief(
+            active=active, source=b.source, object_id=b.object_id,
+            confidence=float(np.clip(conf, 0.0, 1.0)),
+            expected_fg_points=b.expected_fg_points if active else (),
+            expected_fg_bbox=b.expected_fg_bbox if active else None,
+            part_labels=dict(b.part_labels or {}) if active else {},
+            suppress_from_ego=tuple(b.suppress_from_ego or ()) if active
+            else ())
+
+    def _update_top_down_belief(self):
+        """Rebuild the belief at frame end from CONFIRMED evidence
+        only (common-fate observable, or rigidity2d observable, or
+        verified 3D evidence).  Unconfirmed frames keep the decayed
+        belief (decayed at the next frame's start)."""
+        if not getattr(self, "enable_top_down_feedback", False):
+            return
+        cf = getattr(self, "last_common_fate", None)
+        rig = getattr(self, "last_rigidity_2d", None)
+        cf_ok = bool(cf is not None and cf.observable)
+        rig_ok = bool(rig is not None and rig.observable)
+        confirmed = cf_ok or rig_ok
+        self._td_confirmed = bool(confirmed)
+        if not confirmed:
+            return
+        weights_tid = {}
+        if cf_ok:
+            p2t = getattr(self, "_last_place_to_tid", {}) or {}
+            for pid, w in (cf.place_weights or {}).items():
+                t = p2t.get(pid)
+                if t is not None:
+                    weights_tid[t] = float(w)
+        fg_tids = sorted([t for t, w in weights_tid.items() if w >= 0.5],
+                         key=str)
+        if not fg_tids:
+            fg_tids = list(getattr(self, "_positions2d", {}) or {})
+        pts = tuple(tuple(map(float, self._positions2d[t]))
+                    for t in fg_tids if t in self._positions2d)
+        bbox = None
+        if pts:
+            arr = np.array(pts, float)
+            bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
+                    float(arr[:, 0].max()), float(arr[:, 1].max()))
+        conf = 0.0
+        if cf_ok:
+            fg_frac = (sum(1 for w in weights_tid.values() if w >= 0.5)
+                       / max(len(weights_tid), 1))
+            conf = max(float(cf.confidence), float(fg_frac))
+        if getattr(self, "evidence", None) is not None \
+                and self.evidence.n_total > 0:
+            source = "3d_verified"
+            conf = max(conf, 0.85)
+        elif cf_ok:
+            source = "2d_common_fate"
+        else:
+            source = "abstain"
+            conf = 0.0
+        active = bool(conf >= 0.6 and pts)
+        labels = ({t: self._part_label_for_tid(t) for t in fg_tids}
+                  if active else {})
+        self.last_top_down_belief = TopDownBelief(
+            active=active, source=source,
+            object_id=(self._pm.object_id if self._pm is not None
+                       else str(getattr(self, "_cur_part_id", "part"))),
+            confidence=float(np.clip(conf, 0.0, 1.0)),
+            expected_fg_points=pts if active else (),
+            expected_fg_bbox=bbox if active else None,
+            part_labels=labels,
+            suppress_from_ego=tuple(fg_tids) if active else ())
+        self._td_stale = 0
+
+    # --------------------------------------- [Build Z3] internal video depth
+    def _video_depth_build(self):
+        """End-of-frame internal lifting for the NEXT frame.
+
+        Window of the last <=3 current PlaceMaps with real caller
+        poses; orbit_depth on each window pair reframed into the
+        current frame, fused per current place.  Ortho px depths are
+        converted with the caller-supplied metric anchor
+        (``ref_dist`` mean range + ``focal_px`` scale); without poses
+        abstains "no_camera_pose", without scale "no_metric_scale".
+        Pending depths are consumed next frame exactly like
+        caller-supplied depths (epoch-gated by require_frame)."""
+        self.last_video_depths = 0
+        if not getattr(self, "enable_video_depth_build", False):
+            return
+        pm = self._pm
+        R = getattr(self, "_cur_R", None)
+        if pm is None or pm.view_id != getattr(self, "_cur_view_id", None):
+            self.video_depth_abstain = "no_current_map"
+            return
+        if R is None or not self._valid_rotation(R):
+            self.video_depth_abstain = "no_camera_pose"
+            return
+        if not self.focal_px or not getattr(self, "_cur_ref_dist", None):
+            self.video_depth_abstain = "no_metric_scale"
+            return
+        if not self._video_window or self._video_window[-1][0] is not pm:
+            self._video_window.append(
+                (pm, np.array(R, float), float(self._cur_ref_dist)))
+        if len(self._video_window) < 2:
+            self.video_depth_abstain = "insufficient_window"
+            return
+        pm_cur, R_cur, refd = self._video_window[-1]
+        cur_ids = {p.place_id for p in pm_cur.places}
+        sigma_px = float(self.controller.sigma)
+        obs_by_pid = {}
+        for pm_a, R_a, _rd in list(self._video_window)[:-1]:
+            try:
+                align = match_pair(pm_a, pm_cur,
+                                   unified_fusion=False)["alignment"]
+            except Exception:
+                continue
+            pairs = dict(align.pairs)
+            try:
+                _lifted_a, depths_a, _meta = _dorsal.orbit_depth(
+                    pm_a, pm_cur, align, R_a, R_cur, sigma_px=sigma_px)
+            except Exception:
+                continue
+            by_a = {p.place_id: p for p in pm_a.places}
+            for dep in depths_a:
+                if not dep.observable:
+                    continue
+                cur_pid = pairs.get(dep.place_id)
+                pa = by_a.get(dep.place_id)
+                if cur_pid is None or cur_pid not in cur_ids or pa is None:
+                    continue
+                try:
+                    ob = _bundle3d.reframe_depth(
+                        dep, pa.anchor, pm_a.centroid, R_a, R_cur,
+                        sigma_px=sigma_px)
+                    ob = copy.copy(ob)
+                    object.__setattr__(ob, "place_id", cur_pid)
+                except Exception:
+                    continue
+                obs_by_pid.setdefault(cur_pid, []).append(ob)
+        if not obs_by_pid:
+            self.video_depth_abstain = "no_observable_depth"
+            return
+        scale = float(refd) / float(self.focal_px)
+        pending = []
+        for pid, obs in obs_by_pid.items():
+            try:
+                point, cov = _bundle3d.fuse_chained_points(obs)
+            except Exception:
+                continue
+            sig = abs(scale) * float(np.sqrt(max(float(cov[2][2]), 0.0)))
+            pending.append(_dorsal.Depth(
+                pid, z=float(refd + float(point[2]) * scale),
+                sigma_z=float(max(sig, 1e-6)), rigidity_err=0.0,
+                observable=True, reason="video_depth_build",
+                frame_view_id=pm_cur.view_id))
+        if not pending:
+            self.video_depth_abstain = "fuse_abstain"
+            return
+        self._pending_video_depths = tuple(pending)
+        self.last_video_depths = len(pending)
+        self.video_depth_abstain = "ok"
+
+    # ------------------------------------------ [Build Z3] 2.5D object model
+    def _build_object_model_2d(self):
+        if not (getattr(self, "allow_ordinal_depth_edges", False)
+                or getattr(self, "enable_rigidity_2d", False)):
+            self.last_object_model_2d = None
+            return
+        pm = self._pm
+        cf = getattr(self, "last_common_fate", None)
+        weights = dict(cf.place_weights or {}) if cf is not None else {}
+        bbox = None
+        if pm is not None and weights:
+            anchors = {p.place_id: p.anchor for p in pm.places}
+            pts = [anchors[pid] for pid, w in weights.items()
+                   if w >= 0.5 and pid in anchors]
+            if pts:
+                arr = np.array(pts, float)
+                bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
+                        float(arr[:, 0].max()), float(arr[:, 1].max()))
+        self.last_object_model_2d = ObjectModel2D(
+            object_id=(pm.object_id if pm is not None
+                       else str(getattr(self, "_cur_part_id", "part"))),
+            parts=tuple(sorted((getattr(self, "_parts2d", {})
+                                or {}).keys())),
+            graph_2d=getattr(self, "last_graph_2d", None),
+            ordinal_pairs=tuple(getattr(self, "_ordinal_pairs", ()) or ()),
+            ordinal_confidence=dict(
+                getattr(self, "last_ordinal_conf", {}) or {}),
+            fg_weights=weights, fg_bbox=bbox,
+            form_summary=getattr(self, "last_form_summary", None))
 
     def _reinit(self, reason: str) -> None:
         # [Build W] archive (do not wipe) the finalized evidence
@@ -1080,6 +1449,27 @@ class Stage1Runner:
         self._cf_weights = {}
         self._track_age = {}
         self._pred2d = {}
+        # [Build Z3] loop state never survives a reinit (counters
+        # ref2d_refreshes/ref2d_grace_hits/top_down_decay_events stay
+        # cumulative run diagnostics).
+        self._lk_by_track2d = {}
+        self._ref2d_low = {}
+        self._parts2d = {}
+        self._split_children2d = {}
+        self._prev_graph_2d = None
+        self.stage3_2d_scores = {}
+        self.last_object_model_2d = None
+        self.last_form_summary = None
+        self._last_place_to_tid = {}
+        self.last_ordinal_consistency = {"checked": 0, "agree": 0,
+                                         "frac": None}
+        self.video_depth_abstain = None
+        self.last_video_depths = 0
+        self._pending_video_depths = ()
+        self._video_window.clear()
+        self.last_top_down_belief = TopDownBelief()
+        self._td_confirmed = False
+        self._td_stale = 0
         self._cur_positions = {}
         self._stage3_prev_graph = None
         self._stage3_prev_pids = None
@@ -1179,7 +1569,37 @@ class Stage1Runner:
         cur_xy = np.asarray(cur_xy, dtype=float).reshape(-1, 2)
         bg_mask = np.asarray(bg_mask, dtype=bool).reshape(-1)
         wh = (int(self._image.shape[1]), int(self._image.shape[0]))
-        state, ego_T = estimate_ego(prev_xy, cur_xy, bg_mask, wh)
+        # [Build Z3] top-down decay + ego suppression (flag-gated;
+        # legacy path bit-identical when off).  Suppressed tids are
+        # matched on fg rows by tracked_id; bg rows carry no ids in
+        # this API, so they are matched by proximity to the belief's
+        # expected foreground points (previous-frame positions).
+        self._decay_top_down()
+        bg_eff = bg_mask
+        _td = getattr(self, "last_top_down_belief", None)
+        if (getattr(self, "enable_top_down_feedback", False)
+                and _td is not None and _td.active
+                and "ego" not in getattr(self, "ablate_top_down",
+                                         frozenset())):
+            _supp_rows = set()
+            _supp_tids = set(getattr(_td, "suppress_from_ego", ()) or ())
+            if _supp_tids:
+                for _k0, _gi0 in enumerate(np.flatnonzero(~bg_mask)):
+                    if _k0 < len(tracked_ids) \
+                            and tracked_ids[_k0] in _supp_tids:
+                        _supp_rows.add(int(_gi0))
+            _exp = getattr(_td, "expected_fg_points", ()) or ()
+            if _exp:
+                _expa = np.asarray(_exp, float)
+                for _gi0 in np.flatnonzero(bg_mask):
+                    if float(np.min(np.linalg.norm(
+                            _expa - prev_xy[int(_gi0)], axis=1))) <= 4.0:
+                        _supp_rows.add(int(_gi0))
+            if _supp_rows:
+                bg_eff = bg_mask.copy()
+                for _gi0 in _supp_rows:
+                    bg_eff[_gi0] = False
+        state, ego_T = estimate_ego(prev_xy, cur_xy, bg_eff, wh)
         self._ego_state = state
         # [Build Z2] opt-in ego-regime gate classified HERE, ahead of
         # _ego_ok / build_tracked_map, so TRANSLATION_PARALLAX frames
@@ -1188,7 +1608,7 @@ class Stage1Runner:
         # 100% bit-identical (classify_ego_regime is never called).
         ego_obs = None
         if self.enable_ego_gate:
-            ego_obs = classify_ego_regime(prev_xy, cur_xy, bg_mask, wh)
+            ego_obs = classify_ego_regime(prev_xy, cur_xy, bg_eff, wh)
             self.last_ego_obs = ego_obs
             if ego_obs.drift_valid and ego_obs.transform_2d is not None:
                 ego_T = ego_obs.transform_2d
@@ -1213,6 +1633,13 @@ class Stage1Runner:
         else:
             _ego_ok = (state != "unobservable") or _pose_trusted
         self._depths = list(depths or [])
+        # [Build Z3] internal video-built depths (previous frame's
+        # window) fill in only when the caller supplied none; they
+        # carry the previous map's view_id and are epoch-gated by
+        # require_frame below exactly like caller depths.
+        if not self._depths and getattr(self, "_pending_video_depths", ()):
+            self._depths = list(self._pending_video_depths)
+            self._pending_video_depths = ()
         # [Build S / A2] the view the lifted depths actually belong
         # to (the previous map, still self._pm at this point).
         # require_frame gates check against THIS recorded vintage --
@@ -1497,6 +1924,10 @@ class Stage1Runner:
                 # and the same string is a different anchor next frame.
                 rvec = cur_xy[gi] - pred
                 tid = self.tracks.register(best_pid)
+                # [Build Z3] TrackIDMap tid -> caller (LK) tid for
+                # identity-correct cue linking (see ordinal helper).
+                if k < len(tracked_ids):
+                    self._lk_by_track2d[tid] = tracked_ids[k]
                 place = self._pm.by_id[best_pid]
                 info[tid] = float(place.figure_weight)
                 residual[tid] = rvec
@@ -1652,8 +2083,20 @@ class Stage1Runner:
                         self._ref2d[_part] = _ref
                         self._ref2d_age[_part] = 0
                     _overlap = sum(1 for _t in _now if _t in _ref)
-                    if _overlap < 6 and \
-                            int(self._ref2d_age.get(_part, 0)) >= 1:
+                    # [Build Z3] hysteresis: a single transient dip
+                    # below 6 is absorbed (grace count); refresh only
+                    # after 2 consecutive low-overlap frames, or
+                    # immediately when overlap collapses below 3.
+                    # split_ready below still refreshes immediately.
+                    if _overlap < 6 and _now:
+                        self._ref2d_low[_part] = \
+                            int(self._ref2d_low.get(_part, 0)) + 1
+                    else:
+                        self._ref2d_low[_part] = 0
+                    if _overlap < 6 and _now and \
+                            int(self._ref2d_age.get(_part, 0)) >= 1 and \
+                            (_overlap < 3 or int(
+                                self._ref2d_low.get(_part, 0)) >= 2):
                         # [Build Z2] live-track overlap decayed:
                         # re-anchor the 2D reference to the current
                         # tracks (with a fresh Persist) instead of
@@ -1663,8 +2106,11 @@ class Stage1Runner:
                         _ref = dict(_now)
                         self._ref2d[_part] = _ref
                         self._ref2d_age[_part] = 0
+                        self._ref2d_low[_part] = 0
                         self._persist2d[_part] = Persist(3)
                         self.ref2d_refreshes += 1
+                    elif _overlap < 6 and _now:
+                        self.ref2d_grace_hits += 1
                     _ids = [t for t in _now if t in _ref]
                     if _ids:
                         # place->tid for dorsal component labelling:
@@ -1719,14 +2165,49 @@ class Stage1Runner:
                                     for _k in (0, 1)]
                             if all(len(_pp) >= 3 for _pp in _pts):
                                 try:
-                                    self.last_graph_2d = _partgraph.build_2d(_pts)
+                                    _g2d = _partgraph.build_2d(_pts)
                                 except ValueError:
-                                    self.last_graph_2d = None
+                                    _g2d = None
+                                self.last_graph_2d = _g2d
+                                if _g2d is not None:
+                                    # [Build Z3] register pose-less
+                                    # child parts + Stage-3 matching
+                                    # strictly 2D-vs-2D (scores only
+                                    # in stage3_2d_*, never Evidence).
+                                    self._register_split_2d(
+                                        _part, _lab, _ids, _now)
+                                    _prev_g2d = getattr(
+                                        self, "_prev_graph_2d", None)
+                                    if _is_2d_graph(_prev_g2d) \
+                                            and _is_2d_graph(_g2d):
+                                        try:
+                                            _sc2, _pr2 = _partgraph.match(
+                                                _prev_g2d, _g2d,
+                                                float(getattr(
+                                                    self, "stage3_z", 0.0)),
+                                                gamma=float(getattr(
+                                                    self, "stage3_gamma",
+                                                    1.0)))
+                                            self.stage3_2d_scores[_part] = \
+                                                float(_sc2)
+                                            self.stage3_log.append({
+                                                "kind": "stage3_2d",
+                                                "part": _part,
+                                                "score": float(_sc2),
+                                                "pairs": [[int(a), int(b)]
+                                                          for a, b in _pr2],
+                                                "view": getattr(
+                                                    self, "_cur_view_id",
+                                                    None)})
+                                        except Exception:
+                                            pass
+                                    self._prev_graph_2d = _g2d
                             # [Build Z2] re-anchor after a confirmed
                             # split: the next test measures from the
                             # post-split frame, Persist restarts.
                             self._ref2d[_part] = dict(_now)
                             self._ref2d_age[_part] = 0
+                            self._ref2d_low[_part] = 0
                             self._persist2d[_part] = Persist(3)
                             self.ref2d_refreshes += 1
                     # age advances every hook frame (even when no
@@ -1734,6 +2215,12 @@ class Stage1Runner:
                     # overlap refresh can always fire later.
                     self._ref2d_age[_part] = \
                         int(self._ref2d_age.get(_part, 0)) + 1
+        # [Build Z3] internal depth build (pending for next frame),
+        # 2.5D object model summary, top-down belief update -- all
+        # flag-gated internally, no-ops when their flags are off.
+        self._video_depth_build()
+        self._build_object_model_2d()
+        self._update_top_down_belief()
         why = self.controller.step(obs_list)
         if self.enable_stage2:
             self._stage2_check(view_id, z_by_place, _records)

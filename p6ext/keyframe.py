@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 import numpy as np
 
 from .views import ViewBins, PatchMap, NoveltyLedger
@@ -140,6 +140,26 @@ class PartObs:
 class AnchorResult:
     status: Status
     anchored_ids: tuple = ()
+
+
+@dataclass(frozen=True)
+class TopDownBelief:
+    """[Build Z3] gated top-down object belief (off by default).
+
+    ``active`` is strictly False unless confidence clears the
+    runner's threshold (>= 0.6) AND the belief was confirmed within
+    the last ``max_stale`` frames (runner decays confidence x0.7 per
+    unconfirmed frame).  When inactive, suppression/points/labels
+    are sanitized to empty by the runner -- no stale mask persists.
+    """
+    active: bool = False
+    source: str = "abstain"          # "3d_verified"|"2d_common_fate"|"abstain"
+    object_id: Optional[str] = None
+    confidence: float = 0.0          # [0, 1]
+    expected_fg_points: Tuple[Tuple[float, float], ...] = ()
+    expected_fg_bbox: Optional[Tuple[float, float, float, float]] = None
+    part_labels: Dict[Any, str] = field(default_factory=dict)   # tid -> part_id
+    suppress_from_ego: Tuple[Any, ...] = ()                     # object tids
 
 
 @dataclass

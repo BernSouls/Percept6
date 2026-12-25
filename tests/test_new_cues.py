@@ -349,13 +349,24 @@ def test_ref2d_refresh_on_overlap_drop():
     assert r.ref2d_refreshes == 0
     assert set(r._ref2d["part"]) == set(ids0)
 
+    # [Build Z3] hysteresis: ONE low-overlap frame is absorbed by
+    # the grace counter (no wipe, Persist survives); the second
+    # consecutive low-overlap frame refreshes.
+    _persist0 = r._persist2d["part"]
     ids1 = ids0[:3] + [f"n{i}" for i in range(9)]   # overlap 3 < 6
     prev1 = np.vstack([grid[:3] + [3, 0], grid[3:12]])
     _step(ids1, prev1, prev1 + [2, 0], "tracked:1")
-    assert r.ref2d_refreshes == 1
+    assert r.ref2d_refreshes == 0                   # grace absorbed it
+    assert r.ref2d_grace_hits >= 1
+    assert set(r._ref2d["part"]) == set(ids0)       # reference survives
+    assert r._persist2d["part"] is _persist0
+
+    _step(ids1, prev1 + [2, 0], prev1 + [4, 0], "tracked:2")
+    assert r.ref2d_refreshes == 1                   # 2nd dip: refresh
     assert set(r._ref2d["part"]) == set(ids1)
+    assert r._persist2d["part"] is not _persist0
     assert r.last_rigidity_2d is not None
     assert r.last_rigidity_2d.part_id == "part"
 
-    _step(ids1, prev1 + [2, 0], prev1 + [4, 0], "tracked:2")
+    _step(ids1, prev1 + [4, 0], prev1 + [6, 0], "tracked:3")
     assert r.ref2d_refreshes == 1                   # healthy: no refresh
