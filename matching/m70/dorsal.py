@@ -904,3 +904,354 @@ def proposals(pm, scene, candidates, *, dt=1., radius_px=None, radius=None):
         rows.append((p.place_id, tuple(q.place_id for q in candidates.places if not f.observable
                      or hypot(q.anchor[0]-x-vx*dt, q.anchor[1]-y-vy*dt) <= gate)))
     return tuple(rows)
+
+# ---- Ordinal depth cues, common-fate weights, conflict-abstaining fusion ----
+# [Build Z] appended from the cue-code draft with three adaptations:
+# (1) looming growth uses geometry_ops.size_ratio's log2 convention
+#     directly (sign of the log-ratio), not np.log of it;
+# (2) GlobalMotion.ttc is a property in this module, not a method;
+# (3) _residual_field marks valid samples state="measured" explicitly
+#     (Flow.observable) so analyze() never skips them.
+from dataclasses import dataclass, field as _dc_field
+from typing import Mapping, Optional
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class OrdinalEdge:
+    near_id: str
+    far_id: str
+    source_cue: str
+    confidence: float
+    margin: float = 0.0
+
+
+@dataclass(frozen=True)
+class CueResult:
+    source_cue: str
+    observable: bool
+    confidence: float
+    abstain_reason: str = "ok"
+    regime: Optional[str] = None
+    values: Mapping = _dc_field(default_factory=dict)
+    ordinal_edges: tuple = ()
+    place_weights: Mapping = _dc_field(default_factory=dict)   # may be held while abstaining
+
+    def __post_init__(self):
+        if not self.observable and (self.confidence != 0.0 or self.ordinal_edges
+                                    or self.abstain_reason in ("", "ok")):
+            raise ValueError("abstention needs confidence 0, a reason and no edges")
+
+
+def _cue_abstain(name, reason, **kw):
+    return CueResult(name, False, 0.0, reason, **kw)
+
+
+def _cue_regime(ego):
+    r = getattr(ego, "regime", ego)
+    return None if r is None else str(getattr(r, "name", r)).upper()
+
+
+def _scene_edges(scene, kind):
+    geom = getattr(scene, "geometry", None)
+    return [e for e in getattr(geom, "edges", ()) if e.kind == kind]
+
+
+def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=None,
+                          noise_px=0.5, k_sigma=2.5, max_pairs_per_node=4,
+                          gyro_omega=None) -> CueResult:
+    """`field` must be RAW image flow, not ego-compensated or residual flow."""
+    name, regime = "motion_parallax", _cue_regime(ego_regime)
+
+    def no(reason):
+        return _cue_abstain(name, reason, regime=regime)
+
+    if regime != "TRANSLATION_PARALLAX":
+        return no("no_translation_parallax")
+    if gyro_omega is not None and np.linalg.norm(gyro_omega) > 1e-3:
+        return no("rotation_compensation_needs_focal_length")
+    no_rotation = gyro_omega is not None
+
+    pos = {p.place_id: p.anchor for p in pm.places}
+    rows = [(s.place_id, pos[s.place_id], (s.vx, s.vy)) for s in field.samples
+            if s.place_id in pos and s.confidence > 0 and not s.normal_only
+            and np.isfinite([s.vx, s.vy]).all()
+            and (fg_weights or {}).get(s.place_id, 0.0) <= 0.5]
+    if len(rows) < 6:
+        return no("insufficient_static_points")
+    ids = [r[0] for r in rows]
+    P = np.array([r[1] for r in rows], float)
+    V = np.array([r[2] for r in rows], float)
+    speed = np.linalg.norm(V, axis=1)
+    fit = speed > 2 * noise_px
+    if fit.sum() < 6:
+        return no("insufficient_motion")
+
+    N = np.c_[-V[:, 1], V[:, 0]] / np.maximum(speed, 1e-9)[:, None]
+    sv = np.linalg.svd(N[fit], compute_uv=False)
+    foe = None
+    if sv[-1] / sv[0] >= 0.2:                        # flow lines meet at a finite FOE
+        use = fit.copy()
+        for _ in range(5):
+            foe = np.linalg.lstsq(N[use], (N[use] * P[use]).sum(1), rcond=None)[0]
+            r = P - foe
+            dist = np.maximum(np.linalg.norm(r, axis=1), 1e-9)
+            radial = (V * r).sum(1) / dist
+            perp = np.linalg.norm(V - radial[:, None] * r / dist[:, None], axis=1)
+            inl = perp <= k_sigma * noise_px
+            use = inl & fit
+            if use.sum() < 6:
+                break
+        sign = np.sign(np.median(radial[use])) if use.any() else 0
+        bad = use.sum() < 6 or inl.mean() < 0.7 or np.mean(radial[use] * sign > 0) < 0.9
+        if bad:
+            return no("inconsistent_epipolar_flow" if no_rotation
+                      else "yaw_translation_ambiguity")
+        rho, sig = sign * radial / dist, noise_px / dist
+    else:
+        if not no_rotation:
+            return no("yaw_translation_ambiguity")
+        d = np.linalg.svd(V[fit], full_matrices=False)[2][0]
+        d = d if np.median(V[fit] @ d) > 0 else -d
+        rho = V @ d
+        inl = (np.linalg.norm(V - rho[:, None] * d, axis=1) <= k_sigma * noise_px) & (rho > 0)
+        if inl.mean() < 0.7:
+            return no("inconsistent_epipolar_flow")
+        sig = np.full(len(V), noise_px)
+
+    edges, degree, seen = [], np.zeros(len(ids), int), set()
+    good = np.flatnonzero(inl)
+    scale = max(float(np.abs(rho[good]).max()), 1e-12)
+    for i in good:
+        for j in good[np.argsort(np.linalg.norm(P[good] - P[i], axis=1))]:
+            if degree[i] >= max_pairs_per_node:
+                break
+            key = frozenset((i, j))
+            if i == j or key in seen or degree[j] >= max_pairs_per_node:
+                continue
+            z = abs(rho[i] - rho[j]) / np.hypot(sig[i], sig[j])
+            if z <= k_sigma:
+                continue
+            near, far = (i, j) if rho[i] > rho[j] else (j, i)
+            edges.append(OrdinalEdge(ids[near], ids[far], name,
+                                     float(min(1.0, z / (2 * k_sigma))),
+                                     float(abs(rho[i] - rho[j]) / scale)))
+            degree[i] += 1
+            degree[j] += 1
+            seen.add(key)
+    if not edges:
+        return no("no_significant_depth_separation")
+    return CueResult(name, True, float(inl.mean()), regime=regime,
+                     values={"foe_xy": None if foe is None else tuple(map(float, foe)),
+                             "n_static": int(inl.sum())},
+                     ordinal_edges=tuple(edges))
+
+
+def looming_scale_cue(pm, scene, *, prev_extent=None, ego_regime=None,
+                      min_rate=0.015, k_sigma=2.0) -> CueResult:
+    """Approach/recession rate. Emits no ordinal edges: looming does not order places."""
+    from .geometry_ops import size_ratio
+
+    name, regime = "looming", _cue_regime(ego_regime)
+
+    def no(reason):
+        return _cue_abstain(name, reason, regime=regime)
+
+    if scene is None or scene.global_motion.confidence <= 0:
+        return no("no_global_motion")
+    gm = scene.global_motion
+    T = getattr(ego_regime, "transform_2d", None)
+    ego_rate = float(T[0] - 1) if regime == "PLANAR_2D" and T is not None else 0.0
+    rate = float(gm.expansion) - ego_rate
+
+    res = [np.hypot(s.vx, s.vy) for s in scene.residual.samples if s.confidence > 0]
+    pts = np.array([p.anchor for p in pm.places], float)
+    spread = np.sqrt(((pts - pts.mean(0)) ** 2).sum(1).mean()) if len(pts) > 1 else 0.0
+    if spread <= 0:
+        return no("degenerate_layout")
+    sigma = float(np.median(res) / (spread * np.sqrt(len(res)))) if res else 0.0
+    if abs(rate) < max(min_rate, k_sigma * sigma):
+        return no("rate_below_noise")
+
+    agrees = None
+    if prev_extent is not None:
+        # [Build Z fix] geometry_ops.size_ratio(prev, cur) already
+        # returns log2(cur/prev) (negative on shrink, 0.0 unchanged);
+        # its sign IS the growth direction -- no further log/probe.
+        ratio = size_ratio(prev_extent, pm.extent)
+        if ratio is not None:
+            growth = float(np.sign(ratio))
+            agrees = bool(growth == np.sign(rate)) if growth != 0 else None
+            if growth != 0 and not agrees:
+                return no("expansion_extent_disagree")
+    n_pairs = len(_scene_edges(scene, "looming_pair"))
+    conf = float(gm.confidence) * (1.0 if agrees or n_pairs else 0.5)
+    return CueResult(name, True, float(min(conf, 1.0)), regime=regime,
+                     values={"rate": rate, "ttc_frames": 1.0 / rate, "ttc_raw": gm.ttc,
+                             "direction": "approach" if rate > 0 else "recede",
+                             "n_looming_pairs": n_pairs})
+
+
+def occlusion_order_cue(pm, boundary_geom=None, *, scene=None, track_ages=None,
+                        place_to_track=None, bo_thresh=0.25, t_thresh=0.20,
+                        bo_sign=None, young_age=2) -> CueResult:
+    name = "occlusion"
+    places = {p.place_id: p for p in pm.places}
+    flags = {i: dict(p.edge_flags) for i, p in places.items()}
+    found = {}
+
+    def add(near, far, conf):
+        if near != far and conf > found.get((near, far), 0.0):
+            found[near, far] = min(float(conf), 1.0)
+
+    def junction(i):
+        return max(flags[i].get("t_junction", 0.0), flags[i].get("termination", 0.0))
+
+    for e in getattr(boundary_geom, "edges", ()):
+        if e.a not in places or e.b not in places:
+            continue
+        if e.kind == "amodal_link" and max(junction(e.a), junction(e.b)) >= t_thresh:
+            # Places crossing the completed contour belong to the occluder.
+            a, b = np.array(places[e.a].anchor), np.array(places[e.b].anchor)
+            ab = b - a
+            L2 = float(ab @ ab)
+            if L2 <= 0:
+                continue
+            for i, p in places.items():
+                d = np.array(p.anchor) - a
+                u = float(d @ ab) / L2
+                off = np.linalg.norm(d - u * ab)
+                strength = max(flags[i].get("t_junction", 0.0),
+                               abs(flags[i].get("border_own", 0.0)))
+                thresh = t_thresh if flags[i].get("t_junction", 0.0) >= t_thresh else bo_thresh
+                if 0.15 < u < 0.85 and off <= 0.2 * np.sqrt(L2) and strength >= thresh:
+                    for far in (e.a, e.b):
+                        add(i, far, strength * e.weight)
+        elif e.kind == "border_ownership" and bo_sign is not None:
+            # [Build Z] verified in-repo convention (placemap
+            # _place_figure_weight): positive border_own = owner/
+            # figure side, so bo_sign=+1 reproduces it.  Default
+            # None keeps ownership edges OFF.
+            oa = bo_sign * flags[e.a].get("border_own", 0.0)
+            ob = bo_sign * flags[e.b].get("border_own", 0.0)
+            if oa >= bo_thresh and ob <= -bo_thresh:
+                add(e.a, e.b, min(oa, -ob))
+            elif ob >= bo_thresh and oa <= -bo_thresh:
+                add(e.b, e.a, min(ob, -oa))
+
+    # Accretion: newly revealed points lie on the far side of a motion boundary.
+    # Deletion is not observable here because deleted places are absent from pm.
+    if scene is not None and track_ages and place_to_track:
+        def age(i):
+            return track_ages.get(place_to_track.get(i))
+
+        for e in _scene_edges(scene, "motion_opposition"):
+            x, y = age(e.a), age(e.b)
+            if x is None or y is None or e.a not in places or e.b not in places:
+                continue
+            if x <= young_age < y:
+                add(e.b, e.a, e.weight)
+            elif y <= young_age < x:
+                add(e.a, e.b, e.weight)
+
+    edges = tuple(OrdinalEdge(n, f, name, c) for (n, f), c in sorted(found.items()) if c > 0)
+    if not edges:
+        unset = bo_sign is None and any("border_own" in f for f in flags.values())
+        return _cue_abstain(name, "border_own_convention_unspecified" if unset
+                            else "no_occlusion_evidence")
+    return CueResult(name, True, float(np.mean([e.confidence for e in edges])),
+                     ordinal_edges=edges)
+
+
+def _residual_field(pm, disp):
+    return MotionField(tuple(
+        Flow(p.place_id, float(disp[p.place_id][0]), float(disp[p.place_id][1]),
+             coherence=1.0, confidence=1.0, state="measured")
+        if p.place_id in disp else Flow(p.place_id, reason="unmatched")
+        for p in pm.places))
+
+
+def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
+                           ego_transform=None, prev_fg_weights=None, tolerance_px=0.75,
+                           min_fg_speed_px=0.75, rigidity_split=True, rigidity_floor=None,
+                           field_builder=None):
+    """Returns (CueResult, Scene | None, CommonFateSocket | None).
+    ego_transform=None means identity; only pass None for a static camera."""
+    from .salience import CommonFateSocket
+
+    name, held = "common_fate", dict(prev_fg_weights or {})
+    s, R, t = ego_transform or (1.0, np.eye(2), np.zeros(2))
+    disp = {}
+    for p in pm.places:
+        tid = place_to_tid.get(p.place_id)
+        if tid in prev_xy_by_tid and tid in cur_xy_by_tid:
+            d = np.asarray(cur_xy_by_tid[tid], float) - (
+                s * R @ np.asarray(prev_xy_by_tid[tid], float) + t)
+            if np.isfinite(d).all():
+                disp[p.place_id] = d
+    if len(disp) < 4:
+        return (_cue_abstain(name, "insufficient_tracked_places", place_weights=held),
+                None, None)
+    speed = {i: float(np.linalg.norm(d)) for i, d in disp.items()}
+    if sum(v >= min_fg_speed_px for v in speed.values()) < 2:
+        reason = "static_object_hold" if held else "no_independent_motion"
+        return _cue_abstain(name, reason, place_weights=held), None, None
+
+    scene = analyze(pm, (field_builder or _residual_field)(pm, disp), tolerance=tolerance_px,
+                    rigidity_split=rigidity_split, rigidity_floor=rigidity_floor)
+    weights = {i: 0.9 * w for i, w in held.items()}
+    for i, v in speed.items():
+        now = float(np.clip(v / min_fg_speed_px - 0.5, 0.0, 1.0))
+        weights[i] = max(now, weights.get(i, 0.0))
+    result = CueResult(name, True, float(len(disp) / len(pm.places)), place_weights=weights,
+                       values={"ego_assumed_static": ego_transform is None})
+    return result, scene, CommonFateSocket.from_scene(scene)
+
+
+def _reaches(graph, start, goal):
+    stack, seen = [start], set()
+    while stack:
+        u = stack.pop()
+        if u == goal:
+            return True
+        if u not in seen:
+            seen.add(u)
+            stack.extend(graph.get(u, ()))
+    return False
+
+
+def resolve_depth_order_edges(cue_results, *, ablate_cues=frozenset(),
+                              min_fused_conf=0.25, dominance_ratio=0.50):
+    """Returns (((near, far), ...), {(near, far): confidence}). Conflicts and cycles abstain."""
+    per_cue = {}
+    for r in cue_results:
+        if not r.observable or r.source_cue in ablate_cues:
+            continue
+        for e in r.ordinal_edges:
+            if e.source_cue in ablate_cues or e.near_id == e.far_id:
+                continue
+            key = (e.source_cue, e.near_id, e.far_id)
+            w = float(np.clip(e.confidence * r.confidence, 0, 1))
+            per_cue[key] = max(w, per_cue.get(key, 0.0))
+    votes = {}
+    for (_, near, far), w in per_cue.items():
+        votes.setdefault((near, far), []).append(w)
+
+    def noisy_or(ws):
+        return 1.0 - float(np.prod([1.0 - w for w in ws]))
+
+    fused = {}
+    for near, far in votes:
+        win = noisy_or(votes[near, far])
+        lose = noisy_or(votes.get((far, near), []))
+        if win <= lose or lose > dominance_ratio * win:
+            continue
+        conf = win * (1.0 - lose / win)
+        if conf >= min_fused_conf:
+            fused[near, far] = conf
+    graph = {}
+    for near, far in fused:
+        graph.setdefault(near, []).append(far)
+    out = {k: v for k, v in fused.items() if not _reaches(graph, k[1], k[0])}
+    return tuple(sorted(out)), out

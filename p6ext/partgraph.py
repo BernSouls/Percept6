@@ -133,3 +133,28 @@ def calibrate(fit_pairs, z_grid, seed=0, n_perm=20, q=0.95):
         if margin > 0 and (best is None or margin > best[0]):
             best = (margin, float(z), thr)
     return None if best is None else best[1:]
+# ---- Pose-less 2D part graph ----
+# [Build Z] appended from the cue-code draft (unchanged).
+
+
+def build_2d(clouds_2d, plane_ratio=0.2) -> Graph:
+    """Pose-less graph. plane_ratio is the elongation limit for defining an axis.
+    Match only against other 2D graphs: projected shape is not 3D shape."""
+    clouds = [np.asarray(p, float) for p in clouds_2d]
+    if not clouds or any(len(p) < 3 or not np.isfinite(p).all() for p in clouds):
+        raise ValueError("each part needs >= 3 finite 2D points")
+    c = np.stack([p.mean(0) for p in clouds])
+    eig = [np.linalg.eigh(np.cov((p - p.mean(0)).T)) for p in clouds]
+    ev = np.stack([np.maximum(e[0][::-1], 1e-12) for e in eig])
+    L = float(np.median(np.sqrt(ev[:, 0])))
+    n = len(clouds)
+    axis = np.full((n, 2), np.nan)
+    for i, (_, V) in enumerate(eig):
+        if ev[i, 1] / ev[i, 0] < plane_ratio:
+            axis[i] = V[:, 1]
+    nodes = np.stack([ev[:, 1] / ev[:, 0], np.full(n, np.nan),
+                      np.log(np.sqrt(ev[:, 0]) / L)], 1)
+    E = np.full((n, n, 3), np.nan)
+    E[..., 0] = np.abs(axis @ axis.T)
+    E[..., 1] = np.linalg.norm(c[:, None] - c[None], axis=2) / L
+    return Graph(nodes, E)

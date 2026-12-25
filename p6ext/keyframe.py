@@ -147,6 +147,9 @@ class Ports:
     anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
     accumulate: Callable    # (part_id, bin_key, {track_id: quality})
     reinit: Callable        # (reason); must also reset the L5 evidence
+    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
+    # Evidence instance); never mixed into 3D ACCEPTED totals.
+    accumulate_2d: Optional[Callable] = None
 
 
 class KeyframeController:
@@ -223,6 +226,13 @@ class KeyframeController:
             elif res.status is Status.REFRESHED_2D:
                 drift.m.clear()
                 self.live.alive()
+                # [Build Z hook] opt-in 2D sink: log novel-view info
+                # WITHOUT ledger/pose commit, so a later 3D anchor
+                # may still count this view.  The same view may be
+                # logged repeatedly -- treat as a log, not evidence.
+                if novel and self.ports.accumulate_2d:
+                    self.ports.accumulate_2d(
+                        p, key, {i: o.info[i] for k in novel for i in members[k]})
             else:
                 self.wait[p] = self.cooldown
                 if res.status is Status.REJECTED:

@@ -33,11 +33,11 @@ from perception.local_difference import DenseField
 from .accumulate import Evidence
 from .adapters import require_frame, verify_anchor
 from .deform import DeformGraph, fit_similarity_2d
-from .ego import estimate_ego
+from .ego import classify_ego_regime, estimate_ego
 from .keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
 from .projectors import Ortho, Pinhole, fit_pose
-from .rigidity import (Persist, reference_cov, rigidity_test, seam_test,
-                       perspective_relief_px)
+from .rigidity import (Persist, reference_cov, rigidity_2d_test,
+                       rigidity_test, seam_test, perspective_relief_px)
 from . import partgraph as _partgraph
 
 
@@ -248,6 +248,36 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
 
 
 # ------------------------------------------------------------------ runner
+def map_ordinal_edges_to_cloud(pairs, place_to_cloud, existing=()):
+    """Place-id pairs -> cloud-id (near, far) pairs; contradictions are dropped.
+
+    [Build Z hook] pairs are (near, far) PLACE-id pairs (current-map
+    ids, e.g. from dorsal.resolve_depth_order_edges); place_to_cloud
+    maps current place_id -> stored cloud id (the inverse of
+    _build_inputs' corr).  Pairs contradicting `existing` (either
+    direction) or each other are dropped."""
+    mapped = {(place_to_cloud[a], place_to_cloud[b]) for a, b in pairs
+              if a in place_to_cloud and b in place_to_cloud}
+    mapped = {(a, b) for a, b in mapped if a != b and (b, a) not in mapped
+              and (b, a) not in set(existing)}
+    return tuple(existing) + tuple(sorted(mapped - set(existing)))
+
+
+def nearest_place_by_tid(pm, xy_by_tid, max_px=2.0):
+    """[Build Z hook] tid -> nearest place_id in pm within max_px
+    (feeds _head_pid_by_tid on 2D rebuilds; place OBJECTS are tracked
+    separately by the existing head-place machinery)."""
+    if not pm.places:
+        return {}
+    A = np.array([p.anchor for p in pm.places], float)
+    out = {}
+    for tid, xy in xy_by_tid.items():
+        d = np.linalg.norm(A - np.asarray(xy, float), axis=1)
+        if np.isfinite(d).all() and d.min() <= max_px:
+            out[tid] = pm.places[int(d.argmin())].place_id
+    return out
+
+
 class Stage1Runner:
     """Sequential Stage-1 driver for ONE tracked part.
 
@@ -280,7 +310,10 @@ class Stage1Runner:
                  enable_stage3: bool = False,
                  stage3_z: float = 0.0,
                  stage3_gamma: float = 1.0,
-                 trust_caller_pose: bool = False) -> None:
+                 trust_caller_pose: bool = False,
+                 enable_ego_gate: bool = False,
+                 allow_ordinal_depth_edges: bool = False,
+                 enable_rigidity_2d: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -309,6 +342,20 @@ class Stage1Runner:
         #: the 2D similarity ego is unobservable (handheld 3D
         #: indoor motion). Default OFF: legacy behaviour identical.
         self.trust_caller_pose = bool(trust_caller_pose)
+        #: [Build Z hooks] opt-in cue wiring, ALL OFF by default
+        #: (legacy behaviour bit-identical): L0 ego-regime drift
+        #: gate, ordinal depth-order edges into _build_inputs
+        #: verification, pose-less 2D rigidity.  None of these
+        #: write L5 Evidence; ordinal edges only affect pose
+        #: verification when explicitly enabled.
+        self.enable_ego_gate = bool(enable_ego_gate)
+        self.allow_ordinal_depth_edges = bool(allow_ordinal_depth_edges)
+        self.enable_rigidity_2d = bool(enable_rigidity_2d)
+        self._persist2d = {}
+        self._ref2d = {}
+        self._ordinal_pairs = ()
+        self.last_rigidity_2d = None
+        self.last_graph_2d = None
         self._stage3_prev_graph: Any = None
         self._stage3_prev_pids: Optional[List[str]] = None
         self._stage3_sig: Any = None
@@ -817,6 +864,12 @@ class Stage1Runner:
                         tids.append(got)
             return tuple(tids)
 
+        # [Build Z hook] opt-in ordinal depth-order edges (cue
+        # fusion output in _ordinal_pairs, current-map place ids)
+        # mapped into cloud ids; contradictions dropped inside.
+        if self.allow_ordinal_depth_edges and getattr(self, "_ordinal_pairs", ()):
+            _p2c = {cur: stored for stored, cur in corr.items()}
+            edges = map_ordinal_edges_to_cloud(self._ordinal_pairs, _p2c, edges)
         return cloud, corr, edges, inlier_ids
 
     def _refresh_2d(self, obs: PartObs) -> bool:
@@ -838,6 +891,13 @@ class Stage1Runner:
         if pm is None:
             return False
         self._pm, self._geoms = pm, geoms
+        # [Build Z hook] refresh tid->place association for the
+        # opt-in cue paths only (default OFF: _head_pid_by_tid
+        # untouched, behaviour bit-identical).
+        if (self.enable_ego_gate or self.enable_rigidity_2d
+                or self.allow_ordinal_depth_edges) and self._positions2d:
+            self._head_pid_by_tid.update(
+                nearest_place_by_tid(pm, self._positions2d))
         return True
 
     def _reinit(self, reason: str) -> None:
@@ -865,6 +925,12 @@ class Stage1Runner:
         self._head_pid_by_tid = {}
         self._head_place_by_tid = {}
         self._drift_by_tid = {}
+        # [Build Z hooks] cue state never survives a reinit.
+        self._persist2d = {}
+        self._ref2d = {}
+        self._ordinal_pairs = ()
+        self.last_rigidity_2d = None
+        self.last_graph_2d = None
         self._cur_positions = {}
         self._stage3_prev_graph = None
         self._stage3_prev_pids = None
@@ -1382,6 +1448,39 @@ class Stage1Runner:
                                 J_new=None, parallax_rad=parallax,
                                 ref_dist=ref_dist,
                                 drift_residual_px=drift_resid)]
+        # [Build Z hooks] opt-in (default OFF -> bit-identical).
+        if self.enable_ego_gate:
+            _h, _w = image.shape[:2]
+            _ego = classify_ego_regime(prev_xy, cur_xy, bg_mask, (_w, _h))
+            if not _ego.drift_valid:
+                for _o in obs_list:
+                    _o.drift_residual_px = {}
+        if self.enable_rigidity_2d:
+            for _o in obs_list:
+                if _o.R_cam_part is None:
+                    # _positions2d is this frame's fg track positions
+                    # (tid-aligned by construction); the draft's
+                    # zip(tracked_ids, cur_xy, bg_mask) misaligns when
+                    # tracked_ids is the fg subset, so it is not used.
+                    _now = dict(self._positions2d)
+                    _ref = self._ref2d.setdefault(_o.part_id, dict(_now))
+                    _ids = [t for t in _now if t in _ref]
+                    if _ids:
+                        self.last_rigidity_2d = rigidity_2d_test(
+                            _o.part_id,
+                            np.array([_ref[t] for t in _ids]).reshape(-1, 2),
+                            np.array([_now[t] for t in _ids]).reshape(-1, 2), _ids,
+                            self._persist2d.setdefault(_o.part_id, Persist(3)))
+                        if self.last_rigidity_2d.split_ready:
+                            _lab = self.last_rigidity_2d.labels
+                            _pts = [np.array([_now[t] for t in _ids
+                                              if _lab[t] == _k]).reshape(-1, 2)
+                                    for _k in (0, 1)]
+                            if all(len(_pp) >= 3 for _pp in _pts):
+                                try:
+                                    self.last_graph_2d = _partgraph.build_2d(_pts)
+                                except ValueError:
+                                    self.last_graph_2d = None
         why = self.controller.step(obs_list)
         if self.enable_stage2:
             self._stage2_check(view_id, z_by_place, _records)

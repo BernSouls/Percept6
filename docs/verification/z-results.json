@@ -1,0 +1,54 @@
+{
+ "build": "Z",
+ "branch_from": "be24eaa (Build Y)",
+ "scope": "Cue-code draft integrated by appending to existing files (no new folders/modules): L0 ego regimes + track masking/splitting, dorsal ordinal cues + common-fate weights + conflict-abstaining fusion, channel-segregated form cues, pose-less 2D rigidity, 2D part graph; opt-in hooks (all default OFF) in placemap/keyframe/runner; tests/test_new_cues.py. verify3d untouched (orthographic, tag-free).",
+ "verified_conventions": {
+  "surface_bands": "placemap surface_maps = (|log_raw-log_lum_s|, |log_lum_s-m2|, |m2-m3|) with m2/m3 at 2x/4x sigma -> band 0 finest, band 2 coarsest. Draft convention (0,2,tilt_axis) is the correct in-repo choice; surface_convention default remains None (abstain).",
+  "surface_frame_angle": "placemap stores surface[4:6] rotated by 2*frame_angle into the place-local frame (verified lines ~1693-1696: [c2;s2] -> R(-2phi)); extract_form_cues adds places[i].frame_angle back (fix applied + test case with frame_angle=pi/2).",
+  "border_own_sign": "placemap _place_figure_weight: own_w=0.5+0.5*own raises figure weight -> positive border_own = owner/figure side. bo_sign=+1 reproduces the in-repo convention; default stays None (ownership edges OFF).",
+  "flow_observable": "Flow.observable <=> state=='measured'; __post_init__ auto-derives measured when confidence>0. _residual_field now also passes state='measured' explicitly.",
+  "persist_update": "returns the CONFIRMED state (self.state), matching the draft's confirmed=='non_rigid' usage.",
+  "drift_empty_dict": "keyframe.Drift.update({}) returns 0.0 with empty state (verified live) -- Build Y abstention (drift_residual_px={}) is handled cleanly, no semantics loss."
+ },
+ "fixes_applied_vs_draft": [
+  "looming_scale_cue: growth = sign(size_ratio(prev,cur)) directly (size_ratio already returns log2(cur/prev)); dropped the probe/log-of-ratio logic that could never fire (probe==1.0).",
+  "looming_scale_cue: gm.ttc is a PROPERTY in dorsal.GlobalMotion, not a method -- values['ttc_raw'] now reads the property (draft called it).",
+  "extract_form_cues: phi += places[i].frame_angle (local-frame storage undone); new frame_angle=pi/2 test case.",
+  "common_fate/_residual_field: valid Flow samples pass state='measured' explicitly.",
+  "_ransac: degenerate/collinear samples guarded (LinAlgError/ValueError/FloatingPointError skipped; non-finite models rejected) in both sampling and refit.",
+  "rigidity_2d_test: optional place_to_tid mapping for dorsal_scene components (str(place_to_tid.get(pid,pid))); _affine_cost documented as UNWEIGHTED chi2 (single-outlier sensitive)."
+ ],
+ "adaptations_vs_draft": [
+  "tests/test_new_cues.py _pm: landmark='sample' (draft passed int index; contracts require LANDMARK_FAMILIES member).",
+  "tests/test_new_cues.py: PlaceMap canonicalizes place order lexicographically, so parallax flow rows and common-fate link are routed by anchor index (int(place_id[1:])), not pm.places enumeration order.",
+  "runner ego/rigidity hooks iterate obs_list (live code assembles a list, draft assumed a single obs); rigidity hook reads runner._positions2d (tid-aligned) instead of zip(tracked_ids, cur_xy, bg_mask) which misaligns when tracked_ids is the fg subset.",
+  "runner _refresh_2d head-pid update feeds _head_pid_by_tid (tid->place_id, matching the helper's return) and is gated on any Build Z flag so default behaviour is bit-identical; build_2d call guarded (len>=3 + ValueError -> graph None).",
+  "runner reinit clears use assignment (={}/()) mirroring neighbouring state resets; last_rigidity_2d/last_graph_2d also reset (draft cleared only _persist2d/_ref2d/_ordinal_pairs).",
+  "runner uses existing _partgraph.build_2d alias instead of a new import line."
+ ],
+ "hooks": {
+  "placemap": "FgMaskAbstain(ValueError) + gate_candidates_by_fg_mask=False; filters (cands, cand_node) jointly by fg_mask at candidate coords; raises FgMaskAbstain below PLACE_MIN (PLACE_MIN=100 unchanged, no upsampling).",
+  "keyframe": "Ports.accumulate_2d: Optional[Callable]=None; REFRESHED_2D branch logs novel info to the 2D sink WITHOUT ledger/pose commit (repeat logging possible by design).",
+  "runner": "enable_ego_gate/allow_ordinal_depth_edges/enable_rigidity_2d all False; map_ordinal_edges_to_cloud + nearest_place_by_tid module helpers; ego gate clears drift_residual_px={} on all obs when not drift_valid; rigidity2d per obs with R_cam_part None (Persist(3) per part, _ref2d anchored at first sight, split_ready -> build_2d graph in last_graph_2d); _build_inputs maps _ordinal_pairs into cloud ids only when enabled; all cue state cleared on _reinit."
+ },
+ "validation": {
+  "test_new_cues": "10 passed in 1.97s (ego regimes incl. parallax/yaw/rotation abstentions; track mask+split; parallax ordering + yaw ambiguity; looming agree/disagree; occlusion amodal + accretion; common-fate pause-hold; rigidity2d rigid/bent-persist/few-tracks; fusion conflict/ablation/cycle; form-cue segregation + frame_angle; build_2d + self-match).",
+  "targeted_regressions": "tests/test_build_y.py + test_build_x.py + test_build_w.py + tests/test_m70_placemap.py + tests/test_m70_hygiene.py + tests/test_m70_contracts.py: 51 passed in 59.95s. tests/test_build_v.py + tests/test_p6ext.py: 27 passed in 362.03s. No full-suite run (standing instruction).",
+  "defaults_bit_identical": "Stage1Runner defaults verified: enable_ego_gate=False, allow_ordinal_depth_edges=False, enable_rigidity_2d=False, _ordinal_pairs=(), last_rigidity_2d=None; placemap gating off; Ports.accumulate_2d=None."
+ },
+ "caveats": [
+  "PLANAR_2D can rest on ~30% of background (estimate_ego unchanged): a dominant plane in a 3D scene still enables drift.",
+  "Parallax ordering biased by small rotations (yaw + forward over shallow relief looks like a shifted FOE); thresholds are uncalibrated starting values -- fit on FIT data only.",
+  "No cue writes to Evidence. Ordinal edges affect pose verification only when allow_ordinal_depth_edges is on -- ablate before trusting L5 comparisons on enabled runs.",
+  "rigidity_2d _affine_cost is unweighted chi2: single outlier tracks can flip verdicts (documented in code).",
+  "common_fate_fg_weights depends on analyze()/Flow semantics as integrated; the draft's caveat that this test was likeliest to fail did not materialize (10/10 green) after the state='measured' fix."
+ ],
+ "invariants_verified": [
+  "orchestration/binder.py absent",
+  "READOUT_TEMPERATURE_V2['STRUCTURE'] == 0.0241346",
+  "matching/m70/verify3d.py untouched (0-line diff), tag-free, orthographic",
+  "p6ext/projectors.py:77 and p6ext/views.py:50 untouched (0-line diff)",
+  "zero cv2 imports in p6ext/ and matching/m70/",
+  "all new flags default False; dataset/ untouched; CRLF churn uncommitted; /tmp/build_z_data deleted before commit"
+ ]
+}

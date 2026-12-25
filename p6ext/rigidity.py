@@ -164,3 +164,100 @@ def seam_test(X, cov, uv, s, proj, sigma, R0, t0, widths=(0.15, 0.35),
     if best[name][0] + margin >= c_rigid + 6 * pen:
         return SeamResult("rigid")
     return SeamResult(name, *best[name][1:])
+# ---- Pose-less 2D rigidity ----
+# [Build Z] appended from the cue-code draft with place_to_tid
+# support: dorsal_scene components carry place_ids, which map onto
+# track_ids via str(place_to_tid.get(pid, pid)) when supplied.
+from dataclasses import field as _field
+from typing import Mapping
+
+
+@dataclass(frozen=True)
+class Rigidity2DResult:
+    part_id: str
+    verdict: str                     # 'rigid' | 'non_rigid' | 'unknown'
+    observable: bool
+    confidence: float
+    abstain_reason: str = "ok"
+    p_value: Optional[float] = None
+    motion_px: float = 0.0
+    split_ready: bool = False
+    labels: dict = _field(default_factory=dict)     # track_id -> 0/1
+
+
+def _affine_cost(ref, cur, sigma, iters=10):
+    """Huber IRLS fit; returns the UNWEIGHTED chi-square of its residuals.
+
+    [Build Z] the returned chi-square is unweighted (sum of squared
+    standardized residuals), so a single gross outlier track can
+    dominate it and flip the verdict -- the Huber IRLS only
+    downweights the FIT, not the final cost.  Treat borderline
+    p-values with that in mind."""
+    A = np.c_[ref - ref.mean(0), np.ones(len(ref))]
+    w = np.ones(len(ref))
+    for _ in range(iters):
+        sw = np.sqrt(w)[:, None]
+        M = np.linalg.lstsq(A * sw, cur * sw, rcond=None)[0]
+        r = np.linalg.norm(cur - A @ M, axis=1) / sigma
+        w = np.minimum(1.0, 1.345 / np.maximum(r, 1e-9))
+    return float((r ** 2).sum())
+
+
+def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.0,
+                     alpha=0.01, min_motion_px=2.0, dorsal_scene=None, fold_priors=None,
+                     place_to_tid: Optional[Mapping] = None):
+    """Use one Persist per part. Non-planar relief under large rotation can read non-rigid."""
+    ref, cur = np.asarray(xy_ref, float), np.asarray(xy_cur, float)
+    ids = list(track_ids)
+    m = np.isfinite(ref).all(1) & np.isfinite(cur).all(1)
+    ref, cur, ids = ref[m], cur[m], [i for i, k in zip(ids, m) if k]
+
+    def no(reason, motion=0.0):
+        persist.update("unknown")
+        return Rigidity2DResult(part_id, "unknown", False, 0.0, reason, motion_px=motion)
+
+    n = len(ids)
+    if n < 6:
+        return no("fewer_than_6_tracks")
+    motion = float(np.quantile(np.linalg.norm(cur - ref, axis=1), 0.9))
+    if motion < min_motion_px:
+        return no("insufficient_motion", motion)
+    _, sv, Vt = np.linalg.svd(ref - ref.mean(0), full_matrices=False)
+    if sv[1] <= 0.05 * sv[0]:
+        return no("collinear_reference", motion)
+
+    c_one = _affine_cost(ref, cur, sigma_px)
+    p = float(chi2.sf(c_one, 2 * n - 6))
+    verdict = "non_rigid" if p < alpha else "rigid"
+    confirmed = persist.update(verdict)
+    labels = {}
+    if verdict == "non_rigid":
+        s = (ref - ref.mean(0)) @ Vt[0]
+        masks = [s <= b for b in np.unique(np.quantile(s, np.linspace(0.2, 0.8, 7)))]
+        for comp in getattr(dorsal_scene, "components", ()):
+            # [Build Z fix] components carry place_ids; map to track
+            # ids through place_to_tid when supplied (identity else).
+            member = {str((place_to_tid or {}).get(pid, pid))
+                      for pid in comp.place_ids}
+            masks.append(np.array([str(i) in member for i in ids]))
+        passing = []
+        for lo in masks:
+            if lo.sum() < 4 or (~lo).sum() < 4:
+                continue
+            ca, cb = (_affine_cost(ref[g], cur[g], sigma_px) for g in (lo, ~lo))
+            coherent = all(chi2.sf(c, 2 * g.sum() - 6) >= alpha
+                           for c, g in ((ca, lo), (cb, ~lo)))
+            if coherent and c_one - ca - cb > 7 * np.log(2 * n) + 6:
+                gap = np.linalg.norm(ref[lo][:, None] - ref[~lo][None], axis=2)
+                border = [ids[i] for i in np.flatnonzero(lo)[gap.min(1) <= 1.5 * gap.min()]]
+                prior = np.mean([(fold_priors or {}).get(i, 0.0) for i in border]) \
+                    if border else 0.0
+                passing.append((ca + cb, float(prior), lo))
+        if passing:
+            best = min(x[0] for x in passing)
+            lo = max((x for x in passing if x[0] <= best + 4), key=lambda x: (x[1], -x[0]))[2]
+            labels = {i: int(not k) for i, k in zip(ids, lo)}
+    conf = float(min(1.0, motion / (3 * min_motion_px)))
+    return Rigidity2DResult(part_id, verdict, True, conf, p_value=p, motion_px=motion,
+                            split_ready=bool(labels) and confirmed == "non_rigid",
+                            labels=labels)

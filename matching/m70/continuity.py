@@ -1375,3 +1375,131 @@ def cross_view_discrimination(pm_a: PlaceMap, pm_b: PlaceMap, *,
         "n_sampled": int(k), "mean_positive": mean_pos,
         "mean_random": mean_rnd, "pass": bool(mean_pos > mean_rnd),
     }
+
+# ---- Read-only, channel-segregated form cues ----
+# [Build Z] appended from the cue-code draft.  Verified in-repo
+# conventions: SURFACE bands are (0=finest high-freq residual,
+# 1=mid band, 2=coarsest) per placemap surface_maps, so the
+# texture-gradient convention (0, 2, tilt_axis) is the correct
+# production choice -- but surface_convention still defaults to
+# None (abstain) until a caller opts in.  surface[4:6] are stored
+# ROTATED into the place's local frame by 2*frame_angle (placemap),
+# so frame_angle is added back to recover the image-frame tilt.
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class FormCueSummary:
+    """None means that quantity was not observable."""
+    contour_coherence: Optional[float] = None
+    vertex_junction_density: Optional[float] = None
+    colour_valid_frac: Optional[float] = None
+    colour_smooth_ratio: Optional[float] = None
+    surface_fold_frac: Optional[float] = None
+    n_texture_order_edges: int = 0
+    bilateral_symmetry_frac: Optional[float] = None
+    containment_frac: Optional[float] = None
+    part_offset_frac: Optional[float] = None
+
+
+def _form_channel(values, coverage, reason="no_geometry_edges"):
+    ok = any(v is not None for v in values.values())
+    return dict(values, observable=ok, confidence=float(coverage) if ok else 0.0,
+                abstain_reason="ok" if ok else reason)
+
+
+def _kind_frac(edges, *kinds):
+    return sum(e.kind in kinds for e in edges) / len(edges) if edges else None
+
+
+def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.15,
+                      surface_convention=None):
+    """surface_convention = (fine_band_idx, coarse_band_idx, phi_is_tilt_axis).
+    In-repo verified bands: fine=0, coarse=2 (placemap surface_maps)."""
+    if not isinstance(geoms, dict):
+        geoms = {g.channel: g for g in geoms}
+    places = {p.place_id: p for p in pm.places}
+    readouts = {r.place_id: r for r in pm.readouts}
+
+    def edges_of(ch):
+        g = geoms.get(ch)
+        return [e for e in g.edges if e.a in places and e.b in places
+                and e.kind in KINDS_BY_CHANNEL[ch]] if g else []
+
+    def coverage(edges):
+        return len({i for e in edges for i in (e.a, e.b)}) / max(len(places), 1)
+
+    B, C, S, T = (edges_of(c) for c in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE"))
+    out = {}
+
+    junctions = (sum(dict(p.edge_flags).get("vertex_junction", 0) > 0 for p in places.values())
+                 / len(places)) if places else None
+    out["BOUNDARY"] = _form_channel(
+        dict(contour_coherence=_kind_frac(B, "contour_collinear", "contour_cocircular"),
+             vertex_junction_density=junctions), coverage(B))
+
+    valid = {i for i, r in readouts.items() if len(r.colour) == 8 and r.colour[7] <= 0.5}
+    v2 = [r for r in readouts.values() if len(r.colour) == 8]
+    CV = [e for e in C if e.a in valid and e.b in valid
+          and e.kind in ("colour_smooth", "contrast_step")]
+    out["COLOUR"] = _form_channel(
+        dict(colour_valid_frac=len(valid) / len(v2) if v2 else None,
+             colour_smooth_ratio=_kind_frac(CV, "colour_smooth")),
+        coverage(CV), "requires_descriptor_v2")
+
+    tex, reason = [], "ok"
+    if surface_convention is None:
+        reason = "surface_convention_unspecified"
+    else:
+        fine, coarse, tilt_axis = surface_convention
+        blocked = {i for e in S if e.kind == "texture_boundary" for i in (e.a, e.b)}
+
+        def stats(i):
+            v = readouts[i].surface if i in readouts else ()
+            if len(v) != 10 or i in blocked or v[6] < slant_min_coh:
+                return None
+            f, c = abs(v[fine]), abs(v[coarse])
+            if f + c < 1e-6:
+                return None
+            # [Build Z fix] surface[4:6] stored rotated into the
+            # place-local frame (placemap: by 2*frame_angle); add
+            # frame_angle back for the image-frame tilt axis.
+            phi = (0.5 * np.arctan2(v[5], v[4]) + float(places[i].frame_angle)
+                   + (0.0 if tilt_axis else np.pi / 2))
+            return f / (f + c), v[6], np.array([np.cos(phi), np.sin(phi)])
+
+        done = set()
+        for e in S:
+            key = frozenset((e.a, e.b))
+            if e.kind not in ("texture_consistent", "shading_continuity") or key in done:
+                continue
+            done.add(key)
+            a, b = stats(e.a), stats(e.b)
+            if a is None or b is None or abs(a[2] @ b[2]) < np.cos(np.radians(30)):
+                continue
+            step = np.subtract(places[e.b].anchor, places[e.a].anchor)
+            norm = np.linalg.norm(step)
+            diff = a[0] - b[0]
+            if (norm == 0 or abs(step @ a[2]) / norm < np.cos(np.radians(45))
+                    or abs(diff) < slant_min_ratio_diff):
+                continue
+            near, far = (e.b, e.a) if diff > 0 else (e.a, e.b)     # finer texture is farther
+            conf = min(a[1], b[1]) * min(1.0, abs(diff) / (2 * slant_min_ratio_diff))
+            tex.append((near, far, float(conf), float(abs(diff))))
+        if not tex:
+            reason = "no_texture_gradient"
+    out["SURFACE"] = _form_channel(
+        dict(surface_fold_frac=_kind_frac(S, "surface_fold")), coverage(S))
+    out["SURFACE"]["texture_order_reason"] = reason
+
+    out["STRUCTURE"] = _form_channel(
+        dict(bilateral_symmetry_frac=_kind_frac(T, "bilateral_symmetry"),
+             containment_frac=_kind_frac(T, "containment"),
+             part_offset_frac=_kind_frac(T, "part_offset")), coverage(T))
+
+    fields = FormCueSummary.__dataclass_fields__
+    flat = {k: v for d in out.values() for k, v in d.items() if k in fields}
+    return out, FormCueSummary(**flat, n_texture_order_edges=len(tex)), tuple(tex)

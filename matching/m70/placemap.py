@@ -752,6 +752,15 @@ def _polar_offsets(angle0: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 # ------------------------------------------------------------------ builder
 
+class FgMaskAbstain(ValueError):
+    """Foreground too small for a place map (gated candidate count <
+    PLACE_MIN).  Raised only when build_place_map is called with
+    gate_candidates_by_fg_mask=True; abstaining (not cropping/
+    upsampling) because upsampling would move places out of the
+    tracker's coordinate frame.  Subclasses ValueError so existing
+    PLACE_MIN handlers still catch it.  [Build Z hook]"""
+
+
 def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
@@ -766,7 +775,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     structure_mode: str = "canonical_moments",
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
-                    fg_mask: Optional[np.ndarray] = None) -> PlaceMap:
+                    fg_mask: Optional[np.ndarray] = None,
+                    gate_candidates_by_fg_mask: bool = False) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -1054,6 +1064,24 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         cands.append((float(sx), float(sy), _FAMILY_PRIORITY[fam], fam,
                       "sidecar"))
         cand_node.append(-1)
+    # [Build Z hook] opt-in foreground gating of candidates
+    # (default OFF -> bit-identical).  Abstains via FgMaskAbstain
+    # when the gated set falls below PLACE_MIN; PLACE_MIN itself
+    # is never lowered and nothing is upsampled.
+    if gate_candidates_by_fg_mask and fg_mask is not None:
+        _fm = np.asarray(fg_mask, bool)
+        _keep = []
+        for _j, _c in enumerate(cands):
+            _ix, _iy = int(round(_c[0])), int(round(_c[1]))
+            if (0 <= _iy < _fm.shape[0] and 0 <= _ix < _fm.shape[1]
+                    and _fm[_iy, _ix]):
+                _keep.append(_j)
+        cands = [cands[_j] for _j in _keep]
+        cand_node = [cand_node[_j] for _j in _keep]
+        if len(cands) < PLACE_MIN:
+            raise FgMaskAbstain(
+                "view %r has only %d candidates inside fg_mask (< %d)"
+                % (view_id, len(cands), PLACE_MIN))
     if len(cands) < PLACE_MIN:
         raise ValueError("view %r has only %d in-core candidates (< %d)"
                          % (view_id, len(cands), PLACE_MIN))
