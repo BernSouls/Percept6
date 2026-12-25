@@ -49,12 +49,19 @@ def load_bonn(stride,max_frames=0):
     if stride>1: rgb=rgb[::stride]
     if max_frames: rgb=rgb[:max_frames]
     frames=[];recs=[];first_wh=None
+    _Um,_Sm,_Vtm=np.linalg.svd(T_m[:3,:3])
+    _Tm=np.eye(4); _Tm[:3,:3]=_Um@_Vtm
+    if float(np.linalg.det(_Tm[:3,:3]))<0:
+        _Um[:,-1]*=-1; _Tm[:3,:3]=_Um@_Vtm
+    _Tm[:3,3]=T_m[:3,3]/float(np.mean(_Sm))
     for ts,name in rgb:
         gts=_nearest(ts,gt); v=gts[1]
-        R=T_ROS[:3,:3]@_quat_to_R(*v[3:])
-        U,_,Vt=np.linalg.svd(R); R=U@Vt
-        if float(np.linalg.det(R))<0: U[:,-1]*=-1; R=U@Vt
-        C=np.asarray(v[:3],float)
+        # [Build X] T_wc = T_ROS @ T_gt @ T_ROS @ Polar(T_m); store
+        # R_wc = T_wc[:3,:3].T, C = T_wc[:3,3]. (Was: T_m omitted
+        # entirely and R_cw accumulated as R_wc.)
+        T_gt=np.eye(4); T_gt[:3,:3]=_quat_to_R(*v[3:]); T_gt[:3,3]=v[:3]
+        T_wc=T_ROS@T_gt@T_ROS@_Tm
+        R=np.asarray(T_wc[:3,:3].T,float); C=np.asarray(T_wc[:3,3],float)
         im=Image.open(seq/name).convert("RGB")
         if first_wh is None: first_wh=im.size
         sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))

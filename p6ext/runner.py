@@ -279,7 +279,8 @@ class Stage1Runner:
                  keyframe_buffer: int = 8,
                  enable_stage3: bool = False,
                  stage3_z: float = 0.0,
-                 stage3_gamma: float = 1.0) -> None:
+                 stage3_gamma: float = 1.0,
+                 trust_caller_pose: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -302,6 +303,12 @@ class Stage1Runner:
         self.enable_stage3 = bool(enable_stage3)
         self.stage3_z = float(stage3_z)
         self.stage3_gamma = float(stage3_gamma)
+        #: [Build X] opt-in known-pose ego bypass: when True AND a
+        #: valid caller pose (R_cam_part/c_cam) is supplied, tracked
+        #: map building + caller-pose parallax proceed even when
+        #: the 2D similarity ego is unobservable (handheld 3D
+        #: indoor motion). Default OFF: legacy behaviour identical.
+        self.trust_caller_pose = bool(trust_caller_pose)
         self._stage3_prev_graph: Any = None
         self._stage3_prev_pids: Optional[List[str]] = None
         self._stage3_sig: Any = None
@@ -312,6 +319,9 @@ class Stage1Runner:
         self._track_part: Dict[str, str] = {}
         self._keyframes: deque = deque(maxlen=int(keyframe_buffer))
         self._frame_fg_mask: Optional[np.ndarray] = None
+        #: [Build X] current frame's view_id (set in step_frame);
+        #: _refresh_2d must rebuild under THIS id, not a stale one.
+        self._cur_view_id: Optional[str] = None
         self.split_log: List[Dict[str, Any]] = []
         self.stage2_log: List[Dict[str, Any]] = []
         self.child_keyframes: Dict[str, List[Dict[str, Any]]] = {}
@@ -393,11 +403,44 @@ class Stage1Runner:
                 return _pmc
         return None
 
+    def _mask_place_map(self, pm, idx):
+        """PlaceMap restricted to places[idx] with the subset's OWN
+        figure-weighted centroid and p90 extent recomputed
+        (mirroring placemap._weighted_object_frame; the
+        max(..., 8.0) floor keeps extent > 0). [Build X] one shared
+        helper for _child_masked_map and split-keyframe replay, so
+        masked maps never inherit the unmasked parent frame."""
+        from dataclasses import replace as _dc_replace
+        _pl = tuple(pm.places[i] for i in idx)
+        _rd = tuple(pm.readouts[i] for i in idx)
+        _pts = np.asarray([pl.anchor for pl in _pl], float)
+        _wts = np.clip(np.asarray(
+            [float(getattr(pl, "figure_weight", 1.0)) for pl in _pl],
+            float), 0.0, 1.0)
+        _tot = float(_wts.sum())
+        if _tot > 1e-9:
+            _cen = (_pts * _wts[:, None]).sum(axis=0) / _tot
+        else:
+            _cen = _pts.mean(axis=0)
+            _wts = np.ones(len(_pl))
+            _tot = float(len(_pl))
+        _rr = np.linalg.norm(_pts - _cen, axis=1)
+        _ord = np.argsort(_rr, kind="mergesort")
+        _cum = np.cumsum(_wts[_ord]) / _tot
+        _p90i = int(np.searchsorted(_cum, 0.90))
+        _p90 = float(_rr[_ord[min(_p90i, len(_ord) - 1)]])
+        return _dc_replace(
+            pm, places=_pl, readouts=_rd,
+            centroid=tuple(float(v) for v in _cen),
+            extent=float(max(2.0 * _p90, 8.0)))
+
     def _child_masked_map(self, part_id: str):
         """Current frame's PlaceMap restricted to this part's tracks
         (live vintage -- the honest post-split scoring surface when
-        no same-frame reslice exists).  None when <2 places match
-        (caller falls back to the full current map)."""
+        no same-frame reslice exists).  None when <3 places match
+        (caller falls back to the full current map; <3 matches
+        match_pair's correspondence floor instead of triggering
+        NoCorrespondence downstream [Build X])."""
         pm = self._pm
         if pm is None:
             return None
@@ -408,13 +451,9 @@ class Stage1Runner:
             return None
         _idx = [i for i, pl in enumerate(pm.places)
                 if pl.place_id in _want]
-        if len(_idx) < 2:
+        if len(_idx) < 3:
             return None
-        from dataclasses import replace as _dc_replace
-        return _dc_replace(
-            pm,
-            places=tuple(pm.places[i] for i in _idx),
-            readouts=tuple(pm.readouts[i] for i in _idx))
+        return self._mask_place_map(pm, _idx)
 
     def _score(self, part_id: str, info: Mapping[str, float],
                place_map: Any = None
@@ -774,10 +813,16 @@ class Stage1Runner:
             return False
         if not self._positions2d or self._pm is None:
             return False
+        # [Build X] preserve the caller's foreground mask and the
+        # CURRENT frame's view_id: rebuilding unmasked under a stale
+        # view_id overwrote the masked STRUCTURE v2 map and broke
+        # same-frame reslice identity downstream.
         pm, geoms, _reused = build_tracked_map(
             self._prev_graph, self._image, self._positions2d,
-            view_id=self._pm.view_id, object_id=self._pm.object_id,
-            prev_geoms=self._geoms)
+            view_id=(getattr(self, "_cur_view_id", None)
+                     or self._pm.view_id),
+            object_id=self._pm.object_id,
+            fg_mask=self._frame_fg_mask, prev_geoms=self._geoms)
         if pm is None:
             return False
         self._pm, self._geoms = pm, geoms
@@ -879,6 +924,10 @@ class Stage1Runner:
         self._image = np.asarray(image)
         self._frame_fg_mask = (None if fg_mask is None
                                else np.asarray(fg_mask, dtype=bool).copy())
+        # [Build X] current frame's view_id for _refresh_2d rebuilds
+        # (self._pm.view_id is stale whenever an unobservable frame
+        # skipped the map rebuild).
+        self._cur_view_id = str(view_id)
         self._cur_part_id = part_id
         self._prev_R = getattr(self, "_cur_R", None)
         self._prev_t = getattr(self, "_cur_t", None)
@@ -907,6 +956,20 @@ class Stage1Runner:
         self._ego_state = state
         if ego_T is not None:
             self._par_px += float(np.linalg.norm(np.asarray(ego_T[2], float)))
+        # [Build X] opt-in known-pose ego bypass (default OFF,
+        # legacy bit-identical): a trusted caller pose (valid
+        # rotation + finite centre) carries the camera motion when
+        # the 2D similarity ego abstains (unobservable) on handheld
+        # 3D indoor motion, so tracked-map building and caller-pose
+        # parallax proceed. ego.py's gate itself is NOT loosened.
+        _pose_trusted = bool(
+            getattr(self, "trust_caller_pose", False)
+            and self._cur_R is not None
+            and self._valid_rotation(self._cur_R)
+            and getattr(self, "_cur_t", None) is not None
+            and np.all(np.isfinite(
+                np.asarray(self._cur_t, float))))
+        _ego_ok = (state != "unobservable") or _pose_trusted
         self._depths = list(depths or [])
         # [Build S / A2] the view the lifted depths actually belong
         # to (the previous map, still self._pm at this point).
@@ -988,33 +1051,57 @@ class Stage1Runner:
         # silently obs-serves stale/wrong nodes (residual spikes).
         deform_pred: Dict[str, np.ndarray] = {}
         if z_by_place and self._pm is not None:
+            _rest_items = [(p, float(z_by_place[p.place_id]))
+                           for p in self._pm.places
+                           if p.place_id in z_by_place]
+            # [Build X] Pinhole singularity guard: without a
+            # calibrated focal length the _backproject f=extent
+            # convention still feeds Z=z into Pinhole, which clamps
+            # Z<=0 (centered orbit_depth values) to 1e-6 and blows
+            # projections up to ~1e8 px.  Centered coords therefore
+            # fall back to Ortho(1.0) on raw (x_px, y_px, z); the
+            # metric Pinhole rest is kept whenever focal_px is set
+            # OR every rest depth is positive.
+            _use_pinhole = bool(self.focal_px) or all(
+                _z > 0 for _, _z in _rest_items)
             rest: Dict[str, np.ndarray] = {}
-            for p in self._pm.places:
-                if p.place_id in z_by_place:
-                    # [Build V] ONE consistent unit system: metric
-                    # XYZ via _backproject.  Was [x_px, y_px, z_m]
-                    # under Ortho(1.0) -- Z flattened by f/Z (~11-15x)
-                    # in the ARAP rest shape, so out-of-plane rotation
-                    # read as ~11x strain.
-                    rest[self.tracks.register(p.place_id)] = \
-                        self._backproject(p, z_by_place[p.place_id])
+            for p, _z in _rest_items:
+                # [Build V] ONE consistent unit system: metric
+                # XYZ via _backproject.  Was [x_px, y_px, z_m]
+                # under Ortho(1.0) -- Z flattened by f/Z (~11-15x)
+                # in the ARAP rest shape, so out-of-plane rotation
+                # read as ~11x strain.
+                rest[self.tracks.register(p.place_id)] = (
+                    self._backproject(p, _z) if _use_pinhole
+                    else np.array([float(p.anchor[0]),
+                                   float(p.anchor[1]), _z]))
             if len(rest) >= 4:
                 # [Build V] graph projector matching the metric rest
                 # frame: calibrated Pinhole when focal_px is known,
                 # else the _backproject f=extent convention -- never
                 # Ortho(1.0) on mixed units again.
+                # [Build X] except the centered-coords fallback
+                # above, where Ortho(1.0) is the consistent choice.
                 _hh2, _ww2 = self._image.shape[:2]
-                _f_used = (float(self.focal_px) if self.focal_px
-                           else max(float(self._pm.extent), 1.0))
-                _dg_proj = Pinhole(_f_used, (_ww2 - 1) / 2.0,
-                                   (_hh2 - 1) / 2.0)
+                if _use_pinhole:
+                    _f_used = (float(self.focal_px) if self.focal_px
+                               else max(float(self._pm.extent), 1.0))
+                    _dg_proj = Pinhole(_f_used, (_ww2 - 1) / 2.0,
+                                       (_hh2 - 1) / 2.0)
+                else:
+                    _dg_proj = Ortho(1.0)
                 # [Build S] incremental graph: keep the learned
                 # (Q, R, cut_set) across frames; add newborns and
                 # drop vanished tracks instead of rebuilding (which
                 # wiped the deformation state every track change).
                 try:
                     dg = self._deform
-                    if dg is None or not getattr(dg, "rest", None):
+                    # [Build X] rebuild if the projector class
+                    # changed (e.g. Pinhole -> Ortho fallback):
+                    # incremental add/remove would mix rest units.
+                    if (dg is None or not getattr(dg, "rest", None)
+                            or type(getattr(dg, "proj", None))
+                            is not type(_dg_proj)):
                         dg = DeformGraph(_dg_proj,
                                          sigma_px=self.controller.sigma)
                         dg.build(rest)
@@ -1084,7 +1171,9 @@ class Stage1Runner:
         new_map_built = False
         geoms_reused = False
         # ---- L1 tracked map (zero-Gabor), skipped when unobservable
-        if state != "unobservable" and self._prev_graph is not None:
+        # [Build X] unless the opt-in trusted caller pose bypasses
+        # the 2D ego abstention (_ego_ok).
+        if _ego_ok and self._prev_graph is not None:
             positions = {tracked_ids[k]: tuple(map(float, pred_xy[gi]))
                          for k, gi in enumerate(fg_idx)
                          if k < len(tracked_ids)}
@@ -1139,7 +1228,15 @@ class Stage1Runner:
         drift_resid: Dict[str, np.ndarray] = {}
         _records: List[Tuple[str, float, np.ndarray, Optional[np.ndarray]]] = []
         parallax = 0.0
-        if self._pm is not None:
+        # [Build X] never re-associate current-frame tracks against
+        # a STALE map: on unobservable frames (no bypass) self._pm
+        # is frozen at an older epoch, and nearest-anchor matching
+        # against it silently mis-registers tids.  Assembly runs
+        # only on a current-frame map (pm.view_id == view_id), or on
+        # the legacy observable path (bit-identical).
+        if self._pm is not None and (
+                self._pm.view_id == view_id
+                or state != "unobservable"):
             for k, gi in enumerate(fg_idx):
                 if k >= len(tracked_ids):
                     break
@@ -1164,16 +1261,19 @@ class Stage1Runner:
                 # [Build S] Drift input: obs - rigid prediction from
                 # ANCHOR geometry (background ego similarity applied
                 # to the prev-epoch anchor), NOT the post-L2
-                # residual (keyframe.Drift contract).  Falls back to
-                # the post-L2 residual when ego is unobservable.
-                _drift_tid = rvec
+                # residual (keyframe.Drift contract).
+                # [Build X] when no anchor prediction exists (ego
+                # unobservable or no prev-epoch head place), ABSTAIN
+                # for this tid instead of silently substituting the
+                # post-L2 residual rvec (already deform-absorbed --
+                # drift would be underestimated on unobservable
+                # streaks).
                 _hp_d = getattr(self, "_head_place_by_tid", {}).get(tid)
                 if ego_T is not None and _hp_d is not None:
                     _es, _eR, _et = ego_T
-                    _drift_tid = cur_xy[gi] - (
+                    drift_resid[tid] = cur_xy[gi] - (
                         _es * (_eR @ np.asarray(_hp_d.anchor, float))
                         + _et)
-                drift_resid[tid] = _drift_tid
                 _canon_tid = None
                 _z_tid = getattr(self, "_head_z_by_tid", {}).get(tid)
                 _hp = getattr(self, "_head_place_by_tid", {}).get(tid)
@@ -1221,7 +1321,11 @@ class Stage1Runner:
                     else:
                         parallax = float(math.atan2(
                             float(np.linalg.norm(ego_T[2])), med_z))
-            if getattr(self, "_cur_R", None) is not None and state == "static":
+            # [Build X] trusted-pose bypass frames (unobservable 2D
+            # ego, valid caller pose) take the same caller-angle
+            # parallax path as static-camera caller-pose frames.
+            if getattr(self, "_cur_R", None) is not None and (
+                    state == "static" or _pose_trusted):
                 # [Build U] caller-supplied poses define the viewpoint
                 # change directly.  The ego-translation proxy above is
                 # identically zero on a static-camera turntable (the
@@ -1769,19 +1873,22 @@ class Stage1Runner:
             baseline, sigma)
         # [Build V] per-pin enrollment covariances replace the
         # scalar-baseline rows pin by pin (pins enrolled without
-        # sigma_z keep the legacy reference_cov row).  Uniform
-        # (sigma/2)^2 rescaling reproduces reference_cov's sigma
-        # scaling of both components -- the stored matrices were
-        # built at the sigma_px=2.0 calibration convention.
+        # sigma_z keep the legacy reference_cov row).
+        # [Build X] cov_ref rows are FROZEN enrollment uncertainty
+        # (built from each pin's actual sigma_z at enrollment):
+        # use them UNSCALED.  The previous (sigma/2)^2 factor
+        # conflated live 2D tracking noise with frozen depth
+        # variance -- the whitener already adds sigma^2 * I_2 for
+        # the live noise -- inflating 3D uncertainty 4x at
+        # sigma=4px and attenuating chi2 on non-rigid motion.
         _cov_ref = part.get("cov_ref") or {}
         if _cov_ref:
-            _scale = (sigma / 2.0) ** 2
             for _i, _t in enumerate(tids):
                 _c0 = _cov_ref.get(_t)
                 if _c0 is not None:
                     _c0a = np.asarray(_c0, float)
                     if _c0a.shape == (3, 3) and np.isfinite(_c0a).all():
-                        cov[_i] = _c0a * _scale
+                        cov[_i] = _c0a
         # sigma stays FIXED from tracker residuals (rvec, above):
         # adapting it from the rigid-fit residuals would let the
         # deformation itself inflate sigma and normalise the hinge
@@ -1999,48 +2106,23 @@ class Stage1Runner:
                         info[t] = float(pl.figure_weight)
                         _keep.append(_i)
                 if info:
-                    # [Build W] degenerate keyframe: <2 child pins
-                    # cannot form a masked child map.  SKIP the
-                    # replay -- scoring with place_map=None would
-                    # score the CURRENT split frame as this
+                    # [Build W/X] degenerate keyframe: <3 child pins
+                    # cannot form a masked child map (Build X floor
+                    # matches match_pair's <3 correspondence floor).
+                    # SKIP the replay -- scoring with place_map=None
+                    # would score the CURRENT split frame as this
                     # historical keyframe (double-counting the
                     # split view under the kf's bin_key).
-                    if len(_keep) < 2:
+                    if len(_keep) < 3:
                         continue
                     # [Build V] score THIS keyframe's map masked to
                     # the child -- not the frozen t_split reslice
                     # (the old fallback replayed the split view for
                     # every historical keyframe).
-                    # [Build W] recompute centroid/extent on the
-                    # MASKED places (weighted frame, mirroring
-                    # placemap._weighted_object_frame) so downstream
-                    # geometry uses the child's own centre/scale,
-                    # not the unmasked parent's; the max(..., 8.0)
-                    # floor keeps extent > 0 (PlaceMap invariant).
-                    _kf_pl = tuple(_kf_pm.places[i] for i in _keep)
-                    _kf_rd = tuple(_kf_pm.readouts[i] for i in _keep)
-                    _pts = np.asarray([pl.anchor for pl in _kf_pl],
-                                      float)
-                    _wts = np.clip(np.asarray(
-                        [float(getattr(pl, "figure_weight", 1.0))
-                         for pl in _kf_pl], float), 0.0, 1.0)
-                    _tot = float(_wts.sum())
-                    if _tot > 1e-9:
-                        _cen = (_pts * _wts[:, None]).sum(axis=0) / _tot
-                    else:
-                        _cen = _pts.mean(axis=0)
-                        _wts = np.ones(len(_kf_pl))
-                        _tot = float(len(_kf_pl))
-                    _rr = np.linalg.norm(_pts - _cen, axis=1)
-                    _ord = np.argsort(_rr, kind="mergesort")
-                    _cum = np.cumsum(_wts[_ord]) / _tot
-                    _p90i = int(np.searchsorted(_cum, 0.90))
-                    _p90 = float(_rr[_ord[min(_p90i, len(_ord) - 1)]])
-                    from dataclasses import replace as _dcr
-                    _kf_child = _dcr(
-                        _kf_pm, places=_kf_pl, readouts=_kf_rd,
-                        centroid=tuple(float(v) for v in _cen),
-                        extent=float(max(2.0 * _p90, 8.0)))
+                    # [Build X] the shared _mask_place_map helper
+                    # recomputes centroid/extent over the masked
+                    # places (child-local frame, extent > 0).
+                    _kf_child = self._mask_place_map(_kf_pm, _keep)
                     self.evidence(cid, str(kf["view_id"]), info,
                                   place_map=_kf_child)
         # (occluded parent tracks are already assigned above via

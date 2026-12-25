@@ -1,0 +1,284 @@
+{
+ "build": "X",
+ "branch_from": "6dd500b (Build W 93e5dfe + user-uploaded eval scripts commit)",
+ "scope": "Five live-verified production bugs in p6ext/runner.py (Build W audit): cov_ref sigma double-scaling, _refresh_2d fg_mask/view_id loss, Phase-B Pinhole Z<=0 singularity, shared masked-map helper + <3 floor, unobservable-streak hygiene + opt-in trust_caller_pose ego bypass. Root-cause only; no gate loosened (chi2/verify_cloud/margin/band_margin/p90 all untouched). Also fixes the user-uploaded eval scripts' Bonn pose bugs (see eval_scripts section).",
+ "env_note": "Session reset had dropped .venv and reset local HEAD to the branch base ac6cb95 with Build W content uncommitted in the working tree; working-tree files were byte-verified (CR-insensitive) against origin tip 6dd500b and the branch realigned (git reset --hard origin/arena/ef3fc38b-percept6) before work began. Venv recreated from requirements.txt pins + pytest + opencv-python-headless.",
+ "production_fixes": {
+  "1_cov_ref_unscaled": {
+   "files": [
+    "p6ext/runner.py (_stage2_test_part)"
+   ],
+   "change": "Removed the (sigma/2)^2 rescaling of frozen enrollment cov_ref rows. cov[_i] = _c0a now enters chi2 unscaled (shape/finiteness validation kept); pins enrolled without sigma_z keep the legacy reference_cov(sigma) row. Rationale: whitener already adds sigma^2 * I_2 for live 2D noise; scaling stored sigma_z^2 by live sigma inflated 3D uncertainty 4x at sigma=4px and attenuated chi2 on non-rigid motion."
+  },
+  "2_refresh2d_mask_view": {
+   "files": [
+    "p6ext/runner.py (step_frame, _refresh_2d, __init__)"
+   ],
+   "change": "step_frame stores self._cur_view_id = str(view_id). _refresh_2d now passes fg_mask=self._frame_fg_mask and view_id=(self._cur_view_id or self._pm.view_id) to build_tracked_map, so REFRESHED_2D no longer overwrites masked STRUCTURE v2 maps with unmasked ones nor stamps a stale view_id."
+  },
+  "3_phaseb_z_guard": {
+   "files": [
+    "p6ext/runner.py (step_frame Phase B)"
+   ],
+   "change": "Projector choice: Pinhole (metric _backproject rest) whenever focal_px is set OR all rest depths > 0; otherwise (uncalibrated + centered z<=0 depths) Ortho(1.0) on raw (x_px, y_px, z) rest coords -- Z<=0 points no longer hit Pinhole's 1e-6 clamp (~1e8 px blowup). Incremental DeformGraph rebuilds when the projector class changes (no mixed-unit rest)."
+  },
+  "4_shared_mask_helper_floor3": {
+   "files": [
+    "p6ext/runner.py (_mask_place_map, _child_masked_map, _stage2_split, _score)"
+   ],
+   "change": "Extracted _mask_place_map(pm, idx): masked places/readouts + figure-weighted recomputed centroid + p90 extent max(2*p90, 8.0). Used by BOTH _child_masked_map and split-keyframe replay (_kf_child), replacing the duplicated Build W inline recompute. Floors unified at <3 places (match_pair parity; 2-pin maps previously passed the <2 guard only to trigger NoCorrespondence). _score keeps `self._geoms if pm is self._pm else None` (no full-frame geoms for masked child maps). Build W gate updated: kf_ok now carries 3 pins."
+  },
+  "5_unobservable_hygiene_trust_pose": {
+   "files": [
+    "p6ext/runner.py (__init__, step_frame)"
+   ],
+   "change": "(a) Drift abstention: drift_resid is populated ONLY when an anchor prediction exists (ego_T not None + prev-epoch head place); the silent post-L2 rvec fallback is removed (rvec is deform-absorbed, which underestimated drift on unobservable streaks). (b) Stale-map guard: PartObs assembly is skipped when self._pm is a stale epoch (pm.view_id != view_id) on unobservable frames -- no more nearest-anchor re-association against frozen places. (c) Opt-in trust_caller_pose=False (default OFF, legacy bit-identical): when True AND R_cam_part validates via _valid_rotation AND c_cam is finite, tracked-map building (_ego_ok) and caller-angle parallax proceed despite 2D ego abstention. ego.py's 1.05px gate is NOT loosened."
+  }
+ },
+ "targeted_gates": {
+  "file": "tests/test_build_x.py",
+  "result": "5 passed",
+  "gates": [
+   "test_cov_ref_not_scaled_by_sigma -- captured rigidity_test cov rows equal enrolled cov_ref EXACTLY at live sigma 2/4/8px (pre-X: 1x/4x/16x)",
+   "test_refresh_2d_preserves_fg_mask_and_view_id -- build_tracked_map receives the stored fg_mask (identity) and current view_id tracked:42 (not stale tracked:3); None-current falls back to map id",
+   "test_mask_place_map_helper_and_floor -- helper recomputes weighted centroid + p90 extent exactly; _child_masked_map returns None for 2 visible places (<3 floor) and the child-local 3-place map for 3",
+   "test_phaseb_centered_depths_fall_back_to_ortho -- real step_frame drive: centered depths + no focal -> Ortho projector with raw-pixel rest; all-positive depths -> Pinhole rebuild; _cur_view_id stored; Drift populated on observable+depths frames (conditional abstention control)",
+   "test_unobservable_hygiene_and_trust_bypass -- default OFF: unobservable frame builds nothing, assembles nothing (stale guard), drift {} (no rvec); trust ON + valid pose: map builds, assembly proceeds, drift still abstains (ego_T None), caller parallax >0.1rad at 10deg; trust ON + reflection pose: no bypass"
+  ],
+  "contract_updates": [
+   "tests/test_build_w.py::test_split_keyframe_skip_and_masked_frame -- kf_ok now carries 3 child-A pins (Build X <3 floor); gate otherwise unchanged and green"
+  ]
+ },
+ "sweep_rebuilt_protocol": {
+  "disclosure": "The Build V sweep script lived in /tmp/build_v_data and was deleted at V close-out; exact V sweep parameters are unrecoverable. X rebuilt the sweep on the same dense_harness (40f, step 1.5deg, hinge ramp 0->50deg over t=8..23; bend band_width=0.8). V-vs-X absolute split counts are therefore NOT directly comparable. Attribution was instead established by A/B on IDENTICAL rebuilt sequences: (i) restoring the (sigma/2)^2 scaling changes nothing (splits @25/30/34 byte-identical -- harness sigma sits at the 2px floor, scaling ~1); (ii) reverting Fix #4/#5 hot spots (assembly guard, drift fallback, <2 floors, unrecomputed child centroid) also changes nothing (same splits; verdicts shift only in unknown count 5->7 via drift fallback). Conclusion: no X-attributable sweep regression on identical sequences; the V(1 split)->X(3 splits) hinge difference is protocol reconstruction drift. Rigid matches across protocols (0 splits).",
+  "rigid": {
+   "build_v": {
+    "splits": 0,
+    "seams": {
+     "rigid": 10
+    },
+    "verdicts": {
+     "rigid": 25,
+     "unknown": 2,
+     "non_rigid": 12
+    }
+   },
+   "build_x_rebuilt": {
+    "splits": 0,
+    "seams": {
+     "rigid": 10
+    },
+    "verdicts": {
+     "rigid": 25,
+     "non_rigid": 12
+    }
+   }
+  },
+  "hinge50": {
+   "build_v": {
+    "splits": 1,
+    "split_log": [
+     "part@tracked:28"
+    ],
+    "seams": {
+     "band": 1,
+     "hinge": 1
+    },
+    "verdicts": {
+     "rigid": 26,
+     "unknown": 11,
+     "non_rigid": 5
+    }
+   },
+   "build_x_rebuilt": {
+    "splits": 3,
+    "split_log": [
+     "part@tracked:25",
+     "part:a@tracked:30",
+     "part:b@tracked:34"
+    ],
+    "seams": {
+     "rigid": 11,
+     "hinge": 4,
+     "band": 1,
+     "unknown": 1
+    },
+    "verdicts": {
+     "rigid": 30,
+     "non_rigid": 30,
+     "unknown": 5
+    }
+   }
+  },
+  "bend50": {
+   "build_v": {
+    "splits": 0,
+    "split_log": [],
+    "seams": {
+     "band": 1
+    },
+    "verdicts": {
+     "rigid": 27,
+     "unknown": 11,
+     "non_rigid": 3
+    }
+   },
+   "build_x_rebuilt": {
+    "splits": 1,
+    "split_log": [
+     "part@tracked:26"
+    ],
+    "seams": {
+     "hinge": 4,
+     "rigid": 10,
+     "unknown": 1
+    },
+    "verdicts": {
+     "rigid": 23,
+     "non_rigid": 27
+    }
+   }
+  }
+ },
+ "herz_default_before_after": {
+  "build_w": {
+   "verify": "1/1 ACCEPTED med 5.7387780238103465 det 0.9999999999999992 do [16,16]",
+   "evidence": 0.06736525181113173,
+   "splits": 0,
+   "n_depths": 73
+  },
+  "build_x": {
+   "verify": "1/1 ACCEPTED med 5.7387780238103465 det 0.9999999999999992 do [16,16]",
+   "evidence": 0.06736525181113173,
+   "evidence_n": 1,
+   "splits": 0,
+   "n_depths": 73
+  },
+  "reading": "Byte-identical headlines: none of the five fixes perturb the calibrated Herz path (sigma at floor -> Fix #1 no-op; observable ego frames -> Fix #5 guards inert; focal set -> Fix #3 keeps Pinhole)."
+ },
+ "coil_obj12_before_after": {
+  "build_w": {
+   "anchors": {
+    "ACCEPTED": 6,
+    "ABSTAINED": 5,
+    "REFRESHED_2D": 1,
+    "REJECTED": 1
+   },
+   "verify": "6 ok / 1 rejected (med 7.377649453343651)",
+   "evidence": {
+    "coil_obj12": 0.14295708792524653,
+    "coil_obj14": -0.2385465900178851
+   },
+   "evidence_n": 16,
+   "splits": 1,
+   "seams": {
+    "rigid": 1,
+    "hinge": 1
+   },
+   "verdicts": {
+    "rigid": 11,
+    "unknown": 11,
+    "non_rigid": 6
+   }
+  },
+  "build_x": {
+   "anchors": {
+    "ACCEPTED": 11,
+    "ABSTAINED": 2,
+    "REJECTED": 1
+   },
+   "verify": "11 ok / 1 rejected (med 6.843776845108017)",
+   "evidence": {
+    "coil_obj12": 0.7519232876656882,
+    "coil_obj14": -0.9466917334658742
+   },
+   "evidence_n": 20,
+   "splits": 0,
+   "seams": {},
+   "verdicts": {
+    "rigid": 15
+   }
+  },
+  "reading": "Improvements with honest caveats: false split gone (1->0, seams {}), anchor ACCEPTED 6->11 with ABSTAINED 5->2 (Fix #5 assembly hygiene + Fix #1 unscaled chi2), evidence persists across 5 reinits (was 3; W archive) with signs correct and ~4x magnitude. The p90 gate still rejects the worst pair of the (changed) attempt stream -- med 6.84px this time, not the identical 7.38px pair, because anchor attempts themselves changed. No gate loosened."
+ },
+ "coil_obj14_before_after": {
+  "build_w": {
+   "anchors": {
+    "ACCEPTED": 110,
+    "ABSTAINED": 5,
+    "REFRESHED_2D": 6
+   },
+   "verify": "110/110 ok",
+   "evidence": {
+    "coil_obj14": 0.4438681834159551,
+    "coil_obj12": -0.17241383172387453
+   },
+   "evidence_n": 148,
+   "splits": 4,
+   "split_frames": [
+    "tracked:16",
+    "tracked:19",
+    "tracked:61",
+    "tracked:62"
+   ],
+   "reinit_reasons": []
+  },
+  "build_x": {
+   "anchors": {
+    "ACCEPTED": 16,
+    "ABSTAINED": 1
+   },
+   "verify": "16/16 ok, med [5.476, 6.587]",
+   "evidence": {
+    "coil_obj14": 0.06927177625274336,
+    "coil_obj12": -0.1988832430220865
+   },
+   "evidence_n": 70,
+   "splits": 5,
+   "split_frames": [
+    "tracked:16",
+    "tracked:19",
+    "tracked:39",
+    "tracked:43",
+    "tracked:43"
+   ],
+   "reinit_reasons": [
+    "anchors lost",
+    "anchors lost",
+    "anchors lost"
+   ]
+  },
+  "reading": "HONEST TRADE-OFF, reported plainly. Fix #5's stale-map assembly guard removes the V/W-era anchor attempts that leaned on frozen-map re-association across obj14's 48 unobservable frames: attempts fall 121->17, but all 16 remaining verify_cloud accepts are current-map honest (med<=6.59px, det~1). With no stale assembly feeding the controller on unobservable streaks, obj14 now hits 3 'anchors lost' reinits (V/W: 0) and re-segments -- splits total 5 across segments (first two identical to V: part@16, part:b@19). Evidence persists across the reinits (Build W archive; n=70 entries) and discrimination signs hold (+0.069 self / -0.199 cross), at reduced volume. This is the mandated root-cause behavior (audit: frozen-map association silently mis-registers tids under motion); the cost is anchor volume on slow-turntable sequences where 1-frame-stale association happened to be benign. Flagged for a future build: warp-by-Phase-A association as a middle path."
+ },
+ "eval_scripts": {
+  "note": "User-uploaded eval scripts (origin 6dd500b). Bonn pose-chain fixes applied per Build W audit; validated synthetically (no Bonn data reachable from sandbox: uni-bonn.de blocked, no GitHub mirror carries data).",
+  "pc_eval_w_trackA_bonn.py": {
+   "pose_fix": "per-frame T_gt from groundtruth row; T_wc = T_ROS @ T_gt @ T_ROS @ Polar(T_m); recs store R_wc=T_wc[:3,:3].T (the R_cw the runner expects as R_cam_part) and C=T_wc[:3,3]. Removed dead first loop + frozen T0 (was: every frame got frame-0 pose -> sin_angle=0, 0 depths, DLT r2=0 -> false NO-GO).",
+   "pose_mode_wired": "pose_mode='known_pose' now passes trust_caller_pose=True to Stage1Runner (Build X Fix #5 opt-in); 'strict' keeps legacy behaviour bit-identical.",
+   "verify_counts_fix": "stage2_log never carries kind=='verify' records (verify_counts was permanently {}). Now records every _verify_staged attempt (accepted, reason, median_residual_px, detR) via a thin wrapper; counts by reason, detR/med_resid series come from the recorder.",
+   "validation": "synthetic harness (/tmp, deleted pre-commit): 3 distinct GT poses -> ||dR||=0.4925 (non-frozen), exact reprojection max err 5.5e-13 px under runner convention Xc=R_cw(Xw-C); old-style pose gives z=+0.12..0.51 vs truth +1.5."
+  },
+  "ruler_rigorous.py": {
+   "pose_fix": "same T_wc chain (T_m was dropped entirely; R_cw accumulated as R_wc -> optical +z opposite camera direction).",
+   "ols_fix": "coef is [slope, intercept] for design A=[Zr,1]; print and application now Zm=coef[1]+coef[0]*Zr (was swapped: intercept used as scale). JSON best_fit_a0=intercept, best_fit_b0=slope semantics preserved."
+  },
+  "runner_only.py": "same T_wc chain fix (T_m omitted + R_cw-as-R_wc).",
+  "trackb_check.py": "no change needed: res_masked is defined (line 134) before use in this uploaded version; audit snapshot was older. py_compile OK.",
+  "pc_eval_w_trackB_animals.py": "no pose code (uncalibrated video, 2D diagnostics only); py_compile OK, untouched.",
+  "trackb_unmasked.py": "untouched; py_compile OK."
+ },
+ "suite": {
+  "result": "741 passed, 1 skipped, 4 xfailed",
+  "seconds": 3989.63,
+  "note": "Full pytest run of tests/ on .venv (numpy 2.4.6). Includes test_build_v (per-pin stress recheck for Fix #1 cov unscaling), test_build_s sweep gates, test_build_q (updated in Build W; its full-suite confirmation was stopped by the user in W and is now confirmed), test_build_w (updated <3 floor), and the 5 new test_build_x gates. Zero failures."
+ },
+ "invariants_verified": [
+  "orchestration/binder.py absent (restored tree also absent)",
+  "READOUT_TEMPERATURE_V2['STRUCTURE'] == 0.0241346",
+  "matching/m70/verify3d.py tag-free and unmodified",
+  "zero cv2 imports in p6ext/ and matching/m70/",
+  "p6ext/projectors.py:77 and p6ext/views.py:50 untouched",
+  "historical docs/verification/{g..w}-results.json untouched",
+  "CRLF-churn files uncommitted; no dataset files staged; /tmp/build_x_data deleted before commit"
+ ]
+}

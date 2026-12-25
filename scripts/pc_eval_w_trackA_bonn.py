@@ -104,19 +104,20 @@ def load_bonn_full(stride,max_frames=0):
     if stride>1: rgb=rgb[::stride]
     if max_frames: rgb=rgb[:max_frames]
     frames=[];recs=[];depth_m=[];first_wh=None
+    # [Build X] per-frame GT pose (was: frame-0-frozen T0 + R_cw stored
+    # as R_wc + raw v[:3] as C, which froze every pose to frame 0 and
+    # made orbit_depth see zero rotation). T_wc = T_ROS @ T_gt @ T_ROS
+    # @ Polar(T_m); R_wc = T_wc[:3,:3].T (world->cam), C = T_wc[:3,3].
+    _Um,_Sm,_Vtm=np.linalg.svd(T_m[:3,:3])
+    _Tm=np.eye(4); _Tm[:3,:3]=_Um@_Vtm
+    if float(np.linalg.det(_Tm[:3,:3]))<0:
+        _Um[:,-1]*=-1; _Tm[:3,:3]=_Um@_Vtm
+    _Tm[:3,3]=T_m[:3,3]/float(np.mean(_Sm))
     for ts,name in rgb:
         gts=_nearest(ts,gt); v=gts[1]
-        Tg=np.linalg.inv(T_ROS)@np.eye(4)@T_ROS@T_m  # placeholder, fixed below
-    # T0 from first GT row
-    T0=np.eye(4); v0=gt[0][1]; T0[:3,:3]=_quat_to_R(*v0[3:]); T0[:3,3]=v0[:3]
-    S_SCALE=float(np.mean(np.linalg.norm(T_m[:3,:3],axis=1)))
-    for ts,name in rgb:
-        gts=_nearest(ts,gt); v=gts[1]
-        Tg=np.linalg.inv(T_ROS)@T0@T_ROS@T_m
-        R_raw=Tg[:3,:3]/S_SCALE
-        U,_,Vt=np.linalg.svd(R_raw); R=U@Vt
-        if float(np.linalg.det(R))<0: U[:,-1]*=-1; R=U@Vt
-        C=np.asarray(v[:3],float)/S_SCALE
+        T_gt=np.eye(4); T_gt[:3,:3]=_quat_to_R(*v[3:]); T_gt[:3,3]=v[:3]
+        T_wc=T_ROS@T_gt@T_ROS@_Tm
+        R=np.asarray(T_wc[:3,:3].T,float); C=np.asarray(T_wc[:3,3],float)
         im=Image.open(seq/name).convert("RGB")
         if first_wh is None: first_wh=im.size
         sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))
@@ -337,9 +338,25 @@ def main():
     results={}
     for causal in (False,True):
         for pose_mode in ("strict","known_pose"):
+            # [Build X] pose_mode now WIRED: known_pose opts into the
+            # runner's trust_caller_pose bypass (valid R_cam_part/
+            # c_cam are passed per frame below); strict keeps the
+            # legacy 2D-ego behaviour bit-identical.
             runner=Stage1Runner([stored],llr_profile=harness_profile(),
                                 focal_px=float(0.5*(K[0,0]+K[1,1])),
-                                enable_stage2=True,enable_stage3=True)
+                                enable_stage2=True,enable_stage3=True,
+                                trust_caller_pose=(pose_mode=="known_pose"))
+            _vrec=[]
+            _orig_vs=runner._verify_staged
+            def _rec_vs(cloud,corr,**kw):
+                _res=_orig_vs(cloud,corr,**kw)
+                _det=None
+                try:
+                    if _res.pose is not None: _det=float(np.linalg.det(np.asarray(_res.pose.R,float)))
+                except Exception: pass
+                _vrec.append({"accepted":bool(_res.accepted),"reason":_res.reason,"median_residual_px":_res.median_residual_px,"detR":_det})
+                return _res
+            runner._verify_staged=_rec_vs
             tracker=LKTracks(); tracker.seed_from_graph(pms[0][1].graph.subgraph.anchor_of_node)
             grays=[_track_gray(f) for f in frames]
             pos_hist=[dict(tracker.pos)]; age_hist=[dict(tracker.age)]
@@ -426,13 +443,18 @@ def main():
                     "split_mode":split_mode,"n_depths":len(depths) if depths else 0,
                     "depth_observable":depth_diag.get("n_observable",0)})
             r=runner
-            verdicts={};verify_counts={};detR=[];med_resid=[]
+            verdicts={}
             for e in r.stage2_log:
                 if e.get("kind")=="rigidity":
                     v=e.get("verdict"); verdicts[v]=verdicts.get(v,0)+1
-                if e.get("kind")=="verify":
-                    verify_counts[e.get("reason","?")]=verify_counts.get(e.get("reason","?"),0)+1
-                    detR.append(e.get("detR")); med_resid.append(e.get("median_residual_px"))
+            # [Build X] verify attempts come from the _verify_staged
+            # recorder (stage2_log never carries "verify" records,
+            # so verify_counts was permanently {})
+            verify_counts={}
+            for _vr in _vrec:
+                verify_counts[_vr["reason"]]=verify_counts.get(_vr["reason"],0)+1
+            detR=[_vr["detR"] for _vr in _vrec]
+            med_resid=[_vr["median_residual_px"] for _vr in _vrec]
             ego_counts={}
             for f in per_frame: e=f["ego"]; ego_counts[e]=ego_counts.get(e,0)+1
             results[f"causal={causal}_pose={pose_mode}"]={"n_frames":n,"per_frame":per_frame,

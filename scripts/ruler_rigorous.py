@@ -52,12 +52,20 @@ def load_bonn(stride):
         tok=line.split(); gt.append((float(tok[0]),[float(v) for v in tok[1:]]))
     if stride>1: rgb=rgb[::stride]
     frames=[];recs=[];depth_m=[];first_wh=None
+    _Um,_Sm,_Vtm=np.linalg.svd(T_m[:3,:3])
+    _Tm=np.eye(4); _Tm[:3,:3]=_Um@_Vtm
+    if float(np.linalg.det(_Tm[:3,:3]))<0:
+        _Um[:,-1]*=-1; _Tm[:3,:3]=_Um@_Vtm
+    _Tm[:3,3]=T_m[:3,3]/float(np.mean(_Sm))
     for ts,name in rgb:
         gts=_nearest(ts,gt); v=gts[1]
-        R=T_ROS[:3,:3]@_quat_to_R(*v[3:])
-        U,_,Vt=np.linalg.svd(R); R=U@Vt
-        if float(np.linalg.det(R))<0: U[:,-1]*=-1; R=U@Vt
-        C=np.asarray(v[:3],float)
+        # [Build X] T_wc = T_ROS @ T_gt @ T_ROS @ Polar(T_m); store
+        # R_wc = T_wc[:3,:3].T, C = T_wc[:3,3]. (Was: T_m dropped and
+        # R_cw accumulated as R_wc -- optical +z ended up opposite
+        # the camera direction.)
+        T_gt=np.eye(4); T_gt[:3,:3]=_quat_to_R(*v[3:]); T_gt[:3,3]=v[:3]
+        T_wc=T_ROS@T_gt@T_ROS@_Tm
+        R=np.asarray(T_wc[:3,:3].T,float); C=np.asarray(T_wc[:3,3],float)
         im=Image.open(seq/name).convert("RGB")
         if first_wh is None: first_wh=im.size
         sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))
@@ -143,11 +151,11 @@ def main():
         ss_res=float(np.sum((Gz-pred)**2)); ss_tot=float(np.sum((Gz-Gz.mean())**2))
         r2_raw=1-ss_res/max(ss_tot,1e-9)
         print(f"raw pearson_r={r_raw:.4f} raw r2={r2_raw:.4f} (z in pixel units, no scale)",flush=True)
-        print(f"best linear fit G = {coef[0]:.6f} + {coef[1]:.6f} * z",flush=True)
-        # metrics with best-fit scale
-        Zm=coef[0]+coef[1]*Zr
+        # [Build X] coef is [slope, intercept] for the A=[Zr,1] design;
+        # print/apply in that order (was swapped -> intercept-scale fit).
+        print(f"best linear fit G = {coef[1]:.6f} + {coef[0]:.6f} * z",flush=True)
+        Zm=coef[1]+coef[0]*Zr
         err=Zm-Gz
-        print(f"\n=== WITH best-fit linear scale (a0={coef[0]:.6f}, b0={coef[1]:.6f}) ===",flush=True)
         print(f"median abs err m={float(np.median(np.abs(err))):.4f}",flush=True)
         print(f"RMSE m={float(np.sqrt(np.mean(err**2))):.4f}",flush=True)
         print(f"median rel err={float(np.median(np.abs(err/Gz))):.4f}",flush=True)

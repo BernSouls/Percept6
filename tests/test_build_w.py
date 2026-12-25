@@ -131,23 +131,27 @@ def test_split_keyframe_skip_and_masked_frame():
                         in case["view"].graph.subgraph.anchor_of_node.items()}
     pm = r._pm
     places = list(pm.places)
-    assert len(places) >= 5
+    assert len(places) >= 6
     # kf_degen snapshot: p0->ta0 (child A's ONLY pin), p1..p3->tb*,
-    # p4->tz9 (unassigned); kf_ok snapshot: p0->ta0, p4->ta1 (2 pins)
+    # p4->tz9 (unassigned); kf_ok snapshot: p0/p4/p5 -> ta0/ta1/ta2.
+    # [Build X] the replay floor is now <3 pins (match_pair parity),
+    # so kf_ok carries three child-A pins to remain scorable.
     snap = {places[0].place_id: "ta0", places[1].place_id: "tb0",
             places[2].place_id: "tb1", places[3].place_id: "tb2",
             places[4].place_id: "tz9"}
-    kf2_pm = _rep(pm, places=(places[0], places[4]),
-                  readouts=(pm.readouts[0], pm.readouts[4]))
-    snap2 = {places[0].place_id: "ta0", places[4].place_id: "ta1"}
+    kf2_pm = _rep(pm, places=(places[0], places[4], places[5]),
+                  readouts=(pm.readouts[0], pm.readouts[4],
+                            pm.readouts[5]))
+    snap2 = {places[0].place_id: "ta0", places[4].place_id: "ta1",
+             places[5].place_id: "ta2"}
     r._keyframes = [
         {"view_id": "kf_degen", "place_map": pm, "track_ids": snap},
         {"view_id": "kf_ok", "place_map": kf2_pm, "track_ids": snap2},
     ]
     r._parts = {"part": {"canon": {}, "R_ref": np.eye(3),
                          "t_ref": np.zeros(3)}}
-    tids = ["ta0", "ta1", "tb0", "tb1", "tb2"]
-    s_coord = np.array([-2.0, -1.0, 1.0, 2.0, 3.0])
+    tids = ["ta0", "ta1", "ta2", "tb0", "tb1", "tb2"]
+    s_coord = np.array([-2.0, -1.0, -0.5, 1.0, 2.0, 3.0])
     meas = {t: (NS(anchor=np.array([50.0 + 10 * i, 60.0])), 5.0,
                 NS(observable=True)) for i, t in enumerate(tids)}
     calls = []
@@ -164,9 +168,9 @@ def test_split_keyframe_skip_and_masked_frame():
     a_maps = [m for pid_, m in calls if pid_ == cid_a]
     b_maps = [m for pid_, m in calls if pid_ == cid_b]
     # child A: kf_degen (1 pin) SKIPPED -- scored only via kf_ok,
-    # with a built 2-place masked map (never place_map=None)
+    # with a built 3-place masked map (never place_map=None)
     assert len(a_maps) == 1 and a_maps[0] is not None
-    assert len(a_maps[0].places) == 2
+    assert len(a_maps[0].places) == 3
     # child B: kf_degen scored with a 3-place masked map; kf_ok
     # contributes nothing (0 pins -> info empty)
     assert len(b_maps) == 1 and b_maps[0] is not None
