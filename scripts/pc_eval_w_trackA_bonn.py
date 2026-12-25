@@ -94,8 +94,39 @@ def build_poses(gt_rows, rgb_ts):
         out.append(NS(R_wc=R,C=C))
     return out
 
-def load_bonn_full(stride,max_frames=0):
-    seq=Path("E:/Percept6/percept7/dataset/rgbd_bonn_balloon")
+def _slerp_q(q0,q1,alpha):
+    q0=np.asarray(q0,float); q1=np.asarray(q1,float)
+    n0=np.linalg.norm(q0); n1=np.linalg.norm(q1)
+    if n0<=0 or n1<=0: return q0
+    q0=q0/n0; q1=q1/n1
+    d=float(np.dot(q0,q1))
+    if d<0: q1=-q1; d=-d
+    if d>0.9995:
+        q=q0+alpha*(q1-q0); return q/np.linalg.norm(q)
+    th=np.arccos(min(1.0,d)); s=np.sin(th)
+    return (np.sin((1-alpha)*th)*q0+np.sin(alpha*th)*q1)/s
+
+def _interp_gt(ts,gt):
+    # [Build Y] GT pose at ts: linear-in-t translation + quaternion
+    # SLERP between bracketing rows (max gap 0.05 s); nearest-row
+    # fallback outside the track or across a larger gap.  (Was:
+    # nearest row only -- up to half a MoCap sample period of pose
+    # error, silently, on every frame.)
+    if ts<=gt[0][0] or ts>=gt[-1][0]:
+        return list(_nearest(ts,gt)[1])
+    lo=max(i for i,(t,_v) in enumerate(gt) if t<=ts)
+    hi=lo+1
+    if hi>=len(gt): return list(gt[lo][1])
+    t0,v0=gt[lo]; t1,v1=gt[hi]
+    if t1-t0>0.05 or t1<=t0:
+        return list(_nearest(ts,gt)[1])
+    a=(ts-t0)/(t1-t0)
+    out=[v0[i]+a*(v1[i]-v0[i]) for i in range(3)]
+    out+=list(_slerp_q(v0[3:],v1[3:],a))
+    return out
+
+def load_bonn_full(stride,max_frames=0,width=128,seq_dir=None):
+    seq=Path(seq_dir) if seq_dir else Path("E:/Percept6/percept7/dataset/rgbd_bonn_balloon")
     rgb=_load_assoc(seq/"rgb.txt"); dep=_load_assoc(seq/"depth.txt")
     gt=[]
     for line in (seq/"groundtruth.txt").read_text().splitlines():
@@ -114,20 +145,38 @@ def load_bonn_full(stride,max_frames=0):
     if float(np.linalg.det(_Tm[:3,:3]))<0:
         _Um[:,-1]*=-1; _Tm[:3,:3]=_Um@_Vtm
     _Tm[:3,3]=T_m[:3,3]/float(np.mean(_Sm))
+    K640=np.array([[FX,0,CX],[0,FY,CY],[0,0,1]],float)
+    _dmaps={}
+    def _depth_maps(w0,h0):
+        if (w0,h0) not in _dmaps:
+            _dmaps[(w0,h0)]=cv2.initUndistortRectifyMap(K640,DIST,None,K640,(w0,h0),cv2.CV_32FC1)
+        return _dmaps[(w0,h0)]
+    sx=float(width)/640.0
     for ts,name in rgb:
-        gts=_nearest(ts,gt); v=gts[1]
+        v=_interp_gt(ts,gt)  # [Build Y] interpolated GT (was nearest)
         T_gt=np.eye(4); T_gt[:3,:3]=_quat_to_R(*v[3:]); T_gt[:3,3]=v[:3]
         T_wc=T_ROS@T_gt@T_ROS@_Tm
         R=np.asarray(T_wc[:3,:3].T,float); C=np.asarray(T_wc[:3,3],float)
         im=Image.open(seq/name).convert("RGB")
         if first_wh is None: first_wh=im.size
-        sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))
-        im=im.resize((128,h),Image.BILINEAR)
-        Ks=np.array([[FX*sx,0,CX*sx],[0,FY*sx,CY*sx],[0,0,1]],float)
-        frames.append(cv2.undistort(np.asarray(im,np.uint8),Ks,DIST))
+        W0,H0=im.size; sx=float(width)/float(W0); h=max(1,round(H0*sx))
+        # [Build Y] undistort at FULL res BEFORE downscaling (was:
+        # PIL-bilinear resize to 128 first, then undistort with the
+        # scaled K -- ~0.4px centre mismatch vs CX*sx; depth was
+        # NEAREST-resized and NEVER undistorted, up to ~0.74px
+        # radial shift at 128px).  --width is now honoured here
+        # (was hardcoded 128 regardless of the CLI flag).
+        rgb_u=cv2.undistort(np.asarray(im,np.uint8),K640,DIST)
+        fr=cv2.resize(rgb_u,(int(width),h),interpolation=cv2.INTER_LINEAR) \
+            if (int(width),h)!=(W0,H0) else rgb_u
+        frames.append(fr)
         recs.append(NS(R_wc=R,C=C))
-        dts=_nearest(ts,dep); dimg=Image.open(seq/dts[1]).resize((128,h),Image.NEAREST)
-        depth_m.append(np.asarray(dimg,np.float32)/5000.0)
+        dts=_nearest(ts,dep); dimg=np.asarray(Image.open(seq/dts[1]))
+        mx,my=_depth_maps(W0,H0)
+        dep_u=cv2.remap(dimg,mx,my,cv2.INTER_NEAREST,borderValue=0)
+        dep_s=cv2.resize(dep_u,(int(width),h),interpolation=cv2.INTER_NEAREST) \
+            if (int(width),h)!=(W0,H0) else dep_u
+        depth_m.append(dep_s.astype(np.float32)/5000.0)
     K=np.array([[FX*sx,0,CX*sx],[0,FY*sx,CY*sx],[0,0,1]],float)
     return frames,recs,depth_m,K,first_wh
 
@@ -141,25 +190,55 @@ def build_pm(fr,i,tag):
     return pm,view
 
 def dlt_depth(P_a,P_b,x_a,x_b):
+    """Two-view DLT triangulation. [Build Y] returns BOTH cameras'
+    residuals and depths in a dict {X, ra, rb, rmax, za, zb} (was:
+    one-sided -- resid vs x_a only, ignoring P_b -- so a point
+    consistent in A but garbage in B, z<0 or z>1000m, passed with
+    resid~0 and poisoned every downstream statistic)."""
     def row(P,x,y): return np.stack([y*P[2]-P[1], P[0]-x*P[2]])
     A=np.vstack([row(P_a,x_a[0],x_a[1]),row(P_b,x_b[0],x_b[1])])
     _,_,Vt=np.linalg.svd(A)
     X=Vt[-1]
     if abs(X[3])<1e-12: return None
     X=X[:3]/X[3]
-    xc=P_a@np.append(X,1.0)
-    if abs(xc[2])<1e-9: return None
-    x_hat=np.array([xc[0]/xc[2],xc[1]/xc[2]])
-    resid=float(np.linalg.norm(x_hat-np.asarray(x_a,float)))
-    return X,resid
+    Xh=np.append(X,1.0)
+    out={"X":X}
+    for tag,P,x in (("a",P_a,x_a),("b",P_b,x_b)):
+        xc=P@Xh
+        if abs(xc[2])<1e-9: return None
+        x_hat=np.array([xc[0]/xc[2],xc[1]/xc[2]])
+        out["r"+tag]=float(np.linalg.norm(x_hat-np.asarray(x,float)))
+        out["z"+tag]=float(xc[2])
+    out["rmax"]=max(out["ra"],out["rb"])
+    return out
+
+def _dlt_ok(d,max_px=2.0,zmin=0.5,zmax=6.0):
+    # [Build Y] both-camera gate: in-range positive depth in BOTH
+    # views AND two-sided reprojection < max_px (px at working
+    # width).  Audit stress test: unfiltered DLT r2~0.008 on
+    # synthetic Bonn-like pairs; this gate recovers r2~0.56 on the
+    # identical points.  (An outlier displaced ALONG the epipolar
+    # line can still pass rmax -- the z-range gate in both views
+    # is what catches those.)
+    return (d is not None and zmin<d["za"]<zmax and zmin<d["zb"]<zmax
+            and d["rmax"]<max_px)
 
 def reprojection_check(pms,recs,K,stride):
     """Verify static-room depth reprojection pixel error on stride pairs.
-    Test R (current) and R.T; report median px err for each."""
+    Test R (current) and R.T; report median px err for each.
+    [Build Y] scope unified with case_diagnostic (ALL consecutive
+    pairs 1..n; was 1..5 only, so the two diagnostics disagreed by
+    construction: p90 17.02px over t=1..5 vs 34.61px over t=1..n on
+    the same run) and residuals are two-sided (max over both
+    cameras) with the both-camera-gated subset (_dlt_ok) reported
+    alongside the raw set.  Pairs are unmasked PlaceMap matches
+    over a dynamic scene, so the raw p90 mixes moving-object
+    mismatches into the "static-room" number -- read median_px /
+    inlier_lt2_pct / gated_pct for the static-room claim."""
     results={}
     for label,R_fn in (("R_current",lambda R:R),("R_T",lambda R:R.T)):
-        errs=[];n=0
-        for t in range(1,min(6,len(pms))):
+        errs=[];gated=[];n=0
+        for t in range(1,len(pms)):
             pm_a,_=pms[t-1]; pm_b,_=pms[t]
             try: al=_match_pair(pm_a,pm_b)["alignment"]
             except Exception: continue
@@ -171,11 +250,15 @@ def reprojection_check(pms,recs,K,stride):
             for pid_a,pid_b in pairs.items():
                 if pid_a not in by_a or pid_b not in by_b: continue
                 r=dlt_depth(Pa,Pb,by_a[pid_a].anchor,by_b[pid_b].anchor)
-                if r: errs.append(r[1]); n+=1
+                if r:
+                    errs.append(r["rmax"]); n+=1
+                    if _dlt_ok(r): gated.append(r["rmax"])
         if errs:
             e=np.array(errs)
             results[label]={"n":n,"median_px":float(np.median(e)),"p90_px":float(np.percentile(e,90)),
-                            "inlier_lt2_pct":100.0*float((e<2.0).sum())/len(e)}
+                            "inlier_lt2_pct":100.0*float((e<2.0).sum())/len(e),
+                            "n_gated":len(gated),
+                            "gated_pct":100.0*len(gated)/max(1,len(errs))}
         else:
             results[label]={"n":0}
     return results
@@ -214,9 +297,14 @@ def case_diagnostic(pms,recs,depth_m,K):
             if pid_a in da: case_a.append((float(da[pid_a].z),g))
             if pid_a in db: case_b.append((float(db[pid_a].z),g))
             r=dlt_depth(Pa,Pb,x_a,x_b)
-            if r:
-                X,resid=r; Zc=float(R_list[t-1][2]@(X-C_list[t-1]))
-                case_c.append((Zc,g)); c_reproj.append(resid)
+            if r: c_raw+=1
+            # [Build Y] case (c) counts only both-camera-gated
+            # triangulations (was: every finite DLT result, incl.
+            # z<0, z>1000m and 40px-residual outliers, flowed into
+            # the correlation -- the r2=0.0027 false NO-GO).
+            # r["za"] is the cam-a depth == old R[2]@(X-C) form.
+            if _dlt_ok(r):
+                case_c.append((float(r["za"]),g)); c_reproj.append(r["rmax"])
     def stats(name,vals,is_px):
         if len(vals)<8: print(f"{name}: n={len(vals)} too few"); return None
         z=np.array([v[0] for v in vals],float); g=np.array([v[1] for v in vals],float)
@@ -239,19 +327,25 @@ def case_diagnostic(pms,recs,depth_m,K):
     res_c=stats("(c) pinhole DLT [R|t]",case_c,False)
     if c_reproj:
         cr=np.array(c_reproj)
-        print(f"DLT control (c) reprojection: n={len(cr)} inlier%<2px={100.0*float((cr<2.0).sum())/len(cr):.1f}% median={float(np.median(cr)):.2f}px p90={float(np.percentile(cr,90)):.2f}px",flush=True)
+        # [Build Y] c_reproj is the GATED set (all <2px by _dlt_ok
+        # construction); report raw->gated survival honestly.
+        print(f"DLT control (c) reprojection: raw={c_raw} gated={len(cr)} ({100.0*len(cr)/max(1,c_raw):.1f}%) median={float(np.median(cr)):.2f}px p90={float(np.percentile(cr,90)):.2f}px",flush=True)
     return {"a":res_a,"b":res_b,"c":res_c,
+            "dlt_raw_n":c_raw,"dlt_gated_n":len(case_c),
             "dlt_reproj_inlier_pct":(100.0*float((np.array(c_reproj)<2.0).sum())/len(c_reproj) if c_reproj else None),
             "dlt_reproj_median_px":(float(np.median(c_reproj)) if c_reproj else None)}
 
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--stride",type=int,default=20)
-    ap.add_argument("--width",type=int,default=128)
+    ap.add_argument("--width",type=int,default=128,
+                    help="working width px (loader honours it since Build Y; 128px SNR is poor: sigma_Z~0.87m at B=0.15m -- consider 256/320 for the depth ruler)")
     ap.add_argument("--max-frames",type=int,default=0)
+    ap.add_argument("--seq",default=None,
+                    help="Bonn TUM dir (default: E:/Percept6/percept7/dataset/rgbd_bonn_balloon)")
     ap.add_argument("--out",required=True)
     a=ap.parse_args()
-    frames,recs,depth_m,K,first_wh=load_bonn_full(a.stride,a.max_frames)
+    frames,recs,depth_m,K,first_wh=load_bonn_full(a.stride,a.max_frames,a.width,a.seq)
     n=len(frames)
     print(f"TrackA: {n} strided frames stride={a.stride} {first_wh} -> {a.width}px f={float(0.5*(K[0,0]+K[1,1])):.1f}",flush=True)
     d0=depth_m[0]; v0=d0[(np.isfinite(d0))&(d0>0)]
@@ -309,8 +403,14 @@ def main():
         for pid_a,pid_b in dict(al.pairs).items():
             if pid_a not in fused: continue
             r=dlt_depth(Pa,Pb,by0[pid_a].anchor,byj[pid_b].anchor)
-            if r:
-                X,_=r; zo=float(fused[pid_a][0][2]); zm=float(R_list[0][2]@(X-C_list[0]))
+            # [Build Y] gated DLT only.  Unfiltered points here
+            # collapsed the enrollment fit (a0=0.63, b0=0.0008):
+            # negative-disparity outliers were dropped by the
+            # zm>0 mask while positive ones survived, biasing the
+            # slope to ~0 and pinning _relief (hence the verify
+            # acceptance) near zero.  r["za"] == cam-0 depth.
+            if _dlt_ok(r):
+                zo=float(fused[pid_a][0][2]); zm=float(r["za"])
                 xs.append(zo);mzs.append(zm)
     a0,b0,fit_n=2.0,1.0,0
     if len(xs)>=8:
@@ -389,51 +489,60 @@ def main():
                     if t2>=0 and t2!=t-1 and t2<len(pos_hist):
                         from p6ext.deform import fit_similarity_2d
                         pm_cur=runner.current_map
-                        pos_t2=pos_hist[t2]
-                        # match each place in pm_cur to nearest tracked position at t2
-                        # (track IDs do not persist across 20-frame strides, so
-                        #  nearest-neighbor position matching is used instead of ID)
-                        if len(pos_t2)==0:
-                            continue
-                        Pnext_all=np.array([xy for _,xy in pos_t2.items()],float)
-                        ids_next_all=[i for i,_ in pos_t2.items()]
+                        # [Build Y] identity-based association.
+                        # pm_cur places live at epoch t-1: match them
+                        # to tracks AT t-1 (nearest <=3px, same epoch,
+                        # so the threshold is honest), then follow the
+                        # SAME track id to pos_hist[t2] (LKTracks ids
+                        # persist across the stride steps; pos_hist is
+                        # one tracker stepped frame by frame).  Was:
+                        # pm_cur matched directly against pos_hist[t2]
+                        # by raw image distance -- at stride 20 the
+                        # t-1->t2 motion is >>3px, so nearly every
+                        # place was rejected -- and `continue` then
+                        # SKIPPED runner.step_frame entirely, silently
+                        # dropping frames from the runner sequence.
+                        # Now any association failure just leaves
+                        # depths=None; step_frame always runs.
+                        pos_prev=pos_hist[t-1]; pos_t2=pos_hist[t2]
                         match_of={}
-                        for pl in pm_cur.places:
-                            d2=np.linalg.norm(Pnext_all-np.asarray(pl.anchor,float),axis=1)
-                            k=int(np.argmin(d2))
-                            if float(d2[k])>3.0: continue
-                            match_of[pl.place_id]=ids_next_all[k]
-                        if len(match_of)<4:
-                            continue
-                        syn_places=[];syn_reads=[];pairs=[]
-                        for pl,rd in zip(pm_cur.places,pm_cur.readouts):
-                            if pl.place_id not in match_of: continue
-                            syn_id=f"syn:{pl.place_id}"
-                            b_xy=tuple(map(float,pos_t2[match_of[pl.place_id]]))
-                            pairs.append((pl.place_id,syn_id))
-                            syn_places.append(_dc(pl,place_id=syn_id,view_id="synth_next",anchor=b_xy))
-                            syn_reads.append(_dc(rd,place_id=syn_id))
-                        if not syn_places:
-                            continue
-                        cent_b=tuple(float(v) for v in np.mean(np.array([pl.anchor for pl in syn_places],float),axis=0))
-                        synth_b=_dc(pm_cur,view_id="synth_next",places=tuple(syn_places),
-                                    readouts=tuple(syn_reads),centroid=cent_b)
-                        al=NS(pairs=pairs,scale_x=1.0,scale_y=1.0)
-                        try:
-                            _lift,dep_obs,_=_DOR.orbit_depth(pm_cur,synth_b,al,R_list[t-1],R_list[t2],
-                                                               sigma_px=1.0,min_sin_angle=0.10,max_rigidity_px=3.0)
-                            out=[]
-                            for d in dep_obs:
-                                if not d.observable: continue
-                                zm=a0+b0*float(d.z)
-                                if np.isfinite(zm) and zm>0.25*a0:
-                                    out.append(_DOR.Depth(d.place_id,z=float(zm),
-                                                          sigma_z=float(abs(b0)*float(d.sigma_z)),
-                                                          rigidity_err=float(d.rigidity_err or 0.0),
-                                                          observable=True,reason="ok",
-                                                          frame_view_id=pm_cur.view_id))
-                            depths=out; depth_diag={"n_observable":len(out)}
-                        except Exception: pass
+                        if pos_prev and pos_t2:
+                            Pprev=np.array(list(pos_prev.values()),float)
+                            idprev=list(pos_prev.keys())
+                            for pl in pm_cur.places:
+                                d2=np.linalg.norm(Pprev-np.asarray(pl.anchor,float),axis=1)
+                                k=int(np.argmin(d2))
+                                if float(d2[k])<=3.0 and idprev[k] in pos_t2:
+                                    match_of[pl.place_id]=idprev[k]
+                        if len(match_of)>=4:
+                            syn_places=[];syn_reads=[];pairs=[]
+                            for pl,rd in zip(pm_cur.places,pm_cur.readouts):
+                                if pl.place_id not in match_of: continue
+                                syn_id=f"syn:{pl.place_id}"
+                                b_xy=tuple(map(float,pos_t2[match_of[pl.place_id]]))
+                                pairs.append((pl.place_id,syn_id))
+                                syn_places.append(_dc(pl,place_id=syn_id,view_id="synth_next",anchor=b_xy))
+                                syn_reads.append(_dc(rd,place_id=syn_id))
+                            if syn_places:
+                                cent_b=tuple(float(v) for v in np.mean(np.array([pl.anchor for pl in syn_places],float),axis=0))
+                                synth_b=_dc(pm_cur,view_id="synth_next",places=tuple(syn_places),
+                                            readouts=tuple(syn_reads),centroid=cent_b)
+                                al=NS(pairs=pairs,scale_x=1.0,scale_y=1.0)
+                                try:
+                                    _lift,dep_obs,_=_DOR.orbit_depth(pm_cur,synth_b,al,R_list[t-1],R_list[t2],
+                                                                       sigma_px=1.0,min_sin_angle=0.10,max_rigidity_px=3.0)
+                                    out=[]
+                                    for d in dep_obs:
+                                        if not d.observable: continue
+                                        zm=a0+b0*float(d.z)
+                                        if np.isfinite(zm) and zm>0.25*a0:
+                                            out.append(_DOR.Depth(d.place_id,z=float(zm),
+                                                                  sigma_z=float(abs(b0)*float(d.sigma_z)),
+                                                                  rigidity_err=float(d.rigidity_err or 0.0),
+                                                                  observable=True,reason="ok",
+                                                                  frame_view_id=pm_cur.view_id))
+                                    depths=out; depth_diag={"n_observable":len(out)}
+                                except Exception: pass
                 runner.step_frame(image=fr,prev_xy=prev_xy,cur_xy=cur_xy,bg_mask=bg_mask,tracked_ids=fg_ids,
                                   view_id=f"tracked:{t}",object_id=tag,depths=depths,prev_graph=(pms[0][1].graph if t==0 else None),
                                   fg_mask=None,R_cam_part=R_cam,c_cam=c_cam,ref_dist=ref_dist,part_id="part")

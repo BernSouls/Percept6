@@ -718,10 +718,19 @@ class Stage1Runner:
         _n, view, pairs = best
         cloud: Dict[str, Tuple[float, float, float]] = {}
         if self.focal_px:
-            # [Build R fix] canonical cloud must be ONE consistent
-            # metric frame: unproject stored anchors with their z.
-            # (x_px, y_px, z_world) mixes scales ~f/Z apart and the
-            # ortho fit then rejects every true correspondence.
+            # [Build R/Y] canonical cloud must be ONE frame
+            # CONSISTENT WITH THE VERIFIER: verify_cloud projects
+            # ORTHOGRAPHICALLY (weak perspective, fixed scale
+            # f/_zbar; OrthographicPose.project), so the feed must
+            # be the weak-perspective embedding
+            # X=(u-cx0)*_zbar/f, Y=(v-cy0)*_zbar/f, Z=z, whose
+            # identity reprojection is EXACT.  The previous
+            # per-point perspective backprojection (u-cx0)*z/f
+            # injected a radial error (u-cx0)*(z/_zbar-1) into
+            # every point -- median_resid 4.6px at ZERO motion with
+            # exact depths [Build Y repro, synthetic room] --
+            # rejecting true anchors on deep-relief clouds.  Z
+            # stays the metric depth for depth-order edges.
             # [Build S] image principal point, NOT the perception
             # centroid (an object-frame point that skewed every
             # unprojected ray).  Stored views carry no shape, so the
@@ -732,17 +741,20 @@ class Stage1Runner:
             else:
                 cx0, cy0 = (float(view.places.centroid[0]),
                             float(view.places.centroid[1]))
+            _obs_z = [float(p.z) for p in view.places.places
+                      if p.observable_z]
+            _zbar = float(np.mean(_obs_z)) if _obs_z else 0.0
+            _zxy = _zbar if (_zbar > 0 and np.isfinite(_zbar)) else 1.0
             for p in view.places.places:
                 if p.observable_z:
-                    z = float(p.z)
-                    cloud[p.place_id] = ((float(p.anchor[0]) - cx0) / self.focal_px * z,
-                                         (float(p.anchor[1]) - cy0) / self.focal_px * z,
-                                         z)
+                    cloud[p.place_id] = (
+                        (float(p.anchor[0]) - cx0) * _zxy / self.focal_px,
+                        (float(p.anchor[1]) - cy0) * _zxy / self.focal_px,
+                        float(p.z))
             # fixed POSITIVE scale f/Zbar: with scale=None the affine
             # estimator admits a negative-scale twin whose xy matches
             # but whose depth order inverts (false
             # depth_order_inverted rejections on true anchors).
-            _zbar = float(np.mean([v[2] for v in cloud.values()]))
             self._staged_scale = float(self.focal_px) / _zbar \
                 if _zbar > 0 else None
         else:
@@ -1599,8 +1611,16 @@ class Stage1Runner:
             residual = {tid: r for tid, _w, r, _c in recs}
             canon = {tid: c for tid, _w, _r, c in recs if c is not None}
             _dbt = getattr(self, "_drift_by_tid", {}) or {}
-            drift = {tid: (_dbt[tid] if tid in _dbt else r)
-                     for tid, _w, r, _c in recs}
+            # [Build Y] honour the Build X abstention: tids absent
+            # from _drift_by_tid (ego unobservable / no head place)
+            # stay ABSENT here.  The previous `else r` fallback
+            # silently reintroduced the post-L2 residual (already
+            # deform-absorbed), negating the abstention and
+            # understating drift on unobservable streaks.
+            # Drift.update iterates dict items, so absence ==
+            # abstention (keyframe.Drift contract).
+            drift = {tid: _dbt[tid] for tid, _w, _r, _c in recs
+                     if tid in _dbt}
             R_use, c_use, rd_use = R_cam_part, c_cam, ref_dist
             centry = self._parts.get(pid)
             if pid != part_id and centry is not None \

@@ -1,0 +1,56 @@
+{
+ "build": "Y",
+ "branch_from": "802deca (Build X c2bb1b2 + PC-agent script re-upload 516087e + user dataset slice)",
+ "scope": "Follow-up audit fixes: 2 production bugs in p6ext/runner.py (Drift abstention bypass; perspective feed into orthographic verify_cloud) + Bonn eval-script repairs (trackA/ruler/runner_only). Pinhole-first verdict remains NO-GO; verify3d stays orthographic. Per user instruction NO full test suite was run; validation is targeted gates + synthetic probes + the provided 4-frame Bonn slice.",
+ "production_fixes": {
+  "drift_abstention_bypass": {
+   "where": "p6ext/runner.py _assemble_part_obs (~1601)",
+   "was": "drift = {tid: (_dbt[tid] if tid in _dbt else r)} -- tids the Build X step_frame pass abstained on (ego_T None / no head place) silently re-entered PartObs.drift_residual_px with the post-L2 residual r, negating the abstention.",
+   "now": "drift = {tid: _dbt[tid] for tid,... if tid in _dbt} -- absence == abstention (keyframe.Drift.update iterates dict items).",
+   "repro": "bare-instance probe: t_bad abstained -> present with r=3.0 pre-fix, absent post-fix; t_ok carried unchanged."
+  },
+  "build_inputs_perspective_feed": {
+   "where": "p6ext/runner.py _build_inputs focal branch (~723)",
+   "was": "per-point perspective backprojection ((u-cx)/f*z, (v-cy)/f*z, z) fed to verify_cloud, which projects ORTHOGRAPHICALLY with fixed scale f/zbar (OrthographicPose.project). Radial error (u-cx)*(z/zbar-1) per point.",
+   "now": "weak-perspective embedding ((u-cx)*zbar/f, (v-cy)*zbar/f, z) -- identity reprojection exact; Z stays metric depth for depth-order edges; _staged_scale=f/zbar unchanged.",
+   "repro": "synthetic room, exact GT depths Z in [1.46,3.73]m, f=108.56: identity (zero motion) median_resid 4.630px pre-fix -> 0.000px post-fix; 6.3deg rotation 4.598px -> 0.765px. Real verify_cloud used for both numbers."
+  }
+ },
+ "eval_script_fixes": {
+  "pc_eval_w_trackA_bonn.py": {
+   "loader": "GT poses interpolated (linear t + quaternion SLERP, max gap 0.05s, nearest fallback outside track/gaps) instead of nearest-row; RGB undistorted at full 640x480 BEFORE downscale; depth undistorted via initUndistortRectifyMap+remap INTER_NEAREST then resized (was: PIL-resize-then-undistort RGB ~0.4px centre mismatch, depth never undistorted ~0.74px at 128px). --width now honoured by the loader (was hardcoded 128); --seq override added (default path unchanged).",
+   "dlt_depth": "two-sided: returns {X, ra, rb, rmax, za, zb}; new _dlt_ok gate (0.5<za<6)&(0.5<zb<6)&(rmax<2px@working width). Was one-sided (resid vs x_a only) and unfiltered downstream (z<0 / z>1000m / 40px outliers flowed into correlations).",
+   "reprojection_check": "scope unified with case_diagnostic (all pairs 1..n; was 1..5 vs 1..n mismatch); two-sided residuals; gated subset reported alongside raw (n_gated/gated_pct).",
+   "case_diagnostic_c": "only _dlt_ok-gated triangulations enter case (c); raw->gated counts reported (dlt_raw_n/dlt_gated_n).",
+   "enrollment_fit": "DLT scale fit uses _dlt_ok-gated points only (unfiltered fit collapsed to a0=0.63, b0=0.0008 via zm>0 asymmetry).",
+   "step_frame_depths": "identity-based association: pm_cur (epoch t-1) places matched to tracks AT t-1 (<=3px same-epoch), then same track id read at pos_hist[t2]. Any failure leaves depths=None and step_frame STILL RUNS. Was: raw-distance match t-1->t2 (motion >>3px at stride 20, most places rejected) + `continue` silently skipping step_frame and dropping frames."
+  },
+  "ruler_rigorous.py": {
+   "loader": "same interp + undistort-first + depth remap as trackA; seq_dir parameter (default unchanged).",
+   "per_pair": "pair_info now carries per-pair pearson_r/r2. Pooled signed orbit-z cancels across handheld steps (orbit_depth ignores translation -- model limit, Finding 2), so pooled r2~0.01 is expected even when per-pair r is healthy; read per-pair.",
+   "json_keys": "best_fit_a0=intercept (coef[1]), best_fit_b0=slope (coef[0]) matching printed G=a0+b0*z, plus explicit best_fit_slope/best_fit_intercept keys (audit ambiguity removed)."
+  },
+  "runner_only.py": "loader interp + undistort-first (no depth path); T_wc chain already fixed in Build X."
+ },
+ "validation": {
+  "gates": "tests/test_build_y.py 2 passed in 0.91s (drift abstention in _assemble_part_obs incl. Drift.update view; _build_inputs weak-perspective cloud exact + identity resid 0 + 6.3deg accepted <2px).",
+  "targeted_regressions": "tests/test_build_x.py + tests/test_build_w.py: 10 passed (72s). tests/test_build_v.py -k 'staged_accept or child_live': 2 passed. tests/test_build_s.py -k require_frame_rejects_stale: 1 passed. NO full suite run (user instruction); full-suite confirmation outstanding by design.",
+  "dataset_slice": "Provided dataset/ (4 RGB 640x480 + 4 depth + rgb/depth/groundtruth txt): fixed loader yields (96,128,3) frames, K f=108.56, depth0 valid 10441/12288 med 2.86m; interp-vs-nearest pose deltas 3.64mm/3.54mm on in-track frames (frames at ts .85281/.88633 precede GT track start .90091 -> honest nearest fallback, identical poses). Consecutive-frame (33ms, ~6mm baseline) DLT is signal-free with or without gating (physics, not a gate failure) -- verified instead on the audit stress setup.",
+  "stress_bench": "Audit setup reproduced against fixed code (128px f=108.56, B=0.15m, rot 6.34deg, Z in [1.46,3.73]m, 1.2px jitter, 15% outliers, n=4000): unfiltered r=0.0986 r2=0.0097 (audit: 0.0076) -> gated _dlt_ok r=0.6253 r2=0.3910 (audit's exact filter: 0.561; stricter zb range + different outlier draw here)."
+ },
+ "honest_limits_unchanged": [
+  "orbit_depth (dorsal.py) models pure centroid-centered rotation and ignores camera translation C: pure-rotation handheld steps give r~-0.02, +-0.15m lateral translation flips the sign (audit stress). NOT redesigned here -- model limitation, pinhole-first still NO-GO; trust_caller_pose remains the sanctioned known-pose path.",
+  "128px SNR physics: B=0.15m, Z=2.8m -> 5.82px disparity, sigma_Z~0.87m (256px: 0.43m; 320px: 0.35m). --width now works; PC run should consider 256/320 for the ruler.",
+  "ego.py 1.05px gate unchanged (stride-20 parallax 6.8px near-vs-far exceeds it); not loosened.",
+  "Enrollment orbit depths (zo) remain translation-corrupted on handheld data; only the DLT side of the fit is gated now. a0/b0 may still be poor on real Bonn -- reported honestly by the script, no fallback fabricated."
+ ],
+ "invariants_verified": [
+  "orchestration/binder.py absent",
+  "READOUT_TEMPERATURE_V2['STRUCTURE'] == 0.0241346",
+  "matching/m70/verify3d.py tag-free and unmodified (orthographic verifier unchanged)",
+  "zero cv2 imports in p6ext/ and matching/m70/ (cv2 only in scripts/)",
+  "p6ext/projectors.py:77 and p6ext/views.py:50 untouched",
+  "dataset/ untouched by this build (user-committed at 802deca; no dataset files added/staged)",
+  "CRLF-churn files uncommitted; /tmp/build_y_data and /tmp/bonn_val deleted before commit"
+ ]
+}

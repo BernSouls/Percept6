@@ -39,6 +39,34 @@ def _load_assoc(p):
         tok=line.split(); rows.append((float(tok[0]),tok[1]))
     return rows
 
+def _slerp_q(q0,q1,alpha):
+    q0=np.asarray(q0,float); q1=np.asarray(q1,float)
+    n0=np.linalg.norm(q0); n1=np.linalg.norm(q1)
+    if n0<=0 or n1<=0: return q0
+    q0=q0/n0; q1=q1/n1
+    d=float(np.dot(q0,q1))
+    if d<0: q1=-q1; d=-d
+    if d>0.9995:
+        q=q0+alpha*(q1-q0); return q/np.linalg.norm(q)
+    th=np.arccos(min(1.0,d)); s=np.sin(th)
+    return (np.sin((1-alpha)*th)*q0+np.sin(alpha*th)*q1)/s
+
+def _interp_gt(ts,gt):
+    # [Build Y] linear-in-t + quaternion SLERP (max gap 0.05 s),
+    # nearest-row fallback outside/across gaps.  (Was: nearest only.)
+    if ts<=gt[0][0] or ts>=gt[-1][0]:
+        return list(_nearest(ts,gt)[1])
+    lo=max(i for i,(t,_v) in enumerate(gt) if t<=ts)
+    hi=lo+1
+    if hi>=len(gt): return list(gt[lo][1])
+    t0,v0=gt[lo]; t1,v1=gt[hi]
+    if t1-t0>0.05 or t1<=t0:
+        return list(_nearest(ts,gt)[1])
+    a=(ts-t0)/(t1-t0)
+    out=[v0[i]+a*(v1[i]-v0[i]) for i in range(3)]
+    out+=list(_slerp_q(v0[3:],v1[3:],a))
+    return out
+
 def load_bonn(stride,max_frames=0):
     seq=Path("E:/Percept6/percept7/dataset/rgbd_bonn_balloon")
     rgb=_load_assoc(seq/"rgb.txt"); gt=[]
@@ -54,8 +82,9 @@ def load_bonn(stride,max_frames=0):
     if float(np.linalg.det(_Tm[:3,:3]))<0:
         _Um[:,-1]*=-1; _Tm[:3,:3]=_Um@_Vtm
     _Tm[:3,3]=T_m[:3,3]/float(np.mean(_Sm))
+    K640=np.array([[FX,0,CX],[0,FY,CY],[0,0,1]],float)
     for ts,name in rgb:
-        gts=_nearest(ts,gt); v=gts[1]
+        v=_interp_gt(ts,gt)  # [Build Y] interpolated GT (was nearest)
         # [Build X] T_wc = T_ROS @ T_gt @ T_ROS @ Polar(T_m); store
         # R_wc = T_wc[:3,:3].T, C = T_wc[:3,3]. (Was: T_m omitted
         # entirely and R_cw accumulated as R_wc.)
@@ -64,10 +93,13 @@ def load_bonn(stride,max_frames=0):
         R=np.asarray(T_wc[:3,:3].T,float); C=np.asarray(T_wc[:3,3],float)
         im=Image.open(seq/name).convert("RGB")
         if first_wh is None: first_wh=im.size
-        sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))
-        im=im.resize((128,h),Image.BILINEAR)
-        Ks=np.array([[FX*sx,0,CX*sx],[0,FY*sx,CY*sx],[0,0,1]],float)
-        frames.append(cv2.undistort(np.asarray(im,np.uint8),Ks,DIST))
+        W0,H0=im.size; sx=128.0/float(W0); h=max(1,round(H0*sx))
+        # [Build Y] undistort at FULL res before downscaling (was:
+        # resize-then-undistort -- mirrors pc_eval_w_trackA_bonn).
+        rgb_u=cv2.undistort(np.asarray(im,np.uint8),K640,DIST)
+        fr=cv2.resize(rgb_u,(128,h),interpolation=cv2.INTER_LINEAR) \
+            if (128,h)!=(W0,H0) else rgb_u
+        frames.append(fr)
         recs.append(NS(R_wc=R,C=C))
     return frames,recs,first_wh
 

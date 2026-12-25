@@ -42,8 +42,36 @@ def _load_assoc(p):
         tok=line.split(); rows.append((float(tok[0]),tok[1]))
     return rows
 
-def load_bonn(stride):
-    seq=Path("E:/Percept6/percept7/dataset/rgbd_bonn_balloon")
+def _slerp_q(q0,q1,alpha):
+    q0=np.asarray(q0,float); q1=np.asarray(q1,float)
+    n0=np.linalg.norm(q0); n1=np.linalg.norm(q1)
+    if n0<=0 or n1<=0: return q0
+    q0=q0/n0; q1=q1/n1
+    d=float(np.dot(q0,q1))
+    if d<0: q1=-q1; d=-d
+    if d>0.9995:
+        q=q0+alpha*(q1-q0); return q/np.linalg.norm(q)
+    th=np.arccos(min(1.0,d)); s=np.sin(th)
+    return (np.sin((1-alpha)*th)*q0+np.sin(alpha*th)*q1)/s
+
+def _interp_gt(ts,gt):
+    # [Build Y] linear-in-t + quaternion SLERP (max gap 0.05 s),
+    # nearest-row fallback outside/across gaps.  (Was: nearest only.)
+    if ts<=gt[0][0] or ts>=gt[-1][0]:
+        return list(_nearest(ts,gt)[1])
+    lo=max(i for i,(t,_v) in enumerate(gt) if t<=ts)
+    hi=lo+1
+    if hi>=len(gt): return list(gt[lo][1])
+    t0,v0=gt[lo]; t1,v1=gt[hi]
+    if t1-t0>0.05 or t1<=t0:
+        return list(_nearest(ts,gt)[1])
+    a=(ts-t0)/(t1-t0)
+    out=[v0[i]+a*(v1[i]-v0[i]) for i in range(3)]
+    out+=list(_slerp_q(v0[3:],v1[3:],a))
+    return out
+
+def load_bonn(stride,seq_dir=None):
+    seq=Path(seq_dir) if seq_dir else Path("E:/Percept6/percept7/dataset/rgbd_bonn_balloon")
     rgb=_load_assoc(seq/"rgb.txt"); dep=_load_assoc(seq/"depth.txt")
     gt=[]
     for line in (seq/"groundtruth.txt").read_text().splitlines():
@@ -57,8 +85,14 @@ def load_bonn(stride):
     if float(np.linalg.det(_Tm[:3,:3]))<0:
         _Um[:,-1]*=-1; _Tm[:3,:3]=_Um@_Vtm
     _Tm[:3,3]=T_m[:3,3]/float(np.mean(_Sm))
+    K640=np.array([[FX,0,CX],[0,FY,CY],[0,0,1]],float)
+    _dmaps={}
+    def _depth_maps(w0,h0):
+        if (w0,h0) not in _dmaps:
+            _dmaps[(w0,h0)]=cv2.initUndistortRectifyMap(K640,DIST,None,K640,(w0,h0),cv2.CV_32FC1)
+        return _dmaps[(w0,h0)]
     for ts,name in rgb:
-        gts=_nearest(ts,gt); v=gts[1]
+        v=_interp_gt(ts,gt)  # [Build Y] interpolated GT (was nearest)
         # [Build X] T_wc = T_ROS @ T_gt @ T_ROS @ Polar(T_m); store
         # R_wc = T_wc[:3,:3].T, C = T_wc[:3,3]. (Was: T_m dropped and
         # R_cw accumulated as R_wc -- optical +z ended up opposite
@@ -68,13 +102,21 @@ def load_bonn(stride):
         R=np.asarray(T_wc[:3,:3].T,float); C=np.asarray(T_wc[:3,3],float)
         im=Image.open(seq/name).convert("RGB")
         if first_wh is None: first_wh=im.size
-        sx=128.0/float(im.size[0]); h=max(1,round(im.size[1]*sx))
-        im=im.resize((128,h),Image.BILINEAR)
-        Ks=np.array([[FX*sx,0,CX*sx],[0,FY*sx,CY*sx],[0,0,1]],float)
-        frames.append(cv2.undistort(np.asarray(im,np.uint8),Ks,DIST))
+        W0,H0=im.size; sx=128.0/float(W0); h=max(1,round(H0*sx))
+        # [Build Y] undistort at FULL res before downscaling; depth
+        # remapped NEAREST then resized (was: resize first, depth
+        # never undistorted -- mirrors pc_eval_w_trackA_bonn).
+        rgb_u=cv2.undistort(np.asarray(im,np.uint8),K640,DIST)
+        fr=cv2.resize(rgb_u,(128,h),interpolation=cv2.INTER_LINEAR) \
+            if (128,h)!=(W0,H0) else rgb_u
+        frames.append(fr)
         recs.append(NS(R_wc=R,C=C))
-        dts=_nearest(ts,dep); dimg=Image.open(seq/dts[1]).resize((128,h),Image.NEAREST)
-        depth_m.append(np.asarray(dimg,np.float32)/5000.0)
+        dts=_nearest(ts,dep); dimg=np.asarray(Image.open(seq/dts[1]))
+        mx,my=_depth_maps(W0,H0)
+        dep_u=cv2.remap(dimg,mx,my,cv2.INTER_NEAREST,borderValue=0)
+        dep_s=cv2.resize(dep_u,(128,h),interpolation=cv2.INTER_NEAREST) \
+            if (128,h)!=(W0,H0) else dep_u
+        depth_m.append(dep_s.astype(np.float32)/5000.0)
     return frames,recs,depth_m,first_wh
 
 def build_pm_cache(frames,cache_dir,tag):
@@ -126,16 +168,27 @@ def main():
                 pt,cov=_B3D.fuse_chained_points(ol); fused[pid]=(pt,cov)
             except: continue
         n_total+=len(pms[t-1][0].places); n_lifted+=len(fused)
-        errs=[];compared=0
+        errs=[];compared=0;pz=[];pg=[]
         for pid,(pt,cov) in fused.items():
             z= float(pt[2])
             pl=by[pid]; u,v=pl.anchor; ui,vi=int(round(u)),int(round(v))
             if not(0<=ui<Wt and 0<=vi<Ht): continue
             g=float(depth_m[t-1][vi,ui])
             if not np.isfinite(g) or g<=0: continue
-            all_z.append(z); all_g.append(g); compared+=1
+            all_z.append(z); all_g.append(g); compared+=1; pz.append(z); pg.append(g)
         if compared:
-            pair_info.append({"t":t,"n_places":len(pms[t-1][0].places),"n_lifted":len(fused),"n_compared":compared})
+            # [Build Y] per-pair correlation alongside the pooled
+            # stats: pooled signed orbit z cancels across handheld
+            # steps whose translation flips the orbit-depth sign
+            # (orbit_depth models pure centroid rotation and
+            # ignores camera translation C -- audit Finding 2), so
+            # pooled r2~0.01 is EXPECTED even when per-pair r is
+            # healthy.  Read pair_info pearson_r/r2 per step.
+            _pi={"t":t,"n_places":len(pms[t-1][0].places),"n_lifted":len(fused),"n_compared":compared}
+            if len(pz)>=8 and float(np.std(pz))>0 and float(np.std(pg))>0:
+                _r=float(np.corrcoef(np.array(pz,float),np.array(pg,float))[0,1])
+                _pi["pearson_r"]=_r; _pi["r2"]=_r*_r
+            pair_info.append(_pi)
         print(f"t={t}: observable={nobs} fused={len(fused)} compared={compared}",flush=True)
     Z=np.array(all_z,float); G=np.array(all_g,float)
     msk=np.isfinite(Z)&np.isfinite(G)&(G>0)&(Z!=0)
@@ -173,8 +226,10 @@ def main():
          "G_min":float(G[msk].min()) if msk.sum() else None,
          "G_median":float(np.median(G[msk])) if msk.sum() else None,
          "G_max":float(G[msk].max()) if msk.sum() else None,
-         "best_fit_a0":float(coef[0]) if msk.sum()>=8 else None,
-         "best_fit_b0":float(coef[1]) if msk.sum()>=8 else None,
+         "best_fit_a0":float(coef[1]) if msk.sum()>=8 else None,
+         "best_fit_b0":float(coef[0]) if msk.sum()>=8 else None,
+         "best_fit_slope":float(coef[0]) if msk.sum()>=8 else None,
+         "best_fit_intercept":float(coef[1]) if msk.sum()>=8 else None,
          "fit_median_abs_err_m":float(np.median(np.abs(err))) if msk.sum()>=8 else None,
          "fit_rmse_m":float(np.sqrt(np.mean(err**2))) if msk.sum()>=8 else None,
          "fit_median_rel_err":float(np.median(np.abs(err/Gz))) if msk.sum()>=8 else None,
