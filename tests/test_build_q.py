@@ -491,12 +491,18 @@ def test_scorer_non_stacking(scene):
     assert bare._score("part", {}) == {}
 
 
-def test_runner_reinit_clears_evidence_and_tracks(scene):
+def test_runner_reinit_archives_evidence_and_clears_tracks(scene):
+    # [Build W contract] _reinit ARCHIVES the finalized evidence
+    # segment instead of wiping it: the live log restarts empty and
+    # tracks clear, but totals() keeps the pre-reinit entry (moved
+    # exactly once into the archive -- never lost, never doubled).
     runner = Stage1Runner([scene["stored"]], llr_profile=scene["prof"])
     runner.evidence.log.append(("part", (0, 0), "obj1", 1.5))
     runner.tracks.register("tracked:p000")
     runner._reinit("test-reason")
-    assert runner.evidence.log == [] and runner.totals() == {}
+    assert runner.evidence.log == []
+    assert runner.evidence.archive == [("part", (0, 0), "obj1", 1.5)]
+    assert runner.totals() == {"obj1": 1.5}
     assert runner.tracks.place_of("t00001") is None
     assert runner.reinit_reasons == ["test-reason"]
 

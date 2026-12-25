@@ -958,8 +958,11 @@ def _run(frames, tag, *, stage2, stage3, focal, seed, bg_disp_px, verbose,
                          "all_channel_none": all_none},
         "deform_steps": diag["deform"],
         "evidence_totals": r.totals(),
-        "evidence_log": [list(map(str, e)) for e in r.evidence.log],
-        "evidence_n": len(r.evidence.log),
+        # [Build W] full history: archived (pre-reinit) segments +
+        # the live segment, partitioned exactly once.
+        "evidence_log": [list(map(str, e)) for e in
+                         (r.evidence.archive + r.evidence.log)],
+        "evidence_n": r.evidence.n_total,
         "reinit_reasons": list(r.reinit_reasons),
         "stage2": {"verdicts": dict(verdicts), "seams": dict(seams),
                    "splits": len(r.split_log), "split_log": r.split_log,

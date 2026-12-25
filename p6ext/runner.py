@@ -567,8 +567,13 @@ class Stage1Runner:
             # planar clouds keep the edge discipline -- their
             # depth-sign ambiguity is the twin path's job above.
             try:
-                _ang80 = self._rot_angle(np.asarray(r.pose.R, float),
-                                         np.eye(3))
+                _R0 = np.asarray(r.pose.R, float)
+                # [Build W] explicit finite/proper guard on the
+                # seed pose before trusting its angle for the retry.
+                if not (np.all(np.isfinite(_R0))
+                        and float(np.linalg.det(_R0)) > 0.0):
+                    raise ValueError("seed pose not finite/proper")
+                _ang80 = self._rot_angle(_R0, np.eye(3))
                 _by8, _X8, _x8 = _corr_arrays(cloud, corr, kw)
                 _nonplanar = False
                 if _X8 is not None and len(_X8) >= 4:
@@ -580,7 +585,13 @@ class Stage1Runner:
                     _kw8 = dict(kw)
                     _kw8["depth_order_edges"] = ()
                     _r8 = verify_cloud(cloud, corr, **_kw8)
-                    if _r8.accepted:
+                    # [Build W] accept the retry only with a
+                    # finite, proper (det>0) pose.
+                    _R8 = (np.asarray(_r8.pose.R, float)
+                           if _r8.pose is not None else None)
+                    if (_r8.accepted and _R8 is not None
+                            and np.all(np.isfinite(_R8))
+                            and float(np.linalg.det(_R8)) > 0.0):
                         from dataclasses import replace as _dcr8
                         r = _dcr8(_r8,
                                   reason="ok_depth_order_dropped_gt80")
@@ -773,7 +784,11 @@ class Stage1Runner:
         return True
 
     def _reinit(self, reason: str) -> None:
-        self.evidence.reset()
+        # [Build W] archive (do not wipe) the finalized evidence
+        # segment: totals() keeps pre-reinit observations while all
+        # transient tracking/part geometry below resets clean, so
+        # recycled track/part ids inherit zero stale state.
+        self.evidence.archive_segment()
         self.tracks.reset()
         self._deform = None
         self._par_px = 0.0
@@ -1984,18 +1999,48 @@ class Stage1Runner:
                         info[t] = float(pl.figure_weight)
                         _keep.append(_i)
                 if info:
+                    # [Build W] degenerate keyframe: <2 child pins
+                    # cannot form a masked child map.  SKIP the
+                    # replay -- scoring with place_map=None would
+                    # score the CURRENT split frame as this
+                    # historical keyframe (double-counting the
+                    # split view under the kf's bin_key).
+                    if len(_keep) < 2:
+                        continue
                     # [Build V] score THIS keyframe's map masked to
                     # the child -- not the frozen t_split reslice
                     # (the old fallback replayed the split view for
                     # every historical keyframe).
-                    _kf_child = None
-                    if len(_keep) >= 2:
-                        from dataclasses import replace as _dcr
-                        _kf_child = _dcr(
-                            _kf_pm,
-                            places=tuple(_kf_pm.places[i] for i in _keep),
-                            readouts=tuple(_kf_pm.readouts[i]
-                                           for i in _keep))
+                    # [Build W] recompute centroid/extent on the
+                    # MASKED places (weighted frame, mirroring
+                    # placemap._weighted_object_frame) so downstream
+                    # geometry uses the child's own centre/scale,
+                    # not the unmasked parent's; the max(..., 8.0)
+                    # floor keeps extent > 0 (PlaceMap invariant).
+                    _kf_pl = tuple(_kf_pm.places[i] for i in _keep)
+                    _kf_rd = tuple(_kf_pm.readouts[i] for i in _keep)
+                    _pts = np.asarray([pl.anchor for pl in _kf_pl],
+                                      float)
+                    _wts = np.clip(np.asarray(
+                        [float(getattr(pl, "figure_weight", 1.0))
+                         for pl in _kf_pl], float), 0.0, 1.0)
+                    _tot = float(_wts.sum())
+                    if _tot > 1e-9:
+                        _cen = (_pts * _wts[:, None]).sum(axis=0) / _tot
+                    else:
+                        _cen = _pts.mean(axis=0)
+                        _wts = np.ones(len(_kf_pl))
+                        _tot = float(len(_kf_pl))
+                    _rr = np.linalg.norm(_pts - _cen, axis=1)
+                    _ord = np.argsort(_rr, kind="mergesort")
+                    _cum = np.cumsum(_wts[_ord]) / _tot
+                    _p90i = int(np.searchsorted(_cum, 0.90))
+                    _p90 = float(_rr[_ord[min(_p90i, len(_ord) - 1)]])
+                    from dataclasses import replace as _dcr
+                    _kf_child = _dcr(
+                        _kf_pm, places=_kf_pl, readouts=_kf_rd,
+                        centroid=tuple(float(v) for v in _cen),
+                        extent=float(max(2.0 * _p90, 8.0)))
                     self.evidence(cid, str(kf["view_id"]), info,
                                   place_map=_kf_child)
         # (occluded parent tracks are already assigned above via

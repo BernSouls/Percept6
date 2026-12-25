@@ -1,0 +1,66 @@
+{
+  "build": "W",
+  "branch_from": "b0b2482 (Build V)",
+  "scope": "Part A (two remaining Build V code bugs in p6ext/runner.py + Evidence persistence) and Part D (COIL obj12/obj14 + Herz default/causal re-verification, records, full suite) EXECUTED. Tracks A (Bonn RGB-D Dynamic GT-depth ruler) and B (SegTrack v2 / FBMS-59 masked animal clips) DEFERRED pending user-uploaded dataset slices: uni-bonn.de and ics.forth.gr are unreachable from this sandbox (network allowlist: github/pypi/npm only; curl exit 35) and no plain-file GitHub mirror of either dataset exists (checked: PRBonn/refusion is SLAM code pointing back to uni-bonn.de; chenxin-dlut/SeqTrackv2 is the SeqTrack object-tracking framework, not SegTrack v2 segmentation; repo searches rgbd_bonn / rgbd_bonn_dynamic / bonn_balloon / segtrack+dataset / FBMS-59 / fbms59 / rgbd-dynamic all negative for data). User chose option (a): A + D now, A/B tracks when slices land.",
+  "partA_fixes": {
+    "1_keyframe_replay_skip_and_masked_frame": {
+      "files": ["p6ext/runner.py (_stage2_split)"],
+      "change": "Degenerate keyframes (len(_keep) < 2 child pins) are now SKIPPED in the split keyframe replay instead of calling evidence(place_map=None), which scored the CURRENT split frame as the historical keyframe under the kf's bin_key (double-count). When a masked child map IS built, its centroid/extent are recomputed over the masked places (figure-weighted centroid and weighted p90 radius, extent = max(2*p90, 8.0) mirroring placemap._weighted_object_frame; the 8.0 floor keeps extent > 0 per the PlaceMap invariant) instead of inheriting the unmasked parent map's frame."
+    },
+    "2_evidence_persistence_across_reinit": {
+      "files": ["p6ext/accumulate.py", "p6ext/runner.py (_reinit)", "scripts/pc_eval_video.py"],
+      "change": "Evidence gains an immutable `archive` of finalized segments: archive_segment() MOVES (never copies) the live log into the archive; totals() sums archive + live log; n_total exposes the partition size; drop_part() prunes ONLY the live log so recycled part ids can never delete or recount a dead segment; reset() clears both (true wipe, no longer used by _reinit). _reinit now calls archive_segment() instead of evidence.reset(), while still resetting tracks, _parts, _track_part, _split_children, _deform, _par_R_anchor, _head_* (z/pid/place), child_keyframes, _keyframes, _depths_view_id, pass1 cache and Stage-3 prev state -- zero stale geometry crosses a reinit. Driver evidence_log/evidence_n report archive + live (n_total)."
+    },
+    "3_gt80_retry_finite_det_guards": {
+      "files": ["p6ext/runner.py (_verify_staged)"],
+      "change": "The >80deg depth-order retry now explicitly verifies np.isfinite and det > 0 on the seed pose r.pose.R before trusting its angle, and on _r8.pose.R before accepting the retry result (reason ok_depth_order_dropped_gt80). Any doubt leaves the original rejection standing (existing except-pass discipline)."
+    }
+  },
+  "targeted_gates": {
+    "file": "tests/test_build_w.py",
+    "result": "5 passed",
+    "gates": [
+      "test_evidence_survives_reinit_totals -- pre-reinit entries survive in totals() across (repeated) _reinit; live log restarts; n_total partitions history",
+      "test_reinit_zero_stale_geometry -- _parts/_track_part/_split_children/child_keyframes/_par_R_anchor/_deform/_head_*/_depths_view_id all reset; recycled t00001 enrolls fresh with no child state (_is_split_child False, _leaf_children []) while totals() preserved",
+      "test_no_double_count_recycled_part_id -- seg1 (archived) + seg2 (recycled id 'part') sum exactly once; drop_part('part') prunes live only, archived provably intact",
+      "test_split_keyframe_skip_and_masked_frame -- real _stage2_split on harness state with spied scorer: 1-pin keyframe contributes NO child-A call (never place_map=None); 2-pin keyframe scores with built masked map; 3-pin child-B map carries recomputed weighted centroid (== expected, != parent centroid) and extent == max(2*p90, 8.0) > 0",
+      "test_verify_staged_gt80_finite_det_guards -- monkeypatched verify_cloud/_corr_arrays: valid >80deg seed + proper retry pose -> ok_depth_order_dropped_gt80; det<0 retry pose -> rejection stands; NaN seed -> no retry (1 call, untouched result); det<0 seed -> no retry"
+    ]
+  },
+  "coil_obj12_36f_before_after": {
+    "assumption": "Assumed ring f=110/dist=10, sign=-1, bsign=-1 (Build U/V protocol; diagnostic only).",
+    "build_v": {"anchors": {"ACCEPTED": 6, "ABSTAINED": 5, "REFRESHED_2D": 1, "REJECTED": 1}, "verify": "6 ok / 1 rejected (med 7.377649453343651px)", "evidence": {}, "evidence_n": 0, "splits": 1, "reinit_reasons": ["mostly unattached", "mostly unattached", "mostly unattached"]},
+    "build_w": {"anchors": {"ACCEPTED": 6, "ABSTAINED": 5, "REFRESHED_2D": 1, "REJECTED": 1}, "verify": "6 ok / 1 rejected (med 7.377649453343651px, byte-identical)", "evidence": {"coil_obj12": 0.14295708792524653, "coil_obj14": -0.2385465900178851}, "evidence_n": 16, "splits": 1, "reinit_reasons": ["mostly unattached", "mostly unattached", "mostly unattached"]},
+    "reading": "(a) Evidence PERSISTS across all 3 reinits (was {}): archived segments now count in totals(). (b) The p90-relief gate STILL rejects the identical med=7.377649453343651px pair -- no gate loosening (all verify med/det/do/fdo/nvis values byte-identical to Build V). (c) Discrimination signs hold: self +0.143, cross -0.239. Anchors/splits/verdicts identical to V -- Part A changed persistence and split-replay bookkeeping only."
+  },
+  "coil_obj14_72f_before_after": {
+    "build_v": {"anchors": {"ACCEPTED": 110, "ABSTAINED": 5, "REFRESHED_2D": 6}, "verify": "110/110 ok", "evidence": {"coil_obj14": 0.44386823715892304, "coil_obj12": -0.17241377627218799}, "evidence_n": 148, "splits": 4, "reinit_reasons": []},
+    "build_w": {"anchors": {"ACCEPTED": 110, "ABSTAINED": 5, "REFRESHED_2D": 6}, "verify": "110/110 ok", "evidence": {"coil_obj14": 0.4438681834159551, "coil_obj12": -0.17241383172387453}, "evidence_n": 148, "splits": 4, "reinit_reasons": []},
+    "reading": "No reinits on obj14, so persistence is a no-op here; evidence shifts by ~5e-8 (masked keyframe centroid/extent now child-local in split replay). Signs hold (+0.444 self, -0.172 cross). Split frames identical: tracked:16/19/61/62."
+  },
+  "herz_default_vs_causal": {
+    "default_build_w": {"verify_attempts": 1, "accepted": 1, "med_px": 5.7387780238103465, "det": 0.9999999999999992, "depth_order": [16, 16], "nvis": 86, "nvis_m": 73, "evidence": 0.06736525181113173, "evidence_n": 1, "splits": 0, "n_depths": 73, "stage2_verdicts": {"rigid": 2}},
+    "default_vs_build_v": "Byte-identical headlines (verify med/det, Evidence +0.06736525181113173, splits 0, n_depths 73) -- Part A fixes do not perturb the calibrated path.",
+    "causal_build_w": {"verify_attempts": 0, "evidence": {}, "evidence_n": 0, "splits": 0, "n_depths": 0, "anchors": {}, "stage2_verdicts": {}, "resid_med_px": 1.5964074297220057},
+    "causal_reading": "Honest negative: on Herz-Jesu-P8 the opt-in --causal enrollment pairs (t-1 -> t-2) produce ZERO staged depths (lift still finds 86 places, but no pair passes the staged-depth frame/parallax discipline), so no 3D verification is attempted at all -- 2D tracking residuals are unchanged (1.5964px). Causal mode was gated on synthetic data in Build V; on this real multi-view enrollment it abstains rather than fabricating. Default mode remains the production path; causal readiness on real calibrated data is NOT established by this run."
+  },
+  "deferred_tracks": {
+    "trackA_bonn": "PENDING user-uploaded slices (uni-bonn.de unreachable; no GitHub data mirror). When slices land: real RGB + mocap poses + intrinsics; depths ONLY via dorsal.orbit_depth + bundle3d.reframe_depth + fuse_chained_points; sensor depth strictly as read-only GT ruler for triangulated-depth error (median/RMSE/Pearson/SNR) and the pinhole-first readiness verdict.",
+    "trackB_animal_masks": "PENDING user-uploaded slices (SegTrack v2 / FBMS-59 hosts unreachable; chenxin-dlut/SeqTrackv2 is the unrelated SeqTrack tracking framework). When slices land: real fg_mask=, depths=None, R_cam_part=None, no fabricated geometry."
+  },
+  "suite": {
+    "build_v_baseline": {"passed": 731, "skipped": 1, "xfailed": 4},
+    "build_w_full_run": {"passed": 735, "failed": 1, "skipped": 1, "xfailed": 4, "seconds": 2625.98},
+    "note": "The single failure was the stale pre-W contract test tests/test_build_q.py::test_runner_reinit_clears_evidence_and_tracks (asserted totals()=={} after _reinit), updated to the Build W archive contract (test_runner_reinit_archives_evidence_and_clears_tracks). Affected files re-run green after the update (test_build_q + test_build_w: 30 passed, 1 skipped). The confirming full-suite rerun (expected 736/1/4) was stopped at user request before completion and is NOT claimed."
+  },
+  "invariants_verified": [
+    "orchestration/binder.py absent",
+    "READOUT_TEMPERATURE_V2['STRUCTURE'] == 0.0241346",
+    "matching/m70/verify3d.py tag-free (0 'tag') and unmodified (empty git diff)",
+    "zero cv2 imports in p6ext/ and matching/m70/",
+    "p6ext/projectors.py:77 dw line untouched; p6ext/views.py:50 untouched",
+    "historical docs/verification/{g..v}-results.json untouched (empty git diff)",
+    "pre-existing CRLF-churn files left uncommitted; no dataset files staged",
+    "/tmp/build_w_data removed before commit"
+  ]
+}
