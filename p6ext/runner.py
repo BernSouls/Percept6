@@ -21,7 +21,8 @@ import numpy as np
 from matching.m70 import frontend
 from matching.m70 import query_weighting as QW
 from matching.m70.camera_adapter import validate_rotation
-from matching.m70.continuity import build_channel_geometries
+from matching.m70 import dorsal as _dorsal
+from matching.m70.continuity import build_channel_geometries, extract_form_cues
 from matching.m70.contracts import CHANNELS, PlaceMap
 from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
 from matching.m70.placemap import build_place_map
@@ -33,7 +34,7 @@ from perception.local_difference import DenseField
 from .accumulate import Evidence
 from .adapters import require_frame, verify_anchor
 from .deform import DeformGraph, fit_similarity_2d
-from .ego import classify_ego_regime, estimate_ego
+from .ego import EgoRegime, classify_ego_regime, estimate_ego
 from .keyframe import AnchorResult, KeyframeController, PartObs, Ports, Status
 from .projectors import Ortho, Pinhole, fit_pose
 from .rigidity import (Persist, reference_cov, rigidity_2d_test,
@@ -313,7 +314,8 @@ class Stage1Runner:
                  trust_caller_pose: bool = False,
                  enable_ego_gate: bool = False,
                  allow_ordinal_depth_edges: bool = False,
-                 enable_rigidity_2d: bool = False) -> None:
+                 enable_rigidity_2d: bool = False,
+                 ablate_cues: Sequence[str] = ()) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -356,6 +358,20 @@ class Stage1Runner:
         self._ordinal_pairs = ()
         self.last_rigidity_2d = None
         self.last_graph_2d = None
+        #: [Build Z2] cue diagnostics (read-only; never written into
+        #: L5 Evidence totals).  ``ablate_cues`` names cues excluded
+        #: from ordinal fusion (still computed/logged for audit).
+        self.ablate_cues = frozenset(str(c) for c in ablate_cues)
+        self.last_ego_obs = None
+        self.last_ordinal_conf: Dict[Tuple[str, str], float] = {}
+        self.last_cue_results: Tuple[Any, ...] = ()
+        self.last_dorsal_scene = None
+        self.last_common_fate = None
+        self.ref2d_refreshes = 0
+        self._ref2d_age: Dict[str, int] = {}
+        self._cf_weights: Dict[str, float] = {}
+        self._track_age: Dict[Any, int] = {}
+        self._pred2d: Dict[Any, Tuple[float, float]] = {}
         self._stage3_prev_graph: Any = None
         self._stage3_prev_pids: Optional[List[str]] = None
         self._stage3_sig: Any = None
@@ -900,6 +916,129 @@ class Stage1Runner:
                 nearest_place_by_tid(pm, self._positions2d))
         return True
 
+    def _update_ordinal_cues(self, prev_pos, cur_pos) -> None:
+        """[Build Z2] fuse live ordinal cues into _ordinal_pairs.
+
+        Runs only on a CURRENT-frame map (pm.view_id == _cur_view_id);
+        stale/no map resets the pairs to () -- never emits edges for
+        places that are not this frame's.  Fusion respects
+        ``ablate_cues``.  Everything here is diagnostics plus (when
+        ``allow_ordinal_depth_edges``) verification edges -- never
+        L5 Evidence.
+        """
+        self._ordinal_pairs = ()
+        self.last_ordinal_conf = {}
+        self.last_cue_results = ()
+        self.last_dorsal_scene = None
+        self.last_common_fate = None
+        pm = self._pm
+        if pm is None or pm.view_id != getattr(self, "_cur_view_id", None):
+            return
+        # track ages (occlusion accretion): survivors +1, dead pruned
+        self._track_age = {t: int(self._track_age.get(t, 0)) + 1
+                           for t in cur_pos}
+        # tid -> place_id for the CURRENT map: depth-anchored
+        # _head_pid_by_tid wins; otherwise nearest-place link against
+        # the Phase-A PREDICTED positions (pm anchors live at the
+        # predictions, not at cur_xy), falling back to cur positions.
+        pid_by_tid = {}
+        try:
+            pid_by_tid = nearest_place_by_tid(
+                pm, getattr(self, "_pred2d", {}) or cur_pos)
+        except Exception:
+            pid_by_tid = {}
+        if not pid_by_tid:
+            try:
+                pid_by_tid = nearest_place_by_tid(pm, cur_pos)
+            except Exception:
+                pid_by_tid = {}
+        pid_by_tid.update(getattr(self, "_head_pid_by_tid", {}) or {})
+        place_to_tid = {}
+        for _tid, _pid in pid_by_tid.items():
+            place_to_tid.setdefault(_pid, _tid)
+        # raw per-place displacements by persistent track id
+        disp = {}
+        for _pid, _tid in place_to_tid.items():
+            if _tid in prev_pos and _tid in cur_pos:
+                disp[_pid] = (float(cur_pos[_tid][0] - prev_pos[_tid][0]),
+                              float(cur_pos[_tid][1] - prev_pos[_tid][1]))
+        field = _dorsal.tracked(pm, disp)
+        ego_obs = getattr(self, "last_ego_obs", None)
+        scene = None
+        fg_weights = None
+        results = []
+        # common fate only under a drift-valid ego (Build Z
+        # contract); its weights gate the parallax static set.
+        if ego_obs is not None and getattr(ego_obs, "drift_valid", False):
+            cf, cf_scene, _sock = _dorsal.common_fate_fg_weights(
+                pm, prev_pos, cur_pos, place_to_tid,
+                ego_transform=getattr(ego_obs, "transform_2d", None),
+                prev_fg_weights=dict(getattr(self, "_cf_weights", {}) or {}))
+            self.last_common_fate = cf
+            self._cf_weights = dict(cf.place_weights or {})
+            results.append(cf)
+            if cf.observable:
+                fg_weights = cf.place_weights
+                scene = cf_scene
+        # motion parallax on RAW flow (TRANSLATION_PARALLAX only;
+        # UNOBSERVABLE when the ego gate is off)
+        if self.enable_ego_gate and ego_obs is not None:
+            regime = ego_obs
+        else:
+            regime = EgoRegime.UNOBSERVABLE
+        if getattr(regime, "regime", regime) is EgoRegime.TRANSLATION_PARALLAX:
+            gm = _dorsal.dominant(pm, field)
+        else:
+            gm = _dorsal.GlobalMotion(pm.centroid)
+        results.append(_dorsal.motion_parallax_order(
+            pm, field, gm, regime, fg_weights=fg_weights))
+        # a dorsal scene feeds occlusion accretion when the
+        # common-fate path did not already produce one
+        if scene is None and \
+                sum(1 for s_ in field.samples if s_.observable) >= 6:
+            try:
+                scene = _dorsal.analyze(pm, field)
+            except Exception:
+                scene = None
+        self.last_dorsal_scene = scene
+        geoms = self._geoms if isinstance(self._geoms, dict) else {}
+        boundary = geoms.get("BOUNDARY")
+        # verified in-repo border_own sign: positive = owner/figure
+        results.append(_dorsal.occlusion_order_cue(
+            pm, boundary, scene=scene, track_ages=dict(self._track_age),
+            place_to_track=place_to_tid, bo_sign=+1))
+        # verified in-repo surface bands: 0=finest, 2=coarsest
+        _ch, _summ, _tex = extract_form_cues(
+            pm, geoms, surface_convention=(0, 2, True))
+        if _tex:
+            # cue confidence = SURFACE channel coverage confidence
+            # (extract_form_cues' designed confidence); per-edge
+            # confidences already carry edge strength, so a mean-edge
+            # cue confidence would double-shrink them in fusion.
+            _tex_conf = 0.0
+            if isinstance(_ch, dict):
+                _tex_conf = float(_ch.get("SURFACE", {}).get(
+                    "confidence", 0.0) or 0.0)
+            results.append(_dorsal.CueResult(
+                "texture_gradient", True, _tex_conf, "ok",
+                ordinal_edges=tuple(_dorsal.OrdinalEdge(
+                    n_, f_, "texture_gradient", float(c_), float(m_))
+                    for n_, f_, c_, m_ in _tex)))
+        else:
+            _why = ""
+            if isinstance(_ch, dict):
+                _why = str(_ch.get("SURFACE", {}).get(
+                    "texture_order_reason", "") or "")
+            results.append(_dorsal.CueResult(
+                "texture_gradient", False, 0.0,
+                _why if _why not in ("", "ok") else "no_texture_gradient"))
+        self.last_cue_results = tuple(results)
+        pairs, conf = _dorsal.resolve_depth_order_edges(
+            results,
+            ablate_cues=frozenset(getattr(self, "ablate_cues", frozenset())))
+        self._ordinal_pairs = tuple(pairs)
+        self.last_ordinal_conf = dict(conf)
+
     def _reinit(self, reason: str) -> None:
         # [Build W] archive (do not wipe) the finalized evidence
         # segment: totals() keeps pre-reinit observations while all
@@ -931,6 +1070,16 @@ class Stage1Runner:
         self._ordinal_pairs = ()
         self.last_rigidity_2d = None
         self.last_graph_2d = None
+        # [Build Z2] diagnostics tied to the live cue state reset
+        # with it; ref2d_refreshes stays cumulative (run diagnostic).
+        self.last_ordinal_conf = {}
+        self.last_cue_results = ()
+        self.last_dorsal_scene = None
+        self.last_common_fate = None
+        self._ref2d_age = {}
+        self._cf_weights = {}
+        self._track_age = {}
+        self._pred2d = {}
         self._cur_positions = {}
         self._stage3_prev_graph = None
         self._stage3_prev_pids = None
@@ -1032,6 +1181,17 @@ class Stage1Runner:
         wh = (int(self._image.shape[1]), int(self._image.shape[0]))
         state, ego_T = estimate_ego(prev_xy, cur_xy, bg_mask, wh)
         self._ego_state = state
+        # [Build Z2] opt-in ego-regime gate classified HERE, ahead of
+        # _ego_ok / build_tracked_map, so TRANSLATION_PARALLAX frames
+        # unblock map building (Build Z stamped drift only, after the
+        # map decision).  Gate OFF: the legacy estimate_ego path is
+        # 100% bit-identical (classify_ego_regime is never called).
+        ego_obs = None
+        if self.enable_ego_gate:
+            ego_obs = classify_ego_regime(prev_xy, cur_xy, bg_mask, wh)
+            self.last_ego_obs = ego_obs
+            if ego_obs.drift_valid and ego_obs.transform_2d is not None:
+                ego_T = ego_obs.transform_2d
         if ego_T is not None:
             self._par_px += float(np.linalg.norm(np.asarray(ego_T[2], float)))
         # [Build X] opt-in known-pose ego bypass (default OFF,
@@ -1047,7 +1207,11 @@ class Stage1Runner:
             and getattr(self, "_cur_t", None) is not None
             and np.all(np.isfinite(
                 np.asarray(self._cur_t, float))))
-        _ego_ok = (state != "unobservable") or _pose_trusted
+        if self.enable_ego_gate and ego_obs is not None:
+            _ego_ok = ((ego_obs.regime is not EgoRegime.UNOBSERVABLE)
+                       or _pose_trusted)
+        else:
+            _ego_ok = (state != "unobservable") or _pose_trusted
         self._depths = list(depths or [])
         # [Build S / A2] the view the lifted depths actually belong
         # to (the previous map, still self._pm at this point).
@@ -1426,17 +1590,26 @@ class Stage1Runner:
                     parallax = max(parallax,
                                    self._rot_angle(self._cur_R, _anch4))
         self._drift_by_tid = drift_resid
+        _prev_positions2d = dict(getattr(self, "_positions2d", {}) or {})
         self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
                              for k, gi in enumerate(fg_idx)
                              if k < len(tracked_ids)}
+        # [Build Z2] Phase-A predictions (pm anchors sit there) for
+        # the cue paths' tid->place linking.
+        self._pred2d = {tracked_ids[k]: tuple(map(float, pred_xy[gi]))
+                        for k, gi in enumerate(fg_idx)
+                        if k < len(tracked_ids)}
         _resid_med = (float(np.median([float(np.linalg.norm(v))
                                        for v in residual.values()]))
                       if residual else None)
-        self.frame_log.append({"ego": state, "tracked_map": new_map_built,
-                               "geoms_reused": bool(geoms_reused),
-                               "n_info": len(info),
-                               "parallax_rad": parallax,
-                               "residual_med_px": _resid_med})
+        _fl = {"ego": state, "tracked_map": new_map_built,
+               "geoms_reused": bool(geoms_reused),
+               "n_info": len(info),
+               "parallax_rad": parallax,
+               "residual_med_px": _resid_med}
+        if ego_obs is not None:
+            _fl["ego_regime"] = ego_obs.regime.name
+        self.frame_log.append(_fl)
         if self.enable_stage2 and _records:
             obs_list = self._assemble_part_obs(_records, part_id,
                                                R_cam_part, c_cam,
@@ -1448,13 +1621,22 @@ class Stage1Runner:
                                 J_new=None, parallax_rad=parallax,
                                 ref_dist=ref_dist,
                                 drift_residual_px=drift_resid)]
-        # [Build Z hooks] opt-in (default OFF -> bit-identical).
-        if self.enable_ego_gate:
-            _h, _w = image.shape[:2]
-            _ego = classify_ego_regime(prev_xy, cur_xy, bg_mask, (_w, _h))
-            if not _ego.drift_valid:
-                for _o in obs_list:
-                    _o.drift_residual_px = {}
+        # [Build Z2 hooks] opt-in (default OFF -> bit-identical).
+        # The ego gate was already classified ahead of _ego_ok
+        # above; here it only stamps the drift abstention (Build
+        # Y/X semantics preserved: absent == abstain, never the
+        # post-L2 residual).
+        if self.enable_ego_gate and ego_obs is not None \
+                and not ego_obs.drift_valid:
+            for _o in obs_list:
+                _o.drift_residual_px = {}
+        # Ordinal cues BEFORE controller.step so _build_inputs sees
+        # the fused pairs this frame (resets to () on stale/no map).
+        if self.allow_ordinal_depth_edges:
+            self._update_ordinal_cues(_prev_positions2d,
+                                      dict(self._positions2d))
+        elif getattr(self, "_ordinal_pairs", ()):
+            self._ordinal_pairs = ()
         if self.enable_rigidity_2d:
             for _o in obs_list:
                 if _o.R_cam_part is None:
@@ -1463,14 +1645,73 @@ class Stage1Runner:
                     # zip(tracked_ids, cur_xy, bg_mask) misaligns when
                     # tracked_ids is the fg subset, so it is not used.
                     _now = dict(self._positions2d)
-                    _ref = self._ref2d.setdefault(_o.part_id, dict(_now))
+                    _part = _o.part_id
+                    _ref = self._ref2d.get(_part)
+                    if _ref is None:
+                        _ref = dict(_now)
+                        self._ref2d[_part] = _ref
+                        self._ref2d_age[_part] = 0
+                    _overlap = sum(1 for _t in _now if _t in _ref)
+                    if _overlap < 6 and \
+                            int(self._ref2d_age.get(_part, 0)) >= 1:
+                        # [Build Z2] live-track overlap decayed:
+                        # re-anchor the 2D reference to the current
+                        # tracks (with a fresh Persist) instead of
+                        # pinning frame 0 forever -- on long real
+                        # videos the overlap would shrink below the
+                        # 6-track floor and rigidity2d would starve.
+                        _ref = dict(_now)
+                        self._ref2d[_part] = _ref
+                        self._ref2d_age[_part] = 0
+                        self._persist2d[_part] = Persist(3)
+                        self.ref2d_refreshes += 1
                     _ids = [t for t in _now if t in _ref]
                     if _ids:
+                        # place->tid for dorsal component labelling:
+                        # inverted _head_pid_by_tid wins, else the
+                        # nearest-place link on predicted positions.
+                        _near = {}
+                        _pm_cur = (self._pm is not None
+                                   and self._pm.view_id == getattr(
+                                       self, "_cur_view_id", None))
+                        if _pm_cur:
+                            try:
+                                _near = nearest_place_by_tid(
+                                    self._pm,
+                                    getattr(self, "_pred2d", {}) or _now)
+                            except Exception:
+                                _near = {}
+                        _p2t = {str(_pid): _tid for _tid, _pid in _near.items()}
+                        _p2t.update({str(_pid): _tid for _tid, _pid in
+                                     (getattr(self, "_head_pid_by_tid", {})
+                                      or {}).items()})
+                        _scene2d = getattr(self, "last_dorsal_scene", None)
+                        if _scene2d is None and _pm_cur and len(_ids) >= 6:
+                            try:
+                                _pid_of = {str(_tid): _pid for _tid, _pid
+                                           in _near.items()}
+                                _pid_of.update({str(_tid): _pid for _tid, _pid
+                                                in (getattr(
+                                                    self, "_head_pid_by_tid",
+                                                    {}) or {}).items()})
+                                _disp2d = {}
+                                for _t in _ids:
+                                    _pid = _pid_of.get(str(_t))
+                                    if _pid is not None and _t in _ref:
+                                        _disp2d[_pid] = (
+                                            float(_now[_t][0] - _ref[_t][0]),
+                                            float(_now[_t][1] - _ref[_t][1]))
+                                _scene2d = _dorsal.analyze(
+                                    self._pm,
+                                    _dorsal.tracked(self._pm, _disp2d))
+                            except Exception:
+                                _scene2d = None
                         self.last_rigidity_2d = rigidity_2d_test(
-                            _o.part_id,
+                            _part,
                             np.array([_ref[t] for t in _ids]).reshape(-1, 2),
                             np.array([_now[t] for t in _ids]).reshape(-1, 2), _ids,
-                            self._persist2d.setdefault(_o.part_id, Persist(3)))
+                            self._persist2d.setdefault(_part, Persist(3)),
+                            dorsal_scene=_scene2d, place_to_tid=_p2t)
                         if self.last_rigidity_2d.split_ready:
                             _lab = self.last_rigidity_2d.labels
                             _pts = [np.array([_now[t] for t in _ids
@@ -1481,6 +1722,18 @@ class Stage1Runner:
                                     self.last_graph_2d = _partgraph.build_2d(_pts)
                                 except ValueError:
                                     self.last_graph_2d = None
+                            # [Build Z2] re-anchor after a confirmed
+                            # split: the next test measures from the
+                            # post-split frame, Persist restarts.
+                            self._ref2d[_part] = dict(_now)
+                            self._ref2d_age[_part] = 0
+                            self._persist2d[_part] = Persist(3)
+                            self.ref2d_refreshes += 1
+                    # age advances every hook frame (even when no
+                    # test ran, e.g. an empty frame-0 anchor) so the
+                    # overlap refresh can always fire later.
+                    self._ref2d_age[_part] = \
+                        int(self._ref2d_age.get(_part, 0)) + 1
         why = self.controller.step(obs_list)
         if self.enable_stage2:
             self._stage2_check(view_id, z_by_place, _records)

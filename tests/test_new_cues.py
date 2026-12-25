@@ -223,3 +223,139 @@ def test_build_2d():
     g = build_2d(clouds)
     assert np.isnan(g.nodes[:, 1]).all() and np.isnan(g.edges[..., 2]).all()
     assert len(match(g, g, 0.2)[1]) == 2
+
+
+# ------------------------------------------------- [Build Z2] wiring gates
+def _drive_cues(monkeypatch, **kw):
+    """dense_harness step_frame drive (Build X pattern), cues on."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import dense_harness as H
+    import p6ext.runner as Rmod
+    from p6ext.runner import Stage1Runner as _SR
+
+    frames, keep = H.make_sequence(n_frames=2, step_deg=1.5, clutter=False)
+    case = H.build_case(frames, keep, "z2_drive")
+    r = _SR([case["stored"]], **kw)
+    obs_box = []
+    r.controller.step = lambda obs_list: obs_box.append(obs_list) or "t"
+    graph = case["view"].graph
+    items = list(graph.subgraph.anchor_of_node.items())
+    tracked_ids = [n for n, _ in items]
+    prev_xy = np.array([xy for _, xy in items], float)
+    bg_mask = np.zeros(len(prev_xy), bool)
+    bg_mask[::max(1, len(prev_xy) // 150)] = True
+    build_calls = []
+    _orig = Rmod.build_tracked_map
+
+    def _spy(*a, **k):
+        build_calls.append(k)
+        return _orig(*a, **k)
+
+    monkeypatch.setattr(Rmod, "build_tracked_map", _spy)
+    return NS(r=r, obs_box=obs_box, graph=graph, tracked_ids=tracked_ids,
+              prev_xy=prev_xy, bg_mask=bg_mask, image=frames[1]["image"],
+              build_calls=build_calls, Rmod=Rmod)
+
+
+def _cam_move(prev, txyz, z_row, wh):
+    cx, cy = (wh[0] - 1) / 2.0, (wh[1] - 1) / 2.0
+    Z = np.asarray(z_row, float)
+    X = np.c_[(prev[:, 0] - cx) / 100.0 * Z, (prev[:, 1] - cy) / 100.0 * Z, Z]
+    Y = X + np.asarray(txyz, float)
+    return np.c_[100.0 * Y[:, 0] / Y[:, 2] + cx,
+                 100.0 * Y[:, 1] / Y[:, 2] + cy]
+
+
+def _step_cues(d, view_id, prev_xy, cur_xy):
+    return d.r.step_frame(image=d.image, prev_xy=prev_xy, cur_xy=cur_xy,
+                          bg_mask=d.bg_mask, tracked_ids=d.tracked_ids,
+                          view_id=view_id, object_id="part",
+                          prev_graph=d.graph)
+
+
+def test_ego_gate_unblocks_parallax_map_build(monkeypatch):
+    # (a) legacy estimate_ego forced unobservable (the old Build Z
+    # gate ran too late to unblock this); classify_ego_regime ahead
+    # of _ego_ok must still build the tracked map on
+    # TRANSLATION_PARALLAX while drift stays abstained ({}).
+    d = _drive_cues(monkeypatch, enable_ego_gate=True)
+    monkeypatch.setattr(d.Rmod, "estimate_ego",
+                        lambda *a, **k: ("unobservable", None))
+    z = 1.0 / np.random.default_rng(7).uniform(1 / 8, 1 / 2.5,
+                                               len(d.prev_xy))
+    wh = (d.image.shape[1], d.image.shape[0])
+    cur = _cam_move(d.prev_xy, (0.8, 0, 0), z, wh)
+    _step_cues(d, "tracked:0", d.prev_xy, cur)
+    assert d.r.last_ego_obs is not None
+    assert d.r.last_ego_obs.regime is EgoRegime.TRANSLATION_PARALLAX
+    assert len(d.build_calls) >= 1                 # map build unblocked
+    assert d.r.frame_log[-1]["tracked_map"] is True
+    assert d.r.frame_log[-1]["ego_regime"] == "TRANSLATION_PARALLAX"
+    assert d.obs_box[-1][0].drift_residual_px == {}  # drift abstains
+
+
+def test_ordinal_pairs_populated_and_ablated(monkeypatch):
+    # (b) allow_ordinal_depth_edges populates _ordinal_pairs before
+    # controller.step; ablate_cues empties fusion (cues still logged).
+    def _run(**kw):
+        d = _drive_cues(monkeypatch, enable_ego_gate=True,
+                        allow_ordinal_depth_edges=True, **kw)
+        z = 1.0 / np.random.default_rng(11).uniform(1 / 8, 1 / 2.5,
+                                                    len(d.prev_xy))
+        wh = (d.image.shape[1], d.image.shape[0])
+        cur0 = _cam_move(d.prev_xy, (0, 0, 0.4), z, wh)
+        cur1 = _cam_move(d.prev_xy, (0, 0, 0.8), z, wh)
+        _step_cues(d, "tracked:0", d.prev_xy, cur0)
+        _step_cues(d, "tracked:1", cur0, cur1)
+        return d
+
+    d = _run()
+    names = {c.source_cue for c in d.r.last_cue_results}
+    assert {"motion_parallax", "occlusion", "texture_gradient"} <= names
+    assert any(c.ordinal_edges for c in d.r.last_cue_results)
+    assert d.r._ordinal_pairs                       # fused, populated
+    assert set(d.r.last_ordinal_conf) == set(d.r._ordinal_pairs)
+
+    d2 = _run(ablate_cues=("motion_parallax", "occlusion",
+                           "texture_gradient"))
+    assert d2.r._ordinal_pairs == ()
+    assert d2.r.last_ordinal_conf == {}
+    assert len(d2.r.last_cue_results) >= 3          # still audited
+
+
+def test_ref2d_refresh_on_overlap_drop():
+    # (c) _ref2d re-anchors cleanly when live overlap drops below 6
+    # (after at least one evaluated frame), counted in
+    # ref2d_refreshes; a healthy-overlap frame does not refresh.
+    from p6ext.runner import Stage1Runner
+
+    r = Stage1Runner([], enable_rigidity_2d=True)
+    r.controller.step = lambda obs_list: "t"
+    img = np.zeros((96, 128, 3), np.uint8)
+
+    def _step(ids, prev, cur, vid):
+        return r.step_frame(
+            image=img, prev_xy=np.asarray(prev, float),
+            cur_xy=np.asarray(cur, float),
+            bg_mask=np.zeros(len(ids), bool), tracked_ids=list(ids),
+            view_id=vid, object_id="part")
+
+    grid = np.array([[20 + 10 * (i % 6), 20 + 12 * (i // 6)]
+                     for i in range(12)], float)
+    ids0 = [f"t{i}" for i in range(12)]
+    _step(ids0, grid, grid + [3, 0], "tracked:0")
+    assert r.ref2d_refreshes == 0
+    assert set(r._ref2d["part"]) == set(ids0)
+
+    ids1 = ids0[:3] + [f"n{i}" for i in range(9)]   # overlap 3 < 6
+    prev1 = np.vstack([grid[:3] + [3, 0], grid[3:12]])
+    _step(ids1, prev1, prev1 + [2, 0], "tracked:1")
+    assert r.ref2d_refreshes == 1
+    assert set(r._ref2d["part"]) == set(ids1)
+    assert r.last_rigidity_2d is not None
+    assert r.last_rigidity_2d.part_id == "part"
+
+    _step(ids1, prev1 + [2, 0], prev1 + [4, 0], "tracked:2")
+    assert r.ref2d_refreshes == 1                   # healthy: no refresh
