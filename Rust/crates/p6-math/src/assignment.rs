@@ -136,3 +136,23 @@ fn solve(cost: &[Vec<f64>], maximize: bool) -> Vec<(usize, usize)> {
     pairs.sort_unstable_by_key(|&(row, _)| row);
     pairs
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_nan_and_infinite_costs() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let cost = vec![vec![1.0, value], vec![0.0, 1.0]];
+            assert!(matches!(
+                linear_sum_assignment(&cost),
+                Err(MathError::NonFiniteMatrixValue { row: 0, col: 1, .. })
+            ));
+            assert!(matches!(
+                linear_sum_assignment_maximize(&cost),
+                Err(MathError::NonFiniteMatrixValue { row: 0, col: 1, .. })
+            ));
+        }
+    }
+}

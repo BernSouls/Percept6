@@ -1,0 +1,17 @@
+[package]
+name = "p6-schema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Percept6 lens and edge schemas: slot layouts, population axes, edge parameters and edge similarity."
+publish = false
+
+[dependencies]
+p6-core = { path = "../p6-core" }
+p6-math = { path = "../p6-math" }
+p6-model = { path = "../p6-model" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["float_roundtrip"] }

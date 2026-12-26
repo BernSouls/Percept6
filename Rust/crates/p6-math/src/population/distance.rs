@@ -5,6 +5,8 @@
 //! Does NOT belong here: U30 unit tables or `EdgeParams` (they live in
 //! `p6-schema`).
 
+use serde::{Deserialize, Serialize};
+
 use crate::MathError;
 
 use super::axis::AxisUnit;
@@ -25,7 +27,8 @@ const UNIFORM_TOL: f64 = 1e-9;
 const TV_CUT: f64 = 0.05;
 
 /// Aggregation over measured axes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Aggregation {
     /// Compensatory weighted mean.
     #[default]

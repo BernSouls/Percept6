@@ -3,13 +3,15 @@
 //! Belongs here: axis types and their unit/topology helpers. Does NOT belong
 //! here: bump profiles, similarity, distance formulas or U30 tables.
 
+use serde::{Deserialize, Serialize};
+
 use crate::MathError;
 
 /// Default tuning width in bins.
 pub const DEFAULT_SIGMA_BINS: f64 = 1.0;
 
 /// One tuning-curve axis of a population code (Python: `population.PopAxis`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PopAxis {
     /// Stable axis name.
     pub name: String,
@@ -74,17 +76,26 @@ impl PopAxis {
 }
 
 /// How an axis's bins were quantized (Python: the `quantiser` string).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Quantiser {
     /// Graded quantity quantized by floor.
     Floor,
+    /// Graded quantity quantized by nearest level (wrapping on circular axes).
+    Round,
+    /// Odd level count whose zero sits on the middle level.
+    SignedCentered,
+    /// Signed log-compressed level (CONTOUR curvature sequence).
+    SignedLog,
+    /// The emitter's log quantizer over [0, 1].
+    LogFloor,
     /// Categorical lookup key: topology, not a graded distance.
     LookupKey,
 }
 
 /// One graded axis plus the physical span its distance needs
 /// (Python: `population_distance.AxisUnit`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AxisUnit {
     /// Stable axis name.
     pub name: String,

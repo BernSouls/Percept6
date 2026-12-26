@@ -111,6 +111,7 @@ dependencies = [
 name = "p6-math"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "sha2",
  "thiserror",
@@ -121,6 +122,18 @@ name = "p6-model"
 version = "0.1.0"
 dependencies = [
  "p6-math",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "p6-schema"
+version = "0.1.0"
+dependencies = [
+ "p6-core",
+ "p6-math",
+ "p6-model",
  "serde",
  "serde_json",
  "thiserror",
