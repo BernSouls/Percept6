@@ -42,6 +42,8 @@ from .projectors import Ortho, Pinhole, fit_pose
 from .rigidity import (Persist, reference_cov, rigidity_2d_test,
                        rigidity_test, seam_test, perspective_relief_px)
 from . import partgraph as _partgraph
+from .memory_attention import (AttentionVerdict, MemoryAttention,
+                               try_snapshot)
 
 
 def _corr_arrays(cloud, corr, kw):
@@ -528,11 +530,13 @@ class Stage1Runner:
         self.last_object_model_2d = None
         self.last_form_summary = None
         self._last_place_to_tid: Dict[str, Any] = {}
-        #: [Build Z5] frozen keyframe memory for gate verification:
-        #: snapshot of the first motion-seeded gated build
-        #: (anchors + STRUCTURE readout + support); None until
-        #: bootstrapped, never updated afterwards.
-        self._z5_ref = None
+        #: [Build Z6] memory-verified attention (extracted to
+        #: p6ext/memory_attention.py): pose-safe keyframe bank
+        #: (slot 0 anchor frozen from the first verified seeded
+        #: build, never overwritten) + multi-cue verdicts.  Lazily
+        #: created; None until first Z5-enabled use.
+        self._attn = None
+        self.last_attention_verdict = None
         self._z5_seed_pending = False
         self._z5_pm_gated = False
         self._z5_ref_pm = 0
@@ -1066,68 +1070,48 @@ class Stage1Runner:
             edges = map_ordinal_edges_to_cloud(self._ordinal_pairs, _p2c, edges)
         return cloud, corr, edges, inlier_ids
 
-    def _z5_snapshot_ref(self, pm):
-        #: [Build Z5] (anchors, STRUCTURE readout matrix, support)
-        #: snapshot of a place map for memory verification; None on
-        #: any shape/alignment problem (stub maps included) -- the
-        #: verification abstains rather than guessing.
-        try:
-            anch = np.asarray(
-                [tuple(map(float, p.anchor)) for p in pm.places],
-                float).reshape(-1, 2)
-            mat = np.asarray(
-                [tuple(map(float, r.structure)) for r in pm.readouts],
-                float)
-        except Exception:
+    def _get_attn(self):
+        #: [Build Z6] lazily-created MemoryAttention (keyframe bank
+        #: + multi-cue verdicts); None when Z5 fixes are disabled.
+        if not getattr(self, "enable_z5_fixes", False):
             return None
-        if len(anch) < 8 or mat.ndim != 2 or mat.shape[0] != len(anch):
-            return None
-        sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
-        return anch, mat, sup
+        attn = getattr(self, "_attn", None)
+        if attn is None:
+            attn = MemoryAttention()
+            self._attn = attn
+        return attn
 
-    def _z5_mem_score(self, pm):
-        #: [Build Z5 memory similarity] median STRUCTURE cosine over
-        #: greedy proximity-matched place pairs (radius = candidate
-        #: support) between the candidate map and the frozen seeded
-        #: reference -- the same correspondence semantics as the
-        #: channel drift audit.  Returns None (abstain) when there
-        #: is no reference yet, the candidate map is an ungated-
-        #: regime build (descriptor frame/mask mismatch would read
-        #: as a false mismatch), shapes are unusable, or fewer than
-        #: 8 pairs match: absence of evidence never relaxes or
-        #: vetoes on its own.  Healthy gated tracking scores
-        #: >= ~0.58 on the cat1/cat5 traces; the cat5 t238 wrong
-        #: lock scores 0.38 post-build (0.646 pre-build).
-        ref = getattr(self, "_z5_ref", None)
-        if ref is None or pm is None:
-            return None
-        if not getattr(self, "_z5_pm_gated", False):
-            return None
-        snap = self._z5_snapshot_ref(pm)
-        if snap is None:
-            return None
-        (rA, rM, rS), (cA, cM, cS) = ref, snap
-        rad = float(cS or rS or 0.0)
-        if rad <= 0.0:
-            return None
-        d = np.linalg.norm(rA[:, None, :] - cA[None, :, :], axis=2)
-        cand = [(float(d[i, j]), i, j)
-                for i in range(len(rA)) for j in range(len(cA))
-                if d[i, j] <= rad]
-        cand.sort()
-        ua, ub, cos = set(), set(), []
-        rnorm = np.linalg.norm(rM, axis=1)
-        cnorm = np.linalg.norm(cM, axis=1)
-        for _dist, i, j in cand:
-            if i in ua or j in ub:
-                continue
-            ua.add(i)
-            ub.add(j)
-            if rnorm[i] > 0 and cnorm[j] > 0:
-                cos.append(float(rM[i] @ cM[j] / (rnorm[i] * cnorm[j])))
-        if len(cos) < 8:
-            return None
-        return float(np.median(np.asarray(cos, float)))
+    def _attn_verify_pm(self, pm):
+        #: [Build Z6 memory-verified attention] multi-cue verdict
+        #: of a place map against the keyframe bank (see
+        #: p6ext/memory_attention.py for the combine rule and its
+        #: trace calibration).  Abstains (action "abstain") when
+        #: disabled, no bank yet, snapshot unusable, descriptor
+        #: regime mismatch, or too few matched pairs/cues: absence
+        #: of evidence never relaxes or vetoes on its own.
+        attn = self._get_attn()
+        if attn is None:
+            verdict = AttentionVerdict(
+                action="abstain", combined_score=None, median_score=None,
+                reason="disabled")
+            self.last_attention_verdict = verdict
+            return verdict
+        snap = try_snapshot(pm, bool(getattr(self, "_z5_pm_gated",
+                                             False)), attn.cfg)
+        verdict = attn.verify(snap)
+        self.last_attention_verdict = verdict
+        return verdict
+
+    def _attn_obj(self, verdict, **kw):
+        #: [Build Z6] _z5_obj diagnostics dict (legacy keys kept:
+        #: "mem_score" now carries the multi-cue median).
+        out = dict(kw)
+        out["mem_score"] = verdict.median_score
+        out["combined_score"] = verdict.combined_score
+        out["attention_action"] = verdict.action
+        out["attention_reason"] = verdict.reason
+        out["kf_count"] = verdict.active_kf_count
+        return out
 
     def _z4_motion_gate(self, caller_fg_mask):
         """[Build Z4 opt-in] (region, fg_mask, gate) concentrating
@@ -1199,39 +1183,44 @@ class Stage1Runner:
                 if _cap > 0:
                     _ext = min(_ext, _cap)
                 _cx, _cy = float(_reg[0]), float(_reg[1])
-                _mem_score = None
+                _verdict = None
                 if _z5:
-                    #: [Build Z5 memory-verified coast] the coasted
-                    #: region is held only while the current map still
-                    #: resembles the frozen seeded reference (median
-                    #: STRUCTURE cosine over proximity-matched places;
-                    #: see `_z5_mem_score`).  A mismatch (subject
-                    #: settled elsewhere / false lock from a sway
-                    #: segment) relaxes IMMEDIATELY to an ungated
-                    #: rebuild instead of coasting a stale rectangle
-                    #: (cat5 t238: sway-seeded region rebuilt places
-                    #: at (102,55) with STRUCTURE cosine 0.38 vs the
-                    #: healthy range >=0.58; the pre-build map scored
-                    #: 0.646, hence threshold 0.66).  The stored
-                    #: region is CLEARED so later calls cannot
-                    #: resurrect it before the next motion seed.
-                    #: Abstention (no reference yet / ungated-regime
-                    #: map / <8 matchable pairs) keeps the legacy
-                    #: horizon coast: absence of evidence is never
-                    #: fabricated into a lock.
-                    _mem_score = self._z5_mem_score(
+                    #: [Build Z6 memory-verified coast] the coasted
+                    #: region is held only while the current map
+                    #: still verifies against the keyframe bank
+                    #: (multi-cue median/mean rule; see
+                    #: p6ext/memory_attention.py).  A mismatch
+                    #: (subject settled elsewhere / false lock from
+                    #: a sway segment) relaxes IMMEDIATELY to an
+                    #: ungated rebuild instead of coasting a stale
+                    #: rectangle.  The stored region is CLEARED so
+                    #: later calls cannot resurrect it before the
+                    #: next motion seed.  Abstention (no bank yet /
+                    #: regime mismatch / too few pairs) keeps the
+                    #: legacy horizon coast: absence of evidence is
+                    #: never fabricated into a lock.
+                    _verdict = self._attn_verify_pm(
                         getattr(self, "_pm", None))
-                    if _mem_score is not None and _mem_score < 0.66:
+                    if _verdict.action in ("relax", "veto"):
                         self._z4_last_region = None
-                        self._z5_obj = {"region": _reg,
-                                        "call": int(_age),
-                                        "mem_score": float(_mem_score),
-                                        "mem_relax": True}
+                        self._z5_obj = self._attn_obj(
+                            _verdict, region=_reg, call=int(_age),
+                            mem_relax=True)
                         return None, None, False
                 self._z5_obj = {"region": _reg, "call": int(_age),
                                 "coast_extent": float(_ext),
                                 "coast_centre": (_cx, _cy),
-                                "mem_score": _mem_score}
+                                "mem_score": (_verdict.median_score
+                                              if _verdict else None),
+                                "combined_score": (
+                                    _verdict.combined_score
+                                    if _verdict else None),
+                                "attention_action": (
+                                    _verdict.action if _verdict else None),
+                                "attention_reason": (
+                                    _verdict.reason if _verdict else None),
+                                "kf_count": (_verdict.active_kf_count
+                                             if _verdict else 0)}
                 return (float(_cx), float(_cy),
                         float(_ext)), None, False
             return None, None, False
@@ -1242,6 +1231,23 @@ class Stage1Runner:
             _keep = _robust_fg_keep(arr, _sr0)
             if _keep:
                 arr = arr[np.asarray(_keep, int)]
+        if _z5 and len(arr) >= 8:
+            #: [Build Z6 memory-verified seeding] belief points
+            #: alone can cover only the moving part (grooming paw),
+            #: plunging the region centre and clipping the rest of
+            #: the animal out of the place frame (cat1 t19: empty
+            #: top of PURE MEMORY).  Union in current-map places
+            #: verified against the keyframe bank so the seeded
+            #: region covers the whole remembered subject; when
+            #: memory does not verify, nothing is added (honest).
+            _attn = self._get_attn()
+            if _attn is not None and _attn.has_anchor:
+                _snap = try_snapshot(getattr(self, "_pm", None),
+                                     bool(getattr(self, "_z5_pm_gated",
+                                                  False)), _attn.cfg)
+                _matched = _attn.matched_anchors(_snap)
+                if _matched is not None and len(_matched):
+                    arr = np.vstack([arr, _matched])
         if _z5 and len(arr) >= 8:
             #: [Build Z5 border-strip rejection] camera pans drag
             #: blanket/floor tracks along the frame edges; those
@@ -1297,26 +1303,26 @@ class Stage1Runner:
         self._z4_region_extent = float(_extent)
         region = (float(_c[0]), float(_c[1]), float(_extent))
         if _z5:
-            #: [Build Z5 memory-verified proposal] motion proposes,
+            #: [Build Z6 memory-verified proposal] motion proposes,
             #: memory vetoes: if the current map already contradicts
-            #: the frozen reference (median STRUCTURE proximity
-            #: cosine < 0.50 -- egregious mismatch only; healthy
-            #: proposals score well above, and abstention accepts)
-            #: the seed is REJECTED: the previous region coasts on
-            #: (or ungates) instead of being overwritten by a false
-            #: lock (e.g. sway-parallax belief on background).  On
-            #: acceptance the next fresh build is flagged as
-            #: motion-seeded for the reference bootstrap snapshot
-            #: (`_update_ordinal_cues`); the reference is otherwise
-            #: never updated, so it cannot ratchet with a lock.
-            _msc = self._z5_mem_score(getattr(self, "_pm", None))
-            if _msc is not None and _msc < 0.50:
-                self._z5_obj = {"region": region,
-                                "n_pts": int(len(arr)),
-                                "mem_score": float(_msc),
-                                "mem_reject": True}
+            #: the keyframe bank at veto level (egregious multi-cue
+            #: mismatch only; healthy proposals score well above,
+            #: and abstention accepts) the seed is REJECTED: the
+            #: previous region coasts on (or ungates) instead of
+            #: being overwritten by a false lock (e.g. sway-parallax
+            #: belief on background).  On acceptance the next fresh
+            #: build is flagged as motion-seeded (anchor bootstrap
+            #: / bank admission in `_update_ordinal_cues`); bank
+            #: slot 0 is otherwise never updated, so it cannot
+            #: ratchet with a lock.
+            _attn = self._get_attn()
+            _verdict = self._attn_verify_pm(getattr(self, "_pm", None))
+            if _verdict.action == "veto":
+                self._z5_obj = self._attn_obj(
+                    _verdict, region=region, n_pts=int(len(arr)),
+                    mem_reject=True)
                 if _last is not None and _age is not None \
-                        and _age <= 90:
+                        and _age <= _attn.cfg.coast_horizon_calls:
                     return (float(_last[0][0]), float(_last[0][1]),
                             float(_last[0][2])), None, False
                 return None, None, False
@@ -1452,26 +1458,34 @@ class Stage1Runner:
         for _tid, _pid in pid_by_tid.items():
             place_to_tid.setdefault(_pid, _tid)
         self._last_place_to_tid = dict(place_to_tid)
-        #: [Build Z5] frozen keyframe memory bootstrap: snapshot
-        #: the reference descriptors (anchors + STRUCTURE readout)
-        #: from the first motion-seeded gated build after start-up
-        #: (never updated afterwards -- a rolling reference would
-        #: ratchet along with a false lock; see the gate coast /
-        #: proposal verification).  Detected by place-map identity
-        #: change; the seed flag is consumed by the first build
-        #: that follows it (gated, or the ungated retry -- only a
-        #: gated build may become the reference, matching the
-        #: descriptor regime the scores compare against).
+        #: [Build Z6] keyframe-bank maintenance on each new gated
+        #: build (identity change): slot 0 freezes from the first
+        #: motion-seeded gated build after start-up and is never
+        #: overwritten (a rolling reference would ratchet along
+        #: with a false lock); later gated builds are admission-
+        #: tested (clearly verified + sufficiently distinct, see
+        #: MemoryAttention.consider_admission) so genuine pose
+        #: changes earn their own keyframe while sway/drift frames
+        #: never enter.  The seed flag is consumed by the first
+        #: build that follows it (gated, or the ungated retry --
+        #: only a gated build may anchor, matching the descriptor
+        #: regime the scores compare against).
         _pm_now = getattr(self, "_pm", None)
         if _pm_now is not None and id(_pm_now) != int(
                 getattr(self, "_z5_ref_pm", 0) or 0):
             self._z5_ref_pm = id(_pm_now)
+            _attn = self._get_attn()
+            if _attn is not None and getattr(
+                    self, "_z5_pm_gated", False):
+                _snap = try_snapshot(_pm_now, True, _attn.cfg)
+                if _snap is not None:
+                    if not _attn.has_anchor:
+                        if getattr(self, "_z5_seed_pending", False):
+                            _attn.freeze_anchor(_snap)
+                    else:
+                        _attn.consider_admission(_snap)
             if getattr(self, "_z5_seed_pending", False):
                 self._z5_seed_pending = False
-                if (getattr(self, "_z5_ref", None) is None
-                        and getattr(self, "_z5_pm_gated", False)
-                        and getattr(self, "enable_z5_fixes", False)):
-                    self._z5_ref = self._z5_snapshot_ref(_pm_now)
         # raw per-place displacements by persistent track id
         disp = {}
         for _pid, _tid in place_to_tid.items():
@@ -1908,7 +1922,8 @@ class Stage1Runner:
         self.last_object_model_2d = None
         self.last_form_summary = None
         self._last_place_to_tid = {}
-        self._z5_ref = None
+        self._attn = None
+        self.last_attention_verdict = None
         self._z5_seed_pending = False
         self._z5_pm_gated = False
         self._z5_ref_pm = 0

@@ -1,0 +1,471 @@
+"""[Build Z6] Memory-verified attention: multi-cue verification
+against a pose-safe keyframe bank.
+
+Extracted from the Z5 single-channel checks that used to live in
+``p6ext/runner.py`` (median STRUCTURE cosine vs one frozen seeded
+reference, thresholds 0.66/0.50).  Z6 replaces that with:
+
+* Independent per-cue scores -- COLOUR, SURFACE, BOUNDARY,
+  STRUCTURE (median cosine over greedy proximity-matched place
+  pairs) plus COVERAGE (Dice overlap of the two anchor sets at the
+  enrollment support radius).  A cue that cannot be measured
+  abstains as ``None``; it never votes 0.0.
+* An inspectable combine rule calibrated offline (<1 s) on the
+  saved cat1+cat5 Z5 traces over the 90 healthy coast decision
+  points plus the cat5 t238/t239 false lock:
+
+      relax  iff  median(cues) < tau_relax_median
+               or (mean(cues) < tau_relax_mean and >= 2 cues
+                   below their warn floors)
+      veto   iff  median(cues) < tau_veto_median
+               or (mean(cues) < tau_veto_mean and >= 2 cues
+                   below their warn floors)
+
+  Calibration result (see docs/verification/xray_z6/findings.md):
+  on those decision points the Z5 STRUCTURE-only < 0.66 rule
+  false-relaxes 14/90 healthy coast points (healthy STRUCTURE
+  dips to 0.40 while the wrong lock's pre-build STRUCTURE is
+  0.646 -- the advertised 0.014 margin), whereas the multi-cue
+  rule false-relaxes 0/90 and still catches the wrong lock at
+  the t239 gate (first gate scoring the wrong build; median
+  0.61 vs healthy-coast median floor 0.63).  The median makes a
+  single corrupted cue unable to move the decision either way
+  (verified cue-by-cue on trace points); the mean+corroboration
+  clause restores sensitivity when the corrupted cue was the
+  already-weakest one.  STRUCTURE abstains when the candidate /
+  reference descriptor regimes differ (gated vs ungated build):
+  comparing across regimes would fabricate a mismatch.
+* A bounded keyframe bank (``max_keyframes``, slot 0 = anchor
+  frozen from the first verified motion-seeded build, never
+  overwritten).  Further keyframes are admitted only when the
+  candidate verifies clearly against the existing bank AND is
+  sufficiently distinct in layout (fraction of candidate anchors
+  with no bank anchor within one support radius).  Verification
+  scores against every bank entry and keeps the best, so a
+  genuine pose change holding its own keyframe keeps holding;
+  a slot-0 floor stops a poisoned entry from vouching alone.
+  Unverified sway/drift frames (cat5 t193-203: median ~0.73-0.79
+  vs slot 0, distinctness ~0.00 by candidate anchors) fail both
+  bars and never enter.
+
+All thresholds live in :class:`AttentionConfig`; this module has
+no knowledge of videos, coordinates, or runner state beyond the
+place-map snapshots it is handed.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, Optional, Sequence, Tuple
+
+import numpy as np
+
+try:
+    from scipy.spatial import cKDTree
+except Exception:  # pragma: no cover - scipy is a hard dep elsewhere
+    cKDTree = None  # type: ignore[assignment]
+
+DESCRIPTOR_CUES: Tuple[str, ...] = ("COLOUR", "SURFACE", "BOUNDARY",
+                                    "STRUCTURE")
+ALL_CUES: Tuple[str, ...] = DESCRIPTOR_CUES + ("COVERAGE",)
+_CUE_ATTR = {"COLOUR": "colour", "SURFACE": "surface",
+             "BOUNDARY": "boundary", "STRUCTURE": "structure"}
+
+
+class SnapshotError(ValueError):
+    """A place map could not be snapshotted (typed, expected)."""
+
+
+@dataclass(frozen=True)
+class AttentionConfig:
+    """Every knob of the memory-attention rule (Z5 literals retired
+    to here: relax 0.66 -> tau_relax_median, veto 0.50 ->
+    tau_veto_median, coast horizon 90 stays a runner gate-age
+    concern, pair floor 8 -> min_pairs)."""
+    min_places: int = 8
+    min_pairs: int = 8
+    coast_horizon_calls: int = 90
+    min_cues: int = 3
+    tau_relax_median: float = 0.62
+    tau_relax_mean: float = 0.645
+    tau_veto_median: float = 0.55
+    tau_veto_mean: float = 0.60
+    min_low_cues: int = 2
+    warn_floors: Tuple[Tuple[str, float], ...] = (
+        ("COLOUR", 0.80), ("SURFACE", 0.70), ("BOUNDARY", 0.60),
+        ("STRUCTURE", 0.55), ("COVERAGE", 0.62))
+    slot0_floor_median: float = 0.50
+    nonanchor_hold_median: float = 0.72
+    # keyframe bank
+    max_keyframes: int = 5
+    admit_median_min: float = 0.80
+    admit_mean_min: float = 0.78
+    admit_slot0_median_min: float = 0.65
+    admit_distinct_min: float = 0.15
+    # memory-verified region expansion (defect-2 repair)
+    expand_min_median: float = 0.60
+    expand_pair_structure_min: float = 0.30
+
+
+@dataclass
+class PlaceSnapshot:
+    anchors: np.ndarray                      # (n, 2) float64
+    mats: Dict[str, np.ndarray]              # cue -> (n, d) float64
+    support_radius: float
+    gated: bool
+
+    @property
+    def n(self) -> int:
+        return int(self.anchors.shape[0])
+
+
+@dataclass
+class PairScore:
+    cue_scores: Dict[str, Optional[float]]
+    n_matched: int
+    median: Optional[float]
+    mean: Optional[float]
+    cand_idx: np.ndarray                     # matched candidate rows
+    ref_idx: np.ndarray                      # matched reference rows
+    structure_cos: Optional[np.ndarray]      # aligned with pairs
+    regime_guarded: bool
+
+
+@dataclass
+class AttentionVerdict:
+    action: str                              # hold|relax|veto|abstain
+    combined_score: Optional[float]          # mean over available cues
+    median_score: Optional[float]
+    cue_scores: Dict[str, Optional[float]] = field(default_factory=dict)
+    n_matched: int = 0
+    active_kf_count: int = 0
+    best_kf: Optional[int] = None
+    slot0_median: Optional[float] = None
+    regime_guarded: bool = False
+    reason: str = ""
+
+
+def snapshot_from_pm(pm, gated: bool,
+                     cfg: AttentionConfig) -> PlaceSnapshot:
+    """Snapshot (anchors, per-cue readout matrices, support) from a
+    place map.  Raises :class:`SnapshotError` with a typed reason on
+    any shape/alignment problem (stub maps included); unexpected
+    errors propagate so real bugs fail loudly."""
+    try:
+        anchors = np.asarray([tuple(map(float, p.anchor))
+                              for p in pm.places], float)
+    except (AttributeError, TypeError, ValueError, IndexError) as e:
+        raise SnapshotError(f"anchors_unreadable:{e}") from e
+    if anchors.ndim != 2 or anchors.shape[1:] != (2,) \
+            or len(anchors) < cfg.min_places:
+        raise SnapshotError("anchors_bad_shape")
+    if not np.isfinite(anchors).all():
+        raise SnapshotError("anchors_nonfinite")
+    mats: Dict[str, np.ndarray] = {}
+    for cue in DESCRIPTOR_CUES:
+        attr = _CUE_ATTR[cue]
+        try:
+            readouts = pm.readouts
+            mat = np.asarray([tuple(map(float, getattr(r, attr)))
+                              for r in readouts], float)
+        except (AttributeError, TypeError, ValueError, IndexError) as e:
+            raise SnapshotError(f"readout_{attr}_unreadable:{e}") from e
+        if mat.ndim != 2 or mat.shape[0] != len(anchors) \
+                or mat.shape[1] < 1:
+            raise SnapshotError(f"readout_{attr}_bad_shape")
+        if not np.isfinite(mat).all():
+            raise SnapshotError(f"readout_{attr}_nonfinite")
+        mats[cue] = mat
+    sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
+    return PlaceSnapshot(anchors=anchors, mats=mats,
+                         support_radius=sup, gated=bool(gated))
+
+
+def try_snapshot(pm, gated: bool,
+                 cfg: AttentionConfig) -> Optional[PlaceSnapshot]:
+    """Snapshot or None (abstain) on expected shape problems only."""
+    if pm is None:
+        return None
+    try:
+        return snapshot_from_pm(pm, gated, cfg)
+    except SnapshotError:
+        return None
+
+
+def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
+                  radius: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Greedy one-to-one proximity matching (ascending distance,
+    deterministic tie-break), vectorised via KD-tree ball query."""
+    if cKDTree is not None:
+        ref_tree = cKDTree(ref_a)
+        cand_tree = cKDTree(cand_a)
+        raw = ref_tree.query_ball_tree(cand_tree, radius)
+        cand_pairs = []
+        for i, js in enumerate(raw):
+            for j in js:
+                cand_pairs.append(
+                    (float(np.linalg.norm(ref_a[i] - cand_a[j])), i, j))
+    else:  # pragma: no cover - scipy present in this repo
+        d = np.linalg.norm(ref_a[:, None, :] - cand_a[None, :, :], axis=2)
+        ii, jj = np.where(d <= radius)
+        cand_pairs = [(float(d[i, j]), int(i), int(j))
+                      for i, j in zip(ii, jj)]
+    cand_pairs.sort()
+    used_r, used_c = set(), set()
+    ri, ci = [], []
+    for _dist, i, j in cand_pairs:
+        if i in used_r or j in used_c:
+            continue
+        used_r.add(i)
+        used_c.add(j)
+        ri.append(i)
+        ci.append(j)
+    return (np.asarray(ri, int), np.asarray(ci, int))
+
+
+def _median_cosine(ref_m: np.ndarray, cand_m: np.ndarray,
+                   ri: np.ndarray, ci: np.ndarray,
+                   min_pairs: int) -> Tuple[Optional[float],
+                                            Optional[np.ndarray]]:
+    a = ref_m[ri]
+    b = cand_m[ci]
+    na = np.linalg.norm(a, axis=1)
+    nb = np.linalg.norm(b, axis=1)
+    ok = (na > 0) & (nb > 0)
+    cos = np.full(len(ri), np.nan)
+    if ok.any():
+        cos[ok] = np.einsum("ij,ij->i", a[ok], b[ok]) / (na[ok] * nb[ok])
+    if int(ok.sum()) < min_pairs:
+        return None, cos
+    return float(np.median(cos[ok])), cos
+
+
+def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
+                  cfg: AttentionConfig) -> PairScore:
+    """Score ``cand`` against one bank entry.  Abstentions are
+    honest ``None`` per cue (never 0.0)."""
+    rad = float(cand.support_radius or ref.support_radius or 0.0)
+    regime_guarded = bool(ref.gated != cand.gated)
+    scores: Dict[str, Optional[float]] = {c: None for c in ALL_CUES}
+    empty = PairScore(scores, 0, None, None,
+                      np.zeros(0, int), np.zeros(0, int), None,
+                      regime_guarded)
+    if rad <= 0.0 or ref.n < cfg.min_places or cand.n < cfg.min_places:
+        return empty
+    ri, ci = _greedy_pairs(ref.anchors, cand.anchors, rad)
+    if len(ri) < cfg.min_pairs:
+        return empty
+    struct_cos: Optional[np.ndarray] = None
+    for cue in DESCRIPTOR_CUES:
+        if regime_guarded and cue == "STRUCTURE":
+            continue  # descriptors incomparable across regimes
+        s, cos = _median_cosine(ref.mats[cue], cand.mats[cue], ri, ci,
+                                cfg.min_pairs)
+        scores[cue] = s
+        if cue == "STRUCTURE":
+            struct_cos = cos
+    scores["COVERAGE"] = float(2.0 * len(ri) / (ref.n + cand.n))
+    avail = [scores[c] for c in ALL_CUES if scores[c] is not None]
+    med = float(np.median(avail)) if avail else None
+    mean = float(np.mean(avail)) if avail else None
+    return PairScore(scores, int(len(ri)), med, mean, ci, ri,
+                     struct_cos, regime_guarded)
+
+
+def _low_cue_count(scores: Dict[str, Optional[float]],
+                   cfg: AttentionConfig) -> int:
+    floors = dict(cfg.warn_floors)
+    return sum(1 for c, f in floors.items()
+               if scores.get(c) is not None and scores[c] < f)
+
+
+def _classify(ps: PairScore, cfg: AttentionConfig) -> Tuple[str, str]:
+    """(action, reason) for one scored entry (hold/relax/veto)."""
+    if ps.median is None or ps.mean is None:
+        return "abstain", "unscorable"
+    if ps.median < cfg.tau_veto_median or (
+            ps.mean < cfg.tau_veto_mean
+            and _low_cue_count(ps.cue_scores, cfg) >= cfg.min_low_cues):
+        return "veto", "multi_cue_veto"
+    if ps.median < cfg.tau_relax_median or (
+            ps.mean < cfg.tau_relax_mean
+            and _low_cue_count(ps.cue_scores, cfg) >= cfg.min_low_cues):
+        return "relax", "multi_cue_mismatch"
+    return "hold", "verified"
+
+
+class MemoryAttention:
+    """Pose-safe keyframe bank + multi-cue verdicts."""
+
+    def __init__(self, cfg: Optional[AttentionConfig] = None):
+        self.cfg = cfg or AttentionConfig()
+        self._bank: list = []
+
+    # -- bank management -------------------------------------------------
+    @property
+    def bank_size(self) -> int:
+        return len(self._bank)
+
+    @property
+    def has_anchor(self) -> bool:
+        return bool(self._bank)
+
+    def freeze_anchor(self, snap: PlaceSnapshot) -> bool:
+        """Slot 0: frozen forever from the first verified seeded
+        build; never overwritten (anti-ratchet)."""
+        if self._bank or snap is None or not snap.gated:
+            return False
+        self._bank.append(snap)
+        return True
+
+    def distinctness(self, cand: PlaceSnapshot) -> float:
+        """Fraction of candidate anchors with no bank anchor within
+        one support radius (0 when the bank is empty/unmeasured)."""
+        if not self._bank or cKDTree is None:
+            return 0.0
+        sup = float(cand.support_radius
+                    or self._bank[0].support_radius or 0.0)
+        if sup <= 0.0:
+            return 0.0
+        bank_anchors = np.vstack([e.anchors for e in self._bank])
+        tree = cKDTree(bank_anchors)
+        dist, _ = tree.query(cand.anchors, distance_upper_bound=sup)
+        return float((~np.isfinite(dist)).mean())
+
+    def consider_admission(
+            self, cand: PlaceSnapshot
+    ) -> Tuple[bool, AttentionVerdict, float]:
+        """Admit ``cand`` as a new keyframe iff it clearly verifies
+        against the bank AND is sufficiently distinct in layout.
+        Slot 0 must never be bypassed: with an empty bank this only
+        freezes the anchor (via :meth:`freeze_anchor` callers)."""
+        verdict = self.verify(cand)
+        distinct = self.distinctness(cand)
+        cfg = self.cfg
+        ok = (cand.gated and self._bank
+              and len(self._bank) < cfg.max_keyframes
+              and verdict.median_score is not None
+              and verdict.median_score >= cfg.admit_median_min
+              and (verdict.combined_score or 0.0) >= cfg.admit_mean_min
+              and (verdict.slot0_median is None
+                   or verdict.slot0_median >= cfg.admit_slot0_median_min)
+              and distinct >= cfg.admit_distinct_min)
+        if ok:
+            self._bank.append(cand)
+        return bool(ok), verdict, distinct
+
+    # -- verification ------------------------------------------------------
+    def _score_bank(self, cand: PlaceSnapshot) -> list:
+        return [score_against(entry, cand, self.cfg)
+                for entry in self._bank]
+
+    def verify(self, cand: Optional[PlaceSnapshot]) -> AttentionVerdict:
+        """Best-entry multi-cue verdict for a candidate snapshot."""
+        cfg = self.cfg
+        base = AttentionVerdict(action="abstain", combined_score=None,
+                                median_score=None,
+                                cue_scores={c: None for c in ALL_CUES},
+                                active_kf_count=len(self._bank))
+        if cand is None:
+            base.reason = "bad_snapshot"
+            return base
+        if not self._bank:
+            base.reason = "no_bank"
+            return base
+        if cand.gated != self._bank[0].gated:
+            # Descriptor regimes differ (gated vs ungated build):
+            # cross-regime descriptor comparison fabricates
+            # mismatches, so the whole verdict abstains (the Z5
+            # contract; STRUCTURE additionally abstains per-entry
+            # in score_against for mixed-regime safety).
+            base.reason = "regime_mismatch"
+            base.regime_guarded = True
+            return base
+        scored = self._score_bank(cand)
+        slot0 = scored[0]
+        best_i, best = 0, slot0
+        for i, ps in enumerate(scored):
+            if ps.median is not None and (
+                    best.median is None or ps.median > best.median):
+                best_i, best = i, ps
+        avail = [best.cue_scores[c] for c in ALL_CUES
+                 if best.cue_scores.get(c) is not None]
+        base.cue_scores = dict(best.cue_scores)
+        base.n_matched = best.n_matched
+        base.best_kf = best_i if best.n_matched else None
+        base.slot0_median = slot0.median
+        base.regime_guarded = best.regime_guarded
+        base.active_kf_count = len(self._bank)
+        if best.n_matched < cfg.min_pairs:
+            base.reason = "too_few_pairs"
+            return base
+        if len(avail) < cfg.min_cues:
+            base.reason = "too_few_cues"
+            return base
+        # Anti-hostage combine across entries: the frozen anchor
+        # holds on its own verdict.  A non-anchor keyframe may
+        # rescue a pose the anchor no longer recognises only with
+        # a STRONG match (median >= nonanchor_hold_median) and
+        # only while the anchor does not egregiously disagree --
+        # a merely-adequate extra entry (cat5 wrong lock vs the
+        # legitimately admitted t49 keyframe: median 0.638 vs
+        # slot-0 0.607) must not vouch for a false lock.  An
+        # abstaining anchor (no measurable overlap, e.g. a rotated
+        # pose) does not block a strong keyframe rescue.
+        slot0_action, _ = _classify(slot0, cfg)
+        best_action, best_reason = _classify(best, cfg)
+        report, report_i = best, best_i
+        if slot0_action == "hold":
+            action, reason = "hold", "verified"
+            report, report_i = slot0, 0
+        elif best_action == "hold" and best_i != 0 \
+                and best.median is not None \
+                and best.median >= cfg.nonanchor_hold_median \
+                and (slot0.median is None
+                     or slot0.median >= cfg.slot0_floor_median):
+            action, reason = "hold", "verified_keyframe"
+        elif slot0_action == "veto" and best_action == "veto":
+            action, reason = "veto", "multi_cue_veto"
+        elif slot0_action == "abstain" and best_action == "abstain":
+            action, reason = "abstain", "unscorable"
+            report = None
+        else:
+            action, reason = "relax", best_reason
+        if report is not None:
+            base.cue_scores = dict(report.cue_scores)
+            base.n_matched = report.n_matched
+            base.best_kf = report_i if report.n_matched else None
+            base.regime_guarded = report.regime_guarded
+            base.median_score = report.median
+            base.combined_score = report.mean
+        else:
+            base.median_score = None
+            base.combined_score = None
+        base.action = action
+        base.reason = reason
+        return base
+
+    def matched_anchors(self, cand: Optional[PlaceSnapshot],
+                        verdict: Optional[AttentionVerdict] = None
+                        ) -> Optional[np.ndarray]:
+        """Current-map anchors verified against the bank (best
+        entry's greedy pairs, STRUCTURE-cosine gated when available)
+        -- the memory-verified cloud for region seeding.  None when
+        the candidate does not verify (never expand on faith)."""
+        if cand is None or not self._bank:
+            return None
+        if verdict is None:
+            verdict = self.verify(cand)
+        if verdict.median_score is None \
+                or verdict.median_score < self.cfg.expand_min_median \
+                or verdict.best_kf is None:
+            return None
+        scored = self._score_bank(cand)
+        ps = scored[verdict.best_kf]
+        if ps.structure_cos is not None:
+            keep = ps.structure_cos >= self.cfg.expand_pair_structure_min
+            idx = ps.cand_idx[keep]
+        else:
+            idx = ps.cand_idx
+        if len(idx) < self.cfg.min_pairs:
+            return None
+        return cand.anchors[idx]

@@ -197,11 +197,27 @@ from types import SimpleNamespace as _NS
 
 
 def _stub_pm(anchors, structs, support=28.0):
+    #: [Build Z6] stub readouts carry all four channel attrs (the
+    #: memory-attention snapshot reads COLOUR/SURFACE/BOUNDARY/
+    #: STRUCTURE); the same vector serves every cue in these tests.
     places = [_NS(anchor=tuple(map(float, a)), place_id=f"p{i}")
               for i, a in enumerate(anchors)]
-    readouts = [_NS(structure=tuple(map(float, s))) for s in structs]
+    readouts = [_NS(structure=tuple(map(float, s)),
+                    colour=tuple(map(float, s)),
+                    surface=tuple(map(float, s)),
+                    boundary=tuple(map(float, s))) for s in structs]
     return _NS(places=places, readouts=readouts,
                support_radius=float(support))
+
+
+def _freeze_ref(r, anch, structs, support=28.0):
+    #: [Build Z6] seed the keyframe bank's frozen slot-0 anchor via
+    #: the memory-attention module (replaces the Z5 _z5_ref tuple).
+    from p6ext.memory_attention import AttentionConfig, try_snapshot
+    snap = try_snapshot(_stub_pm(anch, structs, support), True,
+                        AttentionConfig())
+    assert snap is not None
+    assert r._get_attn().freeze_anchor(snap)
 
 
 def _grid(cx=100.0, cy=100.0, nx=5, ny=4, step=10.0):
@@ -222,10 +238,9 @@ def _mem_runner(z5, cand_pm, ref=True, gated=True):
                      enable_z5_fixes=z5)
     r._pm = cand_pm
     r._z5_pm_gated = gated
-    if ref:
+    if ref and r._get_attn() is not None:
         anch = _grid()
-        r._z5_ref = (np.asarray(anch, float),
-                     np.asarray(_structs(7, len(anch)), float), 28.0)
+        _freeze_ref(r, anch, _structs(7, len(anch)), 28.0)
     r.last_top_down_belief = None          # belief abstains -> coast
     r._z4_last_region = ((100.0, 100.0, 120.0), 0)
     r._z4_gate_calls = 4                   # age becomes 5 on the call
@@ -314,8 +329,7 @@ def test_mem_small_object_synthetic():
     structs = _structs(3, len(anch))
     r._pm = _stub_pm(anch, structs, support=15.0)
     r._z5_pm_gated = True
-    r._z5_ref = (np.asarray(anch, float),
-                 np.asarray(structs, float), 15.0)
+    _freeze_ref(r, anch, structs, 15.0)
     r.last_top_down_belief = None
     r._z4_last_region = ((300.0, 200.0, 90.0), 0)
     r._z4_gate_calls = 4

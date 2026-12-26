@@ -23,6 +23,7 @@ import math
 import os
 import sys
 import tempfile
+import textwrap
 from collections import Counter
 from pathlib import Path
 
@@ -696,8 +697,12 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     fig_txt = "flags>0.2: " + (", ".join(leg) if leg else "none")
     # [Z5-fix] the banner is Figure-positioned (below the suptitle) so
     # a long flag list can never overflow the left subplot again.
+    # [Build Z6] wrapped to two lines max: the single-line banner
+    # still overflowed figure width on long flag lists.
     fig = ax.figure
-    fig.text(0.015, 0.948, "BOUNDARY flags: " + fig_txt, fontsize=7,
+    _banner = "\n".join(textwrap.wrap("BOUNDARY flags: " + fig_txt,
+                                      width=118))
+    fig.text(0.015, 0.948, _banner, fontsize=6.5,
              ha="left", va="top", color="#d6e2f0",
              bbox=dict(facecolor="#10233b", alpha=0.85, edgecolor="none",
                        pad=2.0))  # BOUNDARY panel

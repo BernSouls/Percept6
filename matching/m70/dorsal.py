@@ -719,40 +719,65 @@ def _candidates(points):
     return rows
 
 
+_COHERENCE_GAP_FACTOR = 2.5
+
+
 def _rigidity_split(components, points, residual, place_ids, floor):
-    """[Build I] thin opt-in rigidity split (default off; existing
+    """[Build I] opt-in rigidity split (default off; existing
     behaviour is bit-identical when ``rigidity_split=False``).
 
     Within ONE common-fate component, if residual velocities deviate from
     their median by more than ``floor`` (the caller-supplied measured
     Step 2 rigidity noise floor, in residual-speed units -- no angle or
-    motion constants are invented here), split once along the principal
+    motion constants are invented here), split along the principal
     residual-velocity axis (deterministic 1-D 2-means on projections).
     The split is accepted only when both halves have >= 2 places and each
     half's max deviation strictly shrinks versus the parent.  Chains of
     gradual hinge drift (single-linkage neighbours all within tolerance)
-    are exactly what this catches."""
+    are exactly what this catches.
+
+    [Build Z6] the velocity split now recurses (Build I split only
+    once, so a gradual velocity gradient chained head-motion to
+    frame-edge clutter in one component -- the cat1 t26 hull cone);
+    halves are re-tested until velocity-homogeneous.  A spatial
+    backstop then cuts any remaining component at minimum-spanning-
+    tree gaps exceeding ``_COHERENCE_GAP_FACTOR`` x its median edge
+    (sparse bridges between otherwise coherent clusters), which is
+    scale-free and a no-op on uniform place lattices."""
     index = {pid: i for i, pid in enumerate(place_ids)}
-    out = []
-    for comp in components:
-        idx = [index[pid] for pid in comp.place_ids]
+
+    def _make(gidx):
+        gidx = sorted(gidx)
+        pts = np.array([points[i] for i in gidx])
+        vels = [(residual[i].vx, residual[i].vy) for i in gidx]
+        return Component(
+            tuple(place_ids[i] for i in gidx),
+            tuple(map(float, pts.mean(0))),
+            tuple(map(float, np.r_[pts.min(0), pts.max(0)])),
+            tuple(map(float, np.mean(vels, axis=0))))
+
+    def _maxdev(gidx):
+        v = np.array([(residual[i].vx, residual[i].vy) for i in gidx],
+                     dtype=float)
+        return float(np.linalg.norm(v - np.median(v, axis=0),
+                                    axis=1).max())
+
+    def _velocity_halves(idx):
+        """Accepted 2-means velocity halves of idx, or None."""
         if len(idx) < 4:
-            out.append(comp)
-            continue
+            return None
         vel = np.array([(residual[i].vx, residual[i].vy) for i in idx],
                        dtype=float)
         med = np.median(vel, axis=0)
         dev_max = float(np.linalg.norm(vel - med, axis=1).max())
         if not dev_max > floor:
-            out.append(comp)
-            continue
+            return None
         cen = vel - vel.mean(axis=0)
         evals, evecs = np.linalg.eigh(cen.T @ cen)
         axis = evecs[:, int(np.argmax(evals))]
         proj = cen @ axis
         if not float(proj.max()) > float(proj.min()):
-            out.append(comp)
-            continue
+            return None
         c_lo, c_hi = float(proj.min()), float(proj.max())
         assign = np.abs(proj - c_hi) < np.abs(proj - c_lo)
         for _ in range(20):
@@ -766,25 +791,70 @@ def _rigidity_split(components, points, residual, place_ids, floor):
             assign = new
         groups = [[idx[i] for i in np.flatnonzero(~assign)],
                   [idx[i] for i in np.flatnonzero(assign)]]
-        def _maxdev(gidx):
-            v = np.array([(residual[i].vx, residual[i].vy) for i in gidx],
-                         dtype=float)
-            return float(np.linalg.norm(v - np.median(v, axis=0),
-                                        axis=1).max())
         if min(len(groups[0]), len(groups[1])) < 2 or \
                 not (_maxdev(groups[0]) < dev_max
                      and _maxdev(groups[1]) < dev_max):
-            out.append(comp)
-            continue
-        for gidx in groups:
-            gidx = sorted(gidx)
-            pts = np.array([points[i] for i in gidx])
-            vels = [(residual[i].vx, residual[i].vy) for i in gidx]
-            out.append(Component(
-                tuple(place_ids[i] for i in gidx),
-                tuple(map(float, pts.mean(0))),
-                tuple(map(float, np.r_[pts.min(0), pts.max(0)])),
-                tuple(map(float, np.mean(vels, axis=0)))))
+            return None
+        return groups
+
+    def _spatial_clusters(idx):
+        """MST-gap clusters of idx (backstop), or [idx] unchanged."""
+        if len(idx) < 6:
+            return [idx]
+        pts = np.array([points[i] for i in idx], float)
+        d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+        n = len(idx)
+        in_tree = np.zeros(n, bool)
+        min_d = np.full(n, np.inf)
+        parent = -np.ones(n, int)
+        min_d[0] = 0.0
+        edges = []
+        for _ in range(n):
+            u = int(np.argmin(np.where(in_tree, np.inf, min_d)))
+            in_tree[u] = True
+            if parent[u] >= 0:
+                edges.append((float(min_d[u]), int(parent[u]), u))
+            upd = d[u] < min_d
+            min_d = np.where(upd, d[u], min_d)
+            parent = np.where(upd & ~in_tree, u, parent)
+        if not edges:
+            return [idx]
+        med = float(np.median([w for w, _, _ in edges]))
+        if med <= 0.0:
+            return [idx]
+        cut = _COHERENCE_GAP_FACTOR * med
+        root = list(range(n))
+
+        def _find(x):
+            while root[x] != x:
+                root[x] = root[root[x]]
+                x = root[x]
+            return x
+
+        for w, a, b in edges:
+            if w <= cut:
+                ra, rb = _find(a), _find(b)
+                if ra != rb:
+                    root[ra] = rb
+        groups: dict = {}
+        for k in range(n):
+            groups.setdefault(_find(k), []).append(idx[k])
+        return list(groups.values())
+
+    out = []
+    for comp in components:
+        work = [[index[pid] for pid in comp.place_ids]]
+        settled = []
+        while work:
+            idx = work.pop()
+            halves = _velocity_halves(idx)
+            if halves is None:
+                settled.append(idx)
+            else:
+                work.extend(halves)
+        for idx in settled:
+            for cluster in _spatial_clusters(idx):
+                out.append(_make(cluster))
     return out
 
 

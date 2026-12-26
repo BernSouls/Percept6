@@ -38,6 +38,7 @@ import argparse
 import json
 import sys
 import tempfile
+import textwrap
 import time
 import traceback
 from collections import Counter
@@ -130,6 +131,54 @@ def _hull(ax, pts, fc, alpha=0.18, ec=None, lw=1.2):
         ax.add_patch(Rectangle((x0, y0), max(x1 - x0, 2), max(y1 - y0, 2),
                                facecolor=fc, alpha=alpha,
                                edgecolor=ec or fc, lw=lw))
+
+
+def _hull_coherent(ax, pts, support, fc, alpha=0.18):
+    """[Build Z6] alpha-shape (concave) rendering of a common-fate
+    component: Delaunay triangles whose circumradius exceeds
+    0.75*support are dropped, so the filled region follows the
+    component's actual point support.  A percolated component
+    (velocity-homogeneous chain from the head cluster to frame-edge
+    places, cat1 t26) therefore renders as its true sparse support
+    instead of a convex hull coning translucent fill across empty
+    frame regions; a compact component still renders as one filled
+    blob.  The grouping-side fixes in dorsal.analyze (recursive
+    rigidity split + MST-gap split) handle the separable cases;
+    this keeps the picture honest for the percolated remainder."""
+    pts = np.asarray(pts, float)
+    if len(pts) < 3:
+        _hull(ax, pts, fc, alpha=alpha)
+        return
+    if support and support > 0:
+        # 0.75*support: triangles bridging sparse chain gaps (the
+        # cat1 t26 strip: circumradii ~1-1.5x support) stay unfilled,
+        # while intra-cluster triangles (spacing/support ~0.5) fill.
+        r_max = 0.75 * float(support)
+    else:
+        d = np.linalg.norm(pts[:, None, :] - pts[None, :, :], axis=2)
+        np.fill_diagonal(d, np.inf)
+        r_max = 1.5 * float(np.median(d.min(axis=1)))
+    try:
+        from scipy.spatial import Delaunay
+        tri = Delaunay(pts)
+    except Exception:
+        _hull(ax, pts, fc, alpha=alpha)
+        return
+    kept = 0
+    for simplex in tri.simplices:
+        p = pts[simplex]
+        la = float(np.linalg.norm(p[1] - p[2]))
+        lb = float(np.linalg.norm(p[0] - p[2]))
+        lc = float(np.linalg.norm(p[0] - p[1]))
+        det = abs(float(np.cross(p[1] - p[0], p[2] - p[0])))
+        if det < 1e-9:
+            continue
+        if la * lb * lc / (2.0 * det) <= r_max:
+            ax.add_patch(Polygon(p, closed=True, facecolor=fc,
+                                 alpha=alpha, edgecolor="none", lw=0))
+            kept += 1
+    if not kept:
+        _hull(ax, pts, fc, alpha=alpha)
 
 
 def _seg_lines(ax, xy_a, xy_b, color, lw=1.0, alpha=0.6, style="solid",
@@ -441,6 +490,21 @@ def _extract_snap(runner, evidence2d, t, fr, ids, prev_xy, cur_xy,
     fs = getattr(runner, "last_form_summary", None)
     snap["form_summary"] = (None if fs is None else
                             {k: _f(v) for k, v in vars(fs).items()})
+    av = getattr(runner, "last_attention_verdict", None)
+    if av is None:
+        snap["attention"] = None
+    else:
+        snap["attention"] = {
+            "action": str(av.action), "reason": str(av.reason),
+            "combined": (None if av.combined_score is None
+                         else _f(av.combined_score)),
+            "median": (None if av.median_score is None
+                       else _f(av.median_score)),
+            "n_matched": int(av.n_matched),
+            "kf_count": int(av.active_kf_count),
+            "best_kf": av.best_kf,
+            "cues": {k: (None if v is None else _f(v))
+                     for k, v in (av.cue_scores or {}).items()}}
     return snap
 
 
@@ -515,8 +579,9 @@ def _draw_pure_memory(ax, snap):
     if sc:
         for ci, comp in enumerate(sc["components"]):
             if comp["idx"]:
-                _hull(ax, xy[comp["idx"]], COMP_COLORS[ci % len(COMP_COLORS)],
-                      alpha=0.15)
+                _hull_coherent(ax, xy[comp["idx"]], pm.get("support"),
+                               COMP_COLORS[ci % len(COMP_COLORS)],
+                               alpha=0.15)
     # contours (BOUNDARY subset)
     geoms = snap.get("geoms") or {}
     bnd = (geoms.get("BOUNDARY") or {}).get("edges") or {}
@@ -563,7 +628,10 @@ def _draw_pure_memory(ax, snap):
     if (~ok).any():
         ax.scatter(xy[~ok, 0], xy[~ok, 1], s=26, marker="s",
                    facecolors="none", edgecolors="#666666", zorder=6)
-    # split seam hulls
+    # split seam hulls ([Build Z6] alpha-shape: rigidity labels are
+    # a principal-axis spatial bisection, so one label can wrap from
+    # the head to frame-edge tracks -- cat1 t26 cone was THIS hull,
+    # not the common-fate component hull)
     rig = snap.get("rigidity") or {}
     pos = snap.get("positions") or {}
     if rig.get("labels") and len(pos.get("tids", ())):
@@ -572,7 +640,8 @@ def _draw_pure_memory(ax, snap):
             pts = [pos["xy"][pmap[t]] for t, v in rig["labels"]
                    if v == lab and t in pmap]
             if pts:
-                _hull(ax, np.array(pts), c, alpha=0.13)
+                _hull_coherent(ax, np.array(pts), pm.get("support"), c,
+                               alpha=0.13)
                 ax.scatter([p[0] for p in pts], [p[1] for p in pts],
                            s=14, c=c, alpha=0.9, zorder=7)
     # fused ordinal arrows
@@ -732,7 +801,10 @@ def p_placemap(ax, snap, static=None):
     _img_ax(ax, snap, "3 · PlaceMap + boundary flags\n"
                       "▲ t-jct ◆ vertex ✕ term · ticks=border_own")
     cs = " ".join(f"{k}={v}" for k, v in counts.items())
-    _text_box(ax, 0.02, 0.98, info + f"\nflags>{TH}: {cs}", size=7.5)
+    # [Build Z6] wrap the flag list: a long single line overflowed
+    # the panel banner (cat5 Panel 3 flags>0.5).
+    _cs = "\n".join(textwrap.wrap(f"flags>{TH}: {cs}", width=52))
+    _text_box(ax, 0.02, 0.98, info + "\n" + _cs, size=7.5)
 
 
 def p_boundary(ax, snap, static=None):
@@ -757,12 +829,18 @@ def p_boundary(ax, snap, static=None):
     counts = bnd.get("counts") or {}
     shown = {k: len(v[0]) for k, v in (bnd.get("edges") or {}).items()}
     _img_ax(ax, snap, "4 · BOUNDARY\ncontour/amodal/ownership + strength", bg="#0a0a0a")
+    # [Build Z6] abbreviated + wrapped: the raw dict repr overflowed
+    # the banner (cat5/cat1 BOUNDARY panel).
+    _abr = {"contour_collinear": "coll", "contour_cocircular": "cocirc",
+            "amodal_link": "amodal", "border_ownership": "bordown"}
+    _shown = " ".join(f"{_abr.get(k, k)}={v}" for k, v in shown.items())
+    _shown = "\n".join(textwrap.wrap("shown " + _shown, width=52))
     _text_box(ax, 0.02, 0.98,
               f"b[16] mean={s.mean():.3f} max={s.max():.3f} dim={pm['b_dim']}\n"
               + _fmt_counts(counts, ["contour_collinear","contour_cocircular",
                                     "amodal_link","border_ownership"],
                             bnd.get("n_total"))
-              + f"\nshown={shown}", size=7)
+              + "\n" + _shown, size=7)
 
 
 def p_colour(ax, snap, static=None):
@@ -882,7 +960,8 @@ def p_motion(ax, snap, static=None):
         for ci, comp in enumerate(sc["components"]):
             c = COMP_COLORS[ci % len(COMP_COLORS)]
             if comp["idx"]:
-                _hull(ax, xy[comp["idx"]], c, alpha=0.22)
+                _hull_coherent(ax, xy[comp["idx"]], pm.get("support"), c,
+                               alpha=0.22)
             vx, vy = comp["velocity"]
             ax.annotate("", xy=(comp["centroid"][0] + vx * 3,
                                 comp["centroid"][1] + vy * 3),
@@ -941,7 +1020,8 @@ def p_rigidity(ax, snap, static=None):
                             if v == lab and t in pmap]).reshape(-1, 2)
             if len(pts):
                 if rig.get("split_ready"):
-                    _hull(ax, pts, c, alpha=0.20)
+                    _sup = (snap.get("pm") or {}).get("support")
+                    _hull_coherent(ax, pts, _sup, c, alpha=0.20)
                 ax.scatter(pts[:, 0], pts[:, 1], s=26, c=c, alpha=0.95,
                            edgecolors="k", linewidths=0.4, zorder=6)
         if rig.get("split_ready") and len(labels) >= 2:
@@ -982,6 +1062,20 @@ def p_text(ax, snap, static=None):
     ax.set_title("cue abstentions (live, every cue)", color="#e8e8e8",
                  fontsize=10, loc="left")
     body = "\n".join(_abstain_lines(snap))
+    att = snap.get("attention")
+    if att:
+        def _fmt(v):
+            return "  ·" if v is None else f"{v:.2f}"
+        cues = att.get("cues") or {}
+        head = (f"attention: {att['action']} kf={att['kf_count']} "
+                f"best={att['best_kf']} matched={att['n_matched']}\n"
+                f"  med={_fmt(att['median'])} "
+                f"mean={_fmt(att['combined'])} "
+                + " ".join(f"{k[:4]}={_fmt(cues.get(k))}" for k in
+                           ("COLOUR", "SURFACE", "BOUNDARY",
+                            "STRUCTURE", "COVERAGE"))
+                + f"\n  reason={att['reason']}\n")
+        body = head + body
     ax.text(0.03, 0.96, body, transform=ax.transAxes, fontsize=7.2,
             color="#dddddd", va="top", ha="left", family="monospace")
     # confidence bar (belief)
