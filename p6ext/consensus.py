@@ -1,4 +1,4 @@
-"""[Build Z7a] Dense typed cross-channel boundary layer ``B(x,y)``.
+"""[Build Z7a→Z7b] Dense typed cross-channel boundary layer ``B(x,y)``.
 
 A pure, read-only layer *above* extraction: it consumes dense
 per-pixel measurements and types every strong physical discontinuity
@@ -7,40 +7,48 @@ feeds back into extraction (zero circular poisoning) and it never
 biases the 150-place coverage sample, which deliberately protects
 low-texture interiors for STRUCTURE annulus sectors.
 
-Measurement reuse (verified in code, Build Z7a Step 2.1):
-``matching.m70.placemap.build_place_map`` computes dense Lab fields
-(``_rgb_to_lab``), smoothed-grey gradients and coarse chroma on
-**every** build — tracked (zero-Gabor) builds included — but retains
-none of them on the returned ``PlaceMap`` (only places/readouts/
-frame).  The dense Gabor ``DenseField`` maps exist only on
-enrollment/keyframe views.  This module therefore reuses placemap's
-single Lab implementation (`_rgb_to_lab`, so there is exactly one
-sRGB→Lab definition in the repo) and mirrors its gradient machinery
-(``gaussian_filter`` + ``np.gradient``, cf. the ``shade_L`` path),
-without re-running any Gabor bank.
+Measurement reuse (verified in code): Z7a used raw ``sigma=1.0`` Lab
+gradients and typified ``colour_only`` at only 0.7–1.7% of pixels.
+Build Z7b instead wires the front end's own multi-scale
+centre-surround contrast maps from ``perception.local_difference``
+— ``activity_col_2/4`` (signed opponent-plane DoG ratios: isoluminant
+sign flips fire, luminance-only blanket stripes stay dark) and
+``activity_lum_2/4`` (pooled Gabor-energy DoG ratios) — replicating
+their exact formulas (same planes via ``planes_from_rgb``, same
+pool/centre/surround fractions, same local-Weber denominators; the
+colour replica is bit-comparable to the enrollment maps, max diff
+~2e-7 = float32 rounding).  The Gabor bank is built once per frame
+scale and cached; responses cost ~0.15 s on a 128×228 frame, and the
+colour cue needs no bank at all.  Lab (placemap's single
+``_rgb_to_lab``) still supplies the L* plane for the texture cue.
 
 Typed physical causes (per pixel, inspectable thresholds in
-:class:`ConsensusConfig`):
+:class:`ConsensusConfig`; cue values are centre-surround *ratios*,
+so the defaults reuse the front end's own ``DENSE_TAU`` convention):
 
-* ``luminance_only`` — luminance step without chroma/texture change:
-  shadow / specular candidate.  Tagged separately and *weaker* than
-  a multi-cue outline (no agreement bonus); never silently upgraded.
-* ``colour_only`` — chroma step at (near-)constant luminance:
-  reflectance discontinuity.  Isoluminant boundaries are preserved
-  as first-class evidence, never dropped for lacking a luminance cue.
-* ``texture_only`` — local texture-energy step (material change,
-  e.g. fur vs cat-tree vs blinds) at matched mean luminance/hue.
+* ``luminance_only`` — luminance-energy contrast without chroma/
+  texture change: shadow / specular / luminance-stripe candidate.
+  Tagged separately and *weaker* than a multi-cue outline (no
+  agreement bonus); never silently upgraded.
+* ``colour_only`` — opponent-colour contrast step: reflectance
+  discontinuity.  Isoluminant boundaries are preserved as
+  first-class evidence (brown cat on blue blanket traces cleanly
+  while horizontal luminance-only blanket stripes stay out).
+* ``texture_only`` — two-sided local-std(L*) difference (material
+  change, e.g. fur vs cat-tree vs blinds) at matched mean/hue.
 * ``motion_only`` — flow discontinuity (depth/occlusion edge) when a
   dense flow field is supplied; honestly ``None`` (abstains) when
   motion is unobservable.
-* ``multi_cue`` — ≥2 independent cues fire: reinforced boundary,
-  stronger score by construction (summed capped cue ratios).
+* ``multi_cue`` — ≥2 independent cue *groups* fire (colour / motion /
+  luminance-family {activity_lum, texture}, the latter two sharing
+  the L* channel): reinforced boundary, stronger score by
+  construction (summed capped cue ratios).
 
 Critical rule: **nothing is deleted here.**  Interior reflectance
 stripes appear in ``B`` exactly like object outlines (they are real
 measurements STRUCTURE/SURFACE need).  Object-level stripe
-suppression, if ever warranted, belongs to a future object layer
-``F(x,y)`` — not to this physical-discontinuity layer.
+suppression lives in ``p6ext.figure`` (Build Z7b ``F(x,y)``), not in
+this physical-discontinuity layer.
 
 Honest abstention: the motion cue is ``None`` when no flow is given;
 the colour cue is ``None`` for single-channel (greyscale) input.
@@ -53,9 +61,14 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, maximum_filter
 
 from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb
+from perception.filters import GaborBank, compute_responses, opponent_channels
+from perception.local_difference import (CENTRE_FRAC, DENOM_FLOOR_FRAC,
+                                         POOL_FRAC, SURROUND_FRAC,
+                                         bank_sigma)
 
 CAUSE_NONE = 0
 CAUSE_LUMINANCE_ONLY = 1
@@ -73,20 +86,23 @@ CAUSE_NAMES: Dict[int, str] = {
     CAUSE_MULTI: "multi_cue",
 }
 
+_WEBER_EPS = 1e-3  # mirrors local_difference._WEBER_EPS
+_BANK_CACHE: Dict[float, GaborBank] = {}
+
 
 @dataclass(frozen=True)
 class ConsensusConfig:
-    """All thresholds/scales of the B layer (Lab units per pixel for
-    gradients; texture in L* local-std units per pixel; motion in
-    (px/frame) per pixel).  Defaults are starting points chosen from
-    the synthetic cause separations in tests — NOT fitted to any
-    video (cat3 remains an untouched generalization check)."""
-    sigma: float = 1.0            # edge gradient smoothing (px)
+    """All thresholds/scales of the B layer.  ``lum_thr``/``chroma_thr``
+    are activity-ratio thresholds (defaults = the front end's own
+    ``DENSE_TAU`` node threshold, not fitted to any video — cat3
+    remains an untouched generalization check); texture is in L*
+    local-std units per pixel; motion in (px/frame) per pixel."""
+    activity_scales: Tuple[int, ...] = (2, 4)  # isf indices for col/lum cues
     texture_sigma: float = 2.0    # local texture window (px)
     texture_offset: int = 4       # two-sided sampling offset (px)
     motion_sigma: float = 1.0     # flow smoothing before gradient (px)
-    lum_thr: float = 4.0          # |grad L*|
-    chroma_thr: float = 3.0       # sqrt(|grad a*|^2 + |grad b*|^2)
+    lum_thr: float = 0.25         # activity_lum ratio (== DENSE_TAU)
+    chroma_thr: float = 0.25      # activity_col ratio (== DENSE_TAU)
     texture_thr: float = 0.7      # two-sided local-std difference per px
     motion_thr: float = 0.12      # flow-gradient Frobenius norm
     ratio_cap: float = 2.0        # per-cue strength-ratio cap
@@ -99,9 +115,13 @@ class BoundaryLayers:
     greyscale input.  All other arrays are always measured."""
     cause: np.ndarray             # int8 HxW cause codes (CAUSE_*)
     strength: np.ndarray          # float32 HxW summed capped cue ratios
-    luminance: np.ndarray         # |grad L*|
-    colour: Optional[np.ndarray]  # chroma gradient norm, or None
-    texture: np.ndarray           # |grad local-std(L*)|
+    luminance: np.ndarray         # activity_lum ratio map (max over scales)
+    colour: Optional[np.ndarray]  # activity_col ratio map, or None
+    texture: np.ndarray           # two-sided local-std difference:
+                                  #   max(|E(x+d)-E(x-d)|,
+                                  #       |E(y+d)-E(y-d)|) / (2d),
+                                  #   E = gaussian local std of L*
+                                  #   (sigma=texture_sigma), d=texture_offset
     motion: Optional[np.ndarray]  # flow gradient norm, or None
     available: Dict[str, bool]    # per-cue observability
 
@@ -141,6 +161,124 @@ def _validate_flow(flow, shape: Tuple[int, int]) -> np.ndarray:
     return arr
 
 
+def _normaliser() -> str:
+    """Mirror of local_difference._normaliser (the parameter if
+    declared, else the module default "local")."""
+    try:
+        import parameters as P
+        v = str(getattr(P, "DENSE_NORMALISER", "") or "local")
+    except ImportError:
+        v = "local"
+    return v if v in ("local", "local_none", "global", "none") else "local"
+
+
+def _denominator(surround: np.ndarray, mode: str) -> np.ndarray:
+    """Local-Weber denominator, exactly as dense_field builds it."""
+    if mode == "global":
+        return np.full_like(surround, max(float(np.median(surround)),
+                                          _WEBER_EPS))
+    if mode == "none":
+        return np.ones_like(surround)
+    if mode == "local_none":
+        return np.maximum(surround, _WEBER_EPS)
+    med = float(np.median(surround))
+    return np.maximum(surround, max(_WEBER_EPS, DENOM_FLOOR_FRAC * med))
+
+
+def _bank(h: int, w: int) -> GaborBank:
+    """Cached Gabor bank at this frame's front-end scale (deterministic;
+    kernel construction is a pure function of the scale)."""
+    scale = round(max(float(min(h, w)) / 256.0, 1e-6), 6)
+    bank = _BANK_CACHE.get(scale)
+    if bank is None:
+        bank = GaborBank.build_default(scale)
+        _BANK_CACHE[scale] = bank
+    return bank
+
+
+def _activity_lum(lum01: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
+    """activity_lum: centre-surround ratio on pooled Gabor energy of the
+    luminance plane, max over the configured scale indices.  Exact
+    replica of local_difference.dense_field's act_lum branch."""
+    h, w = lum01.shape
+    bank = _bank(h, w)
+    energy_all = np.asarray(
+        compute_responses(bank, lum01.astype(np.float32))["complex"],
+        dtype=np.float64)
+    mode = _normaliser()
+    out = np.zeros((h, w), np.float64)
+    for isf in scales:
+        isf = int(isf)
+        if isf < 0 or isf >= energy_all.shape[1]:
+            continue
+        sigma = float(bank_sigma(bank, isf))
+        pool = float(max(0.8, POOL_FRAC * sigma))
+        pooled = gaussian_filter(energy_all[:, isf].sum(axis=0), pool,
+                                 mode="reflect")
+        centre = gaussian_filter(pooled, max(0.6, CENTRE_FRAC * sigma),
+                                 mode="reflect")
+        surround = gaussian_filter(pooled,
+                                   max(1.2, SURROUND_FRAC * sigma),
+                                   mode="reflect")
+        out = np.maximum(out, np.abs(centre - surround)
+                         / _denominator(surround, mode))
+    # Centre-surround differences are bandpass responses: they null
+    # exactly on a step ridge and peak ±2-3 px either side (node
+    # placement reads those flank maxima).  B types pixels, so the
+    # peak evidence is assigned back to the ridge neighbourhood with
+    # a 5x5 max-pool (the maps themselves are unchanged measurements;
+    # only this assignment is pooled).
+    return maximum_filter(out, size=5, mode="reflect")
+
+
+def _activity_col(opp: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
+    """activity_col: max over opponent planes (rg, by) of the signed
+    centre-surround DoG ratio, then max over scales.  Exact replica
+    of dense_field's act_col branch (Gaussian-only, no bank)."""
+    h, w = opp.shape[:2]
+    bank = _bank(h, w)
+    mode = _normaliser()
+    out = np.zeros((h, w), np.float64)
+    for isf in scales:
+        isf = int(isf)
+        if isf < 0 or isf >= int(np.asarray(bank.sf).shape[0]):
+            continue
+        sigma = float(bank_sigma(bank, isf))
+        pool = float(max(0.8, POOL_FRAC * sigma))
+        sc = max(0.6, CENTRE_FRAC * sigma)
+        ss = max(1.2, SURROUND_FRAC * sigma)
+        act = np.zeros((h, w), np.float64)
+        for ch in (1, 2):
+            signed = np.asarray(opp[:, :, ch], np.float64)
+            psigned = gaussian_filter(signed, pool, mode="reflect")
+            centre_s = gaussian_filter(psigned, sc, mode="reflect")
+            surround_s = gaussian_filter(psigned, ss, mode="reflect")
+            mag = gaussian_filter(np.abs(signed), pool, mode="reflect")
+            den_mag = gaussian_filter(mag, ss, mode="reflect")
+            act = np.maximum(act, np.abs(centre_s - surround_s)
+                             / _denominator(den_mag, mode))
+        out = np.maximum(out, act)
+    # Same ridge assignment as _activity_lum (bandpass null at centre).
+    return maximum_filter(out, size=5, mode="reflect")
+
+
+def _lum01(arr: np.ndarray, is_colour: bool) -> np.ndarray:
+    """Feed the luminance cue the same adapted plane dense_field uses
+    (planes_from_rgb), normalised to [0,1] like _norm_planes_lum."""
+    if is_colour:
+        pl = planes_from_rgb(arr, linear_chroma=True)
+        if pl is not None and "lum" in pl:
+            lum = np.asarray(pl["lum"], np.float64)
+        else:  # pragma: no cover - planes_from_rgb fallback path
+            lum = np.asarray(opponent_channels(arr, linear_chroma=True)
+                             [:, :, 0], np.float64)
+    else:
+        lum = arr.copy()
+    if lum.size and float(lum.max()) > 1.5:
+        lum = lum / 255.0
+    return np.clip(lum, 0.0, 1.0)
+
+
 def compute_boundary_layers(image, flow=None, *,
                             cfg: Optional[ConsensusConfig] = None
                             ) -> BoundaryLayers:
@@ -153,23 +291,14 @@ def compute_boundary_layers(image, flow=None, *,
     cfg = cfg or ConsensusConfig()
     arr, is_colour = _validate_image(image)
     h, w = arr.shape[:2]
+    scales = tuple(int(s) for s in cfg.activity_scales)
+    g_lum = _activity_lum(_lum01(arr, is_colour), scales)
     if is_colour:
-        lab_l, lab_a, lab_b = _rgb_to_lab(arr)
-        lab_l = np.asarray(lab_l, float)
-        lab_a = np.asarray(lab_a, float)
-        lab_b = np.asarray(lab_b, float)
+        lab_l = np.asarray(_rgb_to_lab(arr)[0], float)
+        opp = opponent_channels(arr, linear_chroma=True)
+        g_col = _activity_col(np.asarray(opp, np.float64), scales)
     else:
         lab_l = arr.copy()
-        lab_a = lab_b = None
-
-    sigma = float(cfg.sigma)
-    l_sm = gaussian_filter(lab_l, sigma, mode="nearest")
-    g_lum = _grad_mag(l_sm)
-    if is_colour:
-        a_sm = gaussian_filter(lab_a, sigma, mode="nearest")
-        b_sm = gaussian_filter(lab_b, sigma, mode="nearest")
-        g_col = np.sqrt(_grad_mag(a_sm) ** 2 + _grad_mag(b_sm) ** 2)
-    else:
         g_col = None
 
     # texture: two-sided local-std difference at offset d (decoupled
@@ -180,6 +309,9 @@ def compute_boundary_layers(image, flow=None, *,
     # the difference peaks.  Honest limitation: a narrow texture halo
     # (single-cue, occasionally multi where the luminance flank is
     # also strong) forms a few px either side of strong steps.
+    # Offset calibration (Build Z7b, synthetic neutral step): d=2,3
+    # upgrade the shadow centreline to multi_cue; d=4 is the smallest
+    # offset keeping it luminance_only, d>=5 only widens the halo.
     ts = float(cfg.texture_sigma)
     mean1 = gaussian_filter(lab_l, ts, mode="nearest")
     mean2 = gaussian_filter(lab_l * lab_l, ts, mode="nearest")
@@ -215,16 +347,28 @@ def compute_boundary_layers(image, flow=None, *,
     if g_mot is not None:
         strength += np.clip(g_mot / cfg.motion_thr, 0.0, cap)
 
-    n_flags = (lum_hi.astype(np.int8) + col_hi.astype(np.int8)
-               + tex_hi.astype(np.int8) + mot_hi.astype(np.int8))
+    # Typing with independent cue *groups*: colour and motion are
+    # independent physical channels; luminance (activity_lum) and
+    # texture (two-sided local-std) are both functionals of the same
+    # L* channel, so they form ONE group — counting them as two
+    # independent cues would double-count one channel (a material
+    # step's energy contrast firing activity_lum is a byproduct of
+    # the texture change itself).  multi_cue requires >= 2 groups.
+    # Within the luminance group, texture takes the single label
+    # when it fires (material change dominates its energy shadow
+    # signature); a pure luminance step stays luminance_only.
+    grp_col = col_hi
+    grp_mot = mot_hi
+    grp_lumfam = lum_hi | tex_hi
+    n_groups = (grp_col.astype(np.int8) + grp_mot.astype(np.int8)
+                + grp_lumfam.astype(np.int8))
     cause = np.zeros((h, w), np.int8)
-    # single-cue precedence: luminance > colour > texture > motion
-    # (only binds where exactly one cue fires).
-    cause[mot_hi & (n_flags == 1)] = CAUSE_MOTION_ONLY
-    cause[tex_hi & (n_flags == 1)] = CAUSE_TEXTURE_ONLY
-    cause[col_hi & (n_flags == 1)] = CAUSE_COLOUR_ONLY
-    cause[lum_hi & (n_flags == 1)] = CAUSE_LUMINANCE_ONLY
-    cause[n_flags >= 2] = CAUSE_MULTI
+    only_lumfam = grp_lumfam & (n_groups == 1)
+    cause[only_lumfam & tex_hi] = CAUSE_TEXTURE_ONLY
+    cause[only_lumfam & ~tex_hi] = CAUSE_LUMINANCE_ONLY
+    cause[grp_col & (n_groups == 1)] = CAUSE_COLOUR_ONLY
+    cause[grp_mot & (n_groups == 1)] = CAUSE_MOTION_ONLY
+    cause[n_groups >= 2] = CAUSE_MULTI
 
     return BoundaryLayers(
         cause=cause,

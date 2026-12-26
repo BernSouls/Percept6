@@ -42,8 +42,8 @@ from .projectors import Ortho, Pinhole, fit_pose
 from .rigidity import (Persist, reference_cov, rigidity_2d_test,
                        rigidity_test, seam_test, perspective_relief_px)
 from . import partgraph as _partgraph
-from .memory_attention import (AttentionVerdict, MemoryAttention,
-                               try_snapshot)
+from .memory_attention import (AttentionConfig, AttentionVerdict,
+                               MemoryAttention, try_snapshot)
 
 
 def _corr_arrays(cloud, corr, kw):
@@ -1077,7 +1077,12 @@ class Stage1Runner:
             return None
         attn = getattr(self, "_attn", None)
         if attn is None:
-            attn = MemoryAttention()
+            # [Build Z7b] borderline abstain band 0.04 around
+            # tau_relax_median (library default stays 0.0 = disabled,
+            # preserving the Z6 unit-test contract; the live runner
+            # opts in).  Abstention never relaxes/vetoes on its own:
+            # absence of evidence keeps the legacy coast.
+            attn = MemoryAttention(AttentionConfig(abstain_band=0.04))
             self._attn = attn
         return attn
 

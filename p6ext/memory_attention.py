@@ -87,6 +87,16 @@ class AttentionConfig:
     min_cues: int = 3
     tau_relax_median: float = 0.62
     tau_relax_mean: float = 0.645
+    # [Build Z7b] half-width of the borderline abstain band around
+    # tau_relax_median: entry medians inside
+    # [tau_relax_median - abstain_band, tau_relax_median + abstain_band]
+    # abstain ("borderline_band") instead of knife-edge relaxing or
+    # blindly holding.  Default 0.0 = disabled (Z6 contract preserved
+    # bit-for-bit); the runner enables 0.04.  Width evidence (Z7a
+    # traces, slot-0-relative): healthy-hold minima cat1 0.706 /
+    # cat5 0.655, historical wrong-pm point 0.61; untouched cat3 was
+    # NOT used to tune this (its 0.607 minimum is a check, not a fit).
+    abstain_band: float = 0.0
     tau_veto_median: float = 0.55
     tau_veto_mean: float = 0.60
     min_low_cues: int = 2
@@ -294,6 +304,9 @@ def _classify(ps: PairScore, cfg: AttentionConfig) -> Tuple[str, str]:
             ps.mean < cfg.tau_veto_mean
             and _low_cue_count(ps.cue_scores, cfg) >= cfg.min_low_cues):
         return "veto", "multi_cue_veto"
+    _band = float(getattr(cfg, "abstain_band", 0.0) or 0.0)
+    if _band > 0.0 and abs(ps.median - cfg.tau_relax_median) <= _band:
+        return "abstain", "borderline_band"
     if ps.median < cfg.tau_relax_median or (
             ps.mean < cfg.tau_relax_mean
             and _low_cue_count(ps.cue_scores, cfg) >= cfg.min_low_cues):
@@ -419,7 +432,7 @@ class MemoryAttention:
         # slot-0 0.607) must not vouch for a false lock.  An
         # abstaining anchor (no measurable overlap, e.g. a rotated
         # pose) does not block a strong keyframe rescue.
-        slot0_action, _ = _classify(slot0, cfg)
+        slot0_action, slot0_reason = _classify(slot0, cfg)
         best_action, best_reason = _classify(best, cfg)
         report, report_i = best, best_i
         if slot0_action == "hold":
@@ -434,13 +447,24 @@ class MemoryAttention:
         elif slot0_action == "veto" and best_action == "veto":
             action, reason = "veto", "multi_cue_veto"
         elif slot0_action == "abstain" and best_action == "abstain":
-            action, reason = "abstain", "unscorable"
-            report = None
+            if "borderline_band" in (slot0_reason, best_reason):
+                # [Build Z7b] scored but borderline: keep the best
+                # report (median/cues stay visible to consumers such
+                # as memory-verified seeding expansion).
+                action, reason = "abstain", "borderline_band"
+            else:
+                action, reason = "abstain", "unscorable"
+                report = None
         elif slot0_action == "abstain" and best_action == "hold":
             # [Build Z7a fix] unscorable anchor + merely-adequate
             # non-anchor entry: neither verifies nor refutes --
             # abstain honestly instead of falling through to relax.
-            action, reason = "abstain", "anchor_unscorable_weak_keyframe"
+            # [Build Z7b] a borderline (band) anchor abstention is
+            # labelled as such rather than as unscorable.
+            if slot0_reason == "borderline_band":
+                action, reason = "abstain", "borderline_band"
+            else:
+                action, reason = "abstain", "anchor_unscorable_weak_keyframe"
         else:
             action, reason = "relax", best_reason
         if report is not None:

@@ -262,7 +262,14 @@ _Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
 def _tracked_mode():
     #: [Build Z7a] actual active tracked-build mode name for titles
     #: (was a hardcoded "Z4 tracked map" even under --enable-z5).
+    #: [Build Z7b] every title/label derives from this single source
+    #: (no hardcoded "Z6"/"Z4" strings in panels).
     return "Z6 tracked map" if _Z5_FLAG else "Z4 tracked map"
+
+
+def _tracked_short():
+    #: [Build Z7b] short form ("Z6"/"Z4") for compact labels.
+    return "Z6" if _Z5_FLAG else "Z4"
 
 
 def legacy_tracked(cap, tag, t):
@@ -635,18 +642,18 @@ def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
     _text(ax, f"anchors total={len(g_anch)} in-core={int(in_core.sum())}\n"
               f"core centre=({cx:.0f},{cy:.0f}) r={core_r:.0f}px")
     ax = axes[2]
-    _base(ax, img, "places: baseline uniform (full) vs Z4 gated (tracked)")
+    _base(ax, img, f"places: baseline uniform (full) vs {_tracked_short()} gated (tracked)")
     # left half = full places (offset visual only via two scatter sets on same axes
     # is confusing; instead draw full in blue, Z4 in red on the same image)
     ax.scatter(full_anch[:, 0], full_anch[:, 1], s=14, c="#1f77b4", alpha=0.75,
                label="full")
     if len(z4_anch):
         ax.scatter(z4_anch[:, 0], z4_anch[:, 1], s=14, c="#d62728", alpha=0.75,
-                   label="z4")
+                   label=_tracked_short().lower())
     _bbox_rect(ax, bbox)
     _text(ax, f"full places={len(full_anch)} in-bbox={int(in_bbox(full_anch).sum())}\n"
-              f"Z4 places={len(z4_anch)} in-bbox={int(in_bbox(z4_anch).sum())}\n"
-              f"magenta = Z4 belief bbox (proxy)")
+              f"{_tracked_short()} places={len(z4_anch)} in-bbox={int(in_bbox(z4_anch).sum())}\n"
+              f"magenta = {_tracked_short()} belief bbox (proxy)")
     fig.tight_layout(rect=[0, 0, 1, 0.93])
     p = Path(outdir) / f"nodes_{tag}_t{t:04d}.png"
     fig.savefig(p); plt.close(fig)
@@ -900,7 +907,7 @@ def panel_structure(pm_z4, edges, counts, bbox, tag, t, outdir):
 def panel_t0_vs_tracked(img, pm_full_m, pm_z4, edges_z4, counts_z4,
                         drift_z4, leg_note, tag, t, outdir):
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
-    fig.suptitle(f"{tag} t={t}: SAME FRAME — full front-end (t=0 style, top) vs Z4 zero-Gabor tracked (bottom)\n"
+    fig.suptitle(f"{tag} t={t}: SAME FRAME — full front-end (t=0 style, top) vs {_tracked_mode()} (bottom)\n"
                  f"cell = per-channel readout norm at places; titles give drift vs full "
                  f"(legacy ungated tracked: {leg_note})", fontsize=13)
     mats_full = pm_full_m["mats"]
@@ -1035,6 +1042,118 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
     return out
 
 
+def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
+    """[Build Z7b] object-level figure F(x,y) (p6ext.figure).
+
+    Seeds are VERIFIED MOTION only: pixels with strong Farneback
+    flow magnitude, largest connected component, farthest-point
+    sample of <=5 seed discs.  Unverified sway never seeds (the Z6
+    bank path is the runner's job; this panel uses motion seeds and
+    says so).  When no motion component exists, F abstains and the
+    panel shows the honest abstention instead of a fabricated region.
+    The 150-place web is only READ (capture rate reported)."""
+    from p6ext.consensus import compute_boundary_layers
+    from p6ext.figure import (build_figure, mask_bbox, place_capture_rate,
+                              seeds_from_points)
+    flow = None
+    if prev_img is not None:
+        import cv2
+        cv2.setNumThreads(1)
+
+        def _gray(im):
+            a = np.asarray(im)
+            if a.dtype != np.uint8:
+                a = np.clip(a, 0, 255).astype(np.uint8)
+            return cv2.cvtColor(a, cv2.COLOR_RGB2GRAY) \
+                if a.ndim == 3 else a
+
+        flow = cv2.calcOpticalFlowFarneback(
+            _gray(prev_img), _gray(img), None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    layers = compute_boundary_layers(img, flow=flow)
+    seed_pts = []
+    if flow is not None:
+        from scipy.ndimage import label as _cc_label
+        mag = np.hypot(flow[:, :, 0], flow[:, :, 1])
+        strong = mag > 1.0
+        if strong.any():
+            lab_cc, n_cc = _cc_label(strong)
+            sizes = np.bincount(lab_cc.ravel(), minlength=n_cc + 1)
+            sizes[0] = 0
+            best = int(np.argmax(sizes))
+            ys, xs = np.nonzero(lab_cc == best)
+            pts = np.column_stack([xs, ys]).astype(float)
+            # farthest-point sample (deterministic) up to 5 seeds
+            seed_pts = [tuple(pts[len(pts) // 2])]
+            while len(seed_pts) < 5 and len(pts) > len(seed_pts):
+                d = np.min([np.hypot(pts[:, 0] - px, pts[:, 1] - py)
+                            for (px, py) in seed_pts], axis=0)
+                seed_pts.append(tuple(pts[int(np.argmax(d))]))
+    anch = pm_z4["anchors"]
+    if seed_pts:
+        seeds = seeds_from_points(seed_pts, img.shape[:2], radius=3)
+        F = build_figure(img, layers, seeds)
+    else:
+        F = build_figure(img, layers,
+                         np.zeros(img.shape[:2], bool))
+    capture = place_capture_rate(anch, F.mask)
+    fig, axes = plt.subplots(1, 4, figsize=(19, 5.2), dpi=150)
+    fig.suptitle(
+        f"{tag} t={t}: figure F(x,y) — seeds = verified motion only "
+        f"({len(seed_pts)} pts) · {_tracked_mode()}", fontsize=13)
+    ax = axes[0]
+    _base(ax, img, "RGB + F silhouette contour (red)")
+    if F.contour.any():
+        ys, xs = np.nonzero(F.contour)
+        ax.scatter(xs, ys, s=2, c="red", alpha=0.8)
+    for (px, py) in seed_pts:
+        ax.scatter([px], [py], s=60, marker="x", c="cyan")
+    ax = axes[1]
+    ax.imshow(F.mask.astype(float), cmap="gray", vmin=0, vmax=1,
+              interpolation="nearest")
+    ax.set_title("F mask (binary region)", fontsize=11)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax = axes[2]
+    ax.imshow(F.prob, cmap="viridis", vmin=0, vmax=1, interpolation="nearest")
+    ax.set_title("F soft prob in [0,1]", fontsize=11)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax = axes[3]
+    _base(ax, img, "F mask + 150-place web (capture audit)")
+    if F.mask.any():
+        ys, xs = np.nonzero(F.contour)
+        ax.scatter(xs, ys, s=2, c="red", alpha=0.8)
+    ax.scatter(anch[:, 0], anch[:, 1], s=14, c="white", alpha=0.85)
+    _bbox_rect(ax, bbox)
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
+    if F.abstain_reason:
+        _text(ax, f"F ABSTAINED: {F.abstain_reason}\n"
+                  f"verified-motion seeds: {len(seed_pts)}")
+    else:
+        _text(ax, f"mask frac={float(F.mask.mean()):.3f} "
+                  f"bbox={mask_bbox(F.mask)}\n"
+                  f"place capture={capture:.3f} ({len(anch)} places)")
+    contrib = "; ".join(f"{k}={v:.3f}" for k, v in
+                        F.contributions.items())
+    fig.text(0.01, 0.005,
+             f"contributions: {contrib}",
+             fontsize=8, family="monospace")
+    key = f"{tag}_t{t:04d}"
+    stats_out[key] = {
+        "abstain_reason": F.abstain_reason,
+        "mask_frac": float(F.mask.mean()),
+        "bbox": mask_bbox(F.mask),
+        "place_capture_rate": capture,
+        "n_places": int(len(anch)),
+        "n_seed_points": len(seed_pts),
+        "available": F.available,
+        "contributions": {k: float(v) for k, v in F.contributions.items()},
+    }
+    out = Path(outdir) / f"figure_{tag}_t{t:04d}.png"
+    fig.tight_layout(rect=[0, 0.06, 1, 0.92])
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", default="docs/verification/xray_channels")
@@ -1048,10 +1167,11 @@ def main():
     global _Z5_FLAG
     _Z5_FLAG = bool(args.enable_z5)
     stats = {"meta": {
-        "date": "2026-12-26", "head": ("current HEAD (Z7a)" if args.enable_z5
-                                      else "Z4-era (legacy)"),
+        "date": "2026-12-26", "head": (f"{_tracked_mode()} "
+                                      f"(z5_fixes={'on' if args.enable_z5 else 'off'}; "
+                                      f"consensus=activity-cue B, figure=F)"),
         "z5_enabled": bool(args.enable_z5),
-        "proxy_disclosure": "active-cat region = Z4 end-of-frame belief bbox "
+        "proxy_disclosure": "active-cat region = " + _tracked_short() + " end-of-frame belief bbox "
                             "(perceptual proxy, NOT ground truth); "
                             "separation computed on the FULL uniform place map",
         "targets": TARGETS,
@@ -1158,6 +1278,10 @@ def main():
             p = panel_consensus(z4, img, prev_img, cap.get("verdict"),
                                 bbox, stats["consensus"], tag, t, outdir)
             files.append(p.name)
+            # --- [Build Z7b] object-level figure F(x,y)
+            p = panel_figure(z4, img, prev_img, bbox,
+                             stats.setdefault("figure", {}), tag, t, outdir)
+            files.append(p.name)
             # --- t0 vs tracked panel (only t=26 / t=51 per spec)
             if t in (26, 51):
                 p = panel_t0_vs_tracked(img, full_m, z4, cap["edges"],
@@ -1181,7 +1305,7 @@ def main():
         f'<li><a href="{f}">{f}</a></li>' for f in sorted(set(files)))
     (outdir / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Percept6 verification panels</title>"
-        f"<h1>Percept6 verification panels ({_tracked_mode()}: lenses / nodes / channels / consensus B / t=0 vs tracked)</h1>"
+        f"<h1>Percept6 verification panels ({_tracked_mode()}: lenses / nodes / channels / consensus B / figure F / t=0 vs tracked)</h1>"
         f"<p>Stats: <a href=channel_stats.json>channel_stats.json</a> · "
         f"verdicts: findings.md</p><ul>{items}</ul>")
     (outdir / "channel_stats.json").write_text(json.dumps(stats, indent=1))
