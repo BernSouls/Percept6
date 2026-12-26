@@ -789,7 +789,7 @@ def _rigidity_split(components, points, residual, place_ids, floor):
 
 
 def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, top_k=TOP_K,
-            rigidity_split: bool = False, rigidity_floor=None):
+            rigidity_split: bool = False, rigidity_floor=None, smooth_k: int = 0):
     """Sparse local graph; component connectivity uses candidates before edge pruning.
 
     [Build I] ``rigidity_split=True`` additionally splits any common-fate
@@ -813,13 +813,38 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
     for pt, f in zip(points, field.samples):
         x, y = g.predict(pt)
         residual.append(replace(f, vx=f.vx-x, vy=f.vy-y) if f.observable else f)
+    _cands_all = _candidates(points)
+    if smooth_k and int(smooth_k) > 0:
+        # [Build Z4 opt-in] spatial median smoothing of residual
+        # velocities over nearest observable neighbours: per-place
+        # single-track velocities on real video are noise-dominated
+        # (shear between neighbours routinely exceeds ``tolerance``),
+        # which fragments common-fate components into 2-3 place
+        # shards.  Median-of-neighbours keeps coherent regional
+        # motion and suppresses single-track jitter.  Default
+        # smooth_k=0 -> legacy field bit-identical.
+        _sm = list(residual)
+        for i, f in enumerate(residual):
+            if not f.observable:
+                continue
+            _nb = [j for j in _cands_all[i] if residual[j].observable]
+            _nb.sort(key=lambda j: hypot(points[j][0]-points[i][0],
+                                         points[j][1]-points[i][1]))
+            _nb = _nb[:int(smooth_k)]
+            if not _nb:
+                continue
+            _vxs = [f.vx] + [residual[j].vx for j in _nb]
+            _vys = [f.vy] + [residual[j].vy for j in _nb]
+            _sm[i] = replace(f, vx=float(np.median(_vxs)),
+                             vy=float(np.median(_vys)))
+        residual = _sm
     radius = pm.extent*.45 if link_radius is None else link_radius
     moving = {i for i, f in enumerate(residual) if f.observable and f.speed > tolerance}
     neighbors = {i: set() for i in moving}
     edges = []
     quotas = {'common_fate': 2, 'motion_opposition': 2, 'looming_pair': 1,
               'depth_order': 1, 'spatial_anchor': 2}
-    for i, candidates in enumerate(_candidates(points)):
+    for i, candidates in enumerate(_cands_all):
         x, y = points[i]
         bins = {kind: [] for kind in quotas}
         for j in sorted(candidates):
@@ -1095,14 +1120,23 @@ def looming_scale_cue(pm, scene, *, prev_extent=None, ego_regime=None,
 
 def occlusion_order_cue(pm, boundary_geom=None, *, scene=None, track_ages=None,
                         place_to_track=None, bo_thresh=0.25, t_thresh=0.20,
-                        bo_sign=None, young_age=2) -> CueResult:
+                        bo_sign=None, young_age=2, max_edge_px=None) -> CueResult:
     name = "occlusion"
     places = {p.place_id: p for p in pm.places}
     flags = {i: dict(p.edge_flags) for i, p in places.items()}
     found = {}
 
     def add(near, far, conf):
-        if near != far and conf > found.get((near, far), 0.0):
+        if near == far:
+            return
+        if max_edge_px is not None:
+            # [Build Z4 opt-in] an occlusion relation is physical only
+            # where occluder meets occluded: within a couple of patch
+            # supports.  Distant pairs (floor<->window) are dropped.
+            a_, b_ = places[near].anchor, places[far].anchor
+            if hypot(b_[0]-a_[0], b_[1]-a_[1]) > float(max_edge_px):
+                return
+        if conf > found.get((near, far), 0.0):
             found[near, far] = min(float(conf), 1.0)
 
     def junction(i):
@@ -1175,7 +1209,8 @@ def _residual_field(pm, disp):
 def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
                            ego_transform=None, prev_fg_weights=None, tolerance_px=0.75,
                            min_fg_speed_px=0.75, rigidity_split=True, rigidity_floor=None,
-                           field_builder=None):
+                           field_builder=None, smooth_speed: bool = False,
+                           smooth_k: int = 0):
     """Returns (CueResult, Scene | None, CommonFateSocket | None).
     ego_transform=None means identity; only pass None for a static camera."""
     from .salience import CommonFateSocket
@@ -1193,13 +1228,30 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
     if len(disp) < 4:
         return (_cue_abstain(name, "insufficient_tracked_places", place_weights=held),
                 None, None)
+    if smooth_speed:
+        # [Build Z4 opt-in] median-smooth the per-place residual
+        # displacement field over the 6 nearest tracked places
+        # before the speed->weight ramp, so isolated jittery tracks
+        # cannot claim full foreground weight (weights then describe
+        # coherent moving regions, not single-track noise).
+        _anc = {p.place_id: np.asarray(p.anchor, float) for p in pm.places}
+        _ids = list(disp.keys())
+        _sm = {}
+        for _pid in _ids:
+            _nb = sorted((q for q in _ids if q != _pid),
+                         key=lambda q: float(np.linalg.norm(
+                             _anc[q] - _anc[_pid])))[:6]
+            _vecs = np.array([disp[_pid]] + [disp[q] for q in _nb], float)
+            _sm[_pid] = tuple(float(v) for v in np.median(_vecs, axis=0))
+        disp = _sm
     speed = {i: float(np.linalg.norm(d)) for i, d in disp.items()}
     if sum(v >= min_fg_speed_px for v in speed.values()) < 2:
         reason = "static_object_hold" if held else "no_independent_motion"
         return _cue_abstain(name, reason, place_weights=held), None, None
 
     scene = analyze(pm, (field_builder or _residual_field)(pm, disp), tolerance=tolerance_px,
-                    rigidity_split=rigidity_split, rigidity_floor=rigidity_floor)
+                    rigidity_split=rigidity_split, rigidity_floor=rigidity_floor,
+                    smooth_k=int(smooth_k) if smooth_k else 0)
     weights = {i: 0.9 * w for i, w in held.items()}
     for i, v in speed.items():
         now = float(np.clip(v / min_fg_speed_px - 0.5, 0.0, 1.0))

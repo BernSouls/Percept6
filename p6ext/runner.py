@@ -225,7 +225,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       view_id: str, object_id: str,
                       descriptor_version: str = "v2",
                       fg_mask: Optional[np.ndarray] = None,
-                      prev_geoms: Optional[Mapping[str, Any]] = None
+                      prev_geoms: Optional[Mapping[str, Any]] = None,
+                      gate_candidates_by_fg_mask: bool = False,
+                      region: Optional[Sequence[float]] = None
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -240,7 +242,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
         pm = build_place_map(
             "unused", view_id=view_id, object_id=object_id,
             descriptor_version=descriptor_version,
-            view_input=view_input, fg_mask=fg_mask)
+            view_input=view_input, fg_mask=fg_mask,
+            gate_candidates_by_fg_mask=bool(gate_candidates_by_fg_mask),
+            region=region)
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
@@ -349,6 +353,39 @@ def _is_2d_graph(g) -> bool:
             and nodes.shape[1] >= 2 and bool(np.isnan(nodes[:, 1]).all()))
 
 
+def _robust_fg_keep(pts, support_radius):
+    """[Build Z4 opt-in] Indices of the largest spatially-connected
+    cluster among foreground points (link radius =
+    max(6px, 0.75*support_radius)).  Isolated stray tracks (sparse
+    background points with spuriously high common-fate weight) form
+    singleton clusters and drop out, so the belief bbox/points
+    describe the dominant moving region instead of stretching over
+    the whole frame.  Returns None when no clustering applies."""
+    arr = np.asarray(pts, float).reshape(-1, 2)
+    n = len(arr)
+    if n < 8:
+        return None
+    rad = max(6.0, 0.75 * float(support_radius or 0.0))
+    parent = list(range(n))
+    def _find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for i in range(n):
+        d = np.linalg.norm(arr[i+1:] - arr[i], axis=1) if i + 1 < n else []
+        for j in np.flatnonzero(np.asarray(d) <= rad):
+            ra, rb = _find(i), _find(i + 1 + int(j))
+            if ra != rb:
+                parent[rb] = ra
+    groups = {}
+    for i in range(n):
+        groups.setdefault(_find(i), []).append(i)
+    best = max(groups.values(), key=lambda g: (len(g), -g[0]))
+    if len(best) < 4 or len(best) == n:
+        return list(best) if len(best) < n else None
+    return sorted(best)
+
+
 class Stage1Runner:
     """Sequential Stage-1 driver for ONE tracked part.
 
@@ -388,7 +425,12 @@ class Stage1Runner:
                  ablate_cues: Sequence[str] = (),
                  enable_video_depth_build: bool = False,
                  enable_top_down_feedback: bool = False,
-                 ablate_top_down: Sequence[str] = ()) -> None:
+                 ablate_top_down: Sequence[str] = (),
+                 enable_cf_smoothing: bool = False,
+                 enable_robust_belief_bbox: bool = False,
+                 enable_local_ordinal: bool = False,
+                 enable_ref2d_population: bool = False,
+                 enable_motion_gated_places: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -446,6 +488,18 @@ class Stage1Runner:
         self._track_age: Dict[Any, int] = {}
         self._pred2d: Dict[Any, Tuple[float, float]] = {}
         #: [Build Z3] loop-closing state (all opt-in, default OFF).
+        #: [Build Z4 opt-in] debug-loop fixes; ALL default False so
+        #: legacy behaviour is bit-identical.  cf spatial smoothing,
+        #: robust belief bbox, local-only ordinal edges, maintained
+        #  _ref2d population, motion-gated tracked places.
+        self.enable_cf_smoothing = bool(enable_cf_smoothing)
+        self.enable_robust_belief_bbox = bool(enable_robust_belief_bbox)
+        self.enable_local_ordinal = bool(enable_local_ordinal)
+        self.enable_ref2d_population = bool(enable_ref2d_population)
+        self.enable_motion_gated_places = bool(enable_motion_gated_places)
+        self._ref2d_seen: Dict[str, Dict[Any, int]] = {}
+        self._ref2d_set: Dict[str, Dict[Any, int]] = {}
+        self._rig2d_frame = 0
         self.enable_video_depth_build = bool(enable_video_depth_build)
         self.enable_top_down_feedback = bool(enable_top_down_feedback)
         self.ablate_top_down = frozenset(str(c) for c in ablate_top_down)
@@ -985,6 +1039,111 @@ class Stage1Runner:
             edges = map_ordinal_edges_to_cloud(self._ordinal_pairs, _p2c, edges)
         return cloud, corr, edges, inlier_ids
 
+    def _z4_motion_gate(self, caller_fg_mask):
+        """[Build Z4 opt-in] (region, fg_mask, gate) concentrating
+        tracked places on the confirmed moving foreground.
+
+        Root causes addressed: (1) the tracked rebuild passed
+        ``region=None`` so `build_place_map` computed its object
+        frame over the FULL graph cloud and selected PLACE_TARGET
+        sites on a regular lattice across the whole frame -- Pure
+        Memory showed a uniform lattice, never the moving object.
+        Here the EXISTING fovea machinery is reused:
+        ``region=(cx, cy, extent)`` restricts anchors AND frame
+        statistics at build time to the dominant robust foreground
+        cluster (same median/p90 statistics as `object_frame`,
+        padded by the previous support radius, aperture floored
+        at 0.55x the legacy full-frame extent -- belief points
+        cover only the MOVING part, so a pure-evidence disk
+        degenerates to a few-px blob), and the belief bbox (+pad)
+        restricts STRUCTURE annulus voting.  PLACE_MIN is never
+        lowered: too few candidates inside -> the builder abstains
+        and the call sites retry the legacy rebuild.
+
+        (2) The belief itself intermittently captures frame-edge
+        blanket tracks during camera pans (observed in the
+        ungated lane too: cat1 t=32-35 bottom-edge, t=45-50
+        corner cluster).  Gating on such a belief would zoom
+        memory onto blanket.  Trust rules: centre moves require
+        >=8 kept points; a candidate disk DISJOINT from the
+        recent region is rejected (temporal continuity); while
+        the belief is inactive the last region coasts but RELAXES
+        back toward the full frame (~x1.15/frame) instead of
+        persisting as a small stale disk.  Flag OFF (or a caller
+        mask) -> (None, caller mask, False): legacy, bit-identical.
+        """
+        if not getattr(self, "enable_motion_gated_places", False) \
+                or caller_fg_mask is not None:
+            return None, caller_fg_mask, False
+        self._z4_gate_calls = int(getattr(self, "_z4_gate_calls", 0)) + 1
+        if self._pm is not None:
+            _e = float(getattr(self._pm, "extent", 0.0) or 0.0)
+            if _e > float(getattr(self, "_z4_max_extent", 0.0) or 0.0):
+                self._z4_max_extent = _e
+        _last = getattr(self, "_z4_last_region", None)
+        _age = (self._z4_gate_calls - int(_last[1])) if _last else None
+        bel = getattr(self, "last_top_down_belief", None)
+        _pts = ()
+        if bel is not None and getattr(bel, "active", False):
+            _pts = tuple(getattr(bel, "expected_fg_points", ()) or ())
+        if not _pts:
+            if _last is not None and _age is not None and _age <= 20:
+                _reg = _last[0]
+                _cap = 1.5 * float(getattr(self, "_z4_max_extent", 0.0)
+                                   or 0.0)
+                _ext = float(_reg[2]) * (1.07 ** max(int(_age), 0))
+                if _cap > 0:
+                    _ext = min(_ext, _cap)
+                return (float(_reg[0]), float(_reg[1]),
+                        float(_ext)), None, False
+            return None, None, False
+        arr = np.asarray(_pts, float).reshape(-1, 2)
+        if len(arr) >= 8:
+            _sr0 = float(getattr(self._pm, "support_radius", 0.0)
+                         or 0.0) if self._pm is not None else 0.0
+            _keep = _robust_fg_keep(arr, _sr0)
+            if _keep:
+                arr = arr[np.asarray(_keep, int)]
+        if len(arr) < 4:
+            return None, None, False
+        _cmed = np.median(arr, axis=0)
+        _c = _cmed
+        if len(arr) < 8 and _last is not None:
+            _c = np.array(_last[0][:2], float)
+        _r = np.linalg.norm(arr - _cmed, axis=1)
+        _r90 = float(np.percentile(_r, 90))
+        if not np.isfinite(_r90) or _r90 <= 0.0:
+            return None, None, False
+        _prev_sup = (float(getattr(self._pm, "support_radius", 0.0)
+                           or 0.0) if self._pm is not None else 0.0)
+        _extent = 2.0 * (_r90 + _prev_sup) * 1.1
+        _prev_reg = getattr(self, "_z4_region_extent", 0.0) or 0.0
+        _extent = max(_extent, 0.5 * float(_prev_reg))
+        _extent = max(_extent,
+                      0.55 * float(getattr(self, "_z4_max_extent", 0.0)
+                                   or 0.0))
+        if _last is not None and _age is not None and _age <= 20 \
+                and len(arr) >= 8:
+            _dist = float(np.linalg.norm(
+                _c - np.array(_last[0][:2], float)))
+            if _dist > 0.5 * (float(_last[0][2]) + _extent):
+                return (float(_last[0][0]), float(_last[0][1]),
+                        float(_last[0][2])), None, False
+        self._z4_region_extent = float(_extent)
+        region = (float(_c[0]), float(_c[1]), float(_extent))
+        self._z4_last_region = (region, self._z4_gate_calls)
+        fgm = None
+        _img = getattr(self, "_image", None)
+        if _img is not None and getattr(bel, "expected_fg_bbox", None):
+            _m = top_down_attention_mask(
+                _img.shape[:2], bel,
+                pad_px=max(4.0, 0.1 * _extent))
+            if 0.02 <= float(_m.mean()) <= 0.85:
+                fgm = _m
+        # gate stays False: the region alone restricts candidates;
+        # the mask only restricts STRUCTURE annulus voting.
+        return region, fgm, False
+
     def _refresh_2d(self, obs: PartObs) -> bool:
         """Tracked zero-Gabor rebuild; True iff a fresh map was built."""
         if self._prev_graph is None or self._image is None:
@@ -995,12 +1154,25 @@ class Stage1Runner:
         # CURRENT frame's view_id: rebuilding unmasked under a stale
         # view_id overwrote the masked STRUCTURE v2 map and broke
         # same-frame reslice identity downstream.
+        _region, _fgm, _gate = self._z4_motion_gate(
+            self._frame_fg_mask)
         pm, geoms, _reused = build_tracked_map(
             self._prev_graph, self._image, self._positions2d,
             view_id=(getattr(self, "_cur_view_id", None)
                      or self._pm.view_id),
             object_id=self._pm.object_id,
-            fg_mask=self._frame_fg_mask, prev_geoms=self._geoms)
+            fg_mask=_fgm, prev_geoms=self._geoms,
+            gate_candidates_by_fg_mask=_gate, region=_region)
+        if pm is None and _region is not None:
+            # [Build Z4] documented fallback: a gated abstention
+            # retries the legacy full-frame tracked build rather
+            # than leaving a stale map (which starves cf/belief).
+            pm, geoms, _reused = build_tracked_map(
+                self._prev_graph, self._image, self._positions2d,
+                view_id=(getattr(self, "_cur_view_id", None)
+                         or self._pm.view_id),
+                object_id=self._pm.object_id,
+                fg_mask=self._frame_fg_mask, prev_geoms=self._geoms)
         if pm is None:
             return False
         self._pm, self._geoms = pm, geoms
@@ -1092,10 +1264,12 @@ class Stage1Runner:
                     if _tid2 in _labs:
                         _seed_w[_pid2] = max(float(_seed_w.get(_pid2, 0.0)),
                                              0.9)
+            _z4sm = bool(getattr(self, "enable_cf_smoothing", False))
             cf, cf_scene, _sock = _dorsal.common_fate_fg_weights(
                 pm, prev_pos, cur_pos, place_to_tid,
                 ego_transform=getattr(ego_obs, "transform_2d", None),
-                prev_fg_weights=_seed_w)
+                prev_fg_weights=_seed_w,
+                smooth_speed=_z4sm, smooth_k=6 if _z4sm else 0)
             self.last_common_fate = cf
             self._cf_weights = dict(cf.place_weights or {})
             results.append(cf)
@@ -1119,7 +1293,10 @@ class Stage1Runner:
         if scene is None and \
                 sum(1 for s_ in field.samples if s_.observable) >= 6:
             try:
-                scene = _dorsal.analyze(pm, field)
+                scene = _dorsal.analyze(
+                    pm, field,
+                    smooth_k=6 if getattr(
+                        self, "enable_cf_smoothing", False) else 0)
             except Exception:
                 scene = None
         self.last_dorsal_scene = scene
@@ -1128,7 +1305,12 @@ class Stage1Runner:
         # verified in-repo border_own sign: positive = owner/figure
         results.append(_dorsal.occlusion_order_cue(
             pm, boundary, scene=scene, track_ages=dict(self._track_age),
-            place_to_track=place_to_tid, bo_sign=+1))
+            place_to_track=place_to_tid, bo_sign=+1,
+            max_edge_px=(2.0 * float(getattr(pm, "support_radius", 0.0)
+                                     or 0.0)
+                         if getattr(self, "enable_local_ordinal", False)
+                         and float(getattr(pm, "support_radius", 0.0)
+                                   or 0.0) > 0 else None)))
         # verified in-repo surface bands: 0=finest, 2=coarsest
         _ch, _summ, _tex = extract_form_cues(
             pm, geoms, surface_convention=(0, 2, True))
@@ -1257,11 +1439,29 @@ class Stage1Runner:
             fg_tids = list(getattr(self, "_positions2d", {}) or {})
         pts = tuple(tuple(map(float, self._positions2d[t]))
                     for t in fg_tids if t in self._positions2d)
+        if getattr(self, "enable_robust_belief_bbox", False) and pts:
+            # [Build Z4 opt-in] keep only the dominant connected
+            # foreground cluster (stray high-weight background
+            # tracks drop out) and trim the bbox robustly.
+            _live = [t for t in fg_tids if t in self._positions2d]
+            _keep = _robust_fg_keep(
+                pts, float(getattr(self._pm, "support_radius", 0.0)
+                           or 0.0) if self._pm is not None else 0.0)
+            if _keep:
+                fg_tids = [_live[i] for i in _keep]
+                pts = tuple(pts[i] for i in _keep)
         bbox = None
         if pts:
             arr = np.array(pts, float)
-            bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
-                    float(arr[:, 0].max()), float(arr[:, 1].max()))
+            if getattr(self, "enable_robust_belief_bbox", False) \
+                    and len(arr) >= 20:
+                _lo = np.percentile(arr, 5, axis=0)
+                _hi = np.percentile(arr, 95, axis=0)
+                bbox = (float(_lo[0]), float(_lo[1]),
+                        float(_hi[0]), float(_hi[1]))
+            else:
+                bbox = (float(arr[:, 0].min()), float(arr[:, 1].min()),
+                        float(arr[:, 0].max()), float(arr[:, 1].max()))
         conf = 0.0
         if cf_ok:
             fg_frac = (sum(1 for w in weights_tid.values() if w >= 0.5)
@@ -1454,6 +1654,14 @@ class Stage1Runner:
         # cumulative run diagnostics).
         self._lk_by_track2d = {}
         self._ref2d_low = {}
+        self._ref2d_seen = {}
+        self._ref2d_set = {}
+        self._rig2d_frame = 0
+        # [Build Z4] attention-gate state never survives a reinit.
+        self._z4_last_region = None
+        self._z4_region_extent = 0.0
+        self._z4_max_extent = 0.0
+        self._z4_gate_calls = 0
         self._parts2d = {}
         self._split_children2d = {}
         self._prev_graph_2d = None
@@ -1872,10 +2080,19 @@ class Stage1Runner:
                             map(float, deform_pred[tid_prev]))
                         pred_xy[gi] = np.asarray(deform_pred[tid_prev],
                                                  dtype=float)
+            _z4reg, _z4fgm, _z4gate = self._z4_motion_gate(fg_mask)
             pm_new, geoms_new, geoms_reused = build_tracked_map(
                 self._prev_graph, self._image, positions,
                 view_id=view_id, object_id=object_id,
-                fg_mask=fg_mask, prev_geoms=self._geoms)
+                fg_mask=_z4fgm, prev_geoms=self._geoms,
+                gate_candidates_by_fg_mask=_z4gate, region=_z4reg)
+            if pm_new is None and _z4reg is not None:
+                # [Build Z4] gated abstention -> legacy rebuild
+                # (documented build_tracked_map fallback contract).
+                pm_new, geoms_new, geoms_reused = build_tracked_map(
+                    self._prev_graph, self._image, positions,
+                    view_id=view_id, object_id=object_id,
+                    fg_mask=fg_mask, prev_geoms=self._geoms)
             new_map_built = pm_new is not None
             if pm_new is not None:
                 if self._pm is not None and self._geoms is not None \
@@ -2082,6 +2299,33 @@ class Stage1Runner:
                         _ref = dict(_now)
                         self._ref2d[_part] = _ref
                         self._ref2d_age[_part] = 0
+                    if getattr(self, "enable_ref2d_population", False):
+                        # [Build Z4 opt-in] maintained reference
+                        # population: admit new fg tracks at first
+                        # sight, retire tracks unseen >30 hook
+                        # frames, re-anchor individual tracks older
+                        # than 90 frames.  Overlap then tracks the
+                        # live fg population instead of collapsing
+                        # under fg-label churn (legacy: fixed set,
+                        # 189 refreshes/336 frames on cat1).
+                        self._rig2d_frame = int(
+                            getattr(self, "_rig2d_frame", 0)) + 1
+                        _fr = self._rig2d_frame
+                        _seen = self._ref2d_seen.setdefault(_part, {})
+                        _setat = self._ref2d_set.setdefault(_part, {})
+                        for _t, _xy in _now.items():
+                            _seen[_t] = _fr
+                            if _t not in _ref or \
+                                    _fr - int(_setat.get(_t, _fr)) > 90:
+                                _ref[_t] = _xy
+                                _setat[_t] = _fr
+                        for _t in list(_ref.keys()):
+                            if _t not in _now and \
+                                    _fr - int(_seen.get(_t, _fr)) > 30:
+                                del _ref[_t]
+                                _seen.pop(_t, None)
+                                _setat.pop(_t, None)
+                        self._ref2d[_part] = _ref
                     _overlap = sum(1 for _t in _now if _t in _ref)
                     # [Build Z3] hysteresis: a single transient dip
                     # below 6 is absorbed (grace count); refresh only
@@ -2094,6 +2338,8 @@ class Stage1Runner:
                     else:
                         self._ref2d_low[_part] = 0
                     if _overlap < 6 and _now and \
+                            not getattr(self, "enable_ref2d_population",
+                                        False) and \
                             int(self._ref2d_age.get(_part, 0)) >= 1 and \
                             (_overlap < 3 or int(
                                 self._ref2d_low.get(_part, 0)) >= 2):
@@ -2208,6 +2454,12 @@ class Stage1Runner:
                             self._ref2d[_part] = dict(_now)
                             self._ref2d_age[_part] = 0
                             self._ref2d_low[_part] = 0
+                            if getattr(self, "enable_ref2d_population",
+                                       False):
+                                self._ref2d_seen[_part] = {
+                                    _t: self._rig2d_frame for _t in _now}
+                                self._ref2d_set[_part] = {
+                                    _t: self._rig2d_frame for _t in _now}
                             self._persist2d[_part] = Persist(3)
                             self.ref2d_refreshes += 1
                     # age advances every hook frame (even when no

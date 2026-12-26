@@ -1192,6 +1192,106 @@ def render_compact_frame(fig, axes, snap, static, tag):
     return buf
 
 
+
+# ------------------------------------------------------------- Z4 metrics
+def compute_metrics(snap):
+    """Unsupervised per-frame diagnostics (no GT): place concentration,
+    belief bbox area, cf component sizes/spans, ordinal edge lengths."""
+    h, w = snap["shape"]
+    diag = float(np.hypot(w, h))
+    pm = snap.get("pm")
+    out = {"t": snap["t"], "n_places": 0, "place_fg_frac": None,
+           "place_in_bbox_frac": None, "anchor_spread_frac": None,
+           "fw_mean_in": None, "fw_mean_out": None, "fw_mass_share_in": None,
+           "belief_bbox_area_frac": None,
+           "cf_n_components": 0, "cf_component_median_size": None,
+           "cf_component_max_span_frac": None, "cf_small_components": 0,
+           "ordinal_median_len_frac": None, "ordinal_n": 0,
+           "ref2d_n": len((snap.get("ref2d") or {}).get("tids", ()))}
+    if pm:
+        xy = pm["anchors"]; fw = np.asarray(pm["fw"], float)
+        out["n_places"] = int(len(xy))
+        if len(xy) >= 4:
+            _axy = np.asarray(xy, float).reshape(-1, 2)
+            _amed = np.median(_axy, axis=0)
+            _ar = np.linalg.norm(_axy - _amed, axis=1)
+            out["anchor_spread_frac"] = float(
+                np.percentile(_ar, 90) / diag)
+        fg_idx = None
+        for c in snap.get("cues") or ():
+            if c["source"] == "common_fate" and len(c.get("pw_idx", ())):
+                fg_idx = np.array([i for i, ww in zip(c["pw_idx"], c["pw_w"])
+                                   if ww >= 0.5], int)
+                break
+        if fg_idx is None or len(fg_idx) == 0:
+            out["place_fg_frac"] = 0.0
+        else:
+            m = np.zeros(len(xy), bool); m[fg_idx] = True
+            out["place_fg_frac"] = float(m.mean())
+            out["fw_mean_in"] = float(fw[m].mean()) if m.any() else None
+            out["fw_mean_out"] = float(fw[~m].mean()) if (~m).any() else None
+            tot = float(fw.sum())
+            out["fw_mass_share_in"] = float(fw[m].sum() / tot) if tot > 0 else None
+    bel = snap.get("belief") or {}
+    if bel.get("bbox"):
+        x0, y0, x1, y1 = bel["bbox"]
+        out["belief_bbox_area_frac"] = float(
+            max(x1 - x0, 0) * max(y1 - y0, 0) / float(w * h))
+        if pm is not None:
+            _xy = np.asarray(pm["anchors"], float).reshape(-1, 2)
+            if len(_xy):
+                _in = ((_xy[:, 0] >= x0) & (_xy[:, 0] <= x1)
+                       & (_xy[:, 1] >= y0) & (_xy[:, 1] <= y1))
+                out["place_in_bbox_frac"] = float(_in.mean())
+    sc = snap.get("scene")
+    if sc and sc.get("components"):
+        sizes = [len(c["idx"]) for c in sc["components"]]
+        out["cf_n_components"] = int(len(sizes))
+        out["cf_component_median_size"] = float(np.median(sizes))
+        out["cf_small_components"] = int(sum(1 for v in sizes if v <= 3))
+        spans = []
+        for c in sc["components"]:
+            b = c["bounds"]
+            spans.append(float(np.hypot(b[2] - b[0], b[3] - b[1])) / diag)
+        out["cf_component_max_span_frac"] = float(max(spans)) if spans else None
+    idx_of = snap.get("idx_of") or {}
+    pairs = snap.get("ordinal_pairs") or ()
+    out["ordinal_n"] = int(len(pairs))
+    if pm and pairs:
+        xy = pm["anchors"]
+        lens = [float(np.linalg.norm(xy[idx_of[a]] - xy[idx_of[b]])) / diag
+                for a, b in pairs if a in idx_of and b in idx_of]
+        if lens:
+            out["ordinal_median_len_frac"] = float(np.median(lens))
+    return out
+
+
+def aggregate_metrics(rows):
+    def med(key):
+        vals = [r[key] for r in rows if r.get(key) is not None]
+        return float(np.median(vals)) if vals else None
+    def mx(key):
+        vals = [r[key] for r in rows if r.get(key) is not None]
+        return float(max(vals)) if vals else None
+    act = [r for r in rows if (r.get("belief_bbox_area_frac") or 0) > 0]
+    return {"frames": len(rows),
+            "place_fg_frac_med": med("place_fg_frac"),
+            "place_in_bbox_frac_med": med("place_in_bbox_frac"),
+            "anchor_spread_frac_med": med("anchor_spread_frac"),
+            "fw_mean_in_med": med("fw_mean_in"),
+            "fw_mean_out_med": med("fw_mean_out"),
+            "fw_mass_share_in_med": med("fw_mass_share_in"),
+            "belief_bbox_area_frac_med_active": med(
+                "belief_bbox_area_frac") if act else None,
+            "belief_bbox_area_frac_max_active": mx(
+                "belief_bbox_area_frac") if act else None,
+            "belief_active_frames": len(act),
+            "cf_component_median_size_med": med("cf_component_median_size"),
+            "cf_component_max_span_frac_med": med("cf_component_max_span_frac"),
+            "cf_small_components_med": med("cf_small_components"),
+            "ordinal_median_len_frac_med": med("ordinal_median_len_frac"),
+            "ordinal_median_len_frac_max": mx("ordinal_median_len_frac")}
+
 # -------------------------------------------------------------- selection
 def _cf_cue(snap):
     for c in snap.get("cues") or ():
@@ -1401,6 +1501,10 @@ def main():
     ap.add_argument("--key-frames", dest="key_frames", action="store_true",
                     default=True, help="render 6 key-frame X-rays (default)")
     ap.add_argument("--no-key-frames", dest="key_frames", action="store_false")
+    ap.add_argument("--enable-z4", action="store_true",
+                    help="enable Build-Z4 opt-in runner fixes (cf smoothing, "
+                         "robust belief bbox, local ordinal edges, ref2d "
+                         "population, motion-gated places)")
     ap.add_argument("--only-frame", type=int, default=None,
                     help="render only this strided frame index as key 'only_frame'")
     args = ap.parse_args()
@@ -1419,10 +1523,18 @@ def main():
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
           f"{static['graph_n_nodes']} edges={len(static['graph_edges'])}", flush=True)
     # exact closed_loop_on setup from pc_eval_cues_video.py
+    z4_kw = {}
+    if args.enable_z4:
+        z4_kw = dict(enable_cf_smoothing=True,
+                     enable_robust_belief_bbox=True,
+                     enable_local_ordinal=True,
+                     enable_ref2d_population=True,
+                     enable_motion_gated_places=True)
     runner = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),
         enable_ego_gate=True, enable_rigidity_2d=True,
-        allow_ordinal_depth_edges=True, enable_top_down_feedback=True)
+        allow_ordinal_depth_edges=True, enable_top_down_feedback=True,
+        **z4_kw)
     evidence2d = Evidence(runner._score)
     runner.controller.ports.accumulate_2d = evidence2d
     tracker = PEV.LKTracks()
@@ -1515,7 +1627,24 @@ def main():
         print(f"[{tag}] animation window t={win[0]}..{win[1]-1} "
               f"({len(wsnaps)} frames) -> {video_path} ({kind})", flush=True)
 
+    metric_rows = [compute_metrics(s) for s in snaps]
+    metrics_agg = aggregate_metrics(metric_rows)
     stats = {
+        "z4_enabled": bool(args.enable_z4),
+        "z4_metrics_agg": metrics_agg,
+        "z4_metrics_per_frame": metric_rows,
+        "runner_counters": {
+            "ref2d_refreshes": int(getattr(runner, "ref2d_refreshes", 0)),
+            "ref2d_grace_hits": int(getattr(runner, "ref2d_grace_hits", 0)),
+            "top_down_decay_events": int(getattr(
+                runner, "top_down_decay_events", 0)),
+            "stage3_2d_matches": int(sum(
+                1 for e in getattr(runner, "stage3_log", [])
+                if isinstance(e, dict) and e.get("kind") == "stage3_2d")),
+            "split_ready_frames": int(sum(
+                1 for r in snaps
+                if (r.get("rigidity") or {}).get("split_ready"))),
+        },
         "video": str(args.video), "tag": tag, "stride": args.stride,
         "width": args.width, "frames_processed": len(frames),
         "frames_in_file_read": int(total_read),
@@ -1553,6 +1682,8 @@ def main():
     stats_path = out_dir / f"{tag}_xray_stats.json"
     stats_path.write_text(json.dumps(stats, indent=1, default=str))
     regen_index(out_dir)
+    print(f"[{tag}] Z4 metrics agg: {json.dumps(metrics_agg, default=str)}",
+          flush=True)
     print(json.dumps({"tag": tag, "frames": len(frames), "crashes": crashes,
                       "keys": {k: int(v[0]) for k, v in keys.items()},
                       "animation": video_path, "window": win,
