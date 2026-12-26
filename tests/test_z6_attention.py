@@ -196,9 +196,21 @@ def test_occlusion_and_departure_honest(scene):
     # no bank yet -> abstain, never a fabricated hold
     v3 = MemoryAttention().verify(_cand(anch, mats, HEALTHY))
     assert v3.action == "abstain" and v3.reason == "no_bank"
-    # regime mismatch -> abstain (cross-regime comparison refused)
+    # [Build Z7e regime contract] cross-regime candidate with
+    # identical patch-local descriptors VERIFIES on the comparable
+    # cues (STRUCTURE abstains cross-regime; verdict stays honest
+    # via regime_guarded).  Wholesale regime abstention was the bug
+    # that forced harness-side snapshot-flag flips: live ungated
+    # builds are a legitimate production regime.
     v4 = ma.verify(_cand(anch, mats, HEALTHY, gated=False))
-    assert v4.action == "abstain" and v4.reason == "regime_mismatch"
+    assert v4.action == "hold" and v4.regime_guarded
+    assert v4.cue_scores.get("STRUCTURE") is None
+    assert v4.cue_scores.get("COLOUR") is not None
+    # ...but genuinely different descriptors still never verify,
+    # cross-regime or not (no fabricated matches).
+    v5 = ma.verify(_cand(anch, mats, {c: 0.0 for c in HEALTHY},
+                         gated=False))
+    assert v5.action != "hold"
 
 
 # --------------------------------------------------------------- (6)

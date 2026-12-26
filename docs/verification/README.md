@@ -1,8 +1,9 @@
 # Verification artifacts map
 
-**CURRENT → `xray_z7d/`** (normalised `interior_field` barrier —
-saturation + gain-flood fix, pre-dilation activity exposure,
-vectorised ownership fusion, core-interior seed filter, Z7d).
+**CURRENT → `xray_z7e/`** (read-only F wired into the live runner,
+per-cue cross-regime memory contract, verified temporal persistence
+with TTL decay + prototype freeze, real dorsal parallax raster,
+cross-dataset figure-IoU harness, Z7e).
 Everything below it is historical, kept verbatim as the record of
 how each build actually behaved at its freeze point; do not
 regenerate old folders.
@@ -19,7 +20,8 @@ regenerate old folders.
 | `xray_z7a/` | Z7a: LK determinism lock (`cv2.setNumThreads(1)`), verify() fall-through fix, dense typed `B(x,y)` consensus panels (per-cause thumbnails beside the 150-place coverage web — two different objects), fresh deterministic traces. |
 | `xray_z7b/` | Z7b (compact, ~5 MB): exact `activity_col`/`activity_lum` B upgrade (old Lab-grad B vs new B side-by-side sheets), object-level `F(x,y)` silhouette sheets + short clips, memory abstain-band offline overlap, cat1 t53 diagnosis, `stats.json` + `findings.md`. |
 | `xray_z7c/` | Z7c (~7 MB): shadow-flagged B vs reused `interior_field` enclosure vs depth-order (or abstained) vs temporally-seeded F gain sheets for the exact Z7b defect frames (cat1 t28/t40/t52, cat5 t236/239, cat3 t100), re-rendered clips, `stats.json` + `findings.md` with reuse audit + guardrail lines. |
-| `xray_z7d/` | **CURRENT.** Z7d (~8 MB): normalised-barrier enclosure (saturation + gain-flood fix: `frac@1` 0.80→0.25–0.34, gain>0.5 outside mask = ≤3.6px fringe only), pre-dilation activity exposure (5×5 bleed 0.49–0.66 of pooled colour support), vectorised `_fuse_gain` (max diff 0.0), core-interior seed filter with enclosure gate (cat3 t100 clean abstention `enclosure_gate_empty`; cat1 t52/t53 abstain; t40/t54 pops; cat5 t51 head pop; t236 partial shelf fusion honest); 12 sheets + 2 clips + `stats.json` + `findings.md`. |
+| `xray_z7e/` | **CURRENT.** Z7e (~7 MB): live-runner read-only F (`enable_figure_gain`, raw maps + 150-place PlaceMap untouched) with per-cue regime contract (cross-regime holds on comparable cues, STRUCTURE guarded, veto/relax downgraded — no snapshot-flag flips), verified temporal F-mask persistence (prototype freeze, TTL decay 5, matched∩runner-fg cold pool), real `motion_parallax_order` depth-order raster (0/405 cat frames observable — honest abstention), `seed_source`/`abstain_reason` everywhere, clip1 in/out placement audit, cross-dataset `eval_figure_iou.py` (synthetic IoU med 0.999; SegTrackv2/Bonn masks not on this disk — exact PC commands in findings). Honest outcomes: cat1 bank freeze t41 (production abstains t0–40, temporal recovery at t53/t54), cat5 sway recovery t239 with perch/carpet fusion, cat3 t100 pops the blanket its memory armed on at t3 (enrollment bug propagated faithfully — reported, not tuned); 12 sheets + 2 clips + `stats.json` + `findings.md` (Q1 enclosure-contrast, Q2 enrollment-vs-F). |
+| `xray_z7d/` | Z7d (~8 MB): normalised-barrier enclosure (saturation + gain-flood fix: `frac@1` 0.80→0.25–0.34, gain>0.5 outside mask = ≤3.6px fringe only), pre-dilation activity exposure (5×5 bleed 0.49–0.66 of pooled colour support), vectorised `_fuse_gain` (max diff 0.0), core-interior seed filter with enclosure gate (cat3 t100 clean abstention `enclosure_gate_empty`; cat1 t52/t53 abstain; t40/t54 pops; cat5 t51 head pop; t236 partial shelf fusion honest); 12 sheets + 2 clips + `stats.json` + `findings.md`. |
 
 ## Other data in this repo (NOT cat videos)
 

@@ -442,7 +442,8 @@ class Stage1Runner:
                  enable_local_ordinal: bool = False,
                  enable_ref2d_population: bool = False,
                  enable_motion_gated_places: bool = False,
-                 enable_z5_fixes: bool = False) -> None:
+                 enable_z5_fixes: bool = False,
+                 enable_figure_gain: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -514,6 +515,21 @@ class Stage1Runner:
         #: step threshold, coverage-fill place pool).  Default OFF ->
         #: legacy geometry emission bit-identical.
         self.enable_z5_fixes = bool(enable_z5_fixes)
+        #: [Build Z7e] read-only F (figure) gain layer.  Default OFF:
+        #: Stage-1 behaviour above is bit-identical.  When ON, each
+        #: frame additionally computes B layers + a verified-seed F
+        #: region (cold matched anchors and/or verified-F temporal
+        #: persistence, both through figure.filter_seed_points) and
+        #: stores it on ``last_figure_region``.  F NEVER writes back
+        #: into the tracked map, evidence, or any raw channel map
+        #: (Roelfsema et al. 1998 gain-layer contract); depth order
+        #: from the real dorsal parallax cue modulates ownership
+        #: gain only (near != figure).
+        self.enable_figure_gain = bool(enable_figure_gain)
+        self.last_figure_region = None
+        self.last_depth_order = None    # rasterized parallax map (or None)
+        self._fig_persist = None
+        self._z7e_prev_image = None
         self._ref2d_seen: Dict[str, Dict[Any, int]] = {}
         self._ref2d_set: Dict[str, Dict[Any, int]] = {}
         self._rig2d_frame = 0
@@ -1987,6 +2003,191 @@ class Stage1Runner:
         return obs_uv
 
     # ------------------------------------------------------------- one frame
+    def _update_figure_gain(self, image: np.ndarray):
+        """[Build Z7e] read-only F layer for this frame.
+
+        No-op (returns None) unless ``enable_figure_gain``.  Seeds:
+        cold memory-matched anchor pairs (honest snapshot regime
+        flags; cross-regime verify scores the comparable cues) and,
+        when a verified F exists, temporal-persistence core points
+        from the warped previous verified mask -- both pools enter
+        ``figure.filter_seed_points`` jointly (enclosure gate +
+        belief-Lab gate against the stored prototype + coherence),
+        so drift onto background self-terminates and lost tracks
+        abstain after the persistence TTL.  Depth order comes from
+        rasterizing this frame's real dorsal ``motion_parallax``
+        CueResult (``last_cue_results``); when the ego sign is
+        unobservable the cue abstains and ``depth_order=None`` is
+        passed (honest).  Raw maps are never touched: everything
+        here only reads ``self._pm`` / ``image`` and writes
+        ``last_figure_region``."""
+        if not getattr(self, "enable_figure_gain", False):
+            return None
+        import cv2
+        from matching.m70.placemap import _rgb_to_lab
+        from .consensus import compute_boundary_layers
+        from .figure import (TemporalFigurePersistence, _enclosure_map,
+                             build_figure, filter_seed_points,
+                             rasterize_depth_order, seeds_from_points)
+        arr = np.asarray(image)
+        if arr.ndim not in (2, 3):
+            return None
+        h, w = arr.shape[:2]
+        prev = getattr(self, "_z7e_prev_image", None)
+        flow = flow_bwd = None
+        if prev is not None and np.shape(prev) == arr.shape:
+            g1 = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY) \
+                if arr.ndim == 3 else arr
+            g0 = cv2.cvtColor(prev, cv2.COLOR_RGB2GRAY) \
+                if np.ndim(prev) == 3 else prev
+            flow = np.asarray(cv2.calcOpticalFlowFarneback(
+                g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
+            flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
+                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
+        layers = compute_boundary_layers(arr, flow=flow)
+        # depth order: rasterize the real dorsal parallax cue when
+        # it observed this frame; gain modulation only.
+        dord = None
+        pm = getattr(self, "_pm", None)
+        cue = None
+        for _c in getattr(self, "last_cue_results", ()) or ():
+            if getattr(_c, "source_cue", "") == "motion_parallax":
+                cue = _c
+                break
+        if cue is not None and pm is not None:
+            _sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
+            dord = rasterize_depth_order(
+                cue, pm.places, (h, w),
+                support_radius=_sup if _sup > 0 else None)
+        persist = getattr(self, "_fig_persist", None)
+        if persist is None:
+            persist = TemporalFigurePersistence()
+            self._fig_persist = persist
+        enc_map, _signed = _enclosure_map(arr, arr.ndim == 3, layers)
+        lab_img = None
+        if arr.ndim == 3:
+            lab_img = np.stack(_rgb_to_lab(arr.astype(float)), axis=-1)
+
+        def _at(field, pts):
+            xs = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+            ys = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+            return field[ys, xs]
+
+        pools = []          # (points, pair_cos|None, origin)
+        attn = self._get_attn()
+        if attn is not None and pm is not None:
+            _snap = try_snapshot(
+                pm, bool(getattr(self, "_z5_pm_gated", False)), attn.cfg)
+            _pr = attn.matched_anchor_pairs(_snap, with_idx=True) \
+                if _snap is not None else None
+            if _pr is not None and len(_pr[0]):
+                _pts = np.asarray(_pr[0], float)
+                _pc = np.asarray(_pr[1], float)
+                # [Build Z7e] cold pool = matched pairs on CURRENT-
+                # FRAME FOREGROUND places (the preserved Z7c
+                # contract, via the runner's own LK fg identity --
+                # place_to_tid x current fg tids -- instead of the
+                # harness's offline homography residual).  Static
+                # bank-matched background places (blanket/blinds
+                # lattice) never seed cold; still-object recovery
+                # is the temporal pool's job.  When fg identity is
+                # unavailable this frame (no ordinal update), the
+                # intersection is skipped rather than fabricated.
+                _fg_tids = set(getattr(self, "_positions2d", {}) or {})
+                _p2t = getattr(self, "_last_place_to_tid", None) or {}
+                _fg_pids = {pid for pid, tid in _p2t.items()
+                            if tid in _fg_tids}
+                if _fg_pids:
+                    _rows = np.asarray(_pr[2], int)
+                    _keep = np.array([
+                        0 <= r < len(pm.places)
+                        and getattr(pm.places[r], "place_id", None)
+                        in _fg_pids for r in _rows])
+                    _pts, _pc = _pts[_keep], _pc[_keep]
+                if len(_pts):
+                    pools.append((_pts, _pc, "cold"))
+        warped = None
+        if persist.active and flow_bwd is not None:
+            warped = persist.warp_forward(flow_bwd)
+            if warped is not None and warped.any():
+                _tp = persist.core_points(warped)
+                if len(_tp):
+                    pools.append((_tp, None, "temporal"))
+        kept = np.zeros((0, 2), float)
+        finfo: Dict[str, object] = {"reason": "empty_candidates"}
+        origins_kept = set()
+        cold_kept_pts = np.zeros((0, 2), float)
+        if pools:
+            pts = np.vstack([p[0] for p in pools])
+            # Temporal-pool points carry no bank pairing; their
+            # appearance evidence is the belief-Lab gate below, so
+            # the pair-cos gate passes them (sentinel 1.0).
+            pc = np.concatenate([
+                p[1] if p[1] is not None
+                else np.full(len(p[0]), 1.0) for p in pools])
+            origin = np.concatenate([
+                np.full(len(p[0]), p[2]) for p in pools])
+            penc = _at(enc_map, pts)
+            plab = _at(lab_img, pts) if lab_img is not None else None
+            bmask = None
+            blab = None
+            if persist.active and warped is not None:
+                from scipy.ndimage import binary_erosion as _erode
+                _core = _erode(warped, structure=np.ones((3, 3), bool),
+                               iterations=2)
+                bmask = _core if _core.any() else warped
+                blab = persist.lab
+            kept, finfo = filter_seed_points(
+                pts, pc, plab, belief_mask=bmask, belief_lab=blab,
+                shape=(h, w), point_enc=penc)
+            if len(kept):
+                # rows are verbatim copies of input rows: recover
+                # each kept point's pool of origin by exact match.
+                lut = {(round(float(x), 6), round(float(y), 6)): o
+                       for (x, y), o in zip(pts, origin)}
+                _cold_rows = []
+                for (x, y) in kept:
+                    o = lut.get((round(float(x), 6), round(float(y), 6)))
+                    if o is not None:
+                        origins_kept.add(str(o))
+                        if str(o) == "cold":
+                            _cold_rows.append((float(x), float(y)))
+                if _cold_rows:
+                    cold_kept_pts = np.asarray(_cold_rows, float)
+        if origins_kept == {"cold", "temporal"}:
+            seed_source = "both"
+        elif origins_kept == {"temporal"}:
+            seed_source = "temporal_F"
+        elif origins_kept == {"cold"}:
+            seed_source = "cold_anchors"
+        else:
+            seed_source = "none"
+        seeds = seeds_from_points(
+            [(float(x), float(y)) for x, y in kept], (h, w), radius=2) \
+            if len(kept) else np.zeros((h, w), bool)
+        region = build_figure(arr, layers, seeds, depth_order=dord,
+                              seed_source=seed_source, seed_info=finfo)
+        self.last_depth_order = dord
+        if region.abstain_reason is None:
+            # Prototype purity: refresh the Lab prototype ONLY from
+            # this frame's cold-verified kept seed points; a
+            # temporal-only pop refreshes geometry but preserves
+            # the pure prototype (see TemporalFigurePersistence).
+            # Decay: only cold-corroborated pops reset the TTL
+            # clock; temporal-only pops age toward expiry.
+            if len(cold_kept_pts):
+                persist.store(region.mask, arr,
+                              lab_points=cold_kept_pts)
+                persist.note_outcome(True, corroborated=True)
+            else:
+                persist.store(region.mask, arr, preserve_lab=True)
+                persist.note_outcome(True, corroborated=False)
+        else:
+            persist.note_outcome(False)
+        self.last_figure_region = region
+        self._z7e_prev_image = arr.copy()
+        return region
+
     def step_frame(self, *, image: np.ndarray,
                    prev_xy: np.ndarray, cur_xy: np.ndarray,
                    bg_mask: np.ndarray,
@@ -2765,6 +2966,9 @@ class Stage1Runner:
             self._stage2_check(view_id, z_by_place, _records)
         if self.enable_stage3:
             self._stage3_update(str(view_id))
+        # [Build Z7e] read-only F gain layer (flag-gated no-op when
+        # off; never feeds the controller/maps above).
+        self._update_figure_gain(image)
         return why
 
     # ------------------------------------------------------------ accessors

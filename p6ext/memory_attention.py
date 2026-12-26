@@ -256,11 +256,17 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
 
     [Build Z7a hygiene] ``regime_guarded`` (STRUCTURE abstains when
     the two snapshots' gated regimes differ) is defence-in-depth
-    for direct ``score_against`` callers only: through
-    :meth:`MemoryAttention.verify` it never fires, because
-    ``freeze_anchor``/``consider_admission`` require ``gated=True``
-    for every bank entry and ``verify`` abstains wholesale on any
-    candidate/entry regime mismatch before scoring."""
+    for direct ``score_against`` callers only.
+
+    [Build Z7e regime contract] ``verify`` no longer abstains
+    wholesale on a candidate/bank regime mismatch: bank entries
+    remain gated-only (``freeze_anchor``/``consider_admission``
+    require ``gated=True``), but live candidates are legitimately
+    ungated whenever the motion gate abstains, and the patch-local
+    cues stay comparable across that divide (measured same-image
+    gated-vs-ungated: COLOUR 0.84 / SURFACE 1.00 / BOUNDARY 0.82;
+    STRUCTURE is population/object-frame dependent and abstains).
+    Cross-regime verdicts carry ``regime_guarded=True``."""
     rad = float(cand.support_radius or ref.support_radius or 0.0)
     regime_guarded = bool(ref.gated != cand.gated)
     scores: Dict[str, Optional[float]] = {c: None for c in ALL_CUES}
@@ -392,15 +398,25 @@ class MemoryAttention:
         if not self._bank:
             base.reason = "no_bank"
             return base
-        if cand.gated != self._bank[0].gated:
-            # Descriptor regimes differ (gated vs ungated build):
-            # cross-regime descriptor comparison fabricates
-            # mismatches, so the whole verdict abstains (the Z5
-            # contract; STRUCTURE additionally abstains per-entry
-            # in score_against for mixed-regime safety).
-            base.reason = "regime_mismatch"
-            base.regime_guarded = True
-            return base
+        # [Build Z7e regime contract] A gated/ungated candidate
+        # mismatch no longer abstains wholesale.  Bank entries are
+        # frozen/admitted gated-only (descriptor regime pure), but
+        # LIVE builds are legitimately ungated whenever the motion
+        # gate abstains (cold start, still subject, caller fg mask)
+        # -- that is a production regime, not an error, and the Z7d
+        # harness's post-hoc snapshot-flag flips were papering over
+        # exactly this.  score_against abstains per-cue where the
+        # descriptor spaces genuinely differ (STRUCTURE: object
+        # frame + landmark-population density), while the patch-local
+        # cues (COLOUR/SURFACE/BOUNDARY) and COVERAGE remain
+        # comparable -- measured on same-image gated-vs-ungated
+        # builds: COLOUR 0.84 / SURFACE 1.00 / BOUNDARY 0.82.
+        # The verdict still carries regime_guarded=True whenever the
+        # surviving report was scored cross-regime, and min_cues /
+        # min_pairs abstentions below still apply unchanged.
+        # Cross-regime HOLDs are honoured; veto/relax downgrade to
+        # abstain further below (destructive actions need full-cue
+        # evidence).
         scored = self._score_bank(cand)
         slot0 = scored[0]
         best_i, best = 0, slot0
@@ -467,6 +483,18 @@ class MemoryAttention:
                 action, reason = "abstain", "anchor_unscorable_weak_keyframe"
         else:
             action, reason = "relax", best_reason
+        # [Build Z7e regime contract, safety half] cross-regime
+        # evidence may HOLD (positive match on the comparable cues)
+        # but may not VETO or RELAX: those are the destructive /
+        # region-releasing actions consumers act on (the motion
+        # gate clears its coasted region on veto), and they must
+        # rest on full-cue evidence.  A cross-regime veto/relax is
+        # downgraded to an honest abstention (median/cues stay
+        # visible for diagnostics; matched-anchor expansion is
+        # separately gated on hold, see matched_anchors).
+        if cand.gated != self._bank[0].gated \
+                and action in ("veto", "relax"):
+            action, reason = "abstain", "regime_guarded_abstain"
         if report is not None:
             base.cue_scores = dict(report.cue_scores)
             base.n_matched = report.n_matched
@@ -492,6 +520,12 @@ class MemoryAttention:
             return None
         if verdict is None:
             verdict = self.verify(cand)
+        # [Build Z7e] cross-regime expansion requires an actual
+        # hold (borderline-band medians stay visible for same-
+        # regime consumers; cross-regime pairs have no STRUCTURE
+        # gate, so the verdict itself must carry the verification).
+        if verdict.regime_guarded and verdict.action != "hold":
+            return None
         if verdict.median_score is None \
                 or verdict.median_score < self.cfg.expand_min_median \
                 or verdict.best_kf is None:
@@ -506,3 +540,64 @@ class MemoryAttention:
         if len(idx) < self.cfg.min_pairs:
             return None
         return cand.anchors[idx]
+
+    def matched_anchor_pairs(
+            self, cand: Optional[PlaceSnapshot],
+            verdict: Optional[AttentionVerdict] = None,
+            with_idx: bool = False
+            ) -> Optional[Tuple]:
+        """[Build Z7e] :meth:`matched_anchors` plus the per-pair
+        multi-cue descriptor cosine (median over the cues that
+        scored for that pair; STRUCTURE abstains cross-regime).
+
+        Returns ``(anchors, pair_cos)`` aligned row-for-row (plus
+        candidate-snapshot row indices when ``with_idx=True``, for
+        callers that intersect the pairs with a per-place mask
+        such as current-frame foreground identity), or ``None``
+        exactly when :meth:`matched_anchors` would return ``None``
+        (same verdict gates, same STRUCTURE pair gate).
+        The figure seed filter consumes ``pair_cos`` as its
+        appearance evidence (see ``figure.filter_seed_points``), so
+        the production path computes it here instead of callers
+        recomputing descriptor cosines ad hoc -- and, crucially,
+        with honest snapshot regime flags (no flag mutation)."""
+        if cand is None or not self._bank:
+            return None
+        if verdict is None:
+            verdict = self.verify(cand)
+        if verdict.regime_guarded and verdict.action != "hold":
+            return None
+        if verdict.median_score is None \
+                or verdict.median_score < self.cfg.expand_min_median \
+                or verdict.best_kf is None:
+            return None
+        scored = self._score_bank(cand)
+        ps = scored[verdict.best_kf]
+        ref = self._bank[verdict.best_kf]
+        if ps.structure_cos is not None:
+            keep = ps.structure_cos >= self.cfg.expand_pair_structure_min
+        else:
+            keep = np.ones(len(ps.cand_idx), bool)
+        idx = np.flatnonzero(keep)
+        if len(idx) < self.cfg.min_pairs:
+            return None
+        # per-pair median cosine over the scored descriptor cues
+        cols = []
+        for cue in DESCRIPTOR_CUES:
+            if ps.regime_guarded and cue == "STRUCTURE":
+                continue  # cross-regime: not comparable (see verify)
+            _, cos = _median_cosine(ref.mats[cue], cand.mats[cue],
+                                    ps.ref_idx, ps.cand_idx, 1)
+            cols.append(cos)
+        if not cols:
+            return None
+        import warnings as _warnings
+        with _warnings.catch_warnings():
+            _warnings.simplefilter("ignore", RuntimeWarning)
+            pair_cos = np.nanmedian(np.vstack(cols), axis=0)
+        pair_cos = np.where(np.isfinite(pair_cos), pair_cos, 0.0)
+        sel = idx
+        if with_idx:
+            return (cand.anchors[ps.cand_idx[sel]], pair_cos[sel],
+                    ps.cand_idx[sel])
+        return cand.anchors[ps.cand_idx[sel]], pair_cos[sel]

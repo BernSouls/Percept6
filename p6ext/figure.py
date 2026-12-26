@@ -97,7 +97,8 @@ from typing import Dict, Optional, Sequence, Tuple
 import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
                            binary_erosion, binary_fill_holes,
-                           gaussian_filter, label, uniform_filter)
+                           distance_transform_edt, gaussian_filter, label,
+                           uniform_filter)
 
 from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
@@ -175,6 +176,16 @@ class FigureRegion:
     # (== prob when fusion ran; None on abstention).
     enclosure: Optional[np.ndarray] = None
     ownership: Optional[np.ndarray] = None
+    # [Build Z7e] which seed source produced this frame's seeds:
+    # "cold_anchors" (memory-matched anchors through the seed
+    # filter), "temporal_F" (interior core of the warped previous
+    # VERIFIED F mask), "both", or "none" (nothing survived).
+    # Recorded on every region, popped or abstaining, so sheets and
+    # stats can report the source honestly.
+    seed_source: str = "cold_anchors"
+    # filter_seed_points info dict for this frame (gate counts +
+    # abstention reason), when the caller ran the filter.
+    seed_info: Dict[str, object] = field(default_factory=dict)
 
 
 def _validate_seeds(seeds, shape: Tuple[int, int]) -> np.ndarray:
@@ -591,7 +602,10 @@ def _fuse_gain(enc_signed: np.ndarray, cons_signed: np.ndarray,
 def build_figure(image, layers: BoundaryLayers, seeds,
                  parallax: Optional[np.ndarray] = None,
                  depth_order: Optional[np.ndarray] = None, *,
-                 cfg: Optional[FigureConfig] = None) -> FigureRegion:
+                 cfg: Optional[FigureConfig] = None,
+                 seed_source: str = "cold_anchors",
+                 seed_info: Optional[Dict[str, object]] = None
+                 ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
     ``image``: (H,W,3) RGB or (H,W) grey (same conventions as B).
@@ -657,7 +671,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                             contour=z.copy(), abstain_reason=reason,
                             available=available, contributions={},
                             seed_pixels=n_seed, mask_pixels=0,
-                            enclosure=enclosure, ownership=None)
+                            enclosure=enclosure, ownership=None,
+                            seed_source=seed_source,
+                            seed_info=dict(seed_info or {}))
 
     if n_seed < int(cfg.min_seed_pixels):
         return _abstain("insufficient_seeds")
@@ -817,7 +833,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                         abstain_reason=None, available=available,
                         contributions=contrib, seed_pixels=n_seed,
                         mask_pixels=int(mask.sum()),
-                        enclosure=enclosure, ownership=prob)
+                        enclosure=enclosure, ownership=prob,
+                        seed_source=seed_source,
+                        seed_info=dict(seed_info or {}))
 
 
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:
@@ -841,3 +859,255 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
         return None
     ys, xs = np.nonzero(m)
     return (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+
+
+# ----------------------------------------------------------------------
+# [Build Z7e] verified temporal F persistence + dorsal parallax raster
+# ----------------------------------------------------------------------
+def _sample_bilinear(field: np.ndarray, xs: np.ndarray,
+                     ys: np.ndarray) -> np.ndarray:
+    """Bilinear sample of a 2D field at float (xs, ys); border pixels
+    clamp (zero motion evidence outside the frame, never wrap)."""
+    f = np.asarray(field, float)
+    h, w = f.shape[:2]
+    xs = np.clip(np.asarray(xs, float), 0.0, w - 1.0)
+    ys = np.clip(np.asarray(ys, float), 0.0, h - 1.0)
+    x0 = np.floor(xs).astype(int)
+    y0 = np.floor(ys).astype(int)
+    x1 = np.minimum(x0 + 1, w - 1)
+    y1 = np.minimum(y0 + 1, h - 1)
+    fx = xs - x0
+    fy = ys - y0
+    return ((1 - fx) * (1 - fy) * f[y0, x0] + fx * (1 - fy) * f[y0, x1]
+            + (1 - fx) * fy * f[y1, x0] + fx * fy * f[y1, x1])
+
+
+@dataclass
+class TemporalFigurePersistence:
+    """Verified-F temporal seed persistence (second seed source).
+
+    Holds the last VERIFIED F mask plus its interior Lab prototype.
+    Per frame the caller warps the mask forward with backward-map
+    flow (cur->prev) and samples interior core points; those points
+    enter :func:`filter_seed_points` gated by the CURRENT frame's
+    enclosure and by Lab consistency to the stored prototype, so
+    drift onto blanket/blinds/shelf self-terminates.  ``ttl`` bounds
+    consecutive unpopped frames: exceeding it drops the state and
+    the caller abstains (no coordinate coasting, no Z4-style
+    hacks).  Refresh happens ONLY through :meth:`store` on a
+    verified pop.  Cold start (no state): no temporal candidates --
+    the caller seeds from matched anchors only.
+    """
+    mask: Optional[np.ndarray] = None
+    lab: Optional[np.ndarray] = None
+    age: int = 0
+    ttl: int = 5
+
+    @property
+    def active(self) -> bool:
+        return self.mask is not None and bool(np.asarray(self.mask).any())
+
+    def clear(self) -> None:
+        self.mask = None
+        self.lab = None
+        self.age = 0
+
+    def store(self, mask: np.ndarray, image: np.ndarray,
+              lab_points: Optional[np.ndarray] = None,
+              preserve_lab: bool = False) -> bool:
+        """Record a verified F mask + interior Lab prototype.
+        Returns False (state untouched) if the mask has no interior
+        to prototype from.
+
+        Prototype purity [Build Z7e]: when ``lab_points`` (the
+        cold-verified kept seed points of this frame) are given,
+        the prototype is the median Lab AT THOSE POINTS -- never
+        over the grown mask, whose frontier may have leaked onto
+        blanket/blinds (a contaminated prototype would then gate
+        temporal points IN instead of out, self-sustaining the
+        leak).  Temporal-only pops pass ``preserve_lab=True`` to
+        refresh the mask geometry while keeping the pure
+        prototype; drifted points then fail the Lab gate and the
+        track self-terminates."""
+        m = np.asarray(mask, bool)
+        if m.ndim != 2 or not m.any():
+            return False
+        arr = np.asarray(image, float)
+        if arr.ndim == 3 and arr.shape[2] == 3:
+            lab = np.stack(_rgb_to_lab(arr), axis=-1)
+        else:
+            lab = None
+        proto = None
+        if preserve_lab and self.lab is not None:
+            proto = self.lab
+        elif lab_points is not None and len(lab_points) and lab is not None:
+            h, w = m.shape
+            pts = np.asarray(lab_points, float)
+            xs = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+            ys = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+            proto = np.median(lab[ys, xs], axis=0)
+        if proto is None:
+            core = binary_erosion(m, structure=np.ones((3, 3), bool),
+                                  iterations=2)
+            src = core if core.any() else m
+            if lab is not None:
+                proto = np.median(lab[src], axis=0)
+            else:
+                proto = np.array(
+                    [float(np.median(np.asarray(image, float)[src])),
+                     0.0, 0.0])
+        # [Build Z7e prototype freeze] a later cold refresh may
+        # only move the prototype when the new seed Lab agrees
+        # with the stored reference (within the seed filter's Lab
+        # gate); a far-off candidate (drifted surface) preserves
+        # the verified reference instead of re-anchoring onto it.
+        if (lab_points is not None and len(lab_points)
+                and self.lab is not None and not preserve_lab):
+            if float(np.linalg.norm(
+                    np.asarray(proto, float) - self.lab)) \
+                    > float(SeedFilterConfig().lab_gate):
+                proto = self.lab
+        self.mask = m.copy()
+        self.lab = np.asarray(proto, float)
+        # NOTE: age is NOT reset here -- the caller reports the
+        # outcome via note_outcome (cold-corroborated pops reset;
+        # temporal-only pops age toward TTL expiry).
+        return True
+
+    def warp_forward(self, flow_cur_to_prev: np.ndarray) \
+            -> Optional[np.ndarray]:
+        """Warp the stored mask onto the current grid.  ``flow`` is
+        dense backward-map flow (H, W, 2): the prev-frame location
+        of current pixel (x, y) is (x + fx, y + fy)."""
+        if not self.active:
+            return None
+        fl = np.asarray(flow_cur_to_prev, float)
+        h, w = self.mask.shape
+        if fl.shape != (h, w, 2):
+            raise ValueError(f"flow shape {fl.shape} != mask {(h, w, 2)}")
+        yy, xx = np.mgrid[0:h, 0:w]
+        sampled = _sample_bilinear(self.mask.astype(float),
+                                   xx + fl[..., 0], yy + fl[..., 1])
+        return sampled > 0.5
+
+    def core_points(self, warped: np.ndarray,
+                    max_points: int = 48) -> np.ndarray:
+        """Interior core candidate points (x, y) from a warped mask:
+        eroded-region samples (distance-peak fallback for thin
+        masks), stride-capped deterministically."""
+        m = np.asarray(warped, bool)
+        if m.ndim != 2 or not m.any():
+            return np.zeros((0, 2), float)
+        core = binary_erosion(m, structure=np.ones((3, 3), bool),
+                              iterations=2)
+        if not core.any():
+            dist = distance_transform_edt(m)
+            core = dist >= max(1.0, 0.7 * float(dist.max()))
+        ys, xs = np.nonzero(core)
+        n = len(xs)
+        if n > int(max_points):
+            sel = np.linspace(0, n - 1, int(max_points)).round().astype(int)
+            xs, ys = xs[sel], ys[sel]
+        return np.column_stack([xs.astype(float), ys.astype(float)])
+
+    def note_outcome(self, popped: bool,
+                     corroborated: bool = False) -> bool:
+        """Age the state by one frame; returns True while it
+        survives.
+
+        [Build Z7e decay] only a COLD-CORROBORATED pop (the frame
+        contributed bank-matched kept seeds) resets the TTL clock.
+        A temporal-only pop -- the stored mask carrying itself --
+        ages the state exactly like a failure: after ``ttl``
+        consecutive uncorroborated frames the state is dropped and
+        the caller abstains, instead of coasting a drifted mask
+        forever (measured on cat3: a 29-frame temporal-only carry
+        onto the white blanket)."""
+        if not self.active:
+            return False
+        if popped and corroborated:
+            self.age = 0
+            return True
+        self.age += 1
+        if self.age > int(self.ttl):
+            self.clear()
+            return False
+        return True
+
+
+def rasterize_depth_order(cue, places, shape,
+                          support_radius: Optional[float] = None
+                          ) -> Optional[np.ndarray]:
+    """Rasterize a dorsal ordinal-depth ``CueResult`` onto a signed
+    [-1, 1] HxW map (+1 = near side of the ordinal edges).
+
+    Returns None whenever the cue abstains (unobservable ego sign,
+    inconsistent epipolar flow, too few static points, ...) -- the
+    caller then passes ``depth_order=None`` and F abstains on the
+    parallax cue honestly.  Place depths come from a weighted
+    least-squares solve over the ordinal edges (near > far by the
+    edge margin, weighted by edge confidence, weakly anchored at
+    0), normalised by max |depth|; the dense map is the
+    nearest-place (Voronoi) fill, lightly smoothed.  The result
+    modulates ownership gain only -- it never labels the figure
+    mask (``near != figure``)."""
+    if cue is None or not getattr(cue, "observable", False):
+        return None
+    edges = getattr(cue, "ordinal_edges", ()) or ()
+    plist = list(places) if places is not None else []
+    if len(plist) < 2 or not edges:
+        return None
+    idx = {}
+    anchors = []
+    for i, p in enumerate(plist):
+        pid = getattr(p, "place_id", None)
+        if pid is None:
+            return None
+        idx[pid] = i
+        anchors.append(tuple(map(float, p.anchor)))
+    rows, rhs, wts = [], [], []
+    for e in edges:
+        ni = idx.get(getattr(e, "near_id", None))
+        fi = idx.get(getattr(e, "far_id", None))
+        if ni is None or fi is None or ni == fi:
+            continue
+        conf = float(getattr(e, "confidence", 0.5) or 0.0)
+        margin = float(getattr(e, "margin", 0.0) or 0.0)
+        w = max(conf, 1e-3)
+        row = np.zeros(len(plist))
+        row[ni] = w
+        row[fi] = -w
+        rows.append(row)
+        rhs.append(w * margin)
+        wts.append(w)
+    if not rows:
+        return None
+    A = np.vstack(rows + [0.05 * np.eye(len(plist))])
+    b = np.array(rhs + [0.0] * len(plist))
+    try:
+        d, *_ = np.linalg.lstsq(A, b, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    scale = float(np.abs(d).max()) if len(d) else 0.0
+    if not np.isfinite(scale) or scale <= 1e-12:
+        return None
+    d = d / scale
+    h, w = int(shape[0]), int(shape[1])
+    seed = np.ones((h, w), bool)
+    aval = np.zeros((h, w), float)
+    used = np.zeros((h, w), bool)
+    for (ax, ay), dv in zip(anchors, d):
+        xi = int(np.clip(round(ax), 0, w - 1))
+        yi = int(np.clip(round(ay), 0, h - 1))
+        if not used[yi, xi]:
+            seed[yi, xi] = False
+            aval[yi, xi] = dv
+            used[yi, xi] = True
+    if used.all():
+        return None
+    _, inds = distance_transform_edt(seed, return_indices=True)
+    out = aval[tuple(inds)]
+    sigma = max(1.0, 0.35 * float(support_radius)) \
+        if support_radius else 2.0
+    out = gaussian_filter(out, sigma=sigma, mode="nearest")
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
