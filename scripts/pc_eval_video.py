@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 
 import cv2
+cv2.setNumThreads(1)  # [Build Z7a determinism] threaded LK/flow reductions are scheduling-dependent; single-thread for reproducible traces
 import numpy as np
 from PIL import Image
 

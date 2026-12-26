@@ -42,7 +42,8 @@ CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
            "SURFACE": "surface", "STRUCTURE": "structure"}
 DIMS = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
-TARGETS = {"cat1": [15, 26], "cat5": [51, 239]}
+TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
+           "cat5": [51, 238, 239], "cat3": [25, 100, 200]}
 EDGE_COLORS = {
     "contour_collinear": "#2ca02c", "contour_cocircular": "#17becf",
     "corner_turn": "#d62728", "parallel_edge": "#9467bd",
@@ -80,6 +81,7 @@ def r6(x):
 # --------------------------------------------------------------- frame io
 def load_frames(path, stride=2, width=128):
     import cv2
+    cv2.setNumThreads(1)  # [Build Z7a determinism] see pc_eval_video.py
     cap = cv2.VideoCapture(path)
     frames, idx = [], 0
     while True:
@@ -212,6 +214,13 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
                "place_to_tid": {str(k): v for k, v in
                                 (getattr(r, "_last_place_to_tid", {})
                                  or {}).items()}}
+        _av = getattr(r, "last_attention_verdict", None)
+        cap["verdict"] = None if _av is None else {
+            "action": _av.action, "reason": _av.reason,
+            "median": (None if _av.median_score is None
+                       else round(float(_av.median_score), 4)),
+            "cues": {k: (None if v is None else round(float(v), 3))
+                     for k, v in (_av.cue_scores or {}).items()}}
         if pm is not None:
             cap["pm"] = readout_matrices(pm)
             cap["idx_of"] = {p.place_id: i for i, p in enumerate(pm.places)}
@@ -248,6 +257,12 @@ def full_build(image, tag, t, tmpdir, z5=False):
 
 
 _Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
+
+
+def _tracked_mode():
+    #: [Build Z7a] actual active tracked-build mode name for titles
+    #: (was a hardcoded "Z4 tracked map" even under --enable-z5).
+    return "Z6 tracked map" if _Z5_FLAG else "Z4 tracked map"
 
 
 def legacy_tracked(cap, tag, t):
@@ -441,9 +456,9 @@ def _base(ax, img, title):
     ax.set_xticks([]); ax.set_yticks([])
 
 
-def _text(ax, txt, x=0.02, y=0.98):
+def _text(ax, txt, x=0.02, y=0.98, size=8.5):
     ax.text(x, y, txt, transform=ax.transAxes, va="top", ha="left",
-            fontsize=8.5, family="monospace",
+            fontsize=size, family="monospace",
             bbox=dict(facecolor="black", alpha=0.62, edgecolor="none",
                       boxstyle="round,pad=0.3"), color="white")
 
@@ -650,7 +665,7 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     anch, B = pm_z4["anchors"], pm_z4["mats"]["BOUNDARY"]
     r = pm_z4["support"]
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: BOUNDARY (17 = 2 rings x 8 axial + strength[16]) — Z4 tracked map",
+    fig.suptitle(f"{tag} t={t}: BOUNDARY (17 = 2 rings x 8 axial + strength[16]) — {_tracked_mode()}",
                  fontsize=14)
     ax = axes[0, 0]
     _base(ax, img, "oriented sticks (ring1 inner / ring2 outer) + edge flags")
@@ -738,7 +753,7 @@ def panel_colour(pm_z4, edges, counts, bbox, tag, t, outdir):
     abst = C[:, 7] > 0.5
     sep = np.hypot(C[:, 0] - C[:, 2], C[:, 1] - C[:, 3])
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: COLOUR (8 = inner/outer a*,b* + spread + SNR[6] + abstain[7]) — Z4 tracked map\n"
+    fig.suptitle(f"{tag} t={t}: COLOUR (8 = inner/outer a*,b* + spread + SNR[6] + abstain[7]) — {_tracked_mode()}\n"
                  f"dot hue = chroma angle atan2(b*,a*), saturation = |chroma|/50 (encoding disclosed, not true Lab)",
                  fontsize=13)
     ax = axes[0, 0]
@@ -796,7 +811,7 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     r = pm_z4["support"]
     fa = pm_z4["frame_angle"]
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
-    fig.suptitle(f"{tag} t={t}: SURFACE (10 = DoG fine/med/coarse + contrast + directionality + patchiness) — Z4 tracked map",
+    fig.suptitle(f"{tag} t={t}: SURFACE (10 = DoG fine/med/coarse + contrast + directionality + patchiness) — {_tracked_mode()}",
                  fontsize=13)
     for k, name in enumerate(("fine DoG [0]", "med DoG [1]", "coarse DoG [2]")):
         _heat(axes[0, k], anch, S[:, k], img, name)
@@ -845,7 +860,7 @@ def panel_structure(pm_z4, edges, counts, bbox, tag, t, outdir):
     anch, ST = pm_z4["anchors"], pm_z4["mats"]["STRUCTURE"]
     norms = np.linalg.norm(ST, axis=1)
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: STRUCTURE (24 = 3 rings x 8 non-local annulus beyond support) — Z4 tracked map",
+    fig.suptitle(f"{tag} t={t}: STRUCTURE (24 = 3 rings x 8 non-local annulus beyond support) — {_tracked_mode()}",
                  fontsize=13)
     ax = axes[0, 0]
     _heat(ax, anch, norms, img, "STRUCTURE readout norm heat")
@@ -854,8 +869,10 @@ def panel_structure(pm_z4, edges, counts, bbox, tag, t, outdir):
     _draw_edges(ax, anch, edges.get("STRUCTURE", []),
                 {k: (EDGE_COLORS[k], 0.9) for k in CHANNEL_KINDS["STRUCTURE"]},
                 cap=350)
+    # [Build Z7a] shortened + smaller: the long parenthetical
+    # overflowed past the figure edge (channel_structure_cat5_t0239).
     _text(ax, _kind_counts_text(counts, "STRUCTURE")
-          + "\n(zero-count kinds are drawn nowhere — absence is the finding)")
+          + "\n(zero-count kinds drawn nowhere)", size=7.5)
     ax = axes[1, 0]
     _base(ax, img, "places + belief bbox proxy")
     ax.scatter(anch[:, 0], anch[:, 1], s=22, c="#ffcc00", alpha=0.85,
@@ -888,7 +905,8 @@ def panel_t0_vs_tracked(img, pm_full_m, pm_z4, edges_z4, counts_z4,
                  f"(legacy ungated tracked: {leg_note})", fontsize=13)
     mats_full = pm_full_m["mats"]
     rows = [(mats_full, pm_full_m["anchors"], "FULL"),
-            (pm_z4["mats"], pm_z4["anchors"], "Z4 tracked")]
+            (pm_z4["mats"], pm_z4["anchors"],
+             "Z6 tracked" if _Z5_FLAG else "Z4 tracked")]
     for row, (mats, anch, label) in enumerate(rows):
         for ci, ch in enumerate(CHANNELS):
             ax = axes[row, ci]
@@ -909,6 +927,114 @@ def panel_t0_vs_tracked(img, pm_full_m, pm_z4, edges_z4, counts_z4,
 
 
 # --------------------------------------------------------------- main
+def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
+                    tag, t, outdir):
+    """[Build Z7a] dense typed B(x,y) next to the 150-place coverage
+    web.  The two objects are DIFFERENT: B is a per-pixel typed
+    boundary layer (p6ext.consensus); the web is the sparse PlaceMap
+    sampling.  Side-by-side rendering never implies the web IS B."""
+    from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
+                                 CAUSE_MOTION_ONLY, CAUSE_MULTI,
+                                 CAUSE_TEXTURE_ONLY,
+                                 compute_boundary_layers, cause_summary)
+    flow = None
+    if prev_img is not None:
+        import cv2
+        cv2.setNumThreads(1)
+
+        def _gray(im):
+            a = np.asarray(im)
+            if a.dtype != np.uint8:
+                a = np.clip(a, 0, 255).astype(np.uint8)
+            return cv2.cvtColor(a, cv2.COLOR_RGB2GRAY) \
+                if a.ndim == 3 else a
+
+        flow = cv2.calcOpticalFlowFarneback(
+            _gray(prev_img), _gray(img), None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    layers = compute_boundary_layers(img, flow=flow)
+    cause, strength = layers.cause, layers.strength
+    colours = {CAUSE_LUMINANCE_ONLY: (1.0, 0.65, 0.17),
+               CAUSE_COLOUR_ONLY: (0.0, 0.78, 1.0),
+               CAUSE_TEXTURE_ONLY: (0.49, 1.0, 0.30),
+               CAUSE_MOTION_ONLY: (1.0, 0.30, 1.0),
+               CAUSE_MULTI: (1.0, 1.0, 1.0)}
+    base = np.asarray(img, float)
+    if base.max() > 1.5:
+        base = base / 255.0
+    bimg = base * 0.35
+    alpha = np.clip(strength / 3.0, 0.35, 1.0)
+    for code, col in colours.items():
+        m = cause == code
+        if m.any():
+            bimg[m] = ((1 - alpha[m])[:, None] * bimg[m]
+                       + alpha[m][:, None] * np.array(col))
+    anch, r = pm_z4["anchors"], pm_z4["support"]
+    fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
+    fig.suptitle(
+        f"{tag} t={t}: dense typed B(x,y) vs 150-place coverage web — "
+        f"two different objects\n"
+        f"B = per-pixel typed causes (p6ext.consensus) · web = sparse "
+        f"PlaceMap anchors (NOT B) · {_tracked_mode()}", fontsize=13)
+    ax = axes[0, 0]
+    _base(ax, img, "150-place coverage web (PlaceMap + support)")
+    _support_circles(ax, anch, r, alpha=0.16)
+    ax.scatter(anch[:, 0], anch[:, 1], s=10, c="white", edgecolors="none")
+    _bbox_rect(ax, bbox)
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
+    ax = axes[0, 1]
+    _base(ax, np.clip(bimg, 0, 1), "dense typed B(x,y)")
+    summ = cause_summary(layers)
+    _text(ax, "\n".join(f"{k}={v}" for k, v in summ.items() if v))
+    ax = axes[0, 2]
+    ax.imshow((cause == CAUSE_MULTI).astype(float), cmap="gray",
+              vmin=0, vmax=1, interpolation="nearest")
+    ax.set_title("multi_cue only (≥2 cues agree)", fontsize=11)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax = axes[0, 3]
+    ax.imshow(np.clip(strength / 3.0, 0, 1), cmap="inferno",
+              interpolation="nearest")
+    ax.set_title("B strength (summed capped cue ratios)", fontsize=11)
+    ax.set_xticks([]); ax.set_yticks([])
+    for ax, code, name in (
+            (axes[1, 0], CAUSE_LUMINANCE_ONLY, "luminance_only (shadow cand.)"),
+            (axes[1, 1], CAUSE_COLOUR_ONLY, "colour_only (reflectance)"),
+            (axes[1, 2], CAUSE_TEXTURE_ONLY, "texture_only (material)")):
+        ax.imshow((cause == code).astype(float), cmap="gray",
+                  vmin=0, vmax=1, interpolation="nearest")
+        ax.set_title(name, fontsize=11)
+        ax.set_xticks([]); ax.set_yticks([])
+    ax = axes[1, 3]
+    if flow is not None:
+        ax.imshow((cause == CAUSE_MOTION_ONLY).astype(float), cmap="gray",
+                  vmin=0, vmax=1, interpolation="nearest")
+        ax.set_title("motion_only (depth/occlusion)", fontsize=11)
+    else:
+        ax.imshow(base * 0.35, interpolation="nearest")
+        ax.set_title("motion_only — flow absent", fontsize=11)
+        _text(ax, "motion cue ABSTAINED\n(flow not supplied -> None)")
+    ax.set_xticks([]); ax.set_yticks([])
+    if verdict:
+        vs = (f"AttentionVerdict: {verdict['action']}/{verdict['reason']} "
+              f"median={verdict['median']}  "
+              + "  ".join(f"{k}={v}" for k, v in verdict["cues"].items()))
+    else:
+        vs = "AttentionVerdict: none recorded"
+    fig.text(0.01, 0.005, vs, fontsize=9, family="monospace")
+    fig.text(0.55, 0.005,
+             "legend: amber=luminance_only  cyan=colour_only  "
+             "lime=texture_only  magenta=motion_only  white=multi_cue",
+             fontsize=9, family="monospace")
+    stats_out[f"{tag}_t{t:04d}"] = {
+        "summary": summ,
+        "motion_available": bool(layers.available["motion"]),
+        "verdict": verdict}
+    out = Path(outdir) / f"consensus_{tag}_t{t:04d}.png"
+    fig.tight_layout(rect=[0, 0.04, 1, 0.96])
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", default="docs/verification/xray_channels")
@@ -922,7 +1048,8 @@ def main():
     global _Z5_FLAG
     _Z5_FLAG = bool(args.enable_z5)
     stats = {"meta": {
-        "date": "2026-12-26", "head": "647ddbe+ (Z5-fix)",
+        "date": "2026-12-26", "head": ("current HEAD (Z7a)" if args.enable_z5
+                                      else "Z4-era (legacy)"),
         "z5_enabled": bool(args.enable_z5),
         "proxy_disclosure": "active-cat region = Z4 end-of-frame belief bbox "
                             "(perceptual proxy, NOT ground truth); "
@@ -932,7 +1059,8 @@ def main():
     },
         "lenses": {}, "slots_full": {}, "slots_z4": {}, "dead_slots": [],
         "cat_vs_bg": {}, "t0_vs_tracked": {}, "stability": {},
-        "nodes": {}, "funnel": {}, "colour_separation": {}}
+        "nodes": {}, "funnel": {}, "colour_separation": {},
+        "consensus": {}}
     files = []
     tmp_root = tempfile.mkdtemp(prefix="z5chan_")
     for tag in [s.strip() for s in args.tags.split(",") if s.strip()]:
@@ -1025,6 +1153,11 @@ def main():
                               bbox, tag, t, outdir); files.append(p.name)
             p = panel_structure(z4_full, cap["edges"], cap["kind_counts"],
                                 bbox, tag, t, outdir); files.append(p.name)
+            # --- [Build Z7a] dense typed B(x,y) vs coverage web
+            prev_img = frames[t - 1] if t > 0 else None
+            p = panel_consensus(z4, img, prev_img, cap.get("verdict"),
+                                bbox, stats["consensus"], tag, t, outdir)
+            files.append(p.name)
             # --- t0 vs tracked panel (only t=26 / t=51 per spec)
             if t in (26, 51):
                 p = panel_t0_vs_tracked(img, full_m, z4, cap["edges"],
@@ -1047,8 +1180,8 @@ def main():
     items = "\n".join(
         f'<li><a href="{f}">{f}</a></li>' for f in sorted(set(files)))
     (outdir / "index.html").write_text(
-        "<!doctype html><meta charset=utf-8><title>Z5 visual-layers audit</title>"
-        f"<h1>Z5 visual-layers audit (lenses / nodes / channels / t=0 vs tracked)</h1>"
+        "<!doctype html><meta charset=utf-8><title>Percept6 verification panels</title>"
+        f"<h1>Percept6 verification panels ({_tracked_mode()}: lenses / nodes / channels / consensus B / t=0 vs tracked)</h1>"
         f"<p>Stats: <a href=channel_stats.json>channel_stats.json</a> · "
         f"verdicts: findings.md</p><ul>{items}</ul>")
     (outdir / "channel_stats.json").write_text(json.dumps(stats, indent=1))

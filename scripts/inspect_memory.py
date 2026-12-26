@@ -45,6 +45,7 @@ from collections import Counter
 from pathlib import Path
 
 import cv2
+cv2.setNumThreads(1)  # [Build Z7a determinism] see pc_eval_video.py
 import numpy as np
 from PIL import Image
 

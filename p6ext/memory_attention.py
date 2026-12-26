@@ -140,7 +140,7 @@ class AttentionVerdict:
     active_kf_count: int = 0
     best_kf: Optional[int] = None
     slot0_median: Optional[float] = None
-    regime_guarded: bool = False
+    regime_guarded: bool = False  # True only on regime_mismatch abstain (see score_against)
     reason: str = ""
 
 
@@ -242,7 +242,15 @@ def _median_cosine(ref_m: np.ndarray, cand_m: np.ndarray,
 def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
                   cfg: AttentionConfig) -> PairScore:
     """Score ``cand`` against one bank entry.  Abstentions are
-    honest ``None`` per cue (never 0.0)."""
+    honest ``None`` per cue (never 0.0).
+
+    [Build Z7a hygiene] ``regime_guarded`` (STRUCTURE abstains when
+    the two snapshots' gated regimes differ) is defence-in-depth
+    for direct ``score_against`` callers only: through
+    :meth:`MemoryAttention.verify` it never fires, because
+    ``freeze_anchor``/``consider_admission`` require ``gated=True``
+    for every bank entry and ``verify`` abstains wholesale on any
+    candidate/entry regime mismatch before scoring."""
     rad = float(cand.support_radius or ref.support_radius or 0.0)
     regime_guarded = bool(ref.gated != cand.gated)
     scores: Dict[str, Optional[float]] = {c: None for c in ALL_CUES}
@@ -428,6 +436,11 @@ class MemoryAttention:
         elif slot0_action == "abstain" and best_action == "abstain":
             action, reason = "abstain", "unscorable"
             report = None
+        elif slot0_action == "abstain" and best_action == "hold":
+            # [Build Z7a fix] unscorable anchor + merely-adequate
+            # non-anchor entry: neither verifies nor refutes --
+            # abstain honestly instead of falling through to relax.
+            action, reason = "abstain", "anchor_unscorable_weak_keyframe"
         else:
             action, reason = "relax", best_reason
         if report is not None:
