@@ -1,0 +1,1021 @@
+#!/usr/bin/env python3
+"""Build Z5 visual-layers audit (read-only): what the front-end lenses,
+nodes and the four segregated channels actually produce on cat1/cat5,
+and how zero-Gabor tracked rebuilds (t>0) differ from the full front-end
+(t=0) on the exact same frame.  Mirrors scripts/inspect_memory.py's
+runner setup exactly (enroll + Stage1Runner closed loop, strict 2D),
+with the five Z4 flags ON; additionally builds, per target frame, the
+FULL front-end place map (frontend.load_view + build_place_map) and a
+legacy ungated zero-Gabor tracked map for drift isolation.
+
+Outputs (docs/verification/xray_channels by default):
+  lenses_<tag>_t*.png        every DenseField map, large, with stats
+  nodes_<tag>_t*.png         dense/graph funnel + baseline-vs-Z4 places
+  channel_<ch>_<tag>_t*.png  per-channel reconstructions on the real image
+  t0_vs_tracked_<tag>_t*.png full vs zero-Gabor tracked, same frame
+  channel_stats.json         dead/flat/saturated + separation + drift
+  index.html
+Nothing here feeds back into production; no numbers are hidden.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, Rectangle
+from PIL import Image
+
+CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
+CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
+           "SURFACE": "surface", "STRUCTURE": "structure"}
+DIMS = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
+TARGETS = {"cat1": [15, 26], "cat5": [51, 239]}
+EDGE_COLORS = {
+    "contour_collinear": "#2ca02c", "contour_cocircular": "#17becf",
+    "corner_turn": "#d62728", "parallel_edge": "#9467bd",
+    "termination": "#e377c2", "amodal_link": "#7f7f7f",
+    "border_ownership": "#ff7f0e", "junction_link": "#8c564b",
+    "colour_smooth": "#7fb069", "colour_continues": "#4d908e",
+    "contrast_step": "#d62728",
+    "texture_consistent": "#2ca02c", "shading_continuity": "#1f77b4",
+    "fold_step": "#e377c2", "texture_boundary": "#ff7f0e",
+    "surface_fold": "#d62728",
+    "bilateral_symmetry": "#17becf", "containment": "#2ca02c",
+    "part_offset": "#ff7f0e", "radial_layout": "#7f7f7f",
+    "adjacency": "#bcbd22",
+}
+CHANNEL_KINDS = {
+    "BOUNDARY": ("contour_collinear", "contour_cocircular", "corner_turn",
+                 "parallel_edge", "termination", "amodal_link",
+                 "border_ownership", "junction_link"),
+    "COLOUR": ("colour_smooth", "colour_continues", "contrast_step"),
+    "SURFACE": ("texture_consistent", "shading_continuity", "fold_step",
+                "texture_boundary", "surface_fold"),
+    "STRUCTURE": ("part_offset", "radial_layout", "bilateral_symmetry",
+                  "adjacency", "containment"),
+}
+
+
+def r6(x):
+    try:
+        v = float(x)
+    except Exception:
+        return None
+    return None if not math.isfinite(v) else round(v, 6)
+
+
+# --------------------------------------------------------------- frame io
+def load_frames(path, stride=2, width=128):
+    import cv2
+    cap = cv2.VideoCapture(path)
+    frames, idx = [], 0
+    while True:
+        ok, fr = cap.read()
+        if not ok:
+            break
+        if idx % stride == 0:
+            fr = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
+            h, w = fr.shape[:2]
+            frames.append(cv2.resize(
+                fr, (width, max(1, round(h * width / w))),
+                interpolation=cv2.INTER_AREA))
+        idx += 1
+    cap.release()
+    return frames
+
+
+# --------------------------------------------------------------- captures
+def readout_matrices(pm):
+    """pm -> per-channel (n, dim) float arrays + place metadata."""
+    rods = {r.place_id: r for r in pm.readouts}
+    n = len(pm.places)
+    mats = {}
+    for ch in CHANNELS:
+        attr = CH_ATTR[ch]
+        m = np.zeros((n, DIMS[ch]), dtype=np.float64)
+        for i, p in enumerate(pm.places):
+            v = np.asarray(getattr(rods[p.place_id], attr, ()), float)
+            k = min(DIMS[ch], len(v))
+            if k:
+                m[i, :k] = v[:k]
+        mats[ch] = m
+    flag_names = sorted({k for p in pm.places for k, _ in p.edge_flags})
+    flags = {name: np.array(
+        [dict(p.edge_flags).get(name, 0.0) for p in pm.places], float)
+        for name in flag_names}
+    return {
+        "mats": mats,
+        "anchors": np.array([p.anchor for p in pm.places], float).reshape(-1, 2),
+        "frame_angle": np.array([p.frame_angle for p in pm.places], float),
+        "place_ids": [p.place_id for p in pm.places],
+        "landmarks": [str(p.landmark) for p in pm.places],
+        "fw": np.array([p.figure_weight for p in pm.places], float),
+        "flags": flags,
+        "centroid": tuple(map(float, pm.centroid)),
+        "extent": float(pm.extent),
+        "support": float(pm.support_radius),
+        "view_id": str(pm.view_id),
+    }
+
+
+def geom_edges(geoms, idx_of):
+    out, counts = {}, {}
+    if not geoms:
+        return out, counts
+    for ch in CHANNELS:
+        g = geoms.get(ch)
+        if g is None:
+            continue
+        counts[ch] = dict(Counter(e.kind for e in g.edges))
+        lst = []
+        for e in g.edges:
+            if e.a in idx_of and e.b in idx_of:
+                lst.append((idx_of[e.a], idx_of[e.b], e.kind, float(e.weight)))
+        out[ch] = lst
+    return out, counts
+
+
+def run_capture(tag, frames, targets, tmp_root):
+    """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
+    import pc_eval_video as PEV
+    from p6ext.accumulate import Evidence
+    from p6ext.runner import Stage1Runner
+    stored, view0 = PEV.enroll(frames, tag, tmp_root)
+    r = Stage1Runner(
+        [stored], llr_profile=PEV.harness_profile(),
+        enable_ego_gate=True, enable_rigidity_2d=True,
+        allow_ordinal_depth_edges=True, enable_top_down_feedback=True,
+        enable_cf_smoothing=True, enable_robust_belief_bbox=True,
+        enable_local_ordinal=True, enable_ref2d_population=True,
+        enable_motion_gated_places=True)
+    r.controller.ports.accumulate_2d = Evidence(r._score)
+    tr = PEV.LKTracks()
+    tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    tmax = min(max(targets) + 1, len(frames) - 1)
+    caps = {}
+    for t in range(tmax + 1):
+        fr = frames[t]
+        if t == 0:
+            prev_xy = cur_xy = np.zeros((0, 2))
+            bg = np.zeros(0, bool)
+            fg = []
+        else:
+            ids, prev_xy, cur_xy, ages = tr.step(
+                PEV._track_gray(frames[t - 1]), PEV._track_gray(fr))
+            bt, _ = PEV._border_textured(PEV._track_gray(fr))
+            if len(ids):
+                bg, _m = PEV.split_bg_fg(
+                    prev_xy, cur_xy, ages, (fr.shape[1], fr.shape[0]),
+                    bg_disp_px=1.0, seed=t, border_textured=bt,
+                    return_mode=True)
+            else:
+                bg = np.zeros(0, bool)
+            fg = [i for i, b in zip(ids, bg) if not b]
+        r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
+                     tracked_ids=fg, view_id=f"tracked:{t}", object_id=tag,
+                     depths=None, prev_graph=view0.graph if t == 0 else None,
+                     fg_mask=None, R_cam_part=None, c_cam=None,
+                     ref_dist=None, part_id="part")
+        pm = r.current_map
+        bel = r.last_top_down_belief
+        cap = {"t": t, "tracked_fresh": bool(pm is not None
+                                             and pm.view_id == f"tracked:{t}"),
+               "belief": {
+                   "active": bool(bel.active) if bel else False,
+                   "bbox": (tuple(map(float, bel.expected_fg_bbox))
+                            if bel is not None and bel.expected_fg_bbox
+                            else None),
+                   "n_points": len(bel.expected_fg_points) if bel else 0,
+                   "fg_tids": sorted(set(
+                       list((bel.part_labels or {}).keys())
+                       + list(bel.suppress_from_ego or ())), key=str)
+                   if bel else [],
+                   "confidence": float(bel.confidence) if bel else 0.0},
+               "place_to_tid": {str(k): v for k, v in
+                                (getattr(r, "_last_place_to_tid", {})
+                                 or {}).items()}}
+        if pm is not None:
+            cap["pm"] = readout_matrices(pm)
+            cap["idx_of"] = {p.place_id: i for i, p in enumerate(pm.places)}
+        if t in targets:
+            cap["image"] = fr.copy()
+            cap["prev_graph"] = r._prev_graph
+            cap["positions2d"] = dict(r._positions2d or {})
+            cap["edges"], cap["kind_counts"] = geom_edges(
+                r.current_geoms, cap.get("idx_of", {}))
+        caps[t] = cap
+        print(f"[{tag}] capture t={t} fresh={cap['tracked_fresh']} "
+              f"belief={cap['belief']['active']}", flush=True)
+    return caps, view0, r
+
+
+def full_build(image, tag, t, tmpdir):
+    from matching.m70 import frontend
+    from matching.m70.continuity import build_channel_geometries
+    from matching.m70.placemap import build_place_map
+    pth = Path(tmpdir) / f"{tag}_full_{t}.png"
+    Image.fromarray(image).save(pth)
+    view = frontend.load_view(str(pth))
+    pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
+                         descriptor_version="v2", view_input=view)
+    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
+    return view, pm, geoms
+
+
+def legacy_tracked(cap, tag, t):
+    from p6ext.runner import build_tracked_map
+    pm, geoms, _reused = build_tracked_map(
+        cap["prev_graph"], cap["image"], cap["positions2d"],
+        view_id=f"{tag}:legacy{t}", object_id=tag)
+    return pm, geoms
+
+
+# --------------------------------------------------------------- statistics
+def map_stats(arr):
+    a = np.asarray(arr)
+    out = {"shape": list(a.shape), "dtype": str(a.dtype)}
+    if a.dtype == bool:
+        out["n_true"] = int(a.sum())
+        out["pct_true"] = r6(100.0 * float(a.mean()))
+        out["pct_zero"] = r6(100.0 * float((~a).mean()))
+        out["min"] = int(a.min()) if a.size else None
+        out["max"] = int(a.max()) if a.size else None
+        out["mean"] = r6(float(a.mean())) if a.size else None
+        out["std"] = r6(float(a.std())) if a.size else None
+        out["pct_mode"] = r6(100.0 * max(float(a.mean()),
+                                         1.0 - float(a.mean()))) if a.size else None
+        return out
+    f = a.astype(np.float64)
+    out.update({
+        "min": r6(float(f.min())), "mean": r6(float(f.mean())),
+        "median": r6(float(np.median(f))), "p95": r6(float(np.percentile(f, 95))),
+        "std": r6(float(f.std())), "max": r6(float(f.max())),
+        "pct_zero": r6(100.0 * float((f == 0).mean())),
+        "pct_nan": r6(100.0 * float(np.isnan(f).mean())),
+        "pct_at_max": r6(100.0 * float((f == f.max()).mean())),
+    })
+    if f.size:
+        vals, cnts = np.unique(f, return_counts=True)
+        out["pct_mode"] = r6(100.0 * float(cnts.max()) / f.size)
+        out["mode"] = r6(float(vals[int(np.argmax(cnts))]))
+    return out
+
+
+def slot_stats(mat):
+    rows = []
+    for j in range(mat.shape[1]):
+        c = mat[:, j].astype(np.float64)
+        mx = float(c.max()) if c.size else 0.0
+        rows.append({
+            "slot": j, "min": r6(float(c.min())), "median": r6(float(np.median(c))),
+            "p95": r6(float(np.percentile(c, 95))), "std": r6(float(c.std())),
+            "pct_zero": r6(100.0 * float((c == 0).mean())),
+            "pct_at_max": r6(100.0 * float((c == mx).mean())) if c.size else None,
+            "pct_nan": r6(100.0 * float(np.isnan(c).mean())),
+        })
+    return rows
+
+
+def cosine(a, b):
+    na, nb = np.linalg.norm(a), np.linalg.norm(b)
+    if na <= 0 or nb <= 0:
+        return None
+    return float(np.dot(a, b) / (na * nb))
+
+
+def match_places(anchors_a, anchors_b, radius):
+    """Greedy unique nearest matching within radius. Returns (i, j, d)."""
+    if not len(anchors_a) or not len(anchors_b):
+        return []
+    A = np.asarray(anchors_a, float)
+    B = np.asarray(anchors_b, float)
+    d = np.linalg.norm(A[:, None, :] - B[None, :, :], axis=2)
+    cand = [(float(d[i, j]), i, j) for i in range(len(A)) for j in range(len(B))
+            if d[i, j] <= radius]
+    cand.sort()
+    used_a, used_b, out = set(), set(), []
+    for dist, i, j in cand:
+        if i in used_a or j in used_b:
+            continue
+        used_a.add(i)
+        used_b.add(j)
+        out.append((i, j, dist))
+    return out
+
+
+def drift_report(mats_full, mats_other, pairs):
+    rep = {}
+    for ch in CHANNELS:
+        A, B = mats_full[ch], mats_other[ch]
+        cos, lratio, ldiff, skipped = [], [], [], 0
+        for i, j, _d in pairs:
+            a, b = A[i], B[j]
+            c = cosine(a, b)
+            if c is None:
+                skipped += 1
+                continue
+            cos.append(c)
+            na = np.linalg.norm(a)
+            lratio.append(float(np.linalg.norm(b) / na) if na > 0 else None)
+            ldiff.append(float(np.linalg.norm(a - b)))
+        lr = [v for v in lratio if v is not None]
+        rep[ch] = {
+            "n_pairs": len(cos), "n_skipped_zero_norm": skipped,
+            "cosine_mean": r6(float(np.mean(cos))) if cos else None,
+            "cosine_median": r6(float(np.median(cos))) if cos else None,
+            "l2_ratio_median": r6(float(np.median(lr))) if lr else None,
+            "l2_diff_mean": r6(float(np.mean(ldiff))) if ldiff else None,
+        }
+    return rep
+
+
+def separation_report(mats, inside):
+    """Cat-proxy (inside belief bbox) vs background readout separation."""
+    inside = np.asarray(inside, bool)
+    out = {}
+    n_in, n_out = int(inside.sum()), int((~inside).sum())
+    for ch in CHANNELS:
+        M = mats[ch]
+        if n_in < 3 or n_out < 3:
+            out[ch] = {"n_in": n_in, "n_out": n_out, "note": "too few places"}
+            continue
+        mi, mo = M[inside].mean(axis=0), M[~inside].mean(axis=0)
+        si, so = M[inside].std(axis=0), M[~inside].std(axis=0)
+        pooled = np.sqrt(0.5 * (si ** 2 + so ** 2)) + 1e-12
+        d = np.abs(mi - mo) / pooled
+        top = np.argsort(-d)[:5]
+        denom = max(np.linalg.norm(mi), np.linalg.norm(mo), 1e-12)
+        out[ch] = {
+            "n_in": n_in, "n_out": n_out,
+            "cosine_mean_vectors": r6(cosine(mi, mo)),
+            "l2_mean_diff_rel": r6(float(np.linalg.norm(mi - mo) / denom)),
+            "mean_norm_in": r6(float(np.linalg.norm(mi))),
+            "mean_norm_out": r6(float(np.linalg.norm(mo))),
+            "top_slots_by_effect": [
+                {"slot": int(k), "cohen_d": r6(float(d[k])),
+                 "mean_in": r6(float(mi[k])), "mean_out": r6(float(mo[k]))}
+                for k in top],
+            "median_slot_effect": r6(float(np.median(d))),
+        }
+    return out
+
+
+def stability_report(caps, t):
+    """t -> t+1 per-channel descriptor stability, cat-proxy vs background tids."""
+    a, b = caps.get(t), caps.get(t + 1)
+    if a is None or b is None or "pm" not in a or "pm" not in b:
+        return {"note": "missing capture"}
+    fg = set(map(str, a["belief"]["fg_tids"])) | set(map(str, b["belief"]["fg_tids"]))
+    tid2idx_a = {str(tid): i for i, tid in
+                 enumerate([a["place_to_tid"].get(pid) for pid in a["pm"]["place_ids"]])}
+    # invert place_to_tid: place_id -> tid
+    p2t_a = {str(k): str(v) for k, v in a["place_to_tid"].items()
+             if str(v) != "None"}
+    p2t_b = {str(k): str(v) for k, v in b["place_to_tid"].items()
+             if str(v) != "None"}
+    idx_a = {str(pid): i for i, pid in enumerate(a["pm"]["place_ids"])}
+    idx_b = {str(pid): i for i, pid in enumerate(b["pm"]["place_ids"])}
+    by_tid_b = {}
+    for pid, tid in p2t_b.items():
+        if pid in idx_b:
+            by_tid_b.setdefault(tid, idx_b[pid])
+    pairs_cat, pairs_bg = [], []
+    for pid, tid in p2t_a.items():
+        if pid not in idx_a or tid not in by_tid_b:
+            continue
+        (pairs_cat if tid in fg else pairs_bg).append((idx_a[pid], by_tid_b[tid]))
+    rep = {}
+    for ch in CHANNELS:
+        A, B = a["pm"]["mats"][ch], b["pm"]["mats"][ch]
+        def agg(pairs):
+            cs, ld = [], []
+            for i, j in pairs:
+                c = cosine(A[i], B[j])
+                if c is not None:
+                    cs.append(c)
+                    ld.append(float(np.linalg.norm(A[i] - B[j])))
+            return {"n": len(cs),
+                    "cosine_median": r6(float(np.median(cs))) if cs else None,
+                    "l2_median": r6(float(np.median(ld))) if ld else None}
+        rep[ch] = {"cat_proxy": agg(pairs_cat), "background": agg(pairs_bg)}
+    rep["_n_pairs"] = {"cat_proxy": len(pairs_cat), "background": len(pairs_bg)}
+    return rep
+
+
+# --------------------------------------------------------------- rendering
+def _base(ax, img, title):
+    ax.imshow(img, interpolation="nearest")
+    ax.set_title(title, fontsize=11)
+    ax.set_xticks([]); ax.set_yticks([])
+
+
+def _text(ax, txt, x=0.02, y=0.98):
+    ax.text(x, y, txt, transform=ax.transAxes, va="top", ha="left",
+            fontsize=8.5, family="monospace",
+            bbox=dict(facecolor="black", alpha=0.62, edgecolor="none",
+                      boxstyle="round,pad=0.3"), color="white")
+
+
+def _heat(ax, anchors, vals, img, title, cmap="inferno", s=26):
+    _base(ax, img, title)
+    v = np.asarray(vals, float)
+    if len(v) and np.isfinite(v).any():
+        lo, hi = np.nanpercentile(v, 2), np.nanpercentile(v, 98)
+        if hi <= lo:
+            hi = lo + 1e-9
+        ax.scatter(anchors[:, 0], anchors[:, 1], c=np.clip(v, lo, hi),
+                   cmap=cmap, vmin=lo, vmax=hi, s=s, edgecolors="none")
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
+
+
+def _draw_edges(ax, anchors, edges, kinds_colors, default_alpha=0.75, lw=0.8,
+                cap=400):
+    for kind, (color, alpha) in kinds_colors.items():
+        es = [(i, j, w) for (i, j, k, w) in edges if k == kind][:cap]
+        for i, j, w in es:
+            p, q = anchors[i], anchors[j]
+            ax.plot([p[0], q[0]], [p[1], q[1]], color=color,
+                    alpha=alpha * default_alpha, lw=lw)
+
+
+def _support_circles(ax, anchors, r, color="white", alpha=0.25):
+    for x, y in anchors[::1]:
+        ax.add_patch(Circle((x, y), r, fill=False, edgecolor=color,
+                            alpha=alpha, lw=0.5))
+
+
+def _bbox_rect(ax, bbox):
+    if bbox:
+        x0, y0, x1, y1 = bbox
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False,
+                               edgecolor="#ff00ff", lw=2.0))
+
+
+def _hsv_color(a, b):
+    from matplotlib.colors import hsv_to_rgb
+    ang = np.arctan2(b, a) / (2 * np.pi) % 1.0
+    sat = np.clip(np.hypot(a, b) / 50.0, 0, 1)
+    hsv = np.stack([ang, sat, np.full_like(np.asarray(ang, float), 0.92)], axis=-1)
+    return hsv_to_rgb(hsv.reshape(-1, 3)).reshape(np.shape(a) + (3,))
+
+
+# --------------------------------------------------------------- panels
+def panel_lenses(view, stats_out, tag, t, outdir):
+    maps = view.fields.dense.maps
+    keys = (["activity_lum_%d" % s for s in (0, 2, 4)]
+            + ["activity_col_%d" % s for s in (0, 2, 4)]
+            + ["activity_%d" % s for s in (0, 2, 4)]
+            + ["mask_%d" % s for s in (0, 2, 4)])
+    keys = [k for k in keys if k in maps]
+    extra = sorted(set(maps) - set(keys))
+    keys += extra
+    fig, axes = plt.subplots(4, 3, figsize=(17, 15), dpi=170)
+    fig.suptitle(f"{tag} t={t}: front-end DenseField maps (full Gabor build on this frame)\n"
+                 f"nodes by scale: " + ", ".join(
+                     f"s{s['scale_index']} n={s['n_nodes']} (sigma {s['sigma_px']}px)"
+                     for s in view.fields.dense.stats.get("scales", [])),
+                 fontsize=15)
+    for ax, key in zip(axes.ravel(), keys):
+        arr = maps[key]
+        st = map_stats(arr)
+        stats_out.setdefault(f"{tag}_t{t:04d}", {})[key] = st
+        if arr.dtype == bool:
+            ax.imshow(arr.astype(float), cmap="gray", vmin=0, vmax=1,
+                      interpolation="nearest")
+            ttl = (f"{key}  {st['shape']} {st['dtype']}\n"
+                   f"True={st['n_true']} ({st['pct_true']}%)  zeros={st['pct_zero']}%")
+        else:
+            f = arr.astype(float)
+            lo, hi = np.percentile(f, 1), np.percentile(f, 99)
+            ax.imshow(np.clip(f, lo, hi), cmap="viridis", interpolation="nearest")
+            ttl = (f"{key}  {st['shape']} {st['dtype']}\n"
+                   f"min={st['min']} med={st['median']} p95={st['p95']} max={st['max']}\n"
+                   f"mean={st['mean']} std={st['std']} %0={st['pct_zero']} %mode={st['pct_mode']}")
+            if hi <= lo:
+                ttl += "\nCONSTANT"
+        ax.set_title(ttl, fontsize=9, family="monospace")
+        ax.set_xticks([]); ax.set_yticks([])
+    for ax in axes.ravel()[len(keys):]:
+        ax.axis("off")
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p = Path(outdir) / f"lenses_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p
+
+
+def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
+    from matching.m70.placemap import OBJECT_CORE_FRAC, _sig_family
+    img = cap["image"]
+    field = view.fields.dense
+    graph = view.graph
+    sub = graph.subgraph
+    anchors_map = dict(getattr(sub, "anchor_of_node", {}) or {})
+    g_nodes = list(getattr(sub, "nodes", ()) or ())
+    g_edges = list(getattr(sub, "edges", ()) or ())
+    g_anch = np.array([anchors_map.get(u, anchors_map.get(str(u)))
+                       for u in g_nodes if (u in anchors_map or str(u) in anchors_map)],
+                      dtype=float).reshape(-1, 2) if g_nodes else np.zeros((0, 2))
+    fam_counter = Counter()
+    for u in g_nodes:
+        s = graph.sigs.get(u) if hasattr(graph, "sigs") else None
+        try:
+            fam_counter[_sig_family(s)] += 1
+        except Exception:
+            fam_counter["none"] += 1
+    dense_by_scale = Counter(int(n.scale_index) for n in field.nodes)
+    stats_out["nodes"][f"{tag}_t{t:04d}"] = {
+        "dense_nodes_total": len(field.nodes),
+        "dense_nodes_by_scale": {str(k): int(v) for k, v in sorted(dense_by_scale.items())},
+        "graph_nodes": len(g_nodes), "graph_edges": len(g_edges),
+        "graph_anchors": int(len(g_anch)),
+        "graph_sig_families": dict(fam_counter),
+        "graph_has_sigs": bool(getattr(graph, "sigs", None)),
+        "graph_has_node_positions": bool(getattr(graph, "node_positions", None)),
+        "graph_has_node_anchor": bool(getattr(graph, "node_anchor", None)),
+    }
+    # in-core anchors (placemap core: dist <= extent/2 * OBJECT_CORE_FRAC to centroid)
+    cx, cy = pm_full.centroid
+    core_r = 0.5 * float(pm_full.extent) * float(OBJECT_CORE_FRAC)
+    in_core = np.zeros(len(g_anch), bool)
+    if len(g_anch):
+        in_core = np.hypot(g_anch[:, 0] - cx, g_anch[:, 1] - cy) <= core_r
+    bbox = cap["belief"]["bbox"]
+    def in_bbox(xy):
+        if not bbox or not len(xy):
+            return np.zeros(len(xy), bool)
+        x0, y0, x1, y1 = bbox
+        return ((xy[:, 0] >= x0) & (xy[:, 0] <= x1)
+                & (xy[:, 1] >= y0) & (xy[:, 1] <= y1))
+    full_anch = np.array([p.anchor for p in pm_full.places], float)
+    z4 = cap.get("pm")
+    z4_anch = z4["anchors"] if z4 else np.zeros((0, 2))
+    stats_out["funnel"][f"{tag}_t{t:04d}"] = {
+        "core_r_px": r6(core_r),
+        "anchors_total": int(len(g_anch)), "anchors_in_core": int(in_core.sum()),
+        "full_places": int(len(full_anch)),
+        "full_places_in_bbox": int(in_bbox(full_anch).sum()),
+        "z4_places": int(len(z4_anch)),
+        "z4_places_in_bbox": int(in_bbox(z4_anch).sum()),
+        "belief_bbox": bbox,
+    }
+    dense_xy = np.array([(float(n.x), float(n.y)) for n in field.nodes],
+                        float).reshape(-1, 2)
+    dense_sc = np.array([int(n.scale_index) for n in field.nodes], int)
+    fig, axes = plt.subplots(1, 3, figsize=(18, 9), dpi=170)
+    fig.suptitle(f"{tag} t={t}: node funnel — dense field → graph anchors → places",
+                 fontsize=15)
+    ax = axes[0]
+    _base(ax, img, f"all dense nodes (n={len(field.nodes)}) by scale")
+    for s, c in ((0, "#1f77b4"), (2, "#ff7f0e"), (4, "#d62728")):
+        m = dense_sc == s
+        if m.any():
+            ax.scatter(dense_xy[m, 0], dense_xy[m, 1], s=3, c=c, alpha=0.8)
+    if len(g_anch):
+        ax.scatter(g_anch[:, 0], g_anch[:, 1], s=1.5, c="#888888", alpha=0.5)
+    _text(ax, "\n".join(
+        [f"dense nodes: {len(field.nodes)} " +
+         ", ".join(f"s{s}={dense_by_scale.get(s, 0)}" for s in (0, 2, 4)),
+         f"graph nodes={len(g_nodes)} edges={len(g_edges)} anchors={len(g_anch)}",
+         "families: " + ", ".join(f"{k}={v}" for k, v in fam_counter.most_common())]))
+    ax = axes[1]
+    _base(ax, img, f"graph anchors: in-core (orange) vs all (grey)\n"
+                   f"core r={core_r:.0f}px around full-build centroid")
+    if len(g_anch):
+        ax.scatter(g_anch[~in_core, 0], g_anch[~in_core, 1], s=2,
+                   c="#888888", alpha=0.45)
+        ax.scatter(g_anch[in_core, 0], g_anch[in_core, 1], s=3,
+                   c="#ff7f0e", alpha=0.85)
+    _text(ax, f"anchors total={len(g_anch)} in-core={int(in_core.sum())}\n"
+              f"core centre=({cx:.0f},{cy:.0f}) r={core_r:.0f}px")
+    ax = axes[2]
+    _base(ax, img, "places: baseline uniform (full) vs Z4 gated (tracked)")
+    # left half = full places (offset visual only via two scatter sets on same axes
+    # is confusing; instead draw full in blue, Z4 in red on the same image)
+    ax.scatter(full_anch[:, 0], full_anch[:, 1], s=14, c="#1f77b4", alpha=0.75,
+               label="full")
+    if len(z4_anch):
+        ax.scatter(z4_anch[:, 0], z4_anch[:, 1], s=14, c="#d62728", alpha=0.75,
+                   label="z4")
+    _bbox_rect(ax, bbox)
+    _text(ax, f"full places={len(full_anch)} in-bbox={int(in_bbox(full_anch).sum())}\n"
+              f"Z4 places={len(z4_anch)} in-bbox={int(in_bbox(z4_anch).sum())}\n"
+              f"magenta = Z4 belief bbox (proxy)")
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    p = Path(outdir) / f"nodes_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p
+
+
+def _kind_counts_text(counts, ch):
+    lines = [f"{ch} edges total={sum(counts.get(ch, {}).values())}"]
+    for k in CHANNEL_KINDS[ch]:
+        lines.append(f"  {k}: {counts.get(ch, {}).get(k, 0)}")
+    return "\n".join(lines)
+
+
+def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
+    img = pm_z4["image"]
+    anch, B = pm_z4["anchors"], pm_z4["mats"]["BOUNDARY"]
+    r = pm_z4["support"]
+    fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
+    fig.suptitle(f"{tag} t={t}: BOUNDARY (17 = 2 rings x 8 axial + strength[16]) — Z4 tracked map",
+                 fontsize=14)
+    ax = axes[0, 0]
+    _base(ax, img, "oriented sticks (ring1 inner / ring2 outer) + edge flags")
+    fa = pm_z4["frame_angle"]
+    for ring, (cols, rad0) in enumerate((((0, 8), 0.35 * r), ((8, 16), 0.62 * r))):
+        sub = B[:, cols[0]:cols[1]]
+        scale = np.percentile(sub, 95) if sub.size else 1.0
+        scale = scale if scale > 0 else 1.0
+        for i in range(len(anch)):
+            for k in range(8):
+                v = sub[i, k] / scale
+                if v <= 0.02:
+                    continue
+                ang = fa[i] + k * math.pi / 8
+                dx, dy = math.cos(ang), math.sin(ang)
+                L = v * 0.3 * r
+                x0 = anch[i, 0] + dx * rad0
+                y0 = anch[i, 1] + dy * rad0
+                ax.plot([x0, x0 + dx * L], [y0, y0 + dy * L],
+                        color="#ff7f0e" if ring == 0 else "#17becf", lw=1.0,
+                        alpha=0.85)
+    flags = pm_z4["flags"]
+    def mark(name, marker, color, s=40):
+        if name in flags:
+            m = flags[name] > 0.2
+            if m.any():
+                ax.scatter(anch[m, 0], anch[m, 1], marker=marker, c=color, s=s,
+                           label=name)
+    mark("t_junction", "^", "orange", 60)
+    mark("vertex_junction", "x", "red", 60)
+    mark("termination", ".", "cyan", 90)
+    mark("corner", "s", "white", 22)
+    mark("junction", "P", "yellow", 26)
+    if "border_own" in flags:
+        bo = flags["border_own"]
+        ax.scatter(anch[bo > 0.2, 0], anch[bo > 0.2, 1], s=110, facecolors="none",
+                   edgecolors="#00ff88", lw=1.4)
+        ax.scatter(anch[bo < -0.2, 0], anch[bo < -0.2, 1], s=110, facecolors="none",
+                   edgecolors="#ff4466", lw=1.4)
+    _bbox_rect(ax, bbox)
+    leg = [f"{k}={int((flags[k] > 0.2).sum())}" for k in
+           ("t_junction", "vertex_junction", "termination", "border_own",
+            "corner", "junction") if k in flags]
+    _text(ax, "flags>0.2: " + (", ".join(leg) if leg else "none"))
+    ax = axes[0, 1]
+    _base(ax, img, "BOUNDARY typed edges")
+    _draw_edges(ax, anch, edges.get("BOUNDARY", []),
+                {k: (EDGE_COLORS[k], 0.8) for k in CHANNEL_KINDS["BOUNDARY"]})
+    _text(ax, _kind_counts_text(counts, "BOUNDARY"))
+    ax = axes[1, 0]
+    _heat(ax, anch, B[:, 16], img, "boundary[16] strength heat")
+    ax = axes[1, 1]
+    ax.axis("off")
+    st = slot_stats(B)
+    dead = [s["slot"] for s in st if (s["std"] or 0) < 1e-9 or (s["pct_zero"] or 0) >= 99]
+    ax.text(0.02, 0.98,
+            "slot dead/near-const: " + (", ".join(map(str, dead)) if dead else "none")
+            + "\n\n" + _kind_counts_text(counts, "BOUNDARY")
+            + "\n\nstrength[16]: med="
+            + str(st[16]["median"]) + " p95=" + str(st[16]["p95"])
+            + " %0=" + str(st[16]["pct_zero"]),
+            transform=ax.transAxes, va="top", fontsize=10, family="monospace")
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p = Path(outdir) / f"channel_boundary_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p
+
+
+def panel_colour(pm_z4, edges, counts, bbox, tag, t, outdir):
+    img = pm_z4["image"]
+    anch, C = pm_z4["anchors"], pm_z4["mats"]["COLOUR"]
+    r = pm_z4["support"]
+    abst = C[:, 7] > 0.5
+    sep = np.hypot(C[:, 0] - C[:, 2], C[:, 1] - C[:, 3])
+    fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
+    fig.suptitle(f"{tag} t={t}: COLOUR (8 = inner/outer a*,b* + spread + SNR[6] + abstain[7]) — Z4 tracked map\n"
+                 f"dot hue = chroma angle atan2(b*,a*), saturation = |chroma|/50 (encoding disclosed, not true Lab)",
+                 fontsize=13)
+    ax = axes[0, 0]
+    _base(ax, img, "inner (dot) + outer (ring) chroma; grey hollow = abstained")
+    inner_rgb = _hsv_color(C[:, 0], C[:, 1])
+    outer_rgb = _hsv_color(C[:, 2], C[:, 3])
+    for i in range(len(anch)):
+        if abst[i]:
+            ax.add_patch(Circle(anch[i], 0.55 * r, fill=False,
+                                edgecolor="#bbbbbb", lw=1.1, alpha=0.9))
+        else:
+            ax.add_patch(Circle(anch[i], 0.55 * r, fill=False,
+                                edgecolor=tuple(outer_rgb[i]), lw=1.6))
+            ax.scatter([anch[i, 0]], [anch[i, 1]], s=26,
+                       c=[tuple(inner_rgb[i])], edgecolors="black", lw=0.4)
+    _bbox_rect(ax, bbox)
+    _text(ax, f"abstained (colour[7]>0.5): {int(abst.sum())}/{len(anch)}")
+    ax = axes[0, 1]
+    _base(ax, img, "COLOUR typed edges")
+    _draw_edges(ax, anch, edges.get("COLOUR", []),
+                {k: (EDGE_COLORS[k], 0.85) for k in CHANNEL_KINDS["COLOUR"]})
+    _text(ax, _kind_counts_text(counts, "COLOUR"))
+    ax = axes[1, 0]
+    _heat(ax, anch, C[:, 6], img, "colour[6] SNR confidence heat")
+    ax = axes[1, 1]
+    ax.axis("off")
+    inl = C[~abst]
+    if len(inl):
+        sep_v = np.hypot(inl[:, 0] - inl[:, 2], inl[:, 1] - inl[:, 3])
+        chroma_in = np.hypot(inl[:, 0], inl[:, 1])
+        chroma_out = np.hypot(inl[:, 2], inl[:, 3])
+        txt = (f"non-abstained places: {len(inl)}/{len(anch)}\n"
+               f"|inner-outer| Lab2d separation:\n"
+               f"  min={sep_v.min():.2f} med={np.median(sep_v):.2f} "
+               f"p95={np.percentile(sep_v, 95):.2f} max={sep_v.max():.2f}\n"
+               f"inner chroma |(a*,b*)|: med={np.median(chroma_in):.2f} "
+               f"p95={np.percentile(chroma_in, 95):.2f}\n"
+               f"outer chroma: med={np.median(chroma_out):.2f}\n"
+               f"SNR[6]: med={np.median(C[:, 6]):.3f} p95={np.percentile(C[:, 6], 95):.3f}\n\n"
+               + _kind_counts_text(counts, "COLOUR"))
+    else:
+        txt = "ALL PLACES ABSTAINED (colour[7] > 0.5 everywhere)"
+    ax.text(0.02, 0.98, txt, transform=ax.transAxes, va="top", fontsize=10.5,
+            family="monospace")
+    fig.tight_layout(rect=[0, 0, 1, 0.92])
+    p = Path(outdir) / f"channel_colour_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p, {"sep_median": r6(float(np.median(sep[~abst]))) if (~abst).any() else None,
+               "pct_abstained": r6(100.0 * float(abst.mean())) if len(abst) else None}
+
+
+def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
+    img = pm_z4["image"]
+    anch, S = pm_z4["anchors"], pm_z4["mats"]["SURFACE"]
+    r = pm_z4["support"]
+    fa = pm_z4["frame_angle"]
+    fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
+    fig.suptitle(f"{tag} t={t}: SURFACE (10 = DoG fine/med/coarse + contrast + directionality + patchiness) — Z4 tracked map",
+                 fontsize=13)
+    for k, name in enumerate(("fine DoG [0]", "med DoG [1]", "coarse DoG [2]")):
+        _heat(axes[0, k], anch, S[:, k], img, name)
+    _heat(axes[0, 3], anch, S[:, 3], img, "contrast [3] (log-lum std)")
+    ax = axes[1, 0]
+    _base(ax, img, "texture sticks: frame_angle + 0.5*atan2([5],[4]), len ∝ aniso [6]")
+    for i in range(len(anch)):
+        if S[i, 6] <= 0.02:
+            continue
+        ang = fa[i] + 0.5 * math.atan2(S[i, 5], S[i, 4])
+        dx, dy = math.cos(ang), math.sin(ang)
+        L = S[i, 6] * 0.55 * r
+        ax.plot([anch[i, 0] - dx * L, anch[i, 0] + dx * L],
+                [anch[i, 1] - dy * L, anch[i, 1] + dy * L],
+                color="#ffcc00", lw=1.1, alpha=0.9)
+    _bbox_rect(ax, bbox)
+    ax = axes[1, 1]
+    _base(ax, img, "patchiness RGB = ([7] std, [8] p90, [9] soft-frac)")
+    rgb = np.clip(S[:, 7:10] / np.maximum(np.percentile(S[:, 7:10], 95, axis=0), 1e-12),
+                  0, 1)
+    ax.scatter(anch[:, 0], anch[:, 1], c=rgb, s=30, edgecolors="black", lw=0.3)
+    ax = axes[1, 2]
+    _base(ax, img, "SURFACE typed edges")
+    _draw_edges(ax, anch, edges.get("SURFACE", []),
+                {k: (EDGE_COLORS[k], 0.85) for k in CHANNEL_KINDS["SURFACE"]},
+                cap=250)
+    _text(ax, _kind_counts_text(counts, "SURFACE"))
+    ax = axes[1, 3]
+    ax.axis("off")
+    st = slot_stats(S)
+    dead = [s["slot"] for s in st if (s["std"] or 0) < 1e-9 or (s["pct_zero"] or 0) >= 99]
+    ax.text(0.02, 0.98,
+            "slot dead/near-const: " + (", ".join(map(str, dead)) if dead else "none")
+            + "\n\n" + _kind_counts_text(counts, "SURFACE")
+            + f"\n\naniso[6]: med={st[6]['median']} p95={st[6]['p95']}"
+            + f"\ncontrast[3]: med={st[3]['median']} p95={st[3]['p95']}",
+            transform=ax.transAxes, va="top", fontsize=10, family="monospace")
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    p = Path(outdir) / f"channel_surface_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p
+
+
+def panel_structure(pm_z4, edges, counts, bbox, tag, t, outdir):
+    img = pm_z4["image"]
+    anch, ST = pm_z4["anchors"], pm_z4["mats"]["STRUCTURE"]
+    norms = np.linalg.norm(ST, axis=1)
+    fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
+    fig.suptitle(f"{tag} t={t}: STRUCTURE (24 = 3 rings x 8 non-local annulus beyond support) — Z4 tracked map",
+                 fontsize=13)
+    ax = axes[0, 0]
+    _heat(ax, anch, norms, img, "STRUCTURE readout norm heat")
+    ax = axes[0, 1]
+    _base(ax, img, "STRUCTURE typed edges (all kinds)")
+    _draw_edges(ax, anch, edges.get("STRUCTURE", []),
+                {k: (EDGE_COLORS[k], 0.9) for k in CHANNEL_KINDS["STRUCTURE"]},
+                cap=350)
+    _text(ax, _kind_counts_text(counts, "STRUCTURE")
+          + "\n(zero-count kinds are drawn nowhere — absence is the finding)")
+    ax = axes[1, 0]
+    _base(ax, img, "places + belief bbox proxy")
+    ax.scatter(anch[:, 0], anch[:, 1], s=22, c="#ffcc00", alpha=0.85,
+               edgecolors="black", lw=0.3)
+    _bbox_rect(ax, bbox)
+    ax = axes[1, 1]
+    ax.axis("off")
+    st = slot_stats(ST)
+    dead = [s["slot"] for s in st if (s["std"] or 0) < 1e-9 or (s["pct_zero"] or 0) >= 99]
+    ax.text(0.02, 0.98,
+            "slot dead/near-const: " + (", ".join(map(str, dead)) if dead else "none")
+            + "\n\n" + _kind_counts_text(counts, "STRUCTURE")
+            + f"\n\nnorm: med={r6(float(np.median(norms)))} "
+              f"p95={r6(float(np.percentile(norms, 95)))} "
+              f"max={r6(float(norms.max())) if len(norms) else None}"
+            + "\nSTRUCTURE is annulus-beyond-support: with a gated small\n"
+              "support it reads the object-scale layout around the place.",
+            transform=ax.transAxes, va="top", fontsize=10, family="monospace")
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p = Path(outdir) / f"channel_structure_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p
+
+
+def panel_t0_vs_tracked(img, pm_full_m, pm_z4, edges_z4, counts_z4,
+                        drift_z4, leg_note, tag, t, outdir):
+    fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
+    fig.suptitle(f"{tag} t={t}: SAME FRAME — full front-end (t=0 style, top) vs Z4 zero-Gabor tracked (bottom)\n"
+                 f"cell = per-channel readout norm at places; titles give drift vs full "
+                 f"(legacy ungated tracked: {leg_note})", fontsize=13)
+    mats_full = pm_full_m["mats"]
+    rows = [(mats_full, pm_full_m["anchors"], "FULL"),
+            (pm_z4["mats"], pm_z4["anchors"], "Z4 tracked")]
+    for row, (mats, anch, label) in enumerate(rows):
+        for ci, ch in enumerate(CHANNELS):
+            ax = axes[row, ci]
+            norms = np.linalg.norm(mats[ch], axis=1)
+            d = drift_z4.get(ch, {})
+            ttl = (f"{label} · {ch} norm" +
+                   (f"\ncos={d.get('cosine_median')} L2ratio={d.get('l2_ratio_median')}"
+                    f" n={d.get('n_pairs')}" if row == 1 and d else ""))
+            _heat(ax, anch, norms, img, ttl, s=20)
+            if row == 1:
+                _draw_edges(ax, anch, edges_z4.get(ch, []),
+                            {k: (EDGE_COLORS[k], 0.5)
+                             for k in CHANNEL_KINDS[ch]}, cap=120)
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
+    p = Path(outdir) / f"t0_vs_tracked_{tag}_t{t:04d}.png"
+    fig.savefig(p); plt.close(fig)
+    return p
+
+
+# --------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out-dir", default="docs/verification/xray_channels")
+    ap.add_argument("--tags", default="cat1,cat5")
+    args = ap.parse_args()
+    outdir = Path(args.out_dir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    from matching.m70.contracts import READOUT_DIMS_V2  # noqa: F401 (sanity)
+    stats = {"meta": {
+        "date": "2026-12-26", "head": "17d0943+ (Z4)",
+        "proxy_disclosure": "active-cat region = Z4 end-of-frame belief bbox "
+                            "(perceptual proxy, NOT ground truth); "
+                            "separation computed on the FULL uniform place map",
+        "targets": TARGETS,
+        "drift_match": "greedy unique nearest-anchor within full-build support_radius",
+    },
+        "lenses": {}, "slots_full": {}, "slots_z4": {}, "dead_slots": [],
+        "cat_vs_bg": {}, "t0_vs_tracked": {}, "stability": {},
+        "nodes": {}, "funnel": {}, "colour_separation": {}}
+    files = []
+    tmp_root = tempfile.mkdtemp(prefix="z5chan_")
+    for tag in [s.strip() for s in args.tags.split(",") if s.strip()]:
+        targets = TARGETS.get(tag, [])
+        frames = load_frames(f"{tag}.mov")
+        caps, view0, _runner = run_capture(tag, frames, targets, tmp_root)
+        # belief bbox proxy with carryback if None at t
+        def bbox_at(t):
+            for tt in range(t, -1, -1):
+                b = caps.get(tt, {}).get("belief", {}).get("bbox")
+                if b:
+                    return b, tt
+            return None, None
+        for t in targets:
+            cap = caps[t]
+            img = cap["image"]
+            view, pm_full, geoms_full = full_build(img, tag, t, tmp_root)
+            full_m = readout_matrices(pm_full)
+            idx_full = {p.place_id: i for i, p in enumerate(pm_full.places)}
+            edges_full, counts_full = geom_edges(geoms_full, idx_full)
+            pm_leg, geoms_leg = legacy_tracked(cap, tag, t)
+            leg_m = readout_matrices(pm_leg) if pm_leg is not None else None
+            z4 = cap["pm"]
+            z4_full = dict(z4)
+            z4_full["image"] = img
+            bbox, bbox_t = bbox_at(t)
+            cap["belief"]["bbox_used"] = bbox
+            cap["belief"]["bbox_from_t"] = bbox_t
+            # --- lens stats + panel
+            p = panel_lenses(view, stats["lenses"], tag, t, outdir)
+            files.append(p.name)
+            # --- nodes panel
+            p = panel_nodes(view, pm_full, cap, stats, tag, t, outdir)
+            files.append(p.name)
+            # --- slot diagnostics (full + z4)
+            for ch in CHANNELS:
+                stats["slots_full"].setdefault(f"{tag}_t{t:04d}", {})[ch] = \
+                    slot_stats(full_m["mats"][ch])
+                stats["slots_z4"].setdefault(f"{tag}_t{t:04d}", {})[ch] = \
+                    slot_stats(z4["mats"][ch])
+                for src, mat in (("full", full_m["mats"][ch]),
+                                 ("z4", z4["mats"][ch])):
+                    for srow in stats[f"slots_{src}"][f"{tag}_t{t:04d}"][ch]:
+                        if (srow["std"] or 0) < 1e-9 or (srow["pct_zero"] or 0) >= 99.0:
+                            stats["dead_slots"].append({
+                                "tag_t": f"{tag}_t{t:04d}", "build": src,
+                                "channel": ch, "slot": srow["slot"],
+                                "std": srow["std"], "pct_zero": srow["pct_zero"]})
+            # --- cat-vs-bg separation on FULL map
+            if bbox:
+                x0, y0, x1, y1 = bbox
+                inside = ((full_m["anchors"][:, 0] >= x0)
+                          & (full_m["anchors"][:, 0] <= x1)
+                          & (full_m["anchors"][:, 1] >= y0)
+                          & (full_m["anchors"][:, 1] <= y1))
+            else:
+                inside = np.zeros(len(full_m["anchors"]), bool)
+            stats["cat_vs_bg"][f"{tag}_t{t:04d}"] = {
+                "bbox": bbox, "bbox_from_t": bbox_t,
+                **separation_report(full_m["mats"], inside)}
+            # --- drift full vs tracked (Z4 + legacy)
+            rad = float(pm_full.support_radius)
+            pairs_z4 = match_places(full_m["anchors"], z4["anchors"], rad)
+            drift_z4 = drift_report(full_m["mats"], z4["mats"], pairs_z4)
+            drift_leg = None
+            if leg_m is not None:
+                pairs_leg = match_places(full_m["anchors"], leg_m["anchors"], rad)
+                drift_leg = drift_report(full_m["mats"], leg_m["mats"], pairs_leg)
+            stats["t0_vs_tracked"][f"{tag}_t{t:04d}"] = {
+                "match_radius_px": r6(rad),
+                "full_vs_z4tracked": drift_z4,
+                "full_vs_legacytracked": drift_leg,
+                "full_places": len(full_m["anchors"]),
+                "z4_places": len(z4["anchors"]),
+                "legacy_places": len(leg_m["anchors"]) if leg_m else None,
+                "full_support": r6(float(pm_full.support_radius)),
+                "z4_support": r6(z4["support"])}
+            leg_note = ("unavailable" if drift_leg is None else
+                        ", ".join(f"{ch} cos={drift_leg[ch]['cosine_median']}"
+                                  for ch in CHANNELS))
+            # --- channel panels (Z4 tracked map)
+            p = panel_boundary(z4_full, cap["edges"], cap["kind_counts"],
+                               bbox, tag, t, outdir); files.append(p.name)
+            p, col_extra = panel_colour(z4_full, cap["edges"], cap["kind_counts"],
+                                        bbox, tag, t, outdir); files.append(p.name)
+            stats["colour_separation"][f"{tag}_t{t:04d}"] = col_extra
+            p = panel_surface(z4_full, cap["edges"], cap["kind_counts"],
+                              bbox, tag, t, outdir); files.append(p.name)
+            p = panel_structure(z4_full, cap["edges"], cap["kind_counts"],
+                                bbox, tag, t, outdir); files.append(p.name)
+            # --- t0 vs tracked panel (only t=26 / t=51 per spec)
+            if t in (26, 51):
+                p = panel_t0_vs_tracked(img, full_m, z4, cap["edges"],
+                                        cap["kind_counts"], drift_z4,
+                                        leg_note, tag, t, outdir)
+                files.append(p.name)
+            # --- stability t-1->t and t->t+1
+            stats["stability"][f"{tag}:{t-1}->{t}"] = stability_report(caps, t - 1)
+            stats["stability"][f"{tag}:{t}->{t+1}"] = stability_report(caps, t)
+            print(f"[{tag}] t={t} panels done; drift z4 cos medians: " +
+                  ", ".join(f"{ch}={drift_z4[ch]['cosine_median']}" for ch in CHANNELS),
+                  flush=True)
+    # COIL/Herz reference search (conditional deliverable)
+    ref_hits = []
+    for pat in ("*coil*", "*herz*", "*jesu*"):
+        ref_hits += [str(x) for x in Path(".").glob(f"**/{pat}")
+                     if ".venv" not in str(x) and ".git" not in str(x)]
+    stats["meta"]["coil_herz_reference_in_repo"] = sorted(set(ref_hits))
+    # index.html
+    items = "\n".join(
+        f'<li><a href="{f}">{f}</a></li>' for f in sorted(set(files)))
+    (outdir / "index.html").write_text(
+        "<!doctype html><meta charset=utf-8><title>Z5 visual-layers audit</title>"
+        f"<h1>Z5 visual-layers audit (lenses / nodes / channels / t=0 vs tracked)</h1>"
+        f"<p>Stats: <a href=channel_stats.json>channel_stats.json</a> · "
+        f"verdicts: findings.md</p><ul>{items}</ul>")
+    (outdir / "channel_stats.json").write_text(json.dumps(stats, indent=1))
+    print("WROTE", outdir / "channel_stats.json")
+    print("FILES:", len(set(files)))
+
+
+if __name__ == "__main__":
+    main()
