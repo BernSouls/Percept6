@@ -1,0 +1,14 @@
+[package]
+name = "p6-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Percept6 core: immutable config, pure math, typed model and graded schema (layer 1: config)."
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }

@@ -1,0 +1,1642 @@
+{
+  "source": "parameters/_text.py",
+  "count": 294,
+  "params": {
+    "AF_GAIN": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "AF_LONGITUDINAL_MULT": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "AF_MAX_DELTA_THETA": {
+      "py_type": "float",
+      "repr": "0.2617993877991494",
+      "value": 0.2617993877991494
+    },
+    "AF_PERP_FRAC": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "AF_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "0.15",
+      "value": 0.15
+    },
+    "B18_NOISE_FLOOR": {
+      "py_type": "float",
+      "repr": "0.01",
+      "value": 0.01
+    },
+    "B18_SIGMA0": {
+      "py_type": "float",
+      "repr": "0.02",
+      "value": 0.02
+    },
+    "B18_SURROUND_RATIO": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "B18_W_CENTER": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "B18_W_SURROUND": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "B1_HIST_CLAMP": {
+      "py_type": "float",
+      "repr": "0.2",
+      "value": 0.2
+    },
+    "B1_NORM_SIGMA": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "B1_NORM_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "1.2",
+      "value": 1.2
+    },
+    "B1_PHASE_ACROSS_SIGMA": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "B1_PHASE_R_MIN": {
+      "py_type": "float",
+      "repr": "0.1",
+      "value": 0.1
+    },
+    "B2_COS_SIGMA_SF": {
+      "py_type": "float",
+      "repr": "0.8",
+      "value": 0.8
+    },
+    "BETA_F_CHANNEL": {
+      "py_type": "float",
+      "repr": "0.95",
+      "value": 0.95
+    },
+    "BETA_W": {
+      "py_type": "float",
+      "repr": "0.99",
+      "value": 0.99
+    },
+    "BINDER_COMPLETE_POSITION_MAP": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "BOUNDARY_CIRCULARITY_RADIAL": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "BO_CALIBRATION_INTERCEPT": {
+      "py_type": "float",
+      "repr": "0.0",
+      "value": 0.0
+    },
+    "BO_CALIBRATION_SLOPE": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "BO_COLOR_WEIGHT": {
+      "py_type": "float",
+      "repr": "0.2",
+      "value": 0.2
+    },
+    "BO_CONSENSUS_WINDOW_FRAC": {
+      "py_type": "float",
+      "repr": "0.25",
+      "value": 0.25
+    },
+    "BO_CORNER_FLIP_MIN_TURN": {
+      "py_type": "float",
+      "repr": "0.5",
+      "value": 0.5
+    },
+    "BO_CUE_SCALE": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "BO_CURVATURE_WEIGHT": {
+      "py_type": "float",
+      "repr": "0.4",
+      "value": 0.4
+    },
+    "BO_FRAGMENT_OWNERSHIP_ENABLED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "BO_GRAVITY_SCALE": {
+      "py_type": "float",
+      "repr": "10.0",
+      "value": 10.0
+    },
+    "BO_GRAVITY_WEIGHT": {
+      "py_type": "float",
+      "repr": "0.1",
+      "value": 0.1
+    },
+    "BO_LOGODDS_WEIGHTS": {
+      "py_type": "dict",
+      "repr": "{'convexity': 1.0, 'enclosure': 1.2, 't_junction': 0.8}",
+      "value": {
+        "convexity": 1.0,
+        "enclosure": 1.2,
+        "t_junction": 0.8
+      }
+    },
+    "BO_PARTNER_EXCLUDE_NEIGHBOURS": {
+      "py_type": "int",
+      "repr": "2",
+      "value": 2
+    },
+    "BO_PARTNER_RADIUS_SCALE": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "BO_RICHNESS_FALLBACK": {
+      "py_type": "float",
+      "repr": "0.0",
+      "value": 0.0
+    },
+    "BO_SIGNED_EDGE_ENABLED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "BO_SURROUND_PROBES": {
+      "py_type": "tuple",
+      "repr": "(1.0, 2.0, 4.0)",
+      "value": [
+        1.0,
+        2.0,
+        4.0
+      ]
+    },
+    "BO_TEXTURE_BIN_MAX": {
+      "py_type": "float",
+      "repr": "9.0",
+      "value": 9.0
+    },
+    "BO_TEXTURE_WEIGHT": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "CHAIN_ANCHOR_OFFSET": {
+      "py_type": "int",
+      "repr": "100000",
+      "value": 100000
+    },
+    "CHAIN_MIN_POLYLINE": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "CHROMATIC_ORIENTED_BANK": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "COCIRCULAR_MAX_PATH_ANGLE": {
+      "py_type": "float",
+      "repr": "0.5235987755982988",
+      "value": 0.5235987755982988
+    },
+    "COCIRCULAR_WEIGHT": {
+      "py_type": "float",
+      "repr": "0.25",
+      "value": 0.25
+    },
+    "COCIRCULAR_WIDE_SIGMA_FRAC": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "COLOR_ACHROMATIC_EPS": {
+      "py_type": "float",
+      "repr": "0.02",
+      "value": 0.02
+    },
+    "COLOR_BY_BINS": {
+      "py_type": "int",
+      "repr": "12",
+      "value": 12
+    },
+    "COLOR_BY_WEIGHT": {
+      "py_type": "float",
+      "repr": "1.8",
+      "value": 1.8
+    },
+    "COLOR_CONTRAST_RADIUS": {
+      "py_type": "int",
+      "repr": "3",
+      "value": 3
+    },
+    "COLOR_HUE_BINS": {
+      "py_type": "int",
+      "repr": "16",
+      "value": 16
+    },
+    "COLOR_ILLUM_FRAC": {
+      "py_type": "float",
+      "repr": "0.25",
+      "value": 0.25
+    },
+    "COLOR_LOG_OPPONENT_ALPHA_LM": {
+      "py_type": "float",
+      "repr": "1.5",
+      "value": 1.5
+    },
+    "COLOR_LOG_OPPONENT_ALPHA_S": {
+      "py_type": "float",
+      "repr": "4.5",
+      "value": 4.5
+    },
+    "COLOR_LUM_BINS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "COLOR_RETINEX_SIGMA_COARSE_RATIO": {
+      "py_type": "float",
+      "repr": "4.0",
+      "value": 4.0
+    },
+    "COLOR_RETINEX_SIGMA_FINE_RATIO": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "COLOR_RG_BINS": {
+      "py_type": "int",
+      "repr": "16",
+      "value": 16
+    },
+    "COLOR_SAT_BINS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "COLOR_SAT_SCALE": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "CONTACT_R_MED_BOOTSTRAP": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "CONTENT_CELL_ENERGY_FLOOR": {
+      "py_type": "float",
+      "repr": "0.01",
+      "value": 0.01
+    },
+    "CONTENT_CELL_ENERGY_FRAC": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "CONTENT_KEYPOINT_SEP_PX": {
+      "py_type": "float",
+      "repr": "8.0",
+      "value": 8.0
+    },
+    "CONTENT_NODE_MAX_PER_KIND": {
+      "py_type": "int",
+      "repr": "120",
+      "value": 120
+    },
+    "CONTENT_WINDOW_ENERGY_FRAC": {
+      "py_type": "float",
+      "repr": "0.5",
+      "value": 0.5
+    },
+    "CONTENT_WINDOW_MAX_PX": {
+      "py_type": "float",
+      "repr": "48.0",
+      "value": 48.0
+    },
+    "CONTOUR_CORNER_TURN_FRAC": {
+      "py_type": "float",
+      "repr": "0.25",
+      "value": 0.25
+    },
+    "CONTOUR_COS_POWER": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "CONTOUR_FRAGMENT_KAPPA_CAP": {
+      "py_type": "float",
+      "repr": "8.0",
+      "value": 8.0
+    },
+    "CONTOUR_FRAGMENT_LEN_FRAC": {
+      "py_type": "float",
+      "repr": "0.35",
+      "value": 0.35
+    },
+    "CONTOUR_GEOM_BAND_BINS": {
+      "py_type": "int",
+      "repr": "3",
+      "value": 3
+    },
+    "CONTOUR_INTERIOR_PERCENTILE": {
+      "py_type": "float",
+      "repr": "99.5",
+      "value": 99.5
+    },
+    "CONTOUR_LANDMARK_KNN_K": {
+      "py_type": "int",
+      "repr": "4",
+      "value": 4
+    },
+    "CONTOUR_MAX_SEEDS": {
+      "py_type": "int",
+      "repr": "180",
+      "value": 180
+    },
+    "CONTOUR_MAX_TRACING_STEPS": {
+      "py_type": "int",
+      "repr": "350",
+      "value": 350
+    },
+    "CONTOUR_MIN_ABS_STRENGTH": {
+      "py_type": "float",
+      "repr": "0.001",
+      "value": 0.001
+    },
+    "CONTOUR_MIN_LENGTH": {
+      "py_type": "int",
+      "repr": "12",
+      "value": 12
+    },
+    "CONTOUR_N_SEQ": {
+      "py_type": "int",
+      "repr": "20",
+      "value": 20
+    },
+    "CONTOUR_PEAK_COHERENCE_CLIP": {
+      "py_type": "float",
+      "repr": "0.4925",
+      "value": 0.4925
+    },
+    "CONTOUR_PEAK_STRENGTH_CLIP": {
+      "py_type": "float",
+      "repr": "29.84",
+      "value": 29.84
+    },
+    "CONTOUR_SEQ_LEVELS": {
+      "py_type": "int",
+      "repr": "9",
+      "value": 9
+    },
+    "CONTOUR_SIGMA_DIST": {
+      "py_type": "float",
+      "repr": "3.5",
+      "value": 3.5
+    },
+    "CONTOUR_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "0.45",
+      "value": 0.45
+    },
+    "CONTOUR_SPINE_MAP": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "CONTOUR_STRENGTH_THRESHOLD": {
+      "py_type": "float",
+      "repr": "0.12",
+      "value": 0.12
+    },
+    "CONTOUR_TOTAL_TURN_MAX": {
+      "py_type": "float",
+      "repr": "25.132741228718345",
+      "value": 25.132741228718345
+    },
+    "CORNER_ANCHOR_OFFSET": {
+      "py_type": "int",
+      "repr": "200000",
+      "value": 200000
+    },
+    "CORNER_MIN_TURN": {
+      "py_type": "float",
+      "repr": "0.6",
+      "value": 0.6
+    },
+    "CURVATURE_MAX_RADIUS_FRAC": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "CURVATURE_MIN_DELTA_THETA": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "CURVATURE_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "CURVE_COMPLEX_PARALLEL_TOL_RAD": {
+      "py_type": "float",
+      "repr": "0.2617993877991494",
+      "value": 0.2617993877991494
+    },
+    "CURVE_COMPLEX_TEMPLATE_BINS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "DEGREE_KAPPA": {
+      "py_type": "float",
+      "repr": "1.5",
+      "value": 1.5
+    },
+    "DEGREE_RADIUS_FLOOR": {
+      "py_type": "float",
+      "repr": "1e-06",
+      "value": 1e-06
+    },
+    "DELTA_CHANNEL_HYST": {
+      "py_type": "float",
+      "repr": "0.02",
+      "value": 0.02
+    },
+    "DENSE_NORMALISER": {
+      "py_type": "str",
+      "repr": "'local'",
+      "value": "local"
+    },
+    "DEPTH_BO_MIN_STRENGTH": {
+      "py_type": "float",
+      "repr": "0.15",
+      "value": 0.15
+    },
+    "DEPTH_SOURCE_TRUST": {
+      "py_type": "dict",
+      "repr": "{'tjunction': 1.0, 'border_ownership': 0.5}",
+      "value": {
+        "tjunction": 1.0,
+        "border_ownership": 0.5
+      }
+    },
+    "DIVISIVE_ANISO_POOL_RADIUS": {
+      "py_type": "float",
+      "repr": "16.0",
+      "value": 16.0
+    },
+    "DIVISIVE_POOL_RADIUS": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "DIVISIVE_POOL_SIGMA": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "DIVISIVE_SIGMA": {
+      "py_type": "float",
+      "repr": "0.1",
+      "value": 0.1
+    },
+    "DIVISIVE_SIGMA_SF": {
+      "py_type": "float",
+      "repr": "0.8",
+      "value": 0.8
+    },
+    "DIVISIVE_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "1.2",
+      "value": 1.2
+    },
+    "DIVISIVE_W_CROSS": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "DIVISIVE_W_SPATIAL": {
+      "py_type": "float",
+      "repr": "0.7",
+      "value": 0.7
+    },
+    "D_MAX": {
+      "py_type": "int",
+      "repr": "10",
+      "value": 10
+    },
+    "EDGE_CROSS_FAMILY_PRIOR": {
+      "py_type": "float",
+      "repr": "0.9",
+      "value": 0.9
+    },
+    "EDGE_MIX_GAMMA": {
+      "py_type": "float",
+      "repr": "0.98",
+      "value": 0.98
+    },
+    "EDGE_MIX_MAX_MODES": {
+      "py_type": "int",
+      "repr": "4",
+      "value": 4
+    },
+    "EDGE_MIX_MERGE_TOL": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "EDGE_POPULATION_CODING_ENABLED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "EDGE_UNMEASURED_IS_NOT_EVIDENCE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "EDGE_UNPARAMETERISED_STRUCTURAL_MATCH": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "ENDSTOP_DOUBLE_RATIO": {
+      "py_type": "float",
+      "repr": "0.6",
+      "value": 0.6
+    },
+    "ENDSTOP_ENERGY_FRAC": {
+      "py_type": "float",
+      "repr": "0.25",
+      "value": 0.25
+    },
+    "ENDSTOP_ENERGY_K": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "ENDSTOP_EPS": {
+      "py_type": "float",
+      "repr": "1e-06",
+      "value": 1e-06
+    },
+    "ENDSTOP_EPS_Q": {
+      "py_type": "float",
+      "repr": "0.00595069462503979",
+      "value": 0.00595069462503979
+    },
+    "ENDSTOP_FLANK_KAPPA": {
+      "py_type": "float",
+      "repr": "1.5",
+      "value": 1.5
+    },
+    "ENDSTOP_MAX_RADIUS_FRAC": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "ENDSTOP_NMS_MULT": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "ENDSTOP_RIM_FRAC": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "EPSILON": {
+      "py_type": "float",
+      "repr": "1e-09",
+      "value": 1e-09
+    },
+    "ETA_CTX_CHANNEL": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "ETA_FAT_CHANNEL": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "FE_KEYPOINTS": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "FE_PLACE_LAYER": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "FE_SOFT_CHANNEL_GATE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "FE_SOFT_GATE_BAND": {
+      "py_type": "float",
+      "repr": "0.1",
+      "value": 0.1
+    },
+    "FE_SOFT_GATE_CENTRE_SHIFT": {
+      "py_type": "float",
+      "repr": "0.0",
+      "value": 0.0
+    },
+    "FE_SOFT_GATE_EDGE_WEIGHT": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "FE_SOFT_GATE_NOISE_FLOOR": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "FE_SOFT_GATE_PERCENTILE": {
+      "py_type": "float",
+      "repr": "0.95",
+      "value": 0.95
+    },
+    "FE_SUBPIXEL_GABOR_ANCHOR": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "FE_SUBPIXEL_PEAK_POS": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "FFT_KERNEL_THRESHOLD": {
+      "py_type": "int",
+      "repr": "31",
+      "value": 31
+    },
+    "FIELD_DIVISIVE_THETA_SELECTIVE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "FIELD_THREADS": {
+      "py_type": "int",
+      "repr": "4",
+      "value": 4
+    },
+    "FRONT_END_REF_DIAGONAL_PX": {
+      "py_type": "float",
+      "repr": "362.0386719678744",
+      "value": 362.0386719678744
+    },
+    "GABOR_ASPECT": {
+      "py_type": "float",
+      "repr": "0.5",
+      "value": 0.5
+    },
+    "GABOR_COMPLEX_POOL_RF_FRAC": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "GABOR_COMPLEX_POOL_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "0.0",
+      "value": 0.0
+    },
+    "GABOR_KERNEL_MAX": {
+      "py_type": "int",
+      "repr": "113",
+      "value": 113
+    },
+    "GABOR_KERNEL_SIZE_FROM_MAX_SIGMA": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "GABOR_N_SF": {
+      "py_type": "int",
+      "repr": "5",
+      "value": 5
+    },
+    "GABOR_N_THETA": {
+      "py_type": "int",
+      "repr": "12",
+      "value": 12
+    },
+    "GABOR_SF_MAX": {
+      "py_type": "float",
+      "repr": "0.35",
+      "value": 0.35
+    },
+    "GABOR_SF_MIN": {
+      "py_type": "float",
+      "repr": "0.06",
+      "value": 0.06
+    },
+    "GABOR_SIGMA_X_FRAC": {
+      "py_type": "float",
+      "repr": "0.56",
+      "value": 0.56
+    },
+    "GRAPH_CONTOUR_SUCCESSOR": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "GREY_FORM": {
+      "py_type": "str",
+      "repr": "'linear'",
+      "value": "linear"
+    },
+    "HIGHER_LENS_ENABLED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "ILLUMINANT_TOP_FRAC": {
+      "py_type": "float",
+      "repr": "0.1",
+      "value": 0.1
+    },
+    "ILLUSORY_ANGLE_TOL_RAD": {
+      "py_type": "float",
+      "repr": "0.2617993877991494",
+      "value": 0.2617993877991494
+    },
+    "ILLUSORY_MAX_CANDIDATES": {
+      "py_type": "int",
+      "repr": "1000",
+      "value": 1000
+    },
+    "INTERIOR_CHROMA_BARRIER": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "INTERIOR_EDGE_ABS_MIN": {
+      "py_type": "float",
+      "repr": "0.0019607843",
+      "value": 0.0019607843
+    },
+    "INTERIOR_EDGE_FLOOR_PCT": {
+      "py_type": "float",
+      "repr": "95.0",
+      "value": 95.0
+    },
+    "INTERIOR_EDGE_NOISE_K": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "INTERIOR_EDGE_PENALTY": {
+      "py_type": "float",
+      "repr": "6.0",
+      "value": 6.0
+    },
+    "INTERIOR_EDGE_SCALE_PCT": {
+      "py_type": "float",
+      "repr": "90.0",
+      "value": 90.0
+    },
+    "INTERIOR_ENCLOSURE_SCALE": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "INTERIOR_FIELD_CACHE_SIZE": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "INTERIOR_PROBE_PX": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "INTERIOR_TEXTURE_BARRIER": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "INTERIOR_WORK_SIZE": {
+      "py_type": "int",
+      "repr": "64",
+      "value": 64
+    },
+    "JUNCTION_ARM_CLUSTER_TOL": {
+      "py_type": "float",
+      "repr": "0.08726646259971647",
+      "value": 0.08726646259971647
+    },
+    "JUNCTION_COLLINEAR_TOL": {
+      "py_type": "float",
+      "repr": "0.5235987755982988",
+      "value": 0.5235987755982988
+    },
+    "JUNCTION_FAMILY_SPLIT": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "JUNCTION_SATURATION_ARMS": {
+      "py_type": "int",
+      "repr": "4",
+      "value": 4
+    },
+    "JUNCTION_STAR_TOL": {
+      "py_type": "float",
+      "repr": "0.2617993877991494",
+      "value": 0.2617993877991494
+    },
+    "KAPPA_CHANNEL_THETA": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "KAPPA_CONTOUR_CONTINUITY": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "KAPPA_C_CHANNEL": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "KAPPA_ILLUSORY_MAX_GAP": {
+      "py_type": "float",
+      "repr": "6.0",
+      "value": 6.0
+    },
+    "KAPPA_JUNCTION_CONTOUR": {
+      "py_type": "float",
+      "repr": "2.5",
+      "value": 2.5
+    },
+    "KAPPA_JUNCTION_RADIUS": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "KAPPA_R_CHANNEL": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "KAPPA_SURROUND_SUPPRESS": {
+      "py_type": "float",
+      "repr": "1.5",
+      "value": 1.5
+    },
+    "KP_ANISOTROPY_RATIO": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "KP_GRADED_POPULATION": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "KP_GRADED_POP_VARIANT": {
+      "py_type": "str",
+      "repr": "'theta2-balanced'",
+      "value": "theta2-balanced"
+    },
+    "KP_GRADED_SIMILARITY": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "KP_GRADED_VARIANT": {
+      "py_type": "str",
+      "repr": "'wide'",
+      "value": "wide"
+    },
+    "KP_NOISE_FLOOR_K": {
+      "py_type": "float",
+      "repr": "6.0",
+      "value": 6.0
+    },
+    "KP_POPULATION_PAYLOAD_STRICT": {
+      "py_type": "bool",
+      "repr": "False",
+      "value": false
+    },
+    "LENS_ANCHOR_RESOLUTION": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "LENS_AREA_FROM_SHAPE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "LENS_POOL_NORMALIZE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "LENS_POOL_PRIOR_MASS": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "LUM_ADAPT_A": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "LUM_ADAPT_FRAC": {
+      "py_type": "float",
+      "repr": "0.15",
+      "value": 0.15
+    },
+    "LUM_ADAPT_L0": {
+      "py_type": "float",
+      "repr": "0.02",
+      "value": 0.02
+    },
+    "MATCHER_POP_DIST_AGG": {
+      "py_type": "str",
+      "repr": "'mean'",
+      "value": "mean"
+    },
+    "MATCHER_POP_DIST_COVERAGE_FLOOR": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "MATCHER_USE_POPULATION_DISTANCE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "MATERIAL_CLIQUE_KNN_K": {
+      "py_type": "int",
+      "repr": "6",
+      "value": 6
+    },
+    "MATERIAL_DIVERGENCE_FLOOR": {
+      "py_type": "float",
+      "repr": "0.0",
+      "value": 0.0
+    },
+    "MAX_CONTOUR_PAIRS_PER_STEP": {
+      "py_type": "int",
+      "repr": "2000",
+      "value": 2000
+    },
+    "MAX_JUNCTION_CONTOUR_PAIRS": {
+      "py_type": "int",
+      "repr": "2000",
+      "value": 2000
+    },
+    "MAX_M_PREV_SIZE": {
+      "py_type": "int",
+      "repr": "50000",
+      "value": 50000
+    },
+    "MIN_PYRAMID_DIM": {
+      "py_type": "int",
+      "repr": "16",
+      "value": 16
+    },
+    "OBSERVATION_RETINEX_ON_SPARSE": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "OCCLUSION_3D_SIGMA_DEPTH": {
+      "py_type": "float",
+      "repr": "0.2",
+      "value": 0.2
+    },
+    "OCCLUSION_MIN_CONFIDENCE": {
+      "py_type": "float",
+      "repr": "0.4",
+      "value": 0.4
+    },
+    "ORIENTATION_ANCHOR_FOLLOW_RF_RATIO": {
+      "py_type": "float",
+      "repr": "0.5",
+      "value": 0.5
+    },
+    "ORIENTATION_ANCHOR_RF_FRAC": {
+      "py_type": "float",
+      "repr": "1.5",
+      "value": 1.5
+    },
+    "ORIENTATION_ANCHOR_WINDOW_FRAC": {
+      "py_type": "float",
+      "repr": "0.625",
+      "value": 0.625
+    },
+    "ORIENTATION_ANGLE_RELATION_KAPPA": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "ORIENTATION_ANGLE_RELATION_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "0.2617993877991494",
+      "value": 0.2617993877991494
+    },
+    "ORIENTATION_C50": {
+      "py_type": "float",
+      "repr": "0.5",
+      "value": 0.5
+    },
+    "ORIENTATION_CONTINUITY_BIPOLE_STRONG": {
+      "py_type": "float",
+      "repr": "0.4",
+      "value": 0.4
+    },
+    "ORIENTATION_CONTINUITY_MUTUAL_FLOOR": {
+      "py_type": "float",
+      "repr": "0.7",
+      "value": 0.7
+    },
+    "ORIENTATION_CONTINUITY_POLARITY_FLIP_GAIN": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "ORIENTATION_CONTINUITY_PORT_MIN_SIGNAL": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "ORIENTATION_CONTINUITY_RANGE_TAU_MULT": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "ORIENTATION_CONTINUITY_SIGMA_P_FRAC": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "ORIENTATION_CONTINUITY_SIGMA_THETA": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "ORIENTATION_CONTINUITY_TAU_GAP_FRAC": {
+      "py_type": "float",
+      "repr": "2.0",
+      "value": 2.0
+    },
+    "ORIENTATION_CONTRAST_BINS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "ORIENTATION_ELONG_SKIP": {
+      "py_type": "float",
+      "repr": "0.9",
+      "value": 0.9
+    },
+    "ORIENTATION_GRADIENT_MIN": {
+      "py_type": "float",
+      "repr": "0.035",
+      "value": 0.035
+    },
+    "ORIENTATION_MIN_RESPONSE": {
+      "py_type": "float",
+      "repr": "0.02",
+      "value": 0.02
+    },
+    "ORIENTATION_N_CONTRAST": {
+      "py_type": "int",
+      "repr": "16",
+      "value": 16
+    },
+    "ORIENTATION_N_ELONG": {
+      "py_type": "int",
+      "repr": "5",
+      "value": 5
+    },
+    "ORIENTATION_N_THETA": {
+      "py_type": "int",
+      "repr": "24",
+      "value": 24
+    },
+    "ORIENTATION_PHASE_BINS": {
+      "py_type": "int",
+      "repr": "24",
+      "value": 24
+    },
+    "ORIENTATION_PIXEL_ANCHORS": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "ORIENTATION_RICH_MARGINAL_BINS": {
+      "py_type": "int",
+      "repr": "60",
+      "value": 60
+    },
+    "ORIENTATION_SEGMENT_ARC_MAX": {
+      "py_type": "float",
+      "repr": "32.0",
+      "value": 32.0
+    },
+    "ORIENTATION_SEGMENT_MAX_PER_REGION": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "ORIENTATION_SEGMENT_MIN_ARC": {
+      "py_type": "float",
+      "repr": "4.0",
+      "value": 4.0
+    },
+    "ORIENTATION_SEGMENT_MIN_POLYLINE": {
+      "py_type": "int",
+      "repr": "12",
+      "value": 12
+    },
+    "ORIENTATION_SEGMENT_N_ARC": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "ORIENTATION_SEGMENT_N_POS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "ORIENTATION_SEGMENT_TARGET_N": {
+      "py_type": "int",
+      "repr": "6",
+      "value": 6
+    },
+    "ORIENTATION_SPINE_EXTRA": {
+      "py_type": "tuple",
+      "repr": "()",
+      "value": []
+    },
+    "ORIENTATION_SPINE_WIRED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "PEAK_ANCHOR_BASE": {
+      "py_type": "int",
+      "repr": "1000000000",
+      "value": 1000000000
+    },
+    "PEAK_MIN_INTEGRATION_ABS": {
+      "py_type": "float",
+      "repr": "0.048",
+      "value": 0.048
+    },
+    "PEAK_MIN_INTEGRATION_FRAC": {
+      "py_type": "float",
+      "repr": "0.15",
+      "value": 0.15
+    },
+    "PEAK_RIDGE_SPACING_FRAC": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "PLACE_LAYER_LENSES": {
+      "py_type": "tuple",
+      "repr": "('Orientation', 'OrientationPol', 'Texture', 'Color', 'Contour', 'Boundary', 'CornerPoint', 'Blob', 'BoundaryArc')",
+      "value": [
+        "Orientation",
+        "OrientationPol",
+        "Texture",
+        "Color",
+        "Contour",
+        "Boundary",
+        "CornerPoint",
+        "Blob",
+        "BoundaryArc"
+      ]
+    },
+    "POLARITY_ON_THRESHOLD": {
+      "py_type": "float",
+      "repr": "0.35",
+      "value": 0.35
+    },
+    "POPULATION_CODING_ENABLED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "POP_ORIENTATION_SIGMA_BINS": {
+      "py_type": "float",
+      "repr": "0.566214533525346",
+      "value": 0.566214533525346
+    },
+    "PRESENCE_EMA_BETA": {
+      "py_type": "float",
+      "repr": "0.9",
+      "value": 0.9
+    },
+    "PYRAMID_N_LEVELS": {
+      "py_type": "int",
+      "repr": "4",
+      "value": 4
+    },
+    "Q_T": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "REGION_SHAPE_AREA_BINS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "REGION_SHAPE_ASPECT_BINS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "REGION_SHAPE_CURV_BINS": {
+      "py_type": "int",
+      "repr": "16",
+      "value": 16
+    },
+    "REGION_SHAPE_HIST_LEVELS": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "RETINAL_CENTER_SIGMA": {
+      "py_type": "float",
+      "repr": "1.0",
+      "value": 1.0
+    },
+    "RETINAL_SURROUND_MULT": {
+      "py_type": "float",
+      "repr": "3.0",
+      "value": 3.0
+    },
+    "RHO_CHANNEL_TARGET": {
+      "py_type": "float",
+      "repr": "0.2",
+      "value": 0.2
+    },
+    "SETTLE_MAX_ITERS": {
+      "py_type": "int",
+      "repr": "6",
+      "value": 6
+    },
+    "SETTLE_STABILITY_EPS": {
+      "py_type": "float",
+      "repr": "0.02",
+      "value": 0.02
+    },
+    "SIGMA_FALLBACK_FOR_RANGE0": {
+      "py_type": "float",
+      "repr": "5.0",
+      "value": 5.0
+    },
+    "SIMILARITY_MODE": {
+      "py_type": "str",
+      "repr": "'gaussian'",
+      "value": "gaussian"
+    },
+    "SIMPLE_CELL_GAIN": {
+      "py_type": "float",
+      "repr": "0.8",
+      "value": 0.8
+    },
+    "SIMPLE_PHASE_SNR_MIN": {
+      "py_type": "float",
+      "repr": "0.4",
+      "value": 0.4
+    },
+    "SIMPLE_SNR_FLOOR": {
+      "py_type": "float",
+      "repr": "0.1",
+      "value": 0.1
+    },
+    "SPATIAL_CELL_MIN": {
+      "py_type": "float",
+      "repr": "4.0",
+      "value": 4.0
+    },
+    "SPINE_IDENTITY_UNIFIED": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "SURFACE_GROUPING_MAX_MATERIAL_DIFF": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "SURFACE_GROUPING_MAX_NORMAL_DEG": {
+      "py_type": "float",
+      "repr": "30.0",
+      "value": 30.0
+    },
+    "SURFACE_GROUPING_MIN_SIGNAL": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "SURFACE_GROUPING_RADIUS_MULT": {
+      "py_type": "float",
+      "repr": "1.5",
+      "value": 1.5
+    },
+    "SURFACE_GROUPING_SIGMA_C": {
+      "py_type": "float",
+      "repr": "0.2",
+      "value": 0.2
+    },
+    "SURFACE_GROUPING_SIGMA_T": {
+      "py_type": "float",
+      "repr": "0.3",
+      "value": 0.3
+    },
+    "SURFACE_GROUPING_SPREAD_MIN": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "SYM_AXIS_UNDEFINED_BIN": {
+      "py_type": "int",
+      "repr": "12",
+      "value": 12
+    },
+    "SYM_FOLD_THRESHOLD": {
+      "py_type": "float",
+      "repr": "0.8",
+      "value": 0.8
+    },
+    "SYM_ISOTROPIC_SPREAD": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "SYM_N_AXES": {
+      "py_type": "int",
+      "repr": "12",
+      "value": 12
+    },
+    "SYM_RESAMPLE_N": {
+      "py_type": "int",
+      "repr": "48",
+      "value": 48
+    },
+    "SYM_TAU": {
+      "py_type": "float",
+      "repr": "0.2",
+      "value": 0.2
+    },
+    "TAU_EDGE_INACTIVE": {
+      "py_type": "int",
+      "repr": "500",
+      "value": 500
+    },
+    "TEXTURE_BOUNDARY_GABOR": {
+      "py_type": "bool",
+      "repr": "True",
+      "value": true
+    },
+    "TEXTURE_MIN_WINDOW": {
+      "py_type": "int",
+      "repr": "8",
+      "value": 8
+    },
+    "THETA_ACT_FLOOR": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "THETA_ACT_MAX": {
+      "py_type": "float",
+      "repr": "0.9",
+      "value": 0.9
+    },
+    "THETA_CHANNEL_BASE_INIT": {
+      "py_type": "float",
+      "repr": "0.15",
+      "value": 0.15
+    },
+    "THETA_CHANNEL_MAX": {
+      "py_type": "float",
+      "repr": "0.9",
+      "value": 0.9
+    },
+    "THETA_CHANNEL_MIN": {
+      "py_type": "float",
+      "repr": "0.05",
+      "value": 0.05
+    },
+    "THETA_CONTOUR_EDGE": {
+      "py_type": "float",
+      "repr": "0.15",
+      "value": 0.15
+    },
+    "THETA_SURROUND_SUPPRESS": {
+      "py_type": "float",
+      "repr": "0.9",
+      "value": 0.9
+    },
+    "TOPOLOGY_K_MAX": {
+      "py_type": "int",
+      "repr": "4",
+      "value": 4
+    },
+    "T_JUNCTION_MAX_GAP": {
+      "py_type": "float",
+      "repr": "6.0",
+      "value": 6.0
+    },
+    "T_JUNCTION_MAX_PERP_DEV": {
+      "py_type": "float",
+      "repr": "0.5",
+      "value": 0.5
+    },
+    "T_JUNCTION_MIN_FOREIGN_ARC": {
+      "py_type": "float",
+      "repr": "10.0",
+      "value": 10.0
+    },
+    "VIEWGRAPH_DROP_CLASSES": {
+      "py_type": "tuple",
+      "repr": "()",
+      "value": []
+    }
+  },
+  "keypoint_classes": {
+    "classes": [
+      "CornerPoint",
+      "Blob",
+      "BoundaryArc",
+      "Keypoint"
+    ],
+    "variants": {
+      "narrow": {
+        "ranges": [
+          3.0,
+          4.0,
+          3.0,
+          1.0,
+          1.0
+        ],
+        "weights": [
+          4.0,
+          1.0,
+          2.0,
+          1.0,
+          1.0
+        ],
+        "cycle": {
+          "0": 12
+        },
+        "note": "sigma_theta = 1 bin = 15 deg; a 15 deg rotation is 1 sigma"
+      },
+      "wide": {
+        "ranges": [
+          12.0,
+          4.0,
+          3.0,
+          1.0,
+          1.0
+        ],
+        "weights": [
+          4.0,
+          1.0,
+          2.0,
+          1.0,
+          1.0
+        ],
+        "cycle": {
+          "0": 12
+        },
+        "note": "sigma_theta = 4 bins = 60 deg; edge wobble is nearly free"
+      }
+    },
+    "population_specs": {
+      "theta1-heavy": [
+        [
+          "theta",
+          12,
+          true,
+          1.0,
+          8.0
+        ],
+        [
+          "coherence",
+          4,
+          false,
+          1.0,
+          1.0
+        ],
+        [
+          "scale",
+          4,
+          false,
+          1.0,
+          1.0
+        ]
+      ],
+      "theta1-balanced": [
+        [
+          "theta",
+          12,
+          true,
+          1.0,
+          4.0
+        ],
+        [
+          "coherence",
+          4,
+          false,
+          1.0,
+          1.0
+        ],
+        [
+          "scale",
+          4,
+          false,
+          1.0,
+          2.0
+        ]
+      ],
+      "theta2-heavy": [
+        [
+          "theta",
+          12,
+          true,
+          2.0,
+          8.0
+        ],
+        [
+          "coherence",
+          4,
+          false,
+          1.0,
+          1.0
+        ],
+        [
+          "scale",
+          4,
+          false,
+          1.0,
+          1.0
+        ]
+      ],
+      "theta2-balanced": [
+        [
+          "theta",
+          12,
+          true,
+          2.0,
+          4.0
+        ],
+        [
+          "coherence",
+          4,
+          false,
+          1.0,
+          1.0
+        ],
+        [
+          "scale",
+          4,
+          false,
+          1.0,
+          2.0
+        ]
+      ]
+    },
+    "population_default": "theta2-balanced"
+  }
+}

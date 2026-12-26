@@ -1,0 +1,325 @@
+# Percept6 live defaults.
+# Exact export of the uppercase parameters in parameters/_text.py (294 names).
+# Key = lower-case Python name. KP_GRADED_SIMILARITY + KP_GRADED_VARIANT are
+# folded into the root key `keypoint_profile` (default: graded arm off).
+# Parity is guarded by tests/config_tests.rs; do not hand-edit values.
+
+keypoint_profile = "disabled"
+
+[params.activation]
+epsilon = 1e-09
+q_t = 1.0
+theta_act_max = 0.9
+theta_act_floor = 0.05
+beta_w = 0.99
+tau_edge_inactive = 500
+presence_ema_beta = 0.9
+settle_max_iters = 6
+settle_stability_eps = 0.02
+edge_mix_gamma = 0.98
+edge_mix_merge_tol = 1.0
+edge_mix_max_modes = 4
+contact_r_med_bootstrap = 1.0
+theta_channel_base_init = 0.15
+delta_channel_hyst = 0.02
+kappa_channel_theta = 0.05
+rho_channel_target = 0.2
+eta_ctx_channel = 0.05
+eta_fat_channel = 0.05
+beta_f_channel = 0.95
+kappa_c_channel = 0.05
+kappa_r_channel = 0.05
+theta_channel_min = 0.05
+theta_channel_max = 0.9
+
+[params.spine]
+higher_lens_enabled = true
+spine_identity_unified = true
+junction_family_split = true
+orientation_spine_wired = true
+orientation_spine_extra = []
+orientation_pixel_anchors = true
+fe_subpixel_gabor_anchor = false
+fe_keypoints = false
+fe_place_layer = false
+place_layer_lenses = ["Orientation", "OrientationPol", "Texture", "Color", "Contour", "Boundary", "CornerPoint", "Blob", "BoundaryArc"]
+orientation_anchor_window_frac = 0.625
+orientation_anchor_rf_frac = 1.5
+orientation_anchor_follow_rf_ratio = 0.5
+contour_spine_map = true
+binder_complete_position_map = true
+graph_contour_successor = true
+contour_landmark_knn_k = 4
+material_clique_knn_k = 6
+material_divergence_floor = 0.0
+field_threads = 4
+
+[params.frontend]
+gabor_n_theta = 12
+gabor_n_sf = 5
+gabor_sf_min = 0.06
+gabor_sf_max = 0.35
+gabor_sigma_x_frac = 0.56
+gabor_aspect = 0.5
+gabor_kernel_max = 113
+gabor_kernel_size_from_max_sigma = true
+gabor_complex_pool_rf_frac = 0.3
+gabor_complex_pool_sigma_theta = 0.0
+fft_kernel_threshold = 31
+b1_hist_clamp = 0.2
+b1_phase_r_min = 0.1
+b1_phase_across_sigma = 2.0
+b1_norm_sigma = 0.05
+b1_norm_sigma_theta = 1.2
+b2_cos_sigma_sf = 0.8
+simple_cell_gain = 0.8
+simple_phase_snr_min = 0.4
+simple_snr_floor = 0.1
+polarity_on_threshold = 0.35
+retinal_center_sigma = 1.0
+retinal_surround_mult = 3.0
+lum_adapt_frac = 0.15
+lum_adapt_a = 1.0
+lum_adapt_l0 = 0.02
+front_end_ref_diagonal_px = 362.0386719678744
+
+[params.lens]
+field_divisive_theta_selective = true
+pyramid_n_levels = 4
+min_pyramid_dim = 16
+divisive_sigma = 0.1
+divisive_pool_radius = 2.0
+divisive_pool_sigma = 2.0
+divisive_w_spatial = 0.7
+divisive_w_cross = 0.3
+divisive_sigma_theta = 1.2
+divisive_sigma_sf = 0.8
+divisive_aniso_pool_radius = 16.0
+texture_min_window = 8
+texture_boundary_gabor = true
+content_window_energy_frac = 0.5
+content_window_max_px = 48.0
+content_cell_energy_frac = 0.3
+content_cell_energy_floor = 0.01
+content_keypoint_sep_px = 8.0
+content_node_max_per_kind = 120
+lens_pool_normalize = true
+lens_pool_prior_mass = 1.0
+b18_noise_floor = 0.01
+b18_sigma0 = 0.02
+b18_w_center = 1.0
+b18_w_surround = 1.0
+b18_surround_ratio = 3.0
+boundary_circularity_radial = true
+lens_area_from_shape = true
+lens_anchor_resolution = true
+
+[params.orientation]
+orientation_n_theta = 24
+orientation_n_elong = 5
+orientation_elong_skip = 0.9
+orientation_gradient_min = 0.035
+orientation_segment_target_n = 6
+orientation_segment_min_arc = 4.0
+orientation_segment_max_per_region = 8
+orientation_segment_n_arc = 8
+orientation_segment_arc_max = 32.0
+orientation_segment_n_pos = 8
+orientation_segment_min_polyline = 12
+orientation_continuity_sigma_theta = 0.3
+orientation_continuity_sigma_p_frac = 1.0
+orientation_continuity_tau_gap_frac = 2.0
+orientation_continuity_range_tau_mult = 2.0
+orientation_continuity_port_min_signal = 0.05
+orientation_continuity_mutual_floor = 0.7
+orientation_continuity_bipole_strong = 0.4
+orientation_continuity_polarity_flip_gain = 1.0
+orientation_angle_relation_sigma_theta = 0.2617993877991494
+orientation_angle_relation_kappa = 1.0
+orientation_rich_marginal_bins = 60
+orientation_n_contrast = 16
+orientation_min_response = 0.02
+orientation_phase_bins = 24
+orientation_contrast_bins = 8
+orientation_c50 = 0.5
+af_max_delta_theta = 0.2617993877991494
+af_perp_frac = 0.3
+af_longitudinal_mult = 3.0
+af_sigma_theta = 0.15
+af_gain = 1.0
+
+[params.contour]
+t_junction_max_gap = 6.0
+t_junction_max_perp_dev = 0.5
+t_junction_min_foreign_arc = 10.0
+chain_min_polyline = 8
+contour_min_length = 12
+contour_max_tracing_steps = 350
+contour_max_seeds = 180
+contour_sigma_theta = 0.45
+contour_sigma_dist = 3.5
+contour_cos_power = 2.0
+contour_strength_threshold = 0.12
+contour_min_abs_strength = 0.001
+contour_interior_percentile = 99.5
+contour_n_seq = 20
+contour_seq_levels = 9
+contour_corner_turn_frac = 0.25
+contour_total_turn_max = 25.132741228718345
+contour_geom_band_bins = 3
+contour_peak_strength_clip = 29.84
+contour_peak_coherence_clip = 0.4925
+contour_fragment_len_frac = 0.35
+contour_fragment_kappa_cap = 8.0
+peak_ridge_spacing_frac = 1.0
+peak_min_integration_frac = 0.15
+peak_min_integration_abs = 0.048
+cocircular_max_path_angle = 0.5235987755982988
+cocircular_wide_sigma_frac = 2.0
+cocircular_weight = 0.25
+curvature_sigma_theta = 0.3
+curvature_min_delta_theta = 0.05
+curvature_max_radius_frac = 2.0
+endstop_flank_kappa = 1.5
+endstop_energy_frac = 0.25
+endstop_double_ratio = 0.6
+endstop_eps = 1e-06
+endstop_nms_mult = 2.0
+endstop_rim_frac = 1.0
+endstop_max_radius_frac = 2.0
+endstop_energy_k = 3.0
+endstop_eps_q = 0.00595069462503979
+kappa_illusory_max_gap = 6.0
+illusory_angle_tol_rad = 0.2617993877991494
+illusory_max_candidates = 1000
+curve_complex_parallel_tol_rad = 0.2617993877991494
+curve_complex_template_bins = 8
+corner_min_turn = 0.6
+junction_collinear_tol = 0.5235987755982988
+junction_star_tol = 0.2617993877991494
+junction_saturation_arms = 4
+junction_arm_cluster_tol = 0.08726646259971647
+kappa_junction_radius = 2.0
+kappa_surround_suppress = 1.5
+kappa_contour_continuity = 2.0
+kappa_junction_contour = 2.5
+theta_surround_suppress = 0.9
+theta_contour_edge = 0.15
+max_contour_pairs_per_step = 2000
+max_junction_contour_pairs = 2000
+
+[params.ownership]
+occlusion_min_confidence = 0.4
+occlusion_3d_sigma_depth = 0.2
+depth_source_trust = { tjunction = 1.0, border_ownership = 0.5 }
+depth_bo_min_strength = 0.15
+bo_texture_bin_max = 9.0
+bo_richness_fallback = 0.0
+bo_curvature_weight = 0.4
+bo_texture_weight = 0.3
+bo_color_weight = 0.2
+bo_gravity_weight = 0.1
+bo_cue_scale = 2.0
+bo_gravity_scale = 10.0
+bo_fragment_ownership_enabled = true
+bo_consensus_window_frac = 0.25
+bo_corner_flip_min_turn = 0.5
+bo_partner_radius_scale = 2.0
+bo_partner_exclude_neighbours = 2
+bo_calibration_slope = 1.0
+bo_calibration_intercept = 0.0
+bo_surround_probes = [1.0, 2.0, 4.0]
+bo_logodds_weights = { convexity = 1.0, enclosure = 1.2, t_junction = 0.8 }
+bo_signed_edge_enabled = true
+interior_edge_penalty = 6.0
+interior_enclosure_scale = 3.0
+interior_work_size = 64
+interior_probe_px = 3.0
+interior_field_cache_size = 8
+interior_edge_floor_pct = 95.0
+interior_edge_noise_k = 2.0
+interior_edge_scale_pct = 90.0
+interior_edge_abs_min = 0.0019607843
+interior_chroma_barrier = true
+interior_texture_barrier = true
+
+[params.colour]
+color_contrast_radius = 3
+illuminant_top_frac = 0.1
+observation_retinex_on_sparse = true
+chromatic_oriented_bank = true
+color_lum_bins = 8
+color_rg_bins = 16
+color_by_bins = 12
+color_sat_bins = 8
+color_hue_bins = 16
+color_retinex_sigma_fine_ratio = 1.0
+color_retinex_sigma_coarse_ratio = 4.0
+color_log_opponent_alpha_lm = 1.5
+color_log_opponent_alpha_s = 4.5
+color_by_weight = 1.8
+color_sat_scale = 3.0
+color_illum_frac = 0.25
+color_achromatic_eps = 0.02
+grey_form = "linear"
+
+[params.surface]
+surface_grouping_sigma_c = 0.2
+surface_grouping_sigma_t = 0.3
+surface_grouping_min_signal = 0.05
+surface_grouping_spread_min = 0.05
+surface_grouping_radius_mult = 1.5
+surface_grouping_max_normal_deg = 30.0
+surface_grouping_max_material_diff = 0.3
+region_shape_curv_bins = 16
+region_shape_hist_levels = 8
+region_shape_area_bins = 8
+region_shape_aspect_bins = 8
+sym_resample_n = 48
+sym_n_axes = 12
+sym_tau = 0.2
+sym_fold_threshold = 0.8
+sym_isotropic_spread = 0.05
+sym_axis_undefined_bin = 12
+
+[params.matching]
+matcher_use_population_distance = true
+matcher_pop_dist_coverage_floor = 1.0
+matcher_pop_dist_agg = "mean"
+dense_normaliser = "local"
+viewgraph_drop_classes = []
+edge_unparameterised_structural_match = true
+edge_unmeasured_is_not_evidence = true
+edge_cross_family_prior = 0.9
+d_max = 10
+max_m_prev_size = 50000
+topology_k_max = 4
+degree_kappa = 1.5
+degree_radius_floor = 1e-06
+spatial_cell_min = 4.0
+
+[params.population]
+similarity_mode = "gaussian"
+population_coding_enabled = true
+edge_population_coding_enabled = true
+sigma_fallback_for_range0 = 5.0
+pop_orientation_sigma_bins = 0.566214533525346
+
+[params.keypoint]
+kp_graded_pop_variant = "theta2-balanced"
+kp_graded_population = false
+kp_population_payload_strict = false
+kp_anisotropy_ratio = true
+kp_noise_floor_k = 6.0
+
+[params.features]
+fe_subpixel_peak_pos = false
+fe_soft_channel_gate = true
+fe_soft_gate_percentile = 0.95
+fe_soft_gate_band = 0.1
+fe_soft_gate_noise_floor = 0.05
+fe_soft_gate_edge_weight = true
+fe_soft_gate_centre_shift = 0.0
+peak_anchor_base = 1000000000
+chain_anchor_offset = 100000
+corner_anchor_offset = 200000
