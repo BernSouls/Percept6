@@ -1,0 +1,341 @@
+"""Build Z5 gates: pinned support + coverage fill (placemap), additive
+boundary cues / typed STRUCTURE enumeration+selection / local COLOUR
+step threshold (continuity), and the opt-in runner flag.
+
+Legacy defaults must stay bit-identical; every Z5 behaviour is opt-in.
+See docs/verification/xray_z5/findings.md.
+"""
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from matching.m70 import frontend
+from matching.m70.continuity import (_emit_boundary, _emit_structure,
+                                     _select_structure_rows,
+                                     build_channel_geometries)
+from matching.m70.contracts import Place, PlaceMap, PlaceReadouts
+from matching.m70.placemap import build_place_map
+from p6ext.runner import Stage1Runner
+
+TWO_PI = 2.0 * np.pi
+
+
+# --------------------------------------------------------------- flag
+def test_z5_fixes_flag_default_off():
+    assert Stage1Runner([]).enable_z5_fixes is False
+    assert Stage1Runner([], enable_z5_fixes=True).enable_z5_fixes is True
+
+
+# --------------------------------------------------------------- emitters
+def _kinds(out):
+    return [r[3] for r in out]
+
+
+def _boundary_out(additive_first):
+    out = []
+    z_bnd = np.zeros((2, 17))
+    _emit_boundary(out, 0, 1, 0.5, 0.0, 10.0, 0.0,
+                   tang=np.zeros(2), coh=np.ones(2),
+                   corner=np.zeros(2), junc=np.zeros(2),
+                   curv=np.zeros(2), z_bnd=z_bnd,
+                   term=np.zeros(2), t_junc=np.array([0.8, 0.0]),
+                   border_own=np.array([0.6, 0.6]),
+                   vertex_junc=np.zeros(2),
+                   curv_gate_border=True, additive_first=additive_first)
+    return out
+
+
+def test_amodal_swallowed_legacy_fires_additive():
+    #: collinear pair (tangents along the chord) with a T-junction +
+    #: border ownership: legacy order returns from contour_collinear
+    #: before the amodal cue is ever evaluated.
+    legacy = _boundary_out(False)
+    assert _kinds(legacy) == ["contour_collinear"]
+    z5 = _boundary_out(True)
+    kinds = _kinds(z5)
+    assert "contour_collinear" in kinds
+    assert "amodal_link" in kinds
+    assert "border_ownership" in kinds
+    amodal = [r for r in z5 if r[3] == "amodal_link"][0]
+    assert dict(amodal[6])["additive_cue"] == 1.0
+
+
+def _structure_out(rs, thetas, gap_n, typed):
+    out = []
+    z = np.tile(np.linspace(0.1, 0.9, 24), (2, 1))
+    _emit_structure(out, 0, 1, gap_n, 0.0, 50.0,
+                    np.asarray(rs, float), np.asarray(thetas, float), z,
+                    mirror_alpha=0.0, typed=typed)
+    return out
+
+
+def test_containment_typed_suppresses_part_offset():
+    rs, th = [0.10, 0.60], [0.0, 0.1]
+    legacy = _kinds(_structure_out(rs, th, 2.0, typed=False))
+    assert "containment" in legacy and "part_offset" in legacy
+    z5 = _kinds(_structure_out(rs, th, 2.0, typed=True))
+    assert "containment" in z5 and "part_offset" not in z5
+
+
+def test_bilateral_typed_suppresses_part_offset():
+    rs, th = [0.5, 0.5], [0.4, TWO_PI - 0.4]
+    legacy = _kinds(_structure_out(rs, th, 1.0, typed=False))
+    assert "bilateral_symmetry" in legacy and "part_offset" in legacy
+    z5 = _kinds(_structure_out(rs, th, 1.0, typed=True))
+    assert "bilateral_symmetry" in z5 and "part_offset" not in z5
+
+
+def test_structure_selection_reserves_typed_kinds():
+    rows = [(0.9 - 0.01 * k, 0, k + 1, "part_offset", 0.0, 0.6, ())
+            for k in range(10)]
+    rows.append((0.05, 0, 99, "containment", 0.0, 0.6, ()))
+    legacy = _select_structure_rows(rows, 8, typed=False)
+    assert all(r[3] != "containment" for r in legacy)
+    z5 = _select_structure_rows(rows, 8, typed=True)
+    assert any(r[3] == "containment" for r in z5)
+    assert len(z5) == 8
+
+
+# --------------------------------------------------------------- synthetic pm
+def _save(img, name="img.png"):
+    d = tempfile.mkdtemp(prefix="z5test_")
+    p = os.path.join(d, name)
+    Image.fromarray(img).save(p)
+    return p
+
+
+def _synthetic_pm(anchors, colours, centroid, extent=180.0, support=10.0):
+    places, reads = [], []
+    for i, (a, c) in enumerate(zip(anchors, colours)):
+        pid = "p%03d" % i
+        dx, dy = a[0] - centroid[0], a[1] - centroid[1]
+        r = float(np.hypot(dx, dy) / extent)
+        th = float(np.arctan2(dy, dx) % TWO_PI)
+        places.append(Place(pid, "v", "o", "sample", tuple(map(float, a)),
+                            tuple(map(float, centroid)), extent, 0.0, r, th,
+                            0.0, 3, 8))
+        st = tuple(0.05 * ((i + k) % 4) for k in range(24))
+        reads.append(PlaceReadouts(pid, (0.0,) * 17,
+                                   (c[0], c[1], c[0], c[1], 0.0, 0.0, 1.0, 0.0),
+                                   (0.0,) * 10, st))
+    return PlaceMap("v", "o", tuple(map(float, centroid)), extent, support,
+                    tuple(places), tuple(reads))
+
+
+def _two_cluster_pm(colour_b=(20.0, 0.0)):
+    anchors, colours = [], []
+    for k in range(15):
+        anchors.append((20.0 + 7 * k, 70.0))
+        colours.append((0.0, 0.0))
+    for k in range(15):
+        anchors.append((138.0 + 7 * k, 70.0))   # 20px gap after cluster A end
+        colours.append(colour_b)
+    return _synthetic_pm(anchors, colours, (128.0, 70.0))
+
+
+def _colour_kinds(pm, mode):
+    img = np.full((140, 260, 3), 128, np.uint8)
+    view = frontend.load_view(_save(img))
+    geoms = build_channel_geometries(pm, "", view_fields=view.fields,
+                                     colour_step_mode=mode)
+    return [e.kind for e in geoms["COLOUR"].edges]
+
+
+def test_colour_local_threshold_emits_steps():
+    pm = _two_cluster_pm()
+    legacy = _colour_kinds(pm, "legacy")
+    assert legacy.count("contrast_step") == 0   # p75 thr == cross dE == 20
+    z5 = _colour_kinds(pm, "local")
+    assert z5.count("contrast_step") >= 1       # local thr floored at 5.0
+
+
+def test_colour_local_threshold_uniform_view_stays_silent():
+    pm = _two_cluster_pm(colour_b=(0.0, 0.0))
+    assert _colour_kinds(pm, "local").count("contrast_step") == 0
+
+
+def test_colour_step_mode_validated():
+    pm = _two_cluster_pm()
+    img = np.full((140, 260, 3), 128, np.uint8)
+    view = frontend.load_view(_save(img))
+    with pytest.raises(ValueError):
+        build_channel_geometries(pm, "", view_fields=view.fields,
+                                 colour_step_mode="bogus")
+
+
+# --------------------------------------------------------------- placemap pin
+def _noise_image(seed=0, w=128, h=128):
+    rng = np.random.default_rng(seed)
+    return rng.integers(0, 256, size=(h, w, 3), dtype=np.uint8)
+
+
+def test_support_radius_pin_honored_and_validated():
+    p = _save(_noise_image())
+    view = frontend.load_view(p)
+    pm = build_place_map(p, view_id="v", object_id="o",
+                         descriptor_version="v2", view_input=view,
+                         support_radius=7.0)
+    assert pm.support_radius == 7.0
+    with pytest.raises(ValueError):
+        build_place_map(p, view_id="v", object_id="o",
+                        descriptor_version="v2", view_input=view,
+                        support_radius=0.0)
+    with pytest.raises(ValueError):
+        build_place_map(p, view_id="v", object_id="o",
+                        descriptor_version="v2", view_input=view,
+                        support_radius=-3.0)
+
+
+# ------------------------------------------------- memory-verified coast
+from types import SimpleNamespace as _NS
+
+
+def _stub_pm(anchors, structs, support=28.0):
+    places = [_NS(anchor=tuple(map(float, a)), place_id=f"p{i}")
+              for i, a in enumerate(anchors)]
+    readouts = [_NS(structure=tuple(map(float, s))) for s in structs]
+    return _NS(places=places, readouts=readouts,
+               support_radius=float(support))
+
+
+def _grid(cx=100.0, cy=100.0, nx=5, ny=4, step=10.0):
+    return [(cx + (i - (nx - 1) / 2) * step,
+             cy + (j - (ny - 1) / 2) * step)
+            for j in range(ny) for i in range(nx)]
+
+
+def _structs(seed, n, dim=24):
+    rng = np.random.default_rng(seed)
+    v = rng.normal(0, 1, (n, dim))
+    v = v / np.linalg.norm(v, axis=1, keepdims=True)
+    return [tuple(row) for row in v]
+
+
+def _mem_runner(z5, cand_pm, ref=True, gated=True):
+    r = Stage1Runner([], enable_motion_gated_places=True,
+                     enable_z5_fixes=z5)
+    r._pm = cand_pm
+    r._z5_pm_gated = gated
+    if ref:
+        anch = _grid()
+        r._z5_ref = (np.asarray(anch, float),
+                     np.asarray(_structs(7, len(anch)), float), 28.0)
+    r.last_top_down_belief = None          # belief abstains -> coast
+    r._z4_last_region = ((100.0, 100.0, 120.0), 0)
+    r._z4_gate_calls = 4                   # age becomes 5 on the call
+    r._z4_max_extent = 200.0
+    r._z4_region_extent = 120.0
+    return r
+
+
+def test_mem_coast_holds_when_memory_matches():
+    #: moving object pauses: current map still resembles the frozen
+    #: seeded reference -> region held (no drift, no lattice).
+    anch = _grid()
+    r = _mem_runner(True, _stub_pm(anch, _structs(7, len(anch))))
+    region, _fgm, _g = r._z4_motion_gate(None)
+    assert region is not None
+    assert abs(region[0] - 100.0) < 1e-6 and abs(region[1] - 100.0) < 1e-6
+    assert r._z4_last_region is not None
+    assert r._z5_obj["mem_score"] >= 0.66
+
+
+def test_mem_coast_relaxes_on_false_lock():
+    #: candidate map on an unrelated background patch (descriptors
+    #: contradict the reference) -> relax immediately, region cleared.
+    anch = _grid()
+    r = _mem_runner(True, _stub_pm(anch, _structs(99, len(anch))))
+    region, _fgm, _g = r._z4_motion_gate(None)
+    assert region is None
+    assert r._z4_last_region is None
+    assert r._z5_obj.get("mem_relax") is True
+
+
+def test_mem_proposal_rejected_on_false_lock():
+    #: motion proposes a seed whose current map contradicts memory
+    #: -> seed rejected, previous region kept (not overwritten).
+    anch = _grid()
+    r = _mem_runner(True, _stub_pm(anch, _structs(99, len(anch))))
+    rng = np.random.default_rng(5)
+    pts = [(float(100 + dx), float(100 + dy))
+           for dx, dy in rng.normal(0, 3.0, (20, 2))]
+    r.last_top_down_belief = _NS(active=True, expected_fg_points=pts)
+    region, _fgm, _g = r._z4_motion_gate(None)
+    assert region is not None
+    assert abs(region[2] - 120.0) < 1e-6       # last region, not new seed
+    assert r._z4_last_region[1] == 0           # stamp untouched
+    assert r._z5_seed_pending is False
+    assert r._z5_obj.get("mem_reject") is True
+
+
+def test_mem_occlusion_relaxes_and_empty_abstains():
+    #: object fully occluded: occluder descriptors at the remembered
+    #: locations contradict memory -> honest relax.  An empty map
+    #: abstains (score None) and the horizon-bounded coast holds.
+    anch = _grid()
+    occ = [tuple([0.0] * 23 + [1.0])] * len(anch)
+    r = _mem_runner(True, _stub_pm(anch, occ))
+    region, _fgm, _g = r._z4_motion_gate(None)
+    assert region is None and r._z4_last_region is None
+    r2 = _mem_runner(True, _stub_pm([], []))
+    region2, _fgm2, _g2 = r2._z4_motion_gate(None)
+    assert region2 is not None
+    assert r2._z5_obj["mem_score"] is None
+
+
+def test_mem_off_and_no_ref_abstain():
+    #: Z5 off -> legacy coast (no verification).  Z5 on without a
+    #: bootstrapped reference -> abstain (legacy horizon coast).
+    anch = _grid()
+    bad = _stub_pm(anch, _structs(99, len(anch)))
+    r_off = _mem_runner(False, bad)
+    region, _f, _g = r_off._z4_motion_gate(None)
+    assert region is not None and r_off._z4_last_region is not None
+    r_nr = _mem_runner(True, bad, ref=False)
+    region2, _f2, _g2 = r_nr._z4_motion_gate(None)
+    assert region2 is not None and r_nr._z4_last_region is not None
+    r_ug = _mem_runner(True, bad, gated=False)
+    region3, _f3, _g3 = r_ug._z4_motion_gate(None)
+    assert region3 is not None and r_ug._z4_last_region is not None
+
+
+def test_mem_small_object_synthetic():
+    #: non-cat synthetic scale: 12 places, support 15, off-centre --
+    #: memory hold/relax semantics unchanged (no video overfitting).
+    anch = _grid(cx=300.0, cy=200.0, nx=4, ny=3, step=25.0)
+    r = Stage1Runner([], enable_motion_gated_places=True,
+                     enable_z5_fixes=True)
+    structs = _structs(3, len(anch))
+    r._pm = _stub_pm(anch, structs, support=15.0)
+    r._z5_pm_gated = True
+    r._z5_ref = (np.asarray(anch, float),
+                 np.asarray(structs, float), 15.0)
+    r.last_top_down_belief = None
+    r._z4_last_region = ((300.0, 200.0, 90.0), 0)
+    r._z4_gate_calls = 4
+    r._z4_max_extent = 150.0
+    r._z4_region_extent = 90.0
+    region, _f, _g = r._z4_motion_gate(None)
+    assert region is not None
+    r._pm = _stub_pm(anch, _structs(4, len(anch)), support=15.0)
+    region2, _f2, _g2 = r._z4_motion_gate(None)
+    assert region2 is None and r._z4_last_region is None
+
+
+def test_coverage_fill_reaches_low_texture_region():
+    rng = np.random.default_rng(1)
+    img = np.full((128, 128, 3), 128, np.uint8)
+    img[:, :56] = rng.integers(0, 256, size=(128, 56, 3), dtype=np.uint8)
+    p = _save(img)
+    view = frontend.load_view(p)
+    pm_fill = build_place_map(p, view_id="v", object_id="o",
+                              descriptor_version="v2", view_input=view,
+                              coverage_fill=True)
+    xs = np.array([pl.anchor[0] for pl in pm_fill.places])
+    assert (xs > 72).sum() >= 3   # flat right region gets places only via fill

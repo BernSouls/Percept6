@@ -1505,6 +1505,11 @@ def main():
                     help="enable Build-Z4 opt-in runner fixes (cf smoothing, "
                          "robust belief bbox, local ordinal edges, ref2d "
                          "population, motion-gated places)")
+    ap.add_argument("--enable-z5", action="store_true",
+                    help="enable Build-Z5 fixes on top of Z4 (implies --enable-z4): "
+                         "pinned support, object-region persistence, additive "
+                         "boundary cues, typed STRUCTURE, local COLOUR steps, "
+                         "coverage-fill place pool")
     ap.add_argument("--only-frame", type=int, default=None,
                     help="render only this strided frame index as key 'only_frame'")
     args = ap.parse_args()
@@ -1518,18 +1523,24 @@ def main():
     print(f"[{tag}] decoded {len(frames)} strided frames (file total {total_read})",
           flush=True)
     tmp_root = tempfile.mkdtemp(prefix="xray_")
-    stored, view0 = PEV.enroll(frames, tag, tmp_root)
+    _z5_enroll = {}
+    if args.enable_z5:
+        _z5_enroll = dict(coverage_fill=True, typed_structure=True,
+                          additive_first=True, colour_step_mode="local")
+    stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
     static = _extract_static(view0)
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
           f"{static['graph_n_nodes']} edges={len(static['graph_edges'])}", flush=True)
     # exact closed_loop_on setup from pc_eval_cues_video.py
     z4_kw = {}
-    if args.enable_z4:
+    if args.enable_z4 or args.enable_z5:
         z4_kw = dict(enable_cf_smoothing=True,
                      enable_robust_belief_bbox=True,
                      enable_local_ordinal=True,
                      enable_ref2d_population=True,
                      enable_motion_gated_places=True)
+    if args.enable_z5:
+        z4_kw["enable_z5_fixes"] = True
     runner = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),
         enable_ego_gate=True, enable_rigidity_2d=True,
@@ -1630,7 +1641,8 @@ def main():
     metric_rows = [compute_metrics(s) for s in snaps]
     metrics_agg = aggregate_metrics(metric_rows)
     stats = {
-        "z4_enabled": bool(args.enable_z4),
+        "z4_enabled": bool(args.enable_z4 or args.enable_z5),
+        "z5_enabled": bool(args.enable_z5),
         "z4_metrics_agg": metrics_agg,
         "z4_metrics_per_frame": metric_rows,
         "runner_counters": {

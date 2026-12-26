@@ -227,7 +227,12 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       fg_mask: Optional[np.ndarray] = None,
                       prev_geoms: Optional[Mapping[str, Any]] = None,
                       gate_candidates_by_fg_mask: bool = False,
-                      region: Optional[Sequence[float]] = None
+                      region: Optional[Sequence[float]] = None,
+                      support_radius: Optional[float] = None,
+                      coverage_fill: bool = False,
+                      typed_structure: bool = False,
+                      additive_first: bool = False,
+                      colour_step_mode: str = "legacy"
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -244,13 +249,17 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             descriptor_version=descriptor_version,
             view_input=view_input, fg_mask=fg_mask,
             gate_candidates_by_fg_mask=bool(gate_candidates_by_fg_mask),
-            region=region)
+            region=region, support_radius=support_radius,
+            coverage_fill=bool(coverage_fill))
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
         return pm, dict(prev_geoms), True
     geoms = build_channel_geometries(pm, "unused",
-                                     view_fields=view_input.fields)
+                                     view_fields=view_input.fields,
+                                     typed_structure=bool(typed_structure),
+                                     additive_first=bool(additive_first),
+                                     colour_step_mode=colour_step_mode)
     return pm, geoms, False
 
 
@@ -430,7 +439,8 @@ class Stage1Runner:
                  enable_robust_belief_bbox: bool = False,
                  enable_local_ordinal: bool = False,
                  enable_ref2d_population: bool = False,
-                 enable_motion_gated_places: bool = False) -> None:
+                 enable_motion_gated_places: bool = False,
+                 enable_z5_fixes: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -497,6 +507,11 @@ class Stage1Runner:
         self.enable_local_ordinal = bool(enable_local_ordinal)
         self.enable_ref2d_population = bool(enable_ref2d_population)
         self.enable_motion_gated_places = bool(enable_motion_gated_places)
+        #: [Build Z5 opt-in] channel-geometry fixes (additive boundary
+        #: cues, typed STRUCTURE enumeration/selection, local COLOUR
+        #: step threshold, coverage-fill place pool).  Default OFF ->
+        #: legacy geometry emission bit-identical.
+        self.enable_z5_fixes = bool(enable_z5_fixes)
         self._ref2d_seen: Dict[str, Dict[Any, int]] = {}
         self._ref2d_set: Dict[str, Dict[Any, int]] = {}
         self._rig2d_frame = 0
@@ -513,6 +528,18 @@ class Stage1Runner:
         self.last_object_model_2d = None
         self.last_form_summary = None
         self._last_place_to_tid: Dict[str, Any] = {}
+        #: [Build Z5] frozen keyframe memory for gate verification:
+        #: snapshot of the first motion-seeded gated build
+        #: (anchors + STRUCTURE readout + support); None until
+        #: bootstrapped, never updated afterwards.
+        self._z5_ref = None
+        self._z5_seed_pending = False
+        self._z5_pm_gated = False
+        self._z5_ref_pm = 0
+        #: [Build Z5] enrollment-scale support pin (captured from the
+        #: first un-gated tracked build; None until then).
+        self._z5_pin_support: Optional[float] = None
+        self._z5_obj: Optional[Dict[str, Any]] = None
         self.last_ordinal_consistency = {"checked": 0, "agree": 0,
                                          "frac": None}
         self.video_depth_abstain = None
@@ -1039,6 +1066,69 @@ class Stage1Runner:
             edges = map_ordinal_edges_to_cloud(self._ordinal_pairs, _p2c, edges)
         return cloud, corr, edges, inlier_ids
 
+    def _z5_snapshot_ref(self, pm):
+        #: [Build Z5] (anchors, STRUCTURE readout matrix, support)
+        #: snapshot of a place map for memory verification; None on
+        #: any shape/alignment problem (stub maps included) -- the
+        #: verification abstains rather than guessing.
+        try:
+            anch = np.asarray(
+                [tuple(map(float, p.anchor)) for p in pm.places],
+                float).reshape(-1, 2)
+            mat = np.asarray(
+                [tuple(map(float, r.structure)) for r in pm.readouts],
+                float)
+        except Exception:
+            return None
+        if len(anch) < 8 or mat.ndim != 2 or mat.shape[0] != len(anch):
+            return None
+        sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
+        return anch, mat, sup
+
+    def _z5_mem_score(self, pm):
+        #: [Build Z5 memory similarity] median STRUCTURE cosine over
+        #: greedy proximity-matched place pairs (radius = candidate
+        #: support) between the candidate map and the frozen seeded
+        #: reference -- the same correspondence semantics as the
+        #: channel drift audit.  Returns None (abstain) when there
+        #: is no reference yet, the candidate map is an ungated-
+        #: regime build (descriptor frame/mask mismatch would read
+        #: as a false mismatch), shapes are unusable, or fewer than
+        #: 8 pairs match: absence of evidence never relaxes or
+        #: vetoes on its own.  Healthy gated tracking scores
+        #: >= ~0.58 on the cat1/cat5 traces; the cat5 t238 wrong
+        #: lock scores 0.38 post-build (0.646 pre-build).
+        ref = getattr(self, "_z5_ref", None)
+        if ref is None or pm is None:
+            return None
+        if not getattr(self, "_z5_pm_gated", False):
+            return None
+        snap = self._z5_snapshot_ref(pm)
+        if snap is None:
+            return None
+        (rA, rM, rS), (cA, cM, cS) = ref, snap
+        rad = float(cS or rS or 0.0)
+        if rad <= 0.0:
+            return None
+        d = np.linalg.norm(rA[:, None, :] - cA[None, :, :], axis=2)
+        cand = [(float(d[i, j]), i, j)
+                for i in range(len(rA)) for j in range(len(cA))
+                if d[i, j] <= rad]
+        cand.sort()
+        ua, ub, cos = set(), set(), []
+        rnorm = np.linalg.norm(rM, axis=1)
+        cnorm = np.linalg.norm(cM, axis=1)
+        for _dist, i, j in cand:
+            if i in ua or j in ub:
+                continue
+            ua.add(i)
+            ub.add(j)
+            if rnorm[i] > 0 and cnorm[j] > 0:
+                cos.append(float(rM[i] @ cM[j] / (rnorm[i] * cnorm[j])))
+        if len(cos) < 8:
+            return None
+        return float(np.median(np.asarray(cos, float)))
+
     def _z4_motion_gate(self, caller_fg_mask):
         """[Build Z4 opt-in] (region, fg_mask, gate) concentrating
         tracked places on the confirmed moving foreground.
@@ -1086,15 +1176,63 @@ class Stage1Runner:
         _pts = ()
         if bel is not None and getattr(bel, "active", False):
             _pts = tuple(getattr(bel, "expected_fg_points", ()) or ())
+        _z5 = bool(getattr(self, "enable_z5_fixes", False))
+
         if not _pts:
-            if _last is not None and _age is not None and _age <= 20:
+            #: [Build Z5 pause persistence] during a motion pause the
+            #: common-fate belief abstains although the object is
+            #: still in place; the Z4 coast (<=20 calls, x1.07/call
+            #: relaxation) expires mid-pause and the caller falls
+            #: back to an ungated full-frame rebuild (the observed
+            #: pause lattice).  Under Z5 the last accepted region
+            #: persists for up to 90 gate calls with a slower
+            #: x1.03/call relaxation; a genuine departure reactivates
+            #: the belief elsewhere and (age > 20) the disjoint-jump
+            #: rejection below no longer blocks recentring.
+            _horizon = 90 if _z5 else 20
+            _rate = 1.03 if _z5 else 1.07
+            if _last is not None and _age is not None and _age <= _horizon:
                 _reg = _last[0]
                 _cap = 1.5 * float(getattr(self, "_z4_max_extent", 0.0)
                                    or 0.0)
-                _ext = float(_reg[2]) * (1.07 ** max(int(_age), 0))
+                _ext = float(_reg[2]) * (_rate ** max(int(_age), 0))
                 if _cap > 0:
                     _ext = min(_ext, _cap)
-                return (float(_reg[0]), float(_reg[1]),
+                _cx, _cy = float(_reg[0]), float(_reg[1])
+                _mem_score = None
+                if _z5:
+                    #: [Build Z5 memory-verified coast] the coasted
+                    #: region is held only while the current map still
+                    #: resembles the frozen seeded reference (median
+                    #: STRUCTURE cosine over proximity-matched places;
+                    #: see `_z5_mem_score`).  A mismatch (subject
+                    #: settled elsewhere / false lock from a sway
+                    #: segment) relaxes IMMEDIATELY to an ungated
+                    #: rebuild instead of coasting a stale rectangle
+                    #: (cat5 t238: sway-seeded region rebuilt places
+                    #: at (102,55) with STRUCTURE cosine 0.38 vs the
+                    #: healthy range >=0.58; the pre-build map scored
+                    #: 0.646, hence threshold 0.66).  The stored
+                    #: region is CLEARED so later calls cannot
+                    #: resurrect it before the next motion seed.
+                    #: Abstention (no reference yet / ungated-regime
+                    #: map / <8 matchable pairs) keeps the legacy
+                    #: horizon coast: absence of evidence is never
+                    #: fabricated into a lock.
+                    _mem_score = self._z5_mem_score(
+                        getattr(self, "_pm", None))
+                    if _mem_score is not None and _mem_score < 0.66:
+                        self._z4_last_region = None
+                        self._z5_obj = {"region": _reg,
+                                        "call": int(_age),
+                                        "mem_score": float(_mem_score),
+                                        "mem_relax": True}
+                        return None, None, False
+                self._z5_obj = {"region": _reg, "call": int(_age),
+                                "coast_extent": float(_ext),
+                                "coast_centre": (_cx, _cy),
+                                "mem_score": _mem_score}
+                return (float(_cx), float(_cy),
                         float(_ext)), None, False
             return None, None, False
         arr = np.asarray(_pts, float).reshape(-1, 2)
@@ -1104,6 +1242,22 @@ class Stage1Runner:
             _keep = _robust_fg_keep(arr, _sr0)
             if _keep:
                 arr = arr[np.asarray(_keep, int)]
+        if _z5 and len(arr) >= 8:
+            #: [Build Z5 border-strip rejection] camera pans drag
+            #: blanket/floor tracks along the frame edges; those
+            #: outliers inflate the r90 aperture (observed vertical
+            #: sprawl).  Exclude points hugging the border from the
+            #: region statistics when >= 8 interior points remain
+            #: (a subject genuinely at the border keeps all points).
+            _im = getattr(self, "_image", None)
+            if _im is not None and _im.ndim >= 2:
+                _h, _w = float(_im.shape[0]), float(_im.shape[1])
+                _mx, _my = 0.02 * _w, 0.02 * _h
+                _interior = ((arr[:, 0] >= _mx) & (arr[:, 0] <= _w - _mx)
+                             & (arr[:, 1] >= _my)
+                             & (arr[:, 1] <= _h - _my))
+                if int(_interior.sum()) >= 8 and not bool(_interior.all()):
+                    arr = arr[_interior]
         if len(arr) < 4:
             return None, None, False
         _cmed = np.median(arr, axis=0)
@@ -1122,6 +1276,17 @@ class Stage1Runner:
         _extent = max(_extent,
                       0.55 * float(getattr(self, "_z4_max_extent", 0.0)
                                    or 0.0))
+        if _z5 and _prev_reg > 0.0:
+            #: [Build Z5 aperture growth-rate limit] a one-frame false
+            #: lock onto sprawled tracks must not blow the aperture
+            #: open in a single update; growth is capped at x1.35 per
+            #: accepted update (shrinkage stays unlimited for fast
+            #: recovery).  The 0.55*max_extent floor still applies.
+            _floor55 = 0.55 * float(getattr(self, "_z4_max_extent", 0.0)
+                                    or 0.0)
+            _extent = min(_extent, max(1.35 * float(_prev_reg), _floor55))
+        self._z5_obj = {"region": (_c[0], _c[1], _extent),
+                        "n_pts": int(len(arr))}
         if _last is not None and _age is not None and _age <= 20 \
                 and len(arr) >= 8:
             _dist = float(np.linalg.norm(
@@ -1131,13 +1296,44 @@ class Stage1Runner:
                         float(_last[0][2])), None, False
         self._z4_region_extent = float(_extent)
         region = (float(_c[0]), float(_c[1]), float(_extent))
+        if _z5:
+            #: [Build Z5 memory-verified proposal] motion proposes,
+            #: memory vetoes: if the current map already contradicts
+            #: the frozen reference (median STRUCTURE proximity
+            #: cosine < 0.50 -- egregious mismatch only; healthy
+            #: proposals score well above, and abstention accepts)
+            #: the seed is REJECTED: the previous region coasts on
+            #: (or ungates) instead of being overwritten by a false
+            #: lock (e.g. sway-parallax belief on background).  On
+            #: acceptance the next fresh build is flagged as
+            #: motion-seeded for the reference bootstrap snapshot
+            #: (`_update_ordinal_cues`); the reference is otherwise
+            #: never updated, so it cannot ratchet with a lock.
+            _msc = self._z5_mem_score(getattr(self, "_pm", None))
+            if _msc is not None and _msc < 0.50:
+                self._z5_obj = {"region": region,
+                                "n_pts": int(len(arr)),
+                                "mem_score": float(_msc),
+                                "mem_reject": True}
+                if _last is not None and _age is not None \
+                        and _age <= 90:
+                    return (float(_last[0][0]), float(_last[0][1]),
+                            float(_last[0][2])), None, False
+                return None, None, False
+            self._z5_seed_pending = True
         self._z4_last_region = (region, self._z4_gate_calls)
         fgm = None
         _img = getattr(self, "_image", None)
-        if _img is not None and getattr(bel, "expected_fg_bbox", None):
-            _m = top_down_attention_mask(
-                _img.shape[:2], bel,
-                pad_px=max(4.0, 0.1 * _extent))
+        if _img is not None:
+            #: [Build Z5] the STRUCTURE annulus mask is the fovea DISK
+            #: itself (same disk ``_in_region`` uses), not the tiny
+            #: few-point belief bbox: at the pinned enrollment support
+            #: the annulus reaches well outside a 16x25px belief box,
+            #: which starved outer-ring sectors to identically zero.
+            _r2 = 0.5 * float(_extent)
+            _yy, _xx = np.ogrid[:_img.shape[0], :_img.shape[1]]
+            _m = ((_xx - float(_c[0])) ** 2
+                  + (_yy - float(_c[1])) ** 2) <= _r2 * _r2
             if 0.02 <= float(_m.mean()) <= 0.85:
                 fgm = _m
         # gate stays False: the region alone restricts candidates;
@@ -1156,13 +1352,22 @@ class Stage1Runner:
         # same-frame reslice identity downstream.
         _region, _fgm, _gate = self._z4_motion_gate(
             self._frame_fg_mask)
+        #: [Build Z5] pinned enrollment-scale pooling under the gate:
+        #: candidate focusing must not rescale descriptor pooling.
+        _pin = (float(getattr(self, "_z5_pin_support", 0) or 0) or None) \
+            if getattr(self, "enable_motion_gated_places", False) else None
+        _z5 = bool(getattr(self, "enable_z5_fixes", False))
         pm, geoms, _reused = build_tracked_map(
             self._prev_graph, self._image, self._positions2d,
             view_id=(getattr(self, "_cur_view_id", None)
                      or self._pm.view_id),
             object_id=self._pm.object_id,
             fg_mask=_fgm, prev_geoms=self._geoms,
-            gate_candidates_by_fg_mask=_gate, region=_region)
+            gate_candidates_by_fg_mask=_gate, region=_region,
+            support_radius=_pin, coverage_fill=_z5,
+            typed_structure=_z5, additive_first=_z5,
+            colour_step_mode=("local" if _z5 else "legacy"))
+        _ungated_build = _region is None
         if pm is None and _region is not None:
             # [Build Z4] documented fallback: a gated abstention
             # retries the legacy full-frame tracked build rather
@@ -1172,10 +1377,21 @@ class Stage1Runner:
                 view_id=(getattr(self, "_cur_view_id", None)
                          or self._pm.view_id),
                 object_id=self._pm.object_id,
-                fg_mask=self._frame_fg_mask, prev_geoms=self._geoms)
+                fg_mask=self._frame_fg_mask, prev_geoms=self._geoms,
+                support_radius=_pin, coverage_fill=_z5,
+                typed_structure=_z5, additive_first=_z5,
+                colour_step_mode=("local" if _z5 else "legacy"))
+            _ungated_build = pm is not None
         if pm is None:
             return False
+        if _ungated_build and getattr(self, "_z5_pin_support", None) is None:
+            #: first un-gated build defines the enrollment scale
+            #: (getattr-guarded: stub maps in unit tests may omit it)
+            _sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
+            if _sup > 0.0:
+                self._z5_pin_support = _sup
         self._pm, self._geoms = pm, geoms
+        self._z5_pm_gated = not _ungated_build
         # [Build Z hook] refresh tid->place association for the
         # opt-in cue paths only (default OFF: _head_pid_by_tid
         # untouched, behaviour bit-identical).
@@ -1236,6 +1452,26 @@ class Stage1Runner:
         for _tid, _pid in pid_by_tid.items():
             place_to_tid.setdefault(_pid, _tid)
         self._last_place_to_tid = dict(place_to_tid)
+        #: [Build Z5] frozen keyframe memory bootstrap: snapshot
+        #: the reference descriptors (anchors + STRUCTURE readout)
+        #: from the first motion-seeded gated build after start-up
+        #: (never updated afterwards -- a rolling reference would
+        #: ratchet along with a false lock; see the gate coast /
+        #: proposal verification).  Detected by place-map identity
+        #: change; the seed flag is consumed by the first build
+        #: that follows it (gated, or the ungated retry -- only a
+        #: gated build may become the reference, matching the
+        #: descriptor regime the scores compare against).
+        _pm_now = getattr(self, "_pm", None)
+        if _pm_now is not None and id(_pm_now) != int(
+                getattr(self, "_z5_ref_pm", 0) or 0):
+            self._z5_ref_pm = id(_pm_now)
+            if getattr(self, "_z5_seed_pending", False):
+                self._z5_seed_pending = False
+                if (getattr(self, "_z5_ref", None) is None
+                        and getattr(self, "_z5_pm_gated", False)
+                        and getattr(self, "enable_z5_fixes", False)):
+                    self._z5_ref = self._z5_snapshot_ref(_pm_now)
         # raw per-place displacements by persistent track id
         disp = {}
         for _pid, _tid in place_to_tid.items():
@@ -1662,6 +1898,9 @@ class Stage1Runner:
         self._z4_region_extent = 0.0
         self._z4_max_extent = 0.0
         self._z4_gate_calls = 0
+        # [Build Z5] pinned support + object-region state reset here too.
+        self._z5_pin_support = None
+        self._z5_obj = None
         self._parts2d = {}
         self._split_children2d = {}
         self._prev_graph_2d = None
@@ -1669,6 +1908,10 @@ class Stage1Runner:
         self.last_object_model_2d = None
         self.last_form_summary = None
         self._last_place_to_tid = {}
+        self._z5_ref = None
+        self._z5_seed_pending = False
+        self._z5_pm_gated = False
+        self._z5_ref_pm = 0
         self.last_ordinal_consistency = {"checked": 0, "agree": 0,
                                          "frac": None}
         self.video_depth_abstain = None
@@ -2081,18 +2324,33 @@ class Stage1Runner:
                         pred_xy[gi] = np.asarray(deform_pred[tid_prev],
                                                  dtype=float)
             _z4reg, _z4fgm, _z4gate = self._z4_motion_gate(fg_mask)
+            #: [Build Z5] pinned enrollment-scale pooling (see
+            #: _refresh_2d); retries keep the pin for scale identity.
+            _pin_sup = (float(getattr(self, "_z5_pin_support", 0) or 0)
+                        or None) \
+                if getattr(self, "enable_motion_gated_places", False) \
+                else None
+            _z5m = bool(getattr(self, "enable_z5_fixes", False))
             pm_new, geoms_new, geoms_reused = build_tracked_map(
                 self._prev_graph, self._image, positions,
                 view_id=view_id, object_id=object_id,
                 fg_mask=_z4fgm, prev_geoms=self._geoms,
-                gate_candidates_by_fg_mask=_z4gate, region=_z4reg)
+                gate_candidates_by_fg_mask=_z4gate, region=_z4reg,
+                support_radius=_pin_sup, coverage_fill=_z5m,
+                typed_structure=_z5m, additive_first=_z5m,
+                colour_step_mode=("local" if _z5m else "legacy"))
+            _ungated_new = _z4reg is None
             if pm_new is None and _z4reg is not None:
                 # [Build Z4] gated abstention -> legacy rebuild
                 # (documented build_tracked_map fallback contract).
                 pm_new, geoms_new, geoms_reused = build_tracked_map(
                     self._prev_graph, self._image, positions,
                     view_id=view_id, object_id=object_id,
-                    fg_mask=fg_mask, prev_geoms=self._geoms)
+                    fg_mask=fg_mask, prev_geoms=self._geoms,
+                    support_radius=_pin_sup, coverage_fill=_z5m,
+                    typed_structure=_z5m, additive_first=_z5m,
+                    colour_step_mode=("local" if _z5m else "legacy"))
+                _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:
                 if self._pm is not None and self._geoms is not None \
@@ -2104,7 +2362,16 @@ class Stage1Runner:
                         self.tracks.inherit(list(res["alignment"].pairs))
                     except NoCorrespondence:
                         pass
+                if _ungated_new and getattr(
+                        self, "_z5_pin_support", None) is None:
+                    #: first un-gated build defines enrollment scale
+                    #: (getattr-guarded stub-map tolerance, as above)
+                    _sup = float(getattr(pm_new, "support_radius", 0.0)
+                                 or 0.0)
+                    if _sup > 0.0:
+                        self._z5_pin_support = _sup
                 self._pm, self._geoms = pm_new, geoms_new
+                self._z5_pm_gated = not _ungated_new
                 self._pass1_cache.clear()
 
         # ---- assemble PartObs on the current map

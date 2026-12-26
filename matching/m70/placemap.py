@@ -776,7 +776,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     fg_mask: Optional[np.ndarray] = None,
-                    gate_candidates_by_fg_mask: bool = False) -> PlaceMap:
+                    gate_candidates_by_fg_mask: bool = False,
+                    support_radius: Optional[float] = None,
+                    coverage_fill: bool = False) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -810,6 +812,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       annulus (pixels outside the mask never vote); ``None`` (default)
       is bit-identical to the historical build.  Passing a mask with
       ``descriptor_version="v1"`` raises (fail-closed, no silent drop).
+    * ``support_radius`` -- [Build Z5 opt-in] explicit pooling support
+      (px) overriding ``SUPPORT_FRAC * extent``; ``None`` (default) is
+      bit-identical.  The tracked lane pins this to the enrollment
+      scale so region-gated rebuilds pool descriptors at the same
+      scale as enrollment instead of the region-shrunk extent scale.
+    * ``coverage_fill`` -- [Build Z5 opt-in] when True, the grid-site
+      phase may pick from ALL candidates (not only the top-activity
+      ``GRID_MAX_NODES`` pool), so low-texture interior regions get
+      their nearest candidates instead of only high-contrast peaks.
     """
     if pool_mode not in ("point", "area"):
         raise ValueError("unknown pool_mode %r" % (pool_mode,))
@@ -934,6 +945,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                 centroid, extent, core_r = object_frame(graph_pts)
             seed_orientation = _moment_seed(graph_pts, centroid)
     support_r = SUPPORT_FRAC * extent
+    if support_radius is not None:
+        #: [Build Z5] pinned pooling support (enrollment scale); every
+        #: downstream consumer reads ``support_r``, so this single
+        #: assignment rescales pooling without touching selection.
+        _sr_pin = float(support_radius)
+        if not (math.isfinite(_sr_pin) and _sr_pin > 0.0):
+            raise ValueError("support_radius must be finite and > 0, "
+                             "got %r" % (support_radius,))
+        support_r = _sr_pin
 
     #: [Build C1] rotation-covariant seed orientation (already pixel-moment
     #: when the pixel frame is active, graph-moment otherwise).
@@ -1158,10 +1178,17 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         return (-round(float(strength), 9), *_seed_key(cands[i])[1:3],
                 round(float(ys[i]), 6), round(float(xs[i]), 6), cand_node[i])
     dense_ids.sort(key=grid_key)
-    pool = dense_ids[:GRID_MAX_NODES]
-    if len(pool) < want:
-        preferred = set(pool)
-        pool.extend(i for i in range(n) if i not in preferred)
+    if coverage_fill:
+        #: [Build Z5] grid sites keep their coverage role but may pick
+        #: the nearest candidate of ANY salience: low-activity interior
+        #: candidates (smooth object parts) are no longer starved by
+        #: the top-``GRID_MAX_NODES`` activity pool.
+        pool = list(range(n))
+    else:
+        pool = dense_ids[:GRID_MAX_NODES]
+        if len(pool) < want:
+            preferred = set(pool)
+            pool.extend(i for i in range(n) if i not in preferred)
     pool = np.asarray(pool, dtype=np.int64)
     spacing = math.sqrt(math.pi / (want * GRID_SITE_FACTOR)) * core_r
     if spacing > 1e-6:

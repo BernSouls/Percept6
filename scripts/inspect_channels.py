@@ -147,19 +147,24 @@ def geom_edges(geoms, idx_of):
     return out, counts
 
 
-def run_capture(tag, frames, targets, tmp_root):
+def run_capture(tag, frames, targets, tmp_root, z5=False):
     """Z4 closed-loop run; lightweight capture every frame, rich at targets."""
     import pc_eval_video as PEV
     from p6ext.accumulate import Evidence
     from p6ext.runner import Stage1Runner
-    stored, view0 = PEV.enroll(frames, tag, tmp_root)
+    _enr = {}
+    if z5:
+        _enr = dict(coverage_fill=True, typed_structure=True,
+                    additive_first=True, colour_step_mode="local")
+    stored, view0 = PEV.enroll(frames, tag, tmp_root, **_enr)
+    _z5kw = {"enable_z5_fixes": True} if z5 else {}
     r = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),
         enable_ego_gate=True, enable_rigidity_2d=True,
         allow_ordinal_depth_edges=True, enable_top_down_feedback=True,
         enable_cf_smoothing=True, enable_robust_belief_bbox=True,
         enable_local_ordinal=True, enable_ref2d_population=True,
-        enable_motion_gated_places=True)
+        enable_motion_gated_places=True, **_z5kw)
     r.controller.ports.accumulate_2d = Evidence(r._score)
     tr = PEV.LKTracks()
     tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
@@ -221,7 +226,7 @@ def run_capture(tag, frames, targets, tmp_root):
     return caps, view0, r
 
 
-def full_build(image, tag, t, tmpdir):
+def full_build(image, tag, t, tmpdir, z5=False):
     from matching.m70 import frontend
     from matching.m70.continuity import build_channel_geometries
     from matching.m70.placemap import build_place_map
@@ -229,16 +234,30 @@ def full_build(image, tag, t, tmpdir):
     Image.fromarray(image).save(pth)
     view = frontend.load_view(str(pth))
     pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
-                         descriptor_version="v2", view_input=view)
-    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
+                         descriptor_version="v2", view_input=view,
+                         coverage_fill=bool(z5))
+    if z5:
+        geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields,
+                                         typed_structure=True,
+                                         additive_first=True,
+                                         colour_step_mode="local")
+    else:
+        geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
     return view, pm, geoms
+
+
+_Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
 
 
 def legacy_tracked(cap, tag, t):
     from p6ext.runner import build_tracked_map
+    _kw = {}
+    if _Z5_FLAG:
+        _kw = dict(coverage_fill=True, typed_structure=True,
+                   additive_first=True, colour_step_mode="local")
     pm, geoms, _reused = build_tracked_map(
         cap["prev_graph"], cap["image"], cap["positions2d"],
-        view_id=f"{tag}:legacy{t}", object_id=tag)
+        view_id=f"{tag}:legacy{t}", object_id=tag, **_kw)
     return pm, geoms
 
 
@@ -674,7 +693,15 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     leg = [f"{k}={int((flags[k] > 0.2).sum())}" for k in
            ("t_junction", "vertex_junction", "termination", "border_own",
             "corner", "junction") if k in flags]
-    _text(ax, "flags>0.2: " + (", ".join(leg) if leg else "none"))
+    fig_txt = "flags>0.2: " + (", ".join(leg) if leg else "none")
+    # [Z5-fix] the banner is Figure-positioned (below the suptitle) so
+    # a long flag list can never overflow the left subplot again.
+    fig = ax.figure
+    fig.text(0.015, 0.948, "BOUNDARY flags: " + fig_txt, fontsize=7,
+             ha="left", va="top", color="#d6e2f0",
+             bbox=dict(facecolor="#10233b", alpha=0.85, edgecolor="none",
+                       pad=2.0))  # BOUNDARY panel
+    _text(ax, "")
     ax = axes[0, 1]
     _base(ax, img, "BOUNDARY typed edges")
     _draw_edges(ax, anch, edges.get("BOUNDARY", []),
@@ -881,12 +908,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", default="docs/verification/xray_channels")
     ap.add_argument("--tags", default="cat1,cat5")
+    ap.add_argument("--enable-z5", action="store_true",
+                    help="Build-Z5: z5 fixes on enroll + captures + full builds")
     args = ap.parse_args()
     outdir = Path(args.out_dir)
     outdir.mkdir(parents=True, exist_ok=True)
     from matching.m70.contracts import READOUT_DIMS_V2  # noqa: F401 (sanity)
+    global _Z5_FLAG
+    _Z5_FLAG = bool(args.enable_z5)
     stats = {"meta": {
-        "date": "2026-12-26", "head": "17d0943+ (Z4)",
+        "date": "2026-12-26", "head": "647ddbe+ (Z5-fix)",
+        "z5_enabled": bool(args.enable_z5),
         "proxy_disclosure": "active-cat region = Z4 end-of-frame belief bbox "
                             "(perceptual proxy, NOT ground truth); "
                             "separation computed on the FULL uniform place map",
@@ -901,7 +933,8 @@ def main():
     for tag in [s.strip() for s in args.tags.split(",") if s.strip()]:
         targets = TARGETS.get(tag, [])
         frames = load_frames(f"{tag}.mov")
-        caps, view0, _runner = run_capture(tag, frames, targets, tmp_root)
+        caps, view0, _runner = run_capture(tag, frames, targets, tmp_root,
+                                           z5=bool(args.enable_z5))
         # belief bbox proxy with carryback if None at t
         def bbox_at(t):
             for tt in range(t, -1, -1):
@@ -912,7 +945,8 @@ def main():
         for t in targets:
             cap = caps[t]
             img = cap["image"]
-            view, pm_full, geoms_full = full_build(img, tag, t, tmp_root)
+            view, pm_full, geoms_full = full_build(img, tag, t, tmp_root,
+                                                   z5=bool(args.enable_z5))
             full_m = readout_matrices(pm_full)
             idx_full = {p.place_id: i for i, p in enumerate(pm_full.places)}
             edges_full, counts_full = geom_edges(geoms_full, idx_full)
