@@ -9,7 +9,14 @@ and decides figure vs ground:
   memory-anchored places (matched Z6 bank anchors) and/or verified
   foreground motion at the current gate.  Unverified sway is the
   caller's responsibility NOT to seed (Z6 bank distinctness exists
-  precisely so sway poses never enter the bank).
+  precisely so sway poses never enter the bank).  [Build Z7d]
+  :func:`filter_seed_points` is the production-shaped gate between
+  candidate verified anchors and this builder: memory-match
+  appearance, belief-appearance (Lab vs the tracked belief
+  prototype), and spatial core-interiority, with explicit
+  abstention when no coherent core cluster survives — off-object
+  camera-motion anchors (blanket/blinds) are rejected there rather
+  than seeded raw.
 * **Interior consistency** drives growth: a frontier pixel joins
   when its Lab colour stays within ``colour_gate`` of the running
   region prototype (and within twice that of the seed prototype,
@@ -46,13 +53,17 @@ and decides figure vs ground:
   ``matching.m70.dorsal.motion_parallax_order`` (ego-gated; abstains
   unless the regime is translation-parallax); callers rasterize it.
   ``None`` for either map = unobservable = clean abstention.
-* **Enclosure reconciliation:** the dense ``interior_field`` map
-  (``perception.interior_field``, retained H×W — not collapsed to a
-  per-place scalar as in the lens path) is computed with the clean
-  ``act_col`` chroma barrier alongside its texture-orientation
-  barrier and exposed as ``FigureRegion.enclosure``.  It reconciles
-  with the consistency growth in the gain fusion; it does not gate
-  the mask (the mask is the measured consistency region).
+* **Enclosure reconciliation:** the dense enclosure map (retained
+  H×W — not collapsed to a per-place scalar as in the lens path) is
+  exposed as ``FigureRegion.enclosure``.  [Build Z7d] its barrier is
+  composed from noise-floor-normalised components (luminance edge +
+  pre-dilation ``act_col``) and diffused with
+  ``perception.interior_field``'s own chamfer machinery — the raw
+  texture-orientation barrier that ``interior_field()`` injects
+  internally is measured to flood textured frames and is excluded
+  (see :func:`_diffuse_enclosure`).  It reconciles with the
+  consistency growth in the gain fusion; it does not gate the mask
+  (the mask is the measured consistency region).
 * **Border-ownership gain fusion:** the soft output ``prob`` is a
   read-only gain layer (Roelfsema, Lamme & Spekreijse 1998: gain
   spread across a figure without overwriting raw feature maps)
@@ -90,8 +101,9 @@ from scipy.ndimage import (binary_closing, binary_dilation,
 
 from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
-from perception.interior_field import (_texture_orientation_barrier,
-                                       interior_field)
+from perception.interior_field import (_chamfer, _downsample,
+                                       _edge_magnitude, _normalise_magnitude,
+                                       _params, _upsample)
 from perception.ownership import (ownership_logodds,
                                   ownership_probability)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
@@ -196,6 +208,245 @@ def seeds_from_points(points: Sequence[Tuple[float, float]],
     return mask
 
 
+@dataclass(frozen=True)
+class SeedFilterConfig:
+    """Knobs of the verified-seed core filter (see
+    :func:`filter_seed_points`).  ``app_cos_min``: minimum per-pair
+    multi-cue descriptor cosine vs the matched bank anchor.
+    ``lab_gate``: Lab distance to the belief prototype a candidate
+    may have (same units family as FigureConfig.colour_gate, wider
+    because a single place sample is noisier than the region median
+    it is compared against).  ``link_radius``: single-linkage
+    clustering radius (px) for spatial coherence — callers pass the
+    place web's support radius (the same scale memory matching
+    uses for pairing; adjacent places sit ~one support radius
+    apart).  ``core_frac_min``: fraction of a cluster's points that
+    must fall inside the warped belief mask for the cluster to count
+    as core.  ``dominance_min``: cold-start (no belief)
+    largest-cluster share of survivors (strict).  ``border_frac``:
+    frame-border strip (fraction of W/H) rejected when enough
+    interior candidates remain (runner Z5 precedent).
+    ``min_cluster_points``/``min_kept_points``: abstention floors —
+    3 points ≈ 39 seed pixels at the default disc radius, above
+    build_figure's own 5-pixel floor with margin for one bad point.
+    ``enc_min``: minimum enclosure value at a seed point
+    (enclosure-supported interior evidence; calibrated on cat1/cat5
+    candidate distributions — legitimate kept points measure
+    >= 0.33, border/background junk <= 0.12 — cat3 was NOT used)."""
+    app_cos_min: float = 0.45
+    enc_min: float = 0.30
+    lab_gate: float = 34.0
+    link_radius: float = 28.0
+    core_frac_min: float = 0.5
+    dominance_min: float = 0.5
+    border_frac: float = 0.02
+    min_cluster_points: int = 3
+    min_kept_points: int = 3
+
+
+def filter_seed_points(points, pair_cos=None, point_lab=None, *,
+                       belief_mask=None, belief_lab=None, shape=None,
+                       point_enc=None,
+                       cfg: Optional[SeedFilterConfig] = None
+                       ) -> Tuple[np.ndarray, Dict[str, object]]:
+    """[Build Z7d] Core-interior filter for verified seed candidates.
+
+    Z7c seeded F directly from ``matched_anchors`` intersected with
+    homography-residual foreground.  The bank web is broad (it covers
+    the whole frame) and camera motion also moves blanket/blinds, so
+    off-object candidates survived both gates and locked F onto
+    background (cat1 t52 top-blanket lock; cat5 t51 blinds).  This
+    filter rejects such candidates in four zero-hardcoded steps
+    (the enclosure gate is what stops a poisoned belief from
+    sustaining itself: points outside every sealed region are
+    rejected before belief appearance is even consulted):
+
+    1. **Memory-match appearance** — ``pair_cos`` (per-candidate
+       median descriptor cosine across COLOUR/SURFACE/BOUNDARY/
+       STRUCTURE against the bank anchor it matched) must clear
+       ``app_cos_min``.  Cross-material proximity accidents (a
+       blanket place paired to a fur bank anchor under drift) score
+       low; same-place matches score high.
+    2. **Enclosure support** — ``point_enc`` (the dense enclosure
+       value at the point, from :func:`_enclosure_map`) must clear
+       ``enc_min``.  A seed is interior evidence for a figure;
+       points the bounded diffusion reaches freely (open
+       background, frame-border strips) carry no such evidence —
+       measured: legitimate kept points >= 0.33, border junk
+       <= 0.12 (cat1/cat5 candidate distributions).
+    3. **Belief appearance** — when a tracked belief exists, the
+       candidate's Lab colour must lie within ``lab_gate`` of the
+       belief prototype (median Lab of the previous accepted F mask,
+       warped to this frame).  Background places that legitimately
+       match their own bank places still fail here: they are not the
+       tracked subject's appearance.  Frame-border-strip candidates
+       are likewise rejected when enough interior survivors remain
+       (the runner's Z5 border-strip rule: camera pans drag edge
+       tracks into coherent border chains that otherwise win
+       cold-start dominance).
+    4. **Spatial coherence / core-interiority** — survivors are
+       clustered by single linkage at ``link_radius``.  With a belief
+       mask, a cluster is core iff at least ``core_frac_min`` of its
+       points fall inside the warped belief.  Without a belief
+       (cold start), the largest cluster must strictly dominate
+       (more than ``dominance_min`` of survivors; a tie abstains).
+       Isolated strays never seed.
+
+    Abstention is first-class: when no coherent verified cluster
+    survives, this returns an empty (0, 2) array plus a reason in
+    ``info`` — callers must propagate the abstention, never fall
+    back to unfiltered seeds.  Pure function of its inputs; the
+    caller owns belief tracking (previous F mask warped by motion)
+    and descriptor scoring (bank vs current snapshot).
+    """
+    cfg = cfg or SeedFilterConfig()
+    pts = np.asarray(points, float)
+    if pts.ndim != 2 or pts.shape[1:] != (2,):
+        raise ValueError(f"points must have shape (n, 2), got {pts.shape}")
+    n = int(pts.shape[0])
+    info: Dict[str, object] = {"n_cand": n, "n_app_ok": n, "n_enc_ok": n,
+                               "n_lab_ok": n, "n_border_rejected": 0,
+                               "n_survivors": n, "n_clusters": 0,
+                               "cluster_sizes": [], "kept": 0,
+                               "reason": "ok"}
+    if n == 0:
+        info["reason"] = "empty_candidates"
+        return np.zeros((0, 2), float), info
+    keep = np.ones(n, bool)
+    if pair_cos is not None:
+        pc = np.asarray(pair_cos, float).ravel()
+        if pc.shape != (n,):
+            raise ValueError(f"pair_cos must have shape ({n},), "
+                             f"got {pc.shape}")
+        keep &= pc >= float(cfg.app_cos_min)
+        info["n_app_ok"] = int(keep.sum())
+        if not keep.any():
+            info["reason"] = "appearance_gate_empty"
+            info["n_enc_ok"] = 0
+            info["n_lab_ok"] = 0
+            info["n_survivors"] = 0
+            return np.zeros((0, 2), float), info
+    if point_enc is not None:
+        # Enclosure support: a seed is interior evidence for a
+        # figure; points the enclosure diffusion reaches freely
+        # (open background, frame-border strips, regions no sealed
+        # contour encloses) are not.  Calibrated gap (cat1/cat5):
+        # legitimate kept points >= 0.33, junk <= 0.12.
+        pe = np.asarray(point_enc, float).ravel()
+        if pe.shape != (n,):
+            raise ValueError(f"point_enc must have shape ({n},), "
+                             f"got {pe.shape}")
+        keep &= pe >= float(cfg.enc_min)
+        info["n_enc_ok"] = int(keep.sum())
+        if not keep.any():
+            info["reason"] = "enclosure_gate_empty"
+            info["n_lab_ok"] = 0
+            info["n_survivors"] = 0
+            return np.zeros((0, 2), float), info
+    if point_lab is not None and belief_lab is not None:
+        pl = np.asarray(point_lab, float)
+        if pl.shape != (n, 3):
+            raise ValueError(f"point_lab must have shape ({n}, 3), "
+                             f"got {pl.shape}")
+        proto = np.asarray(belief_lab, float).ravel()
+        if proto.shape != (3,):
+            raise ValueError(f"belief_lab must have shape (3,), "
+                             f"got {proto.shape}")
+        dist = np.sqrt(((pl - proto[None, :]) ** 2).sum(axis=1))
+        keep &= dist <= float(cfg.lab_gate)
+        info["n_lab_ok"] = int(keep.sum())
+        if not keep.any():
+            info["reason"] = "belief_lab_gate_empty"
+            info["n_survivors"] = 0
+            return np.zeros((0, 2), float), info
+    info["n_lab_ok"] = int(keep.sum())
+    if shape is not None:
+        # Border-strip rejection (runner Z5 precedent): camera pans
+        # drag frame-edge tracks along the border; a coherent chain
+        # of them along one edge otherwise wins cold-start dominance
+        # (measured: cat1 t52 candidates are mostly a bottom-edge
+        # chain).  Border points are dropped only when enough
+        # interior survivors remain — a subject genuinely at the
+        # border keeps all its points.
+        shp = tuple(int(s) for s in shape)
+        if len(shp) != 2:
+            raise ValueError(f"shape must be (H, W), got {shape}")
+        bh, bw = shp
+        mx = float(cfg.border_frac) * bw
+        my = float(cfg.border_frac) * bh
+        border = (pts[:, 0] < mx) | (pts[:, 0] > (bw - 1) - mx) \
+            | (pts[:, 1] < my) | (pts[:, 1] > (bh - 1) - my)
+        interior_keep = keep & ~border
+        if int(interior_keep.sum()) >= int(cfg.min_cluster_points):
+            info["n_border_rejected"] = int((keep & border).sum())
+            keep = interior_keep
+            info["n_lab_ok"] = int(keep.sum())
+    surv = pts[keep]
+    info["n_survivors"] = int(len(surv))
+    if len(surv) == 0:
+        info["reason"] = "appearance_gate_empty"
+        return np.zeros((0, 2), float), info
+
+    # Single-linkage clustering (union-find; n is a place-web subset,
+    # so the O(n^2) pairwise pass is bounded and deterministic).
+    m = len(surv)
+    parent = list(range(m))
+
+    def _find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    r2 = float(cfg.link_radius) ** 2
+    d2 = ((surv[:, None, :] - surv[None, :, :]) ** 2).sum(axis=2)
+    ii, jj = np.where(np.triu(d2 <= r2, k=1))
+    for a, b in zip(ii.tolist(), jj.tolist()):
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+    clusters: Dict[int, list] = {}
+    for idx in range(m):
+        clusters.setdefault(_find(idx), []).append(idx)
+    groups = sorted(clusters.values(), key=lambda g: -len(g))
+    info["n_clusters"] = int(len(groups))
+    info["cluster_sizes"] = [int(len(g)) for g in groups]
+
+    if belief_mask is not None:
+        bm = np.asarray(belief_mask, bool)
+        if bm.ndim != 2:
+            raise ValueError(f"belief_mask must be 2D, got {bm.shape}")
+        bh, bw = bm.shape
+        xs = np.clip(np.round(surv[:, 0]).astype(int), 0, bw - 1)
+        ys = np.clip(np.round(surv[:, 1]).astype(int), 0, bh - 1)
+        inside = bm[ys, xs]
+        kept_idx: list = []
+        for g in groups:
+            if len(g) < int(cfg.min_cluster_points):
+                continue
+            if float(inside[g].mean()) >= float(cfg.core_frac_min):
+                kept_idx.extend(g)
+        if not kept_idx:
+            info["reason"] = "no_core_cluster"
+            return np.zeros((0, 2), float), info
+    else:
+        top = groups[0]
+        if len(top) < int(cfg.min_cluster_points) \
+                or len(top) <= float(cfg.dominance_min) * m:
+            info["reason"] = "no_dominant_cluster"
+            return np.zeros((0, 2), float), info
+        kept_idx = list(top)
+
+    if len(kept_idx) < int(cfg.min_kept_points):
+        info["reason"] = "too_few_after_filter"
+        return np.zeros((0, 2), float), info
+    kept_idx.sort()
+    out = surv[np.asarray(kept_idx, int)]
+    info["kept"] = int(len(out))
+    info["reason"] = "ok"
+    return out.astype(np.float64), info
+
+
 def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
                     parallax: Optional[np.ndarray]) -> np.ndarray:
     """Reporting barrier map: per-cause weight x clipped strength,
@@ -222,32 +473,81 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
     return w
 
 
+def _diffuse_enclosure(shape: Tuple[int, int],
+                       edge: np.ndarray) -> np.ndarray:
+    """Bounded-diffusion enclosure over a composed barrier, reusing
+    ``perception.interior_field``'s own machinery verbatim — its
+    ``_params`` (penalty/scale/work-size), block-MAX downsample,
+    corner-cut chamfer geodesic, and bilinear upsample: the tail of
+    ``interior_field()`` itself, starting from a caller-composed
+    edge map.  Returns interior [0,1] at ``shape``.
+
+    [Build Z7d] F drives the diffusion directly rather than calling
+    ``interior_field(edge=...)`` because that entry point
+    unconditionally maxes in the RAW texture-orientation barrier
+    (``INTERIOR_TEXTURE_BARRIER=True``), whose p99 self-normalisation
+    has no noise floor: measured on real cat frames the raw texture
+    barrier averages 0.31-0.36 (median ~0.3, 14-20% of pixels > 0.5),
+    which alone clips ~81% of the enclosure to 1.0 no matter what
+    edge is composed — the Z7c saturation had this cause as well as
+    the pooled-act_col one.  Composing every barrier component
+    through the module's noise-floor normalisation (``_edge_magnitude``
+    / ``_normalise_magnitude``) and then diffusing with the module's
+    own chamfer is the fix; the diffusion math is unchanged.  The
+    texture-orientation term, even re-normalised, measured *worse*
+    (far-field enclosure up 0.10 -> 0.22 synthetic, p50 0.58 -> 0.77
+    cat1 t26), so F's production barrier is luminance + chroma only;
+    the texture variant is reported in the Z7d harness diagnostics.
+    """
+    h, w = int(shape[0]), int(shape[1])
+    if h < 3 or w < 3:
+        return np.zeros((h, w), np.float32)
+    penalty, enclose_scale, work, _cache, _floor = _params()
+    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64), int(work))
+    cost = 1.0 + float(penalty) * e
+    enc = np.clip((_chamfer(cost) - _chamfer(np.ones_like(cost)))
+                  / max(float(enclose_scale), 1e-6), 0.0, 1.0)
+    if enc.shape != (h, w):
+        enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
+    return enc.astype(np.float32)
+
+
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
                    layers: BoundaryLayers) -> Tuple[np.ndarray, np.ndarray]:
-    """Dense ``interior_field`` enclosure fed with the clean ``act_col``
-    chroma barrier alongside the texture-orientation barrier
-    (``perception.interior_field`` reused, HxW retained — never
-    collapsed to a scalar here).  Returns (interior [0,1], signed
-    [-1,1]).  Greyscale frames fall back to the field's own luminance
-    edge (``edge=None``) since there is no chroma barrier to feed."""
+    """Dense enclosure from a *normalised* composed barrier (HxW
+    retained — never collapsed to a scalar here; see
+    :func:`_diffuse_enclosure` for why the diffusion is driven
+    directly).  Returns (interior [0,1], signed [-1,1]).
+
+    Barrier = max(luminance edge, chroma edge), each normalised to
+    [0,1] against the frame's own noise floor + p90 scale:
+    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
+    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
+    (``layers.colour_pre``; pooled ``layers.colour`` only as a
+    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
+    clipped to [0,1], bypassing all normalisation: cost flooded and
+    the enclosure clipped to 1.0 across ~95% of real frames.
+    Greyscale frames have no chroma barrier: luminance edge only."""
     if is_colour:
         pl = planes_from_rgb(arr, linear_chroma=True)
         lum = np.asarray(pl["lum"], float) if pl is not None and "lum" in pl \
             else np.asarray(arr, float) / 255.0
-        tex_bar = _texture_orientation_barrier(np.asarray(lum, float))
-        if layers.colour is not None:
-            act_bar = np.clip(np.asarray(layers.colour, float), 0.0, 1.0)
-            edge = np.clip(np.maximum(act_bar, tex_bar), 0.0, 1.0)
-        else:
-            edge = np.clip(tex_bar, 0.0, 1.0)
-        field = interior_field(np.asarray(lum, float), edge=edge)
+        lum = np.asarray(lum, float)
+        edge = _edge_magnitude(lum)
+        act = getattr(layers, "colour_pre", None)
+        if act is None:
+            act = layers.colour  # pre-Z7d layers: pooled fallback
+        if act is not None:
+            e_col = _normalise_magnitude(np.asarray(act, float))
+            edge = np.maximum(edge, e_col)
     else:
         lum = np.asarray(arr, float)
         if lum.size and float(lum.max()) > 1.5:
             lum = lum / 255.0
-        field = interior_field(lum)
-    return (np.asarray(field["interior"], np.float32),
-            np.asarray(field["signed"], np.float32))
+        edge = _edge_magnitude(lum)
+    interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
+    signed = (2.0 * interior - 1.0).astype(np.float32)
+    return interior, signed
 
 
 def _fuse_gain(enc_signed: np.ndarray, cons_signed: np.ndarray,
@@ -257,24 +557,35 @@ def _fuse_gain(enc_signed: np.ndarray, cons_signed: np.ndarray,
     ``perception.ownership`` (``ownership_logodds`` -> raw log-odds
     evidence, ``ownership_probability`` -> calibrated reading; the
     sign is carried explicitly because that probability depends on
-    |evidence|).  ``None`` cues are omitted per pixel, never read as
-    votes — the module's own combine contract."""
+    |evidence|).  ``None`` cues are omitted, never read as votes —
+    the module's own combine contract.
+
+    [Build Z7d] vectorised.  The Z7c version called the ownership
+    readers once per pixel in a Python loop (H*W dict constructions);
+    the math is elementwise, so it is computed here with the *same*
+    operations in the same order — per-cue clip to [-0.999, 0.999],
+    weighted ``log((1+v)/(1-v))`` sum in (enclosure, consistency,
+    parallax) order, then ``ownership_probability``'s
+    ``sigmoid(|lo|)`` with its |z|>=60 saturation guard, sign applied
+    explicitly.  Equivalence to the scalar readers is unit-tested
+    (< 1e-6); unknown weight names are skipped exactly as the
+    scalar ``cues.get`` lookup skips them."""
     wmap = dict(weights)
-    shape = enc_signed.shape
-    enc = np.asarray(enc_signed, float).ravel()
-    cons = np.asarray(cons_signed, float).ravel()
-    par = None if depth_order is None \
-        else np.asarray(depth_order, float).ravel()
-    out = np.zeros(shape[0] * shape[1], np.float32)
-    for i in range(out.size):
-        cues: Dict[str, Optional[float]] = {
-            "enclosure": float(enc[i]), "consistency": float(cons[i])}
-        if par is not None:
-            cues["parallax"] = float(par[i])
-        lo = ownership_logodds(cues, wmap)
-        out[i] = ownership_probability(lo) if lo >= 0.0 \
-            else 1.0 - ownership_probability(lo)
-    return out.reshape(shape)
+    shape = np.asarray(enc_signed).shape
+    cue_maps = {"enclosure": enc_signed, "consistency": cons_signed,
+                "parallax": depth_order}
+    lo = np.zeros(shape, np.float64)
+    for name in ("enclosure", "consistency", "parallax"):
+        m = cue_maps[name]
+        if m is not None and name in wmap:
+            v = np.clip(np.asarray(m, np.float64), -0.999, 0.999)
+            lo = lo + float(wmap[name]) * np.log((1.0 + v) / (1.0 - v))
+    alo = np.abs(lo)
+    p = np.ones_like(alo)
+    mid = alo < 60.0
+    p[mid] = 1.0 / (1.0 + np.exp(-alo[mid]))
+    out = np.where(lo >= 0.0, p, 1.0 - p)
+    return out.astype(np.float32)
 
 
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -477,6 +788,20 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     contrib["seed_pixels"] = float(n_seed)
     contrib["enclosure_mean_in_mask"] = float(enclosure[mask].mean()) \
         if mask.any() else 0.0
+    # [Build Z7d] enclosure saturation audit: percentiles, the
+    # fraction clipped at exactly 1.0, and in/out contrast (the Z7c
+    # barrier saturated ~95% of real frames; contrast near 0 with a
+    # clip fraction near 1 flags a saturated field honestly).
+    _enc_out = enclosure[~mask]
+    contrib["enclosure_mean_out_mask"] = float(_enc_out.mean()) \
+        if _enc_out.size else 0.0
+    contrib["enclosure_contrast"] = contrib["enclosure_mean_in_mask"] \
+        - contrib["enclosure_mean_out_mask"]
+    contrib["enclosure_frac_at_1"] = float(np.mean(enclosure >= 1.0 - 1e-6))
+    _ep = np.percentile(enclosure, (10.0, 50.0, 90.0))
+    contrib["enclosure_p10"] = float(_ep[0])
+    contrib["enclosure_p50"] = float(_ep[1])
+    contrib["enclosure_p90"] = float(_ep[2])
     contrib["ownership_mean_in_mask"] = float(prob[mask].mean()) \
         if mask.any() else 0.0
     _shadow = getattr(layers, "shadow", None)

@@ -61,6 +61,10 @@ the spirit of texture-statistic models (Okazawa/Komatsu; Freeman &
 Simoncelli).  The Z7c shadow tag adds the illumination physics a
 cast shadow obeys (chromaticity preserved under multiplicative
 attenuation); it tags likelihood, it does not erase measurements.
+Build Z7d additionally exports the pre-ridge-assignment activity maps
+(``luminance_pre``/``colour_pre``, before the 5x5 max-pool) so F's
+enclosure barrier can consume a non-dilated edge map through
+``interior_field``'s own normalisation; B typing itself is unchanged.
 
 Honest abstention: the motion cue is ``None`` when no flow is given;
 the colour cue is ``None`` for single-channel (greyscale) input.
@@ -150,6 +154,15 @@ class BoundaryLayers:
     # cue maps and causes are unchanged; downstream F/ownership may
     # down-weight shadow-consistent edges.
     shadow: Optional[np.ndarray] = None
+    # [Build Z7d] pre-ridge-assignment activity maps (before the 5x5
+    # maximum_filter pooling that produces `luminance`/`colour`):
+    # crisp centre-surround flank peaks, exposed so downstream
+    # consumers (F's enclosure barrier) can use a non-dilated edge
+    # map through interior_field's own normalisation instead of the
+    # blocky pooled map.  B typing still reads ONLY the pooled maps
+    # (unchanged bit-for-bit); these fields are read-only exports.
+    luminance_pre: Optional[np.ndarray] = None
+    colour_pre: Optional[np.ndarray] = None
 
 
 def _grad_mag(channel: np.ndarray) -> np.ndarray:
@@ -222,10 +235,12 @@ def _bank(h: int, w: int) -> GaborBank:
     return bank
 
 
-def _activity_lum(lum01: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
-    """activity_lum: centre-surround ratio on pooled Gabor energy of the
-    luminance plane, max over the configured scale indices.  Exact
-    replica of local_difference.dense_field's act_lum branch."""
+def _activity_lum_both(lum01: np.ndarray,
+                       scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
+    """(pooled, pre-pool) activity_lum maps.  The pooled map applies
+    the 5x5 ridge assignment (see _activity_lum); the pre-pool map is
+    the raw centre-surround ratio with flank peaks nulling on the
+    ridge ([Build Z7d] exposed for F's enclosure barrier)."""
     h, w = lum01.shape
     bank = _bank(h, w)
     energy_all = np.asarray(
@@ -254,13 +269,20 @@ def _activity_lum(lum01: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
     # peak evidence is assigned back to the ridge neighbourhood with
     # a 5x5 max-pool (the maps themselves are unchanged measurements;
     # only this assignment is pooled).
-    return maximum_filter(out, size=5, mode="reflect")
+    return maximum_filter(out, size=5, mode="reflect"), out
 
 
-def _activity_col(opp: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
-    """activity_col: max over opponent planes (rg, by) of the signed
-    centre-surround DoG ratio, then max over scales.  Exact replica
-    of dense_field's act_col branch (Gaussian-only, no bank)."""
+def _activity_lum(lum01: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
+    """Pooled (ridge-assigned) activity_lum map — the B typing input,
+    unchanged since Z7b."""
+    return _activity_lum_both(lum01, scales)[0]
+
+
+def _activity_col_both(opp: np.ndarray,
+                       scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
+    """(pooled, pre-pool) activity_col maps (see _activity_lum_both).
+    Exact replica of dense_field's act_col branch (Gaussian-only, no
+    bank)."""
     h, w = opp.shape[:2]
     bank = _bank(h, w)
     mode = _normaliser()
@@ -285,7 +307,13 @@ def _activity_col(opp: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
                              / _denominator(den_mag, mode))
         out = np.maximum(out, act)
     # Same ridge assignment as _activity_lum (bandpass null at centre).
-    return maximum_filter(out, size=5, mode="reflect")
+    return maximum_filter(out, size=5, mode="reflect"), out
+
+
+def _activity_col(opp: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
+    """Pooled (ridge-assigned) activity_col map — the B typing input,
+    unchanged since Z7b."""
+    return _activity_col_both(opp, scales)[0]
 
 
 def _lum01(arr: np.ndarray, is_colour: bool) -> np.ndarray:
@@ -412,12 +440,14 @@ def compute_boundary_layers(image, flow=None, *,
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
     lum01 = _lum01(arr, is_colour)
-    g_lum = _activity_lum(lum01, scales)
+    g_lum, g_lum_pre = _activity_lum_both(lum01, scales)
     opp = None
+    g_col_pre = None
     if is_colour:
         lab_l = np.asarray(_rgb_to_lab(arr)[0], float)
         opp = opponent_channels(arr, linear_chroma=True)
-        g_col = _activity_col(np.asarray(opp, np.float64), scales)
+        g_col, g_col_pre = _activity_col_both(
+            np.asarray(opp, np.float64), scales)
     else:
         lab_l = arr.copy()
         g_col = None
@@ -504,6 +534,9 @@ def compute_boundary_layers(image, flow=None, *,
                    "texture": True, "motion": g_mot is not None,
                    "shadow": True},
         shadow=shadow,
+        luminance_pre=g_lum_pre.astype(np.float32),
+        colour_pre=None if g_col_pre is None
+        else g_col_pre.astype(np.float32),
     )
 
 
