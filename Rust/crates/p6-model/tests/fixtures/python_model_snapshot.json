@@ -1,0 +1,5736 @@
+{
+ "assignment": [
+  {
+   "cols": [
+    1,
+    0,
+    2
+   ],
+   "cost": [
+    [
+     4,
+     1,
+     3
+    ],
+    [
+     2,
+     0,
+     5
+    ],
+    [
+     3,
+     2,
+     2
+    ]
+   ],
+   "maximize": false,
+   "name": "square_unique",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": 5.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    1,
+    2,
+    3,
+    0
+   ],
+   "cost": [
+    [
+     10,
+     2,
+     8,
+     3
+    ],
+    [
+     4,
+     9,
+     1,
+     7
+    ],
+    [
+     6,
+     3,
+     5,
+     2
+    ],
+    [
+     1,
+     8,
+     4,
+     9
+    ]
+   ],
+   "maximize": false,
+   "name": "square_4",
+   "rows": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "total": 6.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    1,
+    0,
+    2
+   ],
+   "cost": [
+    [
+     0.9,
+     0.2,
+     0.4
+    ],
+    [
+     0.1,
+     0.8,
+     0.3
+    ],
+    [
+     0.5,
+     0.6,
+     0.7
+    ]
+   ],
+   "maximize": false,
+   "name": "square_decimal",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": 1.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    0,
+    1,
+    2
+   ],
+   "cost": [
+    [
+     1,
+     5,
+     2
+    ],
+    [
+     4,
+     2,
+     6
+    ],
+    [
+     3,
+     8,
+     1
+    ],
+    [
+     7,
+     3,
+     4
+    ],
+    [
+     2,
+     9,
+     5
+    ]
+   ],
+   "maximize": false,
+   "name": "tall_5x3",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": 4.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    1,
+    0
+   ],
+   "cost": [
+    [
+     5,
+     -2
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     -1,
+     6
+    ],
+    [
+     2,
+     1
+    ]
+   ],
+   "maximize": false,
+   "name": "tall_4x2",
+   "rows": [
+    0,
+    2
+   ],
+   "total": -3.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    3,
+    4,
+    1
+   ],
+   "cost": [
+    [
+     5,
+     2,
+     8,
+     1,
+     9
+    ],
+    [
+     4,
+     7,
+     3,
+     6,
+     2
+    ],
+    [
+     9,
+     1,
+     5,
+     4,
+     8
+    ]
+   ],
+   "maximize": false,
+   "name": "wide_3x5",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": 4.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    2,
+    1
+   ],
+   "cost": [
+    [
+     0.5,
+     0.9,
+     0.2,
+     0.7
+    ],
+    [
+     0.8,
+     0.1,
+     0.6,
+     0.3
+    ]
+   ],
+   "maximize": false,
+   "name": "wide_2x4",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 0.30000000000000004,
+   "unique": true
+  },
+  {
+   "cols": [
+    0,
+    1,
+    2
+   ],
+   "cost": [
+    [
+     -5,
+     -1,
+     -3
+    ],
+    [
+     -2,
+     -4,
+     -1
+    ],
+    [
+     -3,
+     -2,
+     -6
+    ]
+   ],
+   "maximize": false,
+   "name": "negative",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": -15.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    1,
+    2,
+    0
+   ],
+   "cost": [
+    [
+     10,
+     -2,
+     3
+    ],
+    [
+     -4,
+     7,
+     -1
+    ],
+    [
+     -2,
+     -3,
+     5
+    ]
+   ],
+   "maximize": false,
+   "name": "mixed_sign",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": -5.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    0
+   ],
+   "cost": [
+    [
+     7.5
+    ]
+   ],
+   "maximize": false,
+   "name": "single",
+   "rows": [
+    0
+   ],
+   "total": 7.5,
+   "unique": true
+  },
+  {
+   "cols": [
+    1
+   ],
+   "cost": [
+    [
+     3.0,
+     1.0,
+     2.0
+    ]
+   ],
+   "maximize": false,
+   "name": "row_vector",
+   "rows": [
+    0
+   ],
+   "total": 1.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    0
+   ],
+   "cost": [
+    [
+     3.0
+    ],
+    [
+     1.0
+    ],
+    [
+     2.0
+    ]
+   ],
+   "maximize": false,
+   "name": "col_vector",
+   "rows": [
+    1
+   ],
+   "total": 1.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    0,
+    1,
+    2
+   ],
+   "cost": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ],
+   "maximize": false,
+   "name": "tie_all_zero_3",
+   "rows": [
+    0,
+    1,
+    2
+   ],
+   "total": 0.0,
+   "unique": false
+  },
+  {
+   "cols": [
+    0,
+    1
+   ],
+   "cost": [
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "maximize": false,
+   "name": "tie_pair",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 2.0,
+   "unique": false
+  },
+  {
+   "cols": [
+    0,
+    1
+   ],
+   "cost": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1
+    ]
+   ],
+   "maximize": false,
+   "name": "tie_row_equal",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 2.0,
+   "unique": false
+  },
+  {
+   "cols": [
+    2,
+    0
+   ],
+   "cost": [
+    [
+     1,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ],
+   "maximize": false,
+   "name": "tie_rect_2x3",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 0.0,
+   "unique": false
+  },
+  {
+   "cols": [],
+   "cost": [],
+   "maximize": false,
+   "name": "empty_0x0",
+   "rows": [],
+   "total": 0.0,
+   "unique": true
+  },
+  {
+   "cols": [],
+   "cost": [
+    [],
+    []
+   ],
+   "maximize": false,
+   "name": "empty_cols",
+   "rows": [],
+   "total": 0.0,
+   "unique": true
+  },
+  {
+   "cols": [
+    0,
+    1
+   ],
+   "cost": [
+    [
+     0.9,
+     0.2
+    ],
+    [
+     0.1,
+     0.8
+    ]
+   ],
+   "maximize": true,
+   "name": "max_square",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 1.7000000000000002,
+   "unique": true
+  },
+  {
+   "cols": [
+    1,
+    0
+   ],
+   "cost": [
+    [
+     0.1,
+     0.9
+    ],
+    [
+     0.8,
+     0.2
+    ],
+    [
+     0.5,
+     0.5
+    ]
+   ],
+   "maximize": true,
+   "name": "max_tall_3x2",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 1.7000000000000002,
+   "unique": false
+  },
+  {
+   "cols": [
+    0,
+    1
+   ],
+   "cost": [
+    [
+     0.7,
+     0.2,
+     0.1
+    ],
+    [
+     0.3,
+     0.9,
+     0.4
+    ]
+   ],
+   "maximize": true,
+   "name": "max_wide_2x3",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 1.6,
+   "unique": true
+  },
+  {
+   "cols": [
+    0,
+    1
+   ],
+   "cost": [
+    [
+     1,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "maximize": true,
+   "name": "max_tie",
+   "rows": [
+    0,
+    1
+   ],
+   "total": 2.0,
+   "unique": false
+  },
+  {
+   "cols": [
+    1,
+    0
+   ],
+   "cost": [
+    [
+     -0.5,
+     -0.1
+    ],
+    [
+     -0.2,
+     -0.9
+    ]
+   ],
+   "maximize": true,
+   "name": "max_negative",
+   "rows": [
+    0,
+    1
+   ],
+   "total": -0.30000000000000004,
+   "unique": true
+  }
+ ],
+ "detections": [
+  {
+   "hash64_signed": 8979326629828634322,
+   "serialized_hex": "09000000000000000b000000000000004f7269656e746174696f6e000000000000000000000000000000005c00000000000000040000000000000000000000000000000b000000000000004f7269656e746174696f6e01000000000000004d0500000000000000000000000000000040420f000000000060dad9ffffffffff01000000000000004f61bc0000000000040000000000000040420f0000000000000000000000000000000000000000000000000000000000",
+   "spec": {
+    "alpha": {
+     "Int": 4
+    },
+    "k": "Orientation",
+    "rho": [],
+    "scale": 0,
+    "sigma": {
+     "class_": "Orientation",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      0.0,
+      1.0,
+      -2.5,
+      5e-07,
+      12.3456789
+     ],
+     "relation": "M",
+     "type_tag": ""
+    },
+    "source_layer": 0,
+    "substrate_hash": 0,
+    "t": 0,
+    "z": 1.0
+   }
+  },
+  {
+   "hash64_signed": 5316284115101574010,
+   "serialized_hex": "09000000000000000400000000000000426c6f62010000000000000002000000000000003100000000000000040000000000000000000000000000000500000000000000456d70747904000000000000004e4f4e4500000000000000000700000000000000616e63686f724130edecffffffffff03000000000000000200000000000000020000000000000000000000000000000100000000000000010000000000000002000000000000002a00000000000000",
+   "spec": {
+    "alpha": {
+     "Str": "anchorA"
+    },
+    "k": "Blob",
+    "rho": [
+     {
+      "Tuple": [
+       {
+        "Int": 0
+       },
+       {
+        "Int": 1
+       }
+      ]
+     },
+     {
+      "Tuple": [
+       {
+        "Int": 2
+       }
+      ]
+     }
+    ],
+    "scale": 2,
+    "sigma": {
+     "class_": "Empty",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "NONE",
+     "type_tag": ""
+    },
+    "source_layer": 1,
+    "substrate_hash": 42,
+    "t": 3,
+    "z": -1.25
+   }
+  },
+  {
+   "hash64_signed": 9041026298605982348,
+   "serialized_hex": "09000000000000000700000000000000436f6e746f7572010000000000000001000000000000005b0000000000000004000000000000000000000000000000070000000000000054657874757265040000000000000052494348050000000000000088d61200000000007829edffffffffffd9ef2f00000000000010a5d4e8000000000000000000000060e3160000000000000000000000000002000000000000000100000000000000020000000000000020a107000000000030edecffffffffff0000000000000000",
+   "spec": {
+    "alpha": {
+     "Float": 1.5
+    },
+    "k": "Contour",
+    "rho": [
+     {
+      "Tuple": [
+       {
+        "Float": 0.5
+       },
+       {
+        "Float": -1.25
+       }
+      ]
+     }
+    ],
+    "scale": 1,
+    "sigma": {
+     "class_": "Texture",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.2345675,
+      -1.2345675,
+      3.14159265,
+      1000000.0,
+      -4e-07
+     ],
+     "relation": "RICH",
+     "type_tag": ""
+    },
+    "source_layer": 1,
+    "substrate_hash": 0,
+    "t": 2,
+    "z": 0.0
+   }
+  },
+  {
+   "hash64_signed": 7096028515377256911,
+   "serialized_hex": "09000000000000000700000000000000546578747572650000000000000000010000000000000041000000000000000400000000000000000000000000000008000000000000004a554e4354494f4e010000000000000054020000000000000020a107000000000040420f00000000000100000000000000a025260000000000010000000000000000000000000000000000000000000000",
+   "spec": {
+    "alpha": {
+     "Bool": true
+    },
+    "k": "Texture",
+    "rho": [],
+    "scale": 1,
+    "sigma": {
+     "class_": "JUNCTION",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": [
+      [
+       0.1,
+       0.9
+      ],
+      [
+       0.25,
+       0.75
+      ],
+      [
+       0.5,
+       0.5
+      ]
+     ],
+     "quantized": [
+      0.5,
+      1.0
+     ],
+     "relation": "T",
+     "type_tag": ""
+    },
+    "source_layer": 0,
+    "substrate_hash": 0,
+    "t": 1,
+    "z": 2.5
+   }
+  },
+  {
+   "hash64_signed": 5964191103529017365,
+   "serialized_hex": "09000000000000000b00000000000000436f726e6572506f696e74020000000000000000000000000000005c00000000000000040000000000000000000000000000000b000000000000004f7269656e746174696f6e01000000000000004d0500000000000000000000000000000040420f000000000060dad9ffffffffff01000000000000004f61bc0000000000050000000000000002000000000000006b700600000000000000636f726e6572030000000000000020a10700000000000100000000000000c0c62d000000000004000000000000000100000000000000010000000000000002000000000000000400000000000000726f6c650100000000000000780000000000000000",
+   "spec": {
+    "alpha": {
+     "Tuple": [
+      {
+       "Str": "kp"
+      },
+      {
+       "Str": "corner"
+      },
+      {
+       "Int": 3
+      },
+      {
+       "Float": 0.5
+      },
+      {
+       "Bool": true
+      }
+     ]
+    },
+    "k": "CornerPoint",
+    "rho": [
+     {
+      "Tuple": [
+       {
+        "Tuple": [
+         {
+          "Str": "role"
+         },
+         {
+          "Str": "x"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "scale": 0,
+    "sigma": {
+     "class_": "Orientation",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      0.0,
+      1.0,
+      -2.5,
+      5e-07,
+      12.3456789
+     ],
+     "relation": "M",
+     "type_tag": ""
+    },
+    "source_layer": 2,
+    "substrate_hash": 0,
+    "t": 4,
+    "z": 3.0
+   }
+  },
+  {
+   "hash64_signed": 5046207371774259685,
+   "serialized_hex": "09000000000000000500000000000000436f6c6f72000000000000000000000000000000003100000000000000040000000000000000000000000000000500000000000000456d70747904000000000000004e4f4e45000000000000000004000000000000000100000000000000010000000000000001000000000000006160e316000000000020a10700000000000100000000000000010000000000000003000000000000000100000000000000020000000000000003000000000000000000000000000000",
+   "spec": {
+    "alpha": {
+     "List": [
+      {
+       "Int": 1
+      },
+      {
+       "Str": "a"
+      },
+      {
+       "Bool": true
+      },
+      {
+       "Float": 1.5
+      }
+     ]
+    },
+    "k": "Color",
+    "rho": [
+     {
+      "Tuple": [
+       {
+        "Int": 1
+       },
+       {
+        "Int": 2
+       },
+       {
+        "Int": 3
+       }
+      ]
+     }
+    ],
+    "scale": 0,
+    "sigma": {
+     "class_": "Empty",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "NONE",
+     "type_tag": ""
+    },
+    "source_layer": 0,
+    "substrate_hash": 0,
+    "t": 1,
+    "z": 0.5
+   }
+  },
+  {
+   "hash64_signed": 2556206652537508865,
+   "serialized_hex": "090000000000000007000000000000005365744c656e73000000000000000000000000000000005c00000000000000040000000000000000000000000000000b000000000000004f7269656e746174696f6e01000000000000004d0500000000000000000000000000000040420f000000000060dad9ffffffffff01000000000000004f61bc0000000000030000000000000001000000000000000200000000000000030000000000000090d0030000000000000000000000000001000000000000000200000000000000030000000000000004000000000000000000000000000000",
+   "spec": {
+    "alpha": {
+     "Set": [
+      {
+       "Int": 1
+      },
+      {
+       "Int": 2
+      },
+      {
+       "Int": 3
+      }
+     ]
+    },
+    "k": "SetLens",
+    "rho": [
+     {
+      "Tuple": [
+       {
+        "Int": 3
+       },
+       {
+        "Int": 4
+       }
+      ]
+     }
+    ],
+    "scale": 0,
+    "sigma": {
+     "class_": "Orientation",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      0.0,
+      1.0,
+      -2.5,
+      5e-07,
+      12.3456789
+     ],
+     "relation": "M",
+     "type_tag": ""
+    },
+    "source_layer": 0,
+    "substrate_hash": 0,
+    "t": 0,
+    "z": 0.25
+   }
+  },
+  {
+   "hash64_signed": 6698017634723838524,
+   "serialized_hex": "090000000000000008000000000000004b6579706f696e74010000000000000000000000000000005c00000000000000040000000000000000000000000000000b000000000000004f7269656e746174696f6e01000000000000004d0500000000000000000000000000000040420f000000000060dad9ffffffffff01000000000000004f61bc0000000000030000000000000001000000000000000400000000000000426c6f620000000000000000d012130000000000050000000000000000000000000000000000000000000000",
+   "spec": {
+    "alpha": {
+     "Signature": {
+      "class_": "",
+      "hash_value": 0,
+      "kind": "OPAQUE",
+      "named_features": [],
+      "population": null,
+      "quantized": [],
+      "relation": "",
+      "type_tag": "Blob"
+     }
+    },
+    "k": "Keypoint",
+    "rho": [],
+    "scale": 0,
+    "sigma": {
+     "class_": "Orientation",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      0.0,
+      1.0,
+      -2.5,
+      5e-07,
+      12.3456789
+     ],
+     "relation": "M",
+     "type_tag": ""
+    },
+    "source_layer": 1,
+    "substrate_hash": 0,
+    "t": 5,
+    "z": 1.25
+   }
+  },
+  {
+   "hash64_signed": 3376892300752311859,
+   "serialized_hex": "09000000000000000400000000000000426c6f620100000000000000010000000000000028000000000000000300000000000000010000000000000008000000000000004b6579706f696e74d20a1feb8ca954ab020000000000000002000000000000000300000000000000b817feffffffffff070000000000000001000000000000000300000000000000010000000000000002000000000000000300000000000000d20a1feb8ca954ab",
+   "spec": {
+    "alpha": {
+     "Tuple": [
+      {
+       "Int": 2
+      },
+      {
+       "Int": 3
+      }
+     ]
+    },
+    "k": "Blob",
+    "rho": [
+     {
+      "Tuple": [
+       {
+        "Int": 1
+       },
+       {
+        "Int": 2
+       },
+       {
+        "Int": 3
+       }
+      ]
+     }
+    ],
+    "scale": 1,
+    "sigma": {
+     "class_": "",
+     "hash_value": 12345678901234567890,
+     "kind": "OPAQUE",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "",
+     "type_tag": "Keypoint"
+    },
+    "source_layer": 1,
+    "substrate_hash": 12345678901234567890,
+    "t": 7,
+    "z": -0.125
+   }
+  },
+  {
+   "hash64_signed": 6172056406328091190,
+   "serialized_hex": "090000000000000008000000000000004a756e6374696f6e0100000000000000010000000000000041000000000000000400000000000000000000000000000008000000000000004a554e4354494f4e010000000000000054020000000000000020a107000000000040420f00000000000200000000000000020000000000000001000000000000000200000000000000020000000000000020a1070000000000f0aaddffffffffff40420f0000000000000000000000000000000000000000000000000000000000",
+   "spec": {
+    "alpha": {
+     "Tuple": [
+      {
+       "Tuple": [
+        {
+         "Int": 1
+        },
+        {
+         "Int": 2
+        }
+       ]
+      },
+      {
+       "Tuple": [
+        {
+         "Float": 0.5
+        },
+        {
+         "Float": -2.25
+        }
+       ]
+      }
+     ]
+    },
+    "k": "Junction",
+    "rho": [],
+    "scale": 1,
+    "sigma": {
+     "class_": "JUNCTION",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": [
+      [
+       0.1,
+       0.9
+      ],
+      [
+       0.25,
+       0.75
+      ],
+      [
+       0.5,
+       0.5
+      ]
+     ],
+     "quantized": [
+      0.5,
+      1.0
+     ],
+     "relation": "T",
+     "type_tag": ""
+    },
+    "source_layer": 1,
+    "substrate_hash": 0,
+    "t": 0,
+    "z": 1.0
+   }
+  }
+ ],
+ "edge_categories": [
+  {
+   "name": "PROXIMITY",
+   "tier": 0,
+   "undirected": true,
+   "value": 1001
+  },
+  {
+   "name": "CONTINUITY",
+   "tier": 1,
+   "undirected": true,
+   "value": 1002
+  },
+  {
+   "name": "CONTAINMENT",
+   "tier": 2,
+   "undirected": false,
+   "value": 1003
+  },
+  {
+   "name": "OCCLUSION",
+   "tier": 2,
+   "undirected": false,
+   "value": 1004
+  },
+  {
+   "name": "JUNCTION",
+   "tier": 1,
+   "undirected": true,
+   "value": 1005
+  },
+  {
+   "name": "SURFACE",
+   "tier": 2,
+   "undirected": true,
+   "value": 1006
+  },
+  {
+   "name": "SHAPE",
+   "tier": 3,
+   "undirected": true,
+   "value": 1007
+  },
+  {
+   "name": "MATERIAL",
+   "tier": 3,
+   "undirected": true,
+   "value": 1008
+  }
+ ],
+ "edge_types": [
+  {
+   "category": null,
+   "hebbian_boost": true,
+   "name": "CO_ACTIVATION",
+   "reproducible": true,
+   "undirected": true,
+   "value": 0
+  },
+  {
+   "category": null,
+   "hebbian_boost": false,
+   "name": "TRANSITION",
+   "reproducible": false,
+   "undirected": false,
+   "value": 1
+  },
+  {
+   "category": "SURFACE",
+   "hebbian_boost": true,
+   "name": "CO_MOTION",
+   "reproducible": true,
+   "undirected": true,
+   "value": 2
+  },
+  {
+   "category": null,
+   "hebbian_boost": true,
+   "name": "CONTRAST",
+   "reproducible": true,
+   "undirected": false,
+   "value": 3
+  },
+  {
+   "category": null,
+   "hebbian_boost": true,
+   "name": "PERIODICITY",
+   "reproducible": false,
+   "undirected": true,
+   "value": 4
+  },
+  {
+   "category": null,
+   "hebbian_boost": true,
+   "name": "PERSISTENCE",
+   "reproducible": true,
+   "undirected": false,
+   "value": 5
+  },
+  {
+   "category": "PROXIMITY",
+   "hebbian_boost": true,
+   "name": "TOPOLOGY",
+   "reproducible": true,
+   "undirected": false,
+   "value": 6
+  },
+  {
+   "category": "PROXIMITY",
+   "hebbian_boost": true,
+   "name": "DEGREE",
+   "reproducible": true,
+   "undirected": true,
+   "value": 7
+  },
+  {
+   "category": "PROXIMITY",
+   "hebbian_boost": true,
+   "name": "CONTACT",
+   "reproducible": true,
+   "undirected": true,
+   "value": 8
+  },
+  {
+   "category": null,
+   "hebbian_boost": false,
+   "name": "SEQUENCE",
+   "reproducible": false,
+   "undirected": false,
+   "value": 9
+  },
+  {
+   "category": null,
+   "hebbian_boost": true,
+   "name": "SYNCHRONY",
+   "reproducible": false,
+   "undirected": true,
+   "value": 13
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "ORIENTATION_CONTINUITY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 14
+  },
+  {
+   "category": "SURFACE",
+   "hebbian_boost": true,
+   "name": "SURFACE_GROUPING",
+   "reproducible": true,
+   "undirected": true,
+   "value": 15
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "CURVATURE",
+   "reproducible": true,
+   "undirected": true,
+   "value": 16
+  },
+  {
+   "category": "OCCLUSION",
+   "hebbian_boost": true,
+   "name": "OCCLUSION",
+   "reproducible": true,
+   "undirected": false,
+   "value": 17
+  },
+  {
+   "category": "PROXIMITY",
+   "hebbian_boost": true,
+   "name": "CO_LOCATED",
+   "reproducible": true,
+   "undirected": true,
+   "value": 18
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "ORIENTATION_BEND",
+   "reproducible": true,
+   "undirected": true,
+   "value": 19
+  },
+  {
+   "category": "JUNCTION",
+   "hebbian_boost": true,
+   "name": "ORIENTATION_JUNCTION",
+   "reproducible": true,
+   "undirected": true,
+   "value": 20
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "CONTOUR_CONTINUITY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 21
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "JUNCTION_CONTOUR",
+   "reproducible": true,
+   "undirected": false,
+   "value": 22
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "CURVE_CONTAINMENT",
+   "reproducible": true,
+   "undirected": false,
+   "value": 23
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "PART_CONTAINMENT",
+   "reproducible": true,
+   "undirected": false,
+   "value": 24
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "REGION_CONTENT",
+   "reproducible": true,
+   "undirected": true,
+   "value": 25
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "CONTOUR_ORIENTATION",
+   "reproducible": true,
+   "undirected": false,
+   "value": 27
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "JUNCTION_ORIENTATION",
+   "reproducible": true,
+   "undirected": false,
+   "value": 28
+  },
+  {
+   "category": "SHAPE",
+   "hebbian_boost": true,
+   "name": "PARALLEL",
+   "reproducible": true,
+   "undirected": true,
+   "value": 31
+  },
+  {
+   "category": "SHAPE",
+   "hebbian_boost": true,
+   "name": "SYMMETRY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 34
+  },
+  {
+   "category": "OCCLUSION",
+   "hebbian_boost": true,
+   "name": "BORDER_OWNERSHIP_EDGE",
+   "reproducible": true,
+   "undirected": false,
+   "value": 37
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "CURVATURE_SIGN_CONTINUITY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 38
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "AMODAL_LINK",
+   "reproducible": true,
+   "undirected": true,
+   "value": 39
+  },
+  {
+   "category": "SHAPE",
+   "hebbian_boost": true,
+   "name": "COCIRCULAR",
+   "reproducible": true,
+   "undirected": true,
+   "value": 40
+  },
+  {
+   "category": "SURFACE",
+   "hebbian_boost": true,
+   "name": "SHARED_BOUNDARY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 41
+  },
+  {
+   "category": "SHAPE",
+   "hebbian_boost": true,
+   "name": "CONCENTRICITY",
+   "reproducible": true,
+   "undirected": false,
+   "value": 42
+  },
+  {
+   "category": "MATERIAL",
+   "hebbian_boost": true,
+   "name": "TEXTURE_BOUNDARY_EDGE",
+   "reproducible": true,
+   "undirected": true,
+   "value": 43
+  },
+  {
+   "category": "SURFACE",
+   "hebbian_boost": true,
+   "name": "SURFACE_FOLD",
+   "reproducible": true,
+   "undirected": false,
+   "value": 44
+  },
+  {
+   "category": "SHAPE",
+   "hebbian_boost": true,
+   "name": "RADIALITY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 45
+  },
+  {
+   "category": "SHAPE",
+   "hebbian_boost": true,
+   "name": "SPIRALITY",
+   "reproducible": true,
+   "undirected": true,
+   "value": 46
+  },
+  {
+   "category": "MATERIAL",
+   "hebbian_boost": true,
+   "name": "COLOR_OPPONENT_BORDER",
+   "reproducible": true,
+   "undirected": true,
+   "value": 47
+  },
+  {
+   "category": "OCCLUSION",
+   "hebbian_boost": true,
+   "name": "MOTION_OPPOSITION",
+   "reproducible": true,
+   "undirected": false,
+   "value": 48
+  },
+  {
+   "category": "PROXIMITY",
+   "hebbian_boost": true,
+   "name": "CROSS_SCALE_IDENTITY",
+   "reproducible": true,
+   "undirected": false,
+   "value": 49
+  },
+  {
+   "category": "OCCLUSION",
+   "hebbian_boost": true,
+   "name": "BINOCULAR_DISPARITY",
+   "reproducible": true,
+   "undirected": false,
+   "value": 50
+  },
+  {
+   "category": "OCCLUSION",
+   "hebbian_boost": true,
+   "name": "LINE_TERMINATION",
+   "reproducible": true,
+   "undirected": true,
+   "value": 51
+  },
+  {
+   "category": "CONTAINMENT",
+   "hebbian_boost": true,
+   "name": "BOUNDARY_ATTACHMENT",
+   "reproducible": true,
+   "undirected": false,
+   "value": 52
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "BOUNDARY_SUCCESSOR",
+   "reproducible": true,
+   "undirected": true,
+   "value": 53
+  },
+  {
+   "category": "CONTINUITY",
+   "hebbian_boost": true,
+   "name": "ILLUSORY_INDUCER",
+   "reproducible": true,
+   "undirected": false,
+   "value": 54
+  },
+  {
+   "category": null,
+   "hebbian_boost": false,
+   "name": "SOURCE_FRAME_PLACEMENT",
+   "reproducible": false,
+   "undirected": false,
+   "value": 55
+  },
+  {
+   "category": null,
+   "hebbian_boost": false,
+   "name": "DENSE_IN_PLACE",
+   "reproducible": false,
+   "undirected": false,
+   "value": 56
+  },
+  {
+   "category": null,
+   "hebbian_boost": false,
+   "name": "DENSE_PROXIMITY",
+   "reproducible": false,
+   "undirected": false,
+   "value": 57
+  }
+ ],
+ "features": {
+  "pair_similarity": [
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "expected": 1.0,
+    "name": "same_a"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      3.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "expected": 0.0,
+    "name": "diff_bins"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0,
+      3.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "expected": 0.0,
+    "name": "diff_arity"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 7,
+     "kind": "OPAQUE",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "rel",
+     "type_tag": "T"
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 7,
+     "kind": "OPAQUE",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "rel",
+     "type_tag": "T"
+    },
+    "expected": 1.0,
+    "name": "opaque_same"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 7,
+     "kind": "OPAQUE",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "rel",
+     "type_tag": "T"
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 8,
+     "kind": "OPAQUE",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "rel",
+     "type_tag": "T"
+    },
+    "expected": 0.0,
+    "name": "opaque_diff"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 7,
+     "kind": "OPAQUE",
+     "named_features": [],
+     "population": null,
+     "quantized": [],
+     "relation": "rel",
+     "type_tag": "T"
+    },
+    "expected": 0.0,
+    "name": "mixed_kind"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "OTHER_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "expected": 0.0,
+    "name": "diff_class"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "other",
+     "type_tag": ""
+    },
+    "expected": 0.0,
+    "name": "diff_relation"
+   }
+  ],
+  "payloads": [
+   {
+    "features": [],
+    "hex": "740000000000000000"
+   },
+   {
+    "features": [
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Orientation"
+     }
+    ],
+    "hex": "740100000000000000740800000000000000730500000000000000616c706861730b000000000000004f7269656e746174696f6e73090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740000000000000000"
+   },
+   {
+    "features": [
+     {
+      "attachment": [
+       [
+        "strength",
+        {
+         "Float": 0.75
+        }
+       ],
+       [
+        "count",
+        {
+         "Int": 3
+        }
+       ],
+       [
+        "tag",
+        {
+         "Str": "x"
+        }
+       ],
+       [
+        "flag",
+        {
+         "Bool": true
+        }
+       ],
+       [
+        "none",
+        "None"
+       ],
+       [
+        "raw",
+        {
+         "Bytes": [
+          0,
+          255
+         ]
+        }
+       ],
+       [
+        "nested",
+        {
+         "List": [
+          {
+           "Int": 1
+          },
+          {
+           "List": [
+            {
+             "Int": 2
+            },
+            {
+             "Int": 3
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      ],
+      "name": "gamma",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        2.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Color"
+     }
+    ],
+    "hex": "74010000000000000074080000000000000073050000000000000067616d6d61730500000000000000436f6c6f7273090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c740200000000000000660000000000000040660000000000000040740000000000000000740700000000000000740200000000000000730800000000000000737472656e67746866000000000000e83f740200000000000000730500000000000000636f756e746901000000000000003374020000000000000073030000000000000074616773010000000000000078740200000000000000730400000000000000666c616762017402000000000000007304000000000000006e6f6e656e74020000000000000073030000000000000072617779020000000000000000ff7402000000000000007306000000000000006e6573746564740200000000000000690100000000000000317402000000000000006901000000000000003269010000000000000033"
+   },
+   {
+    "features": [
+     {
+      "attachment": [],
+      "name": "pop",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": [
+        [
+         0.1,
+         0.9
+        ],
+        [
+         0.5,
+         0.5
+        ]
+       ],
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Junction"
+     }
+    ],
+    "hex": "740100000000000000740800000000000000730300000000000000706f707308000000000000004a756e6374696f6e73090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740200000000000000740200000000000000669a9999999999b93f66cdccccccccccec3f74020000000000000066000000000000e03f66000000000000e03f740000000000000000"
+   },
+   {
+    "features": [
+     {
+      "attachment": [
+       [
+        "strength",
+        {
+         "Float": 0.75
+        }
+       ],
+       [
+        "count",
+        {
+         "Int": 3
+        }
+       ]
+      ],
+      "name": "beta",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Texture"
+     },
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Orientation"
+     },
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Texture"
+     },
+     {
+      "attachment": [
+       [
+        "strength",
+        {
+         "Float": 0.75
+        }
+       ],
+       [
+        "count",
+        {
+         "Int": 3
+        }
+       ],
+       [
+        "tag",
+        {
+         "Str": "x"
+        }
+       ],
+       [
+        "flag",
+        {
+         "Bool": true
+        }
+       ],
+       [
+        "none",
+        "None"
+       ],
+       [
+        "raw",
+        {
+         "Bytes": [
+          0,
+          255
+         ]
+        }
+       ],
+       [
+        "nested",
+        {
+         "List": [
+          {
+           "Int": 1
+          },
+          {
+           "List": [
+            {
+             "Int": 2
+            },
+            {
+             "Int": 3
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      ],
+      "name": "gamma",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        2.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Color"
+     }
+    ],
+    "hex": "740400000000000000740800000000000000730400000000000000626574617307000000000000005465787475726573090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740200000000000000740200000000000000730800000000000000737472656e67746866000000000000e83f740200000000000000730500000000000000636f756e7469010000000000000033740800000000000000730500000000000000616c706861730b000000000000004f7269656e746174696f6e73090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740000000000000000740800000000000000730500000000000000616c7068617307000000000000005465787475726573090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f66000000000000004074000000000000000074000000000000000074080000000000000073050000000000000067616d6d61730500000000000000436f6c6f7273090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c740200000000000000660000000000000040660000000000000040740000000000000000740700000000000000740200000000000000730800000000000000737472656e67746866000000000000e83f740200000000000000730500000000000000636f756e746901000000000000003374020000000000000073030000000000000074616773010000000000000078740200000000000000730400000000000000666c616762017402000000000000007304000000000000006e6f6e656e74020000000000000073030000000000000072617779020000000000000000ff7402000000000000007306000000000000006e6573746564740200000000000000690100000000000000317402000000000000006901000000000000003269010000000000000033"
+   }
+  ],
+  "similarity": [
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.25,
+    "expected": 0.25,
+    "name": "empty_both"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 1.0,
+    "expected": 1.0,
+    "name": "empty_both_base1"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.4,
+    "expected": 0.2,
+    "name": "one_side_only"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [
+        [
+         "strength",
+         {
+          "Float": 0.75
+         }
+        ],
+        [
+         "count",
+         {
+          "Int": 3
+         }
+        ]
+       ],
+       "name": "beta",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [
+        [
+         "strength",
+         {
+          "Float": 0.75
+         }
+        ],
+        [
+         "count",
+         {
+          "Int": 3
+         }
+        ]
+       ],
+       "name": "beta",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.3,
+    "expected": 0.4,
+    "name": "unmatched_extra"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.2,
+    "expected": 0.6,
+    "name": "single_equal"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.2,
+    "expected": 0.1,
+    "name": "single_unequal"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.5,
+    "expected": 0.75,
+    "name": "two_vs_two_swap"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         2.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.5,
+    "expected": 0.5833333333333333,
+    "name": "two_vs_three"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         2.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.5,
+    "expected": 0.5833333333333333,
+    "name": "three_vs_two"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.5,
+    "expected": 0.75,
+    "name": "tie_all_equal"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [
+        [
+         "strength",
+         {
+          "Float": 0.75
+         }
+        ],
+        [
+         "count",
+         {
+          "Int": 3
+         }
+        ]
+       ],
+       "name": "beta",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [
+        [
+         "strength",
+         {
+          "Float": 0.75
+         }
+        ],
+        [
+         "count",
+         {
+          "Int": 3
+         }
+        ]
+       ],
+       "name": "beta",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.6,
+    "expected": 0.55,
+    "name": "multi_keys"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.0,
+    "expected": 0.5,
+    "name": "mixed_sources"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      3.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.75,
+    "expected": 0.875,
+    "name": "same_arity_diff_bins"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         3.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0,
+      3.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "base": 0.75,
+    "expected": 0.75,
+    "name": "incompatible_arity"
+   },
+   {
+    "a": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "b": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 7,
+     "kind": "OPAQUE",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      }
+     ],
+     "population": null,
+     "quantized": [],
+     "relation": "rel",
+     "type_tag": "T"
+    },
+    "base": 0.75,
+    "expected": 0.75,
+    "name": "incompatible_opaque"
+   }
+  ],
+  "with_features": [
+   {
+    "base": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "new": [
+     {
+      "attachment": [
+       [
+        "strength",
+        {
+         "Float": 0.75
+        }
+       ],
+       [
+        "count",
+        {
+         "Int": 3
+        }
+       ]
+      ],
+      "name": "beta",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Texture"
+     },
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Orientation"
+     }
+    ],
+    "result_features": [
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Orientation"
+     },
+     {
+      "attachment": [
+       [
+        "strength",
+        {
+         "Float": 0.75
+        }
+       ],
+       [
+        "count",
+        {
+         "Int": 3
+        }
+       ]
+      ],
+      "name": "beta",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Texture"
+     }
+    ],
+    "result_payload_hex": "740200000000000000740800000000000000730500000000000000616c706861730b000000000000004f7269656e746174696f6e73090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740000000000000000740800000000000000730400000000000000626574617307000000000000005465787475726573090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740200000000000000740200000000000000730800000000000000737472656e67746866000000000000e83f740200000000000000730500000000000000636f756e7469010000000000000033",
+    "result_sig_hex": "040000000000000000000000000000001200000000000000544553545f464541545552455f434c415353030000000000000072656c020000000000000040420f000000000080841e0000000000"
+   },
+   {
+    "base": {
+     "class_": "TEST_FEATURE_CLASS",
+     "hash_value": 0,
+     "kind": "CANONICAL",
+     "named_features": [
+      {
+       "attachment": [],
+       "name": "alpha",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Orientation"
+      },
+      {
+       "attachment": [
+        [
+         "strength",
+         {
+          "Float": 0.75
+         }
+        ],
+        [
+         "count",
+         {
+          "Int": 3
+         }
+        ]
+       ],
+       "name": "beta",
+       "signature": {
+        "class_": "TEST_FEATURE_CLASS",
+        "hash_value": 0,
+        "kind": "CANONICAL",
+        "named_features": [],
+        "population": null,
+        "quantized": [
+         1.0,
+         2.0
+        ],
+        "relation": "rel",
+        "type_tag": ""
+       },
+       "source_lens": "Texture"
+      }
+     ],
+     "population": null,
+     "quantized": [
+      1.0,
+      2.0
+     ],
+     "relation": "rel",
+     "type_tag": ""
+    },
+    "new": [
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": "alt"
+      },
+      "source_lens": "Orientation"
+     },
+     {
+      "attachment": [],
+      "name": "visible",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Blob"
+     }
+    ],
+    "result_features": [
+     {
+      "attachment": [],
+      "name": "alpha",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": "alt"
+      },
+      "source_lens": "Orientation"
+     },
+     {
+      "attachment": [
+       [
+        "strength",
+        {
+         "Float": 0.75
+        }
+       ],
+       [
+        "count",
+        {
+         "Int": 3
+        }
+       ]
+      ],
+      "name": "beta",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Texture"
+     },
+     {
+      "attachment": [],
+      "name": "visible",
+      "signature": {
+       "class_": "TEST_FEATURE_CLASS",
+       "hash_value": 0,
+       "kind": "CANONICAL",
+       "named_features": [],
+       "population": null,
+       "quantized": [
+        1.0,
+        2.0
+       ],
+       "relation": "rel",
+       "type_tag": ""
+      },
+      "source_lens": "Blob"
+     }
+    ],
+    "result_payload_hex": "740300000000000000740800000000000000730500000000000000616c706861730b000000000000004f7269656e746174696f6e73090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740000000000000000740800000000000000730400000000000000626574617307000000000000005465787475726573090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740200000000000000740200000000000000730800000000000000737472656e67746866000000000000e83f740200000000000000730500000000000000636f756e746901000000000000003374080000000000000073070000000000000076697369626c65730400000000000000426c6f6273090000000000000043414e4f4e4943414c731200000000000000544553545f464541545552455f434c41535373030000000000000072656c74020000000000000066000000000000f03f660000000000000040740000000000000000740000000000000000",
+    "result_sig_hex": "040000000000000000000000000000001200000000000000544553545f464541545552455f434c415353030000000000000072656c020000000000000040420f000000000080841e0000000000"
+   }
+  ]
+ },
+ "junction_families": {
+  "base_kinds": [
+   "Corner",
+   "T",
+   "Y"
+  ],
+  "emitted_kinds": [
+   "Junction",
+   "Corner",
+   "T",
+   "Y",
+   "L",
+   "Arrow"
+  ],
+  "extensions": [
+   "L",
+   "Arrow"
+  ],
+  "residual": "Junction"
+ },
+ "meta": {
+  "note": "Generated from live Python core modules; do not hand-edit.",
+  "source": "percept7 core Python snapshot"
+ },
+ "place_key": {
+  "configs": [
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "is_place_lens": {
+     "": false,
+     "Bar": false,
+     "Blob": true,
+     "Boundary": true,
+     "BoundaryArc": true,
+     "Color": true,
+     "Contour": true,
+     "CornerPoint": true,
+     "Foo": false,
+     "Keypoint": false,
+     "Orientation": true,
+     "OrientationPol": false,
+     "Texture": true
+    },
+    "place_layer_on": true,
+    "place_lenses": [
+     "Orientation",
+     "Texture",
+     "Color",
+     "Contour",
+     "Boundary",
+     "CornerPoint",
+     "Blob",
+     "BoundaryArc"
+    ]
+   },
+   {
+    "config": {
+     "place_layer_on": false,
+     "place_lenses": []
+    },
+    "is_place_lens": {
+     "": false,
+     "Bar": false,
+     "Blob": true,
+     "Boundary": true,
+     "BoundaryArc": true,
+     "Color": true,
+     "Contour": true,
+     "CornerPoint": true,
+     "Foo": false,
+     "Keypoint": false,
+     "Orientation": true,
+     "OrientationPol": false,
+     "Texture": true
+    },
+    "place_layer_on": false,
+    "place_lenses": [
+     "Orientation",
+     "Texture",
+     "Color",
+     "Contour",
+     "Boundary",
+     "CornerPoint",
+     "Blob",
+     "BoundaryArc"
+    ]
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "CornerPoint"
+     ]
+    },
+    "is_place_lens": {
+     "": false,
+     "Bar": false,
+     "Blob": false,
+     "Boundary": false,
+     "BoundaryArc": false,
+     "Color": false,
+     "Contour": false,
+     "CornerPoint": true,
+     "Foo": false,
+     "Keypoint": false,
+     "Orientation": true,
+     "OrientationPol": false,
+     "Texture": false
+    },
+    "place_layer_on": true,
+    "place_lenses": [
+     "Orientation",
+     "CornerPoint"
+    ]
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Foo",
+      "Bar"
+     ]
+    },
+    "is_place_lens": {
+     "": false,
+     "Bar": true,
+     "Blob": false,
+     "Boundary": false,
+     "BoundaryArc": false,
+     "Color": false,
+     "Contour": false,
+     "CornerPoint": false,
+     "Foo": true,
+     "Keypoint": false,
+     "Orientation": false,
+     "OrientationPol": false,
+     "Texture": false
+    },
+    "place_layer_on": true,
+    "place_lenses": [
+     "Foo",
+     "Bar"
+    ]
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "OrientationPol",
+      "Texture"
+     ]
+    },
+    "is_place_lens": {
+     "": false,
+     "Bar": false,
+     "Blob": false,
+     "Boundary": false,
+     "BoundaryArc": false,
+     "Color": false,
+     "Contour": false,
+     "CornerPoint": false,
+     "Foo": false,
+     "Keypoint": false,
+     "Orientation": true,
+     "OrientationPol": true,
+     "Texture": true
+    },
+    "place_layer_on": true,
+    "place_lenses": [
+     "Orientation",
+     "OrientationPol",
+     "Texture"
+    ]
+   }
+  ],
+  "default_place_lenses": [
+   "Orientation",
+   "Texture",
+   "Color",
+   "Contour",
+   "Boundary",
+   "CornerPoint",
+   "Blob",
+   "BoundaryArc"
+  ],
+  "salted": [
+   {
+    "anchor": {
+     "Tuple": [
+      {
+       "Str": "kp"
+      },
+      {
+       "Str": "corner"
+      },
+      {
+       "Int": 3
+      }
+     ]
+    },
+    "anchor_bytes_hex": "5428736b707c73636f726e65727c693329",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "8219c44e11d4bf5346cbd0afc50f7ee1",
+    "node_key_lens": "Orientation",
+    "salted_hex": "8219c44e11d4bf5346cbd0afc50f7ee1",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Tuple": [
+      {
+       "Tuple": [
+        {
+         "Int": 1
+        },
+        {
+         "Int": 2
+        }
+       ]
+      },
+      {
+       "Tuple": [
+        {
+         "Float": 0.5
+        },
+        {
+         "Float": -2.25
+        }
+       ]
+      }
+     ]
+    },
+    "anchor_bytes_hex": "5428542869317c6932297c542866302e3530303030307c662d322e3235303030302929",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "6a3a94871defc9c5f15f1afddf88fb3a",
+    "node_key_lens": "Orientation",
+    "salted_hex": "6a3a94871defc9c5f15f1afddf88fb3a",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "List": [
+      {
+       "Int": 1
+      },
+      {
+       "Str": "a"
+      },
+      {
+       "Bool": true
+      },
+      {
+       "Float": 1.5
+      }
+     ]
+    },
+    "anchor_bytes_hex": "4c2869317c73617c62317c66312e35303030303029",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "35accde6efb83229d17bbd6b586cb275",
+    "node_key_lens": "Orientation",
+    "salted_hex": "35accde6efb83229d17bbd6b586cb275",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Int": 42
+    },
+    "anchor_bytes_hex": "693432",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "7aea755387926588a22e809aad651c6d",
+    "node_key_lens": "Orientation",
+    "salted_hex": "7aea755387926588a22e809aad651c6d",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Int": -7
+    },
+    "anchor_bytes_hex": "692d37",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "f4e446ebb490a30f1ef90fbee7aa902d",
+    "node_key_lens": "Orientation",
+    "salted_hex": "f4e446ebb490a30f1ef90fbee7aa902d",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Bool": true
+    },
+    "anchor_bytes_hex": "6231",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "58173285019dd40a4e8351ea3ff4a1ee",
+    "node_key_lens": "Orientation",
+    "salted_hex": "58173285019dd40a4e8351ea3ff4a1ee",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Bool": false
+    },
+    "anchor_bytes_hex": "6230",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "6724fec9ccefbbb9ba168ef618cafb6b",
+    "node_key_lens": "Orientation",
+    "salted_hex": "6724fec9ccefbbb9ba168ef618cafb6b",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Float": 0.5
+    },
+    "anchor_bytes_hex": "66302e353030303030",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "4c8ee9846fc763da6702518cea8ed415",
+    "node_key_lens": "Orientation",
+    "salted_hex": "4c8ee9846fc763da6702518cea8ed415",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Float": -2.25
+    },
+    "anchor_bytes_hex": "662d322e323530303030",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "ea2dac95802fc763f10d23a425340ffd",
+    "node_key_lens": "Orientation",
+    "salted_hex": "ea2dac95802fc763f10d23a425340ffd",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Str": "anchorA"
+    },
+    "anchor_bytes_hex": "73616e63686f7241",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "a6e68fe411897c5ff468deecfd3f1f3b",
+    "node_key_lens": "Orientation",
+    "salted_hex": "a6e68fe411897c5ff468deecfd3f1f3b",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Tuple": []
+    },
+    "anchor_bytes_hex": "542829",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "f435324ec7a7fe0f3615114b9e231759",
+    "node_key_lens": "Orientation",
+    "salted_hex": "f435324ec7a7fe0f3615114b9e231759",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Float": 1e-07
+    },
+    "anchor_bytes_hex": "66302e303030303030",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "29a81e7b778a21ff2de7f4ca7d61a242",
+    "node_key_lens": "Orientation",
+    "salted_hex": "29a81e7b778a21ff2de7f4ca7d61a242",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Tuple": [
+      {
+       "Str": "kp"
+      },
+      {
+       "Str": "corner"
+      },
+      {
+       "Int": 3
+      }
+     ]
+    },
+    "anchor_bytes_hex": "5428736b707c73636f726e65727c693329",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "CornerPoint",
+    "node_key_hex": "515a7c90d70a72f9d98e7b16aa09d1b1",
+    "node_key_lens": "CornerPoint",
+    "salted_hex": "515a7c90d70a72f9d98e7b16aa09d1b1",
+    "sig_hash_hex": "d20a1feb8ca954ab"
+   },
+   {
+    "anchor": {
+     "Str": "anchorA"
+    },
+    "anchor_bytes_hex": "73616e63686f7241",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Texture",
+    "node_key_hex": "7cf56dcc6b71e4f537112d2e369b01d2",
+    "node_key_lens": "Texture",
+    "salted_hex": "7cf56dcc6b71e4f537112d2e369b01d2",
+    "sig_hash_hex": "000102030405060708090a0b0c0d0e0f"
+   },
+   {
+    "anchor": {
+     "Int": 42
+    },
+    "anchor_bytes_hex": "693432",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Boundary",
+    "node_key_hex": "699d8b47bd02271d25c3dbc0a760ea00",
+    "node_key_lens": "Boundary",
+    "salted_hex": "699d8b47bd02271d25c3dbc0a760ea00",
+    "sig_hash_hex": "0001"
+   },
+   {
+    "anchor": {
+     "Tuple": [
+      {
+       "Str": "kp"
+      },
+      {
+       "Str": "corner"
+      },
+      {
+       "Int": 3
+      }
+     ]
+    },
+    "anchor_bytes_hex": "5428736b707c73636f726e65727c693329",
+    "config": {
+     "place_layer_on": false,
+     "place_lenses": []
+    },
+    "lens": "Orientation",
+    "node_key_hex": "f9842e19fc232450d89283754b0c146d",
+    "node_key_lens": "Orientation",
+    "salted_hex": "f9842e19fc232450d89283754b0c146d",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "List": [
+      {
+       "Int": 1
+      },
+      {
+       "Str": "a"
+      },
+      {
+       "Bool": true
+      },
+      {
+       "Float": 1.5
+      }
+     ]
+    },
+    "anchor_bytes_hex": "4c2869317c73617c62317c66312e35303030303029",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "CornerPoint"
+     ]
+    },
+    "lens": "CornerPoint",
+    "node_key_hex": "039228da683e2c0cd09e20634beb96b6",
+    "node_key_lens": "CornerPoint",
+    "salted_hex": "039228da683e2c0cd09e20634beb96b6",
+    "sig_hash_hex": "d20a1feb8ca954ab"
+   },
+   {
+    "anchor": {
+     "Int": 42
+    },
+    "anchor_bytes_hex": "693432",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "CornerPoint"
+     ]
+    },
+    "lens": "Keypoint",
+    "node_key_hex": "f9842e19fc232450d89283754b0c146d",
+    "node_key_lens": "Keypoint",
+    "salted_hex": "f9842e19fc232450d89283754b0c146d",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Str": "anchorA"
+    },
+    "anchor_bytes_hex": "73616e63686f7241",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Foo",
+      "Bar"
+     ]
+    },
+    "lens": "Orientation",
+    "node_key_hex": "f9842e19fc232450d89283754b0c146d",
+    "node_key_lens": "Orientation",
+    "salted_hex": "f9842e19fc232450d89283754b0c146d",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Str": "anchorA"
+    },
+    "anchor_bytes_hex": "73616e63686f7241",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "OrientationPol",
+      "Texture"
+     ]
+    },
+    "lens": "OrientationPol",
+    "node_key_hex": "a6e68fe411897c5ff468deecfd3f1f3b",
+    "node_key_lens": "OrientationPol",
+    "salted_hex": "a6e68fe411897c5ff468deecfd3f1f3b",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "anchor": {
+     "Bool": true
+    },
+    "anchor_bytes_hex": "6231",
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "lens": "Junction",
+    "node_key_hex": "f9842e19fc232450d89283754b0c146d",
+    "node_key_lens": "Junction",
+    "salted_hex": "f9842e19fc232450d89283754b0c146d",
+    "sig_hash_hex": "f9842e19fc232450d89283754b0c146d"
+   }
+  ],
+  "sig_hash_of": [
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Int": 4
+     },
+     "k": "Orientation",
+     "rho": [],
+     "scale": 0,
+     "sigma": {
+      "class_": "Orientation",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       0.0,
+       1.0,
+       -2.5,
+       5e-07,
+       12.3456789
+      ],
+      "relation": "M",
+      "type_tag": ""
+     },
+     "source_layer": 0,
+     "substrate_hash": 0,
+     "t": 0,
+     "z": 1.0
+    },
+    "result_hex": "c7c11af8e095c7f6746335c78b313ab0"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Str": "anchorA"
+     },
+     "k": "Blob",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Int": 0
+        },
+        {
+         "Int": 1
+        }
+       ]
+      },
+      {
+       "Tuple": [
+        {
+         "Int": 2
+        }
+       ]
+      }
+     ],
+     "scale": 2,
+     "sigma": {
+      "class_": "Empty",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [],
+      "relation": "NONE",
+      "type_tag": ""
+     },
+     "source_layer": 1,
+     "substrate_hash": 42,
+     "t": 3,
+     "z": -1.25
+    },
+    "result_hex": "77904d160786cc09c495cbf7593515a0"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Float": 1.5
+     },
+     "k": "Contour",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Float": 0.5
+        },
+        {
+         "Float": -1.25
+        }
+       ]
+      }
+     ],
+     "scale": 1,
+     "sigma": {
+      "class_": "Texture",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       1.2345675,
+       -1.2345675,
+       3.14159265,
+       1000000.0,
+       -4e-07
+      ],
+      "relation": "RICH",
+      "type_tag": ""
+     },
+     "source_layer": 1,
+     "substrate_hash": 0,
+     "t": 2,
+     "z": 0.0
+    },
+    "result_hex": "1944ac9526e817fb80d0d221f22825bb"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Bool": true
+     },
+     "k": "Texture",
+     "rho": [],
+     "scale": 1,
+     "sigma": {
+      "class_": "JUNCTION",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": [
+       [
+        0.1,
+        0.9
+       ],
+       [
+        0.25,
+        0.75
+       ],
+       [
+        0.5,
+        0.5
+       ]
+      ],
+      "quantized": [
+       0.5,
+       1.0
+      ],
+      "relation": "T",
+      "type_tag": ""
+     },
+     "source_layer": 0,
+     "substrate_hash": 0,
+     "t": 1,
+     "z": 2.5
+    },
+    "result_hex": "e430247e88914cbf7847e260eb970c16"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "List": [
+       {
+        "Int": 1
+       },
+       {
+        "Str": "a"
+       },
+       {
+        "Bool": true
+       },
+       {
+        "Float": 1.5
+       }
+      ]
+     },
+     "k": "Color",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Int": 1
+        },
+        {
+         "Int": 2
+        },
+        {
+         "Int": 3
+        }
+       ]
+      }
+     ],
+     "scale": 0,
+     "sigma": {
+      "class_": "Empty",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [],
+      "relation": "NONE",
+      "type_tag": ""
+     },
+     "source_layer": 0,
+     "substrate_hash": 0,
+     "t": 1,
+     "z": 0.5
+    },
+    "result_hex": "a9a71a1a90c9a0c598c2714bfbc41461"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Tuple": [
+       {
+        "Str": "kp"
+       },
+       {
+        "Str": "corner"
+       },
+       {
+        "Int": 3
+       },
+       {
+        "Float": 0.5
+       },
+       {
+        "Bool": true
+       }
+      ]
+     },
+     "k": "CornerPoint",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Tuple": [
+          {
+           "Str": "role"
+          },
+          {
+           "Str": "x"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "scale": 0,
+     "sigma": {
+      "class_": "Orientation",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       0.0,
+       1.0,
+       -2.5,
+       5e-07,
+       12.3456789
+      ],
+      "relation": "M",
+      "type_tag": ""
+     },
+     "source_layer": 2,
+     "substrate_hash": 0,
+     "t": 4,
+     "z": 3.0
+    },
+    "result_hex": "20ca1ab808e995bf7c757734dfc6d3d0"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Tuple": [
+       {
+        "Int": 2
+       },
+       {
+        "Int": 3
+       }
+      ]
+     },
+     "k": "Blob",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Int": 1
+        },
+        {
+         "Int": 2
+        },
+        {
+         "Int": 3
+        }
+       ]
+      }
+     ],
+     "scale": 1,
+     "sigma": {
+      "class_": "",
+      "hash_value": 12345678901234567890,
+      "kind": "OPAQUE",
+      "named_features": [],
+      "population": null,
+      "quantized": [],
+      "relation": "",
+      "type_tag": "Keypoint"
+     },
+     "source_layer": 1,
+     "substrate_hash": 12345678901234567890,
+     "t": 7,
+     "z": -0.125
+    },
+    "result_hex": "d858ee339fd50ffb3982679259eb99c5"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Tuple": [
+       {
+        "Tuple": [
+         {
+          "Int": 1
+         },
+         {
+          "Int": 2
+         }
+        ]
+       },
+       {
+        "Tuple": [
+         {
+          "Float": 0.5
+         },
+         {
+          "Float": -2.25
+         }
+        ]
+       }
+      ]
+     },
+     "k": "Junction",
+     "rho": [],
+     "scale": 1,
+     "sigma": {
+      "class_": "JUNCTION",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": [
+       [
+        0.1,
+        0.9
+       ],
+       [
+        0.25,
+        0.75
+       ],
+       [
+        0.5,
+        0.5
+       ]
+      ],
+      "quantized": [
+       0.5,
+       1.0
+      ],
+      "relation": "T",
+      "type_tag": ""
+     },
+     "source_layer": 1,
+     "substrate_hash": 0,
+     "t": 0,
+     "z": 1.0
+    },
+    "result_hex": "c115b86eb4a676bd6fecb3865b359680"
+   },
+   {
+    "config": {
+     "place_layer_on": false,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Float": 1.5
+     },
+     "k": "Contour",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Float": 0.5
+        },
+        {
+         "Float": -1.25
+        }
+       ]
+      }
+     ],
+     "scale": 1,
+     "sigma": {
+      "class_": "Texture",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       1.2345675,
+       -1.2345675,
+       3.14159265,
+       1000000.0,
+       -4e-07
+      ],
+      "relation": "RICH",
+      "type_tag": ""
+     },
+     "source_layer": 1,
+     "substrate_hash": 0,
+     "t": 2,
+     "z": 0.0
+    },
+    "result_hex": "e88c0c951d8281ec4f7ecac9a4ce72c6"
+   },
+   {
+    "config": {
+     "place_layer_on": false,
+     "place_lenses": []
+    },
+    "detection": {
+     "alpha": {
+      "Int": 4
+     },
+     "k": "Orientation",
+     "rho": [],
+     "scale": 0,
+     "sigma": {
+      "class_": "Orientation",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       0.0,
+       1.0,
+       -2.5,
+       5e-07,
+       12.3456789
+      ],
+      "relation": "M",
+      "type_tag": ""
+     },
+     "source_layer": 0,
+     "substrate_hash": 0,
+     "t": 0,
+     "z": 1.0
+    },
+    "result_hex": "f9842e19fc232450d89283754b0c146d"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "CornerPoint"
+     ]
+    },
+    "detection": {
+     "alpha": {
+      "Tuple": [
+       {
+        "Str": "kp"
+       },
+       {
+        "Str": "corner"
+       },
+       {
+        "Int": 3
+       },
+       {
+        "Float": 0.5
+       },
+       {
+        "Bool": true
+       }
+      ]
+     },
+     "k": "CornerPoint",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Tuple": [
+          {
+           "Str": "role"
+          },
+          {
+           "Str": "x"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "scale": 0,
+     "sigma": {
+      "class_": "Orientation",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       0.0,
+       1.0,
+       -2.5,
+       5e-07,
+       12.3456789
+      ],
+      "relation": "M",
+      "type_tag": ""
+     },
+     "source_layer": 2,
+     "substrate_hash": 0,
+     "t": 4,
+     "z": 3.0
+    },
+    "result_hex": "20ca1ab808e995bf7c757734dfc6d3d0"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "CornerPoint"
+     ]
+    },
+    "detection": {
+     "alpha": {
+      "Int": 4
+     },
+     "k": "Orientation",
+     "rho": [],
+     "scale": 0,
+     "sigma": {
+      "class_": "Orientation",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [
+       0.0,
+       1.0,
+       -2.5,
+       5e-07,
+       12.3456789
+      ],
+      "relation": "M",
+      "type_tag": ""
+     },
+     "source_layer": 0,
+     "substrate_hash": 0,
+     "t": 0,
+     "z": 1.0
+    },
+    "result_hex": "c7c11af8e095c7f6746335c78b313ab0"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Foo",
+      "Bar"
+     ]
+    },
+    "detection": {
+     "alpha": {
+      "Str": "anchorA"
+     },
+     "k": "Blob",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Int": 0
+        },
+        {
+         "Int": 1
+        }
+       ]
+      },
+      {
+       "Tuple": [
+        {
+         "Int": 2
+        }
+       ]
+      }
+     ],
+     "scale": 2,
+     "sigma": {
+      "class_": "Empty",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [],
+      "relation": "NONE",
+      "type_tag": ""
+     },
+     "source_layer": 1,
+     "substrate_hash": 42,
+     "t": 3,
+     "z": -1.25
+    },
+    "result_hex": "c055a6adf5ee5fb1e96ee60213f12640"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "OrientationPol",
+      "Texture"
+     ]
+    },
+    "detection": {
+     "alpha": {
+      "Str": "anchorA"
+     },
+     "k": "Blob",
+     "rho": [
+      {
+       "Tuple": [
+        {
+         "Int": 0
+        },
+        {
+         "Int": 1
+        }
+       ]
+      },
+      {
+       "Tuple": [
+        {
+         "Int": 2
+        }
+       ]
+      }
+     ],
+     "scale": 2,
+     "sigma": {
+      "class_": "Empty",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": null,
+      "quantized": [],
+      "relation": "NONE",
+      "type_tag": ""
+     },
+     "source_layer": 1,
+     "substrate_hash": 42,
+     "t": 3,
+     "z": -1.25
+    },
+    "result_hex": "c055a6adf5ee5fb1e96ee60213f12640"
+   },
+   {
+    "config": {
+     "place_layer_on": true,
+     "place_lenses": [
+      "Orientation",
+      "OrientationPol",
+      "Texture"
+     ]
+    },
+    "detection": {
+     "alpha": {
+      "Bool": true
+     },
+     "k": "Texture",
+     "rho": [],
+     "scale": 1,
+     "sigma": {
+      "class_": "JUNCTION",
+      "hash_value": 0,
+      "kind": "CANONICAL",
+      "named_features": [],
+      "population": [
+       [
+        0.1,
+        0.9
+       ],
+       [
+        0.25,
+        0.75
+       ],
+       [
+        0.5,
+        0.5
+       ]
+      ],
+      "quantized": [
+       0.5,
+       1.0
+      ],
+      "relation": "T",
+      "type_tag": ""
+     },
+     "source_layer": 0,
+     "substrate_hash": 0,
+     "t": 1,
+     "z": 2.5
+    },
+    "result_hex": "e430247e88914cbf7847e260eb970c16"
+   }
+  ]
+ },
+ "signature_compat": [
+  {
+   "a": 0,
+   "b": 8,
+   "compatible": false
+  },
+  {
+   "a": 0,
+   "b": 3,
+   "compatible": false
+  },
+  {
+   "a": 0,
+   "b": 1,
+   "compatible": false
+  },
+  {
+   "a": 0,
+   "b": 4,
+   "compatible": false
+  },
+  {
+   "a": 4,
+   "b": 4,
+   "compatible": false
+  },
+  {
+   "a": 4,
+   "b": 5,
+   "compatible": false
+  },
+  {
+   "a": 8,
+   "b": 0,
+   "compatible": false
+  }
+ ],
+ "signatures": [
+  {
+   "digest128_hex": "f9842e19fc232450d89283754b0c146d",
+   "hash64_signed": 5774780187857028345,
+   "node_hash_hex": "f9842e19fc232450d89283754b0c146d",
+   "serialized_hex": "040000000000000000000000000000000b000000000000004f7269656e746174696f6e01000000000000004d0500000000000000000000000000000040420f000000000060dad9ffffffffff01000000000000004f61bc0000000000",
+   "spec": {
+    "class_": "Orientation",
+    "hash_value": 0,
+    "kind": "CANONICAL",
+    "named_features": [],
+    "population": null,
+    "quantized": [
+     0.0,
+     1.0,
+     -2.5,
+     5e-07,
+     12.3456789
+    ],
+    "relation": "M",
+    "type_tag": ""
+   }
+  },
+  {
+   "digest128_hex": "c055a6adf5ee5fb1e96ee60213f12640",
+   "hash64_signed": 3557824969593738688,
+   "node_hash_hex": "c055a6adf5ee5fb1e96ee60213f12640",
+   "serialized_hex": "040000000000000000000000000000000500000000000000456d70747904000000000000004e4f4e450000000000000000",
+   "spec": {
+    "class_": "Empty",
+    "hash_value": 0,
+    "kind": "CANONICAL",
+    "named_features": [],
+    "population": null,
+    "quantized": [],
+    "relation": "NONE",
+    "type_tag": ""
+   }
+  },
+  {
+   "digest128_hex": "e88c0c951d8281ec4f7ecac9a4ce72c6",
+   "hash64_signed": 7818673491658181864,
+   "node_hash_hex": "e88c0c951d8281ec4f7ecac9a4ce72c6",
+   "serialized_hex": "04000000000000000000000000000000070000000000000054657874757265040000000000000052494348050000000000000088d61200000000007829edffffffffffd9ef2f00000000000010a5d4e80000000000000000000000",
+   "spec": {
+    "class_": "Texture",
+    "hash_value": 0,
+    "kind": "CANONICAL",
+    "named_features": [],
+    "population": null,
+    "quantized": [
+     1.2345675,
+     -1.2345675,
+     3.14159265,
+     1000000.0,
+     -4e-07
+    ],
+    "relation": "RICH",
+    "type_tag": ""
+   }
+  },
+  {
+   "digest128_hex": "c115b86eb4a676bd6fecb3865b359680",
+   "hash64_signed": 4428910577447343553,
+   "node_hash_hex": "c115b86eb4a676bd6fecb3865b359680",
+   "serialized_hex": "0400000000000000000000000000000008000000000000004a554e4354494f4e010000000000000054020000000000000020a107000000000040420f0000000000",
+   "spec": {
+    "class_": "JUNCTION",
+    "hash_value": 0,
+    "kind": "CANONICAL",
+    "named_features": [],
+    "population": [
+     [
+      0.1,
+      0.9
+     ],
+     [
+      0.25,
+      0.75
+     ],
+     [
+      0.5,
+      0.5
+     ]
+    ],
+    "quantized": [
+     0.5,
+     1.0
+    ],
+    "relation": "T",
+    "type_tag": ""
+   }
+  },
+  {
+   "digest128_hex": "38d17f2cc238faf3655a6aecc8061dc1",
+   "hash64_signed": 8357054465160761656,
+   "node_hash_hex": "0000000000000000",
+   "serialized_hex": "030000000000000001000000000000000400000000000000426c6f620000000000000000",
+   "spec": {
+    "class_": "",
+    "hash_value": 0,
+    "kind": "OPAQUE",
+    "named_features": [],
+    "population": null,
+    "quantized": [],
+    "relation": "",
+    "type_tag": "Blob"
+   }
+  },
+  {
+   "digest128_hex": "ecb81f62d6aa6a1bf1371b7ee72deb28",
+   "hash64_signed": 1975579224301353196,
+   "node_hash_hex": "d20a1feb8ca954ab",
+   "serialized_hex": "0300000000000000010000000000000008000000000000004b6579706f696e74d20a1feb8ca954ab",
+   "spec": {
+    "class_": "",
+    "hash_value": 12345678901234567890,
+    "kind": "OPAQUE",
+    "named_features": [],
+    "population": null,
+    "quantized": [],
+    "relation": "",
+    "type_tag": "Keypoint"
+   }
+  },
+  {
+   "digest128_hex": "e2f0197c6ebb57a5adc7e71279e5730c",
+   "hash64_signed": 2690825385580032226,
+   "node_hash_hex": "ffffffffffffffff",
+   "serialized_hex": "030000000000000001000000000000000000000000000000ffffffffffffffff",
+   "spec": {
+    "class_": "",
+    "hash_value": 18446744073709551615,
+    "kind": "OPAQUE",
+    "named_features": [],
+    "population": null,
+    "quantized": [],
+    "relation": "",
+    "type_tag": ""
+   }
+  },
+  {
+   "digest128_hex": "63ec4e51dc28c12e3e6f85f1111d3fcb",
+   "hash64_signed": 3369018922971884643,
+   "node_hash_hex": "63ec4e51dc28c12e3e6f85f1111d3fcb",
+   "serialized_hex": "04000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "spec": {
+    "class_": "",
+    "hash_value": 0,
+    "kind": "CANONICAL",
+    "named_features": [],
+    "population": null,
+    "quantized": [],
+    "relation": "",
+    "type_tag": ""
+   }
+  },
+  {
+   "digest128_hex": "e74d73cb49571a3b84dbb0373d64f00f",
+   "hash64_signed": 4258812372089785831,
+   "node_hash_hex": "e74d73cb49571a3b84dbb0373d64f00f",
+   "serialized_hex": "040000000000000000000000000000000b000000000000004f7269656e746174696f6e01000000000000004d010000000000000040420f0000000000",
+   "spec": {
+    "class_": "Orientation",
+    "hash_value": 0,
+    "kind": "CANONICAL",
+    "named_features": [],
+    "population": null,
+    "quantized": [
+     1.0
+    ],
+    "relation": "M",
+    "type_tag": ""
+   }
+  }
+ ],
+ "subgraph": {
+  "anchor_positions": [
+   {
+    "nodes": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "result": {
+     "1": [
+      1.0,
+      2.0
+     ],
+     "2": [
+      0.0,
+      0.0
+     ],
+     "3": [
+      3.0,
+      4.0
+     ]
+    },
+    "sources": [
+     {
+      "kind": "map",
+      "values": {
+       "1": [
+        1.0,
+        2.0
+       ],
+       "2": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "kind": "map",
+      "values": {
+       "1": [
+        9.0,
+        9.0
+       ],
+       "3": [
+        3.0,
+        4.0
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "nodes": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "result": {
+     "1": [
+      5.0,
+      6.0
+     ],
+     "2": [
+      0.0,
+      0.0
+     ],
+     "3": [
+      3.0,
+      4.0
+     ]
+    },
+    "sources": [
+     {
+      "kind": "lookup",
+      "values": {
+       "1": [
+        5.0,
+        6.0
+       ],
+       "2": [
+        0.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "kind": "map",
+      "values": {
+       "2": [
+        7.0,
+        8.0
+       ],
+       "3": [
+        3.0,
+        4.0
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "nodes": [],
+    "result": {},
+    "sources": [
+     {
+      "kind": "map",
+      "values": {
+       "1": [
+        1.0,
+        2.0
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "nodes": [
+     5
+    ],
+    "result": {
+     "5": [
+      -2.5,
+      8.0
+     ]
+    },
+    "sources": [
+     {
+      "kind": "map",
+      "values": {}
+     },
+     {
+      "kind": "lookup",
+      "values": {
+       "5": [
+        -2.5,
+        8.0
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "edge_keys": [
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CO_ACTIVATION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "TRANSITION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CO_MOTION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "CONTRAST",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "PERIODICITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "PERSISTENCE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "TOPOLOGY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "DEGREE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CONTACT",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "SEQUENCE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "SYNCHRONY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "ORIENTATION_CONTINUITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "SURFACE_GROUPING",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CURVATURE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "OCCLUSION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CO_LOCATED",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "ORIENTATION_BEND",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "ORIENTATION_JUNCTION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CONTOUR_CONTINUITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "JUNCTION_CONTOUR",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "CURVE_CONTAINMENT",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "PART_CONTAINMENT",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "REGION_CONTENT",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "CONTOUR_ORIENTATION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "JUNCTION_ORIENTATION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "PARALLEL",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "SYMMETRY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "BORDER_OWNERSHIP_EDGE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "CURVATURE_SIGN_CONTINUITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "AMODAL_LINK",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "COCIRCULAR",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "SHARED_BOUNDARY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "CONCENTRICITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "TEXTURE_BOUNDARY_EDGE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "SURFACE_FOLD",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "RADIALITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "SPIRALITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "COLOR_OPPONENT_BORDER",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "MOTION_OPPOSITION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "CROSS_SCALE_IDENTITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "BINOCULAR_DISPARITY",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "LINE_TERMINATION",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "BOUNDARY_ATTACHMENT",
+    "src": 7
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 3,
+    "edge_type": "BOUNDARY_SUCCESSOR",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "ILLUSORY_INDUCER",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "SOURCE_FRAME_PLACEMENT",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "DENSE_IN_PLACE",
+    "src": 7
+   },
+   {
+    "canonical_dst": 3,
+    "canonical_src": 7,
+    "dst": 3,
+    "edge_type": "DENSE_PROXIMITY",
+    "src": 7
+   }
+  ],
+  "sorted_edges": [
+   {
+    "canonical_dst": 6,
+    "canonical_src": 1,
+    "dst": 1,
+    "edge_type": "CO_ACTIVATION",
+    "src": 6
+   },
+   {
+    "canonical_dst": 1,
+    "canonical_src": 9,
+    "dst": 1,
+    "edge_type": "JUNCTION_CONTOUR",
+    "src": 9
+   },
+   {
+    "canonical_dst": 9,
+    "canonical_src": 1,
+    "dst": 9,
+    "edge_type": "JUNCTION_CONTOUR",
+    "src": 1
+   },
+   {
+    "canonical_dst": 5,
+    "canonical_src": 2,
+    "dst": 2,
+    "edge_type": "ORIENTATION_CONTINUITY",
+    "src": 5
+   },
+   {
+    "canonical_dst": 5,
+    "canonical_src": 2,
+    "dst": 5,
+    "edge_type": "ORIENTATION_CONTINUITY",
+    "src": 2
+   },
+   {
+    "canonical_dst": 8,
+    "canonical_src": 2,
+    "dst": 2,
+    "edge_type": "TEXTURE_BOUNDARY_EDGE",
+    "src": 8
+   },
+   {
+    "canonical_dst": 7,
+    "canonical_src": 3,
+    "dst": 7,
+    "edge_type": "CO_ACTIVATION",
+    "src": 3
+   },
+   {
+    "canonical_dst": 4,
+    "canonical_src": 4,
+    "dst": 4,
+    "edge_type": "DEGREE",
+    "src": 4
+   }
+  ]
+ }
+}

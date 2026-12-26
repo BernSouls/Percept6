@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/p6-core", "crates/p6-math"]
+members = ["crates/p6-core", "crates/p6-math", "crates/p6-model"]
 
 [workspace.package]
 version = "0.1.0"

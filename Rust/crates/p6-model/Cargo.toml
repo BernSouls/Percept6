@@ -1,0 +1,15 @@
+[package]
+name = "p6-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Percept6 typed model: edge vocabulary, signatures, detections, named features, place keys and subgraphs."
+publish = false
+
+[dependencies]
+p6-math = { path = "../p6-math" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -6,6 +6,7 @@
 //! Every function is deterministic and free of global state.
 
 pub mod angle;
+pub mod assignment;
 pub mod hash;
 pub mod population;
 pub mod quantize;
@@ -50,4 +51,12 @@ pub enum MathError {
     WeightLengthMismatch { centers: usize, weights: usize },
     #[error("theta_to_bin: nt must be positive")]
     ZeroDivisor,
+    #[error("cost matrix row {row} has {got} columns, expected {expected}")]
+    RaggedMatrix {
+        row: usize,
+        got: usize,
+        expected: usize,
+    },
+    #[error("cost matrix value at ({row}, {col}) is not finite: {value}")]
+    NonFiniteMatrixValue { row: usize, col: usize, value: f64 },
 }
