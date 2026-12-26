@@ -1,7 +1,8 @@
 # Verification artifacts map
 
-**CURRENT → `xray_z7b/`** (activity-cue `B(x,y)` upgrade + object-level
-figure `F(x,y)` + memory abstain band, Z7b). Everything below it is
+**CURRENT → `xray_z7c/`** (reconciliation with `interior_field` /
+`ownership` / `motion_parallax_order` / `matched_anchors`, two-part
+shadow test, temporal F seeding, Z7c). Everything below it is
 historical, kept verbatim as the record of how each build actually
 behaved at its freeze point; do not regenerate old folders.
 
@@ -15,7 +16,8 @@ behaved at its freeze point; do not regenerate old folders.
 | `xray_z5/` | Z5-fix verification run: support pin, tracking persistence, typed STRUCTURE / additive-first / local COLOUR; compares + X-rays + MP4s/stats + `findings.md`. |
 | `xray_z6/` | Z6 memory-verified attention run (`ae000d3`): channel panels with live AttentionVerdict, t26 cone + t19/t81 seeding defect fixes; compares + X-rays + `channel_stats.json` + `findings.md` + `index.html`. |
 | `xray_z7a/` | Z7a: LK determinism lock (`cv2.setNumThreads(1)`), verify() fall-through fix, dense typed `B(x,y)` consensus panels (per-cause thumbnails beside the 150-place coverage web — two different objects), fresh deterministic traces. |
-| `xray_z7b/` | **CURRENT.** Z7b (compact, ~5 MB): exact `activity_col`/`activity_lum` B upgrade (old Lab-grad B vs new B side-by-side sheets), object-level `F(x,y)` silhouette sheets + short clips, memory abstain-band offline overlap, cat1 t53 diagnosis, `stats.json` + `findings.md`. |
+| `xray_z7b/` | Z7b (compact, ~5 MB): exact `activity_col`/`activity_lum` B upgrade (old Lab-grad B vs new B side-by-side sheets), object-level `F(x,y)` silhouette sheets + short clips, memory abstain-band offline overlap, cat1 t53 diagnosis, `stats.json` + `findings.md`. |
+| `xray_z7c/` | **CURRENT.** Z7c (~7 MB): shadow-flagged B vs reused `interior_field` enclosure vs depth-order (or abstained) vs temporally-seeded F gain sheets for the exact Z7b defect frames (cat1 t28/t40/t52, cat5 t236/239, cat3 t100), re-rendered clips, `stats.json` + `findings.md` with reuse audit + guardrail lines. |
 
 ## Other data in this repo (NOT cat videos)
 

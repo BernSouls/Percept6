@@ -1096,7 +1096,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
         F = build_figure(img, layers,
                          np.zeros(img.shape[:2], bool))
     capture = place_capture_rate(anch, F.mask)
-    fig, axes = plt.subplots(1, 4, figsize=(19, 5.2), dpi=150)
+    fig, axes = plt.subplots(1, 5, figsize=(19, 5.2), dpi=150)
     fig.suptitle(
         f"{tag} t={t}: figure F(x,y) — seeds = verified motion only "
         f"({len(seed_pts)} pts) · {_tracked_mode()}", fontsize=13)
@@ -1117,6 +1117,16 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
     ax.set_title("F soft prob in [0,1]", fontsize=11)
     ax.set_xticks([]); ax.set_yticks([])
     ax = axes[3]
+    if F.enclosure is not None:
+        ax.imshow(F.enclosure, cmap="magma", vmin=0, vmax=1,
+                  interpolation="nearest")
+        ax.set_title("reused interior_field enclosure (act_col barrier)",
+                     fontsize=11)
+    else:
+        ax.imshow(np.asarray(img, float) / 255.0, interpolation="nearest")
+        ax.set_title("enclosure unavailable", fontsize=11)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax = axes[4]
     _base(ax, img, "F mask + 150-place web (capture audit)")
     if F.mask.any():
         ys, xs = np.nonzero(F.contour)

@@ -33,12 +33,38 @@ and decides figure vs ground:
   typed by B (`motion_only`) but not sealed by F, because growth
   stops are consistency gates only — using B barriers as walls
   reintroduces the interior-saturation failure above.
-* **Parallax cue (optional):** when the ego/motion layer reports
-  observable depth separation (orbiting camera: residual flow after
-  the planar fit, supplied by the caller as a [0,1] evidence map),
-  pixels at/above ``parallax_hard`` are hard depth edges and never
-  join.  ``None`` = unobservable = cleanly abstained, never
-  fabricated depth.
+* **Parallax cues (optional, two distinct maps):** a [0,1]
+  depth-*separation* map (``parallax``; pixels at/above
+  ``parallax_hard`` are hard depth edges growth never crosses) and a
+  signed depth-*order* map (``depth_order`` in [-1,1], +1 = the
+  depth order of the seeded surface relative to the boundary).
+  HARD RULE (Nadler / Angelaki / DeAngelis: parallax has meaning
+  only relative to a self-motion reference): **near != figure.**
+  Depth order never labels the figure — it enters only the
+  border-ownership fusion below (an order flip across a boundary is
+  seam evidence).  Production depth order comes from
+  ``matching.m70.dorsal.motion_parallax_order`` (ego-gated; abstains
+  unless the regime is translation-parallax); callers rasterize it.
+  ``None`` for either map = unobservable = clean abstention.
+* **Enclosure reconciliation:** the dense ``interior_field`` map
+  (``perception.interior_field``, retained H×W — not collapsed to a
+  per-place scalar as in the lens path) is computed with the clean
+  ``act_col`` chroma barrier alongside its texture-orientation
+  barrier and exposed as ``FigureRegion.enclosure``.  It reconciles
+  with the consistency growth in the gain fusion; it does not gate
+  the mask (the mask is the measured consistency region).
+* **Border-ownership gain fusion:** the soft output ``prob`` is a
+  read-only gain layer (Roelfsema, Lamme & Spekreijse 1998: gain
+  spread across a figure without overwriting raw feature maps)
+  fused through ``perception.ownership`` (``ownership_logodds`` +
+  ``ownership_probability``) from per-pixel cues: enclosure sign,
+  consistency sign, and parallax depth order when supplied.  This is
+  the dense analogue of border-ownership assignment (Zhou, Friedman
+  & von der Heydt 2000) with contour-completion-side support in the
+  spirit of the association field (Field, Hayes & Hess 1993); the
+  hole-filling/closing here is engineering pooling, NOT literal
+  isomorphic BCS/FCS filling-in.  Raw maps (B, COLOUR, SURFACE,
+  STRUCTURE, the 150-place sample) are never modified.
 * **Stripe suppression lives here:** an interior reflectance stripe
   (fur band, brightness stripe *inside* the figure's outline) fails
   the consistency gates and becomes a hole — hole-filling then
@@ -63,6 +89,11 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            gaussian_filter, label, uniform_filter)
 
 from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb
+from perception.interior_field import (_texture_orientation_barrier,
+                                       interior_field)
+from perception.ownership import (ownership_logodds,
+                                  ownership_probability)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
                              CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
@@ -97,6 +128,8 @@ class FigureConfig:
     hard depth edge that growth never crosses.
     ``strength_norm``: B.strength value treated as full weight in
     the REPORTING barrier map.
+    ``ownership_weights``: per-cue weights of the border-ownership
+    gain fusion (enclosure / consistency / parallax depth order).
     """
     colour_gate: float = 22.0
     texture_gate: float = 3.0
@@ -107,6 +140,8 @@ class FigureConfig:
     min_seed_pixels: int = 5
     soft_sigma: float = 1.0         # prob-edge softening (px)
     strength_norm: float = 2.0
+    ownership_weights: Tuple[Tuple[str, float], ...] = (
+        ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 
 
 @dataclass
@@ -123,6 +158,11 @@ class FigureRegion:
     contributions: Dict[str, float] = field(default_factory=dict)
     seed_pixels: int = 0
     mask_pixels: int = 0
+    # [Build Z7c] reused dense interior_field enclosure ([0,1] HxW,
+    # computed even when F abstains) and the ownership-fused gain map
+    # (== prob when fusion ran; None on abstention).
+    enclosure: Optional[np.ndarray] = None
+    ownership: Optional[np.ndarray] = None
 
 
 def _validate_seeds(seeds, shape: Tuple[int, int]) -> np.ndarray:
@@ -160,22 +200,86 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
                     parallax: Optional[np.ndarray]) -> np.ndarray:
     """Reporting barrier map: per-cause weight x clipped strength,
     parallax added softly.  Used for contour attribution only (see
-    module docstring for why barriers are not growth walls)."""
+    module docstring for why barriers are not growth walls).
+    [Build Z7c] luminance_only pixels are further down-weighted by
+    B's physical shadow likelihood (a shadow-consistent edge is a
+    weaker candidate outline), without touching raw measurements."""
     w = np.zeros(layers.cause.shape, np.float64)
     sfac = np.clip(np.asarray(layers.strength, float) / cfg.strength_norm,
                    0.3, 1.0)
+    shadow = getattr(layers, "shadow", None)
     for code, cw in _CAUSE_W.items():
         m = layers.cause == code
         if m.any():
             w[m] = cw * sfac[m]
+            if code == CAUSE_LUMINANCE_ONLY and shadow is not None:
+                w[m] = w[m] * (1.0 - 0.75
+                               * np.clip(np.asarray(shadow, float)[m],
+                                         0.0, 1.0))
     if parallax is not None:
         w = w + float(cfg.parallax_report_weight) \
             * np.asarray(parallax, float)
     return w
 
 
+def _enclosure_map(arr: np.ndarray, is_colour: bool,
+                   layers: BoundaryLayers) -> Tuple[np.ndarray, np.ndarray]:
+    """Dense ``interior_field`` enclosure fed with the clean ``act_col``
+    chroma barrier alongside the texture-orientation barrier
+    (``perception.interior_field`` reused, HxW retained — never
+    collapsed to a scalar here).  Returns (interior [0,1], signed
+    [-1,1]).  Greyscale frames fall back to the field's own luminance
+    edge (``edge=None``) since there is no chroma barrier to feed."""
+    if is_colour:
+        pl = planes_from_rgb(arr, linear_chroma=True)
+        lum = np.asarray(pl["lum"], float) if pl is not None and "lum" in pl \
+            else np.asarray(arr, float) / 255.0
+        tex_bar = _texture_orientation_barrier(np.asarray(lum, float))
+        if layers.colour is not None:
+            act_bar = np.clip(np.asarray(layers.colour, float), 0.0, 1.0)
+            edge = np.clip(np.maximum(act_bar, tex_bar), 0.0, 1.0)
+        else:
+            edge = np.clip(tex_bar, 0.0, 1.0)
+        field = interior_field(np.asarray(lum, float), edge=edge)
+    else:
+        lum = np.asarray(arr, float)
+        if lum.size and float(lum.max()) > 1.5:
+            lum = lum / 255.0
+        field = interior_field(lum)
+    return (np.asarray(field["interior"], np.float32),
+            np.asarray(field["signed"], np.float32))
+
+
+def _fuse_gain(enc_signed: np.ndarray, cons_signed: np.ndarray,
+               depth_order: Optional[np.ndarray],
+               weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
+    """Per-pixel border-ownership fusion routed through
+    ``perception.ownership`` (``ownership_logodds`` -> raw log-odds
+    evidence, ``ownership_probability`` -> calibrated reading; the
+    sign is carried explicitly because that probability depends on
+    |evidence|).  ``None`` cues are omitted per pixel, never read as
+    votes — the module's own combine contract."""
+    wmap = dict(weights)
+    shape = enc_signed.shape
+    enc = np.asarray(enc_signed, float).ravel()
+    cons = np.asarray(cons_signed, float).ravel()
+    par = None if depth_order is None \
+        else np.asarray(depth_order, float).ravel()
+    out = np.zeros(shape[0] * shape[1], np.float32)
+    for i in range(out.size):
+        cues: Dict[str, Optional[float]] = {
+            "enclosure": float(enc[i]), "consistency": float(cons[i])}
+        if par is not None:
+            cues["parallax"] = float(par[i])
+        lo = ownership_logodds(cues, wmap)
+        out[i] = ownership_probability(lo) if lo >= 0.0 \
+            else 1.0 - ownership_probability(lo)
+    return out.reshape(shape)
+
+
 def build_figure(image, layers: BoundaryLayers, seeds,
-                 parallax: Optional[np.ndarray] = None, *,
+                 parallax: Optional[np.ndarray] = None,
+                 depth_order: Optional[np.ndarray] = None, *,
                  cfg: Optional[FigureConfig] = None) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -184,17 +288,22 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     ``seeds``: bool HxW verified-seed mask (see module contract).
     ``parallax``: optional [0,1] depth-separation evidence map with
     the same shape; None abstains on that cue.
+    ``depth_order``: optional signed [-1,1] depth-ORDER map (+1 =
+    same order as the seeded surface); consumed only by the
+    ownership gain fusion — never as a figure label.  None abstains.
     """
     cfg = cfg or FigureConfig()
     if layers is None:
         raise TypeError("layers is None")
     arr = np.asarray(image)
+    is_colour = False
     if arr.ndim == 2:
         shape = arr.shape
         lab_l = arr.astype(float)
         lab_a = np.zeros(shape)
         lab_b = np.zeros(shape)
     elif arr.ndim == 3 and arr.shape[2] == 3:
+        is_colour = True
         shape = arr.shape[:2]
         lab_l, lab_a, lab_b = (np.asarray(c, float)
                                for c in _rgb_to_lab(arr.astype(float)))
@@ -212,16 +321,32 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if not np.isfinite(par).all():
             raise ValueError("parallax contains non-finite values")
         par = np.clip(par, 0.0, 1.0)
+    dord: Optional[np.ndarray] = None
+    if depth_order is not None:
+        dord = np.asarray(depth_order, float)
+        if dord.shape != shape:
+            raise ValueError(f"depth_order shape {dord.shape} != {shape}")
+        if not np.isfinite(dord).all():
+            raise ValueError("depth_order contains non-finite values")
+        dord = np.clip(dord, -1.0, 1.0)
+
+    # [Build Z7c] dense enclosure first: it is a frame-level reused
+    # measurement (available even when F abstains on seeds).
+    enclosure, enc_signed = _enclosure_map(arr, is_colour, layers)
 
     n_seed = int(seed_mask.sum())
-    available = {"consistency": True, "parallax": par is not None}
+    available = {"consistency": True, "enclosure": True,
+                 "parallax": (par is not None or dord is not None),
+                 "shadow": bool((layers.available or {}).get("shadow",
+                                                             False))}
 
     def _abstain(reason: str) -> FigureRegion:
         z = np.zeros(shape, bool)
         return FigureRegion(mask=z, prob=z.astype(np.float32),
                             contour=z.copy(), abstain_reason=reason,
                             available=available, contributions={},
-                            seed_pixels=n_seed, mask_pixels=0)
+                            seed_pixels=n_seed, mask_pixels=0,
+                            enclosure=enclosure, ownership=None)
 
     if n_seed < int(cfg.min_seed_pixels):
         return _abstain("insufficient_seeds")
@@ -321,9 +446,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         return _abstain("growth_empty")
 
     contour = mask & ~binary_erosion(mask)
-    prob = np.clip(gaussian_filter(mask.astype(np.float64),
-                                   float(cfg.soft_sigma), mode="nearest"),
-                   0.0, 1.0).astype(np.float32)
+    prob_growth = np.clip(gaussian_filter(mask.astype(np.float64),
+                                          float(cfg.soft_sigma),
+                                          mode="nearest"),
+                          0.0, 1.0)
+    # [Build Z7c] border-ownership gain fusion (read-only gain layer;
+    # the binary mask above stays the measured consistency region).
+    cons_signed = (2.0 * prob_growth - 1.0).astype(np.float32)
+    prob = _fuse_gain(enc_signed, cons_signed, dord,
+                      tuple(cfg.ownership_weights))
     barrier = _barrier_weight(layers, cfg, par)
     contrib: Dict[str, float] = {}
     cc = np.asarray(layers.cause)[contour]
@@ -344,10 +475,24 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     contrib["interior_local_std_median"] = float(np.median(lstd[mask]))
     contrib["filled_hole_pixels"] = float(n_filled)
     contrib["seed_pixels"] = float(n_seed)
+    contrib["enclosure_mean_in_mask"] = float(enclosure[mask].mean()) \
+        if mask.any() else 0.0
+    contrib["ownership_mean_in_mask"] = float(prob[mask].mean()) \
+        if mask.any() else 0.0
+    _shadow = getattr(layers, "shadow", None)
+    if _shadow is not None and contour.any():
+        contrib["shadow_mean_on_contour"] = float(
+            np.asarray(_shadow, float)[contour].mean())
+    if dord is not None:
+        contrib["depth_order_mean_in_mask"] = float(dord[mask].mean()) \
+            if mask.any() else 0.0
+        contrib["depth_order_mean_on_seeds"] = float(dord[seed_mask].mean()) \
+            if n_seed else 0.0
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,
                         contributions=contrib, seed_pixels=n_seed,
-                        mask_pixels=int(mask.sum()))
+                        mask_pixels=int(mask.sum()),
+                        enclosure=enclosure, ownership=prob)
 
 
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:

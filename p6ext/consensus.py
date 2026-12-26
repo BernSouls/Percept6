@@ -50,6 +50,18 @@ measurements STRUCTURE/SURFACE need).  Object-level stripe
 suppression lives in ``p6ext.figure`` (Build Z7b ``F(x,y)``), not in
 this physical-discontinuity layer.
 
+Grounding (functional analogies, not claims of neural identity):
+keeping luminance / opponent-colour / texture / motion as parallel
+typed channels follows the parallel-pathway organisation of early
+vision (Hubel & Wiesel; Livingstone & Hubel 1988) and the
+what-vs-where split (Ungerleider & Mishkin 1982) — surface identity
+and spatial layout are measured separately and only combined
+downstream.  The texture cue is a local second-order statistic in
+the spirit of texture-statistic models (Okazawa/Komatsu; Freeman &
+Simoncelli).  The Z7c shadow tag adds the illumination physics a
+cast shadow obeys (chromaticity preserved under multiplicative
+attenuation); it tags likelihood, it does not erase measurements.
+
 Honest abstention: the motion cue is ``None`` when no flow is given;
 the colour cue is ``None`` for single-channel (greyscale) input.
 Invalid inputs raise typed ``TypeError``/``ValueError`` — no bare
@@ -61,7 +73,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import gaussian_filter, maximum_filter
+from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter
 
 from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
@@ -106,6 +118,13 @@ class ConsensusConfig:
     texture_thr: float = 0.7      # two-sided local-std difference per px
     motion_thr: float = 0.12      # flow-gradient Frobenius norm
     ratio_cap: float = 2.0        # per-cue strength-ratio cap
+    # [Build Z7c] two-part physical shadow test (see
+    # _shadow_likelihood): side-sampling offset along the edge normal,
+    # tangent offsets for the attenuation-uniformity samples, and the
+    # log-attenuation variance scale.
+    shadow_offset: int = 3
+    shadow_tangents: Tuple[int, ...] = (-4, -2, 0, 2, 4)
+    shadow_var_scale: float = 0.025
 
 
 @dataclass
@@ -124,6 +143,13 @@ class BoundaryLayers:
                                   #   (sigma=texture_sigma), d=texture_offset
     motion: Optional[np.ndarray]  # flow gradient norm, or None
     available: Dict[str, bool]    # per-cue observability
+    # [Build Z7c] two-part physical shadow likelihood in [0,1] (edge-
+    # gated): high where a luminance edge is consistent with a cast
+    # shadow (chromaticity preserved AND uniform multiplicative
+    # attenuation on the darker side).  A tag, never a deletion: raw
+    # cue maps and causes are unchanged; downstream F/ownership may
+    # down-weight shadow-consistent edges.
+    shadow: Optional[np.ndarray] = None
 
 
 def _grad_mag(channel: np.ndarray) -> np.ndarray:
@@ -279,6 +305,99 @@ def _lum01(arr: np.ndarray, is_colour: bool) -> np.ndarray:
     return np.clip(lum, 0.0, 1.0)
 
 
+def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
+                       g_lum: np.ndarray, cfg: ConsensusConfig) -> np.ndarray:
+    """[Build Z7c] Two-part physical cast-shadow likelihood in [0,1].
+
+    A cast shadow is (to first order) a multiplicative attenuation of
+    the same surface: the surface's chromaticity is preserved and the
+    luminance is scaled by a locally near-constant factor.  A material
+    edge changes the surface itself (hue/chroma change); a textured
+    dark material changes luminance non-uniformly along the edge; a
+    specular glint is a localised brightening, not a uniform scaling.
+    The test therefore scores, at each pixel with a luminance edge:
+
+    * Part 1 — chromaticity ratio preserved across the edge: the
+      normalised opponent direction (rg, by)/lum sampled just on the
+      light and dark sides must agree in direction and magnitude.
+      Achromatic sides (both magnitudes ~0) carry no hue evidence and
+      pass vacuously — greyscale input measures Part 2 only.
+    * Part 2 — uniform multiplicative attenuation on the darker side:
+      log(lum_dark/lum_light) sampled at several offsets along the
+      edge tangent must have low variance (and mean attenuation < 1).
+
+    The score is gated by the activity_lum edge evidence itself
+    (clip(g_lum/lum_thr)) so it only ever tags real luminance edges.
+    It never modifies any raw map or cause: it is a likelihood tag
+    downstream layers may use to down-weight shadow-consistent edges
+    (e.g. F's barrier reporting, ownership fusion).
+    """
+    h, w = lum01.shape
+    d = float(cfg.shadow_offset)
+    # Luminance must live in the SAME linearization as the opponent
+    # planes (rg/by are linear-light): mixing gamma lum with linear
+    # chroma corrupts the normalised-chroma magnitude ratio.
+    lum_src = np.asarray(opp[:, :, 0], float) if opp is not None else lum01
+    L = gaussian_filter(lum_src, 1.0, mode="nearest")
+    if opp is not None:
+        rg = gaussian_filter(np.asarray(opp[:, :, 1], float), 1.0,
+                             mode="nearest")
+        by = gaussian_filter(np.asarray(opp[:, :, 2], float), 1.0,
+                             mode="nearest")
+    else:
+        rg = np.zeros_like(L)
+        by = np.zeros_like(L)
+    # edge normal = uphill direction of log-luminance (toward light side)
+    logL = np.log(np.maximum(gaussian_filter(lum_src, 1.5, mode="nearest"),
+                             1e-4))
+    gy, gx = np.gradient(logL)
+    gn = np.hypot(gx, gy)
+    gs = np.where(gn > 1e-9, gn, 1.0)
+    nx, ny = gx / gs, gy / gs
+    tx, ty = -ny, nx
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+
+    def _sample(F, ox, oy):
+        return map_coordinates(F, [yy + oy, xx + ox], order=1,
+                               mode="nearest")
+
+    eps_l = 1e-3
+    # --- Part 1: normalised-chromaticity agreement across the edge
+    LA = np.maximum(_sample(L, d * nx, d * ny), eps_l)
+    LB = np.maximum(_sample(L, -d * nx, -d * ny), eps_l)
+    uAx = _sample(rg, d * nx, d * ny) / LA
+    uAy = _sample(by, d * nx, d * ny) / LA
+    uBx = _sample(rg, -d * nx, -d * ny) / LB
+    uBy = _sample(by, -d * nx, -d * ny) / LB
+    mA = np.hypot(uAx, uAy)
+    mB = np.hypot(uBx, uBy)
+    eps_c = 0.03
+    both_achroma = (mA < eps_c) & (mB < eps_c)
+    cos = np.where((mA > eps_c) & (mB > eps_c),
+                   (uAx * uBx + uAy * uBy) / np.maximum(mA * mB, 1e-12),
+                   1.0)
+    log_ratio = np.log(np.maximum(mA, 1e-6) / np.maximum(mB, 1e-6))
+    part1 = np.clip((cos - 0.7) / 0.3, 0.0, 1.0) \
+        * np.clip(1.0 - np.abs(log_ratio) / np.log(2.0), 0.0, 1.0)
+    part1 = np.where(both_achroma, 1.0, part1)
+    # --- Part 2: uniformity of log-attenuation along the tangent
+    logs = []
+    for tau in cfg.shadow_tangents:
+        tau = float(tau)
+        La = np.maximum(_sample(L, d * nx + tau * tx, d * ny + tau * ty),
+                        eps_l)
+        Lb = np.maximum(_sample(L, -d * nx + tau * tx, -d * ny + tau * ty),
+                        eps_l)
+        logs.append(np.log(Lb / La))
+    logs = np.stack(logs, axis=0)
+    var = logs.var(axis=0)
+    mean_log = logs.mean(axis=0)
+    part2 = np.exp(-var / max(float(cfg.shadow_var_scale), 1e-9)) \
+        * np.clip(-mean_log / 0.1, 0.0, 1.0)
+    edge_gate = np.clip(g_lum / max(float(cfg.lum_thr), 1e-9), 0.0, 1.0)
+    return (edge_gate * part1 * part2).astype(np.float32)
+
+
 def compute_boundary_layers(image, flow=None, *,
                             cfg: Optional[ConsensusConfig] = None
                             ) -> BoundaryLayers:
@@ -292,7 +411,9 @@ def compute_boundary_layers(image, flow=None, *,
     arr, is_colour = _validate_image(image)
     h, w = arr.shape[:2]
     scales = tuple(int(s) for s in cfg.activity_scales)
-    g_lum = _activity_lum(_lum01(arr, is_colour), scales)
+    lum01 = _lum01(arr, is_colour)
+    g_lum = _activity_lum(lum01, scales)
+    opp = None
     if is_colour:
         lab_l = np.asarray(_rgb_to_lab(arr)[0], float)
         opp = opponent_channels(arr, linear_chroma=True)
@@ -300,6 +421,8 @@ def compute_boundary_layers(image, flow=None, *,
     else:
         lab_l = arr.copy()
         g_col = None
+    # [Build Z7c] physical shadow tag (never alters causes above).
+    shadow = _shadow_likelihood(lum01, opp, g_lum, cfg)
 
     # texture: two-sided local-std difference at offset d (decoupled
     # from the window sigma).  E = local std of L* is a symmetric bump
@@ -378,7 +501,9 @@ def compute_boundary_layers(image, flow=None, *,
         texture=g_tex.astype(np.float32),
         motion=None if g_mot is None else g_mot.astype(np.float32),
         available={"luminance": True, "colour": bool(is_colour),
-                   "texture": True, "motion": g_mot is not None},
+                   "texture": True, "motion": g_mot is not None,
+                   "shadow": True},
+        shadow=shadow,
     )
 
 
