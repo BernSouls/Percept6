@@ -1466,15 +1466,16 @@ def _v2_precompute(grey, rgb, support_r: float, *,
     and the raw-gradient pair for STRUCTURE.  ``_readouts_v2_for`` then
     only slices these views.
 
-    Masking: dark (log ~ -9.21) and clipped pixels are excluded by
-    normalized convolution instead of bleeding across sigma into valid
-    disks.  ``valid_col`` (per-channel clip, strict) gates only the
-    chromatic gradients.  With ``bright_uniform_border`` (a uniform
-    border whose median linear grey is at/above ``V2_CLIP_MAX`` -- a
-    white studio backdrop), LUMINANCE validity waives the upper clip so
-    the 1-px erosion of ``valid_grad`` cannot erase the object's outer
-    silhouette against a 254-255 backdrop; chromatic validity stays
-    strict.
+    Masking: dark (log ~ -9.21) pixels are excluded by normalized
+    convolution instead of bleeding across sigma into valid disks.
+    ``valid_col`` (per-channel clip, strict) gates only the chromatic
+    gradients.  [Build Z8a L3] LUMINANCE validity waives the upper
+    clip UNCONDITIONALLY (``g > V2_SHADOW_MIN & g <= 1.0``): clipped
+    highlights are blind for COLOUR but keep their silhouette in
+    BOUNDARY/SURFACE/STRUCTURE -- the 1-px erosion of ``valid_grad``
+    must not erase a clipped-white object against mid-grey clutter.
+    (``bright_uniform_border`` is retained for caller compatibility;
+    it no longer changes luminance validity.)
     """
     from scipy.ndimage import gaussian_filter as _gf
     from scipy.ndimage import binary_erosion as _erode
@@ -1487,10 +1488,16 @@ def _v2_precompute(grey, rgb, support_r: float, *,
         if arr.ndim == 3 and arr.shape[:2] == g.shape[:2]:
             rgb_arr = arr
     valid_col, lin = _snr_valid_mask(g, rgb_arr)
-    if bright_uniform_border:
-        valid = (g > V2_SHADOW_MIN) & (g <= 1.0)
-    else:
-        valid = (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
+    # [Build Z8a L3] decouple luminance validity from colour
+    # validity UNCONDITIONALLY: clipped highlights (g at/above
+    # V2_CLIP_MAX) are blind for COLOUR (valid_col stays strict:
+    # chroma of a clipped channel is meaningless) but NOT for
+    # luminance -- BOUNDARY/SURFACE/STRUCTURE keep the silhouette
+    # of a clipped-white object (e.g. the white cat) against
+    # mid-grey clutter.  Previously the upper clip gated `valid`
+    # too unless the whole frame had a bright uniform border, so
+    # clipped objects vanished from every luminance channel.
+    valid = (g > V2_SHADOW_MIN) & (g <= 1.0)
     valid_col = valid_col & (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX) \
         if not bright_uniform_border else valid_col
     valid_grad = (_erode(valid, iterations=1, border_value=1)

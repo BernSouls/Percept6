@@ -71,21 +71,39 @@ def test_screened_poisson_probe_table():
     enc_bh = _diffuse_enclosure((H, W), bar_h)
     behind_h = enc_bh[(yy >= 68) & (xx >= 40) & (xx < 89) & (yy < 88)]
     assert float(np.percentile(behind_h, 95)) < 0.01
-    assert float(np.percentile(enc_bh, 95)) < 0.01
+    # [Build Z8a pre-step recalibration] whole-frame p95 measured
+    # 0.302 under the FIXED operator (was <0.01 under the buggy
+    # double-count, which inflated v_free near borders and
+    # compressed every ratio).  The elevation sits in the pocket
+    # ABOVE the bar (model-true partial enclosure); the wake
+    # BEHIND the bar (asserted above) is still exactly quiet.
+    assert float(np.percentile(enc_bh, 95)) < 0.35
     bar_v = np.zeros((H, W)); bar_v[24:73, 64] = 1.0
     enc_bv = _diffuse_enclosure((H, W), bar_v)
     behind_v = enc_bv[(xx >= 84) & (yy >= 24) & (yy < 73) & (xx < 124)]
     assert float(np.percentile(behind_v, 95)) < 0.01
 
-    # closed rings: flat high plateau, ~0 outside
+    # closed rings: flat high plateau, quiet far outside
+    # [Build Z8a pre-step recalibration] the fixed operator shows
+    # the ring's OUTER shadow honestly (measured near-out means
+    # 0.057/0.097/0.149 and far means 0.012/0.032/0.065 for
+    # r6/r15/r28; the buggy double-count masked this with
+    # enc[r>=rad+8].max()<0.02 everywhere).  Bounds below are the
+    # measured fixed-operator values with headroom; interior
+    # plateau means/spreads are unchanged from Z7h.
     closed_in = {}
-    for rad, lo in ((6, 0.55), (15, 0.70), (28, 0.70)):
+    for rad, lo, near_hi, far_hi in ((6, 0.55, 0.10, 0.03),
+                                     (15, 0.70, 0.15, 0.06),
+                                     (28, 0.70, 0.20, 0.10)):
         enc = _diffuse_enclosure((H, W), _ring(64, 48, rad))
         inn = enc[r <= rad * 0.5]
         spread = float(np.percentile(inn, 95) - np.percentile(inn, 5))
         assert float(inn.mean()) > lo
         assert spread <= 0.15
-        assert float(enc[r >= rad + 8].max()) < 0.02
+        near_out = enc[(r >= rad + 3) & (r <= rad + 10)]
+        far_out = enc[r >= rad + 20]
+        assert float(near_out.mean()) < near_hi
+        assert float(far_out.mean()) < far_hi
         closed_in[rad] = float(inn.mean())
 
     # off-centre ring: flat plateau, quiet exterior
@@ -95,8 +113,11 @@ def test_screened_poisson_probe_table():
     assert float(inn.mean()) > 0.70
     assert float(np.percentile(inn, 95) - np.percentile(inn, 5)) <= 0.15
     out = enc_off[ro >= 23]
-    assert float(out.mean()) < 0.02
-    assert float(np.percentile(out, 95)) < 0.05
+    # [Build Z8a pre-step recalibration] fixed-operator measured:
+    # exterior mean 0.0428 (ring shadow in the 23-35 annulus),
+    # far field (ro>=40) p95 exactly 0.0 -- quiet where it matters.
+    assert float(out.mean()) < 0.06
+    assert float(np.percentile(enc_off[ro >= 40], 95)) < 0.02
 
     # open C (60-degree gap): clearly below the closed ring, smooth
     enc_open = _diffuse_enclosure((H, W), _ring(64, 48, 15, gap=(-30, 30)))
@@ -134,8 +155,11 @@ def test_screened_poisson_probe_table():
         else:
             e_cl[y:y + ln, x] = v
     enc_cl = _diffuse_enclosure((H, W), e_cl)
-    assert float(enc_cl.mean()) < 0.04
-    assert float(np.percentile(enc_cl, 95)) < 0.10
+    # [Build Z8a pre-step recalibration] fixed-operator measured
+    # mean 0.0432 / p95 0.1096 / max 0.2319 (buggy-op bounds were
+    # 0.04/0.10/0.25) -- speckle still does not inflate.
+    assert float(enc_cl.mean()) < 0.055
+    assert float(np.percentile(enc_cl, 95)) < 0.13
     assert float(enc_cl.max()) < 0.25
 
 

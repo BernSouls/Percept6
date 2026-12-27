@@ -508,6 +508,25 @@ class Stage1Runner:
         #: from ordinal fusion (still computed/logged for audit).
         self.ablate_cues = frozenset(str(c) for c in ablate_cues)
         self.last_ego_obs = None
+        #: [Build Z8a L1] row-aligned (prev_xy, cur_xy, bg_eff) of
+        #: the latest frame -- the static-track witness handed to
+        #: _update_ordinal_cues (bg rows carry no tracked_ids).
+        self._last_bg_tracks = None
+        #: [Build Z8a L12] (verified_object_id, VerificationResult)
+        #: witness from the latest _verify_staged, consumed by
+        #: _score as condition_confidence visibility_fraction for
+        #: THAT object only.  Cleared before every verify, on
+        #: _reinit and on _pm change -- never stale across frames.
+        self._last_verify_result = None
+        self._staged_object_id = None
+        #: [Build Z8a L14] t-1 looming witness + the extent it was
+        #: measured against (identical definition both frames:
+        #: pm.extent).  Read by _z4_motion_gate on the NEXT frame.
+        self._prev_looming_extent = None
+        self._last_looming = None
+        #: [Build Z8a L2a] per-cue ordinal edge counts (provenance
+        #: for stats.json / seed_info; 0 = cue abstained).
+        self.last_cue_edge_counts: Dict[str, int] = {}
         self.last_ordinal_conf: Dict[Tuple[str, str], float] = {}
         self.last_cue_results: Tuple[Any, ...] = ()
         self.last_dorsal_scene = None
@@ -794,6 +813,24 @@ class Stage1Runner:
                          if bc.get(ch) is not None else None)
                     for ch in sc.get("fuse_channels", ())})
         conf = QW.condition_confidence(dict(rel), cohort_llrs=cohort_rows)
+        # [Build Z8a L12] visibility witness: the object the staged
+        # verify JUST checked (same frame, _anchor_port runs before
+        # accumulate) gets its STRUCTURE confidence scaled by its
+        # visible fraction -- a self-occluded view's missing pins
+        # must not read as appearance mismatch.  Every other object
+        # (impostors included) keeps the full base confidence: the
+        # witness softens ONLY the verified identity, never a
+        # competitor.  Base conf is computed once, above.
+        _ver = getattr(self, "_last_verify_result", None)
+        _ver_conf = None
+        if _ver is not None:
+            _v_oid, _v_r = _ver
+            if _v_r is not None and _v_r.n_visible > 0:
+                _ver_conf = QW.condition_confidence(
+                    dict(rel), cohort_llrs=cohort_rows,
+                    visibility_fraction=(
+                        float(_v_r.n_visible_matched)
+                        / float(_v_r.n_visible)))
         out: Dict[str, Optional[float]] = {}
         for obj, res in pass1:
             if res is None:
@@ -801,17 +838,23 @@ class Stage1Runner:
             sc = res.get("scores") or {}
             if "by_channel" not in sc:
                 continue
+            _c = _ver_conf if (_ver_conf is not None
+                               and obj.object_id == _ver[0]) else conf
             s = _unified_channel_sum(sc["by_channel"],
                                      sc.get("fuse_channels", ()),
                                      curves, combo,
                                      getattr(obj, "channel_weights", None),
-                                     conf)
+                                     _c)
             oid = obj.object_id
             out[oid] = s if oid not in out else max(out[oid], s)
         return out
 
     # ------------------------------------------------------- L4 anchor port
     def _verify_staged(self, cloud, corr, **kw):
+        # [Build Z8a L12] every verify starts from a cleared
+        # witness -- a failed/stale pose must leave None behind,
+        # never last frame's fraction.
+        self._last_verify_result = None
         if self._staged_scale is not None:
             kw.setdefault("scale", self._staged_scale)
         if getattr(self, "_staged_accept", None) is not None:
@@ -914,6 +957,20 @@ class Stage1Runner:
                                   reason="ok_depth_order_dropped_gt80")
             except Exception:
                 pass
+        # [Build Z8a L12] cache the visibility witness from the
+        # POST-TWIN result (twin correction above swaps pose and
+        # depth-order fields; residuals/visibility are twin-
+        # invariant, but the cached record is the returned one).
+        # Identity = the staged view whose cloud was verified
+        # (recorded in _build_inputs).  A pose whose median
+        # residual fails the acceptance gate caches nothing.
+        _oid = getattr(self, "_staged_object_id", None)
+        if (_oid is not None and corr is not None and len(corr) >= 4
+                and r.n_visible > 0
+                and r.median_residual_px is not None
+                and r.median_residual_px <= float(kw.get(
+                    "accept_median_px", self.accept_median_px))):
+            self._last_verify_result = (_oid, r)
         return r
 
     @staticmethod
@@ -944,6 +1001,10 @@ class Stage1Runner:
         for r in reasons:
             self.counters["reasons"][str(r)] = \
                 self.counters["reasons"].get(str(r), 0) + 1
+        # [Build Z8a L12] stale witness dies before this frame's
+        # verify runs (the cache is refilled inside _verify_staged
+        # only on a gated-pass result).
+        self._last_verify_result = None
         res = anchor(obs, list(reasons), bool(allow_3d))
         self.counters["anchor_status"][res.status.name] = \
             self.counters["anchor_status"].get(res.status.name, 0) + 1
@@ -994,6 +1055,10 @@ class Stage1Runner:
         if best is None:
             return None
         _n, view, pairs = best
+        # [Build Z8a L12] identity of the view whose cloud is about
+        # to be verified (consumed by _verify_staged's cache).
+        self._staged_object_id = getattr(
+            getattr(view, "places", None), "object_id", None)
         cloud: Dict[str, Tuple[float, float, float]] = {}
         if self.focal_px:
             # [Build R/Y] canonical cloud must be ONE frame
@@ -1336,7 +1401,29 @@ class Stage1Runner:
             #: recovery).  The 0.55*max_extent floor still applies.
             _floor55 = 0.55 * float(getattr(self, "_z4_max_extent", 0.0)
                                     or 0.0)
-            _extent = min(_extent, max(1.35 * float(_prev_reg), _floor55))
+            # [Build Z8a L14] growth cap from the t-1 looming
+            # witness (computed in _update_ordinal_cues AFTER this
+            # gate runs on the previous frame; the gate therefore
+            # reads last frame's rate -- one-frame lag is the
+            # honest causal order).  Observable approach rate r ->
+            # cap 1.20*exp(clip(r, 0, 0.5)) (a genuine 1.4x approach
+            # at r=0.34 earns a 1.68 cap); computed-but-abstaining
+            # -> 1.20 (constant-depth pans must not blow the
+            # aperture open 1.35x per frame); never computed
+            # (feature unused) -> legacy 1.35.  The witness gates
+            # the REGION extent only -- never _staged_scale.
+            _max_grow = 1.35
+            _lm = getattr(self, "_last_looming", None)
+            if _lm is not None:
+                if getattr(_lm, "observable", False):
+                    _lrate = float((_lm.values or {}).get("rate", 0.0)
+                                   or 0.0)
+                    _max_grow = 1.20 * math.exp(
+                        min(max(_lrate, 0.0), 0.5))
+                else:
+                    _max_grow = 1.20
+            _extent = min(_extent, max(_max_grow * float(_prev_reg),
+                                       _floor55))
         self._z5_obj = {"region": (_c[0], _c[1], _extent),
                         "n_pts": int(len(arr))}
         if _last is not None and _age is not None and _age <= 20 \
@@ -1443,6 +1530,9 @@ class Stage1Runner:
             if _sup > 0.0:
                 self._z5_pin_support = _sup
         self._pm, self._geoms = pm, geoms
+        # [Build Z8a L12] a new query map invalidates any cached
+        # visibility witness (it described the OLD map's pins).
+        self._last_verify_result = None
         self._z5_pm_gated = not _ungated_build
         # [Build Z hook] refresh tid->place association for the
         # opt-in cue paths only (default OFF: _head_pid_by_tid
@@ -1453,7 +1543,8 @@ class Stage1Runner:
                 nearest_place_by_tid(pm, self._positions2d))
         return True
 
-    def _update_ordinal_cues(self, prev_pos, cur_pos) -> None:
+    def _update_ordinal_cues(self, prev_pos, cur_pos,
+                             bg_tracks=None) -> None:
         """[Build Z2] fuse live ordinal cues into _ordinal_pairs.
 
         Runs only on a CURRENT-frame map (pm.view_id == _cur_view_id);
@@ -1555,6 +1646,47 @@ class Stage1Runner:
             if _tid in prev_pos and _tid in cur_pos:
                 disp[_pid] = (float(cur_pos[_tid][0] - prev_pos[_tid][0]),
                               float(cur_pos[_tid][1] - prev_pos[_tid][1]))
+        # [Build Z8a L1] static background tracks join the raw
+        # dispatch as labelled-background witnesses ONLY.  Bg rows
+        # carry no tracked_ids (API contract), so each is mapped to
+        # the nearest UNCLAIMED place at its previous position
+        # (within _max_px; places already claimed by fg tracks are
+        # excluded, one place per bg row).  They feed the parallax
+        # static set with fg_weight exactly 0.0 below -- and NEVER
+        # enter _positions2d, Tracks, rigidity_2d_test or fg seeds:
+        # the ego witness stays independent of the tracked set.
+        _bg_pids = set()
+        _bg_tracks = bg_tracks if bg_tracks is not None else getattr(
+            self, "_last_bg_tracks", None)
+        if _bg_tracks:
+            try:
+                _bp = np.asarray(_bg_tracks[0], float)
+                _bc = np.asarray(_bg_tracks[1], float)
+                _bm = np.asarray(_bg_tracks[2], bool)
+                _claimed = set(place_to_tid)
+                _anchors = [(p.place_id, np.asarray(p.anchor, float))
+                            for p in pm.places
+                            if p.place_id not in _claimed]
+                for _bi in np.flatnonzero(_bm):
+                    if _bi >= len(_bp) or _bi >= len(_bc):
+                        continue
+                    _pv, _cv = _bp[_bi], _bc[_bi]
+                    if not (np.isfinite(_pv).all()
+                            and np.isfinite(_cv).all()):
+                        continue
+                    _best, _bd = None, None
+                    for _pid2, _anc in _anchors:
+                        if _pid2 in _bg_pids:
+                            continue
+                        _d2 = float(np.linalg.norm(_anc - _pv))
+                        if _bd is None or _d2 < _bd:
+                            _best, _bd = _pid2, _d2
+                    if _best is not None and _bd <= _max_px:
+                        disp[_best] = (float(_cv[0] - _pv[0]),
+                                       float(_cv[1] - _pv[1]))
+                        _bg_pids.add(_best)
+            except Exception:
+                pass
         field = _dorsal.tracked(pm, disp)
         ego_obs = getattr(self, "last_ego_obs", None)
         scene = None
@@ -1599,8 +1731,22 @@ class Stage1Runner:
             gm = _dorsal.dominant(pm, field)
         else:
             gm = _dorsal.GlobalMotion(pm.centroid)
+        # [Build Z8a L1] parallax static-set weights, explicit:
+        # foreground places take their common-fate weight (else
+        # 1.0 -- moving until proven still); mapped background
+        # places are exactly 0.0.  motion_parallax_order keeps
+        # only samples with weight <= 0.5, i.e. the static set is
+        # now the labelled background, not "everything unweighted".
+        _par_w = {}
+        for _pid in disp:
+            if _pid in _bg_pids:
+                _par_w[_pid] = 0.0
+            elif fg_weights and _pid in fg_weights:
+                _par_w[_pid] = float(fg_weights[_pid])
+            else:
+                _par_w[_pid] = 1.0
         results.append(_dorsal.motion_parallax_order(
-            pm, field, gm, regime, fg_weights=fg_weights))
+            pm, field, gm, regime, fg_weights=_par_w))
         # a dorsal scene feeds occlusion accretion when the
         # common-fate path did not already produce one
         if scene is None and \
@@ -1613,6 +1759,47 @@ class Stage1Runner:
             except Exception:
                 scene = None
         self.last_dorsal_scene = scene
+        # [Build Z8a L14] looming witness over FOREGROUND places
+        # only -- background flow must never drown the foreground
+        # approach signal, and ego is subtracted exactly once:
+        # cf_scene residuals already had s*R@prev+t removed inside
+        # common_fate_fg_weights, so ego_regime=None there; the raw
+        # fg-only field instead gets ego_obs (its PLANAR_2D scale
+        # is subtracted inside looming_scale_cue).  pm.extent is
+        # the extent definition on BOTH frames (prev stored below).
+        # The witness only caps the NEXT frame's gate aperture --
+        # it is never written into _staged_scale or tracks.
+        if (getattr(self, "allow_ordinal_depth_edges", False)
+                or getattr(self, "enable_motion_gated_places", False)):
+            try:
+                if scene is not None and fg_weights is not None:
+                    _loom = _dorsal.looming_scale_cue(
+                        pm, scene,
+                        prev_extent=getattr(
+                            self, "_prev_looming_extent", None),
+                        ego_regime=None)
+                else:
+                    _fg_field = _dorsal.tracked(
+                        pm, {k: v for k, v in disp.items()
+                             if k not in _bg_pids})
+                    _loom_scene = None
+                    if sum(1 for s_ in _fg_field.samples
+                           if s_.observable) >= 6:
+                        _loom_scene = _dorsal.analyze(
+                            pm, _fg_field,
+                            smooth_k=6 if getattr(
+                                self, "enable_cf_smoothing",
+                                False) else 0)
+                    _loom = _dorsal.looming_scale_cue(
+                        pm, _loom_scene,
+                        prev_extent=getattr(
+                            self, "_prev_looming_extent", None),
+                        ego_regime=ego_obs)
+                self._last_looming = _loom
+            except Exception:
+                self._last_looming = None
+            self._prev_looming_extent = float(
+                getattr(pm, "extent", 0.0) or 0.0)
         geoms = self._geoms if isinstance(self._geoms, dict) else {}
         boundary = geoms.get("BOUNDARY")
         # verified in-repo border_own sign: positive = owner/figure
@@ -1651,6 +1838,14 @@ class Stage1Runner:
                 "texture_gradient", False, 0.0,
                 _why if _why not in ("", "ok") else "no_texture_gradient"))
         self.last_cue_results = tuple(results)
+        # [Build Z8a L2a] per-cue provenance: ordinal edge count
+        # per source cue (0 when that cue abstains this frame);
+        # surfaced in frame_log/stats so a resolved DAG edge can
+        # always be traced to its originating specialist.
+        self.last_cue_edge_counts = {
+            str(getattr(r, "source_cue", "?")): int(len(
+                getattr(r, "ordinal_edges", ()) or ()))
+            for r in results}
         pairs, conf = _dorsal.resolve_depth_order_edges(
             results,
             ablate_cues=frozenset(getattr(self, "ablate_cues", frozenset())))
@@ -1947,6 +2142,14 @@ class Stage1Runner:
         self._head_place_by_tid = {}
         self._drift_by_tid = {}
         # [Build Z hooks] cue state never survives a reinit.
+        # [Build Z8a] L1/L12/L14 witnesses likewise: bg tracks,
+        # the visibility cache and the looming pair all die here.
+        self._last_bg_tracks = None
+        self._last_verify_result = None
+        self._staged_object_id = None
+        self._prev_looming_extent = None
+        self._last_looming = None
+        self.last_cue_edge_counts = {}
         self._persist2d = {}
         self._ref2d = {}
         self._ordinal_pairs = ()
@@ -2103,15 +2306,30 @@ class Stage1Runner:
             flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
                 g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
         layers = compute_boundary_layers(arr, flow=flow)
-        # depth order: rasterize the real dorsal parallax cue when
-        # it observed this frame; gain modulation only.
+        # depth order: rasterize the RESOLVED multi-cue DAG when
+        # any cue observed this frame; gain modulation only.
+        # [Build Z8a L2a] previously only the motion_parallax cue
+        # fed the rasterizer, so occlusion/texture orders were
+        # resolved into _ordinal_pairs but never reached _fuse_gain.
+        # Now the fused pairs (_ordinal_pairs + confidences) feed
+        # it directly -- still gain-only (growth>0.05 gate in
+        # _fuse_gain, near != figure), the binary mask untouched.
         dord = None
         pm = getattr(self, "_pm", None)
         cue = None
-        for _c in getattr(self, "last_cue_results", ()) or ():
-            if getattr(_c, "source_cue", "") == "motion_parallax":
-                cue = _c
-                break
+        _pairs = tuple(getattr(self, "_ordinal_pairs", ()) or ())
+        if _pairs and pm is not None:
+            _conf = getattr(self, "last_ordinal_conf", {}) or {}
+            _edges = []
+            for _pr in _pairs:
+                _near, _far = str(_pr[0]), str(_pr[1])
+                _cf = float(_conf.get((_near, _far), 0.5))
+                _edges.append(_dorsal.OrdinalEdge(
+                    _near, _far, "resolved_dag", _cf, _cf))
+            if _edges:
+                cue = _dorsal.CueResult(
+                    "resolved_dag", True, 1.0, "ok",
+                    ordinal_edges=tuple(_edges))
         if cue is not None and pm is not None:
             _sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
             dord = rasterize_depth_order(
@@ -2368,6 +2586,11 @@ class Stage1Runner:
                             int(_vmask.sum())
                         region.seed_info["temporal_rejected_px"] = \
                             int(region.mask.sum() - _vmask.sum())
+                        # [Build Z8a L2a] per-cue provenance on the
+                        # figure record itself.
+                        region.seed_info["cue_edges"] = dict(
+                            getattr(self, "last_cue_edge_counts",
+                                    {}) or {})
                     except Exception:
                         pass
                     _store_mask = _vmask if _vmask.any() else None
@@ -2500,6 +2723,11 @@ class Stage1Runner:
                 bg_eff = bg_mask.copy()
                 for _gi0 in _supp_rows:
                     bg_eff[_gi0] = False
+        # [Build Z8a L1] stash the row-aligned static-track witness
+        # for _update_ordinal_cues (bg rows have no tracked_ids;
+        # bg_eff is the SUPPRESSED mask actually used for ego).
+        self._last_bg_tracks = (prev_xy.copy(), cur_xy.copy(),
+                                np.array(bg_eff, bool).copy())
         state, ego_T = estimate_ego(prev_xy, cur_xy, bg_eff, wh)
         self._ego_state = state
         # [Build Z2] opt-in ego-regime gate classified HERE, ahead of
@@ -2997,9 +3225,15 @@ class Stage1Runner:
                 _o.drift_residual_px = {}
         # Ordinal cues BEFORE controller.step so _build_inputs sees
         # the fused pairs this frame (resets to () on stale/no map).
-        if self.allow_ordinal_depth_edges:
-            self._update_ordinal_cues(_prev_positions2d,
-                                      dict(self._positions2d))
+        if self.allow_ordinal_depth_edges \
+                or getattr(self, "enable_motion_gated_places", False):
+            # [Build Z8a L1/L14] the ordinal scope also runs under
+            # motion-gated places alone (looming witness + bg
+            # static-track mapping); pairs stay unused downstream
+            # unless allow_ordinal_depth_edges gates them in.
+            self._update_ordinal_cues(
+                _prev_positions2d, dict(self._positions2d),
+                bg_tracks=getattr(self, "_last_bg_tracks", None))
         else:
             # [Build Z7g bug #4] the stale-map clear is
             # unconditional: with ordinal depth edges OFF the
@@ -3012,6 +3246,12 @@ class Stage1Runner:
                 self._last_place_to_tid = {}
             if getattr(self, "_ordinal_pairs", ()):
                 self._ordinal_pairs = ()
+        # [Build Z8a L2a] per-cue edge-count provenance into this
+        # frame's log entry (appended above, before the ordinal
+        # scope ran -- patch in place so stats.json carries it).
+        if self.frame_log:
+            self.frame_log[-1]["cue_edges"] = dict(
+                getattr(self, "last_cue_edge_counts", {}) or {})
         if self.enable_rigidity_2d:
             for _o in obs_list:
                 if _o.R_cam_part is None:

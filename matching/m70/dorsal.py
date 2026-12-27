@@ -1066,7 +1066,25 @@ def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=No
         return no("no_translation_parallax")
     if gyro_omega is not None and np.linalg.norm(gyro_omega) > 1e-3:
         return no("rotation_compensation_needs_focal_length")
-    no_rotation = gyro_omega is not None
+    # [Build Z8a L1] parallel-flow projection unlock: a bare
+    # TRANSLATION_PARALLAX label (gyro unknown) keeps abstaining
+    # "yaw_translation_ambiguity" on parallel flow.  The unlock is
+    # granted only to a VERIFIED EgoObs (parallax_observable=True --
+    # F-proven structured parallax upstream) whose similarity
+    # rotation is ~identity (||R-I||_F < 0.02: the pan axis really
+    # is camera translation, not yaw), or to an explicit
+    # gyro_omega flag.  A yaw-only scene never produces a verified
+    # EgoObs, so pure yaw keeps abstaining honestly.
+    _verified_parallel = bool(getattr(ego_regime, "parallax_observable",
+                                       False))
+    if _verified_parallel:
+        _tf = getattr(ego_regime, "transform_2d", None)
+        if _tf is not None:
+            _R = np.asarray(_tf[1], float)
+            _verified_parallel = bool(
+                _R.shape == (2, 2)
+                and float(np.linalg.norm(_R - np.eye(2))) < 0.02)
+    no_rotation = gyro_omega is not None or _verified_parallel
 
     pos = {p.place_id: p.anchor for p in pm.places}
     rows = [(s.place_id, pos[s.place_id], (s.vx, s.vy)) for s in field.samples

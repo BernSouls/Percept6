@@ -165,24 +165,41 @@ def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n
     state, T = estimate_ego(prev, cur, background, image_wh, noise=noise_px, min_n=min_n,
                             min_frac=min_frac, iters=iters, seed=seed)
     thr = 3 * noise_px
+    # [Build Z8a L1] a successful similarity fit no longer
+    # short-circuits unconditionally: a two-depth scene under a
+    # lateral pan fits ONE similarity to the dominant plane with
+    # frac well below 0.9, and the old code stamped PLANAR_2D and
+    # never reached the H/F parallax test.  Short-circuit only on
+    # a near-perfect fit (frac >= 0.9 AND median residual below
+    # 2*noise); otherwise fall through to H/F and the STATIC/PLANAR
+    # observation below survives as the fallback when F cannot
+    # prove structured parallax (e.g. a tilted planar wall, whose
+    # off-similarity residuals H absorbs -- never abstain there).
+    fallback = None
     if state != "unobservable":
         s, R, t = T
-        frac = float((np.linalg.norm(s * p @ R.T + t - c, axis=1) <= thr).mean())
+        resid = np.linalg.norm(s * p @ R.T + t - c, axis=1)
+        frac = float((resid <= thr).mean())
         regime = EgoRegime.STATIC if state == "static" else EgoRegime.PLANAR_2D
-        return EgoObs(regime, True, T, drift_valid=True, confidence=frac)
+        fallback = EgoObs(regime, True, T, drift_valid=True, confidence=frac)
+        if frac >= 0.9 and float(np.median(resid)) < 2 * noise_px:
+            return fallback
 
     rng = np.random.default_rng(seed)
     n_iter = max(iters, 300)
     H, h_in = _ransac(_fit_h, _err_h, p, c, 4, thr, n_iter, rng)
     if H is None:
-        return _ego_abstain("no_consistent_motion_model")
+        return fallback if fallback is not None else _ego_abstain(
+            "no_consistent_motion_model")
     if h_in.mean() >= 0.9:          # plane or pure rotation: depth is not observable
-        return _ego_abstain("planar_or_rotation_degenerate")
+        return fallback if fallback is not None else _ego_abstain(
+            "planar_or_rotation_degenerate")
     F, f_in = _ransac(_fit_f, _err_f, p, c, 8, thr, n_iter, rng)
     off = f_in & (_err_h(H, p, c) > thr)
     # A degenerate F (plane + a few outliers) cannot collect this many off-plane inliers.
     if F is None or f_in.mean() < 0.7 or off.sum() < max(8, int(0.15 * len(p))):
-        return _ego_abstain("no_structured_parallax")
+        return fallback if fallback is not None else _ego_abstain(
+            "no_structured_parallax")
 
     score = float(min(1.0, np.median(_err_h(H, p[off], c[off])) / parallax_norm_px))
     e = np.linalg.svd(F.T)[2][-1]

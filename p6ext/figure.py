@@ -677,13 +677,18 @@ def _sp_assemble(cond: np.ndarray, lam: float):
         a = a2.ravel()
         b = b2.ravel()
         wgt = w2.ravel()
-        m = ~bf[a]
+        # [Build Z8a pre-step] off-diagonal couplings ONLY between
+        # interior nodes: a border coupling is folded into rhs
+        # (v[border]=1) AND kept in diag -- adding the -wgt matrix
+        # entry into the border column as well double-counted it
+        # (border-adjacent interior pixels reached v=1.291 > 1).
+        m = ~bf[a] & ~bf[b]
         rows.append(a[m])
         cols.append(b[m])
         data.append(-wgt[m])
-        sel = m & bf[b]
+        sel = ~bf[a] & bf[b]
         np.add.at(rhs, a[sel], wgt[sel])
-        m2 = ~bf[b]
+        m2 = ~bf[b] & ~bf[a]
         rows.append(b[m2])
         cols.append(a[m2])
         data.append(-wgt[m2])
