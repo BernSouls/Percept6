@@ -606,11 +606,23 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
             if s is not None and math.isfinite(float(s)):
                 conf[ch] = float(np.clip(conf[ch] * float(s), 0.0, 1.0))
     if visibility_fraction is not None:
-        #: [Build L / #10] non-finite visibility clamps to 0.0 (no
-        #: visible fraction is trustworthy) instead of NaN-poisoning
-        #: STRUCTURE confidence.
+        #: [Build Z8a.1 #4] SIGN-SPLIT visibility: the fraction is
+        #: the GEOMETRIC visibility (predicted-visible pins /
+        #: total cloud pins), NOT a match rate.  Asymmetric
+        #: mu-scaling by visibility: the weight multiplies
+        #: NEGATIVE structure LLRs only (missing pins under
+        #: occlusion must soften the penalty), while POSITIVE LLRs
+        #: keep the unscaled confidence (occlusion can never
+        #: reduce positive evidence for the verified object).
+        #: Implemented as the returned conf scaled by vis plus a
+        #: floor sentinel: _unified_channel_sum reads the
+        #: confidence; the positive protection lives there via
+        #: the "_visibility" key below (consumed by the runner's
+        #: score path, never fused as a channel).  Non-finite
+        #: visibility clamps to 0.0 instead of NaN-poisoning.
         _vis_raw = float(visibility_fraction)
         vis = float(np.clip(_vis_raw, 0.0, 1.0)) \
             if math.isfinite(_vis_raw) else 0.0
         conf["STRUCTURE"] *= vis
+        conf["_visibility"] = vis
     return conf

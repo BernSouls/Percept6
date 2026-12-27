@@ -1968,6 +1968,15 @@ def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
     prior_d = model_prior or {}
     conf_d = condition_confidence or {}
     combo_d = combo_weights or {}
+    # [Build Z8a.1 #4] sign-split visibility: when the runner
+    # supplies a geometric visibility fraction (condition_confidence
+    # "_visibility" key, STRUCTURE conf already scaled by it), the
+    # STRUCTURE term's negative part is attenuated by vis while its
+    # positive part is restored to the unscaled (vis==1) weight.
+    # Visibility therefore NEVER reduces a positive LLR and only
+    # softens negatives; impostors (no "_visibility" key) are
+    # untouched bit-identically.
+    _vis = conf_d.get("_visibility")
     for ch in fuse_channels:
         curve = channel_curves.get(ch) if channel_curves else None
         if curve is None:
@@ -1975,6 +1984,10 @@ def _unified_channel_sum(by_channel, fuse_channels, channel_curves,
         llr = float(curve.score(float(by_channel[ch])))
         w = (float(prior_d.get(ch, 1.0)) * float(conf_d.get(ch, 1.0))
              * float(combo_d.get(ch, 1.0)))
+        if ch == "STRUCTURE" and _vis is not None and llr > 0.0:
+            _v = float(_vis)
+            if 0.0 < _v < 1.0 and float(conf_d.get(ch, 1.0)) > 0.0:
+                w = w / _v          # restore unscaled positive weight
         total += w * llr
     return float(total)
 

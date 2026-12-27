@@ -121,7 +121,15 @@ def test_diffuse_enclosure_bounds_empty_and_ringed():
 
 
 # --------------------------------------------------------------------- L1
-def test_l1_two_plane_pan_unlocks_verified_parallax():
+def test_l1_two_plane_pan_abstains_without_gyro_witness():
+    # [Build Z8a.1 #1] the Z8a "verified-parallel" unlock (ego
+    # parallax_observable + ||R-I||_F < 0.02) is CLOSED: on a pure
+    # lateral pan the flow is parallel and yaw-vs-translation is
+    # indistinguishable from the ego fit alone (measured sign
+    # inversion risk on the centred-subject adversarial case).  The
+    # ego regime classification is unchanged, but the cue abstains
+    # with zero edges unless an independent gyro witness is given;
+    # WITH the witness the edges unlock with correct near/far signs.
     prev, cur, n = _two_plane()
     obs = classify_ego_regime(prev, cur, np.ones(len(prev), bool),
                               (W0, H0), noise_px=0.35)
@@ -137,10 +145,17 @@ def test_l1_two_plane_pan_unlocks_verified_parallax():
     res = D.motion_parallax_order(
         pm, field, D.dominant(pm, field), obs,
         fg_weights={p: 0.0 for p in pids})
-    assert res.observable
-    assert len(res.ordinal_edges) >= 40
+    assert not res.observable
+    assert res.abstain_reason == "yaw_translation_ambiguity"
+    assert res.ordinal_edges == ()
+    # independent gyro witness reopens the parallel branch honestly
+    res_g = D.motion_parallax_order(
+        pm, field, D.dominant(pm, field), obs,
+        fg_weights={p: 0.0 for p in pids}, gyro_omega=(0.0, 0.0))
+    assert res_g.observable
+    assert len(res_g.ordinal_edges) >= 40
     ok = tot = 0
-    for e in res.ordinal_edges:
+    for e in res_g.ordinal_edges:
         i, j = int(e.near_id[1:]), int(e.far_id[1:])
         tot += 1
         ok += int(i < n and j >= n)   # near plane must be the near side
@@ -251,11 +266,18 @@ def _ordinal_scene():
     fg_tids = [f"t{i}" for i in range(8)]
     prev_pos = {fg_tids[i]: tuple(fg_pts[i]) for i in range(8)}
     cur_pos = {fg_tids[i]: tuple(fg_pts[i] + [6.0, 0.0]) for i in range(8)}
-    # bg rows: near plane pans 12px, far plane 4px (pure lateral)
+    # bg rows: CONVERGENT depth-dependent radial flow about the
+    # frame centre (near scale 1.03, far 1.01).  [Build Z8a.1 #1]
+    # the old pure-lateral pan is parallel flow and now abstains
+    # honestly without a gyro witness; radial flow takes the
+    # FOE branch, which needs no rotation witness.  Scales keep
+    # displacements <= ~11px so cur_xy anchor matching (max 12px,
+    # #3) binds every row to its own place.
+    _ctr = np.array([320.0, 240.0])
     bg_prev = bg_pts.copy()
     bg_cur = bg_pts.copy()
-    bg_cur[:18] += [12.0, 0.0]
-    bg_cur[18:] += [4.0, 0.0]
+    bg_cur[:18] = _ctr + 1.03 * (bg_pts[:18] - _ctr)
+    bg_cur[18:] = _ctr + 1.01 * (bg_pts[18:] - _ctr)
     bg_tracks = (bg_prev, bg_cur, np.ones(len(bg_pts), bool))
     return pm, fg_pts, fg_pids, bg_pids, fg_tids, prev_pos, cur_pos, bg_tracks
 
@@ -271,8 +293,10 @@ def test_l1_runner_bg_tracks_feed_parallax_static_set_only():
         (1.0, np.eye(2), np.array([8.0, 0.0])),
         drift_valid=False, parallax_observable=True, confidence=0.9)
     r._update_ordinal_cues(prev_pos, cur_pos, bg_tracks=bg_tracks)
-    # parallax observed, edges ONLY among bg places (fg excluded by
-    # its 1.0 weight -- no common-fate weights when drift invalid)
+    # parallax observed, edges ONLY among bg places (fg excluded:
+    # [Build Z8a.1 #2] common_fate now also runs under
+    # TRANSLATION_PARALLAX on the planar fallback, but bg places
+    # keep weight exactly 0.0 via the labelled-background branch)
     par = [c for c in r.last_cue_results if c.source_cue == "motion_parallax"]
     assert par and par[0].observable
     bgset = set(bg_pids)
@@ -461,10 +485,28 @@ def test_l12_verify_caches_visibility_witness_post_twin():
 
 
 def test_l12_score_softens_only_verified_object(monkeypatch):
+    # [Build Z8a.1 #4] the visibility fraction is GEOMETRIC
+    # (predicted-visible pins / total cloud pins = n_visible /
+    # n_cloud), not the old match rate.  Fixture: 10 near pins and
+    # 10 far pins sharing projected xy -- with a visibility radius
+    # the far pins are occluded, so n_visible=10 of n_cloud=20
+    # (fraction 0.5) while the match rate among visible pins is 1.0.
     r, R = _l12_runner()
-    cloud, corr = _l12_cloud_corr("half")
-    r._verify_staged(cloud, corr)
+    rng = np.random.default_rng(3)
+    xy = np.c_[rng.uniform(-60, 60, 10) + 60, rng.uniform(-45, 45, 10) + 45]
+    cloud = {}
+    corr = {}
+    for i in range(10):
+        cloud[f"n{i}"] = (float(xy[i, 0] - 60), float(xy[i, 1] - 45), -10.0)
+        cloud[f"f{i}"] = (float(xy[i, 0] - 60), float(xy[i, 1] - 45), 10.0)
+        corr[f"n{i}"] = (float(xy[i, 0]), float(xy[i, 1]))
+    res = r._verify_staged(cloud, corr, visibility_radius_px=5.0)
+    assert res.accepted
     assert r._last_verify_result is not None
+    _oid, _cached = r._last_verify_result
+    frac = _cached.n_visible / _cached.n_cloud
+    assert frac == pytest.approx(0.5, abs=1e-9)
+    assert _cached.n_visible_matched == _cached.n_visible  # NOT a match rate
 
     pts = np.c_[np.linspace(20, 600, 24), np.linspace(20, 440, 24)]
     pm = _pm(pts, [f"s{i}" for i in range(24)], seed=5)
@@ -498,7 +540,7 @@ def test_l12_score_softens_only_verified_object(monkeypatch):
     assert len(confs) == 2
     c1, c2 = confs[0], confs[1]     # obj1 verified, obj2 impostor
     assert c2["STRUCTURE"] > 0
-    assert c1["STRUCTURE"] == pytest.approx(0.5 * c2["STRUCTURE"], rel=0.1)
+    assert c1["STRUCTURE"] == pytest.approx(frac * c2["STRUCTURE"], rel=0.1)
     assert c1["COLOUR"] == pytest.approx(c2["COLOUR"], rel=1e-9)
     # cache cleared -> no softening anywhere
     r._last_verify_result = None

@@ -829,11 +829,19 @@ class Stage1Runner:
         if _ver is not None:
             _v_oid, _v_r = _ver
             if _v_r is not None and _v_r.n_visible > 0:
+                # [Build Z8a.1 #4] GEOMETRIC visibility: predicted-
+                # visible pins / TOTAL cloud pins (n_visible /
+                # n_cloud).  The old match rate
+                # (n_visible_matched / n_visible) let occlusion
+                # shrink positive STRUCTURE evidence for the
+                # verified object; the sign-split attenuation in
+                # query_weighting.py / correspondence.py now
+                # softens negatives only.
                 _ver_conf = QW.condition_confidence(
                     dict(rel), cohort_llrs=cohort_rows,
                     visibility_fraction=(
-                        float(_v_r.n_visible_matched)
-                        / float(_v_r.n_visible)))
+                        float(_v_r.n_visible)
+                        / float(max(1, _v_r.n_cloud))))
         out: Dict[str, Optional[float]] = {}
         for obj, res in pass1:
             if res is None:
@@ -1677,11 +1685,18 @@ class Stage1Runner:
                     if not (np.isfinite(_pv).all()
                             and np.isfinite(_cv).all()):
                         continue
+                    # [Build Z8a.1 #3] PlaceMap anchors are
+                    # CURRENT-frame positions: match on _cv
+                    # (cur_xy), not _pv (prev_xy).  An 8px pan made
+                    # every true background place sit 8px from its
+                    # t-1 anchor, so prev-matching fired with an
+                    # interlopers' displacement (measured in the
+                    # Z8a.1 unit test).
                     _best, _bd = None, None
                     for _pid2, _anc in _anchors:
                         if _pid2 in _bg_pids:
                             continue
-                        _d2 = float(np.linalg.norm(_anc - _pv))
+                        _d2 = float(np.linalg.norm(_anc - _cv))
                         if _bd is None or _d2 < _bd:
                             _best, _bd = _pid2, _d2
                     if _best is not None and _bd <= _max_px:
@@ -1695,9 +1710,17 @@ class Stage1Runner:
         scene = None
         fg_weights = None
         results = []
-        # common fate only under a drift-valid ego (Build Z
-        # contract); its weights gate the parallax static set.
-        if ego_obs is not None and getattr(ego_obs, "drift_valid", False):
+        # [Build Z8a.1 #2] common_fate DECOUPLED from drift_valid:
+        # drift_valid stays False under TRANSLATION_PARALLAX (the
+        # drift residual remains abstained), but common_fate runs
+        # on the planar/2D fallback transform (ego_transform=None
+        # -> identity inside common_fate_fg_weights).  Under
+        # TRANSLATION_PARALLAX the caller passes the real
+        # transform_2d when present -- the parallax it cannot
+        # model reads as residual motion, which is exactly the
+        # foreground signal.  Zero frames lose common_fate vs Z7h.
+        _cf_ok = ego_obs is not None
+        if _cf_ok:
             # [Build Z3 grouping channel] an active belief seeds
             # prev_fg_weights for its labelled tids (object survives
             # brief pauses/occlusions); ablatable via "grouping".
@@ -1713,9 +1736,14 @@ class Stage1Runner:
                         _seed_w[_pid2] = max(float(_seed_w.get(_pid2, 0.0)),
                                              0.9)
             _z4sm = bool(getattr(self, "enable_cf_smoothing", False))
+            _cf_tf = None
+            if getattr(ego_obs, "drift_valid", False):
+                _cf_tf = getattr(ego_obs, "transform_2d", None)
+            elif getattr(ego_obs, "regime", None) is EgoRegime.TRANSLATION_PARALLAX:
+                _cf_tf = getattr(ego_obs, "transform_2d", None)
             cf, cf_scene, _sock = _dorsal.common_fate_fg_weights(
                 pm, prev_pos, cur_pos, place_to_tid,
-                ego_transform=getattr(ego_obs, "transform_2d", None),
+                ego_transform=_cf_tf,
                 prev_fg_weights=_seed_w,
                 smooth_speed=_z4sm, smooth_k=6 if _z4sm else 0)
             self.last_common_fate = cf
