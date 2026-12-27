@@ -57,8 +57,8 @@ and decides figure vs ground:
   H×W — not collapsed to a per-place scalar as in the lens path) is
   exposed as ``FigureRegion.enclosure``.  [Build Z7d] its barrier is
   composed from noise-floor-normalised components (luminance edge +
-  pre-dilation ``act_col``) and diffused with
-  ``perception.interior_field``'s own chamfer machinery — the raw
+  pre-dilation ``act_col``) and diffused with a screened-Poisson
+  solver [Build Z7h] (see :func:`_diffuse_enclosure`) — the raw
   texture-orientation barrier that ``interior_field()`` injects
   internally is measured to flood textured frames and is excluded
   (see :func:`_diffuse_enclosure`).  It reconciles with the
@@ -93,6 +93,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
+import warnings
 
 import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
@@ -100,11 +101,13 @@ from scipy.ndimage import (binary_closing, binary_dilation,
                            distance_transform_edt, gaussian_filter, label,
                            sobel, uniform_filter)
 
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import MatrixRankWarning, spsolve
+
 from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
-from perception.interior_field import (_chamfer, _downsample,
-                                       _edge_magnitude, _normalise_magnitude,
-                                       _params, _upsample)
+from perception.interior_field import (_downsample, _edge_magnitude,
+                                       _normalise_magnitude, _upsample)
 from perception.ownership import (ownership_logodds,
                                   ownership_probability)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
@@ -616,149 +619,146 @@ def _bilateral_lstd(lab_l: np.ndarray, lab_a: np.ndarray,
     return np.sqrt(np.maximum(var, 0.0))
 
 
-def _chamfer_from(cost: np.ndarray,
-                  source_mask: np.ndarray) -> np.ndarray:
-    """Geodesic chamfer distance from an arbitrary source mask,
-    with ``perception.interior_field._chamfer``'s exact corner-cut
-    rule (a diagonal step pays ``sqrt(2) * max(cost[target],
-    min(cost[a], cost[b]))`` over the two shared 4-neighbours, so a
-    1-px diagonal barrier is never slipped for free).  Identical
-    relaxation to ``_chamfer``; only the source set differs (with
-    the full frame border as sources it reproduces ``_chamfer``)."""
-    import math as _math
-    cost = np.asarray(cost, np.float64)
-    h, w = cost.shape
-    d = np.full((h, w), 1.0e18, dtype=np.float64)
-    src = np.asarray(source_mask, bool)
-    d[src] = 0.0
-    sqrt2 = _math.sqrt(2.0)
-    pc = np.pad(cost, 1, constant_values=1.0e18)
-    dcost = {}
-    for dy, dx in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
-        ca = pc[1 + dy:1 + dy + h, 1:1 + w]
-        cb = pc[1:1 + h, 1 + dx:1 + dx + w]
-        dcost[(dy, dx)] = np.maximum(cost, np.minimum(ca, cb))
-
-    def shifted(dy: int, dx: int) -> np.ndarray:
-        out = np.full_like(d, 1.0e18)
-        ys = slice(max(0, -dy), h - max(0, dy))
-        xs = slice(max(0, -dx), w - max(0, dx))
-        yd = slice(max(0, dy), h - max(0, -dy))
-        xd = slice(max(0, dx), w - max(0, -dx))
-        out[ys, xs] = d[yd, xd]
-        return out
-
-    cap = h + w + 2
-    for _ in range(cap):
-        axial = np.minimum(np.minimum(shifted(-1, 0), shifted(1, 0)),
-                           np.minimum(shifted(0, -1), shifted(0, 1)))
-        best = axial + cost
-        for (dy, dx), dc in dcost.items():
-            best = np.minimum(best, shifted(dy, dx) + sqrt2 * dc)
-        nd = np.minimum(d, best)
-        nd[src] = 0.0
-        if np.array_equal(nd, d):
-            break
-        d = nd
-    return d
+# [Build Z7h] screened-Poisson enclosure constants, dedicated to
+# this solver -- deliberately NOT perception.interior_field's
+# INTERIOR_EDGE_PENALTY / INTERIOR_ENCLOSURE_SCALE, whose chamfer
+# cost/scale semantics they do not share (interior_field itself is
+# untouched).  Calibration (synthetics only, probe table in
+# docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
+# empty max 0; single-bar behind-region p95 0.000; closed rings
+# r6/r15/r28 interior means 0.69/0.83/0.86 with p95-p5 plateau
+# spread <= 0.01 and outside max 0.000; off-centre ring flat with
+# out mean 0.004 / out p95 0.021; open-C clearly below closed;
+# soft rings (e=0.5/0.25) contrasts 0.67/0.49; 3px-gap and
+# border-touch rings honest with no cliff; speckle clutter
+# (e=0.15-0.30) mean 0.018 / p95 0.060 (background not inflated).
+# Work size 128 vs 96 benchmarked at 720x1280: 128 steady-state
+# ~50-70 ms/frame (free solve cached) with clutter out-mean 0.053
+# vs 96 at ~32-44 ms but out-mean 0.085 -- 128 keeps the Z7f
+# resolution floor at chamfer-parity cost (Z7g 4-wall chamfer
+# measured 80-84 ms on the same scenes).
+_SP_KAPPA = 60.0
+_SP_K_LAM = 36.0
+_SP_WORK = 128
+_SP_FREE_CACHE: Dict[Tuple[int, int, float], np.ndarray] = {}
 
 
-def _chamfer_wall_excess(cost: np.ndarray, scale: float) -> np.ndarray:
-    """[Build Z7g] 4-wall barrier excess in [0, 1].
+def _sp_assemble(cond: np.ndarray, lam: float):
+    """Screened-Poisson operator ``-div(c grad v) + lam*v`` on the
+    coarse grid, 5-point stencil, Dirichlet ``v = 1`` on the four
+    frame borders (border rows are identity; couplings into border
+    nodes fold into the rhs).  ``cond`` is the per-node conductivity
+    with border nodes already forced to 1.0 by the caller; link
+    weights are the harmonic mean ``2*c_a*c_b/(c_a+c_b+1e-12)``.
+    Returns ``(A_csc, rhs)``."""
+    hw, ww = cond.shape
 
-    The Z7f form ``_chamfer(cost) - _chamfer(1)`` propagates from
-    the NEAREST frame border: the source switches walls at the
-    midlines (x = W/2, y = H/2) and at 45-degree diagonals, and
-    with an asymmetric barrier the excess jumps across that
-    Voronoi medial axis instead of varying smoothly.  Here each of
-    the four borders is a wall of its own: geodesic cost is
-    propagated from each wall separately (same corner-cut chamfer
-    metric), the wall's exact free-space distance in THE SAME
-    metric is subtracted -- for a straight wall under unit cost
-    the exact distance is the axial pixel distance (a vertical
-    step sequence attains it; every step moves at most one row at
-    cost >= 1, so nothing beats it; unit-tested against
-    :func:`_chamfer_from` on ones) -- and the excess is clipped to
-    [0, 1] after scaling and minimised across walls.  A point
-    sealed inside a closed ring must cross the barrier to reach
-    EVERY wall (min high); a point in open space escapes to some
-    wall for free (min ~0); there is no nearest-wall switch, hence
-    no midline cliff."""
-    cost = np.asarray(cost, np.float64)
-    h, w = cost.shape
-    yy, xx = np.mgrid[0:h, 0:w]
-    top_m = np.zeros((h, w), bool); top_m[0, :] = True
-    bot_m = np.zeros((h, w), bool); bot_m[-1, :] = True
-    lef_m = np.zeros((h, w), bool); lef_m[:, 0] = True
-    rig_m = np.zeros((h, w), bool); rig_m[:, -1] = True
-    wall_defs = (
-        (top_m, yy.astype(np.float64)),
-        (bot_m, (h - 1 - yy).astype(np.float64)),
-        (lef_m, xx.astype(np.float64)),
-        (rig_m, (w - 1 - xx).astype(np.float64)),
-    )
-    exc = None
-    for src, free in wall_defs:
-        geo = _chamfer_from(cost, src)
-        e = np.clip((geo - free) / max(float(scale), 1e-6), 0.0, 1.0)
-        exc = e if exc is None else np.minimum(exc, e)
-    return exc
+    def _harm(a, b):
+        return 2.0 * a * b / (a + b + 1e-12)
+
+    wh = _harm(cond[:, :-1], cond[:, 1:])
+    wv = _harm(cond[:-1, :], cond[1:, :])
+    border = np.zeros((hw, ww), bool)
+    border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
+    bf = border.ravel()
+    idx = np.arange(hw * ww).reshape(hw, ww)
+    diag = np.full((hw, ww), float(lam))
+    diag[:, :-1] += wh
+    diag[:, 1:] += wh
+    diag[:-1, :] += wv
+    diag[1:, :] += wv
+    diag[border] = 1.0
+    rhs = border.ravel().astype(np.float64)
+    rows = [idx.ravel()]
+    cols = [idx.ravel()]
+    data = [diag.ravel()]
+    for a2, b2, w2 in ((idx[:, :-1], idx[:, 1:], wh),
+                       (idx[:-1, :], idx[1:, :], wv)):
+        a = a2.ravel()
+        b = b2.ravel()
+        wgt = w2.ravel()
+        m = ~bf[a]
+        rows.append(a[m])
+        cols.append(b[m])
+        data.append(-wgt[m])
+        sel = m & bf[b]
+        np.add.at(rhs, a[sel], wgt[sel])
+        m2 = ~bf[b]
+        rows.append(b[m2])
+        cols.append(a[m2])
+        data.append(-wgt[m2])
+        sel2 = m2 & bf[a]
+        np.add.at(rhs, b[sel2], wgt[sel2])
+    A = csc_matrix((np.concatenate(data),
+                    (np.concatenate(rows), np.concatenate(cols))),
+                   shape=(hw * ww, hw * ww))
+    return A, rhs
 
 
 def _diffuse_enclosure(shape: Tuple[int, int],
                        edge: np.ndarray) -> np.ndarray:
-    """Bounded-diffusion enclosure over a composed barrier, reusing
-    ``perception.interior_field``'s own machinery verbatim — its
-    ``_params`` (penalty/scale/work-size), block-MAX downsample,
-    corner-cut chamfer geodesic, and bilinear upsample: the tail of
-    ``interior_field()`` itself, starting from a caller-composed
-    edge map.  Returns interior [0,1] at ``shape``.
+    """Screened-Poisson enclosure over a caller-composed barrier.
 
-    [Build Z7d] F drives the diffusion directly rather than calling
-    ``interior_field(edge=...)`` because that entry point
-    unconditionally maxes in the RAW texture-orientation barrier
-    (``INTERIOR_TEXTURE_BARRIER=True``), whose p99 self-normalisation
-    has no noise floor: measured on real cat frames the raw texture
-    barrier averages 0.31-0.36 (median ~0.3, 14-20% of pixels > 0.5),
-    which alone clips ~81% of the enclosure to 1.0 no matter what
-    edge is composed — the Z7c saturation had this cause as well as
-    the pooled-act_col one.  Composing every barrier component
-    through the module's noise-floor normalisation (``_edge_magnitude``
-    / ``_normalise_magnitude``) and then diffusing with the module's
-    own chamfer is the fix; the diffusion math is unchanged.  The
-    texture-orientation term, even re-normalised, measured *worse*
-    (far-field enclosure up 0.10 -> 0.22 synthetic, p50 0.58 -> 0.77
-    cat1 t26), so F's production barrier is luminance + chroma only;
-    the texture variant is reported in the Z7d harness diagnostics.
+    [Build Z7h] replaces the Z7f nearest-border chamfer difference
+    and the Z7g 4-wall chamfer excess.  Both propagated geodesic
+    cost on the block-MAX coarse grid; the 4-wall min removed the
+    midline wall-switch cliff but its axis-aligned propagation
+    painted sharp rectangular "Mondrian" box shadows on real
+    frames (Panel 4, cat1 t40/52/53, cat3 t100, cat5 t236/239 in
+    xray_z7g) at 8 chamfer passes per frame.  Here the border is a
+    heat source (``v = 1`` on all four frame borders) screened by
+    ``-div(c . grad v) + lam*v = 0`` with conductivity
+    ``c = 1/(1 + _SP_KAPPA*clip(edge,0,1))`` (mapped edges are
+    near-insulating) and ``lam = _SP_K_LAM/min(Hw,Ww)^2`` (diffusion
+    length ``min(Hw,Ww)/6``).  A sealed interior keeps ``v_edge``
+    low; open space matches the free-space solve (``c = 1``,
+    cached by ``(Hw, Ww, lam)`` -- one sparse solve per frame in
+    steady state).  The output ``clip(1 - v_edge/max(v_free,1e-9),
+    0, 1)`` divides out the border-distance decay; by the maximum
+    principle ``v_edge <= v_free`` pointwise, so the field is
+    bounded and smooth -- no Voronoi switch, no box shadow, no
+    wake behind a bar beyond the screening length.
+
+    [Build Z7d, retained] F drives the diffusion directly from a
+    barrier composed through the module's noise-floor
+    normalisation (luminance + chroma only), never via
+    ``interior_field(edge=...)``, which unconditionally maxes in
+    the raw texture-orientation barrier that floods textured
+    frames (see :func:`_enclosure_map`).  Down/upsampling reuses
+    ``perception.interior_field``'s block-MAX ``_downsample`` and
+    bilinear ``_upsample`` verbatim; the work floor is local
+    (``_SP_WORK``), not ``INTERIOR_WORK_SIZE``.
     """
     h, w = int(shape[0]), int(shape[1])
     if h < 3 or w < 3:
         return np.zeros((h, w), np.float32)
-    penalty, enclose_scale, work, _cache, _floor = _params()
-    # [Build Z7f audit fix] resolution-aware diffusion: the shared
-    # interior_field work size (64) quantises a 227x128 frame into
-    # ~4x4 blocks and a single coarse ridge pixel at e=0.5 could
-    # saturate its whole block to clip1.  Raise the effective work
-    # resolution to >=128 (blocks shrink to ~2x2) and scale the
-    # enclosure normaliser with the working resolution,
-    # max(scale, 0.02 * penalty * min(e.shape)): measured on a
-    # synthetic closed ring this keeps interior/exterior contrast
-    # (0.996 vs 0.176, vs orig 1.000/0.204) while a single open
-    # ridge drops from max 0.75 to 0.26, and on real cat frames
-    # frac@1 roughly halves (cat1 t26 0.33->0.17, t54 0.26->0.12).
-    # (The audit's suggested 0.20 coefficient measured as collapsing
-    # ring contrast to 0.10 -- an order of magnitude too strong.)
-    _work_eff = max(int(work), 128)
     e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64),
-                                    _work_eff)
-    _scale_eff = max(float(enclose_scale),
-                     0.02 * float(penalty) * float(min(e.shape)))
-    cost = 1.0 + float(penalty) * e
-    # [Build Z7g] 4-wall excess replaces the nearest-border
-    # _chamfer(cost) - _chamfer(1) difference, whose wall-switch
-    # midlines (x = W/2, 45-degree diagonals) are cliffs under an
-    # asymmetric barrier.  Same cost, same scale, same down/upsample.
-    enc = _chamfer_wall_excess(cost, float(_scale_eff))
+                                    _SP_WORK)
+    hw, ww = e.shape
+    if min(hw, ww) < 3:
+        return np.zeros((h, w), np.float32)
+    lam = _SP_K_LAM / float(min(hw, ww)) ** 2
+    cond = 1.0 / (1.0 + _SP_KAPPA * np.clip(e, 0.0, 1.0))
+    cond[0, :] = cond[-1, :] = cond[:, 0] = cond[:, -1] = 1.0
+    A, rhs = _sp_assemble(cond, lam)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MatrixRankWarning)
+        v_edge = spsolve(A, rhs)
+    if not np.isfinite(v_edge).all():
+        return np.zeros((h, w), np.float32)
+    v_edge = v_edge.reshape(hw, ww)
+    key = (hw, ww, float(lam))
+    v_free = _SP_FREE_CACHE.get(key)
+    if v_free is None:
+        Af, rhsf = _sp_assemble(np.ones((hw, ww)), lam)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", MatrixRankWarning)
+            _vf = spsolve(Af, rhsf)
+        if not np.isfinite(_vf).all():
+            return np.zeros((h, w), np.float32)
+        v_free = _vf.reshape(hw, ww)
+        _SP_FREE_CACHE[key] = v_free
+    enc = np.clip(1.0 - v_edge / np.maximum(v_free, 1e-9), 0.0, 1.0)
     if enc.shape != (h, w):
         enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
     return enc.astype(np.float32)
@@ -862,7 +862,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                  depth_order: Optional[np.ndarray] = None, *,
                  cfg: Optional[FigureConfig] = None,
                  seed_source: str = "cold_anchors",
-                 seed_info: Optional[Dict[str, object]] = None
+                 seed_info: Optional[Dict[str, object]] = None,
+                 enclosure: Optional[np.ndarray] = None
                  ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -874,6 +875,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     ``depth_order``: optional signed [-1,1] depth-ORDER map (+1 =
     same order as the seeded surface); consumed only by the
     ownership gain fusion — never as a figure label.  None abstains.
+    ``enclosure``: optional precomputed [0,1] dense enclosure map
+    (see :func:`_enclosure_map`); when given it is used verbatim
+    (after validation) instead of recomputing -- the runner passes
+    the map it already diffused this frame [Build Z7h].  None
+    computes it internally.
     """
     cfg = cfg or FigureConfig()
     if layers is None:
@@ -921,10 +927,26 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         if not np.isfinite(dord).all():
             raise ValueError("depth_order contains non-finite values")
         dord = np.clip(dord, -1.0, 1.0)
+    if enclosure is not None:
+        # [Build Z7h] caller-precomputed enclosure (the runner
+        # already diffused this exact map for its temporal
+        # publish; recomputing it here ran the enclosure twice
+        # per frame).  Validated like parallax/depth_order and
+        # normalised to the production float32 dtype, so a passed
+        # map is bit-identical to the internally computed one.
+        enclosure = np.asarray(enclosure)
+        if enclosure.shape != shape:
+            raise ValueError(
+                f"enclosure shape {enclosure.shape} != {shape}")
+        if not np.isfinite(enclosure).all():
+            raise ValueError("enclosure contains non-finite values")
+        enclosure = np.clip(enclosure, 0.0, 1.0).astype(np.float32,
+                                                         copy=False)
 
     # [Build Z7c] dense enclosure first: it is a frame-level reused
     # measurement (available even when F abstains on seeds).
-    enclosure, enc_signed = _enclosure_map(arr, is_colour, layers)
+    if enclosure is None:
+        enclosure, _enc_signed = _enclosure_map(arr, is_colour, layers)
 
     n_seed = int(seed_mask.sum())
     available = {"consistency": True, "enclosure": True,
@@ -1398,7 +1420,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # the binary mask above stays the measured consistency region).
     # [Build Z7f audit fix] corrected fusion: enclosure [0,1] as
     # unipolar support, growth [0,1] as the bipolar backbone
-    # (see _fuse_gain); enc_signed is retained for reporting only.
+    # (see _fuse_gain); the signed map is not retained.
     prob = _fuse_gain(enclosure, prob_growth, dord,
                       tuple(cfg.ownership_weights))
     barrier = _barrier_weight(layers, cfg, par)

@@ -25,7 +25,6 @@ from matching.m70.placemap import _rgb_to_lab
 from p6ext.consensus import compute_boundary_layers
 from p6ext.ego import EgoRegime, classify_ego_regime
 from p6ext.figure import (FigureConfig, SeedFilterConfig, _bilateral_lstd,
-                          _chamfer_from, _chamfer_wall_excess,
                           _diffuse_enclosure, build_figure,
                           filter_seed_points, rasterize_depth_order,
                           seeds_from_points)
@@ -140,17 +139,16 @@ def test_bilateral9_no_edge_hole_and_seam_recall():
 
 
 # ----------------------------------------------------------------------
-# 3. 4-wall enclosure: no x=W/2 / 45-degree cliff
+# 3. screened-Poisson enclosure: no x=W/2 / 45-degree cliff, no box
+#    shadow [Build Z7h replaces the Z7g 4-wall chamfer]
 # ----------------------------------------------------------------------
-def test_four_wall_enclosure_no_midline_cliff():
+def test_screened_poisson_enclosure_no_midline_cliff():
     H, W = 96, 128
     yy, xx = np.mgrid[0:H, 0:W]
-    # exact free-space distance in the same chamfer metric
-    ones = np.ones((20, 30))
-    top = np.zeros((20, 30), bool); top[0, :] = True
-    free_top = _chamfer_from(ones, top)
-    assert np.array_equal(free_top,
-                          np.mgrid[0:20, 0:30][0].astype(float))
+    # empty barrier -> identically zero enclosure (the edge solve
+    # IS the cached free solve, so the ratio is exactly 0)
+    assert float(_diffuse_enclosure((H, W),
+                                     np.zeros((H, W))).max()) == 0.0
     # closed ring still separates in vs out
     r = np.sqrt((xx - 64) ** 2 + (yy - 48) ** 2)
     edge = np.zeros((H, W))
@@ -160,7 +158,10 @@ def test_four_wall_enclosure_no_midline_cliff():
     assert float(enc[r >= 45].mean()) < 0.20
     # asymmetric ring (strong left wall, weak right wall): the
     # Z7f nearest-border form switches walls at x=W/2 (values dip
-    # and recover across the midline); the 4-wall min is flat
+    # and recover across the midline); the Z7g 4-wall min was flat;
+    # the Z7h screened Poisson [migrated] tilts smoothly toward the
+    # leakier wall (measured interior 0.78 -> 0.68 across 20 px,
+    # max |grad| 0.006) -- no cliff at the midline, honest leakage
     edge2 = np.zeros((H, W))
     edge2[(np.abs(r - 35) <= 1.5) & (xx < 64)] = 1.0
     edge2[(np.abs(r - 35) <= 1.5) & (xx >= 64)] = 0.25
@@ -168,17 +169,16 @@ def test_four_wall_enclosure_no_midline_cliff():
     grow = enc2[48]
     grad = np.abs(np.diff(grow))
     assert float(grad[60:68].max()) < 0.01
-    assert abs(float(grow[58]) - float(grow[70])) < 0.02
+    assert abs(float(grow[58]) - float(grow[70])) < 0.10
     assert float(enc2[r < 20].mean()) > float(enc2[r > 50].mean()) + 0.2
     # single open ridge stays low (no clip1 flood)
     edge3 = np.zeros((H, W)); edge3[48, :] = 0.5
     enc3 = _diffuse_enclosure((H, W), edge3)
     assert float(enc3.max()) < 0.50
     assert float(np.mean(enc3 >= 0.999)) == 0.0
-    # direct wall-excess API is finite and in [0,1]
-    exc = _chamfer_wall_excess(1.0 + 6.0 * edge, 3.0)
-    assert exc.shape == (H, W) and float(exc.min()) >= 0.0 \
-        and float(exc.max()) <= 1.0
+    # output is finite, in [0,1], float32 at full shape
+    assert enc.shape == (H, W) and enc.dtype == np.float32 \
+        and float(enc.min()) >= 0.0 and float(enc.max()) <= 1.0
 
 
 # ----------------------------------------------------------------------

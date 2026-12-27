@@ -448,7 +448,8 @@ def _colour_prototype(snap: PlaceSnapshot
 
     [Build Z7g bug #5 fix] for v2 (exactly-8-dim) mats, abstained
     or low-confidence rows (slot 7 set / slot 6 < 0.2) are EXCLUDED
-    before the median: a mostly-abstained build must return None
+    before the median: a build with fewer than two valid rows
+    must return None
     (no dominant appearance was measured) instead of a confident-
     looking median over flag vectors.  Legacy stub mats keep the
     unfiltered median."""
@@ -458,7 +459,9 @@ def _colour_prototype(snap: PlaceSnapshot
     mm = np.asarray(m, float)
     if mm.shape[1] == 8:
         keep = (mm[:, 7] < 0.5) & (mm[:, 6] >= 0.2)
-        if not keep.any():
+        # [Build Z7h] a single valid row is not a measured dominant
+        # appearance either: abstain below two valid rows.
+        if int(keep.sum()) < 2:
             return None
         mm = mm[keep]
     return np.median(_colour_stripped(mm), axis=0)

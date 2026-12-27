@@ -2319,7 +2319,8 @@ class Stage1Runner:
             texture_coh_hi=0.75, texture_coh_min=0.35)
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
-                              seed_source=seed_source, seed_info=finfo)
+                              seed_source=seed_source, seed_info=finfo,
+                              enclosure=enc_map)
         self.last_depth_order = dord
         if region.abstain_reason is None:
             # Prototype purity: refresh the Lab prototype ONLY from
@@ -2397,6 +2398,12 @@ class Stage1Runner:
                         region.mask = _vmask.copy()
                         region.mask_pixels = 0
                         region.contour = np.zeros_like(region.mask)
+                        # [Build Z7h] match build_figure._abstain:
+                        # an abstained region must not carry the
+                        # stale fused prob/ownership of the pop it
+                        # just rejected (prob dtype preserved).
+                        region.prob = np.zeros_like(region.prob)
+                        region.ownership = None
                         region.abstain_reason = \
                             "temporal_validation_empty"
                 if _store_mask is not None:
