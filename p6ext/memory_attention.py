@@ -97,6 +97,37 @@ class AttentionConfig:
     # cat5 0.655, historical wrong-pm point 0.61; untouched cat3 was
     # NOT used to tune this (its 0.607 minimum is a check, not a fit).
     abstain_band: float = 0.0
+    # [Build Z7f] bottom-up information-content floor for slot-0
+    # freezing: freeze_anchor defers (returns False, counted on
+    # MemoryAttention.deferred_low_info) while the candidate gated
+    # build's snapshot_richness is below this floor, instead of
+    # permanently locking slot 0 onto the first gated build even
+    # when it spans a flat, low-information uniform surface.
+    # Default 0.0 = disabled (Z6/Z7e contract preserved bit-for-bit:
+    # richness is below 0.0 never); the live runner opts in.
+    # Threshold evidence (fitted on synthetic archetypes + cat1/
+    # cat5 gated builds ONLY; cat3/white measured afterwards as
+    # untouched checks): with the audit-revised metric (stripped
+    # COLOUR MAD + local BOUNDARY variation) accepted freeze
+    # builds score cat1 t41 3.43 / cat5 t5 3.24; full gated-series
+    # minima 2.86 (cat1) / 2.44 (cat5).  The runner floor sits
+    # between the textured-flat synthetic archetype and the
+    # weakest gated cat build (see tests for the archetype values
+    # under this metric).
+    freeze_min_info: float = 0.0
+    # [Build Z7f audit revision] provisional warm-up: when the
+    # floor is enabled, slot 0 freezes only after this many
+    # CONSECUTIVE gated, richness-clearing frames whose stripped-
+    # COLOUR prototypes stay within freeze_proto_gate of the
+    # streak's first frame (common-fate/fg coherence proxy from
+    # existing mats).  A low-info gated frame or a prototype jump
+    # restarts the streak; ungated frames neither advance nor
+    # reset it.  Inert when freeze_min_info == 0 (legacy).
+    # Consecutive-frame prototype distances on cat1/cat5 gated
+    # series: median ~0.9, p90 ~4-5, max 13.7 -- gate 15.0 sits
+    # just above the genuine-motion max.
+    freeze_warmup_frames: int = 3
+    freeze_proto_gate: float = 15.0
     tau_veto_median: float = 0.55
     tau_veto_mean: float = 0.60
     min_low_cues: int = 2
@@ -234,19 +265,54 @@ def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
 
 def _median_cosine(ref_m: np.ndarray, cand_m: np.ndarray,
                    ri: np.ndarray, ci: np.ndarray,
-                   min_pairs: int) -> Tuple[Optional[float],
-                                            Optional[np.ndarray]]:
+                   min_pairs: int,
+                   use_cols: Optional[slice] = None,
+                   pair_valid: Optional[np.ndarray] = None
+                   ) -> Tuple[Optional[float],
+                              Optional[np.ndarray]]:
     a = ref_m[ri]
     b = cand_m[ci]
+    if use_cols is not None:
+        a = a[:, use_cols]
+        b = b[:, use_cols]
     na = np.linalg.norm(a, axis=1)
     nb = np.linalg.norm(b, axis=1)
     ok = (na > 0) & (nb > 0)
+    if pair_valid is not None:
+        ok = ok & np.asarray(pair_valid, bool)
     cos = np.full(len(ri), np.nan)
     if ok.any():
         cos[ok] = np.einsum("ij,ij->i", a[ok], b[ok]) / (na[ok] * nb[ok])
     if int(ok.sum()) < min_pairs:
         return None, cos
     return float(np.median(cos[ok])), cos
+
+
+def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
+                       ri: np.ndarray, ci: np.ndarray) -> np.ndarray:
+    """[Build Z7f audit fix] per-pair validity for COLOUR v2 cosine.
+
+    The 8-slot COLOUR descriptor ends with metadata (slot 6 =
+    confidence, slot 7 = abstain flag): scoring all 8 dims made
+    two abstained places (identical flag vectors) and two neutral
+    achromatic surfaces (black vs white, both ~zero chroma) score
+    cosine +1.000 -- perfect agreement harvested from absence of
+    evidence.  A pair counts only when BOTH patches actually
+    measured colour (slot 7 < 0.5 abstain flag clear, slot 6 >=
+    0.2 confidence) AND both are chromatic enough for a direction
+    to exist (||(a*, b*)|| >= 3 Lab on the first pooled pair).
+    Cosine itself is computed on slots :6 by the caller.  Mats
+    without the v2 metadata tail (< 8 dims, legacy stubs) pass
+    every pair -- no evidence was ever claimed there."""
+    a = ref_m[ri]
+    b = cand_m[ci]
+    if a.ndim != 2 or a.shape[1] < 8:
+        return np.ones(len(ri), bool)
+    ok = (a[:, 7] < 0.5) & (b[:, 7] < 0.5) \
+        & (a[:, 6] >= 0.2) & (b[:, 6] >= 0.2) \
+        & (np.hypot(a[:, 0], a[:, 1]) >= 3.0) \
+        & (np.hypot(b[:, 0], b[:, 1]) >= 3.0)
+    return ok
 
 
 def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
@@ -282,12 +348,33 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
     for cue in DESCRIPTOR_CUES:
         if regime_guarded and cue == "STRUCTURE":
             continue  # descriptors incomparable across regimes
-        s, cos = _median_cosine(ref.mats[cue], cand.mats[cue], ri, ci,
-                                cfg.min_pairs)
+        if cue == "COLOUR" and ref.mats[cue].shape[1] == 8:
+            # [Build Z7f audit fix] v2 metadata slots (conf/abstain)
+            # never enter the cosine, and pairs without a genuine
+            # chromatic measurement on both sides abstain instead
+            # of scoring +1.000 on flag agreement.
+            s, cos = _median_cosine(
+                ref.mats[cue], cand.mats[cue], ri, ci, cfg.min_pairs,
+                use_cols=slice(0, 6),
+                pair_valid=_colour_pair_valid(ref.mats[cue],
+                                              cand.mats[cue], ri, ci))
+        else:
+            s, cos = _median_cosine(ref.mats[cue], cand.mats[cue], ri, ci,
+                                    cfg.min_pairs)
         scores[cue] = s
         if cue == "STRUCTURE":
             struct_cos = cos
-    scores["COVERAGE"] = float(2.0 * len(ri) / (ref.n + cand.n))
+    # [Build Z7f audit fix] asymmetric recall coverage when a
+    # gated bank entry scores an ungated (foveal/still) candidate:
+    # Dice penalises the candidate's smaller place count twice and
+    # biases borderline medians into the abstain band.  Recall
+    # (matched bank places / bank places) asks the production
+    # question -- how much of the frozen reference did this build
+    # re-observe?  Same-regime pairs keep symmetric Dice.
+    if regime_guarded and ref.gated and not cand.gated:
+        scores["COVERAGE"] = float(len(ri) / max(int(ref.n), 1))
+    else:
+        scores["COVERAGE"] = float(2.0 * len(ri) / (ref.n + cand.n))
     avail = [scores[c] for c in ALL_CUES if scores[c] is not None]
     med = float(np.median(avail)) if avail else None
     mean = float(np.mean(avail)) if avail else None
@@ -320,12 +407,112 @@ def _classify(ps: PairScore, cfg: AttentionConfig) -> Tuple[str, str]:
     return "hold", "verified"
 
 
+# [Build Z7f] per-cue reference scales for snapshot_richness: the
+# mean per-slot descriptor std of a richly structured build is
+# O(scale) in each photometric cue (COLOUR slots carry Lab-scale
+# values; SURFACE/BOUNDARY slots are normalised responses), so
+# std/scale is a dimensionless "how much does this build vary"
+# term per cue.  Scales are descriptor-unit constants of the
+# readout construction (placemap.py), not scene fits.
+_RICHNESS_SCALES = {"COLOUR": 3.0, "SURFACE": 0.12, "BOUNDARY": 0.12}
+
+
+def _colour_stripped(mat: np.ndarray) -> np.ndarray:
+    """COLOUR descriptor mat with v2 metadata slots removed: for
+    exactly-8-dim mats (the production v2 layout) slots 6:8 are
+    confidence/abstain bookkeeping, not appearance -- they must
+    never contribute to richness or prototype coherence (a flat
+    build's near-constant conf slot previously inflated/deflated
+    the old global-std metric arbitrarily)."""
+    m = np.asarray(mat, float)
+    return m[:, :6] if m.ndim == 2 and m.shape[1] == 8 else m
+
+
+def _colour_prototype(snap: PlaceSnapshot
+                      ) -> Optional[np.ndarray]:
+    """Median stripped-COLOUR descriptor over places (the build's
+    dominant appearance); None when no COLOUR mat is available."""
+    m = snap.mats.get("COLOUR") if snap.mats else None
+    if m is None or getattr(m, "ndim", 0) != 2 or m.shape[0] < 1:
+        return None
+    return np.median(_colour_stripped(m), axis=0)
+
+
+def snapshot_richness(snap: PlaceSnapshot) -> float:
+    """Bottom-up information content of a candidate anchor build.
+
+    [Build Z7f audit revision] per-cue statistics are now robust
+    and local, replacing the v1 global mean-std (which the audit
+    showed is dominated by the fg/bg edge slab and includes COLOUR
+    metadata slots):
+
+    - COLOUR: mean per-slot MEDIAN ABSOLUTE DEVIATION across
+      places over the stripped slots (v2 slots 6:8 removed),
+      /3.0.  MAD tracks the typical place-to-place appearance
+      spread without letting the edge slab's bimodality inflate it.
+    - SURFACE: legacy mean per-slot std /0.12 (unchanged).
+    - BOUNDARY: LOCAL variation -- per-place RMS descriptor
+      difference to its 6 nearest anchor neighbours, summarised
+      by (median + p75)/2, /0.12.  A build spanning one flat
+      surface has near-zero local variation everywhere; a build
+      crossing structured texture maintains it place-to-place,
+      independent of how the global descriptor distribution is
+      split by the subject edge.
+
+    STRUCTURE is excluded as before (object-frame geometry, not
+    photometric information).  Pure function of the snapshot's
+    existing mats/anchors -- no new features.
+    """
+    if snap is None:
+        return 0.0
+    mats = snap.mats or {}
+    total = 0.0
+    m = mats.get("COLOUR")
+    if m is not None and getattr(m, "ndim", 0) == 2 and m.shape[0] >= 2:
+        mm = _colour_stripped(m)
+        mad = np.median(np.abs(mm - np.median(mm, axis=0)), axis=0)
+        total += float(mad.mean()) / 3.0
+    m = mats.get("SURFACE")
+    if m is not None and getattr(m, "ndim", 0) == 2 and m.shape[0] >= 2:
+        total += float(np.std(m, axis=0).mean()) / 0.12
+    m = mats.get("BOUNDARY")
+    if m is not None and getattr(m, "ndim", 0) == 2 and m.shape[0] >= 2:
+        term = None
+        anchors = snap.anchors
+        if (cKDTree is not None and anchors is not None
+                and getattr(anchors, "ndim", 0) == 2
+                and anchors.shape[0] == m.shape[0] and m.shape[0] >= 4):
+            try:
+                k = min(7, m.shape[0])
+                _d, idx = cKDTree(anchors).query(anchors, k=k)
+                dif = m[:, None, :] - m[idx[:, 1:], :]
+                lv = np.sqrt((dif ** 2).mean(axis=(1, 2)))
+                term = float((np.median(lv)
+                              + np.percentile(lv, 75.0)) / 2.0) / 0.12
+            except Exception:
+                term = None
+        if term is None:
+            term = float(np.std(m, axis=0).mean()) / 0.12
+        total += term
+    return total
+
+
+
 class MemoryAttention:
     """Pose-safe keyframe bank + multi-cue verdicts."""
 
     def __init__(self, cfg: Optional[AttentionConfig] = None):
         self.cfg = cfg or AttentionConfig()
         self._bank: list = []
+        # [Build Z7f] freeze-guard observability: last candidate
+        # richness seen by freeze_anchor and how many gated
+        # candidates were deferred as low-information.
+        self.last_freeze_info: Optional[float] = None
+        self.deferred_low_info: int = 0
+        # [Build Z7f audit revision] warm-up streak observability.
+        self.freeze_streak: int = 0
+        self.deferred_warmup: int = 0
+        self._streak_proto: Optional[np.ndarray] = None
 
     # -- bank management -------------------------------------------------
     @property
@@ -338,9 +525,51 @@ class MemoryAttention:
 
     def freeze_anchor(self, snap: PlaceSnapshot) -> bool:
         """Slot 0: frozen forever from the first verified seeded
-        build; never overwritten (anti-ratchet)."""
+        build; never overwritten (anti-ratchet).
+
+        [Build Z7f] when ``cfg.freeze_min_info > 0`` the candidate
+        must also clear the bottom-up information-content floor
+        (:func:`snapshot_richness`): a low-information gated build
+        (places spanning one flat uniform surface) is DEFERRED --
+        counted on ``deferred_low_info``, richness recorded on
+        ``last_freeze_info`` -- and slot 0 stays open for a later,
+        richer seeded build instead of locking forever onto the
+        blanket.  Default floor 0.0 disables the guard entirely
+        (legacy behaviour bit-for-bit)."""
         if self._bank or snap is None or not snap.gated:
             return False
+        _floor = float(getattr(self.cfg, "freeze_min_info", 0.0) or 0.0)
+        if _floor > 0.0:
+            _info = snapshot_richness(snap)
+            self.last_freeze_info = _info
+            if _info < _floor:
+                self.deferred_low_info += 1
+                self.freeze_streak = 0
+                self._streak_proto = None
+                return False
+            # [Build Z7f audit revision] provisional warm-up:
+            # require freeze_warmup_frames consecutive gated,
+            # richness-clearing frames with coherent stripped-
+            # COLOUR prototypes before the permanent freeze.
+            _warm = int(getattr(self.cfg, "freeze_warmup_frames", 3)
+                        or 0)
+            if _warm > 1:
+                _proto = _colour_prototype(snap)
+                _pgate = float(getattr(self.cfg, "freeze_proto_gate",
+                                       15.0))
+                if (_proto is not None and self._streak_proto is not None
+                        and float(np.linalg.norm(
+                            _proto - self._streak_proto)) > _pgate):
+                    # view changed under the streak: restart here
+                    self._streak_proto = _proto
+                    self.freeze_streak = 1
+                else:
+                    if self._streak_proto is None and _proto is not None:
+                        self._streak_proto = _proto
+                    self.freeze_streak += 1
+                if self.freeze_streak < _warm:
+                    self.deferred_warmup += 1
+                    return False
         self._bank.append(snap)
         return True
 
@@ -481,6 +710,13 @@ class MemoryAttention:
                 action, reason = "abstain", "borderline_band"
             else:
                 action, reason = "abstain", "anchor_unscorable_weak_keyframe"
+        elif slot0_action == "veto":
+            # [Build Z7f audit fix] the frozen anchor vetoes and no
+            # keyframe met the rescue bar above: the anchor's veto
+            # stands.  (Previously this fell into the generic else
+            # and emitted relax/"verified" -- _classify's hold
+            # reason leaking through a veto override.)
+            action, reason = "veto", "slot0_floor_failed"
         else:
             action, reason = "relax", best_reason
         # [Build Z7e regime contract, safety half] cross-regime
@@ -586,8 +822,21 @@ class MemoryAttention:
         for cue in DESCRIPTOR_CUES:
             if ps.regime_guarded and cue == "STRUCTURE":
                 continue  # cross-regime: not comparable (see verify)
-            _, cos = _median_cosine(ref.mats[cue], cand.mats[cue],
-                                    ps.ref_idx, ps.cand_idx, 1)
+            if cue == "COLOUR" and ref.mats[cue].shape[1] == 8:
+                # [Build Z7f audit fix] same v2 masking as
+                # score_against: metadata slots excluded, pairs
+                # without a chromatic measurement on both sides
+                # contribute NaN (nanmedian over remaining cues).
+                _, cos = _median_cosine(
+                    ref.mats[cue], cand.mats[cue],
+                    ps.ref_idx, ps.cand_idx, 1,
+                    use_cols=slice(0, 6),
+                    pair_valid=_colour_pair_valid(
+                        ref.mats[cue], cand.mats[cue],
+                        ps.ref_idx, ps.cand_idx))
+            else:
+                _, cos = _median_cosine(ref.mats[cue], cand.mats[cue],
+                                        ps.ref_idx, ps.cand_idx, 1)
             cols.append(cos)
         if not cols:
             return None

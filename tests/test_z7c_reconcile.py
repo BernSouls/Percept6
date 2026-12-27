@@ -57,9 +57,14 @@ def test_act_col_brown_on_blue_and_isoluminant():
 
 # ------------------------------------------------- (2) two-part shadow test
 def test_shadow_pure_cast_shadow_passes_both_parts():
-    # achromatic cast shadow: part 1 vacuous, part 2 uniform scaling
+    # [Build Z7f audit contract change] an achromatic step carries
+    # ZERO chromaticity evidence for cast shadow (part 1 = 0), so
+    # even a perfectly uniform achromatic attenuation scores low:
+    # grey-world shadow edges stay unmarked rather than borrowing
+    # confidence from a vacuous part 1.  (Pre-Z7f this asserted
+    # > 0.8 via the vacuous pass; the audit retired that reading.)
     _, s = _cen_shadow(_vstep((60, 60, 60), (170, 170, 170)))
-    assert float(np.median(s)) > 0.8
+    assert float(np.median(s)) < 0.25
     # chromatic cast shadow (same surface, x2 in gamma values ~
     # uniform multiplicative attenuation in linear light): both parts
     _, s2 = _cen_shadow(_vstep((90, 60, 40), (180, 120, 80)))

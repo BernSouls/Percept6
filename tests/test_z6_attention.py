@@ -279,7 +279,11 @@ def test_runner_memory_expansion_widens_seed_region(scene):
     r._pm = _stub_pm(anch, mats)
     r._z5_pm_gated = True
     snap = try_snapshot(r._pm, True, AttentionConfig())
-    assert snap is not None and r._get_attn().freeze_anchor(snap)
+    # [Build Z7f] runner attn carries floor + warm-up: drive the
+    # identical snapshot through the 3-frame streak.
+    _attn = r._get_attn()
+    assert snap is not None and any(
+        _attn.freeze_anchor(snap) for _ in range(3))
     paw = [(float(88 + (i % 4) * 8), float(132 + (i // 4) * 3))
            for i in range(12)]
     r.last_top_down_belief = _NS(active=True, expected_fg_points=paw)

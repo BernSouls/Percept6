@@ -72,6 +72,11 @@ def interior_fingerprint() -> str:
              #: identity: a cached field built without them must never be served under them.
              round(float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)), 9),
              bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)),
+             #: [Build Z7f audit fix] the texture barrier changes the
+             #: field exactly like the chroma barrier does; a cache
+             #: keyed without it could serve a barrier-built field
+             #: under barrier-off parameters (and vice versa).
+             bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)),
              "v3-chroma-maxpool-cornercut")
     return "|".join(str(v) for v in _params() + extra)
 

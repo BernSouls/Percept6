@@ -104,6 +104,14 @@ def test_cross_regime_verify_production_path():
                  ("STRUCTURE", 24)):
         v = rng.normal(0, 1, (n, d))
         mats[c] = v / np.linalg.norm(v, axis=1, keepdims=True)
+    # [Build Z7f audit] COLOUR v2 realism: slots 0..5 carry Lab-scale
+    # magnitudes, slot 6 = confidence, slot 7 = abstain flag.  The
+    # audit fix masks metadata/achromatic pairs out of the cosine,
+    # so the synthetic build must actually measure colour.
+    cm = mats["COLOUR"] * 8.0
+    cm[:, 6] = 0.9
+    cm[:, 7] = 0.0
+    mats["COLOUR"] = cm
     ma = MemoryAttention()
     assert ma.freeze_anchor(_snap(anchors, mats, gated=True))
     # ungated candidate, identical descriptors: verifies on the

@@ -364,6 +364,23 @@ def _is_2d_graph(g) -> bool:
             and nodes.shape[1] >= 2 and bool(np.isnan(nodes[:, 1]).all()))
 
 
+def _origin_lut(pts, origin):
+    """Exact-coordinate origin lookup for kept seed points.
+
+    [Build Z7f audit fix] kept rows are verbatim copies of input
+    rows; recover each point's pool of origin by exact match.
+    Exact-coordinate collisions keep "cold" priority: a temporal
+    row at the same rounded coordinate must never overwrite the
+    cold origin (that silently killed cold-corroboration and
+    therefore TTL resets downstream)."""
+    lut = {}
+    for (x, y), o in zip(pts, origin):
+        _k = (round(float(x), 6), round(float(y), 6))
+        if o == "cold" or _k not in lut:
+            lut[_k] = o
+    return lut
+
+
 def _robust_fg_keep(pts, support_radius):
     """[Build Z4 opt-in] Indices of the largest spatially-connected
     cluster among foreground points (link radius =
@@ -1098,7 +1115,15 @@ class Stage1Runner:
             # preserving the Z6 unit-test contract; the live runner
             # opts in).  Abstention never relaxes/vetoes on its own:
             # absence of evidence keeps the legacy coast.
-            attn = MemoryAttention(AttentionConfig(abstain_band=0.04))
+            # [Build Z7f] freeze_min_info 1.8: the runner also opts
+            # in to the bottom-up information-content floor for
+            # slot-0 freezing (library default 0.0 = disabled),
+            # with the audit's 3-frame coherent-prototype warm-up
+            # (a single rich gated frame no longer freezes slot 0
+            # permanently).  Evidence + rationale in AttentionConfig.
+            attn = MemoryAttention(AttentionConfig(
+                abstain_band=0.04, freeze_min_info=1.8,
+                freeze_warmup_frames=3, freeze_proto_gate=15.0))
             self._attn = attn
         return attn
 
@@ -1445,6 +1470,10 @@ class Stage1Runner:
         self.last_common_fate = None
         pm = self._pm
         if pm is None or pm.view_id != getattr(self, "_cur_view_id", None):
+            # [Build Z7f audit fix] a stale/absent map must not leave
+            # last frame's place->tid identity lying around for the
+            # figure cold pool to consume unfiltered.
+            self._last_place_to_tid = {}
             return
         # track ages (occlusion accretion): survivors +1, dead pruned
         self._track_age = {t: int(self._track_age.get(t, 0)) + 1
@@ -1505,6 +1534,13 @@ class Stage1Runner:
                             _attn.freeze_anchor(_snap)
                     else:
                         _attn.consider_admission(_snap)
+                    # [Build Z7f] expose freeze-guard observability
+                    # (last candidate richness + deferral count) on
+                    # the runner for stats/sheets; purely read-only.
+                    self._freeze_info = getattr(
+                        _attn, "last_freeze_info", None)
+                    self._freeze_deferred = int(
+                        getattr(_attn, "deferred_low_info", 0) or 0)
             if getattr(self, "_z5_seed_pending", False):
                 self._z5_seed_pending = False
         # raw per-place displacements by persistent track id
@@ -2026,20 +2062,36 @@ class Stage1Runner:
         import cv2
         from matching.m70.placemap import _rgb_to_lab
         from .consensus import compute_boundary_layers
-        from .figure import (TemporalFigurePersistence, _enclosure_map,
-                             build_figure, filter_seed_points,
-                             rasterize_depth_order, seeds_from_points)
+        from .figure import (FigureConfig, SeedFilterConfig,
+                             TemporalFigurePersistence,
+                             _enclosure_map, build_figure,
+                             filter_seed_points, rasterize_depth_order,
+                             seeds_from_points)
         arr = np.asarray(image)
         if arr.ndim not in (2, 3):
             return None
         h, w = arr.shape[:2]
         prev = getattr(self, "_z7e_prev_image", None)
         flow = flow_bwd = None
+
+        def _to_u8(a):
+            # [Build Z7f audit fix] cv2 colour conversion and
+            # Farneback require uint8; float frames ([0,1] or
+            # [0,255]) cast safely instead of raising/scaling
+            # silently.  uint8 input passes through bit-identical.
+            a = np.asarray(a)
+            if a.dtype == np.uint8:
+                return a
+            af = a.astype(np.float64)
+            if af.size and float(np.nanmax(af)) <= 1.5:
+                af = af * 255.0
+            return np.clip(np.round(af), 0, 255).astype(np.uint8)
+
         if prev is not None and np.shape(prev) == arr.shape:
-            g1 = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY) \
-                if arr.ndim == 3 else arr
-            g0 = cv2.cvtColor(prev, cv2.COLOR_RGB2GRAY) \
-                if np.ndim(prev) == 3 else prev
+            g1 = cv2.cvtColor(_to_u8(arr), cv2.COLOR_RGB2GRAY) \
+                if arr.ndim == 3 else _to_u8(arr)
+            g0 = cv2.cvtColor(_to_u8(prev), cv2.COLOR_RGB2GRAY) \
+                if np.ndim(prev) == 3 else _to_u8(prev)
             flow = np.asarray(cv2.calcOpticalFlowFarneback(
                 g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
             flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
@@ -2066,7 +2118,9 @@ class Stage1Runner:
         enc_map, _signed = _enclosure_map(arr, arr.ndim == 3, layers)
         lab_img = None
         if arr.ndim == 3:
-            lab_img = np.stack(_rgb_to_lab(arr.astype(float)), axis=-1)
+            # [Build Z7f audit fix] raw input to _rgb_to_lab
+            # (uint8 preserved; _rgb01 owns scale normalisation).
+            lab_img = np.stack(_rgb_to_lab(arr), axis=-1)
 
         def _at(field, pts):
             xs = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
@@ -2090,13 +2144,38 @@ class Stage1Runner:
                 # harness's offline homography residual).  Static
                 # bank-matched background places (blanket/blinds
                 # lattice) never seed cold; still-object recovery
-                # is the temporal pool's job.  When fg identity is
-                # unavailable this frame (no ordinal update), the
-                # intersection is skipped rather than fabricated.
+                # is the temporal pool's job.  [Build Z7f audit fix]
+                # when fg identity cannot be derived this frame the
+                # cold pool abstains outright (see below) instead
+                # of seeding unfiltered.
                 _fg_tids = set(getattr(self, "_positions2d", {}) or {})
+                # [Build Z7f audit fix] derive current-frame fg place
+                # ids DIRECTLY from track identity (tracks ->
+                # _lk_by_track2d -> caller LK tids present in
+                # _positions2d), guarded on pm being THIS frame's
+                # map, unioned with the ordinal-update identity
+                # link.  Previously `if _fg_pids:` silently SKIPPED
+                # the fg intersection when the set was empty (stale
+                # _last_place_to_tid or no ordinal update this
+                # frame), leaking static background anchors into
+                # the cold pool unfiltered.  Now the cold pool
+                # ABSTAINS whenever fg identity cannot be derived
+                # this frame; still-object recovery remains the
+                # temporal pool's job.
+                _fg_pids = set()
+                if pm.view_id == getattr(self, "_cur_view_id", None):
+                    _lk_map = getattr(self, "_lk_by_track2d", {}) or {}
+                    _tracks = getattr(self, "tracks", None)
+                    if _tracks is not None:
+                        for _pl in pm.places:
+                            _tk = _tracks.track_of(_pl.place_id)
+                            _lk = _lk_map.get(_tk) \
+                                if _tk is not None else None
+                            if _lk is not None and _lk in _fg_tids:
+                                _fg_pids.add(_pl.place_id)
                 _p2t = getattr(self, "_last_place_to_tid", None) or {}
-                _fg_pids = {pid for pid, tid in _p2t.items()
-                            if tid in _fg_tids}
+                _fg_pids |= {pid for pid, tid in _p2t.items()
+                             if tid in _fg_tids}
                 if _fg_pids:
                     _rows = np.asarray(_pr[2], int)
                     _keep = np.array([
@@ -2104,8 +2183,9 @@ class Stage1Runner:
                         and getattr(pm.places[r], "place_id", None)
                         in _fg_pids for r in _rows])
                     _pts, _pc = _pts[_keep], _pc[_keep]
-                if len(_pts):
-                    pools.append((_pts, _pc, "cold"))
+                    if len(_pts):
+                        pools.append((_pts, _pc, "cold"))
+                # else: cold pool abstains this frame (no fg identity)
         warped = None
         if persist.active and flow_bwd is not None:
             warped = persist.warp_forward(flow_bwd)
@@ -2137,14 +2217,18 @@ class Stage1Runner:
                                iterations=2)
                 bmask = _core if _core.any() else warped
                 blab = persist.lab
+            # [Build Z7f audit fix] bind the seed filter's linkage
+            # radius to this map's support scale (adjacent places
+            # sit ~one support radius apart; the 28px library
+            # default was a cat-frame accident).
+            _sup_now = float(getattr(pm, "support_radius", 0.0) or 0.0)
+            _seed_cfg = SeedFilterConfig(
+                link_radius=max(12.0, _sup_now))
             kept, finfo = filter_seed_points(
                 pts, pc, plab, belief_mask=bmask, belief_lab=blab,
-                shape=(h, w), point_enc=penc)
+                shape=(h, w), point_enc=penc, cfg=_seed_cfg)
             if len(kept):
-                # rows are verbatim copies of input rows: recover
-                # each kept point's pool of origin by exact match.
-                lut = {(round(float(x), 6), round(float(y), 6)): o
-                       for (x, y), o in zip(pts, origin)}
+                lut = _origin_lut(pts, origin)
                 _cold_rows = []
                 for (x, y) in kept:
                     o = lut.get((round(float(x), 6), round(float(y), 6)))
@@ -2165,7 +2249,18 @@ class Stage1Runner:
         seeds = seeds_from_points(
             [(float(x), float(y)) for x, y in kept], (h, w), radius=2) \
             if len(kept) else np.zeros((h, w), bool)
+        # [Build Z7f audit revision] runner opts in to the general
+        # consistency upgrades (library defaults stay legacy): the
+        # strict-adjacent-step + bounded-drift shading gate
+        # (step <= 15 L*, cumulative <= 35 L* from seed -- no global
+        # luminance down-weight) and the multi-scale lstd (3x3/9x9)
+        # + energy-gated high-coherence ridge block.  Mask stays
+        # independent of depth_order (near != figure).
+        _fig_cfg = FigureConfig(
+            step_l_gate=15.0, shade_l_gate=35.0,
+            texture_coh_hi=0.75, texture_coh_min=0.35)
         region = build_figure(arr, layers, seeds, depth_order=dord,
+                              cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo)
         self.last_depth_order = dord
         if region.abstain_reason is None:
@@ -2180,8 +2275,45 @@ class Stage1Runner:
                               lab_points=cold_kept_pts)
                 persist.note_outcome(True, corroborated=True)
             else:
-                persist.store(region.mask, arr, preserve_lab=True)
-                persist.note_outcome(True, corroborated=False)
+                # [Build Z7f audit fix] temporal-only geometry
+                # refresh is VALIDATED against the frozen
+                # prototype before it replaces the stored mask:
+                # only seed-connected pixels whose Lab lies within
+                # the seed filter's belief gate of persist.lab may
+                # be stored.  Without this, a leaked growth becomes
+                # the new stored geometry and the warp carries the
+                # leak forward even though the prototype stayed
+                # pure.  (Prototype freeze itself is untouched:
+                # preserve_lab=True still applies to what is stored;
+                # if nothing is consistent, nothing is stored and
+                # the outcome ages the TTL like an abstention.)
+                _store_mask = region.mask
+                if persist.lab is not None and lab_img is not None:
+                    from scipy.ndimage import label as _cc_label
+                    _dlab = np.sqrt(
+                        ((lab_img
+                          - np.asarray(persist.lab, float)) ** 2)
+                        .sum(axis=-1))
+                    _candm = region.mask & (_dlab <= float(_seed_cfg.lab_gate))
+                    _cc, _nc = _cc_label(_candm)
+                    _keep = np.unique(_cc[seeds]) if seeds.any() \
+                        else np.zeros((0,), int)
+                    _keep = _keep[_keep > 0]
+                    _vmask = np.isin(_cc, _keep) if _keep.size \
+                        else np.zeros_like(_candm)
+                    try:
+                        region.seed_info["temporal_validated_px"] = \
+                            int(_vmask.sum())
+                        region.seed_info["temporal_rejected_px"] = \
+                            int(region.mask.sum() - _vmask.sum())
+                    except Exception:
+                        pass
+                    _store_mask = _vmask if _vmask.any() else None
+                if _store_mask is not None:
+                    persist.store(_store_mask, arr, preserve_lab=True)
+                    persist.note_outcome(True, corroborated=False)
+                else:
+                    persist.note_outcome(False)
         else:
             persist.note_outcome(False)
         self.last_figure_region = region

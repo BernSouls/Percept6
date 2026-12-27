@@ -98,7 +98,7 @@ import numpy as np
 from scipy.ndimage import (binary_closing, binary_dilation,
                            binary_erosion, binary_fill_holes,
                            distance_transform_edt, gaussian_filter, label,
-                           uniform_filter)
+                           sobel, uniform_filter)
 
 from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
@@ -108,7 +108,7 @@ from perception.interior_field import (_chamfer, _downsample,
 from perception.ownership import (ownership_logodds,
                                   ownership_probability)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
+                             CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_NONE,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
 
 # cause code -> reporting barrier weight multiplier (luminance down)
@@ -143,9 +143,31 @@ class FigureConfig:
     the REPORTING barrier map.
     ``ownership_weights``: per-cue weights of the border-ownership
     gain fusion (enclosure / consistency / parallax depth order).
+    ``step_l_gate`` / ``shade_l_gate`` [Build Z7f audit revision]:
+    the shading admission pair.  ``step_l_gate`` bounds the L* step
+    between the candidate and EVERY 3x3 neighbour already admitted
+    (~15 L*; chroma neighbours are bounded by ``colour_gate``) --
+    a sharp material step seals at the first pixel while a gradual
+    ramp walks.  ``shade_l_gate`` bounds cumulative |L* - L*_seed|
+    (~35; never > 100).  There is deliberately NO global luminance
+    down-weight: the audit showed loosening all L* steps everywhere
+    also loosens them at object boundaries.
+    ``texture_coh_hi`` / ``texture_coh_min`` [Build Z7f audit
+    revision]: the energy-gated ridge block.  A frontier pixel with
+    coherence > ``texture_coh_hi`` AND trace above the interior
+    noise floor is blocked when its orientation is incoherent with
+    the admitted interior neighbourhood (double-angle resultant <
+    ``texture_coh_min``).  Dominant-angle matching is absent by
+    design.  ``texture_window`` neighbourhoods are read at TWO
+    scales for local std (3x3 fine, 9x9 coarse), both gated by
+    ``texture_gate``.
     """
     colour_gate: float = 22.0
     texture_gate: float = 3.0
+    step_l_gate: float = 15.0
+    shade_l_gate: float = 35.0
+    texture_coh_hi: float = 0.75
+    texture_coh_min: float = 0.35
     texture_window: int = 7
     close_radius: int = 2
     parallax_hard: float = 0.8
@@ -484,6 +506,52 @@ def _barrier_weight(layers: BoundaryLayers, cfg: FigureConfig,
     return w
 
 
+def _bilateral_lstd(lab_l: np.ndarray, lab_a: np.ndarray,
+                    lab_b: np.ndarray, size: int = 5,
+                    sigma: float = 20.0) -> np.ndarray:
+    """Edge-aware local std of L*: 5x5 window moments weighted by
+    exp(-dE^2 / 2 sigma^2) in Lab distance to the centre pixel.
+
+    [Build Z7f audit revision] replaces the plain uniform-filter
+    local std for the fine texture scale.  A plain window straddling
+    a material edge reads a variance spike (the two materials'
+    means differ), vetoing own-side candidates within the window
+    radius of every strong edge; the bilateral window reads the
+    centre pixel's own side, so own-side texture matches the
+    interior reference right up to the edge, while a candidate
+    that has crossed into a different texture still mismatches
+    (its bilateral std is the new material's).  Same-colour
+    texture seams (dE ~ 0 across) keep unit weights and behave
+    like the plain window, preserving the texture gate's
+    same-colour separation duty.  Computed once per frame
+    (25 shifted taps), no new feature bank."""
+    L = np.asarray(lab_l, float)
+    A = np.asarray(lab_a, float)
+    B = np.asarray(lab_b, float)
+    h, w = L.shape
+    r = int(size) // 2
+    Lp = np.pad(L, r, mode="edge")
+    Ap = np.pad(A, r, mode="edge")
+    Bp = np.pad(B, r, mode="edge")
+    wsum = np.zeros((h, w))
+    s1 = np.zeros((h, w))
+    s2 = np.zeros((h, w))
+    inv = 1.0 / (2.0 * float(sigma) * float(sigma))
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            sh_L = Lp[r + dy:r + dy + h, r + dx:r + dx + w]
+            sh_A = Ap[r + dy:r + dy + h, r + dx:r + dx + w]
+            sh_B = Bp[r + dy:r + dy + h, r + dx:r + dx + w]
+            d2 = (sh_L - L) ** 2 + (sh_A - A) ** 2 + (sh_B - B) ** 2
+            wt = np.exp(-d2 * inv)
+            wsum += wt
+            s1 += wt * sh_L
+            s2 += wt * sh_L * sh_L
+    mean = s1 / np.maximum(wsum, 1e-12)
+    var = s2 / np.maximum(wsum, 1e-12) - mean * mean
+    return np.sqrt(np.maximum(var, 0.0))
+
+
 def _diffuse_enclosure(shape: Tuple[int, int],
                        edge: np.ndarray) -> np.ndarray:
     """Bounded-diffusion enclosure over a composed barrier, reusing
@@ -514,10 +582,27 @@ def _diffuse_enclosure(shape: Tuple[int, int],
     if h < 3 or w < 3:
         return np.zeros((h, w), np.float32)
     penalty, enclose_scale, work, _cache, _floor = _params()
-    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64), int(work))
+    # [Build Z7f audit fix] resolution-aware diffusion: the shared
+    # interior_field work size (64) quantises a 227x128 frame into
+    # ~4x4 blocks and a single coarse ridge pixel at e=0.5 could
+    # saturate its whole block to clip1.  Raise the effective work
+    # resolution to >=128 (blocks shrink to ~2x2) and scale the
+    # enclosure normaliser with the working resolution,
+    # max(scale, 0.02 * penalty * min(e.shape)): measured on a
+    # synthetic closed ring this keeps interior/exterior contrast
+    # (0.996 vs 0.176, vs orig 1.000/0.204) while a single open
+    # ridge drops from max 0.75 to 0.26, and on real cat frames
+    # frac@1 roughly halves (cat1 t26 0.33->0.17, t54 0.26->0.12).
+    # (The audit's suggested 0.20 coefficient measured as collapsing
+    # ring contrast to 0.10 -- an order of magnitude too strong.)
+    _work_eff = max(int(work), 128)
+    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64),
+                                    _work_eff)
+    _scale_eff = max(float(enclose_scale),
+                     0.02 * float(penalty) * float(min(e.shape)))
     cost = 1.0 + float(penalty) * e
     enc = np.clip((_chamfer(cost) - _chamfer(np.ones_like(cost)))
-                  / max(float(enclose_scale), 1e-6), 0.0, 1.0)
+                  / max(float(_scale_eff), 1e-6), 0.0, 1.0)
     if enc.shape != (h, w):
         enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
     return enc.astype(np.float32)
@@ -561,42 +646,59 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     return interior, signed
 
 
-def _fuse_gain(enc_signed: np.ndarray, cons_signed: np.ndarray,
+def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
                depth_order: Optional[np.ndarray],
                weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
-    """Per-pixel border-ownership fusion routed through
-    ``perception.ownership`` (``ownership_logodds`` -> raw log-odds
-    evidence, ``ownership_probability`` -> calibrated reading; the
-    sign is carried explicitly because that probability depends on
-    |evidence|).  ``None`` cues are omitted, never read as votes —
-    the module's own combine contract.
+    """Per-pixel border-ownership gain fusion (read-only layer).
 
-    [Build Z7d] vectorised.  The Z7c version called the ownership
-    readers once per pixel in a Python loop (H*W dict constructions);
-    the math is elementwise, so it is computed here with the *same*
-    operations in the same order — per-cue clip to [-0.999, 0.999],
-    weighted ``log((1+v)/(1-v))`` sum in (enclosure, consistency,
-    parallax) order, then ``ownership_probability``'s
-    ``sigmoid(|lo|)`` with its |z|>=60 saturation guard, sign applied
-    explicitly.  Equivalence to the scalar readers is unit-tested
-    (< 1e-6); unknown weight names are skipped exactly as the
-    scalar ``cues.get`` lookup skips them."""
+    ``enclosure`` in [0, 1] (dense interior field), ``growth`` in
+    [0, 1] (soft F-consistency region, 1 inside the grown mask),
+    ``depth_order`` signed [-1, 1] or None.  Output prob in [0, 1].
+
+    [Build Z7f audit fix] the previous symmetric log-odds fusion
+    let a saturated enclosure (``enc=1.0`` -> +7.60) exactly cancel
+    an absent figure (``cons=-1`` -> -7.60), painting the whole
+    enclosed background at prob 0.50 (the orange glow), and let
+    ``enc=0.0`` (-7.60) punch holes through grown interior.  The
+    corrected fusion treats the three cues by their actual type:
+
+    - ``consistency`` (from ``growth``) is the bipolar backbone,
+      clipped to [-0.95, +0.95] before logit -- bounded evidence,
+      so no single cue can veto the grown region;
+    - ``enclosure`` is UNIPOLAR positive support: clipped to
+      [0, 0.85] and scaled by 2 (max +1.7 logit at weight 1), never
+      negative -- an unenclosed interior pixel loses nothing, and
+      an enclosed exterior gains nothing once the growth gate
+      (``growth > 0.01``) is off;
+    - ``depth_order`` modulates only where growth already exists
+      (``growth > 0.05``), preserving ``near != figure``.
+
+    Exterior plateau (growth 0, enclosure 1) now reads
+    sigmoid(-2.94) ~= 0.05; grown interior at enclosure 0 reads
+    sigmoid(+2.94) ~= 0.95.  Unknown weight names are skipped;
+    ``None`` depth order abstains on that cue.  Vectorised;
+    scalar-reference parity is unit-tested (< 1e-6)."""
     wmap = dict(weights)
-    shape = np.asarray(enc_signed).shape
-    cue_maps = {"enclosure": enc_signed, "consistency": cons_signed,
-                "parallax": depth_order}
-    lo = np.zeros(shape, np.float64)
-    for name in ("enclosure", "consistency", "parallax"):
-        m = cue_maps[name]
-        if m is not None and name in wmap:
-            v = np.clip(np.asarray(m, np.float64), -0.999, 0.999)
-            lo = lo + float(wmap[name]) * np.log((1.0 + v) / (1.0 - v))
-    alo = np.abs(lo)
-    p = np.ones_like(alo)
-    mid = alo < 60.0
-    p[mid] = 1.0 / (1.0 + np.exp(-alo[mid]))
-    out = np.where(lo >= 0.0, p, 1.0 - p)
-    return out.astype(np.float32)
+    enc = np.clip(np.asarray(enclosure, np.float64), 0.0, 1.0)
+    gro = np.clip(np.asarray(growth, np.float64), 0.0, 1.0)
+    cons = np.clip(2.0 * gro - 1.0, -0.95, 0.95)
+    lo = np.zeros(enc.shape, np.float64)
+    if "consistency" in wmap:
+        lo = lo + float(wmap["consistency"]) \
+            * np.log((1.0 + cons) / (1.0 - cons))
+    if "enclosure" in wmap:
+        lo = lo + np.where(
+            gro > 0.01,
+            float(wmap["enclosure"]) * np.clip(enc, 0.0, 0.85) * 2.0,
+            0.0)
+    if depth_order is not None and "parallax" in wmap:
+        lo = lo + np.where(
+            gro > 0.05,
+            float(wmap["parallax"])
+            * np.clip(np.asarray(depth_order, np.float64), -1.0, 1.0),
+            0.0)
+    lo = np.clip(lo, -30.0, 30.0)
+    return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 
 
 def build_figure(image, layers: BoundaryLayers, seeds,
@@ -624,14 +726,23 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     is_colour = False
     if arr.ndim == 2:
         shape = arr.shape
-        lab_l = arr.astype(float)
+        # [Build Z7f audit fix] greyscale enters in CIE L* [0,100]
+        # through the SAME _rgb_to_lab normalisation as colour
+        # frames (grey read as R=G=B): uint8 [0,255] and float
+        # [0,1] inputs now agree, and a max=1 uint8 frame reads
+        # near-black (L* < 1) instead of L=1.0 on a 0-255 scale
+        # that silently loosened every L* gate by 2.55x.
+        _grey3 = np.stack([arr, arr, arr], axis=-1)
+        lab_l = np.asarray(_rgb_to_lab(_grey3)[0], float)
         lab_a = np.zeros(shape)
         lab_b = np.zeros(shape)
     elif arr.ndim == 3 and arr.shape[2] == 3:
         is_colour = True
         shape = arr.shape[:2]
+        # raw input (uint8 preserved where given): _rgb01 inside
+        # _rgb_to_lab owns the single scale normalisation.
         lab_l, lab_a, lab_b = (np.asarray(c, float)
-                               for c in _rgb_to_lab(arr.astype(float)))
+                               for c in _rgb_to_lab(arr))
     else:
         raise ValueError(f"expected (H,W) grey or (H,W,3) RGB, got {arr.shape}")
     if layers.cause.shape != shape:
@@ -684,9 +795,25 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # boundary-DIFFERENCE field: it ramps across a material step, so
     # a local test on it walks across; measured leak 0.99).  Local std
     # is ~constant within a material and steps at its edge.
-    _m1 = uniform_filter(lab_l, size=5, mode="nearest")
-    _m2 = uniform_filter(lab_l * lab_l, size=5, mode="nearest")
-    lstd = np.sqrt(np.maximum(_m2 - _m1 * _m1, 0.0))
+    # [Build Z7f audit revision] EDGE-AWARE (bilateral) local std
+    # for the fine scale: window weights fall off with Lab distance
+    # to the centre pixel (sigma 20 -- plain-like within a material
+    # and across same-material seams where dE <= ~20, excluding
+    # other-material neighbours at dE >= ~40; a smaller sigma was
+    # measured to let the window follow a creeping candidate's own
+    # side and reopen the iso|stripe seam), so a window straddling a
+    # material edge reads the CENTRE side's variance instead of a
+    # straddle spike.  The plain windowed std spiked within 2 px
+    # of every strong edge and vetoed own-side candidates there
+    # (measured stall: 61% of the stalled frontier on a shaded-
+    # brown scene failed dt3 at the disk arc; coverage capped
+    # ~0.58-0.75 despite colour gates passing).  Creep protection
+    # is preserved: a candidate across a seam gets its own side's
+    # std (bilateral window follows the centre pixel), which still
+    # mismatches the interior reference when the materials'
+    # textures differ; same-colour texture seams keep weight ~1
+    # (dE~0) and behave exactly as the plain window did.
+    lstd = _bilateral_lstd(lab_l, lab_a, lab_b)
     proto = np.array([np.median(lab_l[seed_mask]),
                       np.median(lab_a[seed_mask]),
                       np.median(lab_b[seed_mask])])
@@ -695,14 +822,101 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     global_ok = d_glob <= (2.0 * float(cfg.colour_gate))
     par_hard = (par >= float(cfg.parallax_hard)) if par is not None else None
 
+    # [Build Z7f audit revision] shading gate: NO global luminance
+    # down-weight anywhere.  Admission requires ALL of:
+    #   (a) STRICT ADJACENT step: every 3x3 neighbour admitted into
+    #       the region so far (including the seed) agrees with the
+    #       candidate in BOTH L* (|dL*| <= step_l_gate, ~15) AND
+    #       chroma (hypot(da*, db*) <= chroma_gate); a step edge can
+    #       only be admitted one pixel past the line and then the
+    #       next frontier row always has the far side as a neighbour,
+    #       so a black-on-grey boundary seals at the first pixel --
+    #       while a gradual shading ramp (adjacent steps ~2-3 L*,
+    #       chroma ~0) walks freely;
+    #   (b) BOUNDED CUMULATIVE drift from the SEED prototype
+    #       |L* - L*_seed| <= shade_l_gate (~35, half the legacy
+    #       global 2*colour_gate, never > 100) plus the unchanged
+    #       global colour gate: a ramp can cross a wide shaded
+    #       cosphere but cannot wander into a different material.
+    # This is the audit's calibrated replacement for the v1 global
+    # lum_weight (which loosened every L* step everywhere, including
+    # at sharp object boundaries).
+    _seed_proto = np.array([float(np.median(lab_l[seed_mask])),
+                            float(np.median(lab_a[seed_mask])),
+                            float(np.median(lab_b[seed_mask]))])
+    _step_l = float(cfg.step_l_gate)
+    _step_c = float(cfg.colour_gate)
+    _shade_l = float(cfg.shade_l_gate)
+
+    # [Build Z7f audit revision] texture consistency vs the eroded
+    # interior (excluding the 2px frontier band):
+    #   (a) multi-scale local std of L*: 3x3 (fine grain) AND 9x9
+    #       (coarse grain) both compared to the interior reference
+    #       at cfg.texture_gate -- two materials matched at one
+    #       window size rarely match at both, and fine-scale-only
+    #       tests creep across fur/blinds grain changes;
+    #   (b) energy-gated high-coherence ridge block: a candidate
+    #       whose ENTERED material is a strongly oriented
+    #       (coh > texture_coh_hi) energetic ridge (trace above the
+    #       interior noise floor) incoherent with the admitted
+    #       interior neighbourhood is blocked -- a linear ridge
+    #       (blinds slat, carpet stripe) cannot creep into
+    #       isotropic fur, while a smooth shading ramp (high coh,
+    #       ~zero energy) is never blocked.  Dominant-angle
+    #       MATCHING (candidate angle vs seed angle) is deliberately
+    #       absent: seed-side orientation is unstable on sub-pixel
+    #       seeds and fur orientation varies within one subject
+    #       (audit B.3).  Orientation ahead of the candidate is
+    #       read by an outward probe (see the block below) because
+    #       the candidate pixel's own tensor straddles the seam.
+    # Structure tensor on CIE L*, no new feature bank.
+    _gx = sobel(lab_l, axis=1, mode="nearest")
+    _gy = sobel(lab_l, axis=0, mode="nearest")
+    # 9x9 integration support: a 5x5 tensor is incoherent within
+    # +-2 px of a material boundary (the frontier band itself), so
+    # a ridge candidate there reads coh~0.5 and slips the block;
+    # at 9x9 the stripe side reads coh=1.0 from its core to a few
+    # px of its edge while isotropic fur stays ~0.29.
+    _jxx = uniform_filter(_gx * _gx, size=9, mode="nearest")
+    _jyy = uniform_filter(_gy * _gy, size=9, mode="nearest")
+    _jxy = uniform_filter(_gx * _gy, size=9, mode="nearest")
+    _ori_energy = _jxx + _jyy
+    _den = _ori_energy + 1e-12
+    _ori_ux = (_jxx - _jyy) / _den
+    _ori_uy = (2.0 * _jxy) / _den
+    _ori_coh = np.sqrt(_ori_ux ** 2 + _ori_uy ** 2)
+    _lstd3 = lstd
+    _m1b = uniform_filter(lab_l, size=9, mode="nearest")
+    _m2b = uniform_filter(lab_l * lab_l, size=9, mode="nearest")
+    lstd9 = np.sqrt(np.maximum(_m2b - _m1b * _m1b, 0.0))
+
     # Frontier growth with a running region prototype (median Lab +
-    # median texture over the current region).  A gradual shading or
-    # material drift is tracked by the updating prototype; an abrupt
-    # step cannot be crossed because every frontier pixel at the
-    # step is far from the current prototype.  The global-vs-seed
-    # gate bounds total drift.  Per-pixel rejection does not stop
-    # growth around the pixel (the frontier is a ring), so isolated
-    # interior outliers become fillable holes, not walls.
+    # median texture over the current region) for the legacy local
+    # colour term, plus the audit's LOCAL ADJACENT terms above.  A
+    # gradual shading drift is tracked by the updating prototype; an
+    # abrupt step cannot be crossed because every frontier pixel at
+    # the step is far from the current prototype AND fails the
+    # adjacent-step test against its admitted neighbours.  Per-pixel
+    # rejection does not stop growth around the pixel (the frontier
+    # is a ring), so isolated interior outliers become fillable
+    # holes, not walls.
+    # [Build Z7f] coarse-scale (9x9) texture abstention at typed
+    # B edges: a 9x9 window straddles any edge within 4 px, so
+    # own-side candidates read a spiked std and are vetoed,
+    # carving a 4 px dead band inside every boundary that the
+    # 2 px closing cannot recover (measured: flat mug body
+    # capture 0.58, head region 0.59).  The 9x9 term therefore
+    # abstains inside the dilated typed-edge band, where B has
+    # already fired and the colour/adjacent/ridge gates + the
+    # never-abstaining 5x5 term still guard; where B MISSED a
+    # seam (cause NONE) both scales stay fully active, which is
+    # where the multi-scale test earns its keep.  (A blanket
+    # abstention for BOTH scales was measured to reopen seam
+    # creep -- tendrils + closing/hole-fill flood -- and is why
+    # the 5x5 term has no band.)
+    _edge_band9 = binary_dilation(
+        np.asarray(layers.cause) != CAUSE_NONE,
+        structure=np.ones((3, 3), bool), iterations=4)
     region = seed_mask.copy()
     kernel = np.ones((3, 3), bool)
     win = int(cfg.texture_window)
@@ -714,32 +928,164 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         pl = float(np.median(lab_l[region]))
         pa = float(np.median(lab_a[region]))
         pb = float(np.median(lab_b[region]))
-        dloc = np.sqrt((lab_l[ys, xs] - pl) ** 2 + (lab_a[ys, xs] - pa) ** 2
+        dloc = np.sqrt((lab_l[ys, xs] - pl) ** 2
+                       + (lab_a[ys, xs] - pa) ** 2
                        + (lab_b[ys, xs] - pb) ** 2)
-        # Local surface reference: mean of the local-std field over
+        # (a) adjacent-step test vs admitted 3x3 neighbours
+        _near_ok = np.ones(len(ys), bool)
+        _ys0 = np.clip(ys, 0, shape[0] - 1)
+        _xs0 = np.clip(xs, 0, shape[1] - 1)
+        for _dy in (-1, 0, 1):
+            for _dx in (-1, 0, 1):
+                if _dy == 0 and _dx == 0:
+                    continue
+                _qy = np.clip(ys + _dy, 0, shape[0] - 1)
+                _qx = np.clip(xs + _dx, 0, shape[1] - 1)
+                _in = region[_qy, _qx]
+                _dL = np.abs(lab_l[_ys0, _xs0] - lab_l[_qy, _qx])
+                _dC = np.hypot(lab_a[_ys0, _xs0] - lab_a[_qy, _qx],
+                               lab_b[_ys0, _xs0] - lab_b[_qy, _qx])
+                _near_ok &= (~_in) | ((_dL <= _step_l) & (_dC <= _step_c))
+        # (b) bounded cumulative drift from the seed prototype
+        _drift_ok = (np.abs(lab_l[ys, xs] - _seed_proto[0]) <= _shade_l)
+        # Local surface reference: mean of the local-std fields over
         # the ERODED region (interior, excluding the 2px frontier
         # band) part of a small window around each frontier pixel.
-        # Within one material the local std is ~constant, so the
-        # interior reference agrees with a same-material frontier
-        # pixel; across a material step the interior reference still
-        # carries the old material's std while the step pixel's std
-        # has already crossed, so they disagree by more than the
-        # gate.  Erosion is essential: referencing the full region
-        # lets admitted ramp pixels drag the reference across the
-        # step (measured leak 1.00); referencing a global median
-        # fails oppositely (within-material spread exceeds the
-        # between-material difference — measured stall).
+        # Erosion is essential (see git history): referencing the
+        # full region lets admitted ramp pixels drag the reference
+        # across a material step.
         interior = binary_erosion(region, structure=kernel, iterations=2)
-        ref_src = interior if interior.any() else region
+        # [Build Z7f audit hygiene] the seed core belongs to the
+        # reference from iteration 0.  Before the grown region is
+        # large enough to have a two-pixel erosion, falling back to
+        # the whole frontier lets the first admitted rind define
+        # the texture/orientation references; the seed is the only
+        # evidence known to be interior at that point.
+        ref_src = interior | seed_mask
         cnt = uniform_filter(ref_src.astype(np.float64), size=win,
                              mode="nearest") * (win * win)
-        tsum = uniform_filter(np.where(ref_src, lstd, 0.0), size=win,
-                              mode="nearest") * (win * win)
-        tref = np.where(cnt >= 3.0, tsum / np.maximum(cnt, 1e-9),
-                        float(np.median(lstd[ref_src])))
-        ok = (dloc <= float(cfg.colour_gate)) & global_ok[ys, xs] \
-            & (np.abs(lstd[ys, xs] - tref[ys, xs])
-               <= float(cfg.texture_gate))
+        tsum3 = uniform_filter(np.where(ref_src, _lstd3, 0.0), size=win,
+                               mode="nearest") * (win * win)
+        tsum9 = uniform_filter(np.where(ref_src, lstd9, 0.0), size=win,
+                               mode="nearest") * (win * win)
+        tref3 = np.where(cnt >= 3.0, tsum3 / np.maximum(cnt, 1e-9),
+                         float(np.median(_lstd3[ref_src])))
+        tref9 = np.where(cnt >= 3.0, tsum9 / np.maximum(cnt, 1e-9),
+                         float(np.median(lstd9[ref_src])))
+        # [Build Z7f audit revision] the adjacent-step test stands
+        # ALONGSIDE the legacy local term as an alternative path:
+        # admission needs the legacy gate against the running
+        # median OR (adjacent steps all within gate AND bounded
+        # seed drift).  The OR is essential -- the running median
+        # is dominated by the majority-bright side of a shaded
+        # cosphere, so the legacy term alone stalls shading at the
+        # median while the adjacent test walks it (measured: legacy
+        # replica stalls at x~72 on the sigma=2 ramp scene;
+        # adjacent-only crosses, cv2 Lab round-trip quantisation
+        # notwithstanding).  The global seed-prototype gate bounds
+        # total departure on both paths.
+        ok = global_ok[ys, xs] \
+            & (np.abs(_lstd3[ys, xs] - tref3[ys, xs])
+               <= float(cfg.texture_gate)) \
+            & ((np.abs(lstd9[ys, xs] - tref9[ys, xs])
+                <= float(cfg.texture_gate)) | _edge_band9[ys, xs]) \
+            & ((dloc <= float(cfg.colour_gate)) | (_near_ok & _drift_ok))
+        # energy-gated high-coherence ridge block [audit B.3]:
+        # a candidate is blocked when the material it is ENTERING
+        # is a high-coherence energetic ridge AND the admitted
+        # interior is orientation-INCOHERENT (double-angle
+        # resultant of the eroded interior neighbourhood below
+        # texture_coh_min).  No dominant-angle matching anywhere:
+        # a coherently-oriented admitted interior (striped fur,
+        # a shading ramp) is never blocked by this term, so
+        # subject-internal orientation variation (rotating tabby
+        # bands) still unites; an isotropic interior (plain fur)
+        # cannot creep into a linear ridge (blinds slat, carpet
+        # stripe).  Two measured refinements over the naive
+        # reading:
+        #   * the resultant is taken over the ERODED interior
+        #     (ref_src), not the frontier band -- a frontier-band
+        #     mean is poisoned within a few iterations by the
+        #     first creeping ridge pixels (resultant 0.14 -> 0.98
+        #     measured), which then "agree" with the probe and
+        #     open the floodgate; the eroded interior stays pure;
+        #   * the candidate's own coherence is contaminated at a
+        #     material seam (the 9x9 tensor straddles both sides;
+        #     boundary candidates read coh<0.75 for ~4 px past the
+        #     seam), so coherence/energy are probed 6 px OUTWARD
+        #     (away from the admitted-neighbour centroid) into
+        #     candidate-side material.  Isotropic fur ahead reads
+        #     coh~0.25 (never strong); a smooth shading ramp reads
+        #     high coh at ~zero trace (below the noise floor --
+        #     never strong); a linear ridge ahead reads coh=1.0
+        #     at full trace.
+        # noise floor = 10% of the interior median trace (the
+        # audit's trace>noise_floor): a median floor would never
+        # fire -- matched-std stripes carry ~the same trace as fur
+        # (measured 2150 vs 2400) -- while a smooth ramp's trace
+        # (~8) sits two orders below the floor.
+        _e_ref = 0.1 * float(np.median(_ori_energy[ref_src]))
+        # NOTE: the candidate pixel's OWN coherence is deliberately
+        # not a term: within +-4 px of ANY strong edge (including
+        # the object's own boundary) the 9x9 tensor straddles the
+        # edge and reads coh~1, so an own-pixel test carves a dead
+        # band inside every boundary (measured: own-term walls at
+        # 4 px inside a greyscale step; small-object capture
+        # 0.35).  The outward sustained probe reads candidate-side
+        # material clear of the seam instead.
+        _yy_g, _xx_g = np.mgrid[0:shape[0], 0:shape[1]]
+        _cnt3 = uniform_filter(region.astype(np.float64), size=3,
+                               mode="nearest") * 9.0
+        _mx3 = uniform_filter(_xx_g * region, size=3,
+                              mode="nearest") * 9.0
+        _my3 = uniform_filter(_yy_g * region, size=3,
+                              mode="nearest") * 9.0
+        _dc = np.maximum(_cnt3[ys, xs], 1e-9)
+        _odx = xs - _mx3[ys, xs] / _dc
+        _ody = ys - _my3[ys, xs] / _dc
+        _olen = np.hypot(_odx, _ody)
+        _has_dir = _olen > 1e-6
+        _pxs = np.clip(np.round(xs + np.where(_has_dir,
+                        6.0 * _odx / np.maximum(_olen, 1e-9), 0.0))
+                       .astype(int), 0, shape[1] - 1)
+        _pys = np.clip(np.round(ys + np.where(_has_dir,
+                        6.0 * _ody / np.maximum(_olen, 1e-9), 0.0))
+                       .astype(int), 0, shape[0] - 1)
+        # sustained-coherence requirement: a single step EDGE also
+        # reads coh~1 in the tensor band +-4 px around it, and a
+        # probe landing on the object's OWN boundary would block
+        # growth ~6 px early (measured: greyscale step coverage
+        # stalls at a vertical wall 8 px before the step).  A
+        # stripe FIELD stays coherent 6 px further along the same
+        # outward ray; a step does not.  Require both probes.
+        _pxs2 = np.clip(np.round(xs + np.where(_has_dir,
+                        16.0 * _odx / np.maximum(_olen, 1e-9), 0.0))
+                        .astype(int), 0, shape[1] - 1)
+        _pys2 = np.clip(np.round(ys + np.where(_has_dir,
+                        16.0 * _ody / np.maximum(_olen, 1e-9), 0.0))
+                        .astype(int), 0, shape[0] - 1)
+        _probe_strong = _has_dir \
+            & (_ori_coh[_pys, _pxs] > float(cfg.texture_coh_hi)) \
+            & (_ori_energy[_pys, _pxs] > _e_ref) \
+            & (_ori_coh[_pys2, _pxs2] > float(cfg.texture_coh_hi)) \
+            & (_ori_energy[_pys2, _pxs2] > _e_ref)
+        _cand = _probe_strong
+        if _cand.any():
+            _nb = uniform_filter(ref_src.astype(np.float64), size=win,
+                                 mode="nearest")
+            _mx = uniform_filter(_ori_ux * ref_src, size=win,
+                                 mode="nearest")
+            _my = uniform_filter(_ori_uy * ref_src, size=win,
+                                 mode="nearest")
+            _cys = ys[_cand]
+            _cxs = xs[_cand]
+            _den_n = np.maximum(_nb[_cys, _cxs], 1e-9)
+            _res = np.hypot(_mx[_cys, _cxs] / _den_n,
+                            _my[_cys, _cxs] / _den_n)
+            _block = _res < float(cfg.texture_coh_min)
+            _idx = np.nonzero(_cand)[0]
+            ok[_idx[_block]] = False
+
         if par_hard is not None:
             ok = ok & (~par_hard[ys, xs])
         if not ok.any():
@@ -754,9 +1100,70 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # Parallax-hard pixels are removed afterwards and only
     # seed-connected components survive, so closing can never bridge
     # a depth edge into a leak.
-    closed = binary_closing(region, structure=kernel,
-                            iterations=int(cfg.close_radius))
+    #
+    # [Build Z7f audit hygiene] three caps keep that completion
+    # from becoming an uncontrolled leak path:
+    #   * run the morphology only in the grown region's bounding
+    #     box expanded by the closing radius (the active bbox);
+    #     pixels outside it cannot be created by completion;
+    #   * strong, un-shadowed MULTI/COLOUR_ONLY typed walls are
+    #     masked out of the final completion additions.  The mask
+    #     is applied geometrically after hole-fill: a wall pixel
+    #     added by closing/fill is removed when it lies within
+    #     ``close_radius`` of background that is exterior-connected
+    #     in the closed set.  Enclosed interior stripes are
+    #     retained (their wall pixels are separated from exterior
+    #     background by the grown figure), while an exterior
+    #     material rind is not painted over merely because closing
+    #     bridged a narrow channel.  Shadow-consistent luminance
+    #     edges stay fillable, as before;
+    #   * already-grown pixels are never removed by this cap: the
+    #     wall mask is intersected with ``~region`` and the grown
+    #     region is unioned back below.
+    _close_r = int(cfg.close_radius)
+    _cause = np.asarray(layers.cause)
+    _shadow = (np.zeros(shape, float) if layers.shadow is None
+               else np.asarray(layers.shadow, float))
+    _wall = ((np.isin(_cause, (CAUSE_MULTI, CAUSE_COLOUR_ONLY)))
+             & (np.asarray(layers.strength, float)
+                >= float(cfg.strength_norm))
+             & (_shadow < 0.5)
+             & (~region))
+    if _close_r > 0 and region.any():
+        _rys, _rxs = np.nonzero(region)
+        _by0 = max(0, int(_rys.min()) - _close_r)
+        _by1 = min(shape[0], int(_rys.max()) + _close_r + 1)
+        _bx0 = max(0, int(_rxs.min()) - _close_r)
+        _bx1 = min(shape[1], int(_rxs.max()) + _close_r + 1)
+        _crop = region[_by0:_by1, _bx0:_bx1]
+        _closed_crop = binary_closing(
+            _crop, structure=kernel, iterations=_close_r)
+        closed = np.zeros(shape, bool)
+        closed[_by0:_by1, _bx0:_bx1] = _closed_crop
+        closed |= region
+    elif region.any():
+        closed = region.copy()
+    else:
+        closed = region.copy()
     filled = binary_fill_holes(closed)
+    if _wall.any():
+        # Exterior-connected background in the closed set.  Wall
+        # additions within the closing radius of that background
+        # are an exterior rind/bridge and are removed; wall pixels
+        # sealing an enclosed interior stripe are farther than
+        # that from exterior background and survive hole-fill.
+        _bg_lab, _n_bg = label(~closed)
+        if _n_bg:
+            _border_labels = np.unique(np.concatenate([
+                _bg_lab[0, :], _bg_lab[-1, :],
+                _bg_lab[:, 0], _bg_lab[:, -1]]))
+            _border_labels = _border_labels[_border_labels > 0]
+            if _border_labels.size:
+                _ext_bg = np.isin(_bg_lab, _border_labels)
+                _near_ext = binary_dilation(
+                    _ext_bg, structure=kernel,
+                    iterations=max(1, _close_r))
+                filled &= ~(_wall & _near_ext)
     if par_hard is not None:
         filled = filled & (~par_hard)
     lab_img, _ = label(filled)
@@ -779,8 +1186,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                           0.0, 1.0)
     # [Build Z7c] border-ownership gain fusion (read-only gain layer;
     # the binary mask above stays the measured consistency region).
-    cons_signed = (2.0 * prob_growth - 1.0).astype(np.float32)
-    prob = _fuse_gain(enc_signed, cons_signed, dord,
+    # [Build Z7f audit fix] corrected fusion: enclosure [0,1] as
+    # unipolar support, growth [0,1] as the bipolar backbone
+    # (see _fuse_gain); enc_signed is retained for reporting only.
+    prob = _fuse_gain(enclosure, prob_growth, dord,
                       tuple(cfg.ownership_weights))
     barrier = _barrier_weight(layers, cfg, par)
     contrib: Dict[str, float] = {}
@@ -866,20 +1275,30 @@ def mask_bbox(mask: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
 # ----------------------------------------------------------------------
 def _sample_bilinear(field: np.ndarray, xs: np.ndarray,
                      ys: np.ndarray) -> np.ndarray:
-    """Bilinear sample of a 2D field at float (xs, ys); border pixels
-    clamp (zero motion evidence outside the frame, never wrap)."""
+    """Bilinear sample of a 2D field at float (xs, ys).
+
+    [Build Z7f audit fix] sample positions outside
+    [0, w-1] x [0, h-1] return 0.0 -- a warped mask pixel whose
+    source left the frame is ABSENT, not smeared in from the
+    border.  (Previously coordinates were clipped to the edge,
+    dragging border values inward and inventing mask support
+    along the frame rim during fast pans.)"""
     f = np.asarray(field, float)
     h, w = f.shape[:2]
-    xs = np.clip(np.asarray(xs, float), 0.0, w - 1.0)
-    ys = np.clip(np.asarray(ys, float), 0.0, h - 1.0)
-    x0 = np.floor(xs).astype(int)
-    y0 = np.floor(ys).astype(int)
+    xs = np.asarray(xs, float)
+    ys = np.asarray(ys, float)
+    inside = (xs >= 0.0) & (xs <= w - 1.0) & (ys >= 0.0) & (ys <= h - 1.0)
+    xs_c = np.clip(xs, 0.0, w - 1.0)
+    ys_c = np.clip(ys, 0.0, h - 1.0)
+    x0 = np.floor(xs_c).astype(int)
+    y0 = np.floor(ys_c).astype(int)
     x1 = np.minimum(x0 + 1, w - 1)
     y1 = np.minimum(y0 + 1, h - 1)
-    fx = xs - x0
-    fy = ys - y0
-    return ((1 - fx) * (1 - fy) * f[y0, x0] + fx * (1 - fy) * f[y0, x1]
-            + (1 - fx) * fy * f[y1, x0] + fx * fy * f[y1, x1])
+    fx = xs_c - x0
+    fy = ys_c - y0
+    sampled = ((1 - fx) * (1 - fy) * f[y0, x0] + fx * (1 - fy) * f[y0, x1]
+               + (1 - fx) * fy * f[y1, x0] + fx * fy * f[y1, x1])
+    return np.where(inside, sampled, 0.0)
 
 
 @dataclass
@@ -934,7 +1353,9 @@ class TemporalFigurePersistence:
             return False
         arr = np.asarray(image, float)
         if arr.ndim == 3 and arr.shape[2] == 3:
-            lab = np.stack(_rgb_to_lab(arr), axis=-1)
+            # [Build Z7f audit fix] raw input to _rgb_to_lab
+            # (uint8 preserved; _rgb01 owns scale normalisation).
+            lab = np.stack(_rgb_to_lab(np.asarray(image)), axis=-1)
         else:
             lab = None
         proto = None
@@ -1103,7 +1524,10 @@ def rasterize_depth_order(cue, places, shape,
             seed[yi, xi] = False
             aval[yi, xi] = dv
             used[yi, xi] = True
-    if used.all():
+    # [Build Z7f audit fix] the guard is "no place landed in-frame"
+    # (nothing to rasterize), not "every pixel was landed on" --
+    # the latter wrongly nulled dense-but-valid depth maps.
+    if not used.any():
         return None
     _, inds = distance_transform_edt(seed, return_indices=True)
     out = aval[tuple(inds)]

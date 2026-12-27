@@ -267,9 +267,25 @@ def _activity_lum_both(lum01: np.ndarray,
     # exactly on a step ridge and peak ±2-3 px either side (node
     # placement reads those flank maxima).  B types pixels, so the
     # peak evidence is assigned back to the ridge neighbourhood with
-    # a 5x5 max-pool (the maps themselves are unchanged measurements;
-    # only this assignment is pooled).
-    return maximum_filter(out, size=5, mode="reflect"), out
+    # a radius-sqrt(5) disk max-pool (the maps themselves are unchanged
+    # measurements; only this assignment is pooled).
+    # [Build Z7f audit fix] the 5x5 SQUARE pool bloated stripes and
+    # merged distinct ridges along diagonals; a 3x3 square was
+    # measured to break centreline typing entirely (flank peaks sit
+    # +-2-3 px from the ridge, outside radius 1).  The sqrt(5) disk
+    # (21 taps vs the square's 25) keeps the axial bridge the
+    # centreline needs while shedding the square's far corners.
+    return maximum_filter(out, footprint=_RIDGE_POOL,
+                          mode="reflect"), out
+
+
+_RIDGE_POOL = (np.mgrid[-2:3, -2:3][0] ** 2
+               + np.mgrid[-2:3, -2:3][1] ** 2 <= 5)
+"""[Build Z7f] ridge-assignment pool footprint: radius-sqrt(5) disk
+(21 taps -- the 5x5 square minus its four (+-2, +-2) corners, the
+longest diagonal merges).  A 3x3 square measured as breaking
+centreline typing (flank peaks at +-2-3 px); this keeps the bridge
+with a smaller support than the audited 5x5 square."""
 
 
 def _activity_lum(lum01: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
@@ -307,7 +323,8 @@ def _activity_col_both(opp: np.ndarray,
                              / _denominator(den_mag, mode))
         out = np.maximum(out, act)
     # Same ridge assignment as _activity_lum (bandpass null at centre).
-    return maximum_filter(out, size=5, mode="reflect"), out
+    return maximum_filter(out, footprint=_RIDGE_POOL,
+                          mode="reflect"), out
 
 
 def _activity_col(opp: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
@@ -407,7 +424,12 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     log_ratio = np.log(np.maximum(mA, 1e-6) / np.maximum(mB, 1e-6))
     part1 = np.clip((cos - 0.7) / 0.3, 0.0, 1.0) \
         * np.clip(1.0 - np.abs(log_ratio) / np.log(2.0), 0.0, 1.0)
-    part1 = np.where(both_achroma, 1.0, part1)
+    # [Build Z7f audit fix] a neutral (achromatic) edge carries ZERO
+    # chromaticity evidence for cast shadow -- normalised chroma is
+    # undefined on both sides, so agreement must not read as 1.0.
+    # (Previously both_achroma forced part1=1, tagging every plain
+    # black/white material step as shadow-consistent.)
+    part1 = np.where(both_achroma, 0.0, part1)
     # --- Part 2: uniformity of log-attenuation along the tangent
     logs = []
     for tau in cfg.shadow_tangents:
@@ -422,6 +444,17 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     mean_log = logs.mean(axis=0)
     part2 = np.exp(-var / max(float(cfg.shadow_var_scale), 1e-9)) \
         * np.clip(-mean_log / 0.1, 0.0, 1.0)
+    # [Build Z7f audit fix] cap the attenuation to the physical
+    # cast-shadow regime: a diffuse shadow rarely darkens below
+    # ~0.25x the lit side, so a >20x luminance step along the edge
+    # is an albedo/material boundary, not a shadow -- ramp the
+    # attenuation evidence out between ratios 0.25 and 0.05 instead
+    # of letting clip(-mean_log/0.1) saturate at 1.0 for arbitrarily
+    # large steps.
+    _att_ramp = np.clip(
+        (mean_log - np.log(0.05)) / (np.log(0.25) - np.log(0.05)),
+        0.0, 1.0)
+    part2 = part2 * _att_ramp
     edge_gate = np.clip(g_lum / max(float(cfg.lum_thr), 1e-9), 0.0, 1.0)
     return (edge_gate * part1 * part2).astype(np.float32)
 

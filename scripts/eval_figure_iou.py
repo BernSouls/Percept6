@@ -109,7 +109,7 @@ def _sample(field, pts, shape):
 
 
 def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
-               enc_min):
+               enc_min, origins=None):
     """One F frame through the production seed filter + growth.
     Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
@@ -121,7 +121,9 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         penc = _sample(enc_map, cand_pts, shape)
         plab = None
         if image.ndim == 3:
-            lab_img = np.stack(_rgb_to_lab(image.astype(float)), axis=-1)
+            # [Build Z7f audit fix] raw input to _rgb_to_lab
+            # (uint8 preserved; _rgb01 owns scale normalisation).
+            lab_img = np.stack(_rgb_to_lab(image), axis=-1)
             plab = _sample(lab_img, cand_pts, shape)
         kept, finfo = filter_seed_points(
             np.asarray(cand_pts, float), cand_pc, plab,
@@ -132,7 +134,21 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
                               shape, radius=2) if len(kept) \
         else np.zeros(shape, bool)
     region = build_figure(image, layers, seeds, seed_info=finfo)
-    return region, layers
+    # [Build Z7f audit fix] recover each kept point's pool of origin
+    # by exact-coordinate match (kept rows are verbatim input rows;
+    # cold wins collisions, mirroring the runner) so the caller can
+    # apply production persistence semantics.
+    kept_origins = None
+    if origins is not None and len(kept):
+        _lut = {}
+        for (_x, _y), _o in zip(np.asarray(cand_pts, float), origins):
+            _k = (round(float(_x), 6), round(float(_y), 6))
+            if _o == "cold" or _k not in _lut:
+                _lut[_k] = _o
+        kept_origins = np.array([
+            _lut.get((round(float(x), 6), round(float(y), 6)), "cold")
+            for x, y in kept])
+    return region, layers, kept, kept_origins
 
 
 def _contrast(region) -> float:
@@ -168,16 +184,37 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
         prev_img = None
         ious, pops, contrasts, reasons = [], 0, [], {}
         for t, (img, gt) in enumerate(zip(frames, gt_masks)):
-            pts, pc, bmask, blab = seed_source(
+            _ss = seed_source(
                 t, {"prev_pred": prev_pred, "prev_img": prev_img,
                     "gt": gt, "persist": persist,
                     "flow_bwd": _bwd_flow(frames, t)})
-            region, _layers = _run_frame(img, flows[t], pts, pc,
-                                         bmask, blab, enc_min)
+            pts, pc, bmask, blab = _ss[0], _ss[1], _ss[2], _ss[3]
+            origins = _ss[4] if len(_ss) > 4 else None
+            region, _layers, kept, kept_origins = _run_frame(
+                img, flows[t], pts, pc, bmask, blab, enc_min,
+                origins=origins)
             ious.append(mask_iou(region.mask, gt))
             if region.abstain_reason is None:
                 pops += 1
-                persist.store(region.mask, img)
+                # [Build Z7f audit fix] production persistence
+                # semantics (was a bare store(mask, img), which
+                # let temporal-only pops re-anchor the prototype
+                # onto the grown mask and never reported outcomes):
+                # cold-kept points refresh the pure prototype;
+                # temporal-only pops preserve it; outcomes reported
+                # so TTL/corraboration match the runner exactly.
+                if kept_origins is not None and len(kept):
+                    _cold = np.asarray(kept)[kept_origins == "cold"]
+                elif kept_origins is None and len(kept):
+                    _cold = np.asarray(kept)   # unlabelled: all cold
+                else:
+                    _cold = np.zeros((0, 2), float)
+                if len(_cold):
+                    persist.store(region.mask, img, lab_points=_cold)
+                    persist.note_outcome(True, corroborated=True)
+                else:
+                    persist.store(region.mask, img, preserve_lab=True)
+                    persist.note_outcome(True, corroborated=False)
                 c = _contrast(region)
                 if np.isfinite(c):
                     contrasts.append(c)
@@ -248,19 +285,21 @@ def seed_gt_cold_then_temporal(t, ctx):
     persist = ctx["persist"]
     if t == 0:
         pts = persist.core_points(np.asarray(ctx["gt"], bool))
-        return pts, None, None, None
+        return pts, None, None, None, np.full(len(pts), "cold")
     if persist.active and ctx["flow_bwd"] is not None:
         warped = persist.warp_forward(ctx["flow_bwd"])
         if warped is not None and warped.any():
             pts = persist.core_points(warped)
-            return pts, None, warped, persist.lab
-    return np.zeros((0, 2), float), None, None, None
+            return pts, None, warped, persist.lab, \
+                np.full(len(pts), "temporal")
+    return np.zeros((0, 2), float), None, None, None, \
+        np.zeros((0,), dtype=object)
 
 
 def seed_oracle_gt(t, ctx):
     """--dir protocol: per-frame GT-eroded core (ORACLE upper bound)."""
     pts = ctx["persist"].core_points(np.asarray(ctx["gt"], bool))
-    return pts, None, None, None
+    return pts, None, None, None, np.full(len(pts), "cold")
 
 
 def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
@@ -291,12 +330,15 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                     pc_list.append(np.full(len(tp), 1.0))
                     origins.append("temporal")
         if not pts_list:
-            return np.zeros((0, 2), float), None, None, None
+            return np.zeros((0, 2), float), None, None, None, \
+                np.zeros((0,), dtype=object)
         pts = np.vstack(pts_list)
         pc = np.concatenate(pc_list)
+        _org = np.concatenate([
+            np.full(len(p), o) for p, o in zip(pts_list, origins)])
         bmask = warped if (persist.active and warped is not None) else None
         blab = persist.lab if persist.active else None
-        return pts, pc, bmask, blab
+        return pts, pc, bmask, blab, _org
 
     seed_trace.__name__ = "trace_cold_plus_temporal"
     return seed_trace

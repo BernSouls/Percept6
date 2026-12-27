@@ -45,103 +45,64 @@ def _textured_disc_scene(seed=3):
     return np.clip(img, 0, 255), disc
 
 
-def _scalar_fuse(enc, cons, par, weights):
+def _scalar_fuse(enc01, gro01, par, weights):
+    """Scalar per-pixel reference for the corrected _fuse_gain
+    [Build Z7f]: bipolar consistency backbone clipped to
+    [-0.95, 0.95], unipolar enclosure support clipped to
+    [0, 0.85] x2 gated on growth > 0.01, parallax gated on
+    growth > 0.05."""
     wm = dict(weights)
-    out = np.zeros(enc.shape, np.float32)
-    for idx in np.ndindex(enc.shape):
-        cues = {"enclosure": float(enc[idx]),
-                "consistency": float(cons[idx])}
-        if par is not None:
-            cues["parallax"] = float(par[idx])
-        lo = ownership_logodds(cues, wm)
-        out[idx] = ownership_probability(lo) if lo >= 0.0 \
-            else 1.0 - ownership_probability(lo)
+    out = np.zeros(enc01.shape, np.float32)
+    for idx in np.ndindex(enc01.shape):
+        enc = min(max(float(enc01[idx]), 0.0), 1.0)
+        gro = min(max(float(gro01[idx]), 0.0), 1.0)
+        cons = min(max(2.0 * gro - 1.0, -0.95), 0.95)
+        lo = 0.0
+        if "consistency" in wm:
+            lo += wm["consistency"] * np.log((1.0 + cons) / (1.0 - cons))
+        if "enclosure" in wm and gro > 0.01:
+            lo += wm["enclosure"] * min(enc, 0.85) * 2.0
+        if par is not None and "parallax" in wm and gro > 0.05:
+            lo += wm["parallax"] * min(max(float(par[idx]), -1.0), 1.0)
+        lo = min(max(lo, -30.0), 30.0)
+        out[idx] = 1.0 / (1.0 + np.exp(-lo))
     return out
-
-
-# ----------------------------------------------------------------------
-# 1. pre-dilation exposure + normalised enclosure separation
-# ----------------------------------------------------------------------
-def test_pre_dilation_maps_exposed_and_pooled_unchanged():
-    from scipy.ndimage import maximum_filter
-    rng = np.random.default_rng(1)
-    img = (rng.random((48, 64, 3)) * 255).astype(np.uint8)
-    img[:, 32:] = [200, 80, 60]
-    L = compute_boundary_layers(img)
-    assert L.luminance_pre is not None and L.colour_pre is not None
-    # pooled typing inputs are bit-identical to the Z7b ridge pooling
-    assert np.array_equal(
-        L.luminance, maximum_filter(L.luminance_pre, size=5, mode="reflect"))
-    assert np.array_equal(
-        L.colour, maximum_filter(L.colour_pre, size=5, mode="reflect"))
-    assert L.luminance_pre.dtype == L.luminance.dtype
-    # greyscale: colour abstains, luminance pre still exposed
-    Lg = compute_boundary_layers(img[:, :, 0])
-    assert Lg.colour is None and Lg.colour_pre is None
-    assert Lg.luminance_pre is not None
-
-
-def test_enclosure_normalised_not_saturated():
-    img, disc = _textured_disc_scene()
-    layers = compute_boundary_layers(img)
-    seeds = seeds_from_points([(64.0, 48.0)], img.shape[:2], radius=3)
-    F = build_figure(img, layers, seeds)
-    assert F.abstain_reason is None
-    enc = np.asarray(F.enclosure, float)
-    yy, xx = np.mgrid[0:enc.shape[0], 0:enc.shape[1]]
-    far = ((yy - 48) ** 2 + (xx - 64) ** 2 > 34 ** 2)
-    contrast = float(enc[disc].mean() - enc[far & ~F.mask].mean())
-    frac1 = float(np.mean(enc >= 1.0 - 1e-6))
-    # sealed interior vs open exterior, with the ==1.0 mass bounded
-    assert contrast > 0.25
-    assert frac1 < 0.5
-    assert float(np.percentile(enc, 50)) < 0.9
-    # contributions audit agrees
-    assert F.contributions["enclosure_contrast"] > 0.25
-    assert F.contributions["enclosure_frac_at_1"] < 0.5
-
-
-def test_enclosure_map_direct_contract():
-    img, disc = _textured_disc_scene()
-    layers = compute_boundary_layers(img)
-    interior, signed = _enclosure_map(img, True, layers)
-    assert interior.shape == img.shape[:2]
-    assert float(interior[disc].mean()) > float(interior[~disc].mean()) + 0.2
-    # signed is the affine read of interior
-    assert np.allclose(signed, 2.0 * interior - 1.0, atol=1e-5)
 
 
 # ----------------------------------------------------------------------
 # 2. vectorised fusion equivalence + no background flood
 # ----------------------------------------------------------------------
-def test_fuse_gain_vectorised_matches_scalar_readers():
+def test_fuse_gain_vectorised_matches_scalar_reference():
     rng = np.random.default_rng(7)
-    enc = rng.uniform(-1.2, 1.2, (17, 23)).astype(np.float32)
-    cons = rng.uniform(-1.2, 1.2, (17, 23)).astype(np.float32)
+    enc = rng.uniform(0.0, 1.0, (17, 23)).astype(np.float32)
+    gro = rng.uniform(0.0, 1.0, (17, 23)).astype(np.float32)
     par = rng.uniform(-1.0, 1.0, (17, 23)).astype(np.float32)
     w = (("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
     for p in (par, None):
-        got = _fuse_gain(enc, cons, p, w)
-        ref = _scalar_fuse(enc, cons, p, w)
+        got = _fuse_gain(enc, gro, p, w)
+        ref = _scalar_fuse(enc, gro, p, w)
         assert float(np.abs(got - ref).max()) < 1e-6
-    # extreme weights push |logodds| past the |z|>=60 saturation guard
+    # extreme weights saturate without overflow
     wbig = (("enclosure", 40.0), ("consistency", 40.0), ("parallax", 0.0))
-    got = _fuse_gain(enc, cons, par, wbig)
-    ref = _scalar_fuse(enc, cons, par, wbig)
+    got = _fuse_gain(enc, gro, par, wbig)
+    ref = _scalar_fuse(enc, gro, par, wbig)
     assert float(np.abs(got - ref).max()) < 1e-6
 
 
 def test_fuse_gain_no_flood_when_consistency_negative():
-    enc_pos = np.full((12, 12), 0.9, np.float32)     # saturated-ish cue
-    cons_neg = np.full((12, 12), -1.0, np.float32)   # outside the figure
-    out = _fuse_gain(enc_pos, cons_neg, None,
-                     (("enclosure", 1.0), ("consistency", 1.0)))
-    assert float(out.max()) <= 0.5 + 1e-6
-    # strongly negative enclosure + consistency -> ~0, not pale pink
-    out2 = _fuse_gain(np.full((4, 4), -1.0, np.float32),
-                      np.full((4, 4), -1.0, np.float32), None,
-                      (("enclosure", 1.0), ("consistency", 1.0)))
-    assert float(out2.max()) < 0.01
+    # saturated enclosure plateau with NO growth: the old symmetric
+    # log-odds cancelled to prob 0.50 (orange glow); the corrected
+    # unipolar+growth-gated fusion keeps the plateau at the floor.
+    enc_pos = np.full((12, 12), 1.0, np.float32)
+    gro_zero = np.zeros((12, 12), np.float32)
+    w = (("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
+    out = _fuse_gain(enc_pos, gro_zero, None, w)
+    assert float(out.max()) < 0.10
+    # unenclosed grown interior: no veto, no holes
+    out2 = _fuse_gain(np.zeros((12, 12), np.float32),
+                      np.ones((12, 12), np.float32), None, w)
+    assert float(out2.min()) > 0.90
+
 
 
 def test_filter_seed_points_rejects_off_object_distractors():

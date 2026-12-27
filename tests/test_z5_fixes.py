@@ -217,7 +217,12 @@ def _freeze_ref(r, anch, structs, support=28.0):
     snap = try_snapshot(_stub_pm(anch, structs, support), True,
                         AttentionConfig())
     assert snap is not None
-    assert r._get_attn().freeze_anchor(snap)
+    # [Build Z7f] the runner's attn now carries the freeze floor +
+    # 3-frame coherent warm-up; drive the (identical-prototype)
+    # snapshot through the streak -- slot 0 still ends frozen, as
+    # these Z5 mechanics tests require.
+    _attn = r._get_attn()
+    assert any(_attn.freeze_anchor(snap) for _ in range(3))
 
 
 def _grid(cx=100.0, cy=100.0, nx=5, ny=4, step=10.0):
