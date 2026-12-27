@@ -200,7 +200,7 @@ def render(tag):
         ov = img.copy().astype(float)*0.45
         prob = np.asarray(f['prob'], float)
         ov[prob>0.5] = ov[prob>0.5]*0.4 + np.array([255,140,0])*0.6
-        axs[5].imshow(ov.astype(np.uint8)); axs[5].set_title(f"F gain + contour\nseed_source={f['seed_source']}", fontsize=8)
+        axs[5].imshow(ov.astype(np.uint8)); axs[5].set_title(f"F gain + contour\nsrc={f['seed_source']}", fontsize=8)
         ov2 = img.copy().astype(float)
         ov2[mask] = ov2[mask]*0.45 + np.array([0,180,180])*0.55
         axs[6].imshow(ov2.astype(np.uint8))
@@ -209,7 +209,7 @@ def render(tag):
         if _sp:
             _spa = np.asarray(_sp, float)
             axs[6].scatter(_spa[:,0], _spa[:,1], s=22, c='red', marker='x', linewidths=0.9)
-        axs[6].set_title(f'F mask + 150-place web (white) + kept seeds (red x, n={len(_sp)})', fontsize=8)
+        axs[6].set_title(f'F mask + web (white) + seeds (red x, n={len(_sp)})', fontsize=8)
         for ax in axs: ax.axis('off')
         fig.suptitle(title, fontsize=8.5)
         fig.text(0.5, 0.015, LEGEND, ha='center', fontsize=8, family='monospace')
