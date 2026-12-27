@@ -1518,6 +1518,12 @@ def _v2_precompute(grey, rgb, support_r: float, *,
     surface_maps = (np.abs(np.where(valid, log_raw, log_lum_s) - log_lum_s),
                     np.abs(log_lum_s - m2),
                     np.abs(m2 - m3))
+    # [Build Z8b L5a] frozen-contract alignment guard: the 3-band
+    # DoG spectrum consumer (figure.py) relies on exactly three
+    # (H, W)-aligned band maps; assert here at the source.
+    assert len(surface_maps) == 3 and all(
+        m.shape == log_raw.shape for m in surface_maps), \
+        "surface_maps contract: 3-band (H, W) alignment"
     gy_lg, gx_lg = _grad2_full(log_lum_s)
     gx_lg = np.where(valid_grad, gx_lg, 0.0)
     gy_lg = np.where(valid_grad, gy_lg, 0.0)

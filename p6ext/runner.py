@@ -565,6 +565,9 @@ class Stage1Runner:
         self.last_figure_region = None
         self.last_depth_order = None    # rasterized parallax map (or None)
         self._fig_persist = None
+        # [Build Z8b L2b] same-frame-only ego stash (cleared at
+        # every step_frame entry and in _reinit; never stale).
+        self._last_ego_T = None
         self._z7e_prev_image = None
         self._ref2d_seen: Dict[str, Dict[Any, int]] = {}
         self._ref2d_set: Dict[str, Dict[Any, int]] = {}
@@ -2150,6 +2153,7 @@ class Stage1Runner:
         self._prev_looming_extent = None
         self._last_looming = None
         self.last_cue_edge_counts = {}
+        self._last_ego_T = None
         self._persist2d = {}
         self._ref2d = {}
         self._ordinal_pairs = ()
@@ -2339,7 +2343,8 @@ class Stage1Runner:
         if persist is None:
             persist = TemporalFigurePersistence()
             self._fig_persist = persist
-        enc_map, _signed = _enclosure_map(arr, arr.ndim == 3, layers)
+        enc_map, _signed = _enclosure_map(arr, arr.ndim == 3, layers,
+                                          texture_ridge=True)
         lab_img = None
         if arr.ndim == 3:
             # [Build Z7f audit fix] raw input to _rgb_to_lab
@@ -2532,13 +2537,78 @@ class Stage1Runner:
         # luminance down-weight) and the multi-scale lstd (3x3/9x9)
         # + energy-gated high-coherence ridge block.  Mask stays
         # independent of depth_order (near != figure).
+        # [Build Z8b L2b] ego-compensated backward-flow residual.
+        # flow_bwd lives on CURRENT-frame coordinates (same grid as
+        # arr); the ego forward model (ego.py:29) c = s*p@R.T + t
+        # gives the exact backward prediction p = ((x_cur - t) @ R)/s,
+        # so v_res = flow_bwd - (p - x_cur) and g_mot_res is the
+        # grad-norm of its Gaussian-smoothed (sigma=1.0) field.
+        # Abstain (parallax=None) when flow_bwd is None or no
+        # same-frame valid ego_T was stashed.  Inside the eroded
+        # warped belief mask ridges are suppressed unless the
+        # pre-loop cause map corroborates (MULTI/COLOUR_ONLY/
+        # TEXTURE_ONLY; T-junction pixels carry MULTI cause) -- the
+        # in-loop ~_near_ok corroboration lives in figure.py.
+        _par_map = None
+        _par_eroded = None
+        _par_corr = None
+        if flow_bwd is not None and \
+                getattr(self, "_last_ego_T", None) is not None:
+            try:
+                from scipy.ndimage import gaussian_filter as _gf_r
+                from scipy.ndimage import binary_erosion as _erode_r
+                _T = self._last_ego_T
+                if isinstance(_T, np.ndarray) and _T.shape == (3, 2):
+                    _s_e = float(np.linalg.norm(_T[0]))
+                    _R_e = _T[:2] / max(_s_e, 1e-9)
+                    _t_e = np.asarray(_T[2], float)
+                else:
+                    _s_e, _R_e, _t_e = _T
+                    _s_e = float(_s_e)
+                    _R_e = np.asarray(_R_e, float)
+                    _t_e = np.asarray(_t_e, float)
+                if (_s_e > 1e-6 and np.isfinite(_s_e)
+                        and np.isfinite(_R_e).all()
+                        and np.isfinite(_t_e).all()):
+                    _yy, _xx = np.mgrid[0:h, 0:w]
+                    _xc = np.stack([_xx, _yy], axis=-1).astype(float)
+                    _pred_bwd = ((_xc - _t_e) @ _R_e) / _s_e - _xc
+                    _v_res = np.asarray(flow_bwd, float) - _pred_bwd
+                    _vx = _gf_r(_v_res[..., 0], 1.0, mode="nearest")
+                    _vy = _gf_r(_v_res[..., 1], 1.0, mode="nearest")
+                    _gy1, _gx1 = np.gradient(_vx)
+                    _gy2, _gx2 = np.gradient(_vy)
+                    _gmr = np.hypot(np.hypot(_gx1, _gy1),
+                                    np.hypot(_gx2, _gy2))
+                    _par_map = np.clip(_gmr, 0.0, 1.0)
+                    if warped is not None and np.shape(warped) == (h, w):
+                        _par_eroded = _erode_r(
+                            np.asarray(warped, bool), iterations=2)
+                    else:
+                        _par_eroded = np.zeros((h, w), bool)
+                    from p6ext.consensus import \
+                        CAUSE_COLOUR_ONLY as _CCO, CAUSE_MULTI as _CMU, \
+                        CAUSE_TEXTURE_ONLY as _CTO
+                    _par_corr = np.isin(np.asarray(layers.cause),
+                                        (_CMU, _CCO, _CTO))
+            except Exception:
+                _par_map = None
+                _par_eroded = None
+                _par_corr = None
         _fig_cfg = FigureConfig(
             step_l_gate=15.0, shade_l_gate=35.0,
-            texture_coh_hi=0.75, texture_coh_min=0.35)
+            texture_coh_hi=0.75, texture_coh_min=0.35,
+            # parallax_hard in g_mot_res units: synthetic moving-disk
+            # boundary band p50 0.094 / far-field p99 0.26 measured;
+            # 0.10 blocks ~45% of band pixels vs ~5% far-field.
+            parallax_hard=0.10, enc_texture_ridge=True)
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo,
-                              enclosure=enc_map)
+                              enclosure=enc_map,
+                              parallax=_par_map,
+                              parallax_eroded_mask=_par_eroded,
+                              parallax_corroborated=_par_corr)
         self.last_depth_order = dord
         # [Build Z8b Bug 0.2] per-cue provenance on EVERY figure
         # record (was inside the temporal-Lab validation branch,
@@ -2672,6 +2742,10 @@ class Stage1Runner:
         # (self._pm.view_id is stale whenever an unobservable frame
         # skipped the map rebuild).
         self._cur_view_id = str(view_id)
+        # [Build Z8b L2b] same-frame-only ego stash cleared at
+        # frame entry: a stale ego_T from t-1 must never feed this
+        # frame's parallax arbitration.
+        self._last_ego_T = None
         self._cur_part_id = part_id
         self._prev_R = getattr(self, "_cur_R", None)
         self._prev_t = getattr(self, "_cur_t", None)
@@ -2746,6 +2820,19 @@ class Stage1Runner:
                 ego_T = ego_obs.transform_2d
         if ego_T is not None:
             self._par_px += float(np.linalg.norm(np.asarray(ego_T[2], float)))
+        # [Build Z8b L2b] stash THIS frame's ego for the figure gain's
+        # motion-residual parallax (consumed later in the same
+        # step_frame by _update_figure_gain; cleared at entry and in
+        # _reinit).  Abstain when the regime is
+        # TRANSLATION_PARALLAX/UNOBSERVABLE without valid drift -- a
+        # bare regime label is not a motion model.
+        _stash_ok = ego_T is not None and state != "unobservable"
+        if _stash_ok and ego_obs is not None \
+                and not bool(getattr(ego_obs, "drift_valid", True)):
+            _reg = str(getattr(ego_obs, "regime", ""))
+            if "TRANSLATION_PARALLAX" in _reg or "UNOBSERVABLE" in _reg:
+                _stash_ok = False
+        self._last_ego_T = ego_T if _stash_ok else None
         # [Build X] opt-in known-pose ego bypass (default OFF,
         # legacy bit-identical): a trusted caller pose (valid
         # rotation + finite centre) carries the camera motion when

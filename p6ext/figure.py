@@ -184,6 +184,25 @@ class FigureConfig:
     min_seed_pixels: int = 5
     soft_sigma: float = 1.0         # prob-edge softening (px)
     strength_norm: float = 2.0
+    # [Build Z8b Phase 2A] specialist gates (measure-first; see
+    # docs/verification/xray_z8b/findings.md probe tables).
+    # L5a PARKED (Build Z8b Step 1 unwind): spectrum_gate=None
+    # disables the gate entirely (zero behaviour change, zero
+    # compute).  The clean simple form is kept behind this opt-in;
+    # stacked abstention heuristics around it (median spike filter,
+    # dilated edge bands, hybrid local/global reference,
+    # energy-rise abstention) were rolled back -- they were tuned
+    # against one synthetic with no real-frame IoU check and two of
+    # them measurably flooded z7f/z7g seam scenes.  Re-enable only
+    # on measured IoU improvement.
+    spectrum_gate: Optional[float] = None  # L5a: L1 tau on normalised 3-band DoG signature; None = parked/off
+    spectrum_sigma: float = 1.0           # L5a: bands at (s, 2s, 4s), placemap.py:1518 construction
+    spectrum_energy_min: float = 0.1      # L5a: flat-flat pairs abstain from the gate
+    shadow_step_shadow_min: float = 0.8   # L4: cast-shadow step allowance, shadow-likelihood floor
+    shadow_step_du_max: float = 0.12      # L4: unit-chroma-direction stability for the step allowance
+    shade_dir_du_max: float = 0.25        # L4: hue-direction match to seed for drift widening
+    shade_dir_cmin: float = 5.0           # L4: chroma-magnitude floor for direction witnesses
+    enc_texture_ridge: bool = False       # L6a: enclosure texture-ridge augmentation (runner opts in)
     ownership_weights: Tuple[Tuple[str, float], ...] = (
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 
@@ -772,8 +791,46 @@ def _diffuse_enclosure(shape: Tuple[int, int],
     return enc.astype(np.float32)
 
 
+def _texture_ridge(arr: np.ndarray,
+                     layers: BoundaryLayers) -> np.ndarray:
+    """[Build Z8b L6a] high-coherence NMS ridge on ``layers.texture``
+    in [0, 1]: texture magnitude (p99.5-normalised) gated by the
+    luminance structure-tensor coherence (x1.5 ramp) and thinned to
+    local maxima.  Raw ``layers.texture`` is never mutated; this is
+    a derived specialist view for the enclosure barrier only.
+    Measured: isoluminant stripe ring closes with or without it
+    (inside 0.969 raw / 0.971 ridge); uniform tabby field rises to
+    mean 0.087 (bounded, no flooding); cat1_t53 enclosure mean
+    +0.051 when augmented -- hence the explicit opt-in flag."""
+    tex = getattr(layers, "texture", None)
+    a = np.asarray(arr, float)
+    h, w = a.shape[:2]
+    if tex is None:
+        return np.zeros((h, w), float)
+    tex = np.asarray(tex, float)
+    if tex.shape != (h, w):
+        return np.zeros((h, w), float)
+    lum = a.mean(axis=-1) if a.ndim == 3 else a
+    if lum.size and float(lum.max()) > 1.5:
+        lum = lum / 255.0
+    from scipy.ndimage import gaussian_filter as _gf, maximum_filter as _mf
+    sm = _gf(lum, 1.0, mode="nearest")
+    gy, gx = np.gradient(sm)
+    jxx = _gf(gx * gx, 2.0, mode="nearest")
+    jyy = _gf(gy * gy, 2.0, mode="nearest")
+    jxy = _gf(gx * gy, 2.0, mode="nearest")
+    coh = np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy ** 2) \
+        / np.maximum(jxx + jyy, 1e-12)
+    coh = np.clip(coh, 0.0, 1.0)
+    tn = np.clip(tex / max(float(np.percentile(tex, 99.5)), 1e-9), 0.0, 1.0)
+    ridge = tn * np.clip(coh * 1.5, 0.0, 1.0)
+    nms = ridge >= _mf(ridge, size=3, mode="nearest") - 1e-12
+    return np.where(nms, ridge, 0.0)
+
+
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
-                   layers: BoundaryLayers) -> Tuple[np.ndarray, np.ndarray]:
+                   layers: BoundaryLayers,
+                   texture_ridge: bool = False) -> Tuple[np.ndarray, np.ndarray]:
     """Dense enclosure from a *normalised* composed barrier (HxW
     retained — never collapsed to a scalar here; see
     :func:`_diffuse_enclosure` for why the diffusion is driven
@@ -805,6 +862,12 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
         if lum.size and float(lum.max()) > 1.5:
             lum = lum / 255.0
         edge = _edge_magnitude(lum)
+    if texture_ridge:
+        # [Build Z8b L6a] ridge-gated texture barrier augmentation.
+        # Explicit flag: callers can compute/inspect raw (False) and
+        # augmented (True) enclosures independently; raw layers are
+        # never mutated.  NEVER raw texture/lstd into the barrier.
+        edge = np.maximum(edge, _texture_ridge(arr, layers))
     interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
     signed = (2.0 * interior - 1.0).astype(np.float32)
     return interior, signed
@@ -871,7 +934,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                  cfg: Optional[FigureConfig] = None,
                  seed_source: str = "cold_anchors",
                  seed_info: Optional[Dict[str, object]] = None,
-                 enclosure: Optional[np.ndarray] = None
+                 enclosure: Optional[np.ndarray] = None,
+                 parallax_eroded_mask: Optional[np.ndarray] = None,
+                 parallax_corroborated: Optional[np.ndarray] = None
                  ) -> FigureRegion:
     """Grow the figure region F from verified seeds.
 
@@ -954,7 +1019,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # [Build Z7c] dense enclosure first: it is a frame-level reused
     # measurement (available even when F abstains on seeds).
     if enclosure is None:
-        enclosure, _enc_signed = _enclosure_map(arr, is_colour, layers)
+        enclosure, _enc_signed = _enclosure_map(
+            arr, is_colour, layers,
+            texture_ridge=bool(cfg.enc_texture_ridge))
 
     n_seed = int(seed_mask.sum())
     available = {"consistency": True, "enclosure": True,
@@ -976,6 +1043,44 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         return _abstain("insufficient_seeds")
 
     tex = np.asarray(layers.texture, float)
+    # [Build Z8b L5a PARKED] 3-band DoG spectral signature --
+    # clean simple form, opt-in only (cfg.spectrum_gate=None parks
+    # it: zero compute, zero behaviour change).  Bands (B0,B1,B2)
+    # at (sigma, 2*sigma, 4*sigma) on L* -- same construction as
+    # matching/m70/placemap.py:1518 surface_maps (asserted there);
+    # s = B/(sum+eps) is scale-free texture character (fine grain
+    # in B0, coarse blotch in B2; measured median L1 separation
+    # 1.23 at matched lstd9).  s_ref is the median windowed
+    # signature over the eroded interior; flat-flat pairs abstain.
+    # Known limitation (why parked): the sigma=4 B2 step response
+    # contaminates windowed s ~12px from a sharp step and stalls
+    # own-side growth there (measured grey-step recall 0.625);
+    # stacked abstention fixes for this were unwound in Step 1 --
+    # re-enable only against real-frame IoU.
+    _spec_on = cfg.spectrum_gate is not None
+    _S0w_full = _S1w_full = _S2w_full = _Ew_full = None
+    if _spec_on:
+        from scipy.ndimage import gaussian_filter as _gaussf
+        _sig = float(cfg.spectrum_sigma)
+        _g0 = _gaussf(lab_l, _sig, mode="nearest")
+        _g1 = _gaussf(lab_l, 2.0 * _sig, mode="nearest")
+        _g2 = _gaussf(lab_l, 4.0 * _sig, mode="nearest")
+        _B0 = np.abs(lab_l - _g0)
+        _B1 = np.abs(_g0 - _g1)
+        _B2 = np.abs(_g1 - _g2)
+        _Eband = _B0 + _B1 + _B2
+        _S0 = _B0 / (_Eband + 1e-9)
+        _S1 = _B1 / (_Eband + 1e-9)
+        _S2 = _B2 / (_Eband + 1e-9)
+        _S0w_full = uniform_filter(_S0, size=int(cfg.texture_window),
+                                   mode="nearest")
+        _S1w_full = uniform_filter(_S1, size=int(cfg.texture_window),
+                                   mode="nearest")
+        _S2w_full = uniform_filter(_S2, size=int(cfg.texture_window),
+                                   mode="nearest")
+        _Ew_full = uniform_filter(_Eband,
+                                  size=int(cfg.texture_window),
+                                  mode="nearest")
     # Material-value field for the consistency test: local L* std in
     # a 5x5 window.  B.texture itself cannot serve (it is a two-sided
     # boundary-DIFFERENCE field: it ramps across a material step, so
@@ -1007,6 +1112,57 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                      + (lab_b - proto[2]) ** 2)
     global_ok = d_glob <= (2.0 * float(cfg.colour_gate))
     par_hard = (par >= float(cfg.parallax_hard)) if par is not None else None
+    # [Build Z8b L4] shadow/shading witnesses (measure-first):
+    # the unit chroma direction u=(a,b)/||(a,b)|| is stable under
+    # multiplicative shading (synthetic linear-multiply cast shadow
+    # |du|=0.008-0.018, smooth ramp |du|~0.018) while a/L*
+    # normalised chromaticity is not (|du| 0.38-0.42 on the ramp);
+    # a material change moves u by 0.205 and a neutral step has no
+    # measurable direction at all.  Direction witnesses therefore
+    # require chroma magnitude >= shade_dir_cmin on BOTH sides.
+    _Cmag = np.hypot(lab_a, lab_b)
+    _Ua = np.where(_Cmag > 1e-9, lab_a / np.maximum(_Cmag, 1e-9), 0.0)
+    _Ub = np.where(_Cmag > 1e-9, lab_b / np.maximum(_Cmag, 1e-9), 0.0)
+    _seed_dir = None
+    _sd_ok = seed_mask & (_Cmag >= float(cfg.shade_dir_cmin))
+    if _sd_ok.any():
+        _seed_dir = np.array([np.median(_Ua[_sd_ok]),
+                              np.median(_Ub[_sd_ok])])
+    _shade_dir_ok = np.zeros(shape, bool)
+    if _seed_dir is not None:
+        _shade_dir_ok = (_Cmag >= float(cfg.shade_dir_cmin)) & (
+            np.hypot(_Ua - _seed_dir[0], _Ub - _seed_dir[1])
+            <= float(cfg.shade_dir_du_max))
+    _shadow_map = (np.zeros(shape, float) if layers.shadow is None
+                   else np.asarray(layers.shadow, float))
+    # [Build Z8b Step 1 unwind] the dilated strong-edge abstention
+    # bands (for the lstd pair and for the spectrum gate) were
+    # rolled back: at material seams their footholds poisoned the
+    # ridge-block resultant (measured stripe flood 0.96 on the
+    # z7f/z7g seam scenes; band-off seals).  L4 keeps only the
+    # shadow-step allowance + shading-drift widening.
+    _dc_seed = np.hypot(lab_a - proto[1], lab_b - proto[2])
+    _shade_l_wide = min(100.0, 2.0 * float(cfg.shade_l_gate))
+    # Shading-walk widening on global_ok: hue-direction-matched,
+    # chroma-seed-strict pixels may traverse L* up to the wide bound.
+    global_ok = global_ok | (_shade_dir_ok
+                             & (_dc_seed <= float(cfg.colour_gate))
+                             & (np.abs(lab_l - proto[0]) <= _shade_l_wide))
+    # [Build Z8b L2b] parallax arbitration maps: None eroded-mask
+    # keeps the legacy unconditional par_hard behaviour.
+    _par_eroded = None
+    _par_corr = None
+    if par_hard is not None and parallax_eroded_mask is not None:
+        _par_eroded = np.asarray(parallax_eroded_mask, bool)
+        if _par_eroded.shape != shape:
+            raise ValueError(
+                f"parallax_eroded_mask shape {_par_eroded.shape} != {shape}")
+        _par_corr = (np.zeros(shape, bool)
+                     if parallax_corroborated is None
+                     else np.asarray(parallax_corroborated, bool))
+        if _par_corr.shape != shape:
+            raise ValueError(
+                f"parallax_corroborated shape {_par_corr.shape} != {shape}")
 
     # [Build Z7f audit revision] shading gate: NO global luminance
     # down-weight anywhere.  Admission requires ALL of:
@@ -1160,13 +1316,42 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & (np.abs(lab_l[_ys0, _xs0] - _sum_l / _den_nn) <= _step_l) \
             & (np.hypot(lab_a[_ys0, _xs0] - _sum_a / _den_nn,
                         lab_b[_ys0, _xs0] - _sum_b / _den_nn) <= _step_c)
+        # [Build Z8b L4] cast-shadow step allowance: a SHARP luminance
+        # step may be crossed only when the shadow specialist flags
+        # the candidate (shadow >= 0.8; synthetic linear-multiply
+        # shadow reads 0.985-0.990 at the edge, real strong steps
+        # read ~0), the unit chroma direction is stable vs the
+        # admitted-neighbour mean (|du| <= 0.12; cast shadow
+        # 0.008-0.018 vs material change 0.205), BOTH chromas are
+        # measurable (>= 5), and the adjacent chroma step stays
+        # within colour_gate.  Neutral steps never qualify
+        # (C < 5 and shadow == 0); cat1 fur->blanket stays sealed
+        # (blanket chroma ~1.8, shadow ~0 at the seam).
+        _mCa = _sum_a / _den_nn
+        _mCb = _sum_b / _den_nn
+        _mC = np.hypot(_mCa, _mCb)
+        _mUa = np.where(_mC > 1e-9, _mCa / np.maximum(_mC, 1e-9), 0.0)
+        _mUb = np.where(_mC > 1e-9, _mCb / np.maximum(_mC, 1e-9), 0.0)
+        _shadow_step = (_n_cnt > 0) \
+            & (_shadow_map[_ys0, _xs0]
+               >= float(cfg.shadow_step_shadow_min)) \
+            & (_Cmag[_ys0, _xs0] >= float(cfg.shade_dir_cmin)) \
+            & (_mC >= float(cfg.shade_dir_cmin)) \
+            & (np.hypot(lab_a[_ys0, _xs0] - _mCa,
+                        lab_b[_ys0, _xs0] - _mCb) <= _step_c) \
+            & (np.hypot(_Ua[_ys0, _xs0] - _mUa,
+                        _Ub[_ys0, _xs0] - _mUb)
+               <= float(cfg.shadow_step_du_max))
         # (b) bounded cumulative drift from the seed prototype:
         # |L* - L*_seed| <= shade_l_gate AND cumulative chroma
         # hypot(a*-a*_seed, b*-b*_seed) <= colour_gate [Build Z7g].
         # A shading walk may traverse L* (<=35) but never drifts
         # hue onto another material (the cat1 blanket walk and
         # cat5 horn leak walked chroma step-by-step under Z7f).
-        _drift_ok = (np.abs(lab_l[ys, xs] - _seed_proto[0]) <= _shade_l) \
+        _drift_l_bound = np.where(_shade_dir_ok[ys, xs],
+                                  _shade_l_wide, _shade_l)
+        _drift_ok = (np.abs(lab_l[ys, xs] - _seed_proto[0])
+                     <= _drift_l_bound) \
             & (np.hypot(lab_a[ys, xs] - _seed_proto[1],
                         lab_b[ys, xs] - _seed_proto[2]) <= _step_c)
         # Local surface reference: mean of the local-std fields over
@@ -1214,6 +1399,25 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         tref9 = np.where(cnt >= 3.0,
                          tsum9_c[_oys, _oxs] / np.maximum(cnt, 1e-9),
                          float(np.median(lstd9[ref_src])))
+        # [Build Z8b L5a PARKED] simple spectral-signature gate:
+        # candidate windowed signature vs the eroded-interior
+        # median signature; flat-flat pairs abstain (a normalised
+        # direction on ~zero energy is meaningless).  Parked
+        # (all-pass) unless cfg.spectrum_gate is set.
+        if _spec_on:
+            _sref_g = np.array([np.median(_S0w_full[ref_src]),
+                                np.median(_S1w_full[ref_src]),
+                                np.median(_S2w_full[ref_src])])
+            _refE = float(np.median(_Ew_full[ref_src]))
+            _spec_dist = (np.abs(_S0w_full[ys, xs] - _sref_g[0])
+                          + np.abs(_S1w_full[ys, xs] - _sref_g[1])
+                          + np.abs(_S2w_full[ys, xs] - _sref_g[2]))
+            _spec_ok = (_spec_dist <= float(cfg.spectrum_gate)) | (
+                (_refE < float(cfg.spectrum_energy_min))
+                & (_Ew_full[ys, xs]
+                   < float(cfg.spectrum_energy_min)))
+        else:
+            _spec_ok = np.ones(len(ys), bool)
         # [Build Z7f audit revision] the adjacent-step test stands
         # ALONGSIDE the legacy local term as an alternative path:
         # admission needs the legacy gate against the running
@@ -1231,7 +1435,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                <= float(cfg.texture_gate)) \
             & (np.abs(lstd9[ys, xs] - tref9)
                <= float(cfg.texture_gate)) \
-            & ((dloc <= float(cfg.colour_gate)) | (_near_ok & _drift_ok))
+            & ((dloc <= float(cfg.colour_gate))
+               | ((_near_ok | _shadow_step) & _drift_ok)) \
+            & _spec_ok
         # energy-gated high-coherence ridge block [audit B.3]:
         # a candidate is blocked when the material it is ENTERING
         # is a high-coherence energetic ridge AND the admitted
@@ -1327,7 +1533,20 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             ok[_idx[_block]] = False
 
         if par_hard is not None:
-            ok = ok & (~par_hard[ys, xs])
+            # [Build Z8b L2b] strong motion-residual ridges block
+            # growth OUTSIDE the eroded warped belief mask directly;
+            # INSIDE it they block only when corroborated -- the
+            # runner's pre-loop cause/T-junction map, or here in-loop
+            # when the colour step itself rejects the candidate
+            # (~(_near_ok | _shadow_step)).  _near_ok is referenced
+            # only inside this loop, by construction.
+            if _par_eroded is not None:
+                _par_block = par_hard[ys, xs] & (
+                    ~_par_eroded[ys, xs] | _par_corr[ys, xs]
+                    | (~(_near_ok | _shadow_step)))
+                ok = ok & (~_par_block)
+            else:
+                ok = ok & (~par_hard[ys, xs])
         if not ok.any():
             break
         region[ys[ok], xs[ok]] = True
@@ -1405,7 +1624,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                     iterations=max(1, _close_r))
                 filled &= ~(_wall & _near_ext)
     if par_hard is not None:
-        filled = filled & (~par_hard)
+        if _par_eroded is not None:
+            filled = filled & (~(par_hard
+                                 & (~_par_eroded | _par_corr)))
+        else:
+            filled = filled & (~par_hard)
     lab_img, _ = label(filled)
     keep = np.unique(lab_img[seed_mask])
     keep = keep[keep > 0]
