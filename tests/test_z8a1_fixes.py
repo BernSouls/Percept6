@@ -223,3 +223,15 @@ def test_z8a1_6_border_app_absent_without_modes():
     kept, info = filter_seed_points(pts, None, lab)
     assert info["border_app"] == "absent"
     assert info["n_border_app_rejected"] == 0
+
+
+def test_z8a1_6_border_app_applies_at_plurality_share():
+    # cat1-t53-like: top mode plurality (0.51 of strip) with a
+    # background-majority candidate pool must NOT trip the
+    # fills-frame guard (threshold is 0.75 dominance).
+    pts, lab, n_subj = _border_scene(n_subj=3, n_bord=6)
+    modes = [(np.array([60.0, 0.0, 0.0]), 0.51),
+             (np.array([80.0, -5.0, 5.0]), 0.22)]
+    kept, info = filter_seed_points(pts, None, lab, border_modes=modes)
+    assert info["border_app"] == "applied"
+    assert len(kept) == n_subj

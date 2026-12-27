@@ -132,10 +132,22 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
             _org_arr = np.asarray(origins, dtype=object)
             if len(_org_arr) == len(np.asarray(cand_pts)):
                 _is_cold = np.asarray(_org_arr == "cold", bool)
+        # [Build Z8a.1 #6] production parity: same dominant-border
+        # appearance modes the runner feeds the seed filter.
+        _bmodes = None
+        if image.ndim == 3:
+            try:
+                from p6ext.figure import border_appearance_modes
+                _bmodes = border_appearance_modes(
+                    lab_img, shape,
+                    SeedFilterConfig(enc_min=float(enc_min)))
+            except Exception:
+                _bmodes = None
         kept, finfo = filter_seed_points(
             np.asarray(cand_pts, float), cand_pc, plab,
             belief_mask=belief_mask, belief_lab=belief_lab,
             shape=shape, point_enc=penc, is_cold=_is_cold,
+            border_modes=_bmodes,
             cfg=SeedFilterConfig(enc_min=float(enc_min)))
     seeds = seeds_from_points([(float(x), float(y)) for x, y in kept],
                               shape, radius=2) if len(kept) \
@@ -383,6 +395,10 @@ def main(argv=None):
                     help="image dir + GT mask dir (same stems)")
     ap.add_argument("--trace", metavar="PKL",
                     help="recorded runner trace pkl (snapshots+bank)")
+    ap.add_argument("--fig-iou", metavar="PKL",
+                    help="[Build Z8a.1 #6] direct IoU of the trace's "
+                         "PRODUCTION figure masks vs hand masks in "
+                         "--masks dir (tNNNN.png); no replay")
     ap.add_argument("--video", metavar="MOV",
                     help="video frames for --trace mode")
     ap.add_argument("--masks", metavar="DIR",
@@ -391,6 +407,68 @@ def main(argv=None):
                     default=[0.15, 0.25, 0.30, 0.40])
     ap.add_argument("--json", metavar="PATH", dest="json_out")
     args = ap.parse_args(argv)
+
+    if args.fig_iou:
+        # [Build Z8a.1 #6] direct production-figure IoU: the masks
+        # the runner actually emitted in the trace vs hand masks.
+        # Abstentions score IoU 0 with their reason (honest: a
+        # blanket lock and a clean abstain are different failures
+        # and the per-row status keeps them apart).
+        if not args.masks:
+            print("--fig-iou needs --masks DIR", file=sys.stderr)
+            return 2
+        import pickle
+        data = pickle.load(open(args.fig_iou, "rb"))
+        figs = data.get("figures") or {}
+        rows = []
+        for mp in sorted(os.listdir(args.masks)):
+            if not mp.lower().endswith(".png"):
+                continue
+            stem = mp.rsplit(".", 1)[0]
+            try:
+                t = int(stem.lstrip("t"))
+            except ValueError:
+                continue
+            gt = _load_mask(os.path.join(args.masks, mp))
+            f = figs.get(t)
+            if f is None:
+                rows.append({"t": t, "status": "no_figure", "iou": 0.0,
+                             "gt_frac": float(gt.mean())})
+                continue
+            si = f.get("seed_info") or {}
+            if f.get("abstain_reason") is not None:
+                rows.append({"t": t,
+                             "status": f"abstain:{f['abstain_reason']}",
+                             "iou": 0.0, "frac": 0.0,
+                             "gt_frac": float(gt.mean()),
+                             "border_app": si.get("border_app")})
+                continue
+            pred = np.asarray(f["mask"], bool)
+            rows.append({"t": t, "status": "popped",
+                         "iou": float(mask_iou(pred, gt)),
+                         "frac": float(pred.mean()),
+                         "gt_frac": float(gt.mean()),
+                         "border_app": si.get("border_app"),
+                         "n_border_app_rejected":
+                             si.get("n_border_app_rejected")})
+        ious = [r["iou"] for r in rows]
+        res = {"mode": "fig_direct", "trace": args.fig_iou,
+               "masks": args.masks, "n": len(rows),
+               "iou_mean": float(np.mean(ious)) if ious else 0.0,
+               "iou_median": float(np.median(ious)) if ious else 0.0,
+               "rows": rows}
+        print(f"== fig-direct IoU on {args.fig_iou} vs {args.masks} "
+              f"(n={len(rows)} mean={res['iou_mean']:.3f} "
+              f"median={res['iou_median']:.3f})")
+        for r in rows:
+            print(f"  t={r['t']:04d} {r['status']:<28s} "
+                  f"IoU={r['iou']:.3f} frac={r.get('frac', 0.0):.3f} "
+                  f"gt={r.get('gt_frac', 0.0):.3f} "
+                  f"border={r.get('border_app')}")
+        if args.json_out:
+            with open(args.json_out, "w") as fh:
+                json.dump(res, fh, indent=1)
+        return 0
 
     if args.synthetic:
         frames, masks = synthetic_sequence()

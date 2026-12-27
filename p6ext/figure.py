@@ -318,11 +318,59 @@ class SeedFilterConfig:
     # (cat1/cat5 borders are multi-surface: dispersion 17-30 yet
     # uniformly background except a small subject touch), hence
     # modes.  Abstentions: no modes -> absent; one mode covering
-    # >= border_fill_share of the strip AND matching >= that share
-    # of survivors -> the subject likely fills the frame, abstain.
+    # >= border_fill_share (0.75: dominance, not plurality) of the
+    # strip AND matching >= that share of survivors -> the subject
+    # likely fills the frame, abstain.  [Measured on cat1 t53: top
+    # share 0.51 with a background-majority candidate pool tripped
+    # a 0.5 threshold and blocked a correct application; true
+    # fills-frame borders are >=0.75 one appearance, and the
+    # min_cluster_points fallback below is the second guard.]
     border_app_gate: float = 18.0
     border_mode_min_share: float = 0.15
-    border_fill_share: float = 0.5
+    border_fill_share: float = 0.75
+
+
+def border_appearance_modes(lab_img, shape, cfg=None):
+    """[Build Z8a.1 #6] dominant frame-border appearance modes.
+
+    Greedy cover of the border-strip Lab pixels of ``lab_img``
+    (HxWx3): repeatedly take the median of the remainder, keep its
+    inliers within ``border_app_gate``; a mode is recorded when its
+    share of the whole strip reaches ``border_mode_min_share``.
+    Returns a list of (median Lab (3,), share) or None when the
+    strip is degenerate.  Shared by the production runner and the
+    IoU evaluator so the witness sees identical inputs."""
+    cfg = cfg or SeedFilterConfig()
+    arr = np.asarray(lab_img, float)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        return None
+    h, w = int(shape[0]), int(shape[1])
+    if arr.shape[:2] != (h, w):
+        return None
+    sw = max(1, int(round(float(cfg.border_frac) * w)))
+    sh = max(1, int(round(float(cfg.border_frac) * h)))
+    strip = np.concatenate([arr[:sh].reshape(-1, 3),
+                            arr[-sh:].reshape(-1, 3),
+                            arr[:, :sw].reshape(-1, 3),
+                            arr[:, -sw:].reshape(-1, 3)])
+    total = len(strip)
+    if total < 8:
+        return None
+    modes = []
+    rem = strip
+    for _ in range(4):
+        if len(rem) < max(8, 0.05 * total):
+            break
+        med = np.median(rem, axis=0)
+        d = np.sqrt(((rem - med[None, :]) ** 2).sum(axis=1))
+        inl = d <= float(cfg.border_app_gate)
+        if float(inl.mean()) < 0.05:
+            break
+        share = float(inl.mean()) * (len(rem) / max(total, 1))
+        if share >= float(cfg.border_mode_min_share):
+            modes.append((np.median(rem[inl], axis=0), share))
+        rem = rem[~inl]
+    return modes or None
 
 
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,

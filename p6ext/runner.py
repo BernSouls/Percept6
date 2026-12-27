@@ -2519,34 +2519,9 @@ class Stage1Runner:
             _border_modes = None
             if lab_img is not None:
                 try:
-                    _lab_arr = np.asarray(lab_img, float)
-                    _sw = max(1, int(round(0.02 * w)))
-                    _sh = max(1, int(round(0.02 * h)))
-                    _strip = np.concatenate([
-                        _lab_arr[:_sh].reshape(-1, 3),
-                        _lab_arr[-_sh:].reshape(-1, 3),
-                        _lab_arr[:, :_sw].reshape(-1, 3),
-                        _lab_arr[:, -_sw:].reshape(-1, 3)])
-                    _total = len(_strip)
-                    _modes = []
-                    _rem = _strip
-                    for _ in range(4):
-                        if len(_rem) < max(8, 0.05 * _total):
-                            break
-                        _med = np.median(_rem, axis=0)
-                        _d = np.sqrt(((_rem - _med[None, :]) ** 2)
-                                     .sum(axis=1))
-                        _inl = _d <= float(_seed_cfg.border_app_gate)
-                        _share = float(_inl.mean()) * \
-                            (len(_rem) / max(_total, 1))
-                        if float(_inl.mean()) < 0.05:
-                            break
-                        if _share >= float(
-                                _seed_cfg.border_mode_min_share):
-                            _modes.append(
-                                (np.median(_rem[_inl], axis=0), _share))
-                        _rem = _rem[~_inl]
-                    _border_modes = _modes or None
+                    from p6ext.figure import border_appearance_modes \
+                        as _bam
+                    _border_modes = _bam(lab_img, (h, w), _seed_cfg)
                 except Exception:
                     _border_modes = None
             kept, finfo = filter_seed_points(
