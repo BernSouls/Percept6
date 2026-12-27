@@ -50,7 +50,14 @@ def run(tag):
                      enable_ref2d_population=True,
                      enable_motion_gated_places=True,
                      enable_z5_fixes=True, enable_figure_gain=True,
-                     enable_persist_ego_exclusion=True)
+                     # [Build Z9 Part 0.1] production default: L10
+                     # ego exclusion OFF (Stage1Runner default
+                     # False).  Historical Z8d traces ran L10=on;
+                     # reproduce ONLY via MAKE_TRACES_L10=1 and
+                     # report those runs in a column labeled
+                     # "L10=on", never mixed with defaults.
+                     enable_persist_ego_exclusion=bool(
+                         os.environ.get('MAKE_TRACES_L10') == '1'))
     r.controller.ports.accumulate_2d = Evidence(r._score)
     tr = PEV.LKTracks(); tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     figs, verdicts, freeze_log, places_log = {}, {}, {}, {}
@@ -112,6 +119,7 @@ def run(tag):
     bank = list(getattr(r._attn, '_bank', [])) if getattr(r, '_attn', None) else []
     freeze_frame = next((t for t in sorted(freeze_log) if freeze_log[t]['bank'] > 0), None)
     out = {'tag': tag, 'frames_run': tmax, 'crashes': crashes,
+           'l10_enabled': bool(os.environ.get('MAKE_TRACES_L10') == '1'),
            'freeze_frame': freeze_frame, 'figures': figs, 'verdicts': verdicts,
            'freeze_log': freeze_log, 'places': places_log,
            'snapshots': {t: s for t, s in SNAPS.items()}, 'bank': bank}

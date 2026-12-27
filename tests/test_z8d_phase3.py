@@ -413,7 +413,7 @@ def test_l7_runner_contrast_same_frame_and_cached():
     border = r._freeze_enc_contrast(snap_at([(1, 1), (94, 2), (2, 94)]))
     assert inside is not None and border is not None
     assert inside > border
-    assert border == pytest.approx(border, abs=0.15)
+    assert abs(border) < 0.15   # [Build Z9 Part 0.3] real check vs 0.0
     enc1 = r._frame_enc_map(img)
     enc2 = r._frame_enc_map(img)
     assert enc1 is enc2

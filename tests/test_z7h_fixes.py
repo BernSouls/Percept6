@@ -230,13 +230,29 @@ def test_runner_enclosure_exactly_once(monkeypatch):
     # shared between the freeze witness and _update_figure_gain --
     # it is computed exactly once per distinct frame array, never
     # recomputed inside build_figure, and a new frame array (a copy)
-    # always misses and diffuses exactly once more.  Callers pass a
-    # fresh array per frame, so the cache can never serve a stale
-    # t-1 map.
+    # always misses and diffuses exactly once more.
     r._update_figure_gain(img)
     assert calls["n"] == 1
     r._update_figure_gain(img.copy())
     assert calls["n"] == 2
+    # [Build Z9 Part 0.2] step_frame CLEARS the cache at entry:
+    # same-frame reuse holds inside one step_frame, but the next
+    # step_frame recomputes even when the caller mutates and
+    # reuses the SAME ndarray buffer (no stale t-1 enc_map).
+    r2 = Stage1Runner([], enable_figure_gain=True)
+    _kw = dict(prev_xy=np.zeros((0, 2)), cur_xy=np.zeros((0, 2)),
+               bg_mask=np.zeros(0, bool), tracked_ids=[],
+               object_id="x", prev_graph=None, fg_mask=None,
+               part_id="part")
+    _buf = img.copy()
+    _n0 = calls["n"]
+    r2.step_frame(image=_buf, view_id="z9v0", **_kw)
+    assert calls["n"] == _n0 + 1          # fresh compute, frame 1
+    r2._update_figure_gain(_buf)
+    assert calls["n"] == _n0 + 1          # same-frame reuse
+    _buf[5:15, 5:15] = (10, 230, 10)      # mutate same buffer
+    r2.step_frame(image=_buf, view_id="z9v1", **_kw)
+    assert calls["n"] == _n0 + 2          # entry clear -> fresh
 
 
 # ----------------------------------------------------------------------

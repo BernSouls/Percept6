@@ -2984,6 +2984,12 @@ class Stage1Runner:
         # frame entry: a stale ego_T from t-1 must never feed this
         # frame's parallax arbitration.
         self._last_ego_T = None
+        # [Build Z9 Part 0.2] per-frame enclosure cache cleared at
+        # frame entry: within a frame the freeze witness and
+        # _update_figure_gain may share one same-frame enc_map,
+        # but a caller reusing/mutating the same ndarray buffer
+        # for the next frame must never receive a stale t-1 map.
+        self._enc_cache = None
         self._cur_part_id = part_id
         self._prev_R = getattr(self, "_cur_R", None)
         self._prev_t = getattr(self, "_cur_t", None)
