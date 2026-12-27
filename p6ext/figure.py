@@ -309,11 +309,26 @@ class SeedFilterConfig:
     min_kept_points: int = 3
     cold_reacq_cos: float = 0.65
     cold_reacq_frac: float = 0.80
+    # [Build Z8a.1 #6] frame-border "not figure" APPEARANCE witness:
+    # the caller summarises the frame-border strip as dominant
+    # appearance MODES (greedy cover, each >= border_mode_min_share
+    # of strip pixels, medians in Lab).  Candidates within
+    # ``border_app_gate`` of any mode match the border background.
+    # A single median + dispersion was measured WRONG for this
+    # (cat1/cat5 borders are multi-surface: dispersion 17-30 yet
+    # uniformly background except a small subject touch), hence
+    # modes.  Abstentions: no modes -> absent; one mode covering
+    # >= border_fill_share of the strip AND matching >= that share
+    # of survivors -> the subject likely fills the frame, abstain.
+    border_app_gate: float = 18.0
+    border_mode_min_share: float = 0.15
+    border_fill_share: float = 0.5
 
 
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
                        point_enc=None, is_cold=None,
+                       border_modes=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
     """[Build Z7d] Core-interior filter for verified seed candidates.
@@ -392,6 +407,9 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
         _ic = None
     info: Dict[str, object] = {"n_cand": n, "n_app_ok": n, "n_enc_ok": n,
                                "n_lab_ok": n, "n_border_rejected": 0,
+                               "n_border_app_rejected": 0,
+                               "border_app": "absent",
+                               "seed_points": [],
                                "n_survivors": n, "n_clusters": 0,
                                "cluster_sizes": [], "kept": 0,
                                "n_cluster_kept": 0,
@@ -449,6 +467,50 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             info["n_survivors"] = 0
             return np.zeros((0, 2), float), info
     info["n_lab_ok"] = int(keep.sum())
+    # [Build Z8a.1 #6] frame-border "not figure" appearance witness:
+    # candidates whose Lab matches a DOMINANT border appearance mode
+    # are background by appearance, wherever they sit.  Small
+    # touches are tolerated (a subject touching the border keeps
+    # its non-matching points -- the mode it contributes is a
+    # minor share and its appearance differs from the background
+    # modes); when rejection would drop survivors below
+    # min_cluster_points the witness falls back to keeping
+    # everyone (a subject whose appearance matches its surround
+    # is never emptied).  Subject-fills-frame guard: one mode
+    # covering >= border_fill_share of the strip AND matching
+    # >= that share of survivors -> abstain (that mode may BE the
+    # subject).  Raw maps are never modified; gates candidates only.
+    if point_lab is not None and border_modes:
+        _pl = np.asarray(point_lab, float)
+        _modes = [(np.asarray(m[0], float).ravel(), float(m[1]))
+                  for m in border_modes
+                  if np.asarray(m[0], float).shape == (3,)]
+        if _pl.shape == (n, 3) and _modes:
+            _gate = float(cfg.border_app_gate)
+            _dists = [np.sqrt(((_pl - _ml[None, :]) ** 2).sum(axis=1))
+                      for _ml, _sh in _modes]
+            _matches = np.zeros(n, bool)
+            for _d in _dists:
+                _matches |= _d <= _gate
+            _top = int(np.argmax([_sh for _ml, _sh in _modes]))
+            _top_share = _modes[_top][1]
+            _nsurv = max(int(keep.sum()), 1)
+            _top_match_frac = float(
+                (keep & (_dists[_top] <= _gate)).sum()) / _nsurv
+            if (_top_share >= float(cfg.border_fill_share)
+                    and _top_match_frac
+                    >= float(cfg.border_fill_share)):
+                info["border_app"] = "abstained_subject_fills_frame"
+            else:
+                _nonmatch = keep & ~_matches
+                if int(_nonmatch.sum()) >= int(cfg.min_cluster_points):
+                    info["n_border_app_rejected"] = \
+                        int((keep & _matches).sum())
+                    keep = _nonmatch
+                    info["n_lab_ok"] = int(keep.sum())
+                    info["border_app"] = "applied"
+                else:
+                    info["border_app"] = "applied_fallback_kept"
     if shape is not None:
         # Border-strip rejection (runner Z5 precedent): camera pans
         # drag frame-edge tracks along the border; a coherent chain
@@ -563,6 +625,10 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     out = surv[np.asarray(kept_idx, int)]
     info["kept"] = int(len(out))
     info["reason"] = "ok"
+    # [Build Z8a.1 #5] actual kept seed points for x-ray sheets
+    # (reporting only; distinct from the uniform place web).
+    info["seed_points"] = [[float(x), float(y)] for x, y in
+                           out.astype(np.float64)]
     return out.astype(np.float64), info
 
 
@@ -1254,6 +1320,9 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # need no hole, and the band had disabled the coarse texture
     # test on nearly whole cluttered frames.
     region = seed_mask.copy()
+    # [Build Z8a.1 #5] par_hard reporting counters (read-only;
+    # surfaced via seed_info for stats/x-ray provenance).
+    _par_frontier_vetoes = 0
     kernel = np.ones((3, 3), bool)
     win = int(cfg.texture_window)
     # [Build Z7g perf] coordinate grids hoisted out of the ring
@@ -1544,8 +1613,11 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 _par_block = par_hard[ys, xs] & (
                     ~_par_eroded[ys, xs] | _par_corr[ys, xs]
                     | (~(_near_ok | _shadow_step)))
+                _par_frontier_vetoes += int((_par_block & ok).sum())
                 ok = ok & (~_par_block)
             else:
+                _par_frontier_vetoes += int(
+                    (par_hard[ys, xs] & ok).sum())
                 ok = ok & (~par_hard[ys, xs])
         if not ok.any():
             break
@@ -1623,12 +1695,15 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                     _ext_bg, structure=kernel,
                     iterations=max(1, _close_r))
                 filled &= ~(_wall & _near_ext)
+    _par_stripped_px = 0
     if par_hard is not None:
+        _filled_pre_par = filled.copy()
         if _par_eroded is not None:
             filled = filled & (~(par_hard
                                  & (~_par_eroded | _par_corr)))
         else:
             filled = filled & (~par_hard)
+        _par_stripped_px = int((_filled_pre_par & ~filled).sum())
     lab_img, _ = label(filled)
     keep = np.unique(lab_img[seed_mask])
     keep = keep[keep > 0]
@@ -1701,13 +1776,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             if mask.any() else 0.0
         contrib["depth_order_mean_on_seeds"] = float(dord[seed_mask].mean()) \
             if n_seed else 0.0
+    _si = dict(seed_info or {})
+    _si["par_hard_px"] = int(par_hard.sum()) if par_hard is not None else 0
+    _si["par_frontier_vetoes"] = int(_par_frontier_vetoes)
+    _si["par_stripped_px"] = int(_par_stripped_px)
     return FigureRegion(mask=mask, prob=prob, contour=contour,
                         abstain_reason=None, available=available,
                         contributions=contrib, seed_pixels=n_seed,
                         mask_pixels=int(mask.sum()),
                         enclosure=enclosure, ownership=prob,
                         seed_source=seed_source,
-                        seed_info=dict(seed_info or {}))
+                        seed_info=_si)
 
 
 def place_capture_rate(anchors: np.ndarray, mask: np.ndarray) -> float:

@@ -166,3 +166,60 @@ def test_z8a1_3_place_matching_uses_cur_xy():
     assert i > 0
     # the old prev-based match is gone from the bg-anchor loop
     assert "_anc - _pv" not in src[i - 2000:i + 200]
+
+
+# ------------------------------------------------------------------ #6
+
+from p6ext.figure import filter_seed_points  # noqa: E402
+
+
+def _border_scene(n_subj=3, n_bord=6):
+    rng = np.random.default_rng(0)
+    subj = np.c_[rng.uniform(95, 115, n_subj), rng.uniform(95, 115, n_subj)]
+    bord = np.c_[rng.uniform(15, 30, n_bord), rng.uniform(15, 30, n_bord)]
+    pts = np.vstack([subj, bord])
+    lab = np.vstack([np.tile([30.0, 25.0, 20.0], (n_subj, 1)),
+                     np.tile([62.0, 2.0, -1.0], (n_bord, 1))])
+    return pts, lab, n_subj
+
+
+_MODES = [(np.array([60.0, 0.0, 0.0]), 0.45),
+          (np.array([80.0, -5.0, 5.0]), 0.30)]
+
+
+def test_z8a1_6_border_app_rejects_dominant_border_seeds():
+    pts, lab, n_subj = _border_scene()
+    kept, info = filter_seed_points(pts, None, lab, border_modes=_MODES)
+    assert info["border_app"] == "applied"
+    assert info["n_border_app_rejected"] == 6
+    assert len(kept) == n_subj
+    assert np.all(kept[:, 0] > 90)          # only subject cluster kept
+    assert info["seed_points"] == [[float(x), float(y)] for x, y in kept]
+
+
+def test_z8a1_6_border_app_abstains_subject_fills_frame():
+    # one dominant mode covering most of the strip AND matching
+    # most survivors -> that mode may BE the subject -> abstain.
+    pts, lab, n_subj = _border_scene(n_subj=2, n_bord=8)
+    modes = [(np.array([60.0, 0.0, 0.0]), 0.85)]
+    kept, info = filter_seed_points(pts, None, lab, border_modes=modes)
+    assert info["border_app"] == "abstained_subject_fills_frame"
+    assert info["n_border_app_rejected"] == 0
+    assert np.all(kept[:, 0] < 40)          # majority cluster unharmed
+
+
+def test_z8a1_6_border_app_fallback_keeps_all_matching_subject():
+    # subject appearance == border appearance (white subject on
+    # white surround): witness must NOT empty the seed set.
+    pts, lab, n_subj = _border_scene(n_subj=5, n_bord=0)
+    lab = np.tile([62.0, 2.0, -1.0], (5, 1))
+    kept, info = filter_seed_points(pts, None, lab, border_modes=_MODES)
+    assert info["border_app"] == "applied_fallback_kept"
+    assert len(kept) == 5
+
+
+def test_z8a1_6_border_app_absent_without_modes():
+    pts, lab, n_subj = _border_scene()
+    kept, info = filter_seed_points(pts, None, lab)
+    assert info["border_app"] == "absent"
+    assert info["n_border_app_rejected"] == 0
