@@ -125,10 +125,17 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
             # (uint8 preserved; _rgb01 owns scale normalisation).
             lab_img = np.stack(_rgb_to_lab(image), axis=-1)
             plab = _sample(lab_img, cand_pts, shape)
+        # [Build Z7g] production parity: cold-origin candidates
+        # carry is_cold into the filter (cold re-acquisition).
+        _is_cold = None
+        if origins is not None:
+            _org_arr = np.asarray(origins, dtype=object)
+            if len(_org_arr) == len(np.asarray(cand_pts)):
+                _is_cold = np.asarray(_org_arr == "cold", bool)
         kept, finfo = filter_seed_points(
             np.asarray(cand_pts, float), cand_pc, plab,
             belief_mask=belief_mask, belief_lab=belief_lab,
-            shape=shape, point_enc=penc,
+            shape=shape, point_enc=penc, is_cold=_is_cold,
             cfg=SeedFilterConfig(enc_min=float(enc_min)))
     seeds = seeds_from_points([(float(x), float(y)) for x, y in kept],
                               shape, radius=2) if len(kept) \
@@ -209,7 +216,9 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                     _cold = np.asarray(kept)   # unlabelled: all cold
                 else:
                     _cold = np.zeros((0, 2), float)
-                if len(_cold):
+                # [Build Z7g] runner parity: corroboration needs
+                # >= 3 cold-kept points to reset the TTL clock.
+                if len(_cold) >= 3:
                     persist.store(region.mask, img, lab_points=_cold)
                     persist.note_outcome(True, corroborated=True)
                 else:
@@ -336,7 +345,17 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
         pc = np.concatenate(pc_list)
         _org = np.concatenate([
             np.full(len(p), o) for p, o in zip(pts_list, origins)])
-        bmask = warped if (persist.active and warped is not None) else None
+        # [Build Z7g] belief mask = ERODED core of the warped
+        # mask (production runner parity), not the raw warped
+        # mask: the 2px erosion keeps frontier-band drift out of
+        # the core-interior test; fall back to raw warped when
+        # erosion empties a thin mask.
+        bmask = None
+        if persist.active and warped is not None:
+            from scipy.ndimage import binary_erosion as _erode_ev
+            _core_ev = _erode_ev(warped, structure=np.ones((3, 3), bool),
+                                 iterations=2)
+            bmask = _core_ev if _core_ev.any() else warped
         blab = persist.lab if persist.active else None
         return pts, pc, bmask, blab, _org
 

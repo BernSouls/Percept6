@@ -121,8 +121,11 @@ class AttentionConfig:
     # COLOUR prototypes stay within freeze_proto_gate of the
     # streak's first frame (common-fate/fg coherence proxy from
     # existing mats).  A low-info gated frame or a prototype jump
-    # restarts the streak; ungated frames neither advance nor
-    # reset it.  Inert when freeze_min_info == 0 (legacy).
+    # restarts the streak.  [Build Z7g bug #5] an UNGATED frame
+    # also resets it (note_ungated_frame, called by the runner):
+    # Z7f's neutral ungated handling let non-consecutive gated
+    # builds complete the streak.  Inert when freeze_min_info == 0
+    # (legacy).
     # Consecutive-frame prototype distances on cat1/cat5 gated
     # series: median ~0.9, p90 ~4-5, max 13.7 -- gate 15.0 sits
     # just above the genuine-motion max.
@@ -303,15 +306,25 @@ def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
     to exist (||(a*, b*)|| >= 3 Lab on the first pooled pair).
     Cosine itself is computed on slots :6 by the caller.  Mats
     without the v2 metadata tail (< 8 dims, legacy stubs) pass
-    every pair -- no evidence was ever claimed there."""
+    every pair -- no evidence was ever claimed there.
+
+    [Build Z7g bug #1 fix] the chroma-existence test now also
+    accepts a genuinely chromatic OUTER ring (slots 2:4) when the
+    inner patch is neutral: a place centred on a grey surface
+    next to a vivid coloured boundary carries real colour
+    evidence in its outer ring, and the inner-only test dropped
+    those pairs wholesale.  Neutral-on-neutral pairs (both rings
+    achromatic, e.g. black vs white) still abstain."""
     a = ref_m[ri]
     b = cand_m[ci]
     if a.ndim != 2 or a.shape[1] < 8:
         return np.ones(len(ri), bool)
     ok = (a[:, 7] < 0.5) & (b[:, 7] < 0.5) \
         & (a[:, 6] >= 0.2) & (b[:, 6] >= 0.2) \
-        & (np.hypot(a[:, 0], a[:, 1]) >= 3.0) \
-        & (np.hypot(b[:, 0], b[:, 1]) >= 3.0)
+        & (np.maximum(np.hypot(a[:, 0], a[:, 1]),
+                      np.hypot(a[:, 2], a[:, 3])) >= 3.0) \
+        & (np.maximum(np.hypot(b[:, 0], b[:, 1]),
+                      np.hypot(b[:, 2], b[:, 3])) >= 3.0)
     return ok
 
 
@@ -431,11 +444,24 @@ def _colour_stripped(mat: np.ndarray) -> np.ndarray:
 def _colour_prototype(snap: PlaceSnapshot
                       ) -> Optional[np.ndarray]:
     """Median stripped-COLOUR descriptor over places (the build's
-    dominant appearance); None when no COLOUR mat is available."""
+    dominant appearance); None when no COLOUR mat is available.
+
+    [Build Z7g bug #5 fix] for v2 (exactly-8-dim) mats, abstained
+    or low-confidence rows (slot 7 set / slot 6 < 0.2) are EXCLUDED
+    before the median: a mostly-abstained build must return None
+    (no dominant appearance was measured) instead of a confident-
+    looking median over flag vectors.  Legacy stub mats keep the
+    unfiltered median."""
     m = snap.mats.get("COLOUR") if snap.mats else None
     if m is None or getattr(m, "ndim", 0) != 2 or m.shape[0] < 1:
         return None
-    return np.median(_colour_stripped(m), axis=0)
+    mm = np.asarray(m, float)
+    if mm.shape[1] == 8:
+        keep = (mm[:, 7] < 0.5) & (mm[:, 6] >= 0.2)
+        if not keep.any():
+            return None
+        mm = mm[keep]
+    return np.median(_colour_stripped(mm), axis=0)
 
 
 def snapshot_richness(snap: PlaceSnapshot) -> float:
@@ -458,6 +484,19 @@ def snapshot_richness(snap: PlaceSnapshot) -> float:
       crossing structured texture maintains it place-to-place,
       independent of how the global descriptor distribution is
       split by the subject edge.
+    [Build Z7g] BOUNDARY slots 0:16 are unit-sum orientation
+    histograms (two rings x 8 bins): on a flat JPEG-noise surface
+    the histogram still varies place-to-place (noise picks a
+    random dominant orientation per patch) while the edge
+    magnitude slot 16 stays ~0 -- unweighted, that noise cleared
+    the freeze floor (cat3 t5 measured 2.319 as a report-only
+    check).  When the mat is exactly 17-dim the histogram slots
+    are weighted by the magnitude slot before diffing, so flat
+    noise blankets collapse toward zero while genuinely
+    structured boundaries (magnitude ~1, varying histograms)
+    stay high.  Archetype re-measurement (uniform / textured /
+    structured synthetics) and cat1/cat5 gated builds only --
+    cat3/white never tuned on.
 
     STRUCTURE is excluded as before (object-frame geometry, not
     photometric information).  Pure function of the snapshot's
@@ -478,6 +517,15 @@ def snapshot_richness(snap: PlaceSnapshot) -> float:
     m = mats.get("BOUNDARY")
     if m is not None and getattr(m, "ndim", 0) == 2 and m.shape[0] >= 2:
         term = None
+        m = np.asarray(m, float)
+        if m.shape[1] == 17:
+            # [Build Z7g] magnitude-weighted histograms (see the
+            # docstring): slot 16 is the measured edge magnitude;
+            # flat-noise orientation jitter at magnitude ~0 must
+            # not read as information.
+            _mw = m.copy()
+            _mw[:, :16] = m[:, :16] * m[:, 16:17]
+            m = _mw
         anchors = snap.anchors
         if (cKDTree is not None and anchors is not None
                 and getattr(anchors, "ndim", 0) == 2
@@ -572,6 +620,19 @@ class MemoryAttention:
                     return False
         self._bank.append(snap)
         return True
+
+    def note_ungated_frame(self) -> None:
+        """[Build Z7g bug #5 fix] reset the provisional freeze
+        warm-up streak.  The warm-up requires CONSECUTIVE gated,
+        richness-clearing frames; Z7f left ungated frames neutral
+        (neither advancing nor resetting), so gated builds
+        separated by ungated frames could still complete a
+        'consecutive' streak.  The runner calls this on every
+        ungated frame before slot 0 freezes.  Once the bank is
+        frozen the streak is meaningless and untouched."""
+        if not self._bank:
+            self.freeze_streak = 0
+            self._streak_proto = None
 
     def distinctness(self, cand: PlaceSnapshot) -> float:
         """Fraction of candidate anchors with no bank anchor within

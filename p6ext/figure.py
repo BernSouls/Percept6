@@ -145,13 +145,19 @@ class FigureConfig:
     gain fusion (enclosure / consistency / parallax depth order).
     ``step_l_gate`` / ``shade_l_gate`` [Build Z7f audit revision]:
     the shading admission pair.  ``step_l_gate`` bounds the L* step
-    between the candidate and EVERY 3x3 neighbour already admitted
-    (~15 L*; chroma neighbours are bounded by ``colour_gate``) --
-    a sharp material step seals at the first pixel while a gradual
-    ramp walks.  ``shade_l_gate`` bounds cumulative |L* - L*_seed|
-    (~35; never > 100).  There is deliberately NO global luminance
-    down-weight: the audit showed loosening all L* steps everywhere
-    also loosens them at object boundaries.
+    between the candidate and the MEAN of its admitted 3x3
+    neighbours [Build Z7g: the Z7f all-neighbours ``&=`` test let
+    one speckle fur pixel veto every valid neighbour; the mean
+    keeps the step seal while diluting single-pixel outliers]
+    (~15 L*; chroma neighbours are bounded by ``colour_gate``)
+    -- a sharp material step seals at the first pixel while a
+    gradual ramp walks.  ``shade_l_gate`` bounds cumulative
+    |L* - L*_seed| (~35; never > 100), and [Build Z7g] cumulative
+    chroma drift from the seed prototype is bounded by the same
+    ``colour_gate``: a shading walk may traverse L* but never
+    walks hue onto another material.  There is deliberately NO
+    global luminance down-weight: the audit showed loosening all
+    L* steps everywhere also loosens them at object boundaries.
     ``texture_coh_hi`` / ``texture_coh_min`` [Build Z7f audit
     revision]: the energy-gated ridge block.  A frontier pixel with
     coherence > ``texture_coh_hi`` AND trace above the interior
@@ -265,7 +271,11 @@ class SeedFilterConfig:
     ``enc_min``: minimum enclosure value at a seed point
     (enclosure-supported interior evidence; calibrated on cat1/cat5
     candidate distributions — legitimate kept points measure
-    >= 0.33, border/background junk <= 0.12 — cat3 was NOT used)."""
+    >= 0.33, border/background junk <= 0.12 — cat3 was NOT used).
+    ``cold_reacq_cos`` / ``cold_reacq_frac`` [Build Z7g]: a cluster
+    OUTSIDE the warped belief mask may still re-acquire when it is
+    a verified COLD foreground cluster (see
+    :func:`filter_seed_points` step 5)."""
     app_cos_min: float = 0.45
     enc_min: float = 0.30
     lab_gate: float = 34.0
@@ -275,11 +285,13 @@ class SeedFilterConfig:
     border_frac: float = 0.02
     min_cluster_points: int = 3
     min_kept_points: int = 3
+    cold_reacq_cos: float = 0.65
+    cold_reacq_frac: float = 0.80
 
 
 def filter_seed_points(points, pair_cos=None, point_lab=None, *,
                        belief_mask=None, belief_lab=None, shape=None,
-                       point_enc=None,
+                       point_enc=None, is_cold=None,
                        cfg: Optional[SeedFilterConfig] = None
                        ) -> Tuple[np.ndarray, Dict[str, object]]:
     """[Build Z7d] Core-interior filter for verified seed candidates.
@@ -324,6 +336,18 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
        (cold start), the largest cluster must strictly dominate
        (more than ``dominance_min`` of survivors; a tie abstains).
        Isolated strays never seed.
+    5. **Cold re-acquisition** [Build Z7g] — ``is_cold`` marks
+       candidates from the runner's fg-verified cold pool (active
+       runner-native foreground identity; temporal self-seeds are
+       never cold).  With a belief mask, temporal clusters must
+       satisfy step 4 strictly, but a cluster that is >=
+       ``cold_reacq_frac`` cold, has >= ``min_cluster_points``
+       points, median ``pair_cos`` >= ``cold_reacq_cos`` and
+       median enclosure >= ``enc_min`` is kept even with zero
+       belief overlap: an articulated part that moved outside the
+       warped previous mask (turning head) re-acquires from
+       memory evidence instead of locking out, while stray
+       low-cosine or majority-temporal drift stays gated out.
 
     Abstention is first-class: when no coherent verified cluster
     survives, this returns an empty (0, 2) array plus a reason in
@@ -337,10 +361,20 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
     if pts.ndim != 2 or pts.shape[1:] != (2,):
         raise ValueError(f"points must have shape (n, 2), got {pts.shape}")
     n = int(pts.shape[0])
+    if is_cold is not None:
+        _ic = np.asarray(is_cold, bool).ravel()
+        if _ic.shape != (n,):
+            raise ValueError(f"is_cold must have shape ({n},), "
+                             f"got {_ic.shape}")
+    else:
+        _ic = None
     info: Dict[str, object] = {"n_cand": n, "n_app_ok": n, "n_enc_ok": n,
                                "n_lab_ok": n, "n_border_rejected": 0,
                                "n_survivors": n, "n_clusters": 0,
                                "cluster_sizes": [], "kept": 0,
+                               "n_cluster_kept": 0,
+                               "n_cold_reacquired_clusters": 0,
+                               "n_cold_kept": 0,
                                "reason": "ok"}
     if n == 0:
         info["reason"] = "empty_candidates"
@@ -453,12 +487,39 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
         xs = np.clip(np.round(surv[:, 0]).astype(int), 0, bw - 1)
         ys = np.clip(np.round(surv[:, 1]).astype(int), 0, bh - 1)
         inside = bm[ys, xs]
+        # [Build Z7g] survivor-aligned evidence for cold
+        # re-acquisition (step 5): cold flag, real pair cosine and
+        # enclosure of the SURVIVING points only.
+        _cold_surv = _ic[keep] if _ic is not None else None
+        _pc_surv = np.asarray(pair_cos, float).ravel()[keep] \
+            if pair_cos is not None else None
+        _pe_surv = np.asarray(point_enc, float).ravel()[keep] \
+            if point_enc is not None else None
         kept_idx: list = []
         for g in groups:
             if len(g) < int(cfg.min_cluster_points):
                 continue
-            if float(inside[g].mean()) >= float(cfg.core_frac_min):
+            _core_ok = float(inside[g].mean()) \
+                >= float(cfg.core_frac_min)
+            _cold_ok = False
+            if _cold_surv is not None \
+                    and float(_cold_surv[g].mean()) \
+                    >= float(cfg.cold_reacq_frac):
+                if _pc_surv is not None \
+                        and float(np.median(_pc_surv[g])) \
+                        >= float(cfg.cold_reacq_cos) \
+                        and (_pe_surv is None
+                             or float(np.median(_pe_surv[g]))
+                             >= float(cfg.enc_min)):
+                    _cold_ok = True
+            if _core_ok or _cold_ok:
                 kept_idx.extend(g)
+                if _cold_ok and not _core_ok:
+                    info["n_cold_reacquired_clusters"] = \
+                        int(info["n_cold_reacquired_clusters"]) + 1
+        info["n_cluster_kept"] = int(len(kept_idx))
+        if _cold_surv is not None and kept_idx:
+            info["n_cold_kept"] = int(_cold_surv[kept_idx].sum())
         if not kept_idx:
             info["reason"] = "no_core_cluster"
             return np.zeros((0, 2), float), info
@@ -469,6 +530,9 @@ def filter_seed_points(points, pair_cos=None, point_lab=None, *,
             info["reason"] = "no_dominant_cluster"
             return np.zeros((0, 2), float), info
         kept_idx = list(top)
+        info["n_cluster_kept"] = int(len(kept_idx))
+        if _ic is not None:
+            info["n_cold_kept"] = int(_ic[keep][kept_idx].sum())
 
     if len(kept_idx) < int(cfg.min_kept_points):
         info["reason"] = "too_few_after_filter"
@@ -552,6 +616,95 @@ def _bilateral_lstd(lab_l: np.ndarray, lab_a: np.ndarray,
     return np.sqrt(np.maximum(var, 0.0))
 
 
+def _chamfer_from(cost: np.ndarray,
+                  source_mask: np.ndarray) -> np.ndarray:
+    """Geodesic chamfer distance from an arbitrary source mask,
+    with ``perception.interior_field._chamfer``'s exact corner-cut
+    rule (a diagonal step pays ``sqrt(2) * max(cost[target],
+    min(cost[a], cost[b]))`` over the two shared 4-neighbours, so a
+    1-px diagonal barrier is never slipped for free).  Identical
+    relaxation to ``_chamfer``; only the source set differs (with
+    the full frame border as sources it reproduces ``_chamfer``)."""
+    import math as _math
+    cost = np.asarray(cost, np.float64)
+    h, w = cost.shape
+    d = np.full((h, w), 1.0e18, dtype=np.float64)
+    src = np.asarray(source_mask, bool)
+    d[src] = 0.0
+    sqrt2 = _math.sqrt(2.0)
+    pc = np.pad(cost, 1, constant_values=1.0e18)
+    dcost = {}
+    for dy, dx in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+        ca = pc[1 + dy:1 + dy + h, 1:1 + w]
+        cb = pc[1:1 + h, 1 + dx:1 + dx + w]
+        dcost[(dy, dx)] = np.maximum(cost, np.minimum(ca, cb))
+
+    def shifted(dy: int, dx: int) -> np.ndarray:
+        out = np.full_like(d, 1.0e18)
+        ys = slice(max(0, -dy), h - max(0, dy))
+        xs = slice(max(0, -dx), w - max(0, dx))
+        yd = slice(max(0, dy), h - max(0, -dy))
+        xd = slice(max(0, dx), w - max(0, -dx))
+        out[ys, xs] = d[yd, xd]
+        return out
+
+    cap = h + w + 2
+    for _ in range(cap):
+        axial = np.minimum(np.minimum(shifted(-1, 0), shifted(1, 0)),
+                           np.minimum(shifted(0, -1), shifted(0, 1)))
+        best = axial + cost
+        for (dy, dx), dc in dcost.items():
+            best = np.minimum(best, shifted(dy, dx) + sqrt2 * dc)
+        nd = np.minimum(d, best)
+        nd[src] = 0.0
+        if np.array_equal(nd, d):
+            break
+        d = nd
+    return d
+
+
+def _chamfer_wall_excess(cost: np.ndarray, scale: float) -> np.ndarray:
+    """[Build Z7g] 4-wall barrier excess in [0, 1].
+
+    The Z7f form ``_chamfer(cost) - _chamfer(1)`` propagates from
+    the NEAREST frame border: the source switches walls at the
+    midlines (x = W/2, y = H/2) and at 45-degree diagonals, and
+    with an asymmetric barrier the excess jumps across that
+    Voronoi medial axis instead of varying smoothly.  Here each of
+    the four borders is a wall of its own: geodesic cost is
+    propagated from each wall separately (same corner-cut chamfer
+    metric), the wall's exact free-space distance in THE SAME
+    metric is subtracted -- for a straight wall under unit cost
+    the exact distance is the axial pixel distance (a vertical
+    step sequence attains it; every step moves at most one row at
+    cost >= 1, so nothing beats it; unit-tested against
+    :func:`_chamfer_from` on ones) -- and the excess is clipped to
+    [0, 1] after scaling and minimised across walls.  A point
+    sealed inside a closed ring must cross the barrier to reach
+    EVERY wall (min high); a point in open space escapes to some
+    wall for free (min ~0); there is no nearest-wall switch, hence
+    no midline cliff."""
+    cost = np.asarray(cost, np.float64)
+    h, w = cost.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    top_m = np.zeros((h, w), bool); top_m[0, :] = True
+    bot_m = np.zeros((h, w), bool); bot_m[-1, :] = True
+    lef_m = np.zeros((h, w), bool); lef_m[:, 0] = True
+    rig_m = np.zeros((h, w), bool); rig_m[:, -1] = True
+    wall_defs = (
+        (top_m, yy.astype(np.float64)),
+        (bot_m, (h - 1 - yy).astype(np.float64)),
+        (lef_m, xx.astype(np.float64)),
+        (rig_m, (w - 1 - xx).astype(np.float64)),
+    )
+    exc = None
+    for src, free in wall_defs:
+        geo = _chamfer_from(cost, src)
+        e = np.clip((geo - free) / max(float(scale), 1e-6), 0.0, 1.0)
+        exc = e if exc is None else np.minimum(exc, e)
+    return exc
+
+
 def _diffuse_enclosure(shape: Tuple[int, int],
                        edge: np.ndarray) -> np.ndarray:
     """Bounded-diffusion enclosure over a composed barrier, reusing
@@ -601,8 +754,11 @@ def _diffuse_enclosure(shape: Tuple[int, int],
     _scale_eff = max(float(enclose_scale),
                      0.02 * float(penalty) * float(min(e.shape)))
     cost = 1.0 + float(penalty) * e
-    enc = np.clip((_chamfer(cost) - _chamfer(np.ones_like(cost)))
-                  / max(float(_scale_eff), 1e-6), 0.0, 1.0)
+    # [Build Z7g] 4-wall excess replaces the nearest-border
+    # _chamfer(cost) - _chamfer(1) difference, whose wall-switch
+    # midlines (x = W/2, 45-degree diagonals) are cliffs under an
+    # asymmetric barrier.  Same cost, same scale, same down/upsample.
+    enc = _chamfer_wall_excess(cost, float(_scale_eff))
     if enc.shape != (h, w):
         enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
     return enc.astype(np.float32)
@@ -824,10 +980,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
 
     # [Build Z7f audit revision] shading gate: NO global luminance
     # down-weight anywhere.  Admission requires ALL of:
-    #   (a) STRICT ADJACENT step: every 3x3 neighbour admitted into
-    #       the region so far (including the seed) agrees with the
-    #       candidate in BOTH L* (|dL*| <= step_l_gate, ~15) AND
-    #       chroma (hypot(da*, db*) <= chroma_gate); a step edge can
+    #   (a) STRICT ADJACENT step [Build Z7g: vs the MEAN of admitted
+    #       3x3 neighbours]: the mean admitted neighbour agrees
+    #       with the candidate in BOTH L* (|dL*| <= step_l_gate, ~15)
+    #       AND chroma (hypot(da*, db*) <= chroma_gate); a step edge can
     #       only be admitted one pixel past the line and then the
     #       next frontier row always has the far side as a neighbour,
     #       so a black-on-grey boundary seals at the first pixel --
@@ -886,9 +1042,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _ori_uy = (2.0 * _jxy) / _den
     _ori_coh = np.sqrt(_ori_ux ** 2 + _ori_uy ** 2)
     _lstd3 = lstd
-    _m1b = uniform_filter(lab_l, size=9, mode="nearest")
-    _m2b = uniform_filter(lab_l * lab_l, size=9, mode="nearest")
-    lstd9 = np.sqrt(np.maximum(_m2b - _m1b * _m1b, 0.0))
+    # [Build Z7g] coarse scale is BILATERAL too (9x9, sigma 20):
+    # the plain window spiked within 4 px of every edge, and the
+    # Z7f workaround -- abstaining on a 4-iteration dilated typed
+    # -edge band -- disabled lstd9 on ~90-98% of cluttered frames
+    # (white belly-shadow leak, cat1 paw->blanket creep).  The
+    # bilateral window reads the centre pixel's own side at BOTH
+    # scales, so lstd9 now stays active everywhere with no edge
+    # holes; cross-material candidates still mismatch because
+    # their own-side std is the new material's.
+    lstd9 = _bilateral_lstd(lab_l, lab_a, lab_b, size=9, sigma=20.0)
 
     # Frontier growth with a running region prototype (median Lab +
     # median texture over the current region) for the legacy local
@@ -900,27 +1063,33 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # rejection does not stop growth around the pixel (the frontier
     # is a ring), so isolated interior outliers become fillable
     # holes, not walls.
-    # [Build Z7f] coarse-scale (9x9) texture abstention at typed
-    # B edges: a 9x9 window straddles any edge within 4 px, so
-    # own-side candidates read a spiked std and are vetoed,
-    # carving a 4 px dead band inside every boundary that the
-    # 2 px closing cannot recover (measured: flat mug body
-    # capture 0.58, head region 0.59).  The 9x9 term therefore
-    # abstains inside the dilated typed-edge band, where B has
-    # already fired and the colour/adjacent/ridge gates + the
-    # never-abstaining 5x5 term still guard; where B MISSED a
-    # seam (cause NONE) both scales stay fully active, which is
-    # where the multi-scale test earns its keep.  (A blanket
-    # abstention for BOTH scales was measured to reopen seam
-    # creep -- tendrils + closing/hole-fill flood -- and is why
-    # the 5x5 term has no band.)
-    _edge_band9 = binary_dilation(
-        np.asarray(layers.cause) != CAUSE_NONE,
-        structure=np.ones((3, 3), bool), iterations=4)
+    # [Build Z7g] the Z7f dilated typed-edge abstention band for
+    # the 9x9 term is GONE (see lstd9 above): bilateral windows
+    # need no hole, and the band had disabled the coarse texture
+    # test on nearly whole cluttered frames.
     region = seed_mask.copy()
     kernel = np.ones((3, 3), bool)
     win = int(cfg.texture_window)
-    for _ in range(max(shape)):
+    # [Build Z7g perf] coordinate grids hoisted out of the ring
+    # loop (Z7f rebuilt two full-frame mgrid arrays per ring).
+    _yy_g, _xx_g = np.mgrid[0:shape[0], 0:shape[1]]
+    # Scale-normalized outward probe distances [Build Z7g]: the
+    # Z7f literals (6 / 16 px) were tuned at one resolution.
+    # The fractions scale the probes with frame size; the floors
+    # are the calibrated literals themselves -- measured on the
+    # Z7f synthetics, a near probe below 6 px lands inside the
+    # 9x9 tensor straddle band (coh 0.5-0.7 vs 1.0 at +6 px) and
+    # a far probe below 16 px stays on a shading slope (blocking
+    # legitimate ramps), so at/below the reference scale the
+    # probes are exactly the Z7f distances and grow only on
+    # larger frames.
+    _p_near = max(6.0, 0.04 * float(min(shape)))
+    _p_far = max(16.0, 0.08 * float(min(shape)))
+    # [Build Z7g] iteration cap H*W (a frontier ring can need at
+    # most one step per mask pixel -- e.g. a long thin winding
+    # limb); the loop still breaks the moment the frontier is
+    # empty or admits nothing.
+    for _ in range(shape[0] * shape[1]):
         frontier = binary_dilation(region, structure=kernel) & ~region
         if not frontier.any():
             break
@@ -931,10 +1100,20 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         dloc = np.sqrt((lab_l[ys, xs] - pl) ** 2
                        + (lab_a[ys, xs] - pa) ** 2
                        + (lab_b[ys, xs] - pb) ** 2)
-        # (a) adjacent-step test vs admitted 3x3 neighbours
-        _near_ok = np.ones(len(ys), bool)
+        # (a) adjacent-step test vs the MEAN of admitted 3x3
+        # neighbours [Build Z7g]: the Z7f &= over every neighbour
+        # let a single admitted speckle fur pixel (one outlier
+        # inside `region`) veto all valid neighbours of a frontier
+        # pixel.  The mean keeps the sharp-step seal (a candidate
+        # just past a material step differs from its admitted
+        # neighbours' mean by the step) while one outlier among
+        # several admitted neighbours dilutes instead of vetoing.
         _ys0 = np.clip(ys, 0, shape[0] - 1)
         _xs0 = np.clip(xs, 0, shape[1] - 1)
+        _n_cnt = np.zeros(len(ys), np.float64)
+        _sum_l = np.zeros(len(ys), np.float64)
+        _sum_a = np.zeros(len(ys), np.float64)
+        _sum_b = np.zeros(len(ys), np.float64)
         for _dy in (-1, 0, 1):
             for _dx in (-1, 0, 1):
                 if _dy == 0 and _dx == 0:
@@ -942,12 +1121,24 @@ def build_figure(image, layers: BoundaryLayers, seeds,
                 _qy = np.clip(ys + _dy, 0, shape[0] - 1)
                 _qx = np.clip(xs + _dx, 0, shape[1] - 1)
                 _in = region[_qy, _qx]
-                _dL = np.abs(lab_l[_ys0, _xs0] - lab_l[_qy, _qx])
-                _dC = np.hypot(lab_a[_ys0, _xs0] - lab_a[_qy, _qx],
-                               lab_b[_ys0, _xs0] - lab_b[_qy, _qx])
-                _near_ok &= (~_in) | ((_dL <= _step_l) & (_dC <= _step_c))
-        # (b) bounded cumulative drift from the seed prototype
-        _drift_ok = (np.abs(lab_l[ys, xs] - _seed_proto[0]) <= _shade_l)
+                _n_cnt += _in
+                _sum_l += np.where(_in, lab_l[_qy, _qx], 0.0)
+                _sum_a += np.where(_in, lab_a[_qy, _qx], 0.0)
+                _sum_b += np.where(_in, lab_b[_qy, _qx], 0.0)
+        _den_nn = np.maximum(_n_cnt, 1e-9)
+        _near_ok = (_n_cnt > 0) \
+            & (np.abs(lab_l[_ys0, _xs0] - _sum_l / _den_nn) <= _step_l) \
+            & (np.hypot(lab_a[_ys0, _xs0] - _sum_a / _den_nn,
+                        lab_b[_ys0, _xs0] - _sum_b / _den_nn) <= _step_c)
+        # (b) bounded cumulative drift from the seed prototype:
+        # |L* - L*_seed| <= shade_l_gate AND cumulative chroma
+        # hypot(a*-a*_seed, b*-b*_seed) <= colour_gate [Build Z7g].
+        # A shading walk may traverse L* (<=35) but never drifts
+        # hue onto another material (the cat1 blanket walk and
+        # cat5 horn leak walked chroma step-by-step under Z7f).
+        _drift_ok = (np.abs(lab_l[ys, xs] - _seed_proto[0]) <= _shade_l) \
+            & (np.hypot(lab_a[ys, xs] - _seed_proto[1],
+                        lab_b[ys, xs] - _seed_proto[2]) <= _step_c)
         # Local surface reference: mean of the local-std fields over
         # the ERODED region (interior, excluding the 2px frontier
         # band) part of a small window around each frontier pixel.
@@ -962,15 +1153,36 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # the texture/orientation references; the seed is the only
         # evidence known to be interior at that point.
         ref_src = interior | seed_mask
-        cnt = uniform_filter(ref_src.astype(np.float64), size=win,
-                             mode="nearest") * (win * win)
-        tsum3 = uniform_filter(np.where(ref_src, _lstd3, 0.0), size=win,
-                               mode="nearest") * (win * win)
-        tsum9 = uniform_filter(np.where(ref_src, lstd9, 0.0), size=win,
-                               mode="nearest") * (win * win)
-        tref3 = np.where(cnt >= 3.0, tsum3 / np.maximum(cnt, 1e-9),
+        # [Build Z7g perf] per-ring uniform_filters run on the
+        # active crop (region+frontier bbox padded by win+4)
+        # instead of the whole frame.  The pad exceeds every
+        # window radius used here (win and 3), so values sampled
+        # at frontier pixels are IDENTICAL to the full-frame
+        # computation (mode="nearest" edge replication cannot
+        # reach win+4 px inward).
+        _pad = int(win) + 4
+        _rys2, _rxs2 = np.nonzero(region)
+        _cy0 = max(0, int(_rys2.min()) - _pad)
+        _cy1 = min(shape[0], int(_rys2.max()) + _pad + 1)
+        _cx0 = max(0, int(_rxs2.min()) - _pad)
+        _cx1 = min(shape[1], int(_rxs2.max()) + _pad + 1)
+        _sl = (slice(_cy0, _cy1), slice(_cx0, _cx1))
+        _win_n = float(win * win)
+
+        def _uf(field, size):
+            return uniform_filter(field[_sl], size=size,
+                                  mode="nearest")
+        cnt_c = _uf(ref_src.astype(np.float64), size=win) * _win_n
+        tsum3_c = _uf(np.where(ref_src, _lstd3, 0.0), size=win) * _win_n
+        tsum9_c = _uf(np.where(ref_src, lstd9, 0.0), size=win) * _win_n
+        _oys = ys - _cy0
+        _oxs = xs - _cx0
+        cnt = cnt_c[_oys, _oxs]
+        tref3 = np.where(cnt >= 3.0,
+                         tsum3_c[_oys, _oxs] / np.maximum(cnt, 1e-9),
                          float(np.median(_lstd3[ref_src])))
-        tref9 = np.where(cnt >= 3.0, tsum9 / np.maximum(cnt, 1e-9),
+        tref9 = np.where(cnt >= 3.0,
+                         tsum9_c[_oys, _oxs] / np.maximum(cnt, 1e-9),
                          float(np.median(lstd9[ref_src])))
         # [Build Z7f audit revision] the adjacent-step test stands
         # ALONGSIDE the legacy local term as an alternative path:
@@ -985,10 +1197,10 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # notwithstanding).  The global seed-prototype gate bounds
         # total departure on both paths.
         ok = global_ok[ys, xs] \
-            & (np.abs(_lstd3[ys, xs] - tref3[ys, xs])
+            & (np.abs(_lstd3[ys, xs] - tref3)
                <= float(cfg.texture_gate)) \
-            & ((np.abs(lstd9[ys, xs] - tref9[ys, xs])
-                <= float(cfg.texture_gate)) | _edge_band9[ys, xs]) \
+            & (np.abs(lstd9[ys, xs] - tref9)
+               <= float(cfg.texture_gate)) \
             & ((dloc <= float(cfg.colour_gate)) | (_near_ok & _drift_ok))
         # energy-gated high-coherence ridge block [audit B.3]:
         # a candidate is blocked when the material it is ENTERING
@@ -1012,7 +1224,8 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         #   * the candidate's own coherence is contaminated at a
         #     material seam (the 9x9 tensor straddles both sides;
         #     boundary candidates read coh<0.75 for ~4 px past the
-        #     seam), so coherence/energy are probed 6 px OUTWARD
+        #     seam), so coherence/energy are probed a
+        #     frame-scaled near distance (_p_near) OUTWARD
         #     (away from the admitted-neighbour centroid) into
         #     candidate-side material.  Isotropic fur ahead reads
         #     coh~0.25 (never strong); a smooth shading ramp reads
@@ -1033,36 +1246,34 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         # 4 px inside a greyscale step; small-object capture
         # 0.35).  The outward sustained probe reads candidate-side
         # material clear of the seam instead.
-        _yy_g, _xx_g = np.mgrid[0:shape[0], 0:shape[1]]
-        _cnt3 = uniform_filter(region.astype(np.float64), size=3,
-                               mode="nearest") * 9.0
-        _mx3 = uniform_filter(_xx_g * region, size=3,
-                              mode="nearest") * 9.0
-        _my3 = uniform_filter(_yy_g * region, size=3,
-                              mode="nearest") * 9.0
-        _dc = np.maximum(_cnt3[ys, xs], 1e-9)
-        _odx = xs - _mx3[ys, xs] / _dc
-        _ody = ys - _my3[ys, xs] / _dc
+        # [Build Z7g perf] _yy_g/_xx_g hoisted before the loop;
+        # the 3x3 centroid sums run on the same active crop.
+        _cnt3_c = _uf(region.astype(np.float64), size=3) * 9.0
+        _mx3_c = _uf(_xx_g * region, size=3) * 9.0
+        _my3_c = _uf(_yy_g * region, size=3) * 9.0
+        _dc = np.maximum(_cnt3_c[_oys, _oxs], 1e-9)
+        _odx = xs - _mx3_c[_oys, _oxs] / _dc
+        _ody = ys - _my3_c[_oys, _oxs] / _dc
         _olen = np.hypot(_odx, _ody)
         _has_dir = _olen > 1e-6
         _pxs = np.clip(np.round(xs + np.where(_has_dir,
-                        6.0 * _odx / np.maximum(_olen, 1e-9), 0.0))
+                        _p_near * _odx / np.maximum(_olen, 1e-9), 0.0))
                        .astype(int), 0, shape[1] - 1)
         _pys = np.clip(np.round(ys + np.where(_has_dir,
-                        6.0 * _ody / np.maximum(_olen, 1e-9), 0.0))
+                        _p_near * _ody / np.maximum(_olen, 1e-9), 0.0))
                        .astype(int), 0, shape[0] - 1)
         # sustained-coherence requirement: a single step EDGE also
         # reads coh~1 in the tensor band +-4 px around it, and a
         # probe landing on the object's OWN boundary would block
         # growth ~6 px early (measured: greyscale step coverage
         # stalls at a vertical wall 8 px before the step).  A
-        # stripe FIELD stays coherent 6 px further along the same
+        # stripe FIELD stays coherent _p_far-p_near further along the same
         # outward ray; a step does not.  Require both probes.
         _pxs2 = np.clip(np.round(xs + np.where(_has_dir,
-                        16.0 * _odx / np.maximum(_olen, 1e-9), 0.0))
+                        _p_far * _odx / np.maximum(_olen, 1e-9), 0.0))
                         .astype(int), 0, shape[1] - 1)
         _pys2 = np.clip(np.round(ys + np.where(_has_dir,
-                        16.0 * _ody / np.maximum(_olen, 1e-9), 0.0))
+                        _p_far * _ody / np.maximum(_olen, 1e-9), 0.0))
                         .astype(int), 0, shape[0] - 1)
         _probe_strong = _has_dir \
             & (_ori_coh[_pys, _pxs] > float(cfg.texture_coh_hi)) \
@@ -1071,17 +1282,16 @@ def build_figure(image, layers: BoundaryLayers, seeds,
             & (_ori_energy[_pys2, _pxs2] > _e_ref)
         _cand = _probe_strong
         if _cand.any():
-            _nb = uniform_filter(ref_src.astype(np.float64), size=win,
-                                 mode="nearest")
-            _mx = uniform_filter(_ori_ux * ref_src, size=win,
-                                 mode="nearest")
-            _my = uniform_filter(_ori_uy * ref_src, size=win,
-                                 mode="nearest")
+            # [Build Z7g perf] cropped filter + offset sampling
+            # (identical values at frontier pixels, see above).
+            _nb_c = _uf(ref_src.astype(np.float64), size=win)
+            _mx_c = _uf(_ori_ux * ref_src, size=win)
+            _my_c = _uf(_ori_uy * ref_src, size=win)
             _cys = ys[_cand]
             _cxs = xs[_cand]
-            _den_n = np.maximum(_nb[_cys, _cxs], 1e-9)
-            _res = np.hypot(_mx[_cys, _cxs] / _den_n,
-                            _my[_cys, _cxs] / _den_n)
+            _den_n = np.maximum(_nb_c[_cys - _cy0, _cxs - _cx0], 1e-9)
+            _res = np.hypot(_mx_c[_cys - _cy0, _cxs - _cx0] / _den_n,
+                            _my_c[_cys - _cy0, _cxs - _cx0] / _den_n)
             _block = _res < float(cfg.texture_coh_min)
             _idx = np.nonzero(_cand)[0]
             ok[_idx[_block]] = False

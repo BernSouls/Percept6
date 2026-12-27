@@ -103,6 +103,22 @@ CAUSE_NAMES: Dict[int, str] = {
 }
 
 _WEBER_EPS = 1e-3  # mirrors local_difference._WEBER_EPS
+# [Build Z7g] physical linear-opponent denominator floor for
+# _activity_col_both.  Opponent channels are linear (roughly
+# [-0.5, 0.5]); +-1 uint8 JPEG ripples on a neutral wall are
+# ~0.003 in opponent units, and dividing that by the 1e-3 Weber
+# floor lit up seamless neutral walls (white validation frame:
+# colour_only frac 0.38 / multi 0.53 on wall pixels).  Measured
+# candidates on synthetic independent-channel +-1-level wall
+# ripple + faint isoluminant steps + cat1/cat5 frames (white/cat3
+# are report-only validation, never calibrated on): floor 0.01
+# left ripple colour_hi at 0.74, 0.015 at 0.11, 0.02 at 0.005
+# (~0), while faint/isoluminant seam bands stay fully typed at
+# every candidate (edge denominator magnitude >> floor) and cat5
+# frames are unchanged; cat1 colour_hi falls 0.471 -> 0.383 at
+# 0.02 (reported in findings).  Shipped: 0.02 opponent units
+# (~5 uint8 levels of chroma).
+_COL_DENOM_FLOOR = 0.02
 _BANK_CACHE: Dict[float, GaborBank] = {}
 
 
@@ -319,8 +335,13 @@ def _activity_col_both(opp: np.ndarray,
             surround_s = gaussian_filter(psigned, ss, mode="reflect")
             mag = gaussian_filter(np.abs(signed), pool, mode="reflect")
             den_mag = gaussian_filter(mag, ss, mode="reflect")
-            act = np.maximum(act, np.abs(centre_s - surround_s)
-                             / _denominator(den_mag, mode))
+            # [Build Z7g] neutral-chroma noise floor: the colour
+            # denominator never drops below _COL_DENOM_FLOOR
+            # opponent units, so +-1-level JPEG chroma ripples on
+            # achromatic surfaces cannot reach chroma_thr.
+            _den = np.maximum(_denominator(den_mag, mode),
+                              float(_COL_DENOM_FLOOR))
+            act = np.maximum(act, np.abs(centre_s - surround_s) / _den)
         out = np.maximum(out, act)
     # Same ridge assignment as _activity_lum (bandpass null at centre).
     return maximum_filter(out, footprint=_RIDGE_POOL,

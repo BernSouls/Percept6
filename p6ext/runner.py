@@ -1525,6 +1525,12 @@ class Stage1Runner:
                 getattr(self, "_z5_ref_pm", 0) or 0):
             self._z5_ref_pm = id(_pm_now)
             _attn = self._get_attn()
+            # [Build Z7g bug #5] an ungated build before slot 0
+            # freezes resets the warm-up streak (consecutive
+            # gated frames only).
+            if _attn is not None and not _attn.has_anchor \
+                    and not getattr(self, "_z5_pm_gated", False):
+                _attn.note_ungated_frame()
             if _attn is not None and getattr(
                     self, "_z5_pm_gated", False):
                 _snap = try_snapshot(_pm_now, True, _attn.cfg)
@@ -2128,13 +2134,34 @@ class Stage1Runner:
             return field[ys, xs]
 
         pools = []          # (points, pair_cos|None, origin)
+        # [Build Z7g] per-gate candidate survival counts for the
+        # sheet/stats chain raw -> matched -> fg -> app -> enc ->
+        # lab -> cluster -> kept (app/enc/lab/cluster/kept come
+        # from the seed filter's info dict).
+        _stage_raw_matched = 0
+        _stage_fg_cold = 0
+        _stage_temporal = 0
+        # [Build Z7g bug #4] stale place->tid identity is cleared
+        # UNCONDITIONALLY whenever the current map is not this
+        # frame's map -- independent of allow_ordinal_depth_edges
+        # (the ordinal-cue path that used to own the clear only
+        # runs when that opt-in is on).
+        if pm is not None and pm.view_id != getattr(
+                self, "_cur_view_id", None):
+            self._last_place_to_tid = {}
         attn = self._get_attn()
         if attn is not None and pm is not None:
+            # [Build Z7g bug #5] ungated pre-freeze frames reset
+            # the freeze warm-up streak.
+            if not attn.has_anchor and not bool(getattr(
+                    self, "_z5_pm_gated", False)):
+                attn.note_ungated_frame()
             _snap = try_snapshot(
                 pm, bool(getattr(self, "_z5_pm_gated", False)), attn.cfg)
             _pr = attn.matched_anchor_pairs(_snap, with_idx=True) \
                 if _snap is not None else None
             if _pr is not None and len(_pr[0]):
+                _stage_raw_matched = int(len(_pr[0]))
                 _pts = np.asarray(_pr[0], float)
                 _pc = np.asarray(_pr[1], float)
                 # [Build Z7e] cold pool = matched pairs on CURRENT-
@@ -2183,6 +2210,7 @@ class Stage1Runner:
                         and getattr(pm.places[r], "place_id", None)
                         in _fg_pids for r in _rows])
                     _pts, _pc = _pts[_keep], _pc[_keep]
+                    _stage_fg_cold = int(len(_pts))
                     if len(_pts):
                         pools.append((_pts, _pc, "cold"))
                 # else: cold pool abstains this frame (no fg identity)
@@ -2191,6 +2219,7 @@ class Stage1Runner:
             warped = persist.warp_forward(flow_bwd)
             if warped is not None and warped.any():
                 _tp = persist.core_points(warped)
+                _stage_temporal = int(len(_tp)) if _tp is not None else 0
                 if len(_tp):
                     pools.append((_tp, None, "temporal"))
         kept = np.zeros((0, 2), float)
@@ -2207,6 +2236,12 @@ class Stage1Runner:
                 else np.full(len(p[0]), 1.0) for p in pools])
             origin = np.concatenate([
                 np.full(len(p[0]), p[2]) for p in pools])
+            # [Build Z7g] cold candidates carry the runner-native
+            # fg identity (they reached the pool only through the
+            # fg intersection above); temporal self-seeds never do.
+            # The filter uses this for cold re-acquisition outside
+            # the warped belief mask.
+            is_cold_arr = np.asarray(origin == "cold", bool)
             penc = _at(enc_map, pts)
             plab = _at(lab_img, pts) if lab_img is not None else None
             bmask = None
@@ -2226,7 +2261,8 @@ class Stage1Runner:
                 link_radius=max(12.0, _sup_now))
             kept, finfo = filter_seed_points(
                 pts, pc, plab, belief_mask=bmask, belief_lab=blab,
-                shape=(h, w), point_enc=penc, cfg=_seed_cfg)
+                shape=(h, w), point_enc=penc, is_cold=is_cold_arr,
+                cfg=_seed_cfg)
             if len(kept):
                 lut = _origin_lut(pts, origin)
                 _cold_rows = []
@@ -2246,6 +2282,28 @@ class Stage1Runner:
             seed_source = "cold_anchors"
         else:
             seed_source = "none"
+        # [Build Z7g] survival chain + empty-stage classification
+        # for sheets/stats: `empty_candidates` alone cannot tell
+        # pre-bank (nothing frozen yet) from fg-empty (matches
+        # exist but no fg identity) from filter-killed.
+        finfo["survival"] = {
+            "matched": int(_stage_raw_matched),
+            "fg_cold": int(_stage_fg_cold),
+            "temporal_pool": int(_stage_temporal),
+            "n_app_ok": finfo.get("n_app_ok"),
+            "n_enc_ok": finfo.get("n_enc_ok"),
+            "n_lab_ok": finfo.get("n_lab_ok"),
+            "n_cluster_kept": finfo.get("n_cluster_kept"),
+            "kept": finfo.get("kept"),
+        }
+        if pools:
+            finfo["empty_stage"] = None
+        elif attn is None or not attn.has_anchor:
+            finfo["empty_stage"] = "pre_bank"
+        elif _stage_raw_matched > 0:
+            finfo["empty_stage"] = "fg_empty"
+        else:
+            finfo["empty_stage"] = "no_match"
         seeds = seeds_from_points(
             [(float(x), float(y)) for x, y in kept], (h, w), radius=2) \
             if len(kept) else np.zeros((h, w), bool)
@@ -2270,7 +2328,10 @@ class Stage1Runner:
             # the pure prototype (see TemporalFigurePersistence).
             # Decay: only cold-corroborated pops reset the TTL
             # clock; temporal-only pops age toward expiry.
-            if len(cold_kept_pts):
+            # [Build Z7g] corroboration requires >= 3 cold-kept
+            # points: one stray fg cold pixel riding a temporal
+            # cluster must not reset the TTL clock to zero.
+            if len(cold_kept_pts) >= 3:
                 persist.store(region.mask, arr,
                               lab_points=cold_kept_pts)
                 persist.note_outcome(True, corroborated=True)
@@ -2309,6 +2370,35 @@ class Stage1Runner:
                     except Exception:
                         pass
                     _store_mask = _vmask if _vmask.any() else None
+                    # [Build Z7g] publish the validated trim on
+                    # the REPORTED region too (not only into
+                    # persist.store): leaked temporal pixels
+                    # (e.g. cat5 t243 horn/perch creep) must stop
+                    # propagating into last_figure_region masks
+                    # and every metric derived from them.
+                    if _store_mask is not None:
+                        from scipy.ndimage import binary_erosion \
+                            as _berode2
+                        from scipy.ndimage import gaussian_filter \
+                            as _gfilt
+                        from .figure import _fuse_gain as _fg2
+                        region.mask = _vmask.copy()
+                        region.mask_pixels = int(_vmask.sum())
+                        region.contour = region.mask & ~_berode2(
+                            region.mask)
+                        _pg = np.clip(_gfilt(
+                            region.mask.astype(np.float64),
+                            float(_fig_cfg.soft_sigma),
+                            mode="nearest"), 0.0, 1.0)
+                        region.prob = _fg2(
+                            enc_map, _pg, dord,
+                            tuple(_fig_cfg.ownership_weights))
+                    else:
+                        region.mask = _vmask.copy()
+                        region.mask_pixels = 0
+                        region.contour = np.zeros_like(region.mask)
+                        region.abstain_reason = \
+                            "temporal_validation_empty"
                 if _store_mask is not None:
                     persist.store(_store_mask, arr, preserve_lab=True)
                     persist.note_outcome(True, corroborated=False)
@@ -2903,8 +2993,18 @@ class Stage1Runner:
         if self.allow_ordinal_depth_edges:
             self._update_ordinal_cues(_prev_positions2d,
                                       dict(self._positions2d))
-        elif getattr(self, "_ordinal_pairs", ()):
-            self._ordinal_pairs = ()
+        else:
+            # [Build Z7g bug #4] the stale-map clear is
+            # unconditional: with ordinal depth edges OFF the
+            # ordinal-cue update never runs, so without this the
+            # previous frame's place->tid identity would survive
+            # into the figure cold pool.
+            _pm_s = getattr(self, "_pm", None)
+            if _pm_s is None or _pm_s.view_id != getattr(
+                    self, "_cur_view_id", None):
+                self._last_place_to_tid = {}
+            if getattr(self, "_ordinal_pairs", ()):
+                self._ordinal_pairs = ()
         if self.enable_rigidity_2d:
             for _o in obs_list:
                 if _o.R_cam_part is None:
