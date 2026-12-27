@@ -623,6 +623,13 @@ def condition_confidence(reliabilities, *, cohort_llrs=None,
         _vis_raw = float(visibility_fraction)
         vis = float(np.clip(_vis_raw, 0.0, 1.0)) \
             if math.isfinite(_vis_raw) else 0.0
+        # [Build Z8d Part 1 #1] carry the UNSCALED STRUCTURE
+        # confidence as a sibling sentinel so the positive-LLR
+        # protection in _unified_channel_sum works at vis == 0.0
+        # too (the old w/vis restore needed 0 < vis < 1 and left
+        # vis == 0 positives scaled to zero).  Never fused as a
+        # channel (sentinel key, like "_visibility").
+        conf["_visibility_unscaled"] = float(conf["STRUCTURE"])
         conf["STRUCTURE"] *= vis
         conf["_visibility"] = vis
     return conf

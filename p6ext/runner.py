@@ -2650,10 +2650,24 @@ class Stage1Runner:
         _fig_cfg = FigureConfig(
             step_l_gate=15.0, shade_l_gate=35.0,
             texture_coh_hi=0.75, texture_coh_min=0.35,
-            # parallax_hard in g_mot_res units: synthetic moving-disk
-            # boundary band p50 0.094 / far-field p99 0.26 measured;
-            # 0.10 blocks ~45% of band pixels vs ~5% far-field.
-            parallax_hard=0.10, enc_texture_ridge=True)
+            # parallax_hard in g_mot_res units: raised 0.10 -> 0.25
+            # [Build Z8d Part 1 #2] static-background proxy (eroded
+            # complement of the popped mask) measured live on cat1/
+            # cat5: cat1 p50/p95/p99 = 0.012/0.107/0.189 (frac>0.10
+            # 5.7%, >0.25 0.43%); cat5 p50/p95/p99 =
+            # 0.029/0.214/0.461 (frac>0.10 16.4%, >0.25 3.8% -- the
+            # cat5 proxy also contains genuinely moving unpopped
+            # parts, so its tail overstates static FPR).  At 0.10 the
+            # hard map flooded frontier growth with noise vetoes
+            # (Z8b clips: cat1 33642 px / 79436 vetoes; cat5 20023 px
+            # / 190926 vetoes).  0.25 sits above cat1's static p99.5
+            # (0.240); the synthetic moving-disk band (p50 0.36,
+            # strong relative motion) still seals at 0.25, diagonal
+            # boundary included.  Raising only -- no thinning/NMS:
+            # build_figure's 3x3 8-connected dilation would step
+            # diagonally across a 1-px diagonal ridge.  Raw
+            # layers.motion is untouched.
+            parallax_hard=0.25, enc_texture_ridge=True)
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo,
@@ -2680,7 +2694,31 @@ class Stage1Runner:
             # [Build Z7g] corroboration requires >= 3 cold-kept
             # points: one stray fg cold pixel riding a temporal
             # cluster must not reset the TTL clock to zero.
-            if len(cold_kept_pts) >= 3:
+            # [Build Z8d Part 1 #4] tightened by corroboration_ok:
+            # substantial cold corroboration (>=20% of kept seeds
+            # or >=6 cold points) AND cold-point median Lab within
+            # the belief gate of the stored pure prototype (cat5
+            # t236 tree-lock: 3 cold minority points on a
+            # 90%-temporal drifted cluster reset TTL and overwrote
+            # the stored mask).  Failure falls through to the
+            # temporal-validation store below (no TTL reset).
+            _corr = False
+            try:
+                from .figure import corroboration_ok as _corr_ok
+                _clm = None
+                if len(cold_kept_pts) and lab_img is not None:
+                    _cp = np.round(np.asarray(cold_kept_pts, float)) \
+                        .astype(int)
+                    _cx = np.clip(_cp[:, 0], 0, lab_img.shape[1] - 1)
+                    _cy = np.clip(_cp[:, 1], 0, lab_img.shape[0] - 1)
+                    _clm = np.median(np.asarray(lab_img, float)[_cy, _cx],
+                                     axis=0)
+                _corr = _corr_ok(cold_kept_pts, len(kept),
+                                 _clm, persist.lab,
+                                 float(_seed_cfg.lab_gate))
+            except Exception:
+                _corr = len(cold_kept_pts) >= 3
+            if _corr:
                 persist.store(region.mask, arr,
                               lab_points=cold_kept_pts)
                 persist.note_outcome(True, corroborated=True)

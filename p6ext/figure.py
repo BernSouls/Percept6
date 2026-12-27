@@ -349,10 +349,15 @@ def border_appearance_modes(lab_img, shape, cfg=None):
         return None
     sw = max(1, int(round(float(cfg.border_frac) * w)))
     sh = max(1, int(round(float(cfg.border_frac) * h)))
-    strip = np.concatenate([arr[:sh].reshape(-1, 3),
-                            arr[-sh:].reshape(-1, 3),
-                            arr[:, :sw].reshape(-1, 3),
-                            arr[:, -sw:].reshape(-1, 3)])
+    # [Build Z8d Part 1 #3a] mask assembly (corners counted once;
+    # the old concatenation double-counted the four corners across
+    # the top/bottom and left/right strips, biasing mode shares).
+    _smask = np.zeros((h, w), bool)
+    _smask[:sh] = True
+    _smask[-sh:] = True
+    _smask[:, :sw] = True
+    _smask[:, -sw:] = True
+    strip = arr[_smask]
     total = len(strip)
     if total < 8:
         return None
@@ -1889,6 +1894,47 @@ def _sample_bilinear(field: np.ndarray, xs: np.ndarray,
     sampled = ((1 - fx) * (1 - fy) * f[y0, x0] + fx * (1 - fy) * f[y0, x1]
                + (1 - fx) * fy * f[y1, x0] + fx * fy * f[y1, x1])
     return np.where(inside, sampled, 0.0)
+
+
+def corroboration_ok(cold_pts, n_kept, cold_lab_median=None,
+                       ref_lab=None, lab_gate=34.0, min_cold=3,
+                       min_frac=0.20, strong_cold=6) -> bool:
+    """[Build Z8d Part 1 #4] cold-corroboration witness for the
+    temporal-persistence TTL reset.
+
+    A pop corroborates (resets TTL + overwrites the stored mask
+    with a fresh prototype) only when ALL hold:
+    * at least ``min_cold`` cold-verified kept seed points;
+    * cold corroboration is substantial: cold points are at
+      least ``min_frac`` of all kept seeds OR at least
+      ``strong_cold`` independent cold points survive.  (A
+      3-point cold minority riding a 90%-temporal cluster --
+      the cat5 tree-lock measured at t236: fg_cold=3 of 51
+      candidates, 27 kept, 10 inside the true cat mask -- must
+      not reset the clock; but 6+ cold points at ~12% share on a
+      temporal-dominated still-cat pop (cat5 t99: 6/51) are
+      genuine tracked-foreground corroboration -- the pure
+      frac>=0.20 form aged those TTLs into coverage loss.)
+    * when a stored pure prototype exists, the median Lab at the
+      cold points lies within ``lab_gate`` of it (cold points on
+      a drifted surface must not re-anchor the track).
+    Genuine still-cat persistence passes (cold pool is the
+    tracked foreground identity, on-prototype by the seed
+    filter's own belief gate).  Non-corroborated pops take the
+    temporal-validation path instead (geometry refresh only,
+    prototype preserved, TTL ages) -- never a hard abstain."""
+    n_cold = 0 if cold_pts is None else len(cold_pts)
+    if n_cold < int(min_cold):
+        return False
+    if n_kept and n_cold < int(strong_cold) \
+            and n_cold / float(n_kept) < float(min_frac):
+        return False
+    if cold_lab_median is not None and ref_lab is not None:
+        if float(np.linalg.norm(
+                np.asarray(cold_lab_median, float)
+                - np.asarray(ref_lab, float))) > float(lab_gate):
+            return False
+    return True
 
 
 @dataclass

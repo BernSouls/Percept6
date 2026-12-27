@@ -209,7 +209,7 @@ def render(tag):
         if _sp:
             _spa = np.asarray(_sp, float)
             axs[6].scatter(_spa[:,0], _spa[:,1], s=22, c='red', marker='x', linewidths=0.9)
-        axs[6].set_title(f'F mask + web (white) + seeds (red x, n={len(_sp)})', fontsize=8)
+        axs[6].set_title(f'mask+web+seeds x({len(_sp)})', fontsize=7)
         for ax in axs: ax.axis('off')
         fig.suptitle(title, fontsize=8.5)
         fig.text(0.5, 0.015, LEGEND, ha='center', fontsize=8, family='monospace')
@@ -227,6 +227,11 @@ def render(tag):
             'parallax': {'depth_order_present': bool(f.get('depth_order_present')),
                          'motion_parallax_observable': bool(_mp_txt == 'obs')},
             'n_seed_points': len(_sp),
+            # [Build Z8d Part 1 #5] per-sheet par_hard counters
+            # (previously only clip-summed).
+            'par_hard': {'par_hard_px': si.get('par_hard_px'),
+                         'par_frontier_vetoes': si.get('par_frontier_vetoes'),
+                         'par_stripped_px': si.get('par_stripped_px')},
             'border_app': si.get('border_app'),
             'n_border_app_rejected': si.get('n_border_app_rejected'),
             'border_stats': {'border_app': si.get('border_app'),

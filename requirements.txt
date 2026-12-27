@@ -3,3 +3,7 @@ numpy==2.4.6
 scipy==1.17.1
 pillow==13.0.0
 opencv-python-headless==5.1.0.95
+# Test-only parallelisation (pytest -n 2 --dist loadfile); runtime
+# code never imports it.
+pytest-xdist==3.9.0
+execnet==2.1.2

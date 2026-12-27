@@ -452,10 +452,21 @@ def main(argv=None):
                          "n_border_app_rejected":
                              si.get("n_border_app_rejected")})
         ious = [r["iou"] for r in rows]
+        # [Build Z8d Part 1 #5] label aggregations explicitly:
+        # "all_frames" scores abstentions as IoU 0 (end-to-end
+        # production behaviour); "popped_only" averages only
+        # popped frames (ablation-from-stored-seeds probes live
+        # in the latter world and must never be quoted as the
+        # former).
+        _pop = [r["iou"] for r in rows if r["status"] == "popped"]
         res = {"mode": "fig_direct", "trace": args.fig_iou,
                "masks": args.masks, "n": len(rows),
+               "aggregation": "all_frames",
                "iou_mean": float(np.mean(ious)) if ious else 0.0,
                "iou_median": float(np.median(ious)) if ious else 0.0,
+               "iou_mean_popped_only":
+                   float(np.mean(_pop)) if _pop else 0.0,
+               "n_popped": len(_pop),
                "rows": rows}
         print(f"== fig-direct IoU on {args.fig_iou} vs {args.masks} "
               f"(n={len(rows)} mean={res['iou_mean']:.3f} "
