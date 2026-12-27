@@ -225,9 +225,17 @@ def test_runner_enclosure_exactly_once(monkeypatch):
     r._update_figure_gain(img)
     assert calls["n"] == 1
     assert r.last_figure_region is not None
-    # second frame (with flow path active) still diffuses only once:
-    # runner's own map is passed into build_figure, not recomputed
+    # second call on the SAME frame array still diffuses only once
+    # [Build Z8d L7]: the per-frame enc_map is identity-cached and
+    # shared between the freeze witness and _update_figure_gain --
+    # it is computed exactly once per distinct frame array, never
+    # recomputed inside build_figure, and a new frame array (a copy)
+    # always misses and diffuses exactly once more.  Callers pass a
+    # fresh array per frame, so the cache can never serve a stale
+    # t-1 map.
     r._update_figure_gain(img)
+    assert calls["n"] == 1
+    r._update_figure_gain(img.copy())
     assert calls["n"] == 2
 
 

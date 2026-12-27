@@ -49,7 +49,8 @@ def run(tag):
                      enable_robust_belief_bbox=True, enable_local_ordinal=True,
                      enable_ref2d_population=True,
                      enable_motion_gated_places=True,
-                     enable_z5_fixes=True, enable_figure_gain=True)
+                     enable_z5_fixes=True, enable_figure_gain=True,
+                     enable_persist_ego_exclusion=True)
     r.controller.ports.accumulate_2d = Evidence(r._score)
     tr = PEV.LKTracks(); tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     figs, verdicts, freeze_log, places_log = {}, {}, {}, {}

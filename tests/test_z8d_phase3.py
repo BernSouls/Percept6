@@ -328,3 +328,263 @@ def test_p1_guardrail_lines_untouched():
     assert "np.where(both_achroma, 0.0, part1)" in cons
     contracts = (root / "matching" / "m70" / "contracts.py").read_text()
     assert '"STRUCTURE": 0.0241346' in contracts
+
+
+# ------------------------------------------------------------------ L7
+
+def _snap_stub(rng, n=100, gated=True):
+    from p6ext.memory_attention import PlaceSnapshot
+    col = np.tile([20., 10., 18., 9., 2., 3., 0.9, 0.0], (n, 1)) \
+        + rng.normal(0, 0.5, (n, 8))
+    col[:, 4] = np.abs(col[:, 4])
+    col[:, 5] = np.abs(col[:, 5])
+    mats = {"COLOUR": col, "SURFACE": rng.normal(0, 1, (n, 10)),
+            "BOUNDARY": rng.normal(0, 1, (n, 17)),
+            "STRUCTURE": rng.normal(0, 1, (n, 24))}
+    grid = np.array([(10 + 14 * (i % 10), 10 + 14 * (i // 10))
+                     for i in range(n)], float)
+    return PlaceSnapshot(anchors=grid, mats=mats,
+                         support_radius=28.0, gated=gated)
+
+
+def test_l7_low_enc_contrast_defers_freeze():
+    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    rng = np.random.default_rng(2)
+    snap = _snap_stub(rng)
+    attn = MemoryAttention(AttentionConfig(freeze_min_enc_contrast=0.05))
+    assert attn.freeze_anchor(snap, enc_contrast=0.01) is False
+    assert attn.deferred_low_enc == 1
+    assert attn.last_freeze_enc == pytest.approx(0.01)
+    assert not attn.has_anchor
+    assert attn.freeze_anchor(snap, enc_contrast=0.20) is True
+    assert attn.last_freeze_enc == pytest.approx(0.20)
+
+
+def test_l7_unmeasured_or_disabled_never_defers():
+    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    rng = np.random.default_rng(3)
+    snap = _snap_stub(rng)
+    # witness absent (None) -> never defers
+    attn = MemoryAttention(AttentionConfig(freeze_min_enc_contrast=0.05))
+    assert attn.freeze_anchor(snap, enc_contrast=None) is True
+    assert attn.last_freeze_enc is None
+    # library default floor 0.0 -> legacy behaviour bit-for-bit
+    attn2 = MemoryAttention(AttentionConfig())
+    assert attn2.freeze_anchor(_snap_stub(np.random.default_rng(4)),
+                               enc_contrast=0.0) is True
+    assert attn2.deferred_low_enc == 0
+
+
+def test_l7_enc_deferral_resets_warmup_streak():
+    from p6ext.memory_attention import AttentionConfig, MemoryAttention
+    rng = np.random.default_rng(5)
+    attn = MemoryAttention(AttentionConfig(
+        freeze_min_info=1.8, freeze_warmup_frames=3,
+        freeze_proto_gate=15.0, freeze_min_enc_contrast=0.05))
+    mk = lambda: _snap_stub(np.random.default_rng(6))
+    assert attn.freeze_anchor(mk(), enc_contrast=0.5) is False   # streak 1
+    assert attn.freeze_anchor(mk(), enc_contrast=0.5) is False   # streak 2
+    assert attn.freeze_anchor(mk(), enc_contrast=0.01) is False  # reset
+    assert attn.freeze_streak == 0 and attn.deferred_low_enc == 1
+    assert attn.freeze_anchor(mk(), enc_contrast=0.5) is False   # streak 1
+    assert attn.freeze_anchor(mk(), enc_contrast=0.5) is False   # streak 2
+    assert attn.freeze_anchor(mk(), enc_contrast=0.5) is True    # frozen
+
+
+def test_l7_runner_contrast_same_frame_and_cached():
+    """Runner witness: enclosed-disc anchors score positive
+    contrast, border anchors ~0; enc computed once per frame
+    (identity cache)."""
+    cv2 = pytest.importorskip("cv2")
+    cv2.setNumThreads(1)
+    from p6ext.runner import Stage1Runner
+    yy, xx = np.mgrid[0:96, 0:96]
+    img = np.full((96, 96, 3), 200, np.uint8)
+    img[np.hypot(xx - 48, yy - 48) <= 20] = (70, 70, 70)
+    img[np.hypot(xx - 48, yy - 48) <= 22] = (70, 70, 70)
+    r = object.__new__(Stage1Runner)
+    r._image = img
+    r._enc_cache = None
+    from types import SimpleNamespace
+
+    def snap_at(pts):
+        return SimpleNamespace(anchors=np.asarray(pts, float))
+    inside = r._freeze_enc_contrast(snap_at([(48, 48), (44, 52), (52, 44)]))
+    border = r._freeze_enc_contrast(snap_at([(1, 1), (94, 2), (2, 94)]))
+    assert inside is not None and border is not None
+    assert inside > border
+    assert border == pytest.approx(border, abs=0.15)
+    enc1 = r._frame_enc_map(img)
+    enc2 = r._frame_enc_map(img)
+    assert enc1 is enc2
+    # absent witnesses never raise / never defer
+    r2 = object.__new__(Stage1Runner)
+    r2._image = None
+    r2._enc_cache = None
+    assert r2._freeze_enc_contrast(snap_at([(1, 1)])) is None
+
+
+# ------------------------------------------------------------------ L9
+
+def test_l9_static_matched_witness_never_resets_ttl():
+    """Bank-matched places inside active F_{t-1} with no fg track
+    are recorded as static_matched association, but the witness
+    never resets TTL: with the cold fg pool Lab-rejected, the pop
+    is temporal-only and the persist age advances (2 -> 3)."""
+    cv2 = pytest.importorskip("cv2")
+    cv2.setNumThreads(1)
+    from types import SimpleNamespace
+    from p6ext.memory_attention import (AttentionConfig, MemoryAttention,
+                                        PlaceSnapshot)
+    from p6ext.runner import Stage1Runner
+    h = w = 96
+    yy, xx = np.mgrid[0:h, 0:w]
+    img = np.full((h, w, 3), 215, np.uint8)
+    disc = np.hypot(xx - 30, yy - 48) <= 18
+    img[disc] = (60, 55, 50)
+    rng = np.random.default_rng(9)
+    static_pts = [(30 + dx, 48 + dy) for dx, dy in
+                  [(0, 0), (6, 0), (-6, 0), (0, 6), (0, -6),
+                   (5, 5), (-5, -5), (5, -5)]]
+    fg_pts = [(72 + 3 * i, 24 + 7 * i) for i in range(8)]
+    out_pts = [(6, 6), (90, 8), (8, 90), (90, 90),
+               (48, 6), (48, 90), (6, 48), (90, 48)]
+    all_pts = static_pts + fg_pts + out_pts
+    n = len(all_pts)
+    col = np.tile([20., 10., 18., 9., 2., 3., 0.9, 0.0], (n, 1)) \
+        + rng.normal(0, 0.5, (n, 8))
+    col[:, 4] = np.abs(col[:, 4])
+    col[:, 5] = np.abs(col[:, 5])
+    mats = {"COLOUR": col, "SURFACE": rng.normal(0, 1, (n, 10)),
+            "BOUNDARY": rng.normal(0, 1, (n, 17)),
+            "STRUCTURE": rng.normal(0, 1, (n, 24))}
+    bank = PlaceSnapshot(
+        anchors=np.asarray(all_pts, float),
+        mats={k: v.copy() for k, v in mats.items()},
+        support_radius=10.0, gated=True)
+    attn = MemoryAttention(AttentionConfig())
+    attn._bank = [bank]
+    places = [SimpleNamespace(place_id=f"p{i}", anchor=tuple(p))
+              for i, p in enumerate(all_pts)]
+    readouts = [SimpleNamespace(colour=mats["COLOUR"][i],
+                                 surface=mats["SURFACE"][i],
+                                 boundary=mats["BOUNDARY"][i],
+                                 structure=mats["STRUCTURE"][i])
+                for i in range(n)]
+    pm = SimpleNamespace(places=places, readouts=readouts,
+                         view_id="v:1", support_radius=10.0,
+                         object_id="cat")
+    fg_ids = {f"p{i}" for i in range(8, 16)}
+    r = object.__new__(Stage1Runner)
+    r.enable_figure_gain = True
+    r.enable_z5_fixes = True
+    r._attn = attn
+    r._pm = pm
+    r._z5_pm_gated = True
+    r._z5_seed_pending = False
+    r._cur_view_id = "v:1"
+    r._cur_part_id = "part"
+    r._z7e_prev_image = img.copy()
+    r._enc_cache = None
+    r._last_place_to_tid = {}
+    r._parts2d = {}
+    r._static_matched_pts = np.zeros((0, 2))
+    r._ordinal_pairs = ()
+    r.last_ordinal_conf = {}
+    r._last_ego_T = None
+    r.tracks = SimpleNamespace(
+        track_of=lambda pid: ("trk" + pid[1:]) if pid in fg_ids else None)
+    r._lk_by_track2d = {f"trk{i}": 200 + i for i in range(8, 16)}
+    r._positions2d = {200 + i: all_pts[i] for i in range(8, 16)}
+    persist = TemporalFigurePersistence(ttl=5)
+    assert persist.store(disc, img,
+                         lab_points=np.asarray(static_pts, float))
+    persist.age = 2
+    r._fig_persist = persist
+    out = r._update_figure_gain(img)
+    assert out is not None
+    # static witness: the 8 untracked places inside the disc
+    assert len(r._static_matched_pts) == 8
+    ent = r._parts2d.get("static_matched:part")
+    assert ent is not None and ent["kind"] == "static_matched"
+    assert len(ent["points"]) == 8
+    # non-TTL-resetting: temporal-only pop ages the state
+    assert persist.active and persist.age == 3
+    # association: a track on a static place keeps the part label
+    r._positions2d[999] = static_pts[0]
+    assert r._part_label_for_tid(999) == "part"
+    r._positions2d[999] = (90, 90)
+    r._cur_part_id = "other"
+    assert r._part_label_for_tid(999) == "other"
+
+
+# ------------------------------------------------------------------ L10
+
+def _l10_runner(exclude):
+    from p6ext.figure import TemporalFigurePersistence
+    from p6ext.runner import Stage1Runner
+    img = np.full((96, 96, 3), 180, np.uint8)
+    yy, xx = np.mgrid[0:96, 0:96]
+    disc = np.hypot(xx - 30, yy - 48) <= 16
+    img[disc] = (80, 80, 80)
+    r = Stage1Runner([], enable_figure_gain=True,
+                     enable_persist_ego_exclusion=exclude)
+    persist = TemporalFigurePersistence(ttl=5)
+    assert persist.store(disc, img)
+    r._fig_persist = persist
+    r._z7e_prev_image = img.copy()
+    return r, img, disc
+
+
+def test_l10_excludes_persist_interior_from_ego_witnesses():
+    # 30 spread bg points (camera pan +2x) + 10 inside F_{t-1}
+    # (still object: zero displacement, mislabelled bg rows).
+    outside = np.array([(6 + 12 * (i % 8), 8 + 11 * (i // 8))
+                        for i in range(30)], float) + np.array([40., 20.])
+    inside = np.array([(30 + dx, 48 + dy) for dx, dy in
+                       [(0, 0), (5, 0), (-5, 0), (0, 5), (0, -5),
+                        (4, 4), (-4, -4), (4, -4), (-4, 4), (8, 0)]], float)
+    prev_xy = np.vstack([outside, inside])
+    cur_xy = prev_xy.copy()
+    cur_xy[:30] += (2.0, 0.0)
+    bg = np.ones(len(prev_xy), bool)
+
+    r, img, disc = _l10_runner(True)
+    r.step_frame(image=img, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
+                 tracked_ids=[], view_id="v:1", object_id="x",
+                 depths=None, prev_graph=None, fg_mask=None,
+                 R_cam_part=None, c_cam=None, ref_dist=None,
+                 part_id="part")
+    bg_eff = r._last_bg_tracks[2]
+    assert r._l10_last_excluded == 10
+    assert bg_eff[:30].all() and not bg_eff[30:].any()
+
+    # flag off: legacy bg_eff untouched
+    r2, img2, _ = _l10_runner(False)
+    r2.step_frame(image=img2, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
+                  tracked_ids=[], view_id="v:1", object_id="x",
+                  depths=None, prev_graph=None, fg_mask=None,
+                  R_cam_part=None, c_cam=None, ref_dist=None,
+                  part_id="part")
+    assert r2._last_bg_tracks[2].all()
+    assert r2._l10_last_excluded == 0
+
+
+def test_l10_abstains_when_witness_set_would_collapse():
+    # only 14 bg rows, 10 inside F: exclusion would leave 4 (<12)
+    # -> original bg_eff kept untouched.
+    outside = np.array([(8, 8), (88, 8), (8, 88), (88, 88)], float)
+    inside = np.array([(30 + dx, 48 + dy) for dx, dy in
+                       [(0, 0), (5, 0), (-5, 0), (0, 5), (0, -5),
+                        (4, 4), (-4, -4), (4, -4), (-4, 4), (8, 0)]], float)
+    prev_xy = np.vstack([outside, inside])
+    cur_xy = prev_xy + (1.0, 0.0)
+    bg = np.ones(len(prev_xy), bool)
+    r, img, _ = _l10_runner(True)
+    r.step_frame(image=img, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
+                 tracked_ids=[], view_id="v:1", object_id="x",
+                 depths=None, prev_graph=None, fg_mask=None,
+                 R_cam_part=None, c_cam=None, ref_dist=None,
+                 part_id="part")
+    assert r._last_bg_tracks[2].all()
+    assert r._l10_last_excluded == 0

@@ -131,6 +131,23 @@ class AttentionConfig:
     # just above the genuine-motion max.
     freeze_warmup_frames: int = 3
     freeze_proto_gate: float = 15.0
+    # [Build Z8d L7] pre-pop enclosure-contrast floor for slot-0
+    # freezing: when > 0, freeze_anchor additionally defers while
+    # the same-frame enclosure contrast at the candidate snapshot
+    # anchors (median enc_map at anchors minus frame-border
+    # median, measured by the RUNNER on the current frame -- never
+    # a stale t-1 map, never an F-mask enc-delta that cannot exist
+    # before the first pop) is below this floor.  Default 0.0 =
+    # disabled (legacy bit-for-bit); the live runner opts in at
+    # 0.05, calibrated from measured freeze-attempt contrasts:
+    # cat1 attempts 0.063-0.161 (its gated-snapshot contrast p50
+    # is ~0.01, so any floor >= ~0.1 would block slot 0
+    # indefinitely), cat5 >= 0.318, cat3 >= 0.485, white >= 0.912.
+    # The witness only ever DEFERS (streak reset, counted on
+    # deferred_low_enc); it never loosens the richness floor or
+    # the gating/warm-up guards, and an unmeasured contrast
+    # (None) never defers.
+    freeze_min_enc_contrast: float = 0.0
     tau_veto_median: float = 0.55
     tau_veto_mean: float = 0.60
     min_low_cues: int = 2
@@ -560,6 +577,9 @@ class MemoryAttention:
         # candidates were deferred as low-information.
         self.last_freeze_info: Optional[float] = None
         self.deferred_low_info: int = 0
+        # [Build Z8d L7] enclosure-witness observability (mirror).
+        self.last_freeze_enc: Optional[float] = None
+        self.deferred_low_enc: int = 0
         # [Build Z7f audit revision] warm-up streak observability.
         self.freeze_streak: int = 0
         self.deferred_warmup: int = 0
@@ -574,7 +594,8 @@ class MemoryAttention:
     def has_anchor(self) -> bool:
         return bool(self._bank)
 
-    def freeze_anchor(self, snap: PlaceSnapshot) -> bool:
+    def freeze_anchor(self, snap: PlaceSnapshot,
+                      enc_contrast: Optional[float] = None) -> bool:
         """Slot 0: frozen forever from the first verified seeded
         build; never overwritten (anti-ratchet).
 
@@ -590,9 +611,25 @@ class MemoryAttention:
         if self._bank or snap is None or not snap.gated:
             return False
         _floor = float(getattr(self.cfg, "freeze_min_info", 0.0) or 0.0)
-        if _floor > 0.0:
+        _efloor = float(getattr(
+            self.cfg, "freeze_min_enc_contrast", 0.0) or 0.0)
+        _info = None
+        if _floor > 0.0 or _efloor > 0.0:
             _info = snapshot_richness(snap)
             self.last_freeze_info = _info
+        if enc_contrast is not None:
+            self.last_freeze_enc = float(enc_contrast)
+        # [Build Z8d L7] independent enclosure witness: a
+        # near-zero-contrast candidate (anchors in open,
+        # unenclosed surface) defers slot 0 exactly like a
+        # low-information one.  Unmeasured (None) never defers.
+        if _efloor > 0.0 and enc_contrast is not None \
+                and float(enc_contrast) < _efloor:
+            self.deferred_low_enc += 1
+            self.freeze_streak = 0
+            self._streak_proto = None
+            return False
+        if _floor > 0.0:
             if _info < _floor:
                 self.deferred_low_info += 1
                 self.freeze_streak = 0

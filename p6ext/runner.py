@@ -460,7 +460,8 @@ class Stage1Runner:
                  enable_ref2d_population: bool = False,
                  enable_motion_gated_places: bool = False,
                  enable_z5_fixes: bool = False,
-                 enable_figure_gain: bool = False) -> None:
+                 enable_figure_gain: bool = False,
+                 enable_persist_ego_exclusion: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -562,6 +563,13 @@ class Stage1Runner:
         #: from the real dorsal parallax cue modulates ownership
         #: gain only (near != figure).
         self.enable_figure_gain = bool(enable_figure_gain)
+        # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
+        # the ego background witness set (opt-in; default off =
+        # legacy bg_eff bit-for-bit).
+        self.enable_persist_ego_exclusion = bool(
+            enable_persist_ego_exclusion)
+        self._l10_excluded_rows = 0
+        self._l10_last_excluded = 0
         self.last_figure_region = None
         self.last_depth_order = None    # rasterized parallax map (or None)
         self._fig_persist = None
@@ -569,6 +577,8 @@ class Stage1Runner:
         # every step_frame entry and in _reinit; never stale).
         self._last_ego_T = None
         self._z7e_prev_image = None
+        # [Build Z8d L7] (frame array, enc_map) same-frame cache.
+        self._enc_cache = None
         self._ref2d_seen: Dict[str, Dict[Any, int]] = {}
         self._ref2d_set: Dict[str, Dict[Any, int]] = {}
         self._rig2d_frame = 0
@@ -579,6 +589,11 @@ class Stage1Runner:
         self._ref2d_low: Dict[str, int] = {}
         self.ref2d_grace_hits = 0
         self._parts2d: Dict[str, Dict[str, Any]] = {}
+        # [Build Z8d L9] bank-matched static places inside the
+        # active F_{t-1} belief with no current fg track (per-frame
+        # witness points, current-frame coords).  Association
+        # only -- NEVER TTL-resetting (see _update_figure_gain).
+        self._static_matched_pts = np.zeros((0, 2))
         self._split_children2d: Dict[str, List[str]] = {}
         self._prev_graph_2d = None
         self.stage3_2d_scores: Dict[str, float] = {}
@@ -1199,7 +1214,8 @@ class Stage1Runner:
             # permanently).  Evidence + rationale in AttentionConfig.
             attn = MemoryAttention(AttentionConfig(
                 abstain_band=0.04, freeze_min_info=1.8,
-                freeze_warmup_frames=3, freeze_proto_gate=15.0))
+                freeze_warmup_frames=3, freeze_proto_gate=15.0,
+                freeze_min_enc_contrast=0.05))
             self._attn = attn
         return attn
 
@@ -1639,7 +1655,16 @@ class Stage1Runner:
                 if _snap is not None:
                     if not _attn.has_anchor:
                         if getattr(self, "_z5_seed_pending", False):
-                            _attn.freeze_anchor(_snap)
+                            # [Build Z8d L7] pre-pop enclosure
+                            # witness on THIS frame's enc_map
+                            # (computed once per frame, cached for
+                            # _update_figure_gain; never stale t-1,
+                            # never F-mask enc-delta -- no figure
+                            # mask exists yet at first freeze).
+                            _attn.freeze_anchor(
+                                _snap,
+                                enc_contrast=self._freeze_enc_contrast(
+                                    _snap))
                     else:
                         _attn.consider_admission(_snap)
                     # [Build Z7f] expose freeze-guard observability
@@ -1649,6 +1674,10 @@ class Stage1Runner:
                         _attn, "last_freeze_info", None)
                     self._freeze_deferred = int(
                         getattr(_attn, "deferred_low_info", 0) or 0)
+                    self._freeze_enc = getattr(
+                        _attn, "last_freeze_enc", None)
+                    self._freeze_enc_deferred = int(
+                        getattr(_attn, "deferred_low_enc", 0) or 0)
             if getattr(self, "_z5_seed_pending", False):
                 self._z5_seed_pending = False
         # raw per-place displacements by persistent track id
@@ -1918,6 +1947,26 @@ class Stage1Runner:
         for cid, ent in (getattr(self, "_parts2d", {}) or {}).items():
             if tid in (ent.get("tids", ()) or ()):
                 return cid
+        # [Build Z8d L9] a track sitting on a bank-matched static
+        # place inside F keeps the part association through a
+        # brief fg lapse (label only; no TTL effect).
+        _pos_sm = (getattr(self, "_positions2d", {}) or {}).get(tid)
+        if _pos_sm is not None:
+            for _ent in (getattr(self, "_parts2d", {}) or {}).values():
+                if _ent.get("kind") != "static_matched":
+                    continue
+                _pts_sm = _ent.get("points") or ()
+                if not len(_pts_sm):
+                    continue
+                try:
+                    if float(np.min(np.linalg.norm(
+                            np.asarray(_pts_sm, float)
+                            - np.asarray(_pos_sm, float), axis=1))) <= 4.0:
+                        return str(_ent.get("parent")
+                                   or getattr(self, "_cur_part_id",
+                                              "part"))
+                except Exception:
+                    continue
         return str(getattr(self, "_cur_part_id", "part"))
 
     # ------------------------------------------- [Build Z3] top-down belief
@@ -2280,6 +2329,50 @@ class Stage1Runner:
         return obs_uv
 
     # ------------------------------------------------------------- one frame
+    def _frame_enc_map(self, arr):
+        """[Build Z8d L7] this frame's enclosure map, computed
+        once and cached identity-keyed on the frame array (the
+        freeze witness and _update_figure_gain share it within
+        the frame; a new frame array always misses).  Raw layers
+        are never mutated (boundary layers are a fresh read)."""
+        _cached = getattr(self, "_enc_cache", None)
+        if _cached is not None and _cached[0] is arr:
+            return _cached[1]
+        from .consensus import compute_boundary_layers
+        from .figure import _enclosure_map
+        _layers = compute_boundary_layers(arr)
+        _enc, _ = _enclosure_map(arr, arr.ndim == 3, _layers,
+                                 texture_ridge=True)
+        self._enc_cache = (arr, _enc)
+        return _enc
+
+    def _freeze_enc_contrast(self, snap):
+        """[Build Z8d L7] same-frame pre-pop enclosure contrast
+        at candidate snapshot anchors: median enc_map at anchors
+        minus the 2px frame-border median.  None (witness absent,
+        never a deferral) when the current frame or anchors are
+        unavailable or anything raises."""
+        try:
+            _arr = getattr(self, "_image", None)
+            if _arr is None or snap is None:
+                return None
+            _arr = np.asarray(_arr)
+            _pts = np.asarray(getattr(snap, "anchors", None), float)
+            if _pts.ndim != 2 or len(_pts) == 0:
+                return None
+            _enc = self._frame_enc_map(_arr)
+            _xi = np.clip(_pts[:, 0].round().astype(int),
+                          0, _enc.shape[1] - 1)
+            _yi = np.clip(_pts[:, 1].round().astype(int),
+                          0, _enc.shape[0] - 1)
+            _border = np.concatenate([
+                _enc[:2].ravel(), _enc[-2:].ravel(),
+                _enc[:, :2].ravel(), _enc[:, -2:].ravel()])
+            return float(np.median(_enc[_yi, _xi])
+                         - np.median(_border))
+        except Exception:
+            return None
+
     def _update_figure_gain(self, image: np.ndarray):
         """[Build Z7e] read-only F layer for this frame.
 
@@ -2371,8 +2464,19 @@ class Stage1Runner:
         if persist is None:
             persist = TemporalFigurePersistence()
             self._fig_persist = persist
-        enc_map, _signed = _enclosure_map(arr, arr.ndim == 3, layers,
-                                          texture_ridge=True)
+        # [Build Z8d L7] same-frame enc_map cache: the freeze
+        # witness may have computed this frame's enclosure already
+        # (identity-keyed on the frame array).  _enclosure_map is
+        # motion-independent (reads colour_pre/texture only), so
+        # the cached map is bit-identical to computing from the
+        # flow-carrying layers used here.
+        _enc_cached = getattr(self, "_enc_cache", None)
+        if _enc_cached is not None and _enc_cached[0] is arr:
+            enc_map, _signed = _enc_cached[1], None
+        else:
+            enc_map, _signed = _enclosure_map(
+                arr, arr.ndim == 3, layers, texture_ridge=True)
+            self._enc_cache = (arr, enc_map)
         lab_img = None
         if arr.ndim == 3:
             # [Build Z7f audit fix] raw input to _rgb_to_lab
@@ -2400,6 +2504,8 @@ class Stage1Runner:
         if pm is not None and pm.view_id != getattr(
                 self, "_cur_view_id", None):
             self._last_place_to_tid = {}
+        _static_cand = None
+        self._static_matched_pts = np.zeros((0, 2))
         attn = self._get_attn()
         if attn is not None and pm is not None:
             # [Build Z7g bug #5] ungated pre-freeze frames reset
@@ -2460,6 +2566,12 @@ class Stage1Runner:
                         0 <= r < len(pm.places)
                         and getattr(pm.places[r], "place_id", None)
                         in _fg_pids for r in _rows])
+                    # [Build Z8d L9] matched points WITHOUT fg
+                    # identity are the static_matched candidates
+                    # (bank-matched but no current fg track);
+                    # the belief-inside test happens below once
+                    # the warped F_{t-1} mask is available.
+                    _static_cand = _pts[~_keep].copy()
                     _pts, _pc = _pts[_keep], _pc[_keep]
                     _stage_fg_cold = int(len(_pts))
                     if len(_pts):
@@ -2473,6 +2585,39 @@ class Stage1Runner:
                 _stage_temporal = int(len(_tp)) if _tp is not None else 0
                 if len(_tp):
                     pools.append((_tp, None, "temporal"))
+        # [Build Z8d L9] static_matched witness: bank-matched
+        # places with no current fg track that lie inside the
+        # active (eroded) warped F_{t-1} belief.  A still object
+        # whose fg track lapses keeps its part/static association
+        # through _parts2d; an uncorroborated or tree-fused mask
+        # still expires at TTL -- this witness NEVER calls
+        # note_outcome(True, corroborated=True) and never stores:
+        # only genuine cold corroboration (Part 1 #4) resets TTL.
+        if _static_cand is not None and warped is not None \
+                and persist.active and len(_static_cand):
+            try:
+                from scipy.ndimage import binary_erosion as _erode_sm
+                _er_sm = _erode_sm(
+                    warped, structure=np.ones((3, 3), bool), iterations=2)
+                if not _er_sm.any():
+                    _er_sm = warped
+                _sxi = np.clip(_static_cand[:, 0].round().astype(int),
+                               0, w - 1)
+                _syi = np.clip(_static_cand[:, 1].round().astype(int),
+                               0, h - 1)
+                _wpts = _static_cand[_er_sm[_syi, _sxi]]
+                if len(_wpts):
+                    self._static_matched_pts = np.asarray(_wpts, float)
+                    _pid_sm = str(getattr(self, "_cur_part_id", "part"))
+                    self._parts2d["static_matched:%s" % _pid_sm] = {
+                        "parent": _pid_sm, "tids": [],
+                        "positions": {},
+                        "frame": getattr(self, "_cur_view_id", None),
+                        "kind": "static_matched",
+                        "points": [tuple(map(float, _p))
+                                   for _p in _wpts]}
+            except Exception:
+                self._static_matched_pts = np.zeros((0, 2))
         kept = np.zeros((0, 2), float)
         finfo: Dict[str, object] = {"reason": "empty_candidates"}
         origins_kept = set()
@@ -2552,6 +2697,9 @@ class Stage1Runner:
         # for sheets/stats: `empty_candidates` alone cannot tell
         # pre-bank (nothing frozen yet) from fg-empty (matches
         # exist but no fg identity) from filter-killed.
+        _sm_len = getattr(self, "_static_matched_pts", None)
+        finfo["static_matched"] = int(len(_sm_len)) \
+            if _sm_len is not None else 0
         finfo["survival"] = {
             "matched": int(_stage_raw_matched),
             "fg_cold": int(_stage_fg_cold),
@@ -2890,6 +3038,53 @@ class Stage1Runner:
                 bg_eff = bg_mask.copy()
                 for _gi0 in _supp_rows:
                     bg_eff[_gi0] = False
+        # [Build Z8d L10] cold-corroborated F_{t-1} exclusion:
+        # prev_xy rows inside the confident (eroded) stored
+        # figure mask are still-object tracks, not camera-motion
+        # witnesses -- drop them from bg_eff BEFORE estimate_ego.
+        # persist.mask lives in t-1 coordinates (the grid prev_xy
+        # indexes), so no warp is needed.  Applied ONLY while the
+        # remaining witness set still satisfies estimate_ego's own
+        # guards (count >= 12 and spatial spread); otherwise the
+        # original bg_eff is kept untouched (abstain).  Raw flow /
+        # layers.motion / TopDownBelief are never modified; the
+        # belief stays read-only and this block is inert when the
+        # flag is off or no persisted figure is active.
+        self._l10_last_excluded = 0
+        if getattr(self, "enable_persist_ego_exclusion", False):
+            _persist_l10 = getattr(self, "_fig_persist", None)
+            if _persist_l10 is not None and _persist_l10.active \
+                    and getattr(_persist_l10, "mask", None) is not None:
+                try:
+                    from scipy.ndimage import binary_erosion as _er_l10
+                    _fmask_l10 = np.asarray(_persist_l10.mask, bool)
+                    if _fmask_l10.shape == (wh[1], wh[0]) \
+                            and _fmask_l10.any() and len(prev_xy):
+                        _fcore_l10 = _er_l10(
+                            _fmask_l10, structure=np.ones((3, 3), bool),
+                            iterations=2)
+                        if not _fcore_l10.any():
+                            _fcore_l10 = _fmask_l10
+                        _fin_l10 = np.isfinite(prev_xy).all(axis=1)
+                        _xi_l10 = np.clip(
+                            np.where(_fin_l10, prev_xy[:, 0], 0)
+                            .round().astype(int), 0, wh[0] - 1)
+                        _yi_l10 = np.clip(
+                            np.where(_fin_l10, prev_xy[:, 1], 0)
+                            .round().astype(int), 0, wh[1] - 1)
+                        _inside_l10 = _fin_l10 & _fcore_l10[_yi_l10, _xi_l10]
+                        if _inside_l10.any():
+                            _cand_l10 = bg_eff & ~_inside_l10
+                            from .ego import _spread as _spread_l10
+                            if int(_cand_l10.sum()) >= 12 and \
+                                    _spread_l10(prev_xy[_cand_l10], wh):
+                                self._l10_last_excluded = int(
+                                    (bg_eff & _inside_l10).sum())
+                                self._l10_excluded_rows += \
+                                    self._l10_last_excluded
+                                bg_eff = _cand_l10
+                except Exception:
+                    pass  # abstain: original bg_eff kept
         # [Build Z8a L1] stash the row-aligned static-track witness
         # for _update_ordinal_cues (bg rows have no tracked_ids;
         # bg_eff is the SUPPRESSED mask actually used for ego).

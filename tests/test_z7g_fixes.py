@@ -465,10 +465,24 @@ def test_runner_corroboration_trim_and_stale_clear():
     assert reg2.seed_info.get("temporal_validated_px") == \
         int(reg2.mask.sum())
 
-    # THREE cold-kept points: corroboration resets the TTL clock
+    # THREE cold-kept points riding a majority-temporal cluster:
+    # [Build Z8d #4] bare len(cold)>=3 no longer corroborates --
+    # the tiered witness requires cold_frac >= 0.20 of kept (or
+    # >= 6 cold points) AND prototype-consistent Lab, so a weak
+    # cold minority (the cat5 t236 echo loop) ages the TTL instead
+    # of resetting it, and the mask stays the temporal trim.
     set_fg(3)
     reg3 = r._update_figure_gain(img.copy())
     assert reg3.abstain_reason is None
+    assert persist.age == 4
+    assert reg3.seed_info.get("temporal_validated_px") == \
+        int(reg3.mask.sum())
+
+    # a genuine still-subject cold majority (>= 6 cold tier):
+    # corroboration resets the TTL clock as before
+    set_fg(10)
+    reg4 = r._update_figure_gain(img.copy())
+    assert reg4.abstain_reason is None
     assert persist.age == 0
 
     # stale view_id clears place->tid unconditionally (ordinal
