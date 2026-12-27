@@ -2540,6 +2540,14 @@ class Stage1Runner:
                               seed_source=seed_source, seed_info=finfo,
                               enclosure=enc_map)
         self.last_depth_order = dord
+        # [Build Z8b Bug 0.2] per-cue provenance on EVERY figure
+        # record (was inside the temporal-Lab validation branch,
+        # so cold-only pops omitted it).
+        try:
+            region.seed_info["cue_edges"] = dict(
+                getattr(self, "last_cue_edge_counts", {}) or {})
+        except Exception:
+            pass
         if region.abstain_reason is None:
             # Prototype purity: refresh the Lab prototype ONLY from
             # this frame's cold-verified kept seed points; a
@@ -2586,11 +2594,6 @@ class Stage1Runner:
                             int(_vmask.sum())
                         region.seed_info["temporal_rejected_px"] = \
                             int(region.mask.sum() - _vmask.sum())
-                        # [Build Z8a L2a] per-cue provenance on the
-                        # figure record itself.
-                        region.seed_info["cue_edges"] = dict(
-                            getattr(self, "last_cue_edge_counts",
-                                    {}) or {})
                     except Exception:
                         pass
                     _store_mask = _vmask if _vmask.any() else None

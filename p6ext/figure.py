@@ -692,7 +692,10 @@ def _sp_assemble(cond: np.ndarray, lam: float):
         rows.append(b[m2])
         cols.append(a[m2])
         data.append(-wgt[m2])
-        sel2 = m2 & bf[a]
+        # [Build Z8b Bug 0.1] sel2 must be ~bf[b] & bf[a]: the Z8a
+        # form `m2 & bf[a]` was identically False (m2 carries
+        # ~bf[a]), dropping every top/left Dirichlet rhs fold.
+        sel2 = ~bf[b] & bf[a]
         np.add.at(rhs, b[sel2], wgt[sel2])
     A = csc_matrix((np.concatenate(data),
                     (np.concatenate(rows), np.concatenate(cols))),

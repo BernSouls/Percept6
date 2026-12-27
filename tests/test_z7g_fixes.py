@@ -172,11 +172,11 @@ def test_screened_poisson_enclosure_no_midline_cliff():
     assert abs(float(grow[58]) - float(grow[70])) < 0.10
     assert float(enc2[r < 20].mean()) > float(enc2[r > 50].mean()) + 0.2
     # single open ridge stays low (no clip1 flood)
-    # [Build Z8a pre-step recalibration] fixed-operator measured
-    # max 0.5237 (buggy-op bound was <0.50) -- still no flood.
+    # [Build Z8b Bug 0.1] strict bound restored (fixed operator
+    # measures max 0.0478; the Z8a 0.5237 was the cold-sink bug).
     edge3 = np.zeros((H, W)); edge3[48, :] = 0.5
     enc3 = _diffuse_enclosure((H, W), edge3)
-    assert float(enc3.max()) < 0.55
+    assert float(enc3.max()) < 0.50
     assert float(np.mean(enc3 >= 0.999)) == 0.0
     # output is finite, in [0,1], float32 at full shape
     assert enc.shape == (H, W) and enc.dtype == np.float32 \

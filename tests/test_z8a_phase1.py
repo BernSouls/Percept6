@@ -90,14 +90,20 @@ def test_sp_assemble_dirichlet_single_count():
         assert float(v.max()) == pytest.approx(1.0, abs=1e-9)
         # interior strictly below the Dirichlet value (no overshoot)
         assert float(v[1:-1, 1:-1].max()) < 1.0
-    # measured fixed-operator centre on 7x7 (lam = 36/49): 0.1312.
-    # (The double-counted operator read 1.291 max / 0.525 centre;
-    # the Z8a spec's "~0.262" was a halving estimate of the buggy
-    # value -- the exact Dirichlet-elimination solve is 0.1312.)
+    # [Build Z8b Bug 0.1] exact 4-wall symmetry on 7x7 (lam=36/49):
+    # the Z8a build shipped with sel2 identically False, dropping
+    # every top/left Dirichlet fold (centre read 0.1312, min at the
+    # cold top/left borders).  Fixed operator: min == centre ==
+    # 0.2624, max == 1.0 (borders), full flip symmetry.
     n = 7
     A, rhs = _sp_assemble(np.ones((n, n)), FIG._SP_K_LAM / float(n) ** 2)
     v = spsolve(A, rhs).reshape(n, n)
-    assert 0.12 < float(v[3, 3]) < 0.14
+    assert float(v.min()) == pytest.approx(0.2624, abs=1e-3)
+    assert float(v.max()) == pytest.approx(1.0, abs=1e-9)
+    assert float(v[3, 3]) == pytest.approx(0.2624, abs=1e-3)
+    assert float(v[1, 1]) == pytest.approx(float(v[5, 5]))
+    assert np.allclose(v, v[::-1])
+    assert np.allclose(v, v[:, ::-1])
 
 
 def test_diffuse_enclosure_bounds_empty_and_ringed():
