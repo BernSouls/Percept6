@@ -108,6 +108,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "p6-features"
+version = "0.1.0"
+dependencies = [
+ "p6-core",
+ "p6-math",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "p6-math"
 version = "0.1.0"
 dependencies = [

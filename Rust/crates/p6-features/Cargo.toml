@@ -1,0 +1,16 @@
+[package]
+name = "p6-features"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Percept6 pure front-end image and field layer: filters, Gabor bank, dense local-difference field, polar helpers and anchor bands."
+publish = false
+
+[dependencies]
+p6-core = { path = "../p6-core" }
+p6-math = { path = "../p6-math" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["float_roundtrip"] }
