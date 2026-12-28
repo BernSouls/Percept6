@@ -11,3 +11,4 @@ data/ETH-80-master
 *.npz
 *.npy
 work/cache/
+atoms_mining/

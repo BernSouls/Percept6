@@ -1,0 +1,334 @@
+"""Learned Atoms Part 2 (spec v11.0): detector + tracks rules.
+
+Structural/behavioural tests over synthetic sessions driven
+through ``tracks.SessionBuilder`` (no cv2 anywhere: LK endpoints
+are fabricated with known motion + noise, exactly the protocol
+``scripts/mine_atom_tracks.py`` feeds it).  Verifies: independent
+(no-self-track) affine compensation, photometric COLOUR/SURFACE
+positives, zero pairs on identical frames / pure pans, carried
+exclusion from support/pairs, unlabelled-session isolation, and
+fail-closed mask rejection.
+"""
+import dataclasses
+import inspect
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import numpy as np
+import pytest
+
+from matching.atoms import detector, tracks
+from matching.atoms.detector import Detection
+from matching.atoms.tracks import PairRecord, TrackRow
+
+R = 14.0
+
+
+def _lattice(spacing=20, margin=30, w=320, h=240):
+    return [(float(x), float(y))
+            for y in range(margin, h - margin + 1, spacing)
+            for x in range(margin, w - margin + 1, spacing)]
+
+
+def _dets(pts, radius=R, kind="grid"):
+    return [Detection(x, y, radius, kind, 1.0) for (x, y) in pts]
+
+
+def _affine_fn(rot_deg=0.0, scale=1.0, around=(160.0, 120.0),
+               shift=(0.0, 0.0)):
+    th = math.radians(rot_deg)
+    M = scale * np.array([[math.cos(th), -math.sin(th)],
+                          [math.sin(th), math.cos(th)]])
+    c = np.array(around, dtype=np.float64)
+    t = np.array(shift, dtype=np.float64)
+    A = np.zeros((2, 3))
+    A[:, :2] = M
+    A[:, 2] = c + t - M @ c
+
+    def f(p):
+        p = np.array(p, dtype=np.float64)
+        return tuple(M @ p + A[:, 2])
+
+    return f, A
+
+
+def _two_keyframes(builder, pts, aff_fn, *, fb=0.3, photo=0.0,
+                   noise=0.0, seed=1, drop_dets=(), fb_overrides=None,
+                   endpoint_overrides=None):
+    """kf0 anchors at pts; kf1 endpoints = aff(pts)+noise, detections
+    at the same affine positions (minus ``drop_dets`` point ids)."""
+    rng = np.random.RandomState(seed)
+    builder.add_keyframe(0, _dets(pts))
+    inc, photo_deltas = {}, {}
+    for pid, p in enumerate(pts):
+        ex, ey = aff_fn(p)
+        if noise:
+            ex, ey = ex + rng.normal(0, noise), ey + rng.normal(0, noise)
+        inc[pid] = (ex, ey, fb)
+        photo_deltas[pid] = photo
+    for pid, v in (fb_overrides or {}).items():
+        inc[pid] = (inc[pid][0], inc[pid][1], v)
+    for pid, v in (endpoint_overrides or {}).items():
+        inc[pid] = (v[0], v[1], inc[pid][2])
+    dets1 = _dets([aff_fn(p) for i, p in enumerate(pts)
+                   if i not in set(drop_dets)])
+    builder.add_keyframe(8, dets1, incoming=inc,
+                         photo_deltas=photo_deltas)
+    return builder.finalize()
+
+
+# ------------------------------------------------------------ schema/detector
+def test_trackrow_schema_fields_exact():
+    names = [f.name for f in dataclasses.fields(TrackRow)]
+    assert names == ["session_id", "instance_group", "frame", "point_id",
+                     "x", "y", "radius", "independent_affine",
+                     "step_fb_err", "affine_keyframe_fb_err", "carried",
+                     "is_grid", "kind"]
+
+
+def test_detector_tiers_structure_determinism():
+    from matching.atoms.v3_basis import radii_for_shape
+    rng = np.random.RandomState(0)
+    grey = rng.rand(240, 320)
+    d1 = detector.detect(grey)
+    d2 = detector.detect(grey)
+    assert d1 == d2                                   # deterministic
+    assert sorted({d.radius for d in d1}) == \
+        [float(r) for r in radii_for_shape(grey.shape)]
+    assert {d.kind for d in d1} <= {"harris", "grid"}
+    assert any(d.kind == "grid" for d in d1)
+    # NMS spacing: same-tier corners well separated
+    for r in sorted({d.radius for d in d1}):
+        corns = np.array([(d.x, d.y) for d in d1
+                          if d.radius == r and d.kind == "harris"])
+        if len(corns) > 1:
+            d2mat = np.linalg.norm(corns[:, None] - corns[None], axis=2)
+            np.fill_diagonal(d2mat, np.inf)
+            assert d2mat.min() >= 0.6 * r
+
+
+def test_detector_flat_image_grid_only():
+    grey = np.full((120, 160), 0.5)
+    dets = detector.detect(grey)
+    assert dets and all(d.kind == "grid" for d in dets)
+    assert all(d.radius in (3.0, 5.0, 7.0) for d in dets)
+
+
+def test_detector_rejects_3d_grey():
+    with pytest.raises(ValueError):
+        detector.detect(np.zeros((10, 10, 3)))
+
+
+# ------------------------------------------------- independent affine (LOO)
+def test_independent_affine_compensation_rejects_drift():
+    pts = _lattice()
+    aff, A_true = _affine_fn(rot_deg=12.0, scale=1.05, shift=(10.0, -6.0))
+    bad_pid = 5
+    bad_true = aff(pts[bad_pid])
+    bad_drift = (bad_true[0] + 25.0, bad_true[1])
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff,
+        endpoint_overrides={bad_pid: bad_drift},
+        fb_overrides={7: 2.0})
+    paired_ids = {p.point_id for p in pairs}
+    assert len(pairs) > 50
+    assert bad_pid not in paired_ids            # drift rejected
+    assert 7 not in paired_ids                  # step_fb gate fired
+    bad_row = [r for r in rows
+               if r.point_id == bad_pid and r.frame == 8][0]
+    assert bad_row.affine_keyframe_fb_err > 1.5
+    # the row's independent_affine comes from NEIGHBOURS, never the
+    # point's own (drifted) track: applied to its anchor it lands on
+    # the TRUE affine destination, far from the corrupted endpoint.
+    A_used = np.array(bad_row.independent_affine).reshape(2, 3)
+    pred = tracks.apply_affine(A_used, np.array([pts[bad_pid]]))[0]
+    assert np.linalg.norm(pred - np.array(bad_true)) < 1.5
+    assert np.linalg.norm(pred - np.array(bad_drift)) > 10.0
+    # geometric change -> BOUNDARY/LAYOUT positives present
+    assert all("BOUNDARY" in p.channels for p in pairs[:5])
+    assert pairs[0].geometric_change is True
+
+
+# ---------------------------------------------- photometric-only positives
+def test_photometric_positives_colour_surface_only():
+    pts = _lattice()
+    aff, _A = _affine_fn(shift=(15.0, 4.0))     # pure translation
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff, photo=0.35)
+    assert len(pairs) > 50
+    for p in pairs:
+        assert p.channels == ("COLOUR", "SURFACE")
+        assert p.geometric_change is False
+        assert p.photometric_change is True
+
+
+def test_nonrigid_deformation_is_geometric():
+    pts = _lattice()
+    def aff(p):
+        x, y = p
+        return (x + 10.0, y + 4.0 * math.sin(x / 20.0))
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff)
+    assert pairs
+    central = [p for p in pairs if abs(p.x_a - 160) < 30
+               and abs(p.y_a - 110) < 30]
+    assert central
+    assert all(p.geometric_change for p in central)
+    assert all("BOUNDARY" in p.channels for p in central)
+
+
+# ------------------------------------------------------- zero-pair regimes
+def test_zero_pairs_identical_frames_50():
+    rng = np.random.RandomState(3)
+    grey = rng.rand(200, 260)
+    dets = detector.detect(grey)
+    b = tracks.SessionBuilder("still", "cat1")
+    b.add_keyframe(0, dets)
+    prev = [r for r in b.rows if r.frame == 0]
+    for f in range(8, 50, 8):                    # frames 0..49 total
+        inc = {r.point_id: (r.x, r.y, 0.0) for r in prev}
+        prev = b.add_keyframe(f, dets, incoming=inc,
+                              photo_deltas={r.point_id: 0.0
+                                            for r in prev})
+    rows, pairs = b.finalize()
+    assert rows and len(rows) > 100
+    assert pairs == []
+    assert not any(r.carried for r in rows)
+
+
+def test_zero_pairs_pure_pan():
+    pts = _lattice()
+    aff, _A = _affine_fn(shift=(24.0, 0.0))
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("pan", "cat1"), pts, aff,
+        noise=0.1, seed=5)
+    assert rows
+    assert pairs == []
+
+
+# ------------------------------------------------------------- carried rule
+def test_carried_excluded_from_support_and_pairs():
+    pts = _lattice()
+    aff, _A = _affine_fn(rot_deg=10.0, shift=(5.0, 3.0))
+    dropped = (3, 40, 90)
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff,
+        drop_dets=dropped)
+    carried_rows = [r for r in rows if r.carried]
+    assert {r.point_id for r in carried_rows} == set(dropped)
+    assert all(r.frame == 8 for r in carried_rows)
+    # support counts detected rows only
+    assert tracks.support_count(rows) == \
+        sum(1 for r in rows if not r.carried)
+    assert tracks.support_count(rows) == len(rows) - len(carried_rows)
+    # carried endpoints never appear in positive pairs
+    assert not ({p.point_id for p in pairs} & set(dropped))
+    assert len(pairs) > 50                        # others unaffected
+
+
+# ------------------------------------------------- unlabelled-session rules
+def test_unlabelled_session_isolation():
+    pts = _lattice()
+    aff, _A = _affine_fn(rot_deg=12.0, shift=(10.0, -6.0))
+    _r1, lab_pairs = _two_keyframes(
+        tracks.SessionBuilder("lab", "cat1"), pts, aff)
+    _r2, unl_pairs = _two_keyframes(
+        tracks.SessionBuilder("unl", None), pts, aff)
+    assert lab_pairs and unl_pairs
+    assert all(p.use_for_identity for p in lab_pairs)
+    assert all(not p.use_for_identity and p.use_for_view_spread
+               for p in unl_pairs)
+    metas = [("unl", None), ("cat1s", "cat1"), ("cat3s", "cat3"),
+             ("cat5s", "cat5")]
+    split_map = tracks.assign_splits(metas)
+    assert split_map["unl"] == "fit"              # never dev/test
+    tracks.assert_split_hygiene(lab_pairs + unl_pairs, split_map)
+    bad_map = dict(split_map, unl="dev")
+    with pytest.raises(AssertionError):
+        tracks.assert_split_hygiene(unl_pairs, bad_map)
+
+
+# ------------------------------------------------------------ yield reports
+def _pair(session, pid, channels):
+    return PairRecord(session_id=session, instance_group="g",
+                      point_id=pid, frame_a=0, frame_b=8, x_a=0.0,
+                      y_a=0.0, x_b=1.0, y_b=1.0, radius=R, is_grid=True,
+                      kind="grid", channels=tuple(channels),
+                      step_fb_err=0.1, affine_keyframe_fb_err=0.2,
+                      geometric_change=True, photometric_change=False,
+                      photo_delta=0.0, use_for_identity=True,
+                      use_for_view_spread=True)
+
+
+def test_yield_reporting():
+    all4 = tracks.CHANNELS
+    pairs = ([_pair("s1", i, all4) for i in range(100)]
+             + [_pair("s2", i, all4) for i in range(40)]
+             + [_pair("s2", 1000 + i, ("COLOUR", "SURFACE"))
+               for i in range(10)])
+    counts = tracks.channel_yield(pairs, ["s1", "s2", "s3"])
+    assert counts[("s1", "BOUNDARY")] == 100
+    assert counts[("s2", "BOUNDARY")] == 40
+    assert counts[("s2", "COLOUR")] == 50
+    assert counts[("s3", "LAYOUT")] == 0           # zeros included
+    med = tracks.median_channel_yield(pairs, ["s1", "s2", "s3"])
+    assert med["BOUNDARY"] == 40.0
+    assert med["COLOUR"] == 50.0
+    rep = tracks.yield_report(pairs, ["s1", "s2", "s3"])
+    assert rep.medians == med and rep.counts == counts
+
+
+# --------------------------------------------------------- mask fail-closed
+def test_fail_closed_mask_rejection():
+    grey = np.random.RandomState(0).rand(80, 100)
+    m = np.ones((80, 100), dtype=bool)
+    with pytest.raises(ValueError):
+        detector.detect(grey, fg_mask=m)
+    with pytest.raises(ValueError):
+        detector.detect_by_tier(grey, gt_mask=m)
+    with pytest.raises(ValueError):
+        tracks.SessionBuilder("s", "g", mask=m)
+    b = tracks.SessionBuilder("s", "g")
+    with pytest.raises(ValueError):
+        b.add_keyframe(0, [], roi_mask=m)
+    # no public signature exposes a mask parameter at all
+    for fn in (detector.detect, detector.detect_by_tier,
+               tracks.SessionBuilder.__init__,
+               tracks.SessionBuilder.add_keyframe):
+        params = inspect.signature(fn).parameters
+        assert not any("mask" in p.lower() for p in params)
+    # and the row schema has no mask field (dataclass check above)
+    assert not any("mask" in f.name.lower()
+                   for f in dataclasses.fields(TrackRow))
+
+
+def test_fit_affine_ls_matches_lstsq():
+    rng = np.random.RandomState(11)
+    for n in (3, 5, 40):
+        src = rng.rand(n, 2) * 500.0
+        A_true = np.array([[1.1, 0.05, 12.0], [-0.04, 0.9, -7.0]])
+        dst = src @ A_true[:, :2].T + A_true[:, 2] \
+            + rng.normal(0, 0.01, (n, 2))
+        A = tracks.fit_affine_ls(src, dst)
+        resid = np.linalg.norm(
+            src @ A[:, :2].T + A[:, 2] - dst, axis=1)
+        assert resid.max() < 0.1
+        # collinear points: singular centred scatter -> lstsq fallback
+    src = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]])
+    dst = src + np.array([3.0, -2.0])
+    A = tracks.fit_affine_ls(src, dst)
+    assert np.allclose(src @ A[:, :2].T + A[:, 2], dst, atol=1e-8)
+
+
+def test_builder_rejects_unknown_pid_and_frame_reuse():
+    b = tracks.SessionBuilder("s", "g")
+    b.add_keyframe(0, _dets([(50.0, 50.0)]))
+    with pytest.raises(ValueError):
+        b.add_keyframe(8, [], incoming={99: (1.0, 1.0, 0.0)})
+    b2 = tracks.SessionBuilder("s", "g")
+    b2.add_keyframe(0, [])
+    with pytest.raises(ValueError):
+        b2.add_keyframe(0, [])
