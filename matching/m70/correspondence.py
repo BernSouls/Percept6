@@ -197,6 +197,86 @@ def _resolve_llr_profile(profile):
             _coerce(dust, CAL.DUSTBIN_CHANNEL, CAL.DUSTBIN_RELATION))
 
 
+def _aniso_params(meta):
+    """[L11] Validate one anisotropy side-car tuple
+    ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
+    angle; ``n = (cos, sin)``, ``t = (-sin, cos)``).  Returns
+    ``((nx, ny), (tx, ty), ratio)`` or None (isotropic fallback:
+    missing/malformed, non-finite or negative variance, ``dim``
+    not in (1, 2)).  ``ratio = 1/sqrt(10)`` for dim 1, else
+    ``clip(sqrt(var_across / max(eps, var_along)), 1e-3, 1.0)`` --
+    the same law as ``p6ext.deform._aniso_params`` (kept local so
+    this layer never imports the runner stack)."""
+    if meta is None:
+        return None
+    try:
+        theta, var_across, var_along, dim = meta
+    except (TypeError, ValueError):
+        return None
+    if isinstance(dim, bool) or dim not in (1, 2):
+        return None
+    try:
+        theta = float(theta)
+        var_across = float(var_across)
+        var_along = float(var_along)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(theta) and math.isfinite(var_across)
+            and math.isfinite(var_along)):
+        return None
+    if var_across < 0.0 or var_along < 0.0:
+        return None
+    if dim == 1:
+        ratio = 1.0 / math.sqrt(10.0)
+    else:
+        ratio = min(1.0, max(1e-3, math.sqrt(
+            var_across / max(1e-12, var_along))))
+    c, s = math.cos(theta), math.sin(theta)
+    return ((c, s), (-s, c), ratio)
+
+
+def _aniso_d_tilde(delta, meta):
+    """[L11] Anisotropic displacement magnitude in PIXEL units for
+    one displacement vector ``delta``: ``sqrt(d_n^2 + (ratio*d_t)^2)``
+    with ``d_n``/``d_t`` the projections on the keypoint's
+    (normal, tangent) axes.  NO sigma normalisation anywhere: a
+    huge ``var_across`` must not shrink a real displacement toward
+    zero.  Rows without valid metadata keep the Euclidean length.
+    """
+    delta = np.asarray(delta, dtype=np.float64)
+    prm = _aniso_params(meta)
+    if prm is None:
+        return float(np.linalg.norm(delta))
+    (nx, ny), (tx, ty), ratio = prm
+    dn = float(delta[0]) * nx + float(delta[1]) * ny
+    dt = float(delta[0]) * tx + float(delta[1]) * ty
+    return float(math.sqrt(dn * dn + (ratio * dt) ** 2))
+
+
+def _aligned_kp_meta(kp_meta_a, ids_a):
+    """[L11] Normalise ``kp_meta_a`` to a per-row list aligned with
+    ``pm_a`` places: a sequence is taken row-aligned (padded with
+    None); a mapping is looked up by place id.  Anything else (or a
+    length-0 input) yields all-None rows -- every row then keeps
+    its Euclidean distance."""
+    n = len(ids_a)
+    if kp_meta_a is None:
+        return [None] * n
+    if isinstance(kp_meta_a, Mapping):
+        out = []
+        for pid in ids_a:
+            try:
+                out.append(kp_meta_a.get(pid))
+            except Exception:
+                out.append(None)
+        return out
+    try:
+        seq = list(kp_meta_a)
+    except TypeError:
+        return [None] * n
+    return (seq + [None] * n)[:n]
+
+
 def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                geoms_a: Optional[Dict[str, ChannelGeometry]] = None,
                geoms_b: Optional[Dict[str, ChannelGeometry]] = None,
@@ -245,7 +325,9 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                unified_coverage: bool = False,
                model_channel_weights=None,
                condition_confidence=None,
-               coverage_llr_weight: float = 1.0
+               coverage_llr_weight: float = 1.0,
+               enable_anisotropic_kp: bool = False,
+               kp_meta_a=None
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
 
@@ -778,7 +860,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                               warp_kernel_frac=(warp_kernel_frac
                                                 if local_warp else None),
                               warp_budget_frac=(warp_budget_frac
-                                                if local_warp else None))
+                                                if local_warp else None),
+                              enable_anisotropic_kp=bool(
+                                  enable_anisotropic_kp),
+                              kp_meta_a=kp_meta_a)
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
                              "n": len(pairs), "combined": 0.0})
@@ -1286,7 +1371,9 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             warp_kernel_frac: Optional[float] = None,
             warp_budget_frac: Optional[float] = None,
             keep_a: Optional[np.ndarray] = None,
-            keep_b: Optional[np.ndarray] = None
+            keep_b: Optional[np.ndarray] = None,
+            enable_anisotropic_kp: bool = False,
+            kp_meta_a=None
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
 
@@ -1423,7 +1510,23 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                                else np.clip(corr, -4.0 * sig, 4.0 * sig))
         delta = (pb_xy[None, :, :] - pred_use[:, None, :]) @ A_inv.T
         gate = float(gate_frac if gate_frac is not None else GATE_FRAC)
-        dnorm = (np.sqrt((delta ** 2).sum(axis=2))
+        dist_px = np.sqrt((delta ** 2).sum(axis=2))
+        if enable_anisotropic_kp and kp_meta_a is not None:
+            #: [L11] per-row anisotropic distance in PIXEL units
+            #: (d_tilde replaces the Euclidean length above; the
+            #: gate normalisation below is unchanged, and no
+            #: variance ever divides the distance).  Rows without
+            #: attached/valid metadata keep the Euclidean length.
+            for _i, _meta in enumerate(
+                    _aligned_kp_meta(kp_meta_a, ids_a)):
+                _prm = _aniso_params(_meta)
+                if _prm is None:
+                    continue
+                (_nx, _ny), (_tx, _ty), _ratio = _prm
+                _dn = delta[_i, :, 0] * _nx + delta[_i, :, 1] * _ny
+                _dt = delta[_i, :, 0] * _tx + delta[_i, :, 1] * _ty
+                dist_px[_i] = np.sqrt(_dn * _dn + (_ratio * _dt) ** 2)
+        dnorm = (dist_px
                  / (gate * max(float(pm_a.support_radius), 1e-9)))
         _, ratio = _pose_ratio(A, pm_a, pm_b)
         order = np.argsort(dnorm.min(axis=1), kind="stable")

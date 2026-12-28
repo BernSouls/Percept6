@@ -1,9 +1,61 @@
 """L2: Phase A similarity; Phase B sparse control-node embedded deformation (M << N)."""
+import math
+
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.sparse import coo_matrix, lil_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial.transform import Rotation
+
+
+def _aniso_params(meta, sigma_px):
+    """[L11] Validate one anisotropy side-car tuple and resolve its
+    per-axis sigmas.  ``meta = (theta, var_across, var_along, dim)``
+    with ``theta`` the NORMAL angle: ``n = (cos, sin)`` (across),
+    ``t = (-sin, cos)`` (along).  Returns
+    ``((nx, ny), (tx, ty), sigma_n, sigma_t)`` or None (isotropic
+    fallback: missing/malformed, any non-finite or negative variance,
+    ``dim`` not in (1, 2), or a non-positive resolved sigma).
+
+    ``sigma_n = max(sigma_px, sqrt(var_across))``;
+    ``ratio = 1/sqrt(10)`` for a 1-D (edge) keypoint, else
+    ``clip(sqrt(var_across / max(eps, var_along)), 1e-3, 1.0)``;
+    ``sigma_t = sigma_n / ratio`` (along is localised WORSE, so its
+    sigma is larger and its data term weaker).
+    """
+    if meta is None:
+        return None
+    try:
+        theta, var_across, var_along, dim = meta
+    except (TypeError, ValueError):
+        return None
+    if isinstance(dim, bool) or dim not in (1, 2):
+        return None
+    try:
+        theta = float(theta)
+        var_across = float(var_across)
+        var_along = float(var_along)
+        sigma_px = float(sigma_px)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(theta) and math.isfinite(var_across)
+            and math.isfinite(var_along) and math.isfinite(sigma_px)):
+        return None
+    if var_across < 0.0 or var_along < 0.0:
+        return None
+    sigma_n = max(sigma_px, math.sqrt(var_across))
+    if not math.isfinite(sigma_n) or sigma_n <= 0.0:
+        return None
+    if dim == 1:
+        ratio = 1.0 / math.sqrt(10.0)
+    else:
+        ratio = min(1.0, max(1e-3, math.sqrt(
+            var_across / max(1e-12, var_along))))
+    sigma_t = sigma_n / ratio
+    if not math.isfinite(sigma_t) or sigma_t <= 0.0:
+        return None
+    c, s = math.cos(theta), math.sin(theta)
+    return ((c, s), (-s, c), sigma_n, sigma_t)
 
 
 def fit_similarity_2d(src, dst, w=None):
@@ -97,6 +149,65 @@ class DeformGraph:
         self.Q = self.Q @ R.T + t
         self.R = R @ self.R
 
+    def cut_by_labels(self, labels):
+        """[L15a] Instant, label-driven cuts.  ``labels`` maps track
+        id -> split label (e.g. 0/1 from a confirmed rigidity split).
+        Each labeled track votes for its primary control node
+        ``I[n, 0]`` (fallback: its highest-W skin entry when that
+        weight is zero).  A node's label is the STRICT majority of
+        its votes; a 50/50 node (or a voteless node) abstains.
+        Every candidate edge whose endpoints carry differing strict
+        labels joins ``cut_set`` immediately (counters reset to 0)
+        and ``_reskin()`` runs once if anything was added.  The
+        strain-hysteresis join path in :meth:`step` is untouched:
+        a cut added here rejoins only through that same hysteresis.
+
+        Returns the number of edges NEWLY added to ``cut_set``
+        (0 when the graph is unbuilt/degenerate or labels empty).
+        """
+        if self.G is None or len(self.G) <= 1 or not labels:
+            return 0
+        ids = getattr(self, "ids", None)
+        if not ids:
+            return 0
+        votes = {}
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            if float(wrow[0]) > 0.0:
+                node = int(self.I[n, 0])
+            else:
+                # Highest-W fallback among this track's skin entries.
+                if not np.isfinite(wrow).any() or float(wrow.max()) <= 0.0:
+                    continue
+                node = int(self.I[n, int(np.argmax(wrow))])
+            if not (0 <= node < len(self.G)):
+                continue
+            votes.setdefault(node, {}).setdefault(
+                labels[pid], 0)
+            votes[node][labels[pid]] += 1
+        node_label = {}
+        for node, counts in votes.items():
+            total = sum(counts.values())
+            lab, cnt = max(counts.items(), key=lambda kv: kv[1])
+            if cnt * 2 > total:      # strict majority; 50/50 abstains
+                node_label[node] = lab
+        added = 0
+        for e in self._pairs():
+            i, j = e
+            if i not in node_label or j not in node_label:
+                continue
+            if node_label[i] == node_label[j]:
+                continue
+            self.count[e] = 0
+            if e not in self.cut_set:
+                self.cut_set.add(e)
+                added += 1
+        if added:
+            self._reskin()
+        return added
+
     def _pairs(self):
         """Candidate edges: kNN in REST space."""
         M = len(self.G)
@@ -133,8 +244,18 @@ class DeformGraph:
         rows = np.arange(len(self.ids))
         return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
 
-    def step(self, obs):
-        """obs: {id: (uv, weight)}. Returns (positions, info)."""
+    def step(self, obs, aniso_meta=None, enable_anisotropic_kp=False):
+        """obs: {id: (uv, weight)}. Returns (positions, info).
+
+        [L11] ``aniso_meta`` maps track id -> ``(theta, var_across,
+        var_along, dim)`` (see :func:`_aniso_params`).  With
+        ``enable_anisotropic_kp`` the per-observation data residual
+        is projected onto the keypoint's (normal, tangent) axes and
+        scaled by ``(sigma_n, sigma_t)`` -- still exactly 2 residual
+        rows per observation, so the sparsity pattern ``S`` below is
+        unchanged.  Missing/invalid metadata falls back to the
+        isotropic row for that observation; with the flag off the
+        residual is bit-identical to the legacy form."""
         o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
                       and np.isfinite(obs[p][0]).all()], int)
         if len(o) == 0:
@@ -153,9 +274,32 @@ class DeformGraph:
         def arap(R, Q, i, j):
             return np.einsum("eij,ej->ei", R[i], G[j] - G[i]) - (Q[j] - Q[i])
 
+        # [L11] per-observation anisotropy params (None = isotropic row).
+        _aniso = [None] * len(o)
+        if enable_anisotropic_kp and aniso_meta:
+            for r, n in enumerate(o):
+                _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
+                                          self.sigma_px)
+        _use_aniso = any(p is not None for p in _aniso)
+
         def residual(x):
             R, Q, d = unpack(x)
-            out = [((self.proj.project(self._points(R, Q, o)) - uv) * sw / self.sigma_px).ravel()]
+            _res = self.proj.project(self._points(R, Q, o)) - uv
+            if _use_aniso:
+                _data = np.empty_like(_res)
+                for r, _p in enumerate(_aniso):
+                    _w = float(sw[r, 0])
+                    if _p is None:
+                        _data[r] = _res[r] * _w / self.sigma_px
+                    else:
+                        (_nx, _ny), (_tx, _ty), _sn, _st = _p
+                        _data[r, 0] = (_res[r, 0] * _nx
+                                       + _res[r, 1] * _ny) * _w / _sn
+                        _data[r, 1] = (_res[r, 0] * _tx
+                                       + _res[r, 1] * _ty) * _w / _st
+                out = [_data.ravel()]
+            else:
+                out = [(_res * sw / self.sigma_px).ravel()]
             if len(E):
                 s = (self.se * length)[:, None]
                 rot = Rotation.from_matrix(R[a].transpose(0, 2, 1) @ R[b]).as_rotvec()

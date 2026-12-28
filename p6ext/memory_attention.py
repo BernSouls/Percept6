@@ -173,6 +173,12 @@ class PlaceSnapshot:
     mats: Dict[str, np.ndarray]              # cue -> (n, d) float64
     support_radius: float
     gated: bool
+    #: [L11] optional per-anchor anisotropy side-car, row-aligned
+    #: with ``anchors``: ``(theta, var_across, var_along, dim)`` or
+    #: None per row.  Metadata ONLY -- never part of any descriptor
+    #: matrix; None (the default) leaves scoring bit-identical.
+    aniso_meta: Optional[Sequence[Optional[Tuple[float, float, float,
+                                                  int]]]] = None
 
     @property
     def n(self) -> int:
@@ -252,10 +258,72 @@ def try_snapshot(pm, gated: bool,
         return None
 
 
+def _aniso_params(meta):
+    """[L11] Validate one anisotropy side-car tuple
+    ``(theta, var_across, var_along, dim)`` (``theta`` = NORMAL
+    angle; ``n = (cos, sin)``, ``t = (-sin, cos)``).  Returns
+    ``((nx, ny), (tx, ty), ratio)`` or None (isotropic fallback:
+    missing/malformed, non-finite or negative variance, ``dim``
+    not in (1, 2)).  ``ratio = 1/sqrt(10)`` for dim 1, else
+    ``clip(sqrt(var_across / max(eps, var_along)), 1e-3, 1.0)`` --
+    the same law as ``p6ext.deform._aniso_params``."""
+    if meta is None:
+        return None
+    try:
+        theta, var_across, var_along, dim = meta
+    except (TypeError, ValueError):
+        return None
+    if isinstance(dim, bool) or dim not in (1, 2):
+        return None
+    try:
+        theta = float(theta)
+        var_across = float(var_across)
+        var_along = float(var_along)
+    except (TypeError, ValueError):
+        return None
+    if not all(np.isfinite(v) for v in (theta, var_across, var_along)):
+        return None
+    if var_across < 0.0 or var_along < 0.0:
+        return None
+    if dim == 1:
+        ratio = 1.0 / np.sqrt(10.0)
+    else:
+        ratio = min(1.0, max(1e-3, float(np.sqrt(
+            var_across / max(1e-12, var_along)))))
+    c, s = float(np.cos(theta)), float(np.sin(theta))
+    return ((c, s), (-s, c), float(ratio))
+
+
+def _aniso_distance(delta, meta):
+    """[L11] Anisotropic displacement magnitude in PIXEL units:
+    ``sqrt(d_n^2 + (ratio*d_t)^2)`` for displacement ``delta``.
+    No sigma normalisation: a huge ``var_across`` must not shrink
+    a real displacement toward zero.  Without valid metadata the
+    Euclidean length is returned."""
+    prm = _aniso_params(meta)
+    if prm is None:
+        return float(np.linalg.norm(delta))
+    (nx, ny), (tx, ty), ratio = prm
+    dn = float(delta[0]) * nx + float(delta[1]) * ny
+    dt = float(delta[0]) * tx + float(delta[1]) * ty
+    return float(np.sqrt(dn * dn + (ratio * dt) ** 2))
+
+
 def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
-                  radius: float) -> Tuple[np.ndarray, np.ndarray]:
+                  radius: float,
+                  aniso_meta=None,
+                  enable_anisotropic_kp: bool = False,
+                  ) -> Tuple[np.ndarray, np.ndarray]:
     """Greedy one-to-one proximity matching (ascending distance,
-    deterministic tie-break), vectorised via KD-tree ball query."""
+    deterministic tie-break), vectorised via KD-tree ball query.
+
+    [L11] With ``enable_anisotropic_kp`` and ``aniso_meta``
+    (row-aligned with ``ref_a``, in the ref frame), the sort
+    distance of a pair is the pixel-unit anisotropic distance
+    ``d_tilde`` instead of the Euclidean one.  The KD-tree ball
+    radius is unchanged (``d_tilde <= euclid``, so the ball is a
+    superset of the anisotropic gate) and the (distance, i, j)
+    sort/tie-break is unchanged.  Flag off: bit-identical."""
     if cKDTree is not None:
         ref_tree = cKDTree(ref_a)
         cand_tree = cKDTree(cand_a)
@@ -270,6 +338,15 @@ def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
         ii, jj = np.where(d <= radius)
         cand_pairs = [(float(d[i, j]), int(i), int(j))
                       for i, j in zip(ii, jj)]
+    if enable_anisotropic_kp and aniso_meta is not None:
+        _metas = list(aniso_meta)
+        cand_pairs = [
+            ((_aniso_distance(cand_a[j] - ref_a[i],
+                               _metas[i] if i < len(_metas) else None)
+              if _aniso_params(_metas[i] if i < len(_metas) else None)
+              is not None else _dist),
+             i, j)
+            for _dist, i, j in cand_pairs]
     cand_pairs.sort()
     used_r, used_c = set(), set()
     ri, ci = [], []
@@ -346,7 +423,8 @@ def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
 
 
 def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
-                  cfg: AttentionConfig) -> PairScore:
+                  cfg: AttentionConfig,
+                  enable_anisotropic_kp: bool = False) -> PairScore:
     """Score ``cand`` against one bank entry.  Abstentions are
     honest ``None`` per cue (never 0.0).
 
@@ -362,7 +440,11 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
     cues stay comparable across that divide (measured same-image
     gated-vs-ungated: COLOUR 0.84 / SURFACE 1.00 / BOUNDARY 0.82;
     STRUCTURE is population/object-frame dependent and abstains).
-    Cross-regime verdicts carry ``regime_guarded=True``."""
+    Cross-regime verdicts carry ``regime_guarded=True``.
+
+    [L11] ``enable_anisotropic_kp`` (default False) only re-sorts
+    the greedy pair matching by the ref snapshot's ``aniso_meta``
+    pixel-unit distances; cue descriptors are never altered."""
     rad = float(cand.support_radius or ref.support_radius or 0.0)
     regime_guarded = bool(ref.gated != cand.gated)
     scores: Dict[str, Optional[float]] = {c: None for c in ALL_CUES}
@@ -371,7 +453,13 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
                       regime_guarded)
     if rad <= 0.0 or ref.n < cfg.min_places or cand.n < cfg.min_places:
         return empty
-    ri, ci = _greedy_pairs(ref.anchors, cand.anchors, rad)
+    #: [L11] the ref snapshot's anisotropy side-car (ref frame)
+    #: re-sorts the greedy pairs by pixel-unit d_tilde; the
+    #: descriptors/cues below are untouched either way.
+    ri, ci = _greedy_pairs(ref.anchors, cand.anchors, rad,
+                           aniso_meta=getattr(ref, "aniso_meta", None),
+                           enable_anisotropic_kp=bool(
+                               enable_anisotropic_kp))
     if len(ri) < cfg.min_pairs:
         return empty
     struct_cos: Optional[np.ndarray] = None

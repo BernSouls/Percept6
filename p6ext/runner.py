@@ -576,7 +576,10 @@ class Stage1Runner:
                  enable_motion_gated_places: bool = False,
                  enable_z5_fixes: bool = False,
                  enable_figure_gain: bool = False,
-                 enable_persist_ego_exclusion: bool = False) -> None:
+                 enable_persist_ego_exclusion: bool = False,
+                 enable_anisotropic_kp: bool = False,
+                 enable_amodal_bridges: bool = False,
+                 enable_instant_cut_set: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -683,6 +686,23 @@ class Stage1Runner:
         # legacy bg_eff bit-for-bit).
         self.enable_persist_ego_exclusion = bool(
             enable_persist_ego_exclusion)
+        #: [L11/L13/L15a] last positive roadmap links, ALL opt-in
+        #: (default OFF -> legacy behaviour bit-identical):
+        #:  * ``enable_anisotropic_kp``: keypoint dim/anisotropic
+        #:    covariance side-car threaded into the Phase-B deform
+        #:    step (metadata only; PlaceMap descriptors/STRUCTURE
+        #:    are never mutated).  The correspondence/memory APIs
+        #:    accept the same flag+meta directly.
+        #:  * ``enable_amodal_bridges``: carried for flag parity;
+        #:    the runner does not drive chain formation -- the wired
+        #:    surface is ``form_chains_detailed``'s own flag.
+        #:  * ``enable_instant_cut_set``: confirmed splits (Site A
+        #:    2D rigidity / Site B stage-2) cut the deform graph
+        #:    immediately via ``DeformGraph.cut_by_labels`` instead
+        #:    of waiting for strain hysteresis.
+        self.enable_anisotropic_kp = bool(enable_anisotropic_kp)
+        self.enable_amodal_bridges = bool(enable_amodal_bridges)
+        self.enable_instant_cut_set = bool(enable_instant_cut_set)
         self._l10_excluded_rows = 0
         self._l10_last_excluded = 0
         self.last_figure_region = None
@@ -2486,6 +2506,69 @@ class Stage1Runner:
         self.stage3_scores.clear()
         self.reinit_reasons.append(str(reason))
 
+    def _kp_aniso_for_obs(self, obs_uv, sr):
+        """[L11] Anisotropy side-car per Phase-B observation track.
+
+        Runs the keypoint layer over the CURRENT image exactly as
+        ``graph/build.py`` does (``lenses.keypoints.as_detections``)
+        and greedily (nearest-first, 1-to-1) attaches each keypoint
+        detection's ``_kp_aniso`` side-car to the nearest
+        observation track within ``0.5 * support_radius``.  Returns
+        ``{track_id: (theta, var_across, var_along, dim)}`` for the
+        attached tracks only, or None when nothing attaches (the
+        deform step then falls back isotropic per observation).
+        Metadata strictly sidecar: no PlaceMap descriptor is read
+        or written here.  Any failure abstains (None)."""
+        if not obs_uv or sr is None:
+            return None
+        try:
+            _tol = 0.5 * float(sr)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(_tol) or _tol <= 0.0:
+            return None
+        try:
+            from lenses.keypoints import as_detections as _kp_dets
+            _dets, _pos = _kp_dets(self._image)
+        except Exception:
+            return None
+        _kps = []
+        for _d in _dets or ():
+            _m = getattr(_d, "_kp_aniso", None)
+            _p = _pos.get(getattr(_d, "alpha", None)) if _pos else None
+            if _m is None or _p is None:
+                continue
+            try:
+                _xy = (float(_p[0]), float(_p[1]))
+            except (TypeError, IndexError, ValueError):
+                continue
+            if math.isfinite(_xy[0]) and math.isfinite(_xy[1]):
+                _kps.append((_xy, _m))
+        if not _kps:
+            return None
+        _triples = []
+        for _tid, _obs in obs_uv.items():
+            try:
+                _uv = np.asarray(_obs[0], float).reshape(-1)
+                if _uv.size < 2 or not np.isfinite(_uv[:2]).all():
+                    continue
+            except Exception:
+                continue
+            for _ki, (_xy, _m) in enumerate(_kps):
+                _dist = float(math.hypot(_uv[0] - _xy[0],
+                                         _uv[1] - _xy[1]))
+                if _dist <= _tol:
+                    _triples.append((_dist, str(_tid), _ki, _tid))
+        _triples.sort(key=lambda _z: (_z[0], _z[1], _z[2]))
+        _used_t, _used_k, _out = set(), set(), {}
+        for _dist, _ts, _ki, _tid in _triples:
+            if _tid in _used_t or _ki in _used_k:
+                continue
+            _used_t.add(_tid)
+            _used_k.add(_ki)
+            _out[_tid] = _kps[_ki][1]
+        return _out or None
+
     def _phaseb_assign(self, rest, node_cur, prev_by_node, sr):
         """Global 1-to-1 Phase-B observation assignment [Build V].
 
@@ -3527,7 +3610,16 @@ class Stage1Runner:
                     obs_uv = self._phaseb_assign(rest, _node_cur,
                                                  _prev_by_node, _sr)
                     if obs_uv:
-                        self._deform.step(obs_uv)
+                        # [L11] anisotropic keypoint side-car (opt-in;
+                        # flag off -> meta None and the legacy step).
+                        _aniso_meta = (
+                            self._kp_aniso_for_obs(obs_uv, _sr)
+                            if getattr(self, "enable_anisotropic_kp",
+                                       False) else None)
+                        self._deform.step(
+                            obs_uv, aniso_meta=_aniso_meta,
+                            enable_anisotropic_kp=bool(getattr(
+                                self, "enable_anisotropic_kp", False)))
                         _dpos = self._deform.positions()
                         if _dpos:
                             _pxy_all = self._deform.proj.project(
@@ -4041,6 +4133,33 @@ class Stage1Runner:
                             epochs=_epochs2d)
                         if self.last_rigidity_2d.split_ready:
                             _lab = self.last_rigidity_2d.labels
+                            # [L15a Site A] instant deform-graph cut on
+                            # the confirmed 2D split.  ``_lab`` is keyed
+                            # by caller (LK) track ids; the deform graph
+                            # is keyed by TrackIDMap tids
+                            # (`_deform.build(rest)`, rest keyed by
+                            # ``self.tracks.register(...)``), so labels
+                            # are translated through the inverse of
+                            # ``_lk_by_track2d`` (TrackIDMap tid -> LK
+                            # tid).  This frame's Phase-B step already
+                            # ran above, so cuts take effect from the
+                            # NEXT step (t+1).  Opt-in; flag off is a
+                            # no-op and hysteresis cutting is unchanged.
+                            if getattr(self, "enable_instant_cut_set",
+                                       False) \
+                                    and getattr(self, "_deform", None) \
+                                    is not None:
+                                try:
+                                    _mapped = {
+                                        _tk: _lab[_lk]
+                                        for _tk, _lk in
+                                        (getattr(self, "_lk_by_track2d",
+                                                 {}) or {}).items()
+                                        if _lk in _lab}
+                                    if _mapped:
+                                        self._deform.cut_by_labels(_mapped)
+                                except Exception:
+                                    pass
                             _pts = [np.array([_now[t] for t in _ids
                                               if t in _lab
                                               and _lab[t] == _k]).reshape(-1, 2)
@@ -4946,6 +5065,21 @@ class Stage1Runner:
                                                + list(children)
                                                + _kids0[_i0 + 1:])
                 break
+        # [L15a Site B] instant deform-graph cut from the confirmed
+        # stage-2 split assignment.  ``_assign`` is already keyed by
+        # TrackIDMap tids (parent-enrolled tracks), matching the
+        # deform graph's rest keys, so no translation is needed.
+        # Opt-in; cuts join the same cut_set the strain hysteresis
+        # maintains and rejoin only through that hysteresis.
+        if getattr(self, "enable_instant_cut_set", False) \
+                and getattr(self, "_deform", None) is not None:
+            try:
+                _mapped = ({t: 0 for t in _assign.get("a", ())}
+                           | {t: 1 for t in _assign.get("b", ())})
+                if _mapped:
+                    self._deform.cut_by_labels(_mapped)
+            except Exception:
+                pass
         self._parts.pop(pid, None)
         self.split_log.append({
             "parent": pid,

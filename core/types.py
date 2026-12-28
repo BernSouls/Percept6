@@ -735,6 +735,14 @@ class Detection:
         # signature, equality or hash, so the node is the same node and a
         # dark flag cannot move a single default bit.
         "_place_pos",
+        # [L11] A keypoint detection's OWN anisotropy side-car:
+        # (theta_normal, var_across, var_along, dim) in the keypoint's
+        # frame.  Carried like `_place_pos`: not part of the signature,
+        # the equality or the hash, so the node is the same node and a
+        # dark flag cannot move a single default bit.  Read only by
+        # opt-in anisotropic-kp consumers (deform / correspondence /
+        # memory attention) as a measurement side-car.
+        "_kp_aniso",
         # [M60-C / C3] The ORDER-ALONG-CHAIN successor of a Contour landmark.
         #
         # A contour chain is the grouping BACKBONE; the identity lives in the
@@ -780,6 +788,7 @@ class Detection:
         object.__setattr__(self, "_frag_tangent", None)
         object.__setattr__(self, "_frag_host_arc", None)
         object.__setattr__(self, "_place_pos", None)
+        object.__setattr__(self, "_kp_aniso", None)
         object.__setattr__(self, "_chain_successor", None)
         object.__setattr__(
             self, "_hash_cache", hash_64_signed(serialize_detection(self))

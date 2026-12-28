@@ -632,6 +632,34 @@ def signature_of(p: Keypoint) -> Any:
     )
 
 
+def aniso_meta_of(p: Keypoint) -> Tuple[float, float, float, int]:
+    """[L11] The anisotropy side-car of one keypoint, as
+    ``(theta_normal, var_across, var_along, dim)`` -- the tuple shape
+    every opt-in anisotropic consumer takes.  ``theta_normal`` is the
+    angle of the ACROSS (normal) axis: ``n = (cos, sin)``,
+    ``t = (-sin, cos)`` along the boundary/point frame.
+
+    Edge keypoints store ``theta + pi/2`` (the tangent), so their
+    normal is recovered by subtracting pi/2 and their ``var_x/var_y``
+    already ARE the (across, along) pair.  Corner/blob keypoints
+    store the dominant gradient direction and per-image-axis
+    variances; theirs are rotated into the (normal, tangent) pair
+    (diagonal approximation -- no off-diagonal term is measured for
+    dim 2).  The variances are the detector's dimensionless (0, 1]
+    quantities, carried verbatim; consumers apply their own floors.
+    """
+    theta = float(p.theta)
+    dim = int(p.dim)
+    vx, vy = float(p.var_x), float(p.var_y)
+    if dim == 1:
+        return (theta - float(np.pi) / 2.0, vx, vy, dim)
+    tn = theta
+    c, s = float(np.cos(tn)), float(np.sin(tn))
+    across = c * c * vx + s * s * vy
+    along = s * s * vx + c * c * vy
+    return (tn, float(across), float(along), dim)
+
+
 def anchor_of(p: Keypoint, idx: int) -> Tuple[Any, ...]:
     """A unique, hashable anchor key for a keypoint (never an int region id)."""
     return ("kp", str(p.kind), int(idx))
@@ -667,5 +695,8 @@ def as_detections(image: Any, t: int = 0, **kw: Any) -> Tuple[List[Any], Dict[An
         # The detection's own measured place, so the writer fix carries it even
         # if the map lookup is bypassed by a caller.
         object.__setattr__(d, "_place_pos", (float(p.x), float(p.y)))
+        # [L11] the anisotropy side-car (not identity: see
+        # core/types.py `_kp_aniso`), for opt-in anisotropic consumers.
+        object.__setattr__(d, "_kp_aniso", aniso_meta_of(p))
         dets.append(d)
     return dets, pos

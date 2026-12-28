@@ -2100,6 +2100,175 @@ def _nearest_transversal(
     return best
 
 
+def _amodal_walk(g: Dict, tree: List[List[int]], start: int,
+                 limit: int):
+    """Walk a path component from ``start`` (a tip), at most
+    ``limit`` vertices.  At a branch the straightest continuation
+    wins, so the walk stays on the through-path."""
+    xl, yl = g["xl"], g["yl"]
+    seq = [int(start)]
+    prev = -1
+    cur = int(start)
+    while len(seq) < limit:
+        nbrs = [v for v in tree[cur] if v != prev and v not in seq]
+        if not nbrs:
+            break
+        if len(nbrs) > 1 and prev >= 0:
+            dx = float(xl[cur] - xl[prev])
+            dy = float(yl[cur] - yl[prev])
+            dn = math.hypot(dx, dy)
+
+            def _straight(v):
+                vx = float(xl[v] - xl[cur])
+                vy = float(yl[v] - yl[cur])
+                vn = math.hypot(vx, vy)
+                if dn < 1e-9 or vn < 1e-9:
+                    return -2.0
+                return (dx * vx + dy * vy) / (dn * vn)
+
+            nxt = max(sorted(nbrs), key=lambda v: (_straight(v), -v))
+        else:
+            nxt = nbrs[0]
+        prev, cur = cur, int(nxt)
+        seq.append(cur)
+    return seq
+
+
+def _amodal_tip_tangent(g: Dict, tree: List[List[int]], tip: int):
+    """Outward unit tangent at a path tip, measured 2-4 steps back
+    from the tip (``tip - seq[min(3, len-1)]``) so one noisy end
+    peak cannot swing the reading.  Returns ``(tangent, seq)`` with
+    ``seq`` the walked vertices (tip first); ``tangent`` is None
+    for a singleton/degenerate tip."""
+    xl, yl = g["xl"], g["yl"]
+    seq = _amodal_walk(g, tree, tip, 5)
+    if len(seq) < 2:
+        return None, seq
+    back = seq[min(3, len(seq) - 1)]
+    vx = float(xl[tip] - xl[back])
+    vy = float(yl[tip] - yl[back])
+    n = math.hypot(vx, vy)
+    if n < 1e-9:
+        return None, seq
+    return (vx / n, vy / n), seq
+
+
+def _amodal_piece_order(g: Dict, tree: List[List[int]],
+                        members: List[int], tip: int) -> List[int]:
+    """Whole-piece vertex order starting at ``tip`` (then along the
+    path).  Any member the walk cannot reach (a residual branch)
+    is appended in ascending order -- the flank polyline then still
+    covers every member."""
+    order = _amodal_walk(g, tree, tip, len(members) + 1)
+    seen = set(order)
+    order.extend(m for m in sorted(members) if m not in seen)
+    return order
+
+
+def _amodal_flank_tip(g: Dict, tree: List[List[int]],
+                      members: List[int], tip: int, wl: float,
+                      channels,
+                      tip_last: bool = True,
+                      ) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """Mean (left, right) flank vectors near ``tip`` from
+    ``chain_flank_fields`` -- the owner-side texture/colour on each
+    side of the contour close to the gap.  ``tip_last`` presents
+    the piece far-end -> tip (last members = tip neighbourhood);
+    otherwise tip -> far-end (first members).  Bridge comparison
+    presents A into the gap and B out of it, so both pieces share
+    ONE traversal direction along the completed contour and their
+    left/right flanks are the same physical sides.
+    Returns None when the flank evidence is unmeasurable (no
+    channels, out-of-bounds samples, degenerate polyline): the
+    caller abstains rather than guessing."""
+    if channels is None:
+        return None
+    try:
+        import types as _types
+
+        import parameters as _P
+
+        from perception.chain_flanks import chain_flank_fields
+    except Exception:
+        return None
+    base = int(getattr(_P, "PEAK_ANCHOR_BASE", 1_000_000_000))
+    order = _amodal_piece_order(g, tree, members, tip)
+    presented = list(reversed(order)) if tip_last else list(order)
+    rho = tuple(("member", int(idx) + base) for idx in presented)
+    anchors = {
+        int(idx) + base: (float(g["xl"][idx]), float(g["yl"][idx]))
+        for idx in members
+    }
+    det = _types.SimpleNamespace(rho=rho)
+    try:
+        ff = chain_flank_fields(det, anchors, float(wl), channels)
+    except Exception:
+        return None
+    if not ff or not ff.get("members"):
+        return None
+    mem = ff["members"][-3:] if tip_last else ff["members"][:3]
+    try:
+        left = np.mean([np.asarray(m["left"], dtype=np.float64)
+                        for m in mem], axis=0)
+        right = np.mean([np.asarray(m["right"], dtype=np.float64)
+                         for m in mem], axis=0)
+    except Exception:
+        return None
+    if left.shape != (3,) or right.shape != (3,):
+        return None
+    if not (np.isfinite(left).all() and np.isfinite(right).all()):
+        return None
+    return left, right
+
+
+def _amodal_flank_grade(la, ra, lb, rb):
+    """Owner-side flank agreement in [0, 1]: piece A's (left, right)
+    flank means vs piece B's, compared STRAIGHT -- the caller
+    orients both pieces along one completed-contour direction
+    (A into the gap, B out of it), so left/right already denote
+    the same physical sides.  (Trying a swapped assignment too
+    would make the grade blind to exactly the side-swap it exists
+    to catch.)  Per-dimension absolute differences are normalised
+    by the pooled std of the four flank values, so the grade is
+    scale-free.  Returns ``(grade, err, "straight")``."""
+    errs = []
+    for d in range(3):
+        vals = [float(la[d]), float(ra[d]), float(lb[d]), float(rb[d])]
+        sd = float(np.std(vals))
+        if sd < 1e-9:
+            continue  # uninformative dimension: no evidence either way
+        errs.append(0.5 * (abs(vals[0] - vals[2])
+                           + abs(vals[1] - vals[3])) / sd)
+    err = float(np.mean(errs)) if errs else 0.0
+    return float(math.exp(-err)), err, "straight"
+
+
+def _amodal_t_junction_ok(t_junctions, pa, pb, radius: float) -> bool:
+    """Safe-tuple T-junction verify: True iff some well-formed
+    ``(stem, top, contact, confidence)`` record (the
+    ``_detect_t_junctions`` shape) has a finite, positive-confidence
+    contact point within ``radius`` of either bridge tip.
+    Malformed records are skipped, never raised."""
+    if t_junctions is None:
+        return True
+    for rec in t_junctions:
+        try:
+            if not isinstance(rec, (tuple, list)) or len(rec) < 3:
+                continue
+            contact = rec[2]
+            conf = float(rec[3]) if len(rec) > 3 else 1.0
+            cx, cy = float(contact[0]), float(contact[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not (math.isfinite(cx) and math.isfinite(cy)
+                and math.isfinite(conf)) or conf <= 0.0:
+            continue
+        if (math.hypot(cx - pa[0], cy - pa[1]) <= radius
+                or math.hypot(cx - pb[0], cy - pb[1]) <= radius):
+            return True
+    return False
+
+
 def _find_bridges(
     g: Dict,
     tree: List[List[int]],
@@ -2109,6 +2278,9 @@ def _find_bridges(
     tj_min_angle: float,
     relat_tol: float,
     min_strength: float,
+    enable_amodal_bridges: bool = False,
+    channels=None,
+    t_junctions=None,
 ):
     """Accepted occlusion bridges plus the candidates that were refused.
 
@@ -2247,6 +2419,124 @@ def _find_bridges(
         used.add(c["a"])
         used.add(c["b"])
         accepted.append(c)
+    if enable_amodal_bridges:
+        # [L13] Amodal (flank-material + tangent-continuity) bridge
+        # CANDIDATES.  These are diagnostics metadata ONLY: they are
+        # appended to ``cands`` (surfaced via LAST_BRIDGE_CANDIDATES /
+        # g["bridges"]) and NEVER enter ``accepted``, so the caller
+        # cannot merge them into the raw chains -- merging stays the
+        # legacy transversal-bar path's alone.  A candidate needs:
+        # tangent continuity 2-4 steps back from both tips, owner-side
+        # flank agreement (abstains when channels are None or the
+        # flank is unmeasurable), and -- only when T-junction records
+        # are supplied -- a matching contact near a tip.
+        radius_tj = max(float(t_cross_wl) * float(wl), 1e-9)
+        flank_cache: Dict[Tuple[int, int], Any] = {}
+        amodal: List[Dict] = []
+        scored_amodal: List[Dict] = []
+        for i in range(len(ends)):
+            ea, pa_id = ends[i]
+            for j in range(i + 1, len(ends)):
+                eb, pb_id = ends[j]
+                if pa_id == pb_id:
+                    continue
+                d = math.hypot(xl[eb] - xl[ea], yl[eb] - yl[ea])
+                if d < wl or d > band:
+                    continue
+                rec = dict(
+                    kind="amodal_bridge",
+                    a=int(ea),
+                    b=int(eb),
+                    piece_a=int(pa_id),
+                    piece_b=int(pb_id),
+                    d_px=float(d),
+                    d_wl=float(d / wl),
+                    tangent_grade=None,
+                    flank_grade=None,
+                    flank_err=None,
+                    flank_assignment=None,
+                    t_junction_ok=None,
+                    score=None,
+                    accepted=False,
+                    reason=None,
+                    merged=False,
+                )
+                ta, _seqa = _amodal_tip_tangent(g, tree, ea)
+                tb, _seqb = _amodal_tip_tangent(g, tree, eb)
+                if ta is None or tb is None:
+                    rec["reason"] = "insufficient_path"
+                    amodal.append(rec)
+                    continue
+                ux = (xl[eb] - xl[ea]) / d
+                uy = (yl[eb] - yl[ea]) / d
+                ca = max(0.0, ta[0] * ux + ta[1] * uy)
+                cb = max(0.0, -(tb[0] * ux + tb[1] * uy))
+                tangent_grade = float(min(ca, cb))
+                rec["tangent_grade"] = tangent_grade
+                if tangent_grade < 0.5:
+                    rec["reason"] = "tangent_mismatch"
+                    amodal.append(rec)
+                    continue
+                if channels is None:
+                    rec["reason"] = "flank_abstain"
+                    amodal.append(rec)
+                    continue
+                pair_flank = []
+                measurable = True
+                # One completed-contour direction: A far->tip (into
+                # the gap), B tip->far (out of it) -- left/right are
+                # then the same physical sides on both pieces.
+                for _tip, _pid, _tl in ((ea, pa_id, True),
+                                        (eb, pb_id, False)):
+                    _key = (int(_pid), int(_tip), bool(_tl))
+                    if _key not in flank_cache:
+                        flank_cache[_key] = _amodal_flank_tip(
+                            g, tree, pieces[_pid], _tip, wl, channels,
+                            tip_last=_tl)
+                    if flank_cache[_key] is None:
+                        measurable = False
+                        break
+                    pair_flank.append(flank_cache[_key])
+                if not measurable:
+                    rec["reason"] = "flank_abstain"
+                    amodal.append(rec)
+                    continue
+                (la, ra), (lb, rb) = pair_flank
+                fgrade, ferr, fassign = _amodal_flank_grade(
+                    la, ra, lb, rb)
+                rec["flank_grade"] = float(fgrade)
+                rec["flank_err"] = float(ferr)
+                rec["flank_assignment"] = fassign
+                if fgrade < 0.5:
+                    rec["reason"] = "flank_mismatch"
+                    amodal.append(rec)
+                    continue
+                if t_junctions is not None:
+                    ok = _amodal_t_junction_ok(
+                        t_junctions,
+                        (xl[ea], yl[ea]), (xl[eb], yl[eb]), radius_tj)
+                    rec["t_junction_ok"] = bool(ok)
+                    if not ok:
+                        rec["reason"] = "t_junction_mismatch"
+                        amodal.append(rec)
+                        continue
+                rec["score"] = float(tangent_grade * fgrade)
+                scored_amodal.append(rec)
+        scored_amodal.sort(
+            key=lambda c: (-c["score"], c["a"], c["b"]))
+        used_amodal: Set[int] = set()
+        for rec in scored_amodal:
+            if rec["a"] in used_amodal or rec["b"] in used_amodal:
+                rec["reason"] = "end_already_bridged"
+                amodal.append(rec)
+                continue
+            used_amodal.add(rec["a"])
+            used_amodal.add(rec["b"])
+            rec["accepted"] = True
+            rec["reason"] = None
+            amodal.append(rec)
+        amodal.sort(key=lambda c: (c["a"], c["b"]))
+        cands.extend(amodal)
     accepted.sort(key=lambda c: (c["a"], c["b"]))
     return accepted, cands
 
@@ -2338,6 +2628,9 @@ def form_chains_detailed(
     tj_min_angle: float = BRIDGE_TJ_MIN_ANGLE,
     relat_tol: float = BRIDGE_RELAT_TOL,
     min_strength: float = BRIDGE_MIN_STRENGTH,
+    enable_amodal_bridges: bool = False,
+    channels=None,
+    t_junctions=None,
 ) -> Tuple[List[Tuple[List[int], bool]], List[Dict]]:
     """Occlusion-aware chain formation: (chains, bridges).
 
@@ -2349,6 +2642,16 @@ def form_chains_detailed(
 
     Identity is untouched: a bridge is a pair of PEAK INDICES plus measured
     strengths, never part of a Detection's serialized content.
+
+    [L13] ``enable_amodal_bridges`` (default False = exact legacy
+    behaviour) additionally evaluates flank-material amodal bridge
+    candidates (tangent continuity + owner-side flank agreement,
+    optional T-junction verify).  Amodal candidates are METADATA
+    ONLY: they ride in ``LAST_BRIDGE_CANDIDATES`` / ``bridges`` with
+    ``kind == "amodal_bridge"`` and ``merged == False`` and are
+    never written into the returned chains -- the raw chains are
+    exactly the legacy output either way.  Signature and return
+    shape are unchanged.
     """
     # [A3#13] reset FIRST: an empty input returned without clearing the
     # previous call's candidates, so diagnostics showed stale bridges.
@@ -2378,7 +2681,7 @@ def form_chains_detailed(
     tree, keys, cuts, cut_keys = _apply_junction_split(g)
     accepted: List[Dict] = []
     cands: List[Dict] = []
-    if bridge:
+    if bridge or enable_amodal_bridges:
         accepted, cands = _find_bridges(
             g,
             tree,
@@ -2388,14 +2691,23 @@ def form_chains_detailed(
             tj_min_angle,
             relat_tol,
             min_strength,
+            enable_amodal_bridges=bool(enable_amodal_bridges),
+            channels=channels,
+            t_junctions=t_junctions,
         )
         g["bridge_candidates"] = cands
-        for c in accepted:
-            a, b = c["a"], c["b"]
-            tree[a].append(b)
-            tree[b].append(a)
-            keys.add(a * g["n"] + b)
-            keys.add(b * g["n"] + a)
+        # [L13] amodal candidates stay metadata (details["bridges"]):
+        # they are NOT in `accepted`, so the merge loop below (and
+        # therefore the returned raw chains) never sees them.
+        g["bridges"] = [c for c in cands
+                        if c.get("kind") == "amodal_bridge"]
+        if bridge:
+            for c in accepted:
+                a, b = c["a"], c["b"]
+                tree[a].append(b)
+                tree[b].append(a)
+                keys.add(a * g["n"] + b)
+                keys.add(b * g["n"] + a)
     LAST_BRIDGE_CANDIDATES = cands
     g["branch_cuts"] = cuts
     # [A3#12] `form_chains` honours the chain_min_peaks=1 contract; this path
