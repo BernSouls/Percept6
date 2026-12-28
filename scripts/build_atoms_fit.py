@@ -8,18 +8,26 @@ disjoint splits via ``tracks.assign_splits``, fail-closed hygiene):
 
 * per-form ``global_mean`` / ``global_spread`` over FIT blocks
   (unlabelled FIT sessions contribute globals/view-spread only),
-* per-form ``READOUT_TEMPERATURE_V3`` (label-free bisection),
-* per-form raw LLR curves ``L_c^raw`` (abstain < 200 pos + 200 neg).
+* per-form kernel temperatures ``T_dim`` + ``READOUT_TEMPERATURE_V3``
+  (label-free bisections on FIT negatives),
+* per-form raw LLR curves ``L_c^raw`` over the bounded-kernel
+  distance (abstain < 200 pos + 200 neg).
 
 Negatives are deterministic within-session mismatches: for each
 positive pair, one endpoint-matched other point (same frame pair +
 radius tier, spatially > 2.5 radii away), seeded RNG.  Objects for
 calibration support are ``session:point_id``.
 
-Also reports Arm B (``L_c^raw``) vs Arm A (v2 calibration:
-READOUT_SCALES_V2 + READOUT_TEMPERATURE_V2 agreement curves fitted
-the same way on FIT) TPR@1%FPR on DEV against the frozen floor
-``B >= A - 1.0pt``.  Zero masks throughout (enforced by the library).
+Arm B (``L_c^raw``) vs Arm A (v2 calibration: READOUT_SCALES_V2 +
+READOUT_TEMPERATURE_V2 agreement curves fitted the same way on FIT)
+is reported as TPR@1%FPR on DEV against the frozen floor
+``B >= A - 1.0pt``.  [2.5a audit] abstained pairs are EXCLUDED from
+both arms' scored lists and reported as coverage (never folded to
+0.0 LLR), and Arm A is evaluated with pair-estimated rotation
+(``frame_angle`` = rotation of the pair's consensus affine from the
+mined rows) as the headline, with the naive frame_angle=0 variant
+reported alongside — both arms face the same rotation regime.
+Zero masks throughout (enforced by the library).
 
 Usage:
     python scripts/build_atoms_fit.py --mining atoms_mining \
@@ -66,6 +74,27 @@ def _load_pairs(mining_dir: str, stem: str) -> List[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def _load_rots(mining_dir: str, stem: str) -> Dict[Tuple[int, int], float]:
+    """(point_id, frame) -> consensus-affine rotation (rad) from the
+    mined rows (Arm A pair-estimated frame_angle).  Missing rows file
+    -> empty map (0.0 fallback, caller-visible via coverage print)."""
+    path = os.path.join(mining_dir, "%s_rows.jsonl" % stem)
+    out: Dict[Tuple[int, int], float] = {}
+    if not os.path.exists(path):
+        print("  [warn] no rows file for %s; Arm A rotation = 0"
+              % stem, file=sys.stderr)
+        return out
+    with open(path) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            A = np.asarray(r["independent_affine"], dtype=np.float64).reshape(2, 3)
+            out[(int(r["point_id"]), int(r["frame"]))] = float(
+                tracks.decompose_affine(A)[0])
+    return out
+
+
 def _pair_records(recs: List[dict]) -> List[tracks.PairRecord]:
     out = []
     for r in recs:
@@ -75,25 +104,63 @@ def _pair_records(recs: List[dict]) -> List[tracks.PairRecord]:
     return out
 
 
+# --------------------------------------------------------------- negatives
+def _make_negatives(recs: List[dict], rng: np.random.Generator
+                    ) -> Dict[int, int]:
+    """positive index -> negative partner index (deterministic).
+
+    Partner: another positive in the same (frame_a, frame_b, radius)
+    group, different point, endpoint > 2.5 radii from this pair's
+    a-endpoint (avoids near-duplicate overlapping patches)."""
+    groups: Dict[Tuple, List[int]] = {}
+    for i, r in enumerate(recs):
+        groups.setdefault((int(r["frame_a"]), int(r["frame_b"]),
+                           float(r["radius"])), []).append(i)
+    out: Dict[int, int] = {}
+    for i, r in enumerate(recs):
+        grp = groups[(int(r["frame_a"]), int(r["frame_b"]),
+                      float(r["radius"]))]
+        cands = [j for j in grp
+                 if j != i
+                 and int(recs[j]["point_id"]) != int(r["point_id"])
+                 and float(np.hypot(recs[j]["x_a"] - r["x_a"],
+                                    recs[j]["y_a"] - r["y_a"]))
+                 > 2.5 * float(r["radius"])]
+        if cands:
+            out[i] = cands[int(rng.integers(0, len(cands)))]
+    return out
+
+
 # ------------------------------------------------------------- extraction
+def _place(x, y, rad, angle):
+    return Place(place_id="atom", view_id="atom:0", object_id="session",
+                 landmark="sample", anchor=(float(x), float(y)),
+                 centroid=(float(x), float(y)), extent=float(rad),
+                 frame_angle=float(angle), r_norm=0.0, theta=0.0,
+                 curvature_norm=0.0, n_rings=2, n_sectors=8)
+
+
 class _SessionData:
-    """Compact per-endpoint extraction cache for one session."""
+    """Per-endpoint cache: v3 forms + v2 readouts @angle0 and @pair-rot."""
 
     def __init__(self) -> None:
-        # key (frame, x, y, radius) -> (forms dict, v2 tuple)
+        # key -> (forms, v2@0, {rotkey: v2})
         self.endpoints: Dict[Tuple[int, float, float, float], Tuple] = {}
 
-    def key(self, frame, x, y, radius):
+    @staticmethod
+    def key(frame, x, y, radius):
         return (int(frame), float(x), float(y), float(radius))
 
     def forms(self, frame, x, y, radius):
         return self.endpoints[self.key(frame, x, y, radius)][0]
 
-    def v2(self, frame, x, y, radius):
-        return self.endpoints[self.key(frame, x, y, radius)][1]
+    def v2(self, frame, x, y, radius, rotkey: float = 0.0):
+        _f, v0, vrot = self.endpoints[self.key(frame, x, y, radius)]
+        return vrot.get(round(float(rotkey), 4), v0)
 
 
-def _extract_session(video_path: str, recs: List[dict]) -> _SessionData:
+def _extract_session(video_path: str, recs: List[dict],
+                     needed_rots: Dict[Tuple, set]) -> _SessionData:
     wanted: Dict[int, List[Tuple[float, float, float]]] = {}
     for r in recs:
         for fr, x, y in ((r["frame_a"], r["x_a"], r["y_a"]),
@@ -127,19 +194,18 @@ def _extract_session(video_path: str, recs: List[dict]) -> _SessionData:
                 pre = PM._v2_precompute(grey, rgb, rad)
                 for (x, y) in xy_list:
                     forms = V3.extract_forms(pre, (x, y), rad)
-                    place = Place(
-                        place_id="atom", view_id="atom:0",
-                        object_id="session", landmark="sample",
-                        anchor=(float(x), float(y)),
-                        centroid=(float(x), float(y)), extent=float(rad),
-                        frame_angle=0.0, r_norm=0.0, theta=0.0,
-                        curvature_norm=0.0, n_rings=2, n_sectors=8)
-                    r2 = PM._readouts_v2_for(
-                        place=place, grey=grey, grad_mag=grad_mag,
-                        L=L, A=A, B=B, support_r=rad, rgb=rgb,
-                        v2_precomputed=pre)
-                    data.endpoints[data.key(frame_idx, x, y, rad)] = (
-                        forms, (r2.boundary, r2.colour, r2.surface))
+                    key = data.key(frame_idx, x, y, rad)
+
+                    def v2at(angle):
+                        r2 = PM._readouts_v2_for(
+                            place=_place(x, y, rad, angle), grey=grey,
+                            grad_mag=grad_mag, L=L, A=A, B=B,
+                            support_r=rad, rgb=rgb, v2_precomputed=pre)
+                        return (r2.boundary, r2.colour, r2.surface)
+
+                    vrot = {rk: v2at(rk) for rk in
+                            sorted(needed_rots.get(key, ())) if rk != 0.0}
+                    data.endpoints[key] = (forms, v2at(0.0), vrot)
     finally:
         cap.release()
     missing = sorted(wanted)
@@ -149,46 +215,24 @@ def _extract_session(video_path: str, recs: List[dict]) -> _SessionData:
     return data
 
 
-# --------------------------------------------------------------- negatives
-def _make_negatives(recs: List[dict], rng: np.random.Generator
-                    ) -> Dict[int, int]:
-    """positive index -> negative partner index (deterministic).
-
-    Partner: another positive in the same (frame_a, frame_b, radius)
-    group, different point, endpoint > 2.5 radii from this pair's
-    a-endpoint (avoids near-duplicate overlapping patches)."""
-    groups: Dict[Tuple, List[int]] = {}
-    for i, r in enumerate(recs):
-        groups.setdefault((int(r["frame_a"]), int(r["frame_b"]),
-                           float(r["radius"])), []).append(i)
-    out: Dict[int, int] = {}
-    for i, r in enumerate(recs):
-        grp = groups[(int(r["frame_a"]), int(r["frame_b"]),
-                      float(r["radius"]))]
-        cands = [j for j in grp
-                 if j != i
-                 and int(recs[j]["point_id"]) != int(r["point_id"])
-                 and float(np.hypot(recs[j]["x_a"] - r["x_a"],
-                                    recs[j]["y_a"] - r["y_a"]))
-                 > 2.5 * float(r["radius"])]
-        if cands:
-            out[i] = cands[int(rng.integers(0, len(cands)))]
-    return out
+def _pair_rot(rots: Dict[Tuple[int, int], float], r: dict) -> float:
+    return float(rots.get((int(r["point_id"]), int(r["frame_b"])), 0.0))
 
 
 def _endpoints_of(data: _SessionData, r: dict, neg_idx: Optional[int],
-                  recs: List[dict]):
-    """(forms_a, forms_b, v2_a, v2_b) for a positive or its negative."""
+                  recs: List[dict], rot: float = 0.0):
+    """(forms_a, forms_b, v2_a@0, v2_b@rot) for a positive or negative.
+    The b-side v2 readout is at the PAIR's estimated rotation."""
     rad = float(r["radius"])
     fa = data.forms(r["frame_a"], r["x_a"], r["y_a"], rad)
     va = data.v2(r["frame_a"], r["x_a"], r["y_a"], rad)
     if neg_idx is None:
         fb = data.forms(r["frame_b"], r["x_b"], r["y_b"], rad)
-        vb = data.v2(r["frame_b"], r["x_b"], r["y_b"], rad)
+        vb = data.v2(r["frame_b"], r["x_b"], r["y_b"], rad, rot)
     else:
         s = recs[neg_idx]
         fb = data.forms(s["frame_b"], s["x_b"], s["y_b"], rad)
-        vb = data.v2(s["frame_b"], s["x_b"], s["y_b"], rad)
+        vb = data.v2(s["frame_b"], s["x_b"], s["y_b"], rad, rot)
     return fa, fb, va, vb
 
 
@@ -209,44 +253,60 @@ def _arm_a_agreement(channel: str, va: Tuple, vb: Tuple) -> float:
                                READOUT_TEMPERATURE_V2[channel]))
 
 
-def _fit_arm_a(fit_rows, sessions_data, negs) -> Dict[str, Optional[object]]:
-    """rows: (session, rec_index) identity positives in FIT."""
-    curves: Dict[str, Optional[object]] = {}
-    for ch in ARM_A_CHANNELS:
-        vals, labs, oa, ob = [], [], [], []
-        for (stem, i) in fit_rows:
-            r = sessions_data[stem][0][i]
-            if ch not in (r.get("channels") or ()):
+def _arm_a_abstained(channel: str, va: Tuple, vb: Tuple) -> bool:
+    if channel != "COLOUR":
+        return False
+    return bool(va[1][7] > 0.5 or vb[1][7] > 0.5)
+
+
+def _fit_arm_a(fit_rows, sessions, negs, rots_by_stem):
+    """Returns (curves_matched, curves_zero): Arm A curves fitted on
+    FIT with rotation-matched b readouts, and with frame_angle=0."""
+    out = []
+    for matched in (True, False):
+        curves: Dict[str, Optional[object]] = {}
+        for ch in ARM_A_CHANNELS:
+            vals, labs, oa, ob = [], [], [], []
+            for (stem, i) in fit_rows:
+                recs, data = sessions[stem]
+                r = recs[i]
+                if ch not in (r.get("channels") or ()):
+                    continue
+                rot = _pair_rot(rots_by_stem[stem], r) if matched else 0.0
+                fa, fb, va, vb = _endpoints_of(data, r, None, recs, rot)
+                if not _arm_a_abstained(ch, va, vb):
+                    vals.append(_arm_a_agreement(ch, va, vb))
+                    labs.append(True)
+                    oa.append(_obj(stem, r["point_id"]))
+                    ob.append(_obj(stem, r["point_id"]))
+                j = negs[stem].get(i)
+                if j is not None:
+                    fa2, fb2, va2, vb2 = _endpoints_of(
+                        data, r, j, recs, rot)
+                    if not _arm_a_abstained(ch, va2, vb2):
+                        vals.append(_arm_a_agreement(ch, va2, vb2))
+                        labs.append(False)
+                        oa.append(_obj(stem, r["point_id"]))
+                        ob.append(_obj(stem, recs[j]["point_id"]))
+            if labs.count(True) < FA.MIN_PAIRS_PER_CURVE \
+                    or labs.count(False) < FA.MIN_PAIRS_PER_CURVE:
+                curves[ch] = None
                 continue
-            fa, fb, va, vb = _endpoints_of(
-                sessions_data[stem][1], r, None, sessions_data[stem][0])
-            vals.append(_arm_a_agreement(ch, va, vb))
-            labs.append(True)
-            oa.append(_obj(stem, r["point_id"]))
-            ob.append(_obj(stem, r["point_id"]))
-            j = negs[stem].get(i)
-            if j is not None:
-                fa2, fb2, va2, vb2 = _endpoints_of(
-                    sessions_data[stem][1], r, j, sessions_data[stem][0])
-                vals.append(_arm_a_agreement(ch, va2, vb2))
-                labs.append(False)
-                oa.append(_obj(stem, r["point_id"]))
-                ob.append(_obj(stem, sessions_data[stem][0][j]["point_id"]))
-        if labs.count(True) < FA.MIN_PAIRS_PER_CURVE \
-                or labs.count(False) < FA.MIN_PAIRS_PER_CURVE:
-            curves[ch] = None
-            continue
-        c = fit_evidence(vals, labs, oa, ob, ch, "raw")
-        curves[ch] = None if (int(sum(c.n_same)) == 0
-                              and int(sum(c.n_cross)) == 0) else c
-    return curves
+            c = fit_evidence(vals, labs, oa, ob, ch, "raw")
+            curves[ch] = None if (int(sum(c.n_same)) == 0
+                                  and int(sum(c.n_cross)) == 0) else c
+        out.append(curves)
+    return out[0], out[1]
 
 
 # ------------------------------------------------------------------- main
 def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
           seed: int, out_path: str) -> FA.AtomsFit:
     stems = sorted(videos)
-    sessions_data: Dict[str, Tuple[List[dict], _SessionData]] = {}
+    rng = np.random.default_rng(int(seed))
+    sessions: Dict[str, Tuple[List[dict], _SessionData]] = {}
+    rots_by_stem: Dict[str, Dict[Tuple[int, int], float]] = {}
+    negs: Dict[str, Dict[int, int]] = {}
     metas, all_records = [], []
     for stem in stems:
         recs = _load_pairs(mining_dir, stem)
@@ -255,18 +315,37 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         group = recs[0].get("instance_group")
         metas.append((stem, group))
         all_records.extend(_pair_records(recs))
-        sessions_data[stem] = (recs, _extract_session(videos[stem], recs))
+        rots = _load_rots(mining_dir, stem)
+        rots_by_stem[stem] = rots
+        neg = _make_negatives(recs, rng)
+        negs[stem] = neg
+        # rotation-matched b-readouts needed per endpoint (positives
+        # at their own pair rot; negatives at the positive's rot)
+        needed: Dict[Tuple, set] = {}
+        for i, r in enumerate(recs):
+            rk = round(_pair_rot(rots, r), 4)
+            kb = _SessionData.key(r["frame_b"], r["x_b"], r["y_b"],
+                                  float(r["radius"]))
+            needed.setdefault(kb, set()).add(rk)
+            j = neg.get(i)
+            if j is not None:
+                s = recs[j]
+                kb2 = _SessionData.key(s["frame_b"], s["x_b"], s["y_b"],
+                                       float(s["radius"]))
+                needed.setdefault(kb2, set()).add(rk)
+        sessions[stem] = (recs, _extract_session(videos[stem], recs,
+                                                 needed))
         print("[%s] %d pairs, %d endpoints extracted"
-              % (stem, len(recs), len(sessions_data[stem][1].endpoints)),
+              % (stem, len(recs), len(sessions[stem][1].endpoints)),
               file=sys.stderr)
     split_map = tracks.assign_splits(metas, smoke_sessions=smoke)
+    # [Audit B] hygiene over ALL session metadata (incl. zero-pair /
+    # globals-only sessions), then the pair-level check.
+    tracks.assert_session_hygiene(metas, split_map,
+                                  smoke_sessions=smoke)
     tracks.assert_split_hygiene(all_records, split_map,
                                 smoke_sessions=smoke)
     print("splits: %s" % split_map, file=sys.stderr)
-
-    rng = np.random.default_rng(int(seed))
-    negs = {stem: _make_negatives(sessions_data[stem][0], rng)
-            for stem in stems}
 
     # ---- FIT globals (all FIT sessions; identity + view-spread) ----
     blocks_by_form: Dict[str, List[V3.V3Block]] = {f: [] for f in FA.FORMS}
@@ -274,7 +353,7 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
     for stem in stems:
         if split_map[stem] != "fit":
             continue
-        recs, data = sessions_data[stem]
+        recs, data = sessions[stem]
         for i, r in enumerate(recs):
             for (fr, x, y) in ((r["frame_a"], r["x_a"], r["y_a"]),
                                (r["frame_b"], r["x_b"], r["y_b"])):
@@ -285,43 +364,50 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
                 fit_identity_rows.append((stem, i))
     mean, spread = FA.compute_globals(blocks_by_form)
 
-    # ---- FIT distances per form (identity pairs only) ----
-    d_pos: Dict[str, List[Optional[float]]] = {f: [] for f in FA.FORMS}
+    # ---- FIT dz2 per form (identity pairs only) ----
+    dz_pos: Dict[str, List[Optional[np.ndarray]]] = {f: [] for f in FA.FORMS}
     o_pos: Dict[str, List[Tuple[str, str]]] = {f: [] for f in FA.FORMS}
-    d_neg: Dict[str, List[Optional[float]]] = {f: [] for f in FA.FORMS}
+    dz_neg: Dict[str, List[Optional[np.ndarray]]] = {f: [] for f in FA.FORMS}
     o_neg: Dict[str, List[Tuple[str, str]]] = {f: [] for f in FA.FORMS}
     abstain: Dict[str, int] = {f: 0 for f in FA.FORMS}
     for (stem, i) in fit_identity_rows:
-        recs, data = sessions_data[stem]
+        recs, data = sessions[stem]
         r = recs[i]
         for ch in (r.get("channels") or ()):
             fa, fb, _va, _vb = _endpoints_of(data, r, None, recs)
             form = FA.select_form(ch, fa, fb)
-            d = FA.raw_distance(fa[form], fb[form], spread[form],
-                                V3.MIN_DIMS[form])
-            if d is None:
+            z = FA.dz2_vector(fa[form], fb[form], spread[form],
+                              V3.MIN_DIMS[form])
+            if z is None:
                 abstain[form] += 1
-            d_pos[form].append(d)
+            dz_pos[form].append(z)
             o_pos[form].append((_obj(stem, r["point_id"]),
                                 _obj(stem, r["point_id"])))
             j = negs[stem].get(i)
             if j is not None:
                 fa2, fb2, _va2, _vb2 = _endpoints_of(data, r, j, recs)
                 form2 = FA.select_form(ch, fa2, fb2)
-                d2 = FA.raw_distance(fa2[form2], fb2[form2],
-                                     spread[form2], V3.MIN_DIMS[form2])
-                if d2 is None:
+                z2 = FA.dz2_vector(fa2[form2], fb2[form2],
+                                   spread[form2], V3.MIN_DIMS[form2])
+                if z2 is None:
                     abstain[form2] += 1
-                d_neg[form2].append(d2)
+                dz_neg[form2].append(z2)
                 o_neg[form2].append(
                     (_obj(stem, r["point_id"]),
                      _obj(stem, recs[j]["point_id"])))
             else:
-                # keep pos/neg form tallies aligned to chosen form
-                d_neg[form].append(None)
+                dz_neg[form].append(None)
                 o_neg[form].append((_obj(stem, r["point_id"]),
                                     _obj(stem, r["point_id"])))
 
+    kernel_temp = {f: FA.fit_kernel_temperature(
+        [z for z in dz_neg[f] if z is not None]) for f in FA.FORMS}
+    d_pos = {f: [FA.kernel_distance(z, kernel_temp[f])
+                 if z is not None else None for z in dz_pos[f]]
+             for f in FA.FORMS}
+    d_neg = {f: [FA.kernel_distance(z, kernel_temp[f])
+                 if z is not None else None for z in dz_neg[f]]
+             for f in FA.FORMS}
     temperature = {f: FA.fit_temperature(
         [d for d in d_neg[f] if d is not None]) for f in FA.FORMS}
     curves, counts = {}, {}
@@ -337,66 +423,101 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
     artifact = FA.AtomsFit(
         basis_version=V3.BASIS_VERSION, mode="raw-only",
         global_mean=mean, global_spread=spread,
-        temperature_v3=temperature, min_dims=dict(V3.MIN_DIMS),
+        temperature_v3=temperature, kernel_temperature=kernel_temp,
+        min_dims=dict(V3.MIN_DIMS),
         curves_raw=curves, counts=counts, split_map=dict(split_map))
     artifact.save(out_path)
     print("wrote %s" % out_path, file=sys.stderr)
     for f in FA.FORMS:
         c = counts[f]
-        print("  %-18s pos=%-6d neg=%-6d abstain=%-5d T=%.4f curve=%s"
+        print("  %-18s pos=%-6d neg=%-6d abstain=%-5d Tk=%.4f T=%.4f "
+              "curve=%s"
               % (f, c["n_pos"], c["n_neg"], c["n_abstain"],
-                 temperature[f], "FITTED" if c["fitted"] else "ABSTAIN"))
+                 kernel_temp[f], temperature[f],
+                 "FITTED" if c["fitted"] else "ABSTAIN"))
 
     # ---- Arm A + DEV evaluation -------------------------------------
-    arm_a = _fit_arm_a(fit_identity_rows, sessions_data, negs)
-    _evaluate_dev(artifact, arm_a, stems, sessions_data, negs, split_map)
+    arm_a_m, arm_a_0 = _fit_arm_a(fit_identity_rows, sessions, negs,
+                                  rots_by_stem)
+    _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
+                  rots_by_stem, split_map)
     return artifact
 
 
-def _evaluate_dev(artifact, arm_a, stems, sessions_data, negs,
-                  split_map) -> None:
+def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
+                  rots_by_stem, split_map) -> None:
     dev_rows = [(stem, i) for stem in stems if split_map[stem] == "dev"
-                for i, r in enumerate(sessions_data[stem][0])
+                for i, r in enumerate(sessions[stem][0])
                 if r.get("use_for_identity")]
     print("\nDEV evaluation (Arm B = L_c^raw vs Arm A = v2 calibration):")
+    print("  abstained pairs are excluded from scored lists; coverage "
+          "= scored/total positives")
     if not dev_rows:
         print("  (no dev pairs)")
         return
-    print("  %-9s %7s %7s %9s %9s %9s %s"
-          % ("channel", "npos", "nneg", "ArmB", "ArmA", "B-A", "floor"))
+    print("  %-9s %6s %6s | %-18s | %-18s | %-18s | %s"
+          % ("channel", "npos", "nneg", "ArmB cov/TPR", "ArmA-rot",
+             "ArmA-zero", "floor"))
     for ch in ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT"):
-        sb, sa, nb = [], [], []
+        sb, sa_m, sa_0 = [], [], []
+        nb, na_m, na_0 = [], [], []
+        tot_p = tot_n = 0
         for (stem, i) in dev_rows:
-            recs, data = sessions_data[stem]
+            recs, data = sessions[stem]
             r = recs[i]
             if ch not in (r.get("channels") or ()):
                 continue
-            fa, fb, va, vb = _endpoints_of(data, r, None, recs)
-            sb.append(artifact.score(ch, fa, fb) or 0.0)
-            sa.append(0.0 if ch not in ARM_A_CHANNELS or
-                      arm_a.get(ch) is None else
-                      float(arm_a[ch].score(_arm_a_agreement(ch, va, vb))))
+            rot = _pair_rot(rots_by_stem[stem], r)
+            fa, fb, va, vb_rot = _endpoints_of(data, r, None, recs, rot)
+            _f0, _f1, _va0, vb_0 = _endpoints_of(data, r, None, recs, 0.0)
+            tot_p += 1
+            s = artifact.score(ch, fa, fb)
+            if s is not None:
+                sb.append(s)
+            if ch in ARM_A_CHANNELS:
+                if not _arm_a_abstained(ch, va, vb_rot):
+                    sa_m.append(float(arm_a_m[ch].score(
+                        _arm_a_agreement(ch, va, vb_rot)))
+                        if arm_a_m.get(ch) is not None else 0.0)
+                if not _arm_a_abstained(ch, va, vb_0):
+                    sa_0.append(float(arm_a_0[ch].score(
+                        _arm_a_agreement(ch, va, vb_0)))
+                        if arm_a_0.get(ch) is not None else 0.0)
             j = negs[stem].get(i)
             if j is not None:
-                fa2, fb2, va2, vb2 = _endpoints_of(data, r, j, recs)
-                nb.append((artifact.score(ch, fa2, fb2) or 0.0,
-                           0.0 if ch not in ARM_A_CHANNELS or
-                           arm_a.get(ch) is None else
-                           float(arm_a[ch].score(
-                               _arm_a_agreement(ch, va2, vb2)))))
-        if not sb or not nb:
-            print("  %-9s  no scored dev pairs" % ch)
+                tot_n += 1
+                fa2, fb2, va2, vb2_rot = _endpoints_of(data, r, j, recs,
+                                                       rot)
+                _g0, _g1, _w0, vb2_0 = _endpoints_of(data, r, j, recs, 0.0)
+                s2 = artifact.score(ch, fa2, fb2)
+                if s2 is not None:
+                    nb.append(s2)
+                if ch in ARM_A_CHANNELS:
+                    if not _arm_a_abstained(ch, va2, vb2_rot):
+                        na_m.append(float(arm_a_m[ch].score(
+                            _arm_a_agreement(ch, va2, vb2_rot)))
+                            if arm_a_m.get(ch) is not None else 0.0)
+                    if not _arm_a_abstained(ch, va2, vb2_0):
+                        na_0.append(float(arm_a_0[ch].score(
+                            _arm_a_agreement(ch, va2, vb2_0)))
+                            if arm_a_0.get(ch) is not None else 0.0)
+        if tot_p == 0 or tot_n == 0:
+            print("  %-9s  no dev pairs" % ch)
             continue
-        tpr_b = FA.tpr_at_fpr(sb, [x[0] for x in nb])
+        cov_b = len(sb) / tot_p
+        tpr_b = FA.tpr_at_fpr(sb, nb)
         if ch in ARM_A_CHANNELS:
-            tpr_a = FA.tpr_at_fpr(sa, [x[1] for x in nb])
-            verdict = "PASS" if tpr_b >= tpr_a - FLOOR_POINTS else "STOP"
-            print("  %-9s %7d %7d %9.4f %9.4f %+9.4f %s"
-                  % (ch, len(sb), len(nb), tpr_b, tpr_a, tpr_b - tpr_a,
-                     verdict + " (B>=A-1pt)"))
+            cov_am = len(sa_m) / tot_p
+            tpr_am = FA.tpr_at_fpr(sa_m, na_m)
+            tpr_a0 = FA.tpr_at_fpr(sa_0, na_0)
+            verdict = "PASS" if tpr_b >= tpr_am - FLOOR_POINTS else "STOP"
+            print("  %-9s %6d %6d | %.3f/%-12.4f | %.3f/%-12.4f "
+                  "| %s/%-12.4f | %s (B>=Arot-1pt)"
+                  % (ch, tot_p, tot_n, cov_b, tpr_b, cov_am, tpr_am,
+                     len(sa_0) / tot_p, tpr_a0, verdict))
         else:
-            print("  %-9s %7d %7d %9.4f %9s %9s %s"
-                  % (ch, len(sb), len(nb), tpr_b, "-", "-", "ArmB only"))
+            print("  %-9s %6d %6d | %.3f/%-12.4f | %-18s | %-18s | "
+                  "ArmB only" % (ch, tot_p, tot_n, cov_b, tpr_b, "-", "-"))
 
 
 def main(argv=None) -> int:

@@ -57,11 +57,11 @@ def _affine_fn(rot_deg=0.0, scale=1.0, around=(160.0, 120.0),
 
 def _two_keyframes(builder, pts, aff_fn, *, fb=0.3, photo=0.0,
                    noise=0.0, seed=1, drop_dets=(), fb_overrides=None,
-                   endpoint_overrides=None):
+                   endpoint_overrides=None, kind="grid"):
     """kf0 anchors at pts; kf1 endpoints = aff(pts)+noise, detections
     at the same affine positions (minus ``drop_dets`` point ids)."""
     rng = np.random.RandomState(seed)
-    builder.add_keyframe(0, _dets(pts))
+    builder.add_keyframe(0, _dets(pts, kind=kind))
     inc, photo_deltas = {}, {}
     for pid, p in enumerate(pts):
         ex, ey = aff_fn(p)
@@ -74,7 +74,7 @@ def _two_keyframes(builder, pts, aff_fn, *, fb=0.3, photo=0.0,
     for pid, v in (endpoint_overrides or {}).items():
         inc[pid] = (v[0], v[1], inc[pid][2])
     dets1 = _dets([aff_fn(p) for i, p in enumerate(pts)
-                   if i not in set(drop_dets)])
+                   if i not in set(drop_dets)], kind=kind)
     builder.add_keyframe(8, dets1, incoming=inc,
                          photo_deltas=photo_deltas)
     return builder.finalize()
@@ -332,26 +332,28 @@ def test_assign_splits_group_isolation_and_smoke():
     metas = [("cat1_a", "cat1"), ("cat1_b", "cat1"), ("cat3_a", "cat3"),
              ("cat5_a", "cat5"), ("unl", None)]
     m = tracks.assign_splits(metas)
-    # sorted groups cat1, cat3, cat5 rotate fit/dev/test; both cat1
-    # sessions share the group split (no session-level leak)
-    assert m["cat1_a"] == m["cat1_b"] == "fit"
-    assert m["cat3_a"] == "dev" and m["cat5_a"] == "test"
+    # [Audit] hash-based: group cohesion + unlabelled fit-only are
+    # the invariants (exact split per group is hash-determined, and
+    # stable under group addition - see the dedicated test below)
+    assert m["cat1_a"] == m["cat1_b"]
     assert m["unl"] == "fit"
-    # smoke group barred from test (rotates fit/dev only)
+    # smoke group barred from test
     m2 = tracks.assign_splits(metas, smoke_sessions={"cat5_a"})
-    assert m2["cat5_a"] == "fit"
-    assert m2["cat1_a"] == "fit" and m2["cat3_a"] == "dev"
+    assert m2["cat5_a"] in ("fit", "dev")
+    assert m2["cat1_a"] == m2["cat1_b"]
     # hygiene rejects a fractured group and smoke-in-test
     p1 = dataclasses.replace(_pair("cat1_a", 1, tracks.CHANNELS),
                              instance_group="cat1")
     p2 = dataclasses.replace(_pair("cat1_b", 2, tracks.CHANNELS),
                              instance_group="cat1")
+    fractured = dict(m, cat1_a="fit", cat1_b="test")
     with pytest.raises(AssertionError):
-        tracks.assert_split_hygiene([p1, p2], dict(m, cat1_b="test"))
+        tracks.assert_split_hygiene([p1, p2], fractured)
     p5 = dataclasses.replace(_pair("cat5_a", 1, tracks.CHANNELS),
                              instance_group="cat5")
     with pytest.raises(AssertionError):
-        tracks.assert_split_hygiene([p5], m, smoke_sessions={"cat5_a"})
+        tracks.assert_split_hygiene([p5], dict(m, cat5_a="test"),
+                                    smoke_sessions={"cat5_a"})
     tracks.assert_split_hygiene([p1, p2], m)      # clean map passes
 
 
@@ -450,11 +452,36 @@ def test_kf_err_evaluated_at_emitted_point():
     tx, ty = aff(pts[target])
     rows, pairs = _two_keyframes(
         tracks.SessionBuilder("s1", "cat1"), pts, aff,
-        endpoint_overrides={target: (tx + 3.0, ty + 1.0)})
+        endpoint_overrides={target: (tx + 3.0, ty + 1.0)},
+        kind="harris")
     row = [r for r in rows if r.point_id == target and r.frame == 8][0]
     assert not row.carried
     assert row.affine_keyframe_fb_err < 1.5
     assert target in {p.point_id for p in pairs}
+
+
+def test_pooled_noise_sigma_ignores_deformed_fits():
+    # [2.5a audit] sigma pooling must use RIGID fits only: on a scene
+    # with widespread non-rigid motion, deformed fits carry large
+    # resid_ss and would inflate sigma_e (and with it the rotation
+    # floors), suppressing legitimate moderate rotations.
+    def fake(deform, resid_ss, n_inliers=8):
+        return tracks.ConsensusResult(
+            affine=np.eye(2, 3), n_neighbors=n_inliers, inlier_frac=1.0,
+            deform_px=deform, used_local=True, n_inliers=n_inliers,
+            resid_ss=resid_ss)
+
+    dof = 2 * 8 - 6
+    med_chi2 = dof * (1.0 - 2.0 / (9.0 * dof)) ** 3
+    rigid_var = 0.09                      # sigma_e = 0.3 px
+    rigid = [fake(0.5, rigid_var * med_chi2) for _ in range(6)]
+    deformed = [fake(6.0, 25.0 * med_chi2) for _ in range(6)]
+    got = tracks._pooled_noise_sigma(rigid + deformed)
+    assert got == pytest.approx(0.3, abs=1e-9)
+    # 3-inlier fits (dof 0) never pool; all-deformed falls back to all
+    tiny = [fake(0.1, 1.0, n_inliers=3)]
+    assert tracks._pooled_noise_sigma(tiny) == 0.0
+    assert tracks._pooled_noise_sigma(deformed) == pytest.approx(5.0)
 
 
 def test_builder_rejects_unknown_pid_and_frame_reuse():
@@ -466,3 +493,63 @@ def test_builder_rejects_unknown_pid_and_frame_reuse():
     b2.add_keyframe(0, [])
     with pytest.raises(ValueError):
         b2.add_keyframe(0, [])
+
+
+# ------------------------------------------------------------- Audit B
+def test_grid_chain_keeps_lk_endpoint_not_lattice_node():
+    # [Audit B4] grid chains emit the LK ENDPOINT, never the lattice
+    # node's fixed coordinates.  kf1 detections stay at the ORIGINAL
+    # lattice (fixed world nodes) while every endpoint translates by
+    # 4px (within the re-detect tol 4.9 at r=14, so the claim fires);
+    # rows must sit at the endpoints, carried=False.
+    pts = _lattice()
+    aff, _A = _affine_fn(shift=(4.0, 0.0))
+    b = tracks.SessionBuilder("gridfix", "cat1")
+    b.add_keyframe(0, _dets(pts))
+    inc = {}
+    for pid, p in enumerate(pts):
+        ex, ey = aff(p)
+        inc[pid] = (ex, ey, 0.3)
+    rows = b.add_keyframe(8, _dets(pts), incoming=inc,
+                          photo_deltas={pid: 0.0 for pid in inc})
+    kf1 = [r for r in rows if r.frame == 8]
+    assert kf1
+    for r in kf1:
+        assert r.is_grid
+        assert r.carried is False
+        ex, ey, _fb = inc[r.point_id]
+        assert (r.x, r.y) == (ex, ey)          # endpoint, NOT node
+
+
+def test_redetect_requires_matching_kind():
+    # [Audit B5] a lost corner chain 4px from a GRID detection must
+    # NOT claim it: the row stays carried.
+    pts = _lattice()
+    aff, _A = _affine_fn(shift=(4.0, 0.0))
+    b = tracks.SessionBuilder("kindfix", "cat1")
+    dets0 = _dets(pts, kind="harris")
+    b.add_keyframe(0, dets0)
+    inc = {}
+    for pid, p in enumerate(pts):
+        ex, ey = aff(p)
+        inc[pid] = (ex, ey, 0.3)
+    rows = b.add_keyframe(8, _dets(pts, kind="grid"), incoming=inc,
+                          photo_deltas={pid: 0.0 for pid in inc})
+    kf1 = [r for r in rows if r.frame == 8]
+    assert kf1
+    orig = {r.point_id for r in kf1 if r.point_id < len(pts)}
+    assert orig == set(range(len(pts)))
+    assert all(r.carried for r in kf1 if r.point_id < len(pts))
+
+
+def test_assign_splits_stable_under_group_addition():
+    # [Audit] hash-based splits: adding a new group must not move
+    # existing sessions' splits.
+    metas = [("s1", "g1"), ("s2", "g2"), ("s3", "g3"), ("s4", "g4"),
+             ("s5", "g5"), ("s6", "g6")]
+    base = tracks.assign_splits(metas)
+    more = tracks.assign_splits(metas + [("s7", "g7"), ("s8", "g8")])
+    for s, _g in metas:
+        assert more[s] == base[s]
+    # hygiene over ALL metadata passes for the hash assignment
+    tracks.assert_session_hygiene(metas, base, smoke_sessions=())

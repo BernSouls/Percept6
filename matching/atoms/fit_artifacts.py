@@ -20,9 +20,15 @@ property enforced fail-closed before any fitting):
   A curve ABSTAINS (None) below ``MIN_PAIRS_PER_CURVE`` valid
   positive or negative FIT pairs.
 
-Raw distance (per form): ``d_raw = mean_{j in V} dz_j^2`` with
+Raw distance (per form): bounded per-dim kernel
+``d_raw = mean_{j in V} (1 - exp(-dz_j^2 / T_dim,c))`` with
 ``V = mask(a) & mask(b)`` and ``dz_j = (a_j - b_j) / g_j``; ``None``
-(abstain) when ``|V| < min_dims_c``.  The invariance similarity is
+(abstain) when ``|V| < min_dims_c``.  [2.5a audit] the unbounded
+mean-dz^2 let one corrupted dim (shadow crossing a ring) sink a
+true pair; the bounded kernel (v2's proven per-dim combination)
+caps per-dim damage at 1 and closed half the SURFACE dev gap.
+``T_dim,c`` is FIT-only label-free (mean FIT-negative kernel
+agreement = e^-1, v2 convention).  The invariance similarity is
 ``sim_inv = exp(-d_raw / T_c)`` (NOT the sigmoid - the sigmoid is
 only the calibration input).  Zero masks: any ``*mask*`` keyword to
 a public entry point raises (fail-closed).  OpenCV-free.
@@ -84,6 +90,8 @@ def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
         dim = V3.FORM_DIMS[form]
         cols: List[List[float]] = [[] for _ in range(dim)]
         for blk in blocks_by_form.get(form, ()):
+            if not blk.valid:
+                continue  # [Audit B1] invalid blocks never enter FIT stats
             if len(blk.vec) != dim:
                 raise ValueError("block for %s has len %d != %d"
                                  % (form, len(blk.vec), dim))
@@ -105,13 +113,18 @@ def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
 
 
 # -------------------------------------------------------------- distance
-def raw_distance(a: V3.V3Block, b: V3.V3Block,
-                 spread: Sequence[float], min_dims: int,
-                 **kw) -> Optional[float]:
-    """Mean squared z-distance over V = mask(a) & mask(b), or None
-    (abstain) when |V| < min_dims.  ``spread`` is the form's FIT
+def dz2_vector(a: V3.V3Block, b: V3.V3Block,
+               spread: Sequence[float], min_dims: int,
+               **kw) -> Optional[np.ndarray]:
+    """Per-dim squared z-distances over V = mask(a) & mask(b), or
+    None (abstain) when |V| < min_dims.  ``spread`` is the form's FIT
     global_spread (g_j); global_mean cancels in the difference."""
     _reject_mask_kwargs(kw)
+    # [Audit B1] an invalid block (flat BOUNDARY, low-contrast LAYOUT,
+    # SNR-abstained COLOUR) carries no measurement, whatever its mask
+    # bits say — never scored.
+    if not (a.valid and b.valid):
+        return None
     if len(a.vec) != len(b.vec) or len(a.vec) != len(spread):
         raise ValueError("vec/spread length mismatch: %d / %d / %d"
                          % (len(a.vec), len(b.vec), len(spread)))
@@ -122,11 +135,64 @@ def raw_distance(a: V3.V3Block, b: V3.V3Block,
             and np.all(np.isfinite(g)) and np.all(g > 0.0)):
         raise ValueError("non-finite vec/spread or non-positive spread")
     both = np.array([x and y for x, y in zip(a.valid_mask, b.valid_mask)])
-    n = int(both.sum())
-    if n < int(min_dims):
+    if int(both.sum()) < int(min_dims):
         return None
     dz = (va - vb) / g
-    return float(np.mean(dz[both] ** 2))
+    return dz[both] ** 2
+
+
+def kernel_distance(dz2: Sequence[float], kernel_temp: float) -> float:
+    """Bounded per-dim kernel distance mean_j (1 - exp(-dz2_j / T_dim))
+    in [0, 1): 0 = identical, ->1 when every dim disagrees."""
+    t = float(kernel_temp)
+    if not (math.isfinite(t) and t > 0.0):
+        raise ValueError("kernel_temp must be finite > 0, got %r" % (t,))
+    arr = np.asarray(dz2, dtype=np.float64)
+    if arr.size == 0:
+        raise ValueError("empty dz2 vector")
+    return float(np.mean(1.0 - np.exp(-arr / t)))
+
+
+def raw_distance(a: V3.V3Block, b: V3.V3Block,
+                 spread: Sequence[float], min_dims: int,
+                 kernel_temp: float = 1.0, **kw) -> Optional[float]:
+    """Bounded kernel d_raw over V = mask(a) & mask(b), or None
+    (abstain) when |V| < min_dims."""
+    _reject_mask_kwargs(kw)
+    dz2 = dz2_vector(a, b, spread, min_dims)
+    if dz2 is None:
+        return None
+    return kernel_distance(dz2, kernel_temp)
+
+
+def fit_kernel_temperature(neg_dz2: Iterable[Sequence[float]], **kw) -> float:
+    """Label-free T_dim,c: bisection so the mean FIT-negative kernel
+    agreement mean_j exp(-dz2_j / T) equals e^-1 (v2 convention).
+    Degenerate inputs (no rows, or all dz2 == 0) return 1.0."""
+    _reject_mask_kwargs(kw)
+    rows = [np.asarray(r, dtype=np.float64) for r in neg_dz2
+            if r is not None and len(r) > 0]
+    if not rows:
+        return 1.0
+    mx = max(float(r.max()) for r in rows)
+    if not (math.isfinite(mx) and mx > 0.0):
+        return 1.0
+    # [Audit] unreachable-target guard (same collapse as fit_temperature):
+    # all-zero rows contribute agreement 1.0 at every T.
+    if float(np.mean([bool(np.all(r == 0.0)) for r in rows])) \
+            > math.exp(-1.0):
+        return float(min(float(r[r > 0.0].min()) for r in rows
+                         if np.any(r > 0.0)))
+    target = math.exp(-1.0)
+    lo, hi = 1e-12, 1e12
+    for _ in range(200):
+        mid = math.sqrt(lo * hi)
+        m = float(np.mean([np.mean(np.exp(-r / mid)) for r in rows]))
+        if m > target:
+            hi = mid
+        else:
+            lo = mid
+    return float(math.sqrt(lo * hi))
 
 
 def sim_cal(d_raw: float, temperature: float) -> float:
@@ -173,6 +239,12 @@ def fit_temperature(d_neg: Sequence[float], **kw) -> float:
         return 1.0
     if float(ds.min()) < 0.0:
         raise ValueError("negative d_raw in temperature fit")
+    # [Audit] if more than e^-1 of distances are exactly 0 the target
+    # mean exp(-d/T) = e^-1 is unreachable (limit as T->0 is P(d=0))
+    # and bisection would silently collapse T toward 1e-12.  Fall
+    # back to the smallest positive distance scale (documented).
+    if float(np.mean(ds == 0.0)) > math.exp(-1.0):
+        return float(ds[ds > 0.0].min())
     target = math.exp(-1.0)
     lo, hi = 1e-12, 1e12
     for _ in range(200):
@@ -196,6 +268,11 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
     _reject_mask_kwargs(kw)
     if form not in FORMS:
         raise ValueError("unknown form %r" % (form,))
+    # [Audit] zip would silently truncate mismatched lists — fail loud.
+    if len(d_pos) != len(objs_pos) or len(d_neg) != len(objs_neg):
+        raise ValueError(
+            "distances/objs length mismatch for %s: pos %d/%d neg %d/%d"
+            % (form, len(d_pos), len(objs_pos), len(d_neg), len(objs_neg)))
     t = float(temperature)
     if not (math.isfinite(t) and t > 0.0):
         raise ValueError("temperature must be finite > 0, got %r" % (t,))
@@ -223,10 +300,13 @@ def tpr_at_fpr(pos_scores: Sequence[float], neg_scores: Sequence[float],
                fpr: float = 0.01) -> float:
     """TPR at the largest threshold whose FP count is <= fpr * n_neg
     (exact FP budget; constant scores honestly yield 0)."""
-    pos = np.asarray([float(s) for s in pos_scores
-                      if math.isfinite(float(s))], dtype=np.float64)
-    neg = np.asarray([float(s) for s in neg_scores
-                      if math.isfinite(float(s))], dtype=np.float64)
+    # [Audit] non-finite scores are a caller bug (abstentions must be
+    # excluded by the CALLER and reported as coverage, consistently
+    # across arms) — fail loud instead of silently changing denominators.
+    pos = np.asarray([float(s) for s in pos_scores], dtype=np.float64)
+    neg = np.asarray([float(s) for s in neg_scores], dtype=np.float64)
+    if not (np.all(np.isfinite(pos)) and np.all(np.isfinite(neg))):
+        raise ValueError("non-finite scores in tpr_at_fpr")
     if pos.size == 0 or neg.size == 0:
         return 0.0
     max_fp = int(float(fpr) * neg.size)
@@ -249,6 +329,7 @@ class AtomsFit:
     global_mean: Dict[str, Tuple[float, ...]]
     global_spread: Dict[str, Tuple[float, ...]]
     temperature_v3: Dict[str, float]
+    kernel_temperature: Dict[str, float]
     min_dims: Dict[str, int]
     curves_raw: Dict[str, Optional[LLRCurve]]
     counts: Dict[str, Dict[str, int]] = field(default_factory=dict)
@@ -273,6 +354,11 @@ class AtomsFit:
             if t is None or not (math.isfinite(float(t)) and float(t) > 0.0):
                 raise ValueError("temperature_v3[%s] must be finite > 0"
                                  % form)
+            kt = self.kernel_temperature.get(form)
+            if kt is None or not (math.isfinite(float(kt))
+                                  and float(kt) > 0.0):
+                raise ValueError("kernel_temperature[%s] must be > 0"
+                                 % form)
             md = self.min_dims.get(form)
             if md is None or not (1 <= int(md) <= V3.FORM_DIMS[form]):
                 raise ValueError("min_dims[%s] out of range" % form)
@@ -289,7 +375,8 @@ class AtomsFit:
         _reject_mask_kwargs(kw)
         form = select_form(channel, forms_a, forms_b)
         d = raw_distance(forms_a[form], forms_b[form],
-                         self.global_spread[form], self.min_dims[form])
+                         self.global_spread[form], self.min_dims[form],
+                         self.kernel_temperature[form])
         return form, d
 
     def similarity_inv(self, channel: str,
@@ -325,6 +412,8 @@ class AtomsFit:
                               for f in FORMS},
             "temperature_v3": {f: float(self.temperature_v3[f])
                                for f in FORMS},
+            "kernel_temperature": {f: float(self.kernel_temperature[f])
+                                   for f in FORMS},
             "min_dims": {f: int(self.min_dims[f]) for f in FORMS},
             "curves_raw": {f: (self.curves_raw[f].as_dict()
                                if self.curves_raw.get(f) is not None
@@ -353,6 +442,9 @@ class AtomsFit:
                            for f in FORMS},
             temperature_v3={f: float(data["temperature_v3"][f])  # type: ignore[index]
                             for f in FORMS},
+            kernel_temperature={f: float((data.get("kernel_temperature")  # type: ignore[attr-defined]
+                                          or {}).get(f, 1.0))
+                              for f in FORMS},
             min_dims={f: int(data["min_dims"][f])  # type: ignore[index]
                       for f in FORMS},
             curves_raw=curves,

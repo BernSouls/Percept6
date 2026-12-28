@@ -7,7 +7,8 @@ lives only in ``scripts/mine_atom_tracks.py``).  This module owns
 everything downstream of the raw LK endpoints:
 
 * ``TrackRow`` - the row schema (one observation at one frame).
-* ``independent_affine`` - per point, the keyframe->frame affine from
+* ``independent_affine`` - per point, the previous-keyframe->frame
+  affine from
   NEIGHBOUR CONSENSUS (leave-one-out: neighbours within 2r fitted
   robustly, the point's own track never used) or, when no local
   consensus exists, an independent global keyframe alignment
@@ -32,6 +33,7 @@ All pure NumPy/SciPy (cKDTree); OpenCV-free by construction.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
@@ -45,7 +47,9 @@ PHOTO_CHANNELS = frozenset(("COLOUR", "SURFACE"))
 
 STEP_FB_MAX = 1.0            # px, LK forward-backward (chain max)
 AFFINE_KF_FB_MAX = 1.5       # px, independent-affine FB error
-CONSENSUS_MIN_NEIGHBORS = 3  # tracked neighbours within 2r
+CONSENSUS_MIN_NEIGHBORS = 5  # VOTER neighbours within 2r;
+                             # 3 points fit an affine exactly
+                             # (resid 0, inlier_frac 1 vacuously)
 CONSENSUS_MIN_INLIER_FRAC = 0.5
 CONSENSUS_NEIGHBOR_MULT = 2.0
 ROT_MIN_RAD = 0.05           # ~2.9 deg of consensus rotation
@@ -76,7 +80,7 @@ class TrackRow:
     x: float
     y: float
     radius: float
-    independent_affine: Tuple[float, ...]   # 2x3 row-major, anchor->frame
+    independent_affine: Tuple[float, ...]   # 2x3, prev-keyframe->frame
     step_fb_err: float
     affine_keyframe_fb_err: float
     carried: bool
@@ -212,6 +216,35 @@ class GeomMetrics:
     changed: bool
 
 
+def _pooled_noise_sigma(results: Sequence[ConsensusResult]) -> float:
+    """Pooled endpoint-noise sigma (px) for adaptive geom floors.
+
+    Dof-corrected per-fit variance estimates (resid_ss / Wilson-
+    Hilferty median chi2) from LOCAL fits with dof >= 1 (3-point
+    fits interpolate and cannot estimate sigma - excluded), pooled
+    by median over RIGID fits only (deform_px <= DEFORM_MIN_PX).
+    [2.5a audit] pooling over ALL fits let widespread non-rigid
+    motion (moving fur/limbs) inflate sigma_e and with it the
+    rotation/scale floors, suppressing legitimate moderate
+    rotations frame-wide.  Falls back to all dof>=1 fits when no
+    rigid fit exists this keyframe."""
+    rigid: List[float] = []
+    allv: List[float] = []
+    for c in results:
+        if not (c.used_local and math.isfinite(c.resid_ss)):
+            continue
+        dof = 2 * int(c.n_inliers) - 6
+        if dof < 1:
+            continue
+        med_chi2 = dof * (1.0 - 2.0 / (9.0 * dof)) ** 3
+        var = float(c.resid_ss) / med_chi2
+        allv.append(var)
+        if float(c.deform_px) <= DEFORM_MIN_PX:
+            rigid.append(var)
+    pool = rigid if rigid else allv
+    return float(np.sqrt(np.median(pool))) if pool else 0.0
+
+
 def geometric_change_metrics(A, deform_px: float,
                              nbr_sigma_factor: float = 0.0, *,
                              rot_min: float = ROT_MIN_RAD,
@@ -250,9 +283,23 @@ def geometric_change_metrics(A, deform_px: float,
             * float(nbr_sigma_factor)
     else:
         noise_floor = 0.0
-    rot_eff = max(float(rot_min), noise_floor)
-    scale_eff = max(float(scale_log_min), noise_floor)
-    deformed = float(deform_px) >= float(deform_min)
+    # [Audit] inf sigma_factor (collinear neighbours) with sigma_e==0
+    # multiplies to nan, and max(rot_min, nan) would silently fall
+    # back to the absolute floor.  Fail closed instead: an
+    # uncertifiable rotation/scale estimate never fires geometric
+    # change (deformation below can still).
+    if math.isfinite(noise_floor):
+        rot_eff = max(float(rot_min), noise_floor)
+        scale_eff = max(float(scale_log_min), noise_floor)
+    else:
+        rot_eff = scale_eff = float("inf")
+    # [Audit follow-up] deform is floored absolutely AND
+    # noise-adaptively: the all-neighbour median residual under pure
+    # endpoint jitter scales with sigma_e (~1.18 sigma_e), so an
+    # absolute 1.5px floor false-fires on noisy pans.  Genuine
+    # non-rigid motion is multiples of the jitter median.
+    deform_floor = max(float(deform_min), 3.0 * sigma_e)
+    deformed = float(deform_px) >= deform_floor
     changed = bool(abs(rot) >= rot_eff or abs(ls1) >= scale_eff
                    or abs(ls2) >= scale_eff or deformed)
     return GeomMetrics(rot_rad=abs(rot), log_s1=ls1, log_s2=ls2,
@@ -271,7 +318,7 @@ def positive_channels(geometric_change: bool,
 # --------------------------------------------------------------- consensus
 @dataclass(frozen=True)
 class ConsensusResult:
-    affine: np.ndarray                 # 2x3, anchor->frame
+    affine: np.ndarray                 # 2x3, prev-keyframe->frame
     n_neighbors: int                   # neighbours within 2r (excl. self)
     inlier_frac: float                 # over those neighbours
     deform_px: float                   # median inlier residual
@@ -323,7 +370,14 @@ def _consensus_core(s: np.ndarray, d: np.ndarray, nbr: np.ndarray,
         return None
     A, inl, resid = fit_affine_robust(s[nbr], d[nbr], resid_px=resid_px)
     frac = float(inl.mean()) if inl.size else 0.0
-    deform = float(np.median(resid[inl])) if inl.any() else float("inf")
+    # [Audit] deform over ALL neighbours (residuals clipped at
+    # 2*resid_px), not inliers only: genuine non-rigid motion beyond
+    # the inlier cap was discarded as outliers before the median, so
+    # the deform test rarely fired.  The clip + majority-inlier_frac
+    # gate (in _maybe_pair) keep foreground/background borders from
+    # false-firing on rigid scenes.
+    deform = float(np.median(np.minimum(resid, 2.0 * float(resid_px)))) \
+        if resid.size else float("inf")
     if inl.any():
         ctr = s[nbr[inl]]
         q = ctr.mean(axis=0) if query_xy is None \
@@ -367,7 +421,8 @@ def global_affine_loo(src_all, dst_all, exclude_idx: int, *,
                                deform_px=float("inf"), used_local=False)
     A, inl, resid = fit_affine_robust(s[keep], d[keep], resid_px=resid_px)
     frac = float(inl.mean()) if inl.size else 0.0
-    deform = float(np.median(resid[inl])) if inl.any() else float("inf")
+    deform = float(np.median(np.minimum(resid, 2.0 * float(resid_px)))) \
+        if resid.size else float("inf")
     rms = 0.0
     if inl.any():
         kept_idx = np.nonzero(keep)[0]
@@ -478,8 +533,8 @@ class SessionBuilder:
             resid = affine_residuals(A, src[others], dst[others])
             inl = resid <= 3.0
             frac = float(inl.mean())
-            deform = float(np.median(resid[inl])) if inl.any() \
-                else float("inf")
+            deform = float(np.median(np.minimum(resid, 6.0))) \
+                if resid.size else float("inf")
             nin = int(inl.sum())
             ss = float(np.sum(resid[inl] ** 2)) if inl.any() else 0.0
             if inl.any():
@@ -520,6 +575,20 @@ class SessionBuilder:
                 if nbr.size:
                     dd = np.linalg.norm(src[nbr] - src[i], axis=1)
                     nbr = nbr[dd > 0.0]
+                if nbr.size < CONSENSUS_MIN_NEIGHBORS and len(voters) > 1:
+                    # [Audit] sparse voter fields (e.g. lattice
+                    # spacing whose diagonals fall just outside 2r)
+                    # must not silently demote every point to the
+                    # global fallback, which _maybe_pair rejects:
+                    # take the nearest voters instead - still local,
+                    # still leave-one-out.
+                    kk = min(len(voters),
+                             CONSENSUS_MIN_NEIGHBORS + 3)
+                    _dd, idxs = tree.query(src[i], k=kk)
+                    nbr = np.array(sorted({voters[int(j)] for j in
+                                           np.atleast_1d(idxs)
+                                           if voters[int(j)] != i}),
+                                   dtype=int)
                 local = _consensus_core(src, dst, nbr, resid_px=2.5,
                                         query_xy=src[i])
             out[pid] = local if local is not None else \
@@ -536,7 +605,6 @@ class SessionBuilder:
         if self._last_frame is not None and frame_idx <= self._last_frame:
             raise ValueError("keyframe frames must strictly increase "
                              "(%r after %r)" % (frame_idx, self._last_frame))
-        self._last_frame = frame_idx
         dets = [_det_parts(d) for d in detections]
         incoming = dict(incoming or {})
         photo_deltas = dict(photo_deltas or {})
@@ -549,39 +617,47 @@ class SessionBuilder:
                     and math.isfinite(fb) and fb >= 0.0):
                 raise ValueError("bad LK endpoint for point %r: %r"
                                  % (pid, val))
+        # [Audit] _last_frame advances only AFTER all validation, so a
+        # rejected call leaves the builder retryable at the same frame.
+        self._last_frame = frame_idx
         fed_pids = sorted(int(p) for p in incoming)
         # chains the LK did not feed are dead
         for pid in [p for p in self._chains if p not in set(fed_pids)]:
             del self._chains[pid]
 
         # greedy re-detection matching (endpoint <-> detection),
-        # SAME radius tier only (a detection at one tier must never
-        # be stolen by a chain of another tier).  KD-tree ball
-        # queries per (tier, tol) group give the in-tolerance
+        # SAME radius tier AND SAME kind only (a detection at one
+        # tier/kind must never be stolen by a chain of another:
+        # [Audit B5] a lost corner must not claim a grid lattice
+        # node and thereby vote/count as re-detected).  KD-tree ball
+        # queries per (tier, kind, tol) group give the in-tolerance
         # candidate set without an O(P x D) scan.
         cands = []
         if dets and fed_pids:
             det_xy = np.array([(dx, dy) for (dx, dy, _r, _k) in dets],
                               dtype=np.float64)
-            by_tier: Dict[float, List[int]] = {}
-            for j, (_dx, _dy, dr, _dk) in enumerate(dets):
-                by_tier.setdefault(round(float(dr), 6), []).append(j)
+            by_tier: Dict[Tuple[float, str], List[int]] = {}
+            for j, (_dx, _dy, dr, dk) in enumerate(dets):
+                by_tier.setdefault((round(float(dr), 6), str(dk)),
+                                   []).append(j)
             tier_trees = {rk: (cKDTree(det_xy[idxs]), idxs)
                           for rk, idxs in by_tier.items()}
-            groups: Dict[Tuple[float, float],
+            groups: Dict[Tuple[float, str, float],
                          List[Tuple[int, float, float]]] = {}
             for pid in fed_pids:
-                cr = float(self._chains[pid].radius)
+                ch = self._chains[pid]
+                cr = float(ch.radius)
                 tol = max(self.redetect_tol_min,
                           self.redetect_tol_frac * cr)
-                groups.setdefault((round(cr, 6), float(tol)),
+                groups.setdefault((round(cr, 6), str(ch.kind), float(tol)),
                                   []).append(
                     (pid, float(incoming[pid][0]),
                      float(incoming[pid][1])))
-            for (rk, tol), group in groups.items():
-                if rk not in tier_trees:
+            for (rk, ckind, tol), group in groups.items():
+                tk = (rk, ckind)
+                if tk not in tier_trees:
                     continue
-                tree_r, idxs_r = tier_trees[rk]
+                tree_r, idxs_r = tier_trees[tk]
                 pts_q = np.array([(x, y) for (_p, x, y) in group])
                 for gi, ball in enumerate(
                         tree_r.query_ball_point(pts_q, tol)):
@@ -601,7 +677,7 @@ class SessionBuilder:
             claimed_det[pid] = j
             used_det.add(j)
 
-        # consensus affines over fed chains (anchor row -> endpoint)
+        # consensus affines over fed chains (prev row -> endpoint)
         src = np.array([(self._chains[p].last_row.x,
                          self._chains[p].last_row.y) for p in fed_pids],
                        dtype=np.float64).reshape(-1, 2)
@@ -616,20 +692,9 @@ class SessionBuilder:
                     for pid in fed_pids]
         cons = self._consensus_for_fed(fed_pids, src, dst, voter_ok) \
             if fed_pids else {}
-        # pooled endpoint-noise estimate for adaptive geom floors:
-        # dof-corrected sigma from local fits with dof >= 1 (3-point
-        # fits interpolate and cannot estimate sigma - excluded),
-        # median-corrected per dof (Wilson-Hilferty chi2 median).
-        _var = []
-        for c in cons.values():
-            if not (c.used_local and math.isfinite(c.resid_ss)):
-                continue
-            dof = 2 * c.n_inliers - 6
-            if dof < 1:
-                continue
-            med_chi2 = dof * (1.0 - 2.0 / (9.0 * dof)) ** 3
-            _var.append(c.resid_ss / med_chi2)
-        noise_sigma = float(np.sqrt(np.median(_var))) if _var else 0.0
+        # pooled endpoint-noise estimate for adaptive geom floors
+        # (rigid fits only - see _pooled_noise_sigma).
+        noise_sigma = _pooled_noise_sigma(list(cons.values()))
 
         new_rows: List[TrackRow] = []
         for i, pid in enumerate(fed_pids):
@@ -638,9 +703,20 @@ class SessionBuilder:
             ex, ey, fb = incoming[pid]
             cres = cons[pid]
             A = cres.affine
-            if pid in claimed_det:
+            if pid in claimed_det and not chain.is_grid:
                 dx, dy, _dr, _dk = dets[claimed_det[pid]]
                 row_x, row_y, carried = float(dx), float(dy), False
+            elif pid in claimed_det:
+                # [Audit B4] grid chains keep the LK ENDPOINT, never
+                # the lattice node's fixed coordinates: snapping to
+                # the node put the emitted position up to ~spacing/2
+                # from the tracked content, so kf_err <= 1.5 almost
+                # never passed under motion and flat interiors (the
+                # grid's whole purpose) yielded ~no positives.  The
+                # claim still requires a same-kind detection within
+                # tol (corroboration + consumption), and kf_err is
+                # judged at this emitted endpoint under consensus.
+                row_x, row_y, carried = float(ex), float(ey), False
             else:
                 row_x, row_y, carried = float(ex), float(ey), True
             # kf consistency is evaluated at the EMITTED point (the
@@ -784,11 +860,15 @@ def assign_splits(metas: Sequence[Tuple[str, Optional[str]]],
     """session_id -> "fit"|"dev"|"test", split BY INSTANCE_GROUP.
 
     All sessions of one instance_group share a split (no group ever
-    spans splits - checked by ``assert_split_hygiene``).  Groups are
-    rotated deterministically in sorted order: non-smoke groups over
-    (fit, dev, test), smoke groups over (fit, dev) only - smoke
-    clips are NEVER test.  A group containing any smoke session is
-    treated as smoke.  Unlabelled sessions are always fit."""
+    spans splits - checked by ``assert_split_hygiene``).  Each group
+    is assigned by a STABLE hash of its ID (md5): non-smoke groups
+    over (fit, dev, test), smoke groups over (fit, dev) only - smoke
+    clips are NEVER test.  [Audit] the hash (vs sorted rotation)
+    means adding/removing groups never moves existing assignments.
+    A group containing any smoke session is treated as smoke.
+    Unlabelled sessions are always fit (identity-excluded by
+    construction; operators must not pool clips of test animals as
+    unlabelled - that leakage is not detectable from metadata)."""
     out: Dict[str, str] = {}
     smoke = set(smoke_sessions or ())
     groups: Dict[str, List[str]] = {}
@@ -797,15 +877,19 @@ def assign_splits(metas: Sequence[Tuple[str, Optional[str]]],
             out[s] = "fit"
         else:
             groups.setdefault(g, []).append(s)
-    plain = sorted(g for g, ss in groups.items()
-                   if not any(s in smoke for s in ss))
-    smoky = sorted(g for g in groups if g not in plain)
-    for i, g in enumerate(plain):
-        for s in groups[g]:
-            out[s] = ("fit", "dev", "test")[i % 3]
-    for i, g in enumerate(smoky):
-        for s in groups[g]:
-            out[s] = ("fit", "dev")[i % 2]
+    def _hash_idx(group: str, n: int) -> int:
+        return int(hashlib.md5(group.encode("utf-8"))
+                   .hexdigest()[:8], 16) % n
+
+    smoke_groups = {g for g, ss in groups.items()
+                    if any(s in smoke for s in ss)}
+    for g, ss in groups.items():
+        if g in smoke_groups:
+            split = ("fit", "dev")[_hash_idx(g, 2)]
+        else:
+            split = ("fit", "dev", "test")[_hash_idx(g, 3)]
+        for s in ss:
+            out[s] = split
     return out
 
 
@@ -838,6 +922,43 @@ def assert_split_hygiene(pairs: Sequence[PairRecord],
                 "smoke session %r assigned to test (smoke clips are "
                 "excluded from test)" % (p.session_id,))
         group_splits.setdefault(p.instance_group, set()).add(split)
+    for g, splits in sorted(group_splits.items()):
+        if len(splits) > 1:
+            raise AssertionError(
+                "instance_group %r spans splits %s (must be disjoint)"
+                % (g, sorted(splits)))
+
+
+def assert_session_hygiene(metas: Sequence[Tuple[str, Optional[str]]],
+                           split_map: Mapping[str, str],
+                           smoke_sessions: Sequence[str] = ()) -> None:
+    """Fail-closed split hygiene over ALL session metadata (not just
+    sessions that happen to have pairs).  [Audit] zero-pair /
+    globals-only sessions must not slip past unchecked: every meta
+    session must appear in split_map exactly once, groups disjoint,
+    smoke never test, unlabelled fit-only."""
+    smoke = set(smoke_sessions or ())
+    group_splits: Dict[str, set] = {}
+    seen = set()
+    for s, g in metas:
+        if s in seen:
+            raise AssertionError("duplicate session %r in metas" % (s,))
+        seen.add(s)
+        split = split_map.get(s)
+        if split is None:
+            raise AssertionError("session %r missing from split_map"
+                                 % (s,))
+        if g is None:
+            if split != "fit":
+                raise AssertionError(
+                    "unlabelled session %r assigned to %r (fit-only)"
+                    % (s, split))
+            continue
+        if s in smoke and split == "test":
+            raise AssertionError(
+                "smoke session %r assigned to test (smoke clips are "
+                "excluded from test)" % (s,))
+        group_splits.setdefault(g, set()).add(split)
     for g, splits in sorted(group_splits.items()):
         if len(splits) > 1:
             raise AssertionError(

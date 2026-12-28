@@ -136,15 +136,30 @@ def test_raw_distance_mask_overlap_and_value():
     a = _block("COLOUR", [0.0] * 6)
     b = _block("COLOUR", [1.0, 1.0, 0.0, 0.0, 0.0, 0.0])
     g = (1.0,) * 6
-    assert FA.raw_distance(a, b, g, 3) == pytest.approx(2.0 / 6.0)
+    # bounded kernel: mean(1 - exp(-dz2/Tk)), Tk=1 -> 2 dims at dz2=1
+    want = 2.0 * (1.0 - np.exp(-1.0)) / 6.0
+    assert FA.raw_distance(a, b, g, 3) == pytest.approx(want)
     assert FA.raw_distance(a, a, g, 3) == 0.0
+    # one catastrophically wrong dim caps at 1/ndims (bounded kernel)
+    far = _block("COLOUR", [100.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    assert FA.raw_distance(a, far, g, 3) == pytest.approx(1.0 / 6.0)
     # overlap below min_dims abstains
     c = _block("COLOUR", [1.0] * 6, mask=(True, True, False, False,
                                           False, False))
     assert FA.raw_distance(a, c, g, 3) is None
-    assert FA.raw_distance(a, c, g, 2) == pytest.approx(1.0)
+    assert FA.raw_distance(a, c, g, 2) == pytest.approx(
+        1.0 - np.exp(-1.0))
     with pytest.raises(ValueError):
         FA.raw_distance(a, b, (1.0, 0.0, 1.0, 1.0, 1.0, 1.0), 3)
+
+
+def test_fit_kernel_temperature_bisection():
+    rows = [[1.0, 2.0]] * 50 + [[0.5, 1.5]] * 50
+    Tk = FA.fit_kernel_temperature(rows)
+    got = float(np.mean([np.mean(np.exp(-np.array(r) / Tk)) for r in rows]))
+    assert got == pytest.approx(np.exp(-1.0), abs=1e-9)
+    assert FA.fit_kernel_temperature([]) == 1.0
+    assert FA.fit_kernel_temperature([[0.0, 0.0]]) == 1.0
 
 
 def test_fit_temperature_bisection():
@@ -229,7 +244,8 @@ def test_artifact_roundtrip_and_guards(tmp_path):
         basis_version="v3", mode="raw-only",
         global_mean={f: (0.0,) * V3.FORM_DIMS[f] for f in FA.FORMS},
         global_spread={f: (1.0,) * V3.FORM_DIMS[f] for f in FA.FORMS},
-        temperature_v3={f: 1.5 for f in FA.FORMS},
+                    temperature_v3={f: 1.5 for f in FA.FORMS},
+        kernel_temperature={f: 0.7 for f in FA.FORMS},
         min_dims=dict(V3.MIN_DIMS),
         curves_raw={f: None for f in FA.FORMS},
         split_map={"s1": "fit"})
@@ -238,6 +254,7 @@ def test_artifact_roundtrip_and_guards(tmp_path):
     back = FA.AtomsFit.load(p)
     assert back.global_spread == art.global_spread
     assert back.temperature_v3 == art.temperature_v3
+    assert back.kernel_temperature == art.kernel_temperature
     assert back.curves_raw == art.curves_raw
     blank = {f: _block(f, [0.0] * V3.FORM_DIMS[f]) for f in FA.FORMS}
     assert art.score("COLOUR", blank, blank) is None      # abstain
@@ -250,6 +267,7 @@ def test_artifact_roundtrip_and_guards(tmp_path):
                     global_spread={f: (0.0,) * V3.FORM_DIMS[f]
                                    for f in FA.FORMS},
                     temperature_v3=art.temperature_v3,
+                    kernel_temperature=art.kernel_temperature,
                     min_dims=art.min_dims, curves_raw=art.curves_raw)
 
 
@@ -264,19 +282,22 @@ def test_invariance_gate_exposure_and_rotation():
     by_form = {f: [b[f] for b in blocks] for f in FA.FORMS}
     mean, spread = FA.compute_globals(by_form)
     n = len(anchors)
-    temps = {}
+    temps, kts = {}, {}
     for f in FA.FORMS:
-        ds = []
+        dzs, ds = [], []
         for i in range(n):
             j = (i + 17) % n
-            d = FA.raw_distance(blocks[i][f], blocks[j][f], spread[f],
-                                V3.MIN_DIMS[f])
-            if d is not None:
-                ds.append(d)
+            z = FA.dz2_vector(blocks[i][f], blocks[j][f], spread[f],
+                              V3.MIN_DIMS[f])
+            if z is not None:
+                dzs.append(z)
+        kts[f] = FA.fit_kernel_temperature(dzs)
+        ds = [FA.kernel_distance(z, kts[f]) for z in dzs]
         temps[f] = FA.fit_temperature(ds)
     art = FA.AtomsFit(basis_version="v3", mode="raw-only",
                       global_mean=mean, global_spread=spread,
-                      temperature_v3=temps, min_dims=dict(V3.MIN_DIMS),
+                      temperature_v3=temps, kernel_temperature=kts,
+                      min_dims=dict(V3.MIN_DIMS),
                       curves_raw={f: None for f in FA.FORMS})
     # 0.5x exposure in LINEAR light (sensor photons halved)
     grey_e = grey * 0.5
@@ -294,7 +315,8 @@ def test_invariance_gate_exposure_and_rotation():
             sims, ds = [], []
             for a0, a1, b0 in zip(anchors, anch2, blocks):
                 b1 = V3.extract_forms(pre2, a1, R)[f]
-                d = FA.raw_distance(b0[f], b1, spread[f], V3.MIN_DIMS[f])
+                d = FA.raw_distance(b0[f], b1, spread[f], V3.MIN_DIMS[f],
+                                    kts[f])
                 if d is not None:
                     ds.append(d)
                     sims.append(FA.sim_inv(d, temps[f]))
@@ -310,12 +332,12 @@ def test_invariance_gate_exposure_and_rotation():
 
 
 # ------------------------------------------------------------ Arm B vs A
-def _v2_vec(fx, pre_pack, anchor):
+def _v2_vec(fx, pre_pack, anchor, angle=0.0):
     pre, grey, gm, L, A, B, u8 = pre_pack
     place = Place(place_id="t", view_id="t:0", object_id="obj",
                   landmark="sample", anchor=anchor, centroid=anchor,
-                  extent=R, frame_angle=0.0, r_norm=0.0, theta=0.0,
-                  curvature_norm=0.0, n_rings=2, n_sectors=8)
+                  extent=R, frame_angle=float(angle), r_norm=0.0,
+                  theta=0.0, curvature_norm=0.0, n_rings=2, n_sectors=8)
     r = PM._readouts_v2_for(place=place, grey=grey, grad_mag=gm, L=L,
                             A=A, B=B, support_r=R, rgb=u8,
                             v2_precomputed=pre)
@@ -335,12 +357,25 @@ def _arm_a_agreement(channel, va, vb):
 
 
 def test_arm_b_vs_arm_a_floor():
+    # [2.5a audit] Arm A is evaluated ROTATION-MATCHED (frame_angle =
+    # pair rotation, here the known +30deg) so both arms face the
+    # same rotation regime; the naive angle-0 variant is reported
+    # alongside.  Dev anchors include non-dir_valid grid points
+    # (exercising BOUNDARY-collapsed + abstention coverage), and
+    # abstained pairs are excluded from scored lists (coverage
+    # reported), never folded to 0.0.
     fx = _fixture()
     cands = fx["anchors"]
     fit_a = cands[::2][:300]
-    dev_a = cands[1::2][:180]
+    dev_dir = cands[1::2][:120]
+    cand_set = set(cands)
+    grid = [(float(x), float(y))
+            for y in range(32, SZ - 32, 8) for x in range(32, SZ - 32, 8)
+            if (float(x), float(y)) not in cand_set]
+    dev_a = dev_dir + grid[:60]
     assert len(fit_a) >= 260 and len(dev_a) >= 140
     img_r, M, c = _rotate(fx["img"], 30.0)
+    theta = float(np.deg2rad(30.0))
     pre_r_pack = _precompute(img_r)
     pack0 = (fx["pre"], fx["grey"], fx["grad_mag"], fx["L"], fx["A"],
              fx["B"], fx["u8"])
@@ -348,28 +383,35 @@ def test_arm_b_vs_arm_a_floor():
     blocks_r = {a: V3.extract_forms(pre_r_pack[0], _fwd_anchor(a, M, c), R)
                 for a in fit_a + dev_a}
     v2_0 = {a: _v2_vec(fx, pack0, a) for a in fit_a + dev_a}
-    v2_r = {a: _v2_vec(fx, pre_r_pack, _fwd_anchor(a, M, c))
-            for a in fit_a + dev_a}
+    v2_r0 = {a: _v2_vec(fx, pre_r_pack, _fwd_anchor(a, M, c))
+             for a in fit_a + dev_a}
+    v2_rm = {a: _v2_vec(fx, pre_r_pack, _fwd_anchor(a, M, c), theta)
+             for a in fit_a + dev_a}
 
     def neg_partner(anchors, i):
-        j = (i + 37) % len(anchors)
-        return anchors[j]
+        return anchors[(i + 37) % len(anchors)]
 
-    # Arm B: globals + temperature + curves on FIT anchors only
+    # Arm B: globals + kernel/temp + curves on FIT anchors only
     by_form = {f: [blocks0[a][f] for a in fit_a] for f in FA.FORMS}
     mean, spread = FA.compute_globals(by_form)
-    dpos = {f: [] for f in FA.FORMS}
-    dneg = {f: [] for f in FA.FORMS}
+    dzpos = {f: [] for f in FA.FORMS}
+    dzneg = {f: [] for f in FA.FORMS}
     for i, a in enumerate(fit_a):
         b = neg_partner(fit_a, i)
         for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
             f = FA.select_form(ch, blocks0[a], blocks_r[a])
-            dpos[f].append(FA.raw_distance(
+            dzpos[f].append(FA.dz2_vector(
                 blocks0[a][f], blocks_r[a][f], spread[f], V3.MIN_DIMS[f]))
             f2 = FA.select_form(ch, blocks0[a], blocks_r[b])
-            dneg[f2].append(FA.raw_distance(
+            dzneg[f2].append(FA.dz2_vector(
                 blocks0[a][f2], blocks_r[b][f2], spread[f2],
                 V3.MIN_DIMS[f2]))
+    kts = {f: FA.fit_kernel_temperature(
+        [z for z in dzneg[f] if z is not None]) for f in FA.FORMS}
+    dpos = {f: [FA.kernel_distance(z, kts[f]) if z is not None else None
+                for z in dzpos[f]] for f in FA.FORMS}
+    dneg = {f: [FA.kernel_distance(z, kts[f]) if z is not None else None
+                for z in dzneg[f]] for f in FA.FORMS}
     temps = {f: FA.fit_temperature([d for d in dneg[f] if d is not None])
              for f in FA.FORMS}
     curves = {}
@@ -379,38 +421,75 @@ def test_arm_b_vs_arm_a_floor():
             dneg[f], _objs(len(dneg[f]), "fitx"), temps[f])
     art = FA.AtomsFit(basis_version="v3", mode="raw-only",
                       global_mean=mean, global_spread=spread,
-                      temperature_v3=temps, min_dims=dict(V3.MIN_DIMS),
-                      curves_raw=curves)
-    # Arm A: v2 agreement curves on the same FIT pairs
-    arm_a = {}
-    for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
-        vals, labs, oa, ob = [], [], [], []
-        for i, a in enumerate(fit_a):
-            b = neg_partner(fit_a, i)
-            vals.append(_arm_a_agreement(ch, v2_0[a], v2_r[a]))
-            labs.append(True)
-            oa.append("fit:%d" % i)
-            ob.append("fit:%d" % i)
-            vals.append(_arm_a_agreement(ch, v2_0[a], v2_r[b]))
-            labs.append(False)
-            oa.append("fit:%d" % i)
-            ob.append("fit:%d" % fit_a.index(b))
-        arm_a[ch] = fit_evidence(vals, labs, oa, ob, ch, "raw")
+                      temperature_v3=temps, kernel_temperature=kts,
+                      min_dims=dict(V3.MIN_DIMS), curves_raw=curves)
+
+    def fit_arm_a(v2r):
+        curves_a = {}
+        for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
+            vals, labs, oa, ob = [], [], [], []
+            for i, a in enumerate(fit_a):
+                b = neg_partner(fit_a, i)
+                vals.append(_arm_a_agreement(ch, v2_0[a], v2r[a]))
+                labs.append(True)
+                oa.append("fit:%d" % i)
+                ob.append("fit:%d" % i)
+                vals.append(_arm_a_agreement(ch, v2_0[a], v2r[b]))
+                labs.append(False)
+                oa.append("fit:%d" % i)
+                ob.append("fit:%d" % fit_a.index(b))
+            curves_a[ch] = fit_evidence(vals, labs, oa, ob, ch, "raw")
+        return curves_a
+
+    arm_am = fit_arm_a(v2_rm)
+    arm_a0 = fit_arm_a(v2_r0)
 
     report = []
     for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
-        sb, sa, nb, na = [], [], [], []
+        sb, sf_m, sf_0, nb, nf_m, nf_0 = [], [], [], [], [], []
         for i, a in enumerate(dev_a):
             b = neg_partner(dev_a, i)
-            sb.append(art.score(ch, blocks0[a], blocks_r[a]) or 0.0)
-            sa.append(float(arm_a[ch].score(
-                _arm_a_agreement(ch, v2_0[a], v2_r[a]))))
-            nb.append(art.score(ch, blocks0[a], blocks_r[b]) or 0.0)
-            na.append(float(arm_a[ch].score(
-                _arm_a_agreement(ch, v2_0[a], v2_r[b]))))
+            s = art.score(ch, blocks0[a], blocks_r[a])
+            if s is not None:
+                sb.append(s)
+            sf_m.append(float(arm_am[ch].score(
+                _arm_a_agreement(ch, v2_0[a], v2_rm[a]))))
+            sf_0.append(float(arm_a0[ch].score(
+                _arm_a_agreement(ch, v2_0[a], v2_r0[a]))))
+            s2 = art.score(ch, blocks0[a], blocks_r[b])
+            if s2 is not None:
+                nb.append(s2)
+            nf_m.append(float(arm_am[ch].score(
+                _arm_a_agreement(ch, v2_0[a], v2_rm[b]))))
+            nf_0.append(float(arm_a0[ch].score(
+                _arm_a_agreement(ch, v2_0[a], v2_r0[b]))))
         tb = FA.tpr_at_fpr(sb, nb)
-        ta = FA.tpr_at_fpr(sa, na)
-        report.append("%s B=%.3f A=%.3f B-A=%+.3f" % (ch, tb, ta, tb - ta))
-        assert tb >= ta - 0.01, "%s below floor\n%s" % (
-            ch, "\n".join(report))
+        tam = FA.tpr_at_fpr(sf_m, nf_m)
+        ta0 = FA.tpr_at_fpr(sf_0, nf_0)
+        cov = len(sb) / max(1, len(dev_a))
+        report.append("%s B=%.3f (cov %.2f) Arot=%.3f Azero=%.3f "
+                      "B-Arot=%+.3f" % (ch, tb, cov, tam, ta0, tb - tam))
+        assert tb >= tam - 0.01, "%s below floor vs rotation-matched "\
+            "Arm A\n%s" % (ch, "\n".join(report))
     print("\n".join(report))
+
+
+# ------------------------------------------------------------- Audit B
+def test_flat_patch_colour_abstains():
+    # [Audit B1] a perfectly flat patch has zero chroma SNR: the
+    # COLOUR block must be invalid (abstain), never scored.
+    flat = np.full((SZ, SZ, 3), 0.45)
+    pre = _precompute(flat)[0]
+    blk = V3.extract_forms(pre, (112.0, 112.0), R)["COLOUR"]
+    assert blk.valid is False
+    assert FA.raw_distance(blk, blk, [1.0] * 6, 4) is None
+
+
+def test_textured_patch_layout_valid_small_radius():
+    # [Audit B2] a textured 128px patch at radius 8 keeps a valid
+    # LAYOUT block (valid-disk-pixel coverage, not 8x64 cells which
+    # a 201px disk can never fill).
+    img = _make_img()
+    pre = _precompute(img)[0]
+    forms = V3.extract_forms(pre, (112.0, 112.0), 8.0)
+    assert forms["LAYOUT-pol"].valid is True

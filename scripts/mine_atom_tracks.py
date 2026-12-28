@@ -73,17 +73,42 @@ def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
                   grey_a: np.ndarray, grey_b: np.ndarray,
                   anchor_pos: dict, incoming: dict,
                   radii: dict) -> Dict[int, float]:
-    """Median |d log-lum| over each point's disk (both-valid pixels).
+    """Median |d log-lum| over each point's disk (both-valid pixels),
+    MOTION-COMPENSATED.  [Audit] the current frame is first warped
+    into the previous keyframe by the global affine fitted over
+    anchor->endpoint correspondences (WARP_INVERSE_MAP), then both
+    patches are sampled at the anchor - a pure translation no longer
+    masquerades as photometric change at patch edges, and genuine
+    exposure change still moves the whole disk.
 
     MEDIAN, not mean: exposure/blur shifts move the whole disk,
     while a few-px endpoint error on high-frequency texture moves
     only edge pixels - the median responds to the former and is
-    robust to the latter (the old unwarped mean triggered on pure
-    motion).  Shadow pixels (grey <= 0.01 in either frame) are
-    excluded so log-noise in the dark cannot masquerade as
-    photometric change."""
+    robust to the latter.  Shadow pixels (grey <= 0.01 in either
+    frame) are excluded so log-noise in the dark cannot masquerade
+    as photometric change."""
     h, w = log_a.shape
     out: Dict[int, float] = {}
+    pids_all = [p for p in incoming if p in anchor_pos]
+    if len(pids_all) >= 3:
+        try:
+            A = tracks.fit_affine_ls(
+                np.array([anchor_pos[p] for p in pids_all],
+                         dtype=np.float64),
+                np.array([(incoming[p][0], incoming[p][1])
+                          for p in pids_all], dtype=np.float64))
+            log_bw = cv2.warpAffine(
+                log_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+            grey_bw = cv2.warpAffine(
+                grey_b, A.astype(np.float64), (w, h),
+                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                borderMode=cv2.BORDER_REPLICATE)
+        except Exception:
+            log_bw, grey_bw = log_b, grey_b
+    else:
+        log_bw, grey_bw = log_b, grey_b
     by_radius: Dict[float, list] = {}
     for pid, (ex, ey, _fb) in incoming.items():
         by_radius.setdefault(float(radii[pid]), []).append(pid)
@@ -97,12 +122,11 @@ def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
         xa, ya = np.round(ax).astype(int) + ox, np.round(ay).astype(int) + oy
         xb, yb = np.round(bx).astype(int) + ox, np.round(by).astype(int) + oy
         va = (xa >= 0) & (xa < w) & (ya >= 0) & (ya < h)
-        vb = (xb >= 0) & (xb < w) & (yb >= 0) & (yb < h)
-        both = va & vb
+        both = va
         la = log_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
-        lb = log_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        lb = log_bw[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
         ga = grey_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
-        gb = grey_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        gb = grey_bw[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
         ok = both & (ga > 0.01) & (gb > 0.01)
         diff = np.where(ok, np.abs(lb - la), np.nan)
         cnt = ok.sum(axis=1)

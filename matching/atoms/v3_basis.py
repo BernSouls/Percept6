@@ -1,16 +1,16 @@
 """Percept6 Learned Atoms - v3 patch basis (Part 1, spec v11.0 s.1).
 
 Six atom forms over the per-view v2 precompute (placemap
-``_v2_precompute``, which also exposes the smoothed log-opponent
-planes ``o1_s``/``o2_s``).  Every block returns
+``_v2_precompute``, which also exposes smoothed opponent planes).
+Every block returns
 ``(vec, valid, valid_dims, dir_valid, coherence)`` plus
 ``basis_version="v3"`` (see :class:`V3Block`); LAYOUT blocks add
 ``polarity_valid`` / ``axial_valid`` / ``contrast``.
 
 Forms (dims / min_dims frozen for Part 1):
   BOUNDARY-full      17 / 9   Di Zenzo tensor, 2 rings x 8 axial
-                              soft bins relative to ang0(center)
-                              + mean magnitude.  Validity: mean
+                              soft bins relative to the pooled inner-disk
+                              orientation + mean magnitude.  Validity: mean
                               tensor trace over the valid disk
                               >= TRACE_FLOOR (total Di Zenzo trace,
                               so isoluminant chroma edges - zero
@@ -23,11 +23,14 @@ Forms (dims / min_dims frozen for Part 1):
                               normalised histogram.  Used iff either
                               side's dir_valid is False.
   COLOUR              6 / 3   inner/outer means + disk std of
-                              (o1_s, o2_s) over valid_col.  Flat,
-                              non-dark/non-clipped patches are valid
-                              (no chroma-presence requirement).
+                              luminance-normalized Lab opponents
+                              (a_s, b_s scaled by the patch cube-root
+                              luminance factor) over valid_col, with
+                              the v2 SNR abstain restored per region.
+                              Flat, non-dark/non-clipped patches are
+                              valid (no chroma-presence requirement).
   SURFACE            10 / 5   As v2 (3 log-lum DoG bands, log std,
-                              directionality rotated to ang0(center),
+                              directionality rotated to the pooled orientation,
                               coherence, band-0 std/p90/patchiness).
                               Valid unless dark/clipped/empty.
   LAYOUT-pol         17 / 9   Polar sampling of log-lum smoothed at
@@ -73,7 +76,7 @@ RADII_DIVISORS: Tuple[int, ...] = (32, 22, 16)
 
 #: Frozen Part-1 floors (spec starred values; dev-tunable later).
 TRACE_FLOOR = 1e-3          # mean Di Zenzo trace (log-grad^2 units)
-DIR_COHERENCE_MIN = 0.30    # centre tensor coherence for dir_valid
+DIR_COHERENCE_MIN = 0.30    # pooled inner-disk tensor coherence for dir_valid
 POLARITY_FLOOR = 0.20       # |half_diff| / c_pol
 CONTRAST_FLOOR = 0.05       # c_pol / c_ax floor (log-lum std units)
 
@@ -122,9 +125,11 @@ class V3Block:
 
 
 def radii_for_shape(shape) -> Tuple[int, ...]:
-    """Tier radii: short_side / {32, 22, 16} (never whole-frame)."""
+    """Tier radii: short_side / {32, 22, 16} (never whole-frame).
+    Duplicates from very small frames are collapsed (order kept)."""
     short = int(min(int(shape[0]), int(shape[1])))
-    return tuple(max(2, short // d) for d in RADII_DIVISORS)
+    return tuple(dict.fromkeys(
+        max(2, short // d) for d in RADII_DIVISORS))
 
 
 # ------------------------------------------------------------- geometry
@@ -156,11 +161,54 @@ class _Patch:
         return np.asarray(self.pre[key])[self.ymin:self.ymax,
                                          self.xmin:self.xmax]
 
+    def _pooled_stats(self) -> Tuple[float, float, float]:
+        """(ang0, coherence, mean_trace) of the Di Zenzo tensor pooled
+        over inner & valid_grad — the reference orientation for every
+        form.  [2.5a audit] replaces the single unpooled centre pixel
+        (which spun bins on 1px shifts and incoherently gated
+        dir_valid at corners/textures).  Falls back to the centre
+        pixel angle with zero coherence when no inner pixel is valid."""
+        cached = self.__dict__.get("_pooled_stats_cache")
+        if cached is not None:
+            return cached
+        m = self.inner & self.plane("valid_grad")
+        if m.any():
+            def pl(k):
+                return self.plane(k).astype(np.float64)
+            gx_lg, gy_lg = pl("gx_lg"), pl("gy_lg")
+            gx_o1, gy_o1 = pl("gx_o1"), pl("gy_o1")
+            gx_o2, gy_o2 = pl("gx_o2"), pl("gy_o2")
+            jxx = float(np.mean(
+                (gx_lg * gx_lg + gx_o1 * gx_o1 + gx_o2 * gx_o2)[m]))
+            jyy = float(np.mean(
+                (gy_lg * gy_lg + gy_o1 * gy_o1 + gy_o2 * gy_o2)[m]))
+            jxy = float(np.mean(
+                (gx_lg * gy_lg + gx_o1 * gy_o1 + gx_o2 * gy_o2)[m]))
+            tr = jxx + jyy
+            disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+            coh = disc / tr if tr > 0.0 else 0.0
+            ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
+            out = (float(ang), float(coh), float(tr))
+        elif self.disk.any():
+            ang = float(self.plane("ang0")[self.cy - self.ymin,
+                                           self.cx - self.xmin])
+            out = (float(ang), 0.0, 0.0)
+        else:
+            out = (0.0, 0.0, 0.0)
+        self.__dict__["_pooled_stats_cache"] = out
+        return out
+
     @property
     def ang0_center(self) -> float:
-        return float(self.plane("ang0")[self.cy - self.ymin,
-                                        self.cx - self.xmin]) \
-            if self.disk.any() else 0.0
+        return self._pooled_stats()[0]
+
+    @property
+    def ang0_coherence(self) -> float:
+        return self._pooled_stats()[1]
+
+    @property
+    def ang0_trace(self) -> float:
+        return self._pooled_stats()[2]
 
 
 def _tensor(planes):
@@ -177,13 +225,13 @@ def _tensor(planes):
     return jxx, jyy, jxy, trace, coh
 
 
-def _center_stats(patch: _Patch, trace, coh):
-    """Centre-pixel (trace, coherence, dir_valid) - ang0 kept regardless."""
-    cy, cx = patch.cy - patch.ymin, patch.cx - patch.xmin
-    tr_c = float(trace[cy, cx]) if trace.size else 0.0
-    co_c = float(coh[cy, cx]) if coh.size else 0.0
-    dir_valid = bool(tr_c > 0.0 and co_c >= DIR_COHERENCE_MIN)
-    return tr_c, co_c, dir_valid
+def _dir_valid(patch: _Patch) -> Tuple[float, bool]:
+    """(pooled inner coherence, dir_valid) for BOUNDARY selection:
+    pooled trace must be positive and pooled coherence must clear
+    DIR_COHERENCE_MIN (spec: collapsed iff either side lacks it)."""
+    co_c = float(patch.ang0_coherence)
+    return co_c, bool(patch.ang0_trace > 0.0
+                      and co_c >= DIR_COHERENCE_MIN)
 
 
 # --------------------------------------------------------------- forms
@@ -194,7 +242,7 @@ def _boundary_blocks(patch: _Patch):
     _jxx, _jyy, _jxy, trace, coh = _tensor(
         {k: patch.plane(k).astype(np.float64)
          for k in ("gx_lg", "gy_lg", "gx_o1", "gy_o1", "gx_o2", "gy_o2")})
-    _tr_c, co_c, dir_valid = _center_stats(patch, trace, coh)
+    co_c, dir_valid = _dir_valid(patch)
     disk_v = patch.disk & valid_grad
     mean_trace = float(trace[disk_v].mean()) if disk_v.any() else 0.0
     valid = bool(disk_v.any() and mean_trace >= TRACE_FLOOR)
@@ -235,29 +283,68 @@ def _boundary_blocks(patch: _Patch):
 
 
 def _colour_block(patch: _Patch):
-    from matching.m70.placemap import V2_VALID_FRAC_MIN
+    """COLOUR = luminance-normalized Lab opponents (2.5a audit).
+
+    Raw log-opponent (o1_s/o2_s) chrominance lost ~30pts TPR@1%FPR
+    to v2's Lab on real (dark/muted) fur under every combination
+    rule: 8-bit quantization steps in log ratios are not compressed
+    the way perceptual Lab compresses them.  We therefore measure
+    smoothed a*/b* but divide by the patch's cube-root luminance
+    factor (L̄*+16)/116 — under a global linear exposure scale s the
+    Lab opponents scale by ~s^(1/3) exactly like that factor (in the
+    cube-root regime), so the normalized dims keep Lab's
+    discrimination AND exposure invariance.  The v2 SNR abstain is
+    restored: disk-mean luminance confidence g/(g+V2_SHADOW_CONF)
+    below V2_SNR_ABSTAIN (or valid fraction below V2_VALID_FRAC_MIN)
+    invalidates every dim instead of emitting dark-noise chroma.
+    """
+    from matching.m70.placemap import (V2_SHADOW_CONF, V2_SNR_ABSTAIN,
+                                       V2_VALID_FRAC_MIN)
     valid_col = patch.plane("valid_col")
-    o1 = patch.plane("o1_s").astype(np.float64)
-    o2 = patch.plane("o2_s").astype(np.float64)
+    a_s = patch.plane("a_s").astype(np.float64)
+    b_s = patch.plane("b_s").astype(np.float64)
+    l_s = patch.plane("l_s").astype(np.float64)
     vec = np.zeros(6, dtype=np.float64)
     mask_out = [False] * 6
-    for base, ring in ((0, patch.inner), (2, patch.outer)):
-        rm = ring & valid_col
-        if rm.any():
-            vec[base] = float(o1[rm].mean())
-            vec[base + 1] = float(o2[rm].mean())
-            mask_out[base] = mask_out[base + 1] = True
     vm = patch.disk & valid_col
-    if vm.any():
-        vec[4] = float(o1[vm].std())
-        vec[5] = float(o2[vm].std())
-        mask_out[4] = mask_out[5] = True
     frac = float(vm.sum()) / max(1, int(patch.disk.sum())) \
         if patch.disk.any() else 0.0
-    valid = bool(patch.disk.any() and frac >= V2_VALID_FRAC_MIN)
+    g_lin = np.maximum(np.exp(patch.plane("log_raw").astype(np.float64))
+                       - 1e-4, 0.0)
+    conf_map = np.where(valid_col, g_lin / (g_lin + V2_SHADOW_CONF), 0.0)
+    conf = float(conf_map[patch.disk].mean()) if patch.disk.any() else 0.0
+    # block-level valid mirrors the v2 abstain (whole-vector);
+    # per-dim masks gate each measurement region by its OWN mean
+    # confidence, so a half-clipped patch keeps its measured ring
+    # dims (phase-A per-dim honesty) instead of fabricating the rest.
+    # [Audit B1] chroma-energy floor: a flat/achromatic patch has
+    # a_s ~ b_s ~ 0 everywhere - its "measurement" is the zero
+    # vector, whose distance to every other flat patch is 0 (pure
+    # false-positive fuel in FIT/dev scoring).  Below the floor the
+    # block abstains.  0.5 Lab units of mean chroma magnitude is far
+    # above smoothed-quantization jitter (~0.05) and far below real
+    # muted-fur chroma (~1+).
+    chroma_mean = float(np.sqrt(a_s[vm] ** 2 + b_s[vm] ** 2).mean()) \
+        if vm.any() else 0.0
+    valid = bool(patch.disk.any() and frac >= V2_VALID_FRAC_MIN
+                 and conf >= V2_SNR_ABSTAIN
+                 and chroma_mean >= 0.5)
+    if vm.any():
+        denom = max((float(l_s[vm].mean()) + 16.0) / 116.0, 1e-6)
+        for base, ring in ((0, patch.inner), (2, patch.outer)):
+            rm = ring & valid_col
+            if rm.any() and float(conf_map[rm].mean()) \
+                    >= V2_SNR_ABSTAIN:
+                vec[base] = float(a_s[rm].mean()) / denom
+                vec[base + 1] = float(b_s[rm].mean()) / denom
+                mask_out[base] = mask_out[base + 1] = True
+        if float(conf_map[vm].mean()) >= V2_SNR_ABSTAIN:
+            vec[4] = float(a_s[vm].std()) / denom
+            vec[5] = float(b_s[vm].std()) / denom
+            mask_out[4] = mask_out[5] = True
     return V3Block(vec=tuple(float(v) for v in vec), valid=valid,
                    valid_mask=tuple(mask_out), dir_valid=True,
-                   coherence=0.0)
+                   coherence=float(min(1.0, max(0.0, conf))))
 
 
 def _surface_block(patch: _Patch):
@@ -296,8 +383,15 @@ def _surface_block(patch: _Patch):
             vec[5] = float(-c2 * math.sin(a2) + s2 * math.cos(a2))
             coherence = float(min(1.0, math.hypot(c2, s2)))
             vec[6] = coherence
-            mask_out[4] = mask_out[5] = mask_out[6] = True
-            dir_valid = True
+            mask_out[6] = True
+            # [2.5a audit] dims 4-5 are rotated by the pooled reference
+            # angle; when the inner-disk orientation itself is
+            # incoherent they are rotated noise — mask them invalid
+            # instead of emitting them (dim 6, the rotation-invariant
+            # coherence magnitude, stays valid).
+            if patch.ang0_coherence >= DIR_COHERENCE_MIN:
+                mask_out[4] = mask_out[5] = True
+                dir_valid = True
         mk0 = np.nan_to_num(
             np.asarray(maps[0])[patch.ymin:patch.ymax,
                                 patch.xmin:patch.xmax].astype(np.float64),
@@ -367,7 +461,13 @@ def _polar_samples(patch: _Patch):
 
 def _layout_blocks(patch: _Patch):
     Z, present = _polar_samples(patch)
-    present_frac = float(present.mean()) if present.size else 0.0
+    # [Audit B2] coverage = valid disk pixels / disk pixels.  The old
+    # present.mean() over the 8x64 polar grid can never reach 0.5 at
+    # small radii (an r=8 disk has ~200 px < 256 cells), making
+    # LAYOUT structurally invalid exactly where tiers live.
+    _vm = patch.disk & patch.plane("valid")
+    present_frac = float(_vm.sum()) / max(1, int(patch.disk.sum())) \
+        if patch.disk.any() else 0.0
     c_pol = float(Z[present].std()) if present.any() else 0.0
     ang0c = patch.ang0_center % math.pi
     shift = int(round(ang0c / (2.0 * math.pi) * 64.0)) % 64

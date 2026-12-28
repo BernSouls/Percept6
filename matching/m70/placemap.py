@@ -1597,6 +1597,21 @@ def _v2_precompute(grey, rgb, support_r: float, *,
           - np.log(np.maximum(b_ch, 0.0) + eps))
     o1_s = _masked_smooth(o1, valid_col, sigma, 0.0)
     o2_s = _masked_smooth(o2, valid_col, sigma, 0.0)
+    #: [Atoms 2.5a-audit] smoothed CIELAB planes, exposed for the v3
+    #: COLOUR form (luminance-normalized Lab opponents).  Purely
+    #: additive: no v2 consumer reads these keys (golden-pinned).
+    #: When no usable rgb was supplied the planes are zeros (the v3
+    #: COLOUR block then abstains via its SNR/validity gates downstream
+    #: only if masks say so; values are simply uninformative).
+    if rgb_arr is not None:
+        _L_lab, _A_lab, _B_lab = _rgb_to_lab(rgb_arr)
+        l_s = _masked_smooth(_L_lab, valid_col, sigma, 0.0)
+        a_s = _masked_smooth(_A_lab, valid_col, sigma, 0.0)
+        b_s = _masked_smooth(_B_lab, valid_col, sigma, 0.0)
+    else:
+        l_s = np.zeros_like(log_raw)
+        a_s = np.zeros_like(log_raw)
+        b_s = np.zeros_like(log_raw)
     gy_o1, gx_o1 = _grad2_full(o1_s)
     gy_o2, gx_o2 = _grad2_full(o2_s)
     gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
@@ -1624,6 +1639,7 @@ def _v2_precompute(grey, rgb, support_r: float, *,
         #: the v3 basis (matching/atoms).  Purely additive: no v2
         #: consumer reads these keys (golden-pinned).
         "o1_s": o1_s, "o2_s": o2_s,
+        "l_s": l_s, "a_s": a_s, "b_s": b_s,
         "mag": mag, "ang0": ang0,
         "gx_raw": gx_raw, "gy_raw": gy_raw,
         "surface_maps": surface_maps, "sigma": sigma,

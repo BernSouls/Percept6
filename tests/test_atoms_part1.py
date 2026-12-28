@@ -144,8 +144,10 @@ def test_flat_colour_valid():
     rgb = np.full((64, 64, 3), 128, np.uint8)
     pre = PM._v2_precompute(grey, rgb, 8.0)
     blk = V3.extract_form(pre, (32.0, 32.0), 8.0, "COLOUR")
-    assert blk.valid is True               # flat grey is measured, not abstained
-    assert blk.valid_dims == 6
+    # [Audit B1 supersedes] flat grey has zero chroma energy: the
+    # block ABSTAINS (valid=False) instead of emitting a zero
+    # vector that is distance-0 to every other flat patch.
+    assert blk.valid is False
     assert max(abs(v) for v in blk.vec) < 0.05
 
 
@@ -211,13 +213,25 @@ def test_two_sided_form_selection():
 
 # ------------------------------------------ 7 ang0 alignment invariance
 def test_boundary_aligned_to_patch_ang0_invariance():
-    # BOUNDARY-full bins are relative to ang0(center): a constant
-    # rotation offset added to the whole ang0 plane changes nothing.
+    # BOUNDARY-full bins are relative to the pooled inner-disk
+    # orientation: a constant rotation of the whole gradient field
+    # (gradient planes AND the ang0 plane, consistently) changes
+    # nothing.  (2.5a audit: the reference now comes from the pooled
+    # tensor, so shifting ONLY the ang0 plane is an inconsistent
+    # input and legitimately changes the bins.)
     g = _golden()
     pre, _grey, _gm = _precompute(_golden_image(g))
     base = V3.extract_form(pre, (30.0, 22.0), SR, "BOUNDARY-full")
+    d = 0.37
+    co, si = float(np.cos(d)), float(np.sin(d))
     shifted = dict(pre)
-    shifted["ang0"] = (np.asarray(pre["ang0"]) + 0.37) % np.pi
+    for xk, yk in (("gx_lg", "gy_lg"), ("gx_o1", "gy_o1"),
+                   ("gx_o2", "gy_o2")):
+        gx = np.asarray(pre[xk], dtype=np.float64)
+        gy = np.asarray(pre[yk], dtype=np.float64)
+        shifted[xk] = co * gx - si * gy
+        shifted[yk] = si * gx + co * gy
+    shifted["ang0"] = (np.asarray(pre["ang0"]) + d) % np.pi
     alt = V3.extract_form(shifted, (30.0, 22.0), SR, "BOUNDARY-full")
     assert np.allclose(base.vec, alt.vec, atol=1e-12)
     assert base.valid == alt.valid and base.dir_valid == alt.dir_valid

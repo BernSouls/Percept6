@@ -43,14 +43,20 @@ class Detection:
 
 
 def _log_grey(grey) -> np.ndarray:
-    g = np.asarray(grey, dtype=np.float64)
-    if g.ndim != 2:
+    arr = np.asarray(grey)
+    if arr.ndim != 2:
         raise ValueError("grey must be a 2D plane, got shape %r"
-                         % (g.shape,))
+                         % (arr.shape,))
+    g = arr.astype(np.float64)
     if not np.all(np.isfinite(g)):
         raise ValueError("grey contains non-finite values")
-    mx = float(g.max()) if g.size else 0.0
-    if mx > 1.5:                       # 0..255 scale -> [0, 1]
+    # scale by DTYPE first [audit]: integer data is 0..255 by
+    # convention — an ultra-dark uint8 frame (max == 1) must not be
+    # misread as float [0, 1].  Float data above 1.5 keeps the legacy
+    # 0..255-float interpretation.
+    if np.issubdtype(arr.dtype, np.integer):
+        g = g / 255.0
+    elif g.size and float(g.max()) > 1.5:
         g = g / 255.0
     return np.log(np.maximum(g, 1e-3))
 
