@@ -1004,7 +1004,14 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         _mark = (("additive_cue", 1.0),) if additive_first else ()
         if border_own is not None:
             bo_i, bo_j = float(border_own[i]), float(border_own[j])
-            if (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15 and bo_i * bo_j > 0.0
+            # [Audit] OPPOSITE signs: positive border_own = figure/
+            # owner side (placemap _place_figure_weight), so an
+            # ownership edge joins places on opposite sides of a
+            # common border -- the convention the dorsal consumer
+            # (bo_sign=+1: oa >= thresh, ob <= -thresh) already
+            # assumes.  Same-sign emission here starved that
+            # consumer of every edge it could fire on.
+            if (abs(bo_i) >= 0.15 and abs(bo_j) >= 0.15 and bo_i * bo_j < 0.0
                     and gap_n <= 2.0):
                 own_mean = 0.5 * (abs(bo_i) + abs(bo_j))
                 _push(out, agr_b * decay * (0.5 + 0.5 * own_mean), i, j,

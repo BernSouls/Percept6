@@ -79,7 +79,7 @@ def test_a3_amodal_link_surface_fold_border_ownership_symmetry():
     out = _boundary(coh=np.zeros(2), t_junc=np.array([0.9, 0.0]),
                     border_own=np.array([0.7, 0.0]), gap_n=0.5)
     assert out and any(r[3] == "amodal_link" for r in out), out
-    out = _boundary(coh=np.zeros(2), border_own=np.array([0.8, 0.6]),
+    out = _boundary(coh=np.zeros(2), border_own=np.array([0.8, -0.6]),
                     gap_n=0.5)
     assert out and out[0][3] == "border_ownership"
     # surface fold: activity step across a strong normal discontinuity
@@ -105,7 +105,7 @@ def test_a3_amodal_link_surface_fold_border_ownership_symmetry():
 
 def test_a3_border_ownership_does_not_swallow_vertex_or_amodal_cues():
     out = _boundary(coh=np.zeros(2),
-                    border_own=np.array([0.8, 0.7]),
+                    border_own=np.array([0.8, -0.7]),
                     corner=np.array([0.9, 0.0]),
                     junc=np.array([0.9, 0.0]),
                     t_junc=np.array([0.9, 0.0]),

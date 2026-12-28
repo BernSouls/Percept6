@@ -319,3 +319,14 @@ def test_par_hard_stripping_all_seeds_abstains():
     reg2 = build_figure(grey, layers, seeds, parallax=None)
     assert reg2.abstain_reason is None
     assert int(reg2.mask.sum()) > int(seeds.sum())
+
+
+# ---------------------------------------------- self-audit follow-up
+def test_greedy_assignment_nan_row_cannot_steal_place():
+    # A NaN distance compares False against every radius, so a
+    # non-finite pred row entered the competition and could claim
+    # a place ahead of the finite row that should win it.
+    from p6ext.runner import greedy_place_assignment
+    pred = np.array([[np.nan, np.nan], [10.0, 10.0]])
+    anchors = [np.array([10.0, 10.0]), np.array([50.0, 50.0])]
+    assert greedy_place_assignment(pred, anchors, radius=30.0) == {1: 0}

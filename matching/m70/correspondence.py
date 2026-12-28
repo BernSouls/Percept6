@@ -222,6 +222,12 @@ def _aniso_params(meta):
         return None
     if isinstance(dim, bool) or dim not in (1, 2):
         return None
+    # [Audit] bools are ints: float(True) == 1.0 would pass the
+    # finite/variance guards below as a degenerate angle of 1
+    # (same guard as p6ext.memory_attention/deform _aniso_params).
+    if isinstance(theta, bool) or isinstance(var_across, bool) \
+            or isinstance(var_along, bool):
+        return None
     try:
         theta = float(theta)
         var_across = float(var_across)

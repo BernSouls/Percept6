@@ -510,6 +510,12 @@ def greedy_place_assignment(pred_pts, anchors, radius):
         for pi, aa in enumerate(anchors):
             bd = float(np.hypot(float(aa[0]) - float(pp[0]),
                                 float(aa[1]) - float(pp[1])))
+            if not math.isfinite(bd):
+                # [p6ext audit] a NaN distance compares False
+                # against every radius (and sorts unreliably), so
+                # a dead row could steal a place from a finite
+                # one: non-finite pairs never compete.
+                continue
             if radius > 0 and bd >= radius:
                 continue
             triples.append((bd, k, pi))

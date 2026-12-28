@@ -45,7 +45,7 @@ def _boundary_out(additive_first):
                    corner=np.zeros(2), junc=np.zeros(2),
                    curv=np.zeros(2), z_bnd=z_bnd,
                    term=np.zeros(2), t_junc=np.array([0.8, 0.0]),
-                   border_own=np.array([0.6, 0.6]),
+                   border_own=np.array([0.6, -0.6]),
                    vertex_junc=np.zeros(2),
                    curv_gate_border=True, additive_first=additive_first)
     return out

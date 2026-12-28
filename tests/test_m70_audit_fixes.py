@@ -911,3 +911,43 @@ def test_score_v2_colour_query_weights_sliced_to_features():
                        query_self=_qs(qfw8b))
     assert again["node"]["COLOUR"] == pytest.approx(
         weighted["node"]["COLOUR"], abs=1e-12)
+
+
+def test_border_ownership_edge_emits_opposite_signs_only():
+    # [Audit] positive border_own = figure/owner side (placemap
+    # _place_figure_weight): an ownership edge joins places on
+    # OPPOSITE sides of a border -- the convention dorsal's
+    # bo_sign=+1 consumer assumes (oa >= thresh, ob <= -thresh).
+    # Same-sign emission starved that consumer of every edge.
+    from matching.m70 import continuity as CT
+
+    def emit(bo):
+        out = []
+        CT._emit_boundary(out, 0, 1, 0.5, 0.0, 10.0, 0.0,
+                          tang=np.zeros(2), coh=np.zeros(2),
+                          corner=np.zeros(2), junc=np.zeros(2),
+                          curv=np.zeros(2), z_bnd=np.zeros((2, 17)),
+                          term=np.zeros(2), t_junc=np.zeros(2),
+                          border_own=np.asarray(bo, float),
+                          vertex_junc=np.zeros(2),
+                          curv_gate_border=True, additive_first=True)
+        return out
+
+    opp = emit([0.8, -0.6])
+    bo_edges = [r for r in opp if r[3] == "border_ownership"]
+    assert bo_edges
+    ex = dict(bo_edges[0][6])
+    assert ex["border_own_i"] * ex["border_own_j"] < 0.0
+    same = emit([0.8, 0.6])
+    assert not [r for r in same if r[3] == "border_ownership"]
+
+
+def test_aniso_params_rejects_bool_components():
+    # [Audit] bool is an int subclass: float(True) == 1.0 passed
+    # the finite/variance guards as a degenerate angle of 1.
+    from matching.m70.correspondence import _aniso_params
+    assert _aniso_params((True, 1.0, 1.0, 2)) is None
+    assert _aniso_params((0.0, True, 1.0, 2)) is None
+    assert _aniso_params((0.0, 1.0, False, 2)) is None
+    assert _aniso_params((0.0, 1.0, 1.0, True)) is None
+    assert _aniso_params((0.3, 1.0, 2.0, 2)) is not None
