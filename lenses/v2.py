@@ -136,28 +136,69 @@ def _contour_tangent(det: Any,
     src = det.alpha
     chains = list(chains) if chains is not None else [det]
     for chain in chains:
-        pairs: List[Tuple[int, Any, float, float]] = []
+        ordinals: List[int] = []
+        anchors_m: List[Any] = []
+        pts_m: List[Tuple[float, float]] = []
         for role in (getattr(chain, "rho", None) or ()):
             if len(role) < 3 or role[0] != "member":
                 continue
-            o = int(role[2])
+            try:
+                o = int(role[2])
+            except (TypeError, ValueError):
+                # [Audit-2] a malformed ordinal skips that role; it
+                # must not crash the gate.
+                continue
             a = role[1]
             p = (anchor_positions or {}).get(a)
             if p is None or len(p) < 2:
                 continue
-            pairs.append((o, a, float(p[0]), float(p[1])))
-        if not pairs or not any(a == src for _o, a, _x, _y in pairs):
+            ordinals.append(o)
+            anchors_m.append(a)
+            pts_m.append((float(p[0]), float(p[1])))
+        if not pts_m or not any(a == src for a in anchors_m):
             continue
-        pairs.sort(key=lambda t: t[0])
-        pts = [(x, y) for _o, _a, x, y in pairs]
-        if len(pts) < 2:
+        if len(pts_m) < 2:
             continue
-        _idx = next(_i for _i, _pr in enumerate(pairs) if _pr[1] == src)
         try:
             from perception.chain_polylines import chain_is_closed
             _closed = bool(chain_is_closed(chain))
         except Exception:
             _closed = False
+        anchors = list(anchors_m)
+        pts = list(pts_m)
+        if _closed and len(pts) >= 3:
+            # [Audit-2] a ring's rho order need not be its travel order.
+            # Reorder EXACTLY as fragment_ownership._travel_members does
+            # (the producer of `signed`): peak indices from the anchor
+            # band, link order = rho order; _travel_members then keeps
+            # it only if it is a valid ring walk.  Mirroring the call
+            # guarantees this tangent uses the same travel direction
+            # that produced the ownership sign this gate tests against.
+            _base = int(P.PEAK_ANCHOR_BASE)
+            _idxs: List[int] = []
+            for _a in anchors:
+                try:
+                    _idxs.append(int(_a) - _base)
+                except (TypeError, ValueError):
+                    _idxs.append(len(_idxs))
+            _order = None
+            try:
+                from perception.chain_polylines import \
+                    order_ring_positions
+                _order = order_ring_positions(
+                    list(pts), list(_idxs),
+                    link_order=list(range(len(pts))))
+            except Exception:
+                _order = None
+            if _order is not None and len(_order) == len(pts):
+                anchors = [anchors[_i] for _i in _order]
+                pts = [pts[_i] for _i in _order]
+        else:
+            _paired = sorted(zip(ordinals, anchors, pts),
+                             key=lambda _t: _t[0])
+            anchors = [_a for _o, _a, _p in _paired]
+            pts = [_p for _o, _a, _p in _paired]
+        _idx = next(_i for _i, _a in enumerate(anchors) if _a == src)
         _n = len(pts)
         if _closed and _n >= 3:
             _prev = pts[(_idx - 1) % _n]
@@ -172,13 +213,20 @@ def _contour_tangent(det: Any,
         ty = _next[1] - _prev[1]
         mag = math.hypot(tx, ty)
         if mag < 1e-9:
-            # Degenerate neighbours (duplicate points): fall back to
-            # the one-sided step through the matched member itself.
-            _lo = pts[max(0, _idx - 1)]
-            _hi = pts[min(_n - 1, _idx + 1)]
-            tx, ty = _hi[0] - _lo[0], _hi[1] - _lo[1]
-            mag = math.hypot(tx, ty)
-            if mag < 1e-9:
+            # [Audit-2] degenerate neighbours (duplicate points /
+            # hairpin): genuine ONE-SIDED fallbacks through the matched
+            # member itself -- first (member - prev), then
+            # (next - member).  (The previous fallback recomputed
+            # next - prev, the same zero vector, for every interior
+            # vertex.)
+            _cands = ((pts[_idx][0] - _prev[0], pts[_idx][1] - _prev[1]),
+                      (_next[0] - pts[_idx][0], _next[1] - pts[_idx][1]))
+            for _ctx, _cty in _cands:
+                _cmag = math.hypot(_ctx, _cty)
+                if _cmag >= 1e-9:
+                    tx, ty, mag = _ctx, _cty, _cmag
+                    break
+            else:
                 return None
         return (tx / mag, ty / mag)
     return None
@@ -816,13 +864,25 @@ class ContourLens(HigherLens):
                                     _chains_for_tangent)
             if tang is None:
                 return False
+            # [Audit-2] measure the displacement from the point where
+            # tang and signed were evaluated -- the BO anchor's own
+            # position -- falling back to the instance position only
+            # when the BO anchor has no valid 2D position.  (The
+            # region anchor and its nearest peak can sit on opposite
+            # sides of the neighbour's line, flipping the verdict.)
+            _bo_pos = (anchor_positions or {}).get(
+                getattr(bo_det, "alpha", None))
+            if _bo_pos is not None and len(_bo_pos) >= 2:
+                _bx, _by = float(_bo_pos[0]), float(_bo_pos[1])
+            else:
+                _bx, _by = float(pos_src[0]), float(pos_src[1])
             # signed > 0: the figure is on the LEFT of the fragment's
             # travel direction.  Contradiction = neighbour on the
             # OTHER side.
             return _ownership_contradicts(
                 signed, tang,
-                float(pos_other[0]) - float(pos_src[0]),
-                float(pos_other[1]) - float(pos_src[1]))
+                float(pos_other[0]) - _bx,
+                float(pos_other[1]) - _by)
 
         for u in sorted(G_c.keys()):
             for v in sorted(G_c[u]):

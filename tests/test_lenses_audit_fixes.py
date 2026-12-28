@@ -9,7 +9,6 @@ Each test pins the FIXED behaviour; several are false on the old code
 """
 from __future__ import annotations
 
-import inspect
 import math
 import sys
 from pathlib import Path
@@ -25,13 +24,14 @@ from core.registries import POPULATION_SLOTS  # noqa: E402
 from core.types import Detection, TypedSignature  # noqa: E402
 
 
-def _det(k, class_, quantized, alpha, z=1.0, relation="X", population=()):
+def _det(k, class_, quantized, alpha, z=1.0, relation="X", population=(),
+         rho=()):
     return Detection(
         k=k, source_layer=1, scale=0,
         sigma=TypedSignature(kind="CANONICAL", class_=class_,
                                relation=relation, quantized=tuple(quantized),
                                population=tuple(population)),
-        alpha=alpha, z=z, t=0, rho=())
+        alpha=alpha, z=z, t=0, rho=tuple(rho))
 
 
 class _Graph:
@@ -52,16 +52,44 @@ class _Graph:
 
 # ---------------------------------------------------------------- A1 fold
 def test_region_shape_fold_population_uses_bin_centre():
-    """The fold slot spans 0..6 in 6 bins; the graded reading of bin k is
-    its CENTRE k+0.5.  The old k/5*6 pinned bin 5 on the span EDGE (6.0)
-    and spread the rest to edges 0, 1.2, ..., 6.0."""
-    from lenses import v4 as V4
-    src = inspect.getsource(V4.RegionShapeLens.step)
-    assert "float(fold_bin) + 0.5" in src
-    assert "/ 5.0 * 6.0" not in src
-    # the mapping itself: centres 0.5..5.5 stay inside the span
-    for k in range(6):
-        assert 0.0 < k + 0.5 < 6.0
+    """Behavioural: a square ring has fold_bin 3 (contour_self_symmetry);
+    the emitted REGION_SHAPE fold population must be the bump for the
+    bin CENTRE 3.5 -- not the old edge-scaled 3/5*6 = 3.6 -- and its
+    readout centre must stay inside the declared span (0, 6).
+    (population_centre_bins is a lossy readout on a 6-bin axis, so the
+    exact-value assertion is bump-vector equality with the reference
+    bump for 3.5, plus inequality with the bump for 3.6.)"""
+    from core.population import population_centre_bins
+    from core.registries import (POPULATION_SLOTS, population_axis,
+                                  population_for_slot_value)
+    from lenses.derived_common import contour_self_symmetry
+    from lenses.v4 import RegionShapeLens
+
+    sq = [(30.0, 30.0), (70.0, 30.0), (70.0, 70.0), (30.0, 70.0)]
+    _sym, _axis, fold_bin = contour_self_symmetry(sq)
+    assert fold_bin == 3.0
+    anchors = [10 ** 9 + i for i in range(1, 5)]
+    pos = {a: p for a, p in zip(anchors, sq)}
+    chain = _det("PEAK_CHAIN", "PEAK_CHAIN", (0.0, 0.0, 0.0, 1.0),
+                 10 ** 9 + 10 ** 5 + 3,
+                 rho=tuple(("member", a, i, "+")
+                           for i, a in enumerate(anchors)))
+    out = RegionShapeLens().step(0, None, None, pos, None,
+                                 {"PEAK_CHAIN": [chain]}, 1.0, None,
+                                 NS(image_shape=(100, 100)))
+    assert len(out) == 1
+    d = out[0]
+    assert d.sigma.quantized[-1] == fold_bin          # lookup key unchanged
+    names = [getattr(s, "name", None) for s in POPULATION_SLOTS["REGION_SHAPE"]]
+    fold_vec = d.sigma.population[names.index("fold")]
+    want = population_for_slot_value("REGION_SHAPE", "fold", fold_bin + 0.5)
+    assert np.allclose(fold_vec, want, atol=1e-12)
+    old = population_for_slot_value("REGION_SHAPE", "fold",
+                                    fold_bin / 5.0 * 6.0)
+    assert not np.allclose(fold_vec, old, atol=1e-9)
+    centre = population_centre_bins(
+        fold_vec, population_axis("REGION_SHAPE", "fold"))
+    assert 0.0 < centre < 6.0
 
 
 # ---------------------------------------------------------------- A2 illusory
@@ -108,6 +136,20 @@ def test_anchor_polarity_clamps_to_declared_span():
     # in-range and empty inputs are unchanged
     assert PolarityLens._anchor_polarity({**base, "polarity_split": 0.3}) == (1, 0.3)
     assert PolarityLens._anchor_polarity({}) == (1, 0.0)
+
+
+def test_anchor_polarity_non_finite_split_abstains():
+    """[Audit-2] min/max clamping turns NaN into -1.0 (strong OFF) and
+    +inf into +1.0 (strong ON) -- a non-finite or bool split is NO
+    measurement and must read balanced (1, 0.0), never a verdict."""
+    from lenses.base import PolarityLens
+    base = {"simple": np.array([1.0, -1.0], dtype=np.float32).reshape(1, 2, 1)}
+    for bad in (float("nan"), float("inf"), float("-inf"), True, False):
+        assert PolarityLens._anchor_polarity(
+            {**base, "polarity_split": bad}) == (1, 0.0), bad
+    # a NaN sample in the fallback array abstains the same way
+    nanarr = np.array([np.nan, 1.0], dtype=np.float32).reshape(1, 2, 1)
+    assert PolarityLens._anchor_polarity({"simple": nanarr}) == (1, 0.0)
 
 
 # ---------------------------------------------------------------- A4 curvature endpoints
@@ -158,16 +200,64 @@ def test_surface_pooled_material_overrides_colour_in_bins():
     assert slot_value(d2.sigma, "SURFACE_PATCH", "lum") == 0.0
 
 
-def test_surface_flank_none_hue_never_raises_or_uses_absent():
-    """A flank record whose mean_hue is None (unmeasured) must keep the
-    0.0 hue level -- never raise in float(None) and never feed the
-    ABSENT sentinel into the hue cycle."""
+def test_surface_flank_none_hue_abstains_on_both_paths():
+    """[Audit-2] flank mean_hue None (unmeasured): the bins carry the
+    ABSENT sentinel on the hue slot (never fed to qi_circ, never the
+    fabricated RED 0.0) and the population hue vector is the flat
+    abstention -- the two readings agree that hue was not measured.
+    The measured flank axes are unaffected."""
+    from core.registries import ABSENT, population_slot_vector
     from core.slots import slot_value
     flank = {"mean_lum_left": 0.5, "mean_sat_contrast": 0.25,
              "mean_hue": None, "lum_variance": 0.0, "members": ()}
     d = _surface(None, flank, None)
-    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == 0.0
+    assert d.sigma.quantized[2] == ABSENT
     assert slot_value(d.sigma, "SURFACE_PATCH", "lum") == 4.0
+    hue_vec = population_slot_vector(d.sigma.population, "SURFACE_PATCH", "hue")
+    assert len(hue_vec) == 16
+    assert all(v == pytest.approx(1.0 / 16.0) for v in hue_vec)
+
+
+def test_surface_partial_pooled_falls_back_per_axis_to_colour(monkeypatch):
+    """[Audit-2] ONE contract -- pooled axis > colour axis > flank
+    axis > abstain -- on BOTH readings.  Partial pooled (lum measured,
+    sat/hue None) with a colour detection present: lum reads pooled,
+    sat/hue read COLOUR, in the bins AND in the population (the sat /
+    hue population centres equal the colour centres); no ABSENT leaks
+    into any bin because every axis was measured by someone."""
+    import lenses.v4 as V4
+    from core.population import population_centre_bins
+    from core.registries import (ABSENT, population_axis,
+                                  population_from_values,
+                                  population_slot_vector)
+    from core.slots import slot_value
+
+    cpop = population_from_values("COLOR", (-0.875, 0.0, 0.0, 0.4375, math.pi))
+    c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
+                 population=cpop)
+    monkeypatch.setattr(
+        V4, "_enclosure_pooled_material",
+        lambda *a, **k: {"lum": 0.875, "sat": None, "hue": None, "tex": 0.0})
+    planes = {"lum": np.zeros((21, 21)), "sat": np.zeros((21, 21)),
+              "hue_cos": np.ones((21, 21)), "hue_sin": np.zeros((21, 21)),
+              "tex": np.zeros((21, 21))}
+    d = _surface(c_det, None, planes)
+    # bins: lum pooled (0.875 -> 7), sat/hue colour levels (4 / 8)
+    assert slot_value(d.sigma, "SURFACE_PATCH", "lum") == 7.0
+    assert slot_value(d.sigma, "SURFACE_PATCH", "sat") == 4.0
+    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == 8.0
+    assert all(q != ABSENT for q in d.sigma.quantized)
+    # population: same sources per axis
+    for axis_name in ("sat", "hue"):
+        got = population_slot_vector(d.sigma.population,
+                                     "SURFACE_PATCH", axis_name)
+        want = population_slot_vector(cpop, "COLOR", axis_name)
+        assert np.allclose(got, want, atol=1e-12), axis_name
+    lum_vec = population_slot_vector(d.sigma.population,
+                                     "SURFACE_PATCH", "lum")
+    lum_centre = population_centre_bins(
+        lum_vec, population_axis("SURFACE_PATCH", "lum"))
+    assert lum_centre > 5.0   # pooled lum, not the colour det's bin 0
 
 
 # ---------------------------------------------------------------- A6 junction arity
@@ -233,6 +323,158 @@ def test_ownership_contradiction_helper():
     # ambiguous ownership / longitudinal neighbour never contradict
     assert _ownership_contradicts(0.2, (1.0, 0.0), 0.0, -5.0) is False
     assert _ownership_contradicts(1.0, (1.0, 0.0), 5.0, 0.0) is False
+
+
+def test_contour_tangent_ring_matches_travel_members():
+    """[Audit-2] on a closed ring the tangent must use the SAME travel
+    order fragment_ownership._travel_members derives (the producer of
+    the ownership sign): met whether rho is CCW, reversed, or
+    scrambled.  Old code used raw rho order / the whole-chain chord."""
+    from lenses.v2 import _contour_tangent
+    from perception.fragment_ownership import _travel_members
+    p1, p2, p3, p4 = [10 ** 9 + i for i in (1, 2, 3, 4)]
+    rpos = {p1: (0.0, 0.0), p2: (10.0, 0.0), p3: (10.0, 10.0), p4: (0.0, 10.0)}
+    for order in ([p1, p2, p3, p4], [p1, p4, p3, p2], [p2, p4, p1, p3]):
+        ch = _chain(order, closed=True)
+        anchors_t, pos_t, _i, closed_t = _travel_members(ch, rpos)
+        assert closed_t
+        i2 = anchors_t.index(p2)
+        n = len(pos_t)
+        ex = pos_t[(i2 + 1) % n][0] - pos_t[(i2 - 1) % n][0]
+        ey = pos_t[(i2 + 1) % n][1] - pos_t[(i2 - 1) % n][1]
+        m = math.hypot(ex, ey)
+        got = _contour_tangent(NS(alpha=p2), rpos, [ch])
+        assert got == pytest.approx((ex / m, ey / m)), order
+
+
+def test_contour_tangent_hairpin_one_sided_fallback():
+    """[Audit-2] interior vertex whose neighbours coincide (hairpin):
+    the central difference is zero; the one-sided fallback through the
+    member itself yields a unit tangent instead of None (the old
+    fallback recomputed the same zero vector)."""
+    from lenses.v2 import _contour_tangent
+    h1, h2, h3 = [10 ** 9 + i for i in (11, 12, 13)]
+    hpos = {h1: (-10.0, 0.0), h2: (0.0, 0.0), h3: (-10.0, 0.0)}
+    ch = _chain([h1, h2, h3], closed=False)
+    assert _contour_tangent(NS(alpha=h2), hpos, [ch]) == (1.0, 0.0)
+
+
+def test_contour_tangent_malformed_ordinal_skipped():
+    """[Audit-2] a non-int role ordinal skips that role instead of
+    raising; the remaining members still resolve a tangent."""
+    from lenses.v2 import _contour_tangent
+    h1, h2, h3, h4 = [10 ** 9 + i for i in (21, 22, 23, 24)]
+    hpos = {h1: (-10.0, 0.0), h2: (0.0, 5.0), h3: (0.0, 0.0), h4: (10.0, 0.0)}
+    ch = _det("PEAK_CHAIN", "PEAK_CHAIN", (0.0, 0.0, 0.0, 0.0),
+              10 ** 9 + 10 ** 5 + 21,
+              rho=(("member", h1, 0, "+"), ("member", h2, "x", "+"),
+                   ("member", h3, 2, "+"), ("member", h4, 3, "+")))
+    assert _contour_tangent(NS(alpha=h3), hpos, [ch]) == (1.0, 0.0)
+    # the malformed member itself simply has no tangent (no raise)
+    assert _contour_tangent(NS(alpha=h2), hpos, [ch]) is None
+
+
+class _EdgeGraph:
+    """Pattern-node stub: distinct node per (kind, signature hash, alpha),
+    continuity edges laid down explicitly."""
+    def __init__(self):
+        self._nids = {}
+        self._edges = {}
+
+    def get_or_create_pattern_node(self, k, h, signature=None):
+        if h not in self._nids:
+            self._nids[h] = 1000 + len(self._nids)
+        return self._nids[h]
+
+    def nid_for(self, d):
+        from core.hashing import _node_signature_hash
+        from core.place_key import salted_sig_hash
+        h = salted_sig_hash(d.k, _node_signature_hash(d.sigma), d.alpha)
+        return self.get_or_create_pattern_node(d.k, h, signature=d.sigma)
+
+    def link(self, a, b):
+        from core.types import EdgeType
+        self._edges.setdefault(a, []).append(NS(
+            edge_type=EdgeType.ORIENTATION_CONTINUITY, parent=a, child=b,
+            observed_at=0, pending_signal=1.0, weight=1.0))
+
+    def get_outgoing_edges(self, n):
+        return list(self._edges.get(n, []))
+
+    def get_incoming_edges(self, n):
+        return []
+
+
+def _contour_step(chain_pts, u_pos, v_pos, bo_u_bin, bo_v_bin,
+                  bo_u_peak_idx=1):
+    """One ContourLens.step over two Orientation instances u(37)/v(38)
+    linked by a continuity edge, an open PEAK_CHAIN along chain_pts,
+    and optional FIGURE_SIDE_FIELD BorderOwnership rows (signed bins:
+    7 -> +0.875, 0 -> -0.875, 3 -> -0.125 ambiguous). bo_u_peak_idx is
+    the chain index whose peak carries u's BO row."""
+    from lenses.v2 import ContourLens
+    peaks = [10 ** 9 + i for i in range(1, len(chain_pts) + 1)]
+    chain = _det("PEAK_CHAIN", "PEAK_CHAIN", (0.0, 0.0, 0.0, 0.0),
+                 10 ** 9 + 10 ** 5 + 9,
+                 rho=tuple(("member", p, i, "+")
+                           for i, p in enumerate(peaks)))
+    u = _det("Orientation", "ORIENTATION", (0.0, 0.0, 0.0), 37)
+    v = _det("Orientation", "ORIENTATION", (0.0, 0.0, 0.0), 38)
+    pos = {37: u_pos, 38: v_pos}
+    pos.update({p: pt for p, pt in zip(peaks, chain_pts)})
+    dets = {"Orientation": [u, v], "PEAK_CHAIN": [chain],
+            "BorderOwnership": []}
+    if bo_u_bin is not None:
+        dets["BorderOwnership"].append(_det(
+            "BorderOwnership", "BORDER_OWNERSHIP",
+            (0.0, float(bo_u_bin), 0.0, 0.0), peaks[bo_u_peak_idx],
+            relation="FIGURE_SIDE_FIELD"))
+    if bo_v_bin is not None:
+        dets["BorderOwnership"].append(_det(
+            "BorderOwnership", "BORDER_OWNERSHIP",
+            (0.0, float(bo_v_bin), 0.0, 0.0), peaks[2],
+            relation="FIGURE_SIDE_FIELD"))
+    g = _EdgeGraph()
+    g.link(g.nid_for(u), g.nid_for(v))
+    return ContourLens().step(0, g, None, pos, None, dets, 10.0, None, None)
+
+
+def _members(out):
+    return [[r[1] for r in d.rho if r[0] == "member"] for d in out]
+
+
+def test_contourlens_fg_gate_drops_u_contradicted_edge():
+    """End-to-end (real bo_for_region resolution): u's fragment claims
+    figure LEFT (+0.875) of +x travel, but v lies BELOW the line
+    (y=-5): the u->v edge is pruned, both instances end singleton, no
+    Contour is emitted.  The consistent-sign control keeps the edge."""
+    straight = [(-10.0, 0.0), (0.0, 0.0), (10.0, 0.0)]
+    out = _contour_step(straight, (0.0, 0.0), (10.0, -5.0), 7, None)
+    assert out == []
+    out_ok = _contour_step(straight, (0.0, 0.0), (10.0, -5.0), 0, None)
+    assert _members(out_ok) == [[37, 38]]
+
+
+def test_contourlens_fg_gate_drops_v_only_contradicted_edge():
+    """End-to-end: u's ownership is ambiguous (cannot contradict), but
+    v's fragment (diagonal tangent at its peak, signed -0.875) places
+    u on the wrong side: the edge is dropped from the v side alone --
+    the old u-only loop kept it by index order."""
+    bent = [(-10.0, 0.0), (0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
+    out = _contour_step(bent, (0.0, 0.0), (10.0, 0.0), 3, 0)
+    assert out == []
+    out_ok = _contour_step(bent, (0.0, 0.0), (10.0, 0.0), 3, 7)
+    assert _members(out_ok) == [[37, 38]]
+
+
+def test_contourlens_fg_gate_measures_from_bo_anchor_position():
+    """[Audit-2] the displacement is measured from the BO anchor's own
+    position (peak at y=2), not the region anchor (y=0): v at y=1 is
+    consistent from the region anchor but contradicted from the peak
+    where tang/signed were evaluated -- the edge is dropped."""
+    raised = [(-10.0, 2.0), (0.0, 2.0), (10.0, 2.0)]
+    out = _contour_step(raised, (0.0, 0.0), (10.0, 1.0), 7, None)
+    assert out == []
 
 
 # ---------------------------------------------------------------- B9 endstopped
@@ -304,3 +546,37 @@ def test_keypoint_nms_matches_reference_algorithm():
     assert [(p.x, p.y, p.scale) for p in got] == \
            [(p.x, p.y, p.scale) for p in want]
     assert len(got) == 5
+
+
+def test_keypoint_nms_non_positive_scales_do_not_produce_nan():
+    """[Audit-2] log2 of a non-positive scale is -inf; two of those
+    used to compute -inf - -inf = NaN, which never passes <= the
+    octave gate, so co-located invalid points never clashed.  Now
+    both -inf reads as the same scale (clash), one -inf as a
+    different scale regime (no clash)."""
+    from lenses.keypoints import Keypoint, _nms
+
+    def kp(x, y, scale, resp):
+        return Keypoint(kind="corner", x=x, y=y, scale=scale, theta=0.0,
+                        coherence=1.0, resp=resp, var_x=1.0, var_y=1.0, dim=2)
+
+    # two non-positive scales at one spot: the weaker is suppressed
+    got = _nms([kp(0, 0, 0.0, 3.0), kp(0, 0, -2.0, 2.0)], 2.0)
+    assert [p.resp for p in got] == [3.0]
+    # one non-positive vs a valid scale: no scale clash, both survive
+    got2 = _nms([kp(0, 0, 0.0, 3.0), kp(0, 0, 1.0, 2.0)], 2.0)
+    assert [p.resp for p in got2] == [3.0, 2.0]
+
+
+def test_chain_clip_bin_rejects_bool_and_degenerate_span():
+    """[Audit-2] chain_lens._clip_bin: bool (an int subclass) and a
+    degenerate hi <= lo span both return 0, matching
+    corner_lens._clip_bin; ordinary values bin as before."""
+    from lenses.chain_lens import _clip_bin
+    assert _clip_bin(True, 10) == 0
+    assert _clip_bin(False, 10) == 0
+    assert _clip_bin(0.5, 10, 1.0, 1.0) == 0
+    assert _clip_bin(0.5, 10, 2.0, 1.0) == 0
+    assert _clip_bin(0.5, 10) == 5
+    assert _clip_bin(0.0, 10) == 0
+    assert _clip_bin("x", 10) == 0

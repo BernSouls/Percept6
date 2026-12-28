@@ -226,22 +226,18 @@ def _surface_population(
     lum_vec: Optional[Tuple[float, ...]] = None
     hue_vec: Optional[Tuple[float, ...]] = None
     sat_vec: Optional[Tuple[float, ...]] = None
-    if pooled is not None and any(
-            pooled.get(k) is not None for k in ("lum", "sat", "hue")):
-        # [O4 / M54 FIX-2] The enclosure-weighted figure-side material governs whenever available.
-        # [M53 / D3] Every unmeasured axis ABSTAINS (flat vector), never a fabricated zero.
-        lum_vec = (_vec("lum", float(pooled["lum"]))
-                   if pooled.get("lum") is not None else _absent_vec("lum"))
-        sat_vec = (_vec("sat", float(pooled["sat"]))
-                   if pooled.get("sat") is not None else _absent_vec("sat"))
-        hue_vec = (_vec("hue", float(pooled["hue"]))
-                   if pooled.get("hue") is not None else _absent_vec("hue"))
-    elif has_color:
-        if not c_vecs:
-            # the colour detection carries no graded vector: its continuous
-            # levels are unavailable, so NO population is claimed for the
-            # patch (the bins path reads it instead).
-            return ()
+    # [Audit-2] ONE per-axis contract, shared with the `quantized`
+    # path in `_emit_one`: pooled axis > colour axis > flank axis >
+    # abstain (flat vector).  An axis abstains ONLY when no source
+    # measured it; a pooled-None axis with a colour measurement
+    # reads the colour measurement here exactly as the bins do.
+    # (Previously the pooled branch abstained on every None axis
+    # while the bins fell back per axis, so the two readings of one
+    # detection named different material sources.)
+    _c_lum: Optional[Tuple[float, ...]] = None
+    _c_sat: Optional[Tuple[float, ...]] = None
+    _c_hue: Optional[Tuple[float, ...]] = None
+    if has_color and c_vecs:
         # [U22] The source vectors are fetched from the COLOUR population by
         # their axis NAMES, not by their positions in that tuple.
         # [U23 Lead 6] COLOR lum is -1..1; patch lum is 0..1. Apply the
@@ -254,30 +250,48 @@ def _surface_population(
                 _centre = population_centre_bins(color_lum_vec, _color_axis)
                 _value = (_centre / float(_color_axis.n_bins)) * 2.0 - 1.0
                 _transformed = (_value + 1.0) / 2.0
-                lum_vec = _vec("lum", _transformed)
+                _c_lum = _vec("lum", _transformed)
             else:
-                lum_vec = color_lum_vec
-        else:
-            lum_vec = None
-        sat_vec = population_slot_vector(c_vecs, "COLOR", "sat") or None
-        hue_vec = population_slot_vector(c_vecs, "COLOR", "hue") or None
+                _c_lum = color_lum_vec
+        _c_sat = population_slot_vector(c_vecs, "COLOR", "sat") or None
+        _c_hue = population_slot_vector(c_vecs, "COLOR", "hue") or None
+    _f_lum: Optional[Tuple[float, ...]] = None
+    _f_sat: Optional[Tuple[float, ...]] = None
+    _f_hue: Optional[Tuple[float, ...]] = None
+    if flank is not None:
+        _f_lum = _vec("lum", float(flank.get("mean_lum_left", 0.0)))
+        _f_sat = _vec("sat", float(flank.get("mean_sat_contrast", 0.0)))
+        # [M57 / 3.8] THE HUE SLOT CARRIES THE HUE (the flank's circular
+        # mean opponent angle, `mean_hue`); a None mean_hue is the
+        # unmeasured hue and ABSTAINS, exactly as the bins path now
+        # carries ABSENT there [Audit-2].
+        _f_hue = (_vec("hue", float(flank.get("mean_hue")))
+                  if flank.get("mean_hue") is not None
+                  else _absent_vec("hue"))
+    if pooled is not None and any(
+            pooled.get(k) is not None for k in ("lum", "sat", "hue")):
+        # [O4 / M54 FIX-2] The enclosure-weighted figure-side material governs
+        # per axis whenever it measured that axis; [Audit-2] the other
+        # sources fill the axes it did not, and only an axis no source
+        # measured abstains [M53 / D3].
+        lum_vec = ((_vec("lum", float(pooled["lum"])))
+                   if pooled.get("lum") is not None
+                   else (_c_lum or _f_lum or _absent_vec("lum")))
+        sat_vec = ((_vec("sat", float(pooled["sat"])))
+                   if pooled.get("sat") is not None
+                   else (_c_sat or _f_sat or _absent_vec("sat")))
+        hue_vec = ((_vec("hue", float(pooled["hue"])))
+                   if pooled.get("hue") is not None
+                   else (_c_hue or _f_hue or _absent_vec("hue")))
+    elif has_color:
+        if not c_vecs:
+            # the colour detection carries no graded vector: its continuous
+            # levels are unavailable, so NO population is claimed for the
+            # patch (the bins path reads it instead).
+            return ()
+        lum_vec, sat_vec, hue_vec = _c_lum, _c_sat, _c_hue
     elif flank is not None:
-        members = flank.get("members") or ()
-        n_mem = len(members)
-        lum_diff = (sum(abs(float(m.get("lum_diff", 0.0))) for m in members) / n_mem
-                    if n_mem else 0.0)
-        lum_vec = _vec("lum", float(flank.get("mean_lum_left", 0.0)))
-        sat_vec = _vec("sat", float(flank.get("mean_sat_contrast", 0.0)))
-        # [M57 / 3.8] THE HUE SLOT CARRIES THE HUE.  It carried `lum_diff * 2*pi` -- the mean
-        # absolute LUMINANCE difference pushed through the slot's 16-cycle -- so a black/white
-        # edge and a red/green edge were the same "hue", and any two surfaces whose contrast
-        # happened to match were the same colour.  The measurement the slot names is the flank's
-        # own opponent angle: `chain_flank_fields` now returns the circular mean hue of the
-        # chain's neighbours (`mean_hue`) and the circular hue STEP across the boundary
-        # (`mean_hue_step`).  The slot takes the mean hue of the surface the fragment is made of;
-        # the step is the boundary's property, and it stays in the flank record.
-        hue_vec = (_vec("hue", float(flank.get("mean_hue")))
-                   if flank.get("mean_hue") is not None else _absent_vec("hue"))
+        lum_vec, sat_vec, hue_vec = _f_lum, _f_sat, _f_hue
     else:
         # [M53 / D3] No measurement at all: ABSTAIN (flat vector), never bin 0 (RED).
         lum_vec = _absent_vec("lum")
@@ -754,9 +768,14 @@ class SurfaceLens(HigherLens):
                 and getattr(c_det.sigma, "class_", "") == "COLOR"
                 and len(c_det.sigma.quantized) >= 5):
             c_q = c_det.sigma.quantized
-        lum = slot_value(c_det.sigma, "COLOR", "lum", default=0.0) if c_q else 0.0
-        sat = slot_value(c_det.sigma, "COLOR", "sat", default=0.0) if c_q else 0.0
-        hue = slot_value(c_det.sigma, "COLOR", "hue", default=0.0) if c_q else 0.0
+        # [Audit-2] an axis no source has measured yet carries ABSENT,
+        # not a fabricated 0.0 level (bin 0): the flank path below and
+        # the pooled override fill what they measure, and whatever is
+        # still ABSENT at the tuple is written as ABSENT -- the same
+        # abstention `_surface_population` encodes as a flat vector.
+        lum = slot_value(c_det.sigma, "COLOR", "lum", default=0.0) if c_q else ABSENT
+        sat = slot_value(c_det.sigma, "COLOR", "sat", default=0.0) if c_q else ABSENT
+        hue = slot_value(c_det.sigma, "COLOR", "hue", default=0.0) if c_q else ABSENT
         # [ROUND 10 / D] Texture. `texture_richness` already prefers the B4
         # rich signature (second-order statistics of the pooled Gabor complex
         # energy) when the region carries one; for a field-region surface with
@@ -824,13 +843,15 @@ class SurfaceLens(HigherLens):
                        * float(_SURFACE_SPEC["lum"].n_bins))
                 sat = (float(flank.get("mean_sat_contrast", 0.0))
                        * float(_SURFACE_SPEC["sat"].n_bins))
-                # [Audit] mean_hue is written as a float by
-                # chain_flank_fields today, but an explicit None must
-                # not raise (or feed ABSENT into the hue cycle): the
-                # unmeasured hue keeps the 0.0 level, never ABSENT.
+                # [Audit-2] a None mean_hue is the UNMEASURED hue: it
+                # must not raise in float(None), and it must not
+                # fabricate RED (the 0.0 level).  It stays ABSENT --
+                # aligned with `_surface_population`, which abstains
+                # (flat vector) on the same axis -- and the hue cycle
+                # below is never fed the sentinel (guarded there).
                 _mean_hue = flank.get("mean_hue")
                 hue = (float(_mean_hue) / (2.0 * math.pi) * 16.0
-                       if _mean_hue is not None else 0.0)
+                       if _mean_hue is not None else ABSENT)
         # [O4] The enclosure-pooled material, when available, is the
         # surface's OWN measurement and supersedes the flank estimate.
         # [Audit] this override was trapped inside `if not c_q:`, so
@@ -863,17 +884,24 @@ class SurfaceLens(HigherLens):
             grad_mag_bin = slot_value(best.sigma, "BORDER_OWNERSHIP", "strength",
                                       default=0.0)
 
+        # [Audit-2] ABSENT is written through as ABSENT and NEVER fed
+        # to _level_bin / qi_circ (neither checks is_absent): an
+        # unmeasured axis abstains in the bins exactly as
+        # `_surface_population` abstains in the graded vectors.
         quantized = (
             float(shape_bin),
-            float(_level_bin(_SURFACE_SPEC["lum"], lum)),
+            float(ABSENT) if is_absent(lum)
+            else float(_level_bin(_SURFACE_SPEC["lum"], lum)),
             # The hue slot carries the SOURCE detection's level: its bin IS
             # that level's index on the 16-cycle (the angular axis' index),
             # and the graded axis is that same axis. The level is written
             # directly because the level -> angle conversion is not exactly
             # invertible in floating point (11/16 of a turn is not a
             # representable multiple of pi/8).
-            float(qi_circ(hue, 16.0, 16)),
-            float(_level_bin(_SURFACE_SPEC["sat"], sat)),
+            float(ABSENT) if is_absent(hue)
+            else float(qi_circ(hue, 16.0, 16)),
+            float(ABSENT) if is_absent(sat)
+            else float(_level_bin(_SURFACE_SPEC["sat"], sat)),
             float(quantise(_SURFACE_SPEC["tex"], float(tex or 0.0))),
             float(_level_bin(_SURFACE_SPEC["grad_mag"], grad_mag_bin)),
             float(_level_bin(_SURFACE_SPEC["grad_side"], grad_side)),
@@ -911,8 +939,13 @@ class SurfaceLens(HigherLens):
         if not _pop:
             # No continuous source for some axis: keep the coarse-bins
             # population (never a mis-shaped one) rather than dropping the
-            # graded reading entirely.
-            _pop = population_for_bins("SURFACE_PATCH", quantized)
+            # graded reading entirely.  [Audit-2] `population_for_bins`
+            # does not check is_absent, so ABSENT bins are sanitized to
+            # 0.0 for THIS degraded fallback only; the stored lookup key
+            # keeps the sentinel.
+            _pop = population_for_bins(
+                "SURFACE_PATCH",
+                tuple(0.0 if is_absent(_q) else _q for _q in quantized))
 
         # [L15b] opt-in shadow attenuation of z ONLY (sigma.quantized
         # and the population vector are never modified).  Sample

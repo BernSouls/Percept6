@@ -405,8 +405,17 @@ def _nms(points: List[Keypoint], min_sep: float) -> List[Keypoint]:
         _lp = _log2_scale(float(p.scale))
         clash = False
         for q, _lq in keep:
+            # [Audit-2] a non-positive scale reads -inf: two of those
+            # would compute -inf - -inf = NaN (never <= the octave
+            # gate, so no clash was ever reported).  Both -inf means
+            # the SAME (unmeasured) scale; exactly one means different
+            # scale regimes, which cannot clash on scale grounds.
+            if _lp == float("-inf") or _lq == float("-inf"):
+                _scale_ok = (_lp == _lq)
+            else:
+                _scale_ok = abs(_lp - _lq) <= SCALE_OCTAVES
             if (abs(p.x - q.x) <= min_sep and abs(p.y - q.y) <= min_sep
-                    and abs(_lp - _lq) <= SCALE_OCTAVES):
+                    and _scale_ok):
                 clash = True
                 break
         if not clash:

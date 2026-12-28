@@ -110,7 +110,11 @@ def _circular_spread_bin(thetas: List[float]) -> int:
 def _clip_bin(value: Any, n_bins: int, lo: float = 0.0,
               hi: float = 1.0) -> int:
     """Clip a float into [lo, hi] and bin it into n_bins slots."""
-    if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+    # [Audit-2] bool is an int subclass (True would bin as 1.0) and a
+    # degenerate span has no bins to land in: both read as 0, matching
+    # corner_lens._clip_bin.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or hi <= lo or not math.isfinite(float(value)):
         return 0
     v = min(hi, max(lo, float(value)))
     q = int(math.floor((v - lo) / ((hi - lo) / float(n_bins))))

@@ -2512,7 +2512,22 @@ class PolarityLens:
         # the same sum with its two halves kept apart).
         _split = g.get("polarity_split") if isinstance(g, dict) else None
         if _split is not None:
-            normalized = float(_split)
+            # [Audit-2] a bool or non-finite split is NO measurement,
+            # never a verdict: min/max clamping would silently turn
+            # NaN into -1.0 (strong OFF-dominant) and +inf into +1.0.
+            if isinstance(_split, bool):
+                return 1, 0.0
+            try:
+                _split_f = float(_split)
+            except (TypeError, ValueError):
+                return 1, 0.0
+            if not math.isfinite(_split_f):
+                return 1, 0.0
+            normalized = _split_f
+        # [Audit-2] the fallback ratio can also be non-finite (a NaN/inf
+        # sample in `simple`): abstain-balanced, never a clamped verdict.
+        if not math.isfinite(normalized):
+            return 1, 0.0
         # [Audit] the POLARITY axis is declared [-1, 1]: the
         # |even|-weighted mean over the unweighted rms can exceed it
         # on spiky arrays (one dominant sample), and a hand-built
