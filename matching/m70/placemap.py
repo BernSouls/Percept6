@@ -1620,6 +1620,10 @@ def _v2_precompute(grey, rgb, support_r: float, *,
         "log_raw": log_raw, "log_lum_s": log_lum_s,
         "gx_lg": gx_lg, "gy_lg": gy_lg,
         "gx_o1": gx_o1, "gy_o1": gy_o1, "gx_o2": gx_o2, "gy_o2": gy_o2,
+        #: [Atoms Part 1] smoothed log-opponent planes, exposed for
+        #: the v3 basis (matching/atoms).  Purely additive: no v2
+        #: consumer reads these keys (golden-pinned).
+        "o1_s": o1_s, "o2_s": o2_s,
         "mag": mag, "ang0": ang0,
         "gx_raw": gx_raw, "gy_raw": gy_raw,
         "surface_maps": surface_maps, "sigma": sigma,
