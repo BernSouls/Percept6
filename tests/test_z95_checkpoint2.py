@@ -7,7 +7,9 @@ F10 uint8 normalisation (consensus._validate_image) + texture-ridge
     noise floor (figure._texture_ridge)
 F12 verify3d derived visibility radius
 F13 dorsal neighbor scan completeness (true kNN union)
-F15 rigidity common-epoch cohorts + 90% affine trim
+F15 rigidity common-epoch cohorts + outlier-bounded affine cost
+    ([Z9.5 CP4] fractional trim replaced by 5-sigma winsorize --
+    see test_z95_checkpoint4)
 F17 4-connected figure frontier (cross kernel)
 F18 shadow chromaticity cosine guard (consensus._shadow_likelihood)
 F19 degenerate similarity -> None (deform.fit_similarity_2d)
@@ -336,14 +338,19 @@ def _rigid_scene(rng, n=30):
     return ref, cur
 
 
-def test_f15_trim_outliers_do_not_flip_verdict():
+def test_f15_outliers_do_not_flip_verdict():
+    # [Z9.5 CP4] renamed from _trim_: CP2's fractional trim was
+    # replaced by 5-sigma winsorizing of squared residuals (the
+    # trim's chi2 calibration ate genuine hinge signal; see
+    # test_z95_checkpoint4).  The outlier-robustness contract --
+    # gross outliers must not flip a rigid verdict -- is unchanged.
     from p6ext.rigidity import Persist, rigidity_2d_test
     rng = np.random.default_rng(0)
     ref, cur = _rigid_scene(rng)
     out = rigidity_2d_test("a", ref, cur, range(30), Persist(1))
     assert out.verdict == "rigid"
     # two gross outliers (6.7% of tracks): untrimmed chi-square
-    # flips non_rigid; the 90% trim keeps the verdict rigid.
+    # flips non_rigid; winsorizing each r^2 at 25 keeps it rigid.
     cur2 = cur.copy()
     cur2[0] += 60.0
     cur2[1] -= 55.0

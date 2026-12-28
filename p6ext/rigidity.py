@@ -185,18 +185,27 @@ class Rigidity2DResult:
     labels: dict = _field(default_factory=dict)     # track_id -> 0/1
 
 
-def _affine_cost(ref, cur, sigma, iters=10, trim=0.9):
-    """Huber IRLS fit; returns (chi-square, n_keep) TRIMMED to the
-    smallest ``trim`` share of squared standardized residuals.
+def _affine_cost(ref, cur, sigma, iters=10, cap2=25.0):
+    """Huber IRLS fit; returns (chi-square, n) with each squared
+    standardized residual WINSORIZED at ``cap2`` (5 sigma).
 
     [Build Z] the old cost was the UNWEIGHTED sum, so a single
     gross outlier track dominated it and flipped the verdict --
     the Huber IRLS only downweighted the FIT, not the final cost.
-    [Build Z9.5 F15] the cost now sums only the best 90% of
-    residuals (at most 10% of tracks can be gross outliers without
-    moving the statistic); callers scale the chi-square dof by
-    n_keep = ceil(trim * n).  Small cohorts (n < 10) keep every
-    residual -- trimming 1 of 6 would gut the test."""
+    [Build Z9.5 F15] gross-outlier influence is bounded by
+    winsorizing: one mistracked point contributes at most cap2
+    instead of an unbounded r^2, while callers keep dof 2n-6
+    (returning n as n_keep preserves the call-site contract).
+    [Z9.5 CP4 correction] CP2 first implemented F15 as a
+    fractional trim (sum of best 90%, dof 2*ceil(0.9n)-6).  That
+    broke genuine hinge detection (test_closed_loop_z3's split
+    slipped t=4 -> t=5): the trimmed sum is NOT chi^2(2k-6)
+    distributed (under H0 its mean sits far below 2k-6), and a
+    hinge's misfit concentrates in the extreme-x tracks --
+    exactly the trimmed tail.  Winsorizing at
+    5 sigma touches nothing under H0 (P(r^2 > 25) ~ 4e-6) and
+    leaves genuine misfit (r^2 <~ 20) untouched, while a gross
+    outlier (r^2 ~ 10^2-10^3) is capped to a bounded share."""
     A = np.c_[ref - ref.mean(0), np.ones(len(ref))]
     w = np.ones(len(ref))
     for _ in range(iters):
@@ -204,11 +213,8 @@ def _affine_cost(ref, cur, sigma, iters=10, trim=0.9):
         M = np.linalg.lstsq(A * sw, cur * sw, rcond=None)[0]
         r = np.linalg.norm(cur - A @ M, axis=1) / sigma
         w = np.minimum(1.0, 1.345 / np.maximum(r, 1e-9))
-    r2 = np.sort((r ** 2).ravel())
-    n = len(r2)
-    keep = n if n < 10 else max(4, int(np.ceil(float(trim) * n)))
-    keep = min(keep, n)
-    return float(r2[:keep].sum()), keep
+    r2 = (r ** 2).ravel()
+    return float(np.minimum(r2, float(cap2)).sum()), len(r2)
 
 
 def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.0,

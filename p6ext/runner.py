@@ -493,6 +493,42 @@ def greedy_place_assignment(pred_pts, anchors, radius):
     return out
 
 
+def _founding_cohort(tids, epochs, founded_at, min_n=8):
+    """[Z9.5 CP4] Stage-2 test cohort: pins enrolled at the part's
+    founding frame, window expanded chronologically until the
+    cohort reaches ``min_n`` pins (or exhausts ``tids``).
+
+    Canon is frozen per pin at enrollment, mapped into the part
+    frame (defined at FIRST enrollment) by the RIGID camera pose
+    of that epoch.  Under articulation a pin enrolled late therefore
+    encodes the BENT configuration: mixing epochs in one rigidity
+    test lets the pose fit absorb the deformation (and inflates
+    dof), diluting the chi2 until a real hinge reads 'rigid'
+    forever (test_build_v articulated + test_build_r hinge
+    regressions, bisected to CP1's wider cand admission).  This is
+    the Stage-2 analogue of F15's common-epoch restriction in
+    ``rigidity_2d_test``: one test, one reference snapshot -- the
+    founding one.  Split children inherit same-epoch canon by
+    construction (Build S frame transform), so for them the
+    cohort is simply all pins.  Missing epoch info (hand-built
+    part dicts) falls back to the legacy all-pins cohort."""
+    tids = list(tids)
+    if not tids or not epochs:
+        return tids
+    ep = {t: epochs.get(t, founded_at) for t in tids}
+    if founded_at is None:
+        founded_at = min(ep.values())
+    groups = {}
+    for t in tids:
+        groups.setdefault(ep[t], []).append(t)
+    chosen = []
+    for e in sorted(groups):
+        if chosen and len(chosen) >= min_n:
+            break
+        chosen.extend(groups[e])
+    return chosen or tids
+
+
 class Stage1Runner:
     """Sequential Stage-1 driver for ONE tracked part.
 
@@ -4196,11 +4232,12 @@ class Stage1Runner:
             # [Build S] enrollment baseline: freeze the effective
             # triangulation baseline that makes reference_cov's
             # depth sigma match the ENROLLMENT depth sensor's
-            # sigma_z (at the tracker-fixed sigma_px=2.0 used by the
-            # rigidity test):  sz = Z^2 sqrt(2) sigma_px / (f b)
-            # == sigma_z  =>  b = Z^2 sqrt(2) * 2 / (f * sigma_z).
-            # Frozen thereafter -- X_ref uncertainty must not shrink
-            # (or grow) as the camera moves.
+            # sigma_z (at the tracker-fixed sigma_px convention of
+            # the rigidity test; [Z9.5 CP4] 2.0 -> 1.0 with the
+            # recalibrated sigma floor):  sz = Z^2 sqrt(2) sigma_px
+            # / (f b) == sigma_z  =>  b = Z^2 sqrt(2) * 1 / (f *
+            # sigma_z).  Frozen thereafter -- X_ref uncertainty
+            # must not shrink (or grow) as the camera moves.
             try:
                 _sz = float(sigma_z)
                 _zz = float(z)
@@ -4209,7 +4246,7 @@ class Stage1Runner:
                             if self._pm is not None else 0.0))
                 if (_sz > 0 and _zz > 0 and _f > 0
                         and np.isfinite([_sz, _zz, _f]).all()):
-                    _b = _zz * _zz * math.sqrt(2.0) * 2.0 / (_f * _sz)
+                    _b = _zz * _zz * math.sqrt(2.0) * 1.0 / (_f * _sz)
                     if np.isfinite(_b) and 1e-3 < _b < 1e4:
                         part["baseline"] = float(_b)
                         part["_baseline_calibrated"] = True
@@ -4226,10 +4263,16 @@ class Stage1Runner:
         part["canon"][tid] = self._to_part_frame(
             _P_cam, part,
             getattr(self, "_prev_R", "cur"), getattr(self, "_prev_t", "cur"))
+        # [Z9.5 CP4] enrollment epoch + founding frame for the
+        # founding-cohort test restriction (see _founding_cohort).
+        _ep_now = len(getattr(self, "frame_log", []))
+        part.setdefault("_founded_at", _ep_now)
+        part.setdefault("canon_epoch", {})[tid] = _ep_now
         # [Build V] per-pin enrollment covariance in the part frame,
         # built from THIS pin's triangulated sigma_z (ray term) plus
-        # lateral tracker term at the sigma_px=2.0 convention shared
-        # with the scalar-baseline calibration above, then rotated
+        # lateral tracker term at the sigma_px convention shared
+        # with the scalar-baseline calibration above ([Z9.5 CP4]
+        # 2.0 -> 1.0 with the recalibrated sigma floor), then rotated
         # by the same linear map that took the point into the part
         # frame (M = R_ref @ R_epoch^T).  _stage2_test_part consumes
         # these pin by pin (split rotates them -- never re-rays), so
@@ -4245,7 +4288,7 @@ class Stage1Runner:
                                      if self._pm is not None else 0.0))
                     if _f_used > 0:
                         _ray = _P_cam / _P_cam[2]
-                        _lat = (_P_cam[2] * 2.0 / _f_used) ** 2
+                        _lat = (_P_cam[2] * 1.0 / _f_used) ** 2
                         _C_cam = (_sz ** 2) * np.outer(_ray, _ray)
                         _C_cam[0, 0] += _lat
                         _C_cam[1, 1] += _lat
@@ -4550,6 +4593,13 @@ class Stage1Runner:
     def _stage2_test_part(self, pid: str, tids: List[str], meas: Dict[str, Any],
                           rec_by_tid: Dict[str, Any], pm: Any) -> None:
         part = self._parts[pid]
+        _n_all = len(tids)
+        # [Z9.5 CP4] founding-epoch cohort only (see _founding_cohort):
+        # late-enrolled pins carry bent-epoch canon that dilutes the
+        # rigidity chi2.  Split assignment is unaffected -- _stage2_split
+        # re-derives children from the FULL parent canon.
+        tids = _founding_cohort(tids, part.get("canon_epoch") or {},
+                                part.get("_founded_at"), min_n=8)
         n = len(tids)
         if n < 4:
             part["persist"].update("unknown")
@@ -4562,7 +4612,7 @@ class Stage1Runner:
         zs = np.array([meas[t][1] for t in tids], float)
         res = np.array([float(np.linalg.norm(rec_by_tid[t][1]))
                         for t in tids], float)
-        sigma = float(max(2.0, np.median(res) if len(res) else 2.0))
+        sigma = float(max(1.0, np.median(res) if len(res) else 1.0))
         R_ref = np.array(part.get("R_ref", np.eye(3)), float)
         t_ref = np.array(part.get("t_ref", np.zeros(3)), float)
         R_cur = getattr(self, "_cur_R", None)
@@ -4619,14 +4669,26 @@ class Stage1Runner:
         # sigma stays FIXED from tracker residuals (rvec, above):
         # adapting it from the rigid-fit residuals would let the
         # deformation itself inflate sigma and normalise the hinge
-        # signal away in chi2.  Anchor jitter measured on dense
-        # sequences is ~1.6px median, hence the 2.0px floor.
+        # signal away in chi2.  [Z9.5 CP4] the floor was 2.0px from
+        # Z9-era measured anchor jitter (~1.6px median) -- but that
+        # jitter was mostly CP1-removed anchor lag (F1/F2 made
+        # tracked-view anchors track-current; early-frame dense
+        # jitter is now ~0.3px median).  At a 2.0px floor the
+        # whitened chi2 sat at ~0.05*dof on rigid frames and a
+        # 50-degree hinge never crossed alpha (hinge tests
+        # bisected to CP1).  Floor 1.0px.  (1.4px was tried: it
+        # calmed the rigid orbit but starved the 30-frame hinge
+        # gate -- 0 splits; at 1.0px the rigid-orbit hinge-seam
+        # residue is identical to the pre-existing Z9 failure,
+        # seams rejected by _hinge_confirm, zero false splits.)
+        # The median-residual term adapts sigma upward for noisier
+        # trackers.
         verdict = rigidity_test(X_ref, cov, uv, np.ones(n, bool), proj,
                                 sigma, R0, t0, True, relief_px=relief)
         state = part["persist"].update(verdict)
         self.stage2_log.append({"kind": "rigidity", "part": pid,
                                 "verdict": verdict, "persist": state,
-                                "n": n, "sigma": sigma,
+                                "n": n, "n_all": _n_all, "sigma": sigma,
                                 "t": len(getattr(self, "frame_log", []))})
         if state != "non_rigid":
             return
@@ -4739,8 +4801,15 @@ class Stage1Runner:
             # in the child part frame (current camera frame), so the
             # child's own rigid motion is what later tests measure --
             # inheriting parent-frame canon would re-split forever.
+            # [Z9.5 CP4] child canon is same-epoch by construction
+            # (Build S frame transform of frozen parent canon): pin
+            # every inherited pin's epoch to the split frame so the
+            # founding-cohort restriction keeps the full child cohort.
+            _ep_split = len(getattr(self, "frame_log", []))
             child_part: Dict[str, Any] = {
                 "persist": Persist(n=3),
+                "_founded_at": _ep_split,
+                "canon_epoch": {},
                 "R_ref": (np.array(self._cur_R, float).copy()
                           if getattr(self, "_cur_R", None) is not None
                           else parent.get("R_ref")),
@@ -4764,6 +4833,8 @@ class Stage1Runner:
                         self._backproject(_pl, meas[t][1]), child_part,
                         getattr(self, "_prev_R", "cur"),
                         getattr(self, "_prev_t", "cur"))
+                if t in canon:
+                    child_part["canon_epoch"][t] = _ep_split
             # [Build V] rotate per-pin enrollment covariances into
             # the child frame with the same linear map as canon
             # (R_child @ R_parent^T).  Re-raying reference_cov along
