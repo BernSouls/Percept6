@@ -223,6 +223,101 @@ def test_boundary_aligned_to_patch_ang0_invariance():
     assert base.valid == alt.valid and base.dir_valid == alt.dir_valid
 
 
+# ------------------------------------------- audit regressions (Phase A)
+def test_layout_ax_sector_centered_on_ridge():
+    # Anchor ON the bright ridge of vertical stripes: the ridge runs
+    # along ang0+pi/2, so the centred axial sector 2 must dominate.
+    # (Pre-fix quadrant split put the ridge on a bin boundary and
+    # cancelled both quadrants toward zero.)
+    h = w = 96
+    xx = np.arange(w, dtype=np.float64)[None, :].repeat(h, axis=0)
+    grey = np.exp(-0.9 + 0.55 * np.cos(2 * np.pi * (xx - 48.0) / 24.0))
+    rgb = np.repeat(np.clip(np.round(grey * 255), 0, 255)
+                    .astype(np.uint8)[..., None], 3, axis=2)
+    pre = PM._v2_precompute(grey, rgb, 16.0)
+    ax = V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-ax")
+    assert ax.valid is True
+    assert int(np.argmax(ax.vec[0:4])) == 2
+    assert int(np.argmax(ax.vec[4:8])) == 2
+    assert ax.vec[6] > 0.5          # along-ridge sector, outer ring
+    assert ax.vec[4] < -0.5         # across-ridge hits troughs
+
+
+def test_layout_separates_junctions():
+    def junction(kind):
+        img = np.full((96, 96), 0.15)
+        if kind in ("plus", "T"):
+            img[43:53, 20:76] = 0.85
+        if kind == "plus":
+            img[20:76, 43:53] = 0.85
+        elif kind == "T":
+            img[43:76, 43:53] = 0.85
+        elif kind == "L":
+            img[20:76, 43:53] = 0.85
+            img[66:76, 43:76] = 0.85
+        rgb = np.repeat(np.clip(img * 255, 0, 255)
+                        .astype(np.uint8)[..., None], 3, axis=2)
+        pre = PM._v2_precompute(img, rgb, 16.0)
+        return V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-pol")
+
+    vecs = {k: np.array(junction(k).vec) for k in ("plus", "T", "L")}
+    for a in vecs:
+        for b in vecs:
+            if a < b:
+                assert np.linalg.norm(vecs[a] - vecs[b]) > 1.0
+
+
+def test_valid_mask_partial_clipping():
+    # Left half black (invalid), right half grey.  Anchor deep in the
+    # black: inner disk has NO valid_col pixels -> inner COLOUR dims
+    # invalid (zeros), NOT duplicated from the outer ring.
+    h = w = 96
+    grey = np.full((h, w), 0.5)
+    grey[:, :48] = 0.0
+    rgb = np.repeat((grey * 255).astype(np.uint8)[..., None], 3, axis=2)
+    forms = _forms_of(grey, rgb, (40.0, 48.0), 12.0)
+    col = forms["COLOUR"]
+    assert col.valid_mask[0:2] == (False, False)
+    assert col.valid_mask[2:4] == (True, True)
+    assert col.vec[0:2] == (0.0, 0.0)
+    bf = forms["BOUNDARY-full"]
+    assert bf.valid_mask[0:8] == (False,) * 8     # inner ring unmeasured
+    assert bf.valid_mask[16] is True              # disk has valid pixels
+
+
+def test_empty_disk_no_fabrication():
+    grey = np.zeros((64, 64))
+    rgb = np.zeros((64, 64, 3), np.uint8)
+    forms = _forms_of(grey, rgb, (32.0, 32.0), 8.0)
+    bf = forms["BOUNDARY-full"]
+    assert bf.valid is False
+    assert bf.valid_mask == (False,) * 17
+    assert all(v == 0.0 for v in bf.vec)
+    sf = forms["SURFACE"]
+    assert sf.valid is False and sf.dir_valid is False
+    assert sf.valid_mask == (False,) * 10
+    assert forms["COLOUR"].valid is False
+    assert forms["COLOUR"].valid_mask == (False,) * 6
+
+
+def test_polar_smooth_cached_per_precompute():
+    g = _golden()
+    pre, _grey, _gm = _precompute(_golden_image(g), support_r=6.0)
+    V3.extract_form(pre, (30.0, 22.0), 12.0, "LAYOUT-pol")   # sigma 1.5
+    cache = pre.get("_v3_smooth_cache", {})
+    assert 1.5 in cache
+    arr1 = cache[1.5]
+    V3.extract_form(pre, (44.0, 30.0), 12.0, "LAYOUT-pol")
+    assert cache[1.5] is arr1 and len(cache) == 1            # reused
+    V3.extract_form(pre, (30.0, 22.0), 16.0, "LAYOUT-ax")
+    assert 2.0 in cache and len(cache) == 2
+
+
+def _forms_of(grey, rgb, anchor, radius):
+    return V3.extract_forms(PM._v2_precompute(grey, rgb, radius),
+                            anchor, radius)
+
+
 # ------------------------------------------------------- 8 no cv2 here
 def test_zero_cv2_in_atoms_package():
     atoms_dir = Path(__file__).parent.parent / "matching" / "atoms"

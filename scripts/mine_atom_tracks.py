@@ -34,6 +34,20 @@ from matching.atoms import detector, tracks  # noqa: E402
 LK_WIN = (25, 25)
 LK_CRITERIA = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01)
 
+#: spec v11.0 dual FB gates: per-step chain max <= 1.0 px (the
+#: builder's step_fb_err gate) AND direct keyframe->frame->
+#: keyframe LK FB <= 1.5 px across the whole gap.  The direct
+#: error is folded onto the step scale (direct * 1.0/1.5) so the
+#: single schema field enforces both.  A direct track that LK
+#: cannot measure at all (status=0, common on legitimately
+#: deforming texture) folds NOTHING: absence of a measurement is
+#: not a bad measurement, and the chained per-step FB remains
+#: the fallback evidence.
+KF_DIRECT_FB_MAX = 1.5
+STEP_FB_MAX_LK = 1.0
+_KF_FB_SCALE = STEP_FB_MAX_LK / KF_DIRECT_FB_MAX
+_KF_FB_CAP = 3.0 * KF_DIRECT_FB_MAX
+
 
 def _to_grey(frame_bgr: np.ndarray) -> np.ndarray:
     g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
@@ -55,9 +69,19 @@ def _disk_offsets(radius: float, stride: int = 2) -> np.ndarray:
     return _OFFSET_CACHE[key]
 
 
-def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray, anchor_pos: dict,
-                  incoming: dict, radii: dict) -> Dict[int, float]:
-    """Mean |d log-lum| over each point's disk: anchor frame vs here."""
+def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
+                  grey_a: np.ndarray, grey_b: np.ndarray,
+                  anchor_pos: dict, incoming: dict,
+                  radii: dict) -> Dict[int, float]:
+    """Median |d log-lum| over each point's disk (both-valid pixels).
+
+    MEDIAN, not mean: exposure/blur shifts move the whole disk,
+    while a few-px endpoint error on high-frequency texture moves
+    only edge pixels - the median responds to the former and is
+    robust to the latter (the old unwarped mean triggered on pure
+    motion).  Shadow pixels (grey <= 0.01 in either frame) are
+    excluded so log-noise in the dark cannot masquerade as
+    photometric change."""
     h, w = log_a.shape
     out: Dict[int, float] = {}
     by_radius: Dict[float, list] = {}
@@ -77,13 +101,16 @@ def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray, anchor_pos: dict,
         both = va & vb
         la = log_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
         lb = log_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
-        diff = np.abs(lb - la)
-        cnt = both.sum(axis=1)
-        mean = np.where(cnt > 0,
-                        (diff * both).sum(axis=1) / np.maximum(cnt, 1),
-                        0.0)
+        ga = grey_a[np.clip(ya, 0, h - 1), np.clip(xa, 0, w - 1)]
+        gb = grey_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        ok = both & (ga > 0.01) & (gb > 0.01)
+        diff = np.where(ok, np.abs(lb - la), np.nan)
+        cnt = ok.sum(axis=1)
+        with np.errstate(all="ignore"):
+            med = np.nanmedian(diff, axis=1)
         for i, pid in enumerate(pids):
-            out[pid] = float(mean[i]) if cnt[i] >= 8 else 0.0
+            out[pid] = float(med[i]) \
+                if cnt[i] >= 8 and np.isfinite(med[i]) else 0.0
     return out
 
 
@@ -126,6 +153,39 @@ def _lk_step(prev_grey_u8: np.ndarray, grey_u8: np.ndarray,
     chain_fb.update(new_fb)
 
 
+def _direct_kf_fb(prev_kf_u8: np.ndarray, grey_u8: np.ndarray,
+                  anchor_pos: dict, incoming: dict) -> Dict[int, float]:
+    """Direct prev-keyframe -> current -> prev-keyframe LK FB errors
+    (px) for the fed chains, seeded at their ANCHOR positions.
+    Catches smooth multi-frame drift that the per-step FB max
+    cannot see.  Only MEASURABLE tracks are reported: a failed
+    direct track (expected on deforming texture even for perfect
+    chains) is omitted so the caller folds nothing - the chained
+    per-step FB remains the fallback evidence, not a cap penalty."""
+    pids = sorted(incoming)
+    if not pids:
+        return {}
+    pts0 = np.array([anchor_pos[p] for p in pids],
+                    dtype=np.float32).reshape(-1, 1, 2)
+    fwd, st, _e = cv2.calcOpticalFlowPyrLK(
+        prev_kf_u8, grey_u8, pts0, None, winSize=LK_WIN, maxLevel=3,
+        criteria=LK_CRITERIA)
+    if fwd is None or st is None:
+        return {}
+    back, bst, _e2 = cv2.calcOpticalFlowPyrLK(
+        grey_u8, prev_kf_u8, fwd, None, winSize=LK_WIN, maxLevel=3,
+        criteria=LK_CRITERIA)
+    if back is None or bst is None:
+        return {}
+    fb = np.linalg.norm(
+        back.reshape(-1, 2).astype(np.float64)
+        - pts0.reshape(-1, 2).astype(np.float64), axis=1)
+    ok = (st.reshape(-1).astype(bool) & bst.reshape(-1).astype(bool)
+          & np.isfinite(fb))
+    return {p: float(min(fb[i], _KF_FB_CAP))
+            for i, p in enumerate(pids) if ok[i]}
+
+
 def mine_video(path: str, *, gap: int = 8, stride: int = 1,
                max_frames=None, max_points_per_tier: int = 700,
                grid_spacing_frac: float = 1.25,
@@ -145,7 +205,10 @@ def mine_video(path: str, *, gap: int = 8, stride: int = 1,
     carried_streak: dict = {}
     prev_grey_u8 = None
     prev_kf_log = None
+    prev_kf_grey = None
+    prev_kf_u8 = None
     frame_idx = -1
+    proc_idx = -1
     n_keyframes = 0
     try:
         while True:
@@ -157,9 +220,13 @@ def mine_video(path: str, *, gap: int = 8, stride: int = 1,
                 break
             if stride > 1 and frame_idx % stride:
                 continue
+            proc_idx += 1
             grey = _to_grey(frame)
             grey_u8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            is_kf = (frame_idx % max(1, gap) == 0)
+            #: keyframes counted in PROCESSED frames: with stride>1
+            #: the old frame_idx % gap test silently stretched the
+            #: gap to lcm(gap, stride).
+            is_kf = (proc_idx % max(1, gap) == 0)
             if prev_grey_u8 is not None and active:
                 _lk_step(prev_grey_u8, grey_u8, active, chain_fb)
             prev_grey_u8 = grey_u8
@@ -176,15 +243,22 @@ def mine_video(path: str, *, gap: int = 8, stride: int = 1,
                                   float(chain_fb.get(pid, 0.0)))
                             for pid, xy in active.items()
                             if pid in anchor_pos}
+                direct_fb = _direct_kf_fb(prev_kf_u8, grey_u8,
+                                          anchor_pos, incoming)
+                incoming = {
+                    pid: (x, y, max(
+                        fb, direct_fb[pid] * _KF_FB_SCALE)
+                        if pid in direct_fb else fb)
+                    for pid, (x, y, fb) in incoming.items()}
                 log_b = np.log(np.maximum(grey, 1e-3))
-                pdeltas = _photo_deltas(prev_kf_log, log_b, anchor_pos,
-                                        incoming, radii)
+                pdeltas = _photo_deltas(prev_kf_log, log_b, prev_kf_grey,
+                                        grey, anchor_pos, incoming, radii)
                 rows = builder.add_keyframe(frame_idx, dets,
                                             incoming=incoming,
                                             photo_deltas=pdeltas)
-                prev_kf_log = log_b
-            if n_keyframes == 1:
-                prev_kf_log = np.log(np.maximum(grey, 1e-3))
+            prev_kf_log = np.log(np.maximum(grey, 1e-3))
+            prev_kf_grey = grey
+            prev_kf_u8 = grey_u8
             active = {r.point_id: np.array([r.x, r.y], dtype=np.float64)
                       for r in rows}
             chain_fb = {r.point_id: 0.0 for r in rows}
@@ -234,15 +308,27 @@ def main(argv=None) -> int:
     ap.add_argument("--max-carried-streak", type=int, default=3)
     ap.add_argument("--unlabelled", action="store_true",
                     help="instance_group=None (fit-view-spread only)")
+    ap.add_argument("--group", action="append", default=[],
+                    metavar="STEM=GROUP",
+                    help="map a video stem to an instance_group "
+                         "(repeatable; default: stem itself)")
     args = ap.parse_args(argv)
+    group_map: Dict[str, str] = {}
+    for item in args.group:
+        if "=" not in item:
+            ap.error("--group expects STEM=GROUP, got %r" % item)
+        k, v = item.split("=", 1)
+        group_map[k.strip()] = v.strip()
     os.makedirs(args.out, exist_ok=True)
     sessions, all_pairs = [], []
     for path in args.videos:
+        stem = os.path.splitext(os.path.basename(path))[0]
         sid, rows, pairs = mine_video(
             path, gap=args.gap, stride=args.stride,
             max_frames=args.max_frames,
             max_points_per_tier=args.max_points_per_tier,
             grid_spacing_frac=args.grid_spacing_frac,
+            instance_group=group_map.get(stem),
             labelled=not args.unlabelled,
             max_carried_streak=args.max_carried_streak)
         _write_jsonl(os.path.join(args.out, "%s_rows.jsonl" % sid), rows)

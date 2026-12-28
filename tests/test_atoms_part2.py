@@ -166,15 +166,19 @@ def test_photometric_positives_colour_surface_only():
 
 
 def test_nonrigid_deformation_is_geometric():
+    # LOCALIZED deformation (moving body part against a rigid scene):
+    # a Gaussian bump displacement at the anchor neighbourhood.
     pts = _lattice()
     def aff(p):
         x, y = p
-        return (x + 10.0, y + 4.0 * math.sin(x / 20.0))
+        g = math.exp(-(((x - 160.0) ** 2 + (y - 110.0) ** 2)
+                       / (2 * 35.0 ** 2)))
+        return (x + 10.0 + 6.0 * g, y + 3.0 * g)
     rows, pairs = _two_keyframes(
         tracks.SessionBuilder("s1", "cat1"), pts, aff)
     assert pairs
-    central = [p for p in pairs if abs(p.x_a - 160) < 30
-               and abs(p.y_a - 110) < 30]
+    central = [p for p in pairs if abs(p.x_a - 160) < 40
+               and abs(p.y_a - 110) < 40]
     assert central
     assert all(p.geometric_change for p in central)
     assert all("BOUNDARY" in p.channels for p in central)
@@ -241,7 +245,7 @@ def test_unlabelled_session_isolation():
     assert all(p.use_for_identity for p in lab_pairs)
     assert all(not p.use_for_identity and p.use_for_view_spread
                for p in unl_pairs)
-    metas = [("unl", None), ("cat1s", "cat1"), ("cat3s", "cat3"),
+    metas = [("unl", None), ("lab", "cat1"), ("cat3s", "cat3"),
              ("cat5s", "cat5")]
     split_map = tracks.assign_splits(metas)
     assert split_map["unl"] == "fit"              # never dev/test
@@ -321,6 +325,136 @@ def test_fit_affine_ls_matches_lstsq():
     dst = src + np.array([3.0, -2.0])
     A = tracks.fit_affine_ls(src, dst)
     assert np.allclose(src @ A[:, :2].T + A[:, 2], dst, atol=1e-8)
+
+
+# ------------------------------------------- audit regressions (Phase A)
+def test_assign_splits_group_isolation_and_smoke():
+    metas = [("cat1_a", "cat1"), ("cat1_b", "cat1"), ("cat3_a", "cat3"),
+             ("cat5_a", "cat5"), ("unl", None)]
+    m = tracks.assign_splits(metas)
+    # sorted groups cat1, cat3, cat5 rotate fit/dev/test; both cat1
+    # sessions share the group split (no session-level leak)
+    assert m["cat1_a"] == m["cat1_b"] == "fit"
+    assert m["cat3_a"] == "dev" and m["cat5_a"] == "test"
+    assert m["unl"] == "fit"
+    # smoke group barred from test (rotates fit/dev only)
+    m2 = tracks.assign_splits(metas, smoke_sessions={"cat5_a"})
+    assert m2["cat5_a"] == "fit"
+    assert m2["cat1_a"] == "fit" and m2["cat3_a"] == "dev"
+    # hygiene rejects a fractured group and smoke-in-test
+    p1 = dataclasses.replace(_pair("cat1_a", 1, tracks.CHANNELS),
+                             instance_group="cat1")
+    p2 = dataclasses.replace(_pair("cat1_b", 2, tracks.CHANNELS),
+                             instance_group="cat1")
+    with pytest.raises(AssertionError):
+        tracks.assert_split_hygiene([p1, p2], dict(m, cat1_b="test"))
+    p5 = dataclasses.replace(_pair("cat5_a", 1, tracks.CHANNELS),
+                             instance_group="cat5")
+    with pytest.raises(AssertionError):
+        tracks.assert_split_hygiene([p5], m, smoke_sessions={"cat5_a"})
+    tracks.assert_split_hygiene([p1, p2], m)      # clean map passes
+
+
+def test_pan_jitter_08px_no_geometric_pairs():
+    # 0.8px endpoint jitter on a pure pan must NOT classify as
+    # geometric change (noise-adaptive floors).  Seed 6 was the
+    # worst offender under fixed floors.
+    pts = _lattice()
+    aff, _A = _affine_fn(shift=(24.0, 0.0))
+    _rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("pan", "cat1"), pts, aff,
+        noise=0.8, seed=6)
+    assert pairs == []
+
+
+def _lattice15():
+    return [(float(x), float(y))
+            for y in range(30, 211, 15) for x in range(30, 291, 15)]
+
+
+def test_carried_chains_excluded_from_consensus_voting():
+    pts = _lattice15()
+    idx = {p: i for i, p in enumerate(pts)}
+    aff2, _A = _affine_fn(rot_deg=12.0, scale=1.05, shift=(10.0, -6.0))
+    R, Q1, Q2 = (150.0, 105.0), (150.0, 90.0), (165.0, 105.0)
+
+    def aff_shift(p):
+        e = aff2(p)
+        return (e[0] + 2.2, e[1] + 1.4) if p in (Q1, Q2) else e
+
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff_shift,
+        drop_dets=(idx[Q1], idx[Q2]))
+    qrows = [r for r in rows if r.point_id in (idx[Q1], idx[Q2])
+             and r.frame == 8]
+    assert qrows and all(r.carried for r in qrows)
+    pids = {p.point_id for p in pairs}
+    assert idx[R] in pids                          # neighbour unaffected
+    assert idx[Q1] not in pids and idx[Q2] not in pids
+    # R's independent affine is the CLEAN consensus (carried votes
+    # excluded): predicts the true destination ~exactly.
+    rrow = [r for r in rows if r.point_id == idx[R] and r.frame == 8][0]
+    A = np.array(rrow.independent_affine).reshape(2, 3)
+    pred = tracks.apply_affine(A, np.array([R]))[0]
+    assert np.linalg.norm(pred - np.array(aff2(R))) < 0.3
+
+
+def test_high_fb_chains_excluded_from_consensus_voting():
+    pts = _lattice15()
+    idx = {p: i for i, p in enumerate(pts)}
+    aff2, _A = _affine_fn(rot_deg=12.0, scale=1.05, shift=(10.0, -6.0))
+    R, S1, S2 = (150.0, 105.0), (150.0, 90.0), (165.0, 105.0)
+
+    def aff_shift(p):
+        e = aff2(p)
+        return (e[0] + 2.2, e[1] + 1.4) if p in (S1, S2) else e
+
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff_shift,
+        fb_overrides={idx[S1]: 2.0, idx[S2]: 2.0})
+    pids = {p.point_id for p in pairs}
+    assert idx[S1] not in pids and idx[S2] not in pids   # own FB gate
+    assert idx[R] in pids
+    rrow = [r for r in rows if r.point_id == idx[R] and r.frame == 8][0]
+    A = np.array(rrow.independent_affine).reshape(2, 3)
+    pred = tracks.apply_affine(A, np.array([R]))[0]
+    assert np.linalg.norm(pred - np.array(aff2(R))) < 0.3
+
+
+def test_same_radius_matching_only():
+    P, E = (100.0, 100.0), (120.0, 100.0)
+    b = tracks.SessionBuilder("s", "g")
+    b.add_keyframe(0, [Detection(P[0], P[1], 14.0, "harris", 1.0)])
+    rows = b.add_keyframe(
+        8, [Detection(E[0] + 2.0, E[1], 20.0, "harris", 1.0),
+            Detection(E[0] + 4.0, E[1], 14.0, "harris", 1.0)],
+        incoming={0: (E[0], E[1], 0.2)})
+    r = [x for x in rows if x.point_id == 0][0]
+    assert not r.carried
+    assert (r.x, r.y) == (E[0] + 4.0, E[1])      # same tier, not closer other-tier
+    b2 = tracks.SessionBuilder("s", "g")
+    b2.add_keyframe(0, [Detection(P[0], P[1], 14.0, "harris", 1.0)])
+    rows2 = b2.add_keyframe(
+        8, [Detection(E[0] + 1.0, E[1], 20.0, "harris", 1.0)],
+        incoming={0: (E[0], E[1], 0.2)})
+    r2 = [x for x in rows2 if x.point_id == 0][0]
+    assert r2.carried and (r2.x, r2.y) == E      # other-tier det ignored
+
+
+def test_kf_err_evaluated_at_emitted_point():
+    # LK endpoint drifts 3.2px but the re-detection sits at the true
+    # destination: kf consistency is judged at the EMITTED point.
+    pts = _lattice()
+    aff, _A = _affine_fn(rot_deg=12.0, scale=1.05, shift=(10.0, -6.0))
+    target = pts.index((150.0, 110.0))
+    tx, ty = aff(pts[target])
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("s1", "cat1"), pts, aff,
+        endpoint_overrides={target: (tx + 3.0, ty + 1.0)})
+    row = [r for r in rows if r.point_id == target and r.frame == 8][0]
+    assert not row.carried
+    assert row.affine_keyframe_fb_err < 1.5
+    assert target in {p.point_id for p in pairs}
 
 
 def test_builder_rejects_unknown_pid_and_frame_reuse():

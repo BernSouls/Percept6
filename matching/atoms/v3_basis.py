@@ -31,21 +31,25 @@ Forms (dims / min_dims frozen for Part 1):
                               coherence, band-0 std/p90/patchiness).
                               Valid unless dark/clipped/empty.
   LAYOUT-pol         17 / 9   Polar sampling of log-lum smoothed at
-                              r/8 (8 rings x 64 sectors, mean
+                              r/8 (8 rings x 64 bins, mean
                               subtracted), aligned to ang0 with the
                               +pi flip toward the brighter
                               half-disk when |half_diff|/c_pol
                               >= POLARITY_FLOOR (else
-                              polarity_valid=False).  vec = 2x8
-                              ring x half-disk means + (centre -
-                              outer), all / c_pol.  Invalid if
+                              polarity_valid=False).  vec = 2 ring
+                              groups x 8 angular sectors (pi/4 each,
+                              centred at ang0 + k*pi/4) + (centre -
+                              outer), all / c_pol - distinguishes
+                              junctions (+, T, L, line-end) that
+                              BOUNDARY cannot.  Invalid if
                               c_pol < CONTRAST_FLOOR.
   LAYOUT-ax           9 / 5   Independent axial form: recomputed
                               from the raw zero-mean polar samples
                               (fold s <-> s+32), c_ax = std of the
-                              folded samples, vec = 2x4 (merged
-                              rings x axial quadrants) + (centre -
-                              outer), all / c_ax.  axial_valid=False
+                              folded samples, vec = 2 ring groups
+                              x 4 axial sectors (pi/4 each, centred
+                              at ang0 + k*pi/4) + (centre - outer),
+                              all / c_ax.  axial_valid=False
                               if c_ax < CONTRAST_FLOOR.  Used iff
                               either side's polarity_valid is False.
 
@@ -87,10 +91,15 @@ LAYOUT_FORMS = ("LAYOUT-pol", "LAYOUT-ax")
 
 @dataclass(frozen=True)
 class V3Block:
-    """One form's measurement on one patch (the spec block contract)."""
+    """One form's measurement on one patch (the spec block contract).
+
+    ``valid_mask`` is the per-dimension validity tuple
+    (``len == len(vec)``); ``valid_dims`` is its count.  Pairwise
+    distances AND the two masks: V = mask(a) & mask(b) (Prompt 3),
+    so a half-clipped ring invalidates only its own dims."""
     vec: Tuple[float, ...]
     valid: bool
-    valid_dims: int
+    valid_mask: Tuple[bool, ...]
     dir_valid: bool
     coherence: float
     basis_version: str = BASIS_VERSION
@@ -100,6 +109,16 @@ class V3Block:
     axial_valid: bool = True
     #: c_pol (LAYOUT-pol) / c_ax (LAYOUT-ax) in log-lum units.
     contrast: float = 0.0
+
+    def __post_init__(self) -> None:
+        if len(self.valid_mask) != len(self.vec):
+            raise ValueError(
+                "valid_mask len %d != vec len %d"
+                % (len(self.valid_mask), len(self.vec)))
+
+    @property
+    def valid_dims(self) -> int:
+        return int(sum(self.valid_mask))
 
 
 def radii_for_shape(shape) -> Tuple[int, ...]:
@@ -181,14 +200,14 @@ def _boundary_blocks(patch: _Patch):
     valid = bool(disk_v.any() and mean_trace >= TRACE_FLOOR)
     rel = (ang0 - patch.ang0_center) % math.pi
     vec = np.zeros(17, dtype=np.float64)
+    full_mask = [False] * 17
     collapsed = np.zeros(2, dtype=np.float64)
-    full_dims = 0
-    coll_dims = 0
+    coll_mask = [False, False]
     for ring_i, ring_mask in enumerate((patch.inner, patch.outer)):
         rm = ring_mask & valid_grad
         if rm.any():
             collapsed[ring_i] = float(mag[rm].mean())
-            coll_dims += 1
+            coll_mask[ring_i] = True
         if rm.any() and float(mag[rm].sum()) > 1e-12:
             pos = (rel[rm] / math.pi * 8.0) % 8.0
             i0 = np.floor(pos).astype(int) % 8
@@ -201,16 +220,16 @@ def _boundary_blocks(patch: _Patch):
             tot = float(hist.sum())
             if tot > 1e-12:
                 vec[ring_i * 8:(ring_i + 1) * 8] = hist / tot
-                full_dims += 8
-    use_disk = disk_v if disk_v.any() else patch.disk
-    if use_disk.any():
-        vec[16] = float(mag[use_disk].mean())
-        full_dims += 1
+                for k in range(8):
+                    full_mask[ring_i * 8 + k] = True
+    if disk_v.any():
+        vec[16] = float(mag[disk_v].mean())
+        full_mask[16] = True
     full = V3Block(vec=tuple(float(v) for v in vec), valid=valid,
-                   valid_dims=int(full_dims), dir_valid=dir_valid,
+                   valid_mask=tuple(full_mask), dir_valid=dir_valid,
                    coherence=float(co_c))
     coll = V3Block(vec=tuple(float(v) for v in collapsed), valid=valid,
-                   valid_dims=coll_dims, dir_valid=dir_valid,
+                   valid_mask=tuple(coll_mask), dir_valid=dir_valid,
                    coherence=float(co_c))
     return full, coll
 
@@ -221,25 +240,23 @@ def _colour_block(patch: _Patch):
     o1 = patch.plane("o1_s").astype(np.float64)
     o2 = patch.plane("o2_s").astype(np.float64)
     vec = np.zeros(6, dtype=np.float64)
-    valid_dims = 0
-    for base, mask in ((0, patch.inner & valid_col),
-                       (2, patch.outer & valid_col)):
-        if not mask.any():
-            mask = patch.disk & valid_col
-        if mask.any():
-            vec[base] = float(o1[mask].mean())
-            vec[base + 1] = float(o2[mask].mean())
-            valid_dims += 2
+    mask_out = [False] * 6
+    for base, ring in ((0, patch.inner), (2, patch.outer)):
+        rm = ring & valid_col
+        if rm.any():
+            vec[base] = float(o1[rm].mean())
+            vec[base + 1] = float(o2[rm].mean())
+            mask_out[base] = mask_out[base + 1] = True
     vm = patch.disk & valid_col
     if vm.any():
         vec[4] = float(o1[vm].std())
         vec[5] = float(o2[vm].std())
-        valid_dims += 2
+        mask_out[4] = mask_out[5] = True
     frac = float(vm.sum()) / max(1, int(patch.disk.sum())) \
         if patch.disk.any() else 0.0
     valid = bool(patch.disk.any() and frac >= V2_VALID_FRAC_MIN)
     return V3Block(vec=tuple(float(v) for v in vec), valid=valid,
-                   valid_dims=int(valid_dims), dir_valid=True,
+                   valid_mask=tuple(mask_out), dir_valid=True,
                    coherence=0.0)
 
 
@@ -247,9 +264,13 @@ def _surface_block(patch: _Patch):
     valid_grad = patch.plane("valid_grad")
     disk_v = patch.disk & valid_grad
     vec = np.zeros(10, dtype=np.float64)
+    mask_out = [False] * 10
     valid = bool(disk_v.any())
     coherence = 0.0
+    dir_valid = False
     if valid:
+        for k in range(4):
+            mask_out[k] = True
         maps = patch.pre["surface_maps"]
         for k in range(3):
             mk = np.nan_to_num(
@@ -275,6 +296,8 @@ def _surface_block(patch: _Patch):
             vec[5] = float(-c2 * math.sin(a2) + s2 * math.cos(a2))
             coherence = float(min(1.0, math.hypot(c2, s2)))
             vec[6] = coherence
+            mask_out[4] = mask_out[5] = mask_out[6] = True
+            dir_valid = True
         mk0 = np.nan_to_num(
             np.asarray(maps[0])[patch.ymin:patch.ymax,
                                 patch.xmin:patch.xmax].astype(np.float64),
@@ -286,24 +309,44 @@ def _surface_block(patch: _Patch):
             z_patch = (mk0 - mu) / max(sd, 1e-6)
             vec[9] = float(np.mean(1.0 / (1.0 + np.exp(
                 -np.clip(z_patch - 1.0, -30.0, 30.0)))))
+            mask_out[7] = mask_out[8] = mask_out[9] = True
     return V3Block(vec=tuple(float(v) for v in vec), valid=valid,
-                   valid_dims=10 if valid else 0, dir_valid=True,
+                   valid_mask=tuple(mask_out),
+                   dir_valid=bool(valid and dir_valid),
                    coherence=float(coherence))
 
 
 # -------------------------------------------------------------- LAYOUT
+def _smooth_r8(patch: _Patch) -> np.ndarray:
+    """Masked log-lum smoothed at sigma = r/8, cached per precompute.
+
+    When sigma equals the precompute's own smoothing sigma
+    (patch radius == precompute support radius) this IS
+    ``pre["log_lum_s"]`` (identical normalized convolution) and is
+    reused; otherwise the plane is computed once per (pre, sigma)
+    and stashed on the precompute dict - never per patch."""
+    pre = patch.pre
+    sigma = max(1.0, float(patch.r) / 8.0)
+    if abs(sigma - float(pre.get("sigma", -1.0))) < 1e-9:
+        return np.asarray(pre["log_lum_s"], dtype=np.float64)
+    cache = pre.setdefault("_v3_smooth_cache", {})
+    key = round(float(sigma), 4)
+    if key not in cache:
+        log_raw = np.asarray(pre["log_raw"], dtype=np.float64)
+        valid = np.asarray(pre["valid"], dtype=bool)
+        den = _gf(valid.astype(np.float64), sigma=sigma)
+        num = _gf(np.where(valid, log_raw, 0.0), sigma=sigma)
+        cache[key] = np.where(den > 1e-8,
+                              num / np.maximum(den, 1e-8), log_raw)
+    return cache[key]
+
+
 def _polar_samples(patch: _Patch):
     """Zero-mean 8x64 polar samples of log-lum smoothed at r/8.
 
     Returns (Z, present) with Z mean-subtracted over present cells
     (missing cells read 0 after subtraction)."""
-    h, w = np.asarray(patch.pre["log_raw"]).shape[:2]
-    log_raw = np.asarray(patch.pre["log_raw"], dtype=np.float64)
-    valid = np.asarray(patch.pre["valid"], dtype=bool)
-    sigma = max(1.0, patch.r / 8.0)
-    den = _gf(valid.astype(np.float64), sigma=sigma)
-    num = _gf(np.where(valid, log_raw, 0.0), sigma=sigma)
-    smooth = np.where(den > 1e-8, num / np.maximum(den, 1e-8), log_raw)
+    smooth = _smooth_r8(patch)
     sm = smooth[patch.ymin:patch.ymax, patch.xmin:patch.xmax]
     vm = patch.plane("valid") & patch.disk
     theta = np.mod(np.arctan2(patch.dy, patch.dx), 2.0 * math.pi)
@@ -331,33 +374,43 @@ def _layout_blocks(patch: _Patch):
     bright0 = [(shift - 16 + k) % 64 for k in range(32)]
     dark0 = [(shift + 16 + k) % 64 for k in range(32)]
     prof = np.where(present, Z, np.nan)
-    with np.errstate(all="ignore"):
-        half_diff = float(np.nanmean(prof[:, bright0])
-                          - np.nanmean(prof[:, dark0])) \
-            if present.any() else 0.0
+    if present[:, bright0].any() and present[:, dark0].any():
+        with np.errstate(all="ignore"):
+            half_diff = float(np.nanmean(prof[:, bright0])
+                              - np.nanmean(prof[:, dark0]))
+    else:
+        half_diff = 0.0
     ratio = abs(half_diff) / c_pol if c_pol > 0.0 else 0.0
     polarity_valid = bool(c_pol >= CONTRAST_FLOOR
                           and present_frac >= 0.5
                           and ratio >= POLARITY_FLOOR)
-    if half_diff < 0.0:
-        bright0, dark0 = dark0, bright0
+    base_shift = (shift + 32) % 64 if half_diff < 0.0 else shift
     center_c = float(np.nanmean(prof[0])) if present[0].any() else 0.0
     outer_c = float(np.nanmean(prof[7])) if present[7].any() else 0.0
-    # ---- polarized: 2 (half-disks) x 8 rings + centre-outer, / c_pol
+    center_ok = bool(present[0].any() and present[7].any())
+    # ---- polarized (spec v11.0): 2 ring groups x 8 angular sectors
+    # (pi/4 sectors centred at ang0 + k*pi/4 over the full circle,
+    # bright half toward ang0 after the pi flip) + centre-outer.
     pol_vec = np.zeros(17, dtype=np.float64)
-    pol_dims = 0
+    pol_mask = [False] * 17
     if c_pol > 0.0:
-        for ri in range(8):
-            for hi, cols in enumerate((bright0, dark0)):
-                sel = present[ri, cols]
+        for gi, rows in enumerate(((0, 1, 2, 3), (4, 5, 6, 7))):
+            sub_z = Z[list(rows)]
+            sub_p = present[list(rows)]
+            for k in range(8):
+                cols = [(base_shift + 8 * k - 4 + j) % 64
+                        for j in range(8)]
+                sel = sub_p[:, cols]
                 if sel.any():
-                    pol_vec[hi * 8 + ri] = \
-                        float(Z[ri, cols][sel].mean()) / c_pol
-                    pol_dims += 1
-        pol_vec[16] = (center_c - outer_c) / c_pol
-        pol_dims += 1
+                    pol_vec[gi * 8 + k] = \
+                        float(sub_z[:, cols][sel].mean()) / c_pol
+                    pol_mask[gi * 8 + k] = True
+        if center_ok:
+            pol_vec[16] = (center_c - outer_c) / c_pol
+            pol_mask[16] = True
     pol = V3Block(vec=tuple(float(v) for v in pol_vec),
-                  valid=bool(polarity_valid), valid_dims=int(pol_dims),
+                  valid=bool(polarity_valid),
+                  valid_mask=tuple(pol_mask),
                   dir_valid=bool(polarity_valid),
                   coherence=float(min(1.0, ratio)),
                   polarity_valid=bool(polarity_valid),
@@ -376,23 +429,29 @@ def _layout_blocks(patch: _Patch):
     c_ax = float(F[fpresent].std()) if fpresent.any() else 0.0
     axial_valid = bool(c_ax >= CONTRAST_FLOOR and present_frac >= 0.5)
     shift_ax = int(round(ang0c / math.pi * 32.0)) % 32
-    quad0 = [(shift_ax + k) % 32 for k in range(16)]
-    quad1 = [(shift_ax + 16 + k) % 32 for k in range(16)]
+    # ---- axial (spec v11.0): 2 ring groups x 4 axial sectors (pi/4
+    # each) CENTRED at ang0 + k*pi/4 - sector k covers folded bins
+    # shift_ax+8k-4 .. shift_ax+8k+3 (NOT split at ang0) - plus
+    # centre-outer, normalised by the true axial contrast c_ax.
     ax_vec = np.zeros(9, dtype=np.float64)
-    ax_dims = 0
+    ax_mask = [False] * 9
     if c_ax > 0.0:
-        for mi in range(4):
-            rows = (2 * mi, 2 * mi + 1)
-            for qi, cols in enumerate((quad0, quad1)):
-                sel = fpresent[list(rows)][:, cols]
+        for gi, rows in enumerate(((0, 1, 2, 3), (4, 5, 6, 7))):
+            sub_f = F[list(rows)]
+            sub_p = fpresent[list(rows)]
+            for k in range(4):
+                cols = [(shift_ax + 8 * k - 4 + j) % 32
+                        for j in range(8)]
+                sel = sub_p[:, cols]
                 if sel.any():
-                    ax_vec[mi * 2 + qi] = \
-                        float(F[list(rows)][:, cols][sel].mean()) / c_ax
-                    ax_dims += 1
-        ax_vec[8] = (center_c - outer_c) / c_ax
-        ax_dims += 1
+                    ax_vec[gi * 4 + k] = \
+                        float(sub_f[:, cols][sel].mean()) / c_ax
+                    ax_mask[gi * 4 + k] = True
+        if center_ok:
+            ax_vec[8] = (center_c - outer_c) / c_ax
+            ax_mask[8] = True
     ax = V3Block(vec=tuple(float(v) for v in ax_vec),
-                 valid=bool(axial_valid), valid_dims=int(ax_dims),
+                 valid=bool(axial_valid), valid_mask=tuple(ax_mask),
                  dir_valid=False, coherence=float(min(1.0, ratio)),
                  polarity_valid=False, axial_valid=bool(axial_valid),
                  contrast=float(c_ax))
