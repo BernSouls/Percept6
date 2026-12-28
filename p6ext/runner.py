@@ -208,15 +208,41 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     # types crashed downstream sorting in build_place_map --
     # test_build_s reslice regression).
     _add_new = live_ids is not None
+
+    def _legacy_key(mapping, nid):
+        # [p6ext audit] legacy path (never _add_new): a str(nid)
+        # key from _reslice_child resolves to the live int node id
+        # when -- and only when -- that int key already exists in
+        # the mapping; unseen ids are never inserted (mixed
+        # str/int keys crashed downstream sorting).
+        if nid in mapping:
+            return nid
+        if isinstance(nid, str):
+            try:
+                _ik = int(nid)
+            except (TypeError, ValueError):
+                return None
+            if _ik in mapping:
+                return _ik
+        return None
+
     if anchors is not None:
         for nid, xy in positions.items():
-            if nid in anchors or _add_new:
+            if _add_new:
                 anchors[nid] = (float(xy[0]), float(xy[1]))
+            else:
+                _k = _legacy_key(anchors, nid)
+                if _k is not None:
+                    anchors[_k] = (float(xy[0]), float(xy[1]))
     node_positions = getattr(graph, "node_positions", None)
     if node_positions:
         for nid, xy in positions.items():
-            if nid in node_positions or _add_new:
+            if _add_new:
                 node_positions[nid] = (float(xy[0]), float(xy[1]))
+            else:
+                _k = _legacy_key(node_positions, nid)
+                if _k is not None:
+                    node_positions[_k] = (float(xy[0]), float(xy[1]))
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
@@ -1765,8 +1791,12 @@ class Stage1Runner:
                 from perception.filters import linear_grey as _lgrey8
                 from perception.interior_field import \
                     interior_field_for as _iff8
+                # [p6ext audit] self._observation was never assigned
+                # anywhere in this runner (dead lookup, always
+                # None); the field derives from luminance alone
+                # (memoised by content hash in interior_field_for).
                 _fld8 = _iff8(
-                    observation=getattr(self, "_observation", None),
+                    observation=None,
                     luminance=_lgrey8(np.asarray(_img)))
                 _imap = (None if _fld8 is None
                          else _fld8.get("interior"))
@@ -1785,8 +1815,17 @@ class Stage1Runner:
         # CURRENT frame's view_id: rebuilding unmasked under a stale
         # view_id overwrote the masked STRUCTURE v2 map and broke
         # same-frame reslice identity downstream.
-        _region, _fgm, _gate = self._z4_motion_gate(
-            self._frame_fg_mask)
+        # [p6ext audit] reuse the step_frame primary gate result
+        # for the same view: _z4_motion_gate increments
+        # _z4_gate_calls (and ages regions), so a second call in
+        # the same frame double-counts.
+        _gc = getattr(self, "_z4_gate_cache", None)
+        if _gc is not None and _gc[0] == getattr(
+                self, "_cur_view_id", None):
+            _region, _fgm, _gate = _gc[1]
+        else:
+            _region, _fgm, _gate = self._z4_motion_gate(
+                self._frame_fg_mask)
         #: [Build Z5] pinned enrollment-scale pooling under the gate:
         #: candidate focusing must not rescale descriptor pooling.
         _pin = (float(getattr(self, "_z5_pin_support", 0) or 0) or None) \
@@ -1834,11 +1873,38 @@ class Stage1Runner:
             _sup = float(getattr(pm, "support_radius", 0.0) or 0.0)
             if _sup > 0.0:
                 self._z5_pin_support = _sup
+        # [p6ext audit] identity handover BEFORE the overwrite --
+        # the step_frame primary build matches old->new places and
+        # inherits track ids (match_pair + tracks.inherit); the
+        # refresh path overwrote blindly, orphaning every tid.
+        # getattr-guarded for stub maps without .places.
+        _old_pm = self._pm
+        if getattr(_old_pm, "places", None) \
+                and getattr(pm, "places", None) \
+                and self._geoms is not None and geoms is not None:
+            try:
+                _res = match_pair(_old_pm, pm, geoms_a=self._geoms,
+                                  geoms_b=geoms, unified_fusion=False)
+                self.tracks.inherit(list(_res["alignment"].pairs))
+            except NoCorrespondence:
+                pass
         self._pm, self._geoms = pm, geoms
         # [Build Z8a L12] a new query map invalidates any cached
         # visibility witness (it described the OLD map's pins).
         self._last_verify_result = None
         self._z5_pm_gated = not _ungated_build
+        # [p6ext audit] refresh place->tid identity for the NEW map
+        # (tracks.track_of -> caller LK tid, the namespace the
+        # belief/cold-pool consumers read); previously the stale
+        # bindings of the overwritten map survived the refresh.
+        _lk_map = getattr(self, "_lk_by_track2d", {}) or {}
+        _p2t: Dict[str, Any] = {}
+        for _pl in (getattr(pm, "places", None) or ()):
+            _tk = self.tracks.track_of(_pl.place_id)
+            _lk = _lk_map.get(_tk) if _tk is not None else None
+            if _lk is not None:
+                _p2t[_pl.place_id] = _lk
+        self._last_place_to_tid = _p2t
         # [Build Z hook] refresh tid->place association for the
         # opt-in cue paths only (default OFF: _head_pid_by_tid
         # untouched, behaviour bit-identical).
@@ -2383,8 +2449,11 @@ class Stage1Runner:
             fg_frac = (sum(1 for w in weights_tid.values() if w >= 0.5)
                        / max(len(weights_tid), 1))
             conf = max(float(cf.confidence), float(fg_frac))
+        # [p6ext audit] LIVE evidence only: n_total counts archived
+        # segments too, so an emptied live log still claimed
+        # 3d_verified on stale history.
         if getattr(self, "evidence", None) is not None \
-                and self.evidence.n_total > 0:
+                and len(getattr(self.evidence, "log", ()) or ()) > 0:
             source = "3d_verified"
             conf = max(conf, 0.85)
         elif cf_ok:
@@ -2446,13 +2515,15 @@ class Stage1Runner:
             try:
                 align = match_pair(pm_a, pm_cur,
                                    unified_fusion=False)["alignment"]
-            except Exception:
+            except (NoCorrespondence, ValueError,
+                    np.linalg.LinAlgError):
                 continue
             pairs = dict(align.pairs)
             try:
                 _lifted_a, depths_a, _meta = _dorsal.orbit_depth(
                     pm_a, pm_cur, align, R_a, R_cur, sigma_px=sigma_px)
-            except Exception:
+            except (NoCorrespondence, ValueError,
+                    np.linalg.LinAlgError):
                 continue
             by_a = {p.place_id: p for p in pm_a.places}
             for dep in depths_a:
@@ -2468,7 +2539,8 @@ class Stage1Runner:
                         sigma_px=sigma_px)
                     ob = copy.copy(ob)
                     object.__setattr__(ob, "place_id", cur_pid)
-                except Exception:
+                except (NoCorrespondence, ValueError,
+                        np.linalg.LinAlgError):
                     continue
                 obs_by_pid.setdefault(cur_pid, []).append(ob)
         if not obs_by_pid:
@@ -2479,7 +2551,8 @@ class Stage1Runner:
         for pid, obs in obs_by_pid.items():
             try:
                 point, cov = _bundle3d.fuse_chained_points(obs)
-            except Exception:
+            except (NoCorrespondence, ValueError,
+                    np.linalg.LinAlgError):
                 continue
             sig = abs(scale) * float(np.sqrt(max(float(cov[2][2]), 0.0)))
             pending.append(_dorsal.Depth(
@@ -2576,6 +2649,15 @@ class Stage1Runner:
         self._cf_weights = {}
         self._track_age = {}
         self._pred2d = {}
+        # [p6ext audit] live 2D positions + L7 freeze diagnostics
+        # never survive a reinit either (recycled tids would read
+        # last segment's positions / freeze witness values).
+        self._positions2d = {}
+        self._freeze_deferred = 0
+        self._freeze_info = None
+        self._freeze_enc = None
+        self._freeze_enc_deferred = 0
+        self._freeze_deferred_no_witness = 0
         # [Build Z3] loop state never survives a reinit (counters
         # ref2d_refreshes/ref2d_grace_hits/top_down_decay_events stay
         # cumulative run diagnostics).
@@ -2589,6 +2671,9 @@ class Stage1Runner:
         self._z4_region_extent = 0.0
         self._z4_max_extent = 0.0
         self._z4_gate_calls = 0
+        # [p6ext audit] a cached gate result keyed by a recycled
+        # view id must not leak into the next segment.
+        self._z4_gate_cache = None
         # [Build Z5] pinned support + object-region state reset here too.
         self._z5_pin_support = None
         self._z5_obj = None
@@ -3053,6 +3138,15 @@ class Stage1Runner:
                               False))
         _lr_on = bool(getattr(self, "enable_log_ratio_surface",
                               False))
+        # [p6ext audit] drop last frame's static_matched witness up
+        # front (before every early return): it is re-added below
+        # only when this frame's witnessed points are non-empty --
+        # otherwise a stale entry kept reporting a static
+        # association that no longer exists.
+        _p2d = getattr(self, "_parts2d", None)
+        if _p2d is not None:
+            _p2d.pop("static_matched:%s" % str(
+                getattr(self, "_cur_part_id", "part")), None)
         if not (_fg_on or _rw_on or _fb_on or _lr_on):
             return None
         import cv2
@@ -3472,12 +3566,9 @@ class Stage1Runner:
         # [Build Z8a.1 #5] actual kept seed points on the figure
         # record for x-ray sheets (reporting only; the uniform
         # 150-place web is a separate coverage sample).
-        try:
-            finfo.setdefault(
-                "seed_points",
-                [[float(x), float(y)] for x, y in np.asarray(kept, float)])
-        except Exception:
-            pass
+        finfo.setdefault(
+            "seed_points",
+            [[float(x), float(y)] for x, y in np.asarray(kept, float)])
         seeds = seeds_from_points(
             [(float(x), float(y)) for x, y in kept], (h, w), radius=2) \
             if len(kept) else np.zeros((h, w), bool)
@@ -3680,11 +3771,8 @@ class Stage1Runner:
         # [Build Z8b Bug 0.2] per-cue provenance on EVERY figure
         # record (was inside the temporal-Lab validation branch,
         # so cold-only pops omitted it).
-        try:
-            region.seed_info["cue_edges"] = dict(
-                getattr(self, "last_cue_edge_counts", {}) or {})
-        except Exception:
-            pass
+        region.seed_info["cue_edges"] = dict(
+            getattr(self, "last_cue_edge_counts", {}) or {})
         if region.abstain_reason is None:
             # Prototype purity: refresh the Lab prototype ONLY from
             # this frame's cold-verified kept seed points; a
@@ -3703,22 +3791,22 @@ class Stage1Runner:
             # 90%-temporal drifted cluster reset TTL and overwrote
             # the stored mask).  Failure falls through to the
             # temporal-validation store below (no TTL reset).
-            _corr = False
-            try:
-                from .figure import corroboration_ok as _corr_ok
-                _clm = None
-                if len(cold_kept_pts) and lab_img is not None:
-                    _cp = np.round(np.asarray(cold_kept_pts, float)) \
-                        .astype(int)
-                    _cx = np.clip(_cp[:, 0], 0, lab_img.shape[1] - 1)
-                    _cy = np.clip(_cp[:, 1], 0, lab_img.shape[0] - 1)
-                    _clm = np.median(np.asarray(lab_img, float)[_cy, _cx],
-                                     axis=0)
-                _corr = _corr_ok(cold_kept_pts, len(kept),
-                                 _clm, persist.lab,
-                                 float(_seed_cfg.lab_gate))
-            except Exception:
-                _corr = len(cold_kept_pts) >= 3
+            # [p6ext audit] corroboration_ok called DIRECTLY: the
+            # old except fell back to a weaker >=3-points rule that
+            # silently bypassed corroboration_ok's fraction/Lab
+            # gates whenever anything raised.
+            from .figure import corroboration_ok as _corr_ok
+            _clm = None
+            if len(cold_kept_pts) and lab_img is not None:
+                _cp = np.round(np.asarray(cold_kept_pts, float)) \
+                    .astype(int)
+                _cx = np.clip(_cp[:, 0], 0, lab_img.shape[1] - 1)
+                _cy = np.clip(_cp[:, 1], 0, lab_img.shape[0] - 1)
+                _clm = np.median(np.asarray(lab_img, float)[_cy, _cx],
+                                 axis=0)
+            _corr = _corr_ok(cold_kept_pts, len(kept),
+                             _clm, persist.lab,
+                             float(_seed_cfg.lab_gate))
             if _corr:
                 persist.store(region.mask, arr,
                               lab_points=cold_kept_pts)
@@ -3750,13 +3838,10 @@ class Stage1Runner:
                     _keep = _keep[_keep > 0]
                     _vmask = np.isin(_cc, _keep) if _keep.size \
                         else np.zeros_like(_candm)
-                    try:
-                        region.seed_info["temporal_validated_px"] = \
-                            int(_vmask.sum())
-                        region.seed_info["temporal_rejected_px"] = \
-                            int(region.mask.sum() - _vmask.sum())
-                    except Exception:
-                        pass
+                    region.seed_info["temporal_validated_px"] = \
+                        int(_vmask.sum())
+                    region.seed_info["temporal_rejected_px"] = \
+                        int(region.mask.sum() - _vmask.sum())
                     _store_mask = _vmask if _vmask.any() else None
                     # [Build Z7g] publish the validated trim on
                     # the REPORTED region too (not only into
@@ -3847,6 +3932,10 @@ class Stage1Runner:
         # (self._pm.view_id is stale whenever an unobservable frame
         # skipped the map rebuild).
         self._cur_view_id = str(view_id)
+        # [p6ext audit] per-frame z4 gate cache cleared at frame
+        # entry (stored at the primary build below, consumed by
+        # _refresh_2d on the matching view id).
+        self._z4_gate_cache = None
         # [Build Z8b L2b] same-frame-only ego stash cleared at
         # frame entry: a stale ego_T from t-1 must never feed this
         # frame's parallax arbitration.
@@ -3994,9 +4083,12 @@ class Stage1Runner:
         _stash_ok = ego_T is not None and state != "unobservable"
         if _stash_ok and ego_obs is not None \
                 and not bool(getattr(ego_obs, "drift_valid", True)):
-            _reg = str(getattr(ego_obs, "regime", ""))
-            if "TRANSLATION_PARALLAX" in _reg or "UNOBSERVABLE" in _reg:
-                _stash_ok = False
+            # [p6ext audit] invalid drift under the ego gate blocks
+            # the stash on EVERY regime (incl. PLANAR_2D): ego_T
+            # here is estimate_ego's fit, never overwritten by a
+            # valid transform_2d (that only happens when
+            # drift_valid), so it is not a trusted motion model.
+            _stash_ok = False
         self._last_ego_T = ego_T if _stash_ok else None
         # [Build X] opt-in known-pose ego bypass (default OFF,
         # legacy bit-identical): a trusted caller pose (valid
@@ -4037,9 +4129,18 @@ class Stage1Runner:
         self._staged_accept = None
 
         fg_idx = np.flatnonzero(~bg_mask)
+        # [p6ext audit] finite-row mask computed ONCE: NaN/inf
+        # track rows must never enter similarity fits, medians or
+        # position maps.  fg_idx itself is NOT shrunk -- it stays
+        # positionally aligned with tracked_ids; fitting and
+        # aggregating consumers use fg_fin instead.
+        finite_xy = np.isfinite(np.asarray(prev_xy, float)).all(axis=1) \
+            & np.isfinite(np.asarray(cur_xy, float)).all(axis=1)
+        fg_fin = fg_idx[finite_xy[fg_idx]]
         if self.enable_stage2:
             self._cur_positions = {str(n): tuple(cur_xy[i])
-                                   for n, i in zip(tracked_ids, fg_idx)}
+                                   for n, i in zip(tracked_ids, fg_idx)
+                                   if finite_xy[i]}
         z_by_place: Dict[str, float] = {}
         sig_by_place: Dict[str, float] = {}
         if self._depths and self._pm is not None:
@@ -4092,11 +4193,11 @@ class Stage1Runner:
         # ---- L2 Phase A (always on foreground tracks)
         pred_xy = cur_xy.copy()
         sim = None
-        if len(fg_idx) >= 2:
-            sim = fit_similarity_2d(prev_xy[fg_idx], cur_xy[fg_idx])
+        if len(fg_fin) >= 2:
+            sim = fit_similarity_2d(prev_xy[fg_fin], cur_xy[fg_fin])
             if sim is not None:
                 s, R2, t2 = sim
-                pred_xy[fg_idx] = s * prev_xy[fg_idx] @ R2.T + t2
+                pred_xy[fg_fin] = s * prev_xy[fg_fin] @ R2.T + t2
 
         # ---- L2 Phase B (observable depth only): deform-graph residuals
         # [Build R fix] keyed by PERSISTENT track id, never place_id:
@@ -4183,7 +4284,7 @@ class Stage1Runner:
                     # <0.5*support_radius proximity guessing.
                     _node_cur = {tracked_ids[k]: cur_xy[gi]
                                  for k, gi in enumerate(fg_idx)
-                                 if k < len(tracked_ids)}
+                                 if k < len(tracked_ids) and finite_xy[gi]}
                     _prev_by_node = self._positions2d or {}
                     _sr = float(getattr(self._pm, "support_radius", 0.0)
                                 or 0.0)
@@ -4225,9 +4326,9 @@ class Stage1Runner:
         # nearest-row obs assignment) ADDS ~3px error vs the ~0.1px
         # similarity fit.  Rigid tracks keep the Phase A prediction.
         _phaseA_med = None
-        if len(fg_idx):
+        if len(fg_fin):
             _phaseA_med = float(np.median(np.linalg.norm(
-                cur_xy[fg_idx] - pred_xy[fg_idx], axis=1)))
+                cur_xy[fg_fin] - pred_xy[fg_fin], axis=1)))
         _use_phaseB = bool(deform_pred) and _phaseA_med is not None \
             and _phaseA_med > 2.0 * float(self.controller.sigma)
         new_map_built = False
@@ -4238,12 +4339,13 @@ class Stage1Runner:
         if _ego_ok and self._prev_graph is not None:
             positions = {tracked_ids[k]: tuple(map(float, pred_xy[gi]))
                          for k, gi in enumerate(fg_idx)
-                         if k < len(tracked_ids)}
+                         if k < len(tracked_ids) and finite_xy[gi]}
             if _use_phaseB:
-                prev_view = self._pm.view_id if self._pm is not None else None
                 for k, gi in enumerate(fg_idx):
                     if k >= len(tracked_ids):
                         break
+                    if not finite_xy[gi]:
+                        continue
                     pred = pred_xy[gi]
                     best_pid, best_d = None, None
                     base_places = self._pm.places if self._pm is not None else ()
@@ -4296,7 +4398,7 @@ class Stage1Runner:
                     _nids = list(_prev_anchors)
                     _acoords = np.asarray(
                         [_prev_anchors[n] for n in _nids], float)
-                    _bg_rows = np.flatnonzero(bg_mask)
+                    _bg_rows = np.flatnonzero(bg_mask & finite_xy)
                     if len(_bg_rows) and len(_acoords):
                         _dd, _ii = _CKD(_acoords).query(
                             prev_xy[_bg_rows], k=1)
@@ -4314,9 +4416,14 @@ class Stage1Runner:
                                 map(float, cur_xy[_gi]))
                             _used_gi.add(_gi)
                             _used_nid.add(_nid)
-                except Exception:
+                except (ValueError, ImportError):
                     pass
             _z4reg, _z4fgm, _z4gate = self._z4_motion_gate(fg_mask)
+            # [p6ext audit] cache this frame's gate result so a
+            # same-frame _refresh_2d reuses it instead of calling
+            # the gate twice (double _z4_gate_calls + region age).
+            self._z4_gate_cache = (str(view_id),
+                                   (_z4reg, _z4fgm, _z4gate))
             #: [Build Z5] pinned enrollment-scale pooling (see
             #: _refresh_2d); retries keep the pin for scale identity.
             _pin_sup = (float(getattr(self, "_z5_pin_support", 0) or 0)
@@ -4416,6 +4523,8 @@ class Stage1Runner:
             for k, gi in enumerate(fg_idx):
                 if k >= len(tracked_ids):
                     break
+                if not finite_xy[gi]:
+                    continue
                 pred = pred_xy[gi]
                 best_pid = _asm.get(k)
                 if best_pid is None:
@@ -4541,12 +4650,12 @@ class Stage1Runner:
         _prev_positions2d = dict(getattr(self, "_positions2d", {}) or {})
         self._positions2d = {tracked_ids[k]: tuple(map(float, cur_xy[gi]))
                              for k, gi in enumerate(fg_idx)
-                             if k < len(tracked_ids)}
+                             if k < len(tracked_ids) and finite_xy[gi]}
         # [Build Z2] Phase-A predictions (pm anchors sit there) for
         # the cue paths' tid->place linking.
         self._pred2d = {tracked_ids[k]: tuple(map(float, pred_xy[gi]))
                         for k, gi in enumerate(fg_idx)
-                        if k < len(tracked_ids)}
+                        if k < len(tracked_ids) and finite_xy[gi]}
         _resid_med = (float(np.median([float(np.linalg.norm(v))
                                        for v in residual.values()]))
                       if residual else None)
@@ -4627,7 +4736,17 @@ class Stage1Runner:
                     _part = _o.part_id
                     _ref = self._ref2d.get(_part)
                     if _ref is None:
-                        _ref = dict(_now)
+                        # [p6ext audit] with ref2d population ON the
+                        # reference starts EMPTY: the population
+                        # branch below then increments _rig2d_frame
+                        # once (to 1) and admits every track at first
+                        # sight, stamping _seen/_setat.  Pre-populating
+                        # dict(_now) skipped the _setat stamp (track
+                        # age then read as 0 forever).  No increment
+                        # here -- the branch below owns the counter.
+                        _ref = ({} if getattr(
+                            self, "enable_ref2d_population", False)
+                            else dict(_now))
                         self._ref2d[_part] = _ref
                         self._ref2d_age[_part] = 0
                     if getattr(self, "enable_ref2d_population", False):
@@ -5601,12 +5720,18 @@ class Stage1Runner:
                     _hpid = getattr(self, "_head_pid_by_tid", {})
                     pinned = [_hpid[t] for t in ctids
                               if t in _hpid and _hpid[t] in kept_ids]
-                except Exception:
+                except ValueError:
                     pass
             anchors = np.array([meas[t][0].anchor for t in ctids], float)
             mask = self._hull_mask(anchors)
             self._parts[cid] = {
                 "canon": canon, "persist": Persist(n=3),
+                # [p6ext audit] transfer the founding epoch + per-pin
+                # canon epochs into the STORED child dict (they were
+                # set on the temp child_part only, so the stored
+                # part read them as absent downstream).
+                "_founded_at": child_part["_founded_at"],
+                "canon_epoch": child_part["canon_epoch"],
                 "frame_view_id": fvid, "pinned_places": pinned,
                 "R_ref": child_part["R_ref"],
                 "t_ref": child_part["t_ref"],

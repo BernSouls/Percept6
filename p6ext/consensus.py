@@ -312,12 +312,6 @@ centreline typing (flank peaks at +-2-3 px); this keeps the bridge
 with a smaller support than the audited 5x5 square."""
 
 
-def _activity_lum(lum01: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
-    """Pooled (ridge-assigned) activity_lum map — the B typing input,
-    unchanged since Z7b."""
-    return _activity_lum_both(lum01, scales)[0]
-
-
 def _activity_col_both(opp: np.ndarray,
                        scales: Tuple[int, ...]) -> Tuple[np.ndarray, np.ndarray]:
     """(pooled, pre-pool) activity_col maps (see _activity_lum_both).
@@ -354,12 +348,6 @@ def _activity_col_both(opp: np.ndarray,
     # Same ridge assignment as _activity_lum (bandpass null at centre).
     return maximum_filter(out, footprint=_RIDGE_POOL,
                           mode="reflect"), out
-
-
-def _activity_col(opp: np.ndarray, scales: Tuple[int, ...]) -> np.ndarray:
-    """Pooled (ridge-assigned) activity_col map — the B typing input,
-    unchanged since Z7b."""
-    return _activity_col_both(opp, scales)[0]
 
 
 def _lum01(arr: np.ndarray, is_colour: bool) -> np.ndarray:
@@ -516,7 +504,12 @@ def compute_boundary_layers(image, flow=None, *,
         g_col, g_col_pre = _activity_col_both(
             np.asarray(opp, np.float64), scales)
     else:
-        lab_l = arr.copy()
+        # [p6ext audit] greyscale L* is CIE L* [0, 100], exactly as
+        # the colour branch above -- raw [0, 1] grey kept the
+        # texture/edge statistics ~100x too small (the Z7b
+        # greyscale texture CAUSE misclassification).
+        lab_l = np.asarray(
+            _rgb_to_lab(np.repeat(arr[..., None], 3, axis=-1))[0], float)
         g_col = None
     # [Build Z7c] physical shadow tag (never alters causes above).
     shadow = _shadow_likelihood(lum01, opp, g_lum, cfg)

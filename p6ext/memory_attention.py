@@ -285,6 +285,11 @@ def _aniso_params(meta):
         return None
     if isinstance(dim, bool) or dim not in (1, 2):
         return None
+    # [p6ext audit] bools are ints: float(True) == 1.0 would pass
+    # the finite/variance guards below as a degenerate angle of 1.
+    if isinstance(theta, bool) or isinstance(var_across, bool) \
+            or isinstance(var_along, bool):
+        return None
     try:
         theta = float(theta)
         var_across = float(var_across)
@@ -424,7 +429,9 @@ def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
     achromatic, e.g. black vs white) still abstain."""
     a = ref_m[ri]
     b = cand_m[ci]
-    if a.ndim != 2 or a.shape[1] < 8:
+    # [p6ext audit] guard BOTH mats: a short/degenerate candidate
+    # mat raised IndexError on b[:, 7] instead of passing pairs.
+    if a.ndim != 2 or a.shape[1] < 8 or b.ndim != 2 or b.shape[1] < 8:
         return np.ones(len(ri), bool)
     ok = (a[:, 7] < 0.5) & (b[:, 7] < 0.5) \
         & (a[:, 6] >= 0.2) & (b[:, 6] >= 0.2) \
@@ -536,16 +543,6 @@ def _classify(ps: PairScore, cfg: AttentionConfig) -> Tuple[str, str]:
             and _low_cue_count(ps.cue_scores, cfg) >= cfg.min_low_cues):
         return "relax", "multi_cue_mismatch"
     return "hold", "verified"
-
-
-# [Build Z7f] per-cue reference scales for snapshot_richness: the
-# mean per-slot descriptor std of a richly structured build is
-# O(scale) in each photometric cue (COLOUR slots carry Lab-scale
-# values; SURFACE/BOUNDARY slots are normalised responses), so
-# std/scale is a dimensionless "how much does this build vary"
-# term per cue.  Scales are descriptor-unit constants of the
-# readout construction (placemap.py), not scene fits.
-_RICHNESS_SCALES = {"COLOUR": 3.0, "SURFACE": 0.12, "BOUNDARY": 0.12}
 
 
 def _colour_stripped(mat: np.ndarray) -> np.ndarray:
@@ -739,18 +736,9 @@ class MemoryAttention:
         if _floor > 0.0 or _efloor > 0.0:
             _info = snapshot_richness(snap)
             self.last_freeze_info = _info
-        if enc_contrast is not None:
-            self.last_freeze_enc = float(enc_contrast)
-        # [L7 completion] full guards (opt-in; kwargs ignored when
-        # the flag is False, and an unmeasured None never defers):
-        # border-dominated candidates and periodic-regularity
-        # candidates (blanket/blinds lattices) defer slot 0 like
-        # low-information ones, resetting the warm-up streak.
-        _l7 = bool(getattr(self.cfg, "enable_l7_full_guards", False))
-
-        # [Audit] unparseable guard kwargs read as unmeasured
-        # (None): they never defer and never rescue, and they
-        # must not raise out of freeze_anchor.
+        # [p6ext audit] _as_float hoisted above its first use so
+        # enc_contrast gets the same bool/finite guard as the
+        # other guard kwargs (was a raw float()).
         def _as_float(_v):
             # [Audit fix 4] bool is an int subclass (True -> 1.0
             # would spuriously defer/rescue) and inf/nan are not
@@ -763,6 +751,20 @@ class MemoryAttention:
                 return None
             return _val if math.isfinite(_val) else None
 
+        _enc_f = _as_float(enc_contrast)
+        if _enc_f is not None:
+            self.last_freeze_enc = _enc_f
+        # [L7 completion] full guards (opt-in; kwargs ignored when
+        # the flag is False, and an unmeasured None never defers):
+        # border-dominated candidates and periodic-regularity
+        # candidates (blanket/blinds lattices) defer slot 0 like
+        # low-information ones, resetting the warm-up streak.
+        _l7 = bool(getattr(self.cfg, "enable_l7_full_guards", False))
+
+        # [Audit] unparseable guard kwargs read as unmeasured
+        # (None): they never defer and never rescue, and they
+        # must not raise out of freeze_anchor.  (_as_float is
+        # defined above, ahead of its first use.)
         _bf = _as_float(border_frac)
         if _l7 and _bf is not None and _bf > 0.25:
             self.deferred_border_frac += 1
@@ -783,8 +785,8 @@ class MemoryAttention:
         # anchor coverage (>= 0.40) overrides the enclosure deferral
         # (the candidate is anchored on the moving subject even
         # though the frame enclosure contrast is low).
-        _enc_low = (_efloor > 0.0 and enc_contrast is not None
-                    and float(enc_contrast) < _efloor)
+        _enc_low = (_efloor > 0.0 and _enc_f is not None
+                    and _enc_f < _efloor)
         _fmf = _as_float(fg_motion_frac)
         _enc_rescue = (_l7 and _fmf is not None and _fmf >= 0.40)
         if _enc_low and not _enc_rescue:
@@ -984,7 +986,19 @@ class MemoryAttention:
         # slot-0 0.607) must not vouch for a false lock.  An
         # abstaining anchor (no measurable overlap, e.g. a rotated
         # pose) does not block a strong keyframe rescue.
-        slot0_action, slot0_reason = _classify(slot0, cfg)
+        # [p6ext audit] an under-cued slot 0 (fewer available cues
+        # than cfg.min_cues -- a cross-regime or partially scored
+        # frozen anchor) abstains as too_few_cues without _classify:
+        # it must neither hold on its own nor veto/block a valid
+        # keyframe rescue via the floor-median test below.  A fully
+        # cued slot 0 keeps the _classify verdict (and its veto).
+        slot0_avail = [slot0.cue_scores[c] for c in ALL_CUES
+                       if slot0.cue_scores.get(c) is not None]
+        slot0_under_cued = len(slot0_avail) < cfg.min_cues
+        if slot0_under_cued:
+            slot0_action, slot0_reason = "abstain", "too_few_cues"
+        else:
+            slot0_action, slot0_reason = _classify(slot0, cfg)
         best_action, best_reason = _classify(best, cfg)
         report, report_i = best, best_i
         if slot0_action == "hold":
@@ -993,7 +1007,7 @@ class MemoryAttention:
         elif best_action == "hold" and best_i != 0 \
                 and best.median is not None \
                 and best.median >= cfg.nonanchor_hold_median \
-                and (slot0.median is None
+                and (slot0_under_cued or slot0.median is None
                      or slot0.median >= cfg.slot0_floor_median):
             action, reason = "hold", "verified_keyframe"
         elif slot0_action == "veto" and best_action == "veto":

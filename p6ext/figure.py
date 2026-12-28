@@ -108,10 +108,8 @@ from matching.m70.placemap import _rgb_to_lab
 from perception.chain_flanks import planes_from_rgb
 from perception.interior_field import (_downsample, _edge_magnitude,
                                        _normalise_magnitude, _upsample)
-from perception.ownership import (ownership_logodds,
-                                  ownership_probability)
 from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
-                             CAUSE_MOTION_ONLY, CAUSE_MULTI, CAUSE_NONE,
+                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
                              CAUSE_TEXTURE_ONLY, BoundaryLayers)
 
 # cause code -> reporting barrier weight multiplier (luminance down)
@@ -930,6 +928,10 @@ def _texture_ridge(arr: np.ndarray,
     mean 0.087 (bounded, no flooding); cat1_t53 enclosure mean
     +0.051 when augmented -- hence the explicit opt-in flag."""
     tex = getattr(layers, "texture", None)
+    # [p6ext audit] capture uint8 BEFORE the float cast: a dark
+    # uint8 frame (max <= 1) defeated the max > 1.5 heuristic and
+    # its luminance ridge was computed on the raw 0-255 scale.
+    is_u8 = np.asarray(arr).dtype == np.uint8
     a = np.asarray(arr, float)
     h, w = a.shape[:2]
     if tex is None:
@@ -938,7 +940,7 @@ def _texture_ridge(arr: np.ndarray,
     if tex.shape != (h, w):
         return np.zeros((h, w), float)
     lum = a.mean(axis=-1) if a.ndim == 3 else a
-    if lum.size and float(lum.max()) > 1.5:
+    if is_u8 or (lum.size and float(lum.max()) > 1.5):
         lum = lum / 255.0
     from scipy.ndimage import gaussian_filter as _gf, maximum_filter as _mf
     sm = _gf(lum, 1.0, mode="nearest")
@@ -982,8 +984,19 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     Greyscale frames have no chroma barrier: luminance edge only."""
     if is_colour:
         pl = planes_from_rgb(arr, linear_chroma=True)
-        lum = np.asarray(pl["lum"], float) if pl is not None and "lum" in pl \
-            else np.asarray(arr, float) / 255.0
+        if pl is not None and "lum" in pl:
+            lum = np.asarray(pl["lum"], float)
+        else:
+            # [p6ext audit] fallback: reduce RGB to 2D luminance
+            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
+            # dividing -- unconditional /255 crushed [0, 1] floats.
+            _fb = np.asarray(arr, float)
+            if _fb.ndim == 3:
+                _fb = _fb.mean(axis=-1)
+            if np.asarray(arr).dtype == np.uint8 or \
+                    (_fb.size and float(_fb.max()) > 1.5):
+                _fb = _fb / 255.0
+            lum = _fb
         lum = np.asarray(lum, float)
         edge = _edge_magnitude(lum)
         act = getattr(layers, "colour_pre", None)
@@ -994,7 +1007,8 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
             edge = np.maximum(edge, e_col)
     else:
         lum = np.asarray(arr, float)
-        if lum.size and float(lum.max()) > 1.5:
+        if np.asarray(arr).dtype == np.uint8 or \
+                (lum.size and float(lum.max()) > 1.5):
             lum = lum / 255.0
         edge = _edge_magnitude(lum)
     if texture_ridge:
@@ -1306,6 +1320,9 @@ def _norm01_lum(a) -> Optional[np.ndarray]:
     uint8 / [0, 255] inputs rescale by 255, [0, 1] floats pass
     clipped.  None on non-finite input."""
     try:
+        # [p6ext audit] uint8 captured BEFORE the float cast (a
+        # dark uint8 frame with max <= 1 missed the > 1.5 test).
+        is_u8 = np.asarray(a).dtype == np.uint8
         arr = np.asarray(a, np.float64)
     except (TypeError, ValueError):
         return None
@@ -1313,7 +1330,7 @@ def _norm01_lum(a) -> Optional[np.ndarray]:
         return None
     if not np.isfinite(arr).all():
         return None
-    if float(arr.max()) > 1.5:
+    if is_u8 or float(arr.max()) > 1.5:
         arr = arr / 255.0
     return np.clip(arr, 0.0, 1.0)
 
@@ -2192,7 +2209,17 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     lab_img, _ = label(filled)
     keep = np.unique(lab_img[seed_mask])
     keep = keep[keep > 0]
-    added = (np.isin(lab_img, keep) & filled) if keep.size else filled
+    # [p6ext audit] when the par_hard strip removed EVERY seed's
+    # component, `keep` is empty: under a parallax veto nothing may
+    # leak in (the disconnected filled region was previously
+    # unioned wholesale).  With par_hard=None the legacy behaviour
+    # (filled kept whole) is bit-identical.
+    if keep.size:
+        added = np.isin(lab_img, keep) & filled
+    elif par_hard is not None:
+        added = np.zeros(shape, bool)
+    else:
+        added = filled
     # Union with the grown region: closing may erode border tendrils,
     # and grown pixels are never removed.  The component restriction
     # applies to ADDED pixels only, which is what stops a
@@ -2419,11 +2446,16 @@ class TemporalFigurePersistence:
         m = np.asarray(mask, bool)
         if m.ndim != 2 or not m.any():
             return False
-        arr = np.asarray(image, float)
-        if arr.ndim == 3 and arr.shape[2] == 3:
+        if np.ndim(image) == 3 and np.shape(image)[2] == 3:
             # [Build Z7f audit fix] raw input to _rgb_to_lab
             # (uint8 preserved; _rgb01 owns scale normalisation).
             lab = np.stack(_rgb_to_lab(np.asarray(image)), axis=-1)
+        elif np.ndim(image) == 2:
+            # [p6ext audit] greyscale: CIE L* prototype (a/b = 0)
+            # via the same _rgb_to_lab path -- raw grey medians are
+            # NOT L* and gated every temporal point out.
+            lab = np.stack(_rgb_to_lab(np.repeat(
+                np.asarray(image)[..., None], 3, axis=-1)), axis=-1)
         else:
             lab = None
         proto = None

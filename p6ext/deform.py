@@ -302,7 +302,10 @@ class DeformGraph:
         unchanged.  Missing/invalid metadata falls back to the
         isotropic row for that observation; with the flag off the
         residual is bit-identical to the legacy form."""
+        # [p6ext audit] the weight must be finite too: an inf/nan
+        # weight passed `> 0` and poisoned the sqrt-weighted solve.
         o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
+                      and np.isfinite(obs[p][1])
                       and np.isfinite(obs[p][0]).all()], int)
         if len(o) == 0:
             return self.positions(), dict(n_obs=0, prior_driven_frac=1.0)
