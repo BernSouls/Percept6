@@ -488,8 +488,67 @@ def _region_shape_measurements(poly, observation, closed):
     return hist_values, area_norm, elong_norm, sym_score, axis_angle
 
 
+def _shadow_mean_at_points(shadow_map, points_xy) -> Optional[float]:
+    """[L15b] Mean shadow likelihood over (x, y) sample points.
+
+    Points are (x, y) image coordinates (chain member vertices and
+    anchor positions both use that convention -- verified against
+    ``anchor_positions`` and the flank member ``vertex`` fields);
+    indexing is ``shadow_map[iy, ix]`` with STRICT clipping:
+    out-of-bounds and non-finite samples are skipped, never
+    clamped onto an edge pixel.  Returns None when the map is
+    missing/malformed (not 2-D, empty) or no usable sample exists
+    -- the caller then leaves z unchanged."""
+    if shadow_map is None:
+        return None
+    try:
+        sm = np.asarray(shadow_map, float)
+    except (TypeError, ValueError):
+        return None
+    if sm.ndim != 2 or sm.size == 0:
+        return None
+    h, w = sm.shape
+    vals = []
+    for _p in points_xy or ():
+        try:
+            _px, _py = float(_p[0]), float(_p[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not (math.isfinite(_px) and math.isfinite(_py)):
+            continue
+        _ix, _iy = int(round(_px)), int(round(_py))
+        if 0 <= _ix < w and 0 <= _iy < h:
+            _v = float(sm[_iy, _ix])
+            if math.isfinite(_v):
+                vals.append(_v)
+    if not vals:
+        return None
+    _m = float(np.mean(vals))
+    return _m if math.isfinite(_m) else None
+
+
+def _shadow_attenuated_z(z_val, shadow_mean) -> Any:
+    """[L15b] Multiplicative shadow attenuation of a detection z:
+    ``z * clip(1 - shadow_mean, 0.1, 1.0)``.  A zero shadow map
+    preserves z identically (factor exactly 1.0 -- never REPLACE z
+    with ``1 - shadow_mean``, which would inflate weak detections
+    to full strength).  Any failure leaves z unchanged."""
+    if shadow_mean is None:
+        return z_val
+    try:
+        return float(float(z_val)
+                     * float(np.clip(1.0 - float(shadow_mean), 0.1, 1.0)))
+    except (TypeError, ValueError):
+        return z_val
+
+
 class SurfaceLens(HigherLens):
     """B12 [FIX v2] — V2/V4 Surface as Bounded Material Field (arity 7)."""
+
+    # [L15b] opt-in shadow-confidence attenuation of emitted z
+    # (default OFF -> legacy bit-identical; sigma.quantized and
+    # population vectors are never modified either way).
+    enable_l15b_shadow_conf: bool = False
 
     def step(
         self,
@@ -837,6 +896,27 @@ class SurfaceLens(HigherLens):
             # graded reading entirely.
             _pop = population_for_bins("SURFACE_PATCH", quantized)
 
+        # [L15b] opt-in shadow attenuation of z ONLY (sigma.quantized
+        # and the population vector are never modified).  Sample
+        # points are the chain member vertices (x, y) when flank
+        # fields exist, else the anchor position; a missing or
+        # malformed shadow map leaves z unchanged.
+        _z_out = z_val
+        if getattr(self, "enable_l15b_shadow_conf", False):
+            _pts_sh = []
+            if flank is not None:
+                for _m in (flank.get("members") or ()):
+                    _v = _m.get("vertex") if isinstance(_m, dict) else None
+                    if _v is not None:
+                        _pts_sh.append(_v)
+            if not _pts_sh:
+                _pos_sh = (anchor_positions or {}).get(anchor)
+                if _pos_sh is not None and len(_pos_sh) >= 2:
+                    _pts_sh.append((_pos_sh[0], _pos_sh[1]))
+            _smean = _shadow_mean_at_points(
+                getattr(observation, "_shadow_map", None), _pts_sh)
+            _z_out = _shadow_attenuated_z(z_val, _smean)
+
         return Detection(
             k="Surface",
             source_layer=1,
@@ -849,7 +929,7 @@ class SurfaceLens(HigherLens):
                 population=_pop,
             ),
             alpha=anchor,
-            z=z_val,
+            z=_z_out,
             t=t,
             rho=(
                 ("entity", anchor, 0, "+"),
@@ -1475,6 +1555,10 @@ class CurveComplexLens(HigherLens):
 class RegionShapeLens(HigherLens):
     """B14 + B22 — V4/IT Boundary Conformation & Self-Symmetry (arity 21)."""
 
+    # [L15b] opt-in shadow-confidence attenuation of emitted z
+    # (default OFF -> legacy bit-identical; sigma never modified).
+    enable_l15b_shadow_conf: bool = False
+
     def step(
         self,
         t: int,
@@ -1547,6 +1631,15 @@ class RegionShapeLens(HigherLens):
                                      float(max(0.0, elong_bin)))
             quantized = quantized + (sym_bin, axis_bin_out, fold_bin)
 
+            # [L15b] opt-in shadow attenuation of z ONLY.  Poly
+            # vertices are (x, y) (anchor_positions convention);
+            # missing/malformed shadow maps leave z unchanged.
+            _z_rs = 1.0
+            if getattr(self, "enable_l15b_shadow_conf", False):
+                _smean_rs = _shadow_mean_at_points(
+                    getattr(observation, "_shadow_map", None), poly)
+                _z_rs = _shadow_attenuated_z(1.0, _smean_rs)
+
             _det = Detection(
                 k="RegionShape",
                 source_layer=0,
@@ -1559,7 +1652,7 @@ class RegionShapeLens(HigherLens):
                     population=_rs_pop,
                 ),
                 alpha=u,
-                z=1.0,
+                z=_z_rs,
                 t=t,
                 rho=(("entity", u, 0, "+"),),
             )

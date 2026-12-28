@@ -442,6 +442,34 @@ def test_l13_amodal_metadata_only_and_gates():
     tj2 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert tj2[0]["accepted"] is False
     assert tj2[0]["reason"] == "t_junction_mismatch"
+    # [Audit fix] split-bar via explicit tangents: distinct top
+    # regions accepted ONLY when both contacts carry tan_top
+    # transversal to the (horizontal) chord -- vertical tangents
+    # pass, parallel tangents fail closed, one-sided tangents
+    # fail closed.
+    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+                         channels=_arc_channels(),
+                         t_junctions=[(0, 1, (40.0, 61.0), 0.9,
+                                       math.pi / 2),
+                                      (2, 2, (70.0, 61.0), 0.9,
+                                       math.pi / 2)])
+    tj3 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert tj3[0]["accepted"] is True and tj3[0]["t_junction_ok"] is True
+    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+                         channels=_arc_channels(),
+                         t_junctions=[(0, 1, (40.0, 61.0), 0.9, 0.0),
+                                      (2, 2, (70.0, 61.0), 0.9, 0.0)])
+    tj4 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert tj4[0]["accepted"] is False
+    assert tj4[0]["reason"] == "t_junction_mismatch"
+    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+                         channels=_arc_channels(),
+                         t_junctions=[(0, 1, (40.0, 61.0), 0.9,
+                                       math.pi / 2),
+                                      (2, 2, (70.0, 61.0), 0.9)])
+    tj5 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert tj5[0]["accepted"] is False
+    assert tj5[0]["reason"] == "t_junction_mismatch"
     form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (0.0, 0.0), 0.9),

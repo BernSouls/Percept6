@@ -1179,8 +1179,13 @@ def random_walker_figure(image, fg_seeds, bg_seeds, *,
         return None
     if fg.shape != (h, w) or bg.shape != (h, w):
         return None
-    fg = fg & ~bg
-    bg = bg & ~fg
+    # [Audit fix] strip the TRUE overlap from both sets first:
+    # sequential fg &= ~bg / bg &= ~fg would let bg win every
+    # contested pixel (and, for near-full overlap, leave one set
+    # wrongly non-empty).  Contested pixels become free unknowns.
+    ov = fg & bg
+    fg = fg & ~ov
+    bg = bg & ~ov
     if not fg.any() or not bg.any():
         return None
     appear = lab

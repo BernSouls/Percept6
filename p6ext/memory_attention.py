@@ -148,6 +148,13 @@ class AttentionConfig:
     # the gating/warm-up guards, and an unmeasured contrast
     # (None) never defers.
     freeze_min_enc_contrast: float = 0.0
+    # [L7 completion] full slot-0 freeze guards (opt-in): the
+    # border-fraction and periodic-regularity deferrals in
+    # freeze_anchor plus the 10-frame provisional revocation
+    # (note_slot0_verdict).  Default False = legacy bit-for-bit:
+    # the extra freeze_anchor kwargs are ignored and slot 0,
+    # once frozen, is permanent.
+    enable_l7_full_guards: bool = False
     tau_veto_median: float = 0.55
     tau_veto_mean: float = 0.60
     min_low_cues: int = 2
@@ -323,9 +330,12 @@ def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
     (row-aligned with ``ref_a``, in the ref frame), the sort
     distance of a pair is the pixel-unit anisotropic distance
     ``d_tilde`` instead of the Euclidean one.  The KD-tree ball
-    radius is unchanged (``d_tilde <= euclid``, so the ball is a
-    superset of the anisotropic gate) and the (distance, i, j)
-    sort/tie-break is unchanged.  Flag off: bit-identical."""
+    radius is unchanged (``d_tilde <= euclid``, so
+    ``{euclid <= r} ⊆ {d_tilde <= r}``: the unchanged Euclidean
+    ball is a SUBSET of the anisotropic gate -- it drops long
+    along-axis pairs where ``d_tilde <= r < euclid``, an accepted
+    recall trade for the pixel-unit discount) and the (distance,
+    i, j) sort/tie-break is unchanged.  Flag off: bit-identical."""
     if cKDTree is not None:
         ref_tree = cKDTree(ref_a)
         cand_tree = cKDTree(cand_a)
@@ -684,6 +694,14 @@ class MemoryAttention:
         self.freeze_streak: int = 0
         self.deferred_warmup: int = 0
         self._streak_proto: Optional[np.ndarray] = None
+        # [L7 completion] full-guard deferral counters + the
+        # provisional-revocation state (slot-0 age in frames since
+        # freeze, consecutive veto streak, revocation count).
+        self.deferred_border_frac: int = 0
+        self.deferred_periodic_reg: int = 0
+        self.revoked_provisional: int = 0
+        self._slot0_age: int = 0
+        self._slot0_veto_streak: int = 0
 
     # -- bank management -------------------------------------------------
     @property
@@ -695,7 +713,10 @@ class MemoryAttention:
         return bool(self._bank)
 
     def freeze_anchor(self, snap: PlaceSnapshot,
-                      enc_contrast: Optional[float] = None) -> bool:
+                      enc_contrast: Optional[float] = None, *,
+                      fg_motion_frac: Optional[float] = None,
+                      border_frac: Optional[float] = None,
+                      median_reg: Optional[float] = None) -> bool:
         """Slot 0: frozen forever from the first verified seeded
         build; never overwritten (anti-ratchet).
 
@@ -719,12 +740,37 @@ class MemoryAttention:
             self.last_freeze_info = _info
         if enc_contrast is not None:
             self.last_freeze_enc = float(enc_contrast)
+        # [L7 completion] full guards (opt-in; kwargs ignored when
+        # the flag is False, and an unmeasured None never defers):
+        # border-dominated candidates and periodic-regularity
+        # candidates (blanket/blinds lattices) defer slot 0 like
+        # low-information ones, resetting the warm-up streak.
+        _l7 = bool(getattr(self.cfg, "enable_l7_full_guards", False))
+        if _l7 and border_frac is not None \
+                and float(border_frac) > 0.25:
+            self.deferred_border_frac += 1
+            self.freeze_streak = 0
+            self._streak_proto = None
+            return False
+        if _l7 and median_reg is not None \
+                and float(median_reg) >= 0.45:
+            self.deferred_periodic_reg += 1
+            self.freeze_streak = 0
+            self._streak_proto = None
+            return False
         # [Build Z8d L7] independent enclosure witness: a
         # near-zero-contrast candidate (anchors in open,
         # unenclosed surface) defers slot 0 exactly like a
         # low-information one.  Unmeasured (None) never defers.
-        if _efloor > 0.0 and enc_contrast is not None \
-                and float(enc_contrast) < _efloor:
+        # [L7 completion] OR-branch rescue: strong moving-foreground
+        # anchor coverage (>= 0.40) overrides the enclosure deferral
+        # (the candidate is anchored on the moving subject even
+        # though the frame enclosure contrast is low).
+        _enc_low = (_efloor > 0.0 and enc_contrast is not None
+                    and float(enc_contrast) < _efloor)
+        _enc_rescue = (_l7 and fg_motion_frac is not None
+                       and float(fg_motion_frac) >= 0.40)
+        if _enc_low and not _enc_rescue:
             self.deferred_low_enc += 1
             self.freeze_streak = 0
             self._streak_proto = None
@@ -759,7 +805,50 @@ class MemoryAttention:
                     self.deferred_warmup += 1
                     return False
         self._bank.append(snap)
+        # [L7 completion] the provisional-revocation clock starts
+        # at freeze (10 frames to prove slot 0, then permanent).
+        self._slot0_age = 0
+        self._slot0_veto_streak = 0
         return True
+
+    def note_slot0_verdict(self, verdict) -> bool:
+        """[L7 completion] once-per-frame slot-0 verdict ageing.
+
+        The runner calls this AT MOST once per frame (never from
+        code paths that can run 0-2x per frame).  While the bank
+        is non-empty and the slot-0 age is under 10 frames, each
+        call ages slot 0 by one frame; at age 10 slot 0 is
+        permanent and verdicts have no effect.  Within the
+        provisional window: three CONSECUTIVE vetoes revoke the
+        provisional freeze (bank cleared, streak/age/proto reset,
+        ``revoked_provisional`` incremented, True returned so the
+        runner can drop dependent state immediately); a hold
+        resets the veto streak; an abstain neither increments nor
+        resets it (absence of evidence is not evidence either
+        way).  Inert (False, no state change) when the L7 flag is
+        off or the bank is empty."""
+        if not bool(getattr(self.cfg, "enable_l7_full_guards", False)):
+            return False
+        if not self._bank:
+            return False
+        if self._slot0_age >= 10:
+            return False                       # permanent after frame 10
+        self._slot0_age += 1
+        action = getattr(verdict, "action", None)
+        if action == "veto":
+            self._slot0_veto_streak += 1
+            if self._slot0_veto_streak >= 3:
+                self._bank.clear()
+                self.freeze_streak = 0
+                self._streak_proto = None
+                self._slot0_age = 0
+                self._slot0_veto_streak = 0
+                self.revoked_provisional += 1
+                return True
+        elif action == "hold":
+            self._slot0_veto_streak = 0
+        # abstain / unknown: streak untouched, never revokes here
+        return False
 
     def note_ungated_frame(self) -> None:
         """[Build Z7g bug #5 fix] reset the provisional freeze

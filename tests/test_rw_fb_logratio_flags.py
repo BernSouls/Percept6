@@ -120,6 +120,30 @@ def test_random_walker_abstains():
         is None                      # out-of-bounds crop
 
 
+def test_random_walker_partial_overlap_pixels_are_free():
+    from p6ext.figure import random_walker_figure
+    img = _step_image()
+    fg, bg = _seeds()
+    # Overlap strip straddling the appearance step, seeded as BOTH
+    # fg and bg [audit fix]: contested pixels must become free
+    # unknowns (true overlap stripped first), solving strictly
+    # between the two seed values -- not bg-clamped by sequential
+    # subtraction.
+    ov = np.zeros((40, 40), bool)
+    ov[:, 18:22] = True
+    p = random_walker_figure(img, fg | ov, bg | ov)
+    assert p is not None
+    mid = p[:, 19:21]
+    assert float(mid.min()) > 0.0
+    assert float(mid.max()) < 1.0
+    # Genuine seeds stay exact.
+    assert float(p[fg].min()) == pytest.approx(1.0)
+    assert float(p[bg].max()) == pytest.approx(0.0)
+    # Full overlap still abstains (both sets empty after strip).
+    both = np.ones((40, 40), bool)
+    assert random_walker_figure(img, both, both) is None
+
+
 def test_random_walker_region_crop_zero_outside():
     from p6ext.figure import random_walker_figure
     img = _step_image()
@@ -329,6 +353,26 @@ def test_runner_reinit_resets_companion_state():
     assert r._kp_cache is None
 
 
+def test_companion_flags_do_not_force_enable_figure_gain():
+    # [Audit fix] RW/FB alone (figure gain OFF) maintain the
+    # shared flow tuple but must NOT run build_figure / populate
+    # last_figure_region.
+    for kw in ({"enable_fb_occlusion_barrier": True},
+               {"enable_random_walker_figure": True},
+               {"enable_random_walker_figure": True,
+                "enable_fb_occlusion_barrier": True}):
+        r = _runner_with_flags(**kw)
+        assert r.enable_figure_gain is False
+        img = _step_image(32, 32)
+        img2 = img.copy()
+        img2[:, 20:] = (190, 200, 210)
+        assert r._update_figure_gain(img) is None
+        assert r._update_figure_gain(img2) is None
+        assert r.last_figure_region is None
+        # Flow tuple still maintained from the second frame on.
+        assert r._last_flow is not None and r._last_flow_bwd is not None
+
+
 def test_runner_fb_only_records_metadata_no_rw_change():
     # FB on, RW off, figure gain on: _update_figure_gain still
     # runs (figure gain), FB barrier is computed for metadata,
@@ -341,6 +385,36 @@ def test_runner_fb_only_records_metadata_no_rw_change():
         assert "fb_occluded_frac" in out.seed_info
         assert "rw" not in (out.seed_info or {})
     assert r._last_flow is not None or True     # first frame: no prev
+
+
+def test_rw_prob_ownership_preserved_under_temporal_trim():
+    # [Audit fix] when RW refined the region and the temporal-
+    # validation trim then runs, prob/ownership must stay the
+    # (trimmed) RW result -- not be overwritten by _fuse_gain.
+    from p6ext.figure import TemporalFigurePersistence
+    r = _runner_with_flags(enable_figure_gain=True,
+                           enable_random_walker_figure=True)
+    img = np.full((96, 96, 3), (200, 200, 200), np.uint8)
+    img[24:73, 24:73] = (50, 50, 50)
+    mask = np.zeros((96, 96), bool)
+    mask[24:73, 24:73] = True
+    persist = TemporalFigurePersistence()
+    persist.store(mask, img)
+    r._fig_persist = persist
+    r._update_figure_gain(img)                  # prime prev image
+    region = r._update_figure_gain(img)
+    assert region is not None and region.abstain_reason is None
+    # RW applied and the temporal trim branch actually ran.
+    assert (region.seed_info.get("rw") or {}).get("mask_pixels", 0) > 0
+    assert "temporal_validated_px" in region.seed_info
+    # prob/ownership coherent and prob supported inside the mask.
+    assert region.ownership is not None
+    assert np.array_equal(np.asarray(region.ownership),
+                          np.asarray(region.prob))
+    prob = np.asarray(region.prob, float)
+    assert float(prob[~region.mask].max()) == 0.0
+    assert float(prob[48, 48]) > 0.5            # square interior
+    assert float(prob[5, 5]) == 0.0             # far background
 
 
 def test_runner_rw_flag_off_bit_identical_region():

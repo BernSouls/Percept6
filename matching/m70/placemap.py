@@ -344,15 +344,53 @@ def _weighted_object_frame(points: np.ndarray, weights: np.ndarray
 
 def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
                          x: float, y: float, support_r: float,
-                         border_own: float = 0.0) -> float:
+                         border_own: float = 0.0,
+                         interior_map: Optional[np.ndarray] = None,
+                         enable_l8_cluttered_figure_weight: bool = False) -> float:
     """Soft mean figure map in the Place support disk.
 
     When the frame backdrop is uniform, the map's disk mean is combined with
     signed border ownership (when a nearby BORDER_OWNERSHIP measurement
     exists) as an interior cue.  A non-uniform border abstains -> 1.0.
+
+    [L8 opt-in] with ``enable_l8_cluttered_figure_weight`` and a
+    non-uniform border, the enclosure interior field replaces the
+    abstention: ``enc_disk`` is the interior-map disk mean; a
+    strong border-ownership signal (|own| > 0.125) blends it
+    70/30 with the ownership term.  Missing/mismatched interior
+    maps abstain to 1.0 exactly like legacy.  This touches ONLY
+    the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
+    descriptors or edge weights.
     """
     if not uniform_border:
-        return 1.0
+        if not enable_l8_cluttered_figure_weight:
+            return 1.0
+        try:
+            _imap = (None if interior_map is None
+                     else np.asarray(interior_map, float))
+        except (TypeError, ValueError):
+            _imap = None
+        if _imap is None or _imap.shape != np.asarray(fig_map).shape[:2]:
+            return 1.0
+        h, w = _imap.shape[:2]
+        r = max(1, int(math.ceil(float(support_r))))
+        ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
+        iy = int(round(np.clip(float(y), 0.0, h - 1.0)))
+        x0, x1 = max(0, ix - r), min(w, ix + r + 1)
+        y0, y1 = max(0, iy - r), min(h, iy + r + 1)
+        if x1 <= x0 or y1 <= y0:
+            enc_disk = 1.0
+        else:
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            disk = np.hypot(xx - float(x), yy - float(y)) \
+                <= max(float(support_r), 1.0)
+            vals = _imap[y0:y1, x0:x1][disk]
+            enc_disk = float(vals.mean()) if vals.size else 1.0
+        own = float(np.clip(border_own, -1.0, 1.0))
+        if abs(own) > 0.125:
+            return float(np.clip(
+                0.7 * enc_disk + 0.3 * (0.5 + 0.5 * own), 0.0, 1.0))
+        return float(np.clip(enc_disk, 0.0, 1.0))
     h, w = fig_map.shape[:2]
     r = max(1, int(math.ceil(float(support_r))))
     ix = int(round(np.clip(float(x), 0.0, w - 1.0)))
@@ -778,7 +816,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     fg_mask: Optional[np.ndarray] = None,
                     gate_candidates_by_fg_mask: bool = False,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = False) -> PlaceMap:
+                    coverage_fill: bool = False,
+                    interior_map: Optional[np.ndarray] = None,
+                    enable_l8_cluttered_figure_weight: bool = False) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -1299,7 +1339,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                               place_xy=(float(x), float(y)),
                               support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
-                                   support_r, _flags["border_own"])
+                                   support_r, _flags["border_own"],
+                                   interior_map=interior_map,
+                                   enable_l8_cluttered_figure_weight=(
+                                       enable_l8_cluttered_figure_weight))
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
         #: Overwriting theta with phi there corrupted STRUCTURE's

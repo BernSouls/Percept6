@@ -282,7 +282,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       coverage_fill: bool = False,
                       typed_structure: bool = False,
                       additive_first: bool = False,
-                      colour_step_mode: str = "legacy"
+                      colour_step_mode: str = "legacy",
+                      interior_map: Optional[np.ndarray] = None,
+                      enable_l8_cluttered_figure_weight: bool = False
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -301,7 +303,10 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             view_input=view_input, fg_mask=fg_mask,
             gate_candidates_by_fg_mask=bool(gate_candidates_by_fg_mask),
             region=region, support_radius=support_radius,
-            coverage_fill=bool(coverage_fill))
+            coverage_fill=bool(coverage_fill),
+            interior_map=interior_map,
+            enable_l8_cluttered_figure_weight=bool(
+                enable_l8_cluttered_figure_weight))
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
@@ -582,7 +587,10 @@ class Stage1Runner:
                  enable_instant_cut_set: bool = False,
                  enable_random_walker_figure: bool = False,
                  enable_fb_occlusion_barrier: bool = False,
-                 enable_log_ratio_surface: bool = False) -> None:
+                 enable_log_ratio_surface: bool = False,
+                 enable_l7_full_guards: bool = False,
+                 enable_l8_cluttered_figure_weight: bool = False,
+                 enable_l9_static_readmit: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -722,6 +730,19 @@ class Stage1Runner:
         self.enable_fb_occlusion_barrier = bool(
             enable_fb_occlusion_barrier)
         self.enable_log_ratio_surface = bool(enable_log_ratio_surface)
+        # [L7/L8/L9 completion] opt-in guards (default OFF ->
+        # legacy behaviour bit-identical):
+        #  * ``enable_l7_full_guards``: slot-0 freeze guards
+        #    (border-frac / periodic-regularity deferrals, motion
+        #    rescue) + 10-frame provisional revocation.
+        #  * ``enable_l8_cluttered_figure_weight``: enclosure-
+        #    interior figure weights on cluttered borders.
+        #  * ``enable_l9_static_readmit``: hold-verified static
+        #    matched points readmitted as non-cold seeds.
+        self.enable_l7_full_guards = bool(enable_l7_full_guards)
+        self.enable_l8_cluttered_figure_weight = bool(
+            enable_l8_cluttered_figure_weight)
+        self.enable_l9_static_readmit = bool(enable_l9_static_readmit)
         # [Opt-in companions] shared (prev_image, flow, flow_bwd)
         # state maintained whenever figure gain or any companion
         # flag is on; log-ratio sidecar surface (None until the
@@ -1389,7 +1410,9 @@ class Stage1Runner:
             attn = MemoryAttention(AttentionConfig(
                 abstain_band=0.04, freeze_min_info=1.8,
                 freeze_warmup_frames=3, freeze_proto_gate=15.0,
-                freeze_min_enc_contrast=0.05))
+                freeze_min_enc_contrast=0.05,
+                enable_l7_full_guards=bool(getattr(
+                    self, "enable_l7_full_guards", False))))
             self._attn = attn
         return attn
 
@@ -1491,6 +1514,27 @@ class Stage1Runner:
         _pts = ()
         if bel is not None and getattr(bel, "active", False):
             _pts = tuple(getattr(bel, "expected_fg_points", ()) or ())
+        if _pts and getattr(self, "enable_l9_static_readmit", False):
+            # [L9] confirmed split-child anchors join the belief
+            # points (strict anti-echo: static_matched entries are
+            # excluded by kind).  Live positions win; the frozen
+            # split-frame "positions" are used ONLY when they were
+            # frozen this very frame (ent frame == current view).
+            _extra = []
+            _live = getattr(self, "_positions2d", {}) or {}
+            for _ent in (getattr(self, "_parts2d", {}) or {}).values():
+                if not isinstance(_ent, dict) \
+                        or _ent.get("kind") == "static_matched":
+                    continue
+                _frozen = ((_ent.get("positions", {}) or {})
+                           if _ent.get("frame") == getattr(
+                               self, "_cur_view_id", None) else {})
+                for _tid2 in (_ent.get("tids", ()) or ()):
+                    _p2 = _live.get(_tid2, _frozen.get(_tid2))
+                    if _p2 is not None:
+                        _extra.append(tuple(map(float, _p2)))
+            if _extra:
+                _pts = _pts + tuple(_extra)
         _z5 = bool(getattr(self, "enable_z5_fixes", False))
 
         if not _pts:
@@ -1716,6 +1760,25 @@ class Stage1Runner:
         _pin = (float(getattr(self, "_z5_pin_support", 0) or 0) or None) \
             if getattr(self, "enable_motion_gated_places", False) else None
         _z5 = bool(getattr(self, "enable_z5_fixes", False))
+        # [L8] cluttered-border enclosure interior (opt-in; the
+        # field internally derives its barrier from luminance/
+        # chroma -- fine behind the default-False flag).
+        _l8_on = bool(getattr(
+            self, "enable_l8_cluttered_figure_weight", False))
+        _imap = None
+        if _l8_on:
+            try:
+                from perception.filters import linear_grey as _lgrey8
+                from perception.interior_field import \
+                    interior_field_for as _iff8
+                _fld8 = _iff8(
+                    observation=getattr(self, "_observation", None),
+                    luminance=_lgrey8(np.asarray(self._image)))
+                _imap = (None if _fld8 is None
+                         else _fld8.get("interior"))
+            except (TypeError, ValueError, ImportError,
+                    AttributeError, IndexError):
+                _imap = None
         pm, geoms, _reused = build_tracked_map(
             self._prev_graph, self._image, self._positions2d,
             view_id=(getattr(self, "_cur_view_id", None)
@@ -1725,7 +1788,9 @@ class Stage1Runner:
             gate_candidates_by_fg_mask=_gate, region=_region,
             support_radius=_pin, coverage_fill=_z5,
             typed_structure=_z5, additive_first=_z5,
-            colour_step_mode=("local" if _z5 else "legacy"))
+            colour_step_mode=("local" if _z5 else "legacy"),
+            interior_map=_imap,
+            enable_l8_cluttered_figure_weight=_l8_on)
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1740,7 +1805,9 @@ class Stage1Runner:
                 fg_mask=self._frame_fg_mask, prev_geoms=self._geoms,
                 support_radius=_pin, coverage_fill=_z5,
                 typed_structure=_z5, additive_first=_z5,
-                colour_step_mode=("local" if _z5 else "legacy"))
+                colour_step_mode=("local" if _z5 else "legacy"),
+                interior_map=_imap,
+                enable_l8_cluttered_figure_weight=_l8_on)
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -1881,7 +1948,16 @@ class Stage1Runner:
                             _attn.freeze_anchor(
                                 _snap,
                                 enc_contrast=self._freeze_enc_contrast(
-                                    _snap))
+                                    _snap),
+                                **({"fg_motion_frac":
+                                    self._freeze_fg_motion_frac(_snap),
+                                    "border_frac":
+                                    self._freeze_border_frac(_snap),
+                                    "median_reg":
+                                    self._freeze_median_reg(_snap)}
+                                   if getattr(
+                                       self, "enable_l7_full_guards",
+                                       False) else {}))
                     else:
                         _attn.consider_admission(_snap)
                     # [Build Z7f] expose freeze-guard observability
@@ -2724,6 +2800,116 @@ class Stage1Runner:
         except Exception:
             return None
 
+    # [L7 completion] full slot-0 freeze witnesses (runner-side;
+    # each returns None when its data is unavailable, and None
+    # never defers in freeze_anchor).
+    def _freeze_border_frac(self, snap):
+        """Fraction of snapshot anchors inside the frame-border
+        strip (SeedFilterConfig.border_frac of W/H on each side).
+        None when the frame or anchors are unavailable."""
+        try:
+            _arr = getattr(self, "_image", None)
+            if _arr is None or snap is None:
+                return None
+            _arr = np.asarray(_arr)
+            _pts = np.asarray(getattr(snap, "anchors", None), float)
+            if _pts.ndim != 2 or len(_pts) == 0:
+                return None
+            _h, _w = _arr.shape[:2]
+            from .figure import SeedFilterConfig as _SFC
+            _frac = float(_SFC().border_frac)
+            _sw, _sh = _frac * _w, _frac * _h
+            _in = ((_pts[:, 0] < _sw) | (_pts[:, 0] >= _w - _sw)
+                   | (_pts[:, 1] < _sh) | (_pts[:, 1] >= _h - _sh))
+            return float(_in.mean())
+        except (TypeError, ValueError, ImportError, AttributeError,
+                IndexError):
+            return None
+
+    def _freeze_median_reg(self, snap):
+        """Median periodic-regularity over valid 24x24 luminance
+        patches centred at snapshot anchors (fully-inside patches
+        only).  ``perception.rich._regularity_periodicity`` expects
+        a 4-D (n_scales, n_orient, h, w) tensor and runs
+        ``.sum(axis=(0, 1))``, so each patch enters as
+        ``patch[None, None, :, :]`` and yields one scalar.
+        None when there are no valid patches."""
+        try:
+            _arr = getattr(self, "_image", None)
+            if _arr is None or snap is None:
+                return None
+            _pts = np.asarray(getattr(snap, "anchors", None), float)
+            if _pts.ndim != 2 or len(_pts) == 0:
+                return None
+            from perception.filters import linear_grey as _lgrey
+            from perception.rich import \
+                _regularity_periodicity as _regper
+            _lum = np.asarray(_lgrey(np.asarray(_arr)), float)
+            if _lum.ndim != 2:
+                return None
+            _h, _w = _lum.shape
+            _half = 12
+            _vals = []
+            for _x, _y in _pts:
+                _cx, _cy = int(round(float(_x))), int(round(float(_y)))
+                if (_cx - _half < 0 or _cy - _half < 0
+                        or _cx + _half > _w or _cy + _half > _h):
+                    continue
+                _patch = _lum[_cy - _half:_cy + _half,
+                              _cx - _half:_cx + _half]
+                if _patch.shape != (24, 24):
+                    continue
+                _v = float(_regper(_patch[None, None, :, :]))
+                if math.isfinite(_v):
+                    _vals.append(_v)
+            if not _vals:
+                return None
+            return float(np.median(_vals))
+        except (TypeError, ValueError, ImportError, AttributeError,
+                IndexError, FloatingPointError):
+            return None
+
+    def _freeze_fg_motion_frac(self, snap):
+        """Fraction of snapshot anchors mapped to a current
+        foreground track (nearest ``_positions2d`` track within
+        the snapshot support radius).  None when anchors/tracks
+        are unavailable."""
+        try:
+            if snap is None:
+                return None
+            _pts = np.asarray(getattr(snap, "anchors", None), float)
+            _pos = getattr(self, "_positions2d", None) or {}
+            if _pts.ndim != 2 or len(_pts) == 0 or not _pos:
+                return None
+            _sr = float(getattr(snap, "support_radius", 0.0) or 0.0)
+            _tol = _sr if _sr > 0 else 28.0
+            _txy = np.asarray([tuple(map(float, _pos[t]))
+                               for t in _pos], float)
+            if _txy.ndim != 2 or len(_txy) == 0:
+                return None
+            _d = np.linalg.norm(_pts[:, None, :] - _txy[None, :, :],
+                                axis=2)
+            return float((_d.min(axis=1) <= _tol).mean())
+        except (TypeError, ValueError, AttributeError, IndexError):
+            return None
+
+    def _l7_slot0_tick(self):
+        """[L7 completion] once-per-frame provisional slot-0
+        ageing.  Computes a FRESH verdict for the current map
+        (never a stale stash) and feeds it to
+        ``MemoryAttention.note_slot0_verdict``; on revocation the
+        coasted Z4 region dies immediately so the motion gate
+        cannot coast a revoked disk.  No-op unless the L7 flag
+        is on."""
+        if not getattr(self, "enable_l7_full_guards", False):
+            return
+        _attn = self._get_attn()
+        if _attn is None:
+            return
+        _verdict = self._attn_verify_pm(getattr(self, "_pm", None))
+        if _attn.note_slot0_verdict(_verdict):
+            self._z4_last_region = None
+
     def _update_figure_gain(self, image: np.ndarray):
         """[Build Z7e] read-only F layer for this frame.
 
@@ -2745,9 +2931,8 @@ class Stage1Runner:
         # [Opt-in companions] the (prev_image, flow, flow_bwd)
         # tuple is maintained whenever figure gain OR any of the
         # random-walker / FB-barrier / log-ratio companions is on;
-        # with only companions on, the F machinery below still
-        # runs for RW/FB (they refine F), while the log-ratio-only
-        # case maintains state and returns before producing F.
+        # the F machinery below runs only under figure gain (the
+        # companions refine / observe that F, never enable it).
         _fg_on = bool(getattr(self, "enable_figure_gain", False))
         _rw_on = bool(getattr(self, "enable_random_walker_figure",
                               False))
@@ -2820,8 +3005,12 @@ class Stage1Runner:
                     AttributeError, IndexError):
                 self.last_log_ratio_surface = np.zeros(
                     (h, w), np.float32)
-        if not (_fg_on or _rw_on or _fb_on):
-            # Log-ratio-only: state maintained above; no F here.
+        if not _fg_on:
+            # [Audit fix] companion flags (RW/FB/LR) maintain the
+            # shared flow tuple + log-ratio surface above but must
+            # NOT force-enable figure gain: with figure gain off
+            # this method never runs build_figure, the persistence
+            # store, or last_figure_region population.
             self._z7e_prev_image = arr.copy()
             return None
         layers = compute_boundary_layers(arr, flow=flow)
@@ -2899,6 +3088,8 @@ class Stage1Runner:
                 self, "_cur_view_id", None):
             self._last_place_to_tid = {}
         _static_cand = None
+        _static_pc = None
+        _l9_verdict = None
         self._static_matched_pts = np.zeros((0, 2))
         attn = self._get_attn()
         if attn is not None and pm is not None:
@@ -2909,7 +3100,14 @@ class Stage1Runner:
                 attn.note_ungated_frame()
             _snap = try_snapshot(
                 pm, bool(getattr(self, "_z5_pm_gated", False)), attn.cfg)
-            _pr = attn.matched_anchor_pairs(_snap, with_idx=True) \
+            # [L9] fresh verdict for the readmission gate (never
+            # the potentially stale last_attention_verdict stash);
+            # flag off passes verdict=None (legacy internal verify).
+            if _snap is not None and getattr(
+                    self, "enable_l9_static_readmit", False):
+                _l9_verdict = attn.verify(_snap)
+            _pr = attn.matched_anchor_pairs(
+                _snap, verdict=_l9_verdict, with_idx=True) \
                 if _snap is not None else None
             if _pr is not None and len(_pr[0]):
                 _stage_raw_matched = int(len(_pr[0]))
@@ -2966,6 +3164,9 @@ class Stage1Runner:
                     # the belief-inside test happens below once
                     # the warped F_{t-1} mask is available.
                     _static_cand = _pts[~_keep].copy()
+                    # [L9] pair-cos aligned row-for-row with the
+                    # static candidates (same ~_keep selector).
+                    _static_pc = _pc[~_keep].copy()
                     _pts, _pc = _pts[_keep], _pc[_keep]
                     _stage_fg_cold = int(len(_pts))
                     if len(_pts):
@@ -3002,6 +3203,29 @@ class Stage1Runner:
                 _wpts = _static_cand[_er_sm[_syi, _sxi]]
                 if len(_wpts):
                     self._static_matched_pts = np.asarray(_wpts, float)
+                    # [L9] static readmission (opt-in): hold-verified
+                    # static points with strong pair-cos AND
+                    # enclosure evidence re-enter the seed pools as
+                    # origin "static_matched" -- NEVER "cold", so
+                    # is_cold_arr stays False for them, they never
+                    # enter cold_kept_pts, and they can never reset
+                    # the persistence TTL (corroboration is computed
+                    # from cold points only).
+                    if getattr(self, "enable_l9_static_readmit",
+                               False) \
+                            and _l9_verdict is not None \
+                            and getattr(_l9_verdict, "action", None) \
+                            == "hold" \
+                            and _static_pc is not None \
+                            and enc_map is not None:
+                        _sel_sm = _er_sm[_syi, _sxi]
+                        _wpc = _static_pc[_sel_sm]
+                        _encw = np.asarray(enc_map, float)[_syi, _sxi][_sel_sm]
+                        _adm = (_wpc >= 0.65) & (_encw >= 0.30)
+                        if _adm.any():
+                            pools.append((_wpts[_adm].copy(),
+                                          _wpc[_adm].copy(),
+                                          "static_matched"))
                     _pid_sm = str(getattr(self, "_cur_part_id", "part"))
                     self._parts2d["static_matched:%s" % _pid_sm] = {
                         "parent": _pid_sm, "tids": [],
@@ -3085,6 +3309,21 @@ class Stage1Runner:
             seed_source = "temporal_F"
         elif origins_kept == {"cold"}:
             seed_source = "cold_anchors"
+        elif "static_matched" in origins_kept:
+            # [L9] readmitted statics never report "none" and never
+            # masquerade as a stronger source than their partners:
+            # cold+static -> cold_anchors, temporal+static ->
+            # temporal_F, all three -> both, static alone ->
+            # "static_matched".  (Legacy strings above are exact
+            # whenever "static_matched" is absent.)
+            if "cold" in origins_kept and "temporal" in origins_kept:
+                seed_source = "both"
+            elif "temporal" in origins_kept:
+                seed_source = "temporal_F"
+            elif "cold" in origins_kept:
+                seed_source = "cold_anchors"
+            else:
+                seed_source = "static_matched"
         else:
             seed_source = "none"
         # [Build Z7g] survival chain + empty-stage classification
@@ -3223,6 +3462,10 @@ class Stage1Runner:
         # pure post-passes over the legacy region: when they
         # abstain the legacy region stands untouched.
         _fb_barrier = None
+        # [Audit fix] RW result tracking for the temporal-trim
+        # branch below (must survive the RW try/except scope).
+        _rw_prob = None
+        _rw_applied = False
         if _fb_on:
             try:
                 from .figure import fb_occlusion_mask as _fbm
@@ -3295,6 +3538,10 @@ class Stage1Runner:
                         region.contour = _m_rw & ~_berode_rw(_m_rw)
                         region.prob = np.where(
                             _m_rw, _rw_prob, 0.0).astype(np.float32)
+                        # [Audit fix] keep prob/ownership coherent:
+                        # ownership is the fused gain == prob here.
+                        region.ownership = region.prob
+                        _rw_applied = True
                         region.seed_info["rw"] = {
                             "bg_seeds": int(_bg_rw.sum()),
                             "mask_pixels": int(_m_rw.sum()),
@@ -3409,13 +3656,22 @@ class Stage1Runner:
                         region.mask_pixels = int(_vmask.sum())
                         region.contour = region.mask & ~_berode2(
                             region.mask)
-                        _pg = np.clip(_gfilt(
-                            region.mask.astype(np.float64),
-                            float(_fig_cfg.soft_sigma),
-                            mode="nearest"), 0.0, 1.0)
-                        region.prob = _fg2(
-                            enc_map, _pg, dord,
-                            tuple(_fig_cfg.ownership_weights))
+                        if _rw_applied and _rw_prob is not None:
+                            # [Audit fix] RW already fused this
+                            # frame's probability: trim it onto the
+                            # validated mask instead of replacing it
+                            # with the legacy enclosure gain.
+                            region.prob = np.where(
+                                _vmask, _rw_prob, 0.0).astype(np.float32)
+                            region.ownership = region.prob
+                        else:
+                            _pg = np.clip(_gfilt(
+                                region.mask.astype(np.float64),
+                                float(_fig_cfg.soft_sigma),
+                                mode="nearest"), 0.0, 1.0)
+                            region.prob = _fg2(
+                                enc_map, _pg, dord,
+                                tuple(_fig_cfg.ownership_weights))
                     else:
                         region.mask = _vmask.copy()
                         region.mask_pixels = 0
@@ -4045,7 +4301,15 @@ class Stage1Runner:
                 if k < len(tracked_ids):
                     self._lk_by_track2d[tid] = tracked_ids[k]
                 place = self._pm.by_id[best_pid]
-                info[tid] = float(place.figure_weight)
+                # [L8] enclosure-interior figure weights can run
+                # near zero on cluttered borders; floor the
+                # consumer-facing weight so tracked places never
+                # vanish from info on that basis alone.
+                info[tid] = (max(0.25, float(place.figure_weight))
+                             if getattr(
+                                 self, "enable_l8_cluttered_figure_weight",
+                                 False)
+                             else float(place.figure_weight))
                 residual[tid] = rvec
                 # [Build S] Drift input: obs - rigid prediction from
                 # ANCHOR geometry (background ego similarity applied
@@ -4187,11 +4451,15 @@ class Stage1Runner:
         # Ordinal cues BEFORE controller.step so _build_inputs sees
         # the fused pairs this frame (resets to () on stale/no map).
         if self.allow_ordinal_depth_edges \
-                or getattr(self, "enable_motion_gated_places", False):
+                or getattr(self, "enable_motion_gated_places", False) \
+                or getattr(self, "enable_l7_full_guards", False):
             # [Build Z8a L1/L14] the ordinal scope also runs under
             # motion-gated places alone (looming witness + bg
             # static-track mapping); pairs stay unused downstream
             # unless allow_ordinal_depth_edges gates them in.
+            # [L7 completion] also runs under the L7 flag so the
+            # slot-0 freeze guards (inside the bank-maintenance
+            # block) are reachable without either legacy enabler.
             self._update_ordinal_cues(
                 _prev_positions2d, dict(self._positions2d),
                 bg_tracks=getattr(self, "_last_bg_tracks", None))
@@ -4207,6 +4475,11 @@ class Stage1Runner:
                 self._last_place_to_tid = {}
             if getattr(self, "_ordinal_pairs", ()):
                 self._ordinal_pairs = ()
+        # [L7 completion] once-per-frame provisional slot-0 ageing
+        # (fresh verdict; revocation clears the coasted Z4 region
+        # immediately -- see _l7_slot0_tick).
+        if getattr(self, "enable_l7_full_guards", False):
+            self._l7_slot0_tick()
         # [Build Z8a L2a] per-cue edge-count provenance into this
         # frame's log entry (appended above, before the ordinal
         # scope ran -- patch in place so stats.json carries it).

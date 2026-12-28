@@ -2283,16 +2283,24 @@ def _amodal_t_junction_ok(t_junctions, pa, pb, radius: float) -> bool:
     followed by ONE region per traced contour, each carrying that
     contour's full ``boundary_polyline``.  One occluder bar is
     therefore ONE top region: both stem contacts must share the
-    same ``top_region_idx``.  The only escape is the split-bar
-    case, where the bar was traced as two regions: accepted only
-    when the two contacts' segment runs TRANSVERSAL to the bridge
-    chord (the bar crosses the hidden contour at both ends, so
-    the contact-to-contact line is the bar direction, roughly
-    perpendicular to the chord) with each contact still near its
-    own tip.  Malformed records are skipped, never raised."""
+    same ``top_region_idx``.
+
+    Split-bar escape (bar traced as two regions): FAILS CLOSED to
+    the shared-top rule unless BOTH contacts carry an explicit bar
+    tangent -- optional ``rec[4]`` in radians (the production
+    detector emits 4-tuples, so production always fails closed
+    here).  With tangents supplied at both tips, acceptance
+    requires each tangent TRANSVERSAL to the bridge chord
+    (``|sin(tan_top - chord_ang)| >= sin(60°)``; the sine is
+    pi-periodic, so axial and directed angles both work).
+    [Audit fix] the earlier contact-segment test was geometrically
+    impossible: a real split bar crossing at pa/pb has
+    cb - ca ≈ pb - pa, i.e. sin ≈ 0 -- it could only ever accept
+    non-bar configurations.  Malformed records are skipped, never
+    raised."""
     if t_junctions is None:
         return True
-    near_a = []   # (top_id, dist, (cx, cy)) near pa
+    near_a = []   # (top_id, dist, tan_top|None) near pa
     near_b = []
     for rec in t_junctions:
         try:
@@ -2311,29 +2319,42 @@ def _amodal_t_junction_ok(t_junctions, pa, pb, radius: float) -> bool:
             hash(top_id)
         except Exception:
             top_id = None
+        tan_top = None
+        if len(rec) > 4:
+            try:
+                _tv = float(rec[4])
+                if math.isfinite(_tv):
+                    tan_top = _tv
+            except (TypeError, ValueError):
+                tan_top = None
         da = math.hypot(cx - pa[0], cy - pa[1])
         if da <= radius:
-            near_a.append((top_id, da, (cx, cy)))
+            near_a.append((top_id, da, tan_top))
         db = math.hypot(cx - pb[0], cy - pb[1])
         if db <= radius:
-            near_b.append((top_id, db, (cx, cy)))
+            near_b.append((top_id, db, tan_top))
     if not near_a or not near_b:
         return False
-    tops_a = {t for t, _d, _c in near_a if t is not None}
-    tops_b = {t for t, _d, _c in near_b if t is not None}
+    tops_a = {t for t, _d, _tan in near_a if t is not None}
+    tops_b = {t for t, _d, _tan in near_b if t is not None}
     if tops_a & tops_b:
         return True
-    # Split-bar fallback: nearest contact at each tip, and the
-    # contact segment transversal to the bridge chord.
-    ca = min(near_a, key=lambda z: z[1])[2]
-    cb = min(near_b, key=lambda z: z[1])[2]
-    vx, vy = cb[0] - ca[0], cb[1] - ca[1]
-    ux, uy = pb[0] - pa[0], pb[1] - pa[1]
-    nv, nu = math.hypot(vx, vy), math.hypot(ux, uy)
-    if nv < 1e-9 or nu < 1e-9:
+    # Split-bar fallback: requires explicit tangents at BOTH tips
+    # (nearest tangent-carrying contact per side), each transversal
+    # to the bridge chord.  No tangents -> fail closed.
+    tan_a = [z for z in near_a if z[2] is not None]
+    tan_b = [z for z in near_b if z[2] is not None]
+    if not tan_a or not tan_b:
         return False
-    sin_ang = abs(vx * uy - vy * ux) / (nv * nu)
-    return sin_ang >= 0.8660254037844386   # >= 60 degrees
+    ux, uy = pb[0] - pa[0], pb[1] - pa[1]
+    if math.hypot(ux, uy) < 1e-9:
+        return False
+    chord_ang = math.atan2(uy, ux)
+    _sin60 = 0.8660254037844386
+    ta = min(tan_a, key=lambda z: z[1])[2]
+    tb = min(tan_b, key=lambda z: z[1])[2]
+    return (abs(math.sin(ta - chord_ang)) >= _sin60
+            and abs(math.sin(tb - chord_ang)) >= _sin60)
 
 
 def _find_bridges(
