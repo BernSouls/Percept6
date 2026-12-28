@@ -216,13 +216,90 @@ def test_l7_runner_freeze_helpers():
     assert r._freeze_border_frac(snap_b) == pytest.approx(2 / 3)
     snap_mid = NS(anchors=np.array([[50.0, 50.0]]), support_radius=10.0)
     assert r._freeze_border_frac(snap_mid) == 0.0
-    # Motion fraction: 2 of 3 anchors near fg tracks.
-    r._positions2d = {"t1": (20.0, 20.0), "t2": (22.0, 22.0)}
+    # Motion fraction [audit]: 2 of 3 anchors sit on tracks that
+    # moved >= 0.5 px between prev_pos and cur_pos.  Proximity to
+    # _positions2d alone NEVER counts any more.
+    snap_m = NS(anchors=np.array([[20.0, 20.0], [22.0, 22.0],
+                                  [80.0, 80.0]]), support_radius=10.0)
+    prev_pos = {"t1": (19.0, 20.0), "t2": (22.0, 22.0)}
+    cur_pos = {"t1": (20.0, 20.0), "t2": (22.0, 22.0)}
+    # t1 moved 1.0 px; t2 is static (0 px) -> only anchor 1 counts.
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_pos) == pytest.approx(1 / 3)
+    cur_moved = {"t1": (20.0, 20.0), "t2": (23.0, 22.0)}
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_moved) \
+        == pytest.approx(2 / 3)
+    # No motion measurement possible -> None (never rescue).
+    assert r._freeze_fg_motion_frac(snap_m) is None
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos={}, cur_pos=cur_pos) is None
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos={}) is None
+    # Tracks only in cur (no prev witness) never count as moving.
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos={"t9": (0.0, 0.0)}, cur_pos=cur_moved) == 0.0
+
+
+def test_l7_static_tracks_do_not_rescue_low_enclosure():
+    # [Audit] static foreground tracks (0 px/frame) must NOT
+    # rescue a low enclosure contrast; genuinely moving tracks
+    # (>= 0.5 px) do.
+    from p6ext.runner import Stage1Runner
+    r = Stage1Runner([])
     snap_m = NS(anchors=np.array([[20.0, 20.0], [21.0, 21.0],
                                   [80.0, 80.0]]), support_radius=10.0)
-    assert r._freeze_fg_motion_frac(snap_m) == pytest.approx(2 / 3)
-    r._positions2d = {}
-    assert r._freeze_fg_motion_frac(snap_m) is None
+    prev_pos = {"t1": (20.0, 20.0), "t2": (22.0, 22.0)}
+    static_cur = dict(prev_pos)                       # 0 px motion
+    frac_static = r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=static_cur)
+    assert frac_static == 0.0
+    att = _attn(freeze_min_enc_contrast=0.05)
+    assert att.freeze_anchor(_snap(), enc_contrast=0.01,
+                             fg_motion_frac=frac_static) is False
+    assert att.deferred_low_enc == 1 and att.bank_size == 0
+    # Sub-threshold motion (0.3 px) also does not rescue.
+    creep_cur = {"t1": (20.3, 20.0), "t2": (22.0, 22.3)}
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=creep_cur) == 0.0
+    # Moving tracks rescue (2/3 anchors on >= 0.5 px tracks).
+    moved_cur = {"t1": (21.0, 20.0), "t2": (22.0, 23.0)}
+    frac_moved = r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=moved_cur)
+    assert frac_moved == pytest.approx(2 / 3)
+    att2 = _attn(freeze_min_enc_contrast=0.05)
+    assert att2.freeze_anchor(_snap(), enc_contrast=0.01,
+                              fg_motion_frac=frac_moved) is True
+
+
+def test_l7_fg_motion_ego_compensation():
+    # [Audit] with a valid same-frame ego transform, pure camera
+    # translation is compensated away (residual < 0.5 px -> not
+    # moving); without a valid ego the raw displacement counts.
+    from p6ext.runner import Stage1Runner
+    r = Stage1Runner([])
+    snap_m = NS(anchors=np.array([[20.0, 20.0], [21.0, 21.0]]),
+                support_radius=10.0)
+    prev_pos = {"t1": (19.0, 20.0), "t2": (21.0, 21.0)}
+    cur_pos = {"t1": (20.0, 20.0), "t2": (22.0, 21.0)}   # +1x camera pan
+    r._last_ego_T = None
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_pos) == 1.0
+    # Ego (s=1, R=I, t=(1,0)): residual 0 -> nothing moving.
+    r._last_ego_T = (1.0, np.eye(2), np.array([1.0, 0.0]))
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_pos) == 0.0
+    # Array (3, 2) form parses identically.
+    r._last_ego_T = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]])
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_pos) == 0.0
+    # Malformed ego -> raw displacement fallback.
+    r._last_ego_T = ("junk", None, object())
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_pos) == 1.0
+    r._last_ego_T = (float("nan"), np.eye(2), np.zeros(2))
+    assert r._freeze_fg_motion_frac(
+        snap_m, prev_pos=prev_pos, cur_pos=cur_pos) == 1.0
 
 
 # ------------------------------------------------------------------- L8
@@ -338,9 +415,163 @@ def test_l8_runner_info_floor():
     assert set(info_off.values()) == {0.1}
 
 
+def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
+    # [Audit fix 1] step_frame's PRIMARY build_tracked_map calls
+    # (not just _refresh_2d) must carry interior_map + the L8 flag
+    # when enabled, and (None, False) when disabled.  The builder
+    # is captured (not executed): the drive reaches the primary
+    # path via a static-ego frame with a stub prev graph.
+    import p6ext.runner as runner_mod
+    from p6ext.runner import Stage1Runner
+    rng = np.random.default_rng(0)
+    IMG = rng.integers(0, 255, (96, 96, 3), dtype=np.uint8)
+    anchors = [(20.0 + 15 * i, 20.0 + 15 * j)
+               for j in range(4) for i in range(4)][:12]
+    places = [NS(place_id="p%d" % i, anchor=a, figure_weight=0.1)
+              for i, a in enumerate(anchors)]
+    pm = NS(view_id="v1", object_id="part", places=places,
+            by_id={p.place_id: p for p in places},
+            support_radius=15.0, extent=80.0)
+    gx, gy = np.meshgrid([10.0, 40.0, 70.0, 90.0],
+                         [10.0, 40.0, 70.0, 90.0])
+    bg = np.c_[gx.ravel(), gy.ravel()]
+
+    def run(flag):
+        calls = []
+
+        def fake_build(*a, **k):
+            calls.append(k)
+            return (None, {}, False)
+
+        monkeypatch.setattr(runner_mod, "build_tracked_map", fake_build)
+        r = Stage1Runner([], enable_l8_cluttered_figure_weight=flag)
+        r.controller.step = lambda obs: "ok"
+        r._pm = pm
+        r._geoms = {}
+        r._prev_graph = object()
+        r._refresh_2d = lambda obs: True     # isolate the primary path
+        lk = ["lk%d" % i for i in range(len(places))]
+        for p in places:
+            r.tracks.register(p.place_id)
+        r._head_place_by_tid = {
+            r.tracks.track_of(p.place_id): p for p in places}
+        r._positions2d = {lk[i]: anchors[i] for i in range(len(places))}
+        r._lk_by_track2d = {
+            r.tracks.track_of(p.place_id): lk[i]
+            for i, p in enumerate(places)}
+        xy_fg = np.array(anchors, float)
+        prev = np.vstack([bg, xy_fg])
+        cur = prev.copy()
+        bg_mask = np.array([True] * len(bg) + [False] * len(xy_fg))
+        r.step_frame(image=IMG, prev_xy=prev, cur_xy=cur,
+                     bg_mask=bg_mask, tracked_ids=lk,
+                     view_id="v1", object_id="part")
+        return calls
+
+    calls_on = run(True)
+    assert calls_on, "primary build_tracked_map never reached"
+    for k in calls_on:
+        assert k.get("enable_l8_cluttered_figure_weight") is True
+        imap = k.get("interior_map")
+        assert imap is not None
+        assert np.asarray(imap).shape == (96, 96)
+    calls_off = run(False)
+    assert calls_off
+    for k in calls_off:
+        assert k.get("enable_l8_cluttered_figure_weight") is False
+        assert k.get("interior_map") is None
+
+
+def test_l8_interior_map_helper_contract():
+    # [Audit fix 1] the shared helper returns (None, False) flag-off
+    # and (field, True) flag-on, (None, True) without an image.
+    from p6ext.runner import Stage1Runner
+    rng = np.random.default_rng(1)
+    r_off = Stage1Runner([])
+    r_off._image = rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)
+    assert r_off._l8_interior_map() == (None, False)
+    r_on = Stage1Runner([], enable_l8_cluttered_figure_weight=True)
+    imap, on = r_on._l8_interior_map()
+    assert on is True and imap is None            # no image yet
+    r_on._image = rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)
+    imap, on = r_on._l8_interior_map()
+    assert on is True and np.asarray(imap).shape == (32, 32)
+
+
+def test_l8_nonfinite_interior_abstains():
+    # [Audit] a NaN-poisoned interior map abstains to legacy 1.0
+    # instead of propagating NaN into figure_weight.
+    from matching.m70.placemap import _place_figure_weight
+    fig = np.zeros((40, 40))
+    bad = np.full((40, 40), np.nan)
+    kw = dict(interior_map=bad, enable_l8_cluttered_figure_weight=True)
+    assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0, 0.0,
+                                **kw) == 1.0
+    # Non-finite ownership reads as 0 (plain enc_disk returned).
+    half = np.full((40, 40), 0.5)
+    kw2 = dict(interior_map=half, enable_l8_cluttered_figure_weight=True)
+    assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0,
+                                float("nan"), **kw2) == pytest.approx(0.5)
+
+
+def test_l8_reslice_child_passes_interior(monkeypatch):
+    # [Audit] _reslice_child's build_place_map calls carry the
+    # same interior_map + flag (single _l8_interior_map helper).
+    import p6ext.runner as runner_mod
+    from p6ext.runner import Stage1Runner
+    calls = []
+
+    def fake_bpm(*a, **k):
+        calls.append(k)
+        return NS(view_id=k.get("view_id"))
+
+    monkeypatch.setattr(runner_mod, "build_place_map", fake_bpm)
+    monkeypatch.setattr(runner_mod, "tracked_view_input",
+                        lambda *a, **k: object())
+    rng = np.random.default_rng(2)
+    r = Stage1Runner([], enable_l8_cluttered_figure_weight=True)
+    r._image = rng.integers(0, 255, (48, 48, 3), dtype=np.uint8)
+    r._pm = NS(view_id="v1", object_id="part")
+    r._prev_graph = object()
+    r._cur_positions = {"n1": (10.0, 10.0)}
+    r._depths = []
+    meas = {"t1": (NS(anchor=np.array([10.0, 10.0])), None,
+                   NS(observable=True))}
+    r._reslice_child("child", ["t1"], meas, np.zeros((48, 48), bool))
+    assert calls, "build_place_map never reached from _reslice_child"
+    for k in calls:
+        assert k.get("enable_l8_cluttered_figure_weight") is True
+        assert np.asarray(k.get("interior_map")).shape == (48, 48)
+
+
+def test_l15b_shadow_mean_accepts_array_points():
+    # [Audit] ndarray point clouds must not raise (ambiguous truth
+    # on `points or ()`); they sample identically to point lists.
+    from lenses.v4 import _shadow_mean_at_points
+    sm = np.full((30, 30), 0.5)
+    pts_arr = np.array([[5.0, 5.0], [10.0, 10.0]])
+    assert _shadow_mean_at_points(sm, pts_arr) == pytest.approx(0.5)
+    assert _shadow_mean_at_points(sm, [(5.0, 5.0)]) == pytest.approx(0.5)
+    assert _shadow_mean_at_points(sm, None) is None
+    assert _shadow_mean_at_points(sm, 3.5) is None
+
+
+def test_l7_freeze_garbage_kwargs_never_raise():
+    # [Audit] unparseable L7 guard kwargs read as unmeasured:
+    # no raise, no deferral, no rescue.
+    att = _attn(freeze_min_enc_contrast=0.05)
+    assert att.freeze_anchor(_snap(), enc_contrast=0.01,
+                             fg_motion_frac="fast!",
+                             border_frac="edgey",
+                             median_reg=object()) is False
+    assert att.deferred_low_enc == 1
+    assert att.deferred_border_frac == 0
+    assert att.deferred_periodic_reg == 0
+
+
 # ------------------------------------------------------------------- L9
 
-def _l9_setup(monkeypatch, action, flag=True):
+def _l9_setup(monkeypatch, action, flag=True, fg_identity=True):
     from p6ext.figure import TemporalFigurePersistence
     from p6ext.runner import Stage1Runner
 
@@ -357,8 +588,13 @@ def _l9_setup(monkeypatch, action, flag=True):
     persist.age = 3
     r._fig_persist = persist
     r._cur_view_id = "v1"
-    r._positions2d = {"lk1": (30.0, 64.0)}
-    r._last_place_to_tid = {"p0": "lk1"}
+    if fg_identity:
+        r._positions2d = {"lk1": (30.0, 64.0)}
+        r._last_place_to_tid = {"p0": "lk1"}
+    else:
+        # [Audit fix 3] all fg tracks lapsed: _fg_pids derives empty.
+        r._positions2d = {}
+        r._last_place_to_tid = {}
     r._pm = NS(view_id="v1", places=[NS(place_id="p0"),
                                      NS(place_id="p1"),
                                      NS(place_id="p2")],
@@ -420,6 +656,30 @@ def test_l9_static_readmit_blocked_unless_hold(monkeypatch):
     assert only_hold == {(40.0, 40.0)}
     assert _seed_point_set(region_hold) - _seed_point_set(region_off) \
         == {(40.0, 40.0)}
+
+
+def test_l9_static_candidates_when_all_fg_lapsed(monkeypatch):
+    # [Audit fix 3] _fg_pids empty (full-body pause): every
+    # bank-matched place becomes a static_matched candidate, so
+    # the hold-verified readmission and the legacy static witness
+    # still fire.  Cold still abstains (no (30,64) cold seed).
+    r_on, persist_on, region_on = _l9_setup(
+        monkeypatch, "hold", flag=True, fg_identity=False)
+    _r_off, _p_off, region_off = _l9_setup(
+        monkeypatch, "hold", flag=False, fg_identity=False)
+    assert region_on is not None and region_on.abstain_reason is None
+    # Legacy static witness populated only via the new else-branch.
+    sm_pts = {(float(x), float(y))
+              for x, y in np.asarray(r_on._static_matched_pts, float)}
+    assert (40.0, 40.0) in sm_pts
+    assert (30.0, 64.0) in sm_pts            # candidate, pc 0.10 < 0.65
+    # Readmission delta vs flag-off is exactly the admitted point.
+    assert _seed_point_set(region_on) - _seed_point_set(region_off) \
+        == {(40.0, 40.0)}
+    assert (30.0, 64.0) not in _seed_point_set(region_on)
+    assert (50.0, 50.0) not in _seed_point_set(region_on)
+    # TTL aged, NOT reset by static readmission.
+    assert persist_on.age == 4
 
 
 def test_l9_parts2d_live_resolution_in_motion_gate():

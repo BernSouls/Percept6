@@ -1743,6 +1743,38 @@ class Stage1Runner:
         # the mask only restricts STRUCTURE annulus voting.
         return region, fgm, False
 
+    def _l8_interior_map(self):
+        """[L8] (interior_map, enable_flag) for tracked builds.
+
+        Single source for every ``build_tracked_map`` /
+        ``build_place_map`` call site (``_refresh_2d``, the primary
+        ``step_frame`` builds, child reslices): flag OFF yields
+        ``(None, False)`` so legacy builds are bit-identical;
+        flag ON yields the enclosure interior field of the
+        current frame (``self._image``, set at ``step_frame``
+        entry) or ``(None, True)`` when the field is unavailable
+        (the placemap then abstains to the legacy 1.0)."""
+        _l8_on = bool(getattr(
+            self, "enable_l8_cluttered_figure_weight", False))
+        if not _l8_on:
+            return None, False
+        _imap = None
+        try:
+            _img = getattr(self, "_image", None)
+            if _img is not None:
+                from perception.filters import linear_grey as _lgrey8
+                from perception.interior_field import \
+                    interior_field_for as _iff8
+                _fld8 = _iff8(
+                    observation=getattr(self, "_observation", None),
+                    luminance=_lgrey8(np.asarray(_img)))
+                _imap = (None if _fld8 is None
+                         else _fld8.get("interior"))
+        except (TypeError, ValueError, ImportError,
+                AttributeError, IndexError):
+            _imap = None
+        return _imap, True
+
     def _refresh_2d(self, obs: PartObs) -> bool:
         """Tracked zero-Gabor rebuild; True iff a fresh map was built."""
         if self._prev_graph is None or self._image is None:
@@ -1763,22 +1795,7 @@ class Stage1Runner:
         # [L8] cluttered-border enclosure interior (opt-in; the
         # field internally derives its barrier from luminance/
         # chroma -- fine behind the default-False flag).
-        _l8_on = bool(getattr(
-            self, "enable_l8_cluttered_figure_weight", False))
-        _imap = None
-        if _l8_on:
-            try:
-                from perception.filters import linear_grey as _lgrey8
-                from perception.interior_field import \
-                    interior_field_for as _iff8
-                _fld8 = _iff8(
-                    observation=getattr(self, "_observation", None),
-                    luminance=_lgrey8(np.asarray(self._image)))
-                _imap = (None if _fld8 is None
-                         else _fld8.get("interior"))
-            except (TypeError, ValueError, ImportError,
-                    AttributeError, IndexError):
-                _imap = None
+        _imap, _l8_on = self._l8_interior_map()
         pm, geoms, _reused = build_tracked_map(
             self._prev_graph, self._image, self._positions2d,
             view_id=(getattr(self, "_cur_view_id", None)
@@ -1950,7 +1967,9 @@ class Stage1Runner:
                                 enc_contrast=self._freeze_enc_contrast(
                                     _snap),
                                 **({"fg_motion_frac":
-                                    self._freeze_fg_motion_frac(_snap),
+                                    self._freeze_fg_motion_frac(
+                                        _snap, prev_pos=prev_pos,
+                                        cur_pos=cur_pos),
                                     "border_frac":
                                     self._freeze_border_frac(_snap),
                                     "median_reg":
@@ -2869,27 +2888,107 @@ class Stage1Runner:
                 IndexError, FloatingPointError):
             return None
 
-    def _freeze_fg_motion_frac(self, snap):
-        """Fraction of snapshot anchors mapped to a current
-        foreground track (nearest ``_positions2d`` track within
-        the snapshot support radius).  None when anchors/tracks
-        are unavailable."""
+    def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):
+        """[L7 audit] Fraction of snapshot anchors mapped to a
+        track that ACTUALLY MOVED this frame (>= 0.5 px).
+
+        Each anchor takes its nearest ``cur_pos`` track within
+        the snapshot support radius; the anchor counts only when
+        that track is present in BOTH ``prev_pos`` and
+        ``cur_pos`` with displacement >= 0.5 px -- ego-compensated
+        (``cur - (s*prev@R.T + t)``) when ``self._last_ego_T`` is
+        valid, raw otherwise.  ``_last_ego_T`` is cleared at
+        ``step_frame`` entry and stashed mid-frame, so a non-None
+        value seen here (inside ``_update_ordinal_cues``, later
+        the same frame) is this frame's transform -- never a
+        stale t-1 ego.  Proximity alone NEVER counts: static
+        tracks (0 px/frame) yield 0.0 and cannot rescue a low
+        enclosure contrast.  Returns None (never rescues on
+        unmeasured motion) when anchors are unavailable or
+        ``prev_pos``/``cur_pos`` is missing/empty."""
         try:
             if snap is None:
                 return None
             _pts = np.asarray(getattr(snap, "anchors", None), float)
-            _pos = getattr(self, "_positions2d", None) or {}
-            if _pts.ndim != 2 or len(_pts) == 0 or not _pos:
+            if _pts.ndim != 2 or len(_pts) == 0:
                 return None
+            if not prev_pos or not cur_pos:
+                return None
+            # Ego model (same parsing/validation as the L2b
+            # parallax consumer): array (3, 2) -> (s, R, t), else
+            # a (s, R, t) tuple.  Anything malformed/non-finite
+            # falls back to raw displacement.
+            _ego = None
+            _T = getattr(self, "_last_ego_T", None)
+            if _T is not None:
+                try:
+                    if isinstance(_T, np.ndarray) and _T.shape == (3, 2):
+                        _s_e = float(np.linalg.norm(_T[0]))
+                        _R_e = np.asarray(_T[:2], float) / max(_s_e, 1e-9)
+                        _t_e = np.asarray(_T[2], float).reshape(-1)
+                    else:
+                        _s_e = float(_T[0])
+                        _R_e = np.asarray(_T[1], float)
+                        _t_e = np.asarray(_T[2], float).reshape(-1)
+                    if (_s_e > 1e-6 and math.isfinite(_s_e)
+                            and _R_e.shape == (2, 2)
+                            and _t_e.shape == (2,)
+                            and np.isfinite(_R_e).all()
+                            and np.isfinite(_t_e).all()):
+                        _ego = (_s_e, _R_e, _t_e)
+                except (TypeError, ValueError, AttributeError,
+                        IndexError):
+                    _ego = None
+            # Per-track motion residual for tracks in BOTH dicts.
+            _moving = {}
+            for _tid in cur_pos:
+                if _tid not in prev_pos:
+                    continue
+                try:
+                    _pv = np.asarray(prev_pos[_tid], float).reshape(-1)
+                    _cv = np.asarray(cur_pos[_tid], float).reshape(-1)
+                    if _pv.size < 2 or _cv.size < 2:
+                        continue
+                    _pv, _cv = _pv[:2], _cv[:2]
+                    if not (np.isfinite(_pv).all()
+                            and np.isfinite(_cv).all()):
+                        continue
+                    if _ego is not None:
+                        _s_e, _R_e, _t_e = _ego
+                        _res = float(np.linalg.norm(
+                            _cv - (_s_e * (_pv @ _R_e.T) + _t_e)))
+                    else:
+                        _res = float(np.linalg.norm(_cv - _pv))
+                    _moving[_tid] = _res >= 0.5
+                except (TypeError, ValueError, AttributeError,
+                        IndexError):
+                    continue
+            # Current-frame track positions for anchor matching.
+            _tids = []
+            _txy = []
+            for _tid, _xy in cur_pos.items():
+                try:
+                    _v = np.asarray(_xy, float).reshape(-1)
+                    if _v.size < 2 or not np.isfinite(_v[:2]).all():
+                        continue
+                    _tids.append(_tid)
+                    _txy.append(_v[:2])
+                except (TypeError, ValueError, AttributeError,
+                        IndexError):
+                    continue
+            if not _tids:
+                return None
+            _txy = np.asarray(_txy, float)
             _sr = float(getattr(snap, "support_radius", 0.0) or 0.0)
             _tol = _sr if _sr > 0 else 28.0
-            _txy = np.asarray([tuple(map(float, _pos[t]))
-                               for t in _pos], float)
-            if _txy.ndim != 2 or len(_txy) == 0:
-                return None
             _d = np.linalg.norm(_pts[:, None, :] - _txy[None, :, :],
                                 axis=2)
-            return float((_d.min(axis=1) <= _tol).mean())
+            _near = _d.argmin(axis=1)
+            _hit = np.zeros(len(_pts), bool)
+            for _i in range(len(_pts)):
+                if float(_d[_i, _near[_i]]) <= _tol:
+                    _hit[_i] = bool(_moving.get(_tids[_near[_i]], False))
+            return float(_hit.mean())
         except (TypeError, ValueError, AttributeError, IndexError):
             return None
 
@@ -3171,6 +3270,11 @@ class Stage1Runner:
                     _stage_fg_cold = int(len(_pts))
                     if len(_pts):
                         pools.append((_pts, _pc, "cold"))
+                else:
+                    # All fg tracks lapsed (e.g. full-body pause): every
+                    # bank-matched place is a static_matched candidate.
+                    _static_cand = _pts.copy()
+                    _static_pc = _pc.copy()
                 # else: cold pool abstains this frame (no fg identity)
         warped = None
         if persist.active and flow_bwd is not None:
@@ -4202,6 +4306,10 @@ class Stage1Runner:
                 if getattr(self, "enable_motion_gated_places", False) \
                 else None
             _z5m = bool(getattr(self, "enable_z5_fixes", False))
+            # [L8] primary builds carry the enclosure interior too
+            # (single helper shared with _refresh_2d; (None, False)
+            # when the flag is off -> legacy bit-identical).
+            _imap, _l8_on = self._l8_interior_map()
             pm_new, geoms_new, geoms_reused = build_tracked_map(
                 self._prev_graph, self._image, positions,
                 view_id=view_id, object_id=object_id,
@@ -4210,7 +4318,9 @@ class Stage1Runner:
                 gate_candidates_by_fg_mask=_z4gate, region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=_z5m,
                 typed_structure=_z5m, additive_first=_z5m,
-                colour_step_mode=("local" if _z5m else "legacy"))
+                colour_step_mode=("local" if _z5m else "legacy"),
+                interior_map=_imap,
+                enable_l8_cluttered_figure_weight=_l8_on)
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
@@ -4223,7 +4333,9 @@ class Stage1Runner:
                     fg_mask=fg_mask, prev_geoms=self._geoms,
                     support_radius=_pin_sup, coverage_fill=_z5m,
                     typed_structure=_z5m, additive_first=_z5m,
-                    colour_step_mode=("local" if _z5m else "legacy"))
+                    colour_step_mode=("local" if _z5m else "legacy"),
+                    interior_map=_imap,
+                    enable_l8_cluttered_figure_weight=_l8_on)
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:
@@ -5627,6 +5739,10 @@ class Stage1Runner:
             # candidate floor, fall back to the unpruned tracked
             # view (Build R behaviour) -- mask retained regardless.
             entry["n_child_nodes"] = len(positions)
+            # [L8 audit] child reslices carry the same enclosure
+            # interior as the primary builds (single helper;
+            # (None, False) when the flag is off).
+            _imap_rc, _l8_rc = self._l8_interior_map()
             try:
                 view = tracked_view_input(self._prev_graph, self._image,
                                           positions,
@@ -5634,7 +5750,9 @@ class Stage1Runner:
                 entry["place_map"] = build_place_map(
                     "unused", view_id="%s@%s" % (cid, pm.view_id),
                     object_id=getattr(pm, "object_id", "part"),
-                    descriptor_version="v2", view_input=view, fg_mask=mask)
+                    descriptor_version="v2", view_input=view, fg_mask=mask,
+                    interior_map=_imap_rc,
+                    enable_l8_cluttered_figure_weight=_l8_rc)
                 entry["pruned"] = True
             except Exception as _exc:
                 entry["prune_error"] = repr(_exc)
@@ -5643,7 +5761,9 @@ class Stage1Runner:
                 entry["place_map"] = build_place_map(
                     "unused", view_id="%s@%s" % (cid, pm.view_id),
                     object_id=getattr(pm, "object_id", "part"),
-                    descriptor_version="v2", view_input=view, fg_mask=mask)
+                    descriptor_version="v2", view_input=view, fg_mask=mask,
+                    interior_map=_imap_rc,
+                    enable_l8_cluttered_figure_weight=_l8_rc)
                 entry["pruned"] = False
             cset = set(ctids)
             # [Build V] self._depths carry PREVIOUS-epoch place_ids,

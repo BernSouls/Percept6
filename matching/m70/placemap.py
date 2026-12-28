@@ -386,7 +386,17 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
                 <= max(float(support_r), 1.0)
             vals = _imap[y0:y1, x0:x1][disk]
             enc_disk = float(vals.mean()) if vals.size else 1.0
-        own = float(np.clip(border_own, -1.0, 1.0))
+        # [Audit] a non-finite interior mean (NaN-poisoned map)
+        # abstains to the legacy 1.0 instead of propagating NaN
+        # into figure_weight; a non-finite ownership reads as 0.
+        if not math.isfinite(enc_disk):
+            return 1.0
+        try:
+            own = float(np.clip(border_own, -1.0, 1.0))
+        except (TypeError, ValueError):
+            own = 0.0
+        if not math.isfinite(own):
+            own = 0.0
         if abs(own) > 0.125:
             return float(np.clip(
                 0.7 * enc_disk + 0.3 * (0.5 + 0.5 * own), 0.0, 1.0))

@@ -746,14 +746,26 @@ class MemoryAttention:
         # candidates (blanket/blinds lattices) defer slot 0 like
         # low-information ones, resetting the warm-up streak.
         _l7 = bool(getattr(self.cfg, "enable_l7_full_guards", False))
-        if _l7 and border_frac is not None \
-                and float(border_frac) > 0.25:
+
+        # [Audit] unparseable guard kwargs read as unmeasured
+        # (None): they never defer and never rescue, and they
+        # must not raise out of freeze_anchor.
+        def _as_float(_v):
+            if _v is None:
+                return None
+            try:
+                return float(_v)
+            except (TypeError, ValueError):
+                return None
+
+        _bf = _as_float(border_frac)
+        if _l7 and _bf is not None and _bf > 0.25:
             self.deferred_border_frac += 1
             self.freeze_streak = 0
             self._streak_proto = None
             return False
-        if _l7 and median_reg is not None \
-                and float(median_reg) >= 0.45:
+        _mr = _as_float(median_reg)
+        if _l7 and _mr is not None and _mr >= 0.45:
             self.deferred_periodic_reg += 1
             self.freeze_streak = 0
             self._streak_proto = None
@@ -768,8 +780,8 @@ class MemoryAttention:
         # though the frame enclosure contrast is low).
         _enc_low = (_efloor > 0.0 and enc_contrast is not None
                     and float(enc_contrast) < _efloor)
-        _enc_rescue = (_l7 and fg_motion_frac is not None
-                       and float(fg_motion_frac) >= 0.40)
+        _fmf = _as_float(fg_motion_frac)
+        _enc_rescue = (_l7 and _fmf is not None and _fmf >= 0.40)
         if _enc_low and not _enc_rescue:
             self.deferred_low_enc += 1
             self.freeze_streak = 0

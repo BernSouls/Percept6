@@ -508,8 +508,14 @@ def _shadow_mean_at_points(shadow_map, points_xy) -> Optional[float]:
     if sm.ndim != 2 or sm.size == 0:
         return None
     h, w = sm.shape
+    if points_xy is None:
+        return None
+    try:
+        _plist = list(points_xy)
+    except TypeError:
+        return None
     vals = []
-    for _p in points_xy or ():
+    for _p in _plist:
         try:
             _px, _py = float(_p[0]), float(_p[1])
         except (TypeError, ValueError, IndexError):
