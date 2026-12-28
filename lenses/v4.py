@@ -824,20 +824,32 @@ class SurfaceLens(HigherLens):
                        * float(_SURFACE_SPEC["lum"].n_bins))
                 sat = (float(flank.get("mean_sat_contrast", 0.0))
                        * float(_SURFACE_SPEC["sat"].n_bins))
-                hue = float(flank.get("mean_hue", 0.0)) / (2.0 * math.pi) * 16.0
-            # [O4] The enclosure-pooled material, when available, is the
-            # surface's OWN measurement and supersedes the flank estimate.
-            # The spans are the same (lum/sat 0..1, hue 0..2*pi) mapped onto
-            # the slots' own level counts, exactly as the flank path does.
-            if _pooled is not None:
-                if _pooled.get("lum") is not None:
-                    lum = (float(_pooled["lum"])
-                           * float(_SURFACE_SPEC["lum"].n_bins))
-                if _pooled.get("sat") is not None:
-                    sat = (float(_pooled["sat"])
-                           * float(_SURFACE_SPEC["sat"].n_bins))
-                if _pooled.get("hue") is not None:
-                    hue = (float(_pooled["hue"]) / (2.0 * math.pi) * 16.0)
+                # [Audit] mean_hue is written as a float by
+                # chain_flank_fields today, but an explicit None must
+                # not raise (or feed ABSENT into the hue cycle): the
+                # unmeasured hue keeps the 0.0 level, never ABSENT.
+                _mean_hue = flank.get("mean_hue")
+                hue = (float(_mean_hue) / (2.0 * math.pi) * 16.0
+                       if _mean_hue is not None else 0.0)
+        # [O4] The enclosure-pooled material, when available, is the
+        # surface's OWN measurement and supersedes the flank estimate.
+        # [Audit] this override was trapped inside `if not c_q:`, so
+        # the bins preferred c_det while `_surface_population`
+        # preferred _pooled -- the two readings disagreed about the
+        # source.  The pooled material now overrides c_det per axis
+        # whenever _pooled provides that axis (a None pooled field
+        # keeps the c_det/flank value); spans are the same
+        # (lum/sat 0..1, hue 0..2*pi) mapped onto the slots' own
+        # level counts, exactly as the flank path does.
+        if _pooled is not None:
+            if _pooled.get("lum") is not None:
+                lum = (float(_pooled["lum"])
+                       * float(_SURFACE_SPEC["lum"].n_bins))
+            if _pooled.get("sat") is not None:
+                sat = (float(_pooled["sat"])
+                       * float(_SURFACE_SPEC["sat"].n_bins))
+            if _pooled.get("hue") is not None:
+                hue = (float(_pooled["hue"]) / (2.0 * math.pi) * 16.0)
 
         best = max(
             bo_field,
@@ -1066,16 +1078,19 @@ class IllusoryContourLens(HigherLens):
             length_norm = min(1.0, dist / max_gap)
             length_bin = int(quantise(_ILLUSORY_SPEC["length"],
                                       float(length_norm)))
-            strength_norm = min(1.0, strength)
+            # [Audit] the clamped strength_norm feeds BOTH the bin and
+            # the graded population (it was computed then ignored, so a
+            # strength > 1 saturated the bin but not the population).
+            strength_norm = min(1.0, max(0.0, float(strength)))
             strength_bin = int(quantise(_ILLUSORY_SPEC["strength"],
-                                        float(strength)))
+                                        float(strength_norm)))
 
             # [GRADED POPULATION] The CONTINUOUS completion measurements: the
             # axial orientation (radians), the gap length as a fraction of
             # the maximum illusory gap, and the completion strength.
             _ic_pop = population_from_values(
                 "ILLUSORY_CONTOUR",
-                (float(theta), float(length_norm), float(strength)),
+                (float(theta), float(length_norm), float(strength_norm)),
             )
 
             emitted.append(
@@ -1630,7 +1645,10 @@ class RegionShapeLens(HigherLens):
                    float(elong_norm),
                    float(sym_score),
                    (float(axis_angle) if axis_angle is not None else None),
-                   float(fold_bin) / 5.0 * 6.0),
+                   # [Audit] fold slot spans 0..6 in 6 bins: the bin
+                   # CENTRE (k + 0.5) is the graded reading, not the
+                   # edge-scaled k/5*6 (which pinned bin 5 on the edge).
+                   float(fold_bin) + 0.5),
             )
 
             quantized = hist_bins + ((ABSENT if missing_area else float(area_bin)),

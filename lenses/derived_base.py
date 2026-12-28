@@ -167,7 +167,10 @@ class EndStoppedLens(HigherLens):
         # the NMS window is in pixels on the OBJECT, so it is the flank length times the
         # frame's own scale (`_fe_scale` is 1.0 at the 256x256 reference).
         size = max(3, int(round(P.ENDSTOP_NMS_MULT * L_px * _fe_scale)))
-        peaks = (win >= maximum_filter(win, size=size)) & energy_ok.any(axis=(0, 1))
+        # [Audit] strict positivity: on a flat plateau win == 0 everywhere
+        # satisfies >= the max filter and emitted z=0 detections with no
+        # terminator contrast at all.
+        peaks = (win > 0.0) & (win >= maximum_filter(win, size=size)) & energy_ok.any(axis=(0, 1))
 
         rim = int(round(P.ENDSTOP_RIM_FRAC * L_px))
         if rim > 0:
@@ -182,7 +185,11 @@ class EndStoppedLens(HigherLens):
         ys, xs = np.nonzero(peaks)
         self._candidates_evaluated += len(ys)
         for y, x in zip(ys.tolist(), xs.tolist()):
-            channel = int(np.argmax(rel_best[:, :, y, x]))
+            # [Audit] argmax over energy-qualified channels only (win
+            # already masks with -inf; the raw rel_best argmax could
+            # pick a low-energy channel with a higher ratio).
+            channel = int(np.argmax(np.where(
+                energy_ok[:, :, y, x], rel_best[:, :, y, x], -np.inf)))
             it, isf = divmod(channel, rel_best.shape[1])
             rel_s_v = float(rel_s[it, isf, y, x])
             rel_d_v = float(rel_d[it, isf, y, x])

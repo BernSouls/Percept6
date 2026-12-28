@@ -54,7 +54,6 @@ from lenses.derived_common import (  # noqa: F401
     _arm_tangent_stats,
     _collect_continuity_neighbours,
     _contour_measurements,
-    _contour_slots,
     _contour_slots_from_measurements,
     qi,
 )
@@ -123,6 +122,16 @@ def _contour_tangent(det: Any,
 
     ``chains`` is the step's PEAK_CHAIN detections (``None`` -> the single
     ``det`` is treated as its own chain, the legacy call shape).
+
+    [Audit] ``det.alpha`` must be a PEAK_CHAIN MEMBER anchor (the
+    peak band): the caller passes the resolved BorderOwnership
+    detection (whose alpha is the fragment's member peak on the
+    fragment path), NOT the region/orientation detection whose
+    anchor the chains' member roles can never match.  The tangent
+    is LOCAL to the matched member (central difference of its
+    neighbours, wrapping around a closed ring) -- the old
+    end-to-end chord is ~0 or meaningless on a closed ring and
+    ignores the member entirely on an open one.
     """
     src = det.alpha
     chains = list(chains) if chains is not None else [det]
@@ -143,13 +152,53 @@ def _contour_tangent(det: Any,
         pts = [(x, y) for _o, _a, x, y in pairs]
         if len(pts) < 2:
             continue
-        tx = pts[-1][0] - pts[0][0]
-        ty = pts[-1][1] - pts[0][1]
+        _idx = next(_i for _i, _pr in enumerate(pairs) if _pr[1] == src)
+        try:
+            from perception.chain_polylines import chain_is_closed
+            _closed = bool(chain_is_closed(chain))
+        except Exception:
+            _closed = False
+        _n = len(pts)
+        if _closed and _n >= 3:
+            _prev = pts[(_idx - 1) % _n]
+            _next = pts[(_idx + 1) % _n]
+        elif _idx == 0:
+            _prev, _next = pts[0], pts[1]
+        elif _idx == _n - 1:
+            _prev, _next = pts[_n - 2], pts[_n - 1]
+        else:
+            _prev, _next = pts[_idx - 1], pts[_idx + 1]
+        tx = _next[0] - _prev[0]
+        ty = _next[1] - _prev[1]
         mag = math.hypot(tx, ty)
         if mag < 1e-9:
-            return None
+            # Degenerate neighbours (duplicate points): fall back to
+            # the one-sided step through the matched member itself.
+            _lo = pts[max(0, _idx - 1)]
+            _hi = pts[min(_n - 1, _idx + 1)]
+            tx, ty = _hi[0] - _lo[0], _hi[1] - _lo[1]
+            mag = math.hypot(tx, ty)
+            if mag < 1e-9:
+                return None
         return (tx / mag, ty / mag)
     return None
+
+
+def _ownership_contradicts(signed: float,
+                           tang: Tuple[float, float],
+                           dx: float, dy: float) -> bool:
+    """[Audit] True when a neighbour at displacement (dx, dy) from a
+    fragment lies on the OPPOSITE side of the fragment's travel
+    direction from the side its signed ownership claims.  Ambiguous
+    ownership (|signed| < 0.5) or a purely longitudinal neighbour
+    (cross ~ 0) never contradicts -- no lateral evidence either way."""
+    if abs(signed) < 0.5:
+        return False
+    cross = tang[0] * dy - tang[1] * dx
+    if abs(cross) < 1e-9:
+        return False
+    side = 1.0 if cross > 0.0 else -1.0
+    return side * signed < 0.0
 
 
 class BorderOwnershipLens(HigherLens):
@@ -713,59 +762,75 @@ class ContourLens(HigherLens):
 
         # 2. Figure-ground gating. With no BorderOwnership reading for the
         # source anchor there is no evidence either way, so the edge stays.
+        # [Audit] BOTH endpoints are tested: the u<v loop previously
+        # consulted only u's ownership, so an edge contradicted from
+        # v's side (its own fragment's figure lying away from u)
+        # survived purely by index order.  The edge is dropped when
+        # EITHER endpoint's ownership places the other instance on
+        # the wrong side of its contour -- a continuity link joining
+        # across an owned boundary is suspect from either side.
         edges_to_remove: Set[Tuple[int, int]] = set()
+        _chains_for_tangent = list(
+            current_detections.get("PEAK_CHAIN", []) or [])
+
+        def _endpoint_contradicts(src_i: int, other_i: int) -> bool:
+            a_src = inst_det[src_i].alpha
+            a_other = inst_det[other_i].alpha
+            if a_src not in anchor_positions \
+                    or a_other not in anchor_positions:
+                return False
+            pos_src = anchor_positions[a_src]
+            pos_other = anchor_positions[a_other]
+            if _LENS_ANCHOR_RES:
+                # [M36/AUDIT-C2] `a_src` is an ORIENTATION anchor (a
+                # region id); `bo_by_anchor` is keyed by CONTOUR_PEAK
+                # anchors (1e9 + i), so the direct lookup below is
+                # always None.  Resolve through the peak band by
+                # position instead.
+                bo_det = _anchors.bo_for_region(
+                    a_src, _bo_list, anchor_positions, name="contour.bo")
+            else:
+                bo_det = bo_by_anchor.get(a_src)
+            if bo_det is None or len(bo_det.sigma.quantized) < 1:
+                return False
+            if bo_det.sigma.relation != "FIGURE_SIDE_FIELD":
+                return False
+            # [F4] The signed ownership is a SIGNED SCALAR in [-1,1]
+            # (read with the single reader,
+            # perception.ownership.ownership_signed), NOT an angle:
+            # comparing it with the edge's bearing over 2*pi was the
+            # category error ownership.py documents.  The well-typed
+            # comparison is the SIDE of the neighbour relative to the
+            # SOURCE CONTOUR's travel direction, against the side the
+            # ownership says the figure is on.
+            signed = ownership_signed(bo_det)
+            if abs(signed) < 0.5:
+                return False
+            # [Audit] the tangent is resolved from the BO detection
+            # itself: on the fragment path its alpha IS the chain
+            # member peak, which is what _contour_tangent matches
+            # against the chains' member roles.  (Passing the
+            # orientation instance here compared a region anchor
+            # against peak anchors and always returned None.)
+            tang = _contour_tangent(bo_det, anchor_positions,
+                                    _chains_for_tangent)
+            if tang is None:
+                return False
+            # signed > 0: the figure is on the LEFT of the fragment's
+            # travel direction.  Contradiction = neighbour on the
+            # OTHER side.
+            return _ownership_contradicts(
+                signed, tang,
+                float(pos_other[0]) - float(pos_src[0]),
+                float(pos_other[1]) - float(pos_src[1]))
+
         for u in sorted(G_c.keys()):
             for v in sorted(G_c[u]):
                 if u >= v:
                     continue
-                a_u = inst_det[u].alpha
-                a_v = inst_det[v].alpha
-                if a_u not in anchor_positions or a_v not in anchor_positions:
-                    continue
-                pos_u = anchor_positions[a_u]
-                pos_v = anchor_positions[a_v]
-                dx = pos_v[0] - pos_u[0]
-                dy = pos_v[1] - pos_u[1]
-                if _LENS_ANCHOR_RES:
-                    # [M36/AUDIT-C2] `a_u` is an ORIENTATION anchor (a region id);
-                    # `bo_by_anchor` is keyed by CONTOUR_PEAK anchors (1e9 + i),
-                    # so the direct lookup below is always None and this whole
-                    # ownership test was dead.  Resolve through the peak band by
-                    # position instead.
-                    bo_det = _anchors.bo_for_region(
-                        a_u, _bo_list, anchor_positions, name="contour.bo")
-                else:
-                    bo_det = bo_by_anchor.get(a_u)
-                if bo_det is None or len(bo_det.sigma.quantized) < 1:
-                    continue
-                if bo_det.sigma.relation == "FIGURE_SIDE_FIELD":
-                    # [F4] The signed ownership is a SIGNED SCALAR in
-                    # [-1,1] (read with the single reader,
-                    # perception.ownership.ownership_signed), NOT an
-                    # angle: comparing it with the edge's bearing over
-                    # 2*pi was the category error ownership.py
-                    # documents. The well-typed comparison is the SIDE
-                    # of the neighbour relative to the SOURCE CONTOUR's
-                    # travel direction, against the side the ownership
-                    # says the figure is on.
-                    signed = ownership_signed(bo_det)
-                    if abs(signed) < 0.5:
-                        continue
-                    tang = _contour_tangent(inst_det[u],
-                                           anchor_positions,
-                                           list(current_detections.get(
-                                               "PEAK_CHAIN", []) or []))
-                    if tang is None:
-                        continue
-                    cross = tang[0] * dy - tang[1] * dx
-                    if abs(cross) < 1e-9:
-                        continue
-                    side = 1.0 if cross > 0.0 else -1.0
-                    # signed > 0: the figure is on the LEFT of the
-                    # fragment's travel direction. The edge is dropped
-                    # when the neighbour lies on the OTHER side.
-                    if side * signed < 0.0:
-                        edges_to_remove.add((u, v))
+                if _endpoint_contradicts(u, v) \
+                        or _endpoint_contradicts(v, u):
+                    edges_to_remove.add((u, v))
         for (u, v) in edges_to_remove:
             G_c[u].discard(v)
             G_c[v].discard(u)
@@ -1488,7 +1553,14 @@ class JunctionLens(HigherLens):
 
         det_to_nid: Dict[int, int] = {}
         for i, det in enumerate(orient_dets):
-            if len(det.sigma.quantized) < 2:
+            # [Audit] < 3, matching orientation_representatives: every
+            # spine-family class has arity >= 3 (ORIENTATION 3,
+            # ORIENTATION_POL/SEGMENT 4, GABOR 7), and nothing
+            # downstream of this lens reads quantized[2] (angles come
+            # from anchor geometry; theta reads are name-based and
+            # length-guarded) -- a 2-slot row is malformed, not a
+            # leaner spelling of a family member.
+            if len(det.sigma.quantized) < 3:
                 continue
             nid = concept_graph.get_or_create_pattern_node(
                 det.k,

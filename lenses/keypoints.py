@@ -31,6 +31,7 @@ The graph recipe enables this layer and the graph cache keys that setting.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -393,17 +394,24 @@ def _orientation(jxx: float, jyy: float, jxy: float) -> Tuple[float, float]:
 
 
 def _nms(points: List[Keypoint], min_sep: float) -> List[Keypoint]:
-    keep: List[Keypoint] = []
+    # [Audit/perf] log2(scale) once per keypoint (the sort order and
+    # clash test are unchanged; scale ratios on the detector ladder
+    # are powers of two, so the subtraction is exact there).
+    def _log2_scale(_s: float) -> float:
+        return math.log2(_s) if _s > 0.0 else float("-inf")
+
+    keep: List[Tuple[Keypoint, float]] = []
     for p in sorted(points, key=lambda q: (-q.resp, q.kind, q.x, q.y, q.scale)):
+        _lp = _log2_scale(float(p.scale))
         clash = False
-        for q in keep:
+        for q, _lq in keep:
             if (abs(p.x - q.x) <= min_sep and abs(p.y - q.y) <= min_sep
-                    and abs(np.log2(p.scale / q.scale)) <= SCALE_OCTAVES):
+                    and abs(_lp - _lq) <= SCALE_OCTAVES):
                 clash = True
                 break
         if not clash:
-            keep.append(p)
-    return keep
+            keep.append((p, _lp))
+    return [p for p, _l in keep]
 
 
 def detect(image: Any, sigmas: Sequence[float] = None,

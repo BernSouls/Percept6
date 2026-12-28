@@ -1156,7 +1156,13 @@ def polyline_shape_descriptor(poly, observation, closed: bool = True):
         )
         bin_idx = min(P.REGION_SHAPE_CURV_BINS - 1, max(0, bin_idx))
         L_local = (math.hypot(v1x, v1y) + math.hypot(v2x, v2y)) / 2.0
-        hist[bin_idx] += L_local
+        # [Audit] on an OPEN polyline the clamped endpoints have a
+        # zero neighbour vector (theta == 0 by construction): their
+        # arc weight must not pollute the curvature histogram.  The
+        # turn/arc sequences below still need every i, endpoints
+        # included -- only the histogram accumulation is guarded.
+        if periodic or 0 < i < n_pts - 1:
+            hist[bin_idx] += L_local
         _arc += L_local
 
     total_L = sum(hist)

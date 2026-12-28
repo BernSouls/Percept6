@@ -1067,7 +1067,11 @@ class LensExecutor:
         for idx, ident in enumerate(identities):
             state["M_prev"][ident] = M_hyst[idx]
 
-        # Bound memory growth over long episodes via LRU pruning
+        # Bound memory growth over long episodes via FIFO pruning
+        # [Audit] this is insertion-order eviction, NOT LRU: M_prev is
+        # a plain dict and overwriting an existing key does not move
+        # it, so the oldest-INSERTED identities leave first regardless
+        # of recent use.  (Comment corrected; behaviour unchanged.)
         max_m_prev = getattr(P, "MAX_M_PREV_SIZE", 50000)
         if len(state["M_prev"]) > max_m_prev:
             excess = len(state["M_prev"]) - (max_m_prev // 2)
@@ -2509,6 +2513,12 @@ class PolarityLens:
         _split = g.get("polarity_split") if isinstance(g, dict) else None
         if _split is not None:
             normalized = float(_split)
+        # [Audit] the POLARITY axis is declared [-1, 1]: the
+        # |even|-weighted mean over the unweighted rms can exceed it
+        # on spiky arrays (one dominant sample), and a hand-built
+        # polarity_split need not be in range either -- clamp both
+        # branches onto the declared span before classifying.
+        normalized = min(1.0, max(-1.0, float(normalized)))
         if normalized > P.POLARITY_ON_THRESHOLD:
             return 2, float(normalized)
         if normalized < -P.POLARITY_ON_THRESHOLD:
