@@ -688,7 +688,22 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
     xy_pred, _ = pose.project(Xp)
     residuals = np.linalg.norm(xp - xy_pred, axis=1)
     xy_all, z_all = pose.project(X)
-    visible = predict_visible(xy_all, z_all, radius_px=visibility_radius_px)
+    # [Build Z9.5 F12] derive the visibility radius when the
+    # dustbin is on but no radius was supplied: pin footprint =
+    # half the median nearest-neighbour spacing of the PROJECTED
+    # pins (pose-scale consistent by construction).  Previously
+    # radius None disabled occlusion modelling entirely, so
+    # visibility_dustbin=True silently degenerated to the legacy
+    # score unless the caller plumbed extent/32 by hand.  The
+    # dustbin-OFF legacy path is untouched (radius stays None ->
+    # all visible -> identical counts/score).
+    _vis_radius = visibility_radius_px
+    if _vis_radius is None and visibility_dustbin and len(xy_all) > 1:
+        _d2 = ((xy_all[:, None, :] - xy_all[None, :, :]) ** 2).sum(axis=2)
+        np.fill_diagonal(_d2, np.inf)
+        _nn = np.sqrt(_d2.min(axis=1))
+        _vis_radius = 0.5 * float(np.median(_nn))
+    visible = predict_visible(xy_all, z_all, radius_px=_vis_radius)
     matched = np.array([pid in corr for pid in ids])
     vis_matched = int((visible & matched).sum())
     vis_unmatched = int((visible & ~matched).sum())

@@ -3962,16 +3962,29 @@ class Stage1Runner:
                                     _dorsal.tracked(self._pm, _disp2d))
                             except Exception:
                                 _scene2d = None
+                        # [Build Z9.5 F15] population mode anchors
+                        # each track's ref at a different epoch;
+                        # pass the set-at labels so the test fits
+                        # ONE common-epoch cohort (legacy mode's
+                        # dict snapshot is single-epoch -> None).
+                        _epochs2d = None
+                        if getattr(self, "enable_ref2d_population",
+                                   False):
+                            _setat_now = self._ref2d_set.get(_part, {})
+                            _epochs2d = [_setat_now.get(t, -1)
+                                         for t in _ids]
                         self.last_rigidity_2d = rigidity_2d_test(
                             _part,
                             np.array([_ref[t] for t in _ids]).reshape(-1, 2),
                             np.array([_now[t] for t in _ids]).reshape(-1, 2), _ids,
                             self._persist2d.setdefault(_part, Persist(3)),
-                            dorsal_scene=_scene2d, place_to_tid=_p2t)
+                            dorsal_scene=_scene2d, place_to_tid=_p2t,
+                            epochs=_epochs2d)
                         if self.last_rigidity_2d.split_ready:
                             _lab = self.last_rigidity_2d.labels
                             _pts = [np.array([_now[t] for t in _ids
-                                              if _lab[t] == _k]).reshape(-1, 2)
+                                              if t in _lab
+                                              and _lab[t] == _k]).reshape(-1, 2)
                                     for _k in (0, 1)]
                             if all(len(_pp) >= 3 for _pp in _pts):
                                 try:

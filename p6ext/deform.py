@@ -18,10 +18,17 @@ def fit_similarity_2d(src, dst, w=None):
     var = w @ (X ** 2).sum(1)
     if var < 1e-12:
         return None
+    # [Build Z9.5 F19] degenerate collapsed dst (all points equal)
+    # carries no similarity: s would be 0 and every prediction
+    # collapses onto the dst centroid, poisoning pred_xy.
+    if float((Y ** 2).sum()) < 1e-12:
+        return None
     U, S, Vt = np.linalg.svd((Y * w[:, None]).T @ X)
     D = np.diag([1.0, np.sign(np.linalg.det(U @ Vt))])
     R = U @ D @ Vt
     s = np.trace(np.diag(S) @ D) / var
+    if not np.isfinite(s) or float(s) <= 1e-6:
+        return None
     return s, R, b - s * R @ a
 
 

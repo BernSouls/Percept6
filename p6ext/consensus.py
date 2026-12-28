@@ -200,7 +200,15 @@ def _validate_image(image) -> Tuple[np.ndarray, bool]:
             f"expected (H,W) grey or (H,W,3) RGB, got shape {arr.shape}")
     if arr.shape[0] < 3 or arr.shape[1] < 3:
         raise ValueError(f"image too small for gradients: {arr.shape}")
+    # [Build Z9.5 F10] honour the perception/filters 8-bit contract
+    # explicitly: uint8 inputs are scaled to [0,1] BEFORE the float
+    # cast, so a dark uint8 frame (max value 1 of 255) can never be
+    # misread as ~1.0 white by the >1.5 range heuristics downstream
+    # (_lum01 / planes_from_rgb already accept [0,1] floats as-is).
+    _is_u8 = arr.dtype == np.uint8
     arr = arr.astype(np.float64)
+    if _is_u8:
+        arr = arr / 255.0
     if not np.isfinite(arr).all():
         raise ValueError("image contains non-finite values")
     return arr, is_colour
@@ -439,7 +447,12 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     mB = np.hypot(uBx, uBy)
     eps_c = 0.03
     both_achroma = (mA < eps_c) & (mB < eps_c)
-    cos = np.where((mA > eps_c) & (mB > eps_c),
+    # [Build Z9.5 F18] compute the ACTUAL chroma cosine whenever
+    # both sides carry any chroma (mA, mB > 0): defaulting to 1.0
+    # when one side sat just below eps_c (0.025 < 0.03 < 0.035)
+    # scored opposite hues as perfect agreement.  both_achroma
+    # still forces part1 = 0 below (unchanged).
+    cos = np.where((mA > 0) & (mB > 0),
                    (uAx * uBx + uAy * uBy) / np.maximum(mA * mB, 1e-12),
                    1.0)
     log_ratio = np.log(np.maximum(mA, 1e-6) / np.maximum(mB, 1e-6))

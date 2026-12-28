@@ -181,8 +181,17 @@ def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n
         resid = np.linalg.norm(s * p @ R.T + t - c, axis=1)
         frac = float((resid <= thr).mean())
         regime = EgoRegime.STATIC if state == "static" else EgoRegime.PLANAR_2D
-        fallback = EgoObs(regime, True, T, drift_valid=True, confidence=frac)
-        if frac >= 0.9 and float(np.median(resid)) < 2 * noise_px:
+        # [Build Z9.5 F6] drift_valid only under the near-perfect
+        # criterion: the fallback below survives as a REGIME LABEL
+        # when H/F are inconclusive (Z8a L1), but stamping
+        # drift_valid=True on a frac<<0.9 similarity made the
+        # runner adopt it as THE ego transform (drift compensation
+        # + dorsal drift residuals) -- a poor fit trusted as drift.
+        _sim_trusted = bool(frac >= 0.9
+                            and float(np.median(resid)) < 2 * noise_px)
+        fallback = EgoObs(regime, True, T, drift_valid=_sim_trusted,
+                          confidence=frac)
+        if _sim_trusted:
             return fallback
 
     rng = np.random.default_rng(seed)
@@ -204,7 +213,12 @@ def classify_ego_regime(prev, cur, background, image_wh, *, noise_px=0.35, min_n
     score = float(min(1.0, np.median(_err_h(H, p[off], c[off])) / parallax_norm_px))
     e = np.linalg.svd(F.T)[2][-1]
     foe = (float(e[0] / e[2]), float(e[1] / e[2])) if abs(e[2]) > 1e-6 else None
-    return EgoObs(EgoRegime.TRANSLATION_PARALLAX, True, fit_similarity_2d(p, c),
+    # [Build Z9.5 F6] coarse similarity from the F-INLIER set, not
+    # all background points: under parallax the LSQ fit over both
+    # planes is a mush intermediate; consumers (common-fate ego
+    # compensation) need the dominant-plane motion.
+    return EgoObs(EgoRegime.TRANSLATION_PARALLAX, True,
+                  fit_similarity_2d(p[f_in], c[f_in]),
                   drift_valid=False, parallax_observable=True, parallax_score=score,
                   confidence=float(f_in.mean() * score), foe_xy=foe)
 

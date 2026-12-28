@@ -185,14 +185,18 @@ class Rigidity2DResult:
     labels: dict = _field(default_factory=dict)     # track_id -> 0/1
 
 
-def _affine_cost(ref, cur, sigma, iters=10):
-    """Huber IRLS fit; returns the UNWEIGHTED chi-square of its residuals.
+def _affine_cost(ref, cur, sigma, iters=10, trim=0.9):
+    """Huber IRLS fit; returns (chi-square, n_keep) TRIMMED to the
+    smallest ``trim`` share of squared standardized residuals.
 
-    [Build Z] the returned chi-square is unweighted (sum of squared
-    standardized residuals), so a single gross outlier track can
-    dominate it and flip the verdict -- the Huber IRLS only
-    downweights the FIT, not the final cost.  Treat borderline
-    p-values with that in mind."""
+    [Build Z] the old cost was the UNWEIGHTED sum, so a single
+    gross outlier track dominated it and flipped the verdict --
+    the Huber IRLS only downweighted the FIT, not the final cost.
+    [Build Z9.5 F15] the cost now sums only the best 90% of
+    residuals (at most 10% of tracks can be gross outliers without
+    moving the statistic); callers scale the chi-square dof by
+    n_keep = ceil(trim * n).  Small cohorts (n < 10) keep every
+    residual -- trimming 1 of 6 would gut the test."""
     A = np.c_[ref - ref.mean(0), np.ones(len(ref))]
     w = np.ones(len(ref))
     for _ in range(iters):
@@ -200,17 +204,41 @@ def _affine_cost(ref, cur, sigma, iters=10):
         M = np.linalg.lstsq(A * sw, cur * sw, rcond=None)[0]
         r = np.linalg.norm(cur - A @ M, axis=1) / sigma
         w = np.minimum(1.0, 1.345 / np.maximum(r, 1e-9))
-    return float((r ** 2).sum())
+    r2 = np.sort((r ** 2).ravel())
+    n = len(r2)
+    keep = n if n < 10 else max(4, int(np.ceil(float(trim) * n)))
+    keep = min(keep, n)
+    return float(r2[:keep].sum()), keep
 
 
 def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.0,
                      alpha=0.01, min_motion_px=2.0, dorsal_scene=None, fold_priors=None,
-                     place_to_tid: Optional[Mapping] = None):
-    """Use one Persist per part. Non-planar relief under large rotation can read non-rigid."""
+                     place_to_tid: Optional[Mapping] = None, epochs=None):
+    """Use one Persist per part. Non-planar relief under large rotation can read non-rigid.
+
+    [Build Z9.5 F15] ``epochs`` (optional, aligned with track_ids):
+    the anchor-epoch label of each track's REFERENCE position.  A
+    single affine fit is only meaningful within one reference
+    snapshot; when epochs are supplied the test restricts itself
+    to the largest common-epoch cohort (ties -> smallest label)
+    and other-epoch tracks are excluded from fit AND labels.
+    Legacy callers (single-snapshot reference dicts) pass None."""
     ref, cur = np.asarray(xy_ref, float), np.asarray(xy_cur, float)
     ids = list(track_ids)
     m = np.isfinite(ref).all(1) & np.isfinite(cur).all(1)
     ref, cur, ids = ref[m], cur[m], [i for i, k in zip(ids, m) if k]
+    if epochs is not None:
+        ep = [e for e, k in zip(list(epochs), m) if k]
+        if len(ep) != len(ids):
+            raise ValueError("epochs must align with track_ids")
+        _counts = {}
+        for e in ep:
+            _counts[e] = _counts.get(e, 0) + 1
+        if _counts:
+            _best = min(_counts, key=lambda e: (-_counts[e], str(e)))
+            _cm = np.array([e == _best for e in ep], bool)
+            ref, cur = ref[_cm], cur[_cm]
+            ids = [i for i, k in zip(ids, _cm) if k]
 
     def no(reason, motion=0.0):
         persist.update("unknown")
@@ -226,8 +254,8 @@ def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.
     if sv[1] <= 0.05 * sv[0]:
         return no("collinear_reference", motion)
 
-    c_one = _affine_cost(ref, cur, sigma_px)
-    p = float(chi2.sf(c_one, 2 * n - 6))
+    c_one, n_keep_one = _affine_cost(ref, cur, sigma_px)
+    p = float(chi2.sf(c_one, 2 * n_keep_one - 6))
     verdict = "non_rigid" if p < alpha else "rigid"
     confirmed = persist.update(verdict)
     labels = {}
@@ -244,9 +272,10 @@ def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.
         for lo in masks:
             if lo.sum() < 4 or (~lo).sum() < 4:
                 continue
-            ca, cb = (_affine_cost(ref[g], cur[g], sigma_px) for g in (lo, ~lo))
-            coherent = all(chi2.sf(c, 2 * g.sum() - 6) >= alpha
-                           for c, g in ((ca, lo), (cb, ~lo)))
+            (ca, ka), (cb, kb) = (_affine_cost(ref[g], cur[g], sigma_px)
+                                  for g in (lo, ~lo))
+            coherent = all(chi2.sf(c, 2 * k - 6) >= alpha
+                           for c, k in ((ca, ka), (cb, kb)))
             if coherent and c_one - ca - cb > 7 * np.log(2 * n) + 6:
                 gap = np.linalg.norm(ref[lo][:, None] - ref[~lo][None], axis=2)
                 border = [ids[i] for i in np.flatnonzero(lo)[gap.min(1) <= 1.5 * gap.min()]]

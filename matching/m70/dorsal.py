@@ -716,6 +716,29 @@ def _candidates(points):
             for j in order[n+1:n+25]:
                 rows[i].add(j)
                 rows[j].add(i)
+    # [Build Z9.5 F13] union with the true 24 nearest neighbours:
+    # the axis sweeps link only the next 24 by each axis order, so
+    # in a dense web a point's DIAGONAL neighbours (and same-row
+    # neighbours beyond 24 same-x points) never enter the scan --
+    # the motion-opposition/accretion evidence behind occlusion
+    # order was built from an incomplete neighbourhood.  KD-tree
+    # kNN is exact and bounded; on ImportError the legacy sweeps
+    # stand alone (previous behaviour).
+    n = len(points)
+    if n > 1:
+        try:
+            from scipy.spatial import cKDTree
+            _pts = np.asarray(points, float)
+            _k = min(25, n)
+            _d, _idx = cKDTree(_pts).query(_pts, k=_k)
+            for i in range(n):
+                for j in _idx[i]:
+                    j = int(j)
+                    if j != i:
+                        rows[i].add(j)
+                        rows[j].add(i)
+        except Exception:
+            pass
     return rows
 
 

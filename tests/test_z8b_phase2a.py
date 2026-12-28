@@ -66,12 +66,13 @@ def test_l4_cast_shadow_allowance_crosses_when_lstd_ablated():
     # The shadow-step allowance itself is proven by ablation: with
     # the lstd pair opened (texture_gate=99) the allowance crosses
     # the sharp cast-shadow step; without it growth seals at the
-    # edge.  At the DEFAULT texture gate the bilateral lstd9 window
-    # (sigma=20) still straddles a dE~25 shadow edge and stalls
-    # growth ~4px before it (measured maxx=43 on the x=48 edge) --
-    # the dilated-band abstention that papered over this was
-    # rolled back in the Step 1 unwind (it flooded z7f/z7g seam
-    # scenes); the residue is documented, not patched over.
+    # edge.  [Build Z9.5 F9] the old documented residue (default
+    # gate stalling ~4px before the edge because the bilateral
+    # lstd window straddles the step) is now FIXED properly --
+    # lstd pair neutralised for _shadow_step candidates, shadow-
+    # excluded reference samples, pooled shadow witness -- so the
+    # DEFAULT gate crosses too (asserted below); the dilated-band
+    # abstention from the Step 1 unwind stays rolled back.
     img = _cast_shadow_img(0.30)
     lay = compute_boundary_layers(img)
     seeds = _seeds(24, 48)
@@ -86,7 +87,7 @@ def test_l4_cast_shadow_allowance_crosses_when_lstd_ablated():
                                             shadow_step_shadow_min=2.0))
     assert _cov(reg_off.mask, right) < 0.35
     reg_def = build_figure(img, lay, seeds, cfg=FigureConfig())
-    assert _cov(reg_def.mask, right) < 0.35
+    assert _cov(reg_def.mask, right) > 0.65  # [Z9.5 F9] was <0.35
 
 
 def test_l4_neutral_and_material_steps_stay_sealed():

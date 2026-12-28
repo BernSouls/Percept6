@@ -216,8 +216,11 @@ def test_l1_tilted_plane_preserves_planar_fallback():
                               (W0, H0), noise_px=0.35)
     # similarity fit is mediocre (frac<0.9) so H/F runs, H absorbs
     # the plane, F cannot prove parallax -> fallback PLANAR_2D kept
+    # [Build Z9.5 F6] the regime LABEL survives (observable) but a
+    # frac=0.475 similarity is no longer stamped drift_valid --
+    # the runner must not adopt it as THE ego transform.
     assert obs.regime is EgoRegime.PLANAR_2D
-    assert obs.drift_valid and obs.observable
+    assert obs.observable and not obs.drift_valid
 
 
 # --------------------------------------------------------------- runner rig
