@@ -222,6 +222,22 @@ def _geoms_reusable(prev_geoms: Optional[Mapping[str, Any]],
     return True
 
 
+def fg_mask_from_box(shape, box):
+    """[Build Z9 Part 3] bool fg mask from an (x0, y0, x1, y1) box
+    (half-open, clipped to the frame): the prompted-enrollment
+    box helper.  An empty/out-of-frame box yields an all-False
+    mask, which gated builds abstain on honestly (FgMaskAbstain
+    below PLACE_MIN) rather than cropping or upsampling."""
+    m = np.zeros(shape[:2], dtype=bool)
+    x0, y0, x1, y1 = (int(round(float(v))) for v in box)
+    h, w = m.shape
+    x0, x1 = max(0, min(w, x0)), max(0, min(w, x1))
+    y0, y1 = max(0, min(h, y0)), max(0, min(h, y1))
+    if x1 > x0 and y1 > y0:
+        m[y0:y1, x0:x1] = True
+    return m
+
+
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       positions: Mapping[Any, Sequence[float]], *,
                       view_id: str, object_id: str,
@@ -1284,9 +1300,22 @@ class Stage1Runner:
         persisting as a small stale disk.  Flag OFF (or a caller
         mask) -> (None, caller mask, False): legacy, bit-identical.
         """
-        if not getattr(self, "enable_motion_gated_places", False) \
-                or caller_fg_mask is not None:
-            return None, caller_fg_mask, False
+        if caller_fg_mask is not None:
+            # [Build Z9 Part 3] prompted enrollment: an explicit
+            # caller mask gates candidates (gate=True;
+            # build_place_map abstains below PLACE_MIN inside the
+            # mask, never lowered) and the build stays
+            # freeze-eligible: call sites count it gated via
+            # ``region is None and not gate`` and the seed is armed
+            # exactly like the active-belief branch below.  The
+            # Z8d-era (None, mask, False) return made prompted
+            # builds "ungated" (_z5_pm_gated=False), permanently
+            # blocking freeze_anchor -- the fg_mask trap.
+            if getattr(self, "enable_z5_fixes", False):
+                self._z5_seed_pending = True
+            return None, caller_fg_mask, True
+        if not getattr(self, "enable_motion_gated_places", False):
+            return None, None, False
         self._z4_gate_calls = int(getattr(self, "_z4_gate_calls", 0)) + 1
         if self._pm is not None:
             _e = float(getattr(self._pm, "extent", 0.0) or 0.0)
@@ -1533,7 +1562,8 @@ class Stage1Runner:
             support_radius=_pin, coverage_fill=_z5,
             typed_structure=_z5, additive_first=_z5,
             colour_step_mode=("local" if _z5 else "legacy"))
-        _ungated_build = _region is None
+        # [Build Z9 Part 3] mask-gated prompted builds count gated
+        _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
             # [Build Z4] documented fallback: a gated abstention
             # retries the legacy full-frame tracked build rather
@@ -1654,7 +1684,30 @@ class Stage1Runner:
                 _snap = try_snapshot(_pm_now, True, _attn.cfg)
                 if _snap is not None:
                     if not _attn.has_anchor:
-                        if getattr(self, "_z5_seed_pending", False):
+                        # [Build Z9 Part 3] unprompted slot-0
+                        # discipline: while no caller prompt is
+                        # present, a present-but-inactive top-down
+                        # belief (no clean fg witness this frame)
+                        # resets the warm-up streak exactly like an
+                        # ungated frame, so slot 0 can never freeze
+                        # on a merely textured/enclosed coast-gated
+                        # build carried over an inactive gap.  A
+                        # missing belief attribute (synthetic
+                        # harnesses stubbing runner internals)
+                        # keeps the legacy behaviour.  No new
+                        # threshold: the witness is the belief's
+                        # existing boolean.
+                        _belw = getattr(self, "last_top_down_belief",
+                                        None)
+                        if getattr(self, "_frame_fg_mask", None) is None \
+                                and _belw is not None \
+                                and not getattr(_belw, "active", False):
+                            _attn.note_ungated_frame()
+                            self._freeze_deferred_no_witness = int(
+                                getattr(self,
+                                        "_freeze_deferred_no_witness",
+                                        0) or 0) + 1
+                        elif getattr(self, "_z5_seed_pending", False):
                             # [Build Z8d L7] pre-pop enclosure
                             # witness on THIS frame's enc_map
                             # (computed once per frame, cached for
@@ -2962,7 +3015,8 @@ class Stage1Runner:
                    R_cam_part: Optional[np.ndarray] = None,
                    c_cam: Optional[np.ndarray] = None,
                    ref_dist: Optional[float] = None,
-                   part_id: str = "part") -> Optional[str]:
+                   part_id: str = "part",
+                   fg_box: Optional[Sequence[float]] = None) -> Optional[str]:
         """Advance one frame; returns the controller liveness reason.
 
         ``prev_xy``/``cur_xy`` are aligned 2D tracks (background +
@@ -2974,6 +3028,10 @@ class Stage1Runner:
         (``_depths_view_id``), never by self-consistency.
         """
         self._image = np.asarray(image)
+        if fg_mask is None and fg_box is not None:
+            # [Build Z9 Part 3] prompted enrollment box -> bool
+            # mask at enrollment (same gating path as fg_mask).
+            fg_mask = fg_mask_from_box(np.asarray(image).shape, fg_box)
         self._frame_fg_mask = (None if fg_mask is None
                                else np.asarray(fg_mask, dtype=bool).copy())
         # [Build X] current frame's view_id for _refresh_2d rebuilds
@@ -3398,7 +3456,8 @@ class Stage1Runner:
                 support_radius=_pin_sup, coverage_fill=_z5m,
                 typed_structure=_z5m, additive_first=_z5m,
                 colour_step_mode=("local" if _z5m else "legacy"))
-            _ungated_new = _z4reg is None
+            # [Build Z9 Part 3] mask-gated prompted builds count gated
+            _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
                 # [Build Z4] gated abstention -> legacy rebuild
                 # (documented build_tracked_map fallback contract).

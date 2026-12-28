@@ -57,6 +57,7 @@ from matching.m70.pipeline import StoredObject  # noqa: E402
 from matching.m70.recognition import ViewGraph  # noqa: E402
 from matching.m70.continuity import build_channel_geometries  # noqa: E402
 from p6ext.deform import DeformGraph, fit_similarity_2d  # noqa: E402
+from p6ext.fg_split import _spread_cells, split_bg_fg  # noqa: E402,F401  [Z9 Part 2] moved; re-exported for harness compatibility
 import p6ext.runner as R  # noqa: E402
 from p6ext.runner import Stage1Runner  # noqa: E402
 from dataclasses import replace as _dc_replace  # noqa: E402
@@ -230,14 +231,6 @@ def _track_gray(frame_rgb):
     return g
 
 
-def _spread_cells(pts, wh, grid=3):
-    if len(pts) == 0:
-        return 0
-    c = np.clip((pts / np.asarray(wh, float) * grid).astype(int),
-                0, grid - 1)
-    return len({tuple(x) for x in c})
-
-
 def _border_textured(gray, band=12, min_frac=0.25, grad_thresh=60.0):
     """True iff the outer image band carries trackable texture.
 
@@ -260,86 +253,6 @@ def _border_textured(gray, band=12, min_frac=0.25, grad_thresh=60.0):
     m[:, :b] = m[:, -b:] = True
     frac = float((mag[m] > grad_thresh).mean())
     return frac >= min_frac, frac
-
-
-def split_bg_fg(prev_xy, cur_xy, ages, wh, bg_disp_px=1.0, seed=0,
-                border_textured=None, return_mode=False):
-    """Real-input bg/fg split (no oracle mask).
-
-    Static-consensus first (camera-free identity motion): tracks with
-    displacement <= bg_disp_px px after >=2 frames, when >=12 of them
-    span >=4 image cells.  Otherwise dominant-motion consensus:
-    deterministic RANSAC similarity over all age>=2 tracks, inliers
-    (<=2px) become the ego witnesses.  Falls back to the static mask
-    (possibly empty -> L0 honestly unobservable).
-
-    [Build U Step 1] When the caller supplies border texture info,
-    static witnesses are the STRICT zero-motion set (disp <= 0.35px,
-    the ego estimator's noise) -- see inline audit.  When the border
-    is featureless (`border_textured=False`) and strict consensus is
-    insufficient, dominant-motion promotion is REFUSED -- on a
-    turntable shot against a black surround the dominant RANSAC
-    similarity is the rotating foreground object, and promoting it
-    fabricated `ego='moving'` on 50/72 COIL-14 frames.  Returns the
-    strict mask (honest unobservable downstream) instead.
-    """
-    def _ret(mask, mode):
-        return (mask, mode) if return_mode else mask
-
-    n = len(prev_xy)
-    if n == 0:
-        return _ret(np.zeros(0, bool), "empty")
-    disp = np.linalg.norm(cur_xy - prev_xy, axis=1)
-    aged = np.asarray(ages) >= 2
-    static = (disp <= bg_disp_px) & aged
-    if border_textured is not None:
-        # [Build U Step 1 audit] COIL-14 spurious ego='moving' (50/72
-        # in Build T) came mostly from the STATIC set itself: slow
-        # rotating-object points (disp<=1px near the axis) pass the
-        # static test and their coherent drift fits a 'moving' ego;
-        # border-band subsets were strip-concentrated (top backdrop
-        # only) and ill-conditioned.  Honest witness definition:
-        # tracks consistent with ZERO motion within the ego
-        # estimator's own noise (0.35px).  Genuine static-surround
-        # tracks pass; slow foreground drift (0.35-1px) does not.
-        # Legacy callers (border_textured=None) keep the Build T
-        # full-frame static behaviour.
-        strict = (disp <= 0.35) & aged
-        if strict.sum() >= 12 and _spread_cells(prev_xy[strict], wh) >= 4:
-            return _ret(strict, "static_strict")
-        if border_textured is False:
-            return _ret(strict, "static_strict_featureless")
-    elif static.sum() >= 12 and _spread_cells(prev_xy[static], wh) >= 4:
-        return _ret(static, "static")
-    cand = np.flatnonzero(aged)
-    if len(cand) < 12:
-        return _ret(static, "static_sparse")
-    rng = np.random.default_rng(seed)
-    P, C = prev_xy[cand], cur_xy[cand]
-    best = None
-    for _ in range(200):
-        i = rng.choice(len(cand), 2, replace=False)
-        T = fit_similarity_2d(P[i], C[i])
-        if T is None or not (0.5 < T[0] < 2.0):
-            continue
-        s_, R_, t_ = T
-        resid = np.linalg.norm(s_ * P @ R_.T + t_ - C, axis=1)
-        inl = resid <= 2.0
-        if best is None or inl.sum() > best.sum():
-            best = inl
-    if best is None or best.sum() < 12:
-        return _ret(static, "static_no_consensus")
-    T = fit_similarity_2d(P[best], C[best])
-    if T is None:
-        return _ret(static, "static_no_consensus")
-    s_, R_, t_ = T
-    resid = np.linalg.norm(s_ * P @ R_.T + t_ - C, axis=1)
-    inl = resid <= 2.0
-    mask = np.zeros(n, bool)
-    mask[cand[inl]] = True
-    if mask.sum() >= 12 and _spread_cells(prev_xy[mask], wh) >= 4:
-        return _ret(mask, "dominant")
-    return _ret(static, "static_consensus_spread_fail")
 
 
 # ---------------------------------------------------------- [Build U]
