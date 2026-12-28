@@ -475,16 +475,39 @@ def chain_flank_fields(
     # opponent values each flank ALREADY carries are the hue: `atan2(by, rg)` per side, and the
     # boundary's hue step is the circular difference between the two sides' hues.  Measured here,
     # where the samples are, so every consumer of the flank reads one measurement.
-    hues, hue_steps = [], []
+    # [Audit] the hue is CHROMA-WEIGHTED and achromatic chains ABSTAIN:
+    # an unweighted mean over atan2(0, 0) samples reads 0.0 (RED) for a
+    # purely luminance boundary, fabricating a hue that was never
+    # measured.  Each flank sample weighs by its own chroma
+    # hypot(rg, by); when the total chroma (or the resultant length,
+    # i.e. the hues cancel) is at the numerical floor, mean_hue is
+    # None -- consumers map that to ABSENT / a flat population.
+    _HUE_CHROMA_FLOOR = 1e-6
+    _wsum = 0.0
+    _cs = 0.0
+    _sn = 0.0
+    hue_steps = []
     for m in members:
-        hl = math.atan2(float(m['left'][2]), float(m['left'][1]))
-        hr = math.atan2(float(m['right'][2]), float(m['right'][1]))
-        hues.append(hl)
-        d = (hr - hl) % (2.0 * math.pi)
-        hue_steps.append(min(d, 2.0 * math.pi - d))
-    _hc = sum(math.cos(h) for h in hues) / n
-    _hs = sum(math.sin(h) for h in hues) / n
-    mean_hue = math.atan2(_hs, _hc) % (2.0 * math.pi)
+        lo0, lo1 = float(m['left'][1]), float(m['left'][2])
+        ro0, ro1 = float(m['right'][1]), float(m['right'][2])
+        _wl = math.hypot(lo0, lo1)
+        if _wl > _HUE_CHROMA_FLOOR:
+            _cs += lo0
+            _sn += lo1
+            _wsum += _wl
+        # the step needs BOTH flanks chromatic; achromatic members
+        # carry no step evidence and are skipped (the record keeps a
+        # float step, 0.0 when no member qualifies).
+        if _wl > _HUE_CHROMA_FLOOR and math.hypot(ro0, ro1) > _HUE_CHROMA_FLOOR:
+            hl = math.atan2(lo1, lo0)
+            hr = math.atan2(ro1, ro0)
+            d = (hr - hl) % (2.0 * math.pi)
+            hue_steps.append(min(d, 2.0 * math.pi - d))
+    if _wsum > _HUE_CHROMA_FLOOR and \
+            math.hypot(_cs, _sn) > _HUE_CHROMA_FLOOR * _wsum:
+        mean_hue = math.atan2(_sn, _cs) % (2.0 * math.pi)
+    else:
+        mean_hue = None
 
     return dict(
         members=members,
@@ -494,8 +517,12 @@ def chain_flank_fields(
         mean_sat_contrast=(sum(sat) / n) if sat else 0.0,
         #: [M57 / 3.8] the circular mean hue of the chain's neighbours, in [0, 2*pi), and the
         #: mean circular hue STEP across the boundary's two sides.
-        mean_hue=float(mean_hue),
-        mean_hue_step=float(sum(hue_steps) / n),
+        #: [Audit] mean_hue is None on an achromatic chain (no chroma
+        #: was measured); mean_hue_step stays a float (0.0 when no
+        #: member had chromatic flanks on both sides).
+        mean_hue=mean_hue,
+        mean_hue_step=(float(sum(hue_steps) / len(hue_steps))
+                       if hue_steps else 0.0),
         lum_variance=var_lum,
         closed=bool(g['closed']),
         area=g['area'],
@@ -537,8 +564,9 @@ def flank_signature_slots(f: Dict[str, Any]) -> Dict[str, float]:
     return {
         "lum_contrast_bin": _g(lum_c, 1.0),
         "sat_contrast_bin": _g(sat_c, 1.0),
-        #: [M57 / 3.8] hue step in radians on the class' 16-cycle over 2*pi.
-        "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)), 2.0 * math.pi, n=16),
+        #: [M57 / 3.8] hue step in radians on the class' 16-cycle over pi
+        #: (mean_hue_step is an axial difference in [0, pi]).
+        "hue_step_bin": _g(float(f.get("mean_hue_step", 0.0)), math.pi, n=16),
         "lum_level_bin": _g(f['mean_lum_left'], 1.0),
         "side_bin": _g(side, 1.0),
     }

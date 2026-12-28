@@ -594,11 +594,17 @@ def _endstopped_claims(
     L_px = max(1.0, P.ENDSTOP_FLANK_KAPPA * 3.0)
     size = max(3, int(round(P.ENDSTOP_NMS_MULT * L_px)))
     rim = int(round(P.ENDSTOP_RIM_FRAC * L_px))
+    # [Audit] the per-pixel channel pick must honour the same energy
+    # mask as the peak map: EndStoppedLens argmaxes over
+    # energy-qualified channels only, so an unqualified channel with a
+    # higher ratio must not win the claim here either.
+    energy_ok_flat = None
     if eg is not None:
         Eg = np.asarray(eg, dtype=np.float32)
         gmax = float(Eg.max()) if Eg.size else 0.0
         if gmax > 1e-6:
             energy_ok = Eg >= P.ENDSTOP_ENERGY_FRAC * gmax
+            energy_ok_flat = energy_ok.reshape(nt * nsf, H, W)
             mx = np.where(energy_ok, rel_best, -np.inf).max(axis=(0, 1))
             mxf = ndimage.maximum_filter(mx, size=size)
             pk = (mx >= mxf) & energy_ok.any(axis=(0, 1))
@@ -618,7 +624,12 @@ def _endstopped_claims(
     flat_floors = floors.ravel()
     ys_i, xs_i = np.nonzero(pk)
     for y, x in zip(ys_i.tolist(), xs_i.tolist()):
-        ch = int(np.argmax(flat_rel[:, y, x]))
+        if energy_ok_flat is not None:
+            _col = np.where(energy_ok_flat[:, y, x],
+                            flat_rel[:, y, x], -np.inf)
+        else:
+            _col = flat_rel[:, y, x]
+        ch = int(np.argmax(_col))
         if float(flat_rel[ch, y, x]) >= float(flat_floors[ch]):
             claims[y, x] = ch + 1
     return claims
@@ -2241,26 +2252,14 @@ def _amodal_flank_tip(g: Dict, tree: List[List[int]],
     if not (np.isfinite(_left_arr).all() and np.isfinite(_right_arr).all()):
         return None
 
-    # [Audit fix 1] dim 0 is an AXIAL orientation in [0, pi)
-    # (chain_flanks emits double-angle means modulo pi): average
-    # it circularly via double angles, never arithmetically --
-    # 0.05 and pi-0.05 are the SAME axis, and their arithmetic
-    # mean (pi/2) is perpendicular to both.  Dims 1-2 stay
-    # arithmetic means.  No coherent orientation -> abstain.
-    def _flank_mean(_arr):
-        _th = _arr[:, 0]
-        _cc = float(np.mean(np.cos(2.0 * _th)))
-        _ss = float(np.mean(np.sin(2.0 * _th)))
-        if math.hypot(_cc, _ss) < 1e-9:
-            return None
-        _out = np.mean(_arr, axis=0)
-        _out[0] = (0.5 * math.atan2(_ss, _cc)) % math.pi
-        return _out
-
-    left = _flank_mean(_left_arr)
-    right = _flank_mean(_right_arr)
-    if left is None or right is None:
-        return None
+    # [Audit-2] the flank samples are (lum, o0, o1) -- chain_flanks'
+    # ChannelSampler.sample returns luminance in dim 0, NOT an axial
+    # angle.  All three dims are plain channel values: arithmetic
+    # mean on every dim.  (Treating luminance as an angle modulo pi
+    # averaged 0.05 and pi-0.05 -- two very different luminances --
+    # into a direction-like quantity neither flank had.)
+    left = np.mean(_left_arr, axis=0)
+    right = np.mean(_right_arr, axis=0)
     return left, right
 
 
@@ -2278,35 +2277,12 @@ def _amodal_flank_grade(la, ra, lb, rb):
     completely flat flank carries no owner-side evidence at all
     -- the caller abstains; returning err 0 / grade 1 there would
     silently fabricate perfect agreement from no measurement)."""
-    # [Audit fix 1] dim 0 is axial in [0, pi): differences and the
-    # pooled spread must use wrapped axial distances around the
-    # double-angle axial mean, or a flank straddling the 0/pi seam
-    # reads as maximally different from itself.
-    def _axial_dist(_a, _b):
-        _d = abs(_a - _b) % math.pi
-        return min(_d, math.pi - _d)
-
+    # [Audit-2] all three dims are plain channel values (lum, o0, o1):
+    # arithmetic differences normalised by the pooled std on every
+    # dim -- no axial wrapping anywhere.
     errs = []
     for d in range(3):
         vals = [float(la[d]), float(ra[d]), float(lb[d]), float(rb[d])]
-        if d == 0:
-            _cc = float(np.mean([math.cos(2.0 * _v) for _v in vals]))
-            _ss = float(np.mean([math.sin(2.0 * _v) for _v in vals]))
-            if math.hypot(_cc, _ss) < 1e-9:
-                # Angles cancel (e.g. orthogonal [0, pi/2] vs
-                # [pi/2, 0]): no mean axis exists -- charge the
-                # maximal axial spread instead of skipping the
-                # dimension, so the swap is rejected on evidence.
-                sd = math.pi / 4.0
-            else:
-                _mu = (0.5 * math.atan2(_ss, _cc)) % math.pi
-                sd = float(np.sqrt(np.mean(
-                    [_axial_dist(_v, _mu) ** 2 for _v in vals])))
-            if sd < 1e-9:
-                continue  # truly flat axial dim: no evidence either way
-            errs.append(0.5 * (_axial_dist(vals[0], vals[2])
-                               + _axial_dist(vals[1], vals[3])) / sd)
-            continue
         sd = float(np.std(vals))
         if sd < 1e-9:
             continue  # uninformative dimension: no evidence either way

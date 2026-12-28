@@ -727,10 +727,10 @@ def test_l13_flank_tip_steps_back_one_member(monkeypatch):
 
     def fake(det, anchors, wl, channels):
         # member i (presented order) carries its position in dim 1
-        # (dim 0 is the axial angle -- constant 0 here; [audit fix
-        # 1] dim 0 now averages circularly, so the position carrier
-        # moved off dim 0).  "index" is the presented position, as
-        # chain_flank_fields emits it [audit fix 2].
+        # (dim 0 is luminance -- constant 0 here; the position carrier
+        # stays off dim 0 so its mean identifies the kept members).
+        # "index" is the presented position, as chain_flank_fields
+        # emits it [audit fix 2].
         return {"members": [
             {"index": i,
              "left": np.array([0.0, float(i), 0.0]),
@@ -774,10 +774,12 @@ def _flank_tip_piece(n=6):
     return g, tree
 
 
-def test_l13_flank_tip_axial_mean_straddles_seam(monkeypatch):
-    # [Audit fix 1] dim-0 angles straddling the 0/pi seam
-    # (0.05 and pi-0.05 are the same axis) average circularly to
-    # ~0 -- the arithmetic mean pi/2 would be perpendicular.
+def test_l13_flank_tip_dim0_is_luminance_arithmetic_mean(monkeypatch):
+    # [Audit-2] dim 0 is LUMINANCE (chain_flanks sample returns
+    # (lum, o0, o1)), not an axial angle: values straddling pi
+    # average ARITHMETICALLY -- 0.05 and pi-0.05 are two very
+    # different luminances whose mean is ~pi/2, not a seam-straddling
+    # axis at ~0.
     import math as _math
     import perception.chain_flanks as CFL
     import perception.chain_formation as CF
@@ -796,15 +798,16 @@ def test_l13_flank_tip_axial_mean_straddles_seam(monkeypatch):
         tip_last=True)
     # Kept members are presented 1..4 (tip 5 excluded by index).
     assert left[1] == pytest.approx(2.5)
-    assert left[0] == pytest.approx(0.0, abs=1e-6)
-    assert right[0] == pytest.approx(0.0, abs=1e-6)
+    _want = float(np.mean(ths[1:5]))          # arithmetic, = pi/2
+    assert left[0] == pytest.approx(_want)
+    assert right[0] == pytest.approx(_want)
     assert left[2] == pytest.approx(1.0) and right[2] == pytest.approx(2.0)
 
 
-def test_l13_flank_tip_incoherent_angles_abstain(monkeypatch):
-    # [Audit fix 1] kept angles [0, pi/2, 0, pi/2] cancel in
-    # double-angle space: no coherent axis -> None, never an
-    # invented mean angle.
+def test_l13_flank_tip_incoherent_values_do_not_abstain(monkeypatch):
+    # [Audit-2] luminance values [0, pi/2, 0, pi/2] on the kept members
+    # average arithmetically to pi/4 -- there is no circular coherence
+    # to lose, so the tip mean exists (the old axial reading abstained).
     import math as _math
     import perception.chain_flanks as CFL
     import perception.chain_formation as CF
@@ -818,9 +821,13 @@ def test_l13_flank_tip_incoherent_angles_abstain(monkeypatch):
             for i in range(len(det.rho))]}
     monkeypatch.setattr(CFL, "chain_flank_fields", fake)
     g, tree = _flank_tip_piece(6)
-    assert CF._amodal_flank_tip(
+    out = CF._amodal_flank_tip(
         g, tree, list(range(6)), 5, 10.0, {"lum": np.zeros((4, 16))},
-        tip_last=True) is None
+        tip_last=True)
+    assert out is not None
+    left, _r = out
+    assert left[0] == pytest.approx(_math.pi / 4)
+    assert left[1] == pytest.approx(2.5)
 
 
 def test_l13_flank_tip_skipped_tip_member_keeps_all(monkeypatch):
@@ -845,24 +852,33 @@ def test_l13_flank_tip_skipped_tip_member_keeps_all(monkeypatch):
     assert left[1] == pytest.approx(2.5)      # survivors 1..4 kept
 
 
-def test_l13_flank_grade_axial_wrap_and_orthogonal_swap():
-    # [Audit fix 1] dim 0 compares axially: identical straddling
-    # sets grade perfectly; an orthogonal swap [0, pi/2] vs
-    # [pi/2, 0] is rejected (cancelled double-angle mean charges
-    # sd = pi/4 instead of skipping the dimension).
+def test_l13_flank_grade_dim0_is_luminance():
+    # [Audit-2] dim 0 compares ARITHMETICALLY (it is luminance):
+    # 0.05 vs pi-0.05 are far-apart luminances -> err 2.0, rejected;
+    # an orthogonal-looking swap [0, pi/2] vs [pi/2, 0] is likewise
+    # just two swapped luminance pairs -> err 2.0, rejected.
     import math as _math
     from perception.chain_formation import _amodal_flank_grade
     a = np.array([0.05, 0.0, 2.0])
     b = np.array([_math.pi - 0.05, 0.0, 2.0])
-    out = _amodal_flank_grade(a, b, a, b)
-    assert out is not None and out[0] == pytest.approx(1.0)
+    # straight assignment agrees perfectly (a vs a, b vs b)...
+    assert _amodal_flank_grade(a, b, a, b)[0] == pytest.approx(1.0)
+    # ...the cross assignment (piece B's flanks swapped) is rejected:
+    # dim-0 luminances differ by pi-0.1 against a pooled sd of
+    # (pi-0.1)/2 -> err 2.0.
+    out = _amodal_flank_grade(a, b, b, a)
+    assert out is not None
+    assert out[1] == pytest.approx(2.0)
+    assert out[0] < 0.2
     la = np.array([0.0, 1.0, 1.0])
     ra = np.array([_math.pi / 2, 1.0, 1.0])
     swap = _amodal_flank_grade(la, ra, ra, la)
     assert swap is not None
     assert swap[1] == pytest.approx(2.0)
     assert swap[0] < 0.2
-    # Truly flat axial dim still abstains (sd < 1e-9 skip kept).
+    # one flank repeated on every side carries no variance anywhere:
+    # flat-flank abstention (None), not a fabricated grade.
+    assert _amodal_flank_grade(a, a, a, a) is None
     v = np.array([0.3, 5.0, 5.0])
     assert _amodal_flank_grade(v, v, v, v) is None
 

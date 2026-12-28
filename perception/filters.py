@@ -50,22 +50,50 @@ def luminance_adapt(lum: np.ndarray) -> np.ndarray:
     lbar = gaussian_filter(lum, sigma=s, mode="reflect")
     return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
 
+def _promote_rgb3(rgb) -> np.ndarray:
+    """One canonical (H, W, 3) view of an image array.
+
+    2D grayscale and (H, W, 1) / (H, W, <3) inputs are promoted by
+    repeating the single measured channel (a grey pixel IS R=G=B);
+    (H, W, >=3) inputs -- RGB or RGBA -- are sliced to the first three
+    channels.  Without this, ``arr[..., :3]`` on a 2D array slices
+    COLUMNS and ``arr[..., 1]`` raises on a 1-channel array.
+    """
+    arr = np.asarray(rgb)
+    if arr.ndim == 2:
+        return np.stack([arr, arr, arr], axis=-1)
+    if arr.ndim == 3:
+        if arr.shape[-1] >= 3:
+            return arr[..., :3]
+        grey = arr[..., 0]
+        return np.stack([grey, grey, grey], axis=-1)
+    return arr
+
+
 def opponent_channels(rgb, *, linear_chroma: bool = True):
     """Retinal/LGN colour transform.
 
     Hurvich & Jameson 1957; De Valois 1960; Zeki 1980; Buchsbaum 1980.
     """
+    arr = np.asarray(rgb)
     # Luminance is always linear BT.709 before any configured output transfer.
     # The old encoded-chroma readout stays available for frozen experiments.
-    lum = linear_grey(rgb)
-    if (rgb.dtype == np.uint8 or np.issubdtype(rgb.dtype, np.integer)
-            or (rgb.size and float(np.asarray(rgb).max()) > 1.5)):
-        rgb = rgb.astype(np.float32) / 255.0
-    if linear_chroma:
-        rgb = srgb_to_linear(np.clip(rgb, 0.0, 1.0))
-    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    lum = linear_grey(arr)
+    if arr.ndim == 3 and arr.shape[-1] >= 3:
+        rgb3 = arr[..., :3]
+        if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
+                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+            rgb3 = rgb3.astype(np.float32) / 255.0
+        if linear_chroma:
+            rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
+        r, g, b = rgb3[..., 0], rgb3[..., 1], rgb3[..., 2]
+        rg, by = r - g, b - 0.5 * (r + g)
+    else:
+        # Grayscale (2D or <3 channels): there is no chroma to measure.
+        rg = np.zeros_like(lum, dtype=np.float32)
+        by = np.zeros_like(lum, dtype=np.float32)
     return np.stack(
-        [lum, r - g, b - 0.5 * (r + g)], axis=-1
+        [lum, rg, by], axis=-1
     ).astype(np.float32)
 
 def color_contrast(channel, radius):
@@ -110,7 +138,9 @@ def illuminant_estimate(rgb, top_frac):
     illuminant, ready for a Von Kries division in linear light (see
     ``color_constancy``); callers must not treat it as sRGB.
     """
-    srgb = np.clip(_rgb01(rgb)[..., :3], 0.0, 1.0)
+    # [Audit] promote grayscale FIRST: slicing [..., :3] a 2D array
+    # would slice its columns, not its channels.
+    srgb = np.clip(_rgb01(_promote_rgb3(rgb)), 0.0, 1.0)
     lin = srgb_to_linear(srgb)
     lum = (lin[..., 0] * BT709_Y[0] + lin[..., 1] * BT709_Y[1]
            + lin[..., 2] * BT709_Y[2]).astype(np.float32)
@@ -139,9 +169,9 @@ def color_constancy(rgb, top_frac):
     dtypes and float arrays with max > 1.5 are normalised by the shared
     ``_rgb01`` helper.
     """
-    srgb = np.clip(_rgb01(rgb), 0.0, 1.0)
+    srgb = np.clip(_rgb01(_promote_rgb3(rgb)), 0.0, 1.0)
     illum = illuminant_estimate(srgb, top_frac).astype(np.float64)
-    lin = srgb_to_linear(srgb[..., :3])
+    lin = srgb_to_linear(srgb)
     corrected_lin = lin / np.maximum(illum, 1e-6)
     out = np.array(srgb, dtype=np.float64, copy=True)
     out[..., :3] = np.clip(_linear_to_srgb(np.clip(corrected_lin, 0.0, None)),
@@ -214,10 +244,19 @@ def linear_grey(rgb: np.ndarray) -> np.ndarray:
 def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0) -> dict:
     """Computes Retinex-normalized log-opponent (Weber-scaled) channels."""
     eps = 1e-4
-    if rgb_img.dtype == np.uint8 or np.issubdtype(rgb_img.dtype, np.integer) or float(rgb_img.max()) > 1.0:
-        rgb_float = rgb_img.astype(np.float64) / 255.0
+    # [Audit] grayscale/RGBA safety: promote to (H, W, 3) first (the
+    # tensordot below contracts axis 2), guard the empty frame before
+    # any .max(), and align the float-range threshold with
+    # opponent_channels (> 1.5 means a 0..255 float frame).
+    arr = _promote_rgb3(np.asarray(rgb_img))
+    if arr.size == 0:
+        _z = np.zeros(arr.shape[:2], dtype=np.float64)
+        return {"lum_comp": _z, "rg_comp": _z.copy(), "by_comp": _z.copy(),
+                "sat_norm": _z.copy(), "hue": _z.copy()}
+    if arr.dtype == np.uint8 or np.issubdtype(arr.dtype, np.integer) or float(arr.max()) > 1.5:
+        rgb_float = arr.astype(np.float64) / 255.0
     else:
-        rgb_float = rgb_img.astype(np.float64)
+        rgb_float = arr.astype(np.float64)
     rgb_float = np.clip(rgb_float, 0.0, None)
     lin = srgb_to_linear(rgb_float)
 
@@ -232,7 +271,7 @@ def compute_opponent_retinex(rgb_img: np.ndarray, extraction_scale: float = 5.0)
     sigma_coarse = max(2.0, sigma_fine * P.COLOR_RETINEX_SIGMA_COARSE_RATIO)
 
     # [AUDIT #14 FIX] Floor illuminant scale at a fraction of the image short side
-    s_ill = max(2.0, max(sigma_fine, P.COLOR_ILLUM_FRAC * min(rgb_img.shape[:2])))
+    s_ill = max(2.0, max(sigma_fine, P.COLOR_ILLUM_FRAC * min(arr.shape[:2])))
     illum_L = gaussian_filter(log_L, sigma=s_ill)
     illum_M = gaussian_filter(log_M, sigma=s_ill)
     illum_S = gaussian_filter(log_S, sigma=max(sigma_coarse, s_ill))

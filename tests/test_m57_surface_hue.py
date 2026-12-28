@@ -107,6 +107,10 @@ def test_the_surface_hue_population_follows_the_measured_hue():
     hue = _flanks(_image("hue_green_red"))
     lum = _flanks(_image("lum"))
     from core.registries import population_for_slot_value
+    # [Audit] the pure-luminance chain is ACHROMATIC: no hue was measured,
+    # so mean_hue abstains (None) instead of fabricating atan2(0, 0) = RED.
+    assert lum["mean_hue"] is None
     a = population_for_slot_value("SURFACE_PATCH", "hue", float(hue["mean_hue"]))
-    b = population_for_slot_value("SURFACE_PATCH", "hue", float(lum["mean_hue"]))
-    assert a != b, "two different measured hues give the same graded hue vector"
+    # the chromatic chain's measured hue yields a real (peaked) vector
+    assert max(a) > 2.0 / len(a)
+    assert 0.0 <= float(hue["mean_hue"]) < 2.0 * math.pi

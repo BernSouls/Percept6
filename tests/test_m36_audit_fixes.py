@@ -151,16 +151,12 @@ def test_texture_contrast_is_not_a_two_valued_slot():
     # differ by a factor of 10 in energy must not land on the same value
     rng = np.random.default_rng(3)
     complex_local = np.abs(rng.normal(0, 1, (2, 2, 12, 12))).astype(np.float32)
-    R._RICH_TEXTURE_ABSENT = True
-    try:
-        new_a = R.compute_texture_rich(complex_local,
-                                       np.linspace(0, np.pi, 2, endpoint=False),
-                                       np.array([0.1, 0.2]), 100.0, 0, 12, 0, 12)
-        new_b = R.compute_texture_rich(complex_local * 10.0,
-                                       np.linspace(0, np.pi, 2, endpoint=False),
-                                       np.array([0.1, 0.2]), 100.0, 0, 12, 0, 12)
-    finally:
-        R._RICH_TEXTURE_ABSENT = False
+    new_a = R.compute_texture_rich(complex_local,
+                                   np.linspace(0, np.pi, 2, endpoint=False),
+                                   np.array([0.1, 0.2]), 100.0, 0, 12, 0, 12)
+    new_b = R.compute_texture_rich(complex_local * 10.0,
+                                   np.linspace(0, np.pi, 2, endpoint=False),
+                                   np.array([0.1, 0.2]), 100.0, 0, 12, 0, 12)
     # an energy DENSITY ratio stays in the open interval and MOVES with the
     # energy; the shipped formula puts both at 1 - 3e-5 (measured band)
     assert 0.0 < new_a[-1] < 0.99, new_a[-1]
@@ -171,37 +167,55 @@ def test_roughness_is_normalised_entropy_not_var_times_100():
     """[M36/AUDIT-A4] `var(joint_p) * 100` has no reference: a UNIFORM
     distribution over a 40-cell (theta, sf) grid already scores 2.4 and clips.
     Measured on the shipped cell, 17.2 % of 256 regions were pinned at 1.0.
-    The fix is the normalised entropy H(p)/log N."""
+    The fix is the normalised entropy H(p)/log N -- called DIRECTLY on
+    uniform-energy and single-cell windows through compute_texture_rich
+    (the roughness slot is q[-2])."""
     import perception.rich as R
 
-    n_theta, n_sf = 8, 5
-    uniform = np.full((n_theta, n_sf), 1.0 / (n_theta * n_sf))
-    peaked = np.zeros((n_theta, n_sf))
-    peaked[0, 0] = 1.0
+    thetas = np.linspace(0, np.pi, 2, endpoint=False)
+    sfs = np.array([0.1, 0.2])
+    uniform_local = np.ones((2, 2, 12, 12), dtype=np.float32)
+    peaked_local = np.zeros((2, 2, 12, 12), dtype=np.float32)
+    peaked_local[0, 0] = 1.0
+    q_uniform = R.compute_texture_rich(uniform_local, thetas, sfs,
+                                       0.5, 0, 12, 0, 12)
+    q_peaked = R.compute_texture_rich(peaked_local, thetas, sfs,
+                                      0.5, 0, 12, 0, 12)
+    assert float(q_uniform[-2]) == pytest.approx(1.0)   # spread over every cell
+    assert float(q_peaked[-2]) == pytest.approx(0.0)    # one cell holds it all
 
-    def slot(joint_p):
-        # the same arithmetic the fix applies, on the two extreme distributions
-        jp = np.asarray(joint_p, dtype=np.float64).ravel()
-        jp = jp[jp > 0.0]
-        n = int(np.asarray(joint_p).size)
-        if jp.size > 1 and n > 1:
-            return float(-(jp * np.log(jp)).sum()) / math.log(float(n))
-        return 0.0
 
-    assert slot(uniform) == pytest.approx(1.0)
-    assert slot(peaked) == pytest.approx(0.0)
-    # what the shipped scale did with the same two distributions: the UNIFORM
-    # (maximally rough) distribution scores 0.0 and anything mildly concentrated
-    # already clips at 1.0 (var >= 0.01), so 17.2 % of the shipped cell's regions
-    # were pinned at exactly 1.0
-    assert float(np.var(uniform) * 100.0) == 0.0
-    mild = np.full((n_theta, n_sf), 0.4 / (n_theta * n_sf))
-    mild[0, 0] += 0.6          # ONE cell holds 60 % of the energy
-    # the shipped scale is INVERTED and compressed: the maximally rough (uniform)
-    # distribution scores 0.0 while one cell holding 60 % of the energy already
-    # scores 0.877 -- and 17.2 % of the shipped cell's regions sat at exactly 1.0
-    assert float(np.var(uniform) * 100.0) == 0.0
-    assert float(np.var(mild) * 100.0) > 0.5
+def test_texture_richness_guards_absent_and_nonfinite_slots():
+    """[Audit] texture_richness must not turn ABSENT (-1e9) or NaN slots
+    into a fabricated richness: both branches read 0.0 when any slot
+    they consume (incl. the TEXTURE_RICH contrast slot q[-1]) is
+    ABSENT/non-finite."""
+    from types import SimpleNamespace as NS
+    import perception.rich as R
+    from core.registries import ABSENT
+
+    def det(cls, q):
+        return NS(sigma=NS(class_=cls, quantized=tuple(q)))
+
+    # measured slots: rough .5, conc .25 -> .5 * (1 - .25)
+    assert R.texture_richness(det("TEXTURE_RICH_2_2",
+                                  (0.25, 0.0, 0.5, 0.9))) == \
+        pytest.approx(0.375)
+    # ABSENT contrast slot (q[-1]) -> 0.0 even with measured others
+    assert R.texture_richness(det("TEXTURE_RICH_2_2",
+                                  (0.25, 0.0, 0.5, ABSENT))) == 0.0
+    # ABSENT roughness / concentration -> 0.0
+    assert R.texture_richness(det("TEXTURE_RICH_2_2",
+                                  (0.25, 0.0, ABSENT, 0.9))) == 0.0
+    assert R.texture_richness(det("TEXTURE_RICH_2_2",
+                                  (ABSENT, 0.0, 0.5, 0.9))) == 0.0
+    # NaN -> 0.0, never NaN out
+    assert R.texture_richness(det("TEXTURE_RICH_2_2",
+                                  (0.25, 0.0, float("nan"), 0.9))) == 0.0
+    # legacy branch
+    assert R.texture_richness(det("TEXTURE", (3.5, 3.5))) == pytest.approx(0.25)
+    assert R.texture_richness(det("TEXTURE", (ABSENT, 3.5))) == 0.0
+    assert R.texture_richness(det("TEXTURE", (3.5, float("inf")))) == 0.0
 
 
 # ------------------------------------------------------- lenses: measurement
@@ -277,3 +291,74 @@ def test_chain_and_region_anchors_resolve_through_their_producer():
     # BorderOwnership at the nearest peak-band position
     assert A.bo_for_region(37, [bo], positions) is bo
     assert A.ANCHOR_RESOLUTION  # every resolution is counted
+
+
+# ------------------------------------------------------- grayscale/RGBA safety
+def test_filters_handle_grayscale_and_rgba_shapes():
+    """[Audit item 3] opponent_channels / illuminant_estimate /
+    color_constancy / compute_opponent_retinex are total over 2D
+    grayscale, (H, W, 1) and 4-channel RGBA inputs (previously:
+    rgb[..., 1] raised on 1-channel, [..., :3] sliced COLUMNS of a
+    2D array, and retinex .max() raised on an empty frame)."""
+    from perception.filters import (color_constancy, compute_opponent_retinex,
+                                    illuminant_estimate, opponent_channels)
+    rng = np.random.default_rng(0)
+    g2 = rng.random((24, 24)).astype(np.float32)
+    rgba = np.dstack([g2, g2 * 0.5, g2 * 0.25,
+                      np.ones_like(g2)]).astype(np.float32)
+    for arr in (g2, g2[..., None], rgba, (g2 * 255).astype(np.uint8)):
+        oc = opponent_channels(arr)
+        assert oc.shape == (24, 24, 3)
+        assert np.isfinite(oc).all()
+        illum = illuminant_estimate(arr, 0.1)
+        assert illum.shape == (3,) and np.isfinite(illum).all()
+        cc = color_constancy(arr, 0.1)
+        assert cc.shape == (24, 24, 3) and np.isfinite(cc).all()
+        rt = compute_opponent_retinex(arr)
+        assert set(rt) == {"lum_comp", "rg_comp", "by_comp", "sat_norm", "hue"}
+        for v in rt.values():
+            assert v.shape == (24, 24) and np.isfinite(v).all()
+    # pure grayscale carries no chroma anywhere
+    oc = opponent_channels(g2)
+    assert float(np.abs(oc[..., 1]).max()) == 0.0
+    assert float(np.abs(oc[..., 2]).max()) == 0.0
+    # RGBA: the alpha channel is ignored (same chroma as the RGB slice)
+    oc3 = opponent_channels(rgba[..., :3])
+    oc4 = opponent_channels(rgba)
+    assert np.allclose(oc3, oc4)
+    # empty frame: retinex returns shaped zeros instead of raising
+    empty = compute_opponent_retinex(np.zeros((0, 0)))
+    assert all(v.shape == (0, 0) for v in empty.values())
+
+
+def test_observation_and_dense_field_accept_grayscale():
+    """[Audit item 3] Observation2D.from_image and
+    local_difference.dense_field run on a bare 2D grayscale frame."""
+    from perception.local_difference import dense_field
+    from perception.observation_2d import Observation2D
+    rng = np.random.default_rng(1)
+    grey = (rng.random((64, 64)) > 0.5).astype(np.float32)
+    obs = Observation2D.from_image(grey, rich=False)
+    assert len(obs._regions) > 0
+    field = dense_field(grey)
+    assert len(field.nodes) > 0
+    for m in field.maps.values():
+        assert m.shape == (64, 64)
+
+
+def test_endstopped_claims_mask_low_energy_channels():
+    """[Audit item 6] _endstopped_claims mirrors EndStoppedLens: the
+    per-pixel channel pick is masked by energy_ok, so the tempting
+    low-energy channel (rel 0.9, Eg 0.1) cannot win the claim over
+    the qualified channel (rel 0.3, Eg 1.0).  Old code claimed
+    channel 0 (value 1); fixed claims channel 1 (value 2)."""
+    from perception.chain_formation import _endstopped_claims
+    rel = np.zeros((1, 2, 16, 16), dtype=np.float32)
+    rel[0, 0, 8, 8] = 0.9   # low-energy channel, higher ratio
+    rel[0, 1, 8, 8] = 0.3   # energy-qualified channel
+    eg = np.zeros((1, 2, 16, 16), dtype=np.float32)
+    eg[0, 0] = 0.1
+    eg[0, 1] = 1.0
+    floors = np.zeros((1, 2), dtype=np.float32)
+    claims = _endstopped_claims(rel, eg, floors)
+    assert int(claims[8, 8]) == 2

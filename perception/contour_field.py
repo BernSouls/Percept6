@@ -1509,7 +1509,9 @@ def extract_peaks(
                 _v_, _v0, _vp = (float(_ch[y, x - 1]), float(_ch[y, x]),
                                  float(_ch[y, x + 1]))
                 _den = _v_ - 2.0 * _v0 + _vp
-                if _den != 0.0:
+                # [Audit] concave peak only: den < 0 (a convex
+                # trough/saddle must never snap the subpixel peak).
+                if _den < 0.0:
                     _dx = 0.5 * (_v_ - _vp) / _den
                     if -0.5 <= _dx <= 0.5:
                         x_sub = float(x) + _dx
@@ -1518,7 +1520,9 @@ def extract_peaks(
                 _vu, _v0, _vd = (float(_ch[y - 1, x]), float(_ch[y, x]),
                                  float(_ch[y + 1, x]))
                 _den = _vu - 2.0 * _v0 + _vd
-                if _den != 0.0:
+                # [Audit] concave peak only: den < 0 (a convex
+                # trough/saddle must never snap the subpixel peak).
+                if _den < 0.0:
                     _dy = 0.5 * (_vu - _vd) / _den
                     if -0.5 <= _dy <= 0.5:
                         y_sub = float(y) + _dy
@@ -1858,9 +1862,8 @@ def determinism_check(size: int = 128, seed: int = 0) -> Dict:
     # [SPEED] The field cache would make the second call a cache HIT, which
     # would make this check vacuous. Clear it so the second run really
     # recomputes the field.
-    # [U25 C17] ... and clear the V1 raw-response cache too: it is keyed by the
-    # luminance bytes, so a hit there also shortcuts the recomputation the check
-    # is supposed to measure.
+    # [Audit] v1_responses is cache-free ([A1]: no global response cache
+    # remains), so _FIELD_CACHE is the only shortcut to clear here.
     _FIELD_CACHE.clear()
     b = field_from_luminance(lum)
     arrays = ("simple", "complex", "phase", "integration",

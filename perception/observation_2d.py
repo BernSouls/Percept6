@@ -267,6 +267,7 @@ def content_window_at(
     y: float,
     radius_px: float,
     is_boundary: bool = False,
+    energy_map: Optional[np.ndarray] = None,
 ) -> Tuple[int, int, int, int]:
     """[M57 / 3.10] THE WINDOW A POPULATION IS MEASURED ON, FROM THE CONTENT AT (x, y).
 
@@ -297,7 +298,11 @@ def content_window_at(
     lo = max(2.0, float(getattr(P, "TEXTURE_MIN_WINDOW", 8)) * fe)
     hi = max(lo, float(getattr(P, "CONTENT_WINDOW_MAX_PX", 48)) * fe)
     want = max(lo, float(radius_px) if is_boundary else lo)
-    r = float(_content_energy_radius(image, x, y, lo, hi))
+    # [Audit] callers that already hold the summed energy map pass it in,
+    # so a frame of N windows costs ONE V1 bank, not N (the radius probe
+    # used to recompute v1_responses per node).
+    r = float(_content_energy_radius(image, x, y, lo, hi,
+                                     energy_map=energy_map))
     r = max(want, min(hi, r))
     cx = float(np.clip(x, 0.0, w - 1.0))
     cy = float(np.clip(y, 0.0, h - 1.0))
@@ -449,7 +454,8 @@ def content_anchored_points(image: Any, contours: Optional[List[Dict[str, Any]]]
     out: List[Dict[str, Any]] = []
     for p in pts:
         win = content_window_at(image, p["xy"][0], p["xy"][1], p["radius_px"],
-                                is_boundary=(p["kind"] == "chain_flank"))
+                                is_boundary=(p["kind"] == "chain_flank"),
+                                energy_map=energy)
         p["window"] = win
         out.append(p)
     return out
@@ -467,18 +473,34 @@ def _local_energy_map(image: Any) -> Optional[np.ndarray]:
             from perception.filters import luminance_adapt, opponent_channels
             lum = luminance_adapt(opponent_channels(arr.astype(np.float32))[..., 0])
         elif arr.ndim == 2:
-            lum = arr.astype(np.float32, copy=False)
+            # [Audit] grayscale takes the SAME path as the 3D branch:
+            # integer frames are 0..255 (normalise) and the result is
+            # luminance-adapted -- the raw plane used to feed the bank
+            # unscaled, so a uint8 grey frame's energy was ~255^2x and
+            # its radius probe measured a different bank than 3D.
+            a2 = arr
+            if a2.dtype == np.uint8 or np.issubdtype(a2.dtype, np.integer):
+                a2 = a2.astype(np.float32) / 255.0
+            elif a2.size and float(a2.max()) > 1.5:
+                a2 = a2.astype(np.float32) / 255.0
+            from perception.filters import luminance_adapt
+            lum = luminance_adapt(a2.astype(np.float32, copy=False))
         else:
             return None
         from perception.contour_field import v1_responses
-        _s, cx, _p = v1_responses(np.asarray(lum, dtype=np.float32))
+        # [Audit] the bank runs at the frame's own front-end scale, like
+        # every other consumer; the default scale=1.0 measured a
+        # 256-px bank on 128/512-px frames.
+        _fe = _front_end_scale(int(arr.shape[0]), int(arr.shape[1]))
+        _s, cx, _p = v1_responses(np.asarray(lum, dtype=np.float32), scale=_fe)
         return np.asarray(cx, dtype=np.float64).sum(axis=(0, 1))
     except Exception:
         return None
 
 
 def _content_energy_radius(image: Any, x: float, y: float,
-                           lo: float, hi: float) -> float:
+                           lo: float, hi: float,
+                           energy_map: Optional[np.ndarray] = None) -> float:
     """The radius at which the local multi-scale energy has fallen to `FRAC` of its centre value.
 
     Read off the SAME complex-energy map the observer's own V1 bank produced (`local_energy_map`),
@@ -487,7 +509,9 @@ def _content_energy_radius(image: Any, x: float, y: float,
     h, w = int(np.asarray(image).shape[0]), int(np.asarray(image).shape[1])
     cx = int(np.clip(round(float(x)), 0, w - 1))
     cy = int(np.clip(round(float(y)), 0, h - 1))
-    e = _local_energy_map(image)
+    # [Audit] an already-computed summed energy map is reused as-is;
+    # the bank is only recomputed when the caller has none.
+    e = energy_map if energy_map is not None else _local_energy_map(image)
     if e is None:
         return lo
     e = np.asarray(e, dtype=np.float64)
@@ -612,8 +636,20 @@ class Observation2D:
                     poly = bnd_polys[b_local]
                     if poly is None or len(poly) < 2:
                         continue
-                    p_min = poly.min(axis=0) - 10.0 * self._fe_scale
-                    p_max = poly.max(axis=0) + 10.0 * self._fe_scale
+                    # [Audit] the bbox margin must admit every hypercolumn
+                    # whose own radius could reach this contour: a
+                    # content-window node carries radius_px up to
+                    # CONTENT_WINDOW_MAX_PX * _fe_scale (48), so the old
+                    # fixed 10*_fe_scale margin silently dropped
+                    # contacts the distance gate below would have kept.
+                    if len(hyper_idx):
+                        _margin = (float(max(float(rads[_hi])
+                                             for _hi in hyper_idx))
+                                   + 2.0 * self._fe_scale)
+                    else:
+                        _margin = 10.0 * self._fe_scale
+                    p_min = poly.min(axis=0) - _margin
+                    p_max = poly.max(axis=0) + _margin
                     for orig_h in hyper_idx:
                         hc = cents[orig_h]
                         if not (p_min[0] <= hc[0] <= p_max[0] and p_min[1] <= hc[1] <= p_max[1]):
@@ -1184,6 +1220,12 @@ class Observation2D:
         # Per-region response dictionaries (rich mode only). Contours, the
         # shock skeleton and the aspect descriptor do not read these.
         if rich:
+            # [Audit] the summed V1 energy map of the corrected frame is
+            # computed ONCE for the whole region loop (it is the same
+            # corrected_rgb every content_window_at below reads); the
+            # per-node radius probe reuses it instead of recomputing
+            # the bank per region.
+            _energy_corr = _local_energy_map(corrected_rgb)
             for r in all_regions:
                 # [M57 / 3.10] THE WINDOW IS THE NODE'S OWN MEASUREMENT, NOT A CONSTANT BOX.
                 # A content node carries the window its own multi-scale energy measured
@@ -1196,7 +1238,8 @@ class Observation2D:
                     cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
                     y0, y1, x0, x1 = content_window_at(
                         corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
-                        float(r["radius_px"]), is_boundary=True)
+                        float(r["radius_px"]), is_boundary=True,
+                        energy_map=_energy_corr)
                 elif r.get("content_window") is not None:
                     y0, y1, x0, x1 = r["content_window"]
                     cx = int(np.clip(round(float(r["centroid"][0])), 0, w - 1))
@@ -1206,7 +1249,7 @@ class Observation2D:
                     cy = int(np.clip(round(float(r["centroid"][1])), 0, h - 1))
                     y0, y1, x0, x1 = content_window_at(
                         corrected_rgb, float(r["centroid"][0]), float(r["centroid"][1]),
-                        float(r["radius_px"]))
+                        float(r["radius_px"]), energy_map=_energy_corr)
 
                 window_slice = complex_[:, :, y0:y1, x0:x1]
                 r["interior_variance"] = float(np.var(window_slice)) if window_slice.size > 0 else 0.0
@@ -1331,9 +1374,18 @@ class Observation2D:
             for r in all_regions:
                 cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
                 cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
-                win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-                y0, y1 = max(0, cy - win), min(h, cy + win + 1)
-                x0, x1 = max(0, cx - win), min(w, cx + win + 1)
+                # [Audit] rich=False honours the node's own measured
+                # content window when it has one (content nodes carry
+                # it from content_anchored_points); the fixed win box
+                # is only the fallback for anchors that measured none.
+                _cw = r.get("content_window")
+                if _cw is not None:
+                    y0, y1, x0, x1 = (int(_cw[0]), int(_cw[1]),
+                                      int(_cw[2]), int(_cw[3]))
+                else:
+                    win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
+                    y0, y1 = max(0, cy - win), min(h, cy + win + 1)
+                    x0, x1 = max(0, cx - win), min(w, cx + win + 1)
                 _ret = [
                     _window_mean(retinex_res["lum_comp"], y0, y1, x0, x1),
                     _window_mean(retinex_res["rg_comp"], y0, y1, x0, x1),
@@ -1375,9 +1427,16 @@ class Observation2D:
                     continue
                 _cx = int(round(clamp(r["centroid"][0], 0, w - 1)))
                 _cy = int(round(clamp(r["centroid"][1], 0, h - 1)))
-                _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
-                _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
-                _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
+                # [Audit] same honouring as the rich path: the node's
+                # own content window when present, fixed box otherwise.
+                _cw = r.get("content_window")
+                if _cw is not None:
+                    _y0, _y1, _x0, _x1 = (int(_cw[0]), int(_cw[1]),
+                                          int(_cw[2]), int(_cw[3]))
+                else:
+                    _win = min(max(P.TEXTURE_MIN_WINDOW, int(r["radius_px"])), 32)
+                    _y0, _y1 = max(0, _cy - _win), min(h, _cy + _win + 1)
+                    _x0, _x1 = max(0, _cx - _win), min(w, _cx + _win + 1)
                 _slice = complex_[:, :, _y0:_y1, _x0:_x1]
                 r["gabor_simple"] = simple_lum[:, :, :, _cy, _cx].copy()
                 r["gabor_phase"] = phase[:, :, _cy, _cx].copy()

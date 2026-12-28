@@ -1200,6 +1200,31 @@ def _member_anchor(anchor: Any) -> Any:
     return anchor
 
 
+# [Audit] moved verbatim from the deleted perception/attachment.py
+# (its only live consumers were the two helpers below).
+def _members(det: Any) -> List[Any]:
+    """Member anchors of a detection, in the ordinal order its `rho` gives."""
+    pairs = []
+    for role in (getattr(det, "rho", None) or ()):
+        if len(role) >= 3 and role[0] == "member" and isinstance(role[2], int):
+            pairs.append((role[2], role[1]))
+    pairs.sort(key=lambda p: p[0])
+    return [a for _o, a in pairs]
+
+
+def _xy(positions: Dict[Any, Any], anchor: Any) -> Optional[Tuple[float, float]]:
+    try:
+        p = positions.get(anchor)
+    except TypeError:
+        return None
+    if p is None or len(p) < 2:
+        return None
+    x, y = float(p[0]), float(p[1])
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return None
+    return (x, y)
+
+
 class CurveComplexLens(HigherLens):
     """B.8 — V4 curve-bundles over Contour and Junction.
 
@@ -1242,7 +1267,6 @@ class CurveComplexLens(HigherLens):
         A Contour without a positioned member is its own component, as a
         degree-0 node was before."""
         from perception import complex_links as _cl
-        from perception.attachment import _members, _xy
 
         pos = anchor_positions or {}
         contours = []

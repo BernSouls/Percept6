@@ -332,6 +332,13 @@ def order_ring_positions(pts: List[Tuple[float, float]],
     key = (tuple((float(p[0]), float(p[1])) for p in pts),
            tuple(int(i) for i in indices), _lo_key)
     cached = _RING_ORDER_CACHE.get(key, _RING_ORDER_MISS)
+    # [Audit] a cache hit on the exact (points, indices, link_order)
+    # key is already the validated answer for this call: return it
+    # cleanly BEFORE re-running _valid_ring_order on a cached
+    # link_order (the validation result cannot differ for the same
+    # key, so the re-check only burned time).
+    if cached is not _RING_ORDER_MISS:
+        return list(cached) if cached is not None else None
     if link_order is not None:
         lo = [int(i) for i in link_order]
         if (len(lo) == n and sorted(lo) == list(range(n))
@@ -342,8 +349,6 @@ def order_ring_positions(pts: List[Tuple[float, float]],
                     _RING_ORDER_CACHE.pop(k, None)
             _RING_ORDER_CACHE[key] = order
             return list(order)
-    if cached is not _RING_ORDER_MISS:
-        return list(cached) if cached is not None else None
 
     order = _order_ring_positions_uncached(pts, indices)
     if len(_RING_ORDER_CACHE) >= _RING_ORDER_CACHE_MAX:

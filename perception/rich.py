@@ -1446,17 +1446,24 @@ def compute_texture_rich(
 
     sf_centroid = float(np.sum(p_sf * log_sf_norm))
 
-    roughness = float(np.var(joint_p))
-
-    # [M36/AUDIT-A4] ROUGHNESS ON A SCALE THAT IS THE DISTRIBUTION'S OWN.
-    # `var(joint_p) * 100` has no reference: a UNIFORM distribution over the
-    # (theta, sf) grid already gives var = 1/N - 1/N^2 (0.024 for a 40-cell
-    # grid, i.e. 2.4 after the x100), so the top of the range clips away.  On
-    # the shipped cell 17.2 % of the 256 regions were pinned at exactly 1.0.
-    # ON, roughness is the NORMALISED ENTROPY of the same distribution,
-    # H(p)/log N in [0, 1]: 1.0 = the energy is spread over every orientation
-    # and scale, 0.0 = one cell holds it all.
-    roughness_slot = clamp(roughness * 100.0, 0.0, 1.0)
+    # [M36/AUDIT-A4] ROUGHNESS IS THE NORMALISED ENTROPY of the joint
+    # (theta, sf) distribution, H(p)/log N in [0, 1]: 1.0 = the energy
+    # is spread over every orientation and scale, 0.0 = one cell holds
+    # it all.  (The shipped var(p)*100 had no reference: a uniform
+    # distribution over a 40-cell grid already scored 2.4 and clipped,
+    # pinning 17.2% of the shipped cell at exactly 1.0.)
+    _jp = np.asarray(joint_p, dtype=np.float64).ravel()
+    _n_cells = int(_jp.size)
+    _jp = _jp[_jp > 0.0]
+    if _n_cells <= 1 or _jp.size <= 1:
+        roughness_slot = 0.0
+    else:
+        _tot = float(_jp.sum())
+        if _tot > 0.0:
+            _jp = _jp / _tot
+        roughness_slot = clamp(
+            float(-(_jp * np.log(_jp)).sum()) / math.log(float(_n_cells)),
+            0.0, 1.0)
 
     # [M36/AUDIT-A5] CONTRAST IS AN ENERGY DENSITY, NOT AN ENERGY TOTAL.
     # `tot_energy / (tot_energy + lum_mean)` compares a SUM over the window's
@@ -1466,7 +1473,11 @@ def compute_texture_rich(
     # [0.99894, 0.99999] -- the slot had TWO values.  ON, the energy is
     # normalised by the window's pixel count first, so the ratio compares
     # like with like and keeps its range.
-    contrast_energy = tot_energy / (tot_energy + lum_mean + 1e-6)
+    # [Audit] energy DENSITY: tot_energy sums the whole
+    # (nt, nsf, H_win, W_win) bank, so divide by the window's pixel
+    # count (NOT by nt*nsf -- this is a summed-across-channels density).
+    _e_dens = tot_energy / max(1, (y1 - y0) * (x1 - x0))
+    contrast_energy = _e_dens / (_e_dens + max(0.0, float(lum_mean)) + 1e-6)
     # [O3] GATE ON MORE THAN ONE STATISTIC.  Texture is only emitted when
     # at least two cells show a significant periodic peak; a single cell
     # (noise, one edge, one bar) must not manufacture "texture" on its own.
@@ -1488,8 +1499,28 @@ def texture_richness(det: Any) -> float:
     if sig is None:
         return 0.0
     q, c = sig.quantized, sig.class_
+
+    def _measured(v: Any) -> Optional[float]:
+        # [Audit] ABSENT (<= -1e8) and non-finite slots are NOT
+        # measurements: the arithmetic below would turn ABSENT into a
+        # large-|richness| fabrication.  Unmeasured reads 0.0.
+        try:
+            _f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return _f if (math.isfinite(_f) and _f > -1e8) else None
+
     if c.startswith("TEXTURE_RICH_") and len(q) >= 4:
-        return float(q[-2]) * (1.0 - float(q[-4]))
+        _rough = _measured(q[-2])
+        _conc = _measured(q[-4])
+        _contrast = _measured(q[-1])
+        if _rough is None or _conc is None or _contrast is None:
+            return 0.0
+        return float(_rough) * (1.0 - float(_conc))
     if len(q) >= 2:
-        return (float(q[0]) / 7.0) * (1.0 - float(q[1]) / 7.0)
+        _a = _measured(q[0])
+        _b = _measured(q[1])
+        if _a is None or _b is None:
+            return 0.0
+        return (_a / 7.0) * (1.0 - _b / 7.0)
     return 0.0
