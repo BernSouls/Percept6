@@ -2206,7 +2206,26 @@ def _amodal_flank_tip(g: Dict, tree: List[List[int]],
         return None
     if not ff or not ff.get("members"):
         return None
-    mem = ff["members"][-3:] if tip_last else ff["members"][:3]
+    # [L13 audit fix] step back ONE member from the tip: the tip
+    # vertex sits on the occluder bar, so its flank samples are
+    # contaminated by the bar's own material.  >=4 members: the
+    # four members before the tip; ==3: the two before the tip;
+    # <=2: fall back to whatever members exist.
+    _all = ff["members"]
+    if tip_last:
+        if len(_all) >= 4:
+            mem = _all[-5:-1]
+        elif len(_all) == 3:
+            mem = _all[-3:-1]
+        else:
+            mem = _all
+    else:
+        if len(_all) >= 4:
+            mem = _all[1:5]
+        elif len(_all) == 3:
+            mem = _all[1:3]
+        else:
+            mem = _all
     try:
         left = np.mean([np.asarray(m["left"], dtype=np.float64)
                         for m in mem], axis=0)
@@ -2230,7 +2249,11 @@ def _amodal_flank_grade(la, ra, lb, rb):
     would make the grade blind to exactly the side-swap it exists
     to catch.)  Per-dimension absolute differences are normalised
     by the pooled std of the four flank values, so the grade is
-    scale-free.  Returns ``(grade, err, "straight")``."""
+    scale-free.  Returns ``(grade, err, "straight")``, or None
+    when NO dimension is informative (all pooled stds < 1e-9: a
+    completely flat flank carries no owner-side evidence at all
+    -- the caller abstains; returning err 0 / grade 1 there would
+    silently fabricate perfect agreement from no measurement)."""
     errs = []
     for d in range(3):
         vals = [float(la[d]), float(ra[d]), float(lb[d]), float(rb[d])]
@@ -2239,18 +2262,38 @@ def _amodal_flank_grade(la, ra, lb, rb):
             continue  # uninformative dimension: no evidence either way
         errs.append(0.5 * (abs(vals[0] - vals[2])
                            + abs(vals[1] - vals[3])) / sd)
-    err = float(np.mean(errs)) if errs else 0.0
+    if not errs:
+        return None
+    err = float(np.mean(errs))
     return float(math.exp(-err)), err, "straight"
 
 
 def _amodal_t_junction_ok(t_junctions, pa, pb, radius: float) -> bool:
-    """Safe-tuple T-junction verify: True iff some well-formed
-    ``(stem, top, contact, confidence)`` record (the
-    ``_detect_t_junctions`` shape) has a finite, positive-confidence
-    contact point within ``radius`` of either bridge tip.
-    Malformed records are skipped, never raised."""
+    """Safe-tuple T-junction verify.  True iff well-formed
+    ``(stem, top, contact, confidence)`` records (the
+    ``_detect_t_junctions`` shape) place finite, positive-confidence
+    contacts within ``radius`` of BOTH bridge tips ``pa`` and
+    ``pb`` -- a single near-tip contact verifies nothing (the
+    hidden contour must vanish behind the bar at BOTH ends).
+
+    ``rec[1]`` (``top_region_idx``) semantics, verified against
+    ``perception/contour_structure.py:_detect_t_junctions`` and its
+    production caller ``perception/observation_2d.py``: it is an
+    index into ``Observation2D._regions`` -- hypercolumn regions
+    followed by ONE region per traced contour, each carrying that
+    contour's full ``boundary_polyline``.  One occluder bar is
+    therefore ONE top region: both stem contacts must share the
+    same ``top_region_idx``.  The only escape is the split-bar
+    case, where the bar was traced as two regions: accepted only
+    when the two contacts' segment runs TRANSVERSAL to the bridge
+    chord (the bar crosses the hidden contour at both ends, so
+    the contact-to-contact line is the bar direction, roughly
+    perpendicular to the chord) with each contact still near its
+    own tip.  Malformed records are skipped, never raised."""
     if t_junctions is None:
         return True
+    near_a = []   # (top_id, dist, (cx, cy)) near pa
+    near_b = []
     for rec in t_junctions:
         try:
             if not isinstance(rec, (tuple, list)) or len(rec) < 3:
@@ -2263,10 +2306,34 @@ def _amodal_t_junction_ok(t_junctions, pa, pb, radius: float) -> bool:
         if not (math.isfinite(cx) and math.isfinite(cy)
                 and math.isfinite(conf)) or conf <= 0.0:
             continue
-        if (math.hypot(cx - pa[0], cy - pa[1]) <= radius
-                or math.hypot(cx - pb[0], cy - pb[1]) <= radius):
-            return True
-    return False
+        try:
+            top_id = rec[1]
+            hash(top_id)
+        except Exception:
+            top_id = None
+        da = math.hypot(cx - pa[0], cy - pa[1])
+        if da <= radius:
+            near_a.append((top_id, da, (cx, cy)))
+        db = math.hypot(cx - pb[0], cy - pb[1])
+        if db <= radius:
+            near_b.append((top_id, db, (cx, cy)))
+    if not near_a or not near_b:
+        return False
+    tops_a = {t for t, _d, _c in near_a if t is not None}
+    tops_b = {t for t, _d, _c in near_b if t is not None}
+    if tops_a & tops_b:
+        return True
+    # Split-bar fallback: nearest contact at each tip, and the
+    # contact segment transversal to the bridge chord.
+    ca = min(near_a, key=lambda z: z[1])[2]
+    cb = min(near_b, key=lambda z: z[1])[2]
+    vx, vy = cb[0] - ca[0], cb[1] - ca[1]
+    ux, uy = pb[0] - pa[0], pb[1] - pa[1]
+    nv, nu = math.hypot(vx, vy), math.hypot(ux, uy)
+    if nv < 1e-9 or nu < 1e-9:
+        return False
+    sin_ang = abs(vx * uy - vy * ux) / (nv * nu)
+    return sin_ang >= 0.8660254037844386   # >= 60 degrees
 
 
 def _find_bridges(
@@ -2502,8 +2569,15 @@ def _find_bridges(
                     amodal.append(rec)
                     continue
                 (la, ra), (lb, rb) = pair_flank
-                fgrade, ferr, fassign = _amodal_flank_grade(
-                    la, ra, lb, rb)
+                _fres = _amodal_flank_grade(la, ra, lb, rb)
+                if _fres is None:
+                    # [L13 audit fix] completely flat flank on every
+                    # channel: no owner-side evidence -> abstain,
+                    # never fabricate grade 1.0 agreement.
+                    rec["reason"] = "flank_abstain"
+                    amodal.append(rec)
+                    continue
+                fgrade, ferr, fassign = _fres
                 rec["flank_grade"] = float(fgrade)
                 rec["flank_err"] = float(ferr)
                 rec["flank_assignment"] = fassign

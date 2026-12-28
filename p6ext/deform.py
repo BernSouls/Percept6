@@ -8,6 +8,18 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial.transform import Rotation
 
 
+#: [L11 audit fix] reference variance for the dimensionless
+#: keypoint variances (``Keypoint.var_x/var_y`` live in (0, 1], NOT
+#: px^2 -- ``_width_var`` normalises by the detector length).  The
+#: old law ``max(sigma_px, sqrt(var_across))`` was identically
+#: ``sigma_px`` at the default 1.0, so anisotropy never actually
+#: widened sigma_n.  ``sigma_px * sqrt(var / REF_VAR)`` keeps the
+#: dimensionless variance meaningful: var == REF_VAR is the
+#: neutral point (sigma_n == sigma_px), sharper-than-reference
+#: variances keep sigma_px, flatter ones widen it.
+_ANISO_REF_VAR = 0.25
+
+
 def _aniso_params(meta, sigma_px):
     """[L11] Validate one anisotropy side-car tuple and resolve its
     per-axis sigmas.  ``meta = (theta, var_across, var_along, dim)``
@@ -17,9 +29,12 @@ def _aniso_params(meta, sigma_px):
     fallback: missing/malformed, any non-finite or negative variance,
     ``dim`` not in (1, 2), or a non-positive resolved sigma).
 
-    ``sigma_n = max(sigma_px, sqrt(var_across))``;
+    ``sigma_n = sigma_px * max(1.0, sqrt(var_across / _ANISO_REF_VAR))``
+    (the variances are dimensionless (0, 1] -- see ``_ANISO_REF_VAR``);
     ``ratio = 1/sqrt(10)`` for a 1-D (edge) keypoint, else
-    ``clip(sqrt(var_across / max(eps, var_along)), 1e-3, 1.0)``;
+    ``clip(sqrt(var_across / max(eps, var_along)), 1/sqrt(10), 1.0)``
+    -- the lower clamp matches the dim-1 ratio so a degenerate
+    ``var_across = 0`` corner cannot claim a 1000x along-axis sigma;
     ``sigma_t = sigma_n / ratio`` (along is localised WORSE, so its
     sigma is larger and its data term weaker).
     """
@@ -43,13 +58,13 @@ def _aniso_params(meta, sigma_px):
         return None
     if var_across < 0.0 or var_along < 0.0:
         return None
-    sigma_n = max(sigma_px, math.sqrt(var_across))
+    sigma_n = sigma_px * max(1.0, math.sqrt(var_across / _ANISO_REF_VAR))
     if not math.isfinite(sigma_n) or sigma_n <= 0.0:
         return None
     if dim == 1:
         ratio = 1.0 / math.sqrt(10.0)
     else:
-        ratio = min(1.0, max(1e-3, math.sqrt(
+        ratio = min(1.0, max(1.0 / math.sqrt(10.0), math.sqrt(
             var_across / max(1e-12, var_along))))
     sigma_t = sigma_n / ratio
     if not math.isfinite(sigma_t) or sigma_t <= 0.0:
@@ -154,8 +169,12 @@ class DeformGraph:
         id -> split label (e.g. 0/1 from a confirmed rigidity split).
         Each labeled track votes for its primary control node
         ``I[n, 0]`` (fallback: its highest-W skin entry when that
-        weight is zero).  A node's label is the STRICT majority of
-        its votes; a 50/50 node (or a voteless node) abstains.
+        weight is zero).  [L15a audit fix] a node that received
+        ZERO primary votes additionally collects fallback votes
+        from labeled tracks whose skin weight ``W[n, k] > 0.1`` at
+        that node -- primary voters are never diluted.  A node's
+        label is the STRICT majority of its votes; a 50/50 node
+        (or a still-voteless node) abstains.
         Every candidate edge whose endpoints carry differing strict
         labels joins ``cut_set`` immediately (counters reset to 0)
         and ``_reskin()`` runs once if anything was added.  The
@@ -187,6 +206,27 @@ class DeformGraph:
             votes.setdefault(node, {}).setdefault(
                 labels[pid], 0)
             votes[node][labels[pid]] += 1
+        # [L15a audit fix] fallback votes for voteless nodes only:
+        # strong skin entries (W > 0.1) of labeled tracks whose
+        # primary node is elsewhere still evidence this node's
+        # allegiance, without diluting nodes that have primaries.
+        # (The primary-voted set is snapshotted first: fallback
+        # votes accumulate into `votes` itself.)
+        _primary_nodes = set(votes)
+        for n, pid in enumerate(ids):
+            if pid not in labels:
+                continue
+            wrow = self.W[n]
+            for k in range(wrow.shape[0]):
+                if float(wrow[k]) <= 0.1:
+                    continue
+                node = int(self.I[n, k])
+                if not (0 <= node < len(self.G)) \
+                        or node in _primary_nodes:
+                    continue
+                votes.setdefault(node, {}).setdefault(
+                    labels[pid], 0)
+                votes[node][labels[pid]] += 1
         node_label = {}
         for node, counts in votes.items():
             total = sum(counts.values())

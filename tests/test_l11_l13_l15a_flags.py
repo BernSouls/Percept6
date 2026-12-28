@@ -145,21 +145,29 @@ def test_aniso_param_laws_and_fallbacks():
     from p6ext.deform import _aniso_params as deform_params
 
     # dim 1: fixed 1/sqrt(10) ratio whatever the variances say.
+    # [L11 audit fix] sigma_n = sigma_px * max(1, sqrt(var/ref_var)),
+    # ref_var = 0.25: var_across == ref_var is the neutral point.
     (_n, _t, sn, st) = deform_params((math.pi / 2, 0.25, 1.0, 1), 1.0)
-    assert sn == pytest.approx(1.0)                    # max(1, sqrt(.25))
+    assert sn == pytest.approx(1.0)                    # sqrt(.25/.25) = 1
     assert st / sn == pytest.approx(math.sqrt(10.0), rel=1e-12)  # 1/ratio
-    # dim 2: ratio from the variance pair; sigma_n floor from var.
+    # dim 2: ratio from the variance pair; sigma_n widened by var.
     (_n, _t, sn, st) = deform_params((0.0, 4.0, 1.0, 2), 1.0)
-    assert sn == pytest.approx(2.0)                    # max(1, sqrt(4))
+    assert sn == pytest.approx(4.0)                    # sqrt(4/.25) = 4
     assert st / sn == pytest.approx(1.0)               # sqrt(4/1) clipped
     (_n, _t, sn, st) = deform_params((0.0, 0.25, 1.0, 2), 1.0)
     assert st / sn == pytest.approx(2.0)
+    # Degenerate var_across = 0 corner: ratio clamps at the dim-1
+    # floor 1/sqrt(10) in ALL THREE files (never the old 1e-3).
+    (_n, _t, _sn, st) = deform_params((0.0, 0.0, 1.0, 2), 1.0)
+    assert st / _sn == pytest.approx(math.sqrt(10.0), rel=1e-12)
     # correspondence/memory share the same ratio law.
     for fn in (COR._aniso_params, MA._aniso_params):
         assert fn((0.3, 0.25, 1.0, 1))[2] == \
             pytest.approx(1.0 / math.sqrt(10.0), rel=1e-12)
         assert fn((0.3, 0.25, 1.0, 2))[2] == pytest.approx(0.5)
         assert fn((0.3, 9.0, 1.0, 2))[2] == pytest.approx(1.0)  # clip
+        assert fn((0.3, 0.0, 1.0, 2))[2] == \
+            pytest.approx(1.0 / math.sqrt(10.0), rel=1e-12)  # floor
     # isotropic fallbacks: missing / malformed / non-finite /
     # negative / dim not in (1, 2).
     for bad in (None, (0.0, 1.0), (0.0, 1.0, 1.0, 3),
@@ -406,13 +414,34 @@ def test_l13_amodal_metadata_only_and_gates():
     ab = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert len(ab) == 1 and ab[0]["accepted"] is False
     assert ab[0]["reason"] == "flank_abstain"
-    # T-junction verify (safe tuples): near contact passes, far or
-    # malformed records reject without raising.
+    # T-junction verify (safe tuples): [L13 audit fix] contacts
+    # within radius of BOTH tips sharing one top region pass; a
+    # single near-tip contact no longer verifies anything; far or
+    # malformed records reject without raising.  Tips: (40, 61)
+    # and (70, 61).
+    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+                         channels=_arc_channels(),
+                         t_junctions=[(0, 1, (40.0, 61.0), 0.9),
+                                      (2, 1, (70.0, 61.0), 0.9)])
+    tj = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert tj[0]["accepted"] is True and tj[0]["t_junction_ok"] is True
+    # One-sided contact only: must now REJECT (both tips required).
     form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9)])
-    tj = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
-    assert tj[0]["accepted"] is True and tj[0]["t_junction_ok"] is True
+    tj1 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert tj1[0]["accepted"] is False
+    assert tj1[0]["reason"] == "t_junction_mismatch"
+    # Split bar (different top regions) with the contact segment
+    # PARALLEL to the chord: rejected -- a bar crossing the hidden
+    # contour puts its contact segment transversal to the chord.
+    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+                         channels=_arc_channels(),
+                         t_junctions=[(0, 1, (40.0, 61.0), 0.9),
+                                      (2, 2, (70.0, 61.0), 0.9)])
+    tj2 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert tj2[0]["accepted"] is False
+    assert tj2[0]["reason"] == "t_junction_mismatch"
     form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (0.0, 0.0), 0.9),
@@ -634,3 +663,143 @@ def test_l15a_site_b_stage2_split_cut():
     r_on, g_on = run(True)
     assert r_on.split_log and g_on.cut_set
     assert {"part:a", "part:b"} <= set(r_on._parts)
+
+
+# ------------------------------------------------------- audit fixes
+
+def test_l13_flat_flank_abstains_never_grade_one():
+    from perception.chain_formation import _amodal_flank_grade
+    # Completely flat flank on every channel: no informative
+    # dimension -> None (caller abstains), NEVER grade 1.0 from
+    # no evidence.
+    v = np.array([100.0, 0.0, 0.0])
+    assert _amodal_flank_grade(v, v, v, v) is None
+    # One informative dimension still grades (dims 1-2 flat are
+    # skipped, dim 0 agrees perfectly here).
+    a = np.array([10.0, 5.0, 5.0])
+    b = np.array([20.0, 5.0, 5.0])
+    out = _amodal_flank_grade(a, b, a, b)
+    assert out is not None and out[0] == pytest.approx(1.0)
+    # Form-level: uniform channels -> flank_abstain, not accepted.
+    from perception.chain_formation import form_chains_detailed
+    import perception.chain_formation as CF
+    lum = np.full((120, 120), 100.0)
+    z = np.zeros_like(lum)
+    form_chains_detailed(_arc_peaks(), None, 10.0,
+                         enable_amodal_bridges=True,
+                         channels={"lum": lum, "rg": z, "by": z})
+    ab = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
+    assert len(ab) == 1 and ab[0]["accepted"] is False
+    assert ab[0]["reason"] == "flank_abstain"
+
+
+def test_l13_flank_tip_steps_back_one_member(monkeypatch):
+    import perception.chain_flanks as CFL
+    import perception.chain_formation as CF
+
+    def fake(det, anchors, wl, channels):
+        # member i (presented order) carries left=[i,0,0]
+        return {"members": [
+            {"left": np.array([float(i), 0.0, 0.0]),
+             "right": np.array([-float(i), 0.0, 0.0])}
+            for i in range(len(det.rho))]}
+    monkeypatch.setattr(CFL, "chain_flank_fields", fake)
+
+    def piece(n):
+        g = {"xl": [float(i) for i in range(n)], "yl": [0.0] * n}
+        tree = [[1] if i == 0 else [n - 2] if i == n - 1
+                else [i - 1, i + 1] for i in range(n)]
+        return g, tree
+
+    ch = {"lum": np.zeros((4, 16))}
+    g, tree = piece(6)
+    # >=4 members: step back ONE from the tip (tip at presented
+    # position 5 / 0): average positions 1..4, tip excluded.
+    left, _r = CF._amodal_flank_tip(g, tree, list(range(6)), 5, 10.0,
+                                   ch, tip_last=True)
+    assert left[0] == pytest.approx(2.5)      # old [-3:] gave 4.0
+    left, _r = CF._amodal_flank_tip(g, tree, list(range(6)), 0, 10.0,
+                                    ch, tip_last=False)
+    assert left[0] == pytest.approx(2.5)      # old [:3] gave 1.0
+    g, tree = piece(3)
+    left, _r = CF._amodal_flank_tip(g, tree, [0, 1, 2], 2, 10.0, ch,
+                                    tip_last=True)
+    assert left[0] == pytest.approx(0.5)      # positions 0,1 (not tip)
+    left, _r = CF._amodal_flank_tip(g, tree, [0, 1, 2], 0, 10.0, ch,
+                                    tip_last=False)
+    assert left[0] == pytest.approx(1.5)      # positions 1,2
+    g, tree = piece(2)
+    left, _r = CF._amodal_flank_tip(g, tree, [0, 1], 1, 10.0, ch,
+                                    tip_last=True)
+    assert left[0] == pytest.approx(0.5)      # <=2: fallback to all
+
+
+def test_cut_by_labels_voteless_fallback_votes():
+    # A node with ZERO primary votes in this call still gets
+    # labeled from strong skin entries (W > 0.1) of labeled tracks
+    # whose primary vote goes elsewhere, under the same
+    # strict-majority rule; a fallback tie still abstains.
+    def primary_vote(g, n):
+        if float(g.W[n, 0]) > 0.0:
+            return int(g.I[n, 0])
+        return int(g.I[n, int(np.argmax(g.W[n]))])
+
+    def strong_at(g, V):
+        out = []
+        for n in range(len(g.ids)):
+            if primary_vote(g, n) == V:
+                continue
+            for k in range(g.W.shape[1]):
+                if int(g.I[n, k]) == V and float(g.W[n, k]) > 0.1:
+                    out.append(n)
+                    break
+        return out
+
+    def find_case(g, want_tie):
+        for V in range(len(g.G)):
+            strong = strong_at(g, V)
+            if len(strong) < (2 if want_tie else 1):
+                continue
+            for (i, j) in g._pairs():
+                U = j if i == V else i if j == V else None
+                if U is None or U == V:
+                    continue
+                ugrp = [n for n in range(len(g.ids))
+                        if primary_vote(g, n) == U]
+                if not ugrp:
+                    continue
+                # U-group tracks must not skin V strongly (their
+                # fallback votes would mix into V's tally).
+                if any(n in strong for n in ugrp):
+                    continue
+                others = [n for n in strong if n not in ugrp]
+                if want_tie and len(others) >= 2:
+                    return V, U, ugrp, others[:2]
+                if not want_tie and others:
+                    return V, U, ugrp, others[:1]
+        return None
+
+    g, _pts = _grid_graph(spacing_frac=0.6)
+    case = find_case(g, want_tie=False)
+    assert case is not None
+    V, U, ugrp, others = case
+    labels = {g.ids[others[0]]: 0}
+    for n in ugrp:
+        labels[g.ids[n]] = 1
+    # precondition: no labeled track primarily votes V.
+    assert all(primary_vote(g, n) != V
+               for n, pid in enumerate(g.ids) if pid in labels)
+    g.cut_by_labels(labels)
+    assert tuple(sorted((V, U))) in g.cut_set
+
+    g, _pts = _grid_graph(spacing_frac=0.6)
+    case = find_case(g, want_tie=True)
+    assert case is not None
+    V, U, ugrp, others = case
+    labels = {g.ids[others[0]]: 0, g.ids[others[1]]: 1}
+    for n in ugrp:
+        labels[g.ids[n]] = 1
+    g.cut_by_labels(labels)
+    # 50/50 fallback tie on V: abstains, edge to U survives.
+    assert tuple(sorted((V, U))) not in g.cut_set
+    assert all(V not in e for e in g.cut_set)

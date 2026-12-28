@@ -579,7 +579,10 @@ class Stage1Runner:
                  enable_persist_ego_exclusion: bool = False,
                  enable_anisotropic_kp: bool = False,
                  enable_amodal_bridges: bool = False,
-                 enable_instant_cut_set: bool = False) -> None:
+                 enable_instant_cut_set: bool = False,
+                 enable_random_walker_figure: bool = False,
+                 enable_fb_occlusion_barrier: bool = False,
+                 enable_log_ratio_surface: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -700,9 +703,32 @@ class Stage1Runner:
         #:    2D rigidity / Site B stage-2) cut the deform graph
         #:    immediately via ``DeformGraph.cut_by_labels`` instead
         #:    of waiting for strain hysteresis.
+        #:  * ``enable_random_walker_figure``: after the legacy
+        #:    build_figure growth, refine F's prob/mask with a
+        #:    random-walker solve (verified fg seeds -> 1, frame-
+        #:    border background appearance -> 0); abstains cleanly
+        #:    back to the legacy region when the solve abstains.
+        #:  * ``enable_fb_occlusion_barrier``: forward-backward
+        #:    flow-consistency barrier attenuating the RW weights
+        #:    (metadata-only when RW is off).
+        #:  * ``enable_log_ratio_surface``: sidecar decayed
+        #:    log-luminance-ratio surface (never feeds F/B).
+        #:  All default OFF -> legacy behaviour bit-identical.
         self.enable_anisotropic_kp = bool(enable_anisotropic_kp)
         self.enable_amodal_bridges = bool(enable_amodal_bridges)
         self.enable_instant_cut_set = bool(enable_instant_cut_set)
+        self.enable_random_walker_figure = bool(
+            enable_random_walker_figure)
+        self.enable_fb_occlusion_barrier = bool(
+            enable_fb_occlusion_barrier)
+        self.enable_log_ratio_surface = bool(enable_log_ratio_surface)
+        # [Opt-in companions] shared (prev_image, flow, flow_bwd)
+        # state maintained whenever figure gain or any companion
+        # flag is on; log-ratio sidecar surface (None until the
+        # first updated frame).
+        self._last_flow = None
+        self._last_flow_bwd = None
+        self.last_log_ratio_surface = None
         self._l10_excluded_rows = 0
         self._l10_last_excluded = 0
         self.last_figure_region = None
@@ -2493,6 +2519,12 @@ class Stage1Runner:
         self._fig_persist = None
         self._z7e_prev_image = None
         self._enc_cache = None
+        # [L11 audit fix] keypoint-anisotropy cache dies with the
+        # reset too (beside _enc_cache).
+        self._kp_cache = None
+        self._last_flow = None
+        self._last_flow_bwd = None
+        self.last_log_ratio_surface = None
         self._pm = None
         self._geoms = None
         self._static_matched_pts = np.zeros((0, 2))
@@ -2527,38 +2559,79 @@ class Stage1Runner:
             return None
         if not math.isfinite(_tol) or _tol <= 0.0:
             return None
-        try:
-            from lenses.keypoints import as_detections as _kp_dets
-            _dets, _pos = _kp_dets(self._image)
-        except Exception:
+        # [L11 audit fix] the keypoint layer runs once per frame
+        # per (view, image identity, shape); the cache dies at
+        # step_frame entry and in _reinit (beside _enc_cache), so
+        # a reused/mutated buffer can never serve a stale layer.
+        # Empty results cache as () -- abstention is still honest.
+        _img = getattr(self, "_image", None)
+        if _img is None:
             return None
-        _kps = []
-        for _d in _dets or ():
-            _m = getattr(_d, "_kp_aniso", None)
-            _p = _pos.get(getattr(_d, "alpha", None)) if _pos else None
-            if _m is None or _p is None:
-                continue
+        _ckey = (getattr(self, "_cur_view_id", None), id(_img),
+                 tuple(np.shape(_img)))
+        _cache = getattr(self, "_kp_cache", None)
+        if _cache is not None and _cache[0] == _ckey:
+            _kps = _cache[1]
+        else:
             try:
-                _xy = (float(_p[0]), float(_p[1]))
-            except (TypeError, IndexError, ValueError):
-                continue
-            if math.isfinite(_xy[0]) and math.isfinite(_xy[1]):
-                _kps.append((_xy, _m))
+                from lenses.keypoints import as_detections as _kp_dets
+                _dets, _pos = _kp_dets(_img)
+            except (TypeError, ValueError, ImportError,
+                    AttributeError, IndexError):
+                return None
+            _kps = []
+            for _d in _dets or ():
+                _m = getattr(_d, "_kp_aniso", None)
+                _p = _pos.get(getattr(_d, "alpha", None)) if _pos else None
+                if _m is None or _p is None:
+                    continue
+                try:
+                    _xy = (float(_p[0]), float(_p[1]))
+                except (TypeError, IndexError, ValueError):
+                    continue
+                if math.isfinite(_xy[0]) and math.isfinite(_xy[1]):
+                    _kps.append((_xy, _m))
+            self._kp_cache = (_ckey, _kps)
         if not _kps:
             return None
-        _triples = []
+        _obs_pts = []
         for _tid, _obs in obs_uv.items():
             try:
                 _uv = np.asarray(_obs[0], float).reshape(-1)
-                if _uv.size < 2 or not np.isfinite(_uv[:2]).all():
-                    continue
-            except Exception:
+            except (TypeError, ValueError):
                 continue
-            for _ki, (_xy, _m) in enumerate(_kps):
-                _dist = float(math.hypot(_uv[0] - _xy[0],
-                                         _uv[1] - _xy[1]))
-                if _dist <= _tol:
-                    _triples.append((_dist, str(_tid), _ki, _tid))
+            if _uv.size < 2 or not np.isfinite(_uv[:2]).all():
+                continue
+            _obs_pts.append((_tid, float(_uv[0]), float(_uv[1])))
+        if not _obs_pts:
+            return None
+        # Candidate pairs via cKDTree when available; distances are
+        # still computed with math.hypot on the stored coordinates,
+        # so the (dist, tid, ki) sort/tie-break is bit-identical to
+        # the brute-force enumeration.
+        _cand = None
+        try:
+            from scipy.spatial import cKDTree as _cKDT
+            _kp_arr = np.array([_xy for _xy, _m in _kps], float)
+            _obs_arr = np.array([(_x, _y) for _t, _x, _y in _obs_pts],
+                                float)
+            _raw = _cKDT(_kp_arr).query_ball_point(_obs_arr, _tol)
+            _cand = [(oi, ki) for oi, _kis in enumerate(_raw)
+                     for ki in _kis]
+        except (ImportError, ValueError, TypeError):
+            _cand = None
+        if _cand is None:
+            _cand = [(oi, ki)
+                     for oi, (_t, _x, _y) in enumerate(_obs_pts)
+                     for ki, (_xy, _m) in enumerate(_kps)
+                     if math.hypot(_x - _xy[0], _y - _xy[1]) <= _tol]
+        _triples = []
+        for _oi, _ki in _cand:
+            _tid, _x, _y = _obs_pts[_oi]
+            _xy = _kps[_ki][0]
+            _dist = float(math.hypot(_x - _xy[0], _y - _xy[1]))
+            if _dist <= _tol:
+                _triples.append((_dist, str(_tid), _ki, _tid))
         _triples.sort(key=lambda _z: (_z[0], _z[1], _z[2]))
         _used_t, _used_k, _out = set(), set(), {}
         for _dist, _ts, _ki, _tid in _triples:
@@ -2669,7 +2742,20 @@ class Stage1Runner:
         passed (honest).  Raw maps are never touched: everything
         here only reads ``self._pm`` / ``image`` and writes
         ``last_figure_region``."""
-        if not getattr(self, "enable_figure_gain", False):
+        # [Opt-in companions] the (prev_image, flow, flow_bwd)
+        # tuple is maintained whenever figure gain OR any of the
+        # random-walker / FB-barrier / log-ratio companions is on;
+        # with only companions on, the F machinery below still
+        # runs for RW/FB (they refine F), while the log-ratio-only
+        # case maintains state and returns before producing F.
+        _fg_on = bool(getattr(self, "enable_figure_gain", False))
+        _rw_on = bool(getattr(self, "enable_random_walker_figure",
+                              False))
+        _fb_on = bool(getattr(self, "enable_fb_occlusion_barrier",
+                              False))
+        _lr_on = bool(getattr(self, "enable_log_ratio_surface",
+                              False))
+        if not (_fg_on or _rw_on or _fb_on or _lr_on):
             return None
         import cv2
         from matching.m70.placemap import _rgb_to_lab
@@ -2708,6 +2794,36 @@ class Stage1Runner:
                 g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
             flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
                 g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
+        # [Opt-in companions] publish this frame's shared flow
+        # tuple (prev_image is _z7e_prev_image, advanced at the
+        # end of this method / on the log-ratio-only return).
+        self._last_flow = flow
+        self._last_flow_bwd = flow_bwd
+        if _lr_on:
+            # Sidecar only: never feeds F/B/readouts.  Uses the
+            # PREVIOUS frame's image (captured above) and the
+            # backward flow on the current grid as the warp.
+            try:
+                from perception.filters import linear_grey as _lgrey
+                from .figure import update_log_ratio_surface as _ulrs
+                _prev_surf = getattr(self, "last_log_ratio_surface",
+                                     None)
+                _prev_surf = (np.zeros((h, w), np.float32)
+                              if _prev_surf is None
+                              or np.shape(_prev_surf) != (h, w)
+                              else _prev_surf)
+                self.last_log_ratio_surface = _ulrs(
+                    None if prev is None else _lgrey(prev),
+                    _lgrey(arr), _prev_surf,
+                    warp_flow=flow_bwd)
+            except (TypeError, ValueError, ImportError,
+                    AttributeError, IndexError):
+                self.last_log_ratio_surface = np.zeros(
+                    (h, w), np.float32)
+        if not (_fg_on or _rw_on or _fb_on):
+            # Log-ratio-only: state maintained above; no F here.
+            self._z7e_prev_image = arr.copy()
+            return None
         layers = compute_boundary_layers(arr, flow=flow)
         # depth order: rasterize the RESOLVED multi-cue DAG when
         # any cue observed this frame; gain modulation only.
@@ -3101,6 +3217,100 @@ class Stage1Runner:
                               parallax=_par_map,
                               parallax_eroded_mask=_par_eroded,
                               parallax_corroborated=_par_corr)
+        # [Opt-in companions] FB occlusion barrier (metadata when
+        # RW is off; RW weight attenuation when on) and the
+        # random-walker refinement of this frame's F.  Both are
+        # pure post-passes over the legacy region: when they
+        # abstain the legacy region stands untouched.
+        _fb_barrier = None
+        if _fb_on:
+            try:
+                from .figure import fb_occlusion_mask as _fbm
+                _fb_barrier = _fbm(flow, flow_bwd)
+            except (TypeError, ValueError, ImportError,
+                    AttributeError, IndexError):
+                _fb_barrier = None
+            try:
+                region.seed_info["fb_occluded_frac"] = (
+                    float((_fb_barrier > 0.5).mean())
+                    if _fb_barrier is not None else None)
+            except (TypeError, ValueError, AttributeError):
+                pass
+        if _rw_on and region.abstain_reason is None and seeds.any():
+            try:
+                from scipy.ndimage import binary_erosion as _berode_rw
+                from scipy.ndimage import label as _ccl_rw
+                from .figure import (border_appearance_modes as _bam,
+                                     random_walker_figure as _rwf)
+                _lab_rw = lab_img
+                if _lab_rw is None:
+                    _g3 = np.stack([arr, arr, arr], axis=-1)
+                    _lab_rw = np.stack(
+                        [np.asarray(_rgb_to_lab(_g3)[0], float),
+                         np.zeros((h, w)), np.zeros((h, w))], axis=-1)
+                _bg_rw = None
+                _modes_rw = _bam(_lab_rw, (h, w), _seed_cfg)
+                if _modes_rw:
+                    _sw = max(1, int(round(
+                        float(_seed_cfg.border_frac) * w)))
+                    _sh = max(1, int(round(
+                        float(_seed_cfg.border_frac) * h)))
+                    _strip = np.zeros((h, w), bool)
+                    _strip[:_sh] = _strip[-_sh:] = True
+                    _strip[:, :_sw] = _strip[:, -_sw:] = True
+                    _labf = np.asarray(_lab_rw, float)
+                    _dmin = np.full((h, w), np.inf)
+                    for _med, _shr in _modes_rw:
+                        _d = np.sqrt(((_labf - np.asarray(
+                            _med, float)) ** 2).sum(axis=-1))
+                        _dmin = np.minimum(_dmin, _d)
+                    _bg_rw = _strip & (
+                        _dmin <= float(_seed_cfg.border_app_gate))
+                    # Exclude figure-appearance pixels (within the
+                    # same gate of the fg-seed Lab median) and
+                    # actively-moving border pixels from bg seeds.
+                    _fg_lab = np.median(_labf[seeds], axis=0)
+                    _dfg = np.sqrt(((_labf - _fg_lab) ** 2).sum(axis=-1))
+                    _bg_rw &= _dfg > float(
+                        _seed_cfg.border_app_gate)
+                    if getattr(layers, "motion", None) is not None:
+                        _bg_rw &= ~(
+                            np.asarray(layers.motion, float) > 0.25)
+                    _bg_rw &= ~seeds
+                _rw_prob = None
+                if _bg_rw is not None and _bg_rw.any():
+                    _rw_prob = _rwf(arr, seeds, _bg_rw,
+                                    fb_barrier=_fb_barrier)
+                if _rw_prob is not None:
+                    _m_rw = _rw_prob > 0.5
+                    _cc_rw, _nc_rw = _ccl_rw(_m_rw)
+                    _keep_rw = np.unique(_cc_rw[seeds])
+                    _keep_rw = _keep_rw[_keep_rw > 0]
+                    _m_rw = (np.isin(_cc_rw, _keep_rw)
+                             if _keep_rw.size
+                             else np.zeros_like(_m_rw))
+                    if _m_rw.any():
+                        region.mask = _m_rw
+                        region.mask_pixels = int(_m_rw.sum())
+                        region.contour = _m_rw & ~_berode_rw(_m_rw)
+                        region.prob = np.where(
+                            _m_rw, _rw_prob, 0.0).astype(np.float32)
+                        region.seed_info["rw"] = {
+                            "bg_seeds": int(_bg_rw.sum()),
+                            "mask_pixels": int(_m_rw.sum()),
+                            "fb_barrier": _fb_barrier is not None}
+                    else:
+                        region.seed_info["rw_abstain"] = \
+                            "no_seeded_component"
+                else:
+                    region.seed_info["rw_abstain"] = \
+                        "no_bg_seeds_or_solve_abstain"
+            except (TypeError, ValueError, ImportError,
+                    AttributeError, IndexError):
+                try:
+                    region.seed_info["rw_abstain"] = "exception"
+                except (TypeError, AttributeError):
+                    pass
         self.last_depth_order = dord
         # [Build Z8b Bug 0.2] per-cue provenance on EVERY figure
         # record (was inside the temporal-Lab validation branch,
@@ -3273,6 +3483,9 @@ class Stage1Runner:
         # but a caller reusing/mutating the same ndarray buffer
         # for the next frame must never receive a stale t-1 map.
         self._enc_cache = None
+        # [L11 audit fix] keypoint-anisotropy cache likewise dies
+        # at frame entry (keyed on view/image/shape as well).
+        self._kp_cache = None
         self._cur_part_id = part_id
         self._prev_R = getattr(self, "_cur_R", None)
         self._prev_t = getattr(self, "_cur_t", None)
@@ -4158,7 +4371,9 @@ class Stage1Runner:
                                         if _lk in _lab}
                                     if _mapped:
                                         self._deform.cut_by_labels(_mapped)
-                                except Exception:
+                                except (TypeError, ValueError,
+                                        KeyError, AttributeError,
+                                        IndexError):
                                     pass
                             _pts = [np.array([_now[t] for t in _ids
                                               if t in _lab
@@ -5078,7 +5293,8 @@ class Stage1Runner:
                            | {t: 1 for t in _assign.get("b", ())})
                 if _mapped:
                     self._deform.cut_by_labels(_mapped)
-            except Exception:
+            except (TypeError, ValueError, KeyError, AttributeError,
+                    IndexError):
                 pass
         self._parts.pop(pid, None)
         self.split_log.append({

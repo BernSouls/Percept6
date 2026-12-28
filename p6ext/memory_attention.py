@@ -265,8 +265,10 @@ def _aniso_params(meta):
     ``((nx, ny), (tx, ty), ratio)`` or None (isotropic fallback:
     missing/malformed, non-finite or negative variance, ``dim``
     not in (1, 2)).  ``ratio = 1/sqrt(10)`` for dim 1, else
-    ``clip(sqrt(var_across / max(eps, var_along)), 1e-3, 1.0)`` --
-    the same law as ``p6ext.deform._aniso_params``."""
+    ``clip(sqrt(var_across / max(eps, var_along)), 1/sqrt(10), 1.0)``
+    -- the lower clamp matches the dim-1 ratio so a degenerate
+    ``var_across = 0`` corner cannot claim a 1000x discount; the
+    same law as ``p6ext.deform._aniso_params``."""
     if meta is None:
         return None
     try:
@@ -288,7 +290,7 @@ def _aniso_params(meta):
     if dim == 1:
         ratio = 1.0 / np.sqrt(10.0)
     else:
-        ratio = min(1.0, max(1e-3, float(np.sqrt(
+        ratio = min(1.0, max(1.0 / np.sqrt(10.0), float(np.sqrt(
             var_across / max(1e-12, var_along)))))
     c, s = float(np.cos(theta)), float(np.sin(theta))
     return ((c, s), (-s, c), float(ratio))
