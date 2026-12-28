@@ -834,3 +834,80 @@ def test_fit_evidence_drops_nonfinite_rows():
     none_ev = calibration.fit_evidence([float("nan")] * 4, [True, False] * 2,
                                        ["a"] * 4, ["b"] * 4, **ev_kw)
     assert none_ev.score(0.5) == 0.0
+
+
+def test_estimate_orthographic_pose_vertical_plane_regression():
+    """Audit: canonical-sign reference is the PROJECTED plane normal.
+
+    On a vertical plane x=0 the old reference (candidate third column
+    R[:2, 2]) is zero (identity) or orthogonal to R[:2] @ n_ref
+    (Rx tilt), so both twins canonicalised to +1.  Using the projected
+    normal R_i[:2] @ n_ref separates the twins by construction."""
+    from matching.m70 import verify3d as V3
+
+    def _Rx(a):
+        return np.array([[1.0, 0.0, 0.0],
+                         [0.0, math.cos(a), -math.sin(a)],
+                         [0.0, math.sin(a), math.cos(a)]])
+
+    rng = np.random.default_rng(11)
+    uv = rng.uniform(-45, 45, (24, 2))
+    X = np.c_[np.zeros(24), uv]                     # vertical plane x = 0
+    for R_true in (np.eye(3), _Rx(0.5)):
+        s_true = 1.3
+        t_true = np.array([40.0, 25.0])
+        Y = (s_true * (X @ R_true.T))[:, :2] + t_true
+        pose = V3.estimate_orthographic_pose(X, Y, scale=s_true)
+        R, t = np.asarray(pose.R, dtype=float), np.asarray(pose.t, dtype=float)
+        resid = np.linalg.norm((pose.scale * (X @ R.T))[:, :2] + t - Y,
+                               axis=1)
+        assert resid.max() < 1e-5
+        pose2 = V3.estimate_orthographic_pose(X, Y, scale=s_true)
+        assert np.allclose(np.asarray(pose2.R), R)
+        assert np.allclose(np.asarray(pose2.t), t)
+
+
+def test_score_v2_colour_query_weights_sliced_to_features():
+    """Audit: full-width qfw is sliced to feature dims 0..5, not dropped.
+
+    For v2 COLOUR a length-8 feature_weights vector must keep its
+    per-dimension query weights on dims 0..5 (differing from the
+    unweighted dim_agreement) while metadata dims 6:8 -- in za/zb and
+    in qfw itself -- must not affect the score."""
+    from types import SimpleNamespace
+
+    from matching.m70 import correspondence as COR
+    from matching.m70.contracts import READOUT_DIMS_V2
+
+    offs = [(0, 0), (5, 0), (0, 5)]
+    pma = _audit_pm("va", offs, READOUT_DIMS_V2, colour_meta=(0.0, 0.0))
+    pmb = _audit_pm("vb", offs, READOUT_DIMS_V2, colour_meta=(0.0, 0.0))
+    rng = np.random.default_rng(5)
+    za = {ch: rng.normal(size=(3, READOUT_DIMS_V2[ch])) for ch in CHANNELS}
+    zb = {ch: rng.normal(size=(3, READOUT_DIMS_V2[ch])) for ch in CHANNELS}
+    qfw8 = np.array([8.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3.0, 7.0])
+
+    def _qs(fw):
+        return SimpleNamespace(
+            placement_weights={}, node_weights={},
+            node_weights_by_channel={},
+            feature_weights={ch: tuple(fw) if ch == "COLOUR" else ()
+                             for ch in CHANNELS},
+            edge_weights={}, channel_weights={})
+
+    pairs = ((0, 0), (1, 1), (2, 2))
+    weighted = COR._score(pairs, za, zb, pma, pmb, None, None,
+                          query_self=_qs(qfw8))
+    unweighted = COR._score(pairs, za, zb, pma, pmb, None, None)
+    assert weighted["node"]["COLOUR"] != pytest.approx(
+        unweighted["node"]["COLOUR"], abs=1e-9)
+    za2 = {ch: v.copy() for ch, v in za.items()}
+    za2["COLOUR"][:, 6:8] += 4.0
+    zb2 = {ch: v.copy() for ch, v in zb.items()}
+    zb2["COLOUR"][:, 6:8] -= 2.0
+    qfw8b = qfw8.copy()
+    qfw8b[6:8] = [999.0, 555.0]
+    again = COR._score(pairs, za2, zb2, pma, pmb, None, None,
+                       query_self=_qs(qfw8b))
+    assert again["node"]["COLOUR"] == pytest.approx(
+        weighted["node"]["COLOUR"], abs=1e-12)

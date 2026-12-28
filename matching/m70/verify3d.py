@@ -352,15 +352,22 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
     #: from `_affine_pose_candidates` does not agree across subsets:
     #: the same physical pose carries sign=+1 from one subset and
     #: sign=-1 from another.  Canonicalize the reported sign against
-    #: a FULL-set reference plane (basis `Vb` of the whole cloud X):
-    #: sign_i = +1 iff R_i's plane-normal image ``R_i[:2] @ n_ref``
-    #: has non-negative component along the candidate's own third
-    #: column direction ``c_ref`` in image space.  `n_ref`/`c_ref` come
-    #: from the first valid tilted PLANAR candidate (full-set sv[2]
-    #: small, tilt-c magnitude > 1e-9); when no such candidate exists
-    #: (non-planar cloud or fronto-parallel, c=0) the sign is left 0
-    #: and the top-K scoring keeps using the raw residual costs.
-    _sing = np.linalg.svd(X - X.mean(axis=0), compute_uv=False)
+    #: a FULL-set reference plane: `n_ref` is the whole cloud's plane
+    #: normal (full-set SVD, computed once) and `c_ref` is that normal
+    #: PROJECTED by the first valid tilted planar candidate,
+    #: ``R_ref[:2] @ n_ref`` -- using the projected normal itself (not
+    #: the candidate's third column ``R[:2, 2]``, which degenerates to
+    #: zero/orthogonal for vertical planes) guarantees the reference
+    #: scores strictly positive and its twin strictly negative.
+    #: sign_i = +1 iff ``dot(R_i[:2] @ n_ref, c_ref) >= 0``.  When no
+    #: valid tilted planar candidate exists (non-planar cloud or
+    #: fronto-parallel) the raw candidate signs are kept.
+    _Uf, _svf, _Vtf = np.linalg.svd(X - X.mean(axis=0),
+                                    full_matrices=False)
+    _nf = None
+    if len(_svf) >= 3 and _svf[0] > 0 \
+            and _svf[2] <= PLANAR_SV_REL * _svf[0]:
+        _nf = np.cross(_Vtf[0], _Vtf[1])
     _n_ref = None
     _c_ref = None
     scored_raw = []
@@ -374,15 +381,9 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
         for R_i, t_i, s_i, sign_i in cands_i:
             resid = _residual_norms(R_i, t_i, X, x, s_i)
             _cost_i = _huber_rho(resid, huber_px)
-            if _n_ref is None and sign_i in (1, -1) \
-                    and len(_sing) >= 3 and _sing[0] > 0 \
-                    and _sing[2] <= PLANAR_SV_REL * _sing[0]:
-                _c_i = R_i[:2, 2]
+            if _n_ref is None and sign_i in (1, -1) and _nf is not None:
+                _c_i = R_i[:2] @ _nf
                 if float(np.linalg.norm(_c_i)) > 1e-9:
-                    _Uf, _svf, _Vtf = np.linalg.svd(
-                        X - X.mean(axis=0), full_matrices=False)
-                    _e1f, _e2f = _Vtf[0], _Vtf[1]
-                    _nf = np.cross(_e1f, _e2f)
                     _n_ref, _c_ref = _nf, _c_i
             scored_raw.append((_cost_i, R_i, t_i, s_i, sign_i))
     for _cost_i, R_i, t_i, s_i, sign_i in scored_raw:

@@ -2371,14 +2371,19 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         #: [Build B2] query-only feature weights apply per dimension using
         #: only the query view's own reliability (target only supplies values).
         # [Audit] v2 COLOUR: agreement over feature dims 0..5 only
-        # (conf/abstain metadata excluded; a full-width qfw then
-        # mismatches d2.size and correctly falls to dim_agreement).
+        # (conf/abstain metadata excluded).  A full-width (8) qfw is
+        # sliced to the same feature dims so its per-dimension query
+        # weights survive on 0..5 instead of silently falling back to
+        # the unweighted dim_agreement (the output vector itself stays
+        # length 8 -- query_self_weights' contract is unchanged).
         _fsl = CT.feature_dim_slice(ch, "v2" if _is_v2 else "v1")
         _za_ch = za[ch][:, _fsl] if _fsl is not None else za[ch]
         _zb_ch = zb[ch][:, _fsl] if _fsl is not None else zb[ch]
         if query_self is not None:
             qfw = np.asarray(query_self.feature_weights.get(ch, ()),
                              dtype=np.float64)
+            if _fsl is not None and qfw.size == za[ch].shape[1]:
+                qfw = qfw[_fsl]
             sw = float(qfw.sum()) if qfw.size else 0.0
             qvals = []
             for i, j in pairs:
