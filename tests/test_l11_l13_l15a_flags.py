@@ -726,10 +726,15 @@ def test_l13_flank_tip_steps_back_one_member(monkeypatch):
     import perception.chain_formation as CF
 
     def fake(det, anchors, wl, channels):
-        # member i (presented order) carries left=[i,0,0]
+        # member i (presented order) carries its position in dim 1
+        # (dim 0 is the axial angle -- constant 0 here; [audit fix
+        # 1] dim 0 now averages circularly, so the position carrier
+        # moved off dim 0).  "index" is the presented position, as
+        # chain_flank_fields emits it [audit fix 2].
         return {"members": [
-            {"left": np.array([float(i), 0.0, 0.0]),
-             "right": np.array([-float(i), 0.0, 0.0])}
+            {"index": i,
+             "left": np.array([0.0, float(i), 0.0]),
+             "right": np.array([0.0, -float(i), 0.0])}
             for i in range(len(det.rho))]}
     monkeypatch.setattr(CFL, "chain_flank_fields", fake)
 
@@ -745,21 +750,134 @@ def test_l13_flank_tip_steps_back_one_member(monkeypatch):
     # position 5 / 0): average positions 1..4, tip excluded.
     left, _r = CF._amodal_flank_tip(g, tree, list(range(6)), 5, 10.0,
                                    ch, tip_last=True)
-    assert left[0] == pytest.approx(2.5)      # old [-3:] gave 4.0
+    assert left[1] == pytest.approx(2.5)      # old [-3:] gave 4.0
     left, _r = CF._amodal_flank_tip(g, tree, list(range(6)), 0, 10.0,
                                     ch, tip_last=False)
-    assert left[0] == pytest.approx(2.5)      # old [:3] gave 1.0
+    assert left[1] == pytest.approx(2.5)      # old [:3] gave 1.0
     g, tree = piece(3)
     left, _r = CF._amodal_flank_tip(g, tree, [0, 1, 2], 2, 10.0, ch,
                                     tip_last=True)
-    assert left[0] == pytest.approx(0.5)      # positions 0,1 (not tip)
+    assert left[1] == pytest.approx(0.5)      # positions 0,1 (not tip)
     left, _r = CF._amodal_flank_tip(g, tree, [0, 1, 2], 0, 10.0, ch,
                                     tip_last=False)
-    assert left[0] == pytest.approx(1.5)      # positions 1,2
+    assert left[1] == pytest.approx(1.5)      # positions 1,2
     g, tree = piece(2)
     left, _r = CF._amodal_flank_tip(g, tree, [0, 1], 1, 10.0, ch,
                                     tip_last=True)
-    assert left[0] == pytest.approx(0.5)      # <=2: fallback to all
+    assert left[1] == pytest.approx(0.5)      # <=2: fallback to all
+
+
+def _flank_tip_piece(n=6):
+    g = {"xl": [float(i) for i in range(n)], "yl": [0.0] * n}
+    tree = [[1] if i == 0 else [n - 2] if i == n - 1
+            else [i - 1, i + 1] for i in range(n)]
+    return g, tree
+
+
+def test_l13_flank_tip_axial_mean_straddles_seam(monkeypatch):
+    # [Audit fix 1] dim-0 angles straddling the 0/pi seam
+    # (0.05 and pi-0.05 are the same axis) average circularly to
+    # ~0 -- the arithmetic mean pi/2 would be perpendicular.
+    import math as _math
+    import perception.chain_flanks as CFL
+    import perception.chain_formation as CF
+    ths = [1.57, 0.05, _math.pi - 0.05, 0.05, _math.pi - 0.05, 1.57]
+
+    def fake(det, anchors, wl, channels):
+        return {"members": [
+            {"index": i,
+             "left": np.array([ths[i], float(i), 1.0]),
+             "right": np.array([ths[i], float(i), 2.0])}
+            for i in range(len(det.rho))]}
+    monkeypatch.setattr(CFL, "chain_flank_fields", fake)
+    g, tree = _flank_tip_piece(6)
+    left, right = CF._amodal_flank_tip(
+        g, tree, list(range(6)), 5, 10.0, {"lum": np.zeros((4, 16))},
+        tip_last=True)
+    # Kept members are presented 1..4 (tip 5 excluded by index).
+    assert left[1] == pytest.approx(2.5)
+    assert left[0] == pytest.approx(0.0, abs=1e-6)
+    assert right[0] == pytest.approx(0.0, abs=1e-6)
+    assert left[2] == pytest.approx(1.0) and right[2] == pytest.approx(2.0)
+
+
+def test_l13_flank_tip_incoherent_angles_abstain(monkeypatch):
+    # [Audit fix 1] kept angles [0, pi/2, 0, pi/2] cancel in
+    # double-angle space: no coherent axis -> None, never an
+    # invented mean angle.
+    import math as _math
+    import perception.chain_flanks as CFL
+    import perception.chain_formation as CF
+    ths = [0.3, 0.0, _math.pi / 2, 0.0, _math.pi / 2, 0.3]
+
+    def fake(det, anchors, wl, channels):
+        return {"members": [
+            {"index": i,
+             "left": np.array([ths[i], float(i), 0.0]),
+             "right": np.array([ths[i], float(i), 0.0])}
+            for i in range(len(det.rho))]}
+    monkeypatch.setattr(CFL, "chain_flank_fields", fake)
+    g, tree = _flank_tip_piece(6)
+    assert CF._amodal_flank_tip(
+        g, tree, list(range(6)), 5, 10.0, {"lum": np.zeros((4, 16))},
+        tip_last=True) is None
+
+
+def test_l13_flank_tip_skipped_tip_member_keeps_all(monkeypatch):
+    # [Audit fix 2] chain_flank_fields skipped the TIP member
+    # (presented index 5 absent): index-based exclusion keeps
+    # all 4 nearest survivors (1..4); blind slicing _all[-5:-1]
+    # would have dropped the good member at index 4 instead.
+    import perception.chain_flanks as CFL
+    import perception.chain_formation as CF
+
+    def fake(det, anchors, wl, channels):
+        return {"members": [
+            {"index": i,
+             "left": np.array([0.0, float(i), 0.0]),
+             "right": np.array([0.0, float(i), 0.0])}
+            for i in range(5)]}          # presented 5 (tip) skipped
+    monkeypatch.setattr(CFL, "chain_flank_fields", fake)
+    g, tree = _flank_tip_piece(6)
+    left, _r = CF._amodal_flank_tip(
+        g, tree, list(range(6)), 5, 10.0, {"lum": np.zeros((4, 16))},
+        tip_last=True)
+    assert left[1] == pytest.approx(2.5)      # survivors 1..4 kept
+
+
+def test_l13_flank_grade_axial_wrap_and_orthogonal_swap():
+    # [Audit fix 1] dim 0 compares axially: identical straddling
+    # sets grade perfectly; an orthogonal swap [0, pi/2] vs
+    # [pi/2, 0] is rejected (cancelled double-angle mean charges
+    # sd = pi/4 instead of skipping the dimension).
+    import math as _math
+    from perception.chain_formation import _amodal_flank_grade
+    a = np.array([0.05, 0.0, 2.0])
+    b = np.array([_math.pi - 0.05, 0.0, 2.0])
+    out = _amodal_flank_grade(a, b, a, b)
+    assert out is not None and out[0] == pytest.approx(1.0)
+    la = np.array([0.0, 1.0, 1.0])
+    ra = np.array([_math.pi / 2, 1.0, 1.0])
+    swap = _amodal_flank_grade(la, ra, ra, la)
+    assert swap is not None
+    assert swap[1] == pytest.approx(2.0)
+    assert swap[0] < 0.2
+    # Truly flat axial dim still abstains (sd < 1e-9 skip kept).
+    v = np.array([0.3, 5.0, 5.0])
+    assert _amodal_flank_grade(v, v, v, v) is None
+
+
+def test_l11_aniso_params_reject_bool():
+    # [Audit fix 4] bool floats are not measurements: float(True)
+    # == 1.0 must not pass as theta/variance/sigma_px.
+    from p6ext.deform import _aniso_params
+    base = (0.3, 0.25, 0.25, 1)
+    assert _aniso_params(base, 1.0) is not None
+    assert _aniso_params((True, 0.25, 0.25, 1), 1.0) is None
+    assert _aniso_params((0.3, True, 0.25, 1), 1.0) is None
+    assert _aniso_params((0.3, 0.25, False, 1), 1.0) is None
+    assert _aniso_params(base, True) is None
+    assert _aniso_params(base, float("inf")) is None
 
 
 def test_cut_by_labels_voteless_fallback_votes():

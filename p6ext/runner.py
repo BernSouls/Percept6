@@ -1962,21 +1962,25 @@ class Stage1Runner:
                             # _update_figure_gain; never stale t-1,
                             # never F-mask enc-delta -- no figure
                             # mask exists yet at first freeze).
-                            _attn.freeze_anchor(
-                                _snap,
-                                enc_contrast=self._freeze_enc_contrast(
-                                    _snap),
-                                **({"fg_motion_frac":
-                                    self._freeze_fg_motion_frac(
-                                        _snap, prev_pos=prev_pos,
-                                        cur_pos=cur_pos),
-                                    "border_frac":
-                                    self._freeze_border_frac(_snap),
-                                    "median_reg":
-                                    self._freeze_median_reg(_snap)}
-                                   if getattr(
-                                       self, "enable_l7_full_guards",
-                                       False) else {}))
+                            # [L7 audit fix 3] capture the freeze:
+                            # the end-of-frame tick must not age
+                            # slot 0 on the frame it froze.
+                            if _attn.freeze_anchor(
+                                    _snap,
+                                    enc_contrast=self._freeze_enc_contrast(
+                                        _snap),
+                                    **({"fg_motion_frac":
+                                        self._freeze_fg_motion_frac(
+                                            _snap, prev_pos=prev_pos,
+                                            cur_pos=cur_pos),
+                                        "border_frac":
+                                        self._freeze_border_frac(_snap),
+                                        "median_reg":
+                                        self._freeze_median_reg(_snap)}
+                                       if getattr(
+                                           self, "enable_l7_full_guards",
+                                           False) else {})):
+                                self._l7_slot0_frozen_now = True
                     else:
                         _attn.consider_admission(_snap)
                     # [Build Z7f] expose freeze-guard observability
@@ -2555,6 +2559,8 @@ class Stage1Runner:
         self._last_looming = None
         self.last_cue_edge_counts = {}
         self._last_ego_T = None
+        # [L7 audit fix 3] freeze-frame marker dies with the rest.
+        self._l7_slot0_frozen_now = False
         self._persist2d = {}
         self._ref2d = {}
         self._ordinal_pairs = ()
@@ -3001,6 +3007,14 @@ class Stage1Runner:
         cannot coast a revoked disk.  No-op unless the L7 flag
         is on."""
         if not getattr(self, "enable_l7_full_guards", False):
+            return
+        # [L7 audit fix 3] slot 0 froze THIS frame (inside
+        # _update_ordinal_cues): ageing starts next frame, so
+        # the provisional window is a full 10 future frames.
+        # Return before verifying -- last_attention_verdict is
+        # not overwritten on the freeze frame either.
+        if getattr(self, "_l7_slot0_frozen_now", False):
+            self._l7_slot0_frozen_now = False
             return
         _attn = self._get_attn()
         if _attn is None:
@@ -3837,6 +3851,10 @@ class Stage1Runner:
         # frame entry: a stale ego_T from t-1 must never feed this
         # frame's parallax arbitration.
         self._last_ego_T = None
+        # [L7 audit fix 3] slot-0 freeze-frame marker cleared at
+        # frame entry: a freeze inside THIS frame's ordinal update
+        # must not be aged by this frame's end-of-frame tick.
+        self._l7_slot0_frozen_now = False
         # [Build Z9 Part 0.2] per-frame enclosure cache cleared at
         # frame entry: within a frame the freeze witness and
         # _update_figure_gain may share one same-frame enc_map,

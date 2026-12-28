@@ -2211,31 +2211,55 @@ def _amodal_flank_tip(g: Dict, tree: List[List[int]],
     # contaminated by the bar's own material.  >=4 members: the
     # four members before the tip; ==3: the two before the tip;
     # <=2: fall back to whatever members exist.
+    # [Audit fix 2] exclude the tip BY INDEX, not by blind slicing:
+    # chain_flank_fields skips unmeasurable members, so when the
+    # tip itself was skipped _all[-5:-1] / _all[1:5] would drop a
+    # good interior member instead.  Member "index" is the
+    # presented-order position (chain_flanks enumerates rho), and
+    # the tip sits at presented position len-1 (tip_last) or 0.
     _all = ff["members"]
-    if tip_last:
-        if len(_all) >= 4:
-            mem = _all[-5:-1]
-        elif len(_all) == 3:
-            mem = _all[-3:-1]
+    if len(_all) >= 3:
+        tip_pos = len(presented) - 1 if tip_last else 0
+        _near = [m for m in _all if m.get("index") != tip_pos] \
+            if all(isinstance(m, dict) for m in _all) else list(_all)
+        if _near:
+            mem = _near[-4:] if tip_last else _near[:4]
         else:
             mem = _all
     else:
-        if len(_all) >= 4:
-            mem = _all[1:5]
-        elif len(_all) == 3:
-            mem = _all[1:3]
-        else:
-            mem = _all
+        mem = _all
     try:
-        left = np.mean([np.asarray(m["left"], dtype=np.float64)
-                        for m in mem], axis=0)
-        right = np.mean([np.asarray(m["right"], dtype=np.float64)
-                         for m in mem], axis=0)
+        _left_arr = np.asarray([m["left"] for m in mem], dtype=np.float64)
+        _right_arr = np.asarray([m["right"] for m in mem],
+                                 dtype=np.float64)
     except Exception:
         return None
-    if left.shape != (3,) or right.shape != (3,):
+    if _left_arr.ndim != 2 or _right_arr.ndim != 2 \
+            or _left_arr.shape[1:] != (3,) or _right_arr.shape[1:] != (3,) \
+            or len(_left_arr) != len(_right_arr) or len(_left_arr) == 0:
         return None
-    if not (np.isfinite(left).all() and np.isfinite(right).all()):
+    if not (np.isfinite(_left_arr).all() and np.isfinite(_right_arr).all()):
+        return None
+
+    # [Audit fix 1] dim 0 is an AXIAL orientation in [0, pi)
+    # (chain_flanks emits double-angle means modulo pi): average
+    # it circularly via double angles, never arithmetically --
+    # 0.05 and pi-0.05 are the SAME axis, and their arithmetic
+    # mean (pi/2) is perpendicular to both.  Dims 1-2 stay
+    # arithmetic means.  No coherent orientation -> abstain.
+    def _flank_mean(_arr):
+        _th = _arr[:, 0]
+        _cc = float(np.mean(np.cos(2.0 * _th)))
+        _ss = float(np.mean(np.sin(2.0 * _th)))
+        if math.hypot(_cc, _ss) < 1e-9:
+            return None
+        _out = np.mean(_arr, axis=0)
+        _out[0] = (0.5 * math.atan2(_ss, _cc)) % math.pi
+        return _out
+
+    left = _flank_mean(_left_arr)
+    right = _flank_mean(_right_arr)
+    if left is None or right is None:
         return None
     return left, right
 
@@ -2254,9 +2278,35 @@ def _amodal_flank_grade(la, ra, lb, rb):
     completely flat flank carries no owner-side evidence at all
     -- the caller abstains; returning err 0 / grade 1 there would
     silently fabricate perfect agreement from no measurement)."""
+    # [Audit fix 1] dim 0 is axial in [0, pi): differences and the
+    # pooled spread must use wrapped axial distances around the
+    # double-angle axial mean, or a flank straddling the 0/pi seam
+    # reads as maximally different from itself.
+    def _axial_dist(_a, _b):
+        _d = abs(_a - _b) % math.pi
+        return min(_d, math.pi - _d)
+
     errs = []
     for d in range(3):
         vals = [float(la[d]), float(ra[d]), float(lb[d]), float(rb[d])]
+        if d == 0:
+            _cc = float(np.mean([math.cos(2.0 * _v) for _v in vals]))
+            _ss = float(np.mean([math.sin(2.0 * _v) for _v in vals]))
+            if math.hypot(_cc, _ss) < 1e-9:
+                # Angles cancel (e.g. orthogonal [0, pi/2] vs
+                # [pi/2, 0]): no mean axis exists -- charge the
+                # maximal axial spread instead of skipping the
+                # dimension, so the swap is rejected on evidence.
+                sd = math.pi / 4.0
+            else:
+                _mu = (0.5 * math.atan2(_ss, _cc)) % math.pi
+                sd = float(np.sqrt(np.mean(
+                    [_axial_dist(_v, _mu) ** 2 for _v in vals])))
+            if sd < 1e-9:
+                continue  # truly flat axial dim: no evidence either way
+            errs.append(0.5 * (_axial_dist(vals[0], vals[2])
+                               + _axial_dist(vals[1], vals[3])) / sd)
+            continue
         sd = float(np.std(vals))
         if sd < 1e-9:
             continue  # uninformative dimension: no evidence either way

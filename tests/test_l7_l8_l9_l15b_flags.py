@@ -556,6 +556,101 @@ def test_l15b_shadow_mean_accepts_array_points():
     assert _shadow_mean_at_points(sm, 3.5) is None
 
 
+def test_l7_guard_parsers_reject_bool_and_inf():
+    # [Audit fix 4] True/float("inf") guard kwargs read as
+    # unmeasured: bool must not defer (border) or rescue (motion),
+    # inf must not defer (median_reg) or rescue (fg_motion_frac).
+    att = _attn(freeze_min_enc_contrast=0.05)
+    assert att.freeze_anchor(_snap(), enc_contrast=0.01,
+                             fg_motion_frac=True, border_frac=True,
+                             median_reg=float("inf")) is False
+    assert att.deferred_low_enc == 1            # enc deferral fired
+    assert att.deferred_border_frac == 0        # True did NOT defer
+    assert att.deferred_periodic_reg == 0       # inf did NOT defer
+    assert att.bank_size == 0                   # True did NOT rescue
+    att2 = _attn(freeze_min_enc_contrast=0.05)
+    assert att2.freeze_anchor(_snap(), enc_contrast=0.01,
+                              fg_motion_frac=float("inf")) is False
+    assert att2.deferred_low_enc == 1 and att2.bank_size == 0
+    # NaN/-inf are unmeasured too: a clean candidate still freezes.
+    att3 = _attn(freeze_min_enc_contrast=0.05)
+    assert att3.freeze_anchor(_snap(), enc_contrast=None,
+                              border_frac=float("nan"),
+                              median_reg=float("-inf"),
+                              fg_motion_frac=float("nan")) is True
+
+
+def test_l7_step_frame_freeze_frame_not_aged(monkeypatch):
+    # [Audit fix 3] a step_frame whose ordinal update freezes
+    # slot 0 must leave _slot0_age == 0 at frame end (the
+    # end-of-frame tick is skipped on the freeze frame: no
+    # ageing, no verdict overwrite) -- 10 full future frames
+    # remain; the t+1 frame ticks normally.
+    import p6ext.runner as runner_mod
+    from p6ext.memory_attention import (AttentionConfig, MemoryAttention)
+    from p6ext.runner import Stage1Runner
+    rng = np.random.default_rng(0)
+    IMG = rng.integers(0, 255, (96, 96, 3), dtype=np.uint8)
+    anchors = [(20.0 + 15 * i, 20.0 + 15 * j)
+               for j in range(4) for i in range(4)][:12]
+    places = [NS(place_id="p%d" % i, anchor=a, figure_weight=0.5,
+                 edge_flags={}) for i, a in enumerate(anchors)]
+    pm = NS(view_id="v1", object_id="part", places=places,
+            by_id={p.place_id: p for p in places},
+            support_radius=15.0, extent=80.0,
+            centroid=(48.0, 48.0), readouts=[])
+    gx, gy = np.meshgrid([10.0, 40.0, 70.0, 90.0],
+                         [10.0, 40.0, 70.0, 90.0])
+    bg = np.c_[gx.ravel(), gy.ravel()]
+    monkeypatch.setattr(runner_mod, "try_snapshot",
+                        lambda pm_, gated, cfg: _snap())
+    monkeypatch.setattr(runner_mod, "build_tracked_map",
+                        lambda *a, **k: (None, {}, False))
+    r = Stage1Runner([], enable_l7_full_guards=True,
+                     enable_motion_gated_places=True,
+                     enable_z5_fixes=True)
+    r.controller.step = lambda obs: "ok"
+    r._attn = MemoryAttention(AttentionConfig(
+        freeze_min_info=0.0, freeze_min_enc_contrast=0.0,
+        enable_l7_full_guards=True))
+    r._pm = pm
+    r._geoms = {}
+    r._prev_graph = object()
+    r._refresh_2d = lambda obs: True
+    lk = ["lk%d" % i for i in range(len(places))]
+    for p in places:
+        r.tracks.register(p.place_id)
+    r._head_place_by_tid = {
+        r.tracks.track_of(p.place_id): p for p in places}
+    r._positions2d = {lk[i]: anchors[i] for i in range(len(places))}
+    r._lk_by_track2d = {
+        r.tracks.track_of(p.place_id): lk[i]
+        for i, p in enumerate(places)}
+    r._z5_seed_pending = True
+    r._z5_pm_gated = True            # a gated build is current
+    r.last_top_down_belief = None
+    sentinel = NS(action="sentinel")
+    r.last_attention_verdict = sentinel
+    xy_fg = np.array(anchors, float)
+    prev = np.vstack([bg, xy_fg])
+    cur = prev.copy()
+    bg_mask = np.array([True] * len(bg) + [False] * len(xy_fg))
+
+    def drive(view):
+        return r.step_frame(image=IMG, prev_xy=prev, cur_xy=cur,
+                            bg_mask=bg_mask, tracked_ids=lk,
+                            view_id=view, object_id="part")
+
+    assert drive("v1") == "ok"
+    assert r._attn.bank_size == 1                 # slot 0 froze
+    assert r._attn._slot0_age == 0                # NOT aged same frame
+    assert r.last_attention_verdict is sentinel   # tick did not run
+    assert r._l7_slot0_frozen_now is False        # marker consumed
+    assert drive("v2") == "ok"
+    assert r._attn._slot0_age == 1                # ticks from t+1
+    assert r.last_attention_verdict is not sentinel
+
+
 def test_l7_freeze_garbage_kwargs_never_raise():
     # [Audit] unparseable L7 guard kwargs read as unmeasured:
     # no raise, no deferral, no rescue.

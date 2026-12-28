@@ -54,6 +54,7 @@ place-map snapshots it is handed.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Sequence, Tuple
 
@@ -751,12 +752,16 @@ class MemoryAttention:
         # (None): they never defer and never rescue, and they
         # must not raise out of freeze_anchor.
         def _as_float(_v):
-            if _v is None:
+            # [Audit fix 4] bool is an int subclass (True -> 1.0
+            # would spuriously defer/rescue) and inf/nan are not
+            # measurements: both read as unmeasured (None).
+            if _v is None or isinstance(_v, bool):
                 return None
             try:
-                return float(_v)
+                _val = float(_v)
             except (TypeError, ValueError):
                 return None
+            return _val if math.isfinite(_val) else None
 
         _bf = _as_float(border_frac)
         if _l7 and _bf is not None and _bf > 0.25:

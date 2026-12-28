@@ -46,6 +46,12 @@ def _aniso_params(meta, sigma_px):
         return None
     if isinstance(dim, bool) or dim not in (1, 2):
         return None
+    # [Audit fix 4] bool is an int subclass: float(True) == 1.0
+    # would silently pass as a real angle/variance/sigma.
+    if isinstance(theta, bool) or isinstance(var_across, bool) \
+            or isinstance(var_along, bool) \
+            or isinstance(sigma_px, bool):
+        return None
     try:
         theta = float(theta)
         var_across = float(var_across)
