@@ -27,6 +27,11 @@ def _rot(deg):
 
 
 def test_reexport_identity():
+    import os as _os, sys as _sys
+    _scripts = _os.path.join(_os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__))), "scripts")
+    if _scripts not in _sys.path:
+        _sys.path.insert(0, _scripts)
     import pc_eval_video as PEV
     assert PEV.split_bg_fg is _mod_fn
 

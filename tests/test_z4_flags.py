@@ -169,7 +169,12 @@ def test_motion_gate_off_is_legacy_passthrough():
     assert r._z4_motion_gate(None) == (None, None, False)
     mask = np.ones((8, 8), bool)
     region, fgm, gated = r._z4_motion_gate(mask)
-    assert region is None and fgm is mask and gated is False
+    # [Build Z9 Part 3] a caller mask is an explicit prompt: it
+    # gates candidates regardless of the motion-gate flag (the
+    # pre-Z9 gated=False passthrough was the fg_mask trap that
+    # permanently blocked freeze_anchor).  No-mask flag-off
+    # above remains the legacy passthrough bit-for-bit.
+    assert region is None and fgm is mask and gated is True
 
 
 def test_motion_gate_region_and_disjoint_rejection():

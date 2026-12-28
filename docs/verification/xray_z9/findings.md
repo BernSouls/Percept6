@@ -258,3 +258,120 @@ fg). The old experiment-(b) "fg-gated anchor precision ~0.49"
 reading is superseded by these prompted rows: with a real mask
 prompt, anchors are inside the mask by construction and pops
 improve where seeds survive.
+
+## Part 4 — competing-label grower test (offline only)
+
+Method: GrabCut graph-cut (5 iterations) seeded with the SAME
+real kept seed points the production grower received in the
+Part 3 live traces (`seed_info.seed_points`, rasterized r=2
+identically); sure-bg = 4px border + pixels >45px from all fg
+seeds (production prob map NOT used). Oracle-seed GrabCut
+(interior GT points, same count) is diagnostic only. Full rows
+in `grower_ablation.json`; side-by-side sheets (GT | production
+| grabcut outlines) in `grower_ablation/`. No production code
+changed; scripts/z9_grower_ablation.py is the benchmark.
+
+Paired same-frame results (frames where kept seeds exist;
+prod = production grower mask from the live trace):
+
+| run | seeded | prod | grabcut | GC wins |
+|---|---|---|---|---|
+| cat1 unprompted | 4/8 | 0.445 | 0.568 | 3/4 |
+| cat1 prompted | 3/8 | 0.612 | 0.796 | 3/3 |
+| cat5 unprompted | 4/8 | 0.321 | 0.390 | 4/4 |
+| cat5 prompted | 5/8 | 0.471 | 0.322 | 0/5 |
+| cat3 prompted | 1/2 | 0.643 | 0.544 | 0/1 |
+| white unprompted | 2/2 | 0.369 | 0.429 | 1/2 |
+| white prompted | 2/2 | 0.418 | 0.691 | 2/2 |
+
+(cat3 unprompted: no seeds anywhere — nothing to label.)
+
+All-frames (abstain=0): cat1 GC ahead in both regimes
+(0.284 vs 0.222 unprompted; 0.298 vs 0.230 prompted); cat5
+mixed (0.195 vs 0.160 unprompted; 0.201 vs 0.295 prompted).
+
+**Verdict: production grower NOT replaced.** The brief's bar —
+clear win on real seeds across cat1 AND cat5 without hurting
+cat3*/white* — is not met: GrabCut loses cat5-prompted on
+every seeded frame (0.322 vs 0.471) and cat3-prompted. The
+mechanism is visible on the sheets: cat5 t180 prompted has 4
+kept seeds; GrabCut collapses to a sliver at the seeds
+(IoU 0.000) because cat/perch Lab separation is only ~13 units
+(see below), while the production enclosure grower expands the
+same seeds to IoU 0.397. On cat1 (separation ~37) GrabCut's
+colour models are stronger than the production grower and win
+6/7 seeded frames. Oracle diagnostic: with interior GT seeds
+GrabCut reaches 0.72–0.83 where real seeds were the bottleneck
+(e.g. cat1 t48 unprompted: real seeds 0.073/0.081 for
+GC/prod, oracle 0.830) — on several frames seed QUALITY, not
+labelling, is the binding constraint.
+
+Experiment (a) revisit under corrected masks (medians):
+cat1 proto separation 36.7 (old-mask reading 34.2 — holds);
+ring pixels within 34 Lab of the cat prototype 41.9% (old
+blanket 47.7%); cat self-spread p90 34.6. A single Lab
+prototype remains a weak cat1 discriminator. cat5 separation
+is only 13.1 (ring within-34: 69.3%) — far weaker. Conclusion
+(a) HOLDS under corrected GT.
+
+## Z9 verdict
+
+Done gates:
+- Part 0: parity + cache + tautology fixed and pinned. DONE.
+- Part 1: all 20 masks retraced, overlays gated, generator
+  committed, 4-stage re-score in scoreboard.json; L4 verdict
+  changed (border witness: cat1 +, cat5/cat3 −), L5 holds,
+  L10 re-labeled. DONE.
+- Part 2: split moved + hypothesis-compare + abstention;
+  towel never main foreground on cat1; mode counts and
+  on-cat fg fractions reported for all 4 videos; cat3
+  fg_empty/fg-flood diagnosed both regimes. DONE.
+- Part 3: fg_mask trap fixed (prompted builds gate + freeze;
+  unit-pinned); prompted anchors inside mask on all 4 videos
+  (freeze_anchors/ sheets); prompted/unprompted rows kept
+  separate everywhere. Cat1 unprompted "most anchors on cat"
+  NOT cleanly met (0.45 on-cat at freeze t44 — plurality, not
+  majority; slot 0 froze rather than staying honestly open).
+- Part 4: benchmark done; production grower retained (bar not
+  met). DONE as diagnostic.
+
+Residues (honest):
+1. Unprompted enrollment regressed on cat5 (0.160 all_frames
+   vs old-split 0.360) because honest sparse fg (median 10
+   pts) weakens the common-fate belief; freeze lands late
+   (t93) with 0.36 on-cat anchors. Cat1 anchors 0.45 on-cat.
+2. Prompted coverage decays after the prompt stops
+   (cat1 t53+ abstains; seeds starve downstream).
+3. cat3 unprompted never freezes slot 0 (honest cov 0.00).
+4. White unprompted slightly down (0.369 vs 0.437 old-split).
+
+Does Z9 unblock a future `pm.places` voter? Measurement
+foundations YES: GT is now trustworthy, the harness split is
+honest, prompted enrollment is a working gated path, and
+prompted vs unprompted are never mixed. The voter itself
+should still NOT be built yet: its input would be seed/anchor
+quality, and unprompted seed quality is now the identified
+bottleneck (cat5 anchors 0.36 on-cat would poison any vote).
+Next build should target unprompted fg-witness strength
+(belief from sparse fg) — or explicitly adopt prompted
+enrollment as the operating mode, which Z9 now supports
+end-to-end. L5(a/b/c) and L8 remain parked/unwired; no
+`figure.py` thresholds were added in Z9.
+
+## Verification (final)
+
+Full suite: `pytest -n 2 --dist loadfile --ignore=tests/test_build_r.py`
+→ **949 passed, 1 skipped, 4 xfailed** (954 collected,
+collect-only verified). New/updated tests: `tests/test_z9_phase2.py`
+(5: re-export identity, shaken-camera dominant win, turntable
+guard, ambiguous abstention, still-camera strict),
+`tests/test_z9_phase3.py` (7: gate returns, box helper, box
+enrollment, prompted gated freeze with anchors inside mask,
+unprompted witness deferral), `tests/test_z7h_fixes.py` extended
+(same-frame reuse + mutated-buffer freshness),
+`tests/test_z8d_phase3.py` tautology replaced,
+`tests/test_z4_flags.py` updated for the Part 3 gate semantics
+(the pre-Z9 assertion pinned the trap). Artifacts:
+`mask_overlays/` (20), `freeze_anchors/` (8), `scoreboard.json`,
+`grower_ablation.json` + `grower_ablation/` sheets, `stats.json`,
+this `findings.md`.
