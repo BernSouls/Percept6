@@ -270,6 +270,19 @@ def _surface_population(
                   else _absent_vec("hue"))
     if pooled is not None and any(
             pooled.get(k) is not None for k in ("lum", "sat", "hue")):
+        # [Audit-3] a colour detection that carries bins but NO graded
+        # population (has_color, c_vecs == ()) cannot fill a pooled-None
+        # axis here, and the flank must not silently substitute: the
+        # bins path (`if not c_q:`) keeps c_q on those axes, so falling
+        # through to _f_* would make the two readings disagree.  Bail
+        # to () exactly like the non-pooled `elif has_color` branch --
+        # the degraded population_for_bins fallback then rebuilds the
+        # population FROM the bins (pooled lum, c_q sat/hue), which is
+        # the same material the lookup key names.  When pooled supplies
+        # all three axes no bail is needed and none happens.
+        if has_color and not c_vecs and any(
+                pooled.get(k) is None for k in ("lum", "sat", "hue")):
+            return ()
         # [O4 / M54 FIX-2] The enclosure-weighted figure-side material governs
         # per axis whenever it measured that axis; [Audit-2] the other
         # sources fill the axes it did not, and only an axis no source
@@ -941,11 +954,22 @@ class SurfaceLens(HigherLens):
             # population (never a mis-shaped one) rather than dropping the
             # graded reading entirely.  [Audit-2] `population_for_bins`
             # does not check is_absent, so ABSENT bins are sanitized to
-            # 0.0 for THIS degraded fallback only; the stored lookup key
-            # keeps the sentinel.
+            # 0.0 for the call; [Audit-3] the vectors built for those
+            # slots are then REPLACED with flat uniform abstentions
+            # (1/n_bins, the `_absent_vec` idiom) instead of the sharp
+            # bin-0.0 bump the sanitized input would have produced.
+            # The stored lookup key keeps the sentinel either way.
             _pop = population_for_bins(
                 "SURFACE_PATCH",
                 tuple(0.0 if is_absent(_q) else _q for _q in quantized))
+            if _pop and len(_pop) == len(quantized):
+                from core.registries import POPULATION_AXES as _POP_AXES
+                _axes = _POP_AXES.get("SURFACE_PATCH") or ()
+                if len(_axes) == len(_pop):
+                    _pop = tuple(
+                        tuple([1.0 / float(_ax.n_bins)] * int(_ax.n_bins))
+                        if (is_absent(_q) and int(_ax.n_bins) > 0) else _vec
+                        for _q, _ax, _vec in zip(quantized, _axes, _pop))
 
         # [L15b] opt-in shadow attenuation of z ONLY (sigma.quantized
         # and the population vector are never modified).  Sample

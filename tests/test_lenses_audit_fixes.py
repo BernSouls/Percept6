@@ -200,6 +200,80 @@ def test_surface_pooled_material_overrides_colour_in_bins():
     assert slot_value(d2.sigma, "SURFACE_PATCH", "lum") == 0.0
 
 
+def test_surface_degraded_fallback_abstains_flat_on_absent_slots(monkeypatch):
+    """[Audit-3] when `_surface_population` returns () the bins fallback
+    must ABSTAIN (flat uniform vector) on ABSENT slots, not put a sharp
+    bump at bin 0.  The stored quantized keeps ABSENT; the population
+    vectors for the unmeasured material axes are flat."""
+    import lenses.v4 as V4
+    from core.registries import ABSENT, population_slot_vector
+    monkeypatch.setattr(V4, "_surface_population", lambda **k: ())
+    d = _surface(None, None, None)   # source-less: lum/sat/hue ABSENT
+    assert d.sigma.quantized[1] == ABSENT   # lum
+    assert d.sigma.quantized[2] == ABSENT   # hue
+    assert d.sigma.quantized[3] == ABSENT   # sat
+    for name, n_bins in (("lum", 8), ("hue", 16), ("sat", 8)):
+        vec = population_slot_vector(d.sigma.population,
+                                     "SURFACE_PATCH", name)
+        assert len(vec) == n_bins
+        assert all(v == pytest.approx(1.0 / n_bins) for v in vec), name
+
+
+def test_surface_partial_pooled_unpopulated_colour_agrees_with_bins(monkeypatch):
+    """[Audit-3] partial pooled (lum only) + colour det WITH bins but
+    population=() + flank present: both readings must name pooled for
+    lum and c_q for sat/hue -- NOT flank.  `_surface_population` bails
+    to () and the bins fallback rebuilds the population from the same
+    quantized the lookup key carries."""
+    import lenses.v4 as V4
+    from core.registries import population_for_bins, population_slot_vector
+    from core.slots import slot_value
+
+    c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
+                 population=())   # bins present, no graded vectors
+    flank = {"mean_lum_left": 0.25, "mean_sat_contrast": 0.75,
+             "mean_hue": 1.0, "lum_variance": 0.0, "members": ()}
+    monkeypatch.setattr(
+        V4, "_enclosure_pooled_material",
+        lambda *a, **k: {"lum": 0.875, "sat": None, "hue": None, "tex": 0.0})
+    planes = {"lum": np.zeros((21, 21)), "sat": np.zeros((21, 21)),
+              "hue_cos": np.ones((21, 21)), "hue_sin": np.zeros((21, 21)),
+              "tex": np.zeros((21, 21))}
+    d = _surface(c_det, flank, planes)
+    assert slot_value(d.sigma, "SURFACE_PATCH", "lum") == 7.0   # pooled
+    assert slot_value(d.sigma, "SURFACE_PATCH", "sat") == 4.0   # c_q, not flank 6
+    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == 8.0   # c_q, not flank ~3
+    # population is exactly the bins fallback of the same quantized
+    want = population_for_bins("SURFACE_PATCH", d.sigma.quantized)
+    for got_vec, want_vec in zip(d.sigma.population, want):
+        assert np.allclose(got_vec, want_vec, atol=1e-12)
+    for name in ("lum", "sat", "hue"):
+        vec = population_slot_vector(d.sigma.population,
+                                     "SURFACE_PATCH", name)
+        assert max(vec) > 2.0 / len(vec)   # peaked (measured), not flat
+
+
+def test_surface_full_pooled_unpopulated_colour_still_governs(monkeypatch):
+    """[Audit-3 guard] the bail above must NOT fire when pooled supplies
+    all three axes: pooled governs even with an unpopulated colour det
+    (sat bin 2 from pooled 0.25, not the colour det's 4)."""
+    import lenses.v4 as V4
+    from core.slots import slot_value
+    c_det = _det("Color", "COLOR", (0.0, 0.0, 0.0, 4.0, 8.0), 555,
+                 population=())
+    monkeypatch.setattr(
+        V4, "_enclosure_pooled_material",
+        lambda *a, **k: {"lum": 0.875, "sat": 0.25, "hue": math.pi,
+                         "tex": 0.0})
+    planes = {"lum": np.zeros((21, 21)), "sat": np.zeros((21, 21)),
+              "hue_cos": np.ones((21, 21)), "hue_sin": np.zeros((21, 21)),
+              "tex": np.zeros((21, 21))}
+    d = _surface(c_det, None, planes)
+    assert slot_value(d.sigma, "SURFACE_PATCH", "lum") == 7.0
+    assert slot_value(d.sigma, "SURFACE_PATCH", "sat") == 2.0
+    assert slot_value(d.sigma, "SURFACE_PATCH", "hue") == 8.0
+
+
 def test_surface_flank_none_hue_abstains_on_both_paths():
     """[Audit-2] flank mean_hue None (unmeasured): the bins carry the
     ABSENT sentinel on the hue slot (never fed to qi_circ, never the
