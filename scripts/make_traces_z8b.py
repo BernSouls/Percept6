@@ -77,6 +77,7 @@ def run(tag):
             else:
                 bg = np.zeros(0, bool)
             fg = [i for i, b in zip(ids, bg) if not b]
+            if isinstance(_m, str) and _m.startswith("abstain"): fg = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
         try:
             r.step_frame(image=fr, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
                          tracked_ids=fg, view_id=f'tracked:{t}', object_id=tag,

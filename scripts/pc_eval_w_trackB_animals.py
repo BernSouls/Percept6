@@ -139,6 +139,7 @@ def main():
             else:
                 bg_mask, split_mode = np.zeros(0, bool), "empty"
             fg_ids = [i for i, b in zip(ids, bg_mask) if not b]
+            if isinstance(split_mode, str) and split_mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
         fg_mask = None
         if not a.no_mask:
             m = load_gt_mask(Path(a.gt_dir), t, files, size)

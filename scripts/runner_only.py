@@ -152,6 +152,7 @@ def main():
                 else:
                     bg_mask=np.zeros(0,bool); split_mode="empty"
                 fg_ids=[i for i,b in zip(ids,bg_mask) if not b]
+                if isinstance(split_mode, str) and split_mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
             runner.step_frame(image=fr,prev_xy=prev_xy,cur_xy=cur_xy,bg_mask=bg_mask,tracked_ids=fg_ids,
                               view_id=f"tracked:{t}",object_id=tag,depths=None,prev_graph=None,fg_mask=None,
                               R_cam_part=R_list[t],c_cam=R_list[t]@(-C_list[t]),ref_dist=float(np.linalg.norm(C_list[t])),part_id="part")

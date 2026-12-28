@@ -145,6 +145,7 @@ def run_one(path, frames, total_read, *, mode, ablate, seed):
             else:
                 bg_mask = np.zeros(0, bool)
             fg_ids = [i for i, b in zip(ids, bg_mask) if not b]
+            if isinstance(_mode, str) and _mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
         # OFF-mode regime diagnostic (read-only; runner untouched).
         diag_obs = None
         if not cues_on and t > 0 and len(prev_xy):

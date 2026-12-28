@@ -75,7 +75,9 @@ def test_ambiguous_split_abstains_empty_fg():
     mask, mode = split_bg_fg(prev, cur, ages, wh, seed=3,
                              border_textured=True, return_mode=True)
     assert mode.startswith("abstain")
-    assert mask.all()                    # empty fg: no guessed split
+    # [Build Z9.5 Bug A] abstain returns EMPTY bg (unobservable ego);
+    # callers must yield fg=[] on abstain, never fg = ~bg.
+    assert not mask.any()
 
 
 def test_still_camera_keeps_strict_witnesses():
@@ -90,3 +92,71 @@ def test_still_camera_keeps_strict_witnesses():
                              border_textured=True, return_mode=True)
     assert mode == "static_strict"
     assert mask[:100].all() and not mask[100:].any()
+
+
+# ------------------------------------------------------- [Z9.5 Bug A/B]
+def test_z95_fourteen_still_hundred_pan_dominant_bg():
+    """14 still + 100 pan: dominant motion wins, pan = bg (no
+    12-point strict short-circuit)."""
+    wh = (128, 128)
+    still = _grid(14, seed=21)
+    pan_base = _grid(100, seed=22)
+    c = np.array([64.0, 64.0])
+    pan = c + (pan_base - c) @ _rot(2.0).T + np.array([4.0, -1.0])
+    prev = np.vstack([still, pan_base])
+    cur = np.vstack([still, pan])
+    ages = np.full(len(prev), 5)
+    mask, mode = split_bg_fg(prev, cur, ages, wh,
+                             border_textured=True, return_mode=True)
+    assert mode == "dominant"
+    assert mask[14:].sum() >= 90          # pan tracks are bg witnesses
+    assert not mask[:14].any()
+
+
+def test_z95_age1_static_tracks_classified_bg():
+    """[F3] age==1 still tracks must enter bg (fg=0 when still),
+    not leak into fg by complement."""
+    wh = (128, 128)
+    pts5 = _grid(50, seed=23)
+    pts1 = _grid(50, seed=24)
+    prev = np.vstack([pts5, pts1])
+    cur = prev.copy()
+    ages = np.array([5] * 50 + [1] * 50)
+    mask, mode = split_bg_fg(prev, cur, ages, wh,
+                             border_textured=True, return_mode=True)
+    assert mask.all()                     # fg = ~bg is empty
+    assert mode in ("static_strict", "dominant")
+
+
+def test_z95_age1_pan_tracks_classified_bg_under_dominant():
+    """[F3] age==1 tracks moving with the camera are bg under the
+    winning dominant hypothesis (aged subset decides, all finite
+    tracks classified)."""
+    wh = (128, 128)
+    base5 = _grid(60, seed=25)
+    base1 = _grid(60, seed=26)
+    c = np.array([64.0, 64.0])
+    def pan(p):
+        return c + (p - c) @ _rot(2.0).T + np.array([4.0, -1.0])
+    prev = np.vstack([base5, base1])
+    cur = np.vstack([pan(base5), pan(base1)])
+    ages = np.array([5] * 60 + [1] * 60)
+    mask, mode = split_bg_fg(prev, cur, ages, wh, seed=4,
+                             border_textured=True, return_mode=True)
+    assert mode == "dominant"
+    assert mask.all()                     # everything camera-coherent
+
+
+def test_z95_ambiguous_abstains_empty_bg_contract():
+    """[Bug A] 50/50 split: abstain_ambiguous + EMPTY bg mask."""
+    wh = (128, 128)
+    still = _grid(40, seed=31)
+    mov_base = _grid(40, seed=32)
+    mov = mov_base + np.array([6.0, 0.0])
+    prev = np.vstack([still, mov_base])
+    cur = np.vstack([still, mov])
+    ages = np.full(len(prev), 5)
+    mask, mode = split_bg_fg(prev, cur, ages, wh, seed=3,
+                             border_textured=True, return_mode=True)
+    assert mode == "abstain_ambiguous"
+    assert not mask.any()                 # unobservable ego, not all-bg

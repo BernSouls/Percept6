@@ -528,9 +528,19 @@ def snapshot_richness(snap: PlaceSnapshot) -> float:
     total = 0.0
     m = mats.get("COLOUR")
     if m is not None and getattr(m, "ndim", 0) == 2 and m.shape[0] >= 2:
-        mm = _colour_stripped(m)
-        mad = np.median(np.abs(mm - np.median(mm, axis=0)), axis=0)
-        total += float(mad.mean()) / 3.0
+        # [Build Z9.5 F11] v2 abstained/low-valid rows (slot 7 set
+        # or slot 6 < 0.2) are excluded before the MAD, matching
+        # _colour_prototype: zero-flag rows otherwise fabricate
+        # MAD spread and can clear the freeze richness floor on
+        # an unmeasured build.  <2 valid rows -> COLOUR term 0.
+        _mv = np.asarray(m, float)
+        if _mv.shape[1] == 8:
+            _keep = (_mv[:, 7] < 0.5) & (_mv[:, 6] >= 0.2)
+            _mv = _mv[_keep] if int(_keep.sum()) >= 2 else None
+        if _mv is not None and _mv.shape[0] >= 2:
+            mm = _colour_stripped(_mv)
+            mad = np.median(np.abs(mm - np.median(mm, axis=0)), axis=0)
+            total += float(mad.mean()) / 3.0
     m = mats.get("SURFACE")
     if m is not None and getattr(m, "ndim", 0) == 2 and m.shape[0] >= 2:
         total += float(np.std(m, axis=0).mean()) / 0.12
@@ -861,7 +871,12 @@ class MemoryAttention:
         # hold (borderline-band medians stay visible for same-
         # regime consumers; cross-regime pairs have no STRUCTURE
         # gate, so the verdict itself must carry the verification).
-        if verdict.regime_guarded and verdict.action != "hold":
+        # [Build Z9.5 F4] hold required UNCONDITIONALLY: same-regime
+        # pairs DO have a STRUCTURE gate, but a same-regime veto /
+        # relax / abstain verdict means the bank entry contradicts
+        # the candidate -- expanding on it seeds the figure from a
+        # rejected snapshot (slot0 veto 0.301 must not expand kf1).
+        if verdict.action != "hold":
             return None
         if verdict.median_score is None \
                 or verdict.median_score < self.cfg.expand_min_median \
@@ -902,7 +917,9 @@ class MemoryAttention:
             return None
         if verdict is None:
             verdict = self.verify(cand)
-        if verdict.regime_guarded and verdict.action != "hold":
+        # [Build Z9.5 F4] hold required unconditionally (see
+        # matched_anchors); regime_guarded only affects cue gating.
+        if verdict.action != "hold":
             return None
         if verdict.median_score is None \
                 or verdict.median_score < self.cfg.expand_min_median \

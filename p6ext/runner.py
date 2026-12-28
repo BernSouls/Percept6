@@ -172,7 +172,8 @@ def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
 
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
                        positions: Mapping[Any, Sequence[float]],
-                       keep_ids: Any = None
+                       keep_ids: Any = None,
+                       live_ids: Any = None
                        ) -> frontend.ViewInput:
     """Zero-Gabor tracked snapshot: previous graph, moved anchors.
 
@@ -185,18 +186,38 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
     from the copied graph (child re-slicing), so the built map
     cannot carry parent/sibling Places.
-    """
+
+    [Build Z9.5 F2] scene-graph population is now LIVE-tracking
+    driven, decoupled from foreground identity: position entries
+    for nodes absent from the previous graph (replenished
+    ``nid < 0`` Shi-Tomasi tracks) are ADDED as live anchors at
+    their current coordinates instead of being silently dropped, and
+    when ``live_ids`` is given, previous-graph nodes explained by
+    NO live track are pruned as genuinely dead -- floored so the
+    remaining anchor count never drops below ``PLACE_MIN`` (an
+    fg-only `positions` dict must never starve the scene graph).
+    Callers that cannot enumerate every live track pass
+    ``live_ids=None`` (legacy: update-only, no prune)."""
     graph = copy.deepcopy(prev_graph)
     anchors = getattr(graph.subgraph, "anchor_of_node", None)
     if anchors is not None:
         for nid, xy in positions.items():
-            if nid in anchors:
-                anchors[nid] = (float(xy[0]), float(xy[1]))
+            anchors[nid] = (float(xy[0]), float(xy[1]))
     node_positions = getattr(graph, "node_positions", None)
     if node_positions:
         for nid, xy in positions.items():
-            if nid in node_positions:
-                node_positions[nid] = (float(xy[0]), float(xy[1]))
+            node_positions[nid] = (float(xy[0]), float(xy[1]))
+    if live_ids is not None and anchors is not None:
+        _live = set(live_ids)
+        _n_keep = sum(1 for _n in anchors if _n in _live)
+        from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
+        if _n_keep >= int(_PLACE_MIN):
+            for _nid in [n for n in anchors if n not in _live]:
+                del anchors[_nid]
+            if node_positions:
+                for _nid in [n for n in node_positions
+                             if n not in _live]:
+                    del node_positions[_nid]
     if keep_ids is not None:
         graph = _restrict_graph_nodes(graph, keep_ids)
     empty_dense = DenseField(nodes=(), maps={}, stats={})
@@ -247,6 +268,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       gate_candidates_by_fg_mask: bool = False,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
+                      live_ids: Any = None,
                       coverage_fill: bool = False,
                       typed_structure: bool = False,
                       additive_first: bool = False,
@@ -260,7 +282,8 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
     must fall back from (e.g. a full `build_place_map`/`load_view`),
     never a fabricated map.
     """
-    view_input = tracked_view_input(prev_graph, image, positions)
+    view_input = tracked_view_input(prev_graph, image, positions,
+                                    live_ids=live_ids)
     try:
         pm = build_place_map(
             "unused", view_id=view_id, object_id=object_id,
@@ -428,6 +451,36 @@ def _robust_fg_keep(pts, support_radius):
     if len(best) < 4 or len(best) == n:
         return list(best) if len(best) < n else None
     return sorted(best)
+
+
+def greedy_place_assignment(pred_pts, anchors, radius):
+    """[Build Z9.5 F1] greedy 1-to-1 track->place assignment.
+
+    Every (dist, row, place) triple within ``radius`` competes
+    nearest-first (the `_phaseb_assign` pattern); each row and
+    each place is claimed at most once.  ``radius <= 0`` keeps the
+    legacy unbounded behaviour (stub maps).  Returns {row: index}.
+    """
+    out = {}
+    if not len(anchors) or not len(pred_pts):
+        return out
+    triples = []
+    for k, pp in enumerate(pred_pts):
+        for pi, aa in enumerate(anchors):
+            bd = float(np.hypot(float(aa[0]) - float(pp[0]),
+                                float(aa[1]) - float(pp[1])))
+            if radius > 0 and bd >= radius:
+                continue
+            triples.append((bd, k, pi))
+    triples.sort(key=lambda q: q[0])
+    used_k, used_p = set(), set()
+    for _bd, k, pi in triples:
+        if k in used_k or pi in used_p:
+            continue
+        out[k] = pi
+        used_k.add(k)
+        used_p.add(pi)
+    return out
 
 
 class Stage1Runner:
@@ -1323,6 +1376,12 @@ class Stage1Runner:
                 self._z4_max_extent = _e
         _last = getattr(self, "_z4_last_region", None)
         _age = (self._z4_gate_calls - int(_last[1])) if _last else None
+        # [Build Z9.5 F1 note] this reads the PREVIOUS frame's
+        # belief (the current frame's belief is only computed at
+        # the end of step_frame) -- causal by construction, and
+        # self._pm here is likewise the t-1 map.  Both are stale
+        # by one frame at most and only ever PROPOSE the gate
+        # region; the caller-mask branch above is unaffected.
         bel = getattr(self, "last_top_down_belief", None)
         _pts = ()
         if bel is not None and getattr(bel, "active", False):
@@ -1806,7 +1865,14 @@ class Stage1Runner:
             # [Build Z3 grouping channel] an active belief seeds
             # prev_fg_weights for its labelled tids (object survives
             # brief pauses/occlusions); ablatable via "grouping".
-            _seed_w = dict(getattr(self, "_cf_weights", {}) or {})
+            # [Build Z9.5 F14] _cf_weights is keyed by PERSISTENT
+            # track id (place_ids churn every rebuild); convert to
+            # this frame's place_ids for the dorsal consumer.
+            _seed_w = {}
+            _cf_stored = getattr(self, "_cf_weights", {}) or {}
+            for _pid2, _tid2 in place_to_tid.items():
+                if _tid2 in _cf_stored:
+                    _seed_w[_pid2] = float(_cf_stored[_tid2])
             _td2 = getattr(self, "last_top_down_belief", None)
             if (getattr(self, "enable_top_down_feedback", False)
                     and _td2 is not None and _td2.active
@@ -1829,7 +1895,12 @@ class Stage1Runner:
                 prev_fg_weights=_seed_w,
                 smooth_speed=_z4sm, smooth_k=6 if _z4sm else 0)
             self.last_common_fate = cf
-            self._cf_weights = dict(cf.place_weights or {})
+            # [Build Z9.5 F14] persist by track_id via place_to_tid;
+            # tids absent this frame are pruned (not carried).
+            self._cf_weights = {
+                place_to_tid[_pid]: float(_w)
+                for _pid, _w in (cf.place_weights or {}).items()
+                if _pid in place_to_tid}
             results.append(cf)
             if cf.observable:
                 fg_weights = cf.place_weights
@@ -2336,6 +2407,18 @@ class Stage1Runner:
         self.last_top_down_belief = TopDownBelief()
         self._td_confirmed = False
         self._td_stale = 0
+        # [Build Z9.5 F7] figure persistence, enclosure cache,
+        # current map/geoms, static-matched witness points and
+        # L10 counters must not outlive a reset either (recycled
+        # tids/places would otherwise inherit stale figure state).
+        self._fig_persist = None
+        self._z7e_prev_image = None
+        self._enc_cache = None
+        self._pm = None
+        self._geoms = None
+        self._static_matched_pts = np.zeros((0, 2))
+        self._l10_excluded_rows = 0
+        self._l10_last_excluded = 0
         self._cur_positions = {}
         self._stage3_prev_graph = None
         self._stage3_prev_pids = None
@@ -3428,9 +3511,18 @@ class Stage1Runner:
                     # Phase-A prediction (epoch mixing snapped
                     # tracks to wrong deform nodes under motion).
                     _prev_gi = prev_xy[gi]
+                    # [Build Z9.5 F1] same support-radius bound as
+                    # the assembly assignment: a far fg track must
+                    # not snap its Phase-B prediction onto an
+                    # unrelated place's deform node.
+                    _sr_pb = float(getattr(self._pm, "support_radius",
+                                           0.0) or 0.0) \
+                        if self._pm is not None else 0.0
                     for place in base_places:
                         dd = float(np.hypot(place.anchor[0] - _prev_gi[0],
                                             place.anchor[1] - _prev_gi[1]))
+                        if _sr_pb > 0 and dd >= _sr_pb:
+                            continue
                         if best_d is None or dd < best_d:
                             best_pid, best_d = place.place_id, dd
                     tid_prev = self.tracks.track_of(best_pid) \
@@ -3440,6 +3532,48 @@ class Stage1Runner:
                             map(float, deform_pred[tid_prev]))
                         pred_xy[gi] = np.asarray(deform_pred[tid_prev],
                                                  dtype=float)
+            # [Build Z9.5 F2] live background nodes stay current:
+            # match bg rows to prev-graph anchors by prev-epoch
+            # proximity (greedy 1-to-1, KD-tree), then update those
+            # nodes to their CURRENT tracked coords.  Scene-graph
+            # population is decoupled from fg identity (fg_idx /
+            # _positions2d / cold seeds unchanged); tracked_view_
+            # input prunes only nodes no live row explains, floored
+            # at PLACE_MIN anchors, so low-fg frames cannot starve
+            # the tracked rebuild / belief / freeze.
+            _prev_anchors = getattr(
+                getattr(self._prev_graph, "subgraph", None),
+                "anchor_of_node", None) or {}
+            if _prev_anchors and len(bg_mask) == len(prev_xy):
+                try:
+                    from scipy.spatial import cKDTree as _CKD
+                    _sr_pm = float(getattr(self._pm, "support_radius",
+                                           0.0) or 0.0) \
+                        if self._pm is not None else 0.0
+                    _tol = max(2.0, 0.25 * _sr_pm)
+                    _nids = list(_prev_anchors)
+                    _acoords = np.asarray(
+                        [_prev_anchors[n] for n in _nids], float)
+                    _bg_rows = np.flatnonzero(bg_mask)
+                    if len(_bg_rows) and len(_acoords):
+                        _dd, _ii = _CKD(_acoords).query(
+                            prev_xy[_bg_rows], k=1)
+                        _cand = sorted(
+                            (float(_dd[j]), int(_bg_rows[j]),
+                             _nids[int(_ii[j])])
+                            for j in range(len(_bg_rows))
+                            if float(_dd[j]) <= _tol
+                            and _nids[int(_ii[j])] not in positions)
+                        _used_gi, _used_nid = set(), set()
+                        for _d, _gi, _nid in _cand:
+                            if _gi in _used_gi or _nid in _used_nid:
+                                continue
+                            positions[_nid] = tuple(
+                                map(float, cur_xy[_gi]))
+                            _used_gi.add(_gi)
+                            _used_nid.add(_nid)
+                except Exception:
+                    pass
             _z4reg, _z4fgm, _z4gate = self._z4_motion_gate(fg_mask)
             #: [Build Z5] pinned enrollment-scale pooling (see
             #: _refresh_2d); retries keep the pin for scale identity.
@@ -3451,6 +3585,7 @@ class Stage1Runner:
             pm_new, geoms_new, geoms_reused = build_tracked_map(
                 self._prev_graph, self._image, positions,
                 view_id=view_id, object_id=object_id,
+                live_ids=set(positions),
                 fg_mask=_z4fgm, prev_geoms=self._geoms,
                 gate_candidates_by_fg_mask=_z4gate, region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=_z5m,
@@ -3464,6 +3599,7 @@ class Stage1Runner:
                 pm_new, geoms_new, geoms_reused = build_tracked_map(
                     self._prev_graph, self._image, positions,
                     view_id=view_id, object_id=object_id,
+                    live_ids=set(positions),
                     fg_mask=fg_mask, prev_geoms=self._geoms,
                     support_radius=_pin_sup, coverage_fill=_z5m,
                     typed_structure=_z5m, additive_first=_z5m,
@@ -3508,16 +3644,30 @@ class Stage1Runner:
         if self._pm is not None and (
                 self._pm.view_id == view_id
                 or state != "unobservable"):
+            # [Build Z9.5 F1] bounded 1-to-1 fg->place assignment
+            # (greedy nearest-first within support_radius, the
+            # _phaseb_assign pattern): the old unbounded nearest
+            # scan let far/noise fg tracks claim ANY place and
+            # silently overwrite a cat place's lk binding (many
+            # tracks -> one tid).  Stub maps without a usable
+            # support_radius keep the legacy unbounded behaviour.
+            _asm_places = list(self._pm.places)
+            _sr_asm = float(getattr(self._pm, "support_radius", 0.0)
+                            or 0.0)
+            _asm = {}
+            if _asm_places and len(fg_idx):
+                _n_asm = min(len(fg_idx), len(tracked_ids))
+                _pred_pts = pred_xy[[int(fg_idx[_k2])
+                                     for _k2 in range(_n_asm)]]
+                _anch_pts = [pl.anchor for pl in _asm_places]
+                for _k2, _pi in greedy_place_assignment(
+                        _pred_pts, _anch_pts, _sr_asm).items():
+                    _asm[_k2] = _asm_places[_pi].place_id
             for k, gi in enumerate(fg_idx):
                 if k >= len(tracked_ids):
                     break
                 pred = pred_xy[gi]
-                best_pid, best_d = None, None
-                for place in self._pm.places:
-                    dd = float(np.hypot(place.anchor[0] - pred[0],
-                                        place.anchor[1] - pred[1]))
-                    if best_d is None or dd < best_d:
-                        best_pid, best_d = place.place_id, dd
+                best_pid = _asm.get(k)
                 if best_pid is None:
                     continue
                 # pred already carries the Phase-B refinement (per-track,
@@ -3586,6 +3736,13 @@ class Stage1Runner:
                     # step head from prev-epoch consistent pairs.)
                 _records.append((tid, float(place.figure_weight), rvec,
                                  _canon_tid))
+            # [Build Z9.5 F1] prune lk bindings for tids not seen in
+            # this frame's assembly (dead tracks / lost places) so
+            # recycled tids never inherit a stale LK identity.
+            if getattr(self, "_lk_by_track2d", None):
+                self._lk_by_track2d = {
+                    _t: _lk for _t, _lk in self._lk_by_track2d.items()
+                    if _t in info}
             if z_by_place and ego_T is not None:
                 med_z = float(np.median(list(z_by_place.values())))
                 if med_z > 0:
@@ -3880,6 +4037,19 @@ class Stage1Runner:
         self._video_depth_build()
         self._build_object_model_2d()
         self._update_top_down_belief()
+        # [Build Z9.5 F7] 2D-only liveness: with no depths the
+        # controller can never anchor (n_anchored == 0 forever),
+        # so its "never acquired" watchdog would spuriously
+        # reinit after 90 quiet frames despite a valid tracked
+        # map.  In 2D-only mode a valid current-frame map IS
+        # liveness; keyframe.py's contract stays untouched.
+        if not getattr(self, "_depths", None) \
+                and getattr(self, "_pm", None) is not None \
+                and getattr(self._pm, "view_id", None) == view_id:
+            try:
+                self.controller.live.alive()
+            except Exception:
+                pass
         why = self.controller.step(obs_list)
         if self.enable_stage2:
             self._stage2_check(view_id, z_by_place, _records)

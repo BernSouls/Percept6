@@ -237,7 +237,11 @@ class TrackSet(NamedTuple):
 
 def filter_tracks_by_mask(prev_xy, cur_xy, bg_mask, tracked_ids, fg_mask, *,
                           margin_px=2.0, reassign_outside_to_bg=False) -> TrackSet:
-    """fg_mask refers to the current frame. All inputs are row-aligned."""
+    """fg_mask refers to the current frame. All inputs are row-aligned.
+
+    [Build Z9.5] mask-consistency filter (drops rows contaminated
+    by a caller fg_mask), NOT a splitter; canonical splitter is
+    `p6ext.fg_split.split_bg_fg`."""
     prev, cur = np.asarray(prev_xy, float), np.asarray(cur_xy, float)
     bg, ids = np.array(bg_mask, bool), tuple(tracked_ids)
     if not len(prev) == len(cur) == len(bg) == len(ids):
@@ -256,7 +260,14 @@ def filter_tracks_by_mask(prev_xy, cur_xy, bg_mask, tracked_ids, fg_mask, *,
 
 
 def split_tracks_bg_fg(prev_xy, cur_xy, image_wh, *, noise_px=0.35, fg_mask=None, min_bg=12):
-    """Returns (bg_mask, reason). All-False bg_mask means the split abstained."""
+    """Returns (bg_mask, reason). All-False bg_mask means the split abstained.
+
+    [Build Z9.5] LEGACY/test-only splitter -- NOT canonical.  The
+    canonical production bg/fg split is `p6ext.fg_split.split_bg_fg`
+    (aged-track hypothesis compare, border-texture turntable guard,
+    age==1 classification, empty-bg abstain contract).  This helper
+    survives only for test_new_cues coverage; do not wire new code
+    to it."""
     prev, cur = np.asarray(prev_xy, float), np.asarray(cur_xy, float)
     finite = np.isfinite(prev).all(1) & np.isfinite(cur).all(1)
     if fg_mask is not None:

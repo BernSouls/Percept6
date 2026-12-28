@@ -482,6 +482,7 @@ def main():
                     else:
                         bg_mask=np.zeros(0,bool); split_mode="empty"
                     fg_ids=[i for i,b in zip(ids,bg_mask) if not b]
+                    if isinstance(split_mode, str) and split_mode.startswith("abstain"): fg_ids = []  # [Z9.5 Bug A] abstain: honest unobservable ego, never fg = ~bg
                 depths=None;depth_diag={}
                 R_cam=recs[t].R_wc; c_cam=R_cam@(-recs[t].C); ref_dist=float(np.linalg.norm(recs[t].C))
                 if t>=1 and runner.current_map is not None:
