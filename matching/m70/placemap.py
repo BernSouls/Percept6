@@ -1474,8 +1474,12 @@ def _v2_precompute(grey, rgb, support_r: float, *,
     highlights are blind for COLOUR but keep their silhouette in
     BOUNDARY/SURFACE/STRUCTURE -- the 1-px erosion of ``valid_grad``
     must not erase a clipped-white object against mid-grey clutter.
-    (``bright_uniform_border`` is retained for caller compatibility;
-    it no longer changes luminance validity.)
+    (``bright_uniform_border`` no longer changes luminance
+    validity, but it is NOT dead: when set (bright uniform frame
+    border), ``valid_col`` keeps the SNR mask alone instead of
+    intersecting the luminance range -- reachable on
+    bright-bordered frames and load-bearing there.  Removal was
+    audited in Z9.5 F22 and rejected; see findings.)
     """
     from scipy.ndimage import gaussian_filter as _gf
     from scipy.ndimage import binary_erosion as _erode

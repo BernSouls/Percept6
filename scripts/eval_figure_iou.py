@@ -34,6 +34,15 @@ All modes sweep ``SeedFilterConfig.enc_min`` (default
 0.15/0.25/0.30/0.40) and report per-frame IoU, median/IQR, pop rate,
 and median enclosure contrast (mean_in_mask - mean_out_of_mask).
 
+[Build Z9.5 F16] parity notes: seed filter + growth run the
+runner's FigureConfig/SeedFilterConfig bindings (support-bound
+link_radius, texture-ridge enclosure, eroded belief core).
+Residual divergences needing live runner state, deliberately NOT
+replayed: the ego-compensated parallax veto maps, the fused
+depth-order gain raster, and the static_matched seed pool.
+Trace-mode link_radius uses the recorded snapshot's
+support_radius (runner uses the current map's).
+
 Examples (PC agent, SegTrackv2 on disk)::
 
     python scripts/eval_figure_iou.py --dir <SegTrackv2_frames_dir> <SegTrackv2_masks_dir> --json segtrackv2_iou.json
@@ -109,7 +118,7 @@ def _sample(field, pts, shape):
 
 
 def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
-               enc_min, origins=None):
+               enc_min, origins=None, link_radius=None):
     """One F frame through the production seed filter + growth.
     Returns the FigureRegion (abstains honestly on empty seeds)."""
     layers = compute_boundary_layers(image, flow=flow)
@@ -117,7 +126,13 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
     kept = np.zeros((0, 2), float)
     finfo = {"reason": "empty_candidates"}
     if cand_pts is not None and len(cand_pts):
-        enc_map, _ = _enclosure_map(image, image.ndim == 3, layers)
+        # [Build Z9.5 F16] production parity: the runner's frame
+        # enclosure is computed WITH the texture ridge
+        # (runner._frame_enc_map); the eval previously used the
+        # unridged map, so seed-filter enclosure gating replayed
+        # a different F than production.
+        enc_map, _ = _enclosure_map(image, image.ndim == 3, layers,
+                                    texture_ridge=True)
         penc = _sample(enc_map, cand_pts, shape)
         plab = None
         if image.ndim == 3:
@@ -143,16 +158,37 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
                     SeedFilterConfig(enc_min=float(enc_min)))
             except Exception:
                 _bmodes = None
+        # [Build Z9.5 F16] production parity: the runner binds
+        # link_radius to the current map's support radius
+        # (floor 12px, Z7f audit fix); the eval silently used the
+        # 28px library default.  Trace mode threads the recorded
+        # snapshot's support_radius; oracle/synthetic modes have
+        # no place map and take the runner floor.
+        _lr = 12.0 if link_radius is None else max(12.0, float(link_radius))
         kept, finfo = filter_seed_points(
             np.asarray(cand_pts, float), cand_pc, plab,
             belief_mask=belief_mask, belief_lab=belief_lab,
             shape=shape, point_enc=penc, is_cold=_is_cold,
             border_modes=_bmodes,
-            cfg=SeedFilterConfig(enc_min=float(enc_min)))
+            cfg=SeedFilterConfig(enc_min=float(enc_min),
+                                 link_radius=_lr))
     seeds = seeds_from_points([(float(x), float(y)) for x, y in kept],
                               shape, radius=2) if len(kept) \
         else np.zeros(shape, bool)
-    region = build_figure(image, layers, seeds, seed_info=finfo)
+    # [Build Z9.5 F16] production parity: runner FigureConfig
+    # (runner._update_figure_gain) -- enc_texture_ridge=True is
+    # the active difference (library default False); the other
+    # constants duplicate the runner's explicit values so future
+    # runner tuning drifts visibly here.  Residual divergences
+    # (no parallax/depth-order maps, no static_matched pool --
+    # both need live runner state) are documented in the module
+    # docstring.
+    from p6ext.figure import FigureConfig as _FigureConfig
+    region = build_figure(
+        image, layers, seeds, seed_info=finfo,
+        cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
+                          texture_coh_hi=0.75, texture_coh_min=0.35,
+                          parallax_hard=0.25, enc_texture_ridge=True))
     # [Build Z7f audit fix] recover each kept point's pool of origin
     # by exact-coordinate match (kept rows are verbatim input rows;
     # cold wins collisions, mirroring the runner) so the caller can
@@ -209,9 +245,10 @@ def evaluate(frames, gt_masks, seed_source, enc_sweep):
                     "flow_bwd": _bwd_flow(frames, t)})
             pts, pc, bmask, blab = _ss[0], _ss[1], _ss[2], _ss[3]
             origins = _ss[4] if len(_ss) > 4 else None
+            _link_radius = _ss[5] if len(_ss) > 5 else None
             region, _layers, kept, kept_origins = _run_frame(
                 img, flows[t], pts, pc, bmask, blab, enc_min,
-                origins=origins)
+                origins=origins, link_radius=_link_radius)
             ious.append(mask_iou(region.mask, gt))
             if region.abstain_reason is None:
                 pops += 1
@@ -311,7 +348,14 @@ def seed_gt_cold_then_temporal(t, ctx):
         warped = persist.warp_forward(ctx["flow_bwd"])
         if warped is not None and warped.any():
             pts = persist.core_points(warped)
-            return pts, None, warped, persist.lab, \
+            # [Build Z9.5 F16] belief mask = 2px-eroded warped
+            # core (runner + trace-mode parity; raw warped was
+            # passed here).
+            from scipy.ndimage import binary_erosion as _erode_syn
+            _core_syn = _erode_syn(warped, structure=np.ones((3, 3), bool),
+                                   iterations=2)
+            _bmask_syn = _core_syn if _core_syn.any() else warped
+            return pts, None, _bmask_syn, persist.lab, \
                 np.full(len(pts), "temporal")
     return np.zeros((0, 2), float), None, None, None, \
         np.zeros((0,), dtype=object)
@@ -369,7 +413,12 @@ def make_seed_trace_mode(snaps_by_t, bank, frames_by_t):
                                  iterations=2)
             bmask = _core_ev if _core_ev.any() else warped
         blab = persist.lab if persist.active else None
-        return pts, pc, bmask, blab, _org
+        # [Build Z9.5 F16] runner binds link_radius to the CURRENT
+        # map's support radius; the recorded snapshot's support
+        # is the closest trace-available equivalent.
+        _sup = float(getattr(snap, "support_radius", 0.0) or 0.0) \
+            if snap is not None else 0.0
+        return pts, pc, bmask, blab, _org, _sup
 
     seed_trace.__name__ = "trace_cold_plus_temporal"
     return seed_trace

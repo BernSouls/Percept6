@@ -360,6 +360,16 @@ def build_graph(image: np.ndarray, name: str = "",
                             + list(out), _merged_positions())
                     elif lens_name == "CurveComplex":
                         _mint_higher(out, _merged_positions())
+                # [Build Z9.5 F20] unconditional catch-up mint for
+                # the accumulated lens_dets: above, they are minted
+                # only when TextureBoundary itself runs.  A skipped
+                # TextureBoundary (declared inputs missing) left
+                # EndStopped/RegionShape/Polarity detections --
+                # present in D_bind_all via tier_dets -- with NO
+                # pattern nodes minted.  Idempotent via the
+                # higher_present/v1_present guards, so the normal
+                # path (TextureBoundary ran) is bit-identical.
+                _mint_higher(lens_dets, _merged_positions())
 
         # D_bind_all, in the pipeline's fixed union order
         D_v2 = (list(tier_dets.get("Contour", []))

@@ -70,12 +70,19 @@ def test_f2_prune_floored_at_place_min():
 
 
 def test_f2_no_live_ids_legacy_update_only():
+    # [Z9.5 CP3 correction] legacy path (live_ids=None) is
+    # UPDATE-ONLY (the Z9 contract): unseen ids are added only
+    # when the caller enumerates live tracks.  CP1 initially
+    # added unconditionally, which admitted foreign str keys
+    # from _reslice_child and crashed build_place_map sorting
+    # (test_build_s::test_reslice_child_prunes_and_fallback).
     img = np.zeros((96, 96, 3), np.uint8)
     g = _fake_graph(50)
     vi = tracked_view_input(g, img, {3: (9.0, 9.0), -7: (5.0, 5.0)})
     anch = vi.graph.subgraph.anchor_of_node
-    assert anch[3] == (9.0, 9.0) and anch[-7] == (5.0, 5.0)
-    assert len(anch) == 51
+    assert anch[3] == (9.0, 9.0)
+    assert -7 not in anch
+    assert len(anch) == 50
 
 
 # ------------------------------------------------------------------- F4

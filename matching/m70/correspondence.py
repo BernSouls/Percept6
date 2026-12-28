@@ -2862,8 +2862,12 @@ def _extra_agreement(extra_a, extra_b) -> float:
     else:
         db = _EXTRA_DICT_CACHE.get(extra_b)
         if db is None:
+            # [Build Z9.5 F22] bounded cache (4096): evict the
+            # oldest quarter instead of clearing everything
+            # (pure memo -- results bit-identical either way).
             if len(_EXTRA_DICT_CACHE) >= 4096:
-                _EXTRA_DICT_CACHE.clear()
+                for _old in list(_EXTRA_DICT_CACHE)[:1024]:
+                    _EXTRA_DICT_CACHE.pop(_old, None)
             db = dict(extra_b)
             _EXTRA_DICT_CACHE[extra_b] = db
         get_b = db.get

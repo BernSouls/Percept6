@@ -907,6 +907,10 @@ def _diffuse_enclosure(shape: Tuple[int, int],
         if not np.isfinite(_vf).all():
             return np.zeros((h, w), np.float32)
         v_free = _vf.reshape(hw, ww)
+        # [Build Z9.5 F22] bound the free-solve cache (pure memo;
+        # keys are work-grid shapes x lam, practically a handful).
+        if len(_SP_FREE_CACHE) >= 32:
+            _SP_FREE_CACHE.clear()
         _SP_FREE_CACHE[key] = v_free
     enc = np.clip(1.0 - v_edge / np.maximum(v_free, 1e-9), 0.0, 1.0)
     if enc.shape != (h, w):

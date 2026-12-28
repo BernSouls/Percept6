@@ -200,13 +200,23 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     ``live_ids=None`` (legacy: update-only, no prune)."""
     graph = copy.deepcopy(prev_graph)
     anchors = getattr(graph.subgraph, "anchor_of_node", None)
+    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
+    # ADDED only on the live-tracking path (live_ids given, int
+    # track ids from step_frame).  The legacy path restores the
+    # Z9 update-only guard: _reslice_child passes str(nid) keys
+    # that must never be inserted alongside int node ids (mixed
+    # types crashed downstream sorting in build_place_map --
+    # test_build_s reslice regression).
+    _add_new = live_ids is not None
     if anchors is not None:
         for nid, xy in positions.items():
-            anchors[nid] = (float(xy[0]), float(xy[1]))
+            if nid in anchors or _add_new:
+                anchors[nid] = (float(xy[0]), float(xy[1]))
     node_positions = getattr(graph, "node_positions", None)
     if node_positions:
         for nid, xy in positions.items():
-            node_positions[nid] = (float(xy[0]), float(xy[1]))
+            if nid in node_positions or _add_new:
+                node_positions[nid] = (float(xy[0]), float(xy[1]))
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
@@ -956,13 +966,21 @@ class Stage1Runner:
             kw["accept_median_px"] = self._staged_accept
         r = verify_cloud(cloud, corr, **kw)
         # [Build R fix] twin correction: on near-planar clouds the
-        # estimator's depth-order disambiguation only considers twins
-        # within 5% Huber cost of the primary (verify3d.py), so noisy
-        # correspondences can return the flipped twin and verify then
-        # rejects via depth_order_inverted even though xy projections
-        # (residuals/visibility) are IDENTICAL for the twin.  When
-        # depth inversion is the ONLY failing gate and flipped
-        # agreement strictly dominates, accept the flipped pose.
+        # estimator's depth-order disambiguation can still return
+        # the wrong +-tilt twin under noisy correspondences
+        # (verify3d.py: 2.5x-cost window + planar-twin candidate),
+        # and verify then rejects via depth_order_inverted even
+        # though xy projections (residuals/visibility) are
+        # IDENTICAL for the twin.  When depth inversion is the ONLY
+        # failing gate and flipped agreement strictly dominates,
+        # accept the flipped pose.
+        # [Build Z9.5 F21] RESTRICTION (harmonised with verify3d):
+        # the planar_twin correction applies ONLY to near-planar
+        # clouds (sv[2] <= 0.35*sv[0], the same criterion verify3d
+        # uses for twin candidacy).  On non-planar clouds the
+        # "twin" is not projection-equivalent, so a depth inversion
+        # is not twin noise -- genuine inversions stay rejected
+        # (the >80deg non-planar retry below is their only path).
         # All other verify gates are re-checked against the staged
         # values before correcting -- genuine inversions (median or
         # visibility also failing) stay rejected.
@@ -986,8 +1004,13 @@ class Stage1Runner:
                 _by, _X, _x = _corr_arrays(cloud, corr, kw)
                 _gate = float(kw.get("accept_median_px",
                                      self.accept_median_px))
-                _twin = planar_twin(r.pose, _X) if _X is not None \
-                    and len(_X) >= 4 else None
+                _planar_r = False
+                if _X is not None and len(_X) >= 4:
+                    _svr = np.linalg.svd(_X - _X.mean(0),
+                                         compute_uv=False)
+                    _planar_r = bool(len(_svr) >= 3 and _svr[0] > 0
+                                     and _svr[2] <= 0.35 * _svr[0])
+                _twin = planar_twin(r.pose, _X) if _planar_r else None
                 _agree = None
                 if _twin is not None and abs(_twin.det - 1.0) < 1e-6 \
                         and kw.get("depth_order_edges"):
