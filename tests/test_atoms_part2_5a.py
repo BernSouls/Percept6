@@ -241,7 +241,7 @@ def test_split_isolation_and_unlabelled_guards():
 
 def test_artifact_roundtrip_and_guards(tmp_path):
     art = FA.AtomsFit(
-        basis_version="v3", mode="raw-only",
+        basis_version=V3.BASIS_VERSION, mode="raw-only",
         global_mean={f: (0.0,) * V3.FORM_DIMS[f] for f in FA.FORMS},
         global_spread={f: (1.0,) * V3.FORM_DIMS[f] for f in FA.FORMS},
                     temperature_v3={f: 1.5 for f in FA.FORMS},
@@ -262,7 +262,7 @@ def test_artifact_roundtrip_and_guards(tmp_path):
     with pytest.raises(ValueError):
         art.score("COLOUR", blank, blank, fg_mask=1)
     with pytest.raises(ValueError):
-        FA.AtomsFit(basis_version="v3", mode="raw-only",
+        FA.AtomsFit(basis_version=V3.BASIS_VERSION, mode="raw-only",
                     global_mean=art.global_mean,
                     global_spread={f: (0.0,) * V3.FORM_DIMS[f]
                                    for f in FA.FORMS},
@@ -294,7 +294,7 @@ def test_invariance_gate_exposure_and_rotation():
         kts[f] = FA.fit_kernel_temperature(dzs)
         ds = [FA.kernel_distance(z, kts[f]) for z in dzs]
         temps[f] = FA.fit_temperature(ds)
-    art = FA.AtomsFit(basis_version="v3", mode="raw-only",
+    art = FA.AtomsFit(basis_version=V3.BASIS_VERSION, mode="raw-only",
                       global_mean=mean, global_spread=spread,
                       temperature_v3=temps, kernel_temperature=kts,
                       min_dims=dict(V3.MIN_DIMS),
@@ -419,7 +419,7 @@ def test_arm_b_vs_arm_a_floor():
         curves[f] = FA.fit_form_curve(
             f, dpos[f], _objs(len(dpos[f]), "fit"),
             dneg[f], _objs(len(dneg[f]), "fitx"), temps[f])
-    art = FA.AtomsFit(basis_version="v3", mode="raw-only",
+    art = FA.AtomsFit(basis_version=V3.BASIS_VERSION, mode="raw-only",
                       global_mean=mean, global_spread=spread,
                       temperature_v3=temps, kernel_temperature=kts,
                       min_dims=dict(V3.MIN_DIMS), curves_raw=curves)
@@ -475,21 +475,77 @@ def test_arm_b_vs_arm_a_floor():
 
 
 # ------------------------------------------------------------- Audit B
-def test_flat_patch_colour_abstains():
-    # [Audit B1] a perfectly flat patch has zero chroma SNR: the
-    # COLOUR block must be invalid (abstain), never scored.
+def test_flat_patch_colour_pair_level_abstain():
+    # [Audit C5] a flat patch is a valid single measurement, but a
+    # PAIR of achromatic patches abstains (distance ~0 to every
+    # flat patch); achromatic-vs-chromatic is scored as mismatch.
     flat = np.full((SZ, SZ, 3), 0.45)
-    pre = _precompute(flat)[0]
-    blk = V3.extract_forms(pre, (112.0, 112.0), R)["COLOUR"]
-    assert blk.valid is False
-    assert FA.raw_distance(blk, blk, [1.0] * 6, 4) is None
+    orange = np.full((SZ, SZ, 3), [0.72, 0.34, 0.34])
+    bf = V3.extract_forms(_precompute(flat)[0], (112.0, 112.0),
+                          R)["COLOUR"]
+    bo = V3.extract_forms(_precompute(orange)[0], (112.0, 112.0),
+                          R)["COLOUR"]
+    assert bf.valid is True and bf.chroma_mean < V3.COLOUR_CHROMA_FLOOR
+    assert bo.chroma_mean >= V3.COLOUR_CHROMA_FLOOR
+    assert FA.dz2_vector(bf, bf, [1.0] * 6, 4) is None
+    assert FA.dz2_vector(bf, bo, [1.0] * 6, 4) is not None
 
 
 def test_textured_patch_layout_valid_small_radius():
     # [Audit B2] a textured 128px patch at radius 8 keeps a valid
     # LAYOUT block (valid-disk-pixel coverage, not 8x64 cells which
-    # a 201px disk can never fill).
+    # a 201px disk can never fill).  [Audit C7] the anchor must also
+    # have a coherent pooled orientation, so scan deterministically
+    # for one and assert existence (pre-C2 NO anchor qualified).
     img = _make_img()
     pre = _precompute(img)[0]
-    forms = V3.extract_forms(pre, (112.0, 112.0), 8.0)
-    assert forms["LAYOUT-pol"].valid is True
+    found = None
+    for y in range(40, 190, 10):
+        for x in range(40, 190, 10):
+            b = V3.extract_forms(pre, (float(x), float(y)),
+                                 8.0)["LAYOUT-pol"]
+            if b.valid:
+                found = b
+                break
+        if found is not None:
+            break
+    assert found is not None and found.valid is True
+
+
+def test_blob_layout_abstains_low_coherence():
+    # [Audit C7] a radially symmetric blob has ~0 pooled coherence:
+    # LAYOUT must not align sectors to its (meaningless) axis.
+    yy, xx = np.mgrid[0:SZ, 0:SZ]
+    r2 = (xx - 112.0) ** 2 + (yy - 112.0) ** 2
+    blob = np.stack([0.3 + 0.45 * np.exp(-r2 / (2 * 18.0 ** 2))] * 3, -1)
+    pre = _precompute(np.clip(blob, 0, 1))[0]
+    blk = V3.extract_forms(pre, (112.0, 112.0), 24.0)["LAYOUT-pol"]
+    assert blk.valid is False
+
+
+def test_old_artifact_schema_raises(tmp_path):
+    # [Audit C4] pre-bump artifacts (v1 schema / missing kernel
+    # temperatures / old basis) fail loud on load, never silently.
+    import json as _json
+    art = FA.AtomsFit(
+        basis_version=V3.BASIS_VERSION, mode="raw-only",
+        global_mean={f: (0.0,) * V3.FORM_DIMS[f] for f in FA.FORMS},
+        global_spread={f: (1.0,) * V3.FORM_DIMS[f] for f in FA.FORMS},
+        temperature_v3={f: 1.5 for f in FA.FORMS},
+        kernel_temperature={f: 0.7 for f in FA.FORMS},
+        min_dims=dict(V3.MIN_DIMS),
+        curves_raw={f: None for f in FA.FORMS})
+    p = tmp_path / "fit.json"
+    art.save(p)
+    good = _json.loads(p.read_text())
+    assert FA.AtomsFit.from_dict(good).kernel_temperature["COLOUR"] == 0.7
+    old_schema = dict(good, schema="atoms-fit-v1")
+    with pytest.raises(ValueError):
+        FA.AtomsFit.from_dict(old_schema)
+    no_kt = dict(good)
+    del no_kt["kernel_temperature"]
+    with pytest.raises(ValueError):
+        FA.AtomsFit.from_dict(no_kt)
+    old_basis = dict(good, basis_version="v3")
+    with pytest.raises(ValueError):
+        FA.AtomsFit.from_dict(old_basis)

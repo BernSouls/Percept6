@@ -293,12 +293,15 @@ def geometric_change_metrics(A, deform_px: float,
         scale_eff = max(float(scale_log_min), noise_floor)
     else:
         rot_eff = scale_eff = float("inf")
-    # [Audit follow-up] deform is floored absolutely AND
-    # noise-adaptively: the all-neighbour median residual under pure
-    # endpoint jitter scales with sigma_e (~1.18 sigma_e), so an
-    # absolute 1.5px floor false-fires on noisy pans.  Genuine
-    # non-rigid motion is multiples of the jitter median.
-    deform_floor = max(float(deform_min), 3.0 * sigma_e)
+    # [Audit C1] deform floor uses the POOLED rigid noise estimate
+    # only (noise_sigma_px).  sigma_e here also folds in this
+    # neighbourhood's own residuals, so a genuinely deforming
+    # neighbourhood raises its own threshold past the clipped
+    # median and the test can almost never fire.  (Jitter-only
+    # neighbourhoods have resid ~ pooled noise, so the pooled
+    # floor still suppresses pan-jitter false positives.)
+    deform_floor = max(float(deform_min),
+                       3.0 * float(noise_sigma_px or 0.0))
     deformed = float(deform_px) >= deform_floor
     changed = bool(abs(rot) >= rot_eff or abs(ls1) >= scale_eff
                    or abs(ls2) >= scale_eff or deformed)
@@ -338,7 +341,8 @@ def consensus_affine(src_all, dst_all, query_idx: int, radius: float, *,
     """Leave-one-out neighbour-consensus affine for one point.
 
     Neighbours are the other tracked points within
-    ``neighbor_mult * radius`` of the query's anchor position,
+    ``neighbor_mult * radius`` of the query's previous-keyframe
+    row position,
     robustly fitted.  ``neighbor_idx`` may supply a precomputed
     neighbour set (e.g. from a KD-tree); it is still filtered to
     spec (excl. self, within 2r).  Returns None when fewer than
@@ -468,13 +472,15 @@ class SessionBuilder:
     propagated by the script's LK, their endpoints
     ``incoming[point_id] = (x, y, step_fb_err)`` (chain-max FB since
     the previous keyframe) and optional per-point ``photo_deltas``
-    (mean |d log-lum| over the disk, anchor vs current frame).
+    (mean |d log-lum| over the disk, PREVIOUS keyframe vs current
+    frame — the pair being judged, not the chain anchor).
     Chains not fed are dropped (LK death).  Carried rows never pair.
     """
 
     def __init__(self, session_id: str,
                  instance_group: Optional[str] = None, *,
                  redetect_tol_frac: float = 0.35,
+                 grid_redetect_tol_frac: float = 0.75,
                  redetect_tol_min: float = 2.5,
                  photo_delta_min: float = PHOTO_DELTA_MIN,
                  **kw):
@@ -482,6 +488,7 @@ class SessionBuilder:
         self.session_id = str(session_id)
         self.instance_group = instance_group
         self.redetect_tol_frac = float(redetect_tol_frac)
+        self.grid_redetect_tol_frac = float(grid_redetect_tol_frac)
         self.redetect_tol_min = float(redetect_tol_min)
         self.photo_delta_min = float(photo_delta_min)
         self._chains: Dict[int, _Chain] = {}
@@ -584,11 +591,15 @@ class SessionBuilder:
                     # still leave-one-out.
                     kk = min(len(voters),
                              CONSENSUS_MIN_NEIGHBORS + 3)
-                    _dd, idxs = tree.query(src[i], k=kk)
-                    nbr = np.array(sorted({voters[int(j)] for j in
-                                           np.atleast_1d(idxs)
-                                           if voters[int(j)] != i}),
-                                   dtype=int)
+                    # [Audit C3] capped neighbourhood: an uncapped
+                    # kNN let voters hundreds of px away masquerade
+                    # as a LOCAL consensus (used_local=True).
+                    _dd, idxs = tree.query(
+                        src[i], k=kk, distance_upper_bound=4.0 * r)
+                    nbr = np.array(sorted(
+                        {voters[int(j)] for j in np.atleast_1d(idxs)
+                         if int(j) < len(voters)
+                         and voters[int(j)] != i}), dtype=int)
                 local = _consensus_core(src, dst, nbr, resid_px=2.5,
                                         query_xy=src[i])
             out[pid] = local if local is not None else \
@@ -647,8 +658,9 @@ class SessionBuilder:
             for pid in fed_pids:
                 ch = self._chains[pid]
                 cr = float(ch.radius)
-                tol = max(self.redetect_tol_min,
-                          self.redetect_tol_frac * cr)
+                _frac = self.grid_redetect_tol_frac if ch.is_grid \
+                    else self.redetect_tol_frac
+                tol = max(self.redetect_tol_min, _frac * cr)
                 groups.setdefault((round(cr, 6), str(ch.kind), float(tol)),
                                   []).append(
                     (pid, float(incoming[pid][0]),
@@ -684,10 +696,14 @@ class SessionBuilder:
         dst = np.array([(incoming[p][0], incoming[p][1])
                         for p in fed_pids],
                        dtype=np.float64).reshape(-1, 2)
-        # consensus voters: re-detected this keyframe AND clean
+        # consensus voters: re-detected NON-GRID chains with clean
         # step-FB.  Carried / high-FB chains receive a consensus but
-        # never vote (their endpoints must not corrupt neighbours).
-        voter_ok = [(pid in claimed_det
+        # never vote, and GRID chains never vote at all [Audit C2]:
+        # on flat interiors LK returns ~zero flow with ~zero FB
+        # error, which would let meaningless endpoints validate
+        # each other.  Grid points are judged by voter consensus.
+        voter_ok = [(not self._chains[pid].is_grid
+                     and pid in claimed_det
                      and float(incoming[pid][2]) <= STEP_FB_MAX)
                     for pid in fed_pids]
         cons = self._consensus_for_fed(fed_pids, src, dst, voter_ok) \
@@ -703,20 +719,23 @@ class SessionBuilder:
             ex, ey, fb = incoming[pid]
             cres = cons[pid]
             A = cres.affine
-            if pid in claimed_det and not chain.is_grid:
+            if chain.is_grid:
+                # [Audit C2] grid chains emit the LK ENDPOINT and
+                # are non-carried on clean step-FB alone - requiring
+                # a fixed lattice node within tol dropped ~75% of
+                # endpoints (hit area at r=8/16), so consecutive
+                # non-carried grid rows were rare.  A nearby node is
+                # still CONSUMED via the wider grid tol (claim) so
+                # duplicate chains don't pile up; the position/
+                # consistency of the row is judged at the endpoint
+                # under NON-GRID voter consensus (grid never votes),
+                # which is also the flat-area guard: zero-flow LK
+                # on flat interiors fails kf_err under real motion.
+                row_x, row_y = float(ex), float(ey)
+                carried = bool(float(fb) > STEP_FB_MAX)
+            elif pid in claimed_det:
                 dx, dy, _dr, _dk = dets[claimed_det[pid]]
                 row_x, row_y, carried = float(dx), float(dy), False
-            elif pid in claimed_det:
-                # [Audit B4] grid chains keep the LK ENDPOINT, never
-                # the lattice node's fixed coordinates: snapping to
-                # the node put the emitted position up to ~spacing/2
-                # from the tracked content, so kf_err <= 1.5 almost
-                # never passed under motion and flat interiors (the
-                # grid's whole purpose) yielded ~no positives.  The
-                # claim still requires a same-kind detection within
-                # tol (corroboration + consumption), and kf_err is
-                # judged at this emitted endpoint under consensus.
-                row_x, row_y, carried = float(ex), float(ey), False
             else:
                 row_x, row_y, carried = float(ex), float(ey), True
             # kf consistency is evaluated at the EMITTED point (the

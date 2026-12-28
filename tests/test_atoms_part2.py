@@ -57,7 +57,7 @@ def _affine_fn(rot_deg=0.0, scale=1.0, around=(160.0, 120.0),
 
 def _two_keyframes(builder, pts, aff_fn, *, fb=0.3, photo=0.0,
                    noise=0.0, seed=1, drop_dets=(), fb_overrides=None,
-                   endpoint_overrides=None, kind="grid"):
+                   endpoint_overrides=None, kind="harris"):
     """kf0 anchors at pts; kf1 endpoints = aff(pts)+noise, detections
     at the same affine positions (minus ``drop_dets`` point ids)."""
     rng = np.random.RandomState(seed)
@@ -553,3 +553,49 @@ def test_assign_splits_stable_under_group_addition():
         assert more[s] == base[s]
     # hygiene over ALL metadata passes for the hash assignment
     tracks.assert_session_hygiene(metas, base, smoke_sessions=())
+
+
+# ------------------------------------------------------------- Audit C
+def test_clean_local_deformation_fires_geometric():
+    # [Audit C1] 3px median neighbour deformation fires even when
+    # the neighbourhood's own residuals are large (pooled-noise
+    # floor only); with large POOLED noise it does not.
+    A = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    g = tracks.geometric_change_metrics(
+        A, 3.0, 0.02, noise_sigma_px=0.0, n_inliers=12, resid_ss=400.0)
+    assert g.changed and g.deform_px == 3.0
+    g2 = tracks.geometric_change_metrics(
+        A, 3.0, 0.02, noise_sigma_px=2.0, n_inliers=12, resid_ss=400.0)
+    assert not g2.changed
+
+
+def test_translated_clip_consecutive_noncarried_grid_rows():
+    # [Audit C2] translated grid chains stay non-carried across
+    # consecutive keyframes on clean step-FB alone - no lattice
+    # node within tolerance required.
+    pts = _lattice()
+    b = tracks.SessionBuilder("gridclip", "cat1")
+    b.add_keyframe(0, _dets(pts, kind="grid"))
+    cur = list(pts)
+    for kf, f in enumerate((8, 16), start=1):
+        cur = [(x + 6.0, y + 2.0) for (x, y) in cur]
+        inc = {pid: (x, y, 0.3) for pid, (x, y) in enumerate(cur)}
+        rows = b.add_keyframe(f, [], incoming=inc,
+                              photo_deltas={pid: 0.0 for pid in inc})
+        assert rows
+        assert all((not r.carried) and r.is_grid for r in rows)
+
+
+def test_isolated_point_gets_no_local_consensus():
+    # [Audit C3] a point far from all voters gets no LOCAL
+    # consensus (kNN capped at 4r) and therefore no pair, while
+    # the cluster pairs normally under the same rotation+photo.
+    pts = _lattice()
+    isolated = (600.0, 600.0)
+    allpts = pts + [isolated]
+    aff, _A = _affine_fn(rot_deg=20.0, shift=(5.0, 3.0))
+    rows, pairs = _two_keyframes(
+        tracks.SessionBuilder("iso", "cat1"), allpts, aff, photo=0.35)
+    paired = {p.point_id for p in pairs}
+    assert len(pairs) > 20
+    assert (len(allpts) - 1) not in paired     # isolated pid never pairs

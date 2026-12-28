@@ -74,12 +74,16 @@ def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
                   anchor_pos: dict, incoming: dict,
                   radii: dict) -> Dict[int, float]:
     """Median |d log-lum| over each point's disk (both-valid pixels),
-    MOTION-COMPENSATED.  [Audit] the current frame is first warped
-    into the previous keyframe by the global affine fitted over
-    anchor->endpoint correspondences (WARP_INVERSE_MAP), then both
-    patches are sampled at the anchor - a pure translation no longer
-    masquerades as photometric change at patch edges, and genuine
-    exposure change still moves the whole disk.
+    comparing the PREVIOUS KEYFRAME patch at the anchor row position
+    vs the CURRENT keyframe.  Two motion compensations are computed
+    and the SMALLER median taken [Audit C9]: (a) global-affine warp
+    of the current frame into the previous keyframe, both patches
+    sampled at the anchor (accurate for camera motion, but a
+    single global warp mis-aligns a moving foreground); (b) the
+    current patch sampled at the point's own LK ENDPOINT (per-point
+    motion, but edge-sensitive).  Genuine exposure/blur change
+    raises BOTH medians, so the min stays sensitive to real
+    photometric change while suppressing motion artifacts.
 
     MEDIAN, not mean: exposure/blur shifts move the whole disk,
     while a few-px endpoint error on high-frequency texture moves
@@ -132,9 +136,22 @@ def _photo_deltas(log_a: np.ndarray, log_b: np.ndarray,
         cnt = ok.sum(axis=1)
         with np.errstate(all="ignore"):
             med = np.nanmedian(diff, axis=1)
+        # (b) endpoint-sampled comparison on the unwarped frame
+        vb = (xb >= 0) & (xb < w) & (yb >= 0) & (yb < h)
+        lb2 = log_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        gb2 = grey_b[np.clip(yb, 0, h - 1), np.clip(xb, 0, w - 1)]
+        ok2 = va & vb & (ga > 0.01) & (gb2 > 0.01)
+        diff2 = np.where(ok2, np.abs(lb2 - la), np.nan)
+        cnt2 = ok2.sum(axis=1)
+        with np.errstate(all="ignore"):
+            med2 = np.nanmedian(diff2, axis=1)
         for i, pid in enumerate(pids):
-            out[pid] = float(med[i]) \
-                if cnt[i] >= 8 and np.isfinite(med[i]) else 0.0
+            cands = []
+            if cnt[i] >= 8 and np.isfinite(med[i]):
+                cands.append(float(med[i]))
+            if cnt2[i] >= 8 and np.isfinite(med2[i]):
+                cands.append(float(med2[i]))
+            out[pid] = min(cands) if cands else 0.0
     return out
 
 

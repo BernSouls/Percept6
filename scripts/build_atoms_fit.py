@@ -345,6 +345,27 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
                                   smoke_sessions=smoke)
     tracks.assert_split_hygiene(all_records, split_map,
                                 smoke_sessions=smoke)
+    # [Audit C] hashed splits can leave a split tiny (md5 made the
+    # 1.9k-pair clip the whole FIT split last run, starving curves):
+    # always print the balance before fitting on it.
+    _sess_ct: Dict[str, int] = {}
+    for _stem, _split in split_map.items():
+        _sess_ct[_split] = _sess_ct.get(_split, 0) + 1
+    _pair_ct: Dict[str, int] = {}
+    for _r in all_records:
+        _sp = split_map.get(_r.get("session_id"))
+        if _sp:
+            _pair_ct[_sp] = _pair_ct.get(_sp, 0) + 1
+    print("split balance: sessions=%s pairs=%s"
+          % (_sess_ct, _pair_ct), file=sys.stderr)
+    for _sp in ("fit", "dev", "test"):
+        if _sess_ct.get(_sp, 0) == 0:
+            print("  [warn] split %r has NO sessions" % _sp,
+                  file=sys.stderr)
+        elif _pair_ct.get(_sp, 0) < 400:
+            print("  [warn] split %r has only %d pairs - curves/"
+                  "globals will be starved" % (_sp, _pair_ct.get(_sp, 0)),
+                  file=sys.stderr)
     print("splits: %s" % split_map, file=sys.stderr)
 
     # ---- FIT globals (all FIT sessions; identity + view-spread) ----
@@ -455,12 +476,13 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
     if not dev_rows:
         print("  (no dev pairs)")
         return
-    print("  %-9s %6s %6s | %-18s | %-18s | %-18s | %s"
-          % ("channel", "npos", "nneg", "ArmB cov/TPR", "ArmA-rot",
-             "ArmA-zero", "floor"))
+    print("  %-9s %6s %6s | %-18s | %-10s | %-18s | %-18s | %s"
+          % ("channel", "npos", "nneg", "ArmB cov/TPR", "ArmB-raw",
+             "ArmA-rot", "ArmA-zero", "floor"))
     for ch in ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT"):
         sb, sa_m, sa_0 = [], [], []
         nb, na_m, na_0 = [], [], []
+        sr_p, sr_n = [], []   # raw -d_raw (pre-curve) diagnosis [Audit C]
         tot_p = tot_n = 0
         for (stem, i) in dev_rows:
             recs, data = sessions[stem]
@@ -469,6 +491,9 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
                 continue
             rot = _pair_rot(rots_by_stem[stem], r)
             fa, fb, va, vb_rot = _endpoints_of(data, r, None, recs, rot)
+            _frm, _d = artifact.form_distance(ch, fa, fb)
+            if _d is not None:
+                sr_p.append(-float(_d))   # raw: higher = more similar
             _f0, _f1, _va0, vb_0 = _endpoints_of(data, r, None, recs, 0.0)
             tot_p += 1
             s = artifact.score(ch, fa, fb)
@@ -492,6 +517,9 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
                 s2 = artifact.score(ch, fa2, fb2)
                 if s2 is not None:
                     nb.append(s2)
+                _frm2, _d2 = artifact.form_distance(ch, fa2, fb2)
+                if _d2 is not None:
+                    sr_n.append(-float(_d2))
                 if ch in ARM_A_CHANNELS:
                     if not _arm_a_abstained(ch, va2, vb2_rot):
                         na_m.append(float(arm_a_m[ch].score(
@@ -506,18 +534,20 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
             continue
         cov_b = len(sb) / tot_p
         tpr_b = FA.tpr_at_fpr(sb, nb)
+        tpr_raw = FA.tpr_at_fpr(sr_p, sr_n) if sr_p and sr_n else float("nan")
         if ch in ARM_A_CHANNELS:
             cov_am = len(sa_m) / tot_p
             tpr_am = FA.tpr_at_fpr(sa_m, na_m)
             tpr_a0 = FA.tpr_at_fpr(sa_0, na_0)
             verdict = "PASS" if tpr_b >= tpr_am - FLOOR_POINTS else "STOP"
-            print("  %-9s %6d %6d | %.3f/%-12.4f | %.3f/%-12.4f "
+            print("  %-9s %6d %6d | %.3f/%-12.4f | raw %.4f | %.3f/%-12.4f "
                   "| %s/%-12.4f | %s (B>=Arot-1pt)"
-                  % (ch, tot_p, tot_n, cov_b, tpr_b, cov_am, tpr_am,
+                  % (ch, tot_p, tot_n, cov_b, tpr_b, tpr_raw, cov_am, tpr_am,
                      len(sa_0) / tot_p, tpr_a0, verdict))
         else:
-            print("  %-9s %6d %6d | %.3f/%-12.4f | %-18s | %-18s | "
-                  "ArmB only" % (ch, tot_p, tot_n, cov_b, tpr_b, "-", "-"))
+            print("  %-9s %6d %6d | %.3f/%-12.4f | raw %.4f | %-18s | %-18s | "
+                  "ArmB only" % (ch, tot_p, tot_n, cov_b, tpr_b, tpr_raw,
+                                 "-", "-"))
 
 
 def main(argv=None) -> int:

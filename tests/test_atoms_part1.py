@@ -96,7 +96,7 @@ def test_form_contracts_and_radii():
     assert set(forms) == set(V3.FORM_DIMS)
     for key, blk in forms.items():
         assert len(blk.vec) == V3.FORM_DIMS[key], key
-        assert blk.basis_version == "v3", key
+        assert blk.basis_version == V3.BASIS_VERSION, key
         assert 0 <= blk.valid_dims <= V3.FORM_DIMS[key], key
         assert 0.0 <= blk.coherence <= 1.0, key
         assert all(np.isfinite(blk.vec)), key
@@ -144,10 +144,12 @@ def test_flat_colour_valid():
     rgb = np.full((64, 64, 3), 128, np.uint8)
     pre = PM._v2_precompute(grey, rgb, 8.0)
     blk = V3.extract_form(pre, (32.0, 32.0), 8.0, "COLOUR")
-    # [Audit B1 supersedes] flat grey has zero chroma energy: the
-    # block ABSTAINS (valid=False) instead of emitting a zero
-    # vector that is distance-0 to every other flat patch.
-    assert blk.valid is False
+    # [Audit C5] flat grey is a VALID single-patch measurement
+    # (zero vector, chroma recorded); achromatic abstention is a
+    # PAIR-level rule in dz2_vector (both sides achromatic), so
+    # grey-vs-orange still counts as a mismatch.
+    assert blk.valid is True
+    assert blk.chroma_mean < V3.COLOUR_CHROMA_FLOOR
     assert max(abs(v) for v in blk.vec) < 0.05
 
 

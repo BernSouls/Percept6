@@ -4,7 +4,7 @@ Six atom forms over the per-view v2 precompute (placemap
 ``_v2_precompute``, which also exposes smoothed opponent planes).
 Every block returns
 ``(vec, valid, valid_dims, dir_valid, coherence)`` plus
-``basis_version="v3"`` (see :class:`V3Block`); LAYOUT blocks add
+``basis_version="v4"`` (see :class:`V3Block`); LAYOUT blocks add
 ``polarity_valid`` / ``axial_valid`` / ``contrast``.
 
 Forms (dims / min_dims frozen for Part 1):
@@ -71,11 +71,13 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter as _gf
 
-BASIS_VERSION = "v3"
+BASIS_VERSION = "v4"
 RADII_DIVISORS: Tuple[int, ...] = (32, 22, 16)
 
 #: Frozen Part-1 floors (spec starred values; dev-tunable later).
 TRACE_FLOOR = 1e-3          # mean Di Zenzo trace (log-grad^2 units)
+#: pair-level: both sides below this mean chroma (Lab units) abstain
+COLOUR_CHROMA_FLOOR = 0.5
 DIR_COHERENCE_MIN = 0.30    # pooled inner-disk tensor coherence for dir_valid
 POLARITY_FLOOR = 0.20       # |half_diff| / c_pol
 CONTRAST_FLOOR = 0.05       # c_pol / c_ax floor (log-lum std units)
@@ -112,6 +114,11 @@ class V3Block:
     axial_valid: bool = True
     #: c_pol (LAYOUT-pol) / c_ax (LAYOUT-ax) in log-lum units.
     contrast: float = 0.0
+    #: mean chroma magnitude (Lab units) over the disk; COLOUR
+    #: blocks only (``inf`` elsewhere).  Pair-level achromatic
+    #: abstention lives in ``fit_artifacts.dz2_vector`` — a single
+    #: grey patch is a valid measurement vs a chromatic one.
+    chroma_mean: float = float("inf")
 
     def __post_init__(self) -> None:
         if len(self.valid_mask) != len(self.vec):
@@ -230,7 +237,7 @@ def _dir_valid(patch: _Patch) -> Tuple[float, bool]:
     pooled trace must be positive and pooled coherence must clear
     DIR_COHERENCE_MIN (spec: collapsed iff either side lacks it)."""
     co_c = float(patch.ang0_coherence)
-    return co_c, bool(patch.ang0_trace > 0.0
+    return co_c, bool(patch.ang0_trace >= TRACE_FLOOR
                       and co_c >= DIR_COHERENCE_MIN)
 
 
@@ -317,18 +324,16 @@ def _colour_block(patch: _Patch):
     # per-dim masks gate each measurement region by its OWN mean
     # confidence, so a half-clipped patch keeps its measured ring
     # dims (phase-A per-dim honesty) instead of fabricating the rest.
-    # [Audit B1] chroma-energy floor: a flat/achromatic patch has
-    # a_s ~ b_s ~ 0 everywhere - its "measurement" is the zero
-    # vector, whose distance to every other flat patch is 0 (pure
-    # false-positive fuel in FIT/dev scoring).  Below the floor the
-    # block abstains.  0.5 Lab units of mean chroma magnitude is far
-    # above smoothed-quantization jitter (~0.05) and far below real
-    # muted-fur chroma (~1+).
+    # [Audit C5] achromaticity is a PAIR-level rule, not a block
+    # gate: a grey/white/black patch is a legitimate COLOUR
+    # measurement against a chromatic one (grey vs orange must
+    # count as a mismatch).  Only when BOTH sides are achromatic
+    # does dz2_vector abstain (distance ~0 to every flat patch =
+    # false-positive fuel).  Record the magnitude for that check.
     chroma_mean = float(np.sqrt(a_s[vm] ** 2 + b_s[vm] ** 2).mean()) \
         if vm.any() else 0.0
     valid = bool(patch.disk.any() and frac >= V2_VALID_FRAC_MIN
-                 and conf >= V2_SNR_ABSTAIN
-                 and chroma_mean >= 0.5)
+                 and conf >= V2_SNR_ABSTAIN)
     if vm.any():
         denom = max((float(l_s[vm].mean()) + 16.0) / 116.0, 1e-6)
         for base, ring in ((0, patch.inner), (2, patch.outer)):
@@ -344,7 +349,8 @@ def _colour_block(patch: _Patch):
             mask_out[4] = mask_out[5] = True
     return V3Block(vec=tuple(float(v) for v in vec), valid=valid,
                    valid_mask=tuple(mask_out), dir_valid=True,
-                   coherence=float(min(1.0, max(0.0, conf))))
+                   coherence=float(min(1.0, max(0.0, conf))),
+                   chroma_mean=float(chroma_mean))
 
 
 def _surface_block(patch: _Patch):
@@ -389,7 +395,8 @@ def _surface_block(patch: _Patch):
             # incoherent they are rotated noise — mask them invalid
             # instead of emitting them (dim 6, the rotation-invariant
             # coherence magnitude, stays valid).
-            if patch.ang0_coherence >= DIR_COHERENCE_MIN:
+            if (patch.ang0_coherence >= DIR_COHERENCE_MIN
+                    and patch.ang0_trace >= TRACE_FLOOR):
                 mask_out[4] = mask_out[5] = True
                 dir_valid = True
         mk0 = np.nan_to_num(
@@ -481,9 +488,16 @@ def _layout_blocks(patch: _Patch):
     else:
         half_diff = 0.0
     ratio = abs(half_diff) / c_pol if c_pol > 0.0 else 0.0
+    # [Audit C7] sector alignment trusts ang0_center only when the
+    # pooled orientation is coherent AND above the trace floor -
+    # on isotropic blobs/crosses the axis spins arbitrarily between
+    # frames and aligned sectors become noise.
+    _dir_ok = bool(patch.ang0_coherence >= DIR_COHERENCE_MIN
+                   and patch.ang0_trace >= TRACE_FLOOR)
     polarity_valid = bool(c_pol >= CONTRAST_FLOOR
                           and present_frac >= 0.5
-                          and ratio >= POLARITY_FLOOR)
+                          and ratio >= POLARITY_FLOOR
+                          and _dir_ok)
     base_shift = (shift + 32) % 64 if half_diff < 0.0 else shift
     center_c = float(np.nanmean(prof[0])) if present[0].any() else 0.0
     outer_c = float(np.nanmean(prof[7])) if present[7].any() else 0.0
@@ -527,7 +541,8 @@ def _layout_blocks(patch: _Patch):
         F[only_b, s] = Z[only_b, s + 32]
         fpresent[:, s] = both | only_a | only_b
     c_ax = float(F[fpresent].std()) if fpresent.any() else 0.0
-    axial_valid = bool(c_ax >= CONTRAST_FLOOR and present_frac >= 0.5)
+    axial_valid = bool(c_ax >= CONTRAST_FLOOR and present_frac >= 0.5
+                       and _dir_ok)
     shift_ax = int(round(ang0c / math.pi * 32.0)) % 32
     # ---- axial (spec v11.0): 2 ring groups x 4 axial sectors (pi/4
     # each) CENTRED at ang0 + k*pi/4 - sector k covers folded bins

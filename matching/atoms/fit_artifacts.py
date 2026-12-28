@@ -62,7 +62,7 @@ RELATION_RAW = "raw"
 MIN_PAIRS_PER_CURVE = 200
 #: per-dim spread floor: max(std, SPREAD_FLOOR_REL * (1 + |mean|))
 SPREAD_FLOOR_REL = 1e-3
-SCHEMA = "atoms-fit-v1"
+SCHEMA = "atoms-fit-v2"
 
 
 def _reject_mask_kwargs(kw: dict) -> None:
@@ -125,6 +125,13 @@ def dz2_vector(a: V3.V3Block, b: V3.V3Block,
     # bits say — never scored.
     if not (a.valid and b.valid):
         return None
+    # [Audit C5] pair-level achromatic abstention: both sides below
+    # the chroma floor carry no COLOUR identity signal (their
+    # distance is ~0 to EVERY achromatic patch).  One achromatic
+    # side vs a chromatic side is a valid mismatch measurement.
+    if (a.chroma_mean < V3.COLOUR_CHROMA_FLOOR
+            and b.chroma_mean < V3.COLOUR_CHROMA_FLOOR):
+        return None
     if len(a.vec) != len(b.vec) or len(a.vec) != len(spread):
         raise ValueError("vec/spread length mismatch: %d / %d / %d"
                          % (len(a.vec), len(b.vec), len(spread)))
@@ -177,9 +184,11 @@ def fit_kernel_temperature(neg_dz2: Iterable[Sequence[float]], **kw) -> float:
     mx = max(float(r.max()) for r in rows)
     if not (math.isfinite(mx) and mx > 0.0):
         return 1.0
-    # [Audit] unreachable-target guard (same collapse as fit_temperature):
-    # all-zero rows contribute agreement 1.0 at every T.
-    if float(np.mean([bool(np.all(r == 0.0)) for r in rows])) \
+    # [Audit C6] unreachable-target guard: the agreement floor as
+    # T->0 is the share of zero DIMENSIONS (empty histogram bins
+    # produce those without whole rows being zero); if that share
+    # exceeds the e^-1 target the bisection collapses T -> 1e-12.
+    if float(np.mean([np.mean(r == 0.0) for r in rows])) \
             > math.exp(-1.0):
         return float(min(float(r[r > 0.0].min()) for r in rows
                          if np.any(r > 0.0)))
@@ -424,9 +433,17 @@ class AtomsFit:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, object]) -> "AtomsFit":
-        if data.get("schema") not in (None, SCHEMA):
-            raise ValueError("unknown atoms-fit schema %r"
-                             % (data.get("schema"),))
+        # [Audit C4] old artifacts must fail loud, never silently
+        # score with wrong-meaning features (kernel_temperature
+        # previously defaulted to 1.0 on pre-kernel JSONs).
+        if data.get("schema") != SCHEMA:
+            raise ValueError("unknown atoms-fit schema %r (expected %r); "
+                             "refit required" % (data.get("schema"), SCHEMA))
+        _kt = data.get("kernel_temperature")
+        if not isinstance(_kt, dict) or any(f not in _kt for f in FORMS):
+            raise ValueError("atoms-fit artifact missing "
+                             "kernel_temperature for some forms; "
+                             "refit required")
         curves: Dict[str, Optional[LLRCurve]] = {}
         for f in FORMS:
             cd = (data.get("curves_raw") or {}).get(f)  # type: ignore[attr-defined]
@@ -442,9 +459,7 @@ class AtomsFit:
                            for f in FORMS},
             temperature_v3={f: float(data["temperature_v3"][f])  # type: ignore[index]
                             for f in FORMS},
-            kernel_temperature={f: float((data.get("kernel_temperature")  # type: ignore[attr-defined]
-                                          or {}).get(f, 1.0))
-                              for f in FORMS},
+            kernel_temperature={f: float(_kt[f]) for f in FORMS},
             min_dims={f: int(data["min_dims"][f])  # type: ignore[index]
                       for f in FORMS},
             curves_raw=curves,
