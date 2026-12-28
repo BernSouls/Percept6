@@ -1127,6 +1127,13 @@ def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=No
     if sv[-1] / sv[0] >= 0.2:                        # flow lines meet at a finite FOE
         use = fit.copy()
         for _ in range(5):
+            #: [Audit] the IRLS inlier set can collapse onto near-
+            #: parallel normals (one flow direction survives): the FOE
+            #: lstsq is then rank-deficient.  Re-check the SVD rank on
+            #: the CURRENT inliers and stop with the previous foe.
+            _svu = np.linalg.svd(N[use], compute_uv=False)
+            if len(_svu) < 2 or _svu[0] <= 0 or _svu[-1] / _svu[0] < 0.2:
+                break
             foe = np.linalg.lstsq(N[use], (N[use] * P[use]).sum(1), rcond=None)[0]
             r = P - foe
             dist = np.maximum(np.linalg.norm(r, axis=1), 1e-9)
@@ -1148,7 +1155,12 @@ def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=No
         d = np.linalg.svd(V[fit], full_matrices=False)[2][0]
         d = d if np.median(V[fit] @ d) > 0 else -d
         rho = V @ d
-        inl = (np.linalg.norm(V - rho[:, None] * d, axis=1) <= k_sigma * noise_px) & (rho > 0)
+        #: [Audit] allow rho within noise of zero: a point whose flow
+        #: along d is a hair negative is parallel-flow-consistent, not
+        #: counter-flow evidence (the hard rho > 0 gate dropped valid
+        #: near-zero-depth-rate inliers).
+        inl = (np.linalg.norm(V - rho[:, None] * d, axis=1) <= k_sigma * noise_px) \
+            & (rho >= -k_sigma * noise_px)
         if inl.mean() < 0.7:
             return no("inconsistent_epipolar_flow")
         sig = np.full(len(V), noise_px)

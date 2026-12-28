@@ -261,6 +261,26 @@ def readout_temperature_for(version: str = DEFAULT_DESCRIPTOR_VERSION
     raise ValueError("unknown descriptor_version %r" % (version,))
 
 
+def feature_dim_slice(channel: str, version: str) -> Optional[slice]:
+    """[Audit] the FEATURE dims of a channel's readout vector, as a slice.
+
+    v2 COLOUR carries 8 slots: 0..5 are measured features (inner/outer
+    a*,b* and their spread) while 6 (SNR confidence) and 7 (abstain
+    flag) are METADATA.  Feature math (agreement means, distances,
+    dispersions) must run over ``slice(0, 6)`` for ("COLOUR", "v2") --
+    the metadata slots are near-constant placeholders whose tiny
+    normalisation scales (0.05) otherwise dominate distances.  Every
+    other (channel, version) pair is all-feature: ``None``.
+
+    The schema width stays 8 (READOUT_DIMS_V2 / READOUT_SCALES_V2
+    unchanged) for cache compatibility; this helper only tells
+    consumers which dims are feature math.
+    """
+    if channel == "COLOUR" and version == "v2":
+        return slice(0, 6)
+    return None
+
+
 def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
                              ) -> Dict[str, Dict[int, float]]:
     """Per-version physical scale floors."""

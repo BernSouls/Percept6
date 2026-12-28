@@ -254,6 +254,16 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     """
     vals = np.asarray(values, dtype=np.float64)
     labs = np.asarray(labels, dtype=bool)
+    #: [Audit] drop non-finite evidence rows (aligned across vals /
+    #: labs / objs_a / objs_b) BEFORE the empty/single-class guard and
+    #: the length assert, so a NaN/inf pair can neither poison the
+    #: quantile bins nor masquerade as a class by itself.
+    _keep = np.isfinite(vals)
+    if not _keep.all():
+        vals = vals[_keep]
+        labs = labs[_keep]
+        objs_a = [o for o, _k in zip(objs_a, _keep) if _k]
+        objs_b = [o for o, _k in zip(objs_b, _keep) if _k]
     if vals.size == 0 or not np.any(labs) or not np.any(~labs):
         return LLRCurve.neutral(channel, relation)
     assert len(objs_a) == len(objs_b) == vals.size

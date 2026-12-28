@@ -103,7 +103,15 @@ def extract_motifs(pm: C.PlaceMap,
             })
             incident[e.b].append({
                 "neighbor": e.a, "kind": str(e.kind), "channel": ch,
-                "bearing": (float(e.bearing) + pi) % TWO_PI,
+                #: [Audit] continuity stores bearing relative to the
+                #: SOURCE place's frame (atan2 - framed[a]); expressing
+                #: the reverse direction in e.b's frame needs the frame
+                #: correction (world b->a = bearing + frame[a] + pi,
+                #: minus frame[b]).  The forward entry above is already
+                #: in e.a's frame and stays unchanged.
+                "bearing": (float(e.bearing) + pi
+                            + places[e.a].frame_angle
+                            - places[e.b].frame_angle) % TWO_PI,
                 "distance": max(float(e.distance), 0.0),
                 "landmark": places[e.a].landmark,
             })
@@ -129,6 +137,12 @@ def extract_motifs(pm: C.PlaceMap,
         for i in range(len(items)):
             for j in range(i + 1, len(items)):
                 ea, eb = _canonical_pair(items[i], items[j])
+                #: [Audit] both entries pointing at the SAME neighbor
+                #: (multi-channel duplicates of one geometric spoke)
+                #: cannot form a 3-Place motif -- skip the degenerate
+                #: same-neighbor pair instead of emitting angle~0 motifs.
+                if ea["neighbor"] == eb["neighbor"]:
+                    continue
                 ang = abs(_wrap(ea["bearing"] - eb["bearing"]))
                 if ang > pi:
                     ang = TWO_PI - ang
@@ -212,6 +226,13 @@ def motif_similarity(m1: Motif, m2: Motif,
                 / np.asarray(scales[ch], dtype=np.float64)
             b = np.asarray(m2.center_readouts[k], dtype=np.float64) \
                 / np.asarray(scales[ch], dtype=np.float64)
+            # [Audit] v2 COLOUR appearance over feature dims 0..5 only
+            # (conf/abstain metadata excluded from the channel mean;
+            # the abstention NaN below still keys off dim 7).
+            _fsl = C.feature_dim_slice(ch, "v2")
+            if _fsl is not None:
+                a = a[_fsl]
+                b = b[_fsl]
             app_vals.append(float(np.mean(np.exp(-((a - b) ** 2)
                                                  / float(temps[ch])))))
             #: [Build F3 / #2] COLOUR abstention (both rows colour[7]>0.5):

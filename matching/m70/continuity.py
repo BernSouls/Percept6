@@ -532,6 +532,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                         anchors[:, None, 1] - anchors[None, :, 1])
         for ch in CHANNELS:
             fv = np.asarray(z_by_ch[ch], dtype=np.float64)
+            # [Audit] v2 COLOUR long-range ranking over feature dims
+            # 0..5 only (conf/abstain metadata excluded from d_feat).
+            _fsl = CT.feature_dim_slice(ch, descriptor_version)
+            if _fsl is not None:
+                fv = fv[:, _fsl]
             d_feat = np.sqrt(np.maximum(
                 ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
             for ii in range(n):
@@ -1365,12 +1370,17 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     #: [Build F3 / #7] STRUCTURE v2 (24-dim canonical layout histograms):
     #: reflection across `mirror_alpha` sends the canonical frame angle of
     #: the mirrored partner to the CONTINUOUS mirror-reverse of the
-    #: sector index within each ring band: bin (r, s) <-> bin (r, 7 - s).
+    #: sector index within each ring band.  Sector bins are CENTERED at
+    #: ``s * 45deg`` (placemap layout histograms), so the mirror maps a
+    #: direction at angle ``theta`` to ``2*alpha - theta`` and the bin
+    #: centered at ``s*45deg`` to the bin centered at ``-s*45deg``:
+    #: ``s -> (-s) mod 8 == (8 - s) % 8`` (0<->0, 1<->7, 2<->6, 3<->5,
+    #: 4<->4), NOT ``7 - s`` (that would be the reflection of bin EDGES).
     #: The angle gate below already requires thetas to be mirrored, so the
-    #: shape gate is also evaluated on the sector-reversed partner vector.
+    #: shape gate is also evaluated on the sector-reflected partner vector.
     if z_str.shape[1] == 24:
         b_arr = np.asarray(z_str[j], dtype=np.float64).reshape(3, 8)
-        b_mirror = b_arr[:, ::-1].reshape(-1)
+        b_mirror = b_arr[:, (-np.arange(8)) % 8].reshape(-1)
         sym_rev = dim_agreement(np.asarray(z_str[i], dtype=np.float64),
                                 b_mirror, _t, kernel_mode)
         sym = max(sym, sym_rev)
@@ -1450,6 +1460,9 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
     n x dim matrices are divided once per (readouts, channel), not per
     pair.
     """
+    # [Audit] CT was used below without any import in this function
+    # (NameError on every call); mirror the local imports at _normed.
+    from matching.m70 import contracts as CT
     version = CT.descriptor_version_of_readouts(pm_a.readouts)
     if CT.descriptor_version_of_readouts(pm_b.readouts) != version:
         raise ValueError("descriptor version mismatch between views")

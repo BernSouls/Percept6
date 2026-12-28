@@ -323,9 +323,22 @@ def _repetition_channel(pm, channel, threshold, feature_scale=True):
         except Exception:
             abst = np.zeros(n, dtype=bool)
     mat_ok = mat[~abst] if abst.any() else mat
+    # [Audit] v2 COLOUR: repetition distances over feature dims 0..5
+    # ONLY (conf/abstain metadata excluded; the d2 divisor below then
+    # counts the sliced width, 6 not 8).
+    if channel == "COLOUR":
+        try:
+            from matching.m70 import contracts as _CT2
+            _fsl = _CT2.feature_dim_slice(
+                channel,
+                _CT2.descriptor_version_of_readouts(pm.readouts))
+        except Exception:
+            _fsl = None
+        if _fsl is not None:
+            mat_ok = mat_ok[:, _fsl]
     sq = np.sum(mat_ok * mat_ok, axis=1)
     d2 = sq[:, None] + sq[None, :] - 2.0 * (mat_ok @ mat_ok.T)
-    d2 = np.maximum(d2, 0.0) / max(mat.shape[1], 1)
+    d2 = np.maximum(d2, 0.0) / max(mat_ok.shape[1], 1)
     sim = np.exp(-d2)
     close = sim >= float(threshold)
     np.fill_diagonal(close, False)
@@ -494,7 +507,9 @@ def _cohort_colmax(arr, *, fill: float = 0.0):
 
 def _cohort_matrix(cohort_llrs):
     rows = []
-    items = cohort_llrs.values() if isinstance(cohort_llrs, dict) \
+    #: [Audit] Mapping (not dict) so MappingProxyType / custom Mapping
+    #: cohorts take the .values() path instead of iterating keys.
+    items = cohort_llrs.values() if isinstance(cohort_llrs, Mapping) \
         else cohort_llrs
     for r in items:
         if not isinstance(r, Mapping):

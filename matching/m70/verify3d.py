@@ -347,6 +347,23 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
     #: full-set Huber cost; LM refinement is deferred to the top-K.
     scored = []                                   # (cost, R, t, s, sign)
     best_by_sign = {}
+    #: [Audit] subset-local SVD basis (e1,e2,n) per 4-point subset has
+    #: ARBITRARY orientation, so the candidate-local ``sign`` (+/-c)
+    #: from `_affine_pose_candidates` does not agree across subsets:
+    #: the same physical pose carries sign=+1 from one subset and
+    #: sign=-1 from another.  Canonicalize the reported sign against
+    #: a FULL-set reference plane (basis `Vb` of the whole cloud X):
+    #: sign_i = +1 iff R_i's plane-normal image ``R_i[:2] @ n_ref``
+    #: has non-negative component along the candidate's own third
+    #: column direction ``c_ref`` in image space.  `n_ref`/`c_ref` come
+    #: from the first valid tilted PLANAR candidate (full-set sv[2]
+    #: small, tilt-c magnitude > 1e-9); when no such candidate exists
+    #: (non-planar cloud or fronto-parallel, c=0) the sign is left 0
+    #: and the top-K scoring keeps using the raw residual costs.
+    _sing = np.linalg.svd(X - X.mean(axis=0), compute_uv=False)
+    _n_ref = None
+    _c_ref = None
+    scored_raw = []
     for idx in subsets:
         if not _subset_non_collinear(idx):
             continue
@@ -356,11 +373,27 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
             continue
         for R_i, t_i, s_i, sign_i in cands_i:
             resid = _residual_norms(R_i, t_i, X, x, s_i)
-            entry = (_huber_rho(resid, huber_px), R_i, t_i, s_i, sign_i)
-            scored.append(entry)
-            if sign_i not in best_by_sign \
-                    or entry[0] < best_by_sign[sign_i][0]:
-                best_by_sign[sign_i] = entry
+            _cost_i = _huber_rho(resid, huber_px)
+            if _n_ref is None and sign_i in (1, -1) \
+                    and len(_sing) >= 3 and _sing[0] > 0 \
+                    and _sing[2] <= PLANAR_SV_REL * _sing[0]:
+                _c_i = R_i[:2, 2]
+                if float(np.linalg.norm(_c_i)) > 1e-9:
+                    _Uf, _svf, _Vtf = np.linalg.svd(
+                        X - X.mean(axis=0), full_matrices=False)
+                    _e1f, _e2f = _Vtf[0], _Vtf[1]
+                    _nf = np.cross(_e1f, _e2f)
+                    _n_ref, _c_ref = _nf, _c_i
+            scored_raw.append((_cost_i, R_i, t_i, s_i, sign_i))
+    for _cost_i, R_i, t_i, s_i, sign_i in scored_raw:
+        if _n_ref is not None and sign_i in (1, -1):
+            _dot_i = float(np.dot(R_i[:2] @ _n_ref, _c_ref))
+            sign_i = 1 if _dot_i >= 0 else -1
+        entry = (_cost_i, R_i, t_i, s_i, sign_i)
+        scored.append(entry)
+        if sign_i not in best_by_sign \
+                or entry[0] < best_by_sign[sign_i][0]:
+            best_by_sign[sign_i] = entry
 
     def _refine_candidate(R0, t0, s0, sign0):
         """Inlier refit + iterated MAD re-gating + LM polish for ONE
@@ -378,10 +411,14 @@ def estimate_orthographic_pose(points3d, points2d, *, scale=None,
                                                      scale)
                 except ValueError:
                     break
+                # [Audit] pick the inlier candidate CLOSEST to the
+                # seed R0 (Frobenius), not the one whose subset-local
+                # sign matches sign0: with arbitrary subset bases the
+                # sign label is not comparable across subsets, while
+                # closeness to R0 is frame-independent.
                 Rc, tc, sc, _sgn_c = min(
                     icands,
-                    key=lambda c: (0 if c[3] == sign0 else 1,
-                                   float(np.linalg.norm(c[0] - R0))))
+                    key=lambda c: float(np.linalg.norm(c[0] - R0)))
                 Rc, tc = _refine_pose(Rc, tc, X[cur], x[cur], sc,
                                       huber_px=huber_px)
                 resid_c = _residual_norms(Rc, tc, X, x, sc)

@@ -100,7 +100,12 @@ MAX_SHEAR_DEG: float = 60.0
 IRLS_ITERS: int = 3
 IRLS_DELTA: float = 1.345
 SIGNED_EDGE_KEYS = frozenset({"d_opponent_a", "d_opponent_b",
-                              "continue_dir", "bend_sign"})
+                              "continue_dir", "bend_sign",
+                              #: [Audit] border-ownership sides are SIGNED
+                              #: ownership (figure side = sign), emitted by
+                              #: continuity as border_own_i/j; they previously
+                              #: fell into the magnitude branch (tol 1.0).
+                              "border_own_i", "border_own_j"})
 #: exact-value cache for immutable GeometryEdge.extra tuples -> dict view.
 _EXTRA_DICT_CACHE: Dict[Any, Dict[str, float]] = {}
 #: edge-extra magnitude tolerances (units of each key).
@@ -722,7 +727,14 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         raise NoCorrespondence("no proposals for %r -> %r" % (pm_a.view_id, pm_b.view_id))
 
     # --- vote pose families (rotation x translation, global aniso scale) ----
-    bin_t = max(TRANS_BIN_FRAC * pm_a.support_radius, 1e-6)
+    #: [Audit] translation votes live in MAP-B coordinates (tx, ty are
+    #: differences of B-frame positions), so the bin width uses map B's
+    #: support radius (falling back to A's only when B's is degenerate),
+    #: not A's -- with very different map scales the old A-scale bin
+    #: smeared/shrank the B-frame translation vote.
+    sr_b = (pm_b.support_radius if float(pm_b.support_radius) > 0.0
+            else pm_a.support_radius)
+    bin_t = max(TRANS_BIN_FRAC * sr_b, 1e-6)
     #: [root-cause fix] vote rotation from ANGLE-SIDE positions warped by the
     #: same model the affine uses (A_mat = R @ diag(sx, sy)): the old frame-
     #: angle difference th_b - th_a ignored the anisotropic scale, so true
@@ -737,15 +749,19 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     vb_o = pb_xy - cb
     ang_a = np.arctan2(va_s[:, 1], va_s[:, 0])
     ang_b = np.arctan2(vb_o[:, 1], vb_o[:, 0])
-    lever_min = 0.15 * pm_a.support_radius
+    #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
+    #: offsets by A's scale (va_s): a single A-scale lever wrongly
+    #: rejected near-centroid B partners on a much larger B map.
+    lever_min_a = 0.15 * pm_a.support_radius
+    lever_min_b = 0.15 * sr_b
     #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
     #: each typed channel casts its own Hough votes over its own readout
     #: agreement, and the per-channel vote maps both seed candidate pose
     #: families AND measure cross-channel vote agreement/conflict.  Every
     #: surviving family is still refined into ONE SharedAlignment.
     def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
-        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min
-                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min):
+        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min_a
+                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min_b):
             return None
         rot = _wrap(float(ang_b[j] - ang_a[i]))
         r_bin = int(rot / ROT_BIN) % 24
@@ -919,7 +935,14 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
         if best is None or score["combined"] > best["score"]:
             best = {"pairs": pairs, "A": A, "t": t, "score": score["combined"],
                     "scores": score, "votes": float(votes), "rot": rot,
-                    "r_geom": fam_r_geom,
+                    #: [Audit] report the r_geom _score ACTUALLY used for
+                    #: topology modulation (the independent geometry-only
+                    #: reliability when that pass ran; fam_r_geom only as
+                    #: the no-geometry fallback it was passed in as), so
+                    #: the exposed value is not a second, readout-coupled
+                    #: number under the same name.  Pinned behaviour
+                    #: (test_build_b1) is on _score's own r_geom.
+                    "r_geom": float(score.get("r_geom", fam_r_geom)),
                     "family_key": (r_bin, bx, by)}
             best_key = (r_bin, bx, by)
             best_diag = dict(fam_diag)
@@ -1176,10 +1199,16 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
     if n_a == 0 or n_b == 0:
         z = np.zeros((n_a, n_b), dtype=np.float64)
         return ch_mats, z, z.copy()
+    # [Audit] version is resolved unconditionally: the COLOUR v2
+    # metadata dims [6, 7] (conf/abstain) are excluded from the
+    # agreement math below even when temperatures are passed in.
+    try:
+        _ver = CT.descriptor_version_for_dims(
+            {ch: int(np.asarray(za[ch]).shape[1]) for ch in chans})
+    except (ValueError, KeyError):
+        _ver = "v1"
     if temperatures is None:
         try:
-            _ver = CT.descriptor_version_for_dims(
-                {ch: int(np.asarray(za[ch]).shape[1]) for ch in chans})
             temps = CT.readout_temperature_for(_ver)
         except (ValueError, KeyError):
             temps = READOUT_TEMPERATURE
@@ -1202,6 +1231,13 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
     for ci, ch in enumerate(chans):
         a = np.asarray(za[ch], dtype=np.float64)
         b = np.asarray(zb[ch], dtype=np.float64)
+        # [Audit] v2 COLOUR feature dims only (0..5): conf/abstain
+        # metadata never enters d2, the legacy divisor counts the
+        # sliced width, and the per-dim mean is over features.
+        _fsl = CT.feature_dim_slice(ch, _ver)
+        if _fsl is not None:
+            a = a[:, _fsl]
+            b = b[:, _fsl]
         t = float(temps[ch])
         diff = a[:, None, :] - b[None, :, :]
         d2 = diff * diff
@@ -1530,13 +1566,21 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
                 dist_px[_i] = np.sqrt(_dn * _dn + (_ratio * _dt) ** 2)
         dnorm = (dist_px
                  / (gate * max(float(pm_a.support_radius), 1e-9)))
+        #: [Audit] disallowed pairs must not consume bridge-sample
+        #: slots or make a row look finite/in-gate: mask them to +inf
+        #: for the top_js / row_finite / last_in_gate bookkeeping
+        #: (the candidate loop below still filters `allowed` itself).
+        dnorm_eff = (np.where(np.asarray(allowed, dtype=bool), dnorm,
+                              np.inf)
+                     if allowed is not None else dnorm)
         _, ratio = _pose_ratio(A, pm_a, pm_b)
         order = np.argsort(dnorm.min(axis=1), kind="stable")
         #: precompute each row's bridge-sample candidates once per round;
         #: shared by the union and local gate passes (identical to
         #: argsort(row)[:k], finite <= 1.0 gate filter, and feat lookup).
-        top_js = np.argsort(dnorm, axis=1, kind="stable")[:, :BRIDGE_SAMPLE]
-        row_finite = [bool(np.isfinite(dnorm[ii]).any())
+        top_js = np.argsort(dnorm_eff, axis=1,
+                            kind="stable")[:, :BRIDGE_SAMPLE]
+        row_finite = [bool(np.isfinite(dnorm_eff[ii]).any())
                       for ii in range(n_a)]
         row_cands: List[List[Tuple[int, float, float]]] = []
         for ii in range(n_a):
@@ -2326,14 +2370,20 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         #: every mode; vsim node similarity is exposed separately below.
         #: [Build B2] query-only feature weights apply per dimension using
         #: only the query view's own reliability (target only supplies values).
+        # [Audit] v2 COLOUR: agreement over feature dims 0..5 only
+        # (conf/abstain metadata excluded; a full-width qfw then
+        # mismatches d2.size and correctly falls to dim_agreement).
+        _fsl = CT.feature_dim_slice(ch, "v2" if _is_v2 else "v1")
+        _za_ch = za[ch][:, _fsl] if _fsl is not None else za[ch]
+        _zb_ch = zb[ch][:, _fsl] if _fsl is not None else zb[ch]
         if query_self is not None:
             qfw = np.asarray(query_self.feature_weights.get(ch, ()),
                              dtype=np.float64)
             sw = float(qfw.sum()) if qfw.size else 0.0
             qvals = []
             for i, j in pairs:
-                a = np.asarray(za[ch][i], dtype=np.float64)
-                b = np.asarray(zb[ch][j], dtype=np.float64)
+                a = np.asarray(_za_ch[i], dtype=np.float64)
+                b = np.asarray(_zb_ch[j], dtype=np.float64)
                 d2 = (a - b) ** 2
                 if qfw.size == d2.size and sw > 1e-12:
                     if kernel_mode == "legacy":
@@ -2348,7 +2398,7 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
             mval = _pair_mean(qvals, ch)
         else:
             mval = _pair_mean([
-                dim_agreement(za[ch][i], zb[ch][j], temps[ch], kernel_mode)
+                dim_agreement(_za_ch[i], _zb_ch[j], temps[ch], kernel_mode)
                 for i, j in pairs], ch)
         if sharp != 1.0:
             mval = float(max(0.0, min(1.0, mval)) ** sharp)
@@ -2423,7 +2473,9 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                     else:
                         cands = (eb for eb in b_out.get(pjd, ())
                                  if eb.b == x)
+                    saw_cand = False
                     for eb in cands:
+                        saw_cand = True
                         parts = _edge_parts(ea, eb, ratio=ratio,
                                             kind_mode=kind_mode)
                         ag = parts["agreement"]
@@ -2494,6 +2546,18 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                         edge_acc[ch]["bearing"] += best_parts["bearing"]
                         edge_acc[ch]["distance_ratio"] += best_parts["distance_ratio"]
                         edge_acc[ch]["extra"] += best_parts["extra"]
+                    elif saw_cand:
+                        #: [Audit] candidate B edges existed (w_comp > 0
+                        #: above) but EVERY agreement was 0.0, so
+                        #: best_parts stayed None and the edge silently
+                        #: vanished from the edge_acc means.  Count it as
+                        #: evaluated with literal 0.0 terms -- do NOT
+                        #: populate edge_acc from an (incompatible-kind)
+                        #: candidate's parts.
+                        n_evaluated += 1
+                        edge_acc[ch]["bearing"] += 0.0
+                        edge_acc[ch]["distance_ratio"] += 0.0
+                        edge_acc[ch]["extra"] += 0.0
             typed[ch] = tot / max(ceil, 1e-9)
             edge_n[ch] = n_edges
             edge_asserted[ch] = n_asserted
@@ -2992,13 +3056,24 @@ def _extra_agreement(extra_a, extra_b) -> float:
             else:
                 vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
         elif k in SIGNED_EDGE_KEYS:
-            if k == "bend_sign" and (vf == 0.0 or wf == 0.0):
+            #: [Audit] a zero on either side is UNINFORMATIVE for the
+            #: signed keys with a neutral value (bend_sign, and the
+            #: border_own_i/j ownership sides just added above): 0.5
+            #: instead of a hard sign verdict.
+            if k in ("bend_sign", "border_own_i", "border_own_j") \
+                    and (vf == 0.0 or wf == 0.0):
                 vals.append(0.5)
             else:
                 vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
         else:
             tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
-            vals.append(math.exp(-(((vf - wf) / tol) ** 2)))
+            dv = vf - wf
+            if k == "d_theta":
+                #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
+                #: difference circularly first, so -pi+eps vs pi-eps
+                #: agree instead of reading as maximally different.
+                dv = (dv + math.pi) % TWO_PI - math.pi
+            vals.append(math.exp(-((dv / tol) ** 2)))
     if vals:
         return float(sum(vals) / len(vals))
     return 0.0

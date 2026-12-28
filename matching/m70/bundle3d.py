@@ -288,7 +288,12 @@ def epipolar_search_band(anchor_a, centroid_a, centroid_b, view_a, view_b, *,
         if (extent is None or not isfinite(extent) or extent <= 0 or
                 not isfinite(width_extent_frac) or width_extent_frac < 0):
             raise ValueError('invalid width extent fraction')
-        band_half_width_px = float(width_extent_frac) * float(extent)
+        #: [Audit] the band half-width is measured in view-B pixels:
+        #: `extent` is in view-A units, so convert with `scale`
+        #: (filter_candidates passes extent_b/extent_a, i.e. the
+        #: half-width becomes frac * extent_b in B px).
+        band_half_width_px = float(width_extent_frac) * float(extent) \
+            * float(scale)
     if z_range is None:
         if extent is None or not isfinite(extent) or extent <= 0:
             raise ValueError('missing_extent')

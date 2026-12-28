@@ -545,3 +545,292 @@ def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
         str(fake_file), view_id="v0", object_id="obj", target=3,
         colour_constancy="retinex")
     assert len(pm_ret.places) >= 3
+
+
+# -------------------------------------------------- M70 audit batch: Items 1-12
+
+def _audit_pm(vid, offs, dims, val=0.2, colour_meta=None):
+    """Tiny PlaceMap (audit-test helper) with constant readouts."""
+    from matching.m70.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS_V2
+    places, reads = [], []
+    for k, (x, y) in enumerate(offs):
+        pid = "%s:p%02d" % (vid, k)
+        places.append(Place(pid, vid, "obj", "sample", (float(x), float(y)),
+                            (0.0, 0.0), 10.0, 0.0, 0.0, 0.0, 0.0, 1, 1))
+        chans = []
+        for ch in CHANNELS:
+            v = [val] * dims[ch]
+            if ch == "COLOUR" and colour_meta is not None:
+                v[6:8] = list(colour_meta)
+            chans.append(tuple(v))
+        reads.append(PlaceReadouts(pid, *chans))
+    return PlaceMap(vid, "obj", (0.0, 0.0), 10.0, 2.0,
+                    tuple(places), tuple(reads))
+
+
+def test_place_channel_scores_and_discrimination_run():
+    """Item 2: place_channel_scores used CT without importing it."""
+    from matching.m70 import continuity as CTY
+    from matching.m70.contracts import READOUT_DIMS
+    offs = [(0, 0), (5, 0), (0, 5), (5, 5)]
+    pma = _audit_pm("va", offs, READOUT_DIMS)
+    pmb = _audit_pm("vb", offs, READOUT_DIMS)
+    sc = CTY.place_channel_scores(pma, 0, pmb, 0)
+    assert set(sc) == set(CHANNELS) | {"combined"}
+    assert all(0.0 <= sc[ch] <= 1.0 for ch in CHANNELS)
+    disc = CTY.cross_view_discrimination(pma, pmb)
+    assert disc["n_sampled"] == 4 and "pass" in disc
+
+
+def test_v2_colour_metadata_dims_excluded():
+    """Item 1: v2 COLOUR conf/abstain dims [6:8] are metadata, not features."""
+    from matching.m70 import correspondence as COR
+    from matching.m70 import contracts as CT
+    from matching.m70 import retrieval as RE
+    rng = np.random.default_rng(0)
+    za = {ch: rng.normal(size=(3, CT.READOUT_DIMS_V2[ch])) for ch in CHANNELS}
+    zb = {ch: rng.normal(size=(3, CT.READOUT_DIMS_V2[ch])) for ch in CHANNELS}
+    zb_meta = {ch: v.copy() for ch, v in zb.items()}
+    zb_meta["COLOUR"][:, 6:8] += 5.0                      # metadata only
+    a = COR._agreement_matrices(za, zb)
+    b = COR._agreement_matrices(za, zb_meta)
+    assert all(np.allclose(x, y) for x, y in zip(a, b))
+    # retrieval chamfer (both kernels): COLOUR metadata cols are 17+6:17+8
+    assert sum(CT.READOUT_DIMS_V2.values()) == 59
+    q = rng.normal(size=(4, 59))
+    c = rng.normal(size=(5, 59))
+    c_meta = c.copy()
+    c_meta[:, 23:25] += 7.0
+    for mode in ("per_dim", "legacy"):
+        assert RE.chamfer_distance(q, c, kernel_mode=mode) == \
+            pytest.approx(RE.chamfer_distance(q, c_meta, kernel_mode=mode))
+
+
+def test_v2_global_summary_zeroes_colour_metadata():
+    """Item 1: global_summary mean/std blocks zero COLOUR dims 6:8.
+
+    (conf/abstain still serve their DESIGNED roles -- pooling weights
+    and the explicit conf_mean/abst_mean features -- but they carry no
+    mean/std statistics in blocks 4/5.)"""
+    from matching.m70 import contracts as CT
+    from matching.m70 import retrieval as RE
+    offs = [(0, 0), (3, 1), (1, 4)]
+    pm = _audit_pm("va", offs, CT.READOUT_DIMS_V2, colour_meta=(0.9, 0.0))
+    s = RE.global_summary(pm)
+    # block layout: h1(100) h2(64) spread(5) | means(59) | stds(59) | texture
+    means0 = 100 + 64 + 5
+    col0 = means0 + CT.READOUT_DIMS_V2["BOUNDARY"]       # COLOUR offset
+    assert s[col0 + 6] == 0.0 and s[col0 + 7] == 0.0     # mean entries
+    stds0 = means0 + 59
+    assert s[stds0 + 23] == 0.0 and s[stds0 + 24] == 0.0  # std entries
+    # feature dims 0..5 of COLOUR DO carry statistics (nonzero mean here)
+    assert s[col0 + 0] != 0.0
+
+
+def test_estimate_orthographic_pose_tilted_planar_regression():
+    """Item 3: subset-local SVD sign must not flip the refined pose."""
+    from matching.m70 import verify3d as V3
+
+    def _Rx(a):
+        return np.array([[1.0, 0.0, 0.0],
+                         [0.0, math.cos(a), -math.sin(a)],
+                         [0.0, math.sin(a), math.cos(a)]])
+
+    def _Rz(a):
+        return np.array([[math.cos(a), -math.sin(a), 0.0],
+                         [math.sin(a), math.cos(a), 0.0],
+                         [0.0, 0.0, 1.0]])
+
+    rng = np.random.default_rng(7)
+    X = np.c_[rng.uniform(-50, 50, 24), rng.uniform(-40, 40, 24), np.zeros(24)]
+    R_true = _Rz(0.4) @ _Rx(0.6)                        # tilted plane
+    s_true = 1.7
+    t_true = np.array([120.0, -80.0])
+    Y = (s_true * (X @ R_true.T))[:, :2] + t_true
+    pose = V3.estimate_orthographic_pose(X, Y, scale=s_true)
+    R, t = np.asarray(pose.R, dtype=float), np.asarray(pose.t, dtype=float)
+    resid = np.linalg.norm((pose.scale * (X @ R.T))[:, :2] + t - Y, axis=1)
+    assert resid.max() < 1e-5
+    pose2 = V3.estimate_orthographic_pose(X, Y, scale=s_true)
+    assert np.allclose(np.asarray(pose2.R), R)
+    assert np.allclose(np.asarray(pose2.t), t)
+
+
+def test_structure_mirror_sector_reflection_mapping():
+    """Item 4: sector bins are centred at s*45deg -> s -> (8-s)%8."""
+    from matching.m70 import continuity as CTY
+    perm = (-np.arange(8)) % 8
+    assert [int(v) for v in perm[[1, 2, 3, 0, 4]]] == [7, 6, 5, 0, 4]
+    # Behavioural: partner = (8-s)%8 mirror of centre -> bilateral fires
+    # (under the old 7-s mapping sector 1 would mirror to sector 6, not 7).
+    a = np.zeros(24)
+    a[1] = 1.0                                          # ring 0, sector 1
+    b = np.zeros(24)
+    b[7] = 1.0                                          # ring 0, sector 7
+    z = np.vstack([a, b])
+    alpha = 0.7
+    out = []
+    CTY._emit_structure(out, 0, 1, 0.2, 0.0, 0.3,
+                        np.array([0.5, 0.5]),
+                        np.array([alpha + 0.3, alpha - 0.3]), z,
+                        mirror_alpha=alpha)
+    assert "bilateral_symmetry" in [e[3] for e in out]
+
+
+def test_readouts_v2_for_fallback_without_precomputed():
+    """Item 5: direct _readouts_v2_for call (no precompute) must not NameError."""
+    from matching.m70 import placemap as PM
+    from matching.m70.contracts import READOUT_DIMS_V2
+    rng = np.random.default_rng(3)
+    grey = rng.uniform(0.3, 0.7, (48, 48))
+    rgb = rng.uniform(0.0, 1.0, (48, 48, 3))
+    zero = np.zeros((48, 48))
+    pl = Place("p0", "v", "o", "sample", (24.0, 24.0), (24.0, 24.0),
+               40.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
+    r = PM._readouts_v2_for(place=pl, grey=grey, grad_mag=zero,
+                            L=zero, A=zero, B=zero, support_r=6.0,
+                            v2_precomputed=None, v2_surface_maps=None,
+                            rgb=rgb)
+    assert r.dims == READOUT_DIMS_V2
+
+
+def test_score_zero_agreement_edge_counts_evaluated():
+    """Item 6b: all-zero-agreement candidate edges still count evaluated."""
+    from matching.m70 import correspondence as COR
+    from matching.m70.contracts import (ChannelGeometry, GeometryEdge,
+                                        READOUT_DIMS)
+    offs = [(0, 0), (5, 0), (0, 5), (5, 5)]
+    pma = _audit_pm("va", offs, READOUT_DIMS)
+    pmb = _audit_pm("vb", offs, READOUT_DIMS)
+    # A asserts a0->a1 (matched); B's only b0->b1 edge is kind-incompatible,
+    # so agreement is 0.0 for every candidate and best_parts stays None.
+    edges_a = (GeometryEdge("va:p00", "va:p01", "radial", 1.0, 0.2, 0.1,
+                            (("gap_n", 0.2),)),)
+    edges_b = (GeometryEdge("vb:p00", "vb:p01", "colour_smooth", 1.0, 0.2, 0.1,
+                            (("gap_n", 0.2),)),)
+    geoms_a = {ch: ChannelGeometry(ch, "va",
+                                   tuple(p.place_id for p in pma.places),
+                                   edges_a) for ch in CHANNELS}
+    geoms_b = {ch: ChannelGeometry(ch, "vb",
+                                   tuple(p.place_id for p in pmb.places),
+                                   edges_b) for ch in CHANNELS}
+    za = {ch: np.asarray([r.channel(ch) for r in pma.readouts], dtype=float)
+          for ch in CHANNELS}
+    zb = {ch: np.asarray([r.channel(ch) for r in pmb.readouts], dtype=float)
+          for ch in CHANNELS}
+    sc = COR._score(((0, 0), (1, 1)), za, zb, pma, pmb, geoms_a, geoms_b)
+    for ch in CHANNELS:
+        assert sc["edge_evaluated"][ch] == 1
+
+
+def test_extra_agreement_dtheta_wrap_and_signed_border_own():
+    """Item 6c: d_theta wraps circularly; border_own_i/j are signed keys."""
+    from matching.m70 import correspondence as COR
+    wrapped = COR._extra_agreement((("d_theta", -math.pi + 0.1),),
+                                   (("d_theta", math.pi - 0.1),))
+    assert wrapped == pytest.approx(math.exp(-((0.2) / (math.pi / 4)) ** 2))
+    assert COR._extra_agreement((("border_own_i", 0.8),),
+                                (("border_own_i", -0.8),)) == 0.0
+    assert COR._extra_agreement((("border_own_i", 0.8),),
+                                (("border_own_i", 0.3),)) == 1.0
+    # zero on either side is uninformative (neutral), like bend_sign
+    assert COR._extra_agreement((("border_own_j", 0.8),),
+                                (("border_own_j", 0.0),)) == 0.5
+
+
+def test_extract_motifs_frame_aligned_bearings():
+    """Item 7: reverse bearings re-expressed in the target place's frame."""
+    from matching.m70 import motifs as MO
+    from matching.m70.contracts import (ChannelGeometry, GeometryEdge,
+                                        PlaceMap, PlaceReadouts, READOUT_DIMS)
+
+    def _pl(pid, lm, frame):
+        return Place(pid, "v", "o", lm, (0.0, 0.0), (0.0, 0.0), 10.0,
+                     frame, 0.0, 0.0, 0.0, 1, 1)
+
+    a = _pl("a", "corner", 0.0)
+    b = _pl("b", "junction", math.pi / 2)
+    c = _pl("c", "blob", 0.0)
+    reads = tuple(PlaceReadouts(p.place_id,
+                                *(tuple([0.2] * READOUT_DIMS[ch])
+                                  for ch in CHANNELS)) for p in (a, b, c))
+    pm = PlaceMap("v", "o", (0.0, 0.0), 10.0, 2.0, (a, b, c), reads)
+    ids = ("a", "b", "c")
+    # continuity stores bearing relative to the SOURCE frame:
+    # a->b world +x (frame a = 0) -> stored 0.  b->c world +y (frame b = pi/2)
+    # -> stored pi/2 - pi/2 = 0.
+    e1 = GeometryEdge("a", "b", "contour_collinear", 1.0, 0.0, 1.0, ())
+    e2 = GeometryEdge("b", "c", "contour_collinear", 1.0, 0.0, 1.0, ())
+    dup = GeometryEdge("a", "b", "colour_smooth", 1.0, 0.0, 1.0, ())
+    geoms = {"BOUNDARY": ChannelGeometry("BOUNDARY", "v", ids, (e1, e2)),
+             "COLOUR": ChannelGeometry("COLOUR", "v", ids, (dup,))}
+    motifs = MO.extract_motifs(pm, geoms)
+    at_b = [m for m in motifs if m.center_id == "b"]
+    # in b's frame: to-a = pi (world) - pi/2 = pi/2; to-c = 0 -> angle pi/2
+    assert any(abs(m.angle - math.pi / 2) < 1e-9 for m in at_b)
+    # same-neighbour pairs (dup a->b via COLOUR) never form a motif
+    assert all(m.neighbor_landmarks != ("corner", "corner") for m in motifs)
+
+
+def test_epipolar_band_width_scales_to_map_b_pixels():
+    """Item 9: width_extent_frac half-width converts A px -> B px by scale."""
+    I = np.eye(3)
+    b1 = bundle3d.epipolar_search_band((10.0, 10.0), (0.0, 0.0), (0.0, 0.0),
+                                       I, I, extent=100.0,
+                                       width_extent_frac=0.1, scale=1.0)
+    b2 = bundle3d.epipolar_search_band((10.0, 10.0), (0.0, 0.0), (0.0, 0.0),
+                                       I, I, extent=100.0,
+                                       width_extent_frac=0.1, scale=2.0)
+    assert b1.band_half_width_px == pytest.approx(10.0)
+    assert b2.band_half_width_px == pytest.approx(20.0)   # extent_b = 2*extent_a
+
+
+def test_parallax_parallel_flow_admits_near_zero_negative_rho():
+    """Item 10: parallel-flow inliers allow rho within noise of zero."""
+    from matching.m70.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS
+    from matching.m70.dorsal import (Flow, GlobalMotion, MotionField,
+                                     motion_parallax_order)
+    from p6ext.ego import EgoRegime
+    rng = np.random.default_rng(0)
+    anchors = rng.uniform(10, 118, (30, 2))
+    places, reads = [], []
+    for k, (x, y) in enumerate(anchors):
+        p = Place("p%02d" % k, "v", "o", "sample", (float(x), float(y)),
+                  (64.0, 64.0), 80.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+        places.append(p)
+        reads.append(PlaceReadouts(
+            p.place_id, *(tuple([0.2] * READOUT_DIMS[ch]) for ch in CHANNELS)))
+    pm = PlaceMap("v", "o", (64.0, 64.0), 80.0, 20.0,
+                  tuple(places), tuple(reads))
+    inv = np.where(np.arange(30) % 2, 0.08, 0.02)
+    V = np.c_[100 * inv, np.zeros(30)]
+    V[20:] = [-0.4, 0.0]     # near-zero counter-flow: rho=-0.4 >= -2.5*0.5
+    field = MotionField(tuple(
+        Flow(p.place_id, float(V[int(p.place_id[1:])][0]),
+             float(V[int(p.place_id[1:])][1]), confidence=1.0)
+        for p in pm.places))
+    out = motion_parallax_order(pm, field, GlobalMotion((64.0, 64.0)),
+                                EgoRegime.TRANSLATION_PARALLAX,
+                                gyro_omega=(0, 0, 0))
+    assert out.observable
+
+
+def test_fit_evidence_drops_nonfinite_rows():
+    """Item 12: non-finite evidence rows are filtered (aligned) up front."""
+    ev_kw = dict(channel="COLOUR", relation="node")
+    vals = [0.9, 0.8, 0.7, 0.6, 0.4, 0.3, 0.2, 0.1] * 2
+    labs = [True] * 8 + [False] * 8
+    oa = ["a%d" % i for i in range(16)]
+    ob = ["b%d" % i for i in range(16)]
+    full = calibration.fit_evidence(vals, labs, oa, ob, **ev_kw)
+    dirty_vals = vals + [float("nan"), float("inf"), float("-inf")]
+    dirty_labs = labs + [True, False, True]
+    dirty = calibration.fit_evidence(
+        dirty_vals, dirty_labs, oa + ["x"] * 3, ob + ["y"] * 3, **ev_kw)
+    assert dirty.n_same == full.n_same and dirty.n_cross == full.n_cross
+    for x in (0.05, 0.35, 0.55, 0.85, 0.95):
+        assert dirty.score(x) == pytest.approx(full.score(x), abs=1e-12)
+    # all-non-finite evidence -> exact neutral curve
+    none_ev = calibration.fit_evidence([float("nan")] * 4, [True, False] * 2,
+                                       ["a"] * 4, ["b"] * 4, **ev_kw)
+    assert none_ev.score(0.5) == 0.0

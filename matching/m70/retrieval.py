@@ -219,6 +219,16 @@ def global_summary(pm: PlaceMap,
         else:
             mu = mats[ch].mean(axis=0)
             sdev = mats[ch].std(axis=0)
+        # [Audit] v2 COLOUR metadata dims [6, 7] (conf/abstain) carry
+        # no summary statistics: zero their mean/std entries (width
+        # stays 8) in BOTH pooling branches, so neither enters the
+        # global-summary distances.
+        _fsl = CT.feature_dim_slice(ch, version)
+        if _fsl is not None:
+            _keep = np.zeros(mu.shape[0], dtype=bool)
+            _keep[_fsl] = True
+            mu = np.where(_keep, mu, 0.0)
+            sdev = np.where(_keep, sdev, 0.0)
         means.append(mu / sd)
         stds.append(sdev / sd)
     blocks.append(np.concatenate(means))
@@ -428,6 +438,21 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
         #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
         #: in the ablation kernel rather than poisoning the sum.
         _diff = np.where(np.isfinite(_diff), _diff, 1e6)
+        # [Audit] v2 COLOUR metadata dims [6, 7] are not feature
+        # distances in legacy either: zero those columns of the
+        # COLOUR block before squaring (measured dims 0..5 keep
+        # the NaN->1e6 abstained-row behaviour).
+        _ver_l = _version_from_width(int(q.shape[1]))
+        if _ver_l == "v2":
+            _dims_l = CT.readout_dims_for("v2")
+            _off_l = 0
+            for _ch_l in FEATURE_CHANNELS:
+                _dim_l = int(_dims_l[_ch_l])
+                _fsl_l = CT.feature_dim_slice(_ch_l, "v2")
+                if _fsl_l is not None:
+                    _diff[:, :, _off_l + _fsl_l.stop:
+                          _off_l + _dim_l] = 0.0
+                _off_l += _dim_l
         d2 = (_diff ** 2).sum(-1)
         return float(np.sqrt(d2.min(axis=1)).mean())
     diff2 = (q[:, None, :] - c[None, :, :]) ** 2
@@ -451,6 +476,10 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
             #: COLOUR block) are EXCLUDED from that channel's mean --
             #: the pair's similarity averages the remaining channels
             #: only (never 0.0/1.0 fabricated colour agreement).
+            #: [Audit] slice to feature dims 0..5 BEFORE the
+            #: finiteness/count mean: metadata dims neither dilute
+            # the mean (2/8) nor count as measured evidence.
+            blk = blk[:, :, CT.feature_dim_slice(ch, version)]
             fin = np.isfinite(blk)
             pair_ok = fin.any(axis=2)
             cnt = fin.sum(axis=2)

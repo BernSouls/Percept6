@@ -1379,6 +1379,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
             g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
             dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode,
+            #: [Audit] pinned support (e.g. enrollment scale under a
+            #: fovea region) implies its own effective extent for the
+            #: v2 STRUCTURE annulus; unpinned builds use place.extent.
+            support_extent=(support_r / SUPPORT_FRAC
+                            if support_radius is not None else None),
             coarse_L=coarse_L, coarse_chroma=coarse_chroma,
             side_ids=side_ids, side_pts=side_pts,
             gx=gx, gy=gy,
@@ -1623,6 +1628,7 @@ def _v2_precompute(grey, rgb, support_r: float, *,
 
 def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
                      gx=None, gy=None, support_r: float,
+                     support_extent=None,
                      structure_mode: str = "canonical_moments",
                      canonical_orientation: float = 0.0,
                      v2_surface_maps=None, v2_log_grey=None,
@@ -1663,7 +1669,15 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     # disk (plus a small neighbour guard so interior perturbations cannot
     # leak into its raw log-luminance gradient).
     r_in = r + 2.0
-    r_nl = max(2.5 * r, float(place.extent), r_in + 1.5 * r)
+    #: [Audit] the annulus outer radius uses the EFFECTIVE support
+    #: extent when the builder pins one (support_radius pinned under a
+    #: fovea `region`): place.extent is then the region-shrunk extent
+    #: and would collapse the STRUCTURE annulus far inside the
+    #: enrollment-scale layout it must match.  Direct callers without
+    #: the arg keep place.extent.
+    _ext_nl = (float(support_extent) if support_extent is not None
+               else float(place.extent))
+    r_nl = max(2.5 * r, _ext_nl, r_in + 1.5 * r)
     margin = int(math.ceil(3.0 * sigma)) + 2
     rad = r_nl + margin
     xmin = max(0, int(math.floor(x0 - rad)))
@@ -1709,12 +1723,17 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     dy = yy.astype(np.float64) - y0
     rr = np.hypot(dx, dy)
     disk = rr <= r
-    if not disk.any():
-        return zero
+    #: [Audit] no early return on an empty geometric disk: BOUNDARY /
+    #: COLOUR degrade to zeros/abstention through their own guards and
+    #: the non-local STRUCTURE annulus below must still be evaluated
+    #: (it does not depend on the local disk).
     inner = disk & (rr <= 0.5 * r)
     outer = disk & (rr > 0.5 * r)
     disk_v = disk & valid_grad
-    use_disk = disk_v if disk_v.any() else disk
+    #: [Audit] when NO disk pixel is valid, SURFACE (and the BOUNDARY
+    #: strength mean) stay zero instead of falling back to the raw
+    #: geometric disk and fabricating statistics over invalid pixels.
+    use_disk = disk_v
 
     # ---------------- SNR-gated gradients (sliced from the precompute)
     def _grad2(a):
@@ -1791,9 +1810,9 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
         #: only so this branch can never crash on a missing precompute.
         _lg_f = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
         _sig_f = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
-        _b1_f = _gfilter(_lg_f, sigma=_sig_f)
-        _b2_f = _gfilter(_lg_f, sigma=2.0 * _sig_f)
-        _b3_f = _gfilter(_lg_f, sigma=4.0 * _sig_f)
+        _b1_f = _gf(_lg_f, sigma=_sig_f)
+        _b2_f = _gf(_lg_f, sigma=2.0 * _sig_f)
+        _b3_f = _gf(_lg_f, sigma=4.0 * _sig_f)
         maps_local = tuple(
             np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
             for m in (np.abs(_lg_f - _b1_f), np.abs(_b1_f - _b2_f),
@@ -1881,6 +1900,7 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point",
+                  support_extent=None,
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
@@ -1901,7 +1921,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     if descriptor_version == "v2":
         return _readouts_v2_for(
             place=place, grey=grey, grad_mag=grad_mag, L=L, A=A, B=B,
-            gx=gx, gy=gy, support_r=support_r, structure_mode=structure_mode,
+            gx=gx, gy=gy, support_r=support_r,
+            support_extent=support_extent, structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
             v2_surface_maps=v2_surface_maps, v2_log_grey=v2_log_grey,
             rgb=rgb, precomputed_flags=precomputed_flags,
@@ -2390,6 +2411,14 @@ def active_anchors(path: str,
                              region=region)
     if pf is not None:
         centroid, _extent, core_r, _seed = pf
+    elif uniform_border and len(graph_pts):
+        #: [Audit] mirror build_place_map:992's soft-figure weighted
+        #: frame on a uniform border (same fig_map weights), so the
+        #: coverage core matches the builder's active core instead of
+        #: the unweighted object_frame.
+        _fw = np.clip(_sample(fig_map, graph_pts[:, 0], graph_pts[:, 1]),
+                      0.0, 1.0)
+        centroid, _extent, core_r = _weighted_object_frame(graph_pts, _fw)
     else:
         centroid, _extent, core_r = object_frame(graph_pts)
     graph_pts = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1)
