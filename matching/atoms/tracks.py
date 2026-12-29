@@ -16,8 +16,9 @@ everything downstream of the raw LK endpoints:
 * ``affine_keyframe_fb_err`` = ||A^{-1}(p_frame) - p_anchor|| under
   that independent affine (motion-compensated consistency).
 * Positives: ``step_fb_err <= 1.0`` AND ``affine_keyframe_fb_err
-  <= 1.5`` AND local consensus within 2r (>=3 neighbours, majority
-  inliers); both endpoints non-carried.  BOUNDARY/LAYOUT require
+  <= 1.5`` AND local consensus within 2r (>=5 neighbours, majority
+  inliers; grid chains may instead validate via the global voter
+  consensus - see ``_maybe_pair``); both endpoints non-carried.  BOUNDARY/LAYOUT require
   geometric change (rotation / scale / non-rigid deformation of the
   consensus affine); photometric-only change (exposure/blur) is a
   COLOUR/SURFACE view_spread positive.  Identical frames and pure
@@ -48,6 +49,7 @@ PHOTO_CHANNELS = frozenset(("COLOUR", "SURFACE"))
 STEP_FB_MAX = 1.0            # px, LK forward-backward (chain max)
 AFFINE_KF_FB_MAX = 1.5       # px, independent-affine FB error
 CONSENSUS_MIN_NEIGHBORS = 5  # VOTER neighbours within 2r;
+GRID_MAX_BAD_STREAK = 3      # consecutive inconsistent grid rows -> retire
                              # 3 points fit an affine exactly
                              # (resid 0, inlier_frac 1 vacuously)
 CONSENSUS_MIN_INLIER_FRAC = 0.5
@@ -449,6 +451,7 @@ class _Chain:
     is_grid: bool
     kind: str
     last_row: TrackRow
+    bad_streak: int = 0      # grid only: consecutive kf-inconsistent rows
 
 
 def _det_parts(det) -> Tuple[float, float, float, str]:
@@ -480,7 +483,7 @@ class SessionBuilder:
     def __init__(self, session_id: str,
                  instance_group: Optional[str] = None, *,
                  redetect_tol_frac: float = 0.35,
-                 grid_redetect_tol_frac: float = 0.75,
+                 grid_redetect_tol_frac: float = 0.9,
                  redetect_tol_min: float = 2.5,
                  photo_delta_min: float = PHOTO_DELTA_MIN,
                  **kw):
@@ -748,6 +751,23 @@ class SessionBuilder:
                 back = apply_affine(Ainv, np.array([[row_x, row_y]]))[0]
                 kf_err = float(np.linalg.norm(
                     back - np.array([prev_row.x, prev_row.y])))
+            if chain.is_grid:
+                # [Part 1.3a] a grid row is only as good as its
+                # consensus consistency: zero-flow LK on flat
+                # interiors has step_fb ~ 0 but fails kf_err under
+                # real motion.  Such rows go carried, and
+                # GRID_MAX_BAD_STREAK consecutive bad rows RETIRE
+                # the chain (row suppressed, chain dropped) so
+                # flat chains don't linger forever.  Valid interior
+                # tracks keep kf_err small under voter consensus
+                # (local or global - see _maybe_pair) and survive.
+                bad = bool(float(fb) > STEP_FB_MAX
+                           or kf_err > AFFINE_KF_FB_MAX)
+                chain.bad_streak = chain.bad_streak + 1 if bad else 0
+                carried = bool(carried or bad)
+                if chain.bad_streak >= GRID_MAX_BAD_STREAK:
+                    del self._chains[pid]
+                    continue
             row = TrackRow(
                 session_id=self.session_id,
                 instance_group=self.instance_group,
@@ -785,9 +805,22 @@ class SessionBuilder:
             return
         if row.affine_keyframe_fb_err > AFFINE_KF_FB_MAX:
             return
-        if not (cres.used_local
-                and cres.n_neighbors >= CONSENSUS_MIN_NEIGHBORS
-                and cres.inlier_frac >= CONSENSUS_MIN_INLIER_FRAC):
+        local_ok = (cres.used_local
+                    and cres.n_neighbors >= CONSENSUS_MIN_NEIGHBORS
+                    and cres.inlier_frac >= CONSENSUS_MIN_INLIER_FRAC)
+        if not local_ok and row.is_grid:
+            # [Part 1.3a] valid FLAT-INTERIOR grid tracks have no
+            # Harris voters within 4r, so no LOCAL consensus exists;
+            # they may still pair when the GLOBAL voter consensus
+            # (harris-only voters, grid never votes) certifies the
+            # motion: majority inliers + the kf_err gate above
+            # applied at the emitted endpoint.  Harris chains keep
+            # the strict local requirement.
+            local_ok = bool(cres.n_neighbors >= CONSENSUS_MIN_NEIGHBORS
+                            and cres.n_inliers >= 3
+                            and cres.inlier_frac
+                            >= CONSENSUS_MIN_INLIER_FRAC)
+        if not local_ok:
             return
         A = np.array(row.independent_affine,
                      dtype=np.float64).reshape(2, 3)

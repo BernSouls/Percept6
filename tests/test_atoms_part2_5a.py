@@ -513,14 +513,23 @@ def test_textured_patch_layout_valid_small_radius():
 
 
 def test_blob_layout_abstains_low_coherence():
-    # [Audit C7] a radially symmetric blob has ~0 pooled coherence:
-    # LAYOUT must not align sectors to its (meaningless) axis.
+    # [Audit C7 + Part 1.1] a radially symmetric blob has ~0 pooled
+    # coherence: LAYOUT-pol must abstain (no aligning sectors to a
+    # meaningless axis), while LAYOUT-ax - the designed fallback -
+    # stays VALID on its rotation-invariant centre-outer dim with
+    # all orientation-aligned sector dims masked off.  (0920e13
+    # gated ax on the same _dir_ok as pol, starving the fallback.)
     yy, xx = np.mgrid[0:SZ, 0:SZ]
     r2 = (xx - 112.0) ** 2 + (yy - 112.0) ** 2
     blob = np.stack([0.3 + 0.45 * np.exp(-r2 / (2 * 18.0 ** 2))] * 3, -1)
     pre = _precompute(np.clip(blob, 0, 1))[0]
-    blk = V3.extract_forms(pre, (112.0, 112.0), 24.0)["LAYOUT-pol"]
-    assert blk.valid is False
+    forms = V3.extract_forms(pre, (112.0, 112.0), 24.0)
+    pol, ax = forms["LAYOUT-pol"], forms["LAYOUT-ax"]
+    assert pol.valid is False
+    assert ax.valid is True
+    assert ax.valid_mask[:8] == (False,) * 8       # sectors masked
+    assert ax.valid_mask[8] is True                # centre-outer kept
+    assert V3.select_layout_form(pol, pol) == "LAYOUT-ax"
 
 
 def test_old_artifact_schema_raises(tmp_path):

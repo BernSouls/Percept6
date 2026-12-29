@@ -482,7 +482,13 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
     for ch in ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT"):
         sb, sa_m, sa_0 = [], [], []
         nb, na_m, na_0 = [], [], []
-        sr_p, sr_n = [], []   # raw -d_raw (pre-curve) diagnosis [Audit C]
+        # [Part 1.2] raw (pre-curve) diagnostic PER FORM over the
+        # curve-eligible subset, scores normalized by T_c so pooling
+        # across forms (BOUNDARY-full vs -collapsed) is scale-aligned.
+        raw_p: Dict[str, list] = {}
+        raw_n: Dict[str, list] = {}
+        raw_tot_p: Dict[str, int] = {}
+        raw_tot_n: Dict[str, int] = {}
         tot_p = tot_n = 0
         for (stem, i) in dev_rows:
             recs, data = sessions[stem]
@@ -492,8 +498,10 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
             rot = _pair_rot(rots_by_stem[stem], r)
             fa, fb, va, vb_rot = _endpoints_of(data, r, None, recs, rot)
             _frm, _d = artifact.form_distance(ch, fa, fb)
-            if _d is not None:
-                sr_p.append(-float(_d))   # raw: higher = more similar
+            raw_tot_p[_frm] = raw_tot_p.get(_frm, 0) + 1
+            if _d is not None and artifact.curves_raw.get(_frm) is not None:
+                raw_p.setdefault(_frm, []).append(
+                    -float(_d) / artifact.temperature_v3[_frm])
             _f0, _f1, _va0, vb_0 = _endpoints_of(data, r, None, recs, 0.0)
             tot_p += 1
             s = artifact.score(ch, fa, fb)
@@ -518,8 +526,10 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
                 if s2 is not None:
                     nb.append(s2)
                 _frm2, _d2 = artifact.form_distance(ch, fa2, fb2)
-                if _d2 is not None:
-                    sr_n.append(-float(_d2))
+                raw_tot_n[_frm2] = raw_tot_n.get(_frm2, 0) + 1
+                if _d2 is not None and artifact.curves_raw.get(_frm2) is not None:
+                    raw_n.setdefault(_frm2, []).append(
+                        -float(_d2) / artifact.temperature_v3[_frm2])
                 if ch in ARM_A_CHANNELS:
                     if not _arm_a_abstained(ch, va2, vb2_rot):
                         na_m.append(float(arm_a_m[ch].score(
@@ -534,20 +544,45 @@ def _evaluate_dev(artifact, arm_a_m, arm_a_0, stems, sessions, negs,
             continue
         cov_b = len(sb) / tot_p
         tpr_b = FA.tpr_at_fpr(sb, nb)
-        tpr_raw = FA.tpr_at_fpr(sr_p, sr_n) if sr_p and sr_n else float("nan")
+        all_b = tpr_b * cov_b          # all-pair recall (abstain=miss)
+        _rp_all = [v for vs in raw_p.values() for v in vs]
+        _rn_all = [v for vs in raw_n.values() for v in vs]
+        tpr_raw = FA.tpr_at_fpr(_rp_all, _rn_all) \
+            if _rp_all and _rn_all else float("nan")
+        _raw_tot_p_all = sum(raw_tot_p.values()) or 1
+        all_raw = tpr_raw * (len(_rp_all) / _raw_tot_p_all) \
+            if _rp_all and _rn_all else float("nan")
+        def _per_form_lines():
+            out = []
+            for _f in sorted(raw_tot_p):
+                _ps, _ns = raw_p.get(_f, []), raw_n.get(_f, [])
+                _cov = len(_ps) / max(1, raw_tot_p[_f])
+                _t = FA.tpr_at_fpr(_ps, _ns) if _ps and _ns else float("nan")
+                out.append("%s cov %.3f covTPR %.4f allTPR %.4f"
+                           % (_f, _cov, _t, _t * _cov))
+            return " | ".join(out)
         if ch in ARM_A_CHANNELS:
             cov_am = len(sa_m) / tot_p
             tpr_am = FA.tpr_at_fpr(sa_m, na_m)
             tpr_a0 = FA.tpr_at_fpr(sa_0, na_0)
             verdict = "PASS" if tpr_b >= tpr_am - FLOOR_POINTS else "STOP"
-            print("  %-9s %6d %6d | %.3f/%-12.4f | raw %.4f | %.3f/%-12.4f "
+            print("  %-9s %6d %6d | %.3f/%-12.4f | raw %.4f (all %.4f) "
+                  "| %.3f/%-12.4f "
                   "| %s/%-12.4f | %s (B>=Arot-1pt)"
-                  % (ch, tot_p, tot_n, cov_b, tpr_b, tpr_raw, cov_am, tpr_am,
+                  % (ch, tot_p, tot_n, cov_b, tpr_b, tpr_raw, all_raw,
+                     cov_am, tpr_am,
                      len(sa_0) / tot_p, tpr_a0, verdict))
+            if len(raw_tot_p) > 1:
+                print("    raw-per-form: %s [ArmB all-pair %.4f]"
+                      % (_per_form_lines(), all_b))
         else:
-            print("  %-9s %6d %6d | %.3f/%-12.4f | raw %.4f | %-18s | %-18s | "
+            print("  %-9s %6d %6d | %.3f/%-12.4f | raw %.4f (all %.4f) "
+                  "| %-18s | %-18s | "
                   "ArmB only" % (ch, tot_p, tot_n, cov_b, tpr_b, tpr_raw,
-                                 "-", "-"))
+                                 all_raw, "-", "-"))
+            if len(raw_tot_p) > 1:
+                print("    raw-per-form: %s [ArmB all-pair %.4f]"
+                      % (_per_form_lines(), all_b))
 
 
 def main(argv=None) -> int:

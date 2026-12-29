@@ -1,4 +1,4 @@
-"""Percept6 Learned Atoms - v3 patch basis (Part 1, spec v11.0 s.1).
+"""Percept6 Learned Atoms - patch basis (spec v11.0; BASIS_VERSION below).
 
 Six atom forms over the per-view v2 precompute (placemap
 ``_v2_precompute``, which also exposes smoothed opponent planes).
@@ -541,8 +541,13 @@ def _layout_blocks(patch: _Patch):
         F[only_b, s] = Z[only_b, s + 32]
         fpresent[:, s] = both | only_a | only_b
     c_ax = float(F[fpresent].std()) if fpresent.any() else 0.0
-    axial_valid = bool(c_ax >= CONTRAST_FLOOR and present_frac >= 0.5
-                       and _dir_ok)
+    # [Part 1.1] LAYOUT-ax is the low-coherence FALLBACK for
+    # LAYOUT-pol: it must NOT share pol's _dir_ok gate (that starved
+    # the fallback exactly when needed).  Instead, sector dims are
+    # orientation-aligned and are masked off when the axis is
+    # unreliable; the rotation-invariant centre-outer dim (and the
+    # folded radial profile it summarises) stays valid.
+    axial_valid = bool(c_ax >= CONTRAST_FLOOR and present_frac >= 0.5)
     shift_ax = int(round(ang0c / math.pi * 32.0)) % 32
     # ---- axial (spec v11.0): 2 ring groups x 4 axial sectors (pi/4
     # each) CENTRED at ang0 + k*pi/4 - sector k covers folded bins
@@ -550,7 +555,7 @@ def _layout_blocks(patch: _Patch):
     # centre-outer, normalised by the true axial contrast c_ax.
     ax_vec = np.zeros(9, dtype=np.float64)
     ax_mask = [False] * 9
-    if c_ax > 0.0:
+    if c_ax > 0.0 and _dir_ok:
         for gi, rows in enumerate(((0, 1, 2, 3), (4, 5, 6, 7))):
             sub_f = F[list(rows)]
             sub_p = fpresent[list(rows)]
@@ -562,9 +567,13 @@ def _layout_blocks(patch: _Patch):
                     ax_vec[gi * 4 + k] = \
                         float(sub_f[:, cols][sel].mean()) / c_ax
                     ax_mask[gi * 4 + k] = True
-        if center_ok:
-            ax_vec[8] = (center_c - outer_c) / c_ax
-            ax_mask[8] = True
+    if c_ax > 0.0 and center_ok:
+        # rotation-invariant centre-outer dim: valid even when the
+        # alignment axis is unreliable (dims 0..7 stay masked then)
+        ax_vec[8] = (center_c - outer_c) / c_ax
+        ax_mask[8] = True
+    if not any(ax_mask[1:]):
+        axial_valid = bool(axial_valid and ax_mask[0])
     ax = V3Block(vec=tuple(float(v) for v in ax_vec),
                  valid=bool(axial_valid), valid_mask=tuple(ax_mask),
                  dir_valid=False, coherence=float(min(1.0, ratio)),

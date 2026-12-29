@@ -497,25 +497,27 @@ def test_builder_rejects_unknown_pid_and_frame_reuse():
 
 # ------------------------------------------------------------- Audit B
 def test_grid_chain_keeps_lk_endpoint_not_lattice_node():
-    # [Audit B4] grid chains emit the LK ENDPOINT, never the lattice
-    # node's fixed coordinates.  kf1 detections stay at the ORIGINAL
-    # lattice (fixed world nodes) while every endpoint translates by
-    # 4px (within the re-detect tol 4.9 at r=14, so the claim fires);
-    # rows must sit at the endpoints, carried=False.
+    # [Audit B4 + Part 1.3] grid chains emit the LK ENDPOINT, never
+    # the lattice node's fixed coordinates; kf1 detections stay at
+    # the ORIGINAL lattice.  Harris voters (first half) provide the
+    # consensus under which grid rows validate (carried=False).
     pts = _lattice()
+    n_h = len(pts) // 2
     aff, _A = _affine_fn(shift=(4.0, 0.0))
     b = tracks.SessionBuilder("gridfix", "cat1")
-    b.add_keyframe(0, _dets(pts))
+    b.add_keyframe(0, _dets(pts[:n_h], kind="harris")
+                   + _dets(pts, kind="grid"))
     inc = {}
-    for pid, p in enumerate(pts):
+    for pid, p in enumerate(pts[:n_h] + pts):
         ex, ey = aff(p)
         inc[pid] = (ex, ey, 0.3)
-    rows = b.add_keyframe(8, _dets(pts), incoming=inc,
+    rows = b.add_keyframe(8, _dets(pts[:n_h], kind="harris")
+                          + _dets(pts, kind="grid"),
+                          incoming=inc,
                           photo_deltas={pid: 0.0 for pid in inc})
-    kf1 = [r for r in rows if r.frame == 8]
+    kf1 = [r for r in rows if r.frame == 8 and r.is_grid]
     assert kf1
     for r in kf1:
-        assert r.is_grid
         assert r.carried is False
         ex, ey, _fb = inc[r.point_id]
         assert (r.x, r.y) == (ex, ey)          # endpoint, NOT node
@@ -570,20 +572,25 @@ def test_clean_local_deformation_fires_geometric():
 
 
 def test_translated_clip_consecutive_noncarried_grid_rows():
-    # [Audit C2] translated grid chains stay non-carried across
-    # consecutive keyframes on clean step-FB alone - no lattice
-    # node within tolerance required.
+    # [Audit C2 + Part 1.3] translated grid chains stay non-carried
+    # across consecutive keyframes (no lattice node required) as
+    # long as Harris voter consensus validates their endpoints.
     pts = _lattice()
+    n_h = len(pts) // 2
     b = tracks.SessionBuilder("gridclip", "cat1")
-    b.add_keyframe(0, _dets(pts, kind="grid"))
-    cur = list(pts)
+    b.add_keyframe(0, _dets(pts[:n_h], kind="harris")
+                   + _dets(pts, kind="grid"))
+    allpts = pts[:n_h] + pts
+    cur = list(allpts)
     for kf, f in enumerate((8, 16), start=1):
         cur = [(x + 6.0, y + 2.0) for (x, y) in cur]
         inc = {pid: (x, y, 0.3) for pid, (x, y) in enumerate(cur)}
-        rows = b.add_keyframe(f, [], incoming=inc,
+        rows = b.add_keyframe(f, _dets(cur[:n_h], kind="harris"),
+                              incoming=inc,
                               photo_deltas={pid: 0.0 for pid in inc})
-        assert rows
-        assert all((not r.carried) and r.is_grid for r in rows)
+        grows = [r for r in rows if r.is_grid]
+        assert grows
+        assert all(not r.carried for r in grows)
 
 
 def test_isolated_point_gets_no_local_consensus():
@@ -599,3 +606,86 @@ def test_isolated_point_gets_no_local_consensus():
     paired = {p.point_id for p in pairs}
     assert len(pairs) > 20
     assert (len(allpts) - 1) not in paired     # isolated pid never pairs
+
+
+def test_flat_grid_chain_retires_after_bad_streak():
+    # [Part 1.3a] zero-flow grid chains on flat interiors confirm
+    # against Harris voter consensus as inconsistent (kf_err) every
+    # keyframe: rows go carried and the chain RETIRES after
+    # GRID_MAX_BAD_STREAK bad rows instead of lingering forever.
+    pts = _lattice()
+    n_h = len(pts) // 2
+    b = tracks.SessionBuilder("flatret", "cat1")
+    b.add_keyframe(0, _dets(pts[:n_h], kind="harris")
+                   + _dets(pts, kind="grid"))
+    allpts = pts[:n_h] + pts
+    active = {r.point_id: (r.x, r.y) for r in b.rows}
+    grid_pids = set(range(n_h, n_h + len(pts)))
+    harris_cur = {pid: allpts[pid] for pid in range(n_h)}
+    retired_at = None
+    for kf, f in enumerate((8, 16, 24, 32), start=1):
+        inc = {}
+        for pid in range(n_h):
+            x, y = harris_cur[pid]
+            harris_cur[pid] = (x + 6.0, y)      # voters translate
+            inc[pid] = (x + 6.0, y, 0.3)
+        for pid in grid_pids:
+            if pid in active:
+                inc[pid] = (active[pid][0], active[pid][1], 0.0)  # zero flow
+        rows = b.add_keyframe(
+            f, _dets([harris_cur[pid] for pid in range(n_h)],
+                     kind="harris"),
+            incoming=inc, photo_deltas={pid: 0.0 for pid in inc})
+        active = {r.point_id: (r.x, r.y) for r in rows}
+        grows = [r for r in rows if r.is_grid]
+        if grows:
+            assert all(r.carried for r in grows)
+        elif retired_at is None:
+            retired_at = kf
+    assert retired_at is not None and retired_at <= tracks.GRID_MAX_BAD_STREAK + 1
+    assert not (grid_pids & set(active))
+
+
+def test_interior_grid_pairs_via_global_consensus():
+    # [Part 1.3a] a grid point far from all Harris voters (no local
+    # consensus) still pairs when the global voter consensus
+    # validates it (kf_err + majority inliers), unlike a Harris
+    # point in the same position (test_isolated_...).
+    pts = _lattice()
+    lone = (600.0, 600.0)
+    b = tracks.SessionBuilder("intgrid", "cat1")
+    b.add_keyframe(0, _dets(pts, kind="harris")
+                   + _dets([lone], kind="grid"))
+    aff, _A = _affine_fn(rot_deg=15.0, shift=(5.0, 3.0))
+    allpts = pts + [lone]
+    inc = {}
+    for pid, p in enumerate(allpts):
+        ex, ey = aff(p)
+        inc[pid] = (ex, ey, 0.3)
+    rows = b.add_keyframe(
+        8, _dets([aff(p) for p in pts], kind="harris"), incoming=inc,
+        photo_deltas={pid: 0.35 for pid in inc})
+    _rows, pairs = b.finalize()
+    lone_pid = len(pts)
+    assert lone_pid in {p.point_id for p in pairs}
+    assert len(pairs) > 20
+
+
+def test_grid_cell_corner_endpoint_claims_node_no_duplicate():
+    # [Part 1.3b] endpoint at a lattice-cell corner (0.62r, 0.62r -
+    # distance 0.88r < 0.9r tol) claims its nearest node: no
+    # duplicate anchor chain spawns for that node at kf1.
+    pts = _lattice()
+    b = tracks.SessionBuilder("corner", "cat1")
+    b.add_keyframe(0, _dets(pts, kind="grid"))
+    aff, _A = _affine_fn(shift=(0.0, 0.0))
+    inc = {}
+    for pid, p in enumerate(pts):
+        if pid == 0:
+            inc[pid] = (p[0] + 0.62 * R, p[1] + 0.62 * R, 0.3)
+        else:
+            inc[pid] = (p[0], p[1], 0.3)
+    rows = b.add_keyframe(8, _dets(pts, kind="grid"), incoming=inc,
+                          photo_deltas={pid: 0.0 for pid in inc})
+    kf1_pids = {r.point_id for r in rows if r.frame == 8}
+    assert kf1_pids == set(range(len(pts)))   # no duplicate anchors
