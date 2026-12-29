@@ -140,14 +140,14 @@ def _score_fixture():
         ["o%d" % i for i in range(10)] * 2, ch)
         for ch in CHANNELS}
     n = 4
-    dims = {"BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
+    dims = {"BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
     rng = np.random.default_rng(3)
     za = {ch: rng.normal(size=(n, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(n, d))
           for ch, d in dims.items()}
 
     def ro_list():
-        return [NS(colour=np.zeros(60)) for _ in range(n)]
+        return [NS(colour=np.zeros(61)) for _ in range(n)]
 
     places_a = [NS(anchor=(10.0 * i, 5.0 * i), place_id="a%d" % i,
                    figure_weight=1.0) for i in range(n)]
@@ -235,7 +235,7 @@ def test_pose_known_diag_out_finite_and_efficient():
     for k in range(18):
         rng = np.random.default_rng(100 + k)
         va.append((tuple(rng.normal(0, 0.05, 58)),
-                   tuple(rng.normal(0, 0.5, 60)),
+                   tuple(rng.normal(0, 0.5, 61)),
                    tuple(rng.normal(0, 0.05, 33)),
                    tuple(rng.normal(0, 0.05, 29))))  # [Part 3] v1 + [Part 4 ext] widths
         vb.append(va[-1])   # identical mates -> clean assignment
@@ -315,7 +315,7 @@ def test_query_self_weights_colour_view_guard():
     view guard died with v2): identical colour rows -> reliability
     exactly 0.0; dispersed rows -> positive reliability."""
     from matching.m70 import query_weighting as QW
-    base = np.zeros(60)
+    base = np.zeros(61)  # [1D.5a]
     base[51:54] = (50.0, 10.0, 20.0)          # anchor Lab slot
     base[:48] = np.linspace(0.0, 1.0, 48)     # sector slots
     cols = [base.copy() for _ in range(6)]     # identical rows
@@ -398,7 +398,7 @@ def test_run_query_single_pass_unified():
 
     def fake_readouts(n=6):
         rng = np.random.default_rng(0)
-        dims = {"boundary": 58, "colour": 60, "surface": 33,
+        dims = {"boundary": 58, "colour": 61, "surface": 33,
                 "structure": 29}  # [Part 3] v1 + [Part 4 extended]
         return [NS(**{k: tuple(rng.normal(size=d))
                       for k, d in dims.items()}) for _ in range(n)]

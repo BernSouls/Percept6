@@ -238,7 +238,7 @@ def test_l4_nonstacking_invariant_k3_modes():
     pm_b = NS(places=places_b, place_ids=[p.place_id for p in places_b],
               readouts=ro_b, extent=100.0)
     rng = np.random.default_rng(3)
-    dims = {"BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1 + [Part 4 ext]
+    dims = {"BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1 + [Part 4 ext]
     za = {ch: rng.normal(size=(4, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(4, d)) for ch, d in dims.items()}
     zb["COLOUR"][:, 7] = 0.0

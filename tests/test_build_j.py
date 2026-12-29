@@ -177,7 +177,7 @@ def test_part1a_coverage_cliff_flip_and_ablation():
     from matching.m70 import correspondence as COR
 
     pm_a, pm_b = _fake_pm_pair(4)
-    dims = {"BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
+    dims = {"BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
     za = {ch: np.zeros((4, d)) for ch, d in dims.items()}
     # true candidate: 2 surviving pairs, closer readouts
     zb_true = {ch: np.full((4, d), 0.25) for ch, d in dims.items()}
@@ -238,7 +238,7 @@ def _fit_matrix(version, n_same=60, n_cross=60, seed=0):
 
 
 def test_vsim_v1_fit_and_eval():
-    """L1: fit on v1-width (180) FIT-style pairs yields a v1 profile
+    """L1: fit on v1-width (181) FIT-style pairs yields a v1 profile
     with v1 dims; the discriminative dim gets the largest weight /
     smallest tolerance; channel_similarity evaluates v1 vectors.
     [Part 3: was the v2-width (59) form; v2 deleted.]"""
@@ -249,7 +249,7 @@ def test_vsim_v1_fit_and_eval():
                                    descriptor_version="v1")
     assert p.descriptor_version == "v1"
     assert len(p.weights["BOUNDARY"]) == 58
-    assert len(p.weights["COLOUR"]) == 60
+    assert len(p.weights["COLOUR"]) == 61  # [1D.5a]
     assert len(p.weights["SURFACE"]) == 33
     assert len(p.weights["STRUCTURE"]) == 29
     # dim 0 (strong signal) outweighs a noise dim and is less tolerant
@@ -340,7 +340,7 @@ def test_vsim_v1_bit_identical_and_roundtrip():
     assert VS.VariableSimilarity.from_dict(
         legacy).descriptor_version == "v1"
     # zero-signal v1 returns the exact v1 uniform model [Part 3: was v2]
-    pz = VS.fit_variable_similarity(np.zeros((0, 180)), [], [],
+    pz = VS.fit_variable_similarity(np.zeros((0, 181)), [], [],  # [1D.5a] 58+61+33+29
                                     descriptor_version="v1")
     assert pz.descriptor_version == "v1"
     assert pz.weights == VS.default_params("v1").weights
@@ -529,7 +529,7 @@ def _fake_pm_pair(n=4):
 
 def _fake_readouts(n=4):
     rng = np.random.default_rng(0)
-    dims = {"boundary": 58, "colour": 60, "surface": 33, "structure": 29}  # [Part 3] v1
+    dims = {"boundary": 58, "colour": 61, "surface": 33, "structure": 29}  # [Part 3] v1
     return [type("R", (), {k: rng.normal(size=d)
                             for k, d in dims.items()})()
             for _ in range(n)]
@@ -554,7 +554,7 @@ def test_unified_sum_formula_and_nonstacking():
         for ch in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")}
     pm_a, pm_b = _fake_pm_pair()
     rng = np.random.default_rng(3)
-    dims = {"BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
+    dims = {"BOUNDARY": 58, "COLOUR": 61, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
     za = {ch: rng.normal(size=(4, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(4, d))
           for ch, d in dims.items()}

@@ -84,7 +84,7 @@ def _orbit_pair_missing_mate(k_star: int = 10, offset_px: float = 6.0):
             anchors_b.append((float(pb[0]), float(pb[1])))
             vals.append(dict(
                 BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(61)),
                 SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
                 STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29))))
             k += 1
@@ -149,12 +149,12 @@ def _synthetic_pair(n=18):
     for k in range(n):
         va.append(dict(
             BOUNDARY=tuple(0.03 + 0.01 * ((k + d) % 6) for d in range(58)),
-            COLOUR=tuple(5.0 + 0.5 * ((k + d) % 4) for d in range(60)),
+            COLOUR=tuple(5.0 + 0.5 * ((k + d) % 4) for d in range(61)),
             SURFACE=tuple(0.04 + 0.015 * ((k + 2 * d) % 5) for d in range(33)),
             STRUCTURE=tuple(0.02 + 0.006 * ((k + d) % 5) for d in range(29))))
         vb.append(dict(
             BOUNDARY=tuple(0.09 + 0.008 * ((2 * k + d) % 7) for d in range(58)),
-            COLOUR=tuple(9.0 + 0.3 * ((k + 3 * d) % 6) for d in range(60)),
+            COLOUR=tuple(9.0 + 0.3 * ((k + 3 * d) % 6) for d in range(61)),
             SURFACE=tuple(0.07 + 0.01 * ((k + d) % 3) for d in range(33)),
             STRUCTURE=tuple(0.05 + 0.004 * ((3 * k + d) % 6) for d in range(29))))
     return (_placemap("qa:000-000", anchors, va),
@@ -199,7 +199,7 @@ def test_place_bundle3d_separate_slots_and_summary():
         observable_mask=(True, True, True, True), provenance=("qa:000-000",),
         rep_count=1, distinct_view_ids=("qa:000-000",))
     assert (len(pin.boundary), len(pin.colour), len(pin.surface),
-            len(pin.structure)) == (58, 60, 33, 29)
+            len(pin.structure)) == (58, 61, 33, 29)  # [1D.5a]
     assert pin.retrieval_only is True
     assert len(pin.summary_sig) == 8 and len(pin.summary_mask) == 4
     for i, slot in enumerate((pin.boundary, pin.colour, pin.surface,
@@ -502,7 +502,7 @@ def test_verifier_rejects_descriptor_scrambled_correspondences():
             cloud["a:000-000:p%03d" % k] = (x - 64.0, y - 64.0, float(z))
             vals.append(dict(
                 BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(61)),
                 SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
                 STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29))))
             k += 1
@@ -540,7 +540,7 @@ def _orbit_scene():
             cloud["a:000-000:p%03d" % k] = (x - 64.0, y - 64.0, float(z))
             vals.append(dict(
                 BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(61)),
                 SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
                 STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29))))
             k += 1

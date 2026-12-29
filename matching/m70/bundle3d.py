@@ -26,7 +26,7 @@ except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
     CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
-    READOUT_DIMS = dict(zip(CHANNELS, (58, 60, 33, 29)))  # [Part 4 extended dims]
+    READOUT_DIMS = dict(zip(CHANNELS, (58, 61, 33, 29)))  # [Part 4 extended dims]
     #: [Part 3] v1-only fallback (READOUT_DIMS_V2 deleted with v2).
 
     def descriptor_version_for_dims(dims):
@@ -42,7 +42,7 @@ except ModuleNotFoundError as exc:
         colour: tuple
         surface: tuple
         structure: tuple
-        schema = 'm70-readouts-v6'  # [1B.3] bumped with contracts.SCHEMA_READOUTS
+        schema = 'm70-readouts-v7'  # [1D.5a] bumped with contracts.SCHEMA_READOUTS
 
         def __post_init__(self):
             for ch in CHANNELS:

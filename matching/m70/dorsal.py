@@ -63,9 +63,9 @@ except ModuleNotFoundError as exc:
             return cls(**dict(d, anchor=tuple(d['anchor']), centroid=tuple(d['centroid'])))
 
     #: [Build F2 + 1B.3] v1-only fallback dims, mirroring
-    #: contracts.READOUT_DIMS_V1 (extended 58/60/33/29); the deleted
+    #: contracts.READOUT_DIMS_V1 (extended 58/61/33/29); the deleted
     #: v2 descriptor's atomic dims (17/8/10/24) are gone for good.
-    READOUT_DIMS = {'BOUNDARY': 58, 'COLOUR': 60, 'SURFACE': 33, 'STRUCTURE': 29}
+    READOUT_DIMS = {'BOUNDARY': 58, 'COLOUR': 61, 'SURFACE': 33, 'STRUCTURE': 29}
 
     @dataclass(frozen=True)
     class PlaceReadouts:
@@ -74,7 +74,7 @@ except ModuleNotFoundError as exc:
         colour: tuple = ()
         surface: tuple = ()
         structure: tuple = ()
-        schema = 'm70-readouts-v6'  # [1B.3] bumped with contracts.SCHEMA_READOUTS
+        schema = 'm70-readouts-v7'  # [1D.5a] bumped with contracts.SCHEMA_READOUTS
 
         def __post_init__(self):
             if not isinstance(self.place_id, str) or not self.place_id:

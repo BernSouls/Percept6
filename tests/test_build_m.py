@@ -79,7 +79,7 @@ def _placemap(view, anchors, vals_list, *, centroid=(64.0, 64.0),
 
 def _vals_for(k):
     return (tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
-            tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
+            tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(61)),
             tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
             tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29)))
 

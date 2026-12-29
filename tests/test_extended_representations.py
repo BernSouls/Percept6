@@ -59,7 +59,7 @@ def test_append_only_old_slots_bit_identical():
     plain = _readout(with_ext=False)
     ext = _readout(with_ext=True)
     assert len(ext.boundary) == C.READOUT_DIMS["BOUNDARY"] == 58
-    assert len(ext.colour) == C.READOUT_DIMS["COLOUR"] == 60
+    assert len(ext.colour) == C.READOUT_DIMS["COLOUR"] == 61  # [1D.5a]
     assert len(ext.structure) == C.READOUT_DIMS["STRUCTURE"] == 29
     assert ext.boundary[:39] == plain.boundary[:39]
     assert ext.colour[:57] == plain.colour[:57]
@@ -346,3 +346,36 @@ def test_extended_slot_scale_floors():
     for ch, slots in fl.items():
         for slot, floor in slots.items():
             assert C.READOUT_SCALES[ch][slot] >= floor - 1e-12, (ch, slot)
+
+
+def test_colour_edge_sided_contrast_slot60():
+    # [1D.5a] a lateral Lab edge THROUGH the anchor (left A=0,
+    # right A=40, flat L): centre-surround slots 57..59 see ~no
+    # contrast (inner and outer rings both straddle the edge
+    # symmetrically), but the edge-sided contrast across the
+    # dominant gradient normal (x-axis here) must fire.
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    flat = np.zeros((h, w))
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    L = np.full((h, w), 50.0)
+    A = np.where(xx > 40, 40.0, 0.0)
+    B = np.zeros((h, w))
+    grey = 1.0 / (1.0 + np.exp(-(xx - 40) / 1.5))
+    gy, gx = np.gradient(grey)
+    r = PM._readouts_for(
+        place=place, grey=grey, grad_mag=np.hypot(gx, gy), L=L, A=A, B=B,
+        act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=gx, gy=gy)
+    assert len(r.colour) == 61
+    assert r.colour[60] > 0.2
+    # flat control: no gradient -> incoherent tensor -> abstain 0.0
+    r0 = PM._readouts_for(
+        place=place, grey=np.full((h, w), 0.5), grad_mag=flat, L=L,
+        A=A, B=B, act_map=flat, g=SimpleNamespace(sigs={}), gids=[],
+        nodes=[], graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=np.zeros((h, w)), gy=np.zeros((h, w)))
+    assert r0.colour[60] == 0.0

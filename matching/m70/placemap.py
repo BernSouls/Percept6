@@ -90,7 +90,7 @@ RING_RADII: Tuple[float, ...] = tuple(
 #: truth (COLOUR includes the circular chroma triplet; SURFACE the two
 #: circular fold slots).
 BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 58
-COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 60
+COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 61
 SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 33
 STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
 
@@ -2046,6 +2046,44 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         colour[n48 + 10] = _dAB / 100.0
         _den = abs(_dL) + _dAB
         colour[n48 + 11] = float(_dAB / _den) if _den > 1e-9 else 0.0
+    #: [1D.5a] edge-sided oriented chroma contrast at slot 60: split
+    #: the polar sites by the dominant luminance-gradient NORMAL at
+    #: the place (pooled gx/gy structure tensor over the disk
+    #: sites), then the Lab VECTOR contrast
+    #: ||mean(A,B)_plus - mean(A,B)_minus||/100 ACROSS the edge --
+    #: the centre-surround slots (57..59) cannot see a lateral edge
+    #: passing beside the anchor.  Same valid-site gating as
+    #: 57..59 (_sel); abstains (0.0) when the tensor is incoherent
+    #: (no dominant normal: isotropic/flat places), a side lacks
+    #: >=50% valid sites, or a side is empty.
+    if gx is not None and gy is not None:
+        _gx2 = np.asarray(gx, dtype=np.float64)
+        _gy2 = np.asarray(gy, dtype=np.float64)
+        _txx = float(np.mean(_pool(_gx2 * _gx2)))
+        _tyy = float(np.mean(_pool(_gy2 * _gy2)))
+        _txy = float(np.mean(_pool(_gx2 * _gy2)))
+        _tr = _txx + _tyy
+        _coh_e = (math.hypot(_txx - _tyy, 2.0 * _txy) / _tr
+                  if _tr > 1e-12 else 0.0)
+        if _tr > 1e-12 and _coh_e >= 0.30:
+            _thn = 0.5 * math.atan2(2.0 * _txy, _txx - _tyy)
+            _proj = dxs * math.cos(_thn) + dys * math.sin(_thn)
+            _sp = _sel(_proj > 1e-9)
+            _sm = _sel(_proj < -1e-9)
+            if (_sp is not None and _sm is not None
+                    and _sp.any() and _sm.any()):
+                if raw_lab is not None:
+                    _Ar2, _Br2 = raw_lab[1], raw_lab[2]
+                else:
+                    _Ar2, _Br2 = A, B
+                _a2 = _pool(np.asarray(_Ar2, dtype=np.float64))
+                _b2 = _pool(np.asarray(_Br2, dtype=np.float64))
+                _vp = np.array([float(np.mean(_a2[_sp])),
+                                float(np.mean(_b2[_sp]))])
+                _vm2 = np.array([float(np.mean(_a2[_sm])),
+                                 float(np.mean(_b2[_sm]))])
+                colour[n48 + 12] = float(
+                    np.linalg.norm(_vp - _vm2)) / 100.0
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + mean
     # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as

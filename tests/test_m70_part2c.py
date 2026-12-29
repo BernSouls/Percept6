@@ -64,9 +64,9 @@ def test_pooled_tensor_zero_field_and_edge_window():
 def test_slice_feature_rows_widths():
     #: [Part 3] v1-only widths now (the v2 8->6 / 17 widths died with
     #: the v2 descriptor; unknown widths pass through untouched).
-    #: [Part 4 extended] widths 58/60/33/29 -> feature 57/56/33/29.
+    #: [Part 4 extended + 1D.5a] widths 58/61/33/29 -> feature 57/57/33/29.
     assert CT._slice_feature_rows(np.zeros((2, 58))).shape == (2, 57)
-    assert CT._slice_feature_rows(np.zeros((2, 60))).shape == (2, 56)
+    assert CT._slice_feature_rows(np.zeros((2, 61))).shape == (2, 57)
     assert CT._slice_feature_rows(np.zeros((2, 33))).shape == (2, 33)
     assert CT._slice_feature_rows(np.zeros((2, 29))).shape == (2, 29)
     assert CT._slice_feature_rows(np.zeros((2, 5))).shape == (2, 5)  # unknown
@@ -144,7 +144,7 @@ def test_query_self_weights_coherence_gate():
     reads = []
     for k in range(n):
         boundary = tuple(float(s[k]) for _ in range(58))      # coherent
-        colour = tuple(0.25 for _ in range(60))                # constant
+        colour = tuple(0.25 for _ in range(61))                # constant
         # surface dims: same marginal sd as boundary, but INDEPENDENT
         # jitter around the same per-place level -> incoherent dims.
         surface = tuple(float(s[k] + v * float(np.std(s)))
@@ -185,7 +185,7 @@ def test_query_self_feat_weights_stop_rewarding_jitter_dims():
         reads.append(C.PlaceReadouts(
             place_id=places[k].place_id,
             boundary=tuple(0.1 for _ in range(58)),
-            colour=tuple(0.25 for _ in range(60)),
+            colour=tuple(0.25 for _ in range(61)),
             surface=surface,
             structure=tuple(0.1 for _ in range(29))))
     pm = SimpleNamespace(places=places, readouts=reads)
@@ -204,7 +204,7 @@ def test_query_self_edge_weights_use_breadth_not_count():
     places = [_place(pid, 10.0 + 10.0 * k, 20.0) for k, pid in enumerate(ids)]
     reads = [C.PlaceReadouts(place_id=pid,
                              boundary=tuple(0.1 * (k + 1) for _ in range(58)),
-                             colour=tuple(0.2 * (k + 1) for _ in range(60)),
+                             colour=tuple(0.2 * (k + 1) for _ in range(61)),
                              surface=tuple(0.3 * (k + 1) for _ in range(33)),
                              structure=tuple(0.4 * (k + 1) for _ in range(29)))
              for k, pid in enumerate(ids)]
@@ -292,7 +292,7 @@ def test_place_channel_scores_and_place_feature_ignore_metadata():
         return [C.PlaceReadouts(
             place_id="p%d" % k,
             boundary=tuple(pre + 0.01 * d for d in range(58)),
-            colour=tuple(pre + 0.02 * d for d in range(60)),
+            colour=tuple(pre + 0.02 * d for d in range(61)),
             surface=tuple(pre + 0.03 * d for d in range(33)),
             structure=tuple(pre + 0.04 * d for d in range(29)))
             for k in range(2)]
