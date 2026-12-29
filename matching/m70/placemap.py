@@ -1634,6 +1634,17 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
 
 
 
+def _gabor_wavelengths(r: float) -> Tuple[float, float]:
+    """[S2.2-5] BOUNDARY Gabor wavelengths (slot 56/57 pair): tied
+    to support_r at 0.4r / 0.8r with a true Nyquist floor of 2 px.
+    The former 4/8 px floors pinned both wavelengths at fixed
+    pixel periods for every r <= 10, so small-support places all
+    measured the same relative frequency.  Values at r=10 (4/8)
+    and r=20 (8/16) are unchanged."""
+    r = max(float(r), 0.5)
+    return (max(2.0, 0.4 * r), max(2.0, 0.8 * r))
+
+
 def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                        chroma_grad=None, hess=None,
                        valid=None, valid_col=None) -> np.ndarray:
@@ -1790,12 +1801,12 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                 float(np.sum(resid[:-1] * resid[1:])) / den, -1.0, 1.0))
             sabs = float(np.sum(np.abs(resid)))
             if sabs > 1e-15:
-                #: [1D.1] wavelengths tied to support_r (identical
-                #: 4/8 px at r=10): fixed pixel wavelengths measured
-                #: a different relative frequency at every place
-                #: scale, and lambda=8 was meaningless on r=3 disks.
-                for _slot, _lam in ((17, max(4.0, 0.4 * r)),
-                                    (18, max(8.0, 0.8 * r))):
+                #: [1D.1+S2.2-5] wavelengths tied to support_r via
+                #: _gabor_wavelengths (4/8 px at r=10, Nyquist floor
+                #: 2 px): fixed pixel wavelengths measured a
+                #: different relative frequency at every place scale.
+                _lam1, _lam2 = _gabor_wavelengths(r)
+                for _slot, _lam in ((17, _lam1), (18, _lam2)):
                     _ph = np.exp(-2j * math.pi * tt / _lam)
                     out[_slot] = float(np.clip(
                         abs(np.sum(resid * _ph)) / sabs, 0.0, 1.0))

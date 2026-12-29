@@ -416,3 +416,17 @@ def test_structure_annulus_valid_fraction_through_readouts_for():
     # against coverage (in-frame-only mean would flatter this to 1.0)
     r_corner = _ro((3.0, 3.0), np.ones((h, w), dtype=bool))
     assert 0.05 < r_corner.structure[27] < 0.6, r_corner.structure[27]
+
+
+def test_gabor_wavelengths_scale_below_r10():
+    # [S2.2-5] wavelengths tie to support_r smoothly below r=10
+    # (Nyquist floor 2px only); the former 4/8px floors pinned both
+    # at fixed periods for all r<=10.  r=10/r=20 values unchanged.
+    assert PM._gabor_wavelengths(10.0) == (4.0, 8.0)
+    assert PM._gabor_wavelengths(20.0) == (8.0, 16.0)
+    _l6 = PM._gabor_wavelengths(6.0)
+    _l12 = PM._gabor_wavelengths(12.0)
+    assert _l6 == pytest.approx((2.4, 4.8))
+    assert _l12 == pytest.approx((4.8, 9.6))
+    assert PM._gabor_wavelengths(6.0)[1] < PM._gabor_wavelengths(12.0)[1]
+    assert PM._gabor_wavelengths(2.0) == (2.0, 2.0)  # Nyquist floor
