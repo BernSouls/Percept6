@@ -434,15 +434,51 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
                 stds[ch] = _sd
         else:
             stds[ch] = np.std(scaled, axis=0)
+    #: [Part 2C-SNR] SNR/coherence reliability, NOT raw variance:
+    #: a channel whose dims vary hugely because of NOISE (blur, JPEG,
+    #: flat-region jitter in the normalised space) currently earns
+    #: the HIGHEST weight -- variance-as-reliability rewards noise.
+    #: The query-only evidence available here: per-dim dispersion
+    #: sd, mean |value| (signal level), and the dispersion of the
+    #: PER-PLACE sum vector (coherence proxy: correlated dims move
+    #: together).  rel = base * (0.5 + 0.5 * coherence_gate) where
+    #: base is the old s/(s+1) dispersion term and the gate rescales
+    #: std(sum_d v_d) / sum_d sd_d -- dims moving coherently (real
+    #: texture/colour structure) give ~1, independent jitter across
+    #: D dims gives ~1/sqrt(D).  Rel stays in [0,1], 0 exactly for a
+    #: constant channel, and the gate is a floor of 0.5x so uniform
+    #: behaviour is preserved.
     rel = {}
     for ch in CHANNELS:
         if ch == "COLOUR" and _col_v2:
             #: [Build L / #5] v2 COLOUR reliability from chromatic
             #: slots 0:6 only (zero stds -> rel exactly 0.0).
+            _cols = list(range(6))
             s = float(np.mean(stds[ch][:6]))
+            _sub = mats[ch][:, :6]
         else:
+            _cols = list(range(int(stds[ch].size)))
             s = float(np.mean(stds[ch]))
-        rel[ch] = float(np.clip(s / (s + 1.0), 0.0, 1.0))
+            _sub = mats[ch]
+        if s <= float(eps):
+            #: [Part 2C-SNR] exact zero for constant channels: float
+            #: dust (~1e-17 from std of identical rows) must not
+            #: masquerade as dispersion -- the documented contract
+            #: is "zero stds -> rel exactly 0.0".
+            rel[ch] = 0.0
+            continue
+        _base = float(np.clip(s / (s + 1.0), 0.0, 1.0))
+        _den = float(np.sum(stds[ch][_cols])) if len(_cols) else 0.0
+        if _den > 0.0 and _sub.shape[0] >= 2:
+            _coh = float(np.std(np.sum(_sub, axis=1)) / _den)
+        else:
+            _coh = 1.0
+        _coh = float(np.clip(_coh, 0.0, 1.0))
+        _d = max(1, len(_cols))
+        _gate = float(np.clip((_coh - 1.0 / math.sqrt(_d))
+                              / max(1e-12, 1.0 - 1.0 / math.sqrt(_d)),
+                              0.0, 1.0)) if _d > 1 else 1.0
+        rel[ch] = float(np.clip(_base * (0.5 + 0.5 * _gate), 0.0, 1.0))
     rvals = np.asarray([rel[ch] for ch in CHANNELS])
     if float(rvals.max()) <= eps:
         ch_w = dict.fromkeys(CHANNELS, 1.0)

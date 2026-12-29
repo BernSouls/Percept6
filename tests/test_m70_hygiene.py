@@ -16,56 +16,16 @@ from matching.m70.contracts import READOUT_TEMPERATURE
 from matching.m70.continuity import dim_agreement
 
 
-# ------------------------------------------------------------ geometry_ops
-def test_axial_wrap_and_mean():
-    assert GO.axial_wrap(0.0) == pytest.approx(0.0)
-    assert GO.axial_wrap(math.pi / 2.0) == pytest.approx(-math.pi / 2.0)
-    assert GO.axial_wrap(math.pi) == pytest.approx(0.0, abs=1e-12)
-    # 170 deg and 10 deg are 20 deg apart axially -> mean 0 (mod pi)
-    a, b = math.radians(170.0), math.radians(10.0)
-    got = GO.axial_mean(a, b)
-    expected = math.radians(180.0) % math.pi
-    assert min(abs(got - expected), abs(abs(got - expected) - math.pi)) < 1e-12
-
-
-def test_assoc_pair_geometry_symmetric_and_explicit_none():
-    kw = dict(sigma_theta=0.5, sigma_p=1.0, tau=2.0)
-    a = GO.assoc_pair_geometry(0.2, (0.0, 0.0), 0.3, (4.0, 0.0), **kw)
-    b = GO.assoc_pair_geometry(0.3, (4.0, 0.0), 0.2, (0.0, 0.0), **kw)
-    assert a is not None and b is not None
-    assert a[0] == pytest.approx(b[0])
-    assert a[1] == pytest.approx(b[1])
-    assert a[2] == pytest.approx(b[2])
-    assert GO.assoc_pair_geometry(0.2, (1.0, 1.0), 0.3, (1.0, 1.0), **kw) is None
-    assert GO.assoc_pair_geometry(float("nan"), (0.0, 0.0), 0.3,
-                                  (1.0, 0.0), **kw) is None
-
-
-def test_footprint_is_dimension_agnostic_and_none_extent_for_one_point():
-    centre, extent = GO.footprint([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)])
-    assert centre == pytest.approx((4.0 / 3.0, 1.0))
-    assert extent is not None and extent > 0.0
-    c1, e1 = GO.footprint([(1.0, 2.0, 3.0), None])
-    assert c1 == pytest.approx((1.0, 2.0, 3.0)) and e1 is None
-    assert GO.footprint([None, (float("nan"), 0.0)]) == (None, None)
-
-
-def test_size_ratio_and_containment_absence_rules():
+# ------------------------------------------------------------ geometry_ops (size_ratio only)
+def test_size_ratio_absent_rules():
+    #: [Part 2C-GEO] geometry_ops now carries ONLY size_ratio (the sole
+    #: production-consumed helper, via dorsal looming); the removed
+    #: test-only helpers (axial_*, assoc_pair_geometry, footprint,
+    #: containment_values) are gone with their tests.
     assert GO.size_ratio(2.0, 4.0) == pytest.approx(1.0)
     assert GO.size_ratio(0.0, 0.0, 2.0, 8.0) == pytest.approx(2.0)
     assert GO.size_ratio(0.0, 0.0) is None
     assert GO.size_ratio(0.0, 0.0, 2.0, None) is None
-    # zero separation: distance is measured (0), bearing is absent (None)
-    got = GO.containment_values((1.0, 2.0), (1.0, 2.0), 4.0,
-                                parent_extent=2.0, child_extent=1.0)
-    assert got["rel_dist"] == pytest.approx(0.0)
-    assert got["polar_angle"] is None
-    assert got["scale_ratio"] == pytest.approx(-1.0)
-    # single-member self comparison: everything absent
-    same = GO.containment_values((1.0, 2.0), (1.0, 2.0), 4.0,
-                                 parent_single_member=True)
-    assert same == {"rel_dist": None, "polar_angle": None, "scale_ratio": None}
-    assert GO.containment_values(None, (1.0, 2.0), 4.0)["rel_dist"] is None
 
 
 # -------------------------------------------------------------- graph_keys

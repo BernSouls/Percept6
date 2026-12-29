@@ -167,6 +167,46 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
+def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
+                             x, y, support_r):
+    """[Part 2C-GEO] pooled inner-disk Di Zenzo orientation/coherence
+    at (x, y): the structure tensor is formed from the OUTER PRODUCT
+    sums over the anchor's support disk (all four channels), never
+    from a single pixel.  A single-pixel tensor is rank-1 (coherence
+    identically 1) and its tangent follows whichever channel's
+    gradient happens to dominate at that pixel; pooling makes the
+    estimate a property of the neighborhood.
+
+    Returns (tangent_ax, coherence, total_energy): tangent is the
+    dominant gradient direction + pi/2 (mod pi); coherence is the
+    pooled (lam_max - lam_min) / (lam_max + lam_min)."""
+    h, w = gx_l.shape
+    ix = int(round(float(x)))
+    iy = int(round(float(y)))
+    r = max(1.0, float(support_r))
+    x0, x1 = max(0, int(ix - r)), min(w, int(ix + r) + 1)
+    y0, y1 = max(0, int(iy - r)), min(h, int(iy + r) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0, 0.0, 0.0
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    m = (xx - float(x)) ** 2 + (yy - float(y)) ** 2 <= r * r
+    if not m.any():
+        return 0.0, 0.0, 0.0
+    jxx = jyy = jxy = 0.0
+    for _gx, _gy in ((gx_l, gy_l), (gx_o1, gy_o1), (gx_o2, gy_o2)):
+        vx = np.asarray(_gx[y0:y1, x0:x1], dtype=np.float64)[m]
+        vy = np.asarray(_gy[y0:y1, x0:x1], dtype=np.float64)[m]
+        jxx += float((vx * vx).sum()); jyy += float((vy * vy).sum())
+        jxy += float((vx * vy).sum())
+    tr = jxx + jyy
+    if tr <= 1e-12:
+        return 0.0, 0.0, 0.0
+    disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    coh = float(min(max(disc / tr, 0.0), 1.0))
+    ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
+    return float((ang + math.pi / 2.0) % math.pi), coh, float(tr)
+
+
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
             descriptor_version: Optional[str] = None) -> np.ndarray:
     """[AUDIT 2] FIXED physical-scale normalization: division by
@@ -184,6 +224,10 @@ def _normed(readouts: Sequence[PlaceReadouts], channel: str,
                else CT.descriptor_version_of_readouts(readouts))
     mat = np.asarray([getattr(r, channel.lower()) for r in readouts],
                      dtype=np.float64)
+    #: [Part 2C-IND] _normed keeps the FULL schema width (downstream
+    #: vsim/profile validation needs the schema dims); feature
+    #: slicing happens at the DISTANCE consumers, which must run
+    #: over contracts.feature_dims(channel, version) only.
     return mat / np.asarray(CT.readout_scales_for(version)[channel],
                             dtype=np.float64)
 
@@ -207,7 +251,34 @@ def _agr(z: np.ndarray, i: int, j: int, temp: float = 1.0,
     if abstain is not None and len(abstain) > max(i, j) and (
             bool(abstain[i]) or bool(abstain[j])):
         return 0.0
-    return dim_agreement(z[i], z[j], temp, kernel_mode)
+    #: [Part 2C-IND] feature-dim slicing at the agreement source
+    #: (covers every _agr caller: photo_c, _emit_* agreements).
+    #: The column width identifies the channel/version; rows already
+    #: at feature width (or synthetic/test rows of any other width)
+    #: pass through untouched.
+    _zs = _slice_feature_rows(z)
+    return dim_agreement(_zs[i], _zs[j], temp, kernel_mode)
+
+
+def _slice_feature_rows(z):
+    """[Part 2C-IND] rows of a full-schema normalized matrix sliced
+    to contracts.feature_dims for its (channel, version) -- the
+    version is identified by matching the width against both schema
+    tables; ambiguous/unknown widths pass through unchanged."""
+    a = np.asarray(z, dtype=np.float64)
+    if a.ndim != 2 or a.shape[0] == 0:
+        return a
+    from matching.m70 import contracts as CT
+    _w = int(a.shape[1])
+    for _ver in ("v1", "v2"):
+        _dims = CT.readout_dims_for(_ver)
+        for _ch, _d in _dims.items():
+            if int(_d) == _w:
+                _fd = CT.feature_dims(_ch, _ver)
+                if len(_fd) != _w:
+                    return a[:, list(_fd)]
+                return a
+    return a
 
 
 def dim_agreement(a, b, temp: float = 1.0,
@@ -362,20 +433,20 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             mag2 = (mag2_lum + ox1 * ox1 + oy1 * oy1
                     + ox2 * ox2 + oy2 * oy2)
             if mag2 > 1e-12:
-                # axial directionality of the local log-lum gradient
-                tang[i] = (math.atan2(gyv, gxv) + math.pi / 2.0) % math.pi
-                # [Build F3 / #7] coherence from the Di Zenzo tensor:
-                # (lam_max - lam_min) / (lam_max + lam_min) at the anchor
-                jxx = gxv * gxv + ox1 * ox1 + ox2 * ox2
-                jyy = gyv * gyv + oy1 * oy1 + oy2 * oy2
-                jxy = gxv * gyv + ox1 * oy1 + ox2 * oy2
-                disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
-                lam_max = 0.5 * (jxx + jyy + disc)
-                lam_min = 0.5 * (jxx + jyy - disc)
-                coh_place[i] = ((lam_max - lam_min) / (lam_max + lam_min)
-                                if (lam_max + lam_min) > 1e-12 else 0.0)
-                # dominant Di Zenzo gradient direction -> tangent
-                tang[i] = (float(_pc["ang0"][iy, ix]) + math.pi / 2.0) % math.pi
+                #: [Part 2C-GEO] pooled inner-disk Di Zenzo tensor
+                #: (multi-channel outer-product sums over the support
+                #: disk) -- replaces the single-pixel rank-1 tensor
+                #: whose coherence was identically ~1 and whose
+                #: tangent followed whichever channel dominated the
+                #: anchor pixel.  The single-pixel values now only
+                #: GATE the pooled computation.
+                _pt, _pc_oh, _pe = _pooled_tensor_coherence(
+                    _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
+                    _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
+                    supports)
+                if _pe > 1e-12:
+                    tang[i] = _pt
+                    coh_place[i] = _pc_oh
             #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
             #: direction from the log-lum gradient, coherence windowed
             #: over the Place support (v1 coh_place semantics via
@@ -415,7 +486,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             labs = np.zeros((0, 2), dtype=np.float64)
         srf_v = np.asarray([r.surface for r in pm.readouts],
                            dtype=np.float64)
-        rough = srf_v[:, 2] if len(pm.readouts) else np.zeros(0)
+        #: [Part 2C-SRF] v2 SURFACE slot map (contracts.READOUT_DIMS_V2):
+        #: 0..2 = fine/med/coarse log-DoG energies, 3 = contrast.
+        #: The continuity scalars must read a MID-frequency band +
+        #: contrast -- NOT fine band 0 (noise/JPEG sensitive) -- so
+        #: rough = med band (slot 1), act = contrast (slot 3).
+        rough = srf_v[:, 1] if len(pm.readouts) else np.zeros(0)
         act = srf_v[:, 3] if len(pm.readouts) else np.zeros(0)
         # [Build F2] Actual Place edge_flags (populated by placemap) drive
         # v2 edges; never silently hardcode zeros when flags exist.
@@ -444,6 +520,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         abst = np.zeros(n, dtype=bool)  # v1 has no COLOUR abstention
         labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
                           dtype=np.float64)
+        #: [Part 2C-SRF] v1 SURFACE layout (contracts): 24 sector
+        #: cells, then 24=roughness, 25=isotropy, 26=mean activity.
         rough = np.asarray([r.surface[24] for r in pm.readouts])
         act = np.asarray([r.surface[26] for r in pm.readouts])
         corner = np.asarray([r.boundary[24] for r in pm.readouts])
@@ -539,12 +617,24 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 fv = fv[:, _fsl]
             d_feat = np.sqrt(np.maximum(
                 ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
+            #: [Part 2C-IND] abstained COLOUR rows carry NO colour
+            #: measurement: they must not enter the COLOUR long-range
+            #: pool at all (neither as sources nor as neighbours --
+            #: their zero rows would look like the perfect match).
+            _ch_abst = abst if ch == "COLOUR" else None
             for ii in range(n):
+                if _ch_abst is not None and len(_ch_abst) > ii \
+                        and bool(_ch_abst[ii]):
+                    feat_long[ch][ii] = []
+                    continue
                 order = np.argsort(d_feat[ii], kind="stable")
                 picked: List[int] = []
+                def _ok(j):
+                    return _ch_abst is None or len(_ch_abst) <= j \
+                        or not bool(_ch_abst[j])
                 for jj in order:
                     j = int(jj)
-                    if j == ii:
+                    if j == ii or not _ok(j):
                         continue
                     if d_xy[ii, j] >= supports:
                         picked.append(j)
@@ -553,7 +643,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 if len(picked) < LONG_RANGE_K:
                     for jj in order:
                         j = int(jj)
-                        if j != ii and j not in picked:
+                        if j != ii and j not in picked and _ok(j):
                             picked.append(j)
                             if len(picked) >= LONG_RANGE_K:
                                 break
@@ -657,7 +747,9 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
                                  kernel_mode, temp=v2_temps["COLOUR"],
                                  chroma_only=(descriptor_version == "v2"),
-                                 abstain=abst, valid_col=valid_col_map)
+                                 abstain=abst, valid_col=valid_col_map,
+                                 feature_dims=CT.feature_dims(
+                                     "COLOUR", descriptor_version))
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -666,7 +758,10 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
                                   med_acd, kernel_mode,
-                                  temp=v2_temps["SURFACE"])
+                                  temp=v2_temps["SURFACE"],
+                                  agreement_mode=("bright"
+                                                  if descriptor_version == "v2"
+                                                  else None))
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
@@ -1116,7 +1211,7 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  kernel_mode: str = KERNEL_MODE,
                  temp: Optional[float] = None,
                  chroma_only: bool = False,
-                 abstain=None, valid_col=None) -> None:
+                 abstain=None, valid_col=None, feature_dims=None) -> None:
     """Emit COLOUR continuity.
 
     [Build F2] v2 passes chroma-only rows ``[a*, b*]`` and
@@ -1133,7 +1228,13 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
         return
     if not (np.all(np.isfinite(labs[i])) and np.all(np.isfinite(labs[j]))):
         return
-    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain)
+    if feature_dims is not None and np.asarray(z_col).ndim == 2 \
+            and len(feature_dims) and int(max(feature_dims)) < np.asarray(z_col).shape[1] \
+            and len(feature_dims) != np.asarray(z_col).shape[1]:
+        _z = np.asarray(z_col)[:, list(feature_dims)]
+    else:
+        _z = z_col
+    agr = _agr(_z, i, j, _t, kernel_mode, abstain=abstain)
     rows_chroma = (chroma_only or np.asarray(labs).shape[1] == 2)
     if rows_chroma:
         dL = None
@@ -1178,10 +1279,30 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
         return
     xi, yi = anchors[i]
     xj, yj = anchors[j]
-    mid_lab = np.mean([_sample_lab(L_map, A_map, B_map,
-                                   xi + f * (xj - xi), yi + f * (yj - yi),
-                                   valid_col=valid_col)
-                       for f in (0.25, 0.5, 0.75)], axis=0)
+    #: [Part 2C-IND] midpoint trace over the chord -- with a traced
+    #: validity verdict: a sample whose 3x3 box has NO valid_col pixel
+    #: is unmeasured (clipped/dark), not evidence of continuation; such
+    #: samples are skipped, and if NONE survive the pair emits nothing
+    #: (the chord is unobserved, like an abstained endpoint).
+    _trace = []
+    for _f in (0.25, 0.5, 0.75):
+        _px, _py = xi + _f * (xj - xi), yi + _f * (yj - yi)
+        if valid_col is not None:
+            _v = _sample_lab(L_map, A_map, B_map, _px, _py,
+                             valid_col=valid_col)
+            _ix = int(round(np.clip(_px, 0, L_map.shape[1] - 1)))
+            _iy = int(round(np.clip(_py, 0, L_map.shape[0] - 1)))
+            _y0, _y1 = max(_iy - 1, 0), min(_iy + 2, L_map.shape[0])
+            _x0, _x1 = max(_ix - 1, 0), min(_ix + 2, L_map.shape[1])
+            if not np.asarray(valid_col)[_y0:_y1, _x0:_x1].any():
+                continue
+            _trace.append(_v)
+        else:
+            _trace.append(_sample_lab(L_map, A_map, B_map, _px, _py,
+                                      valid_col=None))
+    if not _trace:
+        return
+    mid_lab = np.mean(_trace, axis=0)
     if rows_chroma:
         # compare chromatic a*,b* only; no fabricated lightness plane
         d_mid_a = float(math.hypot(mid_lab[1] - labs[i][0],
@@ -1244,7 +1365,7 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
                   near_th, near_coh, thr_rgh, thr_acd,
                   kernel_mode: str = KERNEL_MODE,
                   temp: Optional[float] = None,
-                  abstain=None) -> None:
+                  abstain=None, agreement_mode=None) -> None:
     _t = READOUT_TEMPERATURE["SURFACE"] if temp is None else float(temp)
     agr = _agr(z_srf, i, j, _t, kernel_mode, abstain=abstain)
     decay = math.exp(-gap_n)
@@ -1257,14 +1378,26 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               extra=(("step", dr), ("step_strength", strength),
                      ("gap_n", gap_n)))
         return
+    #: [Part 2C-SRF] shading suppression: v1's near_th/near_coh come
+    #: from the nearest DenseNode theta -- a NODE-CLASS direction that
+    #: may be chromatic-driven; on a chromatic-only edge the two
+    #: endpoints' neighbour nodes usually disagree randomly, and
+    #: ``agree`` then suppresses or fabricates fold/shading structure.
+    #: v2's luminance-only near_th is exempt (agreement_mode="bright").
     agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
+    if agreement_mode == "bright":
+        _near_ok = True
+    else:
+        _near_ok = min(float(near_coh[i]), float(near_coh[j])) >= 0.1
     if abs(act[i] - act[j]) > thr_acd:
         da = abs(act[i] - act[j])
         strength = 1.0 - math.exp(-da / thr_acd)
         #: [Build A3] Gestalt surface_fold: activity step across a strong
         #: normal/orientation discontinuity (surface folded out of plane).
-        kind = ("surface_fold" if (agree < 0.35
-                                   and min(near_coh[i], near_coh[j]) >= 0.1)
+        #: [Part 2C-SRF] on the v1 chromatic-node path the disagreement
+        #: is trusted ONLY when both endpoints are locally coherent;
+        #: otherwise the step is a plain fold_step (no shading claim).
+        kind = ("surface_fold" if (agree < 0.35 and _near_ok)
                 else "fold_step")
         _push(out, decay * strength, i, j, kind, bearing,
               dist, extra=(("step", da), ("step_strength", strength),
@@ -1274,9 +1407,16 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
     #: local orientation coherence of BOTH endpoints: flat isotropic
     #: regions (random normals) would otherwise emit as many confident
     #: shading edges as genuinely structured ones.
-    local = 0.5 + 0.5 * min(near_coh[i], near_coh[j])
-    w = agr * decay * (0.5 + 0.5 * agree) * local
-    kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
+    #: [Part 2C-SRF] v1 chromatic-node coherence is not luminance
+    #: shading evidence: suppress the agree/coherence factors to the
+    #: neutral midpoint instead of letting node-class noise steer.
+    if agreement_mode == "bright":
+        local = 0.5 + 0.5 * min(near_coh[i], near_coh[j])
+        w = agr * decay * (0.5 + 0.5 * agree) * local
+        kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
+    else:
+        w = agr * decay
+        kind = "texture_consistent"
     _push(out, w, i, j, kind, bearing, dist,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))
 

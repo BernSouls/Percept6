@@ -91,7 +91,14 @@ def test_bearing_agreement_wraps_at_the_2pi_seam():
     not 6.08."""
     from matching.m70 import correspondence as COR
     seam = COR._bearing_agreement(0.1, 6.18)
-    assert seam > 0.9, seam
+    #: [Part 2C-GEO] BEARING_TOL tightened pi/3 -> 25deg: the true
+    #: wrapped separation (0.203 rad) now scores ~0.81 instead of
+    #: ~0.96; the seam property (wrapped, not 6.08-rad naive) is what
+    #: this test pins -- naive-separation agreement is ~0.
+    assert seam > 0.75, seam
+    _wrapped = 2.0 * math.pi - 6.08       # true wrapped separation
+    assert seam == pytest.approx(
+        math.exp(-((_wrapped / COR.BEARING_TOL) ** 2)))
     far = COR._bearing_agreement(0.0, 1.5)
     assert far < 0.2, far
 

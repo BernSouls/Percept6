@@ -828,7 +828,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     support_radius: Optional[float] = None,
                     coverage_fill: bool = False,
                     interior_map: Optional[np.ndarray] = None,
-                    enable_l8_cluttered_figure_weight: bool = False) -> PlaceMap:
+                    enable_l8_cluttered_figure_weight: bool = False,
+                    typed_structure: bool = False) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -857,6 +858,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
     * ``descriptor_version`` -- "v1" (default 39/57/33/7) or "v2"
       (17/8/10/24 compact descriptors, see contracts.READOUT_DIMS_V2).
+    * ``typed_structure`` -- [Part 2C-STR] when True (v2 only), the
+      STRUCTURE annulus is additionally gated by the frame foreground
+      mask derived from the view's own validity (valid_grad): the
+      non-local contour layout then votes only on measured pixels.
+      Default False keeps the historical ungated annulus.
     * ``fg_mask`` -- [Build Q opt-in] optional full-frame boolean
       foreground mask consumed ONLY by the v2 STRUCTURE non-local
       annulus (pixels outside the mask never vote); ``None`` (default)
@@ -891,6 +897,8 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
     if fg_mask is not None and descriptor_version != "v2":
         raise ValueError("fg_mask is only consumed by descriptor_version='v2'")
+    if typed_structure and descriptor_version != "v2":
+        raise ValueError("typed_structure is only consumed by descriptor_version='v2'")
     #: [Build F2] v2 defaults to clutter-gated border_illuminant constancy;
     #: v1 keeps the historical explicit default "none".
     if colour_constancy is None:
@@ -1087,6 +1095,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             _bright_border = bool(np.median(_bvals) >= V2_CLIP_MAX)
         _v2_precomputed_view = _v2_precompute(
             grey, img, support_r, bright_uniform_border=_bright_border)
+        if typed_structure and fg_mask is None:
+            #: [Part 2C-STR] foreground = the view's own valid-gradient
+            #: pixels (measured luminance), reusing the per-view
+            #: precompute above (no second full-frame pass).
+            fg_mask = np.asarray(_v2_precomputed_view["valid_grad"],
+                                 dtype=bool)
 
     # --- candidates ---------------------------------------------------------
     if len(dense_pts) and len(dense_pts) == len(nodes):
@@ -1492,6 +1506,13 @@ def _structure_ref_angle(place: Place) -> float:
     reference; between LO and HI the two are circularly blended with the
     same smoothstep band ``_directed_frame`` uses; beyond HI the radial
     ``theta`` is used unchanged.
+
+    [Part 2C-STR] stability hardening: the tangential (frame) component
+    is weighted by the COHERENCE of the place frame -- a frame derived
+    from a near-isotropic blob is itself unstable, so its weight is
+    scaled by sqrt(coh) (coherence 0 -> radial-only blend, coherence 1
+    -> the original blend).  The blend remains a circular mean of the
+    two unit vectors, never an arithmetic angle average.
     """
     r_norm = float(getattr(place, "r_norm", 1.0))
     if r_norm <= RADIAL_BLEND_LO:
@@ -1500,7 +1521,12 @@ def _structure_ref_angle(place: Place) -> float:
         return float(place.theta) % TWO_PI
     u = (r_norm - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
     u = u * u * (3.0 - 2.0 * u)
-    w_frame = 1.0 - u
+    #: [Part 2C-STR] weight the frame component by its coherence so an
+    #: isotropic-blob frame cannot spin the histogram.
+    _coh = float(getattr(place, "coherence", 0.0) or 0.0)
+    _coh_w = math.sqrt(max(0.0, min(1.0, _coh)))
+    w_frame = (1.0 - u) * _coh_w
+    u = 1.0 - w_frame
     vx = (w_frame * math.cos(float(place.frame_angle))
           + u * math.cos(float(place.theta)))
     vy = (w_frame * math.sin(float(place.frame_angle))
@@ -1922,17 +1948,34 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     gy_raw = v2_precomputed["gy_raw"][ymin:ymax, xmin:xmax]
     mag_raw = np.hypot(gx_raw, gy_raw)
     ann = (rr > r_in) & (rr <= r_nl) & valid_grad
+    #: [Part 2C-STR] coverage floor: a STRUCTURE histogram over a
+    #: handful of annulus pixels (tiny/edge-clipped disks) is noise
+    #: dressed as layout -- require >= 25% of the annulus measured
+    #: before voting; below that the channel stays zeros (abstain
+    #: semantics, same as an empty annulus).
+    _ann_total = float(((rr > r_in) & (rr <= r_nl)).sum())
+    _ann_cov = (float(ann.sum()) / _ann_total
+                if _ann_total > 0 else 0.0)
+    #: [Structure coverage] highlight dominance: when most of the
+    #: annulus is clipped-highlight (valid_grad False), the remaining
+    #: votes describe the highlight's silhouette edge, not object
+    #: layout -- the coverage floor above already abstains there.
     if fg_mask is not None:
         #: [Build Q opt-in] foreground-gated STRUCTURE: only mask pixels
         #: vote in the non-local annulus.  None (default) is untouched.
         ann = ann & np.asarray(fg_mask, dtype=bool)[ymin:ymax, xmin:xmax]
-    if ann.any() and float(mag_raw[ann].sum()) > 1e-12:
+    if ann.any() and _ann_cov >= 0.25 and float(mag_raw[ann].sum()) > 1e-12:
         #: [Build F3 / #8] stable reference angle (frame_angle fallback
         #: for r_norm ~ 0 Places) + circular soft binning in BOTH sector
         #: and ring so quantisation jitter cannot flip hard bins.
         ref = _structure_ref_angle(place)
         ang_pos = (np.arctan2(dy, dx) - ref) % TWO_PI
-        wgt = np.maximum(mag_raw[ann], 0.0) ** 2
+        _mag_ann = np.maximum(mag_raw[ann], 0.0)
+        #: [Part 2C-STR] background/highlight dominance cap: clip the
+        #: per-pixel vote at the annulus 90th percentile so one huge
+        #: background edge cannot own the whole histogram.
+        _cap = float(np.percentile(_mag_ann, 90.0)) if _mag_ann.size else 0.0
+        wgt = np.minimum(_mag_ann, _cap) ** 2 if _cap > 0 else _mag_ann ** 2
         spos = (ang_pos[ann] / TWO_PI * 8.0) % 8.0
         si0 = np.floor(spos).astype(int) % 8
         sf = spos - np.floor(spos)

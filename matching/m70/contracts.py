@@ -291,6 +291,34 @@ def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
     raise ValueError("unknown descriptor_version %r" % (version,))
 
 #: Landmark families the master map may declare (Item 2 fills the extractor).
+#: [Part 2C-IND] v1 readout slots that are METADATA, not features:
+#: BOUNDARY slot 16 (strength) is an energy scalar used as a gate, not
+#: a feature dim; COLOUR slots 51..53 are the anchor LAB re-encoding of
+#: slots 0..5's a*/b* content (using them double-counts anchor chroma in
+#: every COLOUR distance), and slot 56 (coarse chroma mean) is a
+#: low-frequency duplicate of the 48 sector cells.  STRUCTURE has no
+#: metadata slot (all 7 dims are orientation/position features).
+FEATURE_META_DIMS_V1 = {
+    "BOUNDARY": (16,),
+    "COLOUR": (51, 52, 53, 56),
+}
+
+
+def feature_dims(channel: str, version: str):
+    """[Part 2C-IND] indices of the FEATURE dims of a channel readout
+    (all dims minus the version's metadata slots).  v2 COLOUR slices to
+    0:6 (feature_dim_slice); every other (channel, version) uses this
+    explicit table.  Channel distance/agreement math must run over
+    exactly these dims -- metadata slots (confidence/abstain flags,
+    strength gates, anchor re-encodings) otherwise dominate or
+    double-count in distances."""
+    if channel == "COLOUR" and version == "v2":
+        return tuple(range(6))
+    _all = readout_dims_for(version)[channel]
+    _meta = FEATURE_META_DIMS_V1.get(channel, ()) if version == "v1" else ()
+    return tuple(d for d in range(int(_all)) if d not in _meta)
+
+
 LANDMARK_FAMILIES = ("corner", "junction", "blob", "peak", "sample")
 
 

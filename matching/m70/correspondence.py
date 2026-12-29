@@ -65,7 +65,7 @@ COARSE_KEEP: int = 600
 #: cross-family bridge proposals per place (sparse, but not landmark-locked).
 BRIDGE_SAMPLE: int = 50
 #: [AUDIT 4] typed-geometry comparison + coverage + refine costs.
-BEARING_TOL: float = math.pi / 3.0             # angular slack, radians
+BEARING_TOL: float = math.radians(25.0)        # [Part 2C-GEO] angular slack (Gaussian sigma): was pi/3 (60deg) -- an aligned bearing could still score ~1 and an off-by-45deg bearing ~0.57, far too weak to veto wrong assignments.  25deg keeps aligned bearings ~1 while 45deg off scores ~0.04.
 RATIO_TOL: float = math.log(1.5)               # multiplicative ratio slack
 FEAT_LAMBDA: float = 0.5                       # place-feature credit in refine
 TOPO_COST_LAMBDA: float = 0.3                  # typed-topology credit in refine
@@ -1244,6 +1244,16 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
         if _fsl is not None:
             a = a[:, _fsl]
             b = b[:, _fsl]
+        #: [Part 2C-IND] generalization to the OTHER metadata slots
+        #: (v1 BOUNDARY strength, v1 COLOUR anchor LAB + coarse
+        #: chroma): slice full-schema rows to feature dims whenever
+        #: the width still matches the schema (post-_fsl v2 COLOUR
+        #: rows are already at feature width and skip).
+        _fd = CT.feature_dims(ch, _ver)
+        if a.ndim == 2 and a.shape[0] and len(_fd) != a.shape[1] \
+                and a.shape[1] == int(CT.readout_dims_for(_ver)[ch]):
+            a = a[:, list(_fd)]
+            b = b[:, list(_fd)]
         t = float(temps[ch])
         diff = a[:, None, :] - b[None, :, :]
         d2 = diff * diff
@@ -1318,7 +1328,14 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
     pid, pjd = str(ids_a[int(i)]), str(ids_b[int(j)])
     tot = 0.0
     n = 0
+    #: [Part 2C-GEO] per-channel topology averaging: each channel's
+    #: mean over ITS OWN typed edges, then averaged over channels
+    #: that have at least one matched edge.  The previous flat pool
+    #: let a channel with many (weak) edges dominate the mean.
+    _ch_means = []
     for ch in CHANNELS:
+        _ctot = 0.0
+        _cn = 0
         for ea in idx_a[ch].get(pid, ()):
             x = match_ids.get(ea.b)
             #: [M1] unmatched A-edge: no corresponding B edge can exist --
@@ -1344,8 +1361,14 @@ def _pair_topology(i: int, j: int, match_ids: Dict[str, str],
                                          kind_mode=kind_mode)
                 if ag > best:
                     best = ag
-            tot += best
-            n += 1
+            _ctot += best
+            _cn += 1
+        if _cn:
+            _ch_means.append(_ctot / _cn)
+            tot += _ctot
+            n += _cn
+    if _ch_means:
+        return float(sum(_ch_means) / len(_ch_means))
     return tot / max(n, 1)
 
 

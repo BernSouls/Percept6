@@ -1,0 +1,213 @@
+"""Part 2C regressions: pooled tensor coherence, feature-dim slicing at
+distance consumers, per-channel topology averaging, tightened bearing
+tolerance, SNR/coherence query reliability, STRUCTURE coverage floors,
+and the typed_structure enablement smoke (placemap gate + continuity
+candidates)."""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from matching.m70 import CHANNELS                                  # noqa: E402
+from matching.m70 import contracts as C                            # noqa: E402
+from matching.m70 import continuity as CT                          # noqa: E402
+from matching.m70 import correspondence as COR                     # noqa: E402
+from matching.m70 import placemap as PM                            # noqa: E402
+from matching.m70 import query_weighting as QW                     # noqa: E402
+
+
+# ------------------------------------------------- pooled tensor (2C-GEO)
+def test_pooled_tensor_coherent_field():
+    h = w = 40
+    gx = np.ones((h, w))
+    gy = np.zeros((h, w))
+    zx = np.zeros((h, w))
+    tang, coh, energy = CT._pooled_tensor_coherence(
+        gx, gy, zx, zx, zx, zx, 20.0, 20.0, 6.0)
+    # gradient along +x everywhere -> tangent along +y (pi/2), coh ~ 1
+    assert coh > 0.95
+    assert abs(tang - math.pi / 2.0) < 0.02
+    assert energy > 0.0
+
+
+def test_pooled_tensor_isotropic_noise_low_coherence():
+    rng = np.random.default_rng(3)
+    gx = rng.normal(size=(40, 40))
+    gy = rng.normal(size=(40, 40))
+    zx = np.zeros((40, 40))
+    _tang, coh, _e = CT._pooled_tensor_coherence(
+        gx, gy, zx, zx, zx, zx, 20.0, 20.0, 6.0)
+    assert coh < 0.5
+
+
+def test_pooled_tensor_zero_field_and_edge_window():
+    zx = np.zeros((10, 10))
+    assert CT._pooled_tensor_coherence(zx, zx, zx, zx, zx, zx,
+                                       5.0, 5.0, 4.0) == (0.0, 0.0, 0.0)
+    gx = np.ones((10, 10))
+    tang, coh, energy = CT._pooled_tensor_coherence(
+        gx, zx, zx, zx, zx, zx, 0.0, 0.0, 4.0)   # clipped window, no crash
+    assert energy > 0.0 and coh > 0.95
+
+
+# ------------------------------------------- feature slicing (2C-IND)
+def test_slice_feature_rows_widths():
+    assert CT._slice_feature_rows(np.zeros((2, 39))).shape == (2, 38)
+    assert CT._slice_feature_rows(np.zeros((2, 57))).shape == (2, 53)
+    assert CT._slice_feature_rows(np.zeros((2, 8))).shape == (2, 6)
+    assert CT._slice_feature_rows(np.zeros((2, 17))).shape == (2, 17)
+    assert CT._slice_feature_rows(np.zeros((2, 33))).shape == (2, 33)
+    assert CT._slice_feature_rows(np.zeros((2, 5))).shape == (2, 5)  # unknown
+
+
+def _zmats(boundary16=0.0, boundary0=0.0, colour51=0.0):
+    d = C.READOUT_DIMS_V1
+    za = {ch: np.zeros((1, d[ch])) for ch in CHANNELS}
+    zb = {ch: np.zeros((1, d[ch])) for ch in CHANNELS}
+    zb["BOUNDARY"][0, 16] = boundary16
+    zb["BOUNDARY"][0, 0] = boundary0
+    zb["COLOUR"][0, 51] = colour51
+    return za, zb
+
+
+def test_agreement_matrices_metadata_never_enters_distance():
+    za, zb = _zmats(boundary16=5.0, colour51=5.0)
+    ch_mats, _feat, _comb = COR._agreement_matrices(za, zb, "per_dim")
+    chans = tuple(CHANNELS)
+    assert ch_mats[chans.index("BOUNDARY"), 0, 0] == pytest.approx(1.0)
+    assert ch_mats[chans.index("COLOUR"), 0, 0] == pytest.approx(1.0)
+    za, zb = _zmats(boundary0=5.0)
+    ch_mats, _f, _c = COR._agreement_matrices(za, zb, "per_dim")
+    assert ch_mats[chans.index("BOUNDARY"), 0, 0] < 0.99
+
+
+# -------------------------------------- per-channel topology (2C-GEO)
+def _edge(a, b, kind):
+    return C.GeometryEdge(a=a, b=b, kind=kind, weight=1.0, bearing=0.0,
+                          distance=0.5, extra=())
+
+
+def test_pair_topology_per_channel_averaging():
+    # BOUNDARY: one perfectly agreeing matched edge (mean 1.0).
+    # COLOUR: three matched edges, all cross-family (mean 0.0).
+    # Per-channel averaging -> (1 + 0)/2 = 0.5 (flat pool would be 0.25).
+    idx_a = {ch: {} for ch in CHANNELS}
+    idx_b = {ch: {} for ch in CHANNELS}
+    match_ids = {"a1": "b1", "a2": "b2", "a3": "b3", "a4": "b4"}
+    idx_a["BOUNDARY"]["p0"] = [_edge("p0", "a1", "contour_collinear")]
+    idx_b["BOUNDARY"]["q0"] = [_edge("q0", "b1", "contour_collinear")]
+    idx_a["COLOUR"]["p0"] = [_edge("p0", "a2", "colour_smooth"),
+                             _edge("p0", "a3", "colour_smooth"),
+                             _edge("p0", "a4", "colour_smooth")]
+    idx_b["COLOUR"]["q0"] = [_edge("q0", "b2", "contour_collinear"),
+                             _edge("q0", "b3", "contour_collinear"),
+                             _edge("q0", "b4", "contour_collinear")]
+    got = COR._pair_topology(0, 0, match_ids, ["p0"], ["q0"],
+                             idx_a, idx_b, ratio=1.0)
+    assert got == pytest.approx(0.5, abs=1e-9)
+
+
+# ------------------------------------------------ bearing tol (2C-GEO)
+def test_bearing_tol_tightened():
+    assert COR.BEARING_TOL < math.pi / 6.0
+    off45 = math.exp(-((math.radians(45.0) / COR.BEARING_TOL) ** 2))
+    assert off45 < 0.1
+
+
+# ------------------------------------- SNR/coherence reliability (2C-SNR)
+def _place(pid, x, y):
+    return C.Place(place_id=pid, view_id="v:0", object_id="o",
+                   landmark="sample", anchor=(x, y), centroid=(50.0, 50.0),
+                   extent=100.0, frame_angle=0.0,
+                   r_norm=math.hypot(x - 50.0, y - 50.0) / 100.0,
+                   theta=math.atan2(y - 50.0, x - 50.0) % (2 * math.pi),
+                   curvature_norm=0.0, n_rings=3, n_sectors=8)
+
+
+def test_query_self_weights_coherence_gate():
+    n = 16
+    rng = np.random.default_rng(7)
+    s = (np.arange(n) - (n - 1) / 2.0)          # per-dim sd ~ 4.6 for all
+    places = [_place("p%02d" % k, 50.0 + 3.0 * k, 50.0) for k in range(n)]
+    reads = []
+    for k in range(n):
+        boundary = tuple(float(s[k]) for _ in range(39))      # coherent
+        colour = tuple(0.25 for _ in range(57))                # constant
+        # surface dims: same marginal sd as boundary, but INDEPENDENT
+        # jitter around the same per-place level -> incoherent dims.
+        surface = tuple(float(s[k] + v * float(np.std(s)))
+                        for v in rng.normal(size=33))
+        structure = tuple(float(s[k]) for _ in range(7))      # coherent
+        reads.append(C.PlaceReadouts(place_id=places[k].place_id,
+                                     boundary=boundary, colour=colour,
+                                     surface=surface, structure=structure))
+    pm = SimpleNamespace(places=places, readouts=reads)
+    out = QW.query_self_weights(pm)
+    rel = out.reliability
+    assert rel["COLOUR"] == 0.0            # constant channel: no evidence
+    assert rel["BOUNDARY"] > rel["SURFACE"]  # coherent beats jitter at
+    #                                         # matched marginal variance
+
+
+# --------------------------------------- typed structure smoke (2C-STR)
+def _typed_image(path):
+    from PIL import Image
+    h = w = 160
+    yy, xx = np.mgrid[0:h, 0:w]
+    rng = np.random.default_rng(11)
+    img = np.full((h, w, 3), 225, dtype=np.float64)
+    disk = (xx - 80) ** 2 + (yy - 80) ** 2 <= 55 ** 2
+    img[disk] = (90.0, 130.0, 170.0)
+    img[disk] += rng.normal(0.0, 6.0, (int(disk.sum()), 3))
+    for cx, cy, rr, col in ((55, 60, 7, (200, 70, 60)),
+                            (110, 95, 5, (60, 180, 90)),
+                            (80, 45, 4, (240, 200, 80))):
+        m = (xx - cx) ** 2 + (yy - cy) ** 2 <= rr ** 2
+        img[m] = col
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(path)
+
+
+def test_typed_structure_pm_gate_and_continuity(tmp_path):
+    path = str(tmp_path / "typed.png")
+    _typed_image(path)
+    pm_off = PM.build_place_map(path, view_id="t:off", object_id="obj",
+                                descriptor_version="v2")
+    pm_on = PM.build_place_map(path, view_id="t:on", object_id="obj",
+                               descriptor_version="v2",
+                               typed_structure=True)
+    for pm in (pm_off, pm_on):
+        assert len(pm.readouts) == len(pm.places) >= 1
+        for r in pm.readouts:
+            assert (len(r.boundary), len(r.colour),
+                    len(r.surface), len(r.structure)) == (17, 8, 10, 24)
+            assert all(math.isfinite(float(v))
+                       for ch in (r.boundary, r.colour, r.surface,
+                                  r.structure) for v in ch)
+    # benchmark (informational): STRUCTURE non-zero fraction, on vs off
+    def _nz(pm):
+        rows = [r.structure for r in pm.readouts]
+        return float(np.mean([any(abs(v) > 0 for v in row) for row in rows])) \
+            if rows else 0.0
+    print("STRUCTURE nonzero frac off=%.3f on=%.3f" % (_nz(pm_off),
+                                                        _nz(pm_on)))
+    geoms = CT.build_channel_geometries(pm_on, path, typed_structure=True)
+    assert set(geoms) == set(CHANNELS)
+    for ch in CHANNELS:
+        assert geoms[ch].view_id == pm_on.view_id
+    print("STRUCTURE edges typed=True:", len(geoms["STRUCTURE"].edges))
+
+
+def test_typed_structure_requires_v2(tmp_path):
+    path = str(tmp_path / "typed2.png")
+    _typed_image(path)
+    with pytest.raises(ValueError):
+        PM.build_place_map(path, view_id="t:v1", object_id="obj",
+                           descriptor_version="v1", typed_structure=True)
