@@ -226,6 +226,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                 return _ik
         return None
 
+    _disp_old = dict(anchors) if anchors else {}
     if anchors is not None:
         for nid, xy in positions.items():
             if _add_new:
@@ -243,6 +244,62 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                 _k = _legacy_key(node_positions, nid)
                 if _k is not None:
                     node_positions[_k] = (float(xy[0]), float(xy[1]))
+    #: [S2.2-5] propagate tracked anchor motion to UNANCHORED
+    #: sidecar nodes (border-ownership / end-stopped / corner /
+    #: junction detections riding node_positions + the t/vertex
+    #: position lists; no anchor_of_node entry, hence no track):
+    #: they previously froze at enrollment coordinates while the
+    #: anchors (and the places sampling them) moved on, silently
+    #: zeroing BOUNDARY[24/26/28/30] in tracked maps (X-ray z4
+    #: dead slots).  Each sidecar point takes the displacement of
+    #: its nearest tracked anchor in enrollment geometry;
+    #: signatures stay stale by design (zero-Gabor refresh).
+    _disp_src = []
+    _disp_vec = []
+    for _nid, _xy in positions.items():
+        _k = _nid if _add_new else _legacy_key(_disp_old, _nid)
+        if _k is not None and _k in _disp_old:
+            _ox, _oy = _disp_old[_k]
+            _disp_src.append((float(_ox), float(_oy)))
+            _disp_vec.append((float(_xy[0]) - float(_ox),
+                              float(_xy[1]) - float(_oy)))
+    if _disp_src:
+        from scipy.spatial import cKDTree as _KDTree
+        _tree = _KDTree(np.asarray(_disp_src, dtype=np.float64))
+        _dvec = np.asarray(_disp_vec, dtype=np.float64)
+
+        def _shift(_xy):
+            _xyv = np.asarray(_xy, dtype=np.float64)
+            _d, _i = _tree.query(_xyv)
+            return (float(_xyv[0] + _dvec[int(_i)][0]),
+                    float(_xyv[1] + _dvec[int(_i)][1]))
+
+        if node_positions:
+            for _nid in list(node_positions):
+                if anchors is not None and _nid in anchors:
+                    continue  # anchored: moved (or consistently stale)
+                _sx, _sy = _shift(node_positions[_nid])
+                node_positions[_nid] = (_sx, _sy)
+        _tj = getattr(graph, "t_junction_positions", None)
+        if _tj:
+            _new_tj = []
+            for r in _tj:
+                if len(r) >= 2:
+                    _sx, _sy = _shift((float(r[0]), float(r[1])))
+                    _new_tj.append((_sx, _sy) + tuple(r[2:]))
+                else:
+                    _new_tj.append(r)
+            graph.t_junction_positions = _new_tj
+        _vj = getattr(graph, "vertex_junction_positions", None)
+        if _vj:
+            _new_vj = []
+            for r in _vj:
+                if len(r) >= 3:
+                    _sx, _sy = _shift((float(r[1]), float(r[2])))
+                    _new_vj.append((r[0], _sx, _sy) + tuple(r[3:]))
+                else:
+                    _new_vj.append(r)
+            graph.vertex_junction_positions = _new_vj
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)

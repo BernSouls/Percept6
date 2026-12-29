@@ -333,3 +333,27 @@ def test_greedy_assignment_nan_row_cannot_steal_place():
     pred = np.array([[np.nan, np.nan], [10.0, 10.0]])
     anchors = [np.array([10.0, 10.0]), np.array([50.0, 50.0])]
     assert greedy_place_assignment(pred, anchors, radius=30.0) == {1: 0}
+
+
+# ---------------------------------------------- 8 sidecar motion propagation
+def test_tracked_view_input_moves_unanchored_sidecars():
+    """[S2.2-5] Unanchored sidecar detections (BORDER_OWNERSHIP /
+    ENDSTOPPED / junction nodes: in node_positions + sigs but NOT in
+    anchor_of_node) previously FROZE at enrollment coordinates in
+    tracked_view_input while anchors moved on, silently zeroing
+    BOUNDARY[24/26/28/30] in tracked maps (X-ray z4 dead slots).
+    They now take the displacement of their nearest tracked anchor;
+    t/vertex junction position lists shift with them."""
+    graph = NS(subgraph=NS(anchor_of_node={3: (0.0, 0.0),
+                                           5: (9.0, 9.0)}),
+               node_positions={3: (0.0, 0.0), 5: (9.0, 9.0),
+                               7: (1.0, 1.0)},   # 7: unanchored sidecar
+               t_junction_positions=[(1.0, 1.0)],
+               vertex_junction_positions=[])
+    view = tracked_view_input(graph, IMG, {3: (10.0, 20.0)})
+    np_after = view.graph.node_positions
+    assert np_after[7] == (11.0, 21.0)   # nearest anchor 3: (+10,+20)
+    assert abs(np_after[5][0] - 9.0) < 1e-9 and abs(np_after[5][1] - 9.0) < 1e-9
+    assert view.graph.t_junction_positions == [(11.0, 21.0)]
+    # original graph untouched (deepcopy discipline)
+    assert graph.node_positions[7] == (1.0, 1.0)
