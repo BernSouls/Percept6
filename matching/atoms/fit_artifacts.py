@@ -92,6 +92,13 @@ def compute_globals(blocks_by_form: Mapping[str, Iterable[V3.V3Block]],
         for blk in blocks_by_form.get(form, ()):
             if not blk.valid:
                 continue  # [Audit B1] invalid blocks never enter FIT stats
+            if (form == "COLOUR"
+                    and blk.chroma_mean < V3.COLOUR_CHROMA_FLOOR):
+                # [Part 2A3] achromatic blocks (vec ~ 0) would shrink
+                # the COLOUR spread toward the shadow-noise floor;
+                # they abstain pair-wise anyway, so exclude them
+                # from FIT globals entirely.
+                continue
             if len(blk.vec) != dim:
                 raise ValueError("block for %s has len %d != %d"
                                  % (form, len(blk.vec), dim))

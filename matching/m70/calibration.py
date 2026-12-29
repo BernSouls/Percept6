@@ -51,6 +51,14 @@ from matching.m70 import digests as MG
 EDGES: Tuple[float, ...] = tuple(float(x) for x in np.linspace(0.0, 1.0, 11))
 NBINS: int = len(EDGES) - 1
 
+#: [Part 2A1] FITTED curves use finer quantile resolution than the
+#: legacy 10-bin neutral curve: 32 quantile bins with levels warped
+#: toward 1 (``1-(1-u)^1.5``) so the TOP tail - where the 1% FPR
+#: operating point lives - is resolved at ~0.1-0.3% of FIT pairs per
+#: bin instead of a single flat top-decile ceiling knot that ties
+#: >1% of DEV negatives at max score.
+FIT_NBINS: int = 32
+
 #: [P0-1, curve-level] a fit needs >= 8 distinct objects overall (and at
 #: least one pair of each class) or it returns the exact neutral curve.
 #: Per-bin ``support`` is audit-only; score() does NOT floor bins.
@@ -271,8 +279,11 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     if len(set(objs_a) | set(objs_b)) < MIN_SUPPORT:
         return LLRCurve.neutral(channel, relation)
 
-    #: quantile edges on the pooled fit values (deduped, rounded -- M15)
-    q = np.quantile(vals, np.linspace(0.0, 1.0, NBINS + 1))
+    #: quantile edges on the pooled fit values (deduped, rounded -- M15);
+    #: [Part 2A1] FIT_NBINS levels warped toward 1 for tail resolution
+    _u = np.linspace(0.0, 1.0, FIT_NBINS + 1)
+    _levels = 1.0 - (1.0 - _u) ** 1.5
+    q = np.quantile(vals, _levels)
     edges = np.unique(np.round(q, 10))
     if edges.size < 3:
         return LLRCurve.neutral(channel, relation)

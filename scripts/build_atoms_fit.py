@@ -301,7 +301,8 @@ def _fit_arm_a(fit_rows, sessions, negs, rots_by_stem):
 
 # ------------------------------------------------------------------- main
 def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
-          seed: int, out_path: str) -> FA.AtomsFit:
+          seed: int, out_path: str,
+          split_overrides=None) -> FA.AtomsFit:
     stems = sorted(videos)
     rng = np.random.default_rng(int(seed))
     sessions: Dict[str, Tuple[List[dict], _SessionData]] = {}
@@ -339,6 +340,16 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
               % (stem, len(recs), len(sessions[stem][1].endpoints)),
               file=sys.stderr)
     split_map = tracks.assign_splits(metas, smoke_sessions=smoke)
+    # [Part 2A2] operator rebalance: hash splits can strand a tiny
+    # clip as the whole FIT split; --split-override STEM=SPLIT pins
+    # a balanced assignment (validated, then hygiene-checked).
+    for _ov in (split_overrides or ()):
+        _stem, _eq, _sp = _ov.partition("=")
+        if not _eq or _sp not in ("fit", "dev", "test") \
+                or _stem not in split_map:
+            raise SystemExit("bad --split-override %r (want STEM=fit|dev|test)"
+                             % (_ov,))
+        split_map[_stem] = _sp
     # [Audit B] hygiene over ALL session metadata (incl. zero-pair /
     # globals-only sessions), then the pair-level check.
     tracks.assert_session_hygiene(metas, split_map,
@@ -598,6 +609,10 @@ def main(argv=None) -> int:
                     help="stem treated as smoke clip (never test)")
     ap.add_argument("--seed", type=int, default=20261223)
     mode = ap.add_mutually_exclusive_group()
+    ap.add_argument("--split-override", action="append", default=[],
+                    metavar="STEM=SPLIT",
+                    help="pin a session's split (repeatable; rebalance "
+                         "hash assignment, e.g. --split-override cat3=fit)")
     mode.add_argument("--raw-only", action="store_true",
                       help="Part 2.5a raw curves (default)")
     mode.add_argument("--full", action="store_true",
@@ -616,7 +631,8 @@ def main(argv=None) -> int:
     if not videos:
         ap.error("at least one --video STEM=PATH is required")
     out = args.out or os.path.join(args.mining, "atoms_fit_raw.json")
-    build(args.mining, videos, list(args.smoke or ()), args.seed, out)
+    build(args.mining, videos, list(args.smoke or ()), args.seed, out,
+          split_overrides=list(args.split_override or ()))
     return 0
 
 

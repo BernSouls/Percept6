@@ -78,6 +78,10 @@ RADII_DIVISORS: Tuple[int, ...] = (32, 22, 16)
 TRACE_FLOOR = 1e-3          # mean Di Zenzo trace (log-grad^2 units)
 #: pair-level: both sides below this mean chroma (Lab units) abstain
 COLOUR_CHROMA_FLOOR = 0.5
+#: cube-root luminance denominator floor for COLOUR (L* ~ 25)
+COLOUR_DENOM_FLOOR = 0.35
+#: per-ring/disk valid-pixel coverage floor for dim validity
+COVERAGE_RING_MIN = 0.5
 DIR_COHERENCE_MIN = 0.30    # pooled inner-disk tensor coherence for dir_valid
 POLARITY_FLOOR = 0.20       # |half_diff| / c_pol
 CONTRAST_FLOOR = 0.05       # c_pol / c_ax floor (log-lum std units)
@@ -217,6 +221,51 @@ class _Patch:
     def ang0_trace(self) -> float:
         return self._pooled_stats()[2]
 
+    def _lum_stats(self) -> Tuple[float, float, float]:
+        """(ang0, coherence, mean_trace) of the LUMINANCE-ONLY pooled
+        tensor (gx_lg, gy_lg) over inner & valid_grad [Part 2B1].
+        SURFACE dims 4-5 and LAYOUT alignment use this reference so
+        chroma cannot rotate luminance channels; the mixed Di Zenzo
+        pooled stats above remain BOUNDARY's reference."""
+        cached = self.__dict__.get("_lum_stats_cache")
+        if cached is not None:
+            return cached
+        m = self.inner & self.plane("valid_grad")
+        if m.any():
+            gx = self.plane("gx_lg").astype(np.float64)
+            gy = self.plane("gy_lg").astype(np.float64)
+            jxx = float(np.mean((gx * gx)[m]))
+            jyy = float(np.mean((gy * gy)[m]))
+            jxy = float(np.mean((gx * gy)[m]))
+            tr = jxx + jyy
+            disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+            coh = disc / tr if tr > 0.0 else 0.0
+            ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
+            out = (float(ang), float(coh), float(tr))
+        elif self.disk.any():
+            gx = float(self.plane("gx_lg")[self.cy - self.ymin,
+                                            self.cx - self.xmin])
+            gy = float(self.plane("gy_lg")[self.cy - self.ymin,
+                                            self.cx - self.xmin])
+            ang = 0.5 * math.atan2(2.0 * gx * gy, gx * gx - gy * gy)
+            out = (float(ang), 0.0, 0.0)
+        else:
+            out = (0.0, 0.0, 0.0)
+        self.__dict__["_lum_stats_cache"] = out
+        return out
+
+    @property
+    def lum_ang0_center(self) -> float:
+        return self._lum_stats()[0]
+
+    @property
+    def lum_coherence(self) -> float:
+        return self._lum_stats()[1]
+
+    @property
+    def lum_trace(self) -> float:
+        return self._lum_stats()[2]
+
 
 def _tensor(planes):
     """Di Zenzo (jxx, jyy, jxy, trace, coherence) from gradient planes."""
@@ -242,6 +291,12 @@ def _dir_valid(patch: _Patch) -> Tuple[float, bool]:
 
 
 # --------------------------------------------------------------- forms
+def _sync_mask(mask, valid: bool):
+    """[Part 2B2] block.valid=False => every valid_mask bit False,
+    so no per-dim consumer can treat an invalid block as measured."""
+    return tuple(bool(x) for x in mask) if valid else (False,) * len(mask)
+
+
 def _boundary_blocks(patch: _Patch):
     mag = patch.plane("mag").astype(np.float64)
     ang0 = patch.plane("ang0").astype(np.float64)
@@ -260,6 +315,12 @@ def _boundary_blocks(patch: _Patch):
     coll_mask = [False, False]
     for ring_i, ring_mask in enumerate((patch.inner, patch.outer)):
         rm = ring_mask & valid_grad
+        # [Part 2B4/4.1d] ring coverage floor: a ring measured on a
+        # small valid fragment does not normalize into a histogram.
+        _ring_cov = float(rm.sum()) / max(1, int(ring_mask.sum())) \
+            if ring_mask.any() else 0.0
+        if _ring_cov < COVERAGE_RING_MIN:
+            continue
         if rm.any():
             collapsed[ring_i] = float(mag[rm].mean())
             coll_mask[ring_i] = True
@@ -277,15 +338,17 @@ def _boundary_blocks(patch: _Patch):
                 vec[ring_i * 8:(ring_i + 1) * 8] = hist / tot
                 for k in range(8):
                     full_mask[ring_i * 8 + k] = True
-    if disk_v.any():
+    _dcov_b = float(disk_v.sum()) / max(1, int(patch.disk.sum())) \
+        if patch.disk.any() else 0.0
+    if disk_v.any() and _dcov_b >= COVERAGE_RING_MIN:
         vec[16] = float(mag[disk_v].mean())
         full_mask[16] = True
     full = V3Block(vec=tuple(float(v) for v in vec), valid=valid,
-                   valid_mask=tuple(full_mask), dir_valid=dir_valid,
-                   coherence=float(co_c))
+                   valid_mask=_sync_mask(full_mask, valid),
+                   dir_valid=dir_valid, coherence=float(co_c))
     coll = V3Block(vec=tuple(float(v) for v in collapsed), valid=valid,
-                   valid_mask=tuple(coll_mask), dir_valid=dir_valid,
-                   coherence=float(co_c))
+                   valid_mask=_sync_mask(coll_mask, valid),
+                   dir_valid=dir_valid, coherence=float(co_c))
     return full, coll
 
 
@@ -335,20 +398,35 @@ def _colour_block(patch: _Patch):
     valid = bool(patch.disk.any() and frac >= V2_VALID_FRAC_MIN
                  and conf >= V2_SNR_ABSTAIN)
     if vm.any():
-        denom = max((float(l_s[vm].mean()) + 16.0) / 116.0, 1e-6)
+        # [Part 2B3] per-region cube-root denominator with a floor:
+        # in the dark linear toe (mean L* ~ 0-8) (L+16)/116 ~ 0.14
+        # amplifies 8-bit shadow noise 3-7x vs bright patches and
+        # couples dark/bright sides of straddling patches through
+        # one global denom.  Floor 0.35 (~L*=25) per region.
+        def _denom(region_mask):
+            return max((float(l_s[region_mask].mean()) + 16.0) / 116.0,
+                       COLOUR_DENOM_FLOOR)
         for base, ring in ((0, patch.inner), (2, patch.outer)):
             rm = ring & valid_col
+            # [Part 2B4] ring coverage floor (>=50% valid pixels)
+            _rcov = float(rm.sum()) / max(1, int(ring.sum())) \
+                if ring.any() else 0.0
+            if _rcov < COVERAGE_RING_MIN:
+                continue
             if rm.any() and float(conf_map[rm].mean()) \
                     >= V2_SNR_ABSTAIN:
-                vec[base] = float(a_s[rm].mean()) / denom
-                vec[base + 1] = float(b_s[rm].mean()) / denom
+                dn = _denom(rm)
+                vec[base] = float(a_s[rm].mean()) / dn
+                vec[base + 1] = float(b_s[rm].mean()) / dn
                 mask_out[base] = mask_out[base + 1] = True
-        if float(conf_map[vm].mean()) >= V2_SNR_ABSTAIN:
-            vec[4] = float(a_s[vm].std()) / denom
-            vec[5] = float(b_s[vm].std()) / denom
+        if (frac >= COVERAGE_RING_MIN
+                and float(conf_map[vm].mean()) >= V2_SNR_ABSTAIN):
+            dn = _denom(vm)
+            vec[4] = float(a_s[vm].std()) / dn
+            vec[5] = float(b_s[vm].std()) / dn
             mask_out[4] = mask_out[5] = True
     return V3Block(vec=tuple(float(v) for v in vec), valid=valid,
-                   valid_mask=tuple(mask_out), dir_valid=True,
+                   valid_mask=_sync_mask(mask_out, valid), dir_valid=True,
                    coherence=float(min(1.0, max(0.0, conf))),
                    chroma_mean=float(chroma_mean))
 
@@ -358,7 +436,11 @@ def _surface_block(patch: _Patch):
     disk_v = patch.disk & valid_grad
     vec = np.zeros(10, dtype=np.float64)
     mask_out = [False] * 10
-    valid = bool(disk_v.any())
+    # [Part 2B4] disk coverage floor: below 50% valid pixels the
+    # block abstains instead of normalizing a fragment.
+    _dcov = float(disk_v.sum()) / max(1, int(patch.disk.sum())) \
+        if patch.disk.any() else 0.0
+    valid = bool(disk_v.any() and _dcov >= COVERAGE_RING_MIN)
     coherence = 0.0
     dir_valid = False
     if valid:
@@ -382,7 +464,7 @@ def _surface_block(patch: _Patch):
         jxy_s = float(np.mean(gx * gy))
         tr_s = jxx_s + jyy_s
         if tr_s > 1e-12:
-            a2 = 2.0 * patch.ang0_center
+            a2 = 2.0 * patch.lum_ang0_center   # [Part 2B1] lum-only reference
             c2 = (jxx_s - jyy_s) / tr_s
             s2 = 2.0 * jxy_s / tr_s
             vec[4] = float(c2 * math.cos(a2) + s2 * math.sin(a2))
@@ -395,8 +477,8 @@ def _surface_block(patch: _Patch):
             # incoherent they are rotated noise — mask them invalid
             # instead of emitting them (dim 6, the rotation-invariant
             # coherence magnitude, stays valid).
-            if (patch.ang0_coherence >= DIR_COHERENCE_MIN
-                    and patch.ang0_trace >= TRACE_FLOOR):
+            if (patch.lum_coherence >= DIR_COHERENCE_MIN
+                    and patch.lum_trace >= TRACE_FLOOR):
                 mask_out[4] = mask_out[5] = True
                 dir_valid = True
         mk0 = np.nan_to_num(
@@ -412,7 +494,7 @@ def _surface_block(patch: _Patch):
                 -np.clip(z_patch - 1.0, -30.0, 30.0)))))
             mask_out[7] = mask_out[8] = mask_out[9] = True
     return V3Block(vec=tuple(float(v) for v in vec), valid=valid,
-                   valid_mask=tuple(mask_out),
+                   valid_mask=_sync_mask(mask_out, valid),
                    dir_valid=bool(valid and dir_valid),
                    coherence=float(coherence))
 
@@ -442,11 +524,18 @@ def _smooth_r8(patch: _Patch) -> np.ndarray:
     return cache[key]
 
 
-def _polar_samples(patch: _Patch):
-    """Zero-mean 8x64 polar samples of log-lum smoothed at r/8.
+#: minimum valid pixels for a LAYOUT sector/ring dim to be measured
+LAYOUT_SECTOR_MIN_PX = 4
 
-    Returns (Z, present) with Z mean-subtracted over present cells
-    (missing cells read 0 after subtraction)."""
+
+def _polar_samples(patch: _Patch):
+    """Raw (uncentered) 8x64 polar cell means of log-lum smoothed at
+    r/8, with per-cell valid-pixel counts [Part 2B4].
+
+    Returns (Zraw, present, cnt).  Centering is the caller's job so
+    the axial fold can happen BEFORE mean subtraction (folding
+    already-centered samples leaks polarity into LAYOUT-ax when
+    missing data is asymmetric)."""
     smooth = _smooth_r8(patch)
     sm = smooth[patch.ymin:patch.ymax, patch.xmin:patch.xmax]
     vm = patch.plane("valid") & patch.disk
@@ -454,20 +543,40 @@ def _polar_samples(patch: _Patch):
     sector = np.clip((theta / (2.0 * math.pi) * 64.0).astype(int), 0, 63)
     ring = np.clip((patch.rr / patch.r * 8.0).astype(int), 0, 7)
     Z = np.zeros((8, 64), dtype=np.float64)
-    present = np.zeros((8, 64), dtype=bool)
+    cnt = np.zeros((8, 64), dtype=np.float64)
     vals = sm[vm]
     if vals.size:
         np.add.at(Z, (ring[vm], sector[vm]), vals)
-        cnt = np.zeros((8, 64), dtype=np.float64)
         np.add.at(cnt, (ring[vm], sector[vm]), 1.0)
-        present = cnt > 0
-        Z = np.where(present, Z / np.maximum(cnt, 1.0), 0.0)
-        Z = np.where(present, Z - float(Z[present].mean()), 0.0)
-    return Z, present
+        Z = np.where(cnt > 0, Z / np.maximum(cnt, 1.0), 0.0)
+    return Z, cnt > 0, cnt
+
+
+def _wmean(vals, wts):
+    w = np.asarray(wts, dtype=np.float64)
+    return float(np.sum(np.asarray(vals, dtype=np.float64) * w)
+                 / max(1e-30, float(w.sum())))
+
+
+def _wstd(vals, wts):
+    v = np.asarray(vals, dtype=np.float64)
+    w = np.asarray(wts, dtype=np.float64)
+    if v.size == 0 or float(w.sum()) <= 0.0:
+        return 0.0
+    mu = float(np.sum(v * w) / float(w.sum()))
+    return float(math.sqrt(max(0.0, float(
+        np.sum(w * (v - mu) ** 2) / float(w.sum())))))
 
 
 def _layout_blocks(patch: _Patch):
-    Z, present = _polar_samples(patch)
+    Zraw, present, cnt = _polar_samples(patch)
+    # polarized path: center the RAW samples (count-weighted), then
+    # downstream stats weight cells by their valid-pixel counts so
+    # 1-pixel cells never count as full cells [Part 2B4].
+    Z = Zraw.copy()
+    if present.any():
+        Z = np.where(present, Zraw - _wmean(Zraw[present], cnt[present]),
+                     0.0)
     # [Audit B2] coverage = valid disk pixels / disk pixels.  The old
     # present.mean() over the 8x64 polar grid can never reach 0.5 at
     # small radii (an r=8 disk has ~200 px < 256 cells), making
@@ -475,16 +584,18 @@ def _layout_blocks(patch: _Patch):
     _vm = patch.disk & patch.plane("valid")
     present_frac = float(_vm.sum()) / max(1, int(patch.disk.sum())) \
         if patch.disk.any() else 0.0
-    c_pol = float(Z[present].std()) if present.any() else 0.0
-    ang0c = patch.ang0_center % math.pi
+    c_pol = _wstd(Z[present], cnt[present]) if present.any() else 0.0
+    ang0c = patch.lum_ang0_center % math.pi   # [Part 2B1] lum-only
     shift = int(round(ang0c / (2.0 * math.pi) * 64.0)) % 64
     bright0 = [(shift - 16 + k) % 64 for k in range(32)]
     dark0 = [(shift + 16 + k) % 64 for k in range(32)]
     prof = np.where(present, Z, np.nan)
     if present[:, bright0].any() and present[:, dark0].any():
-        with np.errstate(all="ignore"):
-            half_diff = float(np.nanmean(prof[:, bright0])
-                              - np.nanmean(prof[:, dark0]))
+        half_diff = float(
+            _wmean(Z[:, bright0][present[:, bright0]],
+                   cnt[:, bright0][present[:, bright0]])
+            - _wmean(Z[:, dark0][present[:, dark0]],
+                     cnt[:, dark0][present[:, dark0]]))
     else:
         half_diff = 0.0
     ratio = abs(half_diff) / c_pol if c_pol > 0.0 else 0.0
@@ -492,16 +603,19 @@ def _layout_blocks(patch: _Patch):
     # pooled orientation is coherent AND above the trace floor -
     # on isotropic blobs/crosses the axis spins arbitrarily between
     # frames and aligned sectors become noise.
-    _dir_ok = bool(patch.ang0_coherence >= DIR_COHERENCE_MIN
-                   and patch.ang0_trace >= TRACE_FLOOR)
+    _dir_ok = bool(patch.lum_coherence >= DIR_COHERENCE_MIN
+                   and patch.lum_trace >= TRACE_FLOOR)
     polarity_valid = bool(c_pol >= CONTRAST_FLOOR
                           and present_frac >= 0.5
                           and ratio >= POLARITY_FLOOR
                           and _dir_ok)
     base_shift = (shift + 32) % 64 if half_diff < 0.0 else shift
-    center_c = float(np.nanmean(prof[0])) if present[0].any() else 0.0
-    outer_c = float(np.nanmean(prof[7])) if present[7].any() else 0.0
-    center_ok = bool(present[0].any() and present[7].any())
+    center_c = _wmean(Z[0][present[0]], cnt[0][present[0]]) \
+        if present[0].any() else 0.0
+    outer_c = _wmean(Z[7][present[7]], cnt[7][present[7]]) \
+        if present[7].any() else 0.0
+    center_ok = bool(cnt[0].sum() >= LAYOUT_SECTOR_MIN_PX
+                     and cnt[7].sum() >= LAYOUT_SECTOR_MIN_PX)
     # ---- polarized (spec v11.0): 2 ring groups x 8 angular sectors
     # (pi/4 sectors centred at ang0 + k*pi/4 over the full circle,
     # bright half toward ang0 after the pi flip) + centre-outer.
@@ -511,36 +625,57 @@ def _layout_blocks(patch: _Patch):
         for gi, rows in enumerate(((0, 1, 2, 3), (4, 5, 6, 7))):
             sub_z = Z[list(rows)]
             sub_p = present[list(rows)]
+            sub_c = cnt[list(rows)]
             for k in range(8):
                 cols = [(base_shift + 8 * k - 4 + j) % 64
                         for j in range(8)]
                 sel = sub_p[:, cols]
-                if sel.any():
-                    pol_vec[gi * 8 + k] = \
-                        float(sub_z[:, cols][sel].mean()) / c_pol
+                _px = float(sub_c[:, cols][sel].sum()) if sel.any() else 0.0
+                if sel.any() and _px >= LAYOUT_SECTOR_MIN_PX:
+                    pol_vec[gi * 8 + k] = _wmean(
+                        sub_z[:, cols][sel], sub_c[:, cols][sel]) / c_pol
                     pol_mask[gi * 8 + k] = True
         if center_ok:
             pol_vec[16] = (center_c - outer_c) / c_pol
             pol_mask[16] = True
     pol = V3Block(vec=tuple(float(v) for v in pol_vec),
                   valid=bool(polarity_valid),
-                  valid_mask=tuple(pol_mask),
+                  valid_mask=_sync_mask(pol_mask, polarity_valid),
                   dir_valid=bool(polarity_valid),
                   coherence=float(min(1.0, ratio)),
                   polarity_valid=bool(polarity_valid),
                   axial_valid=False, contrast=float(c_pol))
-    # ---- axial: INDEPENDENT fold of the raw zero-mean samples
+    # ---- axial: fold the RAW samples FIRST, then center the folded
+    # field [Part 2B4] - folding the pol-centered Z leaked polarity
+    # into ax under asymmetric missing data.  Folded cells weight by
+    # their combined pixel counts.
     F = np.zeros((8, 32), dtype=np.float64)
+    Fcnt = np.zeros((8, 32), dtype=np.float64)
     fpresent = np.zeros((8, 32), dtype=bool)
-    for s in range(32):
-        both = present[:, s] & present[:, s + 32]
-        only_a = present[:, s] & ~present[:, s + 32]
-        only_b = present[:, s + 32] & ~present[:, s]
-        F[both, s] = 0.5 * (Z[both, s] + Z[both, s + 32])
-        F[only_a, s] = Z[only_a, s]
-        F[only_b, s] = Z[only_b, s + 32]
-        fpresent[:, s] = both | only_a | only_b
-    c_ax = float(F[fpresent].std()) if fpresent.any() else 0.0
+    for s_ in range(32):
+        ca, cb = cnt[:, s_], cnt[:, s_ + 32]
+        tot = ca + cb
+        both = present[:, s_] & present[:, s_ + 32]
+        F[both, s_] = (Zraw[both, s_] * ca[both]
+                       + Zraw[both, s_ + 32] * cb[both]) \
+            / np.maximum(tot[both], 1.0)
+        only_a = present[:, s_] & ~present[:, s_ + 32]
+        only_b = present[:, s_ + 32] & ~present[:, s_]
+        F[only_a, s_] = Zraw[only_a, s_]
+        F[only_b, s_] = Zraw[only_b, s_ + 32]
+        Fcnt[:, s_] = tot
+        fpresent[:, s_] = both | only_a | only_b
+    if fpresent.any():
+        F = np.where(fpresent,
+                     F - _wmean(F[fpresent], Fcnt[fpresent]), 0.0)
+    c_ax = _wstd(F[fpresent], Fcnt[fpresent]) if fpresent.any() else 0.0
+    # ax centre/outer from the FOLDED centered field (not pol's Z)
+    ax_center_c = _wmean(F[0][fpresent[0]], Fcnt[0][fpresent[0]]) \
+        if fpresent[0].any() else 0.0
+    ax_outer_c = _wmean(F[7][fpresent[7]], Fcnt[7][fpresent[7]]) \
+        if fpresent[7].any() else 0.0
+    ax_center_ok = bool(Fcnt[0].sum() >= LAYOUT_SECTOR_MIN_PX
+                        and Fcnt[7].sum() >= LAYOUT_SECTOR_MIN_PX)
     # [Part 1.1] LAYOUT-ax is the low-coherence FALLBACK for
     # LAYOUT-pol: it must NOT share pol's _dir_ok gate (that starved
     # the fallback exactly when needed).  Instead, sector dims are
@@ -559,23 +694,26 @@ def _layout_blocks(patch: _Patch):
         for gi, rows in enumerate(((0, 1, 2, 3), (4, 5, 6, 7))):
             sub_f = F[list(rows)]
             sub_p = fpresent[list(rows)]
+            sub_c = Fcnt[list(rows)]
             for k in range(4):
                 cols = [(shift_ax + 8 * k - 4 + j) % 32
                         for j in range(8)]
                 sel = sub_p[:, cols]
-                if sel.any():
-                    ax_vec[gi * 4 + k] = \
-                        float(sub_f[:, cols][sel].mean()) / c_ax
+                _px = float(sub_c[:, cols][sel].sum()) if sel.any() else 0.0
+                if sel.any() and _px >= LAYOUT_SECTOR_MIN_PX:
+                    ax_vec[gi * 4 + k] = _wmean(
+                        sub_f[:, cols][sel], sub_c[:, cols][sel]) / c_ax
                     ax_mask[gi * 4 + k] = True
-    if c_ax > 0.0 and center_ok:
+    if c_ax > 0.0 and ax_center_ok:
         # rotation-invariant centre-outer dim: valid even when the
         # alignment axis is unreliable (dims 0..7 stay masked then)
-        ax_vec[8] = (center_c - outer_c) / c_ax
+        ax_vec[8] = (ax_center_c - ax_outer_c) / c_ax
         ax_mask[8] = True
     if not any(ax_mask[1:]):
         axial_valid = bool(axial_valid and ax_mask[0])
     ax = V3Block(vec=tuple(float(v) for v in ax_vec),
-                 valid=bool(axial_valid), valid_mask=tuple(ax_mask),
+                 valid=bool(axial_valid),
+                 valid_mask=_sync_mask(ax_mask, axial_valid),
                  dir_valid=False, coherence=float(min(1.0, ratio)),
                  polarity_valid=False, axial_valid=bool(axial_valid),
                  contrast=float(c_ax))

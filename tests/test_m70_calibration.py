@@ -61,8 +61,13 @@ def test_signal_fit_keeps_chance_exactly_zero():
     #: monotone across a floor boundary -- by design)
     assert all(b >= a - 1e-9 for a, b in zip(ev.llr, ev.llr[1:]))
     #: separation inside the MIXED region (extreme single-class bins are
-    #: floored to 0 by P0-1, so they cannot carry the comparison)
-    assert ev.score(0.62) > ev.score(0.40)
+    #: floored to 0 by P0-1, so they cannot carry the comparison).
+    #: [Part 2A1] with 32 tail-warped bins the synthetic signal has a
+    #: PAVA plateau in the middle, so compare data quantiles on
+    #: either side of it rather than fixed abscissae.
+    import numpy as _np
+    _q25, _q75 = _np.quantile(vals, [0.25, 0.75])
+    assert ev.score(float(_q75)) > ev.score(float(_q25))
     #: [P0-1] pair counts are recorded and complete
     assert sum(ev.n_same) + sum(ev.n_cross) == len(vals)
     assert sum(ev.n_same) == sum(1 for x in labs if x)
@@ -172,7 +177,7 @@ def test_loo_over_all_21_produces_curves_for_each():
     for held in CAL.LOO_OBJECTS:
         ev = CAL.fit_loo_evidence(vals, labs, oa, ob, "SURFACE", "edge", held)
         assert ev.chance == 0.0
-        assert 1 <= len(ev.llr) <= CAL.NBINS     #: [P0-2] quantile bins
+        assert 1 <= len(ev.llr) <= CAL.FIT_NBINS  #: [Part 2A1] finer quantile bins
 
 
 # ------------------------------------------------------- stale provenance

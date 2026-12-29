@@ -534,7 +534,7 @@ def smoothed_grey_grad(img, support_r):
     from scipy.ndimage import gaussian_filter
     from perception.filters import linear_grey
     grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
-    sigma = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
     sm = gaussian_filter(log_g, sigma=sigma)
     valid, _lin = _snr_valid_mask(grey, img)
@@ -1510,6 +1510,39 @@ def _structure_ref_angle(place: Place) -> float:
     return float(place.theta) % TWO_PI
 
 
+def _border_illuminant_correct(a_s, b_s, l_s, valid_col):
+    """[Part 2B3] frame-level colour constancy on smoothed Lab.
+
+    Estimates the illuminant chroma from the frame BORDER ring
+    (median a*/b* over valid border pixels = robust shades-of-grey
+    variant); if the border is mostly invalid/cluttered it falls
+    back to the brightest-decile pixels' median chroma.  The
+    estimate is subtracted from ``a_s``/``b_s`` everywhere.  Frame
+    level ONLY: patch-local median subtraction would erase solid
+    patch colours (the very signal COLOUR measures).  Returns the
+    inputs unchanged when neither estimate is supportable.
+    """
+    h, w = a_s.shape
+    bw = max(2, min(h, w) // 24)
+    border = np.zeros((h, w), dtype=bool)
+    border[:bw, :] = border[-bw:, :] = True
+    border[:, :bw] = border[:, -bw:] = True
+    ok = border & valid_col
+    if ok.sum() >= 0.25 * max(1, int(border.sum())) and ok.sum() >= 16:
+        ia = float(np.median(a_s[ok]))
+        ib = float(np.median(b_s[ok]))
+        return a_s - ia, b_s - ib
+    # bright-reference fallback: brightest decile of valid pixels
+    if valid_col.sum() >= 100:
+        thr = float(np.quantile(l_s[valid_col], 0.9))
+        bright = valid_col & (l_s >= thr)
+        if bright.sum() >= 16:
+            ia = float(np.median(a_s[bright]))
+            ib = float(np.median(b_s[bright]))
+            return a_s - ia, b_s - ib
+    return a_s, b_s
+
+
 def _v2_precompute(grey, rgb, support_r: float, *,
                    bright_uniform_border: bool = False) -> Dict[str, Any]:
     """[Build F3 / #8 PERF_TRAP] Per-view v2 maps, computed ONCE per view.
@@ -1543,7 +1576,7 @@ def _v2_precompute(grey, rgb, support_r: float, *,
     from scipy.ndimage import binary_erosion as _erode
     g = np.nan_to_num(np.asarray(grey, dtype=np.float64),
                       nan=0.0, posinf=0.0, neginf=0.0)
-    sigma = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
     rgb_arr = None
     if rgb is not None:
         arr = np.asarray(rgb)
@@ -1608,10 +1641,19 @@ def _v2_precompute(grey, rgb, support_r: float, *,
         l_s = _masked_smooth(_L_lab, valid_col, sigma, 0.0)
         a_s = _masked_smooth(_A_lab, valid_col, sigma, 0.0)
         b_s = _masked_smooth(_B_lab, valid_col, sigma, 0.0)
+        # [Part 2B3] frame/scene-level colour constancy: subtract the
+        # border-illuminant chroma (robust median; bright-decile
+        # fallback) from the smoothed opponents.  Frame-level only -
+        # never patch-local (that would erase solid patch colours).
+        a_s, b_s = _border_illuminant_correct(a_s, b_s, l_s, valid_col)
+        a_raw = np.where(valid_col, _A_lab, 0.0)
+        b_raw = np.where(valid_col, _B_lab, 0.0)
     else:
         l_s = np.zeros_like(log_raw)
         a_s = np.zeros_like(log_raw)
         b_s = np.zeros_like(log_raw)
+        a_raw = np.zeros_like(log_raw)
+        b_raw = np.zeros_like(log_raw)
     gy_o1, gx_o1 = _grad2_full(o1_s)
     gy_o2, gx_o2 = _grad2_full(o2_s)
     gx_o1 = np.where(valid_col_grad, gx_o1, 0.0)
@@ -1640,6 +1682,7 @@ def _v2_precompute(grey, rgb, support_r: float, *,
         #: consumer reads these keys (golden-pinned).
         "o1_s": o1_s, "o2_s": o2_s,
         "l_s": l_s, "a_s": a_s, "b_s": b_s,
+        "a_raw": a_raw, "b_raw": b_raw,
         "mag": mag, "ang0": ang0,
         "gx_raw": gx_raw, "gy_raw": gy_raw,
         "surface_maps": surface_maps, "sigma": sigma,

@@ -285,20 +285,21 @@ def test_layout_separates_junctions():
 
 def test_valid_mask_partial_clipping():
     # Left half black (invalid), right half grey.  Anchor deep in the
-    # black: inner disk has NO valid_col pixels -> inner COLOUR dims
-    # invalid (zeros), NOT duplicated from the outer ring.
+    # black: only a sliver of the disk is valid (<50% coverage), so
+    # under the [Part 2B4] coverage floors every ring/disk dim is
+    # masked (zeros, never normalized fragments) - superseding the
+    # old any-coverage partial-honesty contract.
     h = w = 96
     grey = np.full((h, w), 0.5)
     grey[:, :48] = 0.0
     rgb = np.repeat((grey * 255).astype(np.uint8)[..., None], 3, axis=2)
     forms = _forms_of(grey, rgb, (40.0, 48.0), 12.0)
     col = forms["COLOUR"]
-    assert col.valid_mask[0:2] == (False, False)
-    assert col.valid_mask[2:4] == (True, True)
+    assert col.valid_mask == (False,) * len(col.valid_mask)
     assert col.vec[0:2] == (0.0, 0.0)
     bf = forms["BOUNDARY-full"]
     assert bf.valid_mask[0:8] == (False,) * 8     # inner ring unmeasured
-    assert bf.valid_mask[16] is True              # disk has valid pixels
+    assert bf.valid_mask[16] is False             # disk coverage < 50%
 
 
 def test_empty_disk_no_fabrication():
