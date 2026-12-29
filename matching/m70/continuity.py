@@ -165,6 +165,51 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
+
+def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
+                             x, y, support_r):
+    """[Part 2C-GEO] pooled inner-disk Di Zenzo orientation/coherence
+    at (x, y): the structure tensor is formed from the OUTER PRODUCT
+    sums over the anchor's support disk (all four channels), never
+    from a single pixel.  A single-pixel tensor is rank-1 (coherence
+    identically 1) and its tangent follows whichever channel's
+    gradient happens to dominate at that pixel; pooling makes the
+    estimate a property of the neighborhood.
+
+    Returns (tangent_ax, coherence, total_energy): tangent is the
+    dominant gradient direction + pi/2 (mod pi); coherence is the
+    pooled (lam_max - lam_min) / (lam_max + lam_min).
+
+    [1A.2 restore] deleted by 4455453 with the v2 descriptor (the
+    pooled computation had been gated inside ``descriptor_version
+    == "v2"``); restored verbatim on the sole v1 path."""
+    h, w = gx_l.shape
+    ix = int(round(float(x)))
+    iy = int(round(float(y)))
+    r = max(1.0, float(support_r))
+    x0, x1 = max(0, int(ix - r)), min(w, int(ix + r) + 1)
+    y0, y1 = max(0, int(iy - r)), min(h, int(iy + r) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0, 0.0, 0.0
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    m = (xx - float(x)) ** 2 + (yy - float(y)) ** 2 <= r * r
+    if not m.any():
+        return 0.0, 0.0, 0.0
+    jxx = jyy = jxy = 0.0
+    for _gx, _gy in ((gx_l, gy_l), (gx_o1, gy_o1), (gx_o2, gy_o2)):
+        vx = np.asarray(_gx[y0:y1, x0:x1], dtype=np.float64)[m]
+        vy = np.asarray(_gy[y0:y1, x0:x1], dtype=np.float64)[m]
+        jxx += float((vx * vx).sum()); jyy += float((vy * vy).sum())
+        jxy += float((vx * vy).sum())
+    tr = jxx + jyy
+    if tr <= 1e-12:
+        return 0.0, 0.0, 0.0
+    disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+    coh = float(min(max(disc / tr, 0.0), 1.0))
+    ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
+    return float((ang + math.pi / 2.0) % math.pi), coh, float(tr)
+
+
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
             descriptor_version: Optional[str] = None) -> np.ndarray:
     """[AUDIT 2] FIXED physical-scale normalization: division by
@@ -282,15 +327,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    from matching.m70.placemap import (_polarity_and_coherence, colour_fields,
-                                       smoothed_grey_grad)
+    from matching.m70.placemap import (_polarity_and_coherence, _view_precompute,
+                                       colour_fields, smoothed_grey_grad)
 
     fields = frontend.load_fields(path) if view_fields is None else view_fields
     img, field = fields.image, fields.dense
-    nodes = list(getattr(field, "nodes", ()))
-    dense_xy = (np.asarray([(float(n.x), float(n.y)) for n in nodes],
-                           dtype=np.float64).reshape(-1, 2)
-                if nodes else np.zeros((0, 2)))
+    #: [1A.2] DenseNode positions/theta no longer feed near_th/near_coh
+    #: (chromatic-contaminated); the log-lum pair below replaces them.
 
     #: [AUDIT 3] tangents read the SAME scale-proportional smoothed grey the
     #: map builder's gradients/Hessians use (no 1-px noise).
@@ -328,20 +371,58 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     curv = np.asarray([float(p.curvature_norm) for p in pm.places],
                       dtype=np.float64)
 
-    #: nearest dense node's axial theta per place (shading/normal
-    #: continuity) + its orientation COHERENCE (flat isotropic regions
-    #: have near-random normals -- their shading edges must not weigh as
-    #: much as ones on coherent structure; [audit 1D]).
+    #: [1A.2 restore of 3290bcd's Part 2C-GEO] orientation sources are
+    #: the per-view precompute fields: BOUNDARY tangents/coherence
+    #: derive from the pooled inner-disk Di Zenzo tensor over the
+    #: log-luminance + log-opponent gradients (multi-channel
+    #: outer-product sums), and near_th/near_coh are a matched
+    #: LUMINANCE pair (direction from the log-lum gradient at the
+    #: anchor, coherence windowed over the Place support).
+    #: DenseNode theta/coh are NOT used: node theta still carries the
+    #: chromatic bank contribution and is not luminance shading
+    #: evidence (the old chromatic fallback is deleted).  The
+    #: single-pixel grey values above remain only as the zero-signal
+    #: fallback when the pooled gate finds no energy.
     near_th = np.zeros(n)
     near_coh = np.zeros(n)
-    if len(dense_xy):
-        d = np.hypot(anchors[:, None, 0] - dense_xy[None, :, 0],
-                     anchors[:, None, 1] - dense_xy[None, :, 1])
-        k = np.argmin(d, axis=1)
-        for i in range(n):
-            node = nodes[int(k[i])]
-            near_th[i] = float(node.theta)
-            near_coh[i] = float(getattr(node, "coh", 0.0) or 0.0)
+    _pc = _view_precompute(grey, img, supports)
+    _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
+    for i, (x, y) in enumerate(anchors):
+        ix = int(round(np.clip(x, 0, gw - 1)))
+        iy = int(round(np.clip(y, 0, gh - 1)))
+        gxv, gyv = float(_gx_lg[iy, ix]), float(_gy_lg[iy, ix])
+        ox1, oy1 = float(_pc["gx_o1"][iy, ix]), float(_pc["gy_o1"][iy, ix])
+        ox2, oy2 = float(_pc["gx_o2"][iy, ix]), float(_pc["gy_o2"][iy, ix])
+        mag2_lum = gxv * gxv + gyv * gyv
+        #: [Build O] Di Zenzo gate is ANY-channel (luminance or
+        #: opponent): chromatic-only edges are real edges and were
+        #: previously skipped entirely at lum-mag ~ 0.
+        mag2 = (mag2_lum + ox1 * ox1 + oy1 * oy1
+                + ox2 * ox2 + oy2 * oy2)
+        if mag2 > 1e-12:
+            #: [Part 2C-GEO] pooled inner-disk Di Zenzo tensor --
+            #: replaces the single-pixel rank-1 tensor whose
+            #: coherence was identically ~1 and whose tangent
+            #: followed whichever channel dominated the anchor
+            #: pixel.  Single-pixel values only GATE the pooling.
+            _pt, _pc_oh, _pe = _pooled_tensor_coherence(
+                _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
+                _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
+                supports)
+            if _pe > 1e-12:
+                tang[i] = _pt
+                coh_place[i] = _pc_oh
+        #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
+        #: direction from the log-lum gradient, coherence windowed
+        #: over the Place support.  The single-pixel Di Zenzo
+        #: coherence is rank-1-degenerate for one gradient (== 1
+        #: identically) and must not feed near_coh; the
+        #: multi-channel coherence stays in coh_place (BOUNDARY).
+        if mag2_lum > 1e-12:
+            near_th[i] = math.atan2(gyv, gxv) % math.pi
+        _pol_i, _coh_i = _polarity_and_coherence(
+            _gx_lg, _gy_lg, float(x), float(y), supports)
+        near_coh[i] = float(_coh_i)
 
     from matching.m70 import contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
@@ -1114,12 +1195,12 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               extra=(("step", dr), ("step_strength", strength),
                      ("gap_n", gap_n)))
         return
-    #: [Part 2C-SRF] shading suppression: near_th/near_coh come from
-    #: the nearest DenseNode theta -- a NODE-CLASS direction that may
-    #: be chromatic-driven; on a chromatic-only edge the two
-    #: endpoints' neighbour nodes usually disagree randomly, and
-    #: ``agree`` then suppresses or fabricates fold/shading structure.
-    #: (The v2 luminance-only exemption died with the v2 descriptor.)
+    #: near_th/near_coh are the matched luminance pair from
+    #: build_channel_geometries (log-lum direction at the anchor +
+    #: windowed coherence over the support) -- never DenseNode theta.
+    #: On a chromatic-only edge both endpoints have ~zero log-lum
+    #: magnitude and ~zero coherence, so fold/shading claims abstain
+    #: through _near_ok / the local coherence weight below.
     agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
     _near_ok = min(float(near_coh[i]), float(near_coh[j])) >= 0.1
     if abs(act[i] - act[j]) > thr_acd:
@@ -1136,12 +1217,17 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               dist, extra=(("step", da), ("step_strength", strength),
                            ("normal_agree", agree), ("gap_n", gap_n)))
         return
-    #: [Part 2C-SRF] chromatic-node coherence is not luminance
-    #: shading evidence: no shading_continuity claim is made from
-    #: node-class directions -- the neutral texture_consistent edge
-    #: carries the agreement x decay weight only.
-    w = agr * decay
-    kind = "texture_consistent"
+    #: [audit 1D + 1A.2 restore] weight shading_continuity /
+    #: texture_consistent by the local orientation coherence of BOTH
+    #: endpoints: flat isotropic regions (random normals) must not
+    #: emit as many confident shading edges as genuinely structured
+    #: ones.  near_th/near_coh are luminance-derived (log-lum
+    #: direction + windowed coherence), so this IS shading evidence
+    #: again -- the 4455453 blanket suppression (aimed at chromatic
+    #: DenseNode directions) is removed.
+    local = 0.5 + 0.5 * min(near_coh[i], near_coh[j])
+    w = agr * decay * (0.5 + 0.5 * agree) * local
+    kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
     _push(out, w, i, j, kind, bearing, dist,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))
 

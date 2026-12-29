@@ -25,6 +25,42 @@ from matching.m70 import query_weighting as QW                     # noqa: E402
 
 
 # ------------------------------------------------- pooled tensor (2C-GEO)
+#: [1A.2 restore] the three pooled-tensor unit tests deleted by
+#: 4455453 with the v2 descriptor (the helper survived only inside
+#: the deleted v2 branch); restored verbatim from 3290bcd.
+def test_pooled_tensor_coherent_field():
+    h = w = 40
+    gx = np.ones((h, w))
+    gy = np.zeros((h, w))
+    zx = np.zeros((h, w))
+    tang, coh, energy = CT._pooled_tensor_coherence(
+        gx, gy, zx, zx, zx, zx, 20.0, 20.0, 6.0)
+    # gradient along +x everywhere -> tangent along +y (pi/2), coh ~ 1
+    assert coh > 0.95
+    assert abs(tang - math.pi / 2.0) < 0.02
+    assert energy > 0.0
+
+
+def test_pooled_tensor_isotropic_noise_low_coherence():
+    rng = np.random.default_rng(3)
+    gx = rng.normal(size=(40, 40))
+    gy = rng.normal(size=(40, 40))
+    zx = np.zeros((40, 40))
+    _tang, coh, _e = CT._pooled_tensor_coherence(
+        gx, gy, zx, zx, zx, zx, 20.0, 20.0, 6.0)
+    assert coh < 0.5
+
+
+def test_pooled_tensor_zero_field_and_edge_window():
+    zx = np.zeros((10, 10))
+    assert CT._pooled_tensor_coherence(zx, zx, zx, zx, zx, zx,
+                                       5.0, 5.0, 4.0) == (0.0, 0.0, 0.0)
+    gx = np.ones((10, 10))
+    tang, coh, energy = CT._pooled_tensor_coherence(
+        gx, zx, zx, zx, zx, zx, 0.0, 0.0, 4.0)   # clipped window, no crash
+    assert energy > 0.0 and coh > 0.95
+
+
 def test_slice_feature_rows_widths():
     #: [Part 3] v1-only widths now (the v2 8->6 / 17 widths died with
     #: the v2 descriptor; unknown widths pass through untouched).
