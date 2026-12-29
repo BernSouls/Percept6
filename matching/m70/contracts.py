@@ -126,6 +126,13 @@ def descriptor_version_of_map(pm) -> str:
 #: pool_mode=point, frame_mode=radial, all_places=True, n_per_view=all,
 #: views=(090-022, 000-000, 045-000), n_total=14400 (96 views), kernel=per_dim
 #: (T solved for random-pair mean per-dim agreement == e^-1).
+#: [1D.4] the Part-4 EXTENDED appends below are hand-set PLACEHOLDER
+#: scales (mirrored hist bins / round fractions), NOT fitted values:
+#: a FIT refit needs the cat/ETH corpus, which is Step-2 benchmarking
+#: territory.  Until then READOUT_SCALE_FLOORS guarantees the physical
+#: minima on every bounded extended slot (a placeholder below its
+#: floor, e.g. STRUCTURE annulus-valid 0.20 < 0.25, is raised by the
+#: floor application below -- effective scale, literal kept).
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
     "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
                  # [Part 4 extended] chroma hist8 (mirror lum scales) +
@@ -158,10 +165,28 @@ READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
 READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
     "BOUNDARY": {24: 0.25, 25: 0.25, 26: 0.50, 28: 0.25, 29: 0.25,
                  30: 0.25, 31: 0.10, 32: 0.10, 33: 0.10, 34: 0.10,
-                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10},
-    "COLOUR": {},
+                 35: 0.10, 36: 0.10, 37: 0.10, 38: 0.10,
+                 #: [1D.4] extended slots 39..57: chroma hist8 bins are
+                 #: orientation-energy bins (0.10, like 31..38); frac /
+                 #: entropy / harmonic / Gabor are [0,1] -> 0.25;
+                 #: imbalance / polarity / autocorr are signed [-1,1]
+                 #: -> 0.50.  Log-ratio (47) and curvature moments
+                 #: (48, 49) are continuous: SD_FLOOR regime.
+                 39: 0.10, 40: 0.10, 41: 0.10, 42: 0.10, 43: 0.10,
+                 44: 0.10, 45: 0.10, 46: 0.10, 50: 0.25, 51: 0.50,
+                 52: 0.25, 53: 0.25, 54: 0.50, 55: 0.50, 56: 0.25,
+                 57: 0.25},
+    #: [1D.4] slot 59 chroma_share is a [0,1] fraction -> 0.25;
+    #: 57 (signed dL/100) and 58 (dAB/100) are continuous.
+    "COLOUR": {59: 0.25},
     "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
-    "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10},
+    #: [1D.4] extended tangent/chroma hist bins 7..26 are [0,1]
+    #: orientation fractions -> 0.10 bin floor; annulus valid
+    #: fraction (27) -> 0.25 (its 0.20 placeholder was below the
+    #: physical floor and is raised by the application below);
+    #: annulus energy (28) is continuous.
+    "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10,
+                  **{s: 0.10 for s in range(7, 27)}, 27: 0.25},
 }
 SD_FLOOR: float = 0.05
 #: [v2.1] slots above carry their physical floor (not the old 0.05).

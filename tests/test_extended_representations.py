@@ -325,3 +325,24 @@ def test_structure_extended_annulus_valid_fraction_counts_valid():
     expect = float(valid[ann].mean())
     assert out[20] == pytest.approx(expect)
     assert out[20] < 0.6
+
+
+def test_extended_slot_scale_floors():
+    # [1D.4] every bounded extended slot carries its physical floor
+    # and the effective scale respects it.  Regression: STRUCTURE
+    # annulus-valid slot shipped at 0.20 < the 0.25 [0,1] floor.
+    fl = C.READOUT_SCALE_FLOORS
+    for slot in range(39, 47):
+        assert fl["BOUNDARY"][slot] == pytest.approx(0.10)
+    assert fl["BOUNDARY"][50] == pytest.approx(0.25)
+    assert fl["BOUNDARY"][54] == pytest.approx(0.50)
+    assert fl["COLOUR"][59] == pytest.approx(0.25)
+    for slot in range(7, 27):
+        assert fl["STRUCTURE"][slot] == pytest.approx(0.10)
+    assert fl["STRUCTURE"][27] == pytest.approx(0.25)
+    # effective scales respect floors everywhere (application below
+    # the dict definition must have raised the 0.20 placeholder)
+    assert C.READOUT_SCALES["STRUCTURE"][27] == pytest.approx(0.25)
+    for ch, slots in fl.items():
+        for slot, floor in slots.items():
+            assert C.READOUT_SCALES[ch][slot] >= floor - 1e-12, (ch, slot)
