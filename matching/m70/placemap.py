@@ -2142,21 +2142,40 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         _den = abs(_dL) + _dAB
         colour[n48 + 11] = float(_dAB / _den) if _den > 1e-9 else 0.0
     #: [1D.5a] edge-sided oriented chroma contrast at slot 60: split
-    #: the polar sites by the dominant luminance-gradient NORMAL at
-    #: the place (pooled gx/gy structure tensor over the disk
-    #: sites), then the Lab VECTOR contrast
-    #: ||mean(A,B)_plus - mean(A,B)_minus||/100 ACROSS the edge --
-    #: the centre-surround slots (57..59) cannot see a lateral edge
-    #: passing beside the anchor.  Same valid-site gating as
-    #: 57..59 (_sel); abstains (0.0) when the tensor is incoherent
-    #: (no dominant normal: isotropic/flat places), a side lacks
-    #: >=50% valid sites, or a side is empty.
+    #: the polar sites by the dominant gradient NORMAL at the place
+    #: (pooled structure tensor over the disk sites), then the Lab
+    #: VECTOR contrast ||mean(A,B)_plus - mean(A,B)_minus||/100
+    #: ACROSS the edge -- the centre-surround slots (57..59) cannot
+    #: see a lateral edge passing beside the anchor.  Same
+    #: valid-site gating as 57..59 (_sel); abstains (0.0) when the
+    #: tensor is incoherent (no dominant normal: isotropic/flat
+    #: places), a side lacks >=50% valid sites, or a side is empty.
+    #: [S2.2-7] the tensor is the pooled multi-channel Di Zenzo sum
+    #: (log-luminance + log-opponent chroma, matched dimensionless
+    #: units) so a pure ISOLUMINANT edge (zero luminance gradient)
+    #: still orients the split; the luminance-only tensor abstained
+    #: on exactly those edges.  Lab-grad fallback when no
+    #: log-opponent fields are threaded.
     if gx is not None and gy is not None:
         _gx2 = np.asarray(gx, dtype=np.float64)
         _gy2 = np.asarray(gy, dtype=np.float64)
         _txx = float(np.mean(_pool(_gx2 * _gx2)))
         _tyy = float(np.mean(_pool(_gy2 * _gy2)))
         _txy = float(np.mean(_pool(_gx2 * _gy2)))
+        _ch_pairs = None
+        if logopp_grad is not None:
+            _ch_pairs = ((logopp_grad[0], logopp_grad[1]),
+                         (logopp_grad[2], logopp_grad[3]))
+        elif chroma_grad is not None:
+            _ch_pairs = ((chroma_grad[0], chroma_grad[1]),
+                         (chroma_grad[2], chroma_grad[3]))
+        if _ch_pairs is not None:
+            for _cgx, _cgy in _ch_pairs:
+                _cgx2 = np.asarray(_cgx, dtype=np.float64)
+                _cgy2 = np.asarray(_cgy, dtype=np.float64)
+                _txx += float(np.mean(_pool(_cgx2 * _cgx2)))
+                _tyy += float(np.mean(_pool(_cgy2 * _cgy2)))
+                _txy += float(np.mean(_pool(_cgx2 * _cgy2)))
         _tr = _txx + _tyy
         _coh_e = (math.hypot(_txx - _tyy, 2.0 * _txy) / _tr
                   if _tr > 1e-12 else 0.0)

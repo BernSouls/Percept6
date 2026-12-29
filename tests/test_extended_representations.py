@@ -455,3 +455,42 @@ def test_boundary_log_ratio_matched_logopp_units():
     # pure chroma / pure luminance saturate to opposite clips
     assert _run(0.0, 0.2) > 3.0
     assert _run(0.2, 0.0) < -3.0
+
+
+def test_colour_slot60_isoluminant_edge_fires():
+    # [S2.2-7] slot 60's split normal comes from the pooled Di
+    # Zenzo tensor (lum + log-opponent chroma): a pure isoluminant
+    # red|blue edge (zero luminance gradient) must still orient
+    # the split and report the Lab vector contrast.  The former
+    # luminance-only tensor abstained (trace ~ 0) on such edges.
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    flat = np.zeros((h, w))
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    L = np.full((h, w), 50.0)                    # isoluminant: L const
+    A = np.where(xx > 40, 40.0, -40.0)           # pure chroma step
+    B = np.zeros((h, w))
+    grey = np.full((h, w), 0.5)
+    gyA, gxA = np.gradient(A)
+    gyB, gxB = np.gradient(B)
+    r = PM._readouts_for(
+        place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
+        act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=flat, gy=flat,
+        chroma_grad=(gxA, gyA, gxB, gyB),
+        logopp_grad=(gxA, gyA, gxB, gyB))
+    assert len(r.colour) == 61
+    assert r.colour[60] > 0.2, r.colour[60]
+    # flat control through the same fields still abstains
+    r0 = PM._readouts_for(
+        place=place, grey=grey, grad_mag=flat, L=L,
+        A=np.zeros((h, w)), B=B, act_map=flat,
+        g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=flat, gy=flat,
+        chroma_grad=(flat, flat, flat, flat),
+        logopp_grad=(flat, flat, flat, flat))
+    assert r0.colour[60] == 0.0
