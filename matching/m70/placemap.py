@@ -828,9 +828,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``boundary_orient_mode`` -- "hist8" (default) or "fourier" (Fourier magnitudes).
     * ``boundary_flag_mode`` -- "soft" (default, graded presence scaling
       matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
-    * ``colour_constancy`` -- None (v1 -> "none", v2 -> clutter-gated
-      "border_illuminant"), "none", "grey_world", "retinex", or
-      "border_illuminant" (direct border-pixel illuminant estimate).
+    * ``colour_constancy`` -- None -> "border_illuminant" [1B.2 aligned
+      default: same uniform-border-gated illuminant policy as the v3
+      basis], or explicitly "none", "grey_world", "retinex",
+      "border_illuminant".
       [Build F] Illuminant correction is applied ONLY on a uniform border;
       on a cluttered / non-uniform border it abstains (raw Lab is used).
     * ``surface_lum_only`` -- True (default; SURFACE never reads chromatic
@@ -870,8 +871,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
     #: [Part 3] v1 keeps the historical explicit default "none"
     #: (the v2 border_illuminant default died with the v2 descriptor).
+    #: [1B.2 aligned photometry] ONE default policy for m70 COLOUR
+    #: and the v3 basis (_view_precompute): border-illuminant
+    #: correction whenever the shared uniform-border gate supports
+    #: it, raw Lab otherwise.  (Was "none" here vs unconditional
+    #: correction in v3 -- the same frame measured under two
+    #: photometries depending on the consumer.)
     if colour_constancy is None:
-        colour_constancy = "none"
+        colour_constancy = "border_illuminant"
     if colour_constancy not in COLOUR_CONSTANCY_MODES:
         raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
     view = frontend.load_view(path) if view_input is None else view_input
@@ -1315,6 +1322,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             #: STRUCTURE modules (computed once per view).
             chroma_grad=(_gx_a_map, _gy_a_map, _gx_b_map, _gy_b_map),
             hess=(gxx_map, gxy_map, gyy_map),
+            raw_lab=(raw_L, raw_A, raw_B),
             boundary_orient_mode=boundary_orient_mode,
             boundary_flag_mode=boundary_flag_mode,
             surface_lum_only=surface_lum_only,
@@ -1404,37 +1412,24 @@ def _grad2_full(a: np.ndarray):
 
 
 def _border_illuminant_correct(a_s, b_s, l_s, valid_col):
-    """[Part 2B3] frame-level colour constancy on smoothed Lab.
+    """[Part 2B3 + 1B.2 guard] frame-level colour constancy on
+    smoothed Lab, gated by the SHARED uniform-border rule
+    (:func:`_uniform_border_stats`: >=90% of border pixels within
+    FIGURE_BORDER_DELTA_E of the border median).
 
-    Estimates the illuminant chroma from the frame BORDER ring
-    (median a*/b* over valid border pixels = robust shades-of-grey
-    variant); if the border is mostly invalid/cluttered it falls
-    back to the brightest-decile pixels' median chroma.  The
-    estimate is subtracted from ``a_s``/``b_s`` everywhere.  Frame
-    level ONLY: patch-local median subtraction would erase solid
-    patch colours (the very signal COLOUR measures).  Returns the
-    inputs unchanged when neither estimate is supportable.
-    """
-    h, w = a_s.shape
-    bw = max(2, min(h, w) // 24)
-    border = np.zeros((h, w), dtype=bool)
-    border[:bw, :] = border[-bw:, :] = True
-    border[:, :bw] = border[:, -bw:] = True
-    ok = border & valid_col
-    if ok.sum() >= 0.25 * max(1, int(border.sum())) and ok.sum() >= 16:
-        ia = float(np.median(a_s[ok]))
-        ib = float(np.median(b_s[ok]))
-        return a_s - ia, b_s - ib
-    # bright-reference fallback: brightest decile of valid pixels
-    if valid_col.sum() >= 100:
-        thr = float(np.quantile(l_s[valid_col], 0.9))
-        bright = valid_col & (l_s >= thr)
-        if bright.sum() >= 16:
-            ia = float(np.median(a_s[bright]))
-            ib = float(np.median(b_s[bright]))
-            return a_s - ia, b_s - ib
-    return a_s, b_s
-
+    Only a uniform border yields an illuminant estimate (its median
+    chroma, subtracted everywhere -- frame level only, never
+    patch-local).  A cluttered/non-uniform border ABSTAINS (inputs
+    returned unchanged): the previous brightest-decile fallback
+    subtracted bright FOREGROUND/specular object chroma from
+    ``a_s``/``b_s`` on exactly those frames -- a photometry leak,
+    now deleted.  ``valid_col`` is retained in the signature for
+    call-site compatibility (the shared gate reads the smoothed
+    planes, whose invalid pixels are already mask-filled)."""
+    uniform, _mL, mA, mB = _uniform_border_stats(l_s, a_s, b_s)
+    if not uniform:
+        return a_s, b_s
+    return a_s - mA, b_s - mB
 
 def _view_precompute(grey, rgb, support_r: float, *,
                    bright_uniform_border: bool = False) -> Dict[str, Any]:
@@ -1772,7 +1767,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
-                  chroma_grad=None, hess=None,
+                  chroma_grad=None, hess=None, raw_lab=None,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
                                     surface_lum_only: bool = True,
@@ -1875,19 +1870,27 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     colour[n48 + 6] = float(cl.mean())
     colour[n48 + 7] = float(cl.std())
     colour[n48 + 8] = float(cc.mean())
-    #: [Part 4 extended] COLOUR lightness identity at slot 57: inner
-    #: ring (ring 0 sectors) vs outer rings (1-2) contrast of the RAW
-    #: Lab fields (the coarse sigma=support_r/2 fields wash a small
-    #: centre-surround layout out entirely): ΔL (signed outer-inner,
-    #: /100), dAB centre-surround chroma contrast (/100), and
-    #: chroma_share = dAB / (|ΔL| + dAB) separating shadow layouts
-    #: (ΔL only) from material layouts (dAB).
+    #: [Part 4 extended + 1B.2] COLOUR lightness identity at slot
+    #: 57: inner ring (ring 0 sectors) vs outer rings (1-2) contrast
+    #: of the RAW Lab fields -- genuinely raw (``raw_lab`` threaded
+    #: from the builder; never constancy-corrected, so the
+    #: centre-surround identity cannot drift with the illuminant
+    #: estimate; falls back to the readout L/A/B fields for direct
+    #: callers).  The coarse sigma=support_r/2 fields would wash a
+    #: small centre-surround layout out entirely.  ΔL (signed
+    #: outer-inner, /100), dAB centre-surround chroma contrast
+    #: (/100), chroma_share = dAB / (|ΔL| + dAB) separating shadow
+    #: layouts (ΔL only) from material layouts (dAB).
     _inner = ring_i == 0
     _outer = ~_inner
     if _inner.any() and _outer.any():
-        _lraw = _pool(np.asarray(L, dtype=np.float64))
-        _craw = _pool(np.hypot(np.asarray(A, dtype=np.float64),
-                               np.asarray(B, dtype=np.float64)))
+        if raw_lab is not None:
+            _Lr, _Ar, _Br = raw_lab
+        else:
+            _Lr, _Ar, _Br = L, A, B
+        _lraw = _pool(np.asarray(_Lr, dtype=np.float64))
+        _craw = _pool(np.hypot(np.asarray(_Ar, dtype=np.float64),
+                               np.asarray(_Br, dtype=np.float64)))
         _dL = float(np.mean(_lraw[_outer]) - np.mean(_lraw[_inner]))
         _dAB = float(abs(np.mean(_craw[_outer]) - np.mean(_craw[_inner])))
         colour[n48 + 9] = _dL / 100.0

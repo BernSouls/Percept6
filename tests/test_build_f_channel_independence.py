@@ -243,11 +243,15 @@ def test_colour_constancy_is_clutter_gated():
     wmap, is_uniform = PM.figure_weight_map(uniform)
     assert is_uniform is True
     vu = _fake_view(uniform)
+    #: [1B.2 aligned photometry] default (None) is now
+    #: "border_illuminant" -- the same uniform-border-gated policy
+    #: as the v3 basis -- so on a uniform border the default build
+    #: corrects, and differs from grey_world.
     pm_none = PM.build_place_map("unused", view_id="u:none",
                                  object_id="o/1", view_input=vu)
     pm_gw = PM.build_place_map("unused", view_id="u:gw", object_id="o/1",
                                view_input=vu, colour_constancy="grey_world")
-    assert pm_none.colour_constancy == "none"
+    assert pm_none.colour_constancy == "border_illuminant"
     assert pm_gw.colour_constancy == "grey_world"
     assert any(r1.colour != r2.colour for r1, r2 in
                zip(pm_none.readouts, pm_gw.readouts))
