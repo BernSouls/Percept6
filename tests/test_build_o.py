@@ -578,3 +578,36 @@ def test_adapter_fit_view_pose_rotated_target():
     assert abs(abs(R[2][2]) - np.cos(th)) < 0.08
     few = {pid: anch[pid] for pid in list(anch)[:3]}
     assert mod._fit_view_pose(cloud, few, fallback, 1.0) is fallback
+
+
+def test_shading_continuity_abstains_on_zero_coherence():
+    # [S2.2-2] chromatic-only / flat endpoints (near_coh == 0,
+    # near_th == 0 defaults) must NOT emit shading_continuity or
+    # texture_consistent: cos(0)**2 == 1.0 fabricated agreement.
+    # _near_ok (min coherence >= 0.1) gates the fallthrough emission.
+    from matching.m70 import continuity as CT
+    z = np.full((2, 33), 0.1)  # identical nonzero rows -> agr == 1.0
+    base = dict(i=0, j=1, gap_n=1.0, bearing=0.0, dist=10.0, z_srf=z,
+                rough=np.array([0.05, 0.05]), act=np.array([0.2, 0.2]),
+                thr_rgh=0.10, thr_acd=0.15)
+    # zero coherence, aligned defaults: pre-fix emits shading_continuity
+    out = []
+    CT._emit_surface(out, near_th=np.array([0.0, 0.0]),
+                     near_coh=np.array([0.0, 0.0]), **base)
+    assert out == [], out
+    # zero coherence, orthogonal defaults: pre-fix emits
+    # texture_consistent (agree == 0 < 0.5)
+    out = []
+    CT._emit_surface(out, near_th=np.array([0.0, np.pi / 2]),
+                     near_coh=np.array([0.0, 0.0]), **base)
+    assert out == [], out
+    # positive control: coherent aligned pair still emits
+    out = []
+    CT._emit_surface(out, near_th=np.array([0.0, 0.0]),
+                     near_coh=np.array([0.9, 0.9]), **base)
+    assert [e[3] for e in out] == ["shading_continuity"], out
+    # coherent orthogonal pair still emits texture_consistent
+    out = []
+    CT._emit_surface(out, near_th=np.array([0.0, np.pi / 2]),
+                     near_coh=np.array([0.9, 0.9]), **base)
+    assert [e[3] for e in out] == ["texture_consistent"], out

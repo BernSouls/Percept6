@@ -1221,6 +1221,13 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               dist, extra=(("step", da), ("step_strength", strength),
                            ("normal_agree", agree), ("gap_n", gap_n)))
         return
+    #: [S2.2-2] zero-coherence / chromatic-only endpoints carry no
+    #: luminance-normal evidence (near_th == near_coh == 0 gives
+    #: agree == cos(0)**2 == 1.0 by default): abstain here instead of
+    #: emitting a confident shading_continuity edge.  The local
+    #: coherence weight below only modulates coherent pairs.
+    if not _near_ok:
+        return
     #: [audit 1D + 1A.2 restore] weight shading_continuity /
     #: texture_consistent by the local orientation coherence of BOTH
     #: endpoints: flat isotropic regions (random normals) must not
