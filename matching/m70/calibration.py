@@ -196,6 +196,19 @@ class LLRCurve:
         t = (v - lo) / (hi - lo) if hi > lo else 0.0
         return float(self.llr[j] + t * (self.llr[j + 1] - self.llr[j]))
 
+    def score2(self, value: float) -> Tuple[float, float]:
+        """(llr, clamped raw value) for tie-break-aware ranking.
+
+        [1C.1] ``score`` flat-clamps beyond the end knots, so every
+        raw value in the top region ties at the same LLR.  Ranking
+        consumers (``fit_artifacts.tpr_at_fpr``) break those ties
+        lexicographically on the returned raw value -- exact, with
+        no epsilon perturbation of the calibrated LLR itself (the
+        zero-signal ``channel_llr == 0.0`` contract is preserved)."""
+        v = float(value)
+        cv = min(1.0, max(0.0, v)) if math.isfinite(v) else 0.0
+        return self.score(value), cv
+
     @property
     def max_abs(self) -> float:
         return float(np.max(np.abs(self.llr))) if self.llr else 0.0
@@ -643,6 +656,15 @@ class CalibratedLLRProfile:
         """Calibrated LLR of one channel agreement (0.0 without a curve)."""
         curve = self.channels.get(channel)
         return float(curve.score(value)) if curve is not None else 0.0
+
+    def channel_llr2(self, channel: str, value: float) -> Tuple[float, float]:
+        """(llr, clamped raw agreement) -- see LLRCurve.score2 [1C.1]."""
+        curve = self.channels.get(channel)
+        if curve is None:
+            v = float(value)
+            cv = min(1.0, max(0.0, v)) if math.isfinite(v) else 0.0
+            return 0.0, cv
+        return curve.score2(value)
 
     def to_dict(self) -> Dict[str, object]:
         out: Dict[str, object] = {"coverage": self.coverage.as_dict(),

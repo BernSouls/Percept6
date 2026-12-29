@@ -255,7 +255,10 @@ def test_artifact_roundtrip_and_guards(tmp_path):
     assert back.kernel_temperature == art.kernel_temperature
     assert back.curves_raw == art.curves_raw
     blank = {f: _block(f, [0.0] * V3.FORM_DIMS[f]) for f in FA.FORMS}
-    assert art.score("COLOUR", blank, blank) is None      # abstain
+    #: [1C.1] un-curved forms fall back to neutral 0.0 (valid score,
+    #: not abstention); distance abstention still returns None.
+    assert art.score("COLOUR", blank, blank) == 0.0
+    assert art.score2("COLOUR", blank, blank) == (0.0, 0.0)
     assert art.similarity_inv("COLOUR", blank, blank) == 1.0
     with pytest.raises(ValueError):
         art.score("COLOUR", blank, blank, fg_mask=1)

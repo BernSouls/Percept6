@@ -313,9 +313,20 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
 
 
 def tpr_at_fpr(pos_scores: Sequence[float], neg_scores: Sequence[float],
-               fpr: float = 0.01) -> float:
+               fpr: float = 0.01,
+               pos_tie: Optional[Sequence[float]] = None,
+               neg_tie: Optional[Sequence[float]] = None) -> float:
     """TPR at the largest threshold whose FP count is <= fpr * n_neg
-    (exact FP budget; constant scores honestly yield 0)."""
+    (exact FP budget; constant scores honestly yield 0).
+
+    [1C.1 tie-breaking] calibrated scores saturate in the curve's
+    flat top/bottom regions (every sim beyond the last knot midpoint
+    maps to the same LLR), so top-bin ties made post-curve TPR
+    collapse to 0.000 even when the raw ranking was perfect.
+    ``pos_tie``/``neg_tie`` (normalized raw distance ``-d / T_c``,
+    higher = closer) break score ties lexicographically: thresholds
+    are (score, tie) pairs, exact FP budget on the pair order.
+    Without ties the legacy score-only behaviour is unchanged."""
     # [Audit] non-finite scores are a caller bug (abstentions must be
     # excluded by the CALLER and reported as coverage, consistently
     # across arms) — fail loud instead of silently changing denominators.
@@ -323,6 +334,34 @@ def tpr_at_fpr(pos_scores: Sequence[float], neg_scores: Sequence[float],
     neg = np.asarray([float(s) for s in neg_scores], dtype=np.float64)
     if not (np.all(np.isfinite(pos)) and np.all(np.isfinite(neg))):
         raise ValueError("non-finite scores in tpr_at_fpr")
+    if (pos_tie is None) != (neg_tie is None):
+        raise ValueError("pos_tie and neg_tie must be given together")
+    if pos_tie is not None:
+        pt = np.asarray([float(s) for s in pos_tie], dtype=np.float64)
+        nt = np.asarray([float(s) for s in neg_tie], dtype=np.float64)
+        if pt.shape != pos.shape or nt.shape != neg.shape:
+            raise ValueError("tie arrays must match score shapes")
+        if not (np.all(np.isfinite(pt)) and np.all(np.isfinite(nt))):
+            raise ValueError("non-finite ties in tpr_at_fpr")
+        if pos.size == 0 or neg.size == 0:
+            return 0.0
+        max_fp = int(float(fpr) * neg.size)
+        pos_sorted = np.sort(pos)
+        neg_sorted = np.sort(neg)
+        best = 0.0
+        for s in np.unique(pos)[::-1]:
+            gt_fp = neg.size - int(np.searchsorted(
+                neg_sorted, s, side="right"))
+            gt_tp = pos.size - int(np.searchsorted(
+                pos_sorted, s, side="right"))
+            eq_nt = nt[neg == s]
+            eq_pt = pt[pos == s]
+            for t in np.unique(eq_pt)[::-1]:
+                fp = gt_fp + int(np.sum(eq_nt >= t))
+                if fp <= max_fp:
+                    tp = (gt_tp + int(np.sum(eq_pt >= t))) / pos.size
+                    best = max(best, tp)
+        return float(best)
     if pos.size == 0 or neg.size == 0:
         return 0.0
     max_fp = int(float(fpr) * neg.size)
@@ -404,16 +443,37 @@ class AtomsFit:
             return None
         return sim_inv(d, self.temperature_v3[_form])
 
-    def score(self, channel: str, forms_a: Mapping[str, V3.V3Block],
-              forms_b: Mapping[str, V3.V3Block], **kw) -> Optional[float]:
-        """Calibrated LLR via L_c^raw; None when the selected form
-        abstains (no curve fitted, or distance abstains)."""
+    def score2(self, channel: str, forms_a: Mapping[str, V3.V3Block],
+               forms_b: Mapping[str, V3.V3Block], **kw
+               ) -> Optional[Tuple[float, float]]:
+        """(calibrated LLR, raw tie-break) for a channel pair.
+
+        [1C.1] the raw term ``-d / T_form`` (higher = closer) breaks
+        calibrated top-bin ties in ranking metrics (``tpr_at_fpr``)
+        exactly, with no epsilon distortion of the LLR.  Sparse
+        FALLBACK forms with no fitted curve (BOUNDARY-collapsed /
+        LAYOUT-ax under MIN_PAIRS_PER_CURVE) return the neutral
+        zero-signal LLR 0.0 -- a valid score, not an abstention --
+        so they keep coverage; only a distance abstention (d None)
+        returns None."""
         _reject_mask_kwargs(kw)
         form, d = self.form_distance(channel, forms_a, forms_b)
-        curve = self.curves_raw.get(form)
-        if d is None or curve is None:
+        if d is None:
             return None
-        return float(curve.score(sim_cal(d, self.temperature_v3[form])))
+        t = float(self.temperature_v3[form])
+        raw = -float(d) / t
+        curve = self.curves_raw.get(form)
+        if curve is None:
+            return (0.0, raw)
+        return (float(curve.score(sim_cal(d, t))), raw)
+
+    def score(self, channel: str, forms_a: Mapping[str, V3.V3Block],
+              forms_b: Mapping[str, V3.V3Block], **kw) -> Optional[float]:
+        """Calibrated LLR via L_c^raw; None only when the selected
+        form's distance abstains (un-curved forms fall back to the
+        neutral 0.0 -- see score2)."""
+        r = self.score2(channel, forms_a, forms_b, **kw)
+        return None if r is None else r[0]
 
     # -- serialization --------------------------------------------------
     def to_dict(self) -> Dict[str, object]:

@@ -190,6 +190,7 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
     sessions: Dict[str, Tuple[List[dict], _SessionData]] = {}
     negs: Dict[str, Dict[int, int]] = {}
     metas, all_records = [], []
+    pair_sizes: Dict[str, int] = {}
     for stem in stems:
         recs = _load_pairs(mining_dir, stem)
         if not recs:
@@ -201,11 +202,15 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         #: leaving negs={} -> KeyError at both FIT (:280) and DEV
         #: (:380) consumption sites.  Restored verbatim.
         negs[stem] = _make_negatives(recs, rng)
+        pair_sizes[stem] = len(recs)
         sessions[stem] = (recs, _extract_session(videos[stem], recs))
         print("[%s] %d pairs, %d endpoints extracted"
               % (stem, len(recs), len(sessions[stem][1].endpoints)),
               file=sys.stderr)
-    split_map = tracks.assign_splits(metas, smoke_sessions=smoke)
+    #: [1C.1] size-balanced splits (no more cat5-only FIT by hash
+    #: luck; --split-override still pins explicitly when given).
+    split_map = tracks.assign_splits(metas, smoke_sessions=smoke,
+                                     sizes=pair_sizes)
     # [Part 2A2] operator rebalance: hash splits can strand a tiny
     # clip as the whole FIT split; --split-override STEM=SPLIT pins
     # a balanced assignment (validated, then hygiene-checked).
@@ -358,6 +363,7 @@ def _evaluate_dev(artifact, stems, sessions, negs, split_map) -> None:
           % ("channel", "npos", "nneg", "cov/TPR", "raw covTPR (all)", "floor"))
     for ch in ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT"):
         sb, nb = [], []
+        sb_tie, nb_tie = [], []
         # raw (pre-curve) diagnostic PER FORM over the curve-eligible
         # subset, scores normalized by T_c so pooling across forms
         # (BOUNDARY-full vs -collapsed) is scale-aligned.
@@ -378,16 +384,20 @@ def _evaluate_dev(artifact, stems, sessions, negs, split_map) -> None:
                 raw_p.setdefault(_frm, []).append(
                     -float(_d) / artifact.temperature_v3[_frm])
             tot_p += 1
-            s = artifact.score(ch, fa, fb)
-            if s is not None:
-                sb.append(s)
+            #: [1C.1] score2: calibrated LLR + raw tie-break so
+            #: top-bin ties cannot zero the post-curve TPR.
+            _s2 = artifact.score2(ch, fa, fb)
+            if _s2 is not None:
+                sb.append(_s2[0])
+                sb_tie.append(_s2[1])
             j = negs[stem].get(i)
             if j is not None:
                 tot_n += 1
                 fa2, fb2 = _endpoints_of(data, r, j, recs)
-                s2 = artifact.score(ch, fa2, fb2)
-                if s2 is not None:
-                    nb.append(s2)
+                _s22 = artifact.score2(ch, fa2, fb2)
+                if _s22 is not None:
+                    nb.append(_s22[0])
+                    nb_tie.append(_s22[1])
                 _frm2, _d2 = artifact.form_distance(ch, fa2, fb2)
                 raw_tot_n[_frm2] = raw_tot_n.get(_frm2, 0) + 1
                 if _d2 is not None and artifact.curves_raw.get(_frm2) is not None:
@@ -397,7 +407,7 @@ def _evaluate_dev(artifact, stems, sessions, negs, split_map) -> None:
             print("  %-9s  no dev pairs" % ch)
             continue
         cov_b = len(sb) / tot_p
-        tpr_b = FA.tpr_at_fpr(sb, nb)
+        tpr_b = FA.tpr_at_fpr(sb, nb, pos_tie=sb_tie, neg_tie=nb_tie)
         all_b = tpr_b * cov_b          # all-pair recall (abstain=miss)
         _rp_all = [v for vs in raw_p.values() for v in vs]
         _rn_all = [v for vs in raw_n.values() for v in vs]

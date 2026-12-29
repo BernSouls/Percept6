@@ -907,7 +907,8 @@ def yield_report(pairs: Sequence[PairRecord],
 
 # ------------------------------------------------------------------- splits
 def assign_splits(metas: Sequence[Tuple[str, Optional[str]]],
-                  smoke_sessions: Sequence[str] = ()
+                  smoke_sessions: Sequence[str] = (),
+                  sizes: Optional[Mapping[str, int]] = None
                   ) -> Dict[str, str]:
     """session_id -> "fit"|"dev"|"test", split BY INSTANCE_GROUP.
 
@@ -935,6 +936,37 @@ def assign_splits(metas: Sequence[Tuple[str, Optional[str]]],
 
     smoke_groups = {g for g, ss in groups.items()
                     if any(s in smoke for s in ss)}
+    if sizes is not None:
+        #: [1C.1 balanced FIT] greedy by group pair-count: largest
+        #: groups first (deterministic tie-break on group id) into
+        #: the currently lightest eligible split.  The md5 hash path
+        #: (default, sizes=None) can strand a single tiny clip as
+        #: the whole FIT split (the cat5-only FIT imbalance); with
+        #: sizes known the splits balance by mined-pair mass instead
+        #: of relying on manual --split-override.  Unlabelled
+        #: sessions pre-load the fit total (they are fit-only).
+        # NOTE: the sizes path trades the hash path's add-one-group
+        # stability for balance -- callers opt in explicitly.
+        totals = {"fit": 0, "dev": 0, "test": 0}
+        for s, g in metas:
+            if g is None:
+                totals["fit"] += int(sizes.get(s, 0))
+        gsize = {g: sum(int(sizes.get(s, 0)) for s in ss)
+                 for g, ss in groups.items()}
+        #: smoke groups first: they may only take fit/dev, so dealing
+        #: them before the open groups keeps "test" reachable for the
+        #: remaining groups instead of stranding it empty.
+        _order = sorted(groups, key=lambda gg: (gg not in smoke_groups,
+                                                -gsize[gg], gg))
+        for g in _order:
+            eligible = ("fit", "dev") if g in smoke_groups \
+                else ("fit", "dev", "test")
+            split = min(eligible,
+                        key=lambda sp: (totals[sp], eligible.index(sp)))
+            totals[split] += gsize[g]
+            for s in groups[g]:
+                out[s] = split
+        return out
     for g, ss in groups.items():
         if g in smoke_groups:
             split = ("fit", "dev")[_hash_idx(g, 2)]
