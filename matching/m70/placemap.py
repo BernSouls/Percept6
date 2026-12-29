@@ -729,6 +729,42 @@ def surface_activity_map(grey_sm: np.ndarray, support_r: float,
     return np.abs(sm - bg)
 
 
+def _lab_from_linear(lin: np.ndarray
+                     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """CIELAB (D65) from linear-light sRGB already in hand -- the
+    conversion tail of `_rgb_to_lab`, split out so callers that
+    already linearized (`colour_fields`, `_view_precompute`) do not
+    re-linearize (and re-estimate gains) on the border-illuminant
+    path."""
+    from perception.filters import M_srgb_to_xyz
+    xyz = lin @ M_srgb_to_xyz.T
+    wp = np.array([0.95047, 1.0, 1.08883])
+    t = xyz / wp
+    delta = 6.0 / 29.0
+    f = np.where(t > delta ** 3, np.cbrt(np.clip(t, 1e-12, None)),
+                 t / (3 * delta ** 2) + 4.0 / 29.0)
+    L = 116.0 * f[..., 1] - 16.0
+    A = 500.0 * (f[..., 0] - f[..., 1])
+    B = 200.0 * (f[..., 1] - f[..., 2])
+    return L, A, B
+
+
+def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
+    """[S2.2-15] THE shared border-illuminant validity definition:
+    measurable pixels only -- BT.709 linear luminance above the
+    shadow floor AND no channel at the clip ceiling.  One definition
+    for `_rgb_to_lab`'s gain estimation, `colour_fields`' gate +
+    gains, and (via `valid_col`, built from `_snr_valid_mask`'s
+    identical rule) `_view_precompute`.  Replaces `_rgb_to_lab`'s
+    former max-channel-only `_gvalid`, which admitted saturated
+    dark pixels (one bright channel, luminance below the shadow
+    floor) into the illuminant estimate."""
+    from perception.filters import BT709_Y
+    grey_lin = lin @ np.asarray(BT709_Y, dtype=np.float64)
+    return ((grey_lin > V2_SHADOW_MIN)
+            & (lin.max(axis=-1) < V2_CLIP_MAX))
+
+
 def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
                 border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
@@ -771,19 +807,9 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
         #: [S2.2-4] gains estimated over measurable border pixels
         #: only (per-channel linear clip/shadow rule, same family
         #: as _snr_valid_mask) so a clipped border cannot skew them.
-        _lin_max = lin.max(axis=-1)
-        _gvalid = (_lin_max > V2_SHADOW_MIN) & (_lin_max < V2_CLIP_MAX)
-        lin = lin * _border_illuminant_gains(lin, valid=_gvalid)
-    xyz = lin @ M_srgb_to_xyz.T
-    wp = np.array([0.95047, 1.0, 1.08883])
-    t = xyz / wp
-    delta = 6.0 / 29.0
-    f = np.where(t > delta ** 3, np.cbrt(np.clip(t, 1e-12, None)),
-                 t / (3 * delta ** 2) + 4.0 / 29.0)
-    L = 116.0 * f[..., 1] - 16.0
-    A = 500.0 * (f[..., 0] - f[..., 1])
-    B = 200.0 * (f[..., 1] - f[..., 2])
-    return L, A, B
+        lin = lin * _border_illuminant_gains(
+            lin, valid=_illuminant_valid_mask(lin))
+    return _lab_from_linear(lin)
 
 
 def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -797,17 +823,21 @@ def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, n
         arr = np.asarray(rgb)
         if arr.ndim != 3 or arr.shape[-1] < 3:
             return _rgb_to_lab(rgb, grey_world=False)
-        L0, A0, B0 = _rgb_to_lab(arr, grey_world=False)
-        #: [S2.2-4] SAME gate as the v3 precompute: uniform-border
-        #: stats over measurable (valid) border pixels only.
-        from perception.filters import linear_grey as _linear_grey
-        _grey = np.asarray(_linear_grey(arr), dtype=np.float64)
-        _valid, _lin = _snr_valid_mask(_grey, arr)
+        #: [S2.2-4/-15] SAME gate as the v3 precompute: uniform-border
+        #: stats over measurable (valid) border pixels only, ONE
+        #: linearization shared by gate Lab, gain estimation and the
+        #: gained conversion (formerly `_rgb_to_lab` ran twice and
+        #: re-estimated gains under its own max-channel-only mask).
+        from perception.filters import srgb_to_linear as _s2l
+        _lin = _s2l(_rgb01(arr))
+        _valid = _illuminant_valid_mask(_lin)
+        L0, A0, B0 = _lab_from_linear(_lin)
         uniform, _mL, _mA, _mB = _uniform_border_stats(
             L0, A0, B0, valid=_valid)
         if not uniform:
             return L0, A0, B0
-        return _rgb_to_lab(arr, grey_world=False, border_illuminant=True)
+        return _lab_from_linear(
+            _lin * _border_illuminant_gains(_lin, valid=_valid))
     if mode in ("none", "grey_world"):
         return _rgb_to_lab(rgb, grey_world=(mode == "grey_world"))
     if mode == "retinex":
@@ -1604,20 +1634,23 @@ def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     #: COLOUR block then abstains via its SNR/validity gates downstream
     #: only if masks say so; values are simply uninformative).
     if rgb_arr is not None:
-        _L_lab, _A_lab, _B_lab = _rgb_to_lab(rgb_arr)
-        #: [S2.2-4] frame-level colour constancy UNIFIED with the
-        #: m70 colour_fields rule: shared uniform-border gate over
-        #: valid_col border pixels only (clipped/shadow border
-        #: pixels cannot poison the estimate), then the shared
-        #: multiplicative linear-light gains inside _rgb_to_lab.
+        #: [S2.2-4/-15] frame-level colour constancy UNIFIED with the
+        #: m70 colour_fields rule over the lin already computed
+        #: above (no second _rgb_to_lab pass): shared uniform-border
+        #: gate over valid_col border pixels only (clipped/shadow
+        #: border pixels cannot poison the estimate), then the
+        #: shared multiplicative linear-light gains.  valid_col
+        #: carries the same _illuminant_valid_mask definition
+        #: (_snr_valid_mask core, ANDed with the grey SNR terms).
         #: (The former subtractive smoothed-Lab median rule gated
         #: on mask-filled planes ignoring valid_col and diverged
         #: from m70 on the same frame.)
+        _L_lab, _A_lab, _B_lab = _lab_from_linear(lin)
         _uniform, _mL, _mA, _mB = _uniform_border_stats(
             _L_lab, _A_lab, _B_lab, valid=valid_col)
         if _uniform:
-            _L_lab, _A_lab, _B_lab = _rgb_to_lab(
-                rgb_arr, border_illuminant=True)
+            _L_lab, _A_lab, _B_lab = _lab_from_linear(
+                lin * _border_illuminant_gains(lin, valid=valid_col))
         l_s = _masked_smooth(_L_lab, valid_col, sigma, 0.0)
         a_s = _masked_smooth(_A_lab, valid_col, sigma, 0.0)
         b_s = _masked_smooth(_B_lab, valid_col, sigma, 0.0)

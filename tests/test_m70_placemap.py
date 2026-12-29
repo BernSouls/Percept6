@@ -178,6 +178,31 @@ def PLACE_IDS_OK(pm) -> bool:
         p.view_id == pm.view_id and p.object_id == pm.object_id for p in pm.places)
 
 
+def test_border_illuminant_mask_excludes_saturated_dark():
+    # [S2.2-15] ONE shared validity definition for the border-
+    # illuminant estimate (`_illuminant_valid_mask`): BT.709 linear
+    # luminance above the shadow floor AND no channel clipped.
+    # _rgb_to_lab's former max-channel-only `_gvalid` admitted
+    # saturated dark pixels (one bright channel, luminance below
+    # the floor) into the gain sample, skewing gains on tinted
+    # borders; colour_fields/_view_precompute now share the mask
+    # (and a single linearization) with _rgb_to_lab.
+    def _frame(blue_block):
+        img = np.full((60, 60, 3), 128, np.uint8)   # uniform mid grey
+        if blue_block:
+            img[:6, :30] = (0, 0, 40)   # dark saturated blue border block
+        return img
+    for fn in (lambda im: PM.colour_fields(im, "border_illuminant"),
+               lambda im: PM._rgb_to_lab(im, border_illuminant=True)):
+        _L, A0, B0 = fn(_frame(False))
+        _L, A1, B1 = fn(_frame(True))
+        # interior grey pixel untouched by the excluded block:
+        # gains identical -> Lab identical, exactly neutral
+        assert abs(float(A1[30, 30])) < 0.1 and abs(float(B1[30, 30])) < 0.1
+        assert abs(float(A1[30, 30] - A0[30, 30])) < 0.1
+        assert abs(float(B1[30, 30] - B0[30, 30])) < 0.1
+
+
 def test_constancy_unified_m70_v3_clipped_border_robust():
     # [S2.2-4] ONE colour-constancy rule for m70 (colour_fields) and
     # v3 (_view_precompute): shared uniform-border gate over VALID
