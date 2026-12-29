@@ -141,7 +141,7 @@ def test_coarse_colour_dims_are_written_for_low_frequency_stability():
         act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    assert len(r.colour) == 60  # [Part 4 extended]
+    assert len(r.colour) == 61  # [Part 4 extended + 1D.5a slot 60]
     assert r.colour[54] > 0.0                   # coarse L* mean
     assert r.colour[55] > 0.0                   # coarse L* contrast (ramp)
     assert r.colour[56] == pytest.approx(

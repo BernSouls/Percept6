@@ -456,7 +456,7 @@ def test_bundle_freshness_and_views():
     variants = [
         replace(pin, pin_id='q'), replace(pin, object_id='other'),
         replace(pin, x=9.), replace(pin, y=-1.),
-        replace(pin, boundary=(.2,) * 58), replace(pin, colour=(.3,) * 60),  # [Part 4 ext widths]
+        replace(pin, boundary=(.2,) * 58), replace(pin, colour=(.3,) * 61),  # [Part 4 ext widths + 1D.5a slot 60]
         replace(pin, surface=(.4,) * 33), replace(pin, structure=(.5,) * READOUT_DIMS["STRUCTURE"]),
         replace(pin, observable_mask=(False, True, True, True)),
         replace(pin, provenance=('aux',)), replace(pin, rep_count=5),
