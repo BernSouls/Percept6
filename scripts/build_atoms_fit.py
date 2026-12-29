@@ -30,7 +30,10 @@ Usage:
         --video cat1=cat1.mov --video cat3=cat3.mov \
         --video cat5=cat5.mov --out atoms_mining/atoms_fit_raw.json
 
-``--full`` is the Part 2.5b stub (not implemented in 2.5a).
+``--full`` (Part 2.5b) runs the same FIT, then evaluates TEST,
+compares the three curve-input transforms (sim_cal / d-space /
+sim_inv) on FIT-fitted curves over dev+test, and prints per-form
+raw-floor GO/STOP verdicts (see _full_report).
 """
 from __future__ import annotations
 
@@ -120,7 +123,8 @@ class _SessionData:
 
 
 
-def _extract_session(video_path: str, recs: List[dict]) -> _SessionData:
+def _extract_session(video_path: str, recs: List[dict],
+                     cache_dir: Optional[str] = None) -> _SessionData:
     wanted: Dict[int, List[Tuple[float, float, float]]] = {}
     for r in recs:
         for fr, x, y in ((r["frame_a"], r["x_a"], r["y_a"]),
@@ -130,6 +134,26 @@ def _extract_session(video_path: str, recs: List[dict]) -> _SessionData:
             if item not in lst:
                 lst.append(item)
     data = _SessionData()
+    #: [2.5b] optional endpoint memoization (default OFF, production
+    #: path unchanged): extraction is full-frame precompute per
+    #: (frame, radius); the cache key covers the video identity +
+    #: the exact requested endpoint set, and stores the plain
+    #: endpoints dict (V3Blocks pickle by their stable module path).
+    _cache_file = None
+    if cache_dir:
+        import hashlib, pickle as _pickle
+        _h = hashlib.md5()
+        _st = os.stat(video_path)
+        _h.update(os.path.basename(video_path).encode())
+        _h.update(str((_st.st_size, _st.st_mtime_ns)).encode())
+        for _fr in sorted(wanted):
+            for _item in sorted(wanted[_fr]):
+                _h.update(repr((_fr, _item)).encode())
+        _cache_file = os.path.join(cache_dir, _h.hexdigest() + ".pkl")
+        if os.path.exists(_cache_file):
+            with open(_cache_file, "rb") as _fh:
+                data.endpoints = _pickle.load(_fh)
+            return data
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         raise SystemExit("cannot open video %r" % video_path)
@@ -162,6 +186,11 @@ def _extract_session(video_path: str, recs: List[dict]) -> _SessionData:
     if missing:
         raise SystemExit("video %r ended before frames %s"
                          % (video_path, missing[:5]))
+    if _cache_file:
+        import pickle as _pickle
+        os.makedirs(cache_dir, exist_ok=True)
+        with open(_cache_file, "wb") as _fh:
+            _pickle.dump(data.endpoints, _fh)
     return data
 
 
@@ -184,7 +213,8 @@ def _obj(session: str, point_id) -> str:
 
 def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
           seed: int, out_path: str,
-          split_overrides=None) -> FA.AtomsFit:
+          split_overrides=None, cache_dir=None, full=False,
+          report_path=None) -> FA.AtomsFit:
     stems = sorted(videos)
     rng = np.random.default_rng(int(seed))
     sessions: Dict[str, Tuple[List[dict], _SessionData]] = {}
@@ -203,7 +233,8 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         #: (:380) consumption sites.  Restored verbatim.
         negs[stem] = _make_negatives(recs, rng)
         pair_sizes[stem] = len(recs)
-        sessions[stem] = (recs, _extract_session(videos[stem], recs))
+        sessions[stem] = (recs, _extract_session(videos[stem], recs,
+                                                 cache_dir=cache_dir))
         print("[%s] %d pairs, %d endpoints extracted"
               % (stem, len(recs), len(sessions[stem][1].endpoints)),
               file=sys.stderr)
@@ -324,7 +355,8 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
             "fitted": curves[f] is not None,
         }
     artifact = FA.AtomsFit(
-        basis_version=V3.BASIS_VERSION, mode="raw-only",
+        basis_version=V3.BASIS_VERSION,
+        mode="full" if full else "raw-only",
         global_mean=mean, global_spread=spread,
         temperature_v3=temperature, kernel_temperature=kernel_temp,
         min_dims=dict(V3.MIN_DIMS),
@@ -341,6 +373,20 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
 
     # ---- DEV evaluation -------------------------------------------
     _evaluate_dev(artifact, stems, sessions, negs, split_map)
+    if full:
+        # [2.5b] full mode: variant report + TEST eval + floor
+        # verdicts.  Curves/globals are the production sim_cal fit
+        # (diagnostic (a) kept sim_cal: dspace score-only collapses,
+        # sim_inv ties sim_cal exactly); --full adds measurement,
+        # it does not change the fitted artifact's scoring path.
+        _report = _full_report(artifact, stems, sessions, negs,
+                               split_map, d_pos, o_pos, d_neg, o_neg)
+        _print_full_report(_report)
+        if report_path:
+            with open(report_path, "w") as _fh:
+                json.dump(_report, _fh, indent=1, sort_keys=True)
+                _fh.write("\n")
+            print("wrote %s" % report_path, file=sys.stderr)
     return artifact
 
 
@@ -434,6 +480,204 @@ def _evaluate_dev(artifact, stems, sessions, negs, split_map) -> None:
 
 
 
+def _variant_transforms(T):
+    """[2.5b-a] the three curve-input transforms under comparison:
+    production sim_cal, d-space (-d/T), sim_inv (exp(-d/T))."""
+    return {
+        "sim_cal": lambda d: FA.sim_cal(d, T),
+        "dspace": lambda d: -float(d) / T,
+        "sim_inv": lambda d: FA.sim_inv(d, T),
+    }
+
+
+def _fit_variant_curve(form, d_pos, o_pos, d_neg, o_neg, xf):
+    """fit_evidence on transformed distances (mirrors
+    FA.fit_form_curve guards); None when a class is below
+    MIN_PAIRS_PER_CURVE or the calibrator returns neutral."""
+    import math as _math
+    from matching.m70.calibration import fit_evidence as _fe
+    vp = [(xf(d), o) for d, o in zip(d_pos, o_pos)
+          if d is not None and _math.isfinite(float(d))]
+    vn = [(xf(d), o) for d, o in zip(d_neg, o_neg)
+          if d is not None and _math.isfinite(float(d))]
+    if len(vp) < FA.MIN_PAIRS_PER_CURVE or len(vn) < FA.MIN_PAIRS_PER_CURVE:
+        return None
+    curve = _fe([v for v, _ in vp + vn],
+                [True] * len(vp) + [False] * len(vn),
+                [o for _, o in vp + vn], [o for _, o in vp + vn],
+                form, FA.RELATION_RAW)
+    if int(sum(curve.n_same)) == 0 and int(sum(curve.n_cross)) == 0:
+        return None
+    return curve
+
+
+def _split_form_lists(artifact, stems, sessions, negs, split_map, split):
+    """Per-form scored distance lists + totals and per-channel
+    score2 lists for one split (production selection via
+    artifact.form_distance; raw lists gated on the production
+    curve exactly like _evaluate_dev)."""
+    per_form = {f: ([], []) for f in FA.FORMS}
+    per_form_tot = {f: [0, 0] for f in FA.FORMS}
+    per_chan = {c: ([], [], [], [])
+                for c in ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT")}
+    per_chan_tot = {c: [0, 0] for c in per_chan}
+    for stem in stems:
+        if split_map[stem] != split:
+            continue
+        recs, data = sessions[stem]
+        for i, r in enumerate(recs):
+            if not r.get("use_for_identity"):
+                continue
+            for ch in (r.get("channels") or ()):
+                fa, fb = _endpoints_of(data, r, None, recs)
+                form, d = artifact.form_distance(ch, fa, fb)
+                per_form_tot[form][0] += 1
+                per_chan_tot[ch][0] += 1
+                if d is not None and artifact.curves_raw.get(form) is not None:
+                    per_form[form][0].append(float(d))
+                _s2 = artifact.score2(ch, fa, fb)
+                if _s2 is not None:
+                    per_chan[ch][0].append(_s2[0])
+                    per_chan[ch][2].append(_s2[1])
+                j = negs[stem].get(i)
+                if j is not None:
+                    fa2, fb2 = _endpoints_of(data, r, j, recs)
+                    form2, d2 = artifact.form_distance(ch, fa2, fb2)
+                    per_form_tot[form2][1] += 1
+                    per_chan_tot[ch][1] += 1
+                    if d2 is not None \
+                            and artifact.curves_raw.get(form2) is not None:
+                        per_form[form2][1].append(float(d2))
+                    _s22 = artifact.score2(ch, fa2, fb2)
+                    if _s22 is not None:
+                        per_chan[ch][1].append(_s22[0])
+                        per_chan[ch][3].append(_s22[1])
+    return per_form, per_form_tot, per_chan, per_chan_tot
+
+
+def _full_report(artifact, stems, sessions, negs, split_map,
+                 d_pos_fit, o_pos, d_neg_fit, o_neg):
+    """[2.5b] structured full-mode report: per-form raw/post-curve
+    TPR@1%FPR for the three curve variants on dev+test, production
+    per-channel score2 lines, and raw-floor GO/STOP verdicts."""
+    report = {
+        "mode": "full",
+        "schema": FA.SCHEMA,
+        "basis_version": artifact.basis_version,
+        "split_map": dict(split_map),
+        "counts": artifact.counts,
+        "temperature_v3": {f: float(artifact.temperature_v3[f])
+                           for f in FA.FORMS},
+        "kernel_temperature": {f: float(artifact.kernel_temperature[f])
+                               for f in FA.FORMS},
+        "report_floor_tpr": FA.REPORT_FLOOR_TPR,
+        "variants": {},
+        "production": {},
+        "verdicts": {},
+        "tier_agreement": {
+            "ablated": False,
+            "reason": ("measurement-only blocks "
+                       "(v3_basis.MultiScaleV3.tier_agreement) carry "
+                       "no registered FORM_DIMS/schema entries and "
+                       "mining records carry a single radius per "
+                       "endpoint; wiring needs a basis-dim change + "
+                       "multi-tier extraction (Step 2.3 candidate), "
+                       "and the raw-failing forms (BOUNDARY-"
+                       "collapsed/LAYOUT-ax) are not among its "
+                       "pair-forms"),
+        },
+    }
+    var_curves = {}
+    for f in FA.FORMS:
+        var_curves[f] = {}
+        for name, xf in _variant_transforms(
+                float(artifact.temperature_v3[f])).items():
+            var_curves[f][name] = _fit_variant_curve(
+                f, d_pos_fit[f], o_pos[f], d_neg_fit[f], o_neg[f], xf)
+    for split in ("dev", "test"):
+        per_form, per_form_tot, per_chan, per_chan_tot = \
+            _split_form_lists(artifact, stems, sessions, negs,
+                              split_map, split)
+        rep_split = {}
+        for f in FA.FORMS:
+            T = float(artifact.temperature_v3[f])
+            dp, dn = per_form[f]
+            tp, tn = per_form_tot[f]
+            entry = {"n_pos_total": tp, "n_neg_total": tn,
+                     "coverage": (len(dp) / tp if tp else None)}
+            if dp and dn:
+                raw_p = [-d / T for d in dp]
+                raw_n = [-d / T for d in dn]
+                entry["raw_tpr"] = FA.tpr_at_fpr(raw_p, raw_n)
+                entry["variants"] = {}
+                for name, xf in _variant_transforms(T).items():
+                    curve = var_curves[f][name]
+                    if curve is None:
+                        entry["variants"][name] = None
+                        continue
+                    sp = [float(curve.score(xf(d))) for d in dp]
+                    sn = [float(curve.score(xf(d))) for d in dn]
+                    entry["variants"][name] = {
+                        "bins": len(curve.edges) - 1,
+                        "post_score_only": FA.tpr_at_fpr(sp, sn),
+                        "post_tiebroken": FA.tpr_at_fpr(
+                            sp, sn, pos_tie=raw_p, neg_tie=raw_n),
+                    }
+            rep_split[f] = entry
+        report["variants"][split] = rep_split
+        prod = {}
+        for ch in ("BOUNDARY", "COLOUR", "SURFACE", "LAYOUT"):
+            sb, nb, sbt, nbt = per_chan[ch]
+            tp, tn = per_chan_tot[ch]
+            if tp and tn and sb and nb:
+                cov = len(sb) / tp
+                tpr = FA.tpr_at_fpr(sb, nb, pos_tie=sbt, neg_tie=nbt)
+                prod[ch] = {"coverage": cov, "tpr": tpr,
+                            "all_tpr": tpr * cov,
+                            "n_pos": tp, "n_neg": tn}
+            else:
+                prod[ch] = {"coverage": None, "tpr": None,
+                            "all_tpr": None, "n_pos": tp, "n_neg": tn}
+        report["production"][split] = prod
+    for f in FA.FORMS:
+        rd = report["variants"]["dev"][f].get("raw_tpr")
+        rt = report["variants"]["test"][f].get("raw_tpr")
+        ok = (rd is not None and rt is not None
+              and rd >= FA.REPORT_FLOOR_TPR
+              and rt >= FA.REPORT_FLOOR_TPR)
+        report["verdicts"][f] = "GO" if ok else "STOP"
+    return report
+
+
+def _print_full_report(report):
+    print("\nFULL (2.5b) report: raw / post-curve TPR@1%FPR per form")
+    print("  (post = score-only/tie-broken; floor raw >= %.2f on "
+          "dev AND test)" % report["report_floor_tpr"])
+    for split in ("dev", "test"):
+        print("  [%s]" % split)
+        for f in FA.FORMS:
+            e = report["variants"][split][f]
+            if "raw_tpr" not in e:
+                print("  %-18s no scored pairs" % f)
+                continue
+            parts = []
+            for name in ("sim_cal", "dspace", "sim_inv"):
+                v = e["variants"].get(name)
+                parts.append("%s ABSTAIN" % name if v is None else
+                             "%s %.4f/%.4f" % (name,
+                                               v["post_score_only"],
+                                               v["post_tiebroken"]))
+            print("  %-18s cov=%.3f raw=%.4f | %s | %s" % (
+                f, e["coverage"] or 0.0, e["raw_tpr"],
+                " | ".join(parts), report["verdicts"][f]))
+        for ch, p in report["production"][split].items():
+            if p["tpr"] is None:
+                print("  prod %-9s no scored pairs" % ch)
+            else:
+                print("  prod %-9s cov=%.3f TPR=%.4f all=%.4f"
+                      % (ch, p["coverage"], p["tpr"], p["all_tpr"]))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mining", required=True,
@@ -454,12 +698,16 @@ def main(argv=None) -> int:
     mode.add_argument("--raw-only", action="store_true",
                       help="Part 2.5a raw curves (default)")
     mode.add_argument("--full", action="store_true",
-                      help="Part 2.5b full mode (stub)")
+                      help="Part 2.5b full mode: production fit + "
+                           "curve-variant report + TEST eval + "
+                           "floor verdicts (JSON via --report)")
+    ap.add_argument("--report", default=None,
+                    help="full-mode report JSON path (default: "
+                         "<out>.report.json)")
+    ap.add_argument("--endpoint-cache", default=None,
+                    help="optional endpoint extraction cache dir "
+                         "(memoization only; default off)")
     args = ap.parse_args(argv)
-    if args.full:
-        print("full mode is Part 2.5b (stub, not implemented in 2.5a)",
-              file=sys.stderr)
-        return 2
     videos: Dict[str, str] = {}
     for item in args.video:
         if "=" not in item:
@@ -468,9 +716,20 @@ def main(argv=None) -> int:
         videos[k.strip()] = v.strip()
     if not videos:
         ap.error("at least one --video STEM=PATH is required")
-    out = args.out or os.path.join(args.mining, "atoms_fit_raw.json")
+    if args.out:
+        out = args.out
+    elif args.full:
+        out = os.path.join(args.mining, "atoms_fit_full.json")
+    else:
+        out = os.path.join(args.mining, "atoms_fit_raw.json")
+    report_path = None
+    if args.full:
+        report_path = args.report or (
+            os.path.splitext(out)[0] + ".report.json")
     build(args.mining, videos, list(args.smoke or ()), args.seed, out,
-          split_overrides=list(args.split_override or ()))
+          split_overrides=list(args.split_override or ()),
+          cache_dir=args.endpoint_cache, full=bool(args.full),
+          report_path=report_path)
     return 0
 
 

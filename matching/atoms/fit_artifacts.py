@@ -60,6 +60,13 @@ CHANNEL_FORMS: Dict[str, Tuple[str, ...]] = {
 }
 RELATION_RAW = "raw"
 MIN_PAIRS_PER_CURVE = 200
+
+#: [2.5b] diagnostic reporting floor: per-form RAW (pre-curve)
+#: TPR@1%FPR must reach this on BOTH held-out splits (dev + test)
+#: for a GO verdict in the --full report.  Reporting only -- no
+#: production gate consumes it; 0.50 = at least half the positives
+#: recovered at a 1% false-positive budget.
+REPORT_FLOOR_TPR = 0.50
 #: per-dim spread floor: max(std, SPREAD_FLOOR_REL * (1 + |mean|))
 SPREAD_FLOOR_REL = 1e-3
 SCHEMA = "atoms-fit-v4"  # [1D.5] FORM_DIMS changed (BASIS v6: SURFACE 12, LAYOUT-pol 35, LAYOUT-ax 18, BOUNDARY-full 18, COLOUR 8)
