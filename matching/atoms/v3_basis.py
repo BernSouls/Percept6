@@ -91,8 +91,15 @@ FORM_DIMS: Dict[str, int] = {
     "SURFACE": 10, "LAYOUT-pol": 17, "LAYOUT-ax": 9,
 }
 MIN_DIMS: Dict[str, int] = {
-    "BOUNDARY-full": 9, "BOUNDARY-collapsed": 2, "COLOUR": 3,
-    "SURFACE": 5, "LAYOUT-pol": 9, "LAYOUT-ax": 5,
+    #: [1A.3] BOUNDARY-collapsed 2->1 and LAYOUT-ax 5->1: both are
+    #: designed fallbacks whose whole point is scoring on a REDUCED
+    #: dim set (one surviving ring under partial occlusion; the
+    #: rotation-invariant centre-outer dim alone when the alignment
+    #: axis is unreliable).  At 2/5 those pairs abstained in
+    #: dz2_vector (|mask_a & mask_b| < min_dims) exactly when the
+    #: form was selected as the fallback.
+    "BOUNDARY-full": 9, "BOUNDARY-collapsed": 1, "COLOUR": 3,
+    "SURFACE": 5, "LAYOUT-pol": 9, "LAYOUT-ax": 1,
 }
 BOUNDARY_FORMS = ("BOUNDARY-full", "BOUNDARY-collapsed")
 LAYOUT_FORMS = ("LAYOUT-pol", "LAYOUT-ax")
@@ -319,11 +326,15 @@ def _boundary_blocks(patch: _Patch):
         # small valid fragment does not normalize into a histogram.
         _ring_cov = float(rm.sum()) / max(1, int(ring_mask.sum())) \
             if ring_mask.any() else 0.0
-        if _ring_cov < COVERAGE_RING_MIN:
-            continue
+        #: [1A.3] the collapsed (per-ring mean magnitude) form must
+        #: stay usable on a partially occluded ring -- a mean over
+        #: the surviving fragment is exactly its robustness point.
+        #: Only the normalized full histogram is coverage-gated.
         if rm.any():
             collapsed[ring_i] = float(mag[rm].mean())
             coll_mask[ring_i] = True
+        if _ring_cov < COVERAGE_RING_MIN:
+            continue
         if rm.any() and float(mag[rm].sum()) > 1e-12:
             pos = (rel[rm] / math.pi * 8.0) % 8.0
             i0 = np.floor(pos).astype(int) % 8
@@ -509,7 +520,9 @@ def _smooth_r8(patch: _Patch) -> np.ndarray:
     reused; otherwise the plane is computed once per (pre, sigma)
     and stashed on the precompute dict - never per patch."""
     pre = patch.pre
-    sigma = max(1.0, float(patch.r) / 8.0)
+    #: [1A.3] floor 0.5 (was 1.0): at r=4..8 the 1.0 floor upscaled
+    #: sigma up to 2x, over-smoothing small patches toward flat.
+    sigma = max(0.5, float(patch.r) / 8.0)
     if abs(sigma - float(pre.get("sigma", -1.0))) < 1e-9:
         return np.asarray(pre["log_lum_s"], dtype=np.float64)
     cache = pre.setdefault("_v3_smooth_cache", {})
@@ -709,8 +722,11 @@ def _layout_blocks(patch: _Patch):
         # alignment axis is unreliable (dims 0..7 stay masked then)
         ax_vec[8] = (ax_center_c - ax_outer_c) / c_ax
         ax_mask[8] = True
-    if not any(ax_mask[1:]):
-        axial_valid = bool(axial_valid and ax_mask[0])
+    #: [1A.3 typo fix] with no orientation-aligned sector dims the
+    #: axial form stands or falls with the rotation-invariant
+    #: centre-outer dim [8] (was ax_mask[0] over ax_mask[1:]).
+    if not any(ax_mask[:8]):
+        axial_valid = bool(axial_valid and ax_mask[8])
     ax = V3Block(vec=tuple(float(v) for v in ax_vec),
                  valid=bool(axial_valid),
                  valid_mask=_sync_mask(ax_mask, axial_valid),

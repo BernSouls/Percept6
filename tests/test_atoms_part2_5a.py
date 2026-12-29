@@ -380,6 +380,20 @@ def test_textured_patch_layout_valid_small_radius():
     assert found is not None and found.valid is True
 
 
+
+def test_boundary_collapsed_survives_partial_occlusion():
+    # [1A.3] outer ring mostly out of frame -> full histogram gated,
+    # but the collapsed per-ring mean must stay valid and score.
+    img = _make_img()
+    pre = _precompute(img)[0]
+    printable = V3.extract_forms(pre, (8.0, 8.0), 20.0)
+    coll = printable["BOUNDARY-collapsed"]
+    assert coll.valid_mask[0] is True            # inner ring measured
+    dz2 = FA.dz2_vector(coll, coll,
+                        np.ones(V3.FORM_DIMS["BOUNDARY-collapsed"]),
+                        V3.MIN_DIMS["BOUNDARY-collapsed"])
+    assert dz2 is not None and len(dz2) >= 1
+
 def test_blob_layout_abstains_low_coherence():
     # [Audit C7 + Part 1.1] a radially symmetric blob has ~0 pooled
     # coherence: LAYOUT-pol must abstain (no aligning sectors to a
@@ -398,6 +412,12 @@ def test_blob_layout_abstains_low_coherence():
     assert ax.valid_mask[:8] == (False,) * 8       # sectors masked
     assert ax.valid_mask[8] is True                # centre-outer kept
     assert V3.select_layout_form(pol, pol) == "LAYOUT-ax"
+    #: [1A.3] the fallback must actually SCORE: centre-outer-only
+    #: pairwise distance is non-None (MIN_DIMS["LAYOUT-ax"] == 1),
+    #: not merely block.valid.  Identical blocks -> dz2 == [0].
+    dz2 = FA.dz2_vector(ax, ax, np.ones(V3.FORM_DIMS["LAYOUT-ax"]),
+                        V3.MIN_DIMS["LAYOUT-ax"])
+    assert dz2 is not None and len(dz2) == 1 and dz2[0] == pytest.approx(0.0)
 
 
 def test_old_artifact_schema_raises(tmp_path):

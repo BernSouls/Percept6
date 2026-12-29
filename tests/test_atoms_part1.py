@@ -74,9 +74,11 @@ def test_form_contracts_and_radii():
     assert V3.FORM_DIMS == {
         "BOUNDARY-full": 17, "BOUNDARY-collapsed": 2, "COLOUR": 6,
         "SURFACE": 10, "LAYOUT-pol": 17, "LAYOUT-ax": 9}
+    #: [1A.3] collapsed/ax minimums are 1: both are reduced-dim
+    #: fallbacks that must score on their surviving subset.
     assert V3.MIN_DIMS == {
-        "BOUNDARY-full": 9, "BOUNDARY-collapsed": 2, "COLOUR": 3,
-        "SURFACE": 5, "LAYOUT-pol": 9, "LAYOUT-ax": 5}
+        "BOUNDARY-full": 9, "BOUNDARY-collapsed": 1, "COLOUR": 3,
+        "SURFACE": 5, "LAYOUT-pol": 9, "LAYOUT-ax": 1}
     assert V3.radii_for_shape((96, 80)) == (2, 3, 5)
     assert V3.radii_for_shape((512, 512)) == (16, 23, 32)
     g = _golden()
