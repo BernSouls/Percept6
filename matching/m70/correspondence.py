@@ -1077,10 +1077,19 @@ def _place_feature(i: int, j: int, za, zb,
         temps = CT.readout_temperature_for(version)
     except (ValueError, KeyError):
         temps = READOUT_TEMPERATURE
-    return float(np.mean([
-        dim_agreement(za[ch][int(i)], zb[ch][int(j)],
-                      temps[ch], kernel_mode)
-        for ch in CHANNELS]))
+    #: [1B.1] feature-dim slicing: metadata slots never enter the
+    #: refinement-cost distance (full-width rows sliced here;
+    #: unknown widths pass through).
+    _vals = []
+    for ch in CHANNELS:
+        _a = za[ch][int(i)]
+        _b = zb[ch][int(j)]
+        if _a.shape[0] == int(CT.READOUT_DIMS_V1[ch]):
+            _fd = list(CT.feature_dims(ch))
+            _a = _a[_fd]
+            _b = _b[_fd]
+        _vals.append(dim_agreement(_a, _b, temps[ch], kernel_mode))
+    return float(np.mean(_vals))
 
 
 def _proposal_matrix(channel_mats, comb_mat, proposal_pool):
@@ -2340,8 +2349,10 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         if vsim_active:
             #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled
             #: UNMODULATED vsim node agreement (vsim_node).
+            #: [1B.1] feature-sliced rows (VS also slices internally
+            #: as the choke point; this keeps the vnode path explicit).
             vnode[ch] = _pair_mean([
-                VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch)
+                VS.channel_similarity(_za_ch[i], _zb_ch[j], vsim, ch)
                 for i, j in pairs], ch)
 
     typed = {ch: 0.0 for ch in CHANNELS}

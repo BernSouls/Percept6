@@ -176,7 +176,9 @@ def test_b2_query_weighting_uses_only_query_self_evidence():
     ga["STRUCTURE"] = C.ChannelGeometry("STRUCTURE", "qa", ids, (e,))
     qw1 = QW.query_self_weights(qa, ga)
     assert set(qw1.channel_weights) == set(CHANNELS)
-    assert len(qw1.feature_weights["COLOUR"]) == C.READOUT_DIMS["COLOUR"]
+    #: [1B.1] feature_weights are FEATURE-width (metadata excluded).
+    assert len(qw1.feature_weights["COLOUR"]) == len(
+        C.feature_dims("COLOUR"))
     assert len(set(qw1.feature_weights["COLOUR"])) > 1
     assert qw1.node_weights["qa:p000"] == pytest.approx(qw1.node_weights["qa:p002"])
     assert qw1.node_weights["qa:p000"] < qw1.node_weights["qa:p003"]

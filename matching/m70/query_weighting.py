@@ -305,11 +305,16 @@ def _repetition_channel(pm, channel, threshold, feature_scale=True):
         raise ValueError("threshold must be in [0, 1]")
     mat = np.asarray([getattr(r, channel.lower()) for r in pm.readouts],
                      dtype=float)
+    from matching.m70 import contracts as CT
     if feature_scale:
-        from matching.m70 import contracts as CT
         version = CT.descriptor_version_of_readouts(pm.readouts)
         mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
                                dtype=float)
+    #: [1B.1] repetition distances run over FEATURE dims only:
+    #: metadata slots (strength gates, anchor Lab, coarse
+    #: duplicates) never enter the density sim.
+    if mat.ndim == 2 and mat.shape[1] == int(CT.READOUT_DIMS_V1[channel]):
+        mat = mat[:, list(CT.feature_dims(channel))]
     #: [Part 3] v1-only: COLOUR never abstains (the v2 abstained-row
     #: exclusion died with v2), so `abst` is identically all-False and
     #: local_density sees every row.
@@ -395,6 +400,12 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         version = CT.descriptor_version_of_readouts(pm.readouts)
         scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
                                   dtype=float)
+        #: [1B.1] dispersion/reliability/feats over FEATURE dims
+        #: only (feature_weights are feature-width tuples now;
+        #: correspondence consumption already slices/accepts both).
+        if scaled.ndim == 2 and scaled.shape[1] == int(
+                CT.READOUT_DIMS_V1[ch]):
+            scaled = scaled[:, list(CT.feature_dims(ch))]
         mats[ch] = scaled
         #: [Part 3] the v2-only measured-Places/chromatic-slots
         #: dispersion branch died with v2; v1 dispersion is the plain

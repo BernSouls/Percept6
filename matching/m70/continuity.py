@@ -517,7 +517,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         d_xy = np.hypot(anchors[:, None, 0] - anchors[None, :, 0],
                         anchors[:, None, 1] - anchors[None, :, 1])
         for ch in CHANNELS:
-            fv = np.asarray(z_by_ch[ch], dtype=np.float64)
+            #: [1B.1] feature-dim slicing: metadata slots (BOUNDARY
+            #: strength gate, COLOUR anchor/coarse) never enter the
+            #: long-range feature distances.
+            fv = _slice_feature_rows(
+                np.asarray(z_by_ch[ch], dtype=np.float64))
             d_feat = np.sqrt(np.maximum(
                 ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
             #: [Part 2C-IND] abstained COLOUR rows carry NO colour
@@ -1434,8 +1438,15 @@ def place_channel_scores(pm_a: PlaceMap, i: int, pm_b: PlaceMap, j: int,
     zb = {ch: _normed(pm_b.readouts, ch, version)[j] for ch in CHANNELS}
     out: Dict[str, float] = {}
     for ch in CHANNELS:
-        out[ch] = dim_agreement(za[ch], zb[ch], temps[ch],
-                                kernel_mode)
+        #: [1B.1] feature-dim slicing (dim_agreement itself does not
+        #: slice): metadata slots never enter this distance either.
+        if za[ch].shape[0] == int(CT.READOUT_DIMS_V1[ch]):
+            _fd = list(CT.feature_dims(ch))
+            out[ch] = dim_agreement(za[ch][_fd], zb[ch][_fd], temps[ch],
+                                    kernel_mode)
+        else:
+            out[ch] = dim_agreement(za[ch], zb[ch], temps[ch],
+                                    kernel_mode)
     out["combined"] = float(np.mean([out[ch] for ch in CHANNELS]))
     return out
 

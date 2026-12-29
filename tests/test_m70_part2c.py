@@ -195,3 +195,60 @@ def test_typed_structure_is_continuity_only(tmp_path):
     assert set(geoms) == set(CHANNELS)
     for ch in CHANNELS:
         assert geoms[ch].view_id == pm.view_id
+
+
+# ------------------------------------------- 1B.1 leak-freedom pins
+def test_vs_channel_similarity_ignores_metadata_slots():
+    from matching.m70 import variable_similarity as VS
+    p = VS.default_params("v1")
+    rng = np.random.default_rng(5)
+    for ch in ("BOUNDARY", "COLOUR"):
+        d = C.READOUT_DIMS_V1[ch]
+        a = rng.normal(size=d)
+        b = rng.normal(size=d)
+        meta = [i for i in range(d)
+                if i not in C.feature_dims(ch)]
+        assert meta, ch
+        b2 = b.copy()
+        b2[meta] = b2[meta] + 37.0          # huge metadata perturbation
+        s1 = VS.channel_similarity(a, b, p, ch)
+        s2 = VS.channel_similarity(a, b2, p, ch)
+        assert s1 == pytest.approx(s2, abs=1e-15)
+        # feature-width inputs accepted and identical
+        fd = list(C.feature_dims(ch))
+        s3 = VS.channel_similarity(a[fd], b[fd], p, ch)
+        assert s3 == pytest.approx(s1, abs=1e-15)
+
+
+def test_place_channel_scores_and_place_feature_ignore_metadata():
+    def reads(pre):
+        return [C.PlaceReadouts(
+            place_id="p%d" % k,
+            boundary=tuple(pre + 0.01 * d for d in range(58)),
+            colour=tuple(pre + 0.02 * d for d in range(60)),
+            surface=tuple(pre + 0.03 * d for d in range(33)),
+            structure=tuple(pre + 0.04 * d for d in range(29)))
+            for k in range(2)]
+
+    def pm_of(rs):
+        pls = [SimpleNamespace(place_id=r.place_id) for r in rs]
+        return SimpleNamespace(places=pls, readouts=rs)
+
+    ra, rb = reads(0.0), reads(0.5)
+    sa = CT.place_channel_scores(pm_of(ra), 0, pm_of(rb), 1)
+    # perturb ONLY metadata slots of rb[1]
+    from dataclasses import replace as _rep
+    col = list(rb[1].colour)
+    for i in (51, 52, 53, 56):
+        col[i] += 25.0
+    bnd = list(rb[1].boundary)
+    bnd[16] += 9.0
+    rb2 = [rb[0], _rep(rb[1], colour=tuple(col), boundary=tuple(bnd))]
+    sb = CT.place_channel_scores(pm_of(ra), 0, pm_of(rb2), 1)
+    assert sa == pytest.approx(sb)
+    # _place_feature (refinement cost) likewise
+    za = {ch: np.array([getattr(ra[0], ch.lower())]) for ch in CHANNELS}
+    zb1 = {ch: np.array([getattr(rb[1], ch.lower())]) for ch in CHANNELS}
+    zb2 = {ch: np.array([getattr(rb2[1], ch.lower())]) for ch in CHANNELS}
+    assert COR._place_feature(0, 0, za, zb1) == pytest.approx(
+        COR._place_feature(0, 0, za, zb2))

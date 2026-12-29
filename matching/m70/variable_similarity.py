@@ -43,6 +43,11 @@ def _check_dims(channel: str, length: int, version: str) -> None:
     dims = CT.readout_dims_for(version)          # raises on unknown version
     if length == dims[channel]:
         return
+    #: [1B.1] a feature-sliced vector (contracts.feature_dims) is
+    #: also a valid input: metadata dims are excluded before the
+    #: distance, never leaked into it.
+    if version == "v1" and length == len(CT.feature_dims(channel)):
+        return
     _other = "v2" if version == "v1" else "v1"
     if length == CT.readout_dims_for(_other)[channel]:
         raise ValueError(
@@ -647,8 +652,23 @@ def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
     profiles, so the v1 kernel stays bit-identical).
 
     [Part 3] the v2 COLOUR [6, 7] metadata mask died with the v2
-    descriptor (no v2 profile can be constructed any more)."""
+    descriptor (no v2 profile can be constructed any more).
+
+    [1B.1] FEATURE_META_DIMS slicing at the VS choke point: a
+    full-width mse (and full-width stored weights/tolerances) is
+    restricted to contracts.feature_dims(channel) HERE, so metadata
+    slots can never enter any VS distance (correspondence vnode /
+    structure-modulated means, motifs, the fitter objective) and
+    FEATURE_META_DIMS_V1 ablation is honoured by construction."""
     w, t = _dim_scale(params, channel, confidence, support=support)
+    _full = int(CT.READOUT_DIMS_V1[channel])
+    _fd = CT.feature_dims(channel)
+    if len(_fd) != _full:
+        if mse.shape[0] == _full:
+            mse = mse[list(_fd)]
+        if w.shape[0] == _full:
+            w = w[list(_fd)]
+            t = t[list(_fd)]
     scale = float(CT.readout_temperature_for(
         params.descriptor_version)[channel]) * (t ** 2)
     sub = np.exp(-np.maximum(mse, 0.0) / scale)
