@@ -357,3 +357,32 @@ def test_tracked_view_input_moves_unanchored_sidecars():
     assert view.graph.t_junction_positions == [(11.0, 21.0)]
     # original graph untouched (deepcopy discipline)
     assert graph.node_positions[7] == (1.0, 1.0)
+
+
+def test_tracked_view_input_live_prune_keeps_sidecars():
+    """[S2.2-5] The live_ids prune in tracked_view_input deleted
+    EVERY non-live node_positions entry -- including unanchored
+    sidecar detections (BORDER_OWNERSHIP/ENDSTOPPED/...), which by
+    construction never appear in live_ids.  That zeroed
+    BOUNDARY[24/26/28/30] in every RUNNER tracked map (the X-ray's
+    z4 slots), even after propagation.  Sidecars now survive the
+    prune (riding the nearest-anchor displacement); anchored-but-
+    dead nodes are still pruned from both dicts."""
+    anch = {i: (float(i), 0.0) for i in range(120)}
+    npos = dict(anch)
+    npos[500] = (1.0, 1.0)            # unanchored sidecar near anchor 0
+    # anchor 119 is dead (absent from positions/live); all others
+    # translate by (+10, +20)
+    positions = {i: (float(i) + 10.0, 20.0) for i in range(119)}
+    graph = NS(subgraph=NS(anchor_of_node=dict(anch)),
+               node_positions=dict(npos),
+               t_junction_positions=[], vertex_junction_positions=[])
+    view = tracked_view_input(graph, IMG, positions,
+                              live_ids=set(positions))
+    np_after = view.graph.node_positions
+    assert np_after[500] == (11.0, 21.0)     # survived AND shifted
+    assert 119 not in view.graph.subgraph.anchor_of_node
+    assert 119 not in np_after               # anchored-dead pruned
+    assert len(view.graph.subgraph.anchor_of_node) == 119
+    # original graph untouched (deepcopy discipline)
+    assert graph.node_positions[500] == (1.0, 1.0)

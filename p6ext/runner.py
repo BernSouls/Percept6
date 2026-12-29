@@ -276,8 +276,11 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
 
         if node_positions:
             for _nid in list(node_positions):
-                if anchors is not None and _nid in anchors:
-                    continue  # anchored: moved (or consistently stale)
+                if anchors is not None:
+                    _nk = (_nid if _add_new
+                           else _legacy_key(anchors, _nid))
+                    if _nk is not None and _nk in anchors:
+                        continue  # anchored: moved (or consistently stale)
                 _sx, _sy = _shift(node_positions[_nid])
                 node_positions[_nid] = (_sx, _sy)
         _tj = getattr(graph, "t_junction_positions", None)
@@ -305,11 +308,20 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
         _n_keep = sum(1 for _n in anchors if _n in _live)
         from matching.m70.placemap import PLACE_MIN as _PLACE_MIN
         if _n_keep >= int(_PLACE_MIN):
+            _anchored = set(anchors)
             for _nid in [n for n in anchors if n not in _live]:
                 del anchors[_nid]
             if node_positions:
+                #: [S2.2-5] unanchored sidecar detections (border
+                #: ownership / end-stopped / corner / junction:
+                #: node_positions without an anchor_of_node entry)
+                #: are not tracks and never appear in live_ids;
+                #: deleting their positions here zeroed
+                #: BOUNDARY[24/26/28/30] in every runner tracked map
+                #: (they ride the propagation above instead).
+                #: Anchored-but-dead nodes are still pruned.
                 for _nid in [n for n in node_positions
-                             if n not in _live]:
+                             if n not in _live and n in _anchored]:
                     del node_positions[_nid]
     if keep_ids is not None:
         graph = _restrict_graph_nodes(graph, keep_ids)
