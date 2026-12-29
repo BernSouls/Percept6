@@ -411,7 +411,7 @@ def test_l3_clipped_white_paw_keeps_luminance_channels():
                   + rng.normal(0, 6, (h, w, 1)), 0, 255).astype(np.uint8)
     yy, xx = np.mgrid[0:h, 0:w]
     blob = (xx - 128) ** 2 + (yy - 96) ** 2 <= 30 ** 2
-    img[blob] = (255, 255, 255)     # clipped white paw, bright_uniform_border=False
+    img[blob] = (255, 255, 255)     # clipped white paw (colour-invalid)
     pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1",
                             view_input=_fake_view(img))
     reads = {r.place_id: r for r in pm.readouts}
@@ -435,8 +435,7 @@ def test_l3_clipped_white_paw_keeps_luminance_channels():
     assert struct_ok                # ... and in STRUCTURE
     # validity split at the paw centre: luminance valid, colour not
     from perception.filters import linear_grey
-    pc = PM._view_precompute(linear_grey(img), img, 8.0,
-                           bright_uniform_border=False)
+    pc = PM._view_precompute(linear_grey(img), img, 8.0)
     assert bool(pc["valid"][96, 128]) is True
     assert bool(pc["valid_col"][96, 128]) is False
 

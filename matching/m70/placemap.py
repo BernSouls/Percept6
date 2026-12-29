@@ -192,13 +192,21 @@ FIGURE_RAMP_LO: float = 4.0
 FIGURE_RAMP_MIN_HI: float = 12.0
 
 
-def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray
+def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray,
+                          valid: np.ndarray = None
                           ) -> Tuple[bool, float, float, float]:
     """Shared CIELAB uniform-border gate (one rule for figure and colour).
 
     Returns ``(uniform_border, median_L, median_A, median_B)``.  The same
     border strip, CIELAB median and delta-E <= FIGURE_BORDER_DELTA_E rule
     must be used by figure_weight_map and border_illuminant.
+
+    [S2.2-4] ``valid`` (optional pixel-validity mask) restricts the
+    border sample to measurable pixels: clipped/shadow border pixels
+    cannot poison the medians or the inlier fraction.  When fewer
+    than half the border pixels are valid the gate abstains -- a
+    sliver of valid border is not an illuminant estimate.  ``None``
+    keeps the legacy all-border-pixels behaviour (figure_weight_map).
     """
     h, w = int(L.shape[0]), int(L.shape[1])
     if h < 4 or w < 4:
@@ -209,6 +217,13 @@ def _uniform_border_stats(L: np.ndarray, A: np.ndarray, B: np.ndarray
     border[-bw:, :] = True
     border[:, :bw] = True
     border[:, -bw:] = True
+    if valid is not None:
+        _vm = np.asarray(valid, dtype=bool)
+        if _vm.shape == border.shape:
+            sample = border & _vm
+            if int(sample.sum()) < max(8, 0.5 * float(border.sum())):
+                return False, 0.0, 0.0, 0.0
+            border = sample
     bL, bA, bB = L[border], A[border], B[border]
     mL, mA, mB = float(np.median(bL)), float(np.median(bA)), float(np.median(bB))
     bd = np.sqrt((bL - mL) ** 2 + (bA - mA) ** 2 + (bB - mB) ** 2)
@@ -651,7 +666,8 @@ def _rgb01(rgb: np.ndarray) -> np.ndarray:
     return np.clip(arr, 0.0, 1.0)
 
 
-def _border_illuminant_gains(lin: np.ndarray) -> np.ndarray:
+def _border_illuminant_gains(lin: np.ndarray,
+                              valid: np.ndarray = None) -> np.ndarray:
     """Estimate illuminant gains from the image border only (no object bias).
 
     [Build F3 / #3] A (near-)black uniform border ABSTAINS (unit gains):
@@ -660,9 +676,30 @@ def _border_illuminant_gains(lin: np.ndarray) -> np.ndarray:
     gains [0, 0, 0] and turning the entire image black.  Abstention when
     the target (or any single border channel mean) is at/below
     ``V2_SHADOW_MIN`` returns raw Lab instead.
+
+    [S2.2-4] ``valid`` restricts the border sample to measurable
+    pixels (clipped/shadow border pixels must not skew the channel
+    means); ``None`` keeps the legacy strip-concatenation bit-exact.
     """
     h, w = lin.shape[:2]
     b = max(1, int(round(0.06 * min(h, w))))
+    if valid is not None:
+        _vm = np.asarray(valid, dtype=bool)
+        if _vm.shape == (h, w):
+            _bm = np.zeros((h, w), dtype=bool)
+            _bm[:b, :] = True
+            _bm[-b:, :] = True
+            _bm[:, :b] = True
+            _bm[:, -b:] = True
+            _bm &= _vm
+            if int(_bm.sum()) < 8:
+                return np.ones(3, dtype=np.float64)
+            border = lin[_bm]
+            means = border.mean(axis=0)
+            target = float(np.mean(means))
+            if target <= V2_SHADOW_MIN or float(np.min(means)) <= V2_SHADOW_MIN:
+                return np.ones(3, dtype=np.float64)
+            return target / np.maximum(means, 1e-4)
     border = np.concatenate([
         lin[:b, :, :].reshape(-1, 3), lin[-b:, :, :].reshape(-1, 3),
         lin[:, :b, :].reshape(-1, 3), lin[:, -b:, :].reshape(-1, 3)], axis=0)
@@ -731,7 +768,12 @@ def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
         # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
         # (scene-referred); the cube-root Lab branch handles t > 1.
         # Sensor saturation belongs to the image itself, upstream.
-        lin = lin * _border_illuminant_gains(lin)
+        #: [S2.2-4] gains estimated over measurable border pixels
+        #: only (per-channel linear clip/shadow rule, same family
+        #: as _snr_valid_mask) so a clipped border cannot skew them.
+        _lin_max = lin.max(axis=-1)
+        _gvalid = (_lin_max > V2_SHADOW_MIN) & (_lin_max < V2_CLIP_MAX)
+        lin = lin * _border_illuminant_gains(lin, valid=_gvalid)
     xyz = lin @ M_srgb_to_xyz.T
     wp = np.array([0.95047, 1.0, 1.08883])
     t = xyz / wp
@@ -756,7 +798,13 @@ def colour_fields(rgb: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray, n
         if arr.ndim != 3 or arr.shape[-1] < 3:
             return _rgb_to_lab(rgb, grey_world=False)
         L0, A0, B0 = _rgb_to_lab(arr, grey_world=False)
-        uniform, _mL, _mA, _mB = _uniform_border_stats(L0, A0, B0)
+        #: [S2.2-4] SAME gate as the v3 precompute: uniform-border
+        #: stats over measurable (valid) border pixels only.
+        from perception.filters import linear_grey as _linear_grey
+        _grey = np.asarray(_linear_grey(arr), dtype=np.float64)
+        _valid, _lin = _snr_valid_mask(_grey, arr)
+        uniform, _mL, _mA, _mB = _uniform_border_stats(
+            L0, A0, B0, valid=_valid)
         if not uniform:
             return L0, A0, B0
         return _rgb_to_lab(arr, grey_world=False, border_illuminant=True)
@@ -1432,28 +1480,7 @@ def _grad2_full(a: np.ndarray):
     return z0, z0
 
 
-def _border_illuminant_correct(a_s, b_s, l_s, valid_col):
-    """[Part 2B3 + 1B.2 guard] frame-level colour constancy on
-    smoothed Lab, gated by the SHARED uniform-border rule
-    (:func:`_uniform_border_stats`: >=90% of border pixels within
-    FIGURE_BORDER_DELTA_E of the border median).
-
-    Only a uniform border yields an illuminant estimate (its median
-    chroma, subtracted everywhere -- frame level only, never
-    patch-local).  A cluttered/non-uniform border ABSTAINS (inputs
-    returned unchanged): the previous brightest-decile fallback
-    subtracted bright FOREGROUND/specular object chroma from
-    ``a_s``/``b_s`` on exactly those frames -- a photometry leak,
-    now deleted.  ``valid_col`` is retained in the signature for
-    call-site compatibility (the shared gate reads the smoothed
-    planes, whose invalid pixels are already mask-filled)."""
-    uniform, _mL, mA, mB = _uniform_border_stats(l_s, a_s, b_s)
-    if not uniform:
-        return a_s, b_s
-    return a_s - mA, b_s - mB
-
-def _view_precompute(grey, rgb, support_r: float, *,
-                   bright_uniform_border: bool = False) -> Dict[str, Any]:
+def _view_precompute(grey, rgb, support_r: float) -> Dict[str, Any]:
     """[Build F3 / #8 PERF_TRAP] Per-view masked maps, computed ONCE.
 
     [Part 3] formerly the v2 descriptor's per-view precompute
@@ -1475,12 +1502,12 @@ def _view_precompute(grey, rgb, support_r: float, *,
     highlights are blind for COLOUR but keep their silhouette in
     BOUNDARY/SURFACE/STRUCTURE -- the 1-px erosion of ``valid_grad``
     must not erase a clipped-white object against mid-grey clutter.
-    (``bright_uniform_border`` no longer changes luminance
-    validity, but it is NOT dead: when set (bright uniform frame
-    border), ``valid_col`` keeps the SNR mask alone instead of
-    intersecting the luminance range -- reachable on
-    bright-bordered frames and load-bearing there.  Removal was
-    audited in Z9.5 F22 and rejected; see findings.)
+    [S2.2-4] ``valid_col`` intersects the SNR mask with the
+    luminance range UNCONDITIONALLY (clipped/shadow chroma is not
+    evidence); the former ``bright_uniform_border`` waiver is
+    removed -- it was never passed True by any caller, and the
+    Z9.5 F22 retention rationale does not survive a clipped-pixel
+    poisoning audit.
     """
     from scipy.ndimage import gaussian_filter as _gf
     from scipy.ndimage import binary_erosion as _erode
@@ -1503,8 +1530,7 @@ def _view_precompute(grey, rgb, support_r: float, *,
     # too unless the whole frame had a bright uniform border, so
     # clipped objects vanished from every luminance channel.
     valid = (g > V2_SHADOW_MIN) & (g <= 1.0)
-    valid_col = valid_col & (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX) \
-        if not bright_uniform_border else valid_col
+    valid_col = valid_col & (g > V2_SHADOW_MIN) & (g < V2_CLIP_MAX)
     valid_grad = (_erode(valid, iterations=1, border_value=1)
                   if valid.size else valid)
     valid_col_grad = (_erode(valid_col, iterations=1, border_value=1)
@@ -1548,14 +1574,22 @@ def _view_precompute(grey, rgb, support_r: float, *,
     #: only if masks say so; values are simply uninformative).
     if rgb_arr is not None:
         _L_lab, _A_lab, _B_lab = _rgb_to_lab(rgb_arr)
+        #: [S2.2-4] frame-level colour constancy UNIFIED with the
+        #: m70 colour_fields rule: shared uniform-border gate over
+        #: valid_col border pixels only (clipped/shadow border
+        #: pixels cannot poison the estimate), then the shared
+        #: multiplicative linear-light gains inside _rgb_to_lab.
+        #: (The former subtractive smoothed-Lab median rule gated
+        #: on mask-filled planes ignoring valid_col and diverged
+        #: from m70 on the same frame.)
+        _uniform, _mL, _mA, _mB = _uniform_border_stats(
+            _L_lab, _A_lab, _B_lab, valid=valid_col)
+        if _uniform:
+            _L_lab, _A_lab, _B_lab = _rgb_to_lab(
+                rgb_arr, border_illuminant=True)
         l_s = _masked_smooth(_L_lab, valid_col, sigma, 0.0)
         a_s = _masked_smooth(_A_lab, valid_col, sigma, 0.0)
         b_s = _masked_smooth(_B_lab, valid_col, sigma, 0.0)
-        # [Part 2B3] frame/scene-level colour constancy: subtract the
-        # border-illuminant chroma (robust median; bright-decile
-        # fallback) from the smoothed opponents.  Frame-level only -
-        # never patch-local (that would erase solid patch colours).
-        a_s, b_s = _border_illuminant_correct(a_s, b_s, l_s, valid_col)
         a_raw = np.where(valid_col, _A_lab, 0.0)
         b_raw = np.where(valid_col, _B_lab, 0.0)
     else:

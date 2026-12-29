@@ -176,3 +176,46 @@ def PLACE_IDS_OK(pm) -> bool:
     ids = pm.place_ids
     return len(set(ids)) == len(ids) and all(
         p.view_id == pm.view_id and p.object_id == pm.object_id for p in pm.places)
+
+
+def test_constancy_unified_m70_v3_clipped_border_robust():
+    # [S2.2-4] ONE colour-constancy rule for m70 (colour_fields) and
+    # v3 (_view_precompute): shared uniform-border gate over VALID
+    # border pixels only + shared multiplicative linear gains.
+    # The former v3 subtractive smoothed-Lab rule gated on
+    # mask-filled planes ignoring valid_col and diverged from m70;
+    # clipped border pixels poisoned both estimates.
+    from perception.filters import linear_grey
+
+    def _frame(clipped):
+        img = np.full((96, 96, 3), (200, 150, 100), dtype=np.uint8)
+        img[36:60, 36:60] = (120, 60, 180)  # solid purple patch
+        if clipped:
+            img[:, :48] = (255, 255, 255)  # left half clipped away
+        return img
+
+    def _probe(img):
+        grey = np.asarray(linear_grey(img), dtype=np.float64)
+        L, A, B = PM.colour_fields(img, "border_illuminant")
+        pre = PM._view_precompute(grey, img, 10.0)
+        strip = (slice(0, 6), slice(60, 92))  # right border (valid)
+        _Lr, Ar, _Br = PM._rgb_to_lab(img)
+        return (float(np.median(np.abs(A[strip]))),
+                float(np.median(np.abs(B[strip]))),
+                float(A[48, 48]), float(B[48, 48]),
+                float(pre["a_s"][48, 48]), float(pre["b_s"][48, 48]),
+                float(Ar[48, 48]))
+
+    bA, bB, cA, cB, vA, vB, rawA = _probe(_frame(False))
+    # correction fired and neutralised the tinted border
+    assert bA < 1.0 and bB < 1.0, (bA, bB)
+    assert abs(cA - rawA) > 5.0  # gains actually applied
+    # m70 and v3 agree on the same frame (same rule; v3 smooths
+    # over a locally constant patch, so identity at the centre)
+    assert abs(vA - cA) < 1.0 and abs(vB - cB) < 1.0, (vA, cA, vB, cB)
+    # clipped half-border cannot skew the estimate: identical
+    # neutralisation from the valid border pixels alone
+    bA2, bB2, cA2, cB2, vA2, vB2, _r = _probe(_frame(True))
+    assert bA2 < 1.0 and bB2 < 1.0, (bA2, bB2)
+    assert abs(cA2 - cA) < 1.0 and abs(cB2 - cB) < 1.0
+    assert abs(vA2 - cA2) < 1.0 and abs(vB2 - cB2) < 1.0

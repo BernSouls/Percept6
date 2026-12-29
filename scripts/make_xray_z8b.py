@@ -417,7 +417,7 @@ def render_l3_strip():
         if d <= 10 and centre_col7 is None: centre_col7 = float(r.colour[7])
         if 20 <= d <= 42:
             rim_b16 = max(rim_b16, float(r.boundary[16])); struct_rim = max(struct_rim, float(np.linalg.norm(r.structure)))
-    pc = PM._view_precompute(linear_grey(img), img, 8.0, bright_uniform_border=False)
+    pc = PM._view_precompute(linear_grey(img), img, 8.0)  # [S2.2-4] bright_uniform_border kwarg removed
     fig, axs = plt.subplots(1, 4, figsize=(16, 4))
     axs[0].imshow(img); axs[0].set_title("clipped white paw on mid-grey", fontsize=9)
     axs[1].imshow(pc["valid"].astype(float), cmap="gray", vmin=0, vmax=1); axs[1].set_title(f"valid (luminance) centre={bool(pc['valid'][96,128])}", fontsize=9)
