@@ -345,8 +345,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     * ``selection="blended"`` -- non-negative cost = distance +
       FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
       -- geometry+typed edges decide the pair, readout is a tiny tie-break.
-    ``active_channels`` limits score fusion, not the shared correspondence
-    proposals. Proper subsets disable cross-channel motif scoring.
+    ``active_channels`` limits score fusion AND proposal generation:
+    pose-Hough votes and the refinement feature matrix are computed
+    over the included channels only [1C.2]. Proper subsets disable
+    cross-channel motif scoring.
     ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
     (build-F default; drops the single weakest channel per pair so one
     collapsed channel cannot veto proposals), ``"linear"`` (plain channel
@@ -564,8 +566,10 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     qw_self = (query_self if query_self is not None else
                QW.query_self_weights(pm_a, geoms_a)) if (query_weighting or query_self is not None) else None
     query_motifs, cand_motifs = (), ()
-    # This is a scoring ablation: pose proposals still use the shared
-    # all-channel correspondence machinery, not a separate matcher.
+    # [1C.2] This is a scoring ablation: score fusion AND proposal
+    # generation (pose-Hough votes + refinement feature matrix) are
+    # restricted to `included`; the shared correspondence machinery
+    # (families, refinement, assignment) is reused, not duplicated.
     included = tuple(CHANNELS if active_channels is None else active_channels)
     if not included or len(set(included)) != len(included) or set(included) - set(CHANNELS):
         raise ValueError("active_channels must be a nonempty subset of CHANNELS")
@@ -654,7 +658,40 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
             allowed_frac=(float(_n_all / _n_tot) if _n_tot else 0.0),
             mean_candidates_per_query=(
                 float(_n_all / len(pm_a.places)) if len(pm_a.places) else 0.0))
-    prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
+    if set(included) != set(CHANNELS):
+        #: [1C.2 ablation honesty] a strict ``active_channels`` subset
+        #: gates PROPOSAL generation too, not only final score fusion:
+        #: inactive channels may not vote in the pose Hough
+        #: (prop_mat) nor steer refinement through the feature matrix
+        #: (feat_mat).  The full-channel default path below is
+        #: untouched (bit-identical).
+        _idx = [CHANNELS.index(c) for c in included]
+        _sub = channel_mats[_idx]
+        _fin = np.isfinite(_sub)
+        _cnt = _fin.sum(axis=0)
+        _sub_comb = np.where(
+            _cnt > 0,
+            np.exp(np.where(_fin, np.log(np.maximum(_sub, 1e-6)), 0.0
+                            ).sum(axis=0) / np.maximum(_cnt, 1)),
+            0.0)
+        if _allowed is not None:
+            _sub_comb = np.where(_allowed, _sub_comb, 0.0)
+        if len(_idx) == 1:
+            #: "trimmed" would drop the only channel and zero every
+            #: proposal; a single included channel votes as itself.
+            prop_mat = np.where(_fin[0], _sub[0], 0.0)
+        else:
+            prop_mat = _proposal_matrix(_sub, _sub_comb, proposal_pool)
+        _sub_feat = np.where(
+            _cnt > 0,
+            np.where(_fin, _sub, 0.0).sum(axis=0) / np.maximum(_cnt, 1),
+            0.0)
+        #: preserve NaN abstention semantics of the original feat_mat
+        #: (pose-band exterior stays NaN, never a finite 0.0 that
+        #: could beat the dustbin inside _refine).
+        feat_mat = np.where(np.isfinite(feat_mat), _sub_feat, feat_mat)
+    else:
+        prop_mat = _proposal_matrix(channel_mats, comb_mat, proposal_pool)
 
     # --- sparse proposals ---------------------------------------------------
     fam_b_idx: Dict[str, List[int]] = {}
@@ -2018,13 +2055,18 @@ def _geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
                 for eb in cands:
                     parts = _edge_parts(ea, eb, ratio=1.0,
                                         kind_mode=kind_mode)
-                    #: rotation-tolerant bearing agreement: frames normally
-                    #: rotate with the object (parts["bearing"]), while a
-                    #: geometry-only rotated layout may keep frame 0; take
-                    #: the geometry-consistent best of the two.
-                    b_ag = max(float(parts["bearing"]),
-                               _bearing_agreement(ea.bearing,
-                                                  float(eb.bearing) - rot))
+                    #: [1C.2 bearing-frame fix] GeometryEdge.bearing is
+                    #: already canonical -- measured in the source
+                    #: place's directed frame (continuity Directed
+                    #: Frame Rule) -- so it is rotation-invariant and
+                    #: must be compared DIRECTLY (audit 1A removed the
+                    #: old `bearing + rot` loophole for exactly this
+                    #: reason).  The former max(direct, eb.bearing-rot)
+                    #: fallback double-rotated and let wrong bearings
+                    #: pass whenever they matched under the shift.
+                    #: `rot` still serves the anchor-cloud alignment
+                    #: above; it must not touch edge bearings.
+                    b_ag = float(parts["bearing"])
                     ag_geom = b_ag * parts["distance_ratio"]
                     if ag_geom > best_geom:
                         best_geom = ag_geom

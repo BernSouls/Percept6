@@ -395,3 +395,60 @@ def _textured_scene():
     return img
 
 
+
+
+# ----------------------------------------- [1C.2] ablation honesty
+def test_active_channels_gates_proposals_and_feature():
+    # [1C.2] With active_channels=("COLOUR",), B's INACTIVE readouts
+    # must not influence anything: not the pose-Hough votes
+    # (prop_mat), not the refinement feature matrix (feat_mat).
+    # Fixture: COLOUR copies A at identity; inactive channels copy A
+    # at the DERANGED index pi(k)=k+1, so pre-fix they actively vote
+    # for a shifted pairing while COLOUR votes identity.  Holding
+    # (a) inactive=identity copies vs (b) inactive=deranged copies,
+    # every reported outcome (combined, votes, pairs, affine) must
+    # be bit-identical post-fix; pre-fix the family votes differ.
+    coords = [(12.0 + 9.0 * (k % 4), 14.0 + 9.0 * (k // 4))
+              for k in range(12)]
+    img = np.tile(np.linspace(30, 210, 64, dtype=np.uint8), (64, 1))
+    img = np.stack([img, img, img], axis=2)
+    vf = _fake_fields(img)
+    reads_a = [_reads("a:p%03d" % k, "v1", seed=200 + k, scales=True)
+               for k in range(12)]
+
+    def _b_reads(derange):
+        out = []
+        for k in range(12):
+            src = (k + 1) % 12 if derange else k
+            out.append(C.PlaceReadouts("b:p%03d" % k, **{
+                ch.lower(): getattr(reads_a[k if ch == "COLOUR" else src],
+                                    ch.lower())
+                for ch in CHANNELS}))
+        return out
+
+    pm_a = _map("a", coords, reads_a, "v1")
+    ga = CT.build_channel_geometries(pm_a, "unused", view_fields=vf,
+                                     edge_graph_mode="hybrid")
+    res = {}
+    for tag, derange in (("identity", False), ("deranged", True)):
+        pm_b = _map("b", coords, _b_reads(derange), "v1")
+        gb = CT.build_channel_geometries(pm_b, "unused", view_fields=vf,
+                                         edge_graph_mode="hybrid")
+        # geometries are rebuilt per B, but edges come from anchors /
+        # view fields only in this fixture; to isolate the readout
+        # path entirely, reuse ga-shaped gb only when derange is off
+        # -- instead rebuild and rely on edge extras being readout-free
+        # here.  (If that assumption ever breaks, this test failing
+        # post-fix is the signal.)
+        res[tag] = COR.match_pair(pm_a, pm_b, geoms_a=ga, geoms_b=gb,
+                                  active_channels=("COLOUR",))
+    r_id, r_dg = res["identity"], res["deranged"]
+    # sanity: COLOUR identity structure is found in both runs
+    assert r_id["scores"]["combined"] > 0.9
+    assert r_dg["scores"]["combined"] > 0.9
+    assert r_dg["scores"]["combined"] == r_id["scores"]["combined"]
+    assert r_dg["family_votes"] == r_id["family_votes"]
+    assert r_dg["n_matched"] == r_id["n_matched"]
+    assert tuple(r_dg["alignment"].pairs) == tuple(r_id["alignment"].pairs)
+    assert np.array_equal(np.asarray(r_dg["a_matrix"]),
+                          np.asarray(r_id["a_matrix"]))
