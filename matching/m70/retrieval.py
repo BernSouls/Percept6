@@ -294,7 +294,7 @@ def place_features(pm: PlaceMap,
     [audit 2C] each channel block is divided by the frozen fit32 scales
     AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
     mean squared contribution equals ``mean(z^2) / T_ch``.  Without it
-    COLOUR (v2.1: 57 dims) drowned STRUCTURE (5 dims) and the high-dim blocks
+    COLOUR (61 dims) drowned STRUCTURE (29 dims) and the high-dim blocks
     dominated the distance.
 
     [v2.1 kernel consistency] ``kernel_mode`` matches the correspondence

@@ -18,6 +18,7 @@ Outputs (docs/verification/xray_channels by default):
 Nothing here feeds back into production; no numbers are hidden.
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -762,7 +763,7 @@ def panel_colour(pm_z4, edges, counts, bbox, tag, t, outdir):
     sector_chroma = np.hypot(C[:, 0:48:2].mean(axis=1),
                              C[:, 1:48:2].mean(axis=1))
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: COLOUR v1 (48 sector a/b + orientation + anchor Lab[51:54] + coarse [54:57]) \u2014 {_tracked_mode()}\n"
+    fig.suptitle(f"{tag} t={t}: COLOUR v1 (48 sector a/b + orientation [48:51] + anchor Lab[51:54] + coarse [54:57] + centre-surround/edge-sided [57:61]) \u2014 {_tracked_mode()}\n"
                  f"dot hue = anchor chroma angle atan2(b*,a*), saturation = |chroma|/50 (encoding disclosed, not true Lab)",
                  fontsize=13)
     ax = axes[0, 0]
@@ -1152,6 +1153,18 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
     return out
 
 
+def _git_sha() -> str:
+    """Short HEAD SHA for stats provenance ('unknown' off-repo)."""
+    import subprocess
+    try:
+        _r = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+                            capture_output=True, text=True, timeout=10)
+        _sha = (_r.stdout or "").strip()
+        return _sha or "unknown"
+    except Exception:
+        return "unknown"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", default="docs/verification/xray_channels")
@@ -1165,7 +1178,11 @@ def main():
     global _Z5_FLAG
     _Z5_FLAG = bool(args.enable_z5)
     stats = {"meta": {
-        "date": "2026-12-26", "head": (f"{_tracked_mode()} "
+        #: [S2.2-11] dynamic provenance (was a hardcoded stale date)
+        "date": datetime.datetime.now(
+            datetime.timezone.utc).strftime("%Y-%m-%d"),
+        "git_sha": _git_sha(),
+        "head": (f"{_tracked_mode()} "
                                       f"(z5_fixes={'on' if args.enable_z5 else 'off'}; "
                                       f"consensus=activity-cue B, figure=F)"),
         "z5_enabled": bool(args.enable_z5),
