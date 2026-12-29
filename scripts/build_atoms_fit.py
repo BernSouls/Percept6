@@ -197,6 +197,10 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         group = recs[0].get("instance_group")
         metas.append((stem, group))
         all_records.extend(_pair_records(recs))
+        #: [1A.1 fix] 4455453 deleted this assignment with Arm A,
+        #: leaving negs={} -> KeyError at both FIT (:280) and DEV
+        #: (:380) consumption sites.  Restored verbatim.
+        negs[stem] = _make_negatives(recs, rng)
         sessions[stem] = (recs, _extract_session(videos[stem], recs))
         print("[%s] %d pairs, %d endpoints extracted"
               % (stem, len(recs), len(sessions[stem][1].endpoints)),
