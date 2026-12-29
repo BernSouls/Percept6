@@ -41,7 +41,8 @@ from PIL import Image
 CHANNELS = ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")
 CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
            "SURFACE": "surface", "STRUCTURE": "structure"}
-DIMS = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
+from matching.m70 import contracts as _CT  # [Step 1D] single source
+DIMS = {ch: int(_CT.READOUT_DIMS[ch]) for ch in CHANNELS}
 TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
            "cat5": [51, 238, 239], "cat3": [25, 100, 200]}
 EDGE_COLORS = {
