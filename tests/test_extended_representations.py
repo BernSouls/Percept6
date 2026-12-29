@@ -593,6 +593,42 @@ def test_colour_axial_triple_fires_zero_gabor():
     assert r1.colour[50] == 0.4, r1.colour[48:51]
 
 
+def test_pooled_chroma_orientation_gates_invalid_sites():
+    # [S2.2-17] the zero-Gabor COLOUR[48:51] fallback pools only over
+    # valid sites (bilinear valid_col >= 0.5, the audit-8 landmark
+    # rule): a chroma edge inside invalid (clipped/shadow) territory
+    # abstains with the (0,0,0) sentinel instead of reporting an
+    # orientation measured on unmeasurable pixels.  valid_col=None
+    # keeps the legacy ungated pooling.
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    flat = np.zeros((h, w))
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    L = np.full((h, w), 50.0)
+    A = np.where(xx > 40, 40.0, -40.0)
+    B = np.zeros((h, w))
+    grey = np.full((h, w), 0.5)
+    gyA, gxA = np.gradient(A)
+    gyB, gxB = np.gradient(B)
+
+    def _run(vc):
+        kw = dict(place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
+                  act_map=flat, g=SimpleNamespace(sigs={}), gids=[],
+                  nodes=[], graph_pts=np.empty((0, 2)),
+                  dense_pts=np.empty((0, 2)), support_r=30.0,
+                  gx=flat, gy=flat, chroma_grad=(gxA, gyA, gxB, gyB),
+                  logopp_grad=(gxA, gyA, gxB, gyB))
+        if vc is not None:
+            kw["valid_col"] = vc
+        return PM._readouts_for(**kw)
+
+    assert list(_run(None).colour[48:51]) != [0.0, 0.0, 0.0]      # legacy
+    assert list(_run(np.ones((h, w), bool)).colour[48:51]) != [0.0, 0.0, 0.0]
+    assert list(_run(np.zeros((h, w), bool)).colour[48:51]) == [0.0, 0.0, 0.0]
+
+
 def test_structure_lum_hist_gates_by_valid():
     # [S2.2-8] luminance tangent landmarks gate by `valid` just as
     # opponent hists gate by valid_col: shadow-half landmarks

@@ -2117,7 +2117,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         #: Lab-opponent gradients the tracked build already carries.
         #: Full builds (non-empty dense bank) are untouched.
         ch_c, ch_s, ch_coh = _pooled_chroma_orientation(
-            chroma_grad, xs, ys)
+            chroma_grad, xs, ys, valid_col=valid_col)
     ch_c2, ch_s2 = math.cos(2.0 * phi), math.sin(2.0 * phi)
     colour[n48] = ch_c * ch_c2 + ch_s * ch_s2
     colour[n48 + 1] = -ch_c * ch_s2 + ch_s * ch_c2
@@ -2636,7 +2636,7 @@ def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
     return (math.cos(2.0 * th), math.sin(2.0 * th), float(ch[1]))
 
 
-def _pooled_chroma_orientation(chroma_grad, xs, ys
+def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
                                ) -> Tuple[float, float, float]:
     """[S2.2-5] Zero-Gabor fallback for `_nearest_dense_chroma`:
     dominant Lab-opponent gradient orientation pooled (Di Zenzo
@@ -2646,12 +2646,26 @@ def _pooled_chroma_orientation(chroma_grad, xs, ys
     direction, matching the dense-bank marginal's convention, and
     coherence ``(lam1-lam2)/(lam1+lam2)`` in [0, 1]
     -- or ``(0, 0, 0)`` (the absent sentinel) when the pooled
-    chroma gradient energy vanishes."""
+    chroma gradient energy vanishes.
+
+    [S2.2-17] ``valid_col`` gates the pooled sites (bilinear-sampled
+    validity >= 0.5, same rule as the STRUCTURE luminance landmarks):
+    clipped/shadow sites contribute no gradient energy, so a chroma
+    edge that exists only inside invalid territory abstains instead
+    of reporting an orientation.  ``None`` keeps the legacy
+    ungated pooling for direct callers."""
     gxa, gya, gxb, gyb = chroma_grad
     ax = _sample(gxa, xs, ys)
     ay = _sample(gya, xs, ys)
     bx = _sample(gxb, xs, ys)
     by = _sample(gyb, xs, ys)
+    if valid_col is not None:
+        _w = _sample(np.asarray(valid_col, dtype=np.float64), xs, ys)
+        _w = (_w >= 0.5).astype(np.float64)
+        ax = ax * _w
+        ay = ay * _w
+        bx = bx * _w
+        by = by * _w
     jxx = float((ax * ax + bx * bx).sum())
     jxy = float((ax * ay + bx * by).sum())
     jyy = float((ay * ay + by * by).sum())
