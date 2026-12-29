@@ -1620,8 +1620,7 @@ def main():
     tmp_root = tempfile.mkdtemp(prefix="xray_")
     _z5_enroll = {}
     if args.enable_z5:
-        _z5_enroll = dict(coverage_fill=True, typed_structure=True,
-                          additive_first=True, colour_step_mode="local")
+        _z5_enroll = dict(coverage_fill=True)  # [Part 4] sole path
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_z5_enroll)
     static = _extract_static(view0)
     print(f"[{tag}] dense maps: {sorted(static['maps'])}; graph nodes="
@@ -1634,8 +1633,7 @@ def main():
                      enable_local_ordinal=True,
                      enable_ref2d_population=True,
                      enable_motion_gated_places=True)
-    if args.enable_z5:
-        z4_kw["enable_z5_fixes"] = True
+    # [Part 4] enable_z5_fixes removed: Z5 bundle is unconditional.
     runner = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),
         enable_ego_gate=True, enable_rigidity_2d=True,

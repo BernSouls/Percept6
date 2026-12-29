@@ -201,7 +201,8 @@ class FigureConfig:
     shadow_step_du_max: float = 0.12      # L4: unit-chroma-direction stability for the step allowance
     shade_dir_du_max: float = 0.25        # L4: hue-direction match to seed for drift widening
     shade_dir_cmin: float = 5.0           # L4: chroma-magnitude floor for direction witnesses
-    enc_texture_ridge: bool = False       # L6a: enclosure texture-ridge augmentation (runner opts in)
+    # [Part 4] enc_texture_ridge removed: texture-ridge augmentation
+    # is the sole enclosure path (was runner opt-in True).
     ownership_weights: Tuple[Tuple[str, float], ...] = (
         ("enclosure", 1.0), ("consistency", 1.0), ("parallax", 0.7))
 
@@ -959,7 +960,7 @@ def _texture_ridge(arr: np.ndarray,
 
 def _enclosure_map(arr: np.ndarray, is_colour: bool,
                    layers: BoundaryLayers,
-                   texture_ridge: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
     """Dense enclosure from a *normalised* composed barrier (HxW
     retained — never collapsed to a scalar here; see
     :func:`_diffuse_enclosure` for why the diffusion is driven
@@ -1492,7 +1493,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     if enclosure is None:
         enclosure, _enc_signed = _enclosure_map(
             arr, is_colour, layers,
-            texture_ridge=bool(cfg.enc_texture_ridge))
+            texture_ridge=True)  # [Part 4] sole path
 
     n_seed = int(seed_mask.sum())
     available = {"consistency": True, "enclosure": True,

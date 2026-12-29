@@ -38,9 +38,7 @@ def run(tag):
     frames = load_frames(PATHS[tag], stride=1, width=128)
     tmax = min(WINDOWS[tag], len(frames))
     tmp = tempfile.mkdtemp(prefix=f'z8af_trace_{tag}_')
-    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True,
-                               typed_structure=True, additive_first=True,
-                               colour_step_mode='local')
+    stored, view0 = PEV.enroll(frames, tag, tmp, coverage_fill=True)
     from p6ext.runner import Stage1Runner
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
@@ -49,7 +47,7 @@ def run(tag):
                      enable_robust_belief_bbox=True, enable_local_ordinal=True,
                      enable_ref2d_population=True,
                      enable_motion_gated_places=True,
-                     enable_z5_fixes=True, enable_figure_gain=True,
+                     enable_figure_gain=True,
                      # [Build Z9 Part 0.1] production default: L10
                      # ego exclusion OFF (Stage1Runner default
                      # False).  Historical Z8d traces ran L10=on;

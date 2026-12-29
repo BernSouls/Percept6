@@ -259,10 +259,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                              emit_mode: str = "hard",
                              kernel_mode: str = KERNEL_MODE,
                              edge_graph_mode: str = "hybrid",
-                             view_fields: Optional[frontend.ViewFields] = None,
-                             typed_structure: bool = False,
-                             additive_first: bool = False,
-                             colour_step_mode: str = "legacy"
+                             view_fields: Optional[frontend.ViewFields] = None
                              ) -> Dict[str, ChannelGeometry]:
     """The four typed continuity graphs for one view.
 
@@ -277,19 +274,13 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     neighbours (LOCAL_K) plus sparse typed long-range links to feature-similar
     Places (LONG_RANGE_K); ``"all_pairs"`` scans every pair O(n^2) and
     ``"knn"`` restricts candidates to k=8 nearest spatial neighbors.
-    ``typed_structure`` (opt-in, default False): STRUCTURE-specific
-    candidate enumeration (same-ray outward + mirror partners), specific
-    kinds (containment / bilateral_symmetry) suppress the generic
-    part_offset fallback for the same pair, and per-kind reserves in
-    selection so sparse kinds are not starved by part_offset.
-    ``additive_first`` (opt-in, default False): BOUNDARY border_ownership
-    and amodal_link cues are evaluated additively BEFORE the
-    collinear/parallel/cocircular early returns (their documented
-    "additional cue" semantics); legacy order swallows them exactly on
-    the aligned pairs they describe.
-    ``colour_step_mode`` (opt-in ``"local"``): the contrast_step
-    threshold is ``min(legacy p75 thr, max(5.0, 3 * local-neighbour
-    median dE))`` instead of the view-global p75 alone.
+    [Part 4] STRUCTURE typing, additive-first BOUNDARY cue order and
+    the local colour-step threshold are the SOLE path (the opt-in
+    params and legacy fallbacks were deleted): typed STRUCTURE
+    candidate enumeration + per-kind reserves, border_ownership /
+    amodal_link evaluated before the collinear/parallel/cocircular
+    early returns, contrast_step threshold capped at
+    ``max(5.0, 3 * local-neighbour median dE)``.
     """
     if emit_mode not in ("hard", "top2"):
         raise ValueError("unknown emit_mode %r" % (emit_mode,))
@@ -297,8 +288,6 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
         raise ValueError("unknown edge_graph_mode %r" % (edge_graph_mode,))
-    if colour_step_mode not in ("legacy", "local"):
-        raise ValueError("unknown colour_step_mode %r" % (colour_step_mode,))
     from matching.m70.placemap import (_polarity_and_coherence, colour_fields,
                                        smoothed_grey_grad)
 
@@ -417,7 +406,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         med_dE, med_rgh, med_acd = (COLOUR_STEP_MIN_LAB,
                                     SURFACE_ROUGH_STEP_MIN,
                                     SURFACE_ACT_STEP_MIN)
-    if colour_step_mode == "local" and n > 1 and len(labs) == n:
+    if n > 1 and len(labs) == n:  # [Part 4] local threshold sole path
         #: [Build Z5] the legacy threshold is the view-global p75 of ALL
         #: pairwise chroma distances, but candidate pairs are local /
         #: feature-similar by construction, so genuine material steps
@@ -499,7 +488,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: candidates per source for the STRUCTURE channel only.
     ray_cands: Optional[List[List[int]]] = None
     mirror_cands: Optional[List[List[int]]] = None
-    if typed_structure and edge_graph_mode == "hybrid" and n > 1:
+    if edge_graph_mode == "hybrid" and n > 1:  # [Part 4] typed sole path
         ray_cands = [[] for _ in range(n)]
         mirror_cands = [[] for _ in range(n)]
         for _i in range(n):
@@ -577,8 +566,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    chord, tang, coh_place, corner, junc, curv,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
-                                   border_own=border_own,
-                                   additive_first=bool(additive_first))
+                                   border_own=border_own)
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
@@ -595,7 +583,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
-                                    typed=bool(typed_structure))
+                                    typed=True)
 
     #: [Build A3] store geometric continuity and photometric continuity
     #: SEPARATELY on every edge (extra fields), never only as one coupled
@@ -678,12 +666,12 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                 rest = [r for r in rows if r is not first_long]
                 if ch == "STRUCTURE":
                     rows = [first_long] + _select_structure_rows(
-                        rest, cap - 1, typed=bool(typed_structure))
+                        rest, cap - 1, typed=True)
                 else:
                     rows = ([first_long] + rest[:max(cap - 1, 0)])
             elif ch == "STRUCTURE":
                 rows = _select_structure_rows(rows, cap,
-                                              typed=bool(typed_structure))
+                                              typed=True)
             else:
                 rows = rows[:cap]
             for w, ia, ib, kind, bearing, dist, extra in rows:
@@ -876,8 +864,7 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
                    term=None, t_junc=None, border_own=None, vertex_junc=None,
-                   temp: Optional[float] = None,
-                   additive_first: bool = False) -> None:
+                   temp: Optional[float] = None) -> None:
     """BOUNDARY typed edge (v2.1).
 
     Order: true pairwise continuity geometry FIRST (collinear / cocircular /
@@ -911,7 +898,7 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
         #: occluder, so legacy order swallowed it on exactly the pairs
         #: it describes (measured: 52% of conjunction-true directed
         #: pairs classified collinear/parallel/cocircular first).
-        _mark = (("additive_cue", 1.0),) if additive_first else ()
+        _mark = (("additive_cue", 1.0),)  # [Part 4] additive-first sole path
         if border_own is not None:
             bo_i, bo_j = float(border_own[i]), float(border_own[j])
             # [Audit] OPPOSITE signs: positive border_own = figure/
@@ -946,8 +933,7 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                               ("border_own_mean", bo_abs),
                               ("gap_n", gap_n)) + _mark))
 
-    if additive_first:
-        _additive_cues()
+    _additive_cues()  # [Part 4] additive-first sole path
     if g_coh >= TANGENT_COH_MIN:
         #: [v2.2] Field-Hayes-Hess good continuation needs the TWO tangents
         #: to agree with each other (turn <= 35 deg), not only with the chord;
@@ -993,8 +979,6 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                          ("curv_agree", curv_agree),
                          ("bend_sign", bend_sign)))
             return
-    if not additive_first:
-        _additive_cues()
     if corner[i] >= FLAG_PRESENT_MIN or corner[j] >= FLAG_PRESENT_MIN:
         _push(out, agr_b * decay * (1.0 - 0.5 * turn / (math.pi / 2)), i, j,
               "corner_turn", bearing, dist,

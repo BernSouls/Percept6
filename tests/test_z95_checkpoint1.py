@@ -179,7 +179,7 @@ def _scene_runner(**flags):
                          "SURFACE": 1.0, "STRUCTURE": 1.0})
     r = Stage1Runner([stored], llr_profile=_harness_profile(),
                      enable_motion_gated_places=True,
-                     enable_z5_fixes=True, **flags)
+                     **flags)
     allg = sorted(fv.graph.subgraph.anchor_of_node)
     _disc = [g for g in allg
              if fv.graph.subgraph.anchor_of_node[g][0] < 52

@@ -174,8 +174,7 @@ def test_l7_note_inert_when_flag_off():
 
 def test_l7_runner_tick_revokes_and_clears_z4_region():
     from p6ext.runner import Stage1Runner
-    r = Stage1Runner([], enable_z5_fixes=True,
-                     enable_l7_full_guards=True)
+    r = Stage1Runner([], enable_l7_full_guards=True)
     attn = r._get_attn()
     assert attn is not None
     assert attn.cfg.enable_l7_full_guards is True
@@ -593,8 +592,7 @@ def test_l7_step_frame_freeze_frame_not_aged(monkeypatch):
     monkeypatch.setattr(runner_mod, "build_tracked_map",
                         lambda *a, **k: (None, {}, False))
     r = Stage1Runner([], enable_l7_full_guards=True,
-                     enable_motion_gated_places=True,
-                     enable_z5_fixes=True)
+                     enable_motion_gated_places=True)
     r.controller.step = lambda obs: "ok"
     r._attn = MemoryAttention(AttentionConfig(
         freeze_min_info=0.0, freeze_min_enc_contrast=0.0,
@@ -662,7 +660,6 @@ def _l9_setup(monkeypatch, action, flag=True, fg_identity=True):
     mask[24:73, 24:73] = True
 
     r = Stage1Runner([], enable_figure_gain=True,
-                     enable_z5_fixes=True,
                      enable_l9_static_readmit=flag)
     persist = TemporalFigurePersistence()
     persist.store(mask, img)

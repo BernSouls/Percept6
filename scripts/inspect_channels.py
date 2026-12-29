@@ -157,10 +157,9 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     from p6ext.runner import Stage1Runner
     _enr = {}
     if z5:
-        _enr = dict(coverage_fill=True, typed_structure=True,
-                    additive_first=True, colour_step_mode="local")
+        _enr = dict(coverage_fill=True)  # [Part 4] typed/additive/colour sole path
     stored, view0 = PEV.enroll(frames, tag, tmp_root, **_enr)
-    _z5kw = {"enable_z5_fixes": True} if z5 else {}
+    _z5kw = {}  # [Part 4] Z5 sole path
     r = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),
         enable_ego_gate=True, enable_rigidity_2d=True,
@@ -247,13 +246,8 @@ def full_build(image, tag, t, tmpdir, z5=False):
     pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
                          coverage_fill=bool(z5))
-    if z5:
-        geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields,
-                                         typed_structure=True,
-                                         additive_first=True,
-                                         colour_step_mode="local")
-    else:
-        geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
+    #: [Part 4] sole path (z5 flag kept only for CLI compatibility).
+    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
     return view, pm, geoms
 
 
@@ -277,8 +271,7 @@ def legacy_tracked(cap, tag, t):
     from p6ext.runner import build_tracked_map
     _kw = {}
     if _Z5_FLAG:
-        _kw = dict(coverage_fill=True, typed_structure=True,
-                   additive_first=True, colour_step_mode="local")
+        _kw = dict(coverage_fill=True)  # [Part 4] sole path
     pm, geoms, _reused = build_tracked_map(
         cap["prev_graph"], cap["image"], cap["positions2d"],
         view_id=f"{tag}:legacy{t}", object_id=tag, **_kw)

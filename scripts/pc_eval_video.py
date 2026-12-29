@@ -656,9 +656,7 @@ def compute_step_depths(pm_prev, pos_prev, pos_next, R_prev, R_next,
     return out, diag
 
 
-def enroll(frames, tag, tmp_root, *, coverage_fill=False,
-           typed_structure=False, additive_first=False,
-           colour_step_mode="legacy"):
+def enroll(frames, tag, tmp_root, *, coverage_fill=True):  # [Part 4] sole path
     """Stored object from frame 0 (no depth lift: observable_z False)."""
     d = Path(tmp_root) / tag
     d.mkdir(parents=True, exist_ok=True)
@@ -668,10 +666,7 @@ def enroll(frames, tag, tmp_root, *, coverage_fill=False,
     pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
                           descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
                           coverage_fill=bool(coverage_fill))
-    geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields,
-                                      typed_structure=bool(typed_structure),
-                                      additive_first=bool(additive_first),
-                                      colour_step_mode=colour_step_mode)
+    geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields)
     stored = StoredObject(tag, (ViewGraph(pm0, geoms0),))
     return stored, view
 

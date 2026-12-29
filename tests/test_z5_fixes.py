@@ -1,9 +1,11 @@
 """Build Z5 gates: pinned support + coverage fill (placemap), additive
 boundary cues / typed STRUCTURE enumeration+selection / local COLOUR
-step threshold (continuity), and the opt-in runner flag.
+step threshold (continuity).
 
-Legacy defaults must stay bit-identical; every Z5 behaviour is opt-in.
-See docs/verification/xray_z5/findings.md.
+[Part 4] the Z5 bundle is the SOLE path: ``enable_z5_fixes`` and the
+continuity opt-in params (``typed_structure``/``additive_first``/
+``colour_step_mode``) are deleted; these tests assert the active
+behaviour directly.  See docs/verification/xray_z5/findings.md.
 """
 import os
 import sys
@@ -27,9 +29,12 @@ TWO_PI = 2.0 * np.pi
 
 
 # --------------------------------------------------------------- flag
-def test_z5_fixes_flag_default_off():
-    assert Stage1Runner([]).enable_z5_fixes is False
-    assert Stage1Runner([], enable_z5_fixes=True).enable_z5_fixes is True
+def test_z5_flag_removed():
+    #: [Part 4] the opt-in flag is gone; passing it is a TypeError and
+    #: the attribute no longer exists (sole-path bundle).
+    with pytest.raises(TypeError):
+        Stage1Runner([], enable_z5_fixes=True)
+    assert not hasattr(Stage1Runner([]), "enable_z5_fixes")
 
 
 # --------------------------------------------------------------- emitters
@@ -37,7 +42,7 @@ def _kinds(out):
     return [r[3] for r in out]
 
 
-def _boundary_out(additive_first):
+def _boundary_out():
     out = []
     z_bnd = np.zeros((2, 39))  # [Part 3] v1 width (was v2 17)
     _emit_boundary(out, 0, 1, 0.5, 0.0, 10.0, 0.0,
@@ -46,23 +51,22 @@ def _boundary_out(additive_first):
                    curv=np.zeros(2), z_bnd=z_bnd,
                    term=np.zeros(2), t_junc=np.array([0.8, 0.0]),
                    border_own=np.array([0.6, -0.6]),
-                   vertex_junc=np.zeros(2),
-                   additive_first=additive_first)  # [Part 3] curv_gate_border deleted
+                   vertex_junc=np.zeros(2))  # [Part 3] curv_gate_border deleted
     return out
 
 
 def test_amodal_swallowed_legacy_fires_additive():
-    #: collinear pair (tangents along the chord) with a T-junction +
-    #: border ownership: legacy order returns from contour_collinear
-    #: before the amodal cue is ever evaluated.
-    legacy = _boundary_out(False)
-    assert _kinds(legacy) == ["contour_collinear"]
-    z5 = _boundary_out(True)
-    kinds = _kinds(z5)
+    #: [Part 4] additive-first is the sole order: a collinear pair
+    #: (tangents along the chord) with a T-junction + border
+    #: ownership fires contour_collinear AND the additive amodal /
+    #: border-ownership cues (legacy order returned from collinear
+    #: before the amodal cue was ever evaluated).
+    out = _boundary_out()
+    kinds = _kinds(out)
     assert "contour_collinear" in kinds
     assert "amodal_link" in kinds
     assert "border_ownership" in kinds
-    amodal = [r for r in z5 if r[3] == "amodal_link"][0]
+    amodal = [r for r in out if r[3] == "amodal_link"][0]
     assert dict(amodal[6])["additive_cue"] == 1.0
 
 
@@ -143,32 +147,31 @@ def _two_cluster_pm(colour_b=(20.0, 0.0)):
     return _synthetic_pm(anchors, colours, (128.0, 70.0))
 
 
-def _colour_kinds(pm, mode):
+def _colour_kinds(pm):
     img = np.full((140, 260, 3), 128, np.uint8)
     view = frontend.load_view(_save(img))
-    geoms = build_channel_geometries(pm, "", view_fields=view.fields,
-                                     colour_step_mode=mode)
+    geoms = build_channel_geometries(pm, "", view_fields=view.fields)
     return [e.kind for e in geoms["COLOUR"].edges]
 
 
 def test_colour_local_threshold_emits_steps():
+    #: [Part 4] local threshold is the sole path (the view-global p75
+    #: threshold equalled the cross-cluster dE and emitted nothing).
     pm = _two_cluster_pm()
-    legacy = _colour_kinds(pm, "legacy")
-    assert legacy.count("contrast_step") == 0   # p75 thr == cross dE == 20
-    z5 = _colour_kinds(pm, "local")
-    assert z5.count("contrast_step") >= 1       # local thr floored at 5.0
+    assert _colour_kinds(pm).count("contrast_step") >= 1  # local thr floored at 5.0
 
 
 def test_colour_local_threshold_uniform_view_stays_silent():
     pm = _two_cluster_pm(colour_b=(0.0, 0.0))
-    assert _colour_kinds(pm, "local").count("contrast_step") == 0
+    assert _colour_kinds(pm).count("contrast_step") == 0
 
 
 def test_colour_step_mode_validated():
+    #: [Part 4] colour_step_mode param deleted (local is sole path).
     pm = _two_cluster_pm()
     img = np.full((140, 260, 3), 128, np.uint8)
     view = frontend.load_view(_save(img))
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         build_channel_geometries(pm, "", view_fields=view.fields,
                                  colour_step_mode="bogus")
 
@@ -242,9 +245,8 @@ def _structs(seed, n, dim=24):
     return [tuple(row) for row in v]
 
 
-def _mem_runner(z5, cand_pm, ref=True, gated=True):
-    r = Stage1Runner([], enable_motion_gated_places=True,
-                     enable_z5_fixes=z5)
+def _mem_runner(cand_pm, ref=True, gated=True):
+    r = Stage1Runner([], enable_motion_gated_places=True)
     r._pm = cand_pm
     r._z5_pm_gated = gated
     if ref and r._get_attn() is not None:
@@ -262,7 +264,7 @@ def test_mem_coast_holds_when_memory_matches():
     #: moving object pauses: current map still resembles the frozen
     #: seeded reference -> region held (no drift, no lattice).
     anch = _grid()
-    r = _mem_runner(True, _stub_pm(anch, _structs(7, len(anch))))
+    r = _mem_runner( _stub_pm(anch, _structs(7, len(anch))))
     region, _fgm, _g = r._z4_motion_gate(None)
     assert region is not None
     assert abs(region[0] - 100.0) < 1e-6 and abs(region[1] - 100.0) < 1e-6
@@ -274,7 +276,7 @@ def test_mem_coast_relaxes_on_false_lock():
     #: candidate map on an unrelated background patch (descriptors
     #: contradict the reference) -> relax immediately, region cleared.
     anch = _grid()
-    r = _mem_runner(True, _stub_pm(anch, _structs(99, len(anch))))
+    r = _mem_runner( _stub_pm(anch, _structs(99, len(anch))))
     region, _fgm, _g = r._z4_motion_gate(None)
     assert region is None
     assert r._z4_last_region is None
@@ -285,7 +287,7 @@ def test_mem_proposal_rejected_on_false_lock():
     #: motion proposes a seed whose current map contradicts memory
     #: -> seed rejected, previous region kept (not overwritten).
     anch = _grid()
-    r = _mem_runner(True, _stub_pm(anch, _structs(99, len(anch))))
+    r = _mem_runner( _stub_pm(anch, _structs(99, len(anch))))
     rng = np.random.default_rng(5)
     pts = [(float(100 + dx), float(100 + dy))
            for dx, dy in rng.normal(0, 3.0, (20, 2))]
@@ -304,27 +306,25 @@ def test_mem_occlusion_relaxes_and_empty_abstains():
     #: abstains (score None) and the horizon-bounded coast holds.
     anch = _grid()
     occ = [tuple([0.0] * 23 + [1.0])] * len(anch)
-    r = _mem_runner(True, _stub_pm(anch, occ))
+    r = _mem_runner( _stub_pm(anch, occ))
     region, _fgm, _g = r._z4_motion_gate(None)
     assert region is None and r._z4_last_region is None
-    r2 = _mem_runner(True, _stub_pm([], []))
+    r2 = _mem_runner( _stub_pm([], []))
     region2, _fgm2, _g2 = r2._z4_motion_gate(None)
     assert region2 is not None
     assert r2._z5_obj["mem_score"] is None
 
 
 def test_mem_off_and_no_ref_abstain():
-    #: Z5 off -> legacy coast (no verification).  Z5 on without a
-    #: bootstrapped reference -> abstain (legacy horizon coast).
+    #: [Part 4] memory verification is unconditional; without a
+    #: bootstrapped reference (or on an ungated map) it abstains and
+    #: the horizon-bounded coast still holds the region.
     anch = _grid()
     bad = _stub_pm(anch, _structs(99, len(anch)))
-    r_off = _mem_runner(False, bad)
-    region, _f, _g = r_off._z4_motion_gate(None)
-    assert region is not None and r_off._z4_last_region is not None
-    r_nr = _mem_runner(True, bad, ref=False)
+    r_nr = _mem_runner(bad, ref=False)
     region2, _f2, _g2 = r_nr._z4_motion_gate(None)
     assert region2 is not None and r_nr._z4_last_region is not None
-    r_ug = _mem_runner(True, bad, gated=False)
+    r_ug = _mem_runner(bad, gated=False)
     region3, _f3, _g3 = r_ug._z4_motion_gate(None)
     assert region3 is not None and r_ug._z4_last_region is not None
 
@@ -333,8 +333,7 @@ def test_mem_small_object_synthetic():
     #: non-cat synthetic scale: 12 places, support 15, off-centre --
     #: memory hold/relax semantics unchanged (no video overfitting).
     anch = _grid(cx=300.0, cy=200.0, nx=4, ny=3, step=25.0)
-    r = Stage1Runner([], enable_motion_gated_places=True,
-                     enable_z5_fixes=True)
+    r = Stage1Runner([], enable_motion_gated_places=True)
     structs = _structs(3, len(anch))
     r._pm = _stub_pm(anch, structs, support=15.0)
     r._z5_pm_gated = True

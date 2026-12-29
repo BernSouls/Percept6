@@ -412,7 +412,6 @@ def _runner_harness():
     pm = NS(places=places, readouts=[readout() for _ in range(n)],
             support_radius=28.0, view_id="v1")
     r = Stage1Runner([], enable_figure_gain=True,
-                     enable_z5_fixes=True,
                      enable_motion_gated_places=True)
     return r, pm, img, places
 

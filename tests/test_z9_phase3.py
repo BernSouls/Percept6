@@ -29,7 +29,6 @@ from p6ext.runner import Stage1Runner, fg_mask_from_box
 def _stub_runner(**kw):
     r = object.__new__(Stage1Runner)
     r.enable_motion_gated_places = kw.get("mgp", True)
-    r.enable_z5_fixes = kw.get("z5", True)
     r._pm = _types.SimpleNamespace(extent=40.0)
     r._z5_seed_pending = False
     r._z4_gate_calls = 0
@@ -41,11 +40,15 @@ def _stub_runner(**kw):
 
 
 def test_gate_caller_mask_gates_and_arms_seed():
+    #: [Part 3b] v1-native caller-mask gating derives a region disk
+    #: from the mask (median centre, r90 aperture) instead of
+    #: returning region None; gate stays True and the seed is armed.
     mask = np.zeros((96, 96), bool)
     mask[:, :48] = True
     r = _stub_runner()
     region, fgm, gate = r._z4_motion_gate(mask)
-    assert region is None and fgm is mask and gate is True
+    assert region is not None and fgm is mask and gate is True
+    assert 0.0 <= region[0] < 48.0 and region[2] > 0.0
     assert r._z5_seed_pending is True
 
 
@@ -53,7 +56,7 @@ def test_gate_caller_mask_gates_even_without_motion_flag():
     mask = np.ones((8, 8), bool)
     r = _stub_runner(mgp=False)
     region, fgm, gate = r._z4_motion_gate(mask)
-    assert region is None and gate is True
+    assert region is not None and gate is True
 
 
 def test_gate_no_mask_flag_off_legacy():
@@ -131,8 +134,7 @@ def _prompted_runner():
         channel_weights={"BOUNDARY": 1.5, "COLOUR": 1.0,
                          "SURFACE": 1.0, "STRUCTURE": 1.0})
     r = Stage1Runner([stored], llr_profile=_harness_profile(),
-                     enable_motion_gated_places=True,
-                     enable_z5_fixes=True)
+                     enable_motion_gated_places=True)
     allg = sorted(fv.graph.subgraph.anchor_of_node)
     fg_ids = [g for g in allg
               if fv.graph.subgraph.anchor_of_node[g][0] < 52][:180:9][:20]

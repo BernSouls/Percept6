@@ -811,7 +811,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
-                    coverage_fill: bool = False,
+                    coverage_fill: bool = True,  # [Part 4] sole path (param kept for call-site compat; value ignored)
                     interior_map: Optional[np.ndarray] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
@@ -1157,17 +1157,12 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         return (-round(float(strength), 9), *_seed_key(cands[i])[1:3],
                 round(float(ys[i]), 6), round(float(xs[i]), 6), cand_node[i])
     dense_ids.sort(key=grid_key)
-    if coverage_fill:
-        #: [Build Z5] grid sites keep their coverage role but may pick
-        #: the nearest candidate of ANY salience: low-activity interior
-        #: candidates (smooth object parts) are no longer starved by
-        #: the top-``GRID_MAX_NODES`` activity pool.
-        pool = list(range(n))
-    else:
-        pool = dense_ids[:GRID_MAX_NODES]
-        if len(pool) < want:
-            preferred = set(pool)
-            pool.extend(i for i in range(n) if i not in preferred)
+    #: [Part 4] coverage fill sole path (was the [Build Z5] opt-in):
+    #: grid sites keep their coverage role but may pick the nearest
+    #: candidate of ANY salience: low-activity interior candidates
+    #: (smooth object parts) are no longer starved by the
+    #: top-``GRID_MAX_NODES`` activity pool.
+    pool = list(range(n))
     pool = np.asarray(pool, dtype=np.int64)
     spacing = math.sqrt(math.pi / (want * GRID_SITE_FACTOR)) * core_r
     if spacing > 1e-6:

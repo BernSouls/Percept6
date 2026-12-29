@@ -875,8 +875,7 @@ def test_border_ownership_edge_emits_opposite_signs_only():
                           curv=np.zeros(2), z_bnd=np.zeros((2, 39)),
                           term=np.zeros(2), t_junc=np.zeros(2),
                           border_own=np.asarray(bo, float),
-                          vertex_junc=np.zeros(2),
-                          additive_first=True)
+                          vertex_junc=np.zeros(2))
         return out
 
     opp = emit([0.8, -0.6])

@@ -143,16 +143,18 @@ def _typed_image(path):
 
 
 def test_typed_structure_is_continuity_only(tmp_path):
-    #: [Part 3] placemap's v2 typed_structure/fg_mask params are gone;
-    #: typed STRUCTURE selection lives only in continuity
-    #: (build_channel_geometries typed_structure=) and works on v1.
+    #: [Part 3/4] placemap's v2 typed_structure/fg_mask params are
+    #: gone and continuity's typed_structure opt-in is deleted too:
+    #: typed STRUCTURE selection is the sole path on v1.
     path = str(tmp_path / "typed.png")
     _typed_image(path)
     with pytest.raises(TypeError):
         PM.build_place_map(path, view_id="t:x", object_id="obj",
                            typed_structure=True)
     pm = PM.build_place_map(path, view_id="t:v1", object_id="obj")
-    geoms = CT.build_channel_geometries(pm, path, typed_structure=True)
+    with pytest.raises(TypeError):
+        CT.build_channel_geometries(pm, path, typed_structure=True)
+    geoms = CT.build_channel_geometries(pm, path)
     assert set(geoms) == set(CHANNELS)
     for ch in CHANNELS:
         assert geoms[ch].view_id == pm.view_id

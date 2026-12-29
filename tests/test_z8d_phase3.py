@@ -479,7 +479,6 @@ def test_l9_static_matched_witness_never_resets_ttl():
     fg_ids = {f"p{i}" for i in range(8, 16)}
     r = object.__new__(Stage1Runner)
     r.enable_figure_gain = True
-    r.enable_z5_fixes = True
     r._attn = attn
     r._pm = pm
     r._z5_pm_gated = True

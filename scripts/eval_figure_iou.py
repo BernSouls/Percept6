@@ -188,7 +188,7 @@ def _run_frame(image, flow, cand_pts, cand_pc, belief_mask, belief_lab,
         image, layers, seeds, seed_info=finfo,
         cfg=_FigureConfig(step_l_gate=15.0, shade_l_gate=35.0,
                           texture_coh_hi=0.75, texture_coh_min=0.35,
-                          parallax_hard=0.25, enc_texture_ridge=True))
+                          parallax_hard=0.25))
     # [Build Z7f audit fix] recover each kept point's pool of origin
     # by exact-coordinate match (kept rows are verbatim input rows;
     # cold wins collisions, mirroring the runner) so the caller can

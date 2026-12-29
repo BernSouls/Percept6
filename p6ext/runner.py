@@ -303,10 +303,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
                       live_ids: Any = None,
-                      coverage_fill: bool = False,
-                      typed_structure: bool = False,
-                      additive_first: bool = False,
-                      colour_step_mode: str = "legacy",
+                      coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
@@ -334,11 +331,10 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
         return pm, dict(prev_geoms), True
+    #: [Part 4] typed STRUCTURE / additive-first / local colour step
+    #: are the sole path in continuity (opt-in params deleted).
     geoms = build_channel_geometries(pm, "unused",
-                                     view_fields=view_input.fields,
-                                     typed_structure=bool(typed_structure),
-                                     additive_first=bool(additive_first),
-                                     colour_step_mode=colour_step_mode)
+                                     view_fields=view_input.fields)
     return pm, geoms, False
 
 
@@ -608,7 +604,7 @@ class Stage1Runner:
                  enable_local_ordinal: bool = False,
                  enable_ref2d_population: bool = False,
                  enable_motion_gated_places: bool = False,
-                 enable_z5_fixes: bool = False,
+
                  enable_figure_gain: bool = False,
                  enable_persist_ego_exclusion: bool = False,
                  enable_anisotropic_kp: bool = False,
@@ -708,7 +704,6 @@ class Stage1Runner:
         #: cues, typed STRUCTURE enumeration/selection, local COLOUR
         #: step threshold, coverage-fill place pool).  Default OFF ->
         #: legacy geometry emission bit-identical.
-        self.enable_z5_fixes = bool(enable_z5_fixes)
         #: [Build Z7e] read-only F (figure) gain layer.  Default OFF:
         #: Stage-1 behaviour above is bit-identical.  When ON, each
         #: frame additionally computes B layers + a verified-seed F
@@ -1417,9 +1412,9 @@ class Stage1Runner:
 
     def _get_attn(self):
         #: [Build Z6] lazily-created MemoryAttention (keyframe bank
-        #: + multi-cue verdicts); None when Z5 fixes are disabled.
-        if not getattr(self, "enable_z5_fixes", False):
-            return None
+        #: + multi-cue verdicts). [Part 4] Z5 bundle sole path: the
+        #: attention object always exists (the disabled-Z5 None
+        #: return and every ``enable_z5_fixes`` gate are deleted).
         attn = getattr(self, "_attn", None)
         if attn is None:
             # [Build Z7b] borderline abstain band 0.04 around
@@ -1527,8 +1522,7 @@ class Stage1Runner:
             # r90 aperture + support pad, 0.55x max-extent floor).
             # A mask with <4 px yields region None (legacy full
             # build) rather than a fabricated disk.
-            if getattr(self, "enable_z5_fixes", False):
-                self._z5_seed_pending = True
+            self._z5_seed_pending = True  # [Part 4] sole path
             _region = None
             _m = np.asarray(caller_fg_mask, bool)
             if _m.ndim == 2 and int(_m.sum()) >= 4:
@@ -1590,8 +1584,6 @@ class Stage1Runner:
                         _extra.append(tuple(map(float, _p2)))
             if _extra:
                 _pts = _pts + tuple(_extra)
-        _z5 = bool(getattr(self, "enable_z5_fixes", False))
-
         if not _pts:
             #: [Build Z5 pause persistence] during a motion pause the
             #: common-fate belief abstains although the object is
@@ -1603,8 +1595,9 @@ class Stage1Runner:
             #: x1.03/call relaxation; a genuine departure reactivates
             #: the belief elsewhere and (age > 20) the disjoint-jump
             #: rejection below no longer blocks recentring.
-            _horizon = 90 if _z5 else 20
-            _rate = 1.03 if _z5 else 1.07
+            #: [Part 4] Z5 coast sole path (90 calls, x1.03/call).
+            _horizon = 90
+            _rate = 1.03
             if _last is not None and _age is not None and _age <= _horizon:
                 _reg = _last[0]
                 _cap = 1.5 * float(getattr(self, "_z4_max_extent", 0.0)
@@ -1614,29 +1607,28 @@ class Stage1Runner:
                     _ext = min(_ext, _cap)
                 _cx, _cy = float(_reg[0]), float(_reg[1])
                 _verdict = None
-                if _z5:
-                    #: [Build Z6 memory-verified coast] the coasted
-                    #: region is held only while the current map
-                    #: still verifies against the keyframe bank
-                    #: (multi-cue median/mean rule; see
-                    #: p6ext/memory_attention.py).  A mismatch
-                    #: (subject settled elsewhere / false lock from
-                    #: a sway segment) relaxes IMMEDIATELY to an
-                    #: ungated rebuild instead of coasting a stale
-                    #: rectangle.  The stored region is CLEARED so
-                    #: later calls cannot resurrect it before the
-                    #: next motion seed.  Abstention (no bank yet /
-                    #: regime mismatch / too few pairs) keeps the
-                    #: legacy horizon coast: absence of evidence is
-                    #: never fabricated into a lock.
-                    _verdict = self._attn_verify_pm(
-                        getattr(self, "_pm", None))
-                    if _verdict.action in ("relax", "veto"):
-                        self._z4_last_region = None
-                        self._z5_obj = self._attn_obj(
-                            _verdict, region=_reg, call=int(_age),
-                            mem_relax=True)
-                        return None, None, False
+                #: [Build Z6 memory-verified coast] the coasted
+                #: region is held only while the current map
+                #: still verifies against the keyframe bank
+                #: (multi-cue median/mean rule; see
+                #: p6ext/memory_attention.py).  A mismatch
+                #: (subject settled elsewhere / false lock from
+                #: a sway segment) relaxes IMMEDIATELY to an
+                #: ungated rebuild instead of coasting a stale
+                #: rectangle.  The stored region is CLEARED so
+                #: later calls cannot resurrect it before the
+                #: next motion seed.  Abstention (no bank yet /
+                #: regime mismatch / too few pairs) keeps the
+                #: legacy horizon coast: absence of evidence is
+                #: never fabricated into a lock.
+                _verdict = self._attn_verify_pm(
+                    getattr(self, "_pm", None))
+                if _verdict.action in ("relax", "veto"):
+                    self._z4_last_region = None
+                    self._z5_obj = self._attn_obj(
+                        _verdict, region=_reg, call=int(_age),
+                        mem_relax=True)
+                    return None, None, False
                 self._z5_obj = {"region": _reg, "call": int(_age),
                                 "coast_extent": float(_ext),
                                 "coast_centre": (_cx, _cy),
@@ -1661,39 +1653,37 @@ class Stage1Runner:
             _keep = _robust_fg_keep(arr, _sr0)
             if _keep:
                 arr = arr[np.asarray(_keep, int)]
-        if _z5 and len(arr) >= 8:
-            #: [Build Z6 memory-verified seeding] belief points
-            #: alone can cover only the moving part (grooming paw),
-            #: plunging the region centre and clipping the rest of
-            #: the animal out of the place frame (cat1 t19: empty
-            #: top of PURE MEMORY).  Union in current-map places
-            #: verified against the keyframe bank so the seeded
-            #: region covers the whole remembered subject; when
-            #: memory does not verify, nothing is added (honest).
-            _attn = self._get_attn()
-            if _attn is not None and _attn.has_anchor:
-                _snap = try_snapshot(getattr(self, "_pm", None),
-                                     bool(getattr(self, "_z5_pm_gated",
-                                                  False)), _attn.cfg)
-                _matched = _attn.matched_anchors(_snap)
-                if _matched is not None and len(_matched):
-                    arr = np.vstack([arr, _matched])
-        if _z5 and len(arr) >= 8:
-            #: [Build Z5 border-strip rejection] camera pans drag
-            #: blanket/floor tracks along the frame edges; those
-            #: outliers inflate the r90 aperture (observed vertical
-            #: sprawl).  Exclude points hugging the border from the
-            #: region statistics when >= 8 interior points remain
-            #: (a subject genuinely at the border keeps all points).
-            _im = getattr(self, "_image", None)
-            if _im is not None and _im.ndim >= 2:
-                _h, _w = float(_im.shape[0]), float(_im.shape[1])
-                _mx, _my = 0.02 * _w, 0.02 * _h
-                _interior = ((arr[:, 0] >= _mx) & (arr[:, 0] <= _w - _mx)
-                             & (arr[:, 1] >= _my)
-                             & (arr[:, 1] <= _h - _my))
-                if int(_interior.sum()) >= 8 and not bool(_interior.all()):
-                    arr = arr[_interior]
+        #: [Build Z6 memory-verified seeding] belief points
+        #: alone can cover only the moving part (grooming paw),
+        #: plunging the region centre and clipping the rest of
+        #: the animal out of the place frame (cat1 t19: empty
+        #: top of PURE MEMORY).  Union in current-map places
+        #: verified against the keyframe bank so the seeded
+        #: region covers the whole remembered subject; when
+        #: memory does not verify, nothing is added (honest).
+        _attn = self._get_attn()
+        if _attn is not None and _attn.has_anchor:
+            _snap = try_snapshot(getattr(self, "_pm", None),
+                                 bool(getattr(self, "_z5_pm_gated",
+                                              False)), _attn.cfg)
+            _matched = _attn.matched_anchors(_snap)
+            if _matched is not None and len(_matched):
+                arr = np.vstack([arr, _matched])
+        #: [Build Z5 border-strip rejection] camera pans drag
+        #: blanket/floor tracks along the frame edges; those
+        #: outliers inflate the r90 aperture (observed vertical
+        #: sprawl).  Exclude points hugging the border from the
+        #: region statistics when >= 8 interior points remain
+        #: (a subject genuinely at the border keeps all points).
+        _im = getattr(self, "_image", None)
+        if _im is not None and _im.ndim >= 2:
+            _h, _w = float(_im.shape[0]), float(_im.shape[1])
+            _mx, _my = 0.02 * _w, 0.02 * _h
+            _interior = ((arr[:, 0] >= _mx) & (arr[:, 0] <= _w - _mx)
+                         & (arr[:, 1] >= _my)
+                         & (arr[:, 1] <= _h - _my))
+            if int(_interior.sum()) >= 8 and not bool(_interior.all()):
+                arr = arr[_interior]
         if len(arr) < 4:
             return None, None, False
         _cmed = np.median(arr, axis=0)
@@ -1712,37 +1702,36 @@ class Stage1Runner:
         _extent = max(_extent,
                       0.55 * float(getattr(self, "_z4_max_extent", 0.0)
                                    or 0.0))
-        if _z5 and _prev_reg > 0.0:
-            #: [Build Z5 aperture growth-rate limit] a one-frame false
-            #: lock onto sprawled tracks must not blow the aperture
-            #: open in a single update; growth is capped at x1.35 per
-            #: accepted update (shrinkage stays unlimited for fast
-            #: recovery).  The 0.55*max_extent floor still applies.
-            _floor55 = 0.55 * float(getattr(self, "_z4_max_extent", 0.0)
-                                    or 0.0)
-            # [Build Z8a L14] growth cap from the t-1 looming
-            # witness (computed in _update_ordinal_cues AFTER this
-            # gate runs on the previous frame; the gate therefore
-            # reads last frame's rate -- one-frame lag is the
-            # honest causal order).  Observable approach rate r ->
-            # cap 1.20*exp(clip(r, 0, 0.5)) (a genuine 1.4x approach
-            # at r=0.34 earns a 1.68 cap); computed-but-abstaining
-            # -> 1.20 (constant-depth pans must not blow the
-            # aperture open 1.35x per frame); never computed
-            # (feature unused) -> legacy 1.35.  The witness gates
-            # the REGION extent only -- never _staged_scale.
-            _max_grow = 1.35
-            _lm = getattr(self, "_last_looming", None)
-            if _lm is not None:
-                if getattr(_lm, "observable", False):
-                    _lrate = float((_lm.values or {}).get("rate", 0.0)
-                                   or 0.0)
-                    _max_grow = 1.20 * math.exp(
-                        min(max(_lrate, 0.0), 0.5))
-                else:
-                    _max_grow = 1.20
-            _extent = min(_extent, max(_max_grow * float(_prev_reg),
-                                       _floor55))
+        #: [Build Z5 aperture growth-rate limit] a one-frame false
+        #: lock onto sprawled tracks must not blow the aperture
+        #: open in a single update; growth is capped at x1.35 per
+        #: accepted update (shrinkage stays unlimited for fast
+        #: recovery).  The 0.55*max_extent floor still applies.
+        _floor55 = 0.55 * float(getattr(self, "_z4_max_extent", 0.0)
+                                or 0.0)
+        # [Build Z8a L14] growth cap from the t-1 looming
+        # witness (computed in _update_ordinal_cues AFTER this
+        # gate runs on the previous frame; the gate therefore
+        # reads last frame's rate -- one-frame lag is the
+        # honest causal order).  Observable approach rate r ->
+        # cap 1.20*exp(clip(r, 0, 0.5)) (a genuine 1.4x approach
+        # at r=0.34 earns a 1.68 cap); computed-but-abstaining
+        # -> 1.20 (constant-depth pans must not blow the
+        # aperture open 1.35x per frame); never computed
+        # (feature unused) -> legacy 1.35.  The witness gates
+        # the REGION extent only -- never _staged_scale.
+        _max_grow = 1.35
+        _lm = getattr(self, "_last_looming", None)
+        if _lm is not None:
+            if getattr(_lm, "observable", False):
+                _lrate = float((_lm.values or {}).get("rate", 0.0)
+                               or 0.0)
+                _max_grow = 1.20 * math.exp(
+                    min(max(_lrate, 0.0), 0.5))
+            else:
+                _max_grow = 1.20
+        _extent = min(_extent, max(_max_grow * float(_prev_reg),
+                                   _floor55))
         self._z5_obj = {"region": (_c[0], _c[1], _extent),
                         "n_pts": int(len(arr))}
         if _last is not None and _age is not None and _age <= 20 \
@@ -1754,31 +1743,30 @@ class Stage1Runner:
                         float(_last[0][2])), None, False
         self._z4_region_extent = float(_extent)
         region = (float(_c[0]), float(_c[1]), float(_extent))
-        if _z5:
-            #: [Build Z6 memory-verified proposal] motion proposes,
-            #: memory vetoes: if the current map already contradicts
-            #: the keyframe bank at veto level (egregious multi-cue
-            #: mismatch only; healthy proposals score well above,
-            #: and abstention accepts) the seed is REJECTED: the
-            #: previous region coasts on (or ungates) instead of
-            #: being overwritten by a false lock (e.g. sway-parallax
-            #: belief on background).  On acceptance the next fresh
-            #: build is flagged as motion-seeded (anchor bootstrap
-            #: / bank admission in `_update_ordinal_cues`); bank
-            #: slot 0 is otherwise never updated, so it cannot
-            #: ratchet with a lock.
-            _attn = self._get_attn()
-            _verdict = self._attn_verify_pm(getattr(self, "_pm", None))
-            if _verdict.action == "veto":
-                self._z5_obj = self._attn_obj(
-                    _verdict, region=region, n_pts=int(len(arr)),
-                    mem_reject=True)
-                if _last is not None and _age is not None \
-                        and _age <= _attn.cfg.coast_horizon_calls:
-                    return (float(_last[0][0]), float(_last[0][1]),
-                            float(_last[0][2])), None, False
-                return None, None, False
-            self._z5_seed_pending = True
+        #: [Build Z6 memory-verified proposal] motion proposes,
+        #: memory vetoes: if the current map already contradicts
+        #: the keyframe bank at veto level (egregious multi-cue
+        #: mismatch only; healthy proposals score well above,
+        #: and abstention accepts) the seed is REJECTED: the
+        #: previous region coasts on (or ungates) instead of
+        #: being overwritten by a false lock (e.g. sway-parallax
+        #: belief on background).  On acceptance the next fresh
+        #: build is flagged as motion-seeded (anchor bootstrap
+        #: / bank admission in `_update_ordinal_cues`); bank
+        #: slot 0 is otherwise never updated, so it cannot
+        #: ratchet with a lock.
+        _attn = self._get_attn()
+        _verdict = self._attn_verify_pm(getattr(self, "_pm", None))
+        if _verdict.action == "veto":
+            self._z5_obj = self._attn_obj(
+                _verdict, region=region, n_pts=int(len(arr)),
+                mem_reject=True)
+            if _last is not None and _age is not None \
+                    and _age <= _attn.cfg.coast_horizon_calls:
+                return (float(_last[0][0]), float(_last[0][1]),
+                        float(_last[0][2])), None, False
+            return None, None, False
+        self._z5_seed_pending = True
         self._z4_last_region = (region, self._z4_gate_calls)
         fgm = None
         _img = getattr(self, "_image", None)
@@ -1848,7 +1836,6 @@ class Stage1Runner:
         #: candidate focusing must not rescale descriptor pooling.
         _pin = (float(getattr(self, "_z5_pin_support", 0) or 0) or None) \
             if getattr(self, "enable_motion_gated_places", False) else None
-        _z5 = bool(getattr(self, "enable_z5_fixes", False))
         # [L8] cluttered-border enclosure interior (opt-in; the
         # field internally derives its barrier from luminance/
         # chroma -- fine behind the default-False flag).
@@ -1860,10 +1847,8 @@ class Stage1Runner:
             object_id=self._pm.object_id,
             prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
             region=_region,
-            support_radius=_pin, coverage_fill=_z5,
-            typed_structure=_z5, additive_first=_z5,
-            colour_step_mode=("local" if _z5 else "legacy"),
-            interior_map=_imap)
+            support_radius=_pin, coverage_fill=True,
+            interior_map=_imap)  # [Part 4] Z5/L8 sole path
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1876,10 +1861,8 @@ class Stage1Runner:
                          or self._pm.view_id),
                 object_id=self._pm.object_id,
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                support_radius=_pin, coverage_fill=_z5,
-                typed_structure=_z5, additive_first=_z5,
-                colour_step_mode=("local" if _z5 else "legacy"),
-                interior_map=_imap)
+                support_radius=_pin, coverage_fill=True,
+                interior_map=_imap)  # [Part 4] Z5/L8 sole path
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -3632,7 +3615,7 @@ class Stage1Runner:
             # build_figure's 3x3 8-connected dilation would step
             # diagonally across a 1-px diagonal ridge.  Raw
             # layers.motion is untouched.
-            parallax_hard=0.25, enc_texture_ridge=True)
+            parallax_hard=0.25)  # [Part 4] ridge sole path
         region = build_figure(arr, layers, seeds, depth_order=dord,
                               cfg=_fig_cfg,
                               seed_source=seed_source, seed_info=finfo,
@@ -4405,7 +4388,6 @@ class Stage1Runner:
                         or None) \
                 if getattr(self, "enable_motion_gated_places", False) \
                 else None
-            _z5m = bool(getattr(self, "enable_z5_fixes", False))
             # [L8] primary builds carry the enclosure interior too
             # (single helper shared with _refresh_2d; (None, False)
             # when the flag is off -> legacy bit-identical).
@@ -4416,9 +4398,7 @@ class Stage1Runner:
                 live_ids=set(positions),
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
-                support_radius=_pin_sup, coverage_fill=_z5m,
-                typed_structure=_z5m, additive_first=_z5m,
-                colour_step_mode=("local" if _z5m else "legacy"),
+                support_radius=_pin_sup, coverage_fill=True,
                 interior_map=_imap)
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
@@ -4430,9 +4410,7 @@ class Stage1Runner:
                     view_id=view_id, object_id=object_id,
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
-                    support_radius=_pin_sup, coverage_fill=_z5m,
-                    typed_structure=_z5m, additive_first=_z5m,
-                    colour_step_mode=("local" if _z5m else "legacy"),
+                    support_radius=_pin_sup, coverage_fill=True,
                     interior_map=_imap)
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
