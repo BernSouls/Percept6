@@ -1857,18 +1857,23 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
         in_frame = (ann & (xx >= 0) & (xx < w_img)
                     & (yy >= 0) & (yy < h_img))
         #: [1D.3] out[20] counts GENUINELY valid annulus pixels
-        #: (fraction of the in-frame annulus) when a valid map is
-        #: supplied -- shadow/clipped pixels are not evidence; the
-        #: old code counted mere in-frame-ness.  Without a map the
-        #: legacy bounds fraction is kept for direct callers.  The
-        #: energy mean likewise runs over valid in-frame pixels.
+        #: when a valid map is supplied -- shadow/clipped pixels are
+        #: not evidence; the old code counted mere in-frame-ness.
+        #: [S2.2-1] the denominator is the FULL geometric annulus
+        #: (ann spans off-frame pixels too), so an annulus truncated
+        #: by the frame edge reports proportionally lower coverage
+        #: instead of a flattering in-frame-only mean.  Without a
+        #: map the legacy bounds fraction is kept for direct
+        #: callers.  The energy mean likewise runs over valid
+        #: in-frame pixels.
         _vmask = in_frame
         _vv = (np.asarray(valid, dtype=bool) if valid is not None
                else None)
         if _vv is not None and _vv.shape == (h_img, w_img):
             if in_frame.any():
                 _vsel = _vv[yy[in_frame], xx[in_frame]]
-                out[20] = float(np.mean(_vsel)) if _vsel.size else 0.0
+                out[20] = (float(np.count_nonzero(_vsel))
+                           / float(ann.sum()))
                 _vmask = np.zeros_like(in_frame)
                 _vmask[in_frame] = _vsel
             else:
@@ -2193,9 +2198,12 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     # neighboring landmarks, not photometric or contour-energy histograms.
     offsets = loc - np.array([x0, y0])
     radii = np.linalg.norm(offsets, axis=1)
-    valid = radii > 1e-6
-    if np.count_nonzero(valid) >= 2:
-        directions = offsets[valid] / radii[valid, None]
+    #: NB: named rad_ok, NOT valid -- `valid` is the 2-D validity
+    #: map parameter threaded to _structure_extended below; a local
+    #: 1-D mask of the same name would shadow it (audit item S2.2-1).
+    rad_ok = radii > 1e-6
+    if np.count_nonzero(rad_ok) >= 2:
+        directions = offsets[rad_ok] / radii[rad_ok, None]
         structure[5] = np.clip(1.0 - np.linalg.norm(directions.mean(axis=0)), 0, 1)
         radial = np.array([math.cos(place.theta), math.sin(place.theta)])
         structure[6] = np.mean((directions @ radial) ** 2)

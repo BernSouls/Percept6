@@ -379,3 +379,40 @@ def test_colour_edge_sided_contrast_slot60():
         nodes=[], graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
         support_r=30.0, gx=np.zeros((h, w)), gy=np.zeros((h, w)))
     assert r0.colour[60] == 0.0
+
+
+def test_structure_annulus_valid_fraction_through_readouts_for():
+    # [S2.2-1] STRUCTURE[27] must reflect the 2-D valid map threaded
+    # through _readouts_for (a 1-D landmark mask once shadowed the
+    # `valid` parameter, silently forcing the bounds-only fallback),
+    # and its denominator is the FULL geometric annulus (off-frame
+    # truncation lowers coverage; no in-frame-only mean).
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    flat = np.zeros((h, w))
+    grey = 1.0 / (1.0 + np.exp(-(xx - 40) / 1.5))
+    gy, gx = np.gradient(grey)
+
+    def _ro(anchor, valid):
+        place = C.Place('p', 'v', 'o', 'sample', anchor, anchor,
+                        240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+        return PM._readouts_for(
+            place=place, grey=grey, grad_mag=np.hypot(gx, gy),
+            L=grey * 100.0, A=flat, B=flat, act_map=flat,
+            g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+            graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+            support_r=30.0, gx=gx, gy=gy, valid=valid)
+
+    # (a) shadowed half-annulus inside frame: coverage ~= 0.5, NOT 1.0
+    # (pre-fix bounds fallback reported in_frame/annulus == 1.0 here)
+    shadow = xx <= 40.0
+    r = _ro((40.0, 40.0), shadow)
+    assert 0.35 < r.structure[27] < 0.65, r.structure[27]
+    # fully valid interior annulus: exact coverage 1.0
+    r_full = _ro((40.0, 40.0), np.ones((h, w), dtype=bool))
+    assert r_full.structure[27] == 1.0
+    # (b) corner place, all-valid: off-frame annulus pixels count
+    # against coverage (in-frame-only mean would flatter this to 1.0)
+    r_corner = _ro((3.0, 3.0), np.ones((h, w), dtype=bool))
+    assert 0.05 < r_corner.structure[27] < 0.6, r_corner.structure[27]
