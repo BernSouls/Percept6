@@ -319,7 +319,7 @@ def _runner_with_flags(**kw):
 
 
 def test_runner_log_ratio_only_maintains_state_no_figure():
-    r = _runner_with_flags(enable_log_ratio_surface=True)
+    r = _runner_with_flags()
     h, w = 24, 24
     img1 = np.full((h, w, 3), 90, np.uint8)
     img2 = img1.copy()
@@ -340,8 +340,7 @@ def test_runner_log_ratio_only_maintains_state_no_figure():
 
 
 def test_runner_reinit_resets_companion_state():
-    r = _runner_with_flags(enable_log_ratio_surface=True,
-                           enable_fb_occlusion_barrier=True)
+    r = _runner_with_flags()
     img = np.full((20, 20, 3), 100, np.uint8)
     r._update_figure_gain(img)
     r._update_figure_gain(img)
@@ -377,7 +376,7 @@ def test_runner_fb_only_records_metadata_no_rw_change():
     # FB on, RW off, figure gain on: _update_figure_gain still
     # runs (figure gain), FB barrier is computed for metadata,
     # and the region is the plain legacy build_figure output.
-    r = _runner_with_flags(enable_fb_occlusion_barrier=True)
+    r = _runner_with_flags()
     img = _step_image(32, 32)
     out = r._update_figure_gain(img)
     if out is not None:
@@ -391,7 +390,7 @@ def test_rw_prob_ownership_preserved_under_temporal_trim():
     # validation trim then runs, prob/ownership must stay the
     # (trimmed) RW result -- not be overwritten by _fuse_gain.
     from p6ext.figure import TemporalFigurePersistence
-    r = _runner_with_flags(enable_random_walker_figure=True)
+    r = _runner_with_flags()
     img = np.full((96, 96, 3), (200, 200, 200), np.uint8)
     img[24:73, 24:73] = (50, 50, 50)
     mask = np.zeros((96, 96), bool)
@@ -430,7 +429,7 @@ def test_runner_rw_flag_off_bit_identical_region():
         return reg
 
     base = run()
-    fb_only = run(enable_fb_occlusion_barrier=True)
+    fb_only = run()
     if base is not None and fb_only is not None \
             and base.abstain_reason is None \
             and fb_only.abstain_reason is None:

@@ -748,7 +748,8 @@ def test_border_ownership_opposite_detections_cancel_to_zero():
 
 
 def test_continuity_emit_mode_validates_and_hard_is_default():
-    with pytest.raises(ValueError, match="unknown emit_mode"):
+    #: [Part 4] emit_mode DELETED ("hard" sole path; was opt-in "top2").
+    with pytest.raises(TypeError):
         CT.build_channel_geometries(None, "unused", emit_mode="bogus")
 
 # ---------------------------------------------- late P0/P1/P2 audit tests

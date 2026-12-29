@@ -242,10 +242,12 @@ def test_batch3_boundary_upgrades():
         quantized = (0, 0, 0, 0)
     class DummyBOGraph:
         sigs = {1: ("bo", DummyBOSig())}
-    bo_def = PM._graph_flags(DummyBOGraph(), [1], separate_border_own=False)
-    bo_sep = PM._graph_flags(DummyBOGraph(), [1], separate_border_own=True)
+    #: [Part 4] separate_border_own DELETED: signed [-1, +1] encoding
+    #: is the sole form (the legacy [0.33, 1.0] shift is gone).
+    with pytest.raises(TypeError):
+        PM._graph_flags(DummyBOGraph(), [1], separate_border_own=True)
+    bo_def = PM._graph_flags(DummyBOGraph(), [1])
     assert bo_def["border_own"] < 0.0  # raw signed value
-    assert bo_sep["border_own"] > 0.0  # mapped into positive presence/sign spectrum
 
 
 def test_batch3_retrieval_and_pooling():
@@ -531,7 +533,6 @@ def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
         str(fake_file), view_id="v0", object_id="obj", target=3,
         boundary_orient_mode="fourier",
         boundary_flag_mode="soft",
-        separate_border_own=True,
         colour_constancy="grey_world",
         surface_lum_only=True,
         frame_source="objectness",

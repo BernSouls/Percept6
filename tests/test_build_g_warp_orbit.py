@@ -125,46 +125,17 @@ def test_build_graph_mints_without_binder_edges():
 
 
 # ------------------------------------------------------------------ bounded warp
-def test_bounded_local_warp_recovers_smooth_warp_and_bounds_displacement():
+def test_bounded_local_warp_deleted():
+    #: [Part 4] Build-G bounded local_warp DELETED (user decision:
+    #: unused by the runner; legacy local_consistency residual field
+    #: is the sole local warp).  Param gone, no result key, legacy
+    #: matching on the warp scene unchanged in spirit.
     a, b, _c = _warp_scene()
+    with pytest.raises(TypeError):
+        COR.match_pair(a, b, local_warp=True)
     base = COR.match_pair(a, b)
     assert "local_warp" not in base and "orbit_depth" not in base
-    warped = COR.match_pair(a, b, local_warp=True, warp_budget_frac=0.3,
-                            warp_kernel_frac=1.0)
-    lw = warped["local_warp"]
-    assert lw["enabled"] is True
-    assert lw["budget_px"] == pytest.approx(0.3 * a.support_radius)
-    # displacement budget is a hard bound, impostor-proof by construction
-    assert lw["max_disp_px"] <= lw["budget_px"] * (1 + 1e-9)
-    # the smooth depth-like residual is recovered by the warp field
-    assert lw["median_warped_residual_px"] < lw["median_global_residual_px"]
-    # and scoring the true mate does not degrade
-    assert warped["scores"]["combined"] >= base["scores"]["combined"] - 1e-9
-
-
-def test_bounded_local_warp_does_not_inflate_impostor():
-    a, b, c = _warp_scene()
-    true_warped = COR.match_pair(a, b, local_warp=True, warp_budget_frac=0.3,
-                                 warp_kernel_frac=1.0)
-    imp_base = COR.match_pair(a, c)
-    imp_warped = COR.match_pair(a, c, local_warp=True, warp_budget_frac=0.3,
-                                warp_kernel_frac=1.0)
-    assert imp_warped["local_warp"]["max_disp_px"] \
-        <= imp_warped["local_warp"]["budget_px"] * (1 + 1e-9)
-    # warp must not buy the impostor a materially higher score...
-    assert imp_warped["scores"]["combined"] \
-        <= imp_base["scores"]["combined"] + 1e-9
-    # ...and the true mate still wins by a wide margin under the warp
-    assert true_warped["scores"]["combined"] \
-        > imp_warped["scores"]["combined"] + 0.1
-
-
-def test_local_warp_requires_consistency_and_positive_knobs():
-    a, b, _c = _warp_scene()
-    with pytest.raises(ValueError):
-        COR.match_pair(a, b, local_warp=True, local_consistency=False)
-    with pytest.raises(ValueError):
-        COR.match_pair(a, b, local_warp=True, warp_budget_frac=0.0)
+    assert base["scores"]["combined"] >= 0.0
 
 
 # ------------------------------------------------------------------ orbit_depth

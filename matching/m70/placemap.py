@@ -803,8 +803,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     frame_mode: str = "radial",
                     boundary_orient_mode: str = "hist8",
                     boundary_flag_mode: str = "soft",
-                    separate_border_own: bool = False,
-                    colour_constancy: Optional[str] = None,
+                                        colour_constancy: Optional[str] = None,
                     surface_lum_only: bool = True,
                     frame_source: str = "anchors",
                     structure_mode: str = "canonical_moments",
@@ -829,7 +828,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     * ``boundary_orient_mode`` -- "hist8" (default) or "fourier" (Fourier magnitudes).
     * ``boundary_flag_mode`` -- "soft" (default, graded presence scaling
       matching FLAG_PRESENT_MIN=0.20) or "kernel" (saturated 1-exp(-count)).
-    * ``separate_border_own`` -- False (default) or True (separate presence vs sign).
     * ``colour_constancy`` -- None (v1 -> "none", v2 -> clutter-gated
       "border_illuminant"), "none", "grey_world", "retinex", or
       "border_illuminant" (direct border-pixel illuminant estimate).
@@ -1269,7 +1267,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                                              _near_mask(side_pts, x, y,
                                                         support_r)) if k)
         _flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
-                              separate_border_own=separate_border_own,
                               place_xy=(float(x), float(y)),
                               support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
@@ -1306,7 +1303,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             shade_grad=(_shade_gx, _shade_gy),
             boundary_orient_mode=boundary_orient_mode,
             boundary_flag_mode=boundary_flag_mode,
-            separate_border_own=separate_border_own,
             surface_lum_only=surface_lum_only,
             structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
@@ -1581,8 +1577,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   gx=None, gy=None, shade_grad=None,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
-                  separate_border_own: bool = False,
-                  surface_lum_only: bool = True,
+                                    surface_lum_only: bool = True,
                   structure_mode: str = "canonical_moments",
                   canonical_orientation: float = 0.0,
                   precomputed_flags=None) -> PlaceReadouts:
@@ -1625,8 +1620,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                                               _near_mask(side_pts, x0, y0,
                                                          support_r)) if k)
         flags = _graph_flags(g, near_ids, flag_mode=boundary_flag_mode,
-                             separate_border_own=separate_border_own,
-                             place_xy=(float(x0), float(y0)),
+                                              place_xy=(float(x0), float(y0)),
                              support_r=support_r)
     boundary[n24] = flags["corner"]
     boundary[n24 + 1] = flags["junction"]
@@ -1845,8 +1839,7 @@ def _presence(count: int) -> float:
 
 def _graph_flags(g, near_ids: Sequence[int], *,
                  flag_mode: str = "kernel",
-                 separate_border_own: bool = False,
-                 place_xy: Optional[Tuple[float, float]] = None,
+                                  place_xy: Optional[Tuple[float, float]] = None,
                  support_r: Optional[float] = None) -> Dict[str, float]:
     """Bounded corner/junction/termination presence + T/3D-vertex presence
 + SIGNED border ownership (M6).
@@ -1956,10 +1949,9 @@ def _graph_flags(g, near_ids: Sequence[int], *,
         if flag_mode == "soft":
             return float(1.0 - math.exp(-0.25 * max(int(cnt), 0)))
         return _presence(cnt)
-    if separate_border_own:
-        bo_val = ((counts["bo_sum"] / bw + 2.0) / 3.0) if bw > 1e-12 else 0.0
-    else:
-        bo_val = (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0
+    # [Part 4] separate_border_own encoding DELETED (legacy v2-era
+    # shift to [0.33, 1.0]); signed [-1, +1] ownership is the sole form.
+    bo_val = (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0
     return {"corner": _pres(counts["corner"]),
             "junction": _pres(counts["junction"]),
             "t_junction": _pres(counts["t_junction"]),

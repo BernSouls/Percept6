@@ -604,10 +604,6 @@ class Stage1Runner:
                  # enable_motion_gated_places / enable_figure_gain are
                  # UNCONDITIONAL (params deleted): Z4 fixes and the
                  # Z7-Z9.5 figure-gain layer are the sole path.
-                 enable_amodal_bridges: bool = False,
-                 enable_random_walker_figure: bool = False,
-                 enable_fb_occlusion_barrier: bool = False,
-                 enable_log_ratio_surface: bool = False,
                  # [Part 4] enable_persist_ego_exclusion /
                  # enable_anisotropic_kp / enable_instant_cut_set /
                  # enable_l9_static_readmit are UNCONDITIONAL (params deleted).
@@ -734,12 +730,6 @@ class Stage1Runner:
         #:  * ``enable_log_ratio_surface``: sidecar decayed
         #:    log-luminance-ratio surface (never feeds F/B).
         #:  All default OFF -> legacy behaviour bit-identical.
-        self.enable_amodal_bridges = bool(enable_amodal_bridges)
-        self.enable_random_walker_figure = bool(
-            enable_random_walker_figure)
-        self.enable_fb_occlusion_barrier = bool(
-            enable_fb_occlusion_barrier)
-        self.enable_log_ratio_surface = bool(enable_log_ratio_surface)
         # [L7/L8/L9 completion] opt-in guards (default OFF ->
         # legacy behaviour bit-identical):
         #  * ``enable_l7_full_guards``: slot-0 freeze guards
@@ -753,9 +743,6 @@ class Stage1Runner:
         # state maintained whenever figure gain or any companion
         # flag is on; log-ratio sidecar surface (None until the
         # first updated frame).
-        self._last_flow = None
-        self._last_flow_bwd = None
-        self.last_log_ratio_surface = None
         self._l10_excluded_rows = 0
         self._l10_last_excluded = 0
         self.last_figure_region = None
@@ -2680,9 +2667,6 @@ class Stage1Runner:
         # [L11 audit fix] keypoint-anisotropy cache dies with the
         # reset too (beside _enc_cache).
         self._kp_cache = None
-        self._last_flow = None
-        self._last_flow_bwd = None
-        self.last_log_ratio_surface = None
         self._pm = None
         self._geoms = None
         self._static_matched_pts = np.zeros((0, 2))
@@ -3026,18 +3010,9 @@ class Stage1Runner:
         passed (honest).  Raw maps are never touched: everything
         here only reads ``self._pm`` / ``image`` and writes
         ``last_figure_region``."""
-        # [Opt-in companions] the (prev_image, flow, flow_bwd)
-        # tuple is maintained whenever figure gain OR any of the
-        # random-walker / FB-barrier / log-ratio companions is on;
-        # the F machinery below runs only under figure gain (the
-        # companions refine / observe that F, never enable it).
-        _fg_on = True  # [Part 4] figure gain unconditional
-        _rw_on = bool(getattr(self, "enable_random_walker_figure",
-                              False))
-        _fb_on = bool(getattr(self, "enable_fb_occlusion_barrier",
-                              False))
-        _lr_on = bool(getattr(self, "enable_log_ratio_surface",
-                              False))
+        # [Part 4] figure gain unconditional; the RW/FB/log-ratio
+        # sidecar companions are DELETED (dead/metadata-only or a
+        # risky secondary solver -- see figure.py notes).
         # [p6ext audit] drop last frame's static_matched witness up
         # front (before every early return): it is re-added below
         # only when this frame's witnessed points are non-empty --
@@ -3047,8 +3022,6 @@ class Stage1Runner:
         if _p2d is not None:
             _p2d.pop("static_matched:%s" % str(
                 getattr(self, "_cur_part_id", "part")), None)
-        if not (_fg_on or _rw_on or _fb_on or _lr_on):
-            return None
         import cv2
         from matching.m70.placemap import _rgb_to_lab
         from .consensus import compute_boundary_layers
@@ -3085,41 +3058,7 @@ class Stage1Runner:
             flow = np.asarray(cv2.calcOpticalFlowFarneback(
                 g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
             flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
-                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
-        # [Opt-in companions] publish this frame's shared flow
-        # tuple (prev_image is _z7e_prev_image, advanced at the
-        # end of this method / on the log-ratio-only return).
-        self._last_flow = flow
-        self._last_flow_bwd = flow_bwd
-        if _lr_on:
-            # Sidecar only: never feeds F/B/readouts.  Uses the
-            # PREVIOUS frame's image (captured above) and the
-            # backward flow on the current grid as the warp.
-            try:
-                from perception.filters import linear_grey as _lgrey
-                from .figure import update_log_ratio_surface as _ulrs
-                _prev_surf = getattr(self, "last_log_ratio_surface",
-                                     None)
-                _prev_surf = (np.zeros((h, w), np.float32)
-                              if _prev_surf is None
-                              or np.shape(_prev_surf) != (h, w)
-                              else _prev_surf)
-                self.last_log_ratio_surface = _ulrs(
-                    None if prev is None else _lgrey(prev),
-                    _lgrey(arr), _prev_surf,
-                    warp_flow=flow_bwd)
-            except (TypeError, ValueError, ImportError,
-                    AttributeError, IndexError):
-                self.last_log_ratio_surface = np.zeros(
-                    (h, w), np.float32)
-        if not _fg_on:
-            # [Audit fix] companion flags (RW/FB/LR) maintain the
-            # shared flow tuple + log-ratio surface above but must
-            # NOT force-enable figure gain: with figure gain off
-            # this method never runs build_figure, the persistence
-            # store, or last_figure_region population.
-            self._z7e_prev_image = arr.copy()
-            return None
+                g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
         layers = compute_boundary_layers(arr, flow=flow)
         # depth order: rasterize the RESOLVED multi-cue DAG when
         # any cue observed this frame; gain modulation only.
@@ -3562,108 +3501,6 @@ class Stage1Runner:
                               parallax=_par_map,
                               parallax_eroded_mask=_par_eroded,
                               parallax_corroborated=_par_corr)
-        # [Opt-in companions] FB occlusion barrier (metadata when
-        # RW is off; RW weight attenuation when on) and the
-        # random-walker refinement of this frame's F.  Both are
-        # pure post-passes over the legacy region: when they
-        # abstain the legacy region stands untouched.
-        _fb_barrier = None
-        # [Audit fix] RW result tracking for the temporal-trim
-        # branch below (must survive the RW try/except scope).
-        _rw_prob = None
-        _rw_applied = False
-        if _fb_on:
-            try:
-                from .figure import fb_occlusion_mask as _fbm
-                _fb_barrier = _fbm(flow, flow_bwd)
-            except (TypeError, ValueError, ImportError,
-                    AttributeError, IndexError):
-                _fb_barrier = None
-            try:
-                region.seed_info["fb_occluded_frac"] = (
-                    float((_fb_barrier > 0.5).mean())
-                    if _fb_barrier is not None else None)
-            except (TypeError, ValueError, AttributeError):
-                pass
-        if _rw_on and region.abstain_reason is None and seeds.any():
-            try:
-                from scipy.ndimage import binary_erosion as _berode_rw
-                from scipy.ndimage import label as _ccl_rw
-                from .figure import (border_appearance_modes as _bam,
-                                     random_walker_figure as _rwf)
-                _lab_rw = lab_img
-                if _lab_rw is None:
-                    _g3 = np.stack([arr, arr, arr], axis=-1)
-                    _lab_rw = np.stack(
-                        [np.asarray(_rgb_to_lab(_g3)[0], float),
-                         np.zeros((h, w)), np.zeros((h, w))], axis=-1)
-                _bg_rw = None
-                _modes_rw = _bam(_lab_rw, (h, w), _seed_cfg)
-                if _modes_rw:
-                    _sw = max(1, int(round(
-                        float(_seed_cfg.border_frac) * w)))
-                    _sh = max(1, int(round(
-                        float(_seed_cfg.border_frac) * h)))
-                    _strip = np.zeros((h, w), bool)
-                    _strip[:_sh] = _strip[-_sh:] = True
-                    _strip[:, :_sw] = _strip[:, -_sw:] = True
-                    _labf = np.asarray(_lab_rw, float)
-                    _dmin = np.full((h, w), np.inf)
-                    for _med, _shr in _modes_rw:
-                        _d = np.sqrt(((_labf - np.asarray(
-                            _med, float)) ** 2).sum(axis=-1))
-                        _dmin = np.minimum(_dmin, _d)
-                    _bg_rw = _strip & (
-                        _dmin <= float(_seed_cfg.border_app_gate))
-                    # Exclude figure-appearance pixels (within the
-                    # same gate of the fg-seed Lab median) and
-                    # actively-moving border pixels from bg seeds.
-                    _fg_lab = np.median(_labf[seeds], axis=0)
-                    _dfg = np.sqrt(((_labf - _fg_lab) ** 2).sum(axis=-1))
-                    _bg_rw &= _dfg > float(
-                        _seed_cfg.border_app_gate)
-                    if getattr(layers, "motion", None) is not None:
-                        _bg_rw &= ~(
-                            np.asarray(layers.motion, float) > 0.25)
-                    _bg_rw &= ~seeds
-                _rw_prob = None
-                if _bg_rw is not None and _bg_rw.any():
-                    _rw_prob = _rwf(arr, seeds, _bg_rw,
-                                    fb_barrier=_fb_barrier)
-                if _rw_prob is not None:
-                    _m_rw = _rw_prob > 0.5
-                    _cc_rw, _nc_rw = _ccl_rw(_m_rw)
-                    _keep_rw = np.unique(_cc_rw[seeds])
-                    _keep_rw = _keep_rw[_keep_rw > 0]
-                    _m_rw = (np.isin(_cc_rw, _keep_rw)
-                             if _keep_rw.size
-                             else np.zeros_like(_m_rw))
-                    if _m_rw.any():
-                        region.mask = _m_rw
-                        region.mask_pixels = int(_m_rw.sum())
-                        region.contour = _m_rw & ~_berode_rw(_m_rw)
-                        region.prob = np.where(
-                            _m_rw, _rw_prob, 0.0).astype(np.float32)
-                        # [Audit fix] keep prob/ownership coherent:
-                        # ownership is the fused gain == prob here.
-                        region.ownership = region.prob
-                        _rw_applied = True
-                        region.seed_info["rw"] = {
-                            "bg_seeds": int(_bg_rw.sum()),
-                            "mask_pixels": int(_m_rw.sum()),
-                            "fb_barrier": _fb_barrier is not None}
-                    else:
-                        region.seed_info["rw_abstain"] = \
-                            "no_seeded_component"
-                else:
-                    region.seed_info["rw_abstain"] = \
-                        "no_bg_seeds_or_solve_abstain"
-            except (TypeError, ValueError, ImportError,
-                    AttributeError, IndexError):
-                try:
-                    region.seed_info["rw_abstain"] = "exception"
-                except (TypeError, AttributeError):
-                    pass
         self.last_depth_order = dord
         # [Build Z8b Bug 0.2] per-cue provenance on EVERY figure
         # record (was inside the temporal-Lab validation branch,
@@ -3756,22 +3593,13 @@ class Stage1Runner:
                         region.mask_pixels = int(_vmask.sum())
                         region.contour = region.mask & ~_berode2(
                             region.mask)
-                        if _rw_applied and _rw_prob is not None:
-                            # [Audit fix] RW already fused this
-                            # frame's probability: trim it onto the
-                            # validated mask instead of replacing it
-                            # with the legacy enclosure gain.
-                            region.prob = np.where(
-                                _vmask, _rw_prob, 0.0).astype(np.float32)
-                            region.ownership = region.prob
-                        else:
-                            _pg = np.clip(_gfilt(
-                                region.mask.astype(np.float64),
-                                float(_fig_cfg.soft_sigma),
-                                mode="nearest"), 0.0, 1.0)
-                            region.prob = _fg2(
-                                enc_map, _pg, dord,
-                                tuple(_fig_cfg.ownership_weights))
+                        _pg = np.clip(_gfilt(
+                            region.mask.astype(np.float64),
+                            float(_fig_cfg.soft_sigma),
+                            mode="nearest"), 0.0, 1.0)
+                        region.prob = _fg2(
+                            enc_map, _pg, dord,
+                            tuple(_fig_cfg.ownership_weights))
                     else:
                         region.mask = _vmask.copy()
                         region.mask_pixels = 0

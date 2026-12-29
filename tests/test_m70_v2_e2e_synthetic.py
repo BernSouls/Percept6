@@ -132,11 +132,11 @@ def test_e2e_synthetic_image_chain(tmp_path):
             assert all(math.isfinite(v) for v in r0.surface[30:33])
             assert all(math.isfinite(p.curvature_norm) for p in pm.places)
             maps[(pool, frame, tag)] = (pm, path)
-    #: build_channel_geometries: hard & top2
+    #: build_channel_geometries: "hard" sole path [Part 4: emit_mode deleted]
     geoms = {}
     for tag in ("a0", "a1", "b0", "b1"):
         pm, path = maps[("point", "radial", tag)]
-        g_hard = CT.build_channel_geometries(pm, path, emit_mode="hard")
+        g_hard = CT.build_channel_geometries(pm, path)
         for ch in CHANNELS:
             assert len(g_hard[ch].edges) <= len(pm.places) * CT.TOP_K
             #: [v2.1] every edge carries the reciprocity flag, matching a
@@ -148,12 +148,7 @@ def test_e2e_synthetic_image_chain(tmp_path):
                 want = 1.0 if (e.b, e.a, e.kind) in by_key else 0.0
                 assert ex["reciprocal"] == want
         geoms[("hard", tag)] = g_hard
-    for tag in ("a0", "b0"):
-        pm, path = maps[("point", "radial", tag)]
-        g_top2 = CT.build_channel_geometries(pm, path, emit_mode="top2")
-        geoms[("top2", tag)] = g_top2
-        #: top2 caps each kind at 2 per source and still <= TOP_K per source
-        assert len(g_top2["BOUNDARY"].edges) > 0
+    #: [Part 4] emit_mode="top2" deleted (hard sole path above).
 
     #: match_pair: every ablation knob + learned_static profile run with
     #: vsim_mode=structure_modulated (explicit mode must win over profile)
@@ -189,9 +184,8 @@ def test_e2e_synthetic_image_chain(tmp_path):
                 assert k in sc
             assert sc["vsim_node_mod"] != pytest.approx(sc["vsim_node"],
                                                         abs=1e-9)
-    #: emit top2 graph usable in match_pair; area/polarity_gated maps usable
-    res_top = COR.match_pair(pm_a, pm_b, geoms_a=geoms[("top2", "a0")],
-                             geoms_b=gb)
+    #: [Part 4] emit_mode="top2" deleted: hard graph usable in match_pair
+    res_top = COR.match_pair(pm_a, pm_b, geoms_a=ga, geoms_b=gb)
     assert res_top["scores"]["combined"] >= 0.0
     pm_aa = maps[("area", "polarity_gated", "a0")][0]
     pm_ab = maps[("area", "polarity_gated", "a1")][0]

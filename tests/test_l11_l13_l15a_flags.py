@@ -384,7 +384,7 @@ def test_l13_amodal_metadata_only_and_gates():
     ch_off, acc_off = form_chains_detailed(peaks, None, 10.0)
     assert _amodal(CF.LAST_BRIDGE_CANDIDATES) == []     # flag off: none
     ch_on, acc_on = form_chains_detailed(
-        peaks, None, 10.0, enable_amodal_bridges=True,
+        peaks, None, 10.0,
         channels=_arc_channels())
     # Raw chains and legacy accepted bridges are EXACTLY the
     # flag-off output: amodal candidates never merge/overwrite.
@@ -398,13 +398,13 @@ def test_l13_amodal_metadata_only_and_gates():
     assert rec["reason"] is None and rec["score"] is not None
     assert rec["tangent_grade"] >= 0.5 and rec["flank_grade"] >= 0.5
     # Flank-material mismatch (step reversed across the gap) rejects.
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(mismatch=True))
     bad = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert len(bad) == 1 and bad[0]["accepted"] is False
     assert bad[0]["reason"] == "flank_mismatch"
     # No channels: abstain, never accept.
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=None)
     ab = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert len(ab) == 1 and ab[0]["accepted"] is False
@@ -414,14 +414,14 @@ def test_l13_amodal_metadata_only_and_gates():
     # single near-tip contact no longer verifies anything; far or
     # malformed records reject without raising.  Tips: (40, 61)
     # and (70, 61).
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9),
                                       (2, 1, (70.0, 61.0), 0.9)])
     tj = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert tj[0]["accepted"] is True and tj[0]["t_junction_ok"] is True
     # One-sided contact only: must now REJECT (both tips required).
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9)])
     tj1 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
@@ -430,7 +430,7 @@ def test_l13_amodal_metadata_only_and_gates():
     # Split bar (different top regions) with the contact segment
     # PARALLEL to the chord: rejected -- a bar crossing the hidden
     # contour puts its contact segment transversal to the chord.
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9),
                                       (2, 2, (70.0, 61.0), 0.9)])
@@ -442,7 +442,7 @@ def test_l13_amodal_metadata_only_and_gates():
     # transversal to the (horizontal) chord -- vertical tangents
     # pass, parallel tangents fail closed, one-sided tangents
     # fail closed.
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9,
                                        math.pi / 2),
@@ -450,14 +450,14 @@ def test_l13_amodal_metadata_only_and_gates():
                                        math.pi / 2)])
     tj3 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert tj3[0]["accepted"] is True and tj3[0]["t_junction_ok"] is True
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9, 0.0),
                                       (2, 2, (70.0, 61.0), 0.9, 0.0)])
     tj4 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert tj4[0]["accepted"] is False
     assert tj4[0]["reason"] == "t_junction_mismatch"
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (40.0, 61.0), 0.9,
                                        math.pi / 2),
@@ -465,7 +465,7 @@ def test_l13_amodal_metadata_only_and_gates():
     tj5 = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert tj5[0]["accepted"] is False
     assert tj5[0]["reason"] == "t_junction_mismatch"
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels(),
                          t_junctions=[(0, 1, (0.0, 0.0), 0.9),
                                       ("bad",), None, (1, 2, "x", "y")])
@@ -482,7 +482,7 @@ def test_l13_tangent_mismatch_rejects():
         peaks.append({"x": x, "y": 60, "theta": 0.0})
     for y in range(30, 56, 5):        # vertical piece, theta = pi/2
         peaks.append({"x": 70, "y": y, "theta": math.pi / 2})
-    form_chains_detailed(peaks, None, 10.0, enable_amodal_bridges=True,
+    form_chains_detailed(peaks, None, 10.0,
                          channels=_arc_channels())
     recs = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 12)
     assert recs and recs[0]["accepted"] is False
@@ -709,7 +709,6 @@ def test_l13_flat_flank_abstains_never_grade_one():
     lum = np.full((120, 120), 100.0)
     z = np.zeros_like(lum)
     form_chains_detailed(_arc_peaks(), None, 10.0,
-                         enable_amodal_bridges=True,
                          channels={"lum": lum, "rg": z, "by": z})
     ab = _amodal(CF.LAST_BRIDGE_CANDIDATES, 6, 7)
     assert len(ab) == 1 and ab[0]["accepted"] is False

@@ -306,14 +306,12 @@ def _dim_agreement_mean(d2: np.ndarray, temp: float) -> float:
 
 
 def _match_pair(ga: ViewGraph, gb: ViewGraph, *,
-                   llr_profile=None, local_warp: bool = False,
-                   orbit_views=None) -> Optional[Dict[str, Any]]:
+                   llr_profile=None, orbit_views=None) -> Optional[Dict[str, Any]]:
     try:
         return COR.match_pair(
             ga.places, gb.places, geoms_a=ga.channels, geoms_b=gb.channels,
             vote_mode="per_channel", llr_profile=llr_profile,
-            c_out=(0.0 if llr_profile is not None else None),
-            local_warp=bool(local_warp), orbit_views=orbit_views)
+            c_out=(0.0 if llr_profile is not None else None), orbit_views=orbit_views)
     except COR.NoCorrespondence:
         return None
 
@@ -331,7 +329,7 @@ def _score_one(task) -> Dict[str, Any]:
     ga = _WORKER_VIEWS[(la, va)]
     gb = _WORKER_VIEWS[(lb, vb)]
     prof = _WORKER_PROFILE
-    res = _match_pair(ga, gb, llr_profile=prof, local_warp=bool(warp),
+    res = _match_pair(ga, gb, llr_profile=prof,
                          orbit_views=orbit_views)
     if res is None:
         return dict(ok=False)

@@ -256,19 +256,15 @@ def dim_agreement(a, b, temp: float = 1.0,
 
 def build_channel_geometries(pm: PlaceMap, path: str, *,
                              top_k: int = TOP_K,
-                             emit_mode: str = "hard",
                              kernel_mode: str = KERNEL_MODE,
                              edge_graph_mode: str = "hybrid",
                              view_fields: Optional[frontend.ViewFields] = None
                              ) -> Dict[str, ChannelGeometry]:
     """The four typed continuity graphs for one view.
 
-    ``emit_mode`` (opt-in, default ``"hard"``):
-      * ``"hard"`` -- each source Place keeps its ``top_k`` strongest edges
-        (shipped behaviour);
-      * ``"top2"`` -- at most TWO edges of each distinct kind per source,
-        still capped at ``top_k`` edges total, so a second near-tie kind
-        can survive without bloating the graph beyond ``TOP_K``.
+    [Part 4] ``emit_mode="top2"`` DELETED: each source Place keeps its
+    ``top_k`` strongest edges (``"hard"`` sole path; the top-2-per-kind
+    variant was never passed by the runner and only densified graphs).
     ``kernel_mode`` (default ``per_dim``) selects the agreement kernel.
     ``edge_graph_mode`` (default ``"hybrid"``): dense local spatial
     neighbours (LOCAL_K) plus sparse typed long-range links to feature-similar
@@ -282,8 +278,6 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     early returns, contrast_step threshold capped at
     ``max(5.0, 3 * local-neighbour median dE)``.
     """
-    if emit_mode not in ("hard", "top2"):
-        raise ValueError("unknown emit_mode %r" % (emit_mode,))
     if kernel_mode not in KERNEL_MODES:
         raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
     if edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
@@ -633,16 +627,6 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             rows = sorted(by_src[a],
                           key=lambda t: (-_row_priority(ch, t), -t[0],
                                          t[2], t[3]))
-            if emit_mode == "top2":
-                per_kind: Dict[str, int] = {}
-                capped = []
-                for t in rows:
-                    ck = per_kind.get(t[3], 0)
-                    if ck >= 2:
-                        continue
-                    per_kind[t[3]] = ck + 1
-                    capped.append(t)
-                rows = capped
             if ch == "BOUNDARY":
                 #: [Build A3] termination is a node property first: at most
                 #: one termination edge per source, never a 45-78% swamp.

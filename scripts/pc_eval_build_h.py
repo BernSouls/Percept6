@@ -323,15 +323,13 @@ POSE_WIDTH_EXTENT_FRAC = 0.2
 
 
 def _match_pair(ga: ViewGraph, gb: ViewGraph, *,
-                   llr_profile=None, local_warp: bool = False,
-                   orbit_views=None, query_weighting: bool = False,
+                   llr_profile=None, orbit_views=None, query_weighting: bool = False,
                    pose_known_views=None) -> Optional[Dict[str, Any]]:
     try:
         return COR.match_pair(
             ga.places, gb.places, geoms_a=ga.channels, geoms_b=gb.channels,
             vote_mode="per_channel", llr_profile=llr_profile,
-            c_out=(0.0 if llr_profile is not None else None),
-            local_warp=bool(local_warp), orbit_views=orbit_views,
+            c_out=(0.0 if llr_profile is not None else None), orbit_views=orbit_views,
             query_weighting=bool(query_weighting),
             pose_known_views=pose_known_views,
             pose_band_width_extent_frac=POSE_WIDTH_EXTENT_FRAC)
@@ -352,7 +350,7 @@ def _score_one(task) -> Dict[str, Any]:
     ga = _WORKER_VIEWS[(la, va)]
     gb = _WORKER_VIEWS[(lb, vb)]
     prof = _WORKER_PROFILE
-    res = _match_pair(ga, gb, llr_profile=prof, local_warp=bool(warp),
+    res = _match_pair(ga, gb, llr_profile=prof,
                          orbit_views=orbit_views,
                          query_weighting=bool(qw),
                          pose_known_views=pose_views)
