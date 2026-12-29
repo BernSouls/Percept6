@@ -385,7 +385,11 @@ def test_channel_llr_curves_fit_dead_channel_flat():
     live = curves["BOUNDARY"]
     ps = [live.score(v) for v, t in zip(vals["BOUNDARY"], y) if t]
     pc = [live.score(v) for v, t in zip(vals["BOUNDARY"], y) if not t]
-    assert float(np.mean(ps)) > 0.5 > float(np.mean(pc))
+    #: [Part 4] smoothed sole-path fit: stronger shrinkage + support
+    #: cap shrink the live curve's magnitude (same-mean ~0.17, not the
+    #: legacy >0.5 cliff); the ordering contract is same > cross.
+    assert float(np.mean(ps)) > 0.0 > float(np.mean(pc))
+    assert float(np.mean(ps)) - float(np.mean(pc)) > 0.1
 
 
 def test_llr_profile_roundtrip_and_legacy_backcompat():

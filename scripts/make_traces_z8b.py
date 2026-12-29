@@ -43,11 +43,7 @@ def run(tag):
     r = Stage1Runner([stored], llr_profile=PEV.harness_profile(),
                      enable_ego_gate=True, enable_rigidity_2d=True,
                      allow_ordinal_depth_edges=True,
-                     enable_top_down_feedback=True, enable_cf_smoothing=True,
-                     enable_robust_belief_bbox=True, enable_local_ordinal=True,
-                     enable_ref2d_population=True,
-                     enable_motion_gated_places=True,
-                     enable_figure_gain=True,
+                     enable_top_down_feedback=True,
                      # [Build Z9 Part 0.1] production default: L10
                      # ego exclusion OFF (Stage1Runner default
                      # False).  Historical Z8d traces ran L10=on;

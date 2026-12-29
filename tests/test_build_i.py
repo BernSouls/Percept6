@@ -285,9 +285,12 @@ def test_rigidity_split_rigid_object_no_split():
     G = (2.0, 0.5)
     field = _field(pm, lambda p: (G[0] + 0.03 * math.sin(p.anchor[0]),
                                   G[1] + 0.03 * math.cos(p.anchor[1])))
-    for split in (False, True):
-        scene = D.analyze(pm, field, rigidity_split=split, rigidity_floor=0.1)
-        assert len(scene.components) <= 1, scene.components
+    #: [Part 4] rigidity split is the sole path (param deleted); a
+    #: rigid object still never splits.
+    with pytest.raises(TypeError):
+        D.analyze(pm, field, rigidity_split=False)
+    scene = D.analyze(pm, field, rigidity_floor=0.1)
+    assert len(scene.components) <= 1, scene.components
 
 
 def test_rigidity_split_hinged_two_part_splits():
@@ -307,16 +310,20 @@ def test_rigidity_split_hinged_two_part_splits():
         add = (0.0, 0.0) if c <= 5 else ((0.75, 0.0) if c == 6 else (0.95, 0.0))
         return (G[0] + add[0], G[1] + add[1])
     field = _field(pm, vel)
+    #: [Part 4] split is sole path but the default floor (= tolerance
+    #: 0.4) exceeds the +-0.10 structured deviation, so the plain
+    #: call still yields one component; an explicit measured floor
+    #: splits it.
     plain = D.analyze(pm, field)
     assert len(plain.components) == 1, plain.components
-    hooked = D.analyze(pm, field, rigidity_split=True, rigidity_floor=0.06)
+    hooked = D.analyze(pm, field, rigidity_floor=0.06)
     assert len(hooked.components) == 2, hooked.components
     by_id = {p.place_id: p for p in pm.places}
     zones = [sorted({_col(by_id[pid]) for pid in comp.place_ids})
              for comp in hooked.components]
     assert sorted(zones) == [[6], [7]], zones
     with pytest.raises(ValueError):
-        D.analyze(pm, field, rigidity_split=True, rigidity_floor=0.0)
+        D.analyze(pm, field, rigidity_floor=0.0)
 
 
 # ------------------------------------------- Step 2: canonical-frame chain
@@ -444,9 +451,8 @@ def test_depth_sign_resolved_by_depth_order_not_point_count():
 
 
 def test_visibility_conditioned_dustbin_both_modes():
-    """Occluded-unmatched pin: neutral ONLY under the opt-in flag;
-    visible-unmatched pin pays in both modes (default behaviour intact).
-    Score difference equals exactly -LLR(0) for the one occluded pin."""
+    """[Part 4] occluded-unmatched pin is neutral (sole path);
+    visible-unmatched pin pays LLR(0)."""
     from matching.m70 import verify3d as V
     cloud = {
         "front": (0.0, 0.0, -10.0),     # occluder (matched)
@@ -461,14 +467,20 @@ def test_visibility_conditioned_dustbin_both_modes():
     dust = _synthetic_llr_profile()["dustbin"]
     kw = dict(dustbin_llr=dust, scale=1.0, visibility_radius_px=5.0,
               accept_median_px=1.0, min_visible_fraction=0.4)
-    off = V.verify_cloud(cloud, corr, visibility_dustbin=False, **kw)
-    on = V.verify_cloud(cloud, corr, visibility_dustbin=True, **kw)
-    assert off.n_occluded_unmatched == 1 and on.n_occluded_unmatched == 1
-    assert off.n_visible_unmatched == 1 and on.n_visible_unmatched == 1
-    assert on.score - off.score == pytest.approx(-dust.score(0.0), abs=1e-9)
-    assert on.score > off.score          # occluded pin neutral only when on
-    # default (flag off) is the legacy all-unmatched-penalised behaviour
-    assert off.score < on.score
+    #: [Part 4] visibility dustbin sole path: the occluded unmatched
+    #: pin is neutral, the visible unmatched pin pays LLR(0) exactly
+    #: once (score == matched terms - dust.score(0)); the opt-in flag
+    #: and the legacy all-unmatched penalty are deleted.
+    with pytest.raises(TypeError):
+        V.verify_cloud(cloud, corr, visibility_dustbin=True, **kw)
+    on = V.verify_cloud(cloud, corr, **kw)
+    assert on.n_occluded_unmatched == 1
+    assert on.n_visible_unmatched == 1
+    # exactly one LLR(0) penalty is charged (visible pin only): compare
+    # against the same cloud with the occluded pin removed.
+    cloud_wo = {k: v for k, v in cloud.items() if k != "back"}
+    wo = V.verify_cloud(cloud_wo, corr, **kw)
+    assert on.score == pytest.approx(wo.score, abs=1e-9)
 
 
 def test_verifier_rejects_descriptor_scrambled_correspondences():

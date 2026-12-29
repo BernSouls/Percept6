@@ -178,7 +178,6 @@ def _scene_runner(**flags):
         channel_weights={"BOUNDARY": 1.5, "COLOUR": 1.0,
                          "SURFACE": 1.0, "STRUCTURE": 1.0})
     r = Stage1Runner([stored], llr_profile=_harness_profile(),
-                     enable_motion_gated_places=True,
                      **flags)
     allg = sorted(fv.graph.subgraph.anchor_of_node)
     _disc = [g for g in allg
@@ -234,8 +233,7 @@ def test_f7_reinit_clears_session_state():
 
 def test_f14_cf_weights_keyed_by_track_id_bounded():
     r, img, fv, fg_ids, prev_xy, bg = _scene_runner(
-        enable_ego_gate=True, enable_top_down_feedback=True,
-        enable_cf_smoothing=True)
+        enable_ego_gate=True, enable_top_down_feedback=True)
     cur = prev_xy
     saw_weights = False
     for t in range(8):

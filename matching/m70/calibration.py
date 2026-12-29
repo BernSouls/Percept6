@@ -241,7 +241,6 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
                  alpha: Optional[float] = None,
                  shrink: Optional[float] = None,
                  max_abs_llr: Optional[float] = None,
-                 smooth_knots: bool = False,
                  root: Optional[Path] = None) -> LLRCurve:
     """Fit one monotone LLR curve on fit32 values (P0-1 + P0-2).
 
@@ -252,13 +251,13 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     objects and PAVA is weighted by pair counts (n_same + n_cross).
     ``support`` = min(per-class distinct objects), audit-only.
 
-    [Build K / L2-fix] opt-in smoothing knobs (all default to the exact
-    legacy behaviour): ``alpha`` pseudo-count replacing ALPHA,
-    ``shrink`` replacing SHRINK, ``max_abs_llr`` hard bound on |LLR|
-    (applied after PAVA; clipping preserves monotonicity), and
-    ``smooth_knots`` one monotone-preserving 3-tap ([0.25, 0.5, 0.25])
-    smoothing pass over the PAVA knots so a pure-tail jump ramps over
-    neighbouring bins instead of stepping at a single knot.
+    [Build K / L2-fix; Part 4] smoothing is the SOLE path: ``alpha``
+    pseudo-count replacing ALPHA, ``shrink`` replacing SHRINK,
+    ``max_abs_llr`` hard bound on |LLR| (applied after PAVA; clipping
+    preserves monotonicity), and one monotone-preserving 3-tap
+    ([0.25, 0.5, 0.25]) smoothing pass over the PAVA knots so a
+    pure-tail jump ramps over neighbouring bins instead of stepping
+    at a single knot.  (The ``smooth_knots`` opt-in is deleted.)
     """
     vals = np.asarray(values, dtype=np.float64)
     labs = np.asarray(labels, dtype=bool)
@@ -346,7 +345,7 @@ def fit_evidence(values: Sequence[float], labels: Sequence[bool],
     #: zero every pure-tail bin -- the Phase-B floor bug)
     shrunk = [raw[b] * (tot[b] / (tot[b] + s_k)) for b in range(k)]
     llr_list = _pava_non_decreasing(shrunk, w)
-    if smooth_knots and len(llr_list) >= 3:
+    if len(llr_list) >= 3:  # [Part 4] knot smoothing sole path
         #: [Build K] 3-tap smoothing of a non-decreasing sequence stays
         #: non-decreasing (each output difference is a non-negative
         #: combination of input differences) while spreading a tail
@@ -455,8 +454,8 @@ def fit_dustbin_llr(values: Sequence[float], labels: Sequence[bool],
                         DUSTBIN_CHANNEL, DUSTBIN_RELATION, root=root)
 
 
-#: [Build K / L2-fix] stronger shrinkage used by the opt-in smoothed
-#: fit (legacy SHRINK=8 stays the default for unsmoothed callers).
+#: [Build K / L2-fix; Part 4 sole path] stronger shrinkage used by
+#: the smoothed channel fit (SHRINK=8 remains the fit_evidence default).
 SMOOTH_SHRINK: float = 24.0
 
 
@@ -486,7 +485,6 @@ def _smooth_defaults(labels: Sequence[bool], pseudo_count, shrink_k,
 def fit_channel_llr(values: Sequence[float], labels: Sequence[bool],
                     objs_a: Sequence[str], objs_b: Sequence[str],
                     channel: str, *,
-                    smooth: bool = False,
                     pseudo_count: Optional[float] = None,
                     shrink_k: Optional[float] = None,
                     max_abs_llr: Optional[float] = None,
@@ -499,40 +497,33 @@ def fit_channel_llr(values: Sequence[float], labels: Sequence[bool],
     A dead channel (no separable signal, or curve-level zero-signal
     guard) returns the exact neutral curve: LLR == 0.0 everywhere.
 
-    [Build K / L2-fix] ``smooth=True`` (opt-in; default is the exact
-    Build J curve) applies stronger pseudo-count shrinkage, stronger
-    knot shrinkage, 3-tap knot smoothing and a FIT-support-derived
-    ``|LLR|`` bound -- see :func:`_smooth_defaults`.  Explicit
-    ``pseudo_count``/``shrink_k``/``max_abs_llr`` override the
-    support-derived defaults (and imply smoothing of their aspect).
+    [Build K / L2-fix; Part 4] the smoothed fit is the SOLE path:
+    stronger pseudo-count shrinkage, stronger knot shrinkage, 3-tap
+    knot smoothing and a FIT-support-derived ``|LLR|`` bound -- see
+    :func:`_smooth_defaults`.  Explicit ``pseudo_count``/``shrink_k``/
+    ``max_abs_llr`` override the support-derived defaults.  (The
+    legacy unsmoothed Build-J curve and the ``smooth`` opt-in are
+    deleted.)
     """
     if channel not in CHANNELS:
         raise ValueError("unknown channel %r" % (channel,))
-    if smooth or pseudo_count is not None or shrink_k is not None \
-            or max_abs_llr is not None:
-        pc, sk, cap = _smooth_defaults(labels, pseudo_count, shrink_k,
-                                       max_abs_llr)
-        return fit_evidence(values, labels, objs_a, objs_b,
-                            channel, CHANNEL_RELATION,
-                            alpha=pc, shrink=sk, max_abs_llr=cap,
-                            smooth_knots=True, root=root)
+    pc, sk, cap = _smooth_defaults(labels, pseudo_count, shrink_k,
+                                   max_abs_llr)
     return fit_evidence(values, labels, objs_a, objs_b,
-                        channel, CHANNEL_RELATION, root=root)
+                        channel, CHANNEL_RELATION,
+                        alpha=pc, shrink=sk, max_abs_llr=cap,
+                        root=root)
 
 
 def fit_channel_llrs(channel_values: Mapping[str, Sequence[float]],
                      labels: Sequence[bool],
                      objs_a: Sequence[str], objs_b: Sequence[str], *,
-                     smooth: bool = False,
                      root: Optional[Path] = None
                      ) -> Dict[str, LLRCurve]:
-    """[Build J / L2] Fit all four per-channel LLR curves on FIT pairs.
-
-    [Build K] ``smooth=True`` fits the opt-in smoothed curves (see
-    :func:`fit_channel_llr`); default False is byte-identical legacy.
-    """
+    """[Build J / L2; Part 4] Fit all four per-channel LLR curves on
+    FIT pairs (smoothed sole path, see :func:`fit_channel_llr`)."""
     return {ch: fit_channel_llr(channel_values[ch], labels, objs_a, objs_b,
-                                ch, smooth=smooth, root=root)
+                                ch, root=root)
             for ch in CHANNELS}
 
 

@@ -343,7 +343,7 @@ def _verify_mv(chain, query_vg, profile, exclude_tags, mode):
     vr = V3.verify_cloud(
         chain["cloud"], corr, scale=scale,
         visibility_radius_px=float(q_pm.extent) / 32.0,
-        dustbin_llr=profile.dustbin, visibility_dustbin=True,
+        dustbin_llr=profile.dustbin,
         depth_order_edges=edges, accept_median_px=3.0)
     info = dict(chosen_tag=chosen, n_corr=len(corr), n_edges=len(edges),
                 depth_order=list(vr.depth_order),

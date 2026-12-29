@@ -308,7 +308,7 @@ def test_runner_figure_gain_wiring():
     img, gt = _scene(disk=True)
     shape = img.shape[:2]
     try:
-        rnr = Stage1Runner([], enable_figure_gain=True)
+        rnr = Stage1Runner([])
     except Exception:
         pytest.skip("Stage1Runner([]) construction needs stored "
                     "objects in this build; wiring covered by the "
@@ -329,7 +329,8 @@ def test_runner_figure_gain_wiring():
     # second identical frame: flow now exists, still pops temporally
     region2 = rnr._update_figure_gain(img.copy())
     assert region2.abstain_reason is None
-    # flag off: strict no-op
-    rnr2 = Stage1Runner([], enable_figure_gain=False)
-    assert rnr2._update_figure_gain(img) is None
-    assert rnr2.last_figure_region is None
+    # [Part 4] figure gain unconditional: a fresh runner runs the
+    # layer (abstaining without seeds) instead of a flag-off no-op.
+    rnr2 = Stage1Runner([])
+    region3 = rnr2._update_figure_gain(img)
+    assert region3 is not None

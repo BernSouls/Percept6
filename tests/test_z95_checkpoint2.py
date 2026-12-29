@@ -289,10 +289,10 @@ def test_f12_derived_visibility_radius_occludes_far_pin():
     cloud[("far", 0)] = (0.4, 0.0, 8.0)       # behind near pin
     corr = {pid: (xyz[0], xyz[1]) for pid, xyz in cloud.items()
             if pid != ("far", 0)}
-    res = V.verify_cloud(cloud, corr, visibility_dustbin=True)
+    res = V.verify_cloud(cloud, corr)
     assert res.n_occluded_unmatched == 1
     assert res.n_visible_unmatched == 0
-    res0 = V.verify_cloud(cloud, corr, visibility_dustbin=True,
+    res0 = V.verify_cloud(cloud, corr,
                           visibility_radius_px=0.0)
     assert res0.n_occluded_unmatched == 0
     assert res0.n_visible_unmatched == 1

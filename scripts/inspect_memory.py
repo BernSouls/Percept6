@@ -1628,11 +1628,7 @@ def main():
     # exact closed_loop_on setup from pc_eval_cues_video.py
     z4_kw = {}
     if args.enable_z4 or args.enable_z5:
-        z4_kw = dict(enable_cf_smoothing=True,
-                     enable_robust_belief_bbox=True,
-                     enable_local_ordinal=True,
-                     enable_ref2d_population=True,
-                     enable_motion_gated_places=True)
+        z4_kw = dict()
     # [Part 4] enable_z5_fixes removed: Z5 bundle is unconditional.
     runner = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),

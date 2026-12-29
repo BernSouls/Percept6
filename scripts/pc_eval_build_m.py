@@ -476,7 +476,7 @@ def _verify_mv_k(chain, query_vg, pool_tags):
         vr = V3.verify_cloud(
             chain["cloud"], corr, scale=scale,
             visibility_radius_px=float(q_pm.extent) / 32.0,
-            dustbin_llr=_WP.dustbin, visibility_dustbin=True,
+            dustbin_llr=_WP.dustbin,
             depth_order_edges=edges, accept_median_px=3.0)
         _nt = int(vr.n_correspondences + vr.n_visible_unmatched)
         out[label] = dict(
@@ -934,7 +934,7 @@ def main(argv=None):
     oa = [r["a"] for r in okb]
     ob = [r["b"] for r in okb]
     curves_raw = CAL.fit_channel_llrs(ch_vals, yb, oa, ob)
-    curves_sm = CAL.fit_channel_llrs(ch_vals, yb, oa, ob, smooth=True)
+    curves_sm = CAL.fit_channel_llrs(ch_vals, yb, oa, ob)
     combo_raw = CAL.fit_combo_weights(
         [[curves_raw[ch].score(r["by_channel"][ch]) for ch in CHANNELS]
          for r in okb], yb)

@@ -23,11 +23,11 @@ the returned pose always has ``det = +1``.
 Visibility: cloud pins are projected under the pose; a pin is predicted
 occluded when a strictly nearer pin projects within ``radius_px``.
 Predicted-visible pins must correspond; predicted-occluded pins abstain.
-The visibility-conditioned dustbin is OPT-IN (``visibility_dustbin``):
-with it, unmatched predicted-occluded pins are neutral while unmatched
-predicted-visible pins pay the calibrated dustbin LLR at ``pair_q = 0``;
-the default (off) keeps the previous behaviour -- every unmatched pin
-pays -- intact.
+[Part 4] the visibility-conditioned dustbin is the SOLE path:
+unmatched predicted-occluded pins are neutral while unmatched
+predicted-visible pins pay the calibrated dustbin LLR at ``pair_q = 0``
+(the legacy every-unmatched-pays penalty and the opt-in flag are
+deleted).
 """
 from __future__ import annotations
 
@@ -671,7 +671,7 @@ DEPTH_ORDER_MIN_TOTAL: int = 8
 
 
 def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
-                 visibility_dustbin: bool = False, scale=None,
+                 scale=None,
                  visibility_radius_px=None, gate_px=None,
                  accept_median_px: float = 2.0, min_correspondences: int = 4,
                  min_visible_fraction: float = 0.5,
@@ -726,17 +726,13 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
     xy_pred, _ = pose.project(Xp)
     residuals = np.linalg.norm(xp - xy_pred, axis=1)
     xy_all, z_all = pose.project(X)
-    # [Build Z9.5 F12] derive the visibility radius when the
-    # dustbin is on but no radius was supplied: pin footprint =
-    # half the median nearest-neighbour spacing of the PROJECTED
-    # pins (pose-scale consistent by construction).  Previously
-    # radius None disabled occlusion modelling entirely, so
-    # visibility_dustbin=True silently degenerated to the legacy
-    # score unless the caller plumbed extent/32 by hand.  The
-    # dustbin-OFF legacy path is untouched (radius stays None ->
-    # all visible -> identical counts/score).
+    # [Build Z9.5 F12 / Part 4] pin footprint radius: half the median
+    # nearest-neighbour spacing of the PROJECTED pins (pose-scale
+    # consistent by construction) when the caller supplies none.
+    # (radius None previously disabled occlusion modelling entirely;
+    # the dustbin is now unconditional, so the radius is derived.)
     _vis_radius = visibility_radius_px
-    if _vis_radius is None and visibility_dustbin and len(xy_all) > 1:
+    if _vis_radius is None and len(xy_all) > 1:
         _d2 = ((xy_all[:, None, :] - xy_all[None, :, :]) ** 2).sum(axis=2)
         np.fill_diagonal(_d2, np.inf)
         _nn = np.sqrt(_d2.min(axis=1))
@@ -763,8 +759,7 @@ def verify_cloud(cloud, correspondences, query_pm=None, *, dustbin_llr=None,
     if penalty is None:
         penalty = -float(gate_px)
     score += penalty * vis_unmatched
-    if not visibility_dustbin:
-        score += penalty * occ_unmatched
+    # [Part 4] occluded unmatched pins abstain (no penalty) -- sole path.
     median_resid = float(np.median(residuals))
     frac = vis_matched / max(1, int(visible.sum()))
     #: [Build O] coherent depth_order use: reject only GENUINE gross

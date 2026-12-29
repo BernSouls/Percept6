@@ -478,7 +478,6 @@ def test_l9_static_matched_witness_never_resets_ttl():
                          object_id="cat")
     fg_ids = {f"p{i}" for i in range(8, 16)}
     r = object.__new__(Stage1Runner)
-    r.enable_figure_gain = True
     r._attn = attn
     r._pm = pm
     r._z5_pm_gated = True
@@ -528,7 +527,7 @@ def _l10_runner(exclude):
     yy, xx = np.mgrid[0:96, 0:96]
     disc = np.hypot(xx - 30, yy - 48) <= 16
     img[disc] = (80, 80, 80)
-    r = Stage1Runner([], enable_figure_gain=True,
+    r = Stage1Runner([],
                      enable_persist_ego_exclusion=exclude)
     persist = TemporalFigurePersistence(ttl=5)
     assert persist.store(disc, img)

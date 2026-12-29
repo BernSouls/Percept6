@@ -882,12 +882,14 @@ def _rigidity_split(components, points, residual, place_ids, floor):
 
 
 def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, top_k=TOP_K,
-            rigidity_split: bool = False, rigidity_floor=None, smooth_k: int = 0):
+            rigidity_floor=None):
     """Sparse local graph; component connectivity uses candidates before edge pruning.
 
-    [Build I] ``rigidity_split=True`` additionally splits any common-fate
+    [Part 4] the rigidity split is the SOLE path: any common-fate
     component whose structured residual exceeds ``rigidity_floor``
-    (default: ``tolerance``); see :func:`_rigidity_split`.
+    (default: ``tolerance``) is split; see :func:`_rigidity_split`.
+    Residual velocities are median-smoothed over the 6 nearest
+    observable neighbours (the graduated ``smooth_k=6`` median).
     [Build L / #13 doc] ``rigidity_floor`` (and ``tolerance``) are in
     px/frame — per-frame velocity-residual units, NOT static epipolar
     px: the floor is compared against structured residuals of the
@@ -907,30 +909,28 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
         x, y = g.predict(pt)
         residual.append(replace(f, vx=f.vx-x, vy=f.vy-y) if f.observable else f)
     _cands_all = _candidates(points)
-    if smooth_k and int(smooth_k) > 0:
-        # [Build Z4 opt-in] spatial median smoothing of residual
-        # velocities over nearest observable neighbours: per-place
-        # single-track velocities on real video are noise-dominated
-        # (shear between neighbours routinely exceeds ``tolerance``),
-        # which fragments common-fate components into 2-3 place
-        # shards.  Median-of-neighbours keeps coherent regional
-        # motion and suppresses single-track jitter.  Default
-        # smooth_k=0 -> legacy field bit-identical.
-        _sm = list(residual)
-        for i, f in enumerate(residual):
-            if not f.observable:
-                continue
-            _nb = [j for j in _cands_all[i] if residual[j].observable]
-            _nb.sort(key=lambda j: hypot(points[j][0]-points[i][0],
-                                         points[j][1]-points[i][1]))
-            _nb = _nb[:int(smooth_k)]
-            if not _nb:
-                continue
-            _vxs = [f.vx] + [residual[j].vx for j in _nb]
-            _vys = [f.vy] + [residual[j].vy for j in _nb]
-            _sm[i] = replace(f, vx=float(np.median(_vxs)),
-                             vy=float(np.median(_vys)))
-        residual = _sm
+    _residual_raw = residual  # [Part 4] rigidity split measures RAW residuals
+    # Spatial median smoothing of residual velocities over nearest
+    # observable neighbours: per-place single-track velocities on
+    # real video are noise-dominated (shear between neighbours
+    # routinely exceeds ``tolerance``), which fragments common-fate
+    # components into 2-3 place shards.  Median-of-neighbours keeps
+    # coherent regional motion and suppresses single-track jitter.
+    _sm = list(residual)
+    for i, f in enumerate(residual):
+        if not f.observable:
+            continue
+        _nb = [j for j in _cands_all[i] if residual[j].observable]
+        _nb.sort(key=lambda j: hypot(points[j][0]-points[i][0],
+                                     points[j][1]-points[i][1]))
+        _nb = _nb[:6]
+        if not _nb:
+            continue
+        _vxs = [f.vx] + [residual[j].vx for j in _nb]
+        _vys = [f.vy] + [residual[j].vy for j in _nb]
+        _sm[i] = replace(f, vx=float(np.median(_vxs)),
+                         vy=float(np.median(_vys)))
+    residual = _sm
     radius = pm.extent*.45 if link_radius is None else link_radius
     moving = {i for i, f in enumerate(residual) if f.observable and f.speed > tolerance}
     neighbors = {i: set() for i in moving}
@@ -992,9 +992,12 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
         components.append(Component(tuple(ids[i] for i in idx), tuple(map(float, p.mean(0))),
                           tuple(map(float, np.r_[p.min(0), p.max(0)])),
                           tuple(map(float, np.mean(vel, axis=0)))))
-    if rigidity_split:
-        floor = tolerance if rigidity_floor is None else float(rigidity_floor)
-        components = _rigidity_split(components, points, residual, ids, floor)
+    floor = tolerance if rigidity_floor is None else float(rigidity_floor)
+    # The split measures structured deviation on the RAW residuals:
+    # median smoothing (for component formation) would blur exactly
+    # the hinge/flex-zone deviation the split exists to detect.
+    components = _rigidity_split(components, points, _residual_raw, ids, floor)
+    # [Part 4] rigidity split sole path (opt-in param deleted).
     geometry = DorsalGeometry(pm.view_id, ids, tuple(edges))
     return Scene(field, g, MotionField(tuple(residual)), geometry, tuple(components), depths)
 
@@ -1328,9 +1331,8 @@ def _residual_field(pm, disp):
 
 def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
                            ego_transform=None, prev_fg_weights=None, tolerance_px=0.75,
-                           min_fg_speed_px=0.75, rigidity_split=True, rigidity_floor=None,
-                           field_builder=None, smooth_speed: bool = False,
-                           smooth_k: int = 0):
+                           min_fg_speed_px=0.75, rigidity_floor=None,
+                           field_builder=None):
     """Returns (CueResult, Scene | None, CommonFateSocket | None).
     ego_transform=None means identity; only pass None for a static camera."""
     from .salience import CommonFateSocket
@@ -1348,30 +1350,28 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
     if len(disp) < 4:
         return (_cue_abstain(name, "insufficient_tracked_places", place_weights=held),
                 None, None)
-    if smooth_speed:
-        # [Build Z4 opt-in] median-smooth the per-place residual
-        # displacement field over the 6 nearest tracked places
-        # before the speed->weight ramp, so isolated jittery tracks
-        # cannot claim full foreground weight (weights then describe
-        # coherent moving regions, not single-track noise).
-        _anc = {p.place_id: np.asarray(p.anchor, float) for p in pm.places}
-        _ids = list(disp.keys())
-        _sm = {}
-        for _pid in _ids:
-            _nb = sorted((q for q in _ids if q != _pid),
-                         key=lambda q: float(np.linalg.norm(
-                             _anc[q] - _anc[_pid])))[:6]
-            _vecs = np.array([disp[_pid]] + [disp[q] for q in _nb], float)
-            _sm[_pid] = tuple(float(v) for v in np.median(_vecs, axis=0))
-        disp = _sm
+    # Median-smooth the per-place residual displacement field over
+    # the 6 nearest tracked places before the speed->weight ramp,
+    # so isolated jittery tracks cannot claim full foreground
+    # weight (weights then describe coherent moving regions, not
+    # single-track noise).
+    _anc = {p.place_id: np.asarray(p.anchor, float) for p in pm.places}
+    _ids = list(disp.keys())
+    _sm = {}
+    for _pid in _ids:
+        _nb = sorted((q for q in _ids if q != _pid),
+                     key=lambda q: float(np.linalg.norm(
+                         _anc[q] - _anc[_pid])))[:6]
+        _vecs = np.array([disp[_pid]] + [disp[q] for q in _nb], float)
+        _sm[_pid] = tuple(float(v) for v in np.median(_vecs, axis=0))
+    disp = _sm
     speed = {i: float(np.linalg.norm(d)) for i, d in disp.items()}
     if sum(v >= min_fg_speed_px for v in speed.values()) < 2:
         reason = "static_object_hold" if held else "no_independent_motion"
         return _cue_abstain(name, reason, place_weights=held), None, None
 
     scene = analyze(pm, (field_builder or _residual_field)(pm, disp), tolerance=tolerance_px,
-                    rigidity_split=rigidity_split, rigidity_floor=rigidity_floor,
-                    smooth_k=int(smooth_k) if smooth_k else 0)
+                    rigidity_floor=rigidity_floor)
     weights = {i: 0.9 * w for i, w in held.items()}
     for i, v in speed.items():
         now = float(np.clip(v / min_fg_speed_px - 0.5, 0.0, 1.0))

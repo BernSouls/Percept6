@@ -246,7 +246,7 @@ def _structs(seed, n, dim=24):
 
 
 def _mem_runner(cand_pm, ref=True, gated=True):
-    r = Stage1Runner([], enable_motion_gated_places=True)
+    r = Stage1Runner([])
     r._pm = cand_pm
     r._z5_pm_gated = gated
     if ref and r._get_attn() is not None:
@@ -333,7 +333,7 @@ def test_mem_small_object_synthetic():
     #: non-cat synthetic scale: 12 places, support 15, off-centre --
     #: memory hold/relax semantics unchanged (no video overfitting).
     anch = _grid(cx=300.0, cy=200.0, nx=4, ny=3, step=25.0)
-    r = Stage1Runner([], enable_motion_gated_places=True)
+    r = Stage1Runner([])
     structs = _structs(3, len(anch))
     r._pm = _stub_pm(anch, structs, support=15.0)
     r._z5_pm_gated = True

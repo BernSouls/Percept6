@@ -178,7 +178,7 @@ def test_motion_gate_off_is_legacy_passthrough():
 
 
 def test_motion_gate_region_and_disjoint_rejection():
-    r = Stage1Runner([], enable_motion_gated_places=True)
+    r = Stage1Runner([])
     rng = np.random.default_rng(1)
     near = [(50.0 + dx, 50.0 + dy) for dx, dy in rng.normal(0, 2, (20, 2))]
     r.last_top_down_belief = _belief(near)

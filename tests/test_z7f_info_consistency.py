@@ -598,8 +598,7 @@ def test_cold_pool_abstains_without_fg_identity():
     pm = NS(places=places, readouts=[readout() for _ in range(n)],
             support_radius=28.0, view_id="v1")
     try:
-        r = Stage1Runner([], enable_figure_gain=True,
-                         enable_motion_gated_places=True)
+        r = Stage1Runner([])
     except Exception:
         pytest.skip("Stage1Runner construction unavailable in this "
                     "build; cold-pool abstention covered by code "

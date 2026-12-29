@@ -377,8 +377,7 @@ def test_runner_fb_only_records_metadata_no_rw_change():
     # FB on, RW off, figure gain on: _update_figure_gain still
     # runs (figure gain), FB barrier is computed for metadata,
     # and the region is the plain legacy build_figure output.
-    r = _runner_with_flags(enable_figure_gain=True,
-                           enable_fb_occlusion_barrier=True)
+    r = _runner_with_flags(enable_fb_occlusion_barrier=True)
     img = _step_image(32, 32)
     out = r._update_figure_gain(img)
     if out is not None:
@@ -392,8 +391,7 @@ def test_rw_prob_ownership_preserved_under_temporal_trim():
     # validation trim then runs, prob/ownership must stay the
     # (trimmed) RW result -- not be overwritten by _fuse_gain.
     from p6ext.figure import TemporalFigurePersistence
-    r = _runner_with_flags(enable_figure_gain=True,
-                           enable_random_walker_figure=True)
+    r = _runner_with_flags(enable_random_walker_figure=True)
     img = np.full((96, 96, 3), (200, 200, 200), np.uint8)
     img[24:73, 24:73] = (50, 50, 50)
     mask = np.zeros((96, 96), bool)
@@ -423,7 +421,7 @@ def test_runner_rw_flag_off_bit_identical_region():
     # produce identical regions; turning FB on alone must not
     # change mask/prob either (metadata only).
     def run(**kw):
-        r = _runner_with_flags(enable_figure_gain=True, **kw)
+        r = _runner_with_flags(**kw)
         img = _step_image(32, 32)
         img2 = img.copy()
         img2[:, 20:] = (190, 200, 210)

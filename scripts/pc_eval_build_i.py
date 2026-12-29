@@ -407,7 +407,7 @@ def _verify_with_membership(chain, query_vg, ref_vg, profile):
     return V.verify_cloud(
         chain["cloud"], corr, scale=scale,
         visibility_radius_px=float(q_pm.extent) / 32.0,
-        dustbin_llr=profile.dustbin, visibility_dustbin=True,
+        dustbin_llr=profile.dustbin,
         depth_order_edges=edges, accept_median_px=3.0)
 
 

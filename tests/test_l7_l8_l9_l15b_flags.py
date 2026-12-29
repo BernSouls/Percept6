@@ -591,8 +591,7 @@ def test_l7_step_frame_freeze_frame_not_aged(monkeypatch):
                         lambda pm_, gated, cfg: _snap())
     monkeypatch.setattr(runner_mod, "build_tracked_map",
                         lambda *a, **k: (None, {}, False))
-    r = Stage1Runner([], enable_l7_full_guards=True,
-                     enable_motion_gated_places=True)
+    r = Stage1Runner([], enable_l7_full_guards=True)
     r.controller.step = lambda obs: "ok"
     r._attn = MemoryAttention(AttentionConfig(
         freeze_min_info=0.0, freeze_min_enc_contrast=0.0,
@@ -659,7 +658,7 @@ def _l9_setup(monkeypatch, action, flag=True, fg_identity=True):
     mask = np.zeros((96, 96), bool)
     mask[24:73, 24:73] = True
 
-    r = Stage1Runner([], enable_figure_gain=True,
+    r = Stage1Runner([],
                      enable_l9_static_readmit=flag)
     persist = TemporalFigurePersistence()
     persist.store(mask, img)
@@ -766,7 +765,7 @@ def test_l9_parts2d_live_resolution_in_motion_gate():
                     for dx in (-2, 0, 2) for dy in (-2, 0, 2))[:8]
 
     def gate(setup):
-        r = Stage1Runner([], enable_motion_gated_places=True,
+        r = Stage1Runner([],
                          enable_l9_static_readmit=True)
         r._image = np.zeros((100, 100, 3), np.uint8)
         r._pm = None

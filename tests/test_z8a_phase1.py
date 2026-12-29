@@ -594,7 +594,6 @@ def test_l12_reinit_clears_witnesses():
 def _gate_runner(looming):
     from p6ext.runner import Stage1Runner
     r = object.__new__(Stage1Runner)
-    r.enable_motion_gated_places = True
     r._pm = types.SimpleNamespace(extent=100.0, support_radius=10.0)
     r._z4_max_extent = 100.0
     r._z4_region_extent = 100.0

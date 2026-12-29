@@ -137,7 +137,7 @@ def _score_fixture():
                                                for i in range(10)],
         [False] * 10 + [True] * 10,
         ["o%d" % i for i in range(10)] * 2,
-        ["o%d" % i for i in range(10)] * 2, ch, smooth=True)
+        ["o%d" % i for i in range(10)] * 2, ch)
         for ch in CHANNELS}
     n = 4
     dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7}  # [Part 3] v1

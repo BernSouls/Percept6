@@ -207,7 +207,6 @@ def test_build_figure_precomputed_enclosure_bit_parity(monkeypatch):
 # ----------------------------------------------------------------------
 def _stub_runner():
     r = Stage1Runner.__new__(Stage1Runner)
-    r.enable_figure_gain = True
     return r
 
 
@@ -239,7 +238,7 @@ def test_runner_enclosure_exactly_once(monkeypatch):
     # same-frame reuse holds inside one step_frame, but the next
     # step_frame recomputes even when the caller mutates and
     # reuses the SAME ndarray buffer (no stale t-1 enc_map).
-    r2 = Stage1Runner([], enable_figure_gain=True)
+    r2 = Stage1Runner([])
     _kw = dict(prev_xy=np.zeros((0, 2)), cur_xy=np.zeros((0, 2)),
                bg_mask=np.zeros(0, bool), tracked_ids=[],
                object_id="x", prev_graph=None, fg_mask=None,

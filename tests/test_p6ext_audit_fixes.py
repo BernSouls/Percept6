@@ -227,8 +227,7 @@ def test_tracked_view_input_legacy_str_keys():
 
 # ------------------------------------------------------ 7 ref2d frame 1
 def test_ref2d_population_frame1_stamps():
-    r = Stage1Runner([], enable_rigidity_2d=True,
-                     enable_ref2d_population=True)
+    r = Stage1Runner([], enable_rigidity_2d=True)
     r.controller.step = lambda obs_list: "t"
     pts = np.array([[20 + 15 * i, 30 + 10 * (i % 3)]
                     for i in range(10)], float)
@@ -275,9 +274,13 @@ def test_belief_uses_live_evidence_only():
 
 
 def test_static_matched_entry_popped_on_early_return():
-    r = Stage1Runner([])                  # figure gain OFF by default
+    #: [Part 4] figure gain is unconditional: with no bank/seeds the
+    #: black frame abstains (empty mask) instead of returning None,
+    #: and the stale static_matched witness is still popped up front.
+    r = Stage1Runner([])
     r._parts2d = {"static_matched:part": {"kind": "static_matched"}}
-    assert r._update_figure_gain(IMG) is None
+    region = r._update_figure_gain(IMG)
+    assert region is not None and not region.mask.any()
     assert "static_matched:part" not in r._parts2d
 
 

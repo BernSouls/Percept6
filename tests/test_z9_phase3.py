@@ -133,8 +133,7 @@ def _prompted_runner():
         "obj1", (ViewGraph(pm_s, geoms_s),),
         channel_weights={"BOUNDARY": 1.5, "COLOUR": 1.0,
                          "SURFACE": 1.0, "STRUCTURE": 1.0})
-    r = Stage1Runner([stored], llr_profile=_harness_profile(),
-                     enable_motion_gated_places=True)
+    r = Stage1Runner([stored], llr_profile=_harness_profile())
     allg = sorted(fv.graph.subgraph.anchor_of_node)
     fg_ids = [g for g in allg
               if fv.graph.subgraph.anchor_of_node[g][0] < 52][:180:9][:20]

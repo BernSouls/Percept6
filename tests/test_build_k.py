@@ -33,36 +33,32 @@ def _saturated_fixture(seed=0, n_pos=72, n_neg=120):
 def test_smoothed_llr_monotone_bounded_and_ramped():
     from matching.m70 import calibration as CAL
     vals, labs, objs = _saturated_fixture()
-    legacy = CAL.fit_channel_llr(vals, labs, objs, objs, "COLOUR")
-    smooth = CAL.fit_channel_llr(vals, labs, objs, objs, "COLOUR",
-                                 smooth=True)
+    #: [Part 4] smoothed fit is the sole path (``smooth`` opt-in and
+    #: the legacy cliff curve are deleted).
+    with pytest.raises(TypeError):
+        CAL.fit_channel_llr(vals, labs, objs, objs, "COLOUR", smooth=True)
+    smooth = CAL.fit_channel_llr(vals, labs, objs, objs, "COLOUR")
     # monotone knots (LLRCurve also enforces this at construction)
-    for c in (legacy, smooth):
-        assert all(b >= a - 1e-12 for a, b in zip(c.llr, c.llr[1:]))
-    # bounded by the FIT-support-derived cap, and strictly tighter
-    # than the legacy cliff on this saturated fixture
+    assert all(b >= a - 1e-12 for a, b in zip(smooth.llr, smooth.llr[1:]))
+    # bounded by the FIT-support-derived cap
     _pc, _sk, cap = CAL._smooth_defaults(labs, None, None, None)
     assert smooth.max_abs <= cap + 1e-9
-    assert smooth.max_abs < legacy.max_abs
     # ramped knots: >= 2 intermediate knots strictly between the
-    # plateau and the max (legacy steps in a single jump)
+    # plateau and the max (no single-step cliff)
     def intermediates(c):
         lo, hi = min(c.llr), max(c.llr)
         span = hi - lo
         return sum(1 for x in c.llr if lo + 0.1 * span < x < hi - 0.1 * span)
     assert intermediates(smooth) >= 2
-    assert intermediates(smooth) > intermediates(legacy)
-    # smooth interpolation at score time: no 0.01-grid step anywhere
-    # near the legacy cliff jump
+    # smooth interpolation at score time: no large 0.01-grid step
     grid = np.linspace(0.0, 1.0, 101)
 
     def max_step(c):
-        s = [c.score(x) for x in grid]
-        return max(abs(b - a) for a, b in zip(s, s[1:]))
-    assert max_step(smooth) < max_step(legacy)
+        s_ = [c.score(x) for x in grid]
+        return max(abs(b - a) for a, b in zip(s_, s_[1:]))
+    assert max_step(smooth) < 0.5 * (max(smooth.llr) - min(smooth.llr))
     # mid-range values earn partial credit under the smoothed curve
-    # (legacy is still on its negative plateau at 0.55)
-    assert smooth.score(0.55) > legacy.score(0.55)
+    assert smooth.score(0.55) > min(smooth.llr)
 
 
 def test_smoothed_llr_zero_signal_neutral_and_legacy_default():
@@ -72,24 +68,24 @@ def test_smoothed_llr_zero_signal_neutral_and_legacy_default():
     vals = list(shared) + list(shared)          # identical distributions
     labs = [True] * 96 + [False] * 96
     objs = ["o%02d" % (i % 16) for i in range(192)]
-    sm = CAL.fit_channel_llr(vals, labs, objs, objs, "SURFACE", smooth=True)
+    sm = CAL.fit_channel_llr(vals, labs, objs, objs, "SURFACE")
     assert sm.max_abs < 0.05                    # chance == ~0
     assert all(abs(sm.score(x)) < 0.05 for x in (0.0, 0.3, 0.5, 0.8, 1.0))
     # single-class input -> exact neutral curve even when smoothed
     dead = CAL.fit_channel_llr(vals, [True] * len(vals), objs, objs,
-                               "SURFACE", smooth=True)
+                               "SURFACE")
     assert dead.max_abs == 0.0 and dead.chance == 0.0
-    # legacy default is untouched: unsmoothed fit still cliffs
+    # [Part 4] the default fit IS the smoothed fit (bounded, no cliff)
     v2, l2, o2 = _saturated_fixture()
-    leg = CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR")
-    sm2 = CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR", smooth=True)
-    assert leg.max_abs > 2.0 > sm2.max_abs
+    sm2 = CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR")
+    _pc2, _sk2, cap2 = CAL._smooth_defaults(l2, None, None, None)
+    assert sm2.max_abs <= cap2 + 1e-9 and sm2.max_abs < 2.0
     # explicit overrides are honoured
-    capped = CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR", smooth=True,
+    capped = CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR",
                                  max_abs_llr=0.5)
     assert capped.max_abs <= 0.5 + 1e-9
     with pytest.raises(ValueError):
-        CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR", smooth=True,
+        CAL.fit_channel_llr(v2, l2, o2, o2, "COLOUR",
                             max_abs_llr=-1.0)
 
 
@@ -226,7 +222,7 @@ def test_l4_nonstacking_invariant_k3_modes():
                                                for i in range(10)],
         [False] * 10 + [True] * 10,
         ["o%d" % i for i in range(10)] * 2,
-        ["o%d" % i for i in range(10)] * 2, ch, smooth=True)
+        ["o%d" % i for i in range(10)] * 2, ch)
         for ch in CHANNELS}
     n = 4
     places_a = [NS(anchor=(10.0 * i, 5.0 * i), place_id="a%d" % i,

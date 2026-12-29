@@ -163,10 +163,7 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
     r = Stage1Runner(
         [stored], llr_profile=PEV.harness_profile(),
         enable_ego_gate=True, enable_rigidity_2d=True,
-        allow_ordinal_depth_edges=True, enable_top_down_feedback=True,
-        enable_cf_smoothing=True, enable_robust_belief_bbox=True,
-        enable_local_ordinal=True, enable_ref2d_population=True,
-        enable_motion_gated_places=True, **_z5kw)
+        allow_ordinal_depth_edges=True, enable_top_down_feedback=True, **_z5kw)
     r.controller.ports.accumulate_2d = Evidence(r._score)
     tr = PEV.LKTracks()
     tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)

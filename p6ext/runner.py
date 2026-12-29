@@ -599,13 +599,11 @@ class Stage1Runner:
                  enable_video_depth_build: bool = False,
                  enable_top_down_feedback: bool = False,
                  ablate_top_down: Sequence[str] = (),
-                 enable_cf_smoothing: bool = False,
-                 enable_robust_belief_bbox: bool = False,
-                 enable_local_ordinal: bool = False,
-                 enable_ref2d_population: bool = False,
-                 enable_motion_gated_places: bool = False,
-
-                 enable_figure_gain: bool = False,
+                 # [Part 4] enable_cf_smoothing / enable_robust_belief_bbox /
+                 # enable_local_ordinal / enable_ref2d_population /
+                 # enable_motion_gated_places / enable_figure_gain are
+                 # UNCONDITIONAL (params deleted): Z4 fixes and the
+                 # Z7-Z9.5 figure-gain layer are the sole path.
                  enable_persist_ego_exclusion: bool = False,
                  enable_anisotropic_kp: bool = False,
                  enable_amodal_bridges: bool = False,
@@ -695,11 +693,6 @@ class Stage1Runner:
         #: legacy behaviour is bit-identical.  cf spatial smoothing,
         #: robust belief bbox, local-only ordinal edges, maintained
         #  _ref2d population, motion-gated tracked places.
-        self.enable_cf_smoothing = bool(enable_cf_smoothing)
-        self.enable_robust_belief_bbox = bool(enable_robust_belief_bbox)
-        self.enable_local_ordinal = bool(enable_local_ordinal)
-        self.enable_ref2d_population = bool(enable_ref2d_population)
-        self.enable_motion_gated_places = bool(enable_motion_gated_places)
         #: [Build Z5 opt-in] channel-geometry fixes (additive boundary
         #: cues, typed STRUCTURE enumeration/selection, local COLOUR
         #: step threshold, coverage-fill place pool).  Default OFF ->
@@ -714,7 +707,6 @@ class Stage1Runner:
         #: (Roelfsema et al. 1998 gain-layer contract); depth order
         #: from the real dorsal parallax cue modulates ownership
         #: gain only (near != figure).
-        self.enable_figure_gain = bool(enable_figure_gain)
         # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
         # the ego background witness set (opt-in; default off =
         # legacy bg_eff bit-for-bit).
@@ -1544,8 +1536,7 @@ class Stage1Runner:
                     _region = (float(_cmed[0]), float(_cmed[1]),
                                float(_ext))
             return _region, caller_fg_mask, True
-        if not getattr(self, "enable_motion_gated_places", False):
-            return None, None, False
+        # [Part 4] motion-gated places unconditional (early return deleted).
         self._z4_gate_calls = int(getattr(self, "_z4_gate_calls", 0)) + 1
         if self._pm is not None:
             _e = float(getattr(self._pm, "extent", 0.0) or 0.0)
@@ -1834,8 +1825,7 @@ class Stage1Runner:
                 self._frame_fg_mask)
         #: [Build Z5] pinned enrollment-scale pooling under the gate:
         #: candidate focusing must not rescale descriptor pooling.
-        _pin = (float(getattr(self, "_z5_pin_support", 0) or 0) or None) \
-            if getattr(self, "enable_motion_gated_places", False) else None
+        _pin = (float(getattr(self, "_z5_pin_support", 0) or 0) or None)
         # [L8] cluttered-border enclosure interior (opt-in; the
         # field internally derives its barrier from luminance/
         # chroma -- fine behind the default-False flag).
@@ -2154,7 +2144,6 @@ class Stage1Runner:
                     if _tid2 in _labs:
                         _seed_w[_pid2] = max(float(_seed_w.get(_pid2, 0.0)),
                                              0.9)
-            _z4sm = bool(getattr(self, "enable_cf_smoothing", False))
             _cf_tf = None
             if getattr(ego_obs, "drift_valid", False):
                 _cf_tf = getattr(ego_obs, "transform_2d", None)
@@ -2164,7 +2153,7 @@ class Stage1Runner:
                 pm, prev_pos, cur_pos, place_to_tid,
                 ego_transform=_cf_tf,
                 prev_fg_weights=_seed_w,
-                smooth_speed=_z4sm, smooth_k=6 if _z4sm else 0)
+                )  # [Part 4] cf smoothing sole path
             self.last_common_fate = cf
             # [Build Z9.5 F14] persist by track_id via place_to_tid;
             # tids absent this frame are pruned (not carried).
@@ -2209,8 +2198,7 @@ class Stage1Runner:
             try:
                 scene = _dorsal.analyze(
                     pm, field,
-                    smooth_k=6 if getattr(
-                        self, "enable_cf_smoothing", False) else 0)
+                    )  # [Part 4] dorsal smoothing sole path
             except Exception:
                 scene = None
         self.last_dorsal_scene = scene
@@ -2224,37 +2212,39 @@ class Stage1Runner:
         # the extent definition on BOTH frames (prev stored below).
         # The witness only caps the NEXT frame's gate aperture --
         # it is never written into _staged_scale or tracks.
-        if (getattr(self, "allow_ordinal_depth_edges", False)
-                or getattr(self, "enable_motion_gated_places", False)):
-            try:
-                if scene is not None and fg_weights is not None:
-                    _loom = _dorsal.looming_scale_cue(
-                        pm, scene,
-                        prev_extent=getattr(
-                            self, "_prev_looming_extent", None),
-                        ego_regime=None)
-                else:
-                    _fg_field = _dorsal.tracked(
-                        pm, {k: v for k, v in disp.items()
-                             if k not in _bg_pids})
-                    _loom_scene = None
-                    if sum(1 for s_ in _fg_field.samples
-                           if s_.observable) >= 6:
-                        _loom_scene = _dorsal.analyze(
-                            pm, _fg_field,
-                            smooth_k=6 if getattr(
-                                self, "enable_cf_smoothing",
-                                False) else 0)
-                    _loom = _dorsal.looming_scale_cue(
-                        pm, _loom_scene,
-                        prev_extent=getattr(
-                            self, "_prev_looming_extent", None),
-                        ego_regime=ego_obs)
-                self._last_looming = _loom
-            except Exception:
-                self._last_looming = None
-            self._prev_looming_extent = float(
-                getattr(pm, "extent", 0.0) or 0.0)
+        # [Part 4] looming witness unconditional (motion-gated places sole path).
+        try:
+            if scene is not None and fg_weights is not None \
+                    and float(getattr(getattr(scene, "global_motion", None),
+                                      "confidence", 0.0) or 0.0) > 0:
+                # [Part 4] cf smoothing can leave cf_scene without
+                # observable global motion; then fall through to the
+                # fg-only raw field below instead of abstaining.
+                _loom = _dorsal.looming_scale_cue(
+                    pm, scene,
+                    prev_extent=getattr(
+                        self, "_prev_looming_extent", None),
+                    ego_regime=None)
+            else:
+                _fg_field = _dorsal.tracked(
+                    pm, {k: v for k, v in disp.items()
+                         if k not in _bg_pids})
+                _loom_scene = None
+                if sum(1 for s_ in _fg_field.samples
+                       if s_.observable) >= 6:
+                    _loom_scene = _dorsal.analyze(
+                        pm, _fg_field,
+                        )  # [Part 4] dorsal smoothing sole path
+                _loom = _dorsal.looming_scale_cue(
+                    pm, _loom_scene,
+                    prev_extent=getattr(
+                        self, "_prev_looming_extent", None),
+                    ego_regime=ego_obs)
+            self._last_looming = _loom
+        except Exception:
+            self._last_looming = None
+        self._prev_looming_extent = float(
+            getattr(pm, "extent", 0.0) or 0.0)
         geoms = self._geoms if isinstance(self._geoms, dict) else {}
         boundary = geoms.get("BOUNDARY")
         # verified in-repo border_own sign: positive = owner/figure
@@ -2263,9 +2253,8 @@ class Stage1Runner:
             place_to_track=place_to_tid, bo_sign=+1,
             max_edge_px=(2.0 * float(getattr(pm, "support_radius", 0.0)
                                      or 0.0)
-                         if getattr(self, "enable_local_ordinal", False)
-                         and float(getattr(pm, "support_radius", 0.0)
-                                   or 0.0) > 0 else None)))
+                         if float(getattr(pm, "support_radius", 0.0)
+                                  or 0.0) > 0 else None)))  # [Part 4] local ordinal unconditional
         # verified in-repo surface bands: 0=finest, 2=coarsest
         _ch, _summ, _tex = extract_form_cues(
             pm, geoms, surface_convention=(0, 2, True))
@@ -2422,7 +2411,7 @@ class Stage1Runner:
             fg_tids = list(getattr(self, "_positions2d", {}) or {})
         pts = tuple(tuple(map(float, self._positions2d[t]))
                     for t in fg_tids if t in self._positions2d)
-        if getattr(self, "enable_robust_belief_bbox", False) and pts:
+        if pts:  # [Part 4] robust belief bbox unconditional
             # [Build Z4 opt-in] keep only the dominant connected
             # foreground cluster (stray high-weight background
             # tracks drop out) and trim the bbox robustly.
@@ -2436,8 +2425,7 @@ class Stage1Runner:
         bbox = None
         if pts:
             arr = np.array(pts, float)
-            if getattr(self, "enable_robust_belief_bbox", False) \
-                    and len(arr) >= 20:
+            if len(arr) >= 20:  # [Part 4] percentile trim unconditional
                 _lo = np.percentile(arr, 5, axis=0)
                 _hi = np.percentile(arr, 95, axis=0)
                 bbox = (float(_lo[0]), float(_lo[1]),
@@ -3069,7 +3057,7 @@ class Stage1Runner:
     def _update_figure_gain(self, image: np.ndarray):
         """[Build Z7e] read-only F layer for this frame.
 
-        No-op (returns None) unless ``enable_figure_gain``.  Seeds:
+        [Part 4] unconditional (``enable_figure_gain`` deleted).  Seeds:
         cold memory-matched anchor pairs (honest snapshot regime
         flags; cross-regime verify scores the comparable cues) and,
         when a verified F exists, temporal-persistence core points
@@ -3089,7 +3077,7 @@ class Stage1Runner:
         # random-walker / FB-barrier / log-ratio companions is on;
         # the F machinery below runs only under figure gain (the
         # companions refine / observe that F, never enable it).
-        _fg_on = bool(getattr(self, "enable_figure_gain", False))
+        _fg_on = True  # [Part 4] figure gain unconditional
         _rw_on = bool(getattr(self, "enable_random_walker_figure",
                               False))
         _fb_on = bool(getattr(self, "enable_fb_occlusion_barrier",
@@ -4385,9 +4373,7 @@ class Stage1Runner:
             #: [Build Z5] pinned enrollment-scale pooling (see
             #: _refresh_2d); retries keep the pin for scale identity.
             _pin_sup = (float(getattr(self, "_z5_pin_support", 0) or 0)
-                        or None) \
-                if getattr(self, "enable_motion_gated_places", False) \
-                else None
+                        or None)
             # [L8] primary builds carry the enclosure interior too
             # (single helper shared with _refresh_2d; (None, False)
             # when the flag is off -> legacy bit-identical).
@@ -4637,31 +4623,10 @@ class Stage1Runner:
                 _o.drift_residual_px = {}
         # Ordinal cues BEFORE controller.step so _build_inputs sees
         # the fused pairs this frame (resets to () on stale/no map).
-        if self.allow_ordinal_depth_edges \
-                or getattr(self, "enable_motion_gated_places", False) \
-                or getattr(self, "enable_l7_full_guards", False):
-            # [Build Z8a L1/L14] the ordinal scope also runs under
-            # motion-gated places alone (looming witness + bg
-            # static-track mapping); pairs stay unused downstream
-            # unless allow_ordinal_depth_edges gates them in.
-            # [L7 completion] also runs under the L7 flag so the
-            # slot-0 freeze guards (inside the bank-maintenance
-            # block) are reachable without either legacy enabler.
-            self._update_ordinal_cues(
-                _prev_positions2d, dict(self._positions2d),
-                bg_tracks=getattr(self, "_last_bg_tracks", None))
-        else:
-            # [Build Z7g bug #4] the stale-map clear is
-            # unconditional: with ordinal depth edges OFF the
-            # ordinal-cue update never runs, so without this the
-            # previous frame's place->tid identity would survive
-            # into the figure cold pool.
-            _pm_s = getattr(self, "_pm", None)
-            if _pm_s is None or _pm_s.view_id != getattr(
-                    self, "_cur_view_id", None):
-                self._last_place_to_tid = {}
-            if getattr(self, "_ordinal_pairs", ()):
-                self._ordinal_pairs = ()
+        # [Part 4] ordinal scope unconditional (motion-gated places sole path; legacy else deleted).
+        self._update_ordinal_cues(
+            _prev_positions2d, dict(self._positions2d),
+            bg_tracks=getattr(self, "_last_bg_tracks", None))
         # [L7 completion] once-per-frame provisional slot-0 ageing
         # (fresh verdict; revocation clears the coasted Z4 region
         # immediately -- see _l7_slot0_tick).
@@ -4692,38 +4657,35 @@ class Stage1Runner:
                         # dict(_now) skipped the _setat stamp (track
                         # age then read as 0 forever).  No increment
                         # here -- the branch below owns the counter.
-                        _ref = ({} if getattr(
-                            self, "enable_ref2d_population", False)
-                            else dict(_now))
+                        _ref = {}  # [Part 4] population unconditional
                         self._ref2d[_part] = _ref
                         self._ref2d_age[_part] = 0
-                    if getattr(self, "enable_ref2d_population", False):
-                        # [Build Z4 opt-in] maintained reference
-                        # population: admit new fg tracks at first
-                        # sight, retire tracks unseen >30 hook
-                        # frames, re-anchor individual tracks older
-                        # than 90 frames.  Overlap then tracks the
-                        # live fg population instead of collapsing
-                        # under fg-label churn (legacy: fixed set,
-                        # 189 refreshes/336 frames on cat1).
-                        self._rig2d_frame = int(
-                            getattr(self, "_rig2d_frame", 0)) + 1
-                        _fr = self._rig2d_frame
-                        _seen = self._ref2d_seen.setdefault(_part, {})
-                        _setat = self._ref2d_set.setdefault(_part, {})
-                        for _t, _xy in _now.items():
-                            _seen[_t] = _fr
-                            if _t not in _ref or \
-                                    _fr - int(_setat.get(_t, _fr)) > 90:
-                                _ref[_t] = _xy
-                                _setat[_t] = _fr
-                        for _t in list(_ref.keys()):
-                            if _t not in _now and \
-                                    _fr - int(_seen.get(_t, _fr)) > 30:
-                                del _ref[_t]
-                                _seen.pop(_t, None)
-                                _setat.pop(_t, None)
-                        self._ref2d[_part] = _ref
+                    # [Build Z4 opt-in] maintained reference
+                    # population: admit new fg tracks at first
+                    # sight, retire tracks unseen >30 hook
+                    # frames, re-anchor individual tracks older
+                    # than 90 frames.  Overlap then tracks the
+                    # live fg population instead of collapsing
+                    # under fg-label churn (legacy: fixed set,
+                    # 189 refreshes/336 frames on cat1).
+                    self._rig2d_frame = int(
+                        getattr(self, "_rig2d_frame", 0)) + 1
+                    _fr = self._rig2d_frame
+                    _seen = self._ref2d_seen.setdefault(_part, {})
+                    _setat = self._ref2d_set.setdefault(_part, {})
+                    for _t, _xy in _now.items():
+                        _seen[_t] = _fr
+                        if _t not in _ref or \
+                                _fr - int(_setat.get(_t, _fr)) > 90:
+                            _ref[_t] = _xy
+                            _setat[_t] = _fr
+                    for _t in list(_ref.keys()):
+                        if _t not in _now and \
+                                _fr - int(_seen.get(_t, _fr)) > 30:
+                            del _ref[_t]
+                            _seen.pop(_t, None)
+                            _setat.pop(_t, None)
+                    self._ref2d[_part] = _ref
                     _overlap = sum(1 for _t in _now if _t in _ref)
                     # [Build Z3] hysteresis: a single transient dip
                     # below 6 is absorbed (grace count); refresh only
@@ -4735,25 +4697,7 @@ class Stage1Runner:
                             int(self._ref2d_low.get(_part, 0)) + 1
                     else:
                         self._ref2d_low[_part] = 0
-                    if _overlap < 6 and _now and \
-                            not getattr(self, "enable_ref2d_population",
-                                        False) and \
-                            int(self._ref2d_age.get(_part, 0)) >= 1 and \
-                            (_overlap < 3 or int(
-                                self._ref2d_low.get(_part, 0)) >= 2):
-                        # [Build Z2] live-track overlap decayed:
-                        # re-anchor the 2D reference to the current
-                        # tracks (with a fresh Persist) instead of
-                        # pinning frame 0 forever -- on long real
-                        # videos the overlap would shrink below the
-                        # 6-track floor and rigidity2d would starve.
-                        _ref = dict(_now)
-                        self._ref2d[_part] = _ref
-                        self._ref2d_age[_part] = 0
-                        self._ref2d_low[_part] = 0
-                        self._persist2d[_part] = Persist(3)
-                        self.ref2d_refreshes += 1
-                    elif _overlap < 6 and _now:
+                    if _overlap < 6 and _now:
                         self.ref2d_grace_hits += 1
                     _ids = [t for t in _now if t in _ref]
                     if _ids:
@@ -4802,11 +4746,9 @@ class Stage1Runner:
                         # ONE common-epoch cohort (legacy mode's
                         # dict snapshot is single-epoch -> None).
                         _epochs2d = None
-                        if getattr(self, "enable_ref2d_population",
-                                   False):
-                            _setat_now = self._ref2d_set.get(_part, {})
-                            _epochs2d = [_setat_now.get(t, -1)
-                                         for t in _ids]
+                        _setat_now = self._ref2d_set.get(_part, {})
+                        _epochs2d = [_setat_now.get(t, -1)
+                                     for t in _ids]
                         self.last_rigidity_2d = rigidity_2d_test(
                             _part,
                             np.array([_ref[t] for t in _ids]).reshape(-1, 2),
@@ -4894,12 +4836,10 @@ class Stage1Runner:
                             self._ref2d[_part] = dict(_now)
                             self._ref2d_age[_part] = 0
                             self._ref2d_low[_part] = 0
-                            if getattr(self, "enable_ref2d_population",
-                                       False):
-                                self._ref2d_seen[_part] = {
-                                    _t: self._rig2d_frame for _t in _now}
-                                self._ref2d_set[_part] = {
-                                    _t: self._rig2d_frame for _t in _now}
+                            self._ref2d_seen[_part] = {
+                                _t: self._rig2d_frame for _t in _now}
+                            self._ref2d_set[_part] = {
+                                _t: self._rig2d_frame for _t in _now}
                             self._persist2d[_part] = Persist(3)
                             self.ref2d_refreshes += 1
                     # age advances every hook frame (even when no

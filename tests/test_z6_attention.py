@@ -274,7 +274,7 @@ def test_runner_memory_expansion_widens_seed_region(scene):
     from p6ext.memory_attention import AttentionConfig, try_snapshot
     from p6ext.runner import Stage1Runner
     anch, mats = scene
-    r = Stage1Runner([], enable_motion_gated_places=True)
+    r = Stage1Runner([])
     r._pm = _stub_pm(anch, mats)
     r._z5_pm_gated = True
     snap = try_snapshot(r._pm, True, AttentionConfig())
