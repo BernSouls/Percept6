@@ -143,3 +143,25 @@ def test_assign_splits_size_balanced():
     # covers stability; here just group isolation)
     m3 = tracks.assign_splits(metas)
     assert set(m3) == {"cat1", "cat3", "cat5"}
+
+
+def test_tpr_at_fpr_heavy_ties_fast_and_exact():
+    # [S2.2-10] one giant tie group (200k pos / 200k neg at a single
+    # score, distinct ties): the sorted-searchsorted path is exact
+    # and fast; the former per-threshold np.sum scans were
+    # quadratic in the tie-group size.
+    import time
+    from matching.atoms import fit_artifacts as FA
+    n = 200000
+    rng = np.random.default_rng(7)
+    pos = np.full(n, 1.0)
+    neg = np.full(n, 1.0)
+    pt = rng.permutation(n).astype(float)
+    nt = np.arange(n, dtype=float)
+    t0 = time.perf_counter()
+    v = FA.tpr_at_fpr(pos, neg, fpr=0.01, pos_tie=pt, neg_tie=nt)
+    dt = time.perf_counter() - t0
+    # budget 2000 fp: best threshold admits neg ties >= n-2000
+    # (2000 fp) and pos ties >= n-2000 (2000 tp) -> 2000/200000
+    assert v == pytest.approx(2000 / 200000, rel=1e-9), v
+    assert dt < 3.0, dt

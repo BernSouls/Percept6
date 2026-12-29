@@ -354,12 +354,18 @@ def tpr_at_fpr(pos_scores: Sequence[float], neg_scores: Sequence[float],
                 neg_sorted, s, side="right"))
             gt_tp = pos.size - int(np.searchsorted(
                 pos_sorted, s, side="right"))
-            eq_nt = nt[neg == s]
-            eq_pt = pt[pos == s]
+            eq_nt = np.sort(nt[neg == s])
+            eq_pt = np.sort(pt[pos == s])
+            #: [S2.2-10] sorted tie arrays + searchsorted replace
+            #: the per-threshold np.sum scans (quadratic in tie-
+            #: group size under heavy ties).  Counts are exact:
+            #: #{x >= t} == size - searchsorted(x_sorted, t, 'left').
             for t in np.unique(eq_pt)[::-1]:
-                fp = gt_fp + int(np.sum(eq_nt >= t))
+                fp = gt_fp + int(eq_nt.size - np.searchsorted(
+                    eq_nt, t, side="left"))
                 if fp <= max_fp:
-                    tp = (gt_tp + int(np.sum(eq_pt >= t))) / pos.size
+                    tp = (gt_tp + int(eq_pt.size - np.searchsorted(
+                        eq_pt, t, side="left"))) / pos.size
                     best = max(best, tp)
         return float(best)
     if pos.size == 0 or neg.size == 0:
