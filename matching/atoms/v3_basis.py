@@ -1,7 +1,7 @@
 """Percept6 Learned Atoms - patch basis (spec v11.0; BASIS_VERSION below).
 
 Six atom forms over the per-view v2 precompute (placemap
-``_v2_precompute``, which also exposes smoothed opponent planes).
+``_view_precompute``, which also exposes smoothed opponent planes).
 Every block returns
 ``(vec, valid, valid_dims, dir_valid, coherence)`` plus
 ``basis_version="v4"`` (see :class:`V3Block`); LAYOUT blocks add
@@ -724,7 +724,7 @@ def _layout_blocks(patch: _Patch):
 def extract_forms(precompute, anchor, radius) -> Dict[str, V3Block]:
     """All six v3 forms for one (anchor, radius) on a precompute dict.
 
-    ``precompute`` is a placemap ``_v2_precompute`` return (with
+    ``precompute`` is a placemap ``_view_precompute`` return (with
     ``o1_s``/``o2_s`` exposed).  ``anchor`` is pixel ``(x, y)``."""
     patch = _Patch(precompute, anchor, radius)
     full, coll = _boundary_blocks(patch)
@@ -762,7 +762,7 @@ class MultiScaleV3:
 
     Radii come from :func:`radii_for_shape` (short_side /
     {32, 22, 16}); each tier's precompute is built once via
-    placemap ``_v2_precompute`` and cached."""
+    placemap ``_view_precompute`` and cached."""
 
     def __init__(self, grey, rgb):
         self.grey = grey
@@ -775,8 +775,8 @@ class MultiScaleV3:
     def precompute(self, radius) -> dict:
         key = float(radius)
         if key not in self._cache:
-            from matching.m70.placemap import _v2_precompute
-            self._cache[key] = _v2_precompute(self.grey, self.rgb, key)
+            from matching.m70.placemap import _view_precompute
+            self._cache[key] = _view_precompute(self.grey, self.rgb, key)
         return self._cache[key]
 
     def forms(self, anchor, radius) -> Dict[str, V3Block]:

@@ -58,7 +58,7 @@ def _u8(imgf):
 def _precompute(imgf):
     u8 = _u8(imgf)
     grey, _s, _x, _y, grad_mag = PM.smoothed_grey_grad(u8, R)
-    pre = PM._v2_precompute(grey, u8, R)
+    pre = PM._view_precompute(grey, u8, R)
     L, A, B = PM._rgb_to_lab(u8)
     return pre, grey, grad_mag, L, A, B, u8
 
@@ -302,7 +302,7 @@ def test_invariance_gate_exposure_and_rotation():
     # 0.5x exposure in LINEAR light (sensor photons halved)
     grey_e = grey * 0.5
     rgb_e = _lin_to_srgb(srgb_to_linear(np.clip(fx["img"], 0, 1)) * 0.5)
-    pre_e = PM._v2_precompute(grey_e, rgb_e, R)
+    pre_e = PM._view_precompute(grey_e, rgb_e, R)
     # 30deg rotation (spline), anchors mapped forward
     img_r, M, c = _rotate(fx["img"], 30.0)
     pre_r = _precompute(img_r)[0]
@@ -346,7 +346,7 @@ def _v2_vec(fx, pre_pack, anchor, angle=0.0):
                   theta=0.0, curvature_norm=0.0, n_rings=2, n_sectors=8)
     r = PM._readouts_v2_for(place=place, grey=grey, grad_mag=gm, L=L,
                             A=A, B=B, support_r=R, rgb=u8,
-                            v2_precomputed=pre)
+                            view_precomputed=pre)
     return (r.boundary, r.colour, r.surface)
 
 

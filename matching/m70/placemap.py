@@ -1072,7 +1072,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _lum_bg = _gfilter(_lg_rank, sigma=max(1.0, float(support_r)))
     lum_act_map = np.abs(_lg_rank - _lum_bg)
     #: [Build O] v2 SURFACE bands come from the MASKED per-view
-    #: precompute (_v2_precomputed_view["surface_maps"], valid_col
+    #: precompute (_view_precomputed_view["surface_maps"], valid_col
     #: masked) inside _readouts_v2_for.  The old code computed
     #: UNMASKED full-frame DoG bands here and passed them in, which
     #: bypassed the masked path entirely (its `is None` branch was
@@ -1081,9 +1081,9 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: [Build F3 / #8] per-view v2 precompute (sliced by every Place) and
     #: the white-studio-backdrop test: a uniform border whose median
     #: linear grey is at/above the v2 clip threshold means the object
-    #: silhouette against the backdrop must survive (see `_v2_precompute`).
+    #: silhouette against the backdrop must survive (see `_view_precompute`).
     _bright_border = False
-    _v2_precomputed_view = None
+    _view_precomputed_view = None
     if descriptor_version == "v2":
         _uniform, _mL, _mA, _mB = _uniform_border_stats(L_map, A_map, B_map)
         if _uniform:
@@ -1093,13 +1093,13 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                 grey[:_bb, :].ravel(), grey[-_bb:, :].ravel(),
                 grey[:, :_bb].ravel(), grey[:, -_bb:].ravel()])
             _bright_border = bool(np.median(_bvals) >= V2_CLIP_MAX)
-        _v2_precomputed_view = _v2_precompute(
+        _view_precomputed_view = _view_precompute(
             grey, img, support_r, bright_uniform_border=_bright_border)
         if typed_structure and fg_mask is None:
             #: [Part 2C-STR] foreground = the view's own valid-gradient
             #: pixels (measured luminance), reusing the per-view
             #: precompute above (no second full-frame pass).
-            fg_mask = np.asarray(_v2_precomputed_view["valid_grad"],
+            fg_mask = np.asarray(_view_precomputed_view["valid_grad"],
                                  dtype=bool)
 
     # --- candidates ---------------------------------------------------------
@@ -1411,7 +1411,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             descriptor_version=descriptor_version,
             rgb=img,
             precomputed_flags=_flags,
-            v2_precomputed=_v2_precomputed_view,
+            view_precomputed=_view_precomputed_view,
             bright_uniform_border=_bright_border,
             fg_mask=fg_mask))
         places.append(place)
@@ -1569,7 +1569,7 @@ def _border_illuminant_correct(a_s, b_s, l_s, valid_col):
     return a_s, b_s
 
 
-def _v2_precompute(grey, rgb, support_r: float, *,
+def _view_precompute(grey, rgb, support_r: float, *,
                    bright_uniform_border: bool = False) -> Dict[str, Any]:
     """[Build F3 / #8 PERF_TRAP] Per-view v2 maps, computed ONCE per view.
 
@@ -1722,7 +1722,7 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
                      canonical_orientation: float = 0.0,
                      v2_surface_maps=None, v2_log_grey=None,
                      rgb=None, precomputed_flags=None,
-                     v2_precomputed=None,
+                     view_precomputed=None,
                      bright_uniform_border: bool = False,
                      fg_mask=None) -> PlaceReadouts:
     """Atomic v2 descriptor: BOUNDARY 17 / COLOUR 8 / SURFACE 10 /
@@ -1744,8 +1744,8 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     #: [Build F3 / #8] one per-view precompute (or a slice-local fallback
     #: for direct callers that pass raw arrays).  Everything below slices
     #: these full-frame views instead of re-filtering per Place.
-    if v2_precomputed is None:
-        v2_precomputed = _v2_precompute(grey, rgb, support_r,
+    if view_precomputed is None:
+        view_precomputed = _view_precompute(grey, rgb, support_r,
                                         bright_uniform_border=
                                         bright_uniform_border)
     x0, y0 = place.anchor
@@ -1793,11 +1793,11 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     #: so SURFACE / BOUNDARY stay independent of chromatic content under
     #: warm casts; `valid_col` additionally abstains when any RGB channel
     #: is clipped.
-    valid = v2_precomputed["valid"][ymin:ymax, xmin:xmax]
-    valid_col = v2_precomputed["valid_col"][ymin:ymax, xmin:xmax] & valid_col
+    valid = view_precomputed["valid"][ymin:ymax, xmin:xmax]
+    valid_col = view_precomputed["valid_col"][ymin:ymax, xmin:xmax] & valid_col
     #: erosion by 1 px keeps gradients away from clipped/ultra-dark borders
     #: so a clip boundary cannot invent a fake luminance edge.
-    valid_grad = v2_precomputed["valid_grad"][ymin:ymax, xmin:xmax]
+    valid_grad = view_precomputed["valid_grad"][ymin:ymax, xmin:xmax]
     #: per-channel RGB clipping uses its own eroded mask: a single clipped
     #: channel must not leak a fake chromatic edge into BOUNDARY v2, while
     #: luminance gradients stay on luminosity-only valid_grad (SURFACE is
@@ -1805,7 +1805,7 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     #: chromatic masks (valid_col_grad); the luminance path never sees it,
     #: so with a white studio backdrop the object's outer silhouette
     #: survives the erosion.
-    valid_col_grad = v2_precomputed["valid_col_grad"][ymin:ymax, xmin:xmax] \
+    valid_col_grad = view_precomputed["valid_col_grad"][ymin:ymax, xmin:xmax] \
         & valid_col
     yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
     dx = xx.astype(np.float64) - x0
@@ -1828,14 +1828,14 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     def _grad2(a):
         return _grad2_full(a)
 
-    log_lum_raw = v2_precomputed["log_raw"][ymin:ymax, xmin:xmax]
-    log_lum_s = v2_precomputed["log_lum_s"][ymin:ymax, xmin:xmax]
-    gx_lg = v2_precomputed["gx_lg"][ymin:ymax, xmin:xmax]
-    gy_lg = v2_precomputed["gy_lg"][ymin:ymax, xmin:xmax]
-    mag = v2_precomputed["mag"][ymin:ymax, xmin:xmax]
+    log_lum_raw = view_precomputed["log_raw"][ymin:ymax, xmin:xmax]
+    log_lum_s = view_precomputed["log_lum_s"][ymin:ymax, xmin:xmax]
+    gx_lg = view_precomputed["gx_lg"][ymin:ymax, xmin:xmax]
+    gy_lg = view_precomputed["gy_lg"][ymin:ymax, xmin:xmax]
+    mag = view_precomputed["mag"][ymin:ymax, xmin:xmax]
     # dominant gradient orientation from the Di Zenzo structure tensor
     # (ang0 is frame-independent; the Place frame is applied here)
-    ang = (v2_precomputed["ang0"][ymin:ymax, xmin:xmax] - phi) % math.pi
+    ang = (view_precomputed["ang0"][ymin:ymax, xmin:xmax] - phi) % math.pi
 
     # ---------------- BOUNDARY v2: Di Zenzo tensor, 2 rings x 8 + strength
     boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)
@@ -1888,11 +1888,11 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
 
     # ---------------- SURFACE v2: log-luminance DoG, brightness only
     surface = np.zeros(dims["SURFACE"], dtype=np.float64)
-    if v2_surface_maps is None and v2_precomputed is not None:
+    if v2_surface_maps is None and view_precomputed is not None:
         # [Build F3 / #8] masked per-view DoG bands, sliced -- no per-Place
         # re-filtering.  (A caller-supplied `v2_surface_maps` still wins.)
         maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
-                           for m in v2_precomputed["surface_maps"])
+                           for m in view_precomputed["surface_maps"])
     elif v2_surface_maps is None:
         #: [Build O fallback] no precompute supplied (direct caller):
         #: unmasked DoG bands from grey -- the legacy behaviour, kept
@@ -1944,8 +1944,8 @@ def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
     structure = np.zeros(dims["STRUCTURE"], dtype=np.float64)
     #: raw log-luminance gradient (shadow/clipped pixels replaced by the
     #: smoothed plane in the precompute) -- sliced, not recomputed
-    gx_raw = v2_precomputed["gx_raw"][ymin:ymax, xmin:xmax]
-    gy_raw = v2_precomputed["gy_raw"][ymin:ymax, xmin:xmax]
+    gx_raw = view_precomputed["gx_raw"][ymin:ymax, xmin:xmax]
+    gy_raw = view_precomputed["gy_raw"][ymin:ymax, xmin:xmax]
     mag_raw = np.hypot(gx_raw, gy_raw)
     ann = (rr > r_in) & (rr <= r_nl) & valid_grad
     #: [Part 2C-STR] coverage floor: a STRUCTURE histogram over a
@@ -2010,7 +2010,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
-                  v2_precomputed=None,
+                  view_precomputed=None,
                   bright_uniform_border: bool = False,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
@@ -2032,7 +2032,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             canonical_orientation=canonical_orientation,
             v2_surface_maps=v2_surface_maps, v2_log_grey=v2_log_grey,
             rgb=rgb, precomputed_flags=precomputed_flags,
-            v2_precomputed=v2_precomputed,
+            view_precomputed=view_precomputed,
             bright_uniform_border=bright_uniform_border,
             fg_mask=fg_mask)
     if len(nodes) != len(dense_pts):

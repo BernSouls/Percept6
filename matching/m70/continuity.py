@@ -416,8 +416,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: the v2 BOUNDARY readout uses.  `valid_col` also masks `_sample_lab`.
     valid_col_map = None
     if descriptor_version == "v2":
-        from matching.m70.placemap import _v2_precompute
-        _pc = _v2_precompute(grey, img, supports)
+        from matching.m70.placemap import _view_precompute
+        _pc = _view_precompute(grey, img, supports)
         valid_col_map = _pc["valid_col"]
         _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
         for i, (x, y) in enumerate(anchors):

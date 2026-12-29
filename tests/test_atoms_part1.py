@@ -43,7 +43,7 @@ def _golden_image(g):
 
 def _precompute(img, support_r=SR):
     grey, _s, _x, _y, grad_mag = PM.smoothed_grey_grad(img, support_r)
-    return PM._v2_precompute(grey, img, support_r), grey, grad_mag
+    return PM._view_precompute(grey, img, support_r), grey, grad_mag
 
 
 # ---------------------------------------------------------- 1 golden v2
@@ -74,7 +74,7 @@ def test_golden_v2_bit_identity():
         r = PM._readouts_v2_for(place=place, grey=grey,
                                 grad_mag=grad_mag, L=L, A=A, B=B,
                                 support_r=g["support_r"], rgb=img,
-                                v2_precomputed=pre)
+                                view_precomputed=pre)
         for name in ("boundary", "colour", "surface", "structure"):
             assert _hash(getattr(r, name)) == entry[name]["sha256"], name
 
@@ -105,7 +105,7 @@ def test_form_contracts_and_radii():
 def _uniform_precompute():
     grey = np.full((64, 64), 0.4)
     rgb = np.full((64, 64, 3), 128, np.uint8)
-    return PM._v2_precompute(grey, rgb, 8.0)
+    return PM._view_precompute(grey, rgb, 8.0)
 
 
 # ------------------------------------------- 2 collapsed raw magnitude
@@ -130,7 +130,7 @@ def test_isoluminant_boundary_valid():
     rgb = np.zeros((h, w, 3), np.uint8)
     rgb[:, :48] = (190, 60, 60)
     rgb[:, 48:] = (60, 130, 60)            # pure chroma step at x=48
-    pre = PM._v2_precompute(grey, rgb, 10.0)
+    pre = PM._view_precompute(grey, rgb, 10.0)
     blk = V3.extract_form(pre, (48.0, 48.0), 10.0, "BOUNDARY-full")
     # validity comes from the TOTAL tensor trace (opponent gradients
     # carry it), so the isoluminant edge stays valid with strength.
@@ -142,7 +142,7 @@ def test_isoluminant_boundary_valid():
 def test_flat_colour_valid():
     grey = np.full((64, 64), 0.4)
     rgb = np.full((64, 64, 3), 128, np.uint8)
-    pre = PM._v2_precompute(grey, rgb, 8.0)
+    pre = PM._view_precompute(grey, rgb, 8.0)
     blk = V3.extract_form(pre, (32.0, 32.0), 8.0, "COLOUR")
     # [Audit C5] flat grey is a VALID single-patch measurement
     # (zero vector, chroma recorded); achromatic abstention is a
@@ -161,7 +161,7 @@ def _axial_precompute(amplitude):
     grey = np.exp(logpat)
     rgb = np.clip(np.round(grey * 255.0), 0, 255).astype(np.uint8)
     rgb = np.repeat(rgb[..., None], 3, axis=2)
-    return PM._v2_precompute(grey, rgb, 16.0)
+    return PM._view_precompute(grey, rgb, 16.0)
 
 
 def test_axial_contrast_independent_of_polarity():
@@ -189,7 +189,7 @@ def _polarity_precompute():
     grey = np.exp(logpat)
     rgb = np.clip(np.round(grey * 255.0), 0, 255).astype(np.uint8)
     rgb = np.repeat(rgb[..., None], 3, axis=2)
-    return PM._v2_precompute(grey, rgb, 16.0)
+    return PM._view_precompute(grey, rgb, 16.0)
 
 
 def test_two_sided_form_selection():
@@ -250,7 +250,7 @@ def test_layout_ax_sector_centered_on_ridge():
     grey = np.exp(-0.9 + 0.55 * np.cos(2 * np.pi * (xx - 48.0) / 24.0))
     rgb = np.repeat(np.clip(np.round(grey * 255), 0, 255)
                     .astype(np.uint8)[..., None], 3, axis=2)
-    pre = PM._v2_precompute(grey, rgb, 16.0)
+    pre = PM._view_precompute(grey, rgb, 16.0)
     ax = V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-ax")
     assert ax.valid is True
     assert int(np.argmax(ax.vec[0:4])) == 2
@@ -273,7 +273,7 @@ def test_layout_separates_junctions():
             img[66:76, 43:76] = 0.85
         rgb = np.repeat(np.clip(img * 255, 0, 255)
                         .astype(np.uint8)[..., None], 3, axis=2)
-        pre = PM._v2_precompute(img, rgb, 16.0)
+        pre = PM._view_precompute(img, rgb, 16.0)
         return V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-pol")
 
     vecs = {k: np.array(junction(k).vec) for k in ("plus", "T", "L")}
@@ -331,7 +331,7 @@ def test_polar_smooth_cached_per_precompute():
 
 
 def _forms_of(grey, rgb, anchor, radius):
-    return V3.extract_forms(PM._v2_precompute(grey, rgb, radius),
+    return V3.extract_forms(PM._view_precompute(grey, rgb, radius),
                             anchor, radius)
 
 

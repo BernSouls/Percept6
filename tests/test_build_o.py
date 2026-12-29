@@ -172,7 +172,7 @@ def test_chromatic_edge_opponent_signal_present():
     img[:, 64:] = (50, 144, 50)    # sRGB L ~ 105 (isoluminant)
     from perception.filters import linear_grey
     grey = linear_grey(img)        # build-path convention: linearized
-    pc = PM._v2_precompute(grey, img, 10.0)
+    pc = PM._view_precompute(grey, img, 10.0)
     band = slice(58, 70)
     lum = float(np.hypot(pc["gx_lg"], pc["gy_lg"])[:, band].max())
     chr_ = float((np.hypot(pc["gx_o1"], pc["gy_o1"])
@@ -201,19 +201,19 @@ def test_v2_build_path_uses_masked_precompute(monkeypatch):
     assert pm.places
     assert calls, "spy saw no readout calls"
     for k in calls:
-        assert k.get("v2_precomputed") is not None
+        assert k.get("view_precomputed") is not None
         assert k.get("v2_surface_maps") is None
         assert k.get("v2_log_grey") is None
 
 
-def test_v2_precompute_surface_maps_masked_at_clipped_pixels():
+def test_view_precompute_surface_maps_masked_at_clipped_pixels():
     """[A2] masked surface maps are exactly 0 where pixels are
     invalid (clipped white), instead of bleeding raw log-steps."""
     h, w = 48, 96
     grey = np.full((h, w), 180.0)
     grey[:, 64:] = 255.0  # clipped region -> invalid
     rgb = np.repeat(grey[:, :, None], 3, axis=2)
-    pc = PM._v2_precompute(grey, rgb, 8.0)
+    pc = PM._view_precompute(grey, rgb, 8.0)
     sm = pc["surface_maps"][0]
     assert np.abs(sm[:, 72:90]).max() == 0.0
     # valid side is finite

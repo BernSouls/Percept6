@@ -689,7 +689,7 @@ def test_readouts_v2_for_fallback_without_precomputed():
                40.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
     r = PM._readouts_v2_for(place=pl, grey=grey, grad_mag=zero,
                             L=zero, A=zero, B=zero, support_r=6.0,
-                            v2_precomputed=None, v2_surface_maps=None,
+                            view_precomputed=None, v2_surface_maps=None,
                             rgb=rgb)
     assert r.dims == READOUT_DIMS_V2
 

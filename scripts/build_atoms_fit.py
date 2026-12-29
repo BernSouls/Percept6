@@ -191,7 +191,7 @@ def _extract_session(video_path: str, recs: List[dict],
             for rad, xy_list in by_radius.items():
                 grey, _s, _x, _y, grad_mag = PM.smoothed_grey_grad(
                     rgb, rad)
-                pre = PM._v2_precompute(grey, rgb, rad)
+                pre = PM._view_precompute(grey, rgb, rad)
                 for (x, y) in xy_list:
                     forms = V3.extract_forms(pre, (x, y), rad)
                     key = data.key(frame_idx, x, y, rad)
@@ -200,7 +200,7 @@ def _extract_session(video_path: str, recs: List[dict],
                         r2 = PM._readouts_v2_for(
                             place=_place(x, y, rad, angle), grey=grey,
                             grad_mag=grad_mag, L=L, A=A, B=B,
-                            support_r=rad, rgb=rgb, v2_precomputed=pre)
+                            support_r=rad, rgb=rgb, view_precomputed=pre)
                         return (r2.boundary, r2.colour, r2.surface)
 
                     vrot = {rk: v2at(rk) for rk in

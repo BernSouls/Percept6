@@ -432,7 +432,7 @@ def test_l3_clipped_white_paw_keeps_luminance_channels():
     assert struct_ok                # ... and in STRUCTURE
     # validity split at the paw centre: luminance valid, colour not
     from perception.filters import linear_grey
-    pc = PM._v2_precompute(linear_grey(img), img, 8.0,
+    pc = PM._view_precompute(linear_grey(img), img, 8.0,
                            bright_uniform_border=False)
     assert bool(pc["valid"][96, 128]) is True
     assert bool(pc["valid_col"][96, 128]) is False

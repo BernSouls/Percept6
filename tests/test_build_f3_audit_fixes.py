@@ -325,12 +325,12 @@ def test_structure_v2_mirror_reverse_sectors():
 
 
 # ------------------------------------------------------------------ #8
-def test_v2_precompute_equivalence_and_speed():
+def test_view_precompute_equivalence_and_speed():
     rng = np.random.default_rng(1)
     grey = np.clip(0.2 + 0.05 * rng.random((64, 64)), 0, 1)
     rgb = np.dstack([grey, grey * 0.9, grey * 0.8])
     t0 = time.perf_counter()
-    pc = PM._v2_precompute(grey, rgb, 10.0)
+    pc = PM._view_precompute(grey, rgb, 10.0)
     t1 = time.perf_counter() - t0
     assert set(("log_lum_s", "gx_lg", "gy_lg", "mag", "ang0",
                 "gx_raw", "gy_raw", "surface_maps",
@@ -342,7 +342,7 @@ def test_v2_precompute_equivalence_and_speed():
     # log_lum_s (masked convolution), values stay finite everywhere.
     grey2 = grey.copy()
     grey2[:, :32] = 0.0
-    pc2 = PM._v2_precompute(grey2, rgb, 10.0)
+    pc2 = PM._view_precompute(grey2, rgb, 10.0)
     assert np.isfinite(pc2["log_lum_s"]).all()
     assert float(pc2["valid"][:, :32].sum()) == 0.0
 
