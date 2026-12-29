@@ -276,3 +276,52 @@ def test_colour_centre_surround_gated_by_valid_col():
     vc[disk] = False
     r = _centre_surround_readout(L, A, B, valid_col=vc)
     assert r.colour[57] == 0.0 and r.colour[58] == 0.0 and r.colour[59] == 0.0
+
+
+# ---------------------------------------------- [1D.3] STRUCTURE fixes
+def test_structure_extended_ring_landmark_floor():
+    # [1D.3] ring 0 has only 2 landmarks -> abstains (zeros);
+    # ring 1 has 5 -> histogram populated.  Pre-fix any nonzero
+    # energy populated ring 0.
+    grey, gx, gy, chroma, _h, _A, _B = _fields()
+    loc = np.array([[22.0, 20.0], [18.0, 20.0],                     # ring 0
+                    [25.0, 20.0], [15.0, 20.0], [20.0, 25.0],
+                    [20.0, 15.0], [23.5, 23.5]])                    # ring 1
+    radii = np.linalg.norm(loc - [20.0, 20.0], axis=1)
+    out = PM._structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
+                                 gx, gy, chroma, np.hypot(gx, gy), 1.0,
+                                 grey.shape)
+    assert out[0:4].sum() == 0.0
+    assert out[4:8].sum() == pytest.approx(1.0)
+
+
+def test_structure_extended_valid_col_gates_chroma_hists():
+    # [1D.3] valid_col all-False -> opponent hists abstain even
+    # though chroma gradients are strong at the landmarks.
+    grey, gx, gy, chroma, _h, _A, _B = _fields()
+    loc = np.array([[24.0, 20.0], [16.0, 20.0], [20.0, 24.0],
+                    [20.0, 16.0], [23.0, 23.0]])
+    radii = np.linalg.norm(loc - [20.0, 20.0], axis=1)
+    vc = np.zeros(grey.shape, dtype=bool)
+    out = PM._structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
+                                 gx, gy, chroma, np.hypot(gx, gy), 1.0,
+                                 grey.shape, valid_col=vc)
+    assert np.all(out[12:20] == 0.0)
+
+
+def test_structure_extended_annulus_valid_fraction_counts_valid():
+    # [1D.3] out[20] = fraction of in-frame annulus pixels that are
+    # VALID (left half invalid here -> ~0.5), not merely in-frame
+    # (pre-fix value 1.0).
+    grey, gx, gy, chroma, _h, _A, _B = _fields()
+    valid = np.ones(grey.shape, dtype=bool)
+    valid[:, :20] = False
+    out = PM._structure_extended(None, None, 20.0, 20.0, 10.0, 0.0,
+                                 gx, gy, chroma, np.hypot(gx, gy), 1.0,
+                                 grey.shape, valid=valid)
+    yy, xx = np.mgrid[0:41, 0:41]
+    rho = np.hypot(xx - 20.0, yy - 20.0)
+    ann = (rho > (2.0 / 3.0) * 10.0) & (rho <= 10.0)
+    expect = float(valid[ann].mean())
+    assert out[20] == pytest.approx(expect)
+    assert out[20] < 0.6

@@ -1770,14 +1770,19 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
 
 def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
                         chroma_grad, grad_mag, extent,
-                        img_shape) -> np.ndarray:
+                        img_shape, valid=None,
+                        valid_col=None) -> np.ndarray:
     """[Part 4 extended STRUCTURE module] 22 appended slots: contour
     tangent orientation hist (3 rings x 4 axial bins, landmark-sampled
     luminance gradient tangents), chromatic contour hists for the two
     Lab opponents o1/o2 (4 axial bins each), annulus valid-pixel
     fraction and annulus gradient energy (extent-scaled like the
     BOUNDARY sectors).  Zero slots abstain when their population is
-    empty."""
+    empty or below the per-ring landmark/energy floors [1D.3].
+    ``valid``/``valid_col`` are full-frame pixel maps (None = legacy
+    bounds-only behaviour for direct callers): out[20] then counts
+    genuinely valid annulus pixels instead of merely in-frame ones,
+    and the chromatic hists sample only valid_col landmarks."""
     out = np.zeros(22, dtype=np.float64)
     r = max(float(support_r), 0.5)
     if loc is not None and len(loc) and gx is not None and gy is not None:
@@ -1794,24 +1799,53 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
             _b = np.clip((_a / math.pi * 4).astype(np.int64), 0, 3)
             return _b, _m
 
-        tb, tm = _hist4(gx, gy)
-        tang = (np.arctan2(_sample(gy, lx, ly), _sample(gx, lx, ly))
-                + math.pi / 2.0 - float(phi)) % math.pi
+        #: [1D.3] tangent bins + magnitudes from ONE sampling pass
+        #: (the old code ran _hist4 for the magnitudes, discarded
+        #: its bins, and re-sampled both fields for the tangents).
+        _tgx = _sample(np.asarray(gx, dtype=np.float64), lx, ly)
+        _tgy = _sample(np.asarray(gy, dtype=np.float64), lx, ly)
+        tm = np.hypot(_tgx, _tgy)
+        tang = (np.arctan2(_tgy, _tgx) + math.pi / 2.0
+                - float(phi)) % math.pi
         tb = np.clip((tang / math.pi * 4).astype(np.int64), 0, 3)
+        #: [1D.3 floors] a ring histogram from <3 landmarks, or
+        #: from landmarks whose mean gradient magnitude is <2% of
+        #: the place-wide landmark mean, is noise dressed as
+        #: orientation: abstain (zeros).
+        _lum_mean = float(np.mean(tm)) if tm.size else 0.0
         for ri in range(3):
             sel = ring == ri
-            s_w = float(tm[sel].sum())
+            if int(np.count_nonzero(sel)) < 3:
+                continue
+            _rm = tm[sel]
+            if (_lum_mean > 1e-12
+                    and float(np.mean(_rm)) < 0.02 * _lum_mean):
+                continue
+            s_w = float(_rm.sum())
             if s_w > 1e-12:
                 out[ri * 4:(ri + 1) * 4] = (np.bincount(
-                    tb[sel], weights=tm[sel], minlength=4) / s_w)
+                    tb[sel], weights=_rm, minlength=4) / s_w)
         if chroma_grad is not None:
+            #: [1D.3] chromatic hists sample valid_col landmarks
+            #: only (clipped/shadow landmarks carry no chroma).
+            _lsel = np.ones(len(lx), dtype=bool)
+            if valid_col is not None:
+                _lsel = (_sample(np.asarray(valid_col, dtype=np.float64),
+                                 lx, ly) >= 0.5)
             _o1x, _o1y, _o2x, _o2y = chroma_grad
             for _off, (_fx, _fy) in ((12, (_o1x, _o1y)), (16, (_o2x, _o2y))):
                 _b, _m = _hist4(_fx, _fy)
-                s_w = float(_m.sum())
+                _mm = _m[_lsel]
+                if len(_mm) < 3:
+                    continue
+                _cmean = float(np.mean(_m)) if _m.size else 0.0
+                if (_cmean > 1e-12
+                        and float(np.mean(_mm)) < 0.02 * _cmean):
+                    continue
+                s_w = float(_mm.sum())
                 if s_w > 1e-12:
                     out[_off:_off + 4] = (np.bincount(
-                        _b, weights=_m, minlength=4) / s_w)
+                        _b[_lsel], weights=_mm, minlength=4) / s_w)
     # annulus valid fraction + energy
     h_img, w_img = img_shape[:2]
     xa = int(math.floor(x0 - r)); xb = int(math.ceil(x0 + r)) + 1
@@ -1820,11 +1854,30 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
     rho = np.hypot(xx - x0, yy - y0)
     ann = (rho > (2.0 / 3.0) * r) & (rho <= r)
     if ann.any():
-        valid = ann & (xx >= 0) & (xx < w_img) & (yy >= 0) & (yy < h_img)
-        out[20] = float(valid.sum()) / float(ann.sum())
-        if valid.any() and grad_mag is not None:
+        in_frame = (ann & (xx >= 0) & (xx < w_img)
+                    & (yy >= 0) & (yy < h_img))
+        #: [1D.3] out[20] counts GENUINELY valid annulus pixels
+        #: (fraction of the in-frame annulus) when a valid map is
+        #: supplied -- shadow/clipped pixels are not evidence; the
+        #: old code counted mere in-frame-ness.  Without a map the
+        #: legacy bounds fraction is kept for direct callers.  The
+        #: energy mean likewise runs over valid in-frame pixels.
+        _vmask = in_frame
+        _vv = (np.asarray(valid, dtype=bool) if valid is not None
+               else None)
+        if _vv is not None and _vv.shape == (h_img, w_img):
+            if in_frame.any():
+                _vsel = _vv[yy[in_frame], xx[in_frame]]
+                out[20] = float(np.mean(_vsel)) if _vsel.size else 0.0
+                _vmask = np.zeros_like(in_frame)
+                _vmask[in_frame] = _vsel
+            else:
+                out[20] = 0.0
+        else:
+            out[20] = float(in_frame.sum()) / float(ann.sum())
+        if _vmask.any() and grad_mag is not None:
             _gm = np.asarray(grad_mag, dtype=np.float64)
-            _xv = xx[valid]; _yv = yy[valid]
+            _xv = xx[_vmask]; _yv = yy[_vmask]
             out[21] = float(np.mean(_gm[_yv, _xv])) * float(extent)
     return out
 
@@ -2116,7 +2169,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         (np.linalg.norm(_sxl - np.array([x0, y0]), axis=1)
          if len(_sxl) else np.zeros(0)),
         x0, y0, support_r, phi, gx, gy, chroma_grad, grad_mag,
-        float(place.extent), grey.shape)
+        float(place.extent), grey.shape,
+        valid=valid, valid_col=valid_col)
     return PlaceReadouts(place_id=place.place_id, boundary=tuple(boundary),
                          colour=tuple(colour), surface=tuple(surface),
                          structure=tuple(structure))
