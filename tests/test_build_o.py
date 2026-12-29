@@ -611,3 +611,33 @@ def test_shading_continuity_abstains_on_zero_coherence():
     CT._emit_surface(out, near_th=np.array([0.0, np.pi / 2]),
                      near_coh=np.array([0.9, 0.9]), **base)
     assert [e[3] for e in out] == ["texture_consistent"], out
+
+
+def test_pooled_tensor_not_gated_by_flat_anchor_pixel():
+    # [S2.2-9] pooling is unconditional: places whose ANCHOR pixel
+    # is flat but whose support disk contains a horizontal edge
+    # must take their tangent from the pooled tensor (collinear
+    # along the edge), not the fabricated atan2(0,0)+pi/2 default
+    # (which emitted parallel_edge).  The single-pixel any-channel
+    # energy gate previously skipped pooling for such places.
+    import types as _types
+    from matching.m70 import continuity as CT
+    from matching.m70 import frontend as _FE
+    img = np.full((81, 121, 3), 60, dtype=np.uint8)
+    img[40:, :, :] = 200  # horizontal edge at row 40
+    vf = _FE.ViewFields(img, _types.SimpleNamespace(nodes=(), maps={}))
+    coords = [(30.0, 28.0), (50.0, 28.0)]  # flat anchors, disk r=15 hits edge
+    places, reads = [], []
+    for k, (x, y) in enumerate(coords):
+        pid = "v:p%03d" % k
+        places.append(C.Place(pid, "v", "o/1", "sample", (x, y),
+                              (40.0, 40.0), 80.0, 0.0, 0.0, 0.0, 0.0, 3, 8))
+        reads.append(C.PlaceReadouts(pid, (0.1,) * 58, (0.1,) * 61,
+                                     (0.1,) * 33, (0.1,) * 29))
+    pm = C.PlaceMap("v", "o/1", (40.0, 40.0), 80.0, 15.0,
+                    tuple(places), tuple(reads))
+    g = CT.build_channel_geometries(pm, "unused", view_fields=vf,
+                                    edge_graph_mode="hybrid")
+    kinds = [e.kind for e in g["BOUNDARY"].edges]
+    assert "contour_collinear" in kinds, kinds
+    assert "parallel_edge" not in kinds, kinds

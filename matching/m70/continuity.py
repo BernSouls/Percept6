@@ -168,7 +168,7 @@ def _wrap_signed_pi(a: float, b: float) -> float:
 
 def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
                              x, y, support_r):
-    """[Part 2C-GEO] pooled inner-disk Di Zenzo orientation/coherence
+    """[Part 2C-GEO] pooled support-disk Di Zenzo orientation/coherence
     at (x, y): the structure tensor is formed from the OUTER PRODUCT
     sums over the anchor's support disk (all four channels), never
     from a single pixel.  A single-pixel tensor is rank-1 (coherence
@@ -373,7 +373,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
 
     #: [1A.2 restore of 3290bcd's Part 2C-GEO] orientation sources are
     #: the per-view precompute fields: BOUNDARY tangents/coherence
-    #: derive from the pooled inner-disk Di Zenzo tensor over the
+    #: derive from the pooled support-disk Di Zenzo tensor over the
     #: log-luminance + log-opponent gradients (multi-channel
     #: outer-product sums), and near_th/near_coh are a matched
     #: LUMINANCE pair (direction from the log-lum gradient at the
@@ -391,37 +391,40 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
         ix = int(round(np.clip(x, 0, gw - 1)))
         iy = int(round(np.clip(y, 0, gh - 1)))
         gxv, gyv = float(_gx_lg[iy, ix]), float(_gy_lg[iy, ix])
-        ox1, oy1 = float(_pc["gx_o1"][iy, ix]), float(_pc["gy_o1"][iy, ix])
-        ox2, oy2 = float(_pc["gx_o2"][iy, ix]), float(_pc["gy_o2"][iy, ix])
         mag2_lum = gxv * gxv + gyv * gyv
-        #: [Build O] Di Zenzo gate is ANY-channel (luminance or
-        #: opponent): chromatic-only edges are real edges and were
-        #: previously skipped entirely at lum-mag ~ 0.
-        mag2 = (mag2_lum + ox1 * ox1 + oy1 * oy1
-                + ox2 * ox2 + oy2 * oy2)
-        if mag2 > 1e-12:
-            #: [Part 2C-GEO] pooled inner-disk Di Zenzo tensor --
-            #: replaces the single-pixel rank-1 tensor whose
-            #: coherence was identically ~1 and whose tangent
-            #: followed whichever channel dominated the anchor
-            #: pixel.  Single-pixel values only GATE the pooling.
-            _pt, _pc_oh, _pe = _pooled_tensor_coherence(
-                _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
-                _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
-                supports)
-            if _pe > 1e-12:
-                tang[i] = _pt
-                coh_place[i] = _pc_oh
+        #: [Part 2C-GEO] pooled support-disk Di Zenzo tensor --
+        #: replaces the single-pixel rank-1 tensor whose
+        #: coherence was identically ~1 and whose tangent
+        #: followed whichever channel dominated the anchor
+        #: pixel.
+        #: [S2.2-9] pooling is UNCONDITIONAL: the former
+        #: single-pixel any-channel energy gate skipped pooling
+        #: whenever the anchor pixel alone was flat, discarding
+        #: valid disk structure (an edge beside the anchor).  The
+        #: helper's own pooled-energy floor abstains instead.
+        _pt, _pc_oh, _pe = _pooled_tensor_coherence(
+            _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
+            _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
+            supports)
+        if _pe > 1e-12:
+            tang[i] = _pt
+            coh_place[i] = _pc_oh
         #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
         #: direction from the log-lum gradient, coherence windowed
         #: over the Place support.  The single-pixel Di Zenzo
         #: coherence is rank-1-degenerate for one gradient (== 1
         #: identically) and must not feed near_coh; the
         #: multi-channel coherence stays in coh_place (BOUNDARY).
-        if mag2_lum > 1e-12:
-            near_th[i] = math.atan2(gyv, gxv) % math.pi
+        #: [S2.2-9] on a flat anchor pixel the direction falls back
+        #: to the pooled window polarity (axial) instead of the
+        #: fabricated 0.0 default, so a coherent window beside a
+        #: flat anchor still carries its true normal.
         _pol_i, _coh_i = _polarity_and_coherence(
             _gx_lg, _gy_lg, float(x), float(y), supports)
+        if mag2_lum > 1e-12:
+            near_th[i] = math.atan2(gyv, gxv) % math.pi
+        elif _pol_i is not None:
+            near_th[i] = float(_pol_i) % math.pi
         near_coh[i] = float(_coh_i)
 
     from matching.m70 import contracts as CT
