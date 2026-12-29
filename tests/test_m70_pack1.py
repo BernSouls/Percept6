@@ -81,7 +81,7 @@ def test_contracts():
     r = card('p')
     assert [len(getattr(r, c.lower())) for c in CHANNELS] == [58, 60, 33, 29]
     assert roundtrip(r) == r
-    assert r.to_dict()['schema'] == 'm70-readouts-v5'
+    assert r.to_dict()['schema'] == 'm70-readouts-v6'  # [1B.3]
     with pytest.raises(ValueError):
         type(r).from_dict(replace(r, structure=(.1,)).to_dict())
     m = pm([(1., 2.)])

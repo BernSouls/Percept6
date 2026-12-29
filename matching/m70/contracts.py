@@ -29,12 +29,12 @@ TWO_PI = 2.0 * math.pi
 
 #: Schema keys -- bump the suffix on any field change; ``from_dict`` refuses others.
 SCHEMA_PLACE = "m70-place-v3"        #: [v2.1] signed isophote curvature_norm
-SCHEMA_READOUTS = "m70-readouts-v5"   #: [v2.2] orientation hist + shading + density
+SCHEMA_READOUTS = "m70-readouts-v6"   #: [1B.3] extended dims 58/60/33/29 (was v5 39/57/33/7)
 SCHEMA_EDGE = "m70-geometry-edge-v2"   #: [M3] scale_ratio field removed
 SCHEMA_GEOMETRY = "m70-channel-geometry-v4"  #: [v2.2] channel-distinct selection
 SCHEMA_ALIGNMENT = "m70-shared-alignment-v1"
 SCHEMA_EVIDENCE = "m70-evidence-v1"
-SCHEMA_PLACEMAP = "m70-place-map-v4"
+SCHEMA_PLACEMAP = "m70-place-map-v5"   #: [1B.3] readout dims extended
 COLOUR_CONSTANCY_MODES = ("none", "grey_world", "retinex", "border_illuminant")
 
 #: [v2.1] Fixed-mode agreement kernel selectable in every entry point.

@@ -42,7 +42,7 @@ except ModuleNotFoundError as exc:
         colour: tuple
         surface: tuple
         structure: tuple
-        schema = 'm70-readouts-v5'
+        schema = 'm70-readouts-v6'  # [1B.3] bumped with contracts.SCHEMA_READOUTS
 
         def __post_init__(self):
             for ch in CHANNELS:

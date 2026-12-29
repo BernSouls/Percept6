@@ -35,10 +35,10 @@ from matching.m70 import contracts as CT
 from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 
 #: [Build F2] Fitted vsim profiles are versioned: a profile fitted on v1
-#: dims must never silently read v2 indices (and vice versa).
+#: dims must never silently read across versions.
 #: [Build J / L1] validation is descriptor-version-aware: dims must match
-#: the model's declared version EXACTLY (v1 58/60/33/29, v2 17/8/10/24);
-#: a vector from the other version, or any bad length, raises ValueError.
+#: the model's declared version EXACTLY (v1 58/60/33/29; the v2
+#: descriptor is deleted); a bad length raises ValueError.
 def _check_dims(channel: str, length: int, version: str) -> None:
     dims = CT.readout_dims_for(version)          # raises on unknown version
     if length == dims[channel]:
@@ -48,14 +48,13 @@ def _check_dims(channel: str, length: int, version: str) -> None:
     #: distance, never leaked into it.
     if version == "v1" and length == len(CT.feature_dims(channel)):
         return
-    _other = "v2" if version == "v1" else "v1"
-    if length == CT.readout_dims_for(_other)[channel]:
-        raise ValueError(
-            "vsim %s has descriptor %s dims (%d) but this profile is %s: "
-            "refit a %s profile instead of reading across versions"
-            % (channel, _other, length, version, _other))
-    raise ValueError("vsim %s length mismatch: got %d, expected %s %d"
-                     % (channel, length, version, dims[channel]))
+    #: [1B.3] the cross-version ("v2") branch is deleted: only v1
+    #: exists, and CT.readout_dims_for("v2") itself raises -- the old
+    #: friendly message could never fire.  One mismatch error now.
+    raise ValueError(
+        "vsim %s length mismatch: got %d, expected %s (full) or %d "
+        "(feature-sliced)" % (channel, length, dims[channel],
+                              len(CT.feature_dims(channel))))
 
 
 def _check_v1_dims(channel: str, length: int) -> None:

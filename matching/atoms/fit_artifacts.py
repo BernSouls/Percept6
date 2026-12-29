@@ -62,7 +62,7 @@ RELATION_RAW = "raw"
 MIN_PAIRS_PER_CURVE = 200
 #: per-dim spread floor: max(std, SPREAD_FLOOR_REL * (1 + |mean|))
 SPREAD_FLOOR_REL = 1e-3
-SCHEMA = "atoms-fit-v2"
+SCHEMA = "atoms-fit-v3"  # [1B.3] MIN_DIMS/smoothing/collapsed semantics changed
 
 
 def _reject_mask_kwargs(kw: dict) -> None:

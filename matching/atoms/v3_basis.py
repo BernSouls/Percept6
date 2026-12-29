@@ -4,7 +4,7 @@ Six atom forms over the per-view v2 precompute (placemap
 ``_view_precompute``, which also exposes smoothed opponent planes).
 Every block returns
 ``(vec, valid, valid_dims, dir_valid, coherence)`` plus
-``basis_version="v4"`` (see :class:`V3Block`); LAYOUT blocks add
+``basis_version="v5"`` (see :class:`V3Block`); LAYOUT blocks add
 ``polarity_valid`` / ``axial_valid`` / ``contrast``.
 
 Forms (dims / min_dims frozen for Part 1):
@@ -71,7 +71,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter as _gf
 
-BASIS_VERSION = "v4"
+BASIS_VERSION = "v5"  # [1B.3] LAYOUT-ax/collapsed score on reduced dims; _smooth_r8 floor
 RADII_DIVISORS: Tuple[int, ...] = (32, 22, 16)
 
 #: Frozen Part-1 floors (spec starred values; dev-tunable later).
