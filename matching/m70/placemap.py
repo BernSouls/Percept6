@@ -1030,15 +1030,35 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
     shade_L = _gfilter(raw_L, sigma=coarse_sigma)
     _shade_gy, _shade_gx = np.gradient(shade_L)
-    #: [Part 4 extended] Lab opponent gradient fields (o1 = A, o2 = B)
-    #: for the chromatic BOUNDARY/STRUCTURE contour modules.  RAW
-    #: (never constancy-corrected) fields: illuminant correction is
-    #: colour evidence only -- BOUNDARY/STRUCTURE stay bit-identical
-    #: under colour_constancy (channel independence, pinned by
-    #: test_m70_frontend_isolation).  The COLOUR dL/dAB slots keep
-    #: reading the corrected L/A/B readout fields.
-    _gy_a_map, _gx_a_map = np.gradient(np.asarray(raw_A, dtype=np.float64))
-    _gy_b_map, _gx_b_map = np.gradient(np.asarray(raw_B, dtype=np.float64))
+    #: [Part 4 extended + 1D.1] Lab opponent gradient fields
+    #: (o1 = A, o2 = B) for the chromatic BOUNDARY/STRUCTURE contour
+    #: modules: RAW (never constancy-corrected -- illuminant
+    #: correction is colour evidence only; BOUNDARY/STRUCTURE stay
+    #: bit-identical under colour_constancy, pinned by
+    #: test_m70_frontend_isolation) but SMOOTHED + valid_col-masked
+    #: (normalized convolution at sigma = support_r/8, mirroring the
+    #: luminance path in _view_precompute): the old raw 1-px
+    #: gradients amplified chroma noise and bled clipped/shadow
+    #: pixels into every disk.  ``valid``/``valid_col`` follow the
+    #: _view_precompute definitions exactly (lum validity waives
+    #: the upper clip; valid_col stays strict unless the bright
+    #: uniform border case applies).
+    _vc_raw, _lin = _snr_valid_mask(grey, img)
+    valid = (grey > V2_SHADOW_MIN) & (grey <= 1.0)
+    valid_col = (_vc_raw & (grey > V2_SHADOW_MIN) & (grey < V2_CLIP_MAX)
+                 if not uniform_border else _vc_raw)
+    _sig_c = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+    _den_c = _gfilter(valid_col.astype(np.float64), sigma=_sig_c)
+
+    def _msmooth_c(_vals):
+        _num = _gfilter(np.where(valid_col, _vals, 0.0), sigma=_sig_c)
+        return np.where(_den_c > 1e-8,
+                        _num / np.maximum(_den_c, 1e-8), _vals)
+
+    _gy_a_map, _gx_a_map = np.gradient(
+        _msmooth_c(np.asarray(raw_A, dtype=np.float64)))
+    _gy_b_map, _gx_b_map = np.gradient(
+        _msmooth_c(np.asarray(raw_B, dtype=np.float64)))
     if not surface_lum_only:
         act_key = "activity_2" if "activity_2" in maps else next(
             (k for k in sorted(maps) if k.startswith("activity_")), None)
@@ -1323,6 +1343,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             chroma_grad=(_gx_a_map, _gy_a_map, _gx_b_map, _gy_b_map),
             hess=(gxx_map, gxy_map, gyy_map),
             raw_lab=(raw_L, raw_A, raw_B),
+            valid=valid, valid_col=valid_col,
             boundary_orient_mode=boundary_orient_mode,
             boundary_flag_mode=boundary_flag_mode,
             surface_lum_only=surface_lum_only,
@@ -1580,7 +1601,8 @@ def _view_precompute(grey, rgb, support_r: float, *,
 
 
 def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
-                       chroma_grad=None, hess=None) -> np.ndarray:
+                       chroma_grad=None, hess=None,
+                       valid=None, valid_col=None) -> np.ndarray:
     """[Part 4 extended BOUNDARY module] 19 appended slots (see
     contracts.READOUT_DIMS_V1 note): chroma-only axial hist8,
     log(E_chroma/E_lum), weighted isophote-curvature moments
@@ -1590,8 +1612,13 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     (directed; flips under contrast reversal -- the unsigned axial
     hist8 slots alongside preserve reversal invariance), and normal
     textural phase (detrended lag-1 autocorrelation + Gabor energies
-    at lambda=4/8 px along the dominant normal).  Zeros (absent
-    sentinel) when the gradient fields are unavailable."""
+    at support-tied wavelengths -- 4/8 px at r=10 -- along the
+    dominant normal).  Zeros (absent sentinel) when the gradient
+    fields are unavailable, and the whole module abstains when the
+    disk is mostly off-frame or below 50% valid luminance coverage
+    [1D.1]; chroma slots (incl. the log ratio) abstain below 50%
+    valid_col coverage of the disk.  ``valid``/``valid_col`` are
+    full-frame pixel maps (None = no validity info, gate waived)."""
     out = np.zeros(19, dtype=np.float64)
     if gx is None or gy is None:
         return out
@@ -1604,7 +1631,25 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     yy, xx = np.mgrid[ya:yb, xa:xb]
     dxm = (xx - x0).astype(np.float64); dym = (yy - y0).astype(np.float64)
     rad = np.hypot(dxm, dym)
-    mask = rad <= r
+    disk = rad <= r
+    if not disk.any():
+        return out
+    #: [1D.1 coverage gating] a disk mostly off-frame or mostly
+    #: invalid luminance measures the image border, not the place:
+    #: abstain (zeros) below 50% coverage (mirrors the atoms-side
+    #: COVERAGE_RING_MIN).  Luminance statistics run over
+    #: disk & valid (gradients are zeroed outside valid upstream,
+    #: so this changes densities/gates, not the weighted moments).
+    _n_disk = int(disk.sum())
+    if _n_disk < 0.5 * math.pi * r * r:
+        return out
+    mask = disk
+    if valid is not None:
+        _vm = np.asarray(valid[ya:yb, xa:xb], dtype=bool)
+        if _vm.shape == disk.shape:
+            mask = disk & _vm
+            if int(mask.sum()) < 0.5 * _n_disk:
+                return out
     if not mask.any():
         return out
     gxm = np.asarray(gx[ya:yb, xa:xb], dtype=np.float64)[mask]
@@ -1613,25 +1658,43 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     mag = np.hypot(gxm, gym)
     tot = float(mag.sum())
     # --- chroma-only axial hist8 + log energy ratio -----------------
-    e_lum = float(np.sum(mag * mag))
+    #: [1D.1] energies are per-pixel DENSITIES over their own valid
+    #: populations (lum: disk&valid; chroma: disk&valid_col) and the
+    #: log-ratio floor is relative to total density -- the old
+    #: absolute 1e-12 floor saturated out[8] to +-6 whenever one
+    #: side was merely small (or absent).  Chroma slots incl.
+    #: out[8] abstain (stay 0.0) unless valid_col covers >= half
+    #: the disk.
+    e_lum = float(np.sum(mag * mag)) / max(int(mask.sum()), 1)
     e_chr = 0.0
+    _chroma_ok = False
     if chroma_grad is not None:
-        _o1x, _o1y, _o2x, _o2y = [np.asarray(f[ya:yb, xa:xb],
-                                             dtype=np.float64)[mask] / 100.0
-                                  for f in chroma_grad]
-        jxx = _o1x * _o1x + _o2x * _o2x
-        jyy = _o1y * _o1y + _o2y * _o2y
-        jxy = _o1x * _o1y + _o2x * _o2y
-        disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
-        mag_c = np.sqrt(np.maximum(0.5 * (jxx + jyy + disc), 0.0))
-        e_chr = float(np.sum(mag_c * mag_c))
-        tot_c = float(mag_c.sum())
-        if tot_c > 1e-12:
-            ang_c = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - float(phi)) % math.pi
-            idx = np.clip((ang_c / math.pi * 8).astype(np.int64), 0, 7)
-            out[0:8] = np.bincount(idx, weights=mag_c, minlength=8) / tot_c
-    out[8] = float(np.clip(math.log((e_chr + 1e-12) / (e_lum + 1e-12)),
-                           -6.0, 6.0))
+        cmask = disk
+        if valid_col is not None:
+            _cm = np.asarray(valid_col[ya:yb, xa:xb], dtype=bool)
+            if _cm.shape == disk.shape:
+                cmask = disk & _cm
+        if int(cmask.sum()) >= 0.5 * _n_disk:
+            _chroma_ok = True
+            _o1x, _o1y, _o2x, _o2y = [np.asarray(f[ya:yb, xa:xb],
+                                                 dtype=np.float64)[cmask] / 100.0
+                                      for f in chroma_grad]
+            jxx = _o1x * _o1x + _o2x * _o2x
+            jyy = _o1y * _o1y + _o2y * _o2y
+            jxy = _o1x * _o1y + _o2x * _o2y
+            disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+            mag_c = np.sqrt(np.maximum(0.5 * (jxx + jyy + disc), 0.0))
+            e_chr = (float(np.sum(mag_c * mag_c))
+                     / max(int(cmask.sum()), 1))
+            tot_c = float(mag_c.sum())
+            if tot_c > 1e-12:
+                ang_c = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - float(phi)) % math.pi
+                idx = np.clip((ang_c / math.pi * 8).astype(np.int64), 0, 7)
+                out[0:8] = np.bincount(idx, weights=mag_c, minlength=8) / tot_c
+    if _chroma_ok:
+        _floor = 1e-9 * (e_lum + e_chr) + 1e-18
+        out[8] = float(np.clip(math.log((e_chr + _floor) / (e_lum + _floor)),
+                               -6.0, 6.0))
     # --- weighted isophote curvature moments ------------------------
     if hess is not None:
         _gxx, _gxy, _gyy = [np.asarray(f[ya:yb, xa:xb],
@@ -1693,7 +1756,12 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
                 float(np.sum(resid[:-1] * resid[1:])) / den, -1.0, 1.0))
             sabs = float(np.sum(np.abs(resid)))
             if sabs > 1e-15:
-                for _slot, _lam in ((17, 4.0), (18, 8.0)):
+                #: [1D.1] wavelengths tied to support_r (identical
+                #: 4/8 px at r=10): fixed pixel wavelengths measured
+                #: a different relative frequency at every place
+                #: scale, and lambda=8 was meaningless on r=3 disks.
+                for _slot, _lam in ((17, max(4.0, 0.4 * r)),
+                                    (18, max(8.0, 0.8 * r))):
                     _ph = np.exp(-2j * math.pi * tt / _lam)
                     out[_slot] = float(np.clip(
                         abs(np.sum(resid * _ph)) / sabs, 0.0, 1.0))
@@ -1768,6 +1836,7 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
                   chroma_grad=None, hess=None, raw_lab=None,
+                  valid=None, valid_col=None,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
                                     surface_lum_only: bool = True,
@@ -1835,7 +1904,8 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     _bx = n24 + 7 + ORIENT_BINS
     boundary[_bx:_bx + 19] = _boundary_extended(
         gx, gy, grey, x0, y0, support_r, phi,
-        chroma_grad=chroma_grad, hess=hess)
+        chroma_grad=chroma_grad, hess=hess,
+        valid=valid, valid_col=valid_col)
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma-EDGE orientation AXIALLY encoded (cos 2theta,

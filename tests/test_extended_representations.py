@@ -171,3 +171,60 @@ def test_structure_extended_histograms_sum_to_one():
         assert s == pytest.approx(1.0) or s == 0.0
     assert out[12:16].sum() == pytest.approx(1.0) or out[12:16].sum() == 0.0
     assert 0.0 < out[20] <= 1.0       # annulus valid fraction
+
+
+# ---------------------------------------------- [1D.1] BOUNDARY fixes
+def test_boundary_extended_coverage_abstention():
+    # disk mostly off-frame (corner place): the module abstains
+    # (all zeros) instead of measuring the image border.
+    grey, gx, gy, chroma, hess, _A, _B = _fields()
+    out = PM._boundary_extended(gx, gy, grey, 1.0, 1.0, 10.0, 0.0,
+                                chroma_grad=chroma, hess=hess)
+    assert np.all(out == 0.0)
+
+
+def test_boundary_extended_valid_col_gates_chroma_slots():
+    # valid_col all-False: chroma hist + log ratio abstain (zeros)
+    # while luminance slots still compute.  Pre-[1D.1] there was no
+    # validity input and the chroma hist was populated regardless.
+    h = w = 31
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    grey = 1.0 / (1.0 + np.exp(-(xx - 15) / 1.5))
+    gy, gx = np.gradient(grey)
+    A = 40.0 / (1.0 + np.exp(-(xx - 15) / 1.5))
+    gya, gxa = np.gradient(A)
+    zero = np.zeros_like(grey)
+    none_valid = np.zeros((h, w), dtype=bool)
+    out = PM._boundary_extended(gx, gy, grey, 15.0, 15.0, 10.0, 0.0,
+                                chroma_grad=(gxa, gya, zero, zero),
+                                valid_col=none_valid)
+    assert np.all(out[0:9] == 0.0)
+    # luminance structure still measured (entropy slot populated)
+    assert out[13] > 0.0
+
+
+def test_boundary_extended_log_ratio_scale_invariant():
+    # [1D.1] out[8] is a density log-ratio with a RELATIVE floor:
+    # scaling all gradient fields by 100x must not move it.  The old
+    # absolute 1e-12 floor saturated the ratio at tiny energies.
+    grey, gx, gy, chroma, hess, _A, _B = _fields()
+    small = tuple(f * 1e-4 for f in chroma)
+    o_small = PM._boundary_extended(gx * 1e-4, gy * 1e-4, grey,
+                                    20.0, 20.0, 10.0, 0.0,
+                                    chroma_grad=small, hess=None)
+    o_big = PM._boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,
+                                  chroma_grad=chroma, hess=None)
+    assert o_small[8] == pytest.approx(o_big[8], abs=1e-6)
+
+
+def test_boundary_extended_gabor_tied_to_support():
+    # [1D.1] Gabor wavelengths scale with support_r: period-16
+    # stripes under r=20 land in slot 18 (lambda = 0.8r = 16).
+    # Fixed lambda=8 pre-fix could not see them.
+    h = w = 61
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    stripes = 0.5 + 0.5 * np.sin(2 * np.pi * xx / 16.0)
+    gy, gx = np.gradient(stripes)
+    out = PM._boundary_extended(gx, gy, stripes, 30.0, 30.0, 20.0, 0.0)
+    assert out[18] > 0.4
+    assert out[18] > out[17]
