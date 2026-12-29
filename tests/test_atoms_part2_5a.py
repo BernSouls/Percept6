@@ -115,40 +115,40 @@ def _fixture():
 
 # ------------------------------------------------------------ unit gates
 def test_compute_globals_mean_spread_and_floor():
-    b1 = _block("COLOUR", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
-    b2 = _block("COLOUR", [3.0, 2.0, 5.0, 4.0, 7.0, 6.0],
-                mask=(True, True, False, True, True, True))
+    b1 = _block("COLOUR", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])  # [1D.5] 8 dims
+    b2 = _block("COLOUR", [3.0, 2.0, 5.0, 4.0, 7.0, 6.0, 8.0, 8.0],
+                mask=(True, True, False, True, True, True, True, True))
     mean, spread = FA.compute_globals({"COLOUR": [b1, b2]})
-    assert mean["COLOUR"] == (2.0, 2.0, 3.0, 4.0, 6.0, 6.0)
+    assert mean["COLOUR"] == (2.0, 2.0, 3.0, 4.0, 6.0, 6.0, 7.5, 8.0)
     assert spread["COLOUR"][0] == pytest.approx(np.sqrt(2.0))
     # constant dims are floored relative to |mean|
     assert spread["COLOUR"][1] == pytest.approx(1e-3 * 3.0)
     # unseen form: documented neutral fallback
-    assert mean["SURFACE"] == (0.0,) * 10
-    assert spread["SURFACE"] == (1.0,) * 10
+    assert mean["SURFACE"] == (0.0,) * 12  # [1D.5]
+    assert spread["SURFACE"] == (1.0,) * 12
     with pytest.raises(ValueError):
         FA.compute_globals({}, patch_mask=1)
 
 
 def test_raw_distance_mask_overlap_and_value():
-    a = _block("COLOUR", [0.0] * 6)
-    b = _block("COLOUR", [1.0, 1.0, 0.0, 0.0, 0.0, 0.0])
-    g = (1.0,) * 6
+    a = _block("COLOUR", [0.0] * 8)  # [1D.5] 8 dims
+    b = _block("COLOUR", [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    g = (1.0,) * 8
     # bounded kernel: mean(1 - exp(-dz2/Tk)), Tk=1 -> 2 dims at dz2=1
-    want = 2.0 * (1.0 - np.exp(-1.0)) / 6.0
+    want = 2.0 * (1.0 - np.exp(-1.0)) / 8.0
     assert FA.raw_distance(a, b, g, 3) == pytest.approx(want)
     assert FA.raw_distance(a, a, g, 3) == 0.0
     # one catastrophically wrong dim caps at 1/ndims (bounded kernel)
-    far = _block("COLOUR", [100.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-    assert FA.raw_distance(a, far, g, 3) == pytest.approx(1.0 / 6.0)
+    far = _block("COLOUR", [100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    assert FA.raw_distance(a, far, g, 3) == pytest.approx(1.0 / 8.0)
     # overlap below min_dims abstains
-    c = _block("COLOUR", [1.0] * 6, mask=(True, True, False, False,
-                                          False, False))
+    c = _block("COLOUR", [1.0] * 8, mask=(True, True, False, False,
+                                          False, False, False, False))
     assert FA.raw_distance(a, c, g, 3) is None
     assert FA.raw_distance(a, c, g, 2) == pytest.approx(
         1.0 - np.exp(-1.0))
     with pytest.raises(ValueError):
-        FA.raw_distance(a, b, (1.0, 0.0, 1.0, 1.0, 1.0, 1.0), 3)
+        FA.raw_distance(a, b, (1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0), 3)
 
 
 def test_fit_kernel_temperature_bisection():
@@ -358,8 +358,8 @@ def test_flat_patch_colour_pair_level_abstain():
                           R)["COLOUR"]
     assert bf.valid is True and bf.chroma_mean < V3.COLOUR_CHROMA_FLOOR
     assert bo.chroma_mean >= V3.COLOUR_CHROMA_FLOOR
-    assert FA.dz2_vector(bf, bf, [1.0] * 6, 4) is None
-    assert FA.dz2_vector(bf, bo, [1.0] * 6, 4) is not None
+    assert FA.dz2_vector(bf, bf, [1.0] * V3.FORM_DIMS["COLOUR"], 4) is None
+    assert FA.dz2_vector(bf, bo, [1.0] * V3.FORM_DIMS["COLOUR"], 4) is not None
 
 
 def test_textured_patch_layout_valid_small_radius():
@@ -412,15 +412,16 @@ def test_blob_layout_abstains_low_coherence():
     pol, ax = forms["LAYOUT-pol"], forms["LAYOUT-ax"]
     assert pol.valid is False
     assert ax.valid is True
-    assert ax.valid_mask[:8] == (False,) * 8       # sectors masked
-    assert ax.valid_mask[8] is True                # centre-outer kept
+    assert ax.valid_mask[:16] == (False,) * 16     # sectors masked [1D.5]
+    assert ax.valid_mask[16] is True               # centre-outer kept
     assert V3.select_layout_form(pol, pol) == "LAYOUT-ax"
-    #: [1A.3] the fallback must actually SCORE: centre-outer-only
-    #: pairwise distance is non-None (MIN_DIMS["LAYOUT-ax"] == 1),
-    #: not merely block.valid.  Identical blocks -> dz2 == [0].
+    #: [1A.3 + 1D.5] the fallback must actually SCORE: pairwise
+    #: distance is non-None (MIN_DIMS["LAYOUT-ax"] == 1), not merely
+    #: block.valid.  Identical blocks -> dz2 == [0, 0] (centre-outer
+    #: + log-contrast dims).
     dz2 = FA.dz2_vector(ax, ax, np.ones(V3.FORM_DIMS["LAYOUT-ax"]),
                         V3.MIN_DIMS["LAYOUT-ax"])
-    assert dz2 is not None and len(dz2) == 1 and dz2[0] == pytest.approx(0.0)
+    assert dz2 is not None and len(dz2) == 2 and dz2[0] == pytest.approx(0.0)
 
 
 def test_old_artifact_schema_raises(tmp_path):

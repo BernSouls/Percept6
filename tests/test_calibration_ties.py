@@ -57,7 +57,7 @@ def test_tpr_at_fpr_lexicographic_tie_break():
 
 def _colour_block(vals):
     return V3.V3Block(vec=tuple(float(v) for v in vals), valid=True,
-                      valid_mask=(True,) * 6, dir_valid=True,
+                      valid_mask=(True,) * len(vals), dir_valid=True,
                       coherence=0.9, chroma_mean=10.0)
 
 
@@ -73,11 +73,12 @@ def _artifact(curves):
 
 
 def test_atomsfit_un_curved_fallback_and_score2():
-    a = _colour_block([0.0] * 6)
-    b = _colour_block([0.3] * 6)
+    _cd = V3.FORM_DIMS["COLOUR"]  # [1D.5] 8
+    a = _colour_block([0.0] * _cd)
+    b = _colour_block([0.3] * _cd)
     forms_a = {f: _colour_block([0.0] * V3.FORM_DIMS[f])
                if f == "COLOUR" else None for f in FA.FORMS}
-    forms_b = {f: (_colour_block([0.3] * 6) if f == "COLOUR" else None)
+    forms_b = {f: (_colour_block([0.3] * _cd) if f == "COLOUR" else None)
                for f in FA.FORMS}
     forms_a = {k: v for k, v in forms_a.items() if v is not None}
     forms_b = {k: v for k, v in forms_b.items() if v is not None}
@@ -101,8 +102,8 @@ def test_atomsfit_un_curved_fallback_and_score2():
         float(curve.score(FA.sim_cal(d, 1.5))))
     assert r2[1] == pytest.approx(-d / 1.5)
     # distance abstention still abstains (invalid block)
-    bad = V3.V3Block(vec=(0.0,) * 6, valid=False,
-                     valid_mask=(False,) * 6, dir_valid=True,
+    bad = V3.V3Block(vec=(0.0,) * _cd, valid=False,
+                     valid_mask=(False,) * _cd, dir_valid=True,
                      coherence=0.0, chroma_mean=10.0)
     assert art.score2("COLOUR", {"COLOUR": bad}, forms_b) is None
     assert art.score("COLOUR", {"COLOUR": bad}, forms_b) is None

@@ -72,13 +72,13 @@ def test_golden_precompute_bit_identity():
 def test_form_contracts_and_radii():
     assert learned_atoms is False          # invariant: disabled default
     assert V3.FORM_DIMS == {
-        "BOUNDARY-full": 17, "BOUNDARY-collapsed": 2, "COLOUR": 6,
-        "SURFACE": 10, "LAYOUT-pol": 17, "LAYOUT-ax": 9}
+        "BOUNDARY-full": 18, "BOUNDARY-collapsed": 2, "COLOUR": 8,
+        "SURFACE": 12, "LAYOUT-pol": 35, "LAYOUT-ax": 18}  # [1D.5]
     #: [1A.3] collapsed/ax minimums are 1: both are reduced-dim
     #: fallbacks that must score on their surviving subset.
     assert V3.MIN_DIMS == {
         "BOUNDARY-full": 9, "BOUNDARY-collapsed": 1, "COLOUR": 3,
-        "SURFACE": 5, "LAYOUT-pol": 9, "LAYOUT-ax": 1}
+        "SURFACE": 5, "LAYOUT-pol": 14, "LAYOUT-ax": 1}  # [1D.5]
     assert V3.radii_for_shape((96, 80)) == (2, 3, 5)
     assert V3.radii_for_shape((512, 512)) == (16, 23, 32)
     g = _golden()
@@ -169,7 +169,10 @@ def test_axial_contrast_independent_of_polarity():
     pre2 = _axial_precompute(0.275)
     ax2 = V3.extract_forms(pre2, (48.0, 48.0), 16.0)["LAYOUT-ax"]
     assert 1.6 < ax.contrast / ax2.contrast < 2.4
-    assert np.allclose(ax.vec, ax2.vec, atol=0.05)
+    #: [1D.5] normalised dims invariant; the appended log-contrast
+    #: dim [17] tracks the amplitude ratio (log 2 apart).
+    assert np.allclose(ax.vec[:17], ax2.vec[:17], atol=0.05)
+    assert abs((ax.vec[17] - ax2.vec[17]) - np.log(2.0)) < 0.05
 
 
 # --------------------------------------------- 6 two-sided selection
@@ -245,9 +248,9 @@ def test_layout_ax_sector_centered_on_ridge():
     ax = V3.extract_form(pre, (48.0, 48.0), 16.0, "LAYOUT-ax")
     assert ax.valid is True
     assert int(np.argmax(ax.vec[0:4])) == 2
-    assert int(np.argmax(ax.vec[4:8])) == 2
-    assert ax.vec[6] > 0.5          # along-ridge sector, outer ring
-    assert ax.vec[4] < -0.5         # across-ridge hits troughs
+    assert int(np.argmax(ax.vec[12:16])) == 2  # [1D.5] outermost ring group
+    assert ax.vec[14] > 0.5         # along-ridge sector, outer ring [1D.5 idx]
+    assert ax.vec[12] < -0.5        # across-ridge hits troughs
 
 
 def test_layout_separates_junctions():
@@ -299,13 +302,13 @@ def test_empty_disk_no_fabrication():
     forms = _forms_of(grey, rgb, (32.0, 32.0), 8.0)
     bf = forms["BOUNDARY-full"]
     assert bf.valid is False
-    assert bf.valid_mask == (False,) * 17
+    assert bf.valid_mask == (False,) * 18  # [1D.5 BOUNDARY-full 18]
     assert all(v == 0.0 for v in bf.vec)
     sf = forms["SURFACE"]
     assert sf.valid is False and sf.dir_valid is False
-    assert sf.valid_mask == (False,) * 10
+    assert sf.valid_mask == (False,) * 12  # [1D.5 SURFACE 12]
     assert forms["COLOUR"].valid is False
-    assert forms["COLOUR"].valid_mask == (False,) * 6
+    assert forms["COLOUR"].valid_mask == (False,) * 8  # [1D.5 COLOUR 8]
 
 
 def test_polar_smooth_cached_per_precompute():
@@ -334,3 +337,104 @@ def test_zero_cv2_in_atoms_package():
     for p in mouths:
         assert "cv2" not in p.read_text(), \
             f"{p.name} must not reference cv2 (scripts-only)"
+
+
+# ---------------------------------------------- [1D.5] v3 form gains
+def test_surface_band_ratios_present_and_gated():
+    # vec[10..11] = log(E1/E0), log(E2/E0): valid when the patch
+    # carries band energy, masked off on a flat patch.
+    h = w = 96
+    xx = np.arange(w, dtype=np.float64)[None, :].repeat(h, axis=0)
+    grey = 0.45 + 0.2 * np.cos(2 * np.pi * xx / 12.0)
+    rgb = np.repeat(np.clip(np.round(grey * 255), 0, 255)
+                    .astype(np.uint8)[..., None], 3, axis=2)
+    pre = PM._view_precompute(grey, rgb, 16.0)
+    sf = V3.extract_form(pre, (48.0, 48.0), 16.0, "SURFACE")
+    assert len(sf.vec) == 12 and sf.valid
+    assert sf.valid_mask[10] and sf.valid_mask[11]
+    assert all(np.isfinite(sf.vec[10:12]))
+    # doubling exposure (additive in log-lum bands is NOT the same
+    # texture) -- instead: flat patch -> no band energy -> masked.
+    flat_grey = np.full((h, w), 0.45)
+    flat_rgb = np.repeat(np.clip(np.round(flat_grey * 255), 0, 255)
+                         .astype(np.uint8)[..., None], 3, axis=2)
+    pre_f = PM._view_precompute(flat_grey, flat_rgb, 16.0)
+    sff = V3.extract_form(pre_f, (48.0, 48.0), 16.0, "SURFACE")
+    assert not sff.valid_mask[10] and not sff.valid_mask[11]
+
+
+def test_boundary_chroma_share_isoluminant():
+    # [1D.5] vec[17] log(E_chr/E_lum): a pure chroma step (flat
+    # luminance) must be strongly positive; a pure lum step
+    # negative.
+    h = w = 96
+    grey = np.full((h, w), 0.4)
+    rgb = np.zeros((h, w, 3), np.uint8)
+    rgb[:, :48] = (190, 60, 60)
+    rgb[:, 48:] = (60, 130, 60)
+    pre = PM._view_precompute(grey, rgb, 10.0)
+    blk = V3.extract_form(pre, (48.0, 48.0), 10.0, "BOUNDARY-full")
+    assert blk.valid and blk.valid_mask[17]
+    assert blk.vec[17] > 1.0
+    grey2 = 1.0 / (1.0 + np.exp(-(np.arange(w)[None, :].repeat(h, 0)
+                                  - 48) / 1.5)) * 0.8
+    rgb2 = np.repeat(np.clip(np.round(grey2 * 255), 0, 255)
+                     .astype(np.uint8)[..., None], 3, axis=2)
+    pre2 = PM._view_precompute(grey2, rgb2, 10.0)
+    blk2 = V3.extract_form(pre2, (48.0, 48.0), 10.0, "BOUNDARY-full")
+    assert blk2.valid_mask[17]
+    assert blk2.vec[17] < 0.0
+
+
+def test_colour_centre_surround_dims():
+    # [1D.5] vec[6] = vector dAB (inner vs outer, per-ring denom
+    # units), vec[7] = dL outer-inner.  Orange centre in neutral
+    # frame: dAB fires, dL ~small.
+    img = np.full((224, 224, 3), 0.45)
+    img[94:130, 94:130] = [0.72, 0.34, 0.34]  # half-width 18 < outer ring
+    yy, xx = np.mgrid[0:224, 0:224]
+    rgb = np.clip(np.round(img * 255), 0, 255).astype(np.uint8)
+    grey = img[..., 0] * 0.3 + img[..., 1] * 0.6 + img[..., 2] * 0.1
+    pre = PM._view_precompute(grey, rgb, 24.0)
+    blk = V3.extract_form(pre, (112.0, 112.0), 24.0, "COLOUR")
+    assert blk.valid and blk.valid_mask[6] and blk.valid_mask[7]
+    assert blk.vec[6] > 0.05
+
+
+def test_layout_logcontrast_and_polarity_dims():
+    # [1D.5] pol[33] = log(c_pol), pol[34] = normalized polarity
+    # (post-flip canonical), ax[17] = log(c_ax).
+    pre = _polarity_precompute()
+    forms = V3.extract_forms(pre, (48.0, 48.0), 16.0)
+    pol, ax = forms["LAYOUT-pol"], forms["LAYOUT-ax"]
+    assert pol.polarity_valid is True and pol.valid
+    assert pol.valid_mask[33] and pol.valid_mask[34]
+    assert pol.vec[33] == pytest.approx(np.log(pol.contrast))
+    assert pol.vec[34] > 0.2
+    # axial log-contrast on a fixture WITH axial contrast (the
+    # polarity fixture's c_ax ~ 0 correctly abstains/syncs off).
+    axf = V3.extract_form(_axial_precompute(0.55), (48.0, 48.0), 16.0,
+                          "LAYOUT-ax")
+    assert axf.axial_valid is True and axf.valid_mask[17]
+    assert axf.vec[17] == pytest.approx(np.log(axf.contrast))
+
+
+def test_tier_agreement_blocks():
+    # [1D.5] MultiScaleV3.tier_agreement: per pair-form adjacent
+    # tier agreement in [0, 1]; achromatic COLOUR agrees exactly.
+    h = w = 256
+    xx = np.arange(w, dtype=np.float64)[None, :].repeat(h, axis=0)
+    grey = 0.45 + 0.2 * np.cos(2 * np.pi * xx / 24.0)
+    rgb = np.repeat(np.clip(np.round(grey * 255), 0, 255)
+                    .astype(np.uint8)[..., None], 3, axis=2)
+    ms = V3.MultiScaleV3(grey, rgb)
+    ag = ms.tier_agreement((128.0, 128.0))
+    assert set(ag) == {"BOUNDARY-full", "COLOUR", "SURFACE",
+                       "LAYOUT-pol"}
+    for blk in ag.values():
+        assert len(blk.vec) == 2 and len(blk.valid_mask) == 2
+        assert all(0.0 <= v <= 1.0 for v in blk.vec)
+    assert ag["COLOUR"].valid
+    #: achromatic stripes: opponent planes ~0 at every tier (8-bit
+    #: quantization wiggle keeps agreement just under 1).
+    assert ag["COLOUR"].vec[0] > 0.9 and ag["COLOUR"].vec[1] > 0.9
