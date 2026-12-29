@@ -161,6 +161,73 @@ def test_query_self_weights_coherence_gate():
     #                                         # matched marginal variance
 
 
+def test_query_self_feat_weights_stop_rewarding_jitter_dims():
+    # [1C.3] per-dim feat weights are coherence-gated: dims carrying
+    # the channel's common per-place signal outweight pure-jitter
+    # dims of DOUBLE the marginal sd.  Pre-fix the raw sd/(sd+1)
+    # bonus weighted by dispersion alone, so the jitter dims won.
+    n = 24
+    rng = np.random.default_rng(11)
+    s = np.arange(n, dtype=float) - (n - 1) / 2.0
+    sdv = float(np.std(s))
+    # build in SCALE-NORMALIZED space (raw = scale * target) so the
+    # designed sds are the sds the weighting code sees: coherent
+    # scaled sd ~1, jitter scaled sd ~2 (pre-fix bonus strictly
+    # larger for jitter -- the saturation regime is avoided).
+    sc = np.asarray(C.readout_scales_for("v1")["SURFACE"], dtype=float)
+    places = [_place("p%02d" % k, 10.0 + 3.0 * k, 40.0) for k in range(n)]
+    reads = []
+    for k in range(n):
+        coherent = [0.15 * float(s[k])] * 17
+        jitter = list(rng.normal(size=16) * (0.15 * sdv) * 2.0)
+        surface = tuple(float(sc[d] * v)
+                        for d, v in enumerate(coherent + jitter))
+        reads.append(C.PlaceReadouts(
+            place_id=places[k].place_id,
+            boundary=tuple(0.1 for _ in range(58)),
+            colour=tuple(0.25 for _ in range(60)),
+            surface=surface,
+            structure=tuple(0.1 for _ in range(29))))
+    pm = SimpleNamespace(places=places, readouts=reads)
+    out = QW.query_self_weights(pm)
+    fw = out.feature_weights["SURFACE"]
+    assert len(fw) == 33
+    assert float(np.mean(fw[:17])) > float(np.mean(fw[17:]))
+
+
+def test_query_self_edge_weights_use_breadth_not_count():
+    # [1C.3] edge reliability is place coverage, not raw count:
+    # 20 BOUNDARY edges concentrated on 2 places must lose to 5
+    # COLOUR edges binding all 6 places.  Pre-fix ne/n saturated
+    # BOUNDARY at 1.0 and it won.
+    ids = ["p%d" % k for k in range(6)]
+    places = [_place(pid, 10.0 + 10.0 * k, 20.0) for k, pid in enumerate(ids)]
+    reads = [C.PlaceReadouts(place_id=pid,
+                             boundary=tuple(0.1 * (k + 1) for _ in range(58)),
+                             colour=tuple(0.2 * (k + 1) for _ in range(60)),
+                             surface=tuple(0.3 * (k + 1) for _ in range(33)),
+                             structure=tuple(0.4 * (k + 1) for _ in range(29)))
+             for k, pid in enumerate(ids)]
+    pm = SimpleNamespace(places=places, readouts=reads)
+
+    def _e(a, b):
+        return C.GeometryEdge(a=a, b=b, kind="corner_turn", weight=1.0,
+                              bearing=0.0, distance=10.0)
+    geoms = {
+        "BOUNDARY": C.ChannelGeometry("BOUNDARY", "v:0", tuple(ids),
+                                      tuple(_e(ids[0], ids[1])
+                                            for _ in range(20))),
+        "COLOUR": C.ChannelGeometry("COLOUR", "v:0", tuple(ids),
+                                    tuple(_e(ids[k], ids[k + 1])
+                                          for k in range(5))),
+        "SURFACE": C.ChannelGeometry("SURFACE", "v:0", tuple(ids), ()),
+        "STRUCTURE": C.ChannelGeometry("STRUCTURE", "v:0", tuple(ids), ()),
+    }
+    out = QW.query_self_weights(pm, geoms)
+    assert out.edge_weights["COLOUR"] > out.edge_weights["BOUNDARY"]
+    assert out.edge_weights["BOUNDARY"] > out.edge_weights["SURFACE"]
+
+
 # --------------------------------------- typed structure smoke (2C-STR)
 def _typed_image(path):
     from PIL import Image

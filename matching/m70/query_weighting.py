@@ -463,8 +463,38 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         if float(np.max(sd)) <= eps:
             feat[ch] = tuple(1.0 for _ in range(sd.size))
         else:
+            #: [1C.3] coherence-gated per-dim dispersion.  The raw
+            #: sd/(sd+1) bonus rewarded pure-jitter dims: independent
+            #: noise has full marginal sd but only ~1/sqrt(D)
+            #: correlation with the per-place dim sum (by
+            #: construction).  Gate mirrors the channel-level
+            #: Part 2C-SNR reliability: 0 at/below the independent
+            #: baseline, 1 at |corr| = 1 -- incoherent dims earn no
+            #: bonus (neutral 1.0 pre-normalization) instead of the
+            #: highest weight.  Constant sum (anticorrelated real
+            #: structure) falls back to dispersion-only.
+            _sub = mats[ch]
+            _d = int(sd.size)
+            if _d > 1 and _sub.shape[0] >= 2:
+                _s = np.sum(_sub, axis=1)
+                _sd_s = float(np.std(_s))
+                if _sd_s > float(eps):
+                    _cen = _sub - np.mean(_sub, axis=0)
+                    _cov = np.mean(_cen * (_s - float(np.mean(_s))
+                                           )[:, None], axis=0)
+                    _corr = np.abs(_cov) / np.maximum(sd * _sd_s, 1e-12)
+                    _base_c = 1.0 / math.sqrt(_d)
+                    gate = np.clip(
+                        (_corr - _base_c) / max(1e-12, 1.0 - _base_c),
+                        0.0, 1.0)
+                    gate = np.where(sd > float(eps), gate, 0.0)
+                else:
+                    gate = np.ones(_d)
+            else:
+                gate = np.ones(_d)
             # normalize to mean 1 inside this feature group, bounded
-            fw = _bounded_mean_one(1.0 + 0.5 * (sd / (sd + 1.0)), 0.5, 1.5)
+            fw = _bounded_mean_one(
+                1.0 + 0.5 * (sd / (sd + 1.0)) * gate, 0.5, 1.5)
             feat[ch] = tuple(float(v) for v in fw)
     node_by_ch = repetition_weights_by_channel(pm)
     node_w = repetition_weights(pm)
@@ -479,8 +509,27 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
     if geoms is not None:
         for ch in CHANNELS:
             g = geoms.get(ch)
-            ne = len(getattr(g, "edges", ())) if g is not None else 0
-            edge_raw[ch] = float(min(1.0, ne / max(n, 1)))
+            edges = getattr(g, "edges", ()) if g is not None else ()
+            #: [1C.3] breadth, not raw count.  ne/n saturates at 1.0
+            #: once ne >= n, so hundreds of edges concentrated on
+            #: two places tied with edges binding every place.
+            #: Coverage = distinct incident places / n in [0, 1]
+            #: measures how much of the query the channel asserts.
+            ends = set()
+            for _e in edges or ():
+                _ea = getattr(_e, "a", None)
+                _eb = getattr(_e, "b", None)
+                if _ea is not None:
+                    ends.add(_ea)
+                if _eb is not None:
+                    ends.add(_eb)
+            if ends:
+                edge_raw[ch] = float(min(1.0, len(ends) / max(n, 1)))
+            elif edges:
+                #: endpoint-less edge stubs: legacy count form
+                edge_raw[ch] = float(min(1.0, len(edges) / max(n, 1)))
+            else:
+                edge_raw[ch] = 0.0
     else:
         for ch in CHANNELS:
             edge_raw[ch] = 0.0
