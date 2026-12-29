@@ -1,0 +1,491 @@
+{
+ "part": "2.5b",
+ "git_sha": "b93dcbcc8ad93964fb88f05adb642ec0817270fd",
+ "artifact": "atoms_mining/atoms_fit_full.json",
+ "artifact_sha256": "123bef6c424011e1b9293841bcaac05652a7d95e39bbd06ee438f6868becfc99",
+ "mode": "full",
+ "schema": "atoms-fit-v4",
+ "basis_version": "v7",
+ "report": {
+  "basis_version": "v7",
+  "counts": {
+   "BOUNDARY-collapsed": {
+    "fitted": true,
+    "n_abstain": 63853,
+    "n_neg": 25326,
+    "n_pos": 21129
+   },
+   "BOUNDARY-full": {
+    "fitted": true,
+    "n_abstain": 2095,
+    "n_neg": 29594,
+    "n_pos": 48513
+   },
+   "COLOUR": {
+    "fitted": true,
+    "n_abstain": 1327,
+    "n_neg": 119444,
+    "n_pos": 119745
+   },
+   "LAYOUT-ax": {
+    "fitted": true,
+    "n_abstain": 42933,
+    "n_neg": 44477,
+    "n_pos": 36344
+   },
+   "LAYOUT-pol": {
+    "fitted": true,
+    "n_abstain": 9,
+    "n_neg": 23977,
+    "n_pos": 42770
+   },
+   "SURFACE": {
+    "fitted": true,
+    "n_abstain": 2157,
+    "n_neg": 118875,
+    "n_pos": 119484
+   }
+  },
+  "kernel_temperature": {
+   "BOUNDARY-collapsed": 0.41781460501098355,
+   "BOUNDARY-full": 0.427263994151677,
+   "COLOUR": 0.28035395215549447,
+   "LAYOUT-ax": 0.6951098923892587,
+   "LAYOUT-pol": 0.5912329317982691,
+   "SURFACE": 0.4168178496062076
+  },
+  "mode": "full",
+  "production": {
+   "dev": {
+    "BOUNDARY": {
+     "all_tpr": 0.3735277621985418,
+     "coverage": 0.7750981491867639,
+     "n_neg": 3556,
+     "n_pos": 3566,
+     "tpr": 0.48191027496382055
+    },
+    "COLOUR": {
+     "all_tpr": 0.7303204601479046,
+     "coverage": 0.9968775677896466,
+     "n_neg": 6070,
+     "n_pos": 6085,
+     "tpr": 0.73260797889878
+    },
+    "LAYOUT": {
+     "all_tpr": 0.7722938867077959,
+     "coverage": 0.9702748177229389,
+     "n_neg": 3556,
+     "n_pos": 3566,
+     "tpr": 0.7959537572254335
+    },
+    "SURFACE": {
+     "all_tpr": 0.5040262941659819,
+     "coverage": 0.9953985209531635,
+     "n_neg": 6070,
+     "n_pos": 6085,
+     "tpr": 0.5063562819877827
+    }
+   },
+   "test": {
+    "BOUNDARY": {
+     "all_tpr": 0.8106060606060606,
+     "coverage": 0.9848484848484849,
+     "n_neg": 120,
+     "n_pos": 132,
+     "tpr": 0.823076923076923
+    },
+    "COLOUR": {
+     "all_tpr": 0.8663239074550128,
+     "coverage": 0.9537275064267352,
+     "n_neg": 372,
+     "n_pos": 389,
+     "tpr": 0.9083557951482479
+    },
+    "LAYOUT": {
+     "all_tpr": 0.9166666666666667,
+     "coverage": 0.9696969696969697,
+     "n_neg": 120,
+     "n_pos": 132,
+     "tpr": 0.9453125
+    },
+    "SURFACE": {
+     "all_tpr": 0.8457583547557841,
+     "coverage": 0.9434447300771208,
+     "n_neg": 372,
+     "n_pos": 389,
+     "tpr": 0.896457765667575
+    }
+   }
+  },
+  "report_floor_tpr": 0.5,
+  "schema": "atoms-fit-v4",
+  "split_map": {
+   "cat1": "fit",
+   "cat3": "fit",
+   "cat5": "dev",
+   "white": "test"
+  },
+  "temperature_v3": {
+   "BOUNDARY-collapsed": 0.531783437326496,
+   "BOUNDARY-full": 0.6192545205520837,
+   "COLOUR": 0.5536299091415776,
+   "LAYOUT-ax": 0.5729485635684379,
+   "LAYOUT-pol": 0.6174406613918402,
+   "SURFACE": 0.5945859440966584
+  },
+  "tier_agreement": {
+   "ablated": false,
+   "reason": "measurement-only blocks (v3_basis.MultiScaleV3.tier_agreement) carry no registered FORM_DIMS/schema entries and mining records carry a single radius per endpoint; wiring needs a basis-dim change + multi-tier extraction (Step 2.3 candidate), and the raw-failing forms (BOUNDARY-collapsed/LAYOUT-ax) are not among its pair-forms"
+  },
+  "variants": {
+   "dev": {
+    "BOUNDARY-collapsed": {
+     "coverage": 0.5420503376304481,
+     "n_neg_total": 2206,
+     "n_pos_total": 1629,
+     "raw_tpr": 0.3204983012457531,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.3204983012457531
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.3204983012457531,
+       "post_tiebroken": 0.3204983012457531
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.3204983012457531,
+       "post_tiebroken": 0.3204983012457531
+      }
+     }
+    },
+    "BOUNDARY-full": {
+     "coverage": 0.9710893133711925,
+     "n_neg_total": 1350,
+     "n_pos_total": 1937,
+     "raw_tpr": 0.6597554492291334,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.6597554492291334
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.6597554492291334,
+       "post_tiebroken": 0.6597554492291334
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.6597554492291334,
+       "post_tiebroken": 0.6597554492291334
+      }
+     }
+    },
+    "COLOUR": {
+     "coverage": 0.9968775677896466,
+     "n_neg_total": 6070,
+     "n_pos_total": 6085,
+     "raw_tpr": 0.73260797889878,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.73260797889878
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.73260797889878,
+       "post_tiebroken": 0.73260797889878
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.73260797889878,
+       "post_tiebroken": 0.73260797889878
+      }
+     }
+    },
+    "LAYOUT-ax": {
+     "coverage": 0.9439746300211417,
+     "n_neg_total": 2505,
+     "n_pos_total": 1892,
+     "raw_tpr": 0.5946248600223965,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.5946248600223965
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.5946248600223965,
+       "post_tiebroken": 0.5946248600223965
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.5946248600223965,
+       "post_tiebroken": 0.5946248600223965
+      }
+     }
+    },
+    "LAYOUT-pol": {
+     "coverage": 1.0,
+     "n_neg_total": 1051,
+     "n_pos_total": 1674,
+     "raw_tpr": 0.9551971326164874,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.9551971326164874
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.9551971326164874,
+       "post_tiebroken": 0.9551971326164874
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.9551971326164874,
+       "post_tiebroken": 0.9551971326164874
+      }
+     }
+    },
+    "SURFACE": {
+     "coverage": 0.9953985209531635,
+     "n_neg_total": 6070,
+     "n_pos_total": 6085,
+     "raw_tpr": 0.5063562819877827,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.5063562819877827
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.5063562819877827,
+       "post_tiebroken": 0.5063562819877827
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.5063562819877827,
+       "post_tiebroken": 0.5063562819877827
+      }
+     }
+    }
+   },
+   "test": {
+    "BOUNDARY-collapsed": {
+     "coverage": 1.0,
+     "n_neg_total": 33,
+     "n_pos_total": 32,
+     "raw_tpr": 0.78125,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.78125
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.78125,
+       "post_tiebroken": 0.78125
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.78125,
+       "post_tiebroken": 0.78125
+      }
+     }
+    },
+    "BOUNDARY-full": {
+     "coverage": 0.98,
+     "n_neg_total": 87,
+     "n_pos_total": 100,
+     "raw_tpr": 0.8163265306122449,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.8163265306122449
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.8163265306122449,
+       "post_tiebroken": 0.8163265306122449
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.8163265306122449,
+       "post_tiebroken": 0.8163265306122449
+      }
+     }
+    },
+    "COLOUR": {
+     "coverage": 0.9537275064267352,
+     "n_neg_total": 372,
+     "n_pos_total": 389,
+     "raw_tpr": 0.9083557951482479,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.9083557951482479
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.9083557951482479,
+       "post_tiebroken": 0.9083557951482479
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.9083557951482479,
+       "post_tiebroken": 0.9083557951482479
+      }
+     }
+    },
+    "LAYOUT-ax": {
+     "coverage": 0.8823529411764706,
+     "n_neg_total": 45,
+     "n_pos_total": 34,
+     "raw_tpr": 0.2,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.2
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.2,
+       "post_tiebroken": 0.2
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.2,
+       "post_tiebroken": 0.2
+      }
+     }
+    },
+    "LAYOUT-pol": {
+     "coverage": 1.0,
+     "n_neg_total": 75,
+     "n_pos_total": 98,
+     "raw_tpr": 0.9591836734693877,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.9591836734693877
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.9591836734693877,
+       "post_tiebroken": 0.9591836734693877
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.9591836734693877,
+       "post_tiebroken": 0.9591836734693877
+      }
+     }
+    },
+    "SURFACE": {
+     "coverage": 0.9434447300771208,
+     "n_neg_total": 372,
+     "n_pos_total": 389,
+     "raw_tpr": 0.896457765667575,
+     "variants": {
+      "dspace": {
+       "bins": 32,
+       "post_score_only": 0.0,
+       "post_tiebroken": 0.896457765667575
+      },
+      "sim_cal": {
+       "bins": 32,
+       "post_score_only": 0.896457765667575,
+       "post_tiebroken": 0.896457765667575
+      },
+      "sim_inv": {
+       "bins": 32,
+       "post_score_only": 0.896457765667575,
+       "post_tiebroken": 0.896457765667575
+      }
+     }
+    }
+   }
+  },
+  "verdicts": {
+   "BOUNDARY-collapsed": "STOP",
+   "BOUNDARY-full": "GO",
+   "COLOUR": "GO",
+   "LAYOUT-ax": "STOP",
+   "LAYOUT-pol": "GO",
+   "SURFACE": "GO"
+  }
+ },
+ "before_after_raw_tpr": {
+  "note": "run1: FIT=cat3 / DEV=cat1 / TEST=cat5+white (hash-assignment imbalance) vs run2/--full: FIT=cat1+cat3 / DEV=cat5 / TEST=white (balanced override).  Metric: raw (pre-curve) tie-broken TPR@1%FPR.",
+  "forms": {
+   "BOUNDARY-full": {
+    "run1_raw_dev": 0.8009,
+    "run2_raw_dev": 0.6597554492291334,
+    "run1_raw_test": 0.6761,
+    "run2_raw_test": 0.8163265306122449,
+    "verdict": "GO"
+   },
+   "BOUNDARY-collapsed": {
+    "run1_raw_dev": 0.241,
+    "run2_raw_dev": 0.3204983012457531,
+    "run1_raw_test": 0.3432,
+    "run2_raw_test": 0.78125,
+    "verdict": "STOP"
+   },
+   "COLOUR": {
+    "run1_raw_dev": 0.5366,
+    "run2_raw_dev": 0.73260797889878,
+    "run1_raw_test": 0.7566,
+    "run2_raw_test": 0.9083557951482479,
+    "verdict": "GO"
+   },
+   "SURFACE": {
+    "run1_raw_dev": 0.5435,
+    "run2_raw_dev": 0.5063562819877827,
+    "run1_raw_test": 0.5045,
+    "run2_raw_test": 0.896457765667575,
+    "verdict": "GO"
+   },
+   "LAYOUT-pol": {
+    "run1_raw_dev": 0.9678,
+    "run2_raw_dev": 0.9551971326164874,
+    "run1_raw_test": 0.9526,
+    "run2_raw_test": 0.9591836734693877,
+    "verdict": "GO"
+   },
+   "LAYOUT-ax": {
+    "run1_raw_dev": 0.4323,
+    "run2_raw_dev": 0.5946248600223965,
+    "run1_raw_test": 0.5721,
+    "run2_raw_test": 0.2,
+    "verdict": "STOP"
+   }
+  }
+ },
+ "curve_variant_verdict": "KEEP production sim_cal.  On both splits (run1 hash-assignment and run2 balanced) sim_cal and sim_inv give byte-identical tie-broken TPR@1%FPR (score-only == tie-broken == raw on every form after 2.5a curve work); dspace score-only collapses to 0.0000 on every form/split (single-bin collapse), tie-broken recovers raw.  COLOUR run1 dev score-only dip (0.5236 vs raw 0.5366) does not reproduce on the balanced split (0.7326 == raw).",
+ "tier_agreement": {
+  "ablated": false,
+  "reason": "measurement-only blocks (v3_basis.MultiScaleV3.tier_agreement) carry no registered FORM_DIMS/schema entries and mining records carry a single radius per endpoint; wiring needs a basis-dim change + multi-tier extraction (Step 2.3 candidate), and the raw-failing forms (BOUNDARY-collapsed/LAYOUT-ax) are not among its pair-forms"
+ },
+ "files": [
+  "hist_raw_distance.png",
+  "llr_calibration.png",
+  "roc_raw.png",
+  "coverage_tpr.png",
+  "fp_fn_thumbnails.png",
+  "summary.json"
+ ]
+}
