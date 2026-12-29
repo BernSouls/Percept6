@@ -501,6 +501,40 @@ def test_colour_slot60_isoluminant_edge_fires():
     assert r0.colour[60] == 0.0
 
 
+def test_colour_slot60_lab_fallback_scaled():
+    # [S2.2-16] slot 60's Di Zenzo tensor fallback (Lab A/B gradients
+    # when logopp_grad is absent) must be rescaled by 1/100 into the
+    # Lab/100 convention: unscaled Lab gradients (~100x log-opponent
+    # scale) swamped the log-luminance term by ~1000x and rotated
+    # the split normal onto any strong chroma-gradient direction,
+    # measuring contrast across the wrong axis.
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    flat = np.zeros((h, w))
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    # luminance ramp with normal along x (log-gradients threaded)
+    L = 20.0 + 60.0 / (1.0 + np.exp(-(xx - 40.0) / 3.0))
+    gyL, gxL = np.gradient(np.log(np.maximum(L, 1e-6)))
+    B = np.where(xx > 40, 20.0, -20.0)          # contrast ACROSS x
+    A = np.where((yy >= 38) & (yy <= 40), 25.0, 0.0)  # strong y-gradients
+    grey = L / 100.0
+    gyA, gxA = np.gradient(A)
+    gyB, gxB = np.gradient(B)
+    r = PM._readouts_for(
+        place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
+        act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=gxL, gy=gyL,
+        chroma_grad=(gxA, gyA, gxB, gyB),
+        logopp_grad=None)
+    # split follows the luminance normal (x): ||d(A,B)||/100 ~= 0.4;
+    # unscaled, the A-stripe y-gradients rotate the normal to y and
+    # the readout collapses to ~0.04.
+    assert r.colour[60] > 0.2, r.colour[60]
+
+
 def test_colour_axial_triple_fires_zero_gabor():
     # [S2.2-5] COLOUR[48:51] (nearest dense chroma-edge axial triple,
     # rotated into the place frame) is the (0,0,0) absent sentinel in

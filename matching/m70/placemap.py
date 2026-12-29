@@ -2218,8 +2218,16 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
             _ch_pairs = ((logopp_grad[0], logopp_grad[1]),
                          (logopp_grad[2], logopp_grad[3]))
         elif chroma_grad is not None:
-            _ch_pairs = ((chroma_grad[0], chroma_grad[1]),
-                         (chroma_grad[2], chroma_grad[3]))
+            #: [S2.2-16] Lab A/B gradients run ~100x the log-opponent
+            #: scale; rescale to the Lab/100 convention so the
+            #: fallback tensor stays in matched units with the
+            #: log-luminance term (unscaled, chroma swamped the
+            #: tensor by ~1000x whenever logopp_grad was absent).
+            _ch_pairs = tuple(
+                (np.asarray(_cgx, dtype=np.float64) / 100.0,
+                 np.asarray(_cgy, dtype=np.float64) / 100.0)
+                for _cgx, _cgy in ((chroma_grad[0], chroma_grad[1]),
+                                   (chroma_grad[2], chroma_grad[3])))
         if _ch_pairs is not None:
             for _cgx, _cgy in _ch_pairs:
                 _cgx2 = np.asarray(_cgx, dtype=np.float64)
