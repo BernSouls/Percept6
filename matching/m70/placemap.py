@@ -345,17 +345,15 @@ def _weighted_object_frame(points: np.ndarray, weights: np.ndarray
 def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
                          x: float, y: float, support_r: float,
                          border_own: float = 0.0,
-                         interior_map: Optional[np.ndarray] = None,
-                         enable_l8_cluttered_figure_weight: bool = False) -> float:
+                         interior_map: Optional[np.ndarray] = None) -> float:
     """Soft mean figure map in the Place support disk.
 
     When the frame backdrop is uniform, the map's disk mean is combined with
     signed border ownership (when a nearby BORDER_OWNERSHIP measurement
-    exists) as an interior cue.  A non-uniform border abstains -> 1.0.
-
-    [L8 opt-in] with ``enable_l8_cluttered_figure_weight`` and a
-    non-uniform border, the enclosure interior field replaces the
-    abstention: ``enc_disk`` is the interior-map disk mean; a
+    exists) as an interior cue.  A non-uniform border previously abstained
+    -> 1.0; [Part 4] the enclosure interior field now unconditionally
+    replaces that abstention (verified non-saturating; see
+    runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
     strong border-ownership signal (|own| > 0.125) blends it
     70/30 with the ownership term.  Missing/mismatched interior
     maps abstain to 1.0 exactly like legacy.  This touches ONLY
@@ -363,8 +361,6 @@ def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
     descriptors or edge weights.
     """
     if not uniform_border:
-        if not enable_l8_cluttered_figure_weight:
-            return 1.0
         try:
             _imap = (None if interior_map is None
                      else np.asarray(interior_map, float))
@@ -816,8 +812,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     view_input: Optional[frontend.ViewInput] = None,
                     support_radius: Optional[float] = None,
                     coverage_fill: bool = False,
-                    interior_map: Optional[np.ndarray] = None,
-                    enable_l8_cluttered_figure_weight: bool = False) -> PlaceMap:
+                    interior_map: Optional[np.ndarray] = None) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -1284,9 +1279,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                               support_r=support_r)
         fw = _place_figure_weight(fig_map, uniform_border, x, y,
                                    support_r, _flags["border_own"],
-                                   interior_map=interior_map,
-                                   enable_l8_cluttered_figure_weight=(
-                                       enable_l8_cluttered_figure_weight))
+                                   interior_map=interior_map)
         #: [audit 1B] theta is the OBJECT-CENTERED angle everywhere; only
         #: frame_angle may fall back to gradient polarity near the centroid.
         #: Overwriting theta with phi there corrupted STRUCTURE's

@@ -308,7 +308,6 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       additive_first: bool = False,
                       colour_step_mode: str = "legacy",
                       interior_map: Optional[np.ndarray] = None,
-                      enable_l8_cluttered_figure_weight: bool = False
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -330,9 +329,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
             view_input=view_input,
             region=region, support_radius=support_radius,
             coverage_fill=bool(coverage_fill),
-            interior_map=interior_map,
-            enable_l8_cluttered_figure_weight=bool(
-                enable_l8_cluttered_figure_weight))
+            interior_map=interior_map)
     except ValueError:
         return None, (dict(prev_geoms) if prev_geoms else None), False
     if _geoms_reusable(prev_geoms, pm):
@@ -621,7 +618,6 @@ class Stage1Runner:
                  enable_fb_occlusion_barrier: bool = False,
                  enable_log_ratio_surface: bool = False,
                  enable_l7_full_guards: bool = False,
-                 enable_l8_cluttered_figure_weight: bool = False,
                  enable_l9_static_readmit: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
@@ -767,13 +763,11 @@ class Stage1Runner:
         #  * ``enable_l7_full_guards``: slot-0 freeze guards
         #    (border-frac / periodic-regularity deferrals, motion
         #    rescue) + 10-frame provisional revocation.
-        #  * ``enable_l8_cluttered_figure_weight``: enclosure-
-        #    interior figure weights on cluttered borders.
+        #  * [Part 4] L8 enclosure-interior figure weights on
+        #    cluttered borders are unconditional (no flag).
         #  * ``enable_l9_static_readmit``: hold-verified static
         #    matched points readmitted as non-cold seeds.
         self.enable_l7_full_guards = bool(enable_l7_full_guards)
-        self.enable_l8_cluttered_figure_weight = bool(
-            enable_l8_cluttered_figure_weight)
         self.enable_l9_static_readmit = bool(enable_l9_static_readmit)
         # [Opt-in companions] shared (prev_image, flow, flow_bwd)
         # state maintained whenever figure gain or any companion
@@ -1805,40 +1799,29 @@ class Stage1Runner:
         return region, fgm, False
 
     def _l8_interior_map(self):
-        """[L8] (interior_map, enable_flag) for tracked builds.
+        """[L8] enclosure interior map for tracked builds.
 
-        Single source for every ``build_tracked_map`` /
-        ``build_place_map`` call site (``_refresh_2d``, the primary
-        ``step_frame`` builds, child reslices): flag OFF yields
-        ``(None, False)`` so legacy builds are bit-identical;
-        flag ON yields the enclosure interior field of the
-        current frame (``self._image``, set at ``step_frame``
-        entry) or ``(None, True)`` when the field is unavailable
-        (the placemap then abstains to the legacy 1.0)."""
-        _l8_on = bool(getattr(
-            self, "enable_l8_cluttered_figure_weight", False))
-        if not _l8_on:
-            return None, False
-        _imap = None
+        [Part 4] unconditional, re-wired to the shared per-frame
+        enclosure cache (``_frame_enc_map`` -> figure._enclosure_map:
+        noise-floored p90-normalised luminance + pre-dilation chroma
+        barrier + texture ridge).  The previous raw
+        interior_field_for(luminance-only) field saturated at
+        frac@1 = 0.80-0.82 on cluttered frames (interior/exterior
+        contrast +0.11..0.15, IoU ~0.23 vs GT fg on dense_harness
+        clutter); the enclosure map measures frac@1 = 0.000,
+        contrast +0.32..0.46, IoU 0.39..0.55 on the same frames
+        (clean frame IoU 0.90 vs 0.46).  Returns None when the
+        current frame (``self._image``) is unavailable or the
+        computation fails -- the placemap then abstains to
+        figure_weight 1.0 on non-uniform borders, exactly like
+        legacy."""
         try:
             _img = getattr(self, "_image", None)
-            if _img is not None:
-                from perception.filters import linear_grey as _lgrey8
-                from perception.interior_field import \
-                    interior_field_for as _iff8
-                # [p6ext audit] self._observation was never assigned
-                # anywhere in this runner (dead lookup, always
-                # None); the field derives from luminance alone
-                # (memoised by content hash in interior_field_for).
-                _fld8 = _iff8(
-                    observation=None,
-                    luminance=_lgrey8(np.asarray(_img)))
-                _imap = (None if _fld8 is None
-                         else _fld8.get("interior"))
-        except (TypeError, ValueError, ImportError,
-                AttributeError, IndexError):
-            _imap = None
-        return _imap, True
+            if _img is None:
+                return None
+            return self._frame_enc_map(np.asarray(_img))
+        except Exception:
+            return None
 
     def _refresh_2d(self, obs: PartObs) -> bool:
         """Tracked zero-Gabor rebuild; True iff a fresh map was built."""
@@ -1869,7 +1852,7 @@ class Stage1Runner:
         # [L8] cluttered-border enclosure interior (opt-in; the
         # field internally derives its barrier from luminance/
         # chroma -- fine behind the default-False flag).
-        _imap, _l8_on = self._l8_interior_map()
+        _imap = self._l8_interior_map()  # [Part 4] unconditional L8
         pm, geoms, _reused = build_tracked_map(
             self._prev_graph, self._image, self._positions2d,
             view_id=(getattr(self, "_cur_view_id", None)
@@ -1880,8 +1863,7 @@ class Stage1Runner:
             support_radius=_pin, coverage_fill=_z5,
             typed_structure=_z5, additive_first=_z5,
             colour_step_mode=("local" if _z5 else "legacy"),
-            interior_map=_imap,
-            enable_l8_cluttered_figure_weight=_l8_on)
+            interior_map=_imap)
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1897,8 +1879,7 @@ class Stage1Runner:
                 support_radius=_pin, coverage_fill=_z5,
                 typed_structure=_z5, additive_first=_z5,
                 colour_step_mode=("local" if _z5 else "legacy"),
-                interior_map=_imap,
-                enable_l8_cluttered_figure_weight=_l8_on)
+                interior_map=_imap)
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -4469,7 +4450,7 @@ class Stage1Runner:
             # [L8] primary builds carry the enclosure interior too
             # (single helper shared with _refresh_2d; (None, False)
             # when the flag is off -> legacy bit-identical).
-            _imap, _l8_on = self._l8_interior_map()
+            _imap = self._l8_interior_map()  # [Part 4] unconditional L8
             pm_new, geoms_new, geoms_reused = build_tracked_map(
                 self._prev_graph, self._image, positions,
                 view_id=view_id, object_id=object_id,
@@ -4479,8 +4460,7 @@ class Stage1Runner:
                 support_radius=_pin_sup, coverage_fill=_z5m,
                 typed_structure=_z5m, additive_first=_z5m,
                 colour_step_mode=("local" if _z5m else "legacy"),
-                interior_map=_imap,
-                enable_l8_cluttered_figure_weight=_l8_on)
+                interior_map=_imap)
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
@@ -4494,8 +4474,7 @@ class Stage1Runner:
                     support_radius=_pin_sup, coverage_fill=_z5m,
                     typed_structure=_z5m, additive_first=_z5m,
                     colour_step_mode=("local" if _z5m else "legacy"),
-                    interior_map=_imap,
-                    enable_l8_cluttered_figure_weight=_l8_on)
+                    interior_map=_imap)
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:
@@ -4579,11 +4558,8 @@ class Stage1Runner:
                 # near zero on cluttered borders; floor the
                 # consumer-facing weight so tracked places never
                 # vanish from info on that basis alone.
-                info[tid] = (max(0.25, float(place.figure_weight))
-                             if getattr(
-                                 self, "enable_l8_cluttered_figure_weight",
-                                 False)
-                             else float(place.figure_weight))
+                #: [Part 4] L8 unconditional -> floor unconditional.
+                info[tid] = max(0.25, float(place.figure_weight))
                 residual[tid] = rvec
                 # [Build S] Drift input: obs - rigid prediction from
                 # ANCHOR geometry (background ego similarity applied
@@ -5922,7 +5898,7 @@ class Stage1Runner:
             # [L8 audit] child reslices carry the same enclosure
             # interior as the primary builds (single helper;
             # (None, False) when the flag is off).
-            _imap_rc, _l8_rc = self._l8_interior_map()
+            _imap_rc = self._l8_interior_map()  # [Part 4] unconditional L8
             try:
                 view = tracked_view_input(self._prev_graph, self._image,
                                           positions,
@@ -5931,8 +5907,7 @@ class Stage1Runner:
                     "unused", view_id="%s@%s" % (cid, pm.view_id),
                     object_id=getattr(pm, "object_id", "part"),
                     view_input=view,  # [Part 3] v1 default; fg_mask kwarg deleted
-                    interior_map=_imap_rc,
-                    enable_l8_cluttered_figure_weight=_l8_rc)
+                    interior_map=_imap_rc)
                 entry["pruned"] = True
             except Exception as _exc:
                 entry["prune_error"] = repr(_exc)
@@ -5942,8 +5917,7 @@ class Stage1Runner:
                     "unused", view_id="%s@%s" % (cid, pm.view_id),
                     object_id=getattr(pm, "object_id", "part"),
                     view_input=view,  # [Part 3] v1 default; fg_mask kwarg deleted
-                    interior_map=_imap_rc,
-                    enable_l8_cluttered_figure_weight=_l8_rc)
+                    interior_map=_imap_rc)
                 entry["pruned"] = False
             cset = set(ctids)
             # [Build V] self._depths carry PREVIOUS-epoch place_ids,

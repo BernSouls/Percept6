@@ -30,19 +30,20 @@ def test_all_new_flags_default_off():
     assert AttentionConfig().enable_l7_full_guards is False
     init = inspect.signature(Stage1Runner.__init__).parameters
     for name in ("enable_l7_full_guards",
-                 "enable_l8_cluttered_figure_weight",
                  "enable_l9_static_readmit"):
         assert init[name].default is False, name
+    # [Part 4] L8 graduated unconditional: flag/param gone.
+    assert "enable_l8_cluttered_figure_weight" not in init
     r = Stage1Runner([])
     assert r.enable_l7_full_guards is False
-    assert r.enable_l8_cluttered_figure_weight is False
+    assert not hasattr(r, "enable_l8_cluttered_figure_weight")
     assert r.enable_l9_static_readmit is False
     assert SurfaceLens.enable_l15b_shadow_conf is False
     assert RegionShapeLens.enable_l15b_shadow_conf is False
     for fn in (_place_figure_weight, build_place_map, build_tracked_map):
         sig = inspect.signature(fn)
-        assert sig.parameters["enable_l8_cluttered_figure_weight"].default \
-            is False, fn.__name__
+        assert "enable_l8_cluttered_figure_weight" not in sig.parameters, \
+            fn.__name__
         assert sig.parameters["interior_map"].default is None, fn.__name__
 
 
@@ -310,30 +311,28 @@ def test_l8_place_figure_weight_cluttered():
     interior = np.zeros((40, 40))
     interior[:, :20] = 0.9
     interior[:, 20:] = 0.1
-    on = dict(interior_map=interior,
-              enable_l8_cluttered_figure_weight=True)
+    on = dict(interior_map=interior)  # [Part 4] L8 unconditional
     wl = _place_figure_weight(fig, False, 10.0, 20.0, 6.0, 0.0, **on)
     wr = _place_figure_weight(fig, False, 30.0, 20.0, 6.0, 0.0, **on)
     assert wl > 0.8 and wr < 0.2                    # fg/bg separation
-    # Flag off / missing map / mismatched map: legacy 1.0 exactly.
+    # Missing map / mismatched map: legacy 1.0 exactly.
     assert _place_figure_weight(fig, False, 10.0, 20.0, 6.0, 0.0) == 1.0
     assert _place_figure_weight(
         fig, False, 10.0, 20.0, 6.0, 0.0,
-        interior_map=None, enable_l8_cluttered_figure_weight=True) == 1.0
+        interior_map=None) == 1.0
     assert _place_figure_weight(
         fig, False, 10.0, 20.0, 6.0, 0.0,
-        interior_map=np.zeros((9, 9)),
-        enable_l8_cluttered_figure_weight=True) == 1.0
+        interior_map=np.zeros((9, 9))) == 1.0
     # Strong border ownership blends 70/30; |own| == 0.125 does not.
     half = np.full((40, 40), 0.5)
-    kw = dict(interior_map=half, enable_l8_cluttered_figure_weight=True)
+    kw = dict(interior_map=half)
     assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0, 1.0,
                                 **kw) == pytest.approx(0.65)
     assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0, 0.125,
                                 **kw) == pytest.approx(0.5)
     assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0, -0.5,
                                 **kw) == pytest.approx(0.425)
-    # Uniform border: flag changes nothing (legacy disk-mean path).
+    # Uniform border: interior map changes nothing (disk-mean path).
     fig2 = np.full((40, 40), 0.3)
     a = _place_figure_weight(fig2, True, 20.0, 20.0, 6.0, 0.0)
     b = _place_figure_weight(fig2, True, 20.0, 20.0, 6.0, 0.0, **kw)
@@ -350,8 +349,7 @@ def test_l8_build_place_map_descriptors_invariant(tmp_path):
     assert cv2.imwrite(path, img)
     pm_off = build_place_map(path, view_id="v", object_id="o")
     pm_on = build_place_map(path, view_id="v", object_id="o",
-                            interior_map=np.full((128, 128), 0.9),
-                            enable_l8_cluttered_figure_weight=True)
+                            interior_map=np.full((128, 128), 0.9))
     assert len(pm_off.places) == len(pm_on.places) > 0
     fw_off = [p.figure_weight for p in pm_off.places]
     fw_on = [p.figure_weight for p in pm_on.places]
@@ -372,7 +370,7 @@ def test_l8_build_place_map_descriptors_invariant(tmp_path):
 
 def test_l8_runner_info_floor():
     # Stubbed step_frame drive (probe-verified): places carry
-    # figure_weight 0.1; with L8 on info floors to 0.25, off stays.
+    # figure_weight 0.1; [Part 4] the L8 info floor is unconditional.
     from p6ext.runner import Stage1Runner
     rng = np.random.default_rng(0)
     IMG = rng.integers(0, 255, (128, 128, 3), dtype=np.uint8)
@@ -384,8 +382,8 @@ def test_l8_runner_info_floor():
             by_id={p.place_id: p for p in places},
             support_radius=20.0, extent=100.0)
 
-    def run(flag):
-        r = Stage1Runner([], enable_l8_cluttered_figure_weight=flag)
+    def run():
+        r = Stage1Runner([])
         captured = {}
         r.controller.step = lambda obs: captured.update(
             info=dict(obs[0].info)) or "ok"
@@ -408,19 +406,17 @@ def test_l8_runner_info_floor():
                      view_id="v1", object_id="part")
         return captured.get("info", {})
 
-    info_on = run(True)
-    info_off = run(False)
-    assert len(info_on) == 20 and len(info_off) == 20
-    assert set(info_on.values()) == {0.25}
-    assert set(info_off.values()) == {0.1}
+    info = run()
+    assert len(info) == 20
+    assert set(info.values()) == {0.25}
 
 
 def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
-    # [Audit fix 1] step_frame's PRIMARY build_tracked_map calls
-    # (not just _refresh_2d) must carry interior_map + the L8 flag
-    # when enabled, and (None, False) when disabled.  The builder
-    # is captured (not executed): the drive reaches the primary
-    # path via a static-ego frame with a stub prev graph.
+    # [Audit fix 1 + Part 4] step_frame's PRIMARY build_tracked_map
+    # calls (not just _refresh_2d) must carry the enclosure
+    # interior_map unconditionally (no L8 flag anymore).  The
+    # builder is captured (not executed): the drive reaches the
+    # primary path via a static-ego frame with a stub prev graph.
     import p6ext.runner as runner_mod
     from p6ext.runner import Stage1Runner
     rng = np.random.default_rng(0)
@@ -436,7 +432,7 @@ def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
                          [10.0, 40.0, 70.0, 90.0])
     bg = np.c_[gx.ravel(), gy.ravel()]
 
-    def run(flag):
+    def run():
         calls = []
 
         def fake_build(*a, **k):
@@ -444,7 +440,7 @@ def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
             return (None, {}, False)
 
         monkeypatch.setattr(runner_mod, "build_tracked_map", fake_build)
-        r = Stage1Runner([], enable_l8_cluttered_figure_weight=flag)
+        r = Stage1Runner([])
         r.controller.step = lambda obs: "ok"
         r._pm = pm
         r._geoms = {}
@@ -468,35 +464,27 @@ def test_l8_step_frame_primary_build_passes_interior(monkeypatch):
                      view_id="v1", object_id="part")
         return calls
 
-    calls_on = run(True)
-    assert calls_on, "primary build_tracked_map never reached"
-    for k in calls_on:
-        assert k.get("enable_l8_cluttered_figure_weight") is True
+    calls = run()
+    assert calls, "primary build_tracked_map never reached"
+    for k in calls:
+        assert "enable_l8_cluttered_figure_weight" not in k
         imap = k.get("interior_map")
         assert imap is not None
         assert np.asarray(imap).shape == (96, 96)
-    calls_off = run(False)
-    assert calls_off
-    for k in calls_off:
-        assert k.get("enable_l8_cluttered_figure_weight") is False
-        assert k.get("interior_map") is None
 
 
 def test_l8_interior_map_helper_contract():
-    # [Audit fix 1] the shared helper returns (None, False) flag-off
-    # and (field, True) flag-on, (None, True) without an image.
+    # [Part 4] the shared helper returns the enclosure map of the
+    # current frame (None without an image); no flag tuple anymore.
     from p6ext.runner import Stage1Runner
     rng = np.random.default_rng(1)
-    r_off = Stage1Runner([])
-    r_off._image = rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)
-    assert r_off._l8_interior_map() == (None, False)
-    r_on = Stage1Runner([], enable_l8_cluttered_figure_weight=True)
-    imap, on = r_on._l8_interior_map()
-    assert on is True and imap is None            # no image yet
-    r_on._image = rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)
-    imap, on = r_on._l8_interior_map()
-    assert on is True and np.asarray(imap).shape == (32, 32)
-
+    r = Stage1Runner([])
+    assert r._l8_interior_map() is None            # no image yet
+    r._image = rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)
+    imap = r._l8_interior_map()
+    assert imap is not None and np.asarray(imap).shape == (32, 32)
+    # shared per-frame cache: same object on repeat call
+    assert r._l8_interior_map() is imap
 
 def test_l8_nonfinite_interior_abstains():
     # [Audit] a NaN-poisoned interior map abstains to legacy 1.0
@@ -504,12 +492,12 @@ def test_l8_nonfinite_interior_abstains():
     from matching.m70.placemap import _place_figure_weight
     fig = np.zeros((40, 40))
     bad = np.full((40, 40), np.nan)
-    kw = dict(interior_map=bad, enable_l8_cluttered_figure_weight=True)
+    kw = dict(interior_map=bad)  # [Part 4] L8 unconditional
     assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0, 0.0,
                                 **kw) == 1.0
     # Non-finite ownership reads as 0 (plain enc_disk returned).
     half = np.full((40, 40), 0.5)
-    kw2 = dict(interior_map=half, enable_l8_cluttered_figure_weight=True)
+    kw2 = dict(interior_map=half)
     assert _place_figure_weight(fig, False, 20.0, 20.0, 6.0,
                                 float("nan"), **kw2) == pytest.approx(0.5)
 
@@ -529,7 +517,7 @@ def test_l8_reslice_child_passes_interior(monkeypatch):
     monkeypatch.setattr(runner_mod, "tracked_view_input",
                         lambda *a, **k: object())
     rng = np.random.default_rng(2)
-    r = Stage1Runner([], enable_l8_cluttered_figure_weight=True)
+    r = Stage1Runner([])
     r._image = rng.integers(0, 255, (48, 48, 3), dtype=np.uint8)
     r._pm = NS(view_id="v1", object_id="part")
     r._prev_graph = object()
@@ -540,7 +528,7 @@ def test_l8_reslice_child_passes_interior(monkeypatch):
     r._reslice_child("child", ["t1"], meas, np.zeros((48, 48), bool))
     assert calls, "build_place_map never reached from _reslice_child"
     for k in calls:
-        assert k.get("enable_l8_cluttered_figure_weight") is True
+        assert "enable_l8_cluttered_figure_weight" not in k  # [Part 4]
         assert np.asarray(k.get("interior_map")).shape == (48, 48)
 
 
