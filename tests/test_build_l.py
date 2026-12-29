@@ -140,14 +140,14 @@ def _score_fixture():
         ["o%d" % i for i in range(10)] * 2, ch)
         for ch in CHANNELS}
     n = 4
-    dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7}  # [Part 3] v1
+    dims = {"BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33, "STRUCTURE": 29}  # [Part 3] v1
     rng = np.random.default_rng(3)
     za = {ch: rng.normal(size=(n, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(n, d))
           for ch, d in dims.items()}
 
     def ro_list():
-        return [NS(colour=np.zeros(57)) for _ in range(n)]
+        return [NS(colour=np.zeros(60)) for _ in range(n)]
 
     places_a = [NS(anchor=(10.0 * i, 5.0 * i), place_id="a%d" % i,
                    figure_weight=1.0) for i in range(n)]
@@ -234,10 +234,10 @@ def test_pose_known_diag_out_finite_and_efficient():
     va, vb = [], []
     for k in range(18):
         rng = np.random.default_rng(100 + k)
-        va.append((tuple(rng.normal(0, 0.05, 39)),
-                   tuple(rng.normal(0, 0.5, 57)),
+        va.append((tuple(rng.normal(0, 0.05, 58)),
+                   tuple(rng.normal(0, 0.5, 60)),
                    tuple(rng.normal(0, 0.05, 33)),
-                   tuple(rng.normal(0, 0.05, 7))))  # [Part 3] v1 widths
+                   tuple(rng.normal(0, 0.05, 29))))  # [Part 3] v1 + [Part 4 ext] widths
         vb.append(va[-1])   # identical mates -> clean assignment
     pm_a = placemap("qa:000-000", anchors, va)
     pm_b = placemap("cb:000-000", anchors, vb)
@@ -301,10 +301,10 @@ def _pm_with_readouts(colours, chromatic_var=False):
         if chromatic_var:
             col[:6] += rng.normal(0, 2.0, 6)
         readouts.append(NS(
-            boundary=tuple(rng.normal(0, 1.0, 39)),   # [Part 3] v1 widths
+            boundary=tuple(rng.normal(0, 1.0, 58)),   # [Part 3] v1 widths
             colour=tuple(col),
             surface=tuple(rng.normal(0, 1.0, 33)),
-            structure=tuple(rng.normal(0, 1.0, 7))))
+            structure=tuple(rng.normal(0, 1.0, 29))))
     places = [NS(place_id="p%d" % k, figure_weight=1.0) for k in range(n)]
     return NS(places=places, readouts=readouts)
 
@@ -315,7 +315,7 @@ def test_query_self_weights_colour_view_guard():
     view guard died with v2): identical colour rows -> reliability
     exactly 0.0; dispersed rows -> positive reliability."""
     from matching.m70 import query_weighting as QW
-    base = np.zeros(57)
+    base = np.zeros(60)
     base[51:54] = (50.0, 10.0, 20.0)          # anchor Lab slot
     base[:48] = np.linspace(0.0, 1.0, 48)     # sector slots
     cols = [base.copy() for _ in range(6)]     # identical rows
@@ -398,8 +398,8 @@ def test_run_query_single_pass_unified():
 
     def fake_readouts(n=6):
         rng = np.random.default_rng(0)
-        dims = {"boundary": 39, "colour": 57, "surface": 33,
-                "structure": 7}  # [Part 3] v1
+        dims = {"boundary": 58, "colour": 60, "surface": 33,
+                "structure": 29}  # [Part 3] v1 + [Part 4 extended]
         return [NS(**{k: tuple(rng.normal(size=d))
                       for k, d in dims.items()}) for _ in range(n)]
 

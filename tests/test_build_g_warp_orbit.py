@@ -35,7 +35,7 @@ from matching.m70 import dorsal                            # noqa: E402
 
 
 # ------------------------------------------------------------------ helpers
-#: [Part 3] v1 widths (39/57/33/7); was v2 helper.
+#: [Part 3] v1 widths (58/60/33/29); was v2 helper.
 def _v1_readout(pid: str, vals) -> C.PlaceReadouts:
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals["BOUNDARY"]),
@@ -166,7 +166,7 @@ def _orbit_scene(corrupt: int = -1):
     vals = _vals(rng, 4)
     ma = _placemap("oa:000-000", anchors_a, vals, centroid=ca)
     mb = _placemap("ob:045-000", anchors_b, vals, centroid=cb)
-    # pin the descriptor version: these are v1 maps (39/57/33/7)
+    # pin the descriptor version: these are v1 maps (58/60/33/29)
     # [Part 3: was v2 (17/8/10/24) -- orbit_depth is version-agnostic].
     assert C.descriptor_version_of_map(ma) == "v1"
     pairs = tuple((pa.place_id, pb.place_id)

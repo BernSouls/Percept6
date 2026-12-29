@@ -37,7 +37,7 @@ from matching.m70.calibration import (                      # noqa: E402
 
 
 # ------------------------------------------------------------------ helpers
-#: [Part 3] v1 widths (39/57/33/7); v2 helper retired with v2.
+#: [Part 3] v1 widths (58/60/33/29); v2 helper retired with v2.
 def _v1_readout(pid: str, vals) -> C.PlaceReadouts:
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals["BOUNDARY"]),
@@ -83,10 +83,10 @@ def _orbit_pair_missing_mate(k_star: int = 10, offset_px: float = 6.0):
             anchors_a.append((x, y))
             anchors_b.append((float(pb[0]), float(pb[1])))
             vals.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
                 SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7))))
+                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29))))
             k += 1
     # epipolar band direction for a place = image of the z axis under R;
     # the distractor steps perpendicular to it, off the band segment.
@@ -148,15 +148,15 @@ def _synthetic_pair(n=18):
     va, vb = [], []
     for k in range(n):
         va.append(dict(
-            BOUNDARY=tuple(0.03 + 0.01 * ((k + d) % 6) for d in range(39)),
-            COLOUR=tuple(5.0 + 0.5 * ((k + d) % 4) for d in range(57)),
+            BOUNDARY=tuple(0.03 + 0.01 * ((k + d) % 6) for d in range(58)),
+            COLOUR=tuple(5.0 + 0.5 * ((k + d) % 4) for d in range(60)),
             SURFACE=tuple(0.04 + 0.015 * ((k + 2 * d) % 5) for d in range(33)),
-            STRUCTURE=tuple(0.02 + 0.006 * ((k + d) % 5) for d in range(7))))
+            STRUCTURE=tuple(0.02 + 0.006 * ((k + d) % 5) for d in range(29))))
         vb.append(dict(
-            BOUNDARY=tuple(0.09 + 0.008 * ((2 * k + d) % 7) for d in range(39)),
-            COLOUR=tuple(9.0 + 0.3 * ((k + 3 * d) % 6) for d in range(57)),
+            BOUNDARY=tuple(0.09 + 0.008 * ((2 * k + d) % 7) for d in range(58)),
+            COLOUR=tuple(9.0 + 0.3 * ((k + 3 * d) % 6) for d in range(60)),
             SURFACE=tuple(0.07 + 0.01 * ((k + d) % 3) for d in range(33)),
-            STRUCTURE=tuple(0.05 + 0.004 * ((3 * k + d) % 6) for d in range(7))))
+            STRUCTURE=tuple(0.05 + 0.004 * ((3 * k + d) % 6) for d in range(29))))
     return (_placemap("qa:000-000", anchors, va),
             _placemap("cb:000-090", anchors, vb))
 
@@ -187,7 +187,7 @@ def test_bag_score_anchor_permutation_purity():
 
 def test_place_bundle3d_separate_slots_and_summary():
     """Step 1 place-then-bind contract: slots stored separately with
-    enforced dims (39/57/33/7) [Part 3: was v2 17/8/10/24],
+    enforced dims (58/60/33/29) [Part 3: was v2 17/8/10/24],
     summary_sig = per-slot mean/std (8 dims),
     retrieval_only=True, masked slot -> (0,0) + mask False."""
     from matching.m70 import bundle3d as B3D
@@ -199,7 +199,7 @@ def test_place_bundle3d_separate_slots_and_summary():
         observable_mask=(True, True, True, True), provenance=("qa:000-000",),
         rep_count=1, distinct_view_ids=("qa:000-000",))
     assert (len(pin.boundary), len(pin.colour), len(pin.surface),
-            len(pin.structure)) == (39, 57, 33, 7)
+            len(pin.structure)) == (58, 60, 33, 29)
     assert pin.retrieval_only is True
     assert len(pin.summary_sig) == 8 and len(pin.summary_mask) == 4
     for i, slot in enumerate((pin.boundary, pin.colour, pin.surface,
@@ -501,10 +501,10 @@ def test_verifier_rejects_descriptor_scrambled_correspondences():
             anchors_a.append((x, y)); anchors_b.append((float(pb[0]), float(pb[1])))
             cloud["a:000-000:p%03d" % k] = (x - 64.0, y - 64.0, float(z))
             vals.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
                 SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7))))
+                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29))))
             k += 1
     pm_a = _placemap("a:000-000", anchors_a, vals, centroid=(64.0, 64.0))
     pm_b = _placemap("b:000-090", anchors_b, vals, centroid=(64.0, 64.0))
@@ -539,10 +539,10 @@ def _orbit_scene():
             anchors_b.append((float(pb[0]), float(pb[1])))
             cloud["a:000-000:p%03d" % k] = (x - 64.0, y - 64.0, float(z))
             vals.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
                 SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7))))
+                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29))))
             k += 1
     pm_a = _placemap("a:000-000", anchors_a, vals, centroid=(64.0, 64.0))
     pm_b = _placemap("b:000-090", anchors_b, vals, centroid=(64.0, 64.0))

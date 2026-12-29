@@ -1,0 +1,173 @@
+"""[Part 4 extended representations] append-only readout extensions:
+
+- BOUNDARY 39 -> 58: chroma-only axial hist8 + log(E_chroma/E_lum) +
+  weighted isophote-curvature moments + orientation entropy +
+  2nd-harmonic tensor energy + signed normal polarity + normal
+  textural phase (lag-1 autocorrelation + Gabor lambda=4/8).
+- COLOUR 57 -> 60: inner-outer dL*, dchroma, chroma_share.
+- STRUCTURE 7 -> 29: contour-tangent hist 3x4 + opponent (o1/o2)
+  contour hists 4+4 + annulus valid fraction + annulus energy.
+
+Old slots must stay bit-identical (append-only); gated/modular so the
+extensions can be ablated on FIT splits.
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from matching.m70 import contracts as C                  # noqa: E402
+from matching.m70 import placemap as PM                  # noqa: E402
+
+
+def _fields(h=41, w=41):
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    grey = np.exp(-((xx - w / 2) ** 2 + (yy - h / 2) ** 2) / (2 * 6.0 ** 2))
+    gy, gx = np.gradient(grey)
+    gyy, gyx = np.gradient(gy)
+    gxy, gxx = np.gradient(gx)
+    A = 30.0 * np.tanh((xx - w / 2) / 3.0)
+    B = 10.0 * np.tanh((yy - h / 2) / 3.0)
+    gya, gxa = np.gradient(A)
+    gyb, gxb = np.gradient(B)
+    chroma = (gxa, gya, gxb, gyb)
+    hess = (gxx, 0.5 * (gxy + gyx), gyy)
+    return grey, gx, gy, chroma, hess, A, B
+
+
+def _readout(with_ext=True):
+    from types import SimpleNamespace
+    grey, gx, gy, chroma, hess, A, B = _fields()
+    place = C.Place('p', 'v', 'o', 'sample', (20.0, 20.0), (20.0, 20.0),
+                    40.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    flat = np.zeros_like(grey)
+    kw = dict(place=place, grey=grey, grad_mag=np.hypot(gx, gy),
+              L=grey * 100.0, A=A, B=B, act_map=flat,
+              g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+              graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+              support_r=10.0, gx=gx, gy=gy)
+    if with_ext:
+        kw.update(chroma_grad=chroma, hess=hess)
+    return PM._readouts_for(**kw)
+
+
+def test_append_only_old_slots_bit_identical():
+    plain = _readout(with_ext=False)
+    ext = _readout(with_ext=True)
+    assert len(ext.boundary) == C.READOUT_DIMS["BOUNDARY"] == 58
+    assert len(ext.colour) == C.READOUT_DIMS["COLOUR"] == 60
+    assert len(ext.structure) == C.READOUT_DIMS["STRUCTURE"] == 29
+    assert ext.boundary[:39] == plain.boundary[:39]
+    assert ext.colour[:57] == plain.colour[:57]
+    assert ext.surface == plain.surface
+    assert ext.structure[:7] == plain.structure[:7]
+    # extended slots are live (not all zero on this scene)
+    assert any(v != 0.0 for v in ext.boundary[39:47])
+    assert all(np.isfinite(ext.boundary[39:]))
+    assert all(np.isfinite(ext.colour[57:]))
+    assert all(np.isfinite(ext.structure[7:]))
+
+
+def test_chroma_only_vs_lum_only_edge():
+    h = w = 31
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    # luminance-only edge: chroma fields zero
+    grey = 1.0 / (1.0 + np.exp(-(xx - 15) / 1.5))
+    gy, gx = np.gradient(grey)
+    zero = np.zeros_like(grey)
+    lum = PM._boundary_extended(gx, gy, grey, 15.0, 15.0, 10.0, 0.0,
+                                chroma_grad=(zero, zero, zero, zero),
+                                hess=None)
+    # chroma-only edge: luminance flat, opponent o1 steps
+    flat_grey = np.full_like(grey, 0.5)
+    A = 40.0 / (1.0 + np.exp(-(xx - 15) / 1.5))
+    gya, gxa = np.gradient(A)
+    chr_ = PM._boundary_extended(zero, zero, flat_grey, 15.0, 15.0, 10.0,
+                                 0.0, chroma_grad=(gxa, gya, zero, zero),
+                                 hess=None)
+    assert chr_[8] > lum[8] + 2.0          # log(E_chroma/E_lum) separates
+    assert chr_[0:8].sum() == pytest.approx(1.0)
+    assert lum[8] < -2.0
+
+
+def test_curvature_circle_vs_straight_edge():
+    grey, gx, gy, chroma, hess, A, B = _fields()
+    circ = PM._boundary_extended(gx, gy, grey, 20.0, 20.0, 10.0, 0.0,
+                                 chroma_grad=chroma, hess=hess)
+    yy, xx = np.mgrid[0:41, 0:41].astype(np.float64)
+    line = 1.0 / (1.0 + np.exp(-(xx - 20) / 1.5))
+    gy2, gx2 = np.gradient(line)
+    gyy, gyx = np.gradient(gy2)
+    gxy, gxx = np.gradient(gx2)
+    straight = PM._boundary_extended(gx2, gy2, line, 20.0, 20.0, 10.0, 0.0,
+                                     chroma_grad=chroma,
+                                     hess=(gxx, 0.5 * (gxy + gyx), gyy))
+    # slots 9..12: mean|k|, std k, frac|k|>2, signed imbalance
+    assert circ[9] > 0.5
+    assert straight[9] < 0.2
+    assert abs(circ[12]) > 0.5
+    assert abs(straight[12]) < 0.5
+
+
+def test_texture_phase_stripes_vs_ramp():
+    h = w = 41
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    stripes = 0.5 + 0.5 * np.sin(2 * np.pi * xx / 8.0)
+    gy, gx = np.gradient(stripes)
+    out = PM._boundary_extended(gx, gy, stripes, 20.0, 20.0, 10.0, 0.0)
+    # slots 16..18: lag-1 autocorr, Gabor lambda=4, lambda=8
+    assert out[18] > 0.4
+    assert out[18] > out[17]
+    ramp = xx / 40.0
+    gy2, gx2 = np.gradient(ramp)
+    out2 = PM._boundary_extended(gx2, gy2, ramp, 20.0, 20.0, 10.0, 0.0)
+    assert np.all(np.abs(out2[16:19]) < 0.05)
+
+
+def test_chroma_share_material_vs_shadow():
+    """Inner-outer (centre-surround) identity at readout scale: a
+    material disk (chroma contrast, flat L) must give chroma_share
+    near 1; a shadow disk (L contrast, flat chroma) near 0."""
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    disk = (xx - 40) ** 2 + (yy - 40) ** 2 <= 18 ** 2
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    flat = np.zeros((h, w))
+
+    def readout(L, A, B):
+        return PM._readouts_for(
+            place=place, grey=L / 100.0, grad_mag=flat, L=L, A=A, B=B,
+            act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+            graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+            support_r=30.0)
+
+    mat = readout(np.full((h, w), 50.0),
+                  np.where(disk, 40.0, 0.0), np.zeros((h, w)))
+    shad = readout(np.where(disk, 80.0, 40.0),
+                   np.zeros((h, w)), np.zeros((h, w)))
+    # slots 57/58/59: dL (outer-inner, /100), dAB (/100), chroma_share
+    assert mat.colour[58] > shad.colour[58]
+    assert abs(shad.colour[57]) > abs(mat.colour[57])
+    assert mat.colour[59] > 0.6
+    assert shad.colour[59] < 0.4
+
+
+def test_structure_extended_histograms_sum_to_one():
+    grey, gx, gy, chroma, hess, A, B = _fields()
+    loc = np.array([[20.0, 20.0], [24.0, 20.0], [16.0, 22.0], [20.0, 26.0]])
+    radii = np.linalg.norm(loc - [20.0, 20.0], axis=1)
+    out = PM._structure_extended(loc, radii, 20.0, 20.0, 10.0, 0.0,
+                                 gx, gy, chroma, np.hypot(gx, gy), 1.0,
+                                 grey.shape)
+    assert out.shape == (22,)
+    for ri in range(3):
+        s = out[ri * 4:(ri + 1) * 4].sum()
+        assert s == pytest.approx(1.0) or s == 0.0
+    assert out[12:16].sum() == pytest.approx(1.0) or out[12:16].sum() == 0.0
+    assert 0.0 < out[20] <= 1.0       # annulus valid fraction

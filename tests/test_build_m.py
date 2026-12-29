@@ -53,7 +53,7 @@ def _pose_from_centre(view_id, centre):
 
 
 # ---------------------------------------------------------------- builders
-#: [Part 3] v1 widths (39/57/33/7).
+#: [Part 3] v1 widths (58/60/33/29).
 def _v1_readout(pid, vals):
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals[0]), colour=tuple(vals[1]),
@@ -78,10 +78,10 @@ def _placemap(view, anchors, vals_list, *, centroid=(64.0, 64.0),
 
 
 def _vals_for(k):
-    return (tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
-            tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+    return (tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(58)),
+            tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(60)),
             tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
-            tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7)))
+            tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(29)))
 
 
 def _orbit_pair(k_star=10, offset_px=6.0):

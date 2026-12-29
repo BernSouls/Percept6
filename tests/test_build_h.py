@@ -59,10 +59,10 @@ def _placemap(view: str, anchors, vals_list, *, support: float = 26.0,
                       places=tuple(places), readouts=tuple(reads))
 
 
-#: [Part 3] v1 widths (39/57/33/7); the v2 helpers (17/8/10/24 with
+#: [Part 3] v1 widths (58/60/33/29); the v2 helpers (17/8/10/24 with
 #: conf/abstain COLOUR tail) died with the v2 descriptor.
 def _vals(b=0.1, c=10.0, s=0.2, st=0.05):
-    return dict(BOUNDARY=(b,) * 39, COLOUR=(c,) * 57,
+    return dict(BOUNDARY=(b,) * 58, COLOUR=(c,) * 60,
                 SURFACE=(s,) * 33, STRUCTURE=(st,) * 7)
 
 
@@ -109,17 +109,17 @@ def test_query_weighting_prevents_corrupted_channel_dilution():
         #: the pair set the dilution margin is measured on.
         q_vals.append(dict(
             BOUNDARY=tuple(0.05 + 0.05 * k + 0.02 * ((k + d) % 5)
-                            for d in range(39)),
-            COLOUR=(8.0,) * 57,                                # constant
+                            for d in range(58)),
+            COLOUR=(8.0,) * 60,                                # constant
             SURFACE=tuple(0.05 + 0.04 * k + 0.03 * ((k + 2 * d) % 4)
                           for d in range(33)),
             STRUCTURE=tuple(0.02 + 0.03 * k + 0.01 * ((k + d) % 6)
-                            for d in range(7))))
+                            for d in range(29))))
         c = dict(q_vals[-1])
         #: [Part 3] scramble_amplitude raised (6 -> 14) for the v1
         #: widths: with 57 COLOUR dims the plain-fusion penalty needs
         #: the wider gap for the dilution margin to read clearly.
-        c["COLOUR"] = tuple(8.0 + 14.0 * ((k + 3) % 5) for _ in range(57))
+        c["COLOUR"] = tuple(8.0 + 14.0 * ((k + 3) % 5) for _ in range(60))
         c_vals.append(c)
     pm_q = _placemap("q:0", anchors, q_vals)
     pm_c = _placemap("c:0", anchors, c_vals)
@@ -158,13 +158,13 @@ def _orbit_pair():
             #: share IDENTICAL readouts (the tested invariant).
             vals_a.append(dict(
                 BOUNDARY=tuple(0.05 + 0.05 * k + 0.005 * ((k + d) % 7)
-                                 for d in range(39)),
+                                 for d in range(58)),
                 COLOUR=tuple(6.0 + 2.0 * k + 0.4 * ((k + 2 * d) % 5)
-                               for d in range(57)),
+                               for d in range(60)),
                 SURFACE=tuple(0.05 + 0.04 * k + 0.02 * ((k + d) % 4)
                                 for d in range(33)),
                 STRUCTURE=tuple(0.02 + 0.03 * k + 0.008 * ((k + 3 * d) % 6)
-                                  for d in range(7))))
+                                  for d in range(29))))
             k += 1
     pm_a = _placemap("a:000-000", anchors_a, vals_a, centroid=(64.0, 64.0))
     pm_b = _placemap("b:000-090", anchors_b, vals_a, centroid=(64.0, 64.0))

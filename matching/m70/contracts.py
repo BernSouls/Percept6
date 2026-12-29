@@ -56,8 +56,21 @@ KERNEL_MODE: str = "per_dim"
 #: activity/mean coh/cos2phi/sin2phi + 3 smooth-shading gradient dims;
 #: STRUCTURE (radius, axial canonical cos/sin, local landmark density,
 #: elongation, directional dispersion, radial alignment) = 7.
+#: [Part 4 extended representations] append-only modules (old slots
+#: bit-identical): BOUNDARY 39->58 (chroma-only axial hist8 +
+#: log(E_chroma/E_lum) + weighted isophote-curvature moments +
+#: orientation entropy + 2nd-harmonic tensor energy + signed normal
+#: polarity + normal-profile phase: detrended lag-1 autocorrelation
+#: and Gabor energies at lambda=4/8px); COLOUR 57->60 (inner-outer
+#: ΔL*, inner-outer Δchroma, chroma_share = dAB/(dL+dAB));
+#: STRUCTURE 7->29 (contour-tangent orientation hist 3 rings x 4
+#: axial bins + chromatic contour hists for opponents o1/o2 (4+4) +
+#: annulus valid-pixel fraction + annulus gradient energy).
+#: Ablation gate for FIT splits: list any appended slot in
+#: FEATURE_META_DIMS_V1 to exclude it from every channel distance
+#: without touching readout construction.
 READOUT_DIMS_V1: Dict[str, int] = {
-    "BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7,
+    "BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33, "STRUCTURE": 29,
 }
 #: [Part 3] the compact v2 descriptor (READOUT_DIMS_V2 etc.) is DELETED:
 #: superseded by the atoms v3 basis for learned scoring and by this v1
@@ -114,12 +127,24 @@ def descriptor_version_of_map(pm) -> str:
 #: views=(090-022, 000-000, 045-000), n_total=14400 (96 views), kernel=per_dim
 #: (T solved for random-pair mean per-dim agreement == e^-1).
 READOUT_SCALES: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867),
-    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508),
+    "BOUNDARY": (3.0225, 3.1227, 3.2103, 3.1160, 3.1035, 3.2569, 3.1990, 3.0398, 2.6903, 2.8058, 3.1060, 3.1409, 3.1485, 2.9468, 2.8301, 2.6746, 2.4508, 2.7018, 3.0929, 3.0245, 3.0318, 2.9292, 2.6527, 2.4884, 0.4236, 0.2500, 0.5000, 3.2047, 0.2500, 0.2500, 0.3850, 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 # [Part 4 extended] chroma hist8 (mirror lum scales) +
+                 # logratio + curv moments + entropy/harmonic/polarity/phase
+                 0.1924, 0.1446, 0.1202, 0.1000, 0.1000, 0.1093, 0.1374, 0.1867,
+                 1.5000, 1.0000, 1.0000, 0.3000, 0.5000, 0.3000, 0.3000, 0.5000,
+                 0.5000, 0.3000, 0.3000),
+    "COLOUR": (10.5757, 31.4048, 10.8016, 31.7852, 11.0854, 32.0053, 11.3244, 32.2710, 11.3134, 32.2936, 11.0832, 32.1008, 10.7801, 31.7388, 10.5747, 31.4446, 9.9114, 29.8215, 10.4476, 31.1431, 11.2544, 32.3077, 11.7540, 32.5747, 11.7584, 32.4949, 11.2555, 32.3811, 10.4891, 31.2150, 9.9223, 29.8360, 9.1524, 27.8330, 10.0004, 30.1981, 11.3341, 32.4618, 11.9238, 32.3677, 11.9847, 32.4305, 11.3668, 32.6364, 10.0201, 30.1758, 9.1770, 27.8555, 0.7597, 0.6429, 0.1875, 19.8634, 10.6459, 31.2522, 13.6293, 3.5860, 10.5508,
+                 # [Part 4 extended] ΔL/100, Δchroma/100, chroma_share
+                 0.0800, 0.0500, 0.2500),
     "SURFACE": (0.1594, 0.1616, 0.1662, 0.1674, 0.1675, 0.1659, 0.1628, 0.1585, 0.1554, 0.1591, 0.1635, 0.1586, 0.1612, 0.1618, 0.1582, 0.1551, 0.1492, 0.1573, 0.1639, 0.1628, 0.1619, 0.1623, 0.1568, 0.1480, 0.1529, 0.2191, 0.2500, 0.0973, 0.4754, 0.3674, 69.7800, 0.7782, 0.5497),
     # C4 ETH-80 FIT-only calibration; see docs/wiring.md.
     "STRUCTURE": (0.13844090283475205, 0.6984584516640034, 0.7086894911514621,
-                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245),
+                  0.25, 0.2960763470099562, 0.2574040960566302, 0.23846152741417245,
+                  # [Part 4 extended] tangent hist 3x4 + chroma contour 4+4
+                  # + annulus valid frac + annulus energy
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 0.2000,
+                  0.2000, 0.2000, 0.2000, 0.2000, 0.2000, 3.0000),
 }
 #: [v2.1] Physical minimum scale per (channel, slot).  Sparse / bounded
 #: flag slots must NEVER collapse to the old 0.05 generic floor: a 0.05

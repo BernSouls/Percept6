@@ -46,8 +46,10 @@ def test_single_outlier_dim_does_not_collapse_channel():
     z[1, 0] = 20.0                     # one huge z-difference in one dim
     per = CT._agr(z, 0, 1, 1.88, "per_dim")
     leg = CT._agr(z, 0, 1, 1.88, "legacy")
-    assert per > 0.9                   # 27/28 dims agree exactly
-    assert leg < 0.01
+    assert per > 0.9                   # 56/57 dims agree exactly
+    #: [Part 4 extended] BOUNDARY feature width 38 -> 57: legacy
+    #: exp(-mean dz^2/T) = exp(-400/(57*T)) ~= 0.024 (was 0.0037).
+    assert leg < 0.05
     #: same kernel in correspondence._score raw node and _place_feature
     za = {ch: np.zeros((1, C.READOUT_DIMS[ch])) for ch in CHANNELS}
     zb = {ch: np.zeros((1, C.READOUT_DIMS[ch])) for ch in CHANNELS}
@@ -177,11 +179,15 @@ def test_bilateral_symmetry_fires_on_mirrored_points():
     #: the invariant-subset agreement stays ~0.82.
     T_struct = C.READOUT_TEMPERATURE["STRUCTURE"]
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
-    base = np.array([0.3, 1.0, 0.5, 0.8, 0.4, 0.2, 0.3])
+    #: [Part 4 extended] STRUCTURE 7 -> 29: pad the exercised slots;
+    #: slots 7..28 are reflection-variant (tangent/chroma hists) and
+    #: get the strong-disagreement treatment.
+    base = np.zeros(C.READOUT_DIMS["STRUCTURE"])
+    base[:7] = [0.3, 1.0, 0.5, 0.8, 0.4, 0.2, 0.3]
     other = base.copy()
     for k in (0, 3, 4):                # reflection-invariant: close
         other[k] = base[k] + math.sqrt(0.4 * T_struct)
-    for k in (1, 2, 5, 6):                   # (cos, sin) negate under reflection
+    for k in (1, 2, 5, 6) + tuple(range(7, 29)):
         other[k] = -base[k] - math.sqrt(10.0 * T_struct)
     z[0] = base
     z[1] = other

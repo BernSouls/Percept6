@@ -89,10 +89,10 @@ RING_RADII: Tuple[float, ...] = tuple(
 #: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
 #: truth (COLOUR includes the circular chroma triplet; SURFACE the two
 #: circular fold slots).
-BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 39
-COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 57
+BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 58
+COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 60
 SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 33
-STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 7
+STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
 
 #: [AUDIT 3] scale-proportional smoothing + polarity framing.
 #: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
@@ -837,7 +837,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" only (39/57/33/7).  The compact
+    * ``descriptor_version`` -- "v1" only (58/60/33/29).  The compact
       v2 descriptor, its fg_mask/typed_structure gating and the
       FgMaskAbstain candidate gate were deleted in Part 3 (superseded
       by the atoms v3 basis); other values raise fail-closed.
@@ -1023,6 +1023,15 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     #: [Build F] smooth-shading gradient is ALWAYS raw luminance.
     shade_L = _gfilter(raw_L, sigma=coarse_sigma)
     _shade_gy, _shade_gx = np.gradient(shade_L)
+    #: [Part 4 extended] Lab opponent gradient fields (o1 = A, o2 = B)
+    #: for the chromatic BOUNDARY/STRUCTURE contour modules.  RAW
+    #: (never constancy-corrected) fields: illuminant correction is
+    #: colour evidence only -- BOUNDARY/STRUCTURE stay bit-identical
+    #: under colour_constancy (channel independence, pinned by
+    #: test_m70_frontend_isolation).  The COLOUR dL/dAB slots keep
+    #: reading the corrected L/A/B readout fields.
+    _gy_a_map, _gx_a_map = np.gradient(np.asarray(raw_A, dtype=np.float64))
+    _gy_b_map, _gx_b_map = np.gradient(np.asarray(raw_B, dtype=np.float64))
     if not surface_lum_only:
         act_key = "activity_2" if "activity_2" in maps else next(
             (k for k in sorted(maps) if k.startswith("activity_")), None)
@@ -1301,6 +1310,11 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             side_ids=side_ids, side_pts=side_pts,
             gx=gx, gy=gy,
             shade_grad=(_shade_gx, _shade_gy),
+            #: [Part 4 extended] Lab-opponent gradients (o1=A, o2=B)
+            #: + smoothed-grey Hessian fields for the BOUNDARY/
+            #: STRUCTURE modules (computed once per view).
+            chroma_grad=(_gx_a_map, _gy_a_map, _gx_b_map, _gy_b_map),
+            hess=(gxx_map, gxy_map, gyy_map),
             boundary_orient_mode=boundary_orient_mode,
             boundary_flag_mode=boundary_flag_mode,
             surface_lum_only=surface_lum_only,
@@ -1569,12 +1583,196 @@ def _view_precompute(grey, rgb, support_r: float, *,
     }
 
 
+
+def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
+                       chroma_grad=None, hess=None) -> np.ndarray:
+    """[Part 4 extended BOUNDARY module] 19 appended slots (see
+    contracts.READOUT_DIMS_V1 note): chroma-only axial hist8,
+    log(E_chroma/E_lum), weighted isophote-curvature moments
+    (mean|k|, std k, frac|k|>2, signed imbalance; k dimensionless
+    via support_r), lum orientation entropy, 2nd-harmonic tensor
+    energy |sum mag*e^{i4t}|/sum mag, signed normal polarity
+    (directed; flips under contrast reversal -- the unsigned axial
+    hist8 slots alongside preserve reversal invariance), and normal
+    textural phase (detrended lag-1 autocorrelation + Gabor energies
+    at lambda=4/8 px along the dominant normal).  Zeros (absent
+    sentinel) when the gradient fields are unavailable."""
+    out = np.zeros(19, dtype=np.float64)
+    if gx is None or gy is None:
+        return out
+    h, w = gx.shape[:2]
+    r = max(float(support_r), 0.5)
+    xa = max(0, int(math.floor(x0 - r))); xb = min(w, int(math.ceil(x0 + r)) + 1)
+    ya = max(0, int(math.floor(y0 - r))); yb = min(h, int(math.ceil(y0 + r)) + 1)
+    if xb <= xa or yb <= ya:
+        return out
+    yy, xx = np.mgrid[ya:yb, xa:xb]
+    dxm = (xx - x0).astype(np.float64); dym = (yy - y0).astype(np.float64)
+    rad = np.hypot(dxm, dym)
+    mask = rad <= r
+    if not mask.any():
+        return out
+    gxm = np.asarray(gx[ya:yb, xa:xb], dtype=np.float64)[mask]
+    gym = np.asarray(gy[ya:yb, xa:xb], dtype=np.float64)[mask]
+    dxs = dxm[mask]; dys = dym[mask]; rads = rad[mask]
+    mag = np.hypot(gxm, gym)
+    tot = float(mag.sum())
+    # --- chroma-only axial hist8 + log energy ratio -----------------
+    e_lum = float(np.sum(mag * mag))
+    e_chr = 0.0
+    if chroma_grad is not None:
+        _o1x, _o1y, _o2x, _o2y = [np.asarray(f[ya:yb, xa:xb],
+                                             dtype=np.float64)[mask] / 100.0
+                                  for f in chroma_grad]
+        jxx = _o1x * _o1x + _o2x * _o2x
+        jyy = _o1y * _o1y + _o2y * _o2y
+        jxy = _o1x * _o1y + _o2x * _o2y
+        disc = np.sqrt(np.maximum((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
+        mag_c = np.sqrt(np.maximum(0.5 * (jxx + jyy + disc), 0.0))
+        e_chr = float(np.sum(mag_c * mag_c))
+        tot_c = float(mag_c.sum())
+        if tot_c > 1e-12:
+            ang_c = (0.5 * np.arctan2(2.0 * jxy, jxx - jyy) - float(phi)) % math.pi
+            idx = np.clip((ang_c / math.pi * 8).astype(np.int64), 0, 7)
+            out[0:8] = np.bincount(idx, weights=mag_c, minlength=8) / tot_c
+    out[8] = float(np.clip(math.log((e_chr + 1e-12) / (e_lum + 1e-12)),
+                           -6.0, 6.0))
+    # --- weighted isophote curvature moments ------------------------
+    if hess is not None:
+        _gxx, _gxy, _gyy = [np.asarray(f[ya:yb, xa:xb],
+                                       dtype=np.float64)[mask] for f in hess]
+        den = gxm * gxm + gym * gym
+        ok = den > 1e-15
+        if ok.any() and tot > 1e-12:
+            kap = np.zeros_like(gxm)
+            kap[ok] = ((_gxx[ok] * gym[ok] ** 2
+                        - 2.0 * _gxy[ok] * gxm[ok] * gym[ok]
+                        + _gyy[ok] * gxm[ok] ** 2)
+                       / den[ok] ** 1.5) * r
+            kap = np.clip(kap, -50.0, 50.0)
+            wk = mag[ok]; kk = kap[ok]
+            sw = float(wk.sum())
+            if sw > 1e-12:
+                mean = float(np.sum(wk * kk) / sw)
+                meanabs = float(np.sum(wk * np.abs(kk)) / sw)
+                out[9] = meanabs
+                out[10] = float(np.sqrt(max(
+                    float(np.sum(wk * (kk - mean) ** 2) / sw), 0.0)))
+                out[11] = float(np.sum(wk[np.abs(kk) > 2.0]) / sw)
+                out[12] = float(mean / meanabs) if meanabs > 1e-12 else 0.0
+    if tot <= 1e-12:
+        return out
+    # --- lum orientation entropy + 2nd-harmonic energy --------------
+    ang = np.arctan2(gym, gxm)
+    ang_ax = (ang - float(phi)) % math.pi
+    idx = np.clip((ang_ax / math.pi * 8).astype(np.int64), 0, 7)
+    hist = np.bincount(idx, weights=mag, minlength=8) / tot
+    nz = hist[hist > 1e-15]
+    out[13] = float(-np.sum(nz * np.log(nz)) / math.log(8.0)) if len(nz) else 0.0
+    out[14] = float(abs(np.sum(mag * np.exp(4j * ang))) / tot)
+    # --- signed normal polarity (directed) --------------------------
+    inner = rads > 1e-9
+    if inner.any():
+        cosrel = ((gxm[inner] * dxs[inner] + gym[inner] * dys[inner])
+                  / np.maximum(mag[inner] * rads[inner], 1e-15))
+        out[15] = float(np.sum(mag[inner] * cosrel) / tot)
+    # --- normal textural phase --------------------------------------
+    jxx_m = float(np.mean(gxm * gxm)); jyy_m = float(np.mean(gym * gym))
+    jxy_m = float(np.mean(gxm * gym))
+    th_n = 0.5 * math.atan2(2.0 * jxy_m, jxx_m - jyy_m)
+    nx, ny = math.cos(th_n), math.sin(th_n)
+    R = max(int(round(r)), 1)
+    tt = np.arange(-R, R + 1, dtype=np.float64)
+    prof = _sample(np.asarray(grey, dtype=np.float64),
+                   x0 + tt * nx, y0 + tt * ny)
+    if len(prof) >= 5 and np.isfinite(prof).all():
+        _A = np.column_stack([np.ones(len(tt)), tt])
+        try:
+            _coef, *_ = np.linalg.lstsq(_A, prof, rcond=None)
+            resid = prof - _A @ _coef
+        except np.linalg.LinAlgError:
+            resid = prof - float(np.mean(prof))
+        den = float(np.sum(resid * resid))
+        if den > 1e-15:
+            out[16] = float(np.clip(
+                float(np.sum(resid[:-1] * resid[1:])) / den, -1.0, 1.0))
+            sabs = float(np.sum(np.abs(resid)))
+            if sabs > 1e-15:
+                for _slot, _lam in ((17, 4.0), (18, 8.0)):
+                    _ph = np.exp(-2j * math.pi * tt / _lam)
+                    out[_slot] = float(np.clip(
+                        abs(np.sum(resid * _ph)) / sabs, 0.0, 1.0))
+    return out
+
+
+def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
+                        chroma_grad, grad_mag, extent,
+                        img_shape) -> np.ndarray:
+    """[Part 4 extended STRUCTURE module] 22 appended slots: contour
+    tangent orientation hist (3 rings x 4 axial bins, landmark-sampled
+    luminance gradient tangents), chromatic contour hists for the two
+    Lab opponents o1/o2 (4 axial bins each), annulus valid-pixel
+    fraction and annulus gradient energy (extent-scaled like the
+    BOUNDARY sectors).  Zero slots abstain when their population is
+    empty."""
+    out = np.zeros(22, dtype=np.float64)
+    r = max(float(support_r), 0.5)
+    if loc is not None and len(loc) and gx is not None and gy is not None:
+        lx = np.asarray(loc[:, 0], dtype=np.float64)
+        ly = np.asarray(loc[:, 1], dtype=np.float64)
+        ring = np.clip((np.asarray(radii, dtype=np.float64) / r * 3.0)
+                       .astype(np.int64), 0, 2)
+
+        def _hist4(fx, fy):
+            _gx = _sample(np.asarray(fx, dtype=np.float64), lx, ly)
+            _gy = _sample(np.asarray(fy, dtype=np.float64), lx, ly)
+            _m = np.hypot(_gx, _gy)
+            _a = (np.arctan2(_gy, _gx) - float(phi)) % math.pi
+            _b = np.clip((_a / math.pi * 4).astype(np.int64), 0, 3)
+            return _b, _m
+
+        tb, tm = _hist4(gx, gy)
+        tang = (np.arctan2(_sample(gy, lx, ly), _sample(gx, lx, ly))
+                + math.pi / 2.0 - float(phi)) % math.pi
+        tb = np.clip((tang / math.pi * 4).astype(np.int64), 0, 3)
+        for ri in range(3):
+            sel = ring == ri
+            s_w = float(tm[sel].sum())
+            if s_w > 1e-12:
+                out[ri * 4:(ri + 1) * 4] = (np.bincount(
+                    tb[sel], weights=tm[sel], minlength=4) / s_w)
+        if chroma_grad is not None:
+            _o1x, _o1y, _o2x, _o2y = chroma_grad
+            for _off, (_fx, _fy) in ((12, (_o1x, _o1y)), (16, (_o2x, _o2y))):
+                _b, _m = _hist4(_fx, _fy)
+                s_w = float(_m.sum())
+                if s_w > 1e-12:
+                    out[_off:_off + 4] = (np.bincount(
+                        _b, weights=_m, minlength=4) / s_w)
+    # annulus valid fraction + energy
+    h_img, w_img = img_shape[:2]
+    xa = int(math.floor(x0 - r)); xb = int(math.ceil(x0 + r)) + 1
+    ya = int(math.floor(y0 - r)); yb = int(math.ceil(y0 + r)) + 1
+    yy, xx = np.mgrid[ya:yb, xa:xb]
+    rho = np.hypot(xx - x0, yy - y0)
+    ann = (rho > (2.0 / 3.0) * r) & (rho <= r)
+    if ann.any():
+        valid = ann & (xx >= 0) & (xx < w_img) & (yy >= 0) & (yy < h_img)
+        out[20] = float(valid.sum()) / float(ann.sum())
+        if valid.any() and grad_mag is not None:
+            _gm = np.asarray(grad_mag, dtype=np.float64)
+            _xv = xx[valid]; _yv = yy[valid]
+            out[21] = float(np.mean(_gm[_yv, _xv])) * float(extent)
+    return out
+
+
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point",
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
+                  chroma_grad=None, hess=None,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
                                     surface_lum_only: bool = True,
@@ -1636,6 +1834,13 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     #: into the Place's directed frame exactly like the polar sectors.
     boundary[n24 + 7:n24 + 7 + ORIENT_BINS] = _oriented_energy_hist(
         gx, gy, x0, y0, support_r, phi=phi, mode=boundary_orient_mode)
+    #: [Part 4 extended] BOUNDARY module appended at slot 39 (see
+    #: _boundary_extended): chroma hist8 + logratio + curvature
+    #: moments + entropy/harmonic/polarity/phase.
+    _bx = n24 + 7 + ORIENT_BINS
+    boundary[_bx:_bx + 19] = _boundary_extended(
+        gx, gy, grey, x0, y0, support_r, phi,
+        chroma_grad=chroma_grad, hess=hess)
 
     # COLOUR: interleaved [a0,b0,a1,b1,...] sector pairs (24 x 2 = 48) +
     # nearest dense chroma-EDGE orientation AXIALLY encoded (cos 2theta,
@@ -1670,6 +1875,25 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     colour[n48 + 6] = float(cl.mean())
     colour[n48 + 7] = float(cl.std())
     colour[n48 + 8] = float(cc.mean())
+    #: [Part 4 extended] COLOUR lightness identity at slot 57: inner
+    #: ring (ring 0 sectors) vs outer rings (1-2) contrast of the RAW
+    #: Lab fields (the coarse sigma=support_r/2 fields wash a small
+    #: centre-surround layout out entirely): ΔL (signed outer-inner,
+    #: /100), dAB centre-surround chroma contrast (/100), and
+    #: chroma_share = dAB / (|ΔL| + dAB) separating shadow layouts
+    #: (ΔL only) from material layouts (dAB).
+    _inner = ring_i == 0
+    _outer = ~_inner
+    if _inner.any() and _outer.any():
+        _lraw = _pool(np.asarray(L, dtype=np.float64))
+        _craw = _pool(np.hypot(np.asarray(A, dtype=np.float64),
+                               np.asarray(B, dtype=np.float64)))
+        _dL = float(np.mean(_lraw[_outer]) - np.mean(_lraw[_inner]))
+        _dAB = float(abs(np.mean(_craw[_outer]) - np.mean(_craw[_inner])))
+        colour[n48 + 9] = _dL / 100.0
+        colour[n48 + 10] = _dAB / 100.0
+        _den = abs(_dL) + _dAB
+        colour[n48 + 11] = float(_dAB / _den) if _den > 1e-9 else 0.0
 
     # SURFACE: 24 sector dense-activity + roughness + isotropy + mean
     # activity + mean coh + mean cos2phi + mean sin2phi (M4: slot names as
@@ -1785,6 +2009,15 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
         structure[5] = np.clip(1.0 - np.linalg.norm(directions.mean(axis=0)), 0, 1)
         radial = np.array([math.cos(place.theta), math.sin(place.theta)])
         structure[6] = np.mean((directions @ radial) ** 2)
+    #: [Part 4 extended] STRUCTURE module appended at slot 7 (tangent
+    #: hist 3x4 + opponent contour hists 4+4 + annulus valid/energy).
+    _sxl = loc if len(loc_all) else loc_all
+    structure[7:29] = _structure_extended(
+        _sxl,
+        (np.linalg.norm(_sxl - np.array([x0, y0]), axis=1)
+         if len(_sxl) else np.zeros(0)),
+        x0, y0, support_r, phi, gx, gy, chroma_grad, grad_mag,
+        float(place.extent), grey.shape)
     return PlaceReadouts(place_id=place.place_id, boundary=tuple(boundary),
                          colour=tuple(colour), surface=tuple(surface),
                          structure=tuple(structure))

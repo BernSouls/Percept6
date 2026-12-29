@@ -28,10 +28,11 @@ from matching.m70 import query_weighting as QW                     # noqa: E402
 def test_slice_feature_rows_widths():
     #: [Part 3] v1-only widths now (the v2 8->6 / 17 widths died with
     #: the v2 descriptor; unknown widths pass through untouched).
-    assert CT._slice_feature_rows(np.zeros((2, 39))).shape == (2, 38)
-    assert CT._slice_feature_rows(np.zeros((2, 57))).shape == (2, 53)
+    #: [Part 4 extended] widths 58/60/33/29 -> feature 57/56/33/29.
+    assert CT._slice_feature_rows(np.zeros((2, 58))).shape == (2, 57)
+    assert CT._slice_feature_rows(np.zeros((2, 60))).shape == (2, 56)
     assert CT._slice_feature_rows(np.zeros((2, 33))).shape == (2, 33)
-    assert CT._slice_feature_rows(np.zeros((2, 7))).shape == (2, 7)
+    assert CT._slice_feature_rows(np.zeros((2, 29))).shape == (2, 29)
     assert CT._slice_feature_rows(np.zeros((2, 5))).shape == (2, 5)  # unknown
 
 
@@ -106,13 +107,13 @@ def test_query_self_weights_coherence_gate():
     places = [_place("p%02d" % k, 50.0 + 3.0 * k, 50.0) for k in range(n)]
     reads = []
     for k in range(n):
-        boundary = tuple(float(s[k]) for _ in range(39))      # coherent
-        colour = tuple(0.25 for _ in range(57))                # constant
+        boundary = tuple(float(s[k]) for _ in range(58))      # coherent
+        colour = tuple(0.25 for _ in range(60))                # constant
         # surface dims: same marginal sd as boundary, but INDEPENDENT
         # jitter around the same per-place level -> incoherent dims.
         surface = tuple(float(s[k] + v * float(np.std(s)))
                         for v in rng.normal(size=33))
-        structure = tuple(float(s[k]) for _ in range(7))      # coherent
+        structure = tuple(float(s[k]) for _ in range(29))      # coherent
         reads.append(C.PlaceReadouts(place_id=places[k].place_id,
                                      boundary=boundary, colour=colour,
                                      surface=surface, structure=structure))

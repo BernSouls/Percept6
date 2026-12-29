@@ -26,7 +26,7 @@ except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
     CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
-    READOUT_DIMS = dict(zip(CHANNELS, (39, 57, 33, 7)))
+    READOUT_DIMS = dict(zip(CHANNELS, (58, 60, 33, 29)))  # [Part 4 extended dims]
     #: [Part 3] v1-only fallback (READOUT_DIMS_V2 deleted with v2).
 
     def descriptor_version_for_dims(dims):

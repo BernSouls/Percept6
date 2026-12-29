@@ -200,8 +200,10 @@ def test_step_weights_use_strength_and_gap_not_endpoint_agreement():
 # ----------------------------------------- 5. mirror symmetry vs point reflection
 def test_bilateral_symmetry_accepts_mirror_and_rejects_point_reflection():
     z = np.zeros((2, C.READOUT_DIMS["STRUCTURE"]))
-    z[0] = [0.3, 1.0, 0.5, 0.8, 0.4, 0.2, 0.3]
-    z[1] = [0.3, -1.0, -0.5, 0.8, 0.4, 0.2, 0.3]
+    #: [Part 4 extended] STRUCTURE 7 -> 29: exercise slots 0..6,
+    #: extended slots identical (0) in both rows.
+    z[0, :7] = [0.3, 1.0, 0.5, 0.8, 0.4, 0.2, 0.3]
+    z[1, :7] = [0.3, -1.0, -0.5, 0.8, 0.4, 0.2, 0.3]
     #: mirror about alpha = 0.3: theta_j = 2*alpha - theta_i
     alpha = 0.3
     th_i = 0.7
@@ -311,7 +313,7 @@ def test_oriented_energy_histogram_bins_and_slots():
         L=z, A=z, B=z, act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
         dense_pts=np.zeros((0, 2)), support_r=5.0, gx=gx, gy=gy)
-    assert len(r.boundary) == 39
+    assert len(r.boundary) == 58  # [Part 4 extended]
     assert sum(r.boundary[31:39]) == pytest.approx(1.0, abs=1e-6)
     assert r.boundary[31] > 0.9
     #: the histogram is in the Place's DIRECTED frame: a pi/2 frame rotation

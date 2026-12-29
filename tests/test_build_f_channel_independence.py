@@ -323,7 +323,7 @@ def test_build_place_map_v1_dims_and_gates():
     pm = PM.build_place_map("unused", view_id="v1:0", object_id="o/1",
                             view_input=view)
     assert len(pm.readouts) == len(pm.places)
-    dims = (39, 57, 33, 7)  # [Part 3] v1 (was v2 17/8/10/24)
+    dims = (58, 60, 33, 29)  # [Part 3] v1 (was v2 17/8/10/24)
     for r in pm.readouts:
         got = (len(r.boundary), len(r.colour), len(r.surface),
                len(r.structure))
@@ -334,8 +334,8 @@ def test_build_place_map_v1_dims_and_gates():
     anchors = np.asarray(list(view.graph.subgraph.anchor_of_node.values()),
                          dtype=float)
     gates = PM.map_gates(pm, anchors)
-    assert gates["dims"] == {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33,
-                             "STRUCTURE": 7}
+    assert gates["dims"] == {"BOUNDARY": 58, "COLOUR": 60, "SURFACE": 33,
+                             "STRUCTURE": 29}
     assert gates["dims_ok"] is True
 
 

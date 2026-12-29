@@ -1233,7 +1233,12 @@ def _emit_structure(out, i, j, gap_n, bearing, dist, rs, thetas, z_str,
     #: [Build F] reflection-invariant slots exist in v1 (0,3,4).  For v2
     #: the 24-dim canonical contour layout is already rotation-consistent;
     #: bilateral symmetry uses the full v2 vector as shape descriptor.
-    if z_str.shape[1] == 7:
+    #: [Part 4 extended] v1 STRUCTURE grew 7 -> 29 (append-only);
+    #: the reflection-invariant subset (0, 3, 4) is unchanged -- the
+    #: extended tangent/chroma histograms mirror-reverse under
+    #: reflection rather than staying slotwise invariant, so they
+    #: abstain from the symmetry gate (they still enter _agr).
+    if z_str.shape[1] in (7, 29):
         a3 = z_str[i][[0, 3, 4]]
         b3 = z_str[j][[0, 3, 4]]
     else:

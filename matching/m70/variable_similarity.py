@@ -37,7 +37,7 @@ from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
 #: [Build F2] Fitted vsim profiles are versioned: a profile fitted on v1
 #: dims must never silently read v2 indices (and vice versa).
 #: [Build J / L1] validation is descriptor-version-aware: dims must match
-#: the model's declared version EXACTLY (v1 39/57/33/7, v2 17/8/10/24);
+#: the model's declared version EXACTLY (v1 58/60/33/29, v2 17/8/10/24);
 #: a vector from the other version, or any bad length, raises ValueError.
 def _check_dims(channel: str, length: int, version: str) -> None:
     dims = CT.readout_dims_for(version)          # raises on unknown version

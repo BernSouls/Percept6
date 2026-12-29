@@ -83,7 +83,7 @@ def test_junction_type_split_distinguishes_T_from_3d_vertices():
         L=zero, A=zero, B=zero, act_map=None, g=g, gids=list(range(1, 8)),
         nodes=[], graph_pts=np.tile([10.0, 10.0], (7, 1)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    assert len(r.boundary) == 39
+    assert len(r.boundary) == 58  # [Part 4 extended]
     # Build A3-patch: default boundary_flag_mode is "soft" (1-exp(-0.25 n))
     assert r.boundary[28] == pytest.approx(1.0 - math.exp(-0.25))
     assert r.boundary[29] == pytest.approx(1.0 - math.exp(-0.75))
@@ -141,7 +141,7 @@ def test_coarse_colour_dims_are_written_for_low_frequency_stability():
         act_map=None, g=SimpleNamespace(sigs={}), gids=[],
         nodes=[], graph_pts=np.zeros((0, 2)),
         dense_pts=np.zeros((0, 2)), support_r=2.0)
-    assert len(r.colour) == 57
+    assert len(r.colour) == 60  # [Part 4 extended]
     assert r.colour[54] > 0.0                   # coarse L* mean
     assert r.colour[55] > 0.0                   # coarse L* contrast (ramp)
     assert r.colour[56] == pytest.approx(
