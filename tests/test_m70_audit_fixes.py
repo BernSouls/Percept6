@@ -551,7 +551,7 @@ def test_batch3_build_place_map_hooks(tmp_path, monkeypatch):
 
 def _audit_pm(vid, offs, dims, val=0.2, colour_meta=None):
     """Tiny PlaceMap (audit-test helper) with constant readouts."""
-    from matching.m70.contracts import PlaceMap, PlaceReadouts, READOUT_DIMS_V2
+    from matching.m70.contracts import PlaceMap, PlaceReadouts
     places, reads = [], []
     for k, (x, y) in enumerate(offs):
         pid = "%s:p%02d" % (vid, k)
@@ -580,51 +580,6 @@ def test_place_channel_scores_and_discrimination_run():
     assert all(0.0 <= sc[ch] <= 1.0 for ch in CHANNELS)
     disc = CTY.cross_view_discrimination(pma, pmb)
     assert disc["n_sampled"] == 4 and "pass" in disc
-
-
-def test_v2_colour_metadata_dims_excluded():
-    """Item 1: v2 COLOUR conf/abstain dims [6:8] are metadata, not features."""
-    from matching.m70 import correspondence as COR
-    from matching.m70 import contracts as CT
-    from matching.m70 import retrieval as RE
-    rng = np.random.default_rng(0)
-    za = {ch: rng.normal(size=(3, CT.READOUT_DIMS_V2[ch])) for ch in CHANNELS}
-    zb = {ch: rng.normal(size=(3, CT.READOUT_DIMS_V2[ch])) for ch in CHANNELS}
-    zb_meta = {ch: v.copy() for ch, v in zb.items()}
-    zb_meta["COLOUR"][:, 6:8] += 5.0                      # metadata only
-    a = COR._agreement_matrices(za, zb)
-    b = COR._agreement_matrices(za, zb_meta)
-    assert all(np.allclose(x, y) for x, y in zip(a, b))
-    # retrieval chamfer (both kernels): COLOUR metadata cols are 17+6:17+8
-    assert sum(CT.READOUT_DIMS_V2.values()) == 59
-    q = rng.normal(size=(4, 59))
-    c = rng.normal(size=(5, 59))
-    c_meta = c.copy()
-    c_meta[:, 23:25] += 7.0
-    for mode in ("per_dim", "legacy"):
-        assert RE.chamfer_distance(q, c, kernel_mode=mode) == \
-            pytest.approx(RE.chamfer_distance(q, c_meta, kernel_mode=mode))
-
-
-def test_v2_global_summary_zeroes_colour_metadata():
-    """Item 1: global_summary mean/std blocks zero COLOUR dims 6:8.
-
-    (conf/abstain still serve their DESIGNED roles -- pooling weights
-    and the explicit conf_mean/abst_mean features -- but they carry no
-    mean/std statistics in blocks 4/5.)"""
-    from matching.m70 import contracts as CT
-    from matching.m70 import retrieval as RE
-    offs = [(0, 0), (3, 1), (1, 4)]
-    pm = _audit_pm("va", offs, CT.READOUT_DIMS_V2, colour_meta=(0.9, 0.0))
-    s = RE.global_summary(pm)
-    # block layout: h1(100) h2(64) spread(5) | means(59) | stds(59) | texture
-    means0 = 100 + 64 + 5
-    col0 = means0 + CT.READOUT_DIMS_V2["BOUNDARY"]       # COLOUR offset
-    assert s[col0 + 6] == 0.0 and s[col0 + 7] == 0.0     # mean entries
-    stds0 = means0 + 59
-    assert s[stds0 + 23] == 0.0 and s[stds0 + 24] == 0.0  # std entries
-    # feature dims 0..5 of COLOUR DO carry statistics (nonzero mean here)
-    assert s[col0 + 0] != 0.0
 
 
 def test_estimate_orthographic_pose_tilted_planar_regression():
@@ -675,23 +630,6 @@ def test_structure_mirror_sector_reflection_mapping():
                         np.array([alpha + 0.3, alpha - 0.3]), z,
                         mirror_alpha=alpha)
     assert "bilateral_symmetry" in [e[3] for e in out]
-
-
-def test_readouts_v2_for_fallback_without_precomputed():
-    """Item 5: direct _readouts_v2_for call (no precompute) must not NameError."""
-    from matching.m70 import placemap as PM
-    from matching.m70.contracts import READOUT_DIMS_V2
-    rng = np.random.default_rng(3)
-    grey = rng.uniform(0.3, 0.7, (48, 48))
-    rgb = rng.uniform(0.0, 1.0, (48, 48, 3))
-    zero = np.zeros((48, 48))
-    pl = Place("p0", "v", "o", "sample", (24.0, 24.0), (24.0, 24.0),
-               40.0, 0.0, 0.0, 0.0, 0.0, 1, 1)
-    r = PM._readouts_v2_for(place=pl, grey=grey, grad_mag=zero,
-                            L=zero, A=zero, B=zero, support_r=6.0,
-                            view_precomputed=None, v2_surface_maps=None,
-                            rgb=rgb)
-    assert r.dims == READOUT_DIMS_V2
 
 
 def test_score_zero_agreement_edge_counts_evaluated():
@@ -867,25 +805,32 @@ def test_estimate_orthographic_pose_vertical_plane_regression():
         assert np.allclose(np.asarray(pose2.t), t)
 
 
-def test_score_v2_colour_query_weights_sliced_to_features():
-    """Audit: full-width qfw is sliced to feature dims 0..5, not dropped.
+def test_score_colour_query_weights_sliced_to_features():
+    """Audit: full-width qfw is sliced to feature dims, not dropped.
 
-    For v2 COLOUR a length-8 feature_weights vector must keep its
-    per-dimension query weights on dims 0..5 (differing from the
-    unweighted dim_agreement) while metadata dims 6:8 -- in za/zb and
-    in qfw itself -- must not affect the score."""
+    [Part 3] v1 form: COLOUR metadata slots (contracts
+    FEATURE_META_DIMS_V1 COLOUR = 51, 52, 53, 56 -- anchor Lab +
+    coarse chroma slot) must not affect the score, neither via za/zb
+    values nor via qfw entries there; feature-dim weights must
+    survive on the measured dims.  (The v2 [6:8] conf/abstain form
+    died with the v2 descriptor.)"""
     from types import SimpleNamespace
 
+    from matching.m70 import contracts as CT
     from matching.m70 import correspondence as COR
-    from matching.m70.contracts import READOUT_DIMS_V2
 
     offs = [(0, 0), (5, 0), (0, 5)]
-    pma = _audit_pm("va", offs, READOUT_DIMS_V2, colour_meta=(0.0, 0.0))
-    pmb = _audit_pm("vb", offs, READOUT_DIMS_V2, colour_meta=(0.0, 0.0))
+    dims = CT.READOUT_DIMS_V1
+    pma = _audit_pm("va", offs, dims)
+    pmb = _audit_pm("vb", offs, dims)
     rng = np.random.default_rng(5)
-    za = {ch: rng.normal(size=(3, READOUT_DIMS_V2[ch])) for ch in CHANNELS}
-    zb = {ch: rng.normal(size=(3, READOUT_DIMS_V2[ch])) for ch in CHANNELS}
-    qfw8 = np.array([8.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3.0, 7.0])
+    za = {ch: rng.normal(size=(3, dims[ch])) for ch in CHANNELS}
+    zb = {ch: rng.normal(size=(3, dims[ch])) for ch in CHANNELS}
+    meta = (51, 52, 53, 56)
+    qfw = np.ones(dims["COLOUR"])
+    qfw[0] = 8.0
+    for mslot in meta:
+        qfw[mslot] = 3.0
 
     def _qs(fw):
         return SimpleNamespace(
@@ -897,21 +842,22 @@ def test_score_v2_colour_query_weights_sliced_to_features():
 
     pairs = ((0, 0), (1, 1), (2, 2))
     weighted = COR._score(pairs, za, zb, pma, pmb, None, None,
-                          query_self=_qs(qfw8))
+                          query_self=_qs(qfw))
     unweighted = COR._score(pairs, za, zb, pma, pmb, None, None)
     assert weighted["node"]["COLOUR"] != pytest.approx(
         unweighted["node"]["COLOUR"], abs=1e-9)
     za2 = {ch: v.copy() for ch, v in za.items()}
-    za2["COLOUR"][:, 6:8] += 4.0
     zb2 = {ch: v.copy() for ch, v in zb.items()}
-    zb2["COLOUR"][:, 6:8] -= 2.0
-    qfw8b = qfw8.copy()
-    qfw8b[6:8] = [999.0, 555.0]
+    for mslot in meta:
+        za2["COLOUR"][:, mslot] += 4.0
+        zb2["COLOUR"][:, mslot] -= 2.0
+    qfw2 = qfw.copy()
+    for mslot in meta:
+        qfw2[mslot] = 999.0
     again = COR._score(pairs, za2, zb2, pma, pmb, None, None,
-                       query_self=_qs(qfw8b))
+                       query_self=_qs(qfw2))
     assert again["node"]["COLOUR"] == pytest.approx(
         weighted["node"]["COLOUR"], abs=1e-12)
-
 
 def test_border_ownership_edge_emits_opposite_signs_only():
     # [Audit] positive border_own = figure/owner side (placemap
@@ -926,11 +872,11 @@ def test_border_ownership_edge_emits_opposite_signs_only():
         CT._emit_boundary(out, 0, 1, 0.5, 0.0, 10.0, 0.0,
                           tang=np.zeros(2), coh=np.zeros(2),
                           corner=np.zeros(2), junc=np.zeros(2),
-                          curv=np.zeros(2), z_bnd=np.zeros((2, 17)),
+                          curv=np.zeros(2), z_bnd=np.zeros((2, 39)),
                           term=np.zeros(2), t_junc=np.zeros(2),
                           border_own=np.asarray(bo, float),
                           vertex_junc=np.zeros(2),
-                          curv_gate_border=True, additive_first=True)
+                          additive_first=True)
         return out
 
     opp = emit([0.8, -0.6])

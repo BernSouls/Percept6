@@ -234,8 +234,8 @@ class VariableSimilarity:
 def default_params(descriptor_version: str = "v1") -> VariableSimilarity:
     """The uniform, neutral baseline (every weight 1, tolerance 1).
 
-    [Build J / L1] ``descriptor_version="v2"`` returns the uniform model
-    at v2 dims; the default stays v1 (bit-identical to pre-J)."""
+    [Build J / L1] version-parameterised (v1 dims since [Part 3];
+    the v2 dims died with the v2 descriptor)."""
     dims = CT.readout_dims_for(descriptor_version)
     return VariableSimilarity(
         weights={ch: (1.0,) * dims[ch] for ch in CHANNELS},
@@ -351,9 +351,10 @@ def fit_variable_similarity(
     explicitly.  Zero-signal / low-support input returns the exact
     default model FOR THAT VERSION.
 
-    [Build J / L1] v2 is supported by width inference (59) or explicit
-    ``descriptor_version="v2"``; v1 input (134) fits exactly as before.
-    The v2 fit uses the same smoothed Cohen's d shrunk toward uniform.
+    [Build J / L1] v1 input (136) fits by width inference or explicit
+    ``descriptor_version="v1"`` ([Part 3]: the v2 width-59 path was
+    deleted with v2).  The fit uses smoothed Cohen's d shrunk toward
+    uniform.
     Callers fitting on FIT must supply same-instance positives and
     same-category-different-object (+ cross-category) negatives.
     """
@@ -377,12 +378,9 @@ def fit_variable_similarity(
         dim = dims[ch]
         w, t = _fit_block(X[:, off:off + dim], y, shrink,
                           higher_is_more_similar=higher_is_more_similar)
-        if version == "v2" and ch == "COLOUR" and len(w) >= 8:
-            #: [Build L / #3b] metadata slots [6, 7] (conf/abstain) fit
-            #: to artifact weights from placeholder values — zero them
-            #: (length stays 8; _eval_mse masks them at runtime too).
-            w = np.asarray(w, dtype=np.float64).copy()
-            w[6:8] = 0.0
+        #: [Part 3] the v2 COLOUR [6, 7] metadata zeroing died with
+        #: the v2 descriptor (v1 fits all dims; profiles validate the
+        #: version fail-closed, so no v2 profile can exist).
         weights[ch] = tuple(float(v) for v in w)
         tol[ch] = tuple(float(v) for v in t)
         off += dim
@@ -585,8 +583,7 @@ def active_params(descriptor_version: str = "v1") -> VariableSimilarity:
     ``default_params()`` stays ``fixed`` for old callers; this helper lets a
     new M70 caller opt into the active tolerance-modulation path before a
     fitted profile is available (gain 0.25 with uniform tolerances).
-    [Build J / L1] ``descriptor_version="v2"`` gives the v2 neutral active
-    model; the default remains v1 (bit-identical to pre-J).
+    [Build J / L1] version-parameterised (v1 since [Part 3]).
     """
     p = default_params(descriptor_version)
     return VariableSimilarity(
@@ -649,17 +646,9 @@ def _eval_mse(mse: np.ndarray, params: VariableSimilarity, channel: str,
     (``readout_temperature_for`` returns the v1 dict itself for v1
     profiles, so the v1 kernel stays bit-identical).
 
-    [Build L / #3b] COLOUR v2 slots [6, 7] are constant METADATA
-    (``conf``, ``abstain``), not chromatic evidence: they are masked
-    out of the weighted mean whenever (version == "v2" and
-    channel == "COLOUR").  The raw continuity/correspondence
-    ``dim_agreement`` path is untouched, so READOUT_TEMPERATURE_V2 and
-    v1 behaviour are bit-identical; weights stay length 8."""
+    [Part 3] the v2 COLOUR [6, 7] metadata mask died with the v2
+    descriptor (no v2 profile can be constructed any more)."""
     w, t = _dim_scale(params, channel, confidence, support=support)
-    if params.descriptor_version == "v2" and channel == "COLOUR" \
-            and len(w) >= 8:
-        w = np.asarray(w, dtype=np.float64).copy()
-        w[6:8] = 0.0
     scale = float(CT.readout_temperature_for(
         params.descriptor_version)[channel]) * (t ** 2)
     sub = np.exp(-np.maximum(mse, 0.0) / scale)

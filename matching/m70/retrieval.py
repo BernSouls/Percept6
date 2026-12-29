@@ -131,75 +131,33 @@ def global_summary(pm: PlaceMap,
     blocks: List[np.ndarray] = []
     col = mats["COLOUR"]
     srf = mats["SURFACE"]
-    if version == "v1":
-        #: 1. pooled sector a*b (v1 colour layout: interleaved [0:48])
-        sa = col[:, 0:48:2].ravel()
-        sb = col[:, 1:48:2].ravel()
-        h1, _, _ = np.histogram2d(sa, sb, bins=10,
-                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
-                                  weights=np.repeat(w_fig, 24))
-        blocks.append(h1.ravel())
-        #: 2. anchor a*b (v1 [51:54] = anchor L, a, b -> a*,b* = [52:54])
-        ab = col[:, 52:54]
-        h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
-                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
-                                  weights=w_fig)
-        blocks.append(h2.ravel())
-        #: 3. chroma-edge orientation (AXIAL double-angle [48:51])
-        cos_t = col[:, 48]
-        sin_t = col[:, 49]
-        coh_c = np.clip(col[:, 50], 0.0, None)
-        chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
-        hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
-                             weights=coh_c * w_fig)
-        mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
-                    else float(coh_c.mean()))
-        blocks.append(np.concatenate([hh, [mean_coh]]))
-    else:
-        #: [Build F2] v2 COLOUR (8 dims) = inner/outer a*,b* (0:4),
-        #: spread a*,b* (4:6), SNR confidence (6), abstain flag (7).
-        #: Abstained Places do not contribute colour histograms/spread.
-        if col.shape[1] != 8:
-            raise ValueError("v2 COLOUR expects 8 dims, got %d" % col.shape[1])
-        conf = np.clip(np.nan_to_num(col[:, 6], nan=0.0), 0.0, 1.0)
-        valid = col[:, 7] <= 0.5
-        w_col = w_fig * np.where(valid, np.maximum(conf, 1e-6), 0.0)
-        w_col_tot = float(w_col.sum())
-        sa = col[:, [0, 2]].ravel()
-        sb = col[:, [1, 3]].ravel()
-        h1, _, _ = np.histogram2d(sa, sb, bins=10,
-                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
-                                  weights=np.repeat(w_col, 2))
-        blocks.append(h1.ravel())
-        ab = np.column_stack([col[:, [0, 2]].mean(axis=1),
-                              col[:, [1, 3]].mean(axis=1)])
-        h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
-                                  range=[(-60.0, 80.0), (-60.0, 80.0)],
-                                  weights=w_col)
-        blocks.append(h2.ravel())
-        sp = col[:, 4:6]
-        if w_col_tot > 1e-12:
-            sp_mean = np.sum(sp * w_col[:, None], axis=0) / w_col_tot
-            conf_mean = float(np.sum(conf * w_col) / w_col_tot)
-            abst_mean = float(np.sum(col[:, 7] * w_fig) / max(w_tot, 1e-12))
-        elif w_tot > 1e-12:
-            sp_mean = np.sum(sp * w_fig[:, None], axis=0) / w_tot
-            conf_mean = 0.0
-            abst_mean = 1.0
-        else:
-            sp_mean = sp.mean(axis=0)
-            conf_mean = 0.0
-            abst_mean = 1.0
-        blocks.append(np.concatenate([sp_mean, [float(np.mean(sp_mean)),
-                                                conf_mean, abst_mean]]))
+    #: 1. pooled sector a*b (v1 colour layout: interleaved [0:48])
+    sa = col[:, 0:48:2].ravel()
+    sb = col[:, 1:48:2].ravel()
+    h1, _, _ = np.histogram2d(sa, sb, bins=10,
+                              range=[(-60.0, 80.0), (-60.0, 80.0)],
+                              weights=np.repeat(w_fig, 24))
+    blocks.append(h1.ravel())
+    #: 2. anchor a*b (v1 [51:54] = anchor L, a, b -> a*,b* = [52:54])
+    ab = col[:, 52:54]
+    h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
+                              range=[(-60.0, 80.0), (-60.0, 80.0)],
+                              weights=w_fig)
+    blocks.append(h2.ravel())
+    #: 3. chroma-edge orientation (AXIAL double-angle [48:51])
+    cos_t = col[:, 48]
+    sin_t = col[:, 49]
+    coh_c = np.clip(col[:, 50], 0.0, None)
+    chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
+    hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
+                         weights=coh_c * w_fig)
+    mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
+                else float(coh_c.mean()))
+    blocks.append(np.concatenate([hh, [mean_coh]]))
     #: 4/5. per-channel means and stds / version-specific scales
-    #: [Build F3 / #2] for v2 COLOUR the mean/std blocks pool with `w_col`
-    #: (figure_weight x confidence x NOT-abstained): abstained Places are
-    #: EXCLUDED from the denominator, not 0.0 samples.
-    if version == "v2":
-        _w_col_pool = w_col
-    else:
-        _w_col_pool = w_fig
+    #: [Part 3] v1-only: COLOUR pooling uses figure_weight alone (the
+    #: v2 confidence/abstention pooling died with v2).
+    _w_col_pool = w_fig
     scales = CT.readout_scales_for(version)
     #: [Build F] figure_weight is border/colour-derived: only COLOUR pooling
     #: uses it.  BOUNDARY / SURFACE / STRUCTURE statistics stay unweighted
@@ -219,28 +177,14 @@ def global_summary(pm: PlaceMap,
         else:
             mu = mats[ch].mean(axis=0)
             sdev = mats[ch].std(axis=0)
-        # [Audit] v2 COLOUR metadata dims [6, 7] (conf/abstain) carry
-        # no summary statistics: zero their mean/std entries (width
-        # stays 8) in BOTH pooling branches, so neither enters the
-        # global-summary distances.
-        _fsl = CT.feature_dim_slice(ch, version)
-        if _fsl is not None:
-            _keep = np.zeros(mu.shape[0], dtype=bool)
-            _keep[_fsl] = True
-            mu = np.where(_keep, mu, 0.0)
-            sdev = np.where(_keep, sdev, 0.0)
         means.append(mu / sd)
         stds.append(sdev / sd)
     blocks.append(np.concatenate(means))
     blocks.append(np.concatenate(stds))
-    if version == "v1":
-        rh, _ = np.histogram(srf[:, 24], bins=6, range=(0.0, 50.0))
-        ah, _ = np.histogram(srf[:, 26], bins=6, range=(0.0, 3.0))
-    else:
-        #: v2 SURFACE = [fine, med, coarse, contrast, ...]; coarse energy
-        #: and contrast keep non-collapsed absolute ranges.
-        rh, _ = np.histogram(srf[:, 2], bins=6, range=(0.0, 5.0))
-        ah, _ = np.histogram(srf[:, 3], bins=6, range=(0.0, 3.0))
+    #: [Part 3] v1 SURFACE slots: 24 = roughness, 26 = mean activity.
+    #: (The v2 log-DoG band histograms died with v2.)
+    rh, _ = np.histogram(srf[:, 24], bins=6, range=(0.0, 50.0))
+    ah, _ = np.histogram(srf[:, 26], bins=6, range=(0.0, 3.0))
     blocks.append(np.concatenate([rh.astype(np.float64),
                                   ah.astype(np.float64)]))
     normed = []
@@ -390,13 +334,8 @@ def place_features(pm: PlaceMap,
                         dtype=np.float64)
              / np.asarray(scales[ch]))
         block = z / math.sqrt(z.shape[1] * temps[ch])
-        if ch == "COLOUR" and version == "v2" and block.shape[1] == 8:
-            #: [Build F3 / #2] abstained rows (colour[7] > 0.5) carry NO
-            #: colour measurement: NaN block -> excluded from chamfer
-            #: channel means, never a fabricated zero match.
-            _abst = np.asarray([r.colour for r in readouts],
-                                dtype=np.float64)[:, 7] > 0.5
-            block[_abst] = np.nan
+        #: [Part 3] the v2 abstained-row NaN block died with v2
+        #: (v1 COLOUR always measured).
         if w_ch != 1.0:
             block = block * math.sqrt(w_ch)
         blocks.append(block)
@@ -438,21 +377,8 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
         #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
         #: in the ablation kernel rather than poisoning the sum.
         _diff = np.where(np.isfinite(_diff), _diff, 1e6)
-        # [Audit] v2 COLOUR metadata dims [6, 7] are not feature
-        # distances in legacy either: zero those columns of the
-        # COLOUR block before squaring (measured dims 0..5 keep
-        # the NaN->1e6 abstained-row behaviour).
-        _ver_l = _version_from_width(int(q.shape[1]))
-        if _ver_l == "v2":
-            _dims_l = CT.readout_dims_for("v2")
-            _off_l = 0
-            for _ch_l in FEATURE_CHANNELS:
-                _dim_l = int(_dims_l[_ch_l])
-                _fsl_l = CT.feature_dim_slice(_ch_l, "v2")
-                if _fsl_l is not None:
-                    _diff[:, :, _off_l + _fsl_l.stop:
-                          _off_l + _dim_l] = 0.0
-                _off_l += _dim_l
+        #: [Part 3] the v2 COLOUR metadata-column zeroing died with
+        #: v2 (v1 legacy distances always used the full width).
         d2 = (_diff ** 2).sum(-1)
         return float(np.sqrt(d2.min(axis=1)).mean())
     diff2 = (q[:, None, :] - c[None, :, :]) ** 2
@@ -471,27 +397,11 @@ def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
     for (s, e, dim), ch in zip(slices, FEATURE_CHANNELS):
         #: stored v_d = z_d / sqrt(dim * T_ch) -> dz_d^2 / T_ch = dim * dv_d^2
         blk = np.exp(-diff2[:, :, s:e] * float(dim))
-        if ch == "COLOUR" and version == "v2":
-            #: [Build F3 / #2] pairs touching an abstained Place (NaN
-            #: COLOUR block) are EXCLUDED from that channel's mean --
-            #: the pair's similarity averages the remaining channels
-            #: only (never 0.0/1.0 fabricated colour agreement).
-            #: [Audit] slice to feature dims 0..5 BEFORE the
-            #: finiteness/count mean: metadata dims neither dilute
-            # the mean (2/8) nor count as measured evidence.
-            blk = blk[:, :, CT.feature_dim_slice(ch, version)]
-            fin = np.isfinite(blk)
-            pair_ok = fin.any(axis=2)
-            cnt = fin.sum(axis=2)
-            # explicit masked mean (no nanmean empty-slice warning)
-            m = np.where(cnt > 0,
-                         np.where(fin, blk, 0.0).sum(axis=2)
-                         / np.maximum(cnt, 1), 0.0)
-            sim += np.where(pair_ok, m, 0.0)
-            chan_ok += pair_ok.astype(np.float64)
-        else:
-            sim += blk.mean(axis=2)
-            chan_ok += 1.0
+        #: [Part 3] the v2 COLOUR abstention-excluded channel mean
+        #: died with v2; every channel contributes its plain mean
+        #: (v1 semantics, as historically).
+        sim += blk.mean(axis=2)
+        chan_ok += 1.0
     sim = np.where(chan_ok > 0, sim / np.maximum(chan_ok, 1e-12), 0.0)
     return float((1.0 - sim.max(axis=1)).mean())
 

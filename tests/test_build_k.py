@@ -204,7 +204,7 @@ def test_l4_reliability_only_and_smoothed_agreement():
 
 def _fake_readouts(n=4):
     rng = np.random.default_rng(0)
-    dims = {"boundary": 17, "colour": 8, "surface": 10, "structure": 24}
+    dims = {"boundary": 39, "colour": 57, "surface": 33, "structure": 7}  # [Part 3] v1
     return [type("R", (), {k: rng.normal(size=d)
                             for k, d in dims.items()})()
             for _ in range(n)]
@@ -242,7 +242,7 @@ def test_l4_nonstacking_invariant_k3_modes():
     pm_b = NS(places=places_b, place_ids=[p.place_id for p in places_b],
               readouts=ro_b, extent=100.0)
     rng = np.random.default_rng(3)
-    dims = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
+    dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7}  # [Part 3] v1
     za = {ch: rng.normal(size=(4, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(4, d)) for ch, d in dims.items()}
     zb["COLOUR"][:, 7] = 0.0
@@ -262,13 +262,13 @@ def test_l4_nonstacking_invariant_k3_modes():
                           combo_weights=combo, model_prior=prior,
                           condition_confidence=conf)
 
-    p_a = VS.default_params("v2")
+    p_a = VS.default_params("v1")  # [Part 3] was "v2"
     p_b = VS.VariableSimilarity(
         weights=p_a.weights, tolerances=p_a.tolerances,
         edge_weights=p_a.edge_weights, edge_tolerances=p_a.edge_tolerances,
         channel_weights={"BOUNDARY": 4.0, "COLOUR": 0.0,
                          "SURFACE": 4.0, "STRUCTURE": 0.0},
-        mode="fixed", descriptor_version="v2")
+        mode="fixed", descriptor_version="v1")  # [Part 3] was "v2"
 
     from dataclasses import replace as _rep
     qw0 = QW._neutral_self_weights(pm_a, "test")
@@ -300,7 +300,7 @@ def test_l4_nonstacking_invariant_k3_modes():
             edge_tolerances=p_a.edge_tolerances,
             channel_weights={ch: 4.0 * p_a.channel_weights.get(ch, 1.0)
                              for ch in CHANNELS},
-            mode="fixed", descriptor_version="v2")
+            mode="fixed", descriptor_version="v1")  # [Part 3] was "v2"
         assert run(conf, vsim=p_a)["combined"] == \
             run(conf, vsim=p_a_scaled)["combined"]
         assert run(conf, vsim=p_b)["combined"] == \

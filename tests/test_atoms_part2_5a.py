@@ -20,9 +20,7 @@ from matching.atoms import tracks
 from matching.atoms import v3_basis as V3
 from matching.m70 import placemap as PM
 from matching.m70.calibration import fit_evidence
-from matching.m70.contracts import (READOUT_SCALES_V2,
-                                    READOUT_TEMPERATURE_V2, Place,
-                                    feature_dim_slice)
+from matching.m70.contracts import Place
 from matching.m70.continuity import dim_agreement
 from perception.filters import linear_grey, srgb_to_linear
 
@@ -337,150 +335,10 @@ def test_invariance_gate_exposure_and_rotation():
     print("\n".join(breakdown))
 
 
-# ------------------------------------------------------------ Arm B vs A
-def _v2_vec(fx, pre_pack, anchor, angle=0.0):
-    pre, grey, gm, L, A, B, u8 = pre_pack
-    place = Place(place_id="t", view_id="t:0", object_id="obj",
-                  landmark="sample", anchor=anchor, centroid=anchor,
-                  extent=R, frame_angle=float(angle), r_norm=0.0,
-                  theta=0.0, curvature_norm=0.0, n_rings=2, n_sectors=8)
-    r = PM._readouts_v2_for(place=place, grey=grey, grad_mag=gm, L=L,
-                            A=A, B=B, support_r=R, rgb=u8,
-                            view_precomputed=pre)
-    return (r.boundary, r.colour, r.surface)
+# [Part 3] Arm A (placemap v2 readouts) deleted with the v2
+# descriptor; its floor-comparison test went with it.  Arm B (atoms
+# v3 basis) is the surviving descriptor.
 
-
-def _arm_a_agreement(channel, va, vb):
-    idx = {"BOUNDARY": 0, "COLOUR": 1, "SURFACE": 2}[channel]
-    a = np.asarray(va[idx], dtype=np.float64)
-    b = np.asarray(vb[idx], dtype=np.float64)
-    if channel == "COLOUR" and (a[7] > 0.5 or b[7] > 0.5):
-        return 0.0
-    sl = feature_dim_slice(channel, "v2") or slice(None)
-    sc = np.asarray(READOUT_SCALES_V2[channel], dtype=np.float64)[sl]
-    return float(dim_agreement(a[sl] / sc, b[sl] / sc,
-                               READOUT_TEMPERATURE_V2[channel]))
-
-
-def test_arm_b_vs_arm_a_floor():
-    # [2.5a audit] Arm A is evaluated ROTATION-MATCHED (frame_angle =
-    # pair rotation, here the known +30deg) so both arms face the
-    # same rotation regime; the naive angle-0 variant is reported
-    # alongside.  Dev anchors include non-dir_valid grid points
-    # (exercising BOUNDARY-collapsed + abstention coverage), and
-    # abstained pairs are excluded from scored lists (coverage
-    # reported), never folded to 0.0.
-    fx = _fixture()
-    cands = fx["anchors"]
-    fit_a = cands[::2][:300]
-    dev_dir = cands[1::2][:120]
-    cand_set = set(cands)
-    grid = [(float(x), float(y))
-            for y in range(32, SZ - 32, 8) for x in range(32, SZ - 32, 8)
-            if (float(x), float(y)) not in cand_set]
-    dev_a = dev_dir + grid[:60]
-    assert len(fit_a) >= 260 and len(dev_a) >= 140
-    img_r, M, c = _rotate(fx["img"], 30.0)
-    theta = float(np.deg2rad(30.0))
-    pre_r_pack = _precompute(img_r)
-    pack0 = (fx["pre"], fx["grey"], fx["grad_mag"], fx["L"], fx["A"],
-             fx["B"], fx["u8"])
-    blocks0 = {a: V3.extract_forms(fx["pre"], a, R) for a in fit_a + dev_a}
-    blocks_r = {a: V3.extract_forms(pre_r_pack[0], _fwd_anchor(a, M, c), R)
-                for a in fit_a + dev_a}
-    v2_0 = {a: _v2_vec(fx, pack0, a) for a in fit_a + dev_a}
-    v2_r0 = {a: _v2_vec(fx, pre_r_pack, _fwd_anchor(a, M, c))
-             for a in fit_a + dev_a}
-    v2_rm = {a: _v2_vec(fx, pre_r_pack, _fwd_anchor(a, M, c), theta)
-             for a in fit_a + dev_a}
-
-    def neg_partner(anchors, i):
-        return anchors[(i + 37) % len(anchors)]
-
-    # Arm B: globals + kernel/temp + curves on FIT anchors only
-    by_form = {f: [blocks0[a][f] for a in fit_a] for f in FA.FORMS}
-    mean, spread = FA.compute_globals(by_form)
-    dzpos = {f: [] for f in FA.FORMS}
-    dzneg = {f: [] for f in FA.FORMS}
-    for i, a in enumerate(fit_a):
-        b = neg_partner(fit_a, i)
-        for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
-            f = FA.select_form(ch, blocks0[a], blocks_r[a])
-            dzpos[f].append(FA.dz2_vector(
-                blocks0[a][f], blocks_r[a][f], spread[f], V3.MIN_DIMS[f]))
-            f2 = FA.select_form(ch, blocks0[a], blocks_r[b])
-            dzneg[f2].append(FA.dz2_vector(
-                blocks0[a][f2], blocks_r[b][f2], spread[f2],
-                V3.MIN_DIMS[f2]))
-    kts = {f: FA.fit_kernel_temperature(
-        [z for z in dzneg[f] if z is not None]) for f in FA.FORMS}
-    dpos = {f: [FA.kernel_distance(z, kts[f]) if z is not None else None
-                for z in dzpos[f]] for f in FA.FORMS}
-    dneg = {f: [FA.kernel_distance(z, kts[f]) if z is not None else None
-                for z in dzneg[f]] for f in FA.FORMS}
-    temps = {f: FA.fit_temperature([d for d in dneg[f] if d is not None])
-             for f in FA.FORMS}
-    curves = {}
-    for f in FA.FORMS:
-        curves[f] = FA.fit_form_curve(
-            f, dpos[f], _objs(len(dpos[f]), "fit"),
-            dneg[f], _objs(len(dneg[f]), "fitx"), temps[f])
-    art = FA.AtomsFit(basis_version=V3.BASIS_VERSION, mode="raw-only",
-                      global_mean=mean, global_spread=spread,
-                      temperature_v3=temps, kernel_temperature=kts,
-                      min_dims=dict(V3.MIN_DIMS), curves_raw=curves)
-
-    def fit_arm_a(v2r):
-        curves_a = {}
-        for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
-            vals, labs, oa, ob = [], [], [], []
-            for i, a in enumerate(fit_a):
-                b = neg_partner(fit_a, i)
-                vals.append(_arm_a_agreement(ch, v2_0[a], v2r[a]))
-                labs.append(True)
-                oa.append("fit:%d" % i)
-                ob.append("fit:%d" % i)
-                vals.append(_arm_a_agreement(ch, v2_0[a], v2r[b]))
-                labs.append(False)
-                oa.append("fit:%d" % i)
-                ob.append("fit:%d" % fit_a.index(b))
-            curves_a[ch] = fit_evidence(vals, labs, oa, ob, ch, "raw")
-        return curves_a
-
-    arm_am = fit_arm_a(v2_rm)
-    arm_a0 = fit_arm_a(v2_r0)
-
-    report = []
-    for ch in ("BOUNDARY", "COLOUR", "SURFACE"):
-        sb, sf_m, sf_0, nb, nf_m, nf_0 = [], [], [], [], [], []
-        for i, a in enumerate(dev_a):
-            b = neg_partner(dev_a, i)
-            s = art.score(ch, blocks0[a], blocks_r[a])
-            if s is not None:
-                sb.append(s)
-            sf_m.append(float(arm_am[ch].score(
-                _arm_a_agreement(ch, v2_0[a], v2_rm[a]))))
-            sf_0.append(float(arm_a0[ch].score(
-                _arm_a_agreement(ch, v2_0[a], v2_r0[a]))))
-            s2 = art.score(ch, blocks0[a], blocks_r[b])
-            if s2 is not None:
-                nb.append(s2)
-            nf_m.append(float(arm_am[ch].score(
-                _arm_a_agreement(ch, v2_0[a], v2_rm[b]))))
-            nf_0.append(float(arm_a0[ch].score(
-                _arm_a_agreement(ch, v2_0[a], v2_r0[b]))))
-        tb = FA.tpr_at_fpr(sb, nb)
-        tam = FA.tpr_at_fpr(sf_m, nf_m)
-        ta0 = FA.tpr_at_fpr(sf_0, nf_0)
-        cov = len(sb) / max(1, len(dev_a))
-        report.append("%s B=%.3f (cov %.2f) Arot=%.3f Azero=%.3f "
-                      "B-Arot=%+.3f" % (ch, tb, cov, tam, ta0, tb - tam))
-        assert tb >= tam - 0.01, "%s below floor vs rotation-matched "\
-            "Arm A\n%s" % (ch, "\n".join(report))
-    print("\n".join(report))
-
-
-# ------------------------------------------------------------- Audit B
 def test_flat_patch_colour_pair_level_abstain():
     # [Audit C5] a flat patch is a valid single measurement, but a
     # PAIR of achromatic patches abstains (distance ~0 to every

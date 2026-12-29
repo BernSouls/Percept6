@@ -245,7 +245,7 @@ def full_build(image, tag, t, tmpdir, z5=False):
     Image.fromarray(image).save(pth)
     view = frontend.load_view(str(pth))
     pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
-                         descriptor_version="v2", view_input=view,
+                         descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
                          coverage_fill=bool(z5))
     if z5:
         geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields,
@@ -736,7 +736,7 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
                 {k: (EDGE_COLORS[k], 0.8) for k in CHANNEL_KINDS["BOUNDARY"]})
     _text(ax, _kind_counts_text(counts, "BOUNDARY"))
     ax = axes[1, 0]
-    _heat(ax, anch, B[:, 16], img, "boundary[16] strength heat")
+    _heat(ax, anch, np.linalg.norm(B[:, :24], axis=1), img, "boundary sector-norm strength heat")  # [Part 3] v1 (was slot16)
     ax = axes[1, 1]
     ax.axis("off")
     st = slot_stats(B)
@@ -744,9 +744,9 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     ax.text(0.02, 0.98,
             "slot dead/near-const: " + (", ".join(map(str, dead)) if dead else "none")
             + "\n\n" + _kind_counts_text(counts, "BOUNDARY")
-            + "\n\nstrength[16]: med="
-            + str(st[16]["median"]) + " p95=" + str(st[16]["p95"])
-            + " %0=" + str(st[16]["pct_zero"]),
+            + "\n\ncorner[24]: med="
+            + str(st[24]["median"]) + " p95=" + str(st[24]["p95"])
+            + " %0=" + str(st[24]["pct_zero"]),
             transform=ax.transAxes, va="top", fontsize=10, family="monospace")
     fig.tight_layout(rect=[0, 0, 1, 0.94])
     p = Path(outdir) / f"channel_boundary_{tag}_t{t:04d}.png"
@@ -755,63 +755,59 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
 
 
 def panel_colour(pm_z4, edges, counts, bbox, tag, t, outdir):
+    """COLOUR panel (v1 layout).
+
+    [Part 3] was the v2 layout (inner/outer a*,b* slots 0:4, spread
+    4:6, SNR conf [6], abstain [7]); v1 COLOUR is 48 interleaved
+    sector a/b slots + axial orientation [48:51] + anchor Lab
+    [51:54] (a*=[52], b*=[53]) + coarse chroma [54:57].  No
+    abstention exists in v1 -- every Place carries colour.
+    """
     img = pm_z4["image"]
     anch, C = pm_z4["anchors"], pm_z4["mats"]["COLOUR"]
     r = pm_z4["support"]
-    abst = C[:, 7] > 0.5
-    sep = np.hypot(C[:, 0] - C[:, 2], C[:, 1] - C[:, 3])
+    a_star, b_star = C[:, 52], C[:, 53]
+    chroma_anchor = np.hypot(a_star, b_star)
+    sector_chroma = np.hypot(C[:, 0:48:2].mean(axis=1),
+                             C[:, 1:48:2].mean(axis=1))
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: COLOUR (8 = inner/outer a*,b* + spread + SNR[6] + abstain[7]) — {_tracked_mode()}\n"
-                 f"dot hue = chroma angle atan2(b*,a*), saturation = |chroma|/50 (encoding disclosed, not true Lab)",
+    fig.suptitle(f"{tag} t={t}: COLOUR v1 (48 sector a/b + orientation + anchor Lab[51:54] + coarse [54:57]) \u2014 {_tracked_mode()}\n"
+                 f"dot hue = anchor chroma angle atan2(b*,a*), saturation = |chroma|/50 (encoding disclosed, not true Lab)",
                  fontsize=13)
     ax = axes[0, 0]
-    _base(ax, img, "inner (dot) + outer (ring) chroma; grey hollow = abstained")
-    inner_rgb = _hsv_color(C[:, 0], C[:, 1])
-    outer_rgb = _hsv_color(C[:, 2], C[:, 3])
+    _base(ax, img, "anchor chroma (dot); ring = sector-mean chroma")
+    anchor_rgb = _hsv_color(a_star, b_star)
+    sector_rgb = _hsv_color(C[:, 0:48:2].mean(axis=1), C[:, 1:48:2].mean(axis=1))
     for i in range(len(anch)):
-        if abst[i]:
-            ax.add_patch(Circle(anch[i], 0.55 * r, fill=False,
-                                edgecolor="#bbbbbb", lw=1.1, alpha=0.9))
-        else:
-            ax.add_patch(Circle(anch[i], 0.55 * r, fill=False,
-                                edgecolor=tuple(outer_rgb[i]), lw=1.6))
-            ax.scatter([anch[i, 0]], [anch[i, 1]], s=26,
-                       c=[tuple(inner_rgb[i])], edgecolors="black", lw=0.4)
+        ax.add_patch(Circle(anch[i], 0.55 * r, fill=False,
+                            edgecolor=tuple(sector_rgb[i]), lw=1.6))
+        ax.scatter([anch[i, 0]], [anch[i, 1]], s=26,
+                   c=[tuple(anchor_rgb[i])], edgecolors="black", lw=0.4)
     _bbox_rect(ax, bbox)
-    _text(ax, f"abstained (colour[7]>0.5): {int(abst.sum())}/{len(anch)}")
+    _text(ax, f"places: {len(anch)} (v1: no COLOUR abstention)")
     ax = axes[0, 1]
     _base(ax, img, "COLOUR typed edges")
     _draw_edges(ax, anch, edges.get("COLOUR", []),
                 {k: (EDGE_COLORS[k], 0.85) for k in CHANNEL_KINDS["COLOUR"]})
     _text(ax, _kind_counts_text(counts, "COLOUR"))
     ax = axes[1, 0]
-    _heat(ax, anch, C[:, 6], img, "colour[6] SNR confidence heat")
+    _heat(ax, anch, chroma_anchor, img, "anchor |chroma| heat")
     ax = axes[1, 1]
     ax.axis("off")
-    inl = C[~abst]
-    if len(inl):
-        sep_v = np.hypot(inl[:, 0] - inl[:, 2], inl[:, 1] - inl[:, 3])
-        chroma_in = np.hypot(inl[:, 0], inl[:, 1])
-        chroma_out = np.hypot(inl[:, 2], inl[:, 3])
-        txt = (f"non-abstained places: {len(inl)}/{len(anch)}\n"
-               f"|inner-outer| Lab2d separation:\n"
-               f"  min={sep_v.min():.2f} med={np.median(sep_v):.2f} "
-               f"p95={np.percentile(sep_v, 95):.2f} max={sep_v.max():.2f}\n"
-               f"inner chroma |(a*,b*)|: med={np.median(chroma_in):.2f} "
-               f"p95={np.percentile(chroma_in, 95):.2f}\n"
-               f"outer chroma: med={np.median(chroma_out):.2f}\n"
-               f"SNR[6]: med={np.median(C[:, 6]):.3f} p95={np.percentile(C[:, 6], 95):.3f}\n\n"
-               + _kind_counts_text(counts, "COLOUR"))
-    else:
-        txt = "ALL PLACES ABSTAINED (colour[7] > 0.5 everywhere)"
+    txt = (f"places: {len(anch)}\n"
+           f"anchor chroma |(a*,b*)|: med={np.median(chroma_anchor):.2f} "
+           f"p95={np.percentile(chroma_anchor, 95):.2f} "
+           f"max={chroma_anchor.max():.2f}\n"
+           f"sector-mean chroma: med={np.median(sector_chroma):.2f} "
+           f"p95={np.percentile(sector_chroma, 95):.2f}\n\n"
+           + _kind_counts_text(counts, "COLOUR"))
     ax.text(0.02, 0.98, txt, transform=ax.transAxes, va="top", fontsize=10.5,
             family="monospace")
     fig.tight_layout(rect=[0, 0, 1, 0.92])
     p = Path(outdir) / f"channel_colour_{tag}_t{t:04d}.png"
     fig.savefig(p); plt.close(fig)
-    return p, {"sep_median": r6(float(np.median(sep[~abst]))) if (~abst).any() else None,
-               "pct_abstained": r6(100.0 * float(abst.mean())) if len(abst) else None}
-
+    return p, {"sep_median": r6(float(np.median(sector_chroma))) if len(anch) else None,
+               "pct_abstained": 0.0}
 
 def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     img = pm_z4["image"]
@@ -1174,7 +1170,7 @@ def main():
     args = ap.parse_args()
     outdir = Path(args.out_dir)
     outdir.mkdir(parents=True, exist_ok=True)
-    from matching.m70.contracts import READOUT_DIMS_V2  # noqa: F401 (sanity)
+    from matching.m70.contracts import READOUT_DIMS_V1  # noqa: F401 (sanity) [Part 3]
     global _Z5_FLAG
     _Z5_FLAG = bool(args.enable_z5)
     stats = {"meta": {

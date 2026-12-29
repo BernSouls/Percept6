@@ -52,7 +52,7 @@ def _pm(pts, pids, view="vw", extent=200.0, support=30.0, seed=0):
         C.Place(pid, view, "o/1", "sample", (float(x), float(y)),
                 (W0 / 2, H0 / 2), float(extent), 0.0, 0.0, 0.0, 0.0, 3, 8)
         for pid, (x, y) in zip(pids, pts))
-    dims = C.readout_dims_for("v2")
+    dims = C.readout_dims_for("v1")  # [Part 3] was "v2"
     rng = np.random.default_rng(seed)
     rds = tuple(
         C.PlaceReadouts(pid, *[
@@ -413,22 +413,25 @@ def test_l3_clipped_white_paw_keeps_luminance_channels():
     blob = (xx - 128) ** 2 + (yy - 96) ** 2 <= 30 ** 2
     img[blob] = (255, 255, 255)     # clipped white paw, bright_uniform_border=False
     pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1",
-                            view_input=_fake_view(img),
-                            descriptor_version="v2")
+                            view_input=_fake_view(img))
     reads = {r.place_id: r for r in pm.readouts}
-    centre_col7 = False
-    rim_b16 = 0.0
+    #: [Part 3] v1 form: no COLOUR abstention flag exists; the paw
+    #: centre still yields finite v1 readouts, and the silhouette
+    #: survives in BOUNDARY / STRUCTURE (the validity split itself
+    #: is asserted via _view_precompute below, unchanged).
+    centre_ok = False
+    rim_b = 0.0
     struct_ok = False
     for p in pm.places:
         d = float(np.hypot(p.anchor[0] - 128, p.anchor[1] - 96))
         r = reads[p.place_id]
-        if d <= 10 and float(r.colour[7]) == 1.0:
-            centre_col7 = True      # COLOUR blind on clipped pixels
+        if d <= 10 and all(np.isfinite(r.colour)):
+            centre_ok = True
         if 20 <= d <= 42:
-            rim_b16 = max(rim_b16, float(r.boundary[16]))
+            rim_b = max(rim_b, float(np.linalg.norm(r.boundary)))
             struct_ok = struct_ok or float(np.linalg.norm(r.structure)) > 0.05
-    assert centre_col7
-    assert rim_b16 > 0.05           # silhouette survives in BOUNDARY
+    assert centre_ok
+    assert rim_b > 0.05           # silhouette survives in BOUNDARY
     assert struct_ok                # ... and in STRUCTURE
     # validity split at the paw centre: luminance valid, colour not
     from perception.filters import linear_grey

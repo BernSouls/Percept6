@@ -6,10 +6,10 @@ This script is intentionally compact and disk-cached.  It does NOT run
 multi-axis sweeps.  A non-time-limited PC run does exactly:
 
 1. ONE atomic v2 FIT-only calibration on ``eth_1_1..eth_8_1`` (strictly
-   disjoint from CONFIRM): fits ``READOUT_SCALES_V2`` and
-   ``READOUT_TEMPERATURE_V2``, then fits weighted-PAVA ``LLR(coverage)`` and
+   disjoint from CONFIRM): fits ``READOUT_SCALES`` and
+   ``READOUT_TEMPERATURE``, then fits weighted-PAVA ``LLR(coverage)`` and
    ``LLR(dustbin)`` at ``c_out = 0`` from same-category + cross-category FIT
-   pairs and writes ``fit_v2.json``.
+   pairs and writes ``fit.json``.
 2. Phase 3 Diagnostic #1 -- Motif ``|LLR|`` distribution fitted on FIT;
    recommends parking motifs if ``|LLR| ~ 0``.
 3. Phase 3 Diagnostic #2 -- post-affine residual distribution on confirm
@@ -26,7 +26,7 @@ Example (from the repository root):
         --size 128 --per-category 3
 
 All image-derived views and geometries are cached under ``--cache-dir``;
-repeated runs reuse them and reuse ``fit_v2.json`` unless ``--refit-v2``.
+repeated runs reuse them and reuse ``fit.json`` unless ``--refit``.
 """
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def _json_write(path: Path, data: Any) -> None:
 def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cache-dir", default="pc_eval_build_f_cache",
-                    help="disk cache directory for images, views and fit_v2.json")
+                    help="disk cache directory for images, views and fit.json")
     ap.add_argument("--out", default=None,
                     help="results JSON (default: <cache-dir>/results.json)")
     ap.add_argument("--eth-path", default=None,
@@ -90,8 +90,8 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
                          "(default 3; must be >= 2)")
     ap.add_argument("--max-pairs", type=int, default=64,
                     help="deterministic cap on same-category smoke pairs")
-    ap.add_argument("--refit-v2", action="store_true",
-                    help="refit FIT-only v2 calibration even if fit_v2.json exists")
+    ap.add_argument("--refit", action="store_true",
+                    help="refit FIT-only v2 calibration even if fit.json exists")
     return ap.parse_args(argv)
 
 
@@ -256,20 +256,20 @@ def load_or_build_view(cache_dir: Path, path: Path, label: str,
     return ViewGraph(pm, geoms)
 
 
-def _apply_v2_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
-    scales = fit.get("scales", fit.get("READOUT_SCALES_V2"))
-    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE_V2"))
+def _apply_fit(fit: Dict[str, Any]) -> CAL.CalibratedLLRProfile:
+    scales = fit.get("scales", fit.get("READOUT_SCALES"))
+    temps = fit.get("temps", fit.get("READOUT_TEMPERATURE"))
     for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS_V2.get(ch, {})
+        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
         vals = []
         for k, raw in enumerate(scales[ch]):
             vals.append(max(float(raw), float(floors.get(k, 0.0)), 1e-6))
-        CT.READOUT_SCALES_V2[ch] = tuple(vals)
-        CT.READOUT_TEMPERATURE_V2[ch] = float(temps[ch])
+        CT.READOUT_SCALES[ch] = tuple(vals)
+        CT.READOUT_TEMPERATURE[ch] = float(temps[ch])
     cov = fit.get("coverage_llr")
     dust = fit.get("dustbin_llr")
     if not isinstance(cov, dict) or not isinstance(dust, dict):
-        raise ValueError("fit_v2.json missing PAVA coverage_llr/dustbin_llr")
+        raise ValueError("fit.json missing PAVA coverage_llr/dustbin_llr")
     return CAL.CalibratedLLRProfile.from_dict(
         {"coverage": cov, "dustbin": dust})
 
@@ -279,7 +279,7 @@ def _dim_agreement_mean(d2: np.ndarray, temp: float) -> float:
     return float(np.mean(np.exp(-d2 / max(temp, 1e-12))))
 
 
-def _match_v2_pair(ga: ViewGraph, gb: ViewGraph, *,
+def _match_pair(ga: ViewGraph, gb: ViewGraph, *,
                    llr_profile=None) -> Optional[Dict[str, Any]]:
     try:
         return COR.match_pair(
@@ -290,9 +290,9 @@ def _match_v2_pair(ga: ViewGraph, gb: ViewGraph, *,
         return None
 
 
-def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
+def calibrate_fit(eth: Path, cache_dir: Path, size: int,
                      fit: Dict[str, Path], refit: bool) -> Dict[str, Any]:
-    fp = cache_dir / "fit_v2.json"
+    fp = cache_dir / "fit.json"
     _fit_key = dict(size=int(size), code_digests=_code_digests())
     if fp.exists() and not refit:
         try:
@@ -300,8 +300,8 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
             #: [Build F3 / #9] a stored fit is reusable ONLY for the same
             #: (size, code) key it was written under.
             if data.get("cache_key") != _fit_key:
-                raise ValueError("fit_v2.json cache_key mismatch")
-            _apply_v2_fit(data)
+                raise ValueError("fit.json cache_key mismatch")
+            _apply_fit(data)
             print("[fit] loaded FIT-only v2 calibration from %s" % fp)
             return data
         except (ValueError, KeyError):
@@ -313,7 +313,7 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             pm = load_or_build_places(
                 cache_dir, path, label, vname, size=size,
-                descriptor_version="v2")
+                descriptor_version="v1")
             mats[(label, vname)] = {
                 ch: np.asarray([getattr(r, ch.lower())
                                 for r in pm.readouts], dtype=np.float64)
@@ -323,12 +323,12 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
     temps: Dict[str, float] = {}
     target = math.exp(-1.0)
     for ch in CHANNELS:
-        dim = CT.READOUT_DIMS_V2[ch]
+        dim = CT.READOUT_DIMS_V1[ch]
         all_vals = np.concatenate(
             [mats[(lb, v)][ch].reshape(-1, dim)
              for lb in labels for v in ("base", "rot90")], axis=0)
         std = np.std(all_vals, axis=0)
-        floors = CT.READOUT_SCALE_FLOORS_V2.get(ch, {})
+        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
         sc = np.asarray([max(float(std[k]), float(floors.get(k, 0.05)),
                             1e-6) for k in range(dim)], dtype=np.float64)
         scales[ch] = [float(v) for v in sc]
@@ -363,11 +363,11 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
     base_fit = {"scales": scales, "temps": temps}
     # Apply scales/temps before building scored FIT geometries.
     for ch in CHANNELS:
-        floors = CT.READOUT_SCALE_FLOORS_V2.get(ch, {})
-        CT.READOUT_SCALES_V2[ch] = tuple(
+        floors = CT.READOUT_SCALE_FLOORS.get(ch, {})
+        CT.READOUT_SCALES[ch] = tuple(
             max(float(x), float(floors.get(k, 0.0)), 1e-6)
             for k, x in enumerate(scales[ch]))
-        CT.READOUT_TEMPERATURE_V2[ch] = float(temps[ch])
+        CT.READOUT_TEMPERATURE[ch] = float(temps[ch])
 
     # Build FIT views (base/rot90/warm) with the fitted scales/temps.
     views: Dict[Tuple[str, str], ViewGraph] = {}
@@ -377,7 +377,7 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             views[(label, vname)] = load_or_build_view(
                 cache_dir, path, label, vname, size=size,
-                descriptor_version="v2")
+                descriptor_version="v1")
     # Same-category FIT pairs = same FIT object across views; cross-object
     # FIT pairs = different FIT objects.  Never uses CONFIRM/EVAL.
     pair_specs: List[Tuple[str, str, str, str, bool]] = []
@@ -404,7 +404,7 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
     q_ob: List[str] = []
     n_same = n_cross = 0
     for la, va, lb, vb, same in pair_specs:
-        res = _match_v2_pair(views[(la, va)], views[(lb, vb)])
+        res = _match_pair(views[(la, va)], views[(lb, vb)])
         if res is None:
             continue
         scores = res["scores"]
@@ -439,9 +439,9 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
         fit_objects=labels,
         fit_folders=[str(fit[k]) for k in labels],
         fit_scope="eth_1_1..eth_8_1 (strictly disjoint from CONFIRM)",
-        descriptor_dims=dict(CT.READOUT_DIMS_V2),
+        descriptor_dims=dict(CT.READOUT_DIMS_V1),
         scales=scales, temps=temps,
-        READOUT_SCALES_V2=scales, READOUT_TEMPERATURE_V2=temps,
+        READOUT_SCALES=scales, READOUT_TEMPERATURE=temps,
         c_out=0.0,
         coverage_llr=coverage_curve.as_dict(),
         dustbin_llr=dustbin_curve.as_dict(),
@@ -463,7 +463,7 @@ def calibrate_v2_fit(eth: Path, cache_dir: Path, size: int,
         same_category_caveat=(
             "FIT has one object per category: same-category pairs are same "
             "FIT-object view pairs (base<->rot90/warm), cross-category pairs "
-            "are different FIT objects. Treat this first fit_v2.json as "
+            "are different FIT objects. Treat this first fit.json as "
             "provisional until recalibrated on multi-object same-category "
             "pairs (e.g. apple1 vs apple2)."),
         note="FIT-only (eth_*_1); no CONFIRM/EVAL outcomes used")
@@ -564,7 +564,7 @@ def diagnose_motif_llr(eth: Path, cache_dir: Path, size: int,
             path, _ = _variant_image(eth, cat, folder, vname, size, cache_dir)
             vg = load_or_build_view(
                 cache_dir, path, label, vname, size=size,
-                descriptor_version="v2")
+                descriptor_version="v1")
             fit_views.append((label, "%s:%s" % (label, vname),
                               vg.places, vg.channels))
             motifs = MO.extract_motifs(vg.places, vg.channels)
@@ -613,7 +613,7 @@ def _smoke_views(cache_dir: Path, eth: Path,
                                          cache_dir)
                 views[(label, variant)] = load_or_build_view(
                     cache_dir, path, label, variant, size=size,
-                    descriptor_version="v2")
+                    descriptor_version="v1")
     return views
 
 
@@ -642,7 +642,7 @@ def diagnose_post_affine_residual(views: Dict[Tuple[str, str], ViewGraph],
     for label in labels:
         if (label, "base") not in views or (label, "rot90") not in views:
             continue
-        res = _match_v2_pair(views[(label, "base")],
+        res = _match_pair(views[(label, "base")],
                              views[(label, "rot90")],
                              llr_profile=llr_profile)
         if res is None:
@@ -722,7 +722,7 @@ def smoke_same_category(views: Dict[Tuple[str, str], ViewGraph],
     conflicts: List[float] = []
     n_ok = 0
     for la, va, lb, vb in specs:
-        res = _match_v2_pair(views[(la, va)], views[(lb, vb)],
+        res = _match_pair(views[(la, va)], views[(lb, vb)],
                              llr_profile=llr_profile)
         if res is None:
             continue
@@ -777,8 +777,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("[setup] ETH-80=%s FIT=%d confirm_categories=%d per_category=%d"
           % (eth, len(fit), len(confirm), args.per_category))
 
-    fit_data = calibrate_v2_fit(eth, cache_dir, args.size, fit, args.refit_v2)
-    profile = _apply_v2_fit(fit_data)
+    fit_data = calibrate_fit(eth, cache_dir, args.size, fit, args.refit)
+    profile = _apply_fit(fit_data)
     print("[fit] coverage LLR |knots|=%d dustbin LLR |knots|=%d c_out=0"
           % (len(fit_data["coverage_llr"]["llr"]),
              len(fit_data["dustbin_llr"]["llr"])))
@@ -811,9 +811,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     out = dict(
         schema="pc_eval_build_f2_v1",
-        engine=dict(descriptor_version="v2", dims=dict(CT.READOUT_DIMS_V2),
+        engine=dict(descriptor_version="v1", dims=dict(CT.READOUT_DIMS_V1),
                     c_out_for_profile=0.0,
-                    fit_v2_path=str(cache_dir / "fit_v2.json")),
+                    fit_path=str(cache_dir / "fit.json")),
         fit_calibration=fit_data,
         diagnostic_1_motif_llr=motif_diag,
         diagnostic_2_post_affine_residual=residual_diag,

@@ -43,8 +43,8 @@ def _pm(anchors, flags=None, surface=None, colour=None, extent=50.0,
                          float((frame_angles or {}).get(i, 0.0)), 0.5, 0.0, 0.0, 3, 8,
                          edge_flags=tuple(flags.get(i, {}).items()))
                    for i, a in zip(ids, anchors))
-    ro = tuple(PlaceReadouts(i, (0.0,) * 17, tuple((colour or {}).get(i, (0.0,) * 8)),
-                             tuple((surface or {}).get(i, (0.0,) * 10)), (0.0,) * 24)
+    ro = tuple(PlaceReadouts(i, (0.0,) * 39, tuple((colour or {}).get(i, (0.0,) * 57)),
+                             tuple((surface or {}).get(i, (0.0,) * 33)), (0.0,) * 7)  # [Part 3] v1 widths
                for i in ids)
     return PlaceMap("v", "o", (64.0, 64.0), extent, extent, places, ro)
 
@@ -188,14 +188,20 @@ def test_fusion_conflict_and_ablation():
 
 
 def test_form_cues_segregated():
-    surf = {"p0": (0.9, 0, 0.1, 0, 1, 0, 0.8, 0, 0, 0),
-            "p1": (0.1, 0, 0.9, 0, 1, 0, 0.8, 0, 0, 0)}
+    def _surf(rough, c28, coh=0.8):
+        # [Part 3] v1 SURFACE slots: [24] roughness -> fineness
+        # 1/(1+rough), [27] coherence, [28] tilt cos2theta.
+        v = [0.0] * 33
+        v[24], v[27], v[28] = rough, coh, c28
+        return tuple(v)
+    surf = {"p0": _surf(1.0 / 9.0, 1.0),   # fineness 0.9 (was band ratio .9)
+            "p1": _surf(9.0, 1.0)}         # fineness 0.1 (was band ratio .1)
     geoms = [ChannelGeometry("SURFACE", "v", ("p0", "p1"),
                              (_edge("p0", "p1", "texture_consistent"),))]
     a = extract_form_cues(_pm([(10, 10), (30, 10)], surface=surf), geoms,
                           surface_convention=(0, 2, True))
     b = extract_form_cues(_pm([(10, 10), (30, 10)], surface=surf,
-                              colour={"p0": (1.0,) * 8}), geoms,
+                              colour={"p0": (1.0,) * 57}), geoms,  # [Part 3] v1 width
                           surface_convention=(0, 2, True))
     assert a[0]["SURFACE"] == b[0]["SURFACE"] and a[2] == b[2]
     assert a[2][0][:2] == ("p1", "p0")           # p0 is finer, hence farther
@@ -207,8 +213,8 @@ def test_form_cues_segregated():
     # (tensor angle 0) with frame_angle=pi/2 is stored as (-1, 0);
     # recovery must add frame_angle back or the axis reads as pi/2
     # (perpendicular to the p0->p1 step) and the edge is rejected.
-    surf_rot = {"p0": (0.9, 0, 0.1, 0, -1, 0, 0.8, 0, 0, 0),
-                "p1": (0.1, 0, 0.9, 0, -1, 0, 0.8, 0, 0, 0)}
+    surf_rot = {"p0": _surf(1.0 / 9.0, -1.0),
+                "p1": _surf(9.0, -1.0)}  # [Part 3] v1 slots (see _surf)
     fa = {"p0": np.pi / 2, "p1": np.pi / 2}
     c = extract_form_cues(_pm([(10, 10), (30, 10)], surface=surf_rot,
                               frame_angles=fa), geoms,
@@ -297,8 +303,16 @@ def test_ego_gate_unblocks_parallax_map_build(monkeypatch):
 
 
 def test_ordinal_pairs_populated_and_ablated(monkeypatch):
-    # (b) allow_ordinal_depth_edges populates _ordinal_pairs before
-    # controller.step; ablate_cues empties fusion (cues still logged).
+    # (b) allow_ordinal_depth_edges fuses live cue edges into
+    # _ordinal_pairs before controller.step; ablate_cues empties
+    # fusion (cues still logged).
+    # [Part 3 rewrite] the v2 texture-band cue that populated this
+    # drive died with v2: the v1 SURFACE readout carries no DoG band
+    # energies, and the v1 heterogeneity proxy abstains at the
+    # designed slant threshold on this scene.  The un-stubbed drive
+    # therefore asserts HONEST abstention, and the fusion plumbing
+    # (populated -> ablated) is exercised with a stubbed form-cue
+    # emitter instead of scene measurement.
     def _run(**kw):
         d = _drive_cues(monkeypatch, enable_ego_gate=True,
                         allow_ordinal_depth_edges=True, **kw)
@@ -314,16 +328,31 @@ def test_ordinal_pairs_populated_and_ablated(monkeypatch):
     d = _run()
     names = {c.source_cue for c in d.r.last_cue_results}
     assert {"motion_parallax", "occlusion", "texture_gradient"} <= names
-    assert any(c.ordinal_edges for c in d.r.last_cue_results)
-    assert d.r._ordinal_pairs                       # fused, populated
-    assert set(d.r.last_ordinal_conf) == set(d.r._ordinal_pairs)
+    assert d.r._ordinal_pairs == ()            # honest v1 abstention
+    assert d.r.last_ordinal_conf == {}
 
-    d2 = _run(ablate_cues=("motion_parallax", "occlusion",
+    import p6ext.runner as Rmod
+    real_form = Rmod.extract_form_cues
+
+    def fake_form(pm, geoms, **k):
+        ch, summ, tex = real_form(pm, geoms, **k)
+        if not tex and len(pm.places) >= 2:
+            ch = dict(ch)
+            ch["SURFACE"] = dict(ch.get("SURFACE", {}),
+                                 observable=True, confidence=0.9)
+            tex = ((pm.places[0].place_id, pm.places[1].place_id, 0.9, 0.5),)
+        return ch, summ, tex
+
+    monkeypatch.setattr(Rmod, "extract_form_cues", fake_form)
+    d2 = _run()
+    assert d2.r._ordinal_pairs                       # fused, populated
+    assert set(d2.r.last_ordinal_conf) == set(d2.r._ordinal_pairs)
+
+    d3 = _run(ablate_cues=("motion_parallax", "occlusion",
                            "texture_gradient"))
-    assert d2.r._ordinal_pairs == ()
-    assert d2.r.last_ordinal_conf == {}
-    assert len(d2.r.last_cue_results) >= 3          # still audited
-
+    assert d3.r._ordinal_pairs == ()
+    assert d3.r.last_ordinal_conf == {}
+    assert len(d3.r.last_cue_results) >= 3          # still audited
 
 def test_ref2d_refresh_on_overlap_drop():
     # (c) _ref2d re-anchors cleanly when live overlap drops below 6

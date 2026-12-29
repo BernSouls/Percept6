@@ -409,7 +409,7 @@ def render_l3_strip():
             nodes.append(_t.SimpleNamespace(x=float(x), y=float(y), activity=0.5, theta=0.2, coh=0.7, scale_index=0, chroma=(0.0, 0.0))); u += 1
     field = _t.SimpleNamespace(nodes=tuple(nodes), maps={})
     graph = _t.SimpleNamespace(subgraph=_t.SimpleNamespace(anchor_of_node=anchors), sigs=sigs, node_positions={})
-    pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1", view_input=FE.ViewInput(FE.ViewFields(img, field), graph), descriptor_version="v2")
+    pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1", view_input=FE.ViewInput(FE.ViewFields(img, field), graph), descriptor_version="v1")  # [Part 3] was "v2"
     reads = {r.place_id: r for r in pm.readouts}
     rim_b16 = 0.0; centre_col7 = None; struct_rim = 0.0
     for p in pm.places:

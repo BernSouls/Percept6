@@ -105,7 +105,7 @@ def main():
     Image.fromarray(imgs[0]).save(pth0)
     view0 = frontend.load_view(str(pth0))
     pm0 = build_place_map(str(pth0), view_id=f"{tag}:0", object_id=tag,
-                          descriptor_version="v2", view_input=view0)
+                          descriptor_version="v1", view_input=view0)  # [Part 3] was "v2"
     pm0_stored = pm0
     geoms0 = build_channel_geometries(pm0_stored, str(pth0),
                                       view_fields=view0.fields)

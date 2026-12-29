@@ -47,7 +47,13 @@ def _precompute(img, support_r=SR):
 
 
 # ---------------------------------------------------------- 1 golden v2
-def test_golden_v2_bit_identity():
+def test_golden_precompute_bit_identity():
+    """Golden pin for the shared per-view precompute (atoms Arm B).
+
+    [Part 3] the v2 readout-hash half (``_readouts_v2_for`` vs
+    v2_golden.json readout entries) was deleted with the v2
+    descriptor; the precompute half -- the bit-identity contract the
+    atoms basis and placemap both consume -- is unchanged."""
     g = _golden()
     img = _golden_image(g)
     pre, grey, grad_mag = _precompute(img, g["support_r"])
@@ -62,24 +68,7 @@ def test_golden_v2_bit_identity():
             assert float(pre[key]) == want, key
         else:
             assert _hash(pre[key]) == want["sha256"], key
-    L, A, B = PM._rgb_to_lab(img)
-    for entry in g["readouts"]:
-        x, y = entry["anchor"]
-        place = Place(place_id="gold", view_id="gold:0", object_id="obj",
-                      landmark="sample", anchor=(x, y),
-                      centroid=(40.0, 48.0), extent=40.0,
-                      frame_angle=entry["frame_angle"], r_norm=0.5,
-                      theta=1.0, curvature_norm=0.0, n_rings=2,
-                      n_sectors=8)
-        r = PM._readouts_v2_for(place=place, grey=grey,
-                                grad_mag=grad_mag, L=L, A=A, B=B,
-                                support_r=g["support_r"], rgb=img,
-                                view_precomputed=pre)
-        for name in ("boundary", "colour", "surface", "structure"):
-            assert _hash(getattr(r, name)) == entry[name]["sha256"], name
 
-
-# ------------------------------------------------------- contract shape
 def test_form_contracts_and_radii():
     assert learned_atoms is False          # invariant: disabled default
     assert V3.FORM_DIMS == {

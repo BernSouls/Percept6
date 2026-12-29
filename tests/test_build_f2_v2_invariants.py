@@ -1,5 +1,6 @@
-"""Build F2 fast v2 invariants: border illuminant, scale separation, flags,
-vote mode, and calibrated PAVA hooks (seconds, no ETH-80 sweeps)."""
+"""Build F2 invariants (Part 3: v1-only -- the v2 descriptor and its
+scale-separation/flags/clipped-channel tests were deleted with it;
+border-illuminant and vote-mode mechanisms survive on v1)."""
 from __future__ import annotations
 
 import importlib.util
@@ -20,7 +21,7 @@ from matching.m70 import placemap as PM
 from matching.m70 import recognition as REC
 
 
-def _reads(pid, version="v2", seed=None, value=0.5, scales=False):
+def _reads(pid, version="v1", seed=None, value=0.5, scales=False):
     dims = C.readout_dims_for(version)
     if seed is None:
         vals = {ch: tuple([float(value)] * dims[ch]) for ch in CHANNELS}
@@ -37,7 +38,7 @@ def _reads(pid, version="v2", seed=None, value=0.5, scales=False):
     return C.PlaceReadouts(pid, *(vals[ch] for ch in CHANNELS))
 
 
-def _map(view, coords, reads, version="v2", extent=80.0, support=20.0):
+def _map(view, coords, reads, version="v1", extent=80.0, support=20.0):
     places = []
     for k, (x, y) in enumerate(coords):
         pid = "%s:p%03d" % (view, k)
@@ -90,7 +91,7 @@ def _textured_scene():
     return img
 
 
-def test_v2_border_illuminant_beats_grey_world_and_clutter_abstains():
+def test_border_illuminant_beats_grey_world_and_clutter_abstains():
     h = w = 80
     yy, xx = np.mgrid[0:h, 0:w]
     scene = np.full((h, w, 3), (150, 150, 150), dtype=np.uint8)
@@ -116,102 +117,16 @@ def test_v2_border_illuminant_beats_grey_world_and_clutter_abstains():
     clutter[:, :b] = rng.integers(0, 256, (h, b, 3), dtype=np.uint8)
     clutter[:, -b:] = rng.integers(0, 256, (h, b, 3), dtype=np.uint8)
     clutter[-b:] = rng.integers(0, 256, (b, w, 3), dtype=np.uint8)
+    #: [Part 3] v1: border_illuminant is opt-in via colour_constancy;
+    #: on a cluttered border it still abstains to raw Lab ("none").
     pm = PM.build_place_map("unused", view_id="clut", object_id="o/1",
                             view_input=_fake_view(clutter),
-                            descriptor_version="v2")
+                            colour_constancy="border_illuminant")
     assert pm.colour_constancy == "none"
     pm_u = PM.build_place_map("unused", view_id="uni", object_id="o/1",
                               view_input=_fake_view(warm),
-                              descriptor_version="v2")
+                              colour_constancy="border_illuminant")
     assert pm_u.colour_constancy == "border_illuminant"
-
-
-def test_v2_scale_separation_structure_ignores_local_disk():
-    from perception.filters import linear_grey
-    base = _textured_scene()
-    grey = linear_grey(base)
-    place = C.Place("p", "v", "o", "sample", (32.0, 32.0), (32.0, 32.0),
-                    50.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
-    L = 40.0 + 40.0 * grey
-    A = 12.0 * np.sin(np.arange(64)[None, :] * 0.2) * np.ones((64, 1))
-    B = 11.0 * np.cos(np.arange(64)[:, None] * 0.2) * np.ones((1, 64))
-    r0 = PM._readouts_v2_for(
-        place=place, grey=grey, grad_mag=np.hypot(*np.gradient(grey)),
-        L=L, A=A, B=B, support_r=10.0, rgb=base)
-    assert float(np.sum(r0.structure)) == pytest.approx(1.0, abs=1e-6)
-    yy, xx = np.mgrid[0:64, 0:64]
-    inside = ((xx - 32.0) ** 2 + (yy - 32.0) ** 2) <= 10.0 ** 2
-    img2 = base.copy()
-    img2[inside] = (20, 230, 50)
-    grey2 = linear_grey(img2)
-    r1 = PM._readouts_v2_for(
-        place=place, grey=grey2, grad_mag=np.hypot(*np.gradient(grey2)),
-        L=L, A=A, B=B, support_r=10.0, rgb=img2)
-    assert np.asarray(r1.structure) == pytest.approx(
-        np.asarray(r0.structure), abs=1e-10)
-    assert np.asarray(r1.boundary) != pytest.approx(
-        np.asarray(r0.boundary), abs=1e-6)
-    assert np.asarray(r1.structure).shape == (24,)
-
-
-def test_v2_edge_flags_populated_and_chroma_only_colour_edges():
-    coords = [(10.0 + 9.0 * (k % 3), 12.0 + 9.0 * (k // 3))
-              for k in range(6)]
-    img = _textured_scene()
-    vf = frontend.ViewFields(img, types.SimpleNamespace(nodes=(), maps={}))
-    reads = [_reads("v:p%03d" % k, "v2", seed=300 + k, scales=True)
-             for k in range(6)]
-    places = []
-    for k, (x, y) in enumerate(coords):
-        flags = (("corner", 0.0), ("junction", 0.0),
-                 ("border_own", 0.0), ("t_junction", 0.0),
-                 ("vertex_junction", 0.0), ("termination", 0.0))
-        if k == 0:
-            flags = (("corner", 0.2), ("junction", 0.9),
-                     ("border_own", 0.55), ("t_junction", 0.8),
-                     ("vertex_junction", 0.7), ("termination", 0.6))
-        places.append(C.Place("v:p%03d" % k, "v", "o/1", "sample",
-                              (float(x), float(y)), (20.0, 20.0), 60.0,
-                              0.0, 0.0, 0.0, 0.0, 3, 8,
-                              edge_flags=flags))
-    pm = C.PlaceMap("v", "o/1", (20.0, 20.0), 60.0, 20.0,
-                    tuple(places), tuple(reads))
-    geoms = CT.build_channel_geometries(pm, "unused", view_fields=vf,
-                                        edge_graph_mode="hybrid")
-    bs = [dict(e.extra) for e in geoms["BOUNDARY"].edges]
-    assert bs
-    #: [Build F3 / #6] v2 BOUNDARY flags attach ONLY when non-zero (a
-    #: both-absent flag is not compared evidence downstream; the old
-    #: "attached on every edge" pin is superseded by the audit).
-    # Only place p000 carries flags -> only edges touching p000 carry them.
-    for e, d in zip(geoms["BOUNDARY"].edges, bs):
-        touches = e.a.endswith("p000") or e.b.endswith("p000")
-        for key in ("t_junction", "vertex_junction", "termination", "border_own"):
-            assert (key in d) == touches, (key, d)
-    assert max(d.get("t_junction", 0.0) for d in bs) == pytest.approx(0.8)
-    assert max(d.get("vertex_junction", 0.0) for d in bs) == pytest.approx(0.7)
-    assert max(d.get("termination", 0.0) for d in bs) == pytest.approx(0.6)
-    assert max(d.get("border_own", 0.0) for d in bs) == pytest.approx(0.55)
-    out = []
-    labs = np.array([[10.0, 20.0], [-30.0, 40.0]])
-    anchors = np.array([[0.0, 0.0], [5.0, 0.0]])
-    z8 = np.zeros((8, 8))
-    CT._emit_colour(out, 0, 1, 0.5, 0.0, 1.0, anchors, labs,
-                    z8, z8, z8, np.zeros((2, 2)), 0.1, chroma_only=True)
-    assert out and out[0][3] == "contrast_step"
-    ex = dict(out[0][6])
-    assert "d_l" not in ex
-    assert ex["chroma_only"] == 1.0
-    for e in geoms["COLOUR"].edges:
-        d = dict(e.extra)
-        if "d_l" in d:
-            assert d["d_l"] > 0.0
-    d = pm.places[0].to_dict()
-    assert "edge_flags" in d
-    assert C.Place.from_dict(d).edge_flags == pm.places[0].edge_flags
-    v1p = C.Place("p", "v", "o", "sample", (1.0, 1.0), (1.0, 1.0), 10.0,
-                  0.0, 0.0, 0.0, 0.0, 3, 8)
-    assert "edge_flags" not in v1p.to_dict()
 
 
 def test_vote_mode_default_per_channel_and_vote_conflict():
@@ -223,13 +138,13 @@ def test_vote_mode_default_per_channel_and_vote_conflict():
               for k in range(12)]
     img = _textured_scene()
     vf = frontend.ViewFields(img, types.SimpleNamespace(nodes=(), maps={}))
-    ra = [_reads("a:p%03d" % k, "v2", seed=400 + k, scales=True)
+    ra = [_reads("a:p%03d" % k, "v1", seed=400 + k, scales=True)
           for k in range(12)]
     rb = [C.PlaceReadouts("b:p%03d" % k, *[getattr(ra[k], ch.lower())
                                           for ch in CHANNELS])
           for k in range(12)]
-    pm_a = _map("a", coords, ra, "v2")
-    pm_b = _map("b", coords, rb, "v2")
+    pm_a = _map("a", coords, ra, "v1")
+    pm_b = _map("b", coords, rb, "v1")
     ga = CT.build_channel_geometries(pm_a, "unused", view_fields=vf)
     gb = CT.build_channel_geometries(pm_b, "unused", view_fields=vf)
     res = COR.match_pair(pm_a, pm_b, geoms_a=ga, geoms_b=gb)
@@ -295,35 +210,6 @@ def test_pava_coverage_and_dustbin_llr_hooks():
         assert len(c.llr) >= 2
         assert all(c.llr[k] <= c.llr[k + 1] + 1e-9
                    for k in range(len(c.llr) - 1))
-
-
-def test_v2_boundary_clipped_chromatic_channel_does_not_leak():
-    from perception.filters import srgb_to_linear
-    h = w = 64
-    lum = 0.75
-    r_lo, r_hi = 0.70, 1.00
-    g_lo = (lum - 0.2126 * r_lo) / 0.7152
-    g_hi = (lum - 0.2126 * r_hi) / 0.7152
-
-    def _enc(c):
-        return np.where(c <= 0.0031308, 12.92 * c,
-                        1.055 * np.power(c, 1.0 / 2.4) - 0.055) * 255.0
-
-    img = np.zeros((h, w, 3), dtype=np.float64)
-    seam = 32
-    img[:, :seam] = (_enc(r_lo), _enc(g_lo), 0.0)
-    img[:, seam:] = (_enc(r_hi), _enc(g_hi), 0.0)
-    grey = np.full((h, w), lum, dtype=np.float64)
-    place = C.Place("p", "v", "o", "sample", (24.0, 32.0), (32.0, 32.0),
-                    50.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
-    r = PM._readouts_v2_for(
-        place=place, grey=grey, grad_mag=np.zeros((h, w)),
-        L=40.0 + 40.0 * grey,
-        A=np.zeros((h, w)), B=np.zeros((h, w)),
-        support_r=10.0, rgb=img)
-    # Constant linear luminance + one clipped red channel: no chroma seam.
-    assert float(r.boundary[16]) < 1e-6
-    assert float(np.sum(r.boundary[:16])) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_border_gate_is_one_shared_cielab_rule():

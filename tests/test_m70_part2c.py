@@ -25,46 +25,13 @@ from matching.m70 import query_weighting as QW                     # noqa: E402
 
 
 # ------------------------------------------------- pooled tensor (2C-GEO)
-def test_pooled_tensor_coherent_field():
-    h = w = 40
-    gx = np.ones((h, w))
-    gy = np.zeros((h, w))
-    zx = np.zeros((h, w))
-    tang, coh, energy = CT._pooled_tensor_coherence(
-        gx, gy, zx, zx, zx, zx, 20.0, 20.0, 6.0)
-    # gradient along +x everywhere -> tangent along +y (pi/2), coh ~ 1
-    assert coh > 0.95
-    assert abs(tang - math.pi / 2.0) < 0.02
-    assert energy > 0.0
-
-
-def test_pooled_tensor_isotropic_noise_low_coherence():
-    rng = np.random.default_rng(3)
-    gx = rng.normal(size=(40, 40))
-    gy = rng.normal(size=(40, 40))
-    zx = np.zeros((40, 40))
-    _tang, coh, _e = CT._pooled_tensor_coherence(
-        gx, gy, zx, zx, zx, zx, 20.0, 20.0, 6.0)
-    assert coh < 0.5
-
-
-def test_pooled_tensor_zero_field_and_edge_window():
-    zx = np.zeros((10, 10))
-    assert CT._pooled_tensor_coherence(zx, zx, zx, zx, zx, zx,
-                                       5.0, 5.0, 4.0) == (0.0, 0.0, 0.0)
-    gx = np.ones((10, 10))
-    tang, coh, energy = CT._pooled_tensor_coherence(
-        gx, zx, zx, zx, zx, zx, 0.0, 0.0, 4.0)   # clipped window, no crash
-    assert energy > 0.0 and coh > 0.95
-
-
-# ------------------------------------------- feature slicing (2C-IND)
 def test_slice_feature_rows_widths():
+    #: [Part 3] v1-only widths now (the v2 8->6 / 17 widths died with
+    #: the v2 descriptor; unknown widths pass through untouched).
     assert CT._slice_feature_rows(np.zeros((2, 39))).shape == (2, 38)
     assert CT._slice_feature_rows(np.zeros((2, 57))).shape == (2, 53)
-    assert CT._slice_feature_rows(np.zeros((2, 8))).shape == (2, 6)
-    assert CT._slice_feature_rows(np.zeros((2, 17))).shape == (2, 17)
     assert CT._slice_feature_rows(np.zeros((2, 33))).shape == (2, 33)
+    assert CT._slice_feature_rows(np.zeros((2, 7))).shape == (2, 7)
     assert CT._slice_feature_rows(np.zeros((2, 5))).shape == (2, 5)  # unknown
 
 
@@ -175,39 +142,17 @@ def _typed_image(path):
     Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(path)
 
 
-def test_typed_structure_pm_gate_and_continuity(tmp_path):
+def test_typed_structure_is_continuity_only(tmp_path):
+    #: [Part 3] placemap's v2 typed_structure/fg_mask params are gone;
+    #: typed STRUCTURE selection lives only in continuity
+    #: (build_channel_geometries typed_structure=) and works on v1.
     path = str(tmp_path / "typed.png")
     _typed_image(path)
-    pm_off = PM.build_place_map(path, view_id="t:off", object_id="obj",
-                                descriptor_version="v2")
-    pm_on = PM.build_place_map(path, view_id="t:on", object_id="obj",
-                               descriptor_version="v2",
-                               typed_structure=True)
-    for pm in (pm_off, pm_on):
-        assert len(pm.readouts) == len(pm.places) >= 1
-        for r in pm.readouts:
-            assert (len(r.boundary), len(r.colour),
-                    len(r.surface), len(r.structure)) == (17, 8, 10, 24)
-            assert all(math.isfinite(float(v))
-                       for ch in (r.boundary, r.colour, r.surface,
-                                  r.structure) for v in ch)
-    # benchmark (informational): STRUCTURE non-zero fraction, on vs off
-    def _nz(pm):
-        rows = [r.structure for r in pm.readouts]
-        return float(np.mean([any(abs(v) > 0 for v in row) for row in rows])) \
-            if rows else 0.0
-    print("STRUCTURE nonzero frac off=%.3f on=%.3f" % (_nz(pm_off),
-                                                        _nz(pm_on)))
-    geoms = CT.build_channel_geometries(pm_on, path, typed_structure=True)
+    with pytest.raises(TypeError):
+        PM.build_place_map(path, view_id="t:x", object_id="obj",
+                           typed_structure=True)
+    pm = PM.build_place_map(path, view_id="t:v1", object_id="obj")
+    geoms = CT.build_channel_geometries(pm, path, typed_structure=True)
     assert set(geoms) == set(CHANNELS)
     for ch in CHANNELS:
-        assert geoms[ch].view_id == pm_on.view_id
-    print("STRUCTURE edges typed=True:", len(geoms["STRUCTURE"].edges))
-
-
-def test_typed_structure_requires_v2(tmp_path):
-    path = str(tmp_path / "typed2.png")
-    _typed_image(path)
-    with pytest.raises(ValueError):
-        PM.build_place_map(path, view_id="t:v1", object_id="obj",
-                           descriptor_version="v1", typed_structure=True)
+        assert geoms[ch].view_id == pm.view_id

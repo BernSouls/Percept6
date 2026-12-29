@@ -310,32 +310,14 @@ def _repetition_channel(pm, channel, threshold, feature_scale=True):
         version = CT.descriptor_version_of_readouts(pm.readouts)
         mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
                                dtype=float)
-    #: [Build F3 / #2] v2 COLOUR abstained rows carry no measurement:
-    #: they neither count as neighbours nor receive a density penalty
-    #: (all-zero rows would otherwise look maximally repetitive).
+    #: [Part 3] v1-only: COLOUR never abstains (the v2 abstained-row
+    #: exclusion died with v2), so `abst` is identically all-False and
+    #: local_density sees every row.
     abst = np.zeros(n, dtype=bool)
-    if channel == "COLOUR":
-        try:
-            from matching.m70 import contracts as _CT
-            if _CT.descriptor_version_of_readouts(pm.readouts) == "v2":
-                abst = (np.asarray([r.colour for r in pm.readouts],
-                                   dtype=float)[:, 7] > 0.5)
-        except Exception:
-            abst = np.zeros(n, dtype=bool)
     mat_ok = mat[~abst] if abst.any() else mat
-    # [Audit] v2 COLOUR: repetition distances over feature dims 0..5
-    # ONLY (conf/abstain metadata excluded; the d2 divisor below then
-    # counts the sliced width, 6 not 8).
-    if channel == "COLOUR":
-        try:
-            from matching.m70 import contracts as _CT2
-            _fsl = _CT2.feature_dim_slice(
-                channel,
-                _CT2.descriptor_version_of_readouts(pm.readouts))
-        except Exception:
-            _fsl = None
-        if _fsl is not None:
-            mat_ok = mat_ok[:, _fsl]
+    #: [Part 3] the v2 COLOUR feature_dim_slice (0..5) repetition
+    #: path died with v2; v1 repetition distances always used the
+    #: full schema width here.
     sq = np.sum(mat_ok * mat_ok, axis=1)
     d2 = sq[:, None] + sq[None, :] - 2.0 * (mat_ok @ mat_ok.T)
     d2 = np.maximum(d2, 0.0) / max(mat_ok.shape[1], 1)
@@ -405,7 +387,6 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         return _neutral_self_weights(pm, "insufficient_query")
     mats = {}
     stds = {}
-    _col_v2 = False
     for ch in CHANNELS:
         mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
         if not np.isfinite(mat).all():
@@ -415,25 +396,10 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
         scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
                                   dtype=float)
         mats[ch] = scaled
-        if ch == "COLOUR" and version == "v2" and scaled.shape[1] == 8:
-            _col_v2 = True
-            #: [Build F3 / #2] dispersion over MEASURED Places only.
-            #: [Build L / #5] over CHROMATIC slots 0:6 only — slots
-            #: [6, 7] are (conf, abstain) metadata whose "dispersion"
-            #: is an artifact of the abstain flag itself.  With < 2
-            #: measured Places there is NO colour evidence: stds are
-            #: exactly zero and rel["COLOUR"] == 0.0 (never fall back
-            #: to dispersion over abstained placeholder rows).
-            _ab = np.asarray([r.colour for r in pm.readouts],
-                             dtype=float)[:, 7] > 0.5
-            if int((~_ab).sum()) < 2:
-                stds[ch] = np.zeros(scaled.shape[1], dtype=np.float64)
-            else:
-                _sd = np.zeros(scaled.shape[1], dtype=np.float64)
-                _sd[:6] = np.std(scaled[~_ab][:, :6], axis=0)
-                stds[ch] = _sd
-        else:
-            stds[ch] = np.std(scaled, axis=0)
+        #: [Part 3] the v2-only measured-Places/chromatic-slots
+        #: dispersion branch died with v2; v1 dispersion is the plain
+        #: per-dim std over all Places (as historically).
+        stds[ch] = np.std(scaled, axis=0)
     #: [Part 2C-SNR] SNR/coherence reliability, NOT raw variance:
     #: a channel whose dims vary hugely because of NOISE (blur, JPEG,
     #: flat-region jitter in the normalised space) currently earns
@@ -450,16 +416,11 @@ def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
     #: behaviour is preserved.
     rel = {}
     for ch in CHANNELS:
-        if ch == "COLOUR" and _col_v2:
-            #: [Build L / #5] v2 COLOUR reliability from chromatic
-            #: slots 0:6 only (zero stds -> rel exactly 0.0).
-            _cols = list(range(6))
-            s = float(np.mean(stds[ch][:6]))
-            _sub = mats[ch][:, :6]
-        else:
-            _cols = list(range(int(stds[ch].size)))
-            s = float(np.mean(stds[ch]))
-            _sub = mats[ch]
+        #: [Part 3] the v2 COLOUR chromatic-slots reliability branch
+        #: died with v2 (never taken for v1).
+        _cols = list(range(int(stds[ch].size)))
+        s = float(np.mean(stds[ch]))
+        _sub = mats[ch]
         if s <= float(eps):
             #: [Part 2C-SNR] exact zero for constant channels: float
             #: dust (~1e-17 from std of identical rows) must not

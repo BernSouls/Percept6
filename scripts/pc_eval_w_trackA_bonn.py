@@ -186,7 +186,7 @@ def build_pm(fr,i,tag):
     if not p.exists(): Image.fromarray(fr.astype(np.uint8)).save(p)
     view=frontend.load_view(str(p))
     pm=build_place_map(str(p),view_id=f"{tag}:{i}",object_id=tag,
-                       descriptor_version="v2",view_input=view)
+                       descriptor_version="v1",view_input=view)  # [Part 3] was "v2"
     return pm,view
 
 def dlt_depth(P_a,P_b,x_a,x_b):

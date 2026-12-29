@@ -177,7 +177,7 @@ def test_part1a_coverage_cliff_flip_and_ablation():
     from matching.m70 import correspondence as COR
 
     pm_a, pm_b = _fake_pm_pair(4)
-    dims = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
+    dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7}  # [Part 3] v1
     za = {ch: np.zeros((4, d)) for ch, d in dims.items()}
     # true candidate: 2 surviving pairs, closer readouts
     zb_true = {ch: np.full((4, d), 0.25) for ch, d in dims.items()}
@@ -237,34 +237,35 @@ def _fit_matrix(version, n_same=60, n_cross=60, seed=0):
     return X, y, objs
 
 
-def test_vsim_v2_fit_and_eval():
-    """L1: fit on v2-width (59) FIT-style pairs yields a v2 profile with
-    v2 dims; the discriminative dim gets the largest weight / smallest
-    tolerance; channel_similarity evaluates v2 vectors."""
+def test_vsim_v1_fit_and_eval():
+    """L1: fit on v1-width (136) FIT-style pairs yields a v1 profile
+    with v1 dims; the discriminative dim gets the largest weight /
+    smallest tolerance; channel_similarity evaluates v1 vectors.
+    [Part 3: was the v2-width (59) form; v2 deleted.]"""
     from matching.m70 import variable_similarity as VS
-    X, y, objs = _fit_matrix("v2")
+    X, y, objs = _fit_matrix("v1")
     p = VS.fit_variable_similarity(X, y, objs,
                                    higher_is_more_similar=False,
-                                   descriptor_version="v2")
-    assert p.descriptor_version == "v2"
-    assert len(p.weights["BOUNDARY"]) == 17
-    assert len(p.weights["COLOUR"]) == 8
-    assert len(p.weights["SURFACE"]) == 10
-    assert len(p.weights["STRUCTURE"]) == 24
+                                   descriptor_version="v1")
+    assert p.descriptor_version == "v1"
+    assert len(p.weights["BOUNDARY"]) == 39
+    assert len(p.weights["COLOUR"]) == 57
+    assert len(p.weights["SURFACE"]) == 33
+    assert len(p.weights["STRUCTURE"]) == 7
     # dim 0 (strong signal) outweighs a noise dim and is less tolerant
     assert p.weights["BOUNDARY"][0] > p.weights["BOUNDARY"][1]
     assert p.tolerances["BOUNDARY"][0] < p.tolerances["BOUNDARY"][1]
     # width inference agrees
     p_inf = VS.fit_variable_similarity(X, y, objs,
                                        higher_is_more_similar=False)
-    assert p_inf.descriptor_version == "v2"
+    assert p_inf.descriptor_version == "v1"
     assert p_inf.weights == p.weights
     # evaluation path
-    s_same = VS.channel_similarity([0.0] * 17, [0.05] * 17, p, "BOUNDARY")
-    s_diff = VS.channel_similarity([0.0] * 17, [0.9] * 17, p, "BOUNDARY")
+    s_same = VS.channel_similarity([0.0] * 39, [0.05] * 39, p, "BOUNDARY")
+    s_diff = VS.channel_similarity([0.0] * 39, [0.9] * 39, p, "BOUNDARY")
     assert 0.0 <= s_diff < s_same <= 1.0
-    s_mse = VS.similarity_from_mse([0.0025] * 17, p, "BOUNDARY")
-    assert abs(s_mse - VS.channel_similarity([0.05] * 17, [0.0] * 17,
+    s_mse = VS.similarity_from_mse([0.0025] * 39, p, "BOUNDARY")
+    assert abs(s_mse - VS.channel_similarity([0.05] * 39, [0.0] * 39,
                                              p, "BOUNDARY")) < 1e-12
 
 
@@ -273,25 +274,25 @@ def test_vsim_bad_dims_fail_loud():
     fit width, and evaluation against the wrong version's vectors."""
     from matching.m70 import variable_similarity as VS
     p1 = VS.default_params("v1")
-    p2 = VS.default_params("v2")
-    # wrong-version vector against a profile
+    p2 = p1  # [Part 3] v2 profiles no longer exist; v1 is the only version
+    # wrong-length vector against a profile
     with pytest.raises(ValueError):
         VS.channel_similarity([0.0] * 17, [0.0] * 17, p1, "BOUNDARY")
     with pytest.raises(ValueError):
-        VS.similarity_from_mse([0.0] * 39, p2, "BOUNDARY")
+        VS.similarity_from_mse([0.0] * 17, p2, "BOUNDARY")
     # garbage length
     with pytest.raises(ValueError):
         VS.channel_similarity([0.0] * 13, [0.0] * 13, p2, "BOUNDARY")
-    # constructor: v2 version with a v1-length channel
+    # constructor: v1 version with a v2-length channel
     bad_w = {ch: tuple(p2.weights[ch]) for ch in p2.weights}
-    bad_w["COLOUR"] = (1.0,) * 57
+    bad_w["COLOUR"] = (1.0,) * 8
     with pytest.raises(ValueError):
         VS.VariableSimilarity(
             weights=bad_w, tolerances=dict(p2.tolerances),
             edge_weights=p2.edge_weights,
             edge_tolerances=p2.edge_tolerances,
             channel_weights=dict(p2.channel_weights), mode="fixed",
-            descriptor_version="v2")
+            descriptor_version="v1")
     # unknown version
     with pytest.raises(ValueError):
         VS.VariableSimilarity(
@@ -301,9 +302,9 @@ def test_vsim_bad_dims_fail_loud():
             channel_weights=dict(p2.channel_weights), mode="fixed",
             descriptor_version="v9")
     # fit with wrong explicit version / bad width
-    X2, y2, o2 = _fit_matrix("v2")
+    X2, y2, o2 = _fit_matrix("v1")
     with pytest.raises(ValueError):
-        VS.fit_variable_similarity(X2, y2, o2, descriptor_version="v1")
+        VS.fit_variable_similarity(X2, y2, o2, descriptor_version="v9")
     with pytest.raises(ValueError):
         VS.fit_variable_similarity(np.zeros((10, 61)), [True] * 5
                                    + [False] * 5, ["a"] * 10)
@@ -329,7 +330,7 @@ def test_vsim_v1_bit_identical_and_roundtrip():
     got = VS.similarity_from_mse(mse, VS.default_params(), "BOUNDARY")
     assert abs(got - expect) < 1e-12
     # round-trips
-    for prof in (p1, VS.default_params("v2")):
+    for prof in (p1, VS.default_params("v1")):  # [Part 3] was "v2"
         back = VS.VariableSimilarity.from_dict(prof.as_dict())
         assert back.descriptor_version == prof.descriptor_version
         assert back.weights == prof.weights
@@ -338,11 +339,11 @@ def test_vsim_v1_bit_identical_and_roundtrip():
     legacy.pop("descriptor_version")
     assert VS.VariableSimilarity.from_dict(
         legacy).descriptor_version == "v1"
-    # zero-signal v2 returns the exact v2 uniform model
-    pz = VS.fit_variable_similarity(np.zeros((0, 59)), [], [],
-                                    descriptor_version="v2")
-    assert pz.descriptor_version == "v2"
-    assert pz.weights == VS.default_params("v2").weights
+    # zero-signal v1 returns the exact v1 uniform model [Part 3: was v2]
+    pz = VS.fit_variable_similarity(np.zeros((0, 136)), [], [],
+                                    descriptor_version="v1")
+    assert pz.descriptor_version == "v1"
+    assert pz.weights == VS.default_params("v1").weights
 
 
 # ------------------------------------------------------------------- L2
@@ -514,7 +515,7 @@ def _fake_pm_pair(n=4):
     ro_b = _fake_readouts(n)
     for r in ro_a + ro_b:
         r.colour = np.asarray(r.colour, dtype=float)
-        r.colour[7] = 0.0                    # measured (not abstained)
+        r.colour[7] = 0.0                    # [Part 3] slot 7 now ordinary (was v2 measured flag)
     pm_a = NS(places=places_a, place_ids=[p.place_id for p in places_a],
               readouts=ro_a, extent=100.0)
     pm_b = NS(places=places_b, place_ids=[p.place_id for p in places_b],
@@ -524,7 +525,7 @@ def _fake_pm_pair(n=4):
 
 def _fake_readouts(n=4):
     rng = np.random.default_rng(0)
-    dims = {"boundary": 17, "colour": 8, "surface": 10, "structure": 24}
+    dims = {"boundary": 39, "colour": 57, "surface": 33, "structure": 7}  # [Part 3] v1
     return [type("R", (), {k: rng.normal(size=d)
                             for k, d in dims.items()})()
             for _ in range(n)]
@@ -549,11 +550,11 @@ def test_unified_sum_formula_and_nonstacking():
         for ch in ("BOUNDARY", "COLOUR", "SURFACE", "STRUCTURE")}
     pm_a, pm_b = _fake_pm_pair()
     rng = np.random.default_rng(3)
-    dims = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
+    dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7}  # [Part 3] v1
     za = {ch: rng.normal(size=(4, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(4, d))
           for ch, d in dims.items()}
-    zb["COLOUR"][:, 7] = 0.0                       # measured colour
+    zb["COLOUR"][:, 7] = 0.0                       # [Part 3] ordinary slot (was v2 measured flag)
     pairs = [(i, i) for i in range(4)]
     prior = {"BOUNDARY": 1.5, "COLOUR": 0.5, "SURFACE": 1.0,
              "STRUCTURE": 0.7}
@@ -582,14 +583,14 @@ def test_unified_sum_formula_and_nonstacking():
 
     # non-stacking: vsim with wildly different CHANNEL weights (same
     # per-dim params -> identical by_channel) cannot move the score.
-    p_a = VS.default_params("v2")
+    p_a = VS.default_params("v1")  # [Part 3] was "v2"
     p_b = VS.VariableSimilarity(
         weights=p_a.weights, tolerances=p_a.tolerances,
         edge_weights=p_a.edge_weights,
         edge_tolerances=p_a.edge_tolerances,
         channel_weights={"BOUNDARY": 4.0, "COLOUR": 0.0,
                          "SURFACE": 4.0, "STRUCTURE": 0.0},
-        mode="fixed", descriptor_version="v2")
+        mode="fixed", descriptor_version="v1")  # [Part 3] was "v2"
     s_a = run(vsim=p_a)
     s_b = run(vsim=p_b)
     assert s_a["by_channel"] == s_b["by_channel"]
@@ -644,7 +645,7 @@ def test_decide_channel_scales_all_channels_and_guard():
     channel is refused at scale 1.0; scales stay in [0.75, 1.25]."""
     from matching.m70 import bounded_knobs as BK
     from matching.m70 import variable_similarity as VS
-    params = VS.active_params("v2")      # structure_gain 0.25
+    params = VS.active_params("v1")      # [Part 3] was "v2"; structure_gain 0.25
     conf = {"BOUNDARY": 0.9, "COLOUR": 0.2, "SURFACE": 0.8,
             "STRUCTURE": 0.7}
     dec = BK.decide_channel_scales(conf, params=params,

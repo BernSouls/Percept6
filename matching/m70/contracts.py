@@ -59,30 +59,15 @@ KERNEL_MODE: str = "per_dim"
 READOUT_DIMS_V1: Dict[str, int] = {
     "BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7,
 }
-#: [Build F2] Atomic compact descriptor v2 (opt-in, one schema version):
-#:   BOUNDARY 17 = 2 rings x 8 axial contour directions + strength; gradients
-#:                combine log-luminance and log-opponent chromatic channels
-#:                via the Di Zenzo tensor (SNR gated, no extent multiplier);
-#:   COLOUR    8 = inner/outer (a*, b*) + (a*, b*) spread + SNR confidence
-#:                + abstain flag; chroma-only (no L*), valid low-chroma
-#:                gray/white/black are measured, clipped/ultra-dark abstain;
-#:   SURFACE  10 = log-luminance fine/med/coarse energy + contrast +
-#:                brightness-only directionality (3) + patchiness (3);
-#:   STRUCTURE 24 = non-local object-scale 3 rings x 8 directions of strong
-#:                log-luminance contours strictly beyond BOUNDARY's support
-#:                radius (no local-disk duplication of BOUNDARY).
-READOUT_DIMS_V2: Dict[str, int] = {
-    "BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24,
-}
-DESCRIPTOR_VERSIONS: Tuple[str, ...] = ("v1", "v2")
+#: [Part 3] the compact v2 descriptor (READOUT_DIMS_V2 etc.) is DELETED:
+#: superseded by the atoms v3 basis for learned scoring and by this v1
+#: contract for m70 place readouts.  ``descriptor_version`` plumbing is
+#: kept (public API) but only "v1" is valid.
+DESCRIPTOR_VERSIONS: Tuple[str, ...] = ("v1",)
 DEFAULT_DESCRIPTOR_VERSION: str = "v1"
 _DESCRIPTOR_DIMS: Dict[str, Dict[str, int]] = {
-    "v1": READOUT_DIMS_V1, "v2": READOUT_DIMS_V2,
+    "v1": READOUT_DIMS_V1,
 }
-#: [Build F] v1 stays the default contract so every Build A-E artifact and
-#: fitted profile remains valid.  v2 is selected explicitly by
-#: ``descriptor_version="v2"`` on the map builder; the PC calibration script
-#: fits its FIT-only scales/temperatures.
 READOUT_DIMS: Dict[str, int] = READOUT_DIMS_V1
 
 
@@ -153,34 +138,6 @@ READOUT_SCALE_FLOORS: Dict[str, Dict[int, float]] = {
     "SURFACE": {26: 0.25, 30: 0.25, 31: 0.50, 32: 0.50},
     "STRUCTURE": {3: 0.25, 5: 0.10, 6: 0.10},
 }
-#: [Build H] v2 FIT-ONLY calibration slots, REFITTED 2026-12-23 on ETH-80
-#: objects 1-3 of every category (24 objects; same-instance positives,
-#: same-category different-object hard negatives, seeded cross-category
-#: negatives) by scripts/pc_eval_build_h.py after the Build H
-#: border-illuminant post-gain-clip removal (placemap.py).  CONFIRM
-#: objects 4-6 were never touched during fitting.  STRUCTURE
-#: temperature is unchanged from Build G (0.0241, confirmed stable);
-#: its readouts do not depend on colour constancy.  Full provenance
-#: lives in docs/verification/h-results.json.
-V2_FIT_STATUS: str = "fitted_build_h_multi_object_2026-12-23"
-READOUT_SCALES_V2: Dict[str, Tuple[float, ...]] = {
-    "BOUNDARY": (0.283834, 0.177408, 0.14458, 0.122555, 0.110954, 0.122141, 0.14509, 0.167924, 0.193061, 0.142892, 0.11936, 0.0999835, 0.0950283, 0.101687, 0.123936, 0.145151, 0.0928983),
-    "COLOUR": (6.97785, 32.1774, 7.49913, 29.0102, 6.24693, 11.9913, 0.0548195, 0.05),
-    "SURFACE": (0.10795, 0.0811269, 0.0968187, 0.316751, 0.470832, 0.40604, 0.264067, 0.121067, 0.284892, 0.05),
-    "STRUCTURE": (0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.0598162, 0.0896331, 0.0618804, 0.05, 0.05, 0.05, 0.05, 0.05, 0.0739441, 0.119, 0.0722056, 0.05, 0.05),
-}
-READOUT_SCALE_FLOORS_V2: Dict[str, Dict[int, float]] = {
-    "BOUNDARY": {sl: 0.05 for sl in range(17)},
-    "COLOUR": {6: 0.05, 7: 0.05},
-    "SURFACE": {sl: 0.05 for sl in range(10)},
-    "STRUCTURE": {sl: 0.05 for sl in range(24)},
-}
-READOUT_TEMPERATURE_V2: Dict[str, float] = {
-    "BOUNDARY": 0.209048,
-    "COLOUR": 0.170085,
-    "SURFACE": 0.292807,
-    "STRUCTURE": 0.0241346,
-}
 SD_FLOOR: float = 0.05
 #: [v2.1] slots above carry their physical floor (not the old 0.05).
 for _ch, _dims in READOUT_SCALE_FLOORS.items():
@@ -211,18 +168,6 @@ for _ch, _dim in READOUT_DIMS.items():                # fail loud, not -O-able
     if len(READOUT_SCALES.get(_ch, ())) != _dim:
         raise ImportError("READOUT_SCALES[%s] length %d != READOUT_DIMS %d"
                           % (_ch, len(READOUT_SCALES.get(_ch, ())), _dim))
-for _ch, _dim in READOUT_DIMS_V2.items():             # v2 fail loud too
-    if len(READOUT_SCALES_V2.get(_ch, ())) != _dim:
-        raise ImportError("READOUT_SCALES_V2[%s] length %d != dim %d"
-                          % (_ch, len(READOUT_SCALES_V2.get(_ch, ())), _dim))
-    for _slot, _floor in READOUT_SCALE_FLOORS_V2.get(_ch, {}).items():
-        if float(READOUT_SCALES_V2[_ch][_slot]) < float(_floor) - 1e-12:
-            raise ImportError("READOUT_SCALES_V2[%s][%d] below floor"
-                              % (_ch, _slot))
-    if not (math.isfinite(READOUT_TEMPERATURE_V2.get(_ch, 0.0))
-            and READOUT_TEMPERATURE_V2[_ch] > 0.0):
-        raise ImportError("READOUT_TEMPERATURE_V2[%s] must be > 0" % _ch)
-
 #: [AUDIT 2 / root-cause fix] per-channel similarity TEMPERATURE.
 #: [v2.1] Calibrated for the DEFAULT per-dim kernel
 #: mean_d exp(-dz_d^2 / T_ch): m70_fit_readouts solves T_ch by bisection
@@ -243,51 +188,25 @@ for _ch in READOUT_DIMS:
 
 def readout_scales_for(version: str = DEFAULT_DESCRIPTOR_VERSION
                        ) -> Dict[str, Tuple[float, ...]]:
-    """Per-version readout scales (v1 fitted; v2 placeholder until FIT)."""
+    """Readout scales (v1 fitted; the v2 tables were deleted in Part 3)."""
     if version == "v1":
         return READOUT_SCALES
-    if version == "v2":
-        return READOUT_SCALES_V2
     raise ValueError("unknown descriptor_version %r" % (version,))
 
 
 def readout_temperature_for(version: str = DEFAULT_DESCRIPTOR_VERSION
                             ) -> Dict[str, float]:
-    """Per-version similarity temperatures (fit-only; never shared)."""
+    """Similarity temperatures (fit-only; never shared across versions)."""
     if version == "v1":
         return READOUT_TEMPERATURE
-    if version == "v2":
-        return READOUT_TEMPERATURE_V2
     raise ValueError("unknown descriptor_version %r" % (version,))
-
-
-def feature_dim_slice(channel: str, version: str) -> Optional[slice]:
-    """[Audit] the FEATURE dims of a channel's readout vector, as a slice.
-
-    v2 COLOUR carries 8 slots: 0..5 are measured features (inner/outer
-    a*,b* and their spread) while 6 (SNR confidence) and 7 (abstain
-    flag) are METADATA.  Feature math (agreement means, distances,
-    dispersions) must run over ``slice(0, 6)`` for ("COLOUR", "v2") --
-    the metadata slots are near-constant placeholders whose tiny
-    normalisation scales (0.05) otherwise dominate distances.  Every
-    other (channel, version) pair is all-feature: ``None``.
-
-    The schema width stays 8 (READOUT_DIMS_V2 / READOUT_SCALES_V2
-    unchanged) for cache compatibility; this helper only tells
-    consumers which dims are feature math.
-    """
-    if channel == "COLOUR" and version == "v2":
-        return slice(0, 6)
-    return None
 
 
 def readout_scale_floors_for(version: str = DEFAULT_DESCRIPTOR_VERSION
                              ) -> Dict[str, Dict[int, float]]:
-    """Per-version physical scale floors."""
+    """Physical scale floors (v1; v2 floors deleted in Part 3)."""
     if version == "v1":
         return READOUT_SCALE_FLOORS
-    if version == "v2":
-        return READOUT_SCALE_FLOORS_V2
     raise ValueError("unknown descriptor_version %r" % (version,))
 
 #: Landmark families the master map may declare (Item 2 fills the extractor).
@@ -304,18 +223,15 @@ FEATURE_META_DIMS_V1 = {
 }
 
 
-def feature_dims(channel: str, version: str):
-    """[Part 2C-IND] indices of the FEATURE dims of a channel readout
-    (all dims minus the version's metadata slots).  v2 COLOUR slices to
-    0:6 (feature_dim_slice); every other (channel, version) uses this
-    explicit table.  Channel distance/agreement math must run over
-    exactly these dims -- metadata slots (confidence/abstain flags,
-    strength gates, anchor re-encodings) otherwise dominate or
-    double-count in distances."""
-    if channel == "COLOUR" and version == "v2":
-        return tuple(range(6))
-    _all = readout_dims_for(version)[channel]
-    _meta = FEATURE_META_DIMS_V1.get(channel, ()) if version == "v1" else ()
+def feature_dims(channel: str):
+    """[Part 2C-IND] indices of the FEATURE dims of a channel's v1
+    readout (all dims minus FEATURE_META_DIMS_V1).  Channel
+    distance/agreement math must run over exactly these dims --
+    metadata slots (strength gates, anchor re-encodings,
+    coarse duplicates) otherwise dominate or double-count in
+    distances."""
+    _all = READOUT_DIMS_V1[channel]
+    _meta = FEATURE_META_DIMS_V1.get(channel, ())
     return tuple(d for d in range(int(_all)) if d not in _meta)
 
 

@@ -98,7 +98,7 @@ def _terms_of(res, ga, gb):
 
 
 def _match(ga, gb, use_vsim, diagnostics=False):
-    """H._match_v2_pair semantics + optional vsim/diagnostics (the H
+    """H._match_pair semantics + optional vsim/diagnostics (the H
     helper does not accept those kwargs)."""
     kw = dict(vote_mode="per_channel", llr_profile=_WP,
               c_out=(0.0 if _WP is not None else None),
@@ -307,7 +307,7 @@ def _verify_mv(chain, query_vg, profile, exclude_tags, mode):
     chosen = max(tags, key=lambda t: EV.bag_score(
         I._pm(chain["views"][t]), q_pm))
     vg = chain["views"][chosen]
-    res = H._match_v2_pair(vg, query_vg, llr_profile=profile)
+    res = H._match_pair(vg, query_vg, llr_profile=profile)
     if res is None:
         return None, dict(chosen_tag=chosen)
     align = res["alignment"]
@@ -500,7 +500,7 @@ def main(argv=None):
         for vn in ("base", "oop", "inplane"):
             pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
             pm = H.load_or_build_places(cache_dir, pth, lab, vn, size=SIZE,
-                                        descriptor_version="v2")
+                                        descriptor_version="v1")  # [Part 3] was "v2"
             fit_views[(lab, vn)] = ViewGraph(pm, None)
     _log("FIT views ready (%.0fs)" % (time.time() - t0))
 
@@ -511,14 +511,14 @@ def main(argv=None):
     X = np.array([r["mse"] for r in oks], dtype=np.float64)
     y = [bool(r["same"]) for r in oks]
     objs = [o for r in oks for o in r["objects"]]
-    vsim_v2 = VS.fit_variable_similarity(
-        X, y, objs, higher_is_more_similar=False, descriptor_version="v2",
+    vsim_v1 = VS.fit_variable_similarity(
+        X, y, objs, higher_is_more_similar=False, descriptor_version="v1",  # [Part 3] was "v2"
         mode="learned_static", structure_gain=0.25)
     _log("L1 fitted: n=%d pos=%d neg=%d (%.0fs)"
          % (len(oks), sum(y), len(y) - sum(y), time.time() - t0))
 
     # ---- L2 fit (pass B FIT scoring under L1) ----------------------------
-    recs_b = _fit_pass(cache_dir, fit_views, profile_h, vsim_v2, True,
+    recs_b = _fit_pass(cache_dir, fit_views, profile_h, vsim_v1, True,
                        args.workers, "j_fitB.json")
     okb = [r for r in recs_b if r.get("ok")]
     ch_vals = {ch: [r["by_channel"][ch] for r in okb] for ch in CHANNELS}
@@ -540,10 +540,10 @@ def main(argv=None):
     bs_corr = float(np.corrcoef(bs_b, bs_s)[0, 1]) if len(hn) > 2 else None
     results["fit"] = dict(
         n_pairs_passA=len(oks), n_pairs_passB=len(okb),
-        l1=dict(descriptor_version=vsim_v2.descriptor_version,
-                mode=vsim_v2.mode,
-                weight_range={ch: [min(vsim_v2.weights[ch]),
-                                   max(vsim_v2.weights[ch])]
+        l1=dict(descriptor_version=vsim_v1.descriptor_version,
+                mode=vsim_v1.mode,
+                weight_range={ch: [min(vsim_v1.weights[ch]),
+                                   max(vsim_v1.weights[ch])]
                               for ch in CHANNELS}),
         l2=dict(combo_weights=combo,
                 curve_max_abs={ch: curves[ch].max_abs for ch in CHANNELS},
@@ -576,10 +576,10 @@ def main(argv=None):
         for vn in ("base", "oop", "inplane"):
             pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
             views[(lab, vn)] = H.load_or_build_view(
-                cache_dir, pth, lab, vn, size=SIZE, descriptor_version="v2")
+                cache_dir, pth, lab, vn, size=SIZE, descriptor_version="v1")  # [Part 3] was "v2"
         pth, _ = H._variant_image(eth, cat, folder, "warm", SIZE, cache_dir)
         pmw = H.load_or_build_places(cache_dir, pth, lab, "warm", size=SIZE,
-                                     descriptor_version="v2")
+                                     descriptor_version="v1")  # [Part 3] was "v2"
         views[(lab, "warm")] = ViewGraph(pmw, None)
     _log("CONFIRM views ready (%.0fs)" % (time.time() - t0))
 
@@ -591,7 +591,7 @@ def main(argv=None):
             vg.places, vg.channels).reliability)
     knob_by_q = {}
     for lab in labels24:
-        dec = BK.decide_channel_scales(rel_by_q[lab], params=vsim_v2)
+        dec = BK.decide_channel_scales(rel_by_q[lab], params=vsim_v1)
         knob_by_q[lab] = {ch: float(d.scale) for ch, d in dec.items()}
 
     # ---- L3 enrollment weights -------------------------------------------
@@ -617,7 +617,7 @@ def main(argv=None):
     global _WV, _WP, _WV2
     _WV = views
     _WP = profile_h
-    _WV2 = vsim_v2
+    _WV2 = vsim_v1
     arms_out = {}
     diag_out = {}
     for cond_name, variant in CONDITIONS:

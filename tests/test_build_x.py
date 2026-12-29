@@ -95,9 +95,8 @@ def test_refresh_2d_preserves_fg_mask_and_view_id(monkeypatch):
     seen = {}
 
     def fake_build(prev_graph, image, positions, view_id=None,
-                   object_id=None, fg_mask=None, prev_geoms=None,
-                   **kw):
-        seen.update(view_id=view_id, fg_mask=fg_mask)
+                   object_id=None, prev_geoms=None, **kw):
+        seen.update(view_id=view_id, kw=kw)
         return NS(view_id=view_id, object_id=object_id), {}, False
 
     monkeypatch.setattr(Rmod, "build_tracked_map", fake_build)
@@ -109,7 +108,11 @@ def test_refresh_2d_preserves_fg_mask_and_view_id(monkeypatch):
     r._cur_view_id = "tracked:42"
     assert r._refresh_2d(NS()) is True
     assert seen["view_id"] == "tracked:42"        # current, not stale
-    assert seen["fg_mask"] is mask                # mask preserved
+    #: [Part 3] fg_mask was a v2-only placemap param: no longer
+    #: forwarded to build_tracked_map; the runner's frame-mask
+    #: STATE must survive the refresh untouched instead.
+    assert "fg_mask" not in seen["kw"]
+    assert r._frame_fg_mask is mask                # mask state preserved
     assert r._pm.view_id == "tracked:42"
     # fallback: nothing recorded this frame -> map's own id stands
     r._cur_view_id = None

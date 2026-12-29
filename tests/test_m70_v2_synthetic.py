@@ -467,8 +467,11 @@ def test_structure_modulation_uses_tolerance_and_leaves_raw_node_intact():
         VS.channel_similarity(za["COLOUR"][i], zb["COLOUR"][j],
                               params, "COLOUR") for i, j in pairs])
     raw = float(np.sum(raw_vals * pw) / max(pw.sum(), 1e-12))
+    #: [Part 3] node COLOUR mean is over feature dims only (v1
+    #: metadata slots 51/52/53/56 excluded in _score).
+    _fd = C.feature_dims("COLOUR")
     vals = [float(np.mean(np.exp(
-        -((za["COLOUR"][i] - zb["COLOUR"][j]) ** 2)
+        -((za["COLOUR"][i][list(_fd)] - zb["COLOUR"][j][list(_fd)]) ** 2)
         / COR.READOUT_TEMPERATURE["COLOUR"]))) for i, j in pairs]
     raw_plain = float(np.sum(np.asarray(vals) * pw) / max(pw.sum(), 1e-12))
     assert sc["node"]["COLOUR"] == pytest.approx(raw_plain, abs=1e-9)

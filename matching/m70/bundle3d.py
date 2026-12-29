@@ -20,21 +20,19 @@ CameraPose = _CameraPose
 
 try:
     from matching.m70.contracts import (CHANNELS, READOUT_DIMS,
-                                        READOUT_DIMS_V2, PlaceReadouts,
+                                        PlaceReadouts,
                                         descriptor_version_for_dims)
 except ModuleNotFoundError as exc:
     if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
         raise
     CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
     READOUT_DIMS = dict(zip(CHANNELS, (39, 57, 33, 7)))
-    READOUT_DIMS_V2 = dict(zip(CHANNELS, (17, 8, 10, 24)))
+    #: [Part 3] v1-only fallback (READOUT_DIMS_V2 deleted with v2).
 
     def descriptor_version_for_dims(dims):
         got = {ch: int(dims.get(ch, -1)) for ch in CHANNELS}
         if got == READOUT_DIMS:
             return "v1"
-        if got == READOUT_DIMS_V2:
-            return "v2"
         raise ValueError("readout dims do not match any descriptor version")
 
     @dataclass(frozen=True)
@@ -151,7 +149,7 @@ class PlaceBundle3D:
             _version = descriptor_version_for_dims(_dims)
         except ValueError:
             raise ValueError('invalid slot dims: %r' % (_dims,))
-        _expected = READOUT_DIMS if _version == "v1" else READOUT_DIMS_V2
+        _expected = READOUT_DIMS  #: [Part 3] v1-only
         for ch in CHANNELS:
             name = ch.lower()
             v = tuple(map(float, getattr(self, name)))

@@ -53,7 +53,8 @@ def _pose_from_centre(view_id, centre):
 
 
 # ---------------------------------------------------------------- builders
-def _v2_readout(pid, vals):
+#: [Part 3] v1 widths (39/57/33/7).
+def _v1_readout(pid, vals):
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals[0]), colour=tuple(vals[1]),
         surface=tuple(vals[2]), structure=tuple(vals[3]))
@@ -70,18 +71,17 @@ def _placemap(view, anchors, vals_list, *, centroid=(64.0, 64.0),
             centroid=centroid, extent=extent, frame_angle=0.0,
             r_norm=0.1, theta=0.0, curvature_norm=0.0,
             n_rings=3, n_sectors=8))
-        reads.append(_v2_readout(pid, vals))
+        reads.append(_v1_readout(pid, vals))
     return C.PlaceMap(view_id=view, object_id="o/x", centroid=centroid,
                       extent=extent, support_radius=26.0,
                       places=tuple(places), readouts=tuple(reads))
 
 
 def _vals_for(k):
-    return (tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(17)),
-            tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(6))
-            + (0.1, 0.0),
-            tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(10)),
-            tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(24)))
+    return (tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
+            tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+            tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
+            tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7)))
 
 
 def _orbit_pair(k_star=10, offset_px=6.0):
@@ -562,7 +562,9 @@ def test_hygiene_invariants():
     except (ModuleNotFoundError, ValueError):
         found = None
     assert found is None
-    assert C.READOUT_TEMPERATURE_V2["STRUCTURE"] == 0.0241346
+    #: [Part 3] v1 temps only (V2 table deleted); V2 name absent.
+    assert C.READOUT_TEMPERATURE["STRUCTURE"] == 0.3593578805181601
+    assert not hasattr(C, "READOUT_TEMPERATURE_V2")
     v3d = (ROOT / "matching" / "m70" / "verify3d.py").read_text()
     assert "camera_adapter" not in v3d
     assert "_degrees" not in v3d

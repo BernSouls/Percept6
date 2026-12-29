@@ -217,37 +217,14 @@ def motif_similarity(m1: Motif, m2: Motif,
         raise ValueError(
             "motif_similarity descriptor version mismatch: %s vs %s"
             % (v1, v2))
+    #: [Part 3] v1-only: the v2 scales/temps + COLOUR-abstention-NaN
+    #: appearance branch died with the v2 descriptor (mixed-version
+    #: pairs already fail loud above; v2 dims raise in
+    #: descriptor_version_for_dims).
     app_vals = []
-    if v1 == "v2":
-        scales = C.readout_scales_for("v2")
-        temps = C.readout_temperature_for("v2")
-        for k, ch in enumerate(CHANNELS):
-            a = np.asarray(m1.center_readouts[k], dtype=np.float64) \
-                / np.asarray(scales[ch], dtype=np.float64)
-            b = np.asarray(m2.center_readouts[k], dtype=np.float64) \
-                / np.asarray(scales[ch], dtype=np.float64)
-            # [Audit] v2 COLOUR appearance over feature dims 0..5 only
-            # (conf/abstain metadata excluded from the channel mean;
-            # the abstention NaN below still keys off dim 7).
-            _fsl = C.feature_dim_slice(ch, "v2")
-            if _fsl is not None:
-                a = a[_fsl]
-                b = b[_fsl]
-            app_vals.append(float(np.mean(np.exp(-((a - b) ** 2)
-                                                 / float(temps[ch])))))
-            #: [Build F3 / #2] COLOUR abstention (both rows colour[7]>0.5):
-            #: no colour measurement -- that channel contributes NaN ->
-            #: nanmean below (excluded), never a fabricated agreement.
-        _ab1 = float(m1.center_readouts[1][7]) > 0.5 if len(
-            m1.center_readouts) > 1 else False
-        _ab2 = float(m2.center_readouts[1][7]) > 0.5 if len(
-            m2.center_readouts) > 1 else False
-        if _ab1 or _ab2:
-            app_vals[1] = float("nan")
-    else:
-        for k, ch in enumerate(CHANNELS):
-            app_vals.append(VS.channel_similarity(
-                m1.center_readouts[k], m2.center_readouts[k], params, ch))
+    for k, ch in enumerate(CHANNELS):
+        app_vals.append(VS.channel_similarity(
+            m1.center_readouts[k], m2.center_readouts[k], params, ch))
     finite_vals = [v for v in app_vals if np.isfinite(v)]
     appearance = float(np.mean(finite_vals)) if finite_vals else 0.0
     return float(np.clip(0.75 * structural + 0.25 * appearance, 0.0, 1.0))

@@ -236,8 +236,7 @@ def test_score_uses_child_place_map(case2):
     r._pm = case["stored"].views[0].places
     path = "/tmp/s_child_pm.png"
     Image.fromarray(frames[1]["image"]).save(path)
-    child_pm = build_place_map(path, view_id="child_pm", object_id="book",
-                               descriptor_version="v2")
+    child_pm = build_place_map(path, view_id="child_pm", object_id="book")  # [Part 3] v1
     seen = []
     orig = r._pass1
 
@@ -256,8 +255,7 @@ def test_score_uses_child_place_map(case2):
     assert seen and all(pm is r._pm for pm in seen)
     # Same-frame reslice (view_id "<cid>@<current>") IS honoured.
     child_pm2 = build_place_map(path, view_id="part:a@%s" % r._pm.view_id,
-                                object_id="book",
-                                descriptor_version="v2")
+                                object_id="book")  # [Part 3] v1
     r.child_keyframes = {"part:a": [{"place_map": child_pm2}]}
     seen.clear()
     r._score("part:a", {})

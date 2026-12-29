@@ -49,7 +49,7 @@ def run_once(seq_dir,gt_dir,max_frames,stride,stage2,stage3,use_mask,tag):
     pth0=tmp/f"{tag}_0.png"; Image.fromarray(imgs[0]).save(pth0)
     view0=frontend.load_view(str(pth0))
     pm0=build_place_map(str(pth0),view_id=f"{tag}:0",object_id=tag,
-                        descriptor_version="v2",view_input=view0)
+                        descriptor_version="v1",view_input=view0)  # [Part 3] was "v2"
     geoms0=build_channel_geometries(pm0,str(pth0),view_fields=view0.fields)
     stored=StoredObject(tag,(ViewGraph(pm0,geoms0),))
     runner=Stage1Runner([stored],llr_profile=harness_profile(),

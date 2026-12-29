@@ -298,10 +298,8 @@ def fg_mask_from_box(shape, box):
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       positions: Mapping[Any, Sequence[float]], *,
                       view_id: str, object_id: str,
-                      descriptor_version: str = "v2",
-                      fg_mask: Optional[np.ndarray] = None,
+                      descriptor_version: str = "v1",  # [Part 3] was "v2"
                       prev_geoms: Optional[Mapping[str, Any]] = None,
-                      gate_candidates_by_fg_mask: bool = False,
                       region: Optional[Sequence[float]] = None,
                       support_radius: Optional[float] = None,
                       live_ids: Any = None,
@@ -323,11 +321,13 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
     view_input = tracked_view_input(prev_graph, image, positions,
                                     live_ids=live_ids)
     try:
+        #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
+        #: placemap params, deleted with v2; candidate isolation is
+        #: now the tracked graph's job (tracked_view_input keep_ids).
         pm = build_place_map(
             "unused", view_id=view_id, object_id=object_id,
             descriptor_version=descriptor_version,
-            view_input=view_input, fg_mask=fg_mask,
-            gate_candidates_by_fg_mask=bool(gate_candidates_by_fg_mask),
+            view_input=view_input,
             region=region, support_radius=support_radius,
             coverage_fill=bool(coverage_fill),
             interior_map=interior_map,
@@ -1524,9 +1524,38 @@ class Stage1Runner:
             # Z8d-era (None, mask, False) return made prompted
             # builds "ungated" (_z5_pm_gated=False), permanently
             # blocking freeze_anchor -- the fg_mask trap.
+            # [Part 3b] v1-native gating: the v2 placemap fg_mask/
+            # gate params are deleted, so the caller mask now
+            # restricts the tracked build via ``region`` (the
+            # surviving placemap mechanism -- anchors + frame
+            # statistics inside the disk), with region statistics
+            # mirroring the belief branch below (median centre,
+            # r90 aperture + support pad, 0.55x max-extent floor).
+            # A mask with <4 px yields region None (legacy full
+            # build) rather than a fabricated disk.
             if getattr(self, "enable_z5_fixes", False):
                 self._z5_seed_pending = True
-            return None, caller_fg_mask, True
+            _region = None
+            _m = np.asarray(caller_fg_mask, bool)
+            if _m.ndim == 2 and int(_m.sum()) >= 4:
+                _ys, _xs = np.nonzero(_m)
+                if len(_xs) > 4000:
+                    _sel = np.linspace(0, len(_xs) - 1, 4000).astype(int)
+                    _xs, _ys = _xs[_sel], _ys[_sel]
+                _arr = np.c_[_xs, _ys].astype(float)
+                _cmed = np.median(_arr, axis=0)
+                _r90 = float(np.percentile(
+                    np.linalg.norm(_arr - _cmed, axis=1), 90))
+                if np.isfinite(_r90) and _r90 > 0.0:
+                    _prev_sup = (float(getattr(
+                        self._pm, "support_radius", 0.0) or 0.0)
+                        if self._pm is not None else 0.0)
+                    _ext = 2.0 * (_r90 + _prev_sup) * 1.1
+                    _ext = max(_ext, 0.55 * float(
+                        getattr(self, "_z4_max_extent", 0.0) or 0.0))
+                    _region = (float(_cmed[0]), float(_cmed[1]),
+                               float(_ext))
+            return _region, caller_fg_mask, True
         if not getattr(self, "enable_motion_gated_places", False):
             return None, None, False
         self._z4_gate_calls = int(getattr(self, "_z4_gate_calls", 0)) + 1
@@ -1846,8 +1875,8 @@ class Stage1Runner:
             view_id=(getattr(self, "_cur_view_id", None)
                      or self._pm.view_id),
             object_id=self._pm.object_id,
-            fg_mask=_fgm, prev_geoms=self._geoms,
-            gate_candidates_by_fg_mask=_gate, region=_region,
+            prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
+            region=_region,
             support_radius=_pin, coverage_fill=_z5,
             typed_structure=_z5, additive_first=_z5,
             colour_step_mode=("local" if _z5 else "legacy"),
@@ -1864,7 +1893,7 @@ class Stage1Runner:
                 view_id=(getattr(self, "_cur_view_id", None)
                          or self._pm.view_id),
                 object_id=self._pm.object_id,
-                fg_mask=self._frame_fg_mask, prev_geoms=self._geoms,
+                prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                 support_radius=_pin, coverage_fill=_z5,
                 typed_structure=_z5, additive_first=_z5,
                 colour_step_mode=("local" if _z5 else "legacy"),
@@ -4445,8 +4474,8 @@ class Stage1Runner:
                 self._prev_graph, self._image, positions,
                 view_id=view_id, object_id=object_id,
                 live_ids=set(positions),
-                fg_mask=_z4fgm, prev_geoms=self._geoms,
-                gate_candidates_by_fg_mask=_z4gate, region=_z4reg,
+                prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
+                region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=_z5m,
                 typed_structure=_z5m, additive_first=_z5m,
                 colour_step_mode=("local" if _z5m else "legacy"),
@@ -4461,7 +4490,7 @@ class Stage1Runner:
                     self._prev_graph, self._image, positions,
                     view_id=view_id, object_id=object_id,
                     live_ids=set(positions),
-                    fg_mask=fg_mask, prev_geoms=self._geoms,
+                    prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                     support_radius=_pin_sup, coverage_fill=_z5m,
                     typed_structure=_z5m, additive_first=_z5m,
                     colour_step_mode=("local" if _z5m else "legacy"),
@@ -5863,10 +5892,12 @@ class Stage1Runner:
 
     def _reslice_child(self, cid: str, ctids: List[str],
                        meas: Dict[str, Any], mask: np.ndarray) -> None:
-        """Re-slice the current frame for one child part:
-        build_place_map(fg_mask=part_hull) so the STRUCTURE v2 annulus
-        cannot bleed across the hinge.  Best-effort: the hull mask and
-        per-slot observable mask are always stored."""
+        """Re-slice the current frame for one child part.
+        [Part 3] was build_place_map(fg_mask=part_hull) gating the
+        STRUCTURE v2 annulus; v1 has no annulus/mask gate -- the
+        pruned tracked graph (keep_ids) is the isolation mechanism.
+        Best-effort: the hull mask and per-slot observable mask are
+        always stored."""
         entry: Dict[str, Any] = {
             "part_fg_mask": mask,
             "observable_tids": {t: bool(meas[t][2].observable)
@@ -5899,7 +5930,7 @@ class Stage1Runner:
                 entry["place_map"] = build_place_map(
                     "unused", view_id="%s@%s" % (cid, pm.view_id),
                     object_id=getattr(pm, "object_id", "part"),
-                    descriptor_version="v2", view_input=view, fg_mask=mask,
+                    view_input=view,  # [Part 3] v1 default; fg_mask kwarg deleted
                     interior_map=_imap_rc,
                     enable_l8_cluttered_figure_weight=_l8_rc)
                 entry["pruned"] = True
@@ -5910,7 +5941,7 @@ class Stage1Runner:
                 entry["place_map"] = build_place_map(
                     "unused", view_id="%s@%s" % (cid, pm.view_id),
                     object_id=getattr(pm, "object_id", "part"),
-                    descriptor_version="v2", view_input=view, fg_mask=mask,
+                    view_input=view,  # [Part 3] v1 default; fg_mask kwarg deleted
                     interior_map=_imap_rc,
                     enable_l8_cluttered_figure_weight=_l8_rc)
                 entry["pruned"] = False

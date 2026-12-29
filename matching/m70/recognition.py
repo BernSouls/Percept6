@@ -31,8 +31,10 @@ class ViewConfig:
             raise ValueError(f"unknown descriptor_version {self.descriptor_version!r}")
         cc = self.colour_constancy
         if cc is None:
-            cc = ("border_illuminant" if self.descriptor_version == "v2"
-                  else "none")
+            #: [Part 3] v1-only: the v2 border_illuminant default died
+            #: with the v2 descriptor (version validation above already
+            #: restricts to "v1").
+            cc = "none"
             object.__setattr__(self, "colour_constancy", cc)
         if cc not in COLOUR_CONSTANCY_MODES:
             raise ValueError(f"unknown colour_constancy {cc!r}")

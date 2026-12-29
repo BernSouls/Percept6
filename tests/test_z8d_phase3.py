@@ -327,7 +327,9 @@ def test_p1_guardrail_lines_untouched():
     cons = (root / "p6ext" / "consensus.py").read_text()
     assert "np.where(both_achroma, 0.0, part1)" in cons
     contracts = (root / "matching" / "m70" / "contracts.py").read_text()
-    assert '"STRUCTURE": 0.0241346' in contracts
+    #: [Part 3] was the v2 STRUCTURE temperature 0.0241346, deleted
+    #: with the v2 tables; the surviving v1 calibration is the pin.
+    assert '"STRUCTURE": 0.3593578805181601' in contracts
 
 
 # ------------------------------------------------------------------ L7

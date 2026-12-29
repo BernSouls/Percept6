@@ -35,7 +35,8 @@ from matching.m70 import dorsal                            # noqa: E402
 
 
 # ------------------------------------------------------------------ helpers
-def _v2_readout(pid: str, vals) -> C.PlaceReadouts:
+#: [Part 3] v1 widths (39/57/33/7); was v2 helper.
+def _v1_readout(pid: str, vals) -> C.PlaceReadouts:
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals["BOUNDARY"]),
         colour=tuple(vals["COLOUR"]), surface=tuple(vals["SURFACE"]),
@@ -54,7 +55,7 @@ def _placemap(view: str, anchors, vals_list, *, support: float = 26.0,
             r_norm=math.hypot(x - centroid[0], y - centroid[1]) / 100.0,
             theta=math.atan2(y - centroid[1], x - centroid[0]) % (2 * math.pi),
             curvature_norm=0.0, n_rings=3, n_sectors=8))
-        reads.append(_v2_readout(pid, vals))
+        reads.append(_v1_readout(pid, vals))
     return C.PlaceMap(view_id=view, object_id="o/" + view.split(":")[0],
                       centroid=centroid, extent=100.0, support_radius=support,
                       places=tuple(places), readouts=tuple(reads))
@@ -63,9 +64,8 @@ def _placemap(view: str, anchors, vals_list, *, support: float = 26.0,
 def _vals(rng: np.random.Generator, n: int):
     out = []
     for _ in range(n):
-        v = {ch: tuple(float(x) for x in rng.normal(size=C.READOUT_DIMS_V2[ch]))
+        v = {ch: tuple(float(x) for x in rng.normal(size=C.READOUT_DIMS_V1[ch]))
              for ch in CHANNELS}
-        v["COLOUR"] = v["COLOUR"][:7] + (0.0,)          # valid (not abstained)
         out.append(v)
     return out
 
@@ -84,9 +84,8 @@ def _warp_scene():
     vals_b = []
     for k in range(len(anchors)):
         nb = {ch: tuple(vals[k][ch][d] + float(rng.normal(scale=0.03))
-                         for d in range(C.READOUT_DIMS_V2[ch]))
+                         for d in range(C.READOUT_DIMS_V1[ch]))
               for ch in CHANNELS}
-        nb["COLOUR"] = nb["COLOUR"][:7] + (0.0,)
         vals_b.append(nb)
     b = _placemap("b:0", anchors_b, vals_b)
     # impostor: same anchors, readouts permuted (unrelated place identity)
@@ -168,7 +167,7 @@ def test_local_warp_requires_consistency_and_positive_knobs():
         COR.match_pair(a, b, local_warp=True, warp_budget_frac=0.0)
 
 
-# ------------------------------------------------------------------ orbit_depth on v2
+# ------------------------------------------------------------------ orbit_depth
 def _camera(e_deg, a_deg):
     e, a = np.deg2rad((e_deg, a_deg))
     return np.array([[math.cos(a), 0., math.sin(a)],
@@ -196,9 +195,9 @@ def _orbit_scene(corrupt: int = -1):
     vals = _vals(rng, 4)
     ma = _placemap("oa:000-000", anchors_a, vals, centroid=ca)
     mb = _placemap("ob:045-000", anchors_b, vals, centroid=cb)
-    # pin the descriptor version: these are v2 maps (17/8/10/24), so any
-    # v1 column-index bug in orbit_depth would fail loudly here.
-    assert C.descriptor_version_of_map(ma) == "v2"
+    # pin the descriptor version: these are v1 maps (39/57/33/7)
+    # [Part 3: was v2 (17/8/10/24) -- orbit_depth is version-agnostic].
+    assert C.descriptor_version_of_map(ma) == "v1"
     pairs = tuple((pa.place_id, pb.place_id)
                   for pa, pb in zip(ma.places, mb.places))
     al = C.SharedAlignment(query_view=ma.view_id, stored_view=mb.view_id,
@@ -208,7 +207,7 @@ def _orbit_scene(corrupt: int = -1):
     return ma, mb, al, va, vb, zs
 
 
-def test_orbit_depth_recovers_depth_on_v2():
+def test_orbit_depth_recovers_depth_on_v1():
     ma, mb, al, va, vb, zs = _orbit_scene()
     lifted, depths, meta = dorsal.orbit_depth(ma, mb, al, va, vb)
     assert meta["sin_angle"] > 0.15
@@ -293,26 +292,6 @@ def test_folded_attribute_never_claims_a_position(monkeypatch):
     assert 10 not in cg.noted
 
 
-def test_bag_score_excludes_abstained_colour_rows():
-    """[Build G] bag_score must not NaN-poison on abstained COLOUR rows.
-
-    place_features sets the COLOUR block of abstained rows (colour[7] > 0.5)
-    to NaN by design; bag_score excludes non-finite channel slices from the
-    pair mean, so a fully-abstained candidate scores exactly like the
-    3-channel (keep_channels) BAG.
-    """
-    from matching.m70 import evaluation as EV
-    base_vals = dict(BOUNDARY=(0.1,) * 17, COLOUR=(10.0,) * 6 + (0.1, 0.0),
-                     SURFACE=(0.2,) * 10, STRUCTURE=(0.05,) * 24)
-    abst_vals = dict(base_vals, COLOUR=(10.0,) * 6 + (0.1, 1.0))
-    anchors = [(40.0, 40.0), (60.0, 50.0), (50.0, 65.0)]
-    pm_q = _placemap("q:0", anchors, [base_vals] * 3)
-    pm_c = _placemap("c:0", anchors, [abst_vals] * 3)
-    full = EV.bag_score(pm_q, pm_c)
-    assert math.isfinite(full)
-    three = EV.bag_score(pm_q, pm_c,
-                         keep_channels=("BOUNDARY", "SURFACE", "STRUCTURE"))
-    assert full == pytest.approx(three)
-    # mixed candidate: one abstained row among finite rows stays finite too
-    pm_m = _placemap("c:0", anchors, [base_vals, abst_vals, base_vals])
-    assert math.isfinite(EV.bag_score(pm_q, pm_m))
+#: [Part 3] test_bag_score_excludes_abstained_colour_rows deleted:
+#: place_features no longer NaN-marks abstained COLOUR rows (v2
+#: abstention died with v2; v1 readouts are finite by construction).

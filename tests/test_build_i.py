@@ -37,7 +37,8 @@ from matching.m70.calibration import (                      # noqa: E402
 
 
 # ------------------------------------------------------------------ helpers
-def _v2_readout(pid: str, vals) -> C.PlaceReadouts:
+#: [Part 3] v1 widths (39/57/33/7); v2 helper retired with v2.
+def _v1_readout(pid: str, vals) -> C.PlaceReadouts:
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals["BOUNDARY"]),
         colour=tuple(vals["COLOUR"]), surface=tuple(vals["SURFACE"]),
@@ -56,7 +57,7 @@ def _placemap(view: str, anchors, vals_list, *, support: float = 26.0,
             r_norm=math.hypot(x - centroid[0], y - centroid[1]) / extent,
             theta=math.atan2(y - centroid[1], x - centroid[0]) % (2 * math.pi),
             curvature_norm=0.0, n_rings=3, n_sectors=8))
-        reads.append(_v2_readout(pid, vals))
+        reads.append(_v1_readout(pid, vals))
     return C.PlaceMap(view_id=view, object_id="o/" + view.split(":")[0],
                       centroid=centroid, extent=extent,
                       support_radius=support,
@@ -82,10 +83,10 @@ def _orbit_pair_missing_mate(k_star: int = 10, offset_px: float = 6.0):
             anchors_a.append((x, y))
             anchors_b.append((float(pb[0]), float(pb[1])))
             vals.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(17)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(6)) + (0.1, 0.0),
-                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(10)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(24))))
+                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
+                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7))))
             k += 1
     # epipolar band direction for a place = image of the z axis under R;
     # the distractor steps perpendicular to it, off the band segment.
@@ -147,15 +148,15 @@ def _synthetic_pair(n=18):
     va, vb = [], []
     for k in range(n):
         va.append(dict(
-            BOUNDARY=tuple(0.03 + 0.01 * ((k + d) % 6) for d in range(17)),
-            COLOUR=tuple(5.0 + 0.5 * ((k + d) % 4) for d in range(6)) + (0.1, 0.0),
-            SURFACE=tuple(0.04 + 0.015 * ((k + 2 * d) % 5) for d in range(10)),
-            STRUCTURE=tuple(0.02 + 0.006 * ((k + d) % 5) for d in range(24))))
+            BOUNDARY=tuple(0.03 + 0.01 * ((k + d) % 6) for d in range(39)),
+            COLOUR=tuple(5.0 + 0.5 * ((k + d) % 4) for d in range(57)),
+            SURFACE=tuple(0.04 + 0.015 * ((k + 2 * d) % 5) for d in range(33)),
+            STRUCTURE=tuple(0.02 + 0.006 * ((k + d) % 5) for d in range(7))))
         vb.append(dict(
-            BOUNDARY=tuple(0.09 + 0.008 * ((2 * k + d) % 7) for d in range(17)),
-            COLOUR=tuple(9.0 + 0.3 * ((k + 3 * d) % 6) for d in range(6)) + (0.1, 0.0),
-            SURFACE=tuple(0.07 + 0.01 * ((k + d) % 3) for d in range(10)),
-            STRUCTURE=tuple(0.05 + 0.004 * ((3 * k + d) % 6) for d in range(24))))
+            BOUNDARY=tuple(0.09 + 0.008 * ((2 * k + d) % 7) for d in range(39)),
+            COLOUR=tuple(9.0 + 0.3 * ((k + 3 * d) % 6) for d in range(57)),
+            SURFACE=tuple(0.07 + 0.01 * ((k + d) % 3) for d in range(33)),
+            STRUCTURE=tuple(0.05 + 0.004 * ((3 * k + d) % 6) for d in range(7))))
     return (_placemap("qa:000-000", anchors, va),
             _placemap("cb:000-090", anchors, vb))
 
@@ -184,9 +185,10 @@ def test_bag_score_anchor_permutation_purity():
     assert abs(EV.bag_score(pm_a, pm_b_rev) - base) < 1e-12
 
 
-def test_place_bundle3d_separate_v2_slots_and_summary():
-    """Step 1 place-then-bind contract: v2 slots stored separately with
-    enforced dims (17/8/10/24), summary_sig = per-slot mean/std (8 dims),
+def test_place_bundle3d_separate_slots_and_summary():
+    """Step 1 place-then-bind contract: slots stored separately with
+    enforced dims (39/57/33/7) [Part 3: was v2 17/8/10/24],
+    summary_sig = per-slot mean/std (8 dims),
     retrieval_only=True, masked slot -> (0,0) + mask False."""
     from matching.m70 import bundle3d as B3D
     pm_a, _ = _synthetic_pair()
@@ -197,7 +199,7 @@ def test_place_bundle3d_separate_v2_slots_and_summary():
         observable_mask=(True, True, True, True), provenance=("qa:000-000",),
         rep_count=1, distinct_view_ids=("qa:000-000",))
     assert (len(pin.boundary), len(pin.colour), len(pin.surface),
-            len(pin.structure)) == (17, 8, 10, 24)
+            len(pin.structure)) == (39, 57, 33, 7)
     assert pin.retrieval_only is True
     assert len(pin.summary_sig) == 8 and len(pin.summary_mask) == 4
     for i, slot in enumerate((pin.boundary, pin.colour, pin.surface,
@@ -487,10 +489,10 @@ def test_verifier_rejects_descriptor_scrambled_correspondences():
             anchors_a.append((x, y)); anchors_b.append((float(pb[0]), float(pb[1])))
             cloud["a:000-000:p%03d" % k] = (x - 64.0, y - 64.0, float(z))
             vals.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(17)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(6)) + (0.1, 0.0),
-                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(10)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(24))))
+                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
+                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7))))
             k += 1
     pm_a = _placemap("a:000-000", anchors_a, vals, centroid=(64.0, 64.0))
     pm_b = _placemap("b:000-090", anchors_b, vals, centroid=(64.0, 64.0))
@@ -525,10 +527,10 @@ def _orbit_scene():
             anchors_b.append((float(pb[0]), float(pb[1])))
             cloud["a:000-000:p%03d" % k] = (x - 64.0, y - 64.0, float(z))
             vals.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(17)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(6)) + (0.1, 0.0),
-                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(10)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(24))))
+                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(39)),
+                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(57)),
+                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(33)),
+                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(7))))
             k += 1
     pm_a = _placemap("a:000-000", anchors_a, vals, centroid=(64.0, 64.0))
     pm_b = _placemap("b:000-090", anchors_b, vals, centroid=(64.0, 64.0))
@@ -568,13 +570,14 @@ def test_image_level_patch_permutation_bag_high_3d_rejects():
         for ch, seq in vals_k.items():
             out[ch] = tuple(v * (1.0 + 0.02 * math.sin(1.7 * k + d))
                             for d, v in enumerate(seq))
-        out["COLOUR"] = out["COLOUR"][:7] + (0.1,)   # keep abstain flag off
+        #: [Part 3] v1 COLOUR has no abstain flag: full width kept.
+        out["COLOUR"] = out["COLOUR"]
         return out
 
     places, reads = [], []
     for k, p in enumerate(pm_a.places):
         places.append(_rep(p, anchor=moved_anchor(p)))
-        reads.append(_v2_readout(p.place_id, jittered(vals[k], k)))
+        reads.append(_v1_readout(p.place_id, jittered(vals[k], k)))
     pm_perm = _rep(pm_a, view_id="a:000-000", places=tuple(places),
                    readouts=tuple(reads))
     bag = EV.bag_score(pm_a, pm_perm)

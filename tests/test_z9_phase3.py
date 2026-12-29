@@ -123,7 +123,7 @@ def _prompted_runner():
     img, fv = _disc_scene()
     pm_s = PM.build_place_map("unused", view_id="stored:0",
                               object_id="obj1", view_input=fv,
-                              descriptor_version="v2")
+                              )  # [Part 3] v1 default (was "v2")
     geoms_s = build_channel_geometries(pm_s, "unused",
                                        view_fields=fv.fields)
     stored = StoredObject(

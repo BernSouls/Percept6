@@ -87,15 +87,21 @@ def _edge_image(dark=30, bright=220):
     return img
 
 
-def _reads(pid, seed, version="v2"):
+def _reads(pid, seed, version="v1"):
     dims = C.readout_dims_for(version)
-    rng = np.random.default_rng(seed)
-    vals = {ch: tuple(float(v) for v in rng.normal(size=dims[ch]))
+    #: [Part 3] structured per-seed levels (was iid normals): at v1
+    #: temps/scales iid noise leaves non-mate agreement diffuse
+    #: (~0.3), flooding vote cells with garbage families.  Distinct
+    #: levels per seed (step >> temperature in z units) keep mates
+    #: identical and non-mates ~0, as the v2-width fixture enjoyed.
+    _step = {"BOUNDARY": 1.5, "COLOUR": 30.0, "SURFACE": 0.35,
+             "STRUCTURE": 0.2}
+    vals = {ch: tuple(float(seed * _step[ch]) for _ in range(dims[ch]))
             for ch in C.CHANNELS}
     return C.PlaceReadouts(pid, *(vals[ch] for ch in C.CHANNELS))
 
 
-def _mkmap(view, coords, seeds, extent=20.0, version="v2"):
+def _mkmap(view, coords, seeds, extent=20.0, version="v1"):
     places, rds = [], []
     for k, (x, y) in enumerate(coords):
         pid = "%s:p%03d" % (view, k)
@@ -117,15 +123,16 @@ def _adapter_module():
 
 
 # ------------------------------------------------------------------ A1
-def test_v2_surface_step_floors_pinned_v1_unchanged():
-    assert CT.SURFACE_ROUGH_STEP_MIN_V2 == 0.10
-    assert CT.SURFACE_ACT_STEP_MIN_V2 == 0.15
-    # v1 floors bit-identical to pre-Build-O values
+def test_surface_step_floors_pinned_v1_only():
+    #: [Part 3] v2 floors deleted with v2; v1 floors bit-identical to
+    #: pre-Build-O values.
+    assert not hasattr(CT, "SURFACE_ROUGH_STEP_MIN_V2")
+    assert not hasattr(CT, "SURFACE_ACT_STEP_MIN_V2")
     assert CT.SURFACE_ROUGH_STEP_MIN == 0.10
     assert CT.SURFACE_ACT_STEP_MIN == 0.05
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
+@pytest.mark.parametrize("version", ["v1"])  # [Part 3] v2 deleted
 def test_surface_edges_never_abstain(version):
     """[A1] SURFACE emit no longer propagates the shared abstain flag:
     a strong luminance step yields SURFACE edges, none abstaining."""
@@ -182,30 +189,6 @@ def test_chromatic_edge_opponent_signal_present():
 
 
 # ------------------------------------------------------------------ A2
-def test_v2_build_path_uses_masked_precompute(monkeypatch):
-    """[A2] on the main v2 build path every _readouts_v2_for call
-    receives the masked precompute and NO caller-supplied unmasked
-    surface maps / log-grey override."""
-    img = _edge_image()
-    calls = []
-    orig = PM._readouts_v2_for
-
-    def spy(*a, **k):
-        calls.append(k)
-        return orig(*a, **k)
-
-    monkeypatch.setattr(PM, "_readouts_v2_for", spy)
-    pm = PM.build_place_map("unused", view_id="s:0", object_id="o/1",
-                            view_input=_fake_view(img),
-                            descriptor_version="v2")
-    assert pm.places
-    assert calls, "spy saw no readout calls"
-    for k in calls:
-        assert k.get("view_precomputed") is not None
-        assert k.get("v2_surface_maps") is None
-        assert k.get("v2_log_grey") is None
-
-
 def test_view_precompute_surface_maps_masked_at_clipped_pixels():
     """[A2] masked surface maps are exactly 0 where pixels are
     invalid (clipped white), instead of bleeding raw log-steps."""
@@ -224,10 +207,19 @@ def test_view_precompute_surface_maps_masked_at_clipped_pixels():
 def _probe_pair():
     img = np.full((160, 160, 3), 128, dtype=np.uint8)
     vf = _vf(img)
-    pm_a = _mkmap("A", [(10, 10), (20, 12), (30, 30), (12, 28)],
-                  [1, 2, 7, 4])
-    pm_b = _mkmap("B", [(130, 130), (15, 11), (22, 14), (14, 30)],
-                  [7, 2, 3, 4])
+    #: [Part 3] 8 places (was 4): the mutual-feat displacement cap
+    #: only bites when the affine is OVERdetermined (>= 4 mate
+    #: pairs); with 3 mates an affine fits the far identical pair
+    #: exactly (residual 0) and the cap never fires.  B mirrors A's
+    #: anchors identically except seed 7's mate is displaced to
+    #: (45, 45) -- 21px from A:p002 (cap = 0.4 * extent = 8px) --
+    #: and one extra seed-3 place sits at (25, 25).
+    _anchors_a = [(10, 10), (20, 12), (30, 30), (12, 28),
+                  (40, 10), (10, 40), (40, 40), (25, 15)]
+    _anchors_b = [(45, 45), (20, 12), (25, 25), (12, 28),
+                  (40, 10), (10, 40), (40, 40), (25, 15)]
+    pm_a = _mkmap("A", _anchors_a, [1, 2, 7, 4, 5, 6, 8, 9])
+    pm_b = _mkmap("B", _anchors_b, [7, 2, 3, 4, 5, 6, 8, 9])
     ga = CT.build_channel_geometries(pm_a, "unused",
                                      edge_graph_mode="all_pairs",
                                      view_fields=vf)
@@ -558,7 +550,7 @@ def test_adapter_load_places_wires_geoms(tmp_path, monkeypatch):
     assert out is sentinel
     assert out.channels, "geoms must be wired"
     assert seen["size"] == 128
-    assert seen["descriptor_version"] == "v2"
+    assert seen["descriptor_version"] == "v1"  # [Part 3] was "v2"
 
 
 def test_adapter_fit_view_pose_rotated_target():

@@ -626,16 +626,11 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     #: [v2.3 Block D / v2.3.1] full vectorized A x B channel-agreement
     #: matrices, feature matrix and proposal-vote matrix, computed once per
     #: pair and shared by every pose-family assignment refinement.
-    #: [Build F3b] RAW v2 COLOUR abstention masks from the un-normalized
-    #: readouts (za/zb are scale-normalized: a measured colour[7]=0.31
-    #: normalizes to 1.24 > 0.5, so abstention is NEVER read off za).
+    #: [Part 3] v2 COLOUR abstention masks deleted with v2: v1 has no
+    #: abstention flag, so _agreement_matrices always sees None
+    #: (all-False semantics) for the only remaining descriptor version.
     col_abst_a = col_abst_b = None
     _allowed = None  #: [Build I] hard gate handed to _refine (pose-known)
-    if descriptor_version == "v2":
-        col_abst_a = np.array([r.colour[7] > 0.5 for r in pm_a.readouts],
-                              dtype=bool)
-        col_abst_b = np.array([r.colour[7] > 0.5 for r in pm_b.readouts],
-                              dtype=bool)
     channel_mats, feat_mat, comb_mat = _agreement_matrices(
         za, zb, kernel_mode, temperatures=temps,
         col_abst_a=col_abst_a, col_abst_b=col_abst_b)
@@ -842,19 +837,8 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                     cand_cells.append((key, float(cells.get(key, val))))
                     seen_keys.add(key)
 
-    if vote_mode == "per_channel" and descriptor_version == "v2" \
-            and col_abst_a is not None and all_prop:
-        #: [Build F3b] COLOUR with NO valid (non-abstained) pair among all
-        #: proposals cast no vote at all: remove it from ``channel_top``
-        #: so `_vote_conflict` excludes it from the denominator (the
-        #: ``channel_votes`` report still shows COLOUR -> None via .get).
-        _ci_col = CHANNELS.index("COLOUR")
-        _ii = np.array([i for _c, i, _j in all_prop], dtype=int)
-        _jj = np.array([j for _c, _i, j in all_prop], dtype=int)
-        if not bool(np.isfinite(
-                channel_mats[_ci_col, _ii, _jj]).any()):
-            channel_top.pop("COLOUR", None)
-
+    #: [Part 3] the v2 all-abstained-COLOUR vote removal died with
+    #: v2 (v1 COLOUR always votes).
     idx_a = _typed_indexes(geoms_a)
     idx_b = _typed_indexes(geoms_b)
     target_b = _typed_target_indexes(geoms_b)
@@ -1237,21 +1221,14 @@ def _agreement_matrices(za, zb, kernel_mode: str = KERNEL_MODE,
     for ci, ch in enumerate(chans):
         a = np.asarray(za[ch], dtype=np.float64)
         b = np.asarray(zb[ch], dtype=np.float64)
-        # [Audit] v2 COLOUR feature dims only (0..5): conf/abstain
-        # metadata never enters d2, the legacy divisor counts the
-        # sliced width, and the per-dim mean is over features.
-        _fsl = CT.feature_dim_slice(ch, _ver)
-        if _fsl is not None:
-            a = a[:, _fsl]
-            b = b[:, _fsl]
-        #: [Part 2C-IND] generalization to the OTHER metadata slots
-        #: (v1 BOUNDARY strength, v1 COLOUR anchor LAB + coarse
-        #: chroma): slice full-schema rows to feature dims whenever
-        #: the width still matches the schema (post-_fsl v2 COLOUR
-        #: rows are already at feature width and skip).
-        _fd = CT.feature_dims(ch, _ver)
+        #: [Part 2C-IND / Part 3] metadata slots (v1 BOUNDARY
+        #: strength, v1 COLOUR anchor LAB + coarse chroma) never
+        #: enter d2: slice full-schema rows to feature dims whenever
+        #: the width still matches the schema.  (The v2 COLOUR
+        #: feature_dim_slice path died with the v2 descriptor.)
+        _fd = CT.feature_dims(ch)
         if a.ndim == 2 and a.shape[0] and len(_fd) != a.shape[1] \
-                and a.shape[1] == int(CT.readout_dims_for(_ver)[ch]):
+                and a.shape[1] == int(CT.READOUT_DIMS_V1[ch]):
             a = a[:, list(_fd)]
             b = b[:, list(_fd)]
         t = float(temps[ch])
@@ -2324,27 +2301,11 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
                 * max(_q_node_by_ch[ch][int(i)], 0.0)
                 for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
 
-    #: [Build F3 / #2] v2 COLOUR abstention mask (za/zb COLOUR dim 7):
-    #: abstained Places are EXCLUDED from COLOUR means (never counted as
-    #: a 0.0 or 1.0 match).  Pairs touching an abstained Place keep their
-    #: slot in `pairs` for the other channels but contribute weight 0 to
-    #: the COLOUR mean; if ALL pairs abstain the COLOUR mean is 0.0 with
-    #: zero denom (excluded upstream via `colour_abstained_frac`).
+    #: [Part 3] v1-only: COLOUR never abstains (the v2 colour[7]
+    #: abstention mask and its mean-exclusion died with v2).
     _col_abst_a = np.zeros(n_a, dtype=bool)
     _col_abst_b = np.zeros(n_b, dtype=bool)
     _is_v2 = False
-    try:
-        _ver_dims = {ch: int(np.asarray(za[ch]).shape[1]) for ch in CHANNELS}
-        _is_v2 = (CT.descriptor_version_for_dims(_ver_dims) == "v2")
-    except (ValueError, KeyError):
-        _is_v2 = False
-    if _is_v2:
-        #: raw-readout abstain flags (za/zb are scale-normalized here --
-        #: a measured colour[7]=0.31 normalizes to 1.24 > 0.5!)
-        _col_abst_a = np.array([r.colour[7] > 0.5 for r in pm_a.readouts],
-                               dtype=bool)
-        _col_abst_b = np.array([r.colour[7] > 0.5 for r in pm_b.readouts],
-                               dtype=bool)
     _pair_col_ok = np.array(
         [not (_col_abst_a[int(i)] or _col_abst_b[int(j)])
          for i, j in pairs], dtype=bool) if pairs else np.zeros(0, bool)
@@ -2399,20 +2360,25 @@ def _score(pairs, za, zb, pm_a, pm_b, geoms_a, geoms_b, a_matrix=None,
         #: every mode; vsim node similarity is exposed separately below.
         #: [Build B2] query-only feature weights apply per dimension using
         #: only the query view's own reliability (target only supplies values).
-        # [Audit] v2 COLOUR: agreement over feature dims 0..5 only
-        # (conf/abstain metadata excluded).  A full-width (8) qfw is
-        # sliced to the same feature dims so its per-dimension query
-        # weights survive on 0..5 instead of silently falling back to
-        # the unweighted dim_agreement (the output vector itself stays
-        # length 8 -- query_self_weights' contract is unchanged).
-        _fsl = CT.feature_dim_slice(ch, "v2" if _is_v2 else "v1")
-        _za_ch = za[ch][:, _fsl] if _fsl is not None else za[ch]
-        _zb_ch = zb[ch][:, _fsl] if _fsl is not None else zb[ch]
+        #: [Part 2C-IND / Part 3] agreement over feature dims only:
+        #: metadata slots (v1 BOUNDARY strength, v1 COLOUR anchor LAB
+        #: + coarse chroma) never enter the distance.  A full-width
+        #: qfw is sliced to the same feature dims so its per-dimension
+        #: query weights survive instead of silently falling back to
+        # the unweighted dim_agreement.
+        _fd = CT.feature_dims(ch)
+        if za[ch].ndim == 2 and za[ch].shape[1] == int(CT.READOUT_DIMS_V1[ch]):
+            _za_ch = za[ch][:, list(_fd)]
+            _zb_ch = zb[ch][:, list(_fd)]
+        else:
+            _za_ch = za[ch]
+            _zb_ch = zb[ch]
+            _fd = None
         if query_self is not None:
             qfw = np.asarray(query_self.feature_weights.get(ch, ()),
                              dtype=np.float64)
-            if _fsl is not None and qfw.size == za[ch].shape[1]:
-                qfw = qfw[_fsl]
+            if _fd is not None and qfw.size == za[ch].shape[1]:
+                qfw = qfw[list(_fd)]
             sw = float(qfw.sum()) if qfw.size else 0.0
             qvals = []
             for i, j in pairs:

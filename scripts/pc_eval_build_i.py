@@ -110,9 +110,9 @@ def _load_ring(cache_dir, folder, label, tag, *, geoms):
     variant = "%s@128" % tag
     if geoms:
         return H.load_or_build_view(cache_dir, f128, label, variant,
-                                    size=128, descriptor_version="v2")
+                                    size=128, descriptor_version="v1")  # [Part 3] was "v2"
     return H.load_or_build_places(cache_dir, f128, label, variant, size=128,
-                                  descriptor_version="v2")
+                                  descriptor_version="v1")  # [Part 3] was "v2"
 
 
 def _view_summary(pm):
@@ -167,7 +167,7 @@ def step0_arm_d(cache_dir, views, confirm, profile, workers):
     for r in pos:
         lab = r["q"]
         ga, gb = views[(lab, "base")], views[(lab, "oop")]
-        res = H._match_v2_pair(ga, gb, llr_profile=profile, local_warp=True,
+        res = H._match_pair(ga, gb, llr_profile=profile, local_warp=True,
                                query_weighting=True,
                                pose_known_views=PHASE_OOP)
         if res is None:
@@ -272,7 +272,7 @@ def _chain_object(cache_dir, folder, label, profile, *, segment,
             continue
         ga, gb = views[va], views[vb]
         ma, mb = _pm(ga), _pm(gb)
-        res = H._match_v2_pair(ga, gb, llr_profile=profile,
+        res = H._match_pair(ga, gb, llr_profile=profile,
                                pose_known_views=(va, vb))
         if res is None:
             continue
@@ -298,7 +298,7 @@ def _chain_object(cache_dir, folder, label, profile, *, segment,
         if va in exclude_tags or vb in exclude_tags:
             continue
         ga, gb = views[va], views[vb]
-        res_cf = H._match_v2_pair(ga, gb, llr_profile=profile,
+        res_cf = H._match_pair(ga, gb, llr_profile=profile,
                                   orbit_views=(va, vb))
         if res_cf is not None and res_cf.get("orbit_depth") is not None:
             orbit_fracs_cf.append(
@@ -386,7 +386,7 @@ def _depth_order_edges(ref_pm, query_pm, align):
 def _verify_with_membership(chain, query_vg, ref_vg, profile):
     if not chain.get("cloud"):
         return None
-    res = H._match_v2_pair(ref_vg, query_vg, llr_profile=profile)
+    res = H._match_pair(ref_vg, query_vg, llr_profile=profile)
     if res is None:
         return None
     align = res["alignment"]
@@ -571,11 +571,11 @@ def step4_scrambled(cache_dir, eth, confirm, chains):
         pm_img = PM.build_place_map(
             str(perm_path), view_id="%s:patchperm" % label,
             object_id="obj/%s" % label, view_input=view,
-            target=PM.PLACE_MIN, descriptor_version="v2",
+            target=PM.PLACE_MIN, descriptor_version="v1",  # [Part 3] was "v2"
             surface_lum_only=True)
         pm_base = H.load_or_build_places(cache_dir, src_path, label,
                                          "base", size=128,
-                                         descriptor_version="v2")
+                                         descriptor_version="v1")  # [Part 3] was "v2"
         entry = dict(label=label,
                      bag=float(EV.bag_score(pm_base, pm_img)))
         try:
@@ -703,14 +703,14 @@ def step6_warm(views, profile, workers):
 def _build_places_job(job):
     cache_dir, path, label, variant = job
     H.load_or_build_places(Path(cache_dir), Path(path), label, variant,
-                           size=128, descriptor_version="v2")
+                           size=128, descriptor_version="v1")  # [Part 3] was "v2"
     return label
 
 
 def _build_view_job(job):
     cache_dir, path, label, variant = job
     H.load_or_build_view(Path(cache_dir), Path(path), label, variant,
-                         size=128, descriptor_version="v2")
+                         size=128, descriptor_version="v1")  # [Part 3] was "v2"
     return label
 
 
@@ -818,12 +818,12 @@ def main(argv=None):
                 # BAG and the weighting comparison are geometry-free.
                 _pmw = H.load_or_build_places(cache_dir, _path, _lab,
                                               _variant, size=128,
-                                              descriptor_version="v2")
+                                              descriptor_version="v1")  # [Part 3] was "v2"
                 views[(_lab, _variant)] = H.ViewGraph(_pmw, None)
             else:
                 views[(_lab, _variant)] = H.load_or_build_view(
                     cache_dir, _path, _lab, _variant, size=128,
-                    descriptor_version="v2")
+                    descriptor_version="v1")  # [Part 3] was "v2"
     _ckpt = Path(args.out) if args.out else (
         ROOT / "docs" / "verification" / "i-results.json")
 

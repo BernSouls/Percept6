@@ -39,7 +39,7 @@ def _kinds(out):
 
 def _boundary_out(additive_first):
     out = []
-    z_bnd = np.zeros((2, 17))
+    z_bnd = np.zeros((2, 39))  # [Part 3] v1 width (was v2 17)
     _emit_boundary(out, 0, 1, 0.5, 0.0, 10.0, 0.0,
                    tang=np.zeros(2), coh=np.ones(2),
                    corner=np.zeros(2), junc=np.zeros(2),
@@ -47,7 +47,7 @@ def _boundary_out(additive_first):
                    term=np.zeros(2), t_junc=np.array([0.8, 0.0]),
                    border_own=np.array([0.6, -0.6]),
                    vertex_junc=np.zeros(2),
-                   curv_gate_border=True, additive_first=additive_first)
+                   additive_first=additive_first)  # [Part 3] curv_gate_border deleted
     return out
 
 
@@ -120,10 +120,14 @@ def _synthetic_pm(anchors, colours, centroid, extent=180.0, support=10.0):
         places.append(Place(pid, "v", "o", "sample", tuple(map(float, a)),
                             tuple(map(float, centroid)), extent, 0.0, r, th,
                             0.0, 3, 8))
-        st = tuple(0.05 * ((i + k) % 4) for k in range(24))
-        reads.append(PlaceReadouts(pid, (0.0,) * 17,
-                                   (c[0], c[1], c[0], c[1], 0.0, 0.0, 1.0, 0.0),
-                                   (0.0,) * 10, st))
+        st = tuple(0.05 * ((i + k) % 4) for k in range(7))
+        #: [Part 3] v1 COLOUR: anchor Lab at [51:54] = (50, a*, b*);
+        #: sector slots zero (was v2 inner/outer a*,b* + conf/abstain).
+        _col = [0.0] * 57
+        _col[51], _col[52], _col[53] = 50.0, float(c[0]), float(c[1])
+        reads.append(PlaceReadouts(pid, (0.0,) * 39,
+                                   tuple(_col),
+                                   (0.0,) * 33, st))
     return PlaceMap("v", "o", tuple(map(float, centroid)), extent, support,
                     tuple(places), tuple(reads))
 
@@ -179,16 +183,16 @@ def test_support_radius_pin_honored_and_validated():
     p = _save(_noise_image())
     view = frontend.load_view(p)
     pm = build_place_map(p, view_id="v", object_id="o",
-                         descriptor_version="v2", view_input=view,
+                         view_input=view,  # [Part 3] v1 default (was descriptor_version="v2")
                          support_radius=7.0)
     assert pm.support_radius == 7.0
     with pytest.raises(ValueError):
         build_place_map(p, view_id="v", object_id="o",
-                        descriptor_version="v2", view_input=view,
+                        view_input=view,  # [Part 3] v1 default (was descriptor_version="v2")
                         support_radius=0.0)
     with pytest.raises(ValueError):
         build_place_map(p, view_id="v", object_id="o",
-                        descriptor_version="v2", view_input=view,
+                        view_input=view,  # [Part 3] v1 default (was descriptor_version="v2")
                         support_radius=-3.0)
 
 
@@ -354,7 +358,7 @@ def test_coverage_fill_reaches_low_texture_region():
     p = _save(img)
     view = frontend.load_view(p)
     pm_fill = build_place_map(p, view_id="v", object_id="o",
-                              descriptor_version="v2", view_input=view,
+                              view_input=view,  # [Part 3] v1 default (was descriptor_version="v2")
                               coverage_fill=True)
     xs = np.array([pl.anchor[0] for pl in pm_fill.places])
     assert (xs > 72).sum() >= 3   # flat right region gets places only via fill

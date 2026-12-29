@@ -95,7 +95,7 @@ def _load_places(cache_dir: Path, image_root: Path, view_id: str, size: int):
     #: now resize at load instead of OOMing the dense field/graph.
     return H.load_or_build_view(cache_dir, pth, _sanitize(view_id),
                                 "frame", size=size, load_size=size,
-                                descriptor_version="v2")
+                                descriptor_version="v1")  # [Part 3] was "v2"
 
 
 class _UnionFind:
@@ -324,7 +324,7 @@ def run(args) -> dict:
         p = parent[v]
         ga, gb = views[p], views[v]
         res = None
-        #: [Build O] mirror pc_eval_build_h._match_v2_pair wiring:
+        #: [Build O] mirror pc_eval_build_h._match_pair wiring:
         #: channel geometries unconditionally (load_or_build_view),
         #: per-channel voting, dustbin convention tied to the LLR
         #: profile, pose band 0.05 -> _band (default 0.2, matching

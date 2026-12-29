@@ -387,7 +387,7 @@ def _raw_place_maps(frames_sub, tag, tmp_root):
         Image.fromarray(fr).save(pth)
         view = frontend.load_view(str(pth))
         pm = build_place_map(str(pth), view_id=f"{tag}:raw{i}", object_id=tag,
-                             descriptor_version="v2", view_input=view)
+                             descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
         pms.append(pm); views.append(view)
     return pms, views
 
@@ -666,7 +666,7 @@ def enroll(frames, tag, tmp_root, *, coverage_fill=False,
     Image.fromarray(frames[0]).save(p0)
     view = frontend.load_view(str(p0))
     pm0 = build_place_map(str(p0), view_id="stored:0", object_id=tag,
-                          descriptor_version="v2", view_input=view,
+                          descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
                           coverage_fill=bool(coverage_fill))
     geoms0 = build_channel_geometries(pm0, str(p0), view_fields=view.fields,
                                       typed_structure=bool(typed_structure),

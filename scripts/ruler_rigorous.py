@@ -128,7 +128,7 @@ def build_pm_cache(frames,cache_dir,tag):
         if p.exists():
             view=frontend.load_view(str(p))
             pm=build_place_map(str(p),view_id=f"{tag}:{i}",object_id=tag,
-                               descriptor_version="v2",view_input=view)
+                               descriptor_version="v1",view_input=view)  # [Part 3] was "v2"
             out[i]=(pm,view)
     return out
 

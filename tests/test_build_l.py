@@ -127,8 +127,9 @@ def test_verify3d_rejects_nonfinite_cloud():
 
 
 # ------------------------------------------------- correspondence fixtures
-def _score_fixture(abstain_b0=False):
-    """K-style _score fixture: 4 pairs, COLOUR width 8 (v2)."""
+def _score_fixture():
+    """K-style _score fixture: 4 pairs, v1 widths. [Part 3: was v2
+    widths + COLOUR abstention flag; v1 has neither.]"""
     from matching.m70 import calibration as CAL
 
     curves = {ch: CAL.fit_channel_llr(
@@ -139,55 +140,25 @@ def _score_fixture(abstain_b0=False):
         ["o%d" % i for i in range(10)] * 2, ch, smooth=True)
         for ch in CHANNELS}
     n = 4
-    dims = {"BOUNDARY": 17, "COLOUR": 8, "SURFACE": 10, "STRUCTURE": 24}
+    dims = {"BOUNDARY": 39, "COLOUR": 57, "SURFACE": 33, "STRUCTURE": 7}  # [Part 3] v1
     rng = np.random.default_rng(3)
     za = {ch: rng.normal(size=(n, d)) for ch, d in dims.items()}
     zb = {ch: za[ch] + rng.normal(0, 0.3, size=(n, d))
           for ch, d in dims.items()}
 
-    def ro_list(abstain_first):
-        out = []
-        for k in range(n):
-            col = np.zeros(8)
-            col[6] = 0.1
-            if abstain_first and k == 0:
-                col[7] = 1.0
-            out.append(NS(colour=col))
-        return out
+    def ro_list():
+        return [NS(colour=np.zeros(57)) for _ in range(n)]
 
     places_a = [NS(anchor=(10.0 * i, 5.0 * i), place_id="a%d" % i,
                    figure_weight=1.0) for i in range(n)]
     places_b = [NS(anchor=(10.0 * i + 1.0, 5.0 * i), place_id="b%d" % i,
                    figure_weight=1.0) for i in range(n)]
-    pm_a = NS(readouts=ro_list(False), places=places_a, extent=100.0,
+    pm_a = NS(readouts=ro_list(), places=places_a, extent=100.0,
               place_ids=[p.place_id for p in places_a])
-    pm_b = NS(readouts=ro_list(abstain_b0), places=places_b, extent=100.0,
+    pm_b = NS(readouts=ro_list(), places=places_b, extent=100.0,
               place_ids=[p.place_id for p in places_b])
     pairs = [(i, i) for i in range(n)]
     return curves, za, zb, pm_a, pm_b, pairs
-
-
-def test_score_diagnostics_exclude_abstained_colour_pairs():
-    """#3a: an abstained COLOUR pair (placeholder far away) must not
-    inject (1/0.05)^2 = 400 spikes into feature_mse["COLOUR"]."""
-    from matching.m70 import correspondence as COR
-    curves, za, zb, pm_a, pm_b, pairs = _score_fixture(abstain_b0=True)
-    # abstained pair's b-side chromatic values are wildly displaced
-    zb["COLOUR"][0, :6] += 20.0
-    zb["COLOUR"][0, 7] = 1.0
-    za["COLOUR"][:, 7] = 0.0
-    out = COR._score(pairs, za, zb, pm_a, pm_b, None, None,
-                     diagnostics=True, unified_fusion=True,
-                     channel_curves=curves,
-                     combo_weights={ch: 1.0 for ch in CHANNELS},
-                     model_prior={ch: 1.0 for ch in CHANNELS},
-                     condition_confidence={ch: 0.6 for ch in CHANNELS})
-    mse_col = out["feature_mse"]["COLOUR"]
-    assert all(math.isfinite(v) for v in mse_col)
-    assert max(mse_col) < 5.0            # the 400-spike is gone
-    assert len(out["feature_mse_pairs"]["COLOUR"]) == 3   # pair 0 excluded
-    # other channels keep all 4 pairs
-    assert len(out["feature_mse_pairs"]["BOUNDARY"]) == 4
 
 
 def test_unified_skips_coverage_multiply_and_modifiers():
@@ -263,10 +234,10 @@ def test_pose_known_diag_out_finite_and_efficient():
     va, vb = [], []
     for k in range(18):
         rng = np.random.default_rng(100 + k)
-        va.append((tuple(rng.normal(0, 0.05, 17)),
-                   tuple(rng.normal(0, 0.5, 6)) + (0.1, 0.0),
-                   tuple(rng.normal(0, 0.05, 10)),
-                   tuple(rng.normal(0, 0.05, 24))))
+        va.append((tuple(rng.normal(0, 0.05, 39)),
+                   tuple(rng.normal(0, 0.5, 57)),
+                   tuple(rng.normal(0, 0.05, 33)),
+                   tuple(rng.normal(0, 0.05, 7))))  # [Part 3] v1 widths
         vb.append(va[-1])   # identical mates -> clean assignment
     pm_a = placemap("qa:000-000", anchors, va)
     pm_b = placemap("cb:000-000", anchors, vb)
@@ -294,53 +265,6 @@ def test_pose_known_diag_out_finite_and_efficient():
 
 
 # ------------------------------------------------------ variable similarity
-def test_vsim_colour_v2_masks_metadata_slots():
-    """#3b: _eval_mse masks [6, 7] for COLOUR v2 only; v1 unchanged."""
-    from matching.m70 import variable_similarity as VS
-    p2 = VS.default_params("v2")
-    mse_clean = np.zeros(8)
-    mse_dirty = np.zeros(8)
-    mse_dirty[6] = 25.0
-    mse_dirty[7] = 400.0
-    assert VS._eval_mse(mse_clean, p2, "COLOUR") == \
-        VS._eval_mse(mse_dirty, p2, "COLOUR")
-    # chromatic displacement still moves the score
-    mse_chrom = np.zeros(8)
-    mse_chrom[0] = 9.0
-    assert VS._eval_mse(mse_chrom, p2, "COLOUR") < \
-        VS._eval_mse(mse_clean, p2, "COLOUR")
-    # other channels unaffected by the mask
-    p2b = p2
-    assert VS._eval_mse(np.array([0.0] * 17), p2b, "BOUNDARY") == 1.0
-    # v1 (COLOUR width 57): no masking concept -- every slot counts,
-    # so displacing the LAST slot still moves the score (in v2 it
-    # would not).
-    p1 = VS.default_params("v1")
-    mse1 = np.zeros(57)
-    mse1[-1] = 5.0
-    assert VS._eval_mse(mse1, p1, "COLOUR") < \
-        VS._eval_mse(np.zeros(57), p1, "COLOUR")
-
-
-def test_vsim_fit_zeroes_colour_metadata_slots():
-    """#3b: the fitter zeroes w[6:8] for COLOUR v2 (length stays 8)."""
-    from matching.m70 import variable_similarity as VS
-    rng = np.random.default_rng(5)
-    n_pos, n_neg = 120, 240
-    X = rng.normal(0.5, 0.2, (n_pos + n_neg, 59))
-    X[:n_pos] += 0.35        # positives more similar everywhere
-    labels = [True] * n_pos + [False] * n_neg
-    objects = ["o%02d" % (i % 24) for i in range(n_pos + n_neg)]
-    params = VS.fit_variable_similarity(
-        X, labels, objects, higher_is_more_similar=True,
-        descriptor_version="v2")
-    w = np.asarray(params.weights["COLOUR"], dtype=float)
-    assert w.shape == (8,)
-    assert w[6] == 0.0 and w[7] == 0.0
-    assert np.all(w[:6] > 0)
-
-
-# ---------------------------------------------------------------- combo fit
 def test_fit_combo_weights_bounded_lbfgsb():
     """#4: steep collinear +-3 LLRs converge under bounds during the
     fit -- weights in [0, cap], interior optimum (no post-clip slam),
@@ -377,47 +301,30 @@ def _pm_with_readouts(colours, chromatic_var=False):
         if chromatic_var:
             col[:6] += rng.normal(0, 2.0, 6)
         readouts.append(NS(
-            boundary=tuple(rng.normal(0, 1.0, 17)),
+            boundary=tuple(rng.normal(0, 1.0, 39)),   # [Part 3] v1 widths
             colour=tuple(col),
-            surface=tuple(rng.normal(0, 1.0, 10)),
-            structure=tuple(rng.normal(0, 1.0, 24))))
+            surface=tuple(rng.normal(0, 1.0, 33)),
+            structure=tuple(rng.normal(0, 1.0, 7))))
     places = [NS(place_id="p%d" % k, figure_weight=1.0) for k in range(n)]
     return NS(places=places, readouts=readouts)
 
 
 def test_query_self_weights_colour_view_guard():
-    """#5: <2 measured Places -> rel["COLOUR"] == 0.0 exactly; conf
-    slot [6] dispersion never counts as colour reliability."""
+    """#5 [Part 3 rewrite]: v1 query-self COLOUR reliability is plain
+    per-dim dispersion over all Places (the v2 measured/abstained
+    view guard died with v2): identical colour rows -> reliability
+    exactly 0.0; dispersed rows -> positive reliability."""
     from matching.m70 import query_weighting as QW
-    base = np.array([10.0, 20.0, 30.0, 5.0, 15.0, 25.0, 0.8, 0.0])
-    # 0 valid (all abstained with dispersed placeholders)
-    cols = []
-    for k in range(6):
-        c = base.copy()
-        c[:6] += 30.0 * k
-        c[7] = 1.0
-        cols.append(c)
+    base = np.zeros(57)
+    base[51:54] = (50.0, 10.0, 20.0)          # anchor Lab slot
+    base[:48] = np.linspace(0.0, 1.0, 48)     # sector slots
+    cols = [base.copy() for _ in range(6)]     # identical rows
     qw = QW.query_self_weights(_pm_with_readouts(cols))
     assert qw.reliability["COLOUR"] == 0.0
-    # exactly 1 valid
-    cols[0][7] = 0.0
-    qw = QW.query_self_weights(_pm_with_readouts(cols))
-    assert qw.reliability["COLOUR"] == 0.0
-    # >=2 valid, chromatic identical, only conf slot varies -> 0.0
-    cols = []
-    for k in range(6):
-        c = base.copy()
-        c[6] = 0.1 * k
-        cols.append(c)
-    qw = QW.query_self_weights(_pm_with_readouts(cols))
-    # chromatic stds are zero up to float noise (~1e-16); the conf
-    # slot's real dispersion contributes NOTHING
-    assert qw.reliability["COLOUR"] < 1e-12
     # chromatic dispersion present -> positive reliability
     qw = QW.query_self_weights(_pm_with_readouts(cols,
                                                  chromatic_var=True))
     assert qw.reliability["COLOUR"] > 0.0
-
 
 def test_condition_confidence_finite_guards():
     """#10: NaN knob scales are ignored; NaN visibility clamps to 0."""
@@ -491,18 +398,14 @@ def test_run_query_single_pass_unified():
 
     def fake_readouts(n=6):
         rng = np.random.default_rng(0)
-        dims = {"boundary": 17, "colour": 8, "surface": 10,
-                "structure": 24}
+        dims = {"boundary": 39, "colour": 57, "surface": 33,
+                "structure": 7}  # [Part 3] v1
         return [NS(**{k: tuple(rng.normal(size=d))
                       for k, d in dims.items()}) for _ in range(n)]
 
     pm_q = NS(places=[NS(place_id="q%d" % i, figure_weight=1.0)
                       for i in range(6)],
               readouts=fake_readouts(), view_id="q")
-    for r in pm_q.readouts:
-        c = np.asarray(r.colour, dtype=float)
-        c[7] = 0.0
-        r.colour = tuple(c)
     vg_q = NS(places=pm_q, channels=None)
     stored = []
     by_view = {}

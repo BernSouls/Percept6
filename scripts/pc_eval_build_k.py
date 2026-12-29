@@ -123,7 +123,7 @@ def _terms_of(res, ga, gb):
 
 
 def _match(ga, gb, use_vsim, diagnostics=False):
-    """H._match_v2_pair semantics + optional vsim/diagnostics."""
+    """H._match_pair semantics + optional vsim/diagnostics."""
     kw = dict(vote_mode="per_channel", llr_profile=_WP,
               c_out=(0.0 if _WP is not None else None),
               pose_band_width_extent_frac=H.POSE_WIDTH_EXTENT_FRAC,
@@ -312,7 +312,7 @@ def _build_fit_views(cache_dir, eth, fit):
         for vn in ("base", "oop", "inplane"):
             pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
             pm = H.load_or_build_places(cache_dir, pth, lab, vn, size=SIZE,
-                                        descriptor_version="v2")
+                                        descriptor_version="v1")  # [Part 3] was "v2"
             fit_views[(lab, vn)] = ViewGraph(pm, None)
     return fit_views
 
@@ -703,8 +703,8 @@ def main(argv=None):
     X = np.array([r["mse"] for r in oks], dtype=np.float64)
     y = [bool(r["same"]) for r in oks]
     objs = [o for r in oks for o in r["objects"]]
-    vsim_v2 = VS.fit_variable_similarity(
-        X, y, objs, higher_is_more_similar=False, descriptor_version="v2",
+    vsim_v1 = VS.fit_variable_similarity(
+        X, y, objs, higher_is_more_similar=False, descriptor_version="v1",  # [Part 3] was "v2"
         mode="learned_static", structure_gain=0.25)
     _log("L1 (v2 vsim) ready: n=%d pos=%d neg=%d (%.0fs)"
          % (len(oks), sum(y), len(y) - sum(y), time.time() - t0))
@@ -713,7 +713,7 @@ def main(argv=None):
     recs_b, seed_b = _load_seed(cache_dir, ["k_fitB.json", "j_fitB.json"])
     if recs_b is None:
         fit_views = _build_fit_views(cache_dir, eth, fit)
-        recs_b = _fit_pass(cache_dir, fit_views, profile_h, vsim_v2, True,
+        recs_b = _fit_pass(cache_dir, fit_views, profile_h, vsim_v1, True,
                            args.workers, "k_fitB.json")
     else:
         _log("fit pass B seeded from %s (%d)" % (seed_b, len(recs_b)))
@@ -739,10 +739,10 @@ def main(argv=None):
     pc_sm, sk_sm, cap_sm = CAL._smooth_defaults(yb, None, None, None)
     results["fit"] = dict(
         n_pairs_passA=len(oks), n_pairs_passB=len(okb),
-        l1=dict(descriptor_version=vsim_v2.descriptor_version,
-                mode=vsim_v2.mode,
-                weight_range={ch: [min(vsim_v2.weights[ch]),
-                                   max(vsim_v2.weights[ch])]
+        l1=dict(descriptor_version=vsim_v1.descriptor_version,
+                mode=vsim_v1.mode,
+                weight_range={ch: [min(vsim_v1.weights[ch]),
+                                   max(vsim_v1.weights[ch])]
                               for ch in CHANNELS}),
         l2=dict(
             boundary_surface_corr_samecat_fit=bs_corr,
@@ -792,10 +792,10 @@ def main(argv=None):
         for vn in ("base", "oop", "inplane"):
             pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
             views[(lab, vn)] = H.load_or_build_view(
-                cache_dir, pth, lab, vn, size=SIZE, descriptor_version="v2")
+                cache_dir, pth, lab, vn, size=SIZE, descriptor_version="v1")  # [Part 3] was "v2"
         pth, _ = H._variant_image(eth, cat, folder, "warm", SIZE, cache_dir)
         pmw = H.load_or_build_places(cache_dir, pth, lab, "warm", size=SIZE,
-                                     descriptor_version="v2")
+                                     descriptor_version="v1")  # [Part 3] was "v2"
         views[(lab, "warm")] = ViewGraph(pmw, None)
     _log("CONFIRM views ready (%.0fs)" % (time.time() - t0))
 
@@ -805,7 +805,7 @@ def main(argv=None):
         vg = views[(lab, "base")]
         rel_by_q[lab] = dict(QW.query_self_weights(
             vg.places, vg.channels).reliability)
-        dec = BK.decide_channel_scales(rel_by_q[lab], params=vsim_v2)
+        dec = BK.decide_channel_scales(rel_by_q[lab], params=vsim_v1)
         knob_by_q[lab] = {ch: float(d.scale) for ch, d in dec.items()}
 
     # ---- L3 refit: ring-enrolled views, normalized, counts audited -------
@@ -890,7 +890,7 @@ def main(argv=None):
     global _WV, _WP, _WV2
     _WV = views
     _WP = profile_h
-    _WV2 = vsim_v2
+    _WV2 = vsim_v1
     arms_out = {}
     diag_out = {}
     for cond_name, variant in CONDITIONS:
@@ -990,7 +990,7 @@ def main(argv=None):
                     "eth_%s_%s" % (cat, folder.name))
                    for cat in sorted(confirm) for folder in confirm[cat]]
         results["multiview"] = multiview_bench(
-            cache_dir, objects, profile_h, vsim_v2, args.workers)
+            cache_dir, objects, profile_h, vsim_v1, args.workers)
         _save()
 
     results["runtime_s"] = float(time.time() - t0)

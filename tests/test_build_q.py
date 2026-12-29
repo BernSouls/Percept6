@@ -291,7 +291,7 @@ def scene():
     img = _textured()
     fv = _fake_view(img)
     pm_s = PM.build_place_map("unused", view_id="stored:0", object_id="obj1",
-                              view_input=fv, descriptor_version="v2")
+                              view_input=fv)  # [Part 3] v1 default (was "v2")
     geoms_s = build_channel_geometries(pm_s, "unused", view_fields=fv.fields)
     stored = StoredObject(
         "obj1", (ViewGraph(pm_s, geoms_s),),
@@ -340,49 +340,15 @@ def _pan_frames(runner, sc, n=3, **kw):
 
 
 # ------------------------------------------------------------- fg_mask seam
-def test_fg_mask_all_true_bit_identical(scene):
+def test_fg_mask_kwarg_rejected(scene):
+    #: [Part 3] fg_mask was a v2-only placemap parameter, deleted
+    #: with v2: passing it now fails loud (TypeError), never silently
+    #: ignored.
     fv, img = scene["fv"], scene["img"]
-    pm1 = PM.build_place_map("unused", view_id="stored:0", object_id="obj1",
-                             view_input=fv, descriptor_version="v2",
-                             fg_mask=np.ones(img.shape[:2], dtype=bool))
-    pm0 = scene["pm_stored"]
-    assert pm1.place_ids == pm0.place_ids
-    for r0, r1 in zip(pm0.readouts, pm1.readouts):
-        assert (r0.boundary == r1.boundary and r0.colour == r1.colour
-                and r0.surface == r1.surface
-                and r0.structure == r1.structure)
-
-
-def test_fg_mask_changes_structure_only(scene):
-    fv, img = scene["fv"], scene["img"]
-    mask = np.zeros(img.shape[:2], dtype=bool)
-    mask[:, :48] = True
-    pm2 = PM.build_place_map("unused", view_id="stored:0", object_id="obj1",
-                             view_input=fv, descriptor_version="v2",
-                             fg_mask=mask)
-    pm0 = scene["pm_stored"]
-    n_struct = 0
-    for r0, r2 in zip(pm0.readouts, pm2.readouts):
-        assert r0.boundary == r2.boundary
-        assert r0.colour == r2.colour
-        assert r0.surface == r2.surface
-        n_struct += int(r0.structure != r2.structure)
-    assert n_struct > 0  # mask really gates the non-local annulus
-
-
-def test_fg_mask_fail_closed(scene):
-    fv, img = scene["fv"], scene["img"]
-    with pytest.raises(ValueError, match="fg_mask"):
+    with pytest.raises(TypeError):
         PM.build_place_map("unused", view_id="v", object_id="o/1",
-                           view_input=fv, descriptor_version="v1",
+                           view_input=fv,
                            fg_mask=np.ones(img.shape[:2], bool))
-    with pytest.raises(ValueError, match="fg_mask shape"):
-        PM.build_place_map("unused", view_id="v", object_id="o/1",
-                           view_input=fv, descriptor_version="v2",
-                           fg_mask=np.ones((10, 10), bool))
-
-
-# ------------------------------------------------- tracked map / geom reuse
 def test_tracked_map_geom_reuse_guard(scene):
     fv, img = scene["fv"], scene["img"]
     pos = {u: (xy[0] + 2.0, xy[1] + 1.0)

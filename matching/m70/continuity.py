@@ -53,8 +53,6 @@ SURFACE_ACT_STEP_MIN: float = 0.05
 #: floor fired on 82% of pairs at saturated strength (1-exp(-d/thr)~1),
 #: debasing the activity-step signal.  Act gets a v2-specific floor in
 #: the measured bulk; v1 constants and the v1 adaptive branch unchanged.
-SURFACE_ROUGH_STEP_MIN_V2: float = 0.10
-SURFACE_ACT_STEP_MIN_V2: float = 0.15
 #: [v2.1] curvature magnitude below which a bend sign is not asserted.
 _COLOUR_ANCHOR: slice = slice(51, 54)
 CURV_MIN: float = 0.05
@@ -167,46 +165,6 @@ def _wrap_signed_pi(a: float, b: float) -> float:
     return (b - a + math.pi) % TWO_PI - math.pi
 
 
-def _pooled_tensor_coherence(gx_l, gy_l, gx_o1, gy_o1, gx_o2, gy_o2,
-                             x, y, support_r):
-    """[Part 2C-GEO] pooled inner-disk Di Zenzo orientation/coherence
-    at (x, y): the structure tensor is formed from the OUTER PRODUCT
-    sums over the anchor's support disk (all four channels), never
-    from a single pixel.  A single-pixel tensor is rank-1 (coherence
-    identically 1) and its tangent follows whichever channel's
-    gradient happens to dominate at that pixel; pooling makes the
-    estimate a property of the neighborhood.
-
-    Returns (tangent_ax, coherence, total_energy): tangent is the
-    dominant gradient direction + pi/2 (mod pi); coherence is the
-    pooled (lam_max - lam_min) / (lam_max + lam_min)."""
-    h, w = gx_l.shape
-    ix = int(round(float(x)))
-    iy = int(round(float(y)))
-    r = max(1.0, float(support_r))
-    x0, x1 = max(0, int(ix - r)), min(w, int(ix + r) + 1)
-    y0, y1 = max(0, int(iy - r)), min(h, int(iy + r) + 1)
-    if x1 <= x0 or y1 <= y0:
-        return 0.0, 0.0, 0.0
-    yy, xx = np.mgrid[y0:y1, x0:x1]
-    m = (xx - float(x)) ** 2 + (yy - float(y)) ** 2 <= r * r
-    if not m.any():
-        return 0.0, 0.0, 0.0
-    jxx = jyy = jxy = 0.0
-    for _gx, _gy in ((gx_l, gy_l), (gx_o1, gy_o1), (gx_o2, gy_o2)):
-        vx = np.asarray(_gx[y0:y1, x0:x1], dtype=np.float64)[m]
-        vy = np.asarray(_gy[y0:y1, x0:x1], dtype=np.float64)[m]
-        jxx += float((vx * vx).sum()); jyy += float((vy * vy).sum())
-        jxy += float((vx * vy).sum())
-    tr = jxx + jyy
-    if tr <= 1e-12:
-        return 0.0, 0.0, 0.0
-    disc = math.sqrt(max((jxx - jyy) ** 2 + 4.0 * jxy * jxy, 0.0))
-    coh = float(min(max(disc / tr, 0.0), 1.0))
-    ang = 0.5 * math.atan2(2.0 * jxy, jxx - jyy)
-    return float((ang + math.pi / 2.0) % math.pi), coh, float(tr)
-
-
 def _normed(readouts: Sequence[PlaceReadouts], channel: str,
             descriptor_version: Optional[str] = None) -> np.ndarray:
     """[AUDIT 2] FIXED physical-scale normalization: division by
@@ -270,14 +228,12 @@ def _slice_feature_rows(z):
         return a
     from matching.m70 import contracts as CT
     _w = int(a.shape[1])
-    for _ver in ("v1", "v2"):
-        _dims = CT.readout_dims_for(_ver)
-        for _ch, _d in _dims.items():
-            if int(_d) == _w:
-                _fd = CT.feature_dims(_ch, _ver)
-                if len(_fd) != _w:
-                    return a[:, list(_fd)]
-                return a
+    for _ch, _d in CT.READOUT_DIMS_V1.items():
+        if int(_d) == _w:
+            _fd = CT.feature_dims(_ch)
+            if len(_fd) != _w:
+                return a[:, list(_fd)]
+            return a
     return a
 
 
@@ -406,134 +362,33 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
 
     from matching.m70 import contracts as CT
     descriptor_version = CT.descriptor_version_of_readouts(pm.readouts)
-    v2_temps = CT.readout_temperature_for(descriptor_version)
-    #: [Build F3 / #5 + #7] v2 orientation sources are LUMINANCE-only
-    #: gradients from the per-view precompute: near_th/near_coh derive from
-    #: `gx_lg/gy_lg` (SNR-gated smoothed log-luminance -- never DenseNode
-    #: theta, which still carries the chromatic bank contribution at
-    #: placement), and BOUNDARY tangents/coherence derive from the Di
-    #: Zenzo tensor over the SAME log-luminance + log-opponent gradients
-    #: the v2 BOUNDARY readout uses.  `valid_col` also masks `_sample_lab`.
-    valid_col_map = None
-    if descriptor_version == "v2":
-        from matching.m70.placemap import _view_precompute
-        _pc = _view_precompute(grey, img, supports)
-        valid_col_map = _pc["valid_col"]
-        _gx_lg, _gy_lg = _pc["gx_lg"], _pc["gy_lg"]
-        for i, (x, y) in enumerate(anchors):
-            ix = int(round(np.clip(x, 0, gw - 1)))
-            iy = int(round(np.clip(y, 0, gh - 1)))
-            gxv, gyv = float(_gx_lg[iy, ix]), float(_gy_lg[iy, ix])
-            ox1, oy1 = float(_pc["gx_o1"][iy, ix]), float(_pc["gy_o1"][iy, ix])
-            ox2, oy2 = float(_pc["gx_o2"][iy, ix]), float(_pc["gy_o2"][iy, ix])
-            mag2_lum = gxv * gxv + gyv * gyv
-            #: [Build O] Di Zenzo gate is ANY-channel (luminance or
-            #: opponent): chromatic-only edges are real edges and were
-            #: previously skipped entirely at lum-mag ~ 0.
-            mag2 = (mag2_lum + ox1 * ox1 + oy1 * oy1
-                    + ox2 * ox2 + oy2 * oy2)
-            if mag2 > 1e-12:
-                #: [Part 2C-GEO] pooled inner-disk Di Zenzo tensor
-                #: (multi-channel outer-product sums over the support
-                #: disk) -- replaces the single-pixel rank-1 tensor
-                #: whose coherence was identically ~1 and whose
-                #: tangent followed whichever channel dominated the
-                #: anchor pixel.  The single-pixel values now only
-                #: GATE the pooled computation.
-                _pt, _pc_oh, _pe = _pooled_tensor_coherence(
-                    _gx_lg, _gy_lg, _pc["gx_o1"], _pc["gy_o1"],
-                    _pc["gx_o2"], _pc["gy_o2"], float(x), float(y),
-                    supports)
-                if _pe > 1e-12:
-                    tang[i] = _pt
-                    coh_place[i] = _pc_oh
-            #: [Build O] near_th/near_coh are a matched LUMINANCE pair:
-            #: direction from the log-lum gradient, coherence windowed
-            #: over the Place support (v1 coh_place semantics via
-            #: _polarity_and_coherence).  The single-pixel Di Zenzo
-            #: coherence is rank-1-degenerate for one gradient
-            #: (== 1 identically) and must not feed near_coh; the
-            #: multi-channel coherence stays in coh_place (BOUNDARY).
-            if mag2_lum > 1e-12:
-                near_th[i] = math.atan2(gyv, gxv) % math.pi
-            _pol_i, _coh_i = _polarity_and_coherence(
-                _gx_lg, _gy_lg, float(x), float(y), supports)
-            near_coh[i] = float(_coh_i)
+    #: [Part 3] v1-only: descriptor_version is validated by
+    #: descriptor_version_of_readouts (v2 readouts now raise there).
     z_bnd = _normed(pm.readouts, "BOUNDARY", descriptor_version)
     z_col = _normed(pm.readouts, "COLOUR", descriptor_version)
     z_srf = _normed(pm.readouts, "SURFACE", descriptor_version)
     z_str = _normed(pm.readouts, "STRUCTURE", descriptor_version)
-    #: [v2.1 audit] anchor Lab is [n48+3 : n48+6] = [51:54]; the coarse
-    #: low-frequency colour dims are appended AFTER it at [54:57].
-    if descriptor_version == "v2":
-        col_v = np.asarray([r.colour for r in pm.readouts],
-                           dtype=np.float64)
-        # COLOUR v2 is 8 dims: inner/outer a*,b*, spread a*,b*, SNR
-        # confidence, abstain.  It deliberately carries no L*: continuity
-        # passes chroma-only rows [a*, b*] (no fabricated L = 0).
-        if len(pm.readouts):
-            abst = col_v[:, 7] > 0.5
-            labs = np.column_stack([
-                0.5 * (col_v[:, 0] + col_v[:, 2]),
-                0.5 * (col_v[:, 1] + col_v[:, 3]),
-            ])
-            #: [Build F3 / #2] abstained Places carry NO colour: NaN rows
-            #: (propagate to "no edge"), never the fabricated (0, 0) grey
-            #: that made two abstained Places a perfect colour match.
-            labs[abst] = np.nan
-        else:
-            abst = np.zeros(0, dtype=bool)
-            labs = np.zeros((0, 2), dtype=np.float64)
-        srf_v = np.asarray([r.surface for r in pm.readouts],
-                           dtype=np.float64)
-        #: [Part 2C-SRF] v2 SURFACE slot map (contracts.READOUT_DIMS_V2):
-        #: 0..2 = fine/med/coarse log-DoG energies, 3 = contrast.
-        #: The continuity scalars must read a MID-frequency band +
-        #: contrast -- NOT fine band 0 (noise/JPEG sensitive) -- so
-        #: rough = med band (slot 1), act = contrast (slot 3).
-        rough = srf_v[:, 1] if len(pm.readouts) else np.zeros(0)
-        act = srf_v[:, 3] if len(pm.readouts) else np.zeros(0)
-        # [Build F2] Actual Place edge_flags (populated by placemap) drive
-        # v2 edges; never silently hardcode zeros when flags exist.
-        def _ff(p, key, default=0.0):
-            for k, v in (getattr(p, "edge_flags", ()) or ()):
-                if k == key:
-                    return float(v)
-            return float(default)
-        corner = np.asarray([_ff(p, "corner",
-                                 1.0 if str(getattr(p, "landmark", "")).lower()
-                                 == "corner" else 0.0)
-                             for p in pm.places], dtype=np.float64)
-        junc = np.asarray([_ff(p, "junction",
-                               1.0 if str(getattr(p, "landmark", "")).lower()
-                               in ("junction", "t_junction", "vertex_junction")
-                               else 0.0) for p in pm.places], dtype=np.float64)
-        border_own = np.asarray([_ff(p, "border_own") for p in pm.places],
-                                dtype=np.float64)
-        t_junc = np.asarray([_ff(p, "t_junction") for p in pm.places],
+    #: [Part 3] v1-only: there is no COLOUR abstention (that was a v2
+    #: mechanism); every Place carries colour.  `abst` stays as the
+    #: all-False guard downstream consumers already accept.
+    abst = np.zeros(n, dtype=bool)
+    #: anchor Lab is [n48+3 : n48+6] = [51:54]; see _COLOUR_ANCHOR.
+    labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
+                      dtype=np.float64)
+    #: [Part 2C-SRF] v1 SURFACE layout (contracts): 24 sector
+    #: cells, then 24=roughness, 25=isotropy, 26=mean activity.
+    rough = np.asarray([r.surface[24] for r in pm.readouts])
+    act = np.asarray([r.surface[26] for r in pm.readouts])
+    corner = np.asarray([r.boundary[24] for r in pm.readouts])
+    junc = np.asarray([r.boundary[25] for r in pm.readouts])
+    border_own = np.asarray([r.boundary[26] for r in pm.readouts],
                             dtype=np.float64)
-        vertex_junc = np.asarray([_ff(p, "vertex_junction") for p in pm.places],
-                                 dtype=np.float64)
-        term = np.asarray([_ff(p, "termination") for p in pm.places],
-                          dtype=np.float64)
-    else:
-        abst = np.zeros(n, dtype=bool)  # v1 has no COLOUR abstention
-        labs = np.asarray([r.colour[_COLOUR_ANCHOR] for r in pm.readouts],
-                          dtype=np.float64)
-        #: [Part 2C-SRF] v1 SURFACE layout (contracts): 24 sector
-        #: cells, then 24=roughness, 25=isotropy, 26=mean activity.
-        rough = np.asarray([r.surface[24] for r in pm.readouts])
-        act = np.asarray([r.surface[26] for r in pm.readouts])
-        corner = np.asarray([r.boundary[24] for r in pm.readouts])
-        junc = np.asarray([r.boundary[25] for r in pm.readouts])
-        border_own = np.asarray([r.boundary[26] for r in pm.readouts],
-                                dtype=np.float64)
-        t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
-                             for r in pm.readouts], dtype=np.float64)
-        vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
-                                  for r in pm.readouts], dtype=np.float64)
-        term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
-                           for r in pm.readouts], dtype=np.float64)
+    t_junc = np.asarray([r.boundary[28] if len(r.boundary) > 28 else 0.0
+                         for r in pm.readouts], dtype=np.float64)
+    vertex_junc = np.asarray([r.boundary[29] if len(r.boundary) > 29 else 0.0
+                              for r in pm.readouts], dtype=np.float64)
+    term = np.asarray([r.boundary[30] if len(r.boundary) > 30 else 0.0
+                       for r in pm.readouts], dtype=np.float64)
     z_by_ch = {"BOUNDARY": z_bnd, "COLOUR": z_col,
                 "SURFACE": z_srf, "STRUCTURE": z_str}
     #: [v2.2] true bilateral mirror axis of the view (principal axis of the
@@ -546,29 +401,18 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
     #: / fold_step edges instead of turning noise into ~25% of all pairs.
     pair_i, pair_j = np.triu_indices(n, k=1)
     if len(pair_i):
-        #: [Build F3 / #2] abstained COLOUR Places are EXCLUDED from the
-        #: percentile denominator (their NaN labs are not 0.0 samples).
-        _pair_ok = ~(abst[pair_i] | abst[pair_j]) if len(abst) == n \
-            else np.ones(len(pair_i), dtype=bool)
-        dE_all = np.linalg.norm(labs[pair_i] - labs[pair_j], axis=1)
-        dE = dE_all[_pair_ok] if _pair_ok.any() else dE_all[:0]
+        #: [Part 3] v1 has no COLOUR abstention: every pair enters the
+        #: percentile denominator (the v2 NaN-lab exclusion died with v2).
+        dE = np.linalg.norm(labs[pair_i] - labs[pair_j], axis=1)
         med_dE = max(COLOUR_STEP_MIN_LAB,
                      float(np.percentile(dE, STEP_PERCENTILE))
                      if dE.size else COLOUR_STEP_MIN_LAB)
         rgh = np.abs(rough[pair_i] - rough[pair_j])
         acd = np.abs(act[pair_i] - act[pair_j])
-        if descriptor_version == "v2":
-            #: [Build F3 / #7] v2 SURFACE thresholds are the PURE absolute
-            #: physical floors: rough/act there are log-DoG magnitudes
-            #: with fixed units, so a view-internal p75 replacement would
-            #: let a uniformly textured view erase its own steps.
-            med_rgh = SURFACE_ROUGH_STEP_MIN_V2
-            med_acd = SURFACE_ACT_STEP_MIN_V2
-        else:
-            med_rgh = max(SURFACE_ROUGH_STEP_MIN,
-                          float(np.percentile(rgh, STEP_PERCENTILE)))
-            med_acd = max(SURFACE_ACT_STEP_MIN,
-                          float(np.percentile(acd, STEP_PERCENTILE)))
+        med_rgh = max(SURFACE_ROUGH_STEP_MIN,
+                      float(np.percentile(rgh, STEP_PERCENTILE)))
+        med_acd = max(SURFACE_ACT_STEP_MIN,
+                      float(np.percentile(acd, STEP_PERCENTILE)))
     else:                                                     # pragma: no cover
         med_dE, med_rgh, med_acd = (COLOUR_STEP_MIN_LAB,
                                     SURFACE_ROUGH_STEP_MIN,
@@ -610,11 +454,6 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                         anchors[:, None, 1] - anchors[None, :, 1])
         for ch in CHANNELS:
             fv = np.asarray(z_by_ch[ch], dtype=np.float64)
-            # [Audit] v2 COLOUR long-range ranking over feature dims
-            # 0..5 only (conf/abstain metadata excluded from d_feat).
-            _fsl = CT.feature_dim_slice(ch, descriptor_version)
-            if _fsl is not None:
-                fv = fv[:, _fsl]
             d_feat = np.sqrt(np.maximum(
                 ((fv[:, None, :] - fv[None, :, :]) ** 2).sum(axis=2), 0.0))
             #: [Part 2C-IND] abstained COLOUR rows carry NO colour
@@ -739,17 +578,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                    z_bnd, kernel_mode, term=term, t_junc=t_junc,
                                    vertex_junc=vertex_junc,
                                    border_own=border_own,
-                                   curv_gate_border=(descriptor_version == "v2"),
-                                   temp=v2_temps["BOUNDARY"],
                                    additive_first=bool(additive_first))
                 elif ch == "COLOUR":
                     _emit_colour(out[ch], i, j, gap_n, bearing, dist, anchors,
                                  labs, L_map, A_map, B_map, z_col, med_dE,
-                                 kernel_mode, temp=v2_temps["COLOUR"],
-                                 chroma_only=(descriptor_version == "v2"),
-                                 abstain=abst, valid_col=valid_col_map,
-                                 feature_dims=CT.feature_dims(
-                                     "COLOUR", descriptor_version))
+                                 kernel_mode, abstain=abst)
                 elif ch == "SURFACE":
                     #: [Build O] NO abstain= here: `abst` is COLOUR's
                     #: mask (COLOUR slot 7) and must never suppress
@@ -757,16 +590,11 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                     #: only on its own non-finite readout data (_agr).
                     _emit_surface(out[ch], i, j, gap_n, bearing, dist, z_srf,
                                   rough, act, near_th, near_coh, med_rgh,
-                                  med_acd, kernel_mode,
-                                  temp=v2_temps["SURFACE"],
-                                  agreement_mode=("bright"
-                                                  if descriptor_version == "v2"
-                                                  else None))
+                                  med_acd, kernel_mode)
                 else:
                     _emit_structure(out[ch], i, j, gap_n, bearing, dist, rs,
                                     thetas, z_str, kernel_mode,
                                     mirror_alpha=mirror_alpha,
-                                    temp=v2_temps["STRUCTURE"],
                                     typed=bool(typed_structure))
 
     #: [Build A3] store geometric continuity and photometric continuity
@@ -779,7 +607,7 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
                                     bearing=bearing, distance=dist, extra=extra)
             geom_c = geometry_only_weight(tmp_edge)
             photo_c = _agr(z_by_ch[ch], i, j,
-                           v2_temps[ch], kernel_mode,
+                           READOUT_TEMPERATURE[ch], kernel_mode,
                            abstain=abst if ch == "COLOUR" else None)
             ex = tuple((k, v) for k, v in extra
                        if k not in ("geom_continuity", "photo_continuity",
@@ -795,20 +623,8 @@ def build_channel_geometries(pm: PlaceMap, path: str, *,
             ex = ex + (("figure_weight", fw_pair),)
             if (i, j) in long_pairs_by_ch[ch]:
                 ex = ex + (("long_range", 1.0),)
-            if ch == "BOUNDARY" and descriptor_version == "v2":
-                #: [Build F2] actual v2 edge flags populated on every
-                #: BOUNDARY edge (no silent zeros / missing side-car).
-                flag_vals = {
-                    "t_junction": max(float(t_junc[i]), float(t_junc[j])),
-                    "vertex_junction": max(float(vertex_junc[i]),
-                                           float(vertex_junc[j])),
-                    "termination": max(float(term[i]), float(term[j])),
-                    "border_own": max(abs(float(border_own[i])),
-                                      abs(float(border_own[j]))),
-                }
-                ex = ex + tuple((k, float(v)) for k, v in flag_vals.items()
-                                if float(v) != 0.0
-                                and not any(ek == k for ek, _ev in ex))
+            #: [Part 3] the v2-only BOUNDARY flag side-car extras died
+            #: with the v2 descriptor (v1 flags live in the readouts).
             rows2.append((float(w), i, j, kind, bearing, dist,
                           ex + (("geom_continuity", float(geom_c)),
                                 ("photo_continuity", float(photo_c)))))
@@ -1060,7 +876,6 @@ def geometry_only_weight(edge: GeometryEdge) -> float:
 def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                    junc, curv, z_bnd, kernel_mode: str = KERNEL_MODE,
                    term=None, t_junc=None, border_own=None, vertex_junc=None,
-                   curv_gate_border: Optional[bool] = None,
                    temp: Optional[float] = None,
                    additive_first: bool = False) -> None:
     """BOUNDARY typed edge (v2.1).
@@ -1161,16 +976,9 @@ def _emit_boundary(out, i, j, gap_n, bearing, dist, chord, tang, coh, corner,
                          and turn <= math.radians(70.0))
         if chord_aligned or mutual >= 0.6:
             ki, kj = float(curv[i]), float(curv[j])
-            if curv_gate_border is not False and border_own is not None:
-                #: [Build F3 / #7 FIX] the gate was INVERTED (`*= |border_own|`
-                #: kept curvature ONLY on silhouette borders and zeroed it on
-                #: owned markings).  Curvature agrees reliably on owned
-                #: markings/texture and is view-dependent at the silhouette
-                #: (border_own ~ +-1), so gate DOWN the silhouette:
-                #: `1 - |border_own|`.  Markings (border_own ~ 0) keep their
-                #: full curvature signal.
-                ki *= max(0.0, min(1.0, 1.0 - abs(float(border_own[i]))))
-                kj *= max(0.0, min(1.0, 1.0 - abs(float(border_own[j]))))
+            #: [Part 3] the v2 border-own curvature gate is deleted
+            #: with the v2 descriptor (v1 curvature is ungated, as
+            #: historically).
             if abs(ki) >= CURV_MIN and abs(kj) >= CURV_MIN:
                 curv_agree = 1.0 if ki * kj > 0.0 else 0.0
                 bend_sign = 1.0 if ki * kj > 0.0 else -1.0
@@ -1210,70 +1018,41 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
                  B_map, z_col, thr_dE,
                  kernel_mode: str = KERNEL_MODE,
                  temp: Optional[float] = None,
-                 chroma_only: bool = False,
-                 abstain=None, valid_col=None, feature_dims=None) -> None:
-    """Emit COLOUR continuity.
+                 abstain=None, valid_col=None) -> None:
+    """Emit COLOUR continuity (v1 full-Lab dL/dAB split).
 
-    [Build F2] v2 passes chroma-only rows ``[a*, b*]`` and
-    ``chroma_only=True``.  Then ``dL`` is genuinely absent (``None``),
-    never a fabricated ``0.0``: steps carry chroma-only metadata and no
-    ``d_l`` field.  v1 keeps the full Lab dL/dAB split.
+    [Part 3] the v2 chroma-only mode (``chroma_only=True``, [a*, b*]
+    rows, no fabricated dL) was deleted with the v2 descriptor.
+    ``abstain``/``valid_col`` remain as no-op-able guards (v1 passes
+    all-False/None).
     """
     _t = READOUT_TEMPERATURE["COLOUR"] if temp is None else float(temp)
-    #: [Build F3 / #2] an abstained endpoint (v2 `colour[7] > 0.5`) has NO
-    #: colour measurement: emit nothing (the pair is excluded, never a
-    #: 0.0-step or a perfect-match smooth edge).
     if abstain is not None and len(abstain) > max(i, j) and (
             bool(abstain[i]) or bool(abstain[j])):
         return
     if not (np.all(np.isfinite(labs[i])) and np.all(np.isfinite(labs[j]))):
         return
-    if feature_dims is not None and np.asarray(z_col).ndim == 2 \
-            and len(feature_dims) and int(max(feature_dims)) < np.asarray(z_col).shape[1] \
-            and len(feature_dims) != np.asarray(z_col).shape[1]:
-        _z = np.asarray(z_col)[:, list(feature_dims)]
-    else:
-        _z = z_col
-    agr = _agr(_z, i, j, _t, kernel_mode, abstain=abstain)
-    rows_chroma = (chroma_only or np.asarray(labs).shape[1] == 2)
-    if rows_chroma:
-        dL = None
-        dAB = float(math.hypot(labs[j][0] - labs[i][0],
-                               labs[j][1] - labs[i][1]))
-        dE = dAB
-    else:
-        dL = abs(float(labs[j][0] - labs[i][0]))
-        dAB = float(math.hypot(labs[j][1] - labs[i][1],
-                               labs[j][2] - labs[i][2]))
-        dE = float(np.linalg.norm(labs[i] - labs[j]))
+    agr = _agr(z_col, i, j, _t, kernel_mode, abstain=abstain)
+    dL = abs(float(labs[j][0] - labs[i][0]))
+    dAB = float(math.hypot(labs[j][1] - labs[i][1],
+                           labs[j][2] - labs[i][2]))
+    dE = float(np.linalg.norm(labs[i] - labs[j]))
     decay = math.exp(-gap_n)
     if dE > thr_dE:
         step = 1.0 - math.exp(-dE / thr_dE)
-        if rows_chroma:
-            chroma_share = 1.0
-            step_w = step
-            ex_step = (("delta_e", dE),
-                       ("chroma_only", 1.0),
-                       ("d_chroma", dAB),
-                       ("chroma_share", chroma_share),
-                       ("step_strength", step),
-                       ("d_opponent_a", labs[j][0] - labs[i][0]),
-                       ("d_opponent_b", labs[j][1] - labs[i][1]),
-                       ("gap_n", gap_n))
-        else:
-            #: [v2.1] chromatic share: a shadow edge is mostly dL (low
-            #: chroma share), a material change is mostly dAB.
-            chroma_share = dAB / (dL + dAB + 1e-9)
-            step_w = step * (0.4 + 0.6 * chroma_share)
-            ex_step = (("delta_e", dE),
-                       ("d_l", dL),
-                       ("chroma_only", 0.0),
-                       ("d_chroma", dAB),
-                       ("chroma_share", chroma_share),
-                       ("step_strength", step),
-                       ("d_opponent_a", labs[j][1] - labs[i][1]),
-                       ("d_opponent_b", labs[j][2] - labs[i][2]),
-                       ("gap_n", gap_n))
+        #: chromatic share: a shadow edge is mostly dL (low chroma
+        #: share), a material change is mostly dAB.
+        chroma_share = dAB / (dL + dAB + 1e-9)
+        step_w = step * (0.4 + 0.6 * chroma_share)
+        ex_step = (("delta_e", dE),
+                   ("d_l", dL),
+                   ("chroma_only", 0.0),
+                   ("d_chroma", dAB),
+                   ("chroma_share", chroma_share),
+                   ("step_strength", step),
+                   ("d_opponent_a", labs[j][1] - labs[i][1]),
+                   ("d_opponent_b", labs[j][2] - labs[i][2]),
+                   ("gap_n", gap_n))
         _push(out, decay * step_w, i, j, "contrast_step",
               bearing, dist, extra=ex_step)
         return
@@ -1303,27 +1082,16 @@ def _emit_colour(out, i, j, gap_n, bearing, dist, anchors, labs, L_map, A_map,
     if not _trace:
         return
     mid_lab = np.mean(_trace, axis=0)
-    if rows_chroma:
-        # compare chromatic a*,b* only; no fabricated lightness plane
-        d_mid_a = float(math.hypot(mid_lab[1] - labs[i][0],
-                                   mid_lab[2] - labs[i][1]))
-        d_mid_b = float(math.hypot(mid_lab[1] - labs[j][0],
-                                   mid_lab[2] - labs[j][1]))
-    else:
-        d_mid_a = float(np.linalg.norm(mid_lab - labs[i]))
-        d_mid_b = float(np.linalg.norm(mid_lab - labs[j]))
+    d_mid_a = float(np.linalg.norm(mid_lab - labs[i]))
+    d_mid_b = float(np.linalg.norm(mid_lab - labs[j]))
     if abs(d_mid_a - d_mid_b) > 0.5 * thr_dE:
         continue_dir = 1.0 if d_mid_a < d_mid_b else -1.0
         ex_c = (("continue_dir", continue_dir), ("delta_e", dE),
                 ("gap_n", gap_n))
-        if rows_chroma:
-            ex_c = ex_c + (("chroma_only", 1.0),)
         _push(out, agr * decay, i, j, "colour_continues", bearing, dist,
               extra=ex_c)
         return
     ex_s = (("delta_e", dE), ("gap_n", gap_n))
-    if rows_chroma:
-        ex_s = ex_s + (("chroma_only", 1.0),)
     _push(out, agr * decay, i, j, "colour_smooth", bearing, dist,
           extra=ex_s)
 
@@ -1365,7 +1133,7 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
                   near_th, near_coh, thr_rgh, thr_acd,
                   kernel_mode: str = KERNEL_MODE,
                   temp: Optional[float] = None,
-                  abstain=None, agreement_mode=None) -> None:
+                  abstain=None) -> None:
     _t = READOUT_TEMPERATURE["SURFACE"] if temp is None else float(temp)
     agr = _agr(z_srf, i, j, _t, kernel_mode, abstain=abstain)
     decay = math.exp(-gap_n)
@@ -1378,17 +1146,14 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               extra=(("step", dr), ("step_strength", strength),
                      ("gap_n", gap_n)))
         return
-    #: [Part 2C-SRF] shading suppression: v1's near_th/near_coh come
-    #: from the nearest DenseNode theta -- a NODE-CLASS direction that
-    #: may be chromatic-driven; on a chromatic-only edge the two
+    #: [Part 2C-SRF] shading suppression: near_th/near_coh come from
+    #: the nearest DenseNode theta -- a NODE-CLASS direction that may
+    #: be chromatic-driven; on a chromatic-only edge the two
     #: endpoints' neighbour nodes usually disagree randomly, and
     #: ``agree`` then suppresses or fabricates fold/shading structure.
-    #: v2's luminance-only near_th is exempt (agreement_mode="bright").
+    #: (The v2 luminance-only exemption died with the v2 descriptor.)
     agree = math.cos(near_th[i] - near_th[j]) ** 2     # axial alignment 0..1
-    if agreement_mode == "bright":
-        _near_ok = True
-    else:
-        _near_ok = min(float(near_coh[i]), float(near_coh[j])) >= 0.1
+    _near_ok = min(float(near_coh[i]), float(near_coh[j])) >= 0.1
     if abs(act[i] - act[j]) > thr_acd:
         da = abs(act[i] - act[j])
         strength = 1.0 - math.exp(-da / thr_acd)
@@ -1403,20 +1168,12 @@ def _emit_surface(out, i, j, gap_n, bearing, dist, z_srf, rough, act,
               dist, extra=(("step", da), ("step_strength", strength),
                            ("normal_agree", agree), ("gap_n", gap_n)))
         return
-    #: [audit 1D] weight shading_continuity / texture_consistent by the
-    #: local orientation coherence of BOTH endpoints: flat isotropic
-    #: regions (random normals) would otherwise emit as many confident
-    #: shading edges as genuinely structured ones.
-    #: [Part 2C-SRF] v1 chromatic-node coherence is not luminance
-    #: shading evidence: suppress the agree/coherence factors to the
-    #: neutral midpoint instead of letting node-class noise steer.
-    if agreement_mode == "bright":
-        local = 0.5 + 0.5 * min(near_coh[i], near_coh[j])
-        w = agr * decay * (0.5 + 0.5 * agree) * local
-        kind = "shading_continuity" if agree >= 0.5 else "texture_consistent"
-    else:
-        w = agr * decay
-        kind = "texture_consistent"
+    #: [Part 2C-SRF] chromatic-node coherence is not luminance
+    #: shading evidence: no shading_continuity claim is made from
+    #: node-class directions -- the neutral texture_consistent edge
+    #: carries the agreement x decay weight only.
+    w = agr * decay
+    kind = "texture_consistent"
     _push(out, w, i, j, kind, bearing, dist,
           extra=(("normal_agree", agree), ("gap_n", gap_n)))
 
@@ -1738,14 +1495,16 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
         dict(contour_coherence=_kind_frac(B, "contour_collinear", "contour_cocircular"),
              vertex_junction_density=junctions), coverage(B))
 
-    valid = {i for i, r in readouts.items() if len(r.colour) == 8 and r.colour[7] <= 0.5}
-    v2 = [r for r in readouts.values() if len(r.colour) == 8]
+    #: [Part 3] v1 has no COLOUR abstention flag: every Place in the
+    #: map is measured, so the valid fraction is 1.0 by construction
+    #: (was: v2 width-8 rows gated on colour[7] <= 0.5).
+    valid = set(readouts)
     CV = [e for e in C if e.a in valid and e.b in valid
           and e.kind in ("colour_smooth", "contrast_step")]
     out["COLOUR"] = _form_channel(
-        dict(colour_valid_frac=len(valid) / len(v2) if v2 else None,
+        dict(colour_valid_frac=1.0 if readouts else None,
              colour_smooth_ratio=_kind_frac(CV, "colour_smooth")),
-        coverage(CV), "requires_descriptor_v2")
+        coverage(CV))
 
     tex, reason = [], "ok"
     if surface_convention is None:
@@ -1756,17 +1515,29 @@ def extract_form_cues(pm, geoms, *, slant_min_coh=0.25, slant_min_ratio_diff=0.1
 
         def stats(i):
             v = readouts[i].surface if i in readouts else ()
-            if len(v) != 10 or i in blocked or v[6] < slant_min_coh:
+            #: [Part 3] v1-native port (was the v2 width-10 layout:
+            #: band energies [0]/[2], tilt [4:6], coherence [6]).
+            #: v1 SURFACE slots: [24] roughness = std/mean of sector
+            #: activities, [27] coherence, [28:30] canonical tilt
+            #: double-angle.  Fineness := 1/(1+roughness): fine
+            #: texture pools to near-uniform sector activity at
+            #: support scale (roughness -> 0, fineness -> 1); coarse
+            #: blotchy texture concentrates in some sectors
+            #: (roughness large, fineness -> 0).  The convention band
+            #: indices (fine/coarse) are therefore vestigial on v1;
+            #: tilt_axis still selects the axis convention.
+            if len(v) != 33 or i in blocked or v[27] < slant_min_coh:
                 return None
-            f, c = abs(v[fine]), abs(v[coarse])
-            if f + c < 1e-6:
+            c2, s2 = float(v[28]), float(v[29])
+            if math.hypot(c2, s2) < 1e-6:
                 return None
-            # [Build Z fix] surface[4:6] stored rotated into the
+            fineness = 1.0 / (1.0 + max(float(v[24]), 0.0))
+            # [Build Z fix] tilt double-angle stored rotated into the
             # place-local frame (placemap: by 2*frame_angle); add
             # frame_angle back for the image-frame tilt axis.
-            phi = (0.5 * np.arctan2(v[5], v[4]) + float(places[i].frame_angle)
+            phi = (0.5 * np.arctan2(s2, c2) + float(places[i].frame_angle)
                    + (0.0 if tilt_axis else np.pi / 2))
-            return f / (f + c), v[6], np.array([np.cos(phi), np.sin(phi)])
+            return fineness, float(v[27]), np.array([np.cos(phi), np.sin(phi)])
 
         done = set()
         for e in S:

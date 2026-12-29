@@ -123,7 +123,7 @@ def _terms_of(res, ga, gb):
 
 
 def _match(ga, gb, use_vsim, diagnostics=False):
-    """H._match_v2_pair semantics + optional vsim/diagnostics."""
+    """H._match_pair semantics + optional vsim/diagnostics."""
     kw = dict(vote_mode="per_channel", llr_profile=_WP,
               c_out=(0.0 if _WP is not None else None),
               pose_band_width_extent_frac=H.POSE_WIDTH_EXTENT_FRAC,
@@ -313,7 +313,7 @@ def _build_fit_views(cache_dir, eth, fit):
             pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
             fit_views[(lab, vn)] = H.load_or_build_view(
                 cache_dir, pth, lab, vn, size=SIZE,
-                descriptor_version="v2")
+                descriptor_version="v1")  # [Part 3] was "v2"
     return fit_views
 
 
@@ -925,8 +925,8 @@ def main(argv=None):
     X = np.array([r["mse"] for r in oks], dtype=np.float64)
     y = [bool(r["same"]) for r in oks]
     objs = [o for r in oks for o in r["objects"]]
-    vsim_v2 = VS.fit_variable_similarity(
-        X, y, objs, higher_is_more_similar=False, descriptor_version="v2",
+    vsim_v1 = VS.fit_variable_similarity(
+        X, y, objs, higher_is_more_similar=False, descriptor_version="v1",  # [Part 3] was "v2"
         mode="learned_static", structure_gain=0.25)
     okb = [r for r in recs_b if r.get("ok")]
     ch_vals = {ch: [r["by_channel"][ch] for r in okb] for ch in CHANNELS}
@@ -956,7 +956,7 @@ def main(argv=None):
             for ch in CHANNELS))
         repro["colour_weights_max_abs_diff"] = float(max(
             abs(float(a) - float(b)) for a, b in zip(
-                vsim_v2.weights["COLOUR"], lfit["l1"]["colour_weights"])))
+                vsim_v1.weights["COLOUR"], lfit["l1"]["colour_weights"])))
         _log("L-fit reproduction diffs: %s" % repro)
 
     results = dict(
@@ -972,7 +972,7 @@ def main(argv=None):
         fit_reproduction=repro,
         fit=dict(
             l1_colour_weights=[float(x) for x in
-                               vsim_v2.weights["COLOUR"]],
+                               vsim_v1.weights["COLOUR"]],
             l2_legacy_combo=combo_raw, l2_smoothed_combo=combo_sm))
 
     # ---- FIT multi-view bench -> fusion weights (FIT only) --------------
@@ -988,7 +988,7 @@ def main(argv=None):
                             "%s@128" % tag))
     I._prewarm(cache_dir, [], _jobs_v, args.workers)
     _fit_entries, feats, flabels = mv_bench(
-        cache_dir, fit_objects, profile_h, vsim_v2, "m_fitmv",
+        cache_dir, fit_objects, profile_h, vsim_v1, "m_fitmv",
         fused_weights=None)
     fused = fit_fusion_weights(feats, flabels)
     _ckpt(cache_dir, "m_fusion.json", fused)
@@ -1011,7 +1011,7 @@ def main(argv=None):
     confirm_objects = [(cat, folder, "eth_%s_%s" % (cat, folder.name))
                        for cat in sorted(confirm) for folder in confirm[cat]]
     conf_entries, _f, _l = mv_bench(
-        cache_dir, confirm_objects, profile_h, vsim_v2, "m_mv",
+        cache_dir, confirm_objects, profile_h, vsim_v1, "m_mv",
         fused_weights=fused)
     results["multiview"] = conf_entries
     if lres_path.exists():

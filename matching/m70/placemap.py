@@ -800,15 +800,6 @@ def _polar_offsets(angle0: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 # ------------------------------------------------------------------ builder
 
-class FgMaskAbstain(ValueError):
-    """Foreground too small for a place map (gated candidate count <
-    PLACE_MIN).  Raised only when build_place_map is called with
-    gate_candidates_by_fg_mask=True; abstaining (not cropping/
-    upsampling) because upsampling would move places out of the
-    tracker's coordinate frame.  Subclasses ValueError so existing
-    PLACE_MIN handlers still catch it.  [Build Z hook]"""
-
-
 def build_place_map(path: str, *, view_id: str, object_id: str,
                     target: int = PLACE_TARGET,
                     region: Optional[Sequence[float]] = None,
@@ -823,13 +814,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
                     structure_mode: str = "canonical_moments",
                     descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
                     view_input: Optional[frontend.ViewInput] = None,
-                    fg_mask: Optional[np.ndarray] = None,
-                    gate_candidates_by_fg_mask: bool = False,
                     support_radius: Optional[float] = None,
                     coverage_fill: bool = False,
                     interior_map: Optional[np.ndarray] = None,
-                    enable_l8_cluttered_figure_weight: bool = False,
-                    typed_structure: bool = False) -> PlaceMap:
+                    enable_l8_cluttered_figure_weight: bool = False) -> PlaceMap:
     """One view image -> its shared Place map + four-slot readouts.
 
     Sources are strictly
@@ -856,18 +844,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
       activity) or False for the old coupling ablation.
     * ``frame_source`` -- "anchors" (default) or "objectness".
     * ``structure_mode`` -- "image_polar" or "canonical_moments" (default, axial).
-    * ``descriptor_version`` -- "v1" (default 39/57/33/7) or "v2"
-      (17/8/10/24 compact descriptors, see contracts.READOUT_DIMS_V2).
-    * ``typed_structure`` -- [Part 2C-STR] when True (v2 only), the
-      STRUCTURE annulus is additionally gated by the frame foreground
-      mask derived from the view's own validity (valid_grad): the
-      non-local contour layout then votes only on measured pixels.
-      Default False keeps the historical ungated annulus.
-    * ``fg_mask`` -- [Build Q opt-in] optional full-frame boolean
-      foreground mask consumed ONLY by the v2 STRUCTURE non-local
-      annulus (pixels outside the mask never vote); ``None`` (default)
-      is bit-identical to the historical build.  Passing a mask with
-      ``descriptor_version="v1"`` raises (fail-closed, no silent drop).
+    * ``descriptor_version`` -- "v1" only (39/57/33/7).  The compact
+      v2 descriptor, its fg_mask/typed_structure gating and the
+      FgMaskAbstain candidate gate were deleted in Part 3 (superseded
+      by the atoms v3 basis); other values raise fail-closed.
     * ``support_radius`` -- [Build Z5 opt-in] explicit pooling support
       (px) overriding ``SUPPORT_FRAC * extent``; ``None`` (default) is
       bit-identical.  The tracked lane pins this to the enrollment
@@ -895,25 +875,14 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         raise ValueError("unknown structure_mode %r" % (structure_mode,))
     if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
         raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
-    if fg_mask is not None and descriptor_version != "v2":
-        raise ValueError("fg_mask is only consumed by descriptor_version='v2'")
-    if typed_structure and descriptor_version != "v2":
-        raise ValueError("typed_structure is only consumed by descriptor_version='v2'")
-    #: [Build F2] v2 defaults to clutter-gated border_illuminant constancy;
-    #: v1 keeps the historical explicit default "none".
+    #: [Part 3] v1 keeps the historical explicit default "none"
+    #: (the v2 border_illuminant default died with the v2 descriptor).
     if colour_constancy is None:
-        colour_constancy = ("border_illuminant" if descriptor_version == "v2"
-                            else "none")
+        colour_constancy = "none"
     if colour_constancy not in COLOUR_CONSTANCY_MODES:
         raise ValueError("unknown colour_constancy %r" % (colour_constancy,))
     view = frontend.load_view(path) if view_input is None else view_input
     img, field, g = view.fields.image, view.fields.dense, view.graph
-    if fg_mask is not None:
-        _fm = np.asarray(fg_mask)
-        if _fm.shape != np.asarray(img).shape[:2]:
-            raise ValueError("fg_mask shape %r does not match image %r"
-                             % (_fm.shape, np.asarray(img).shape[:2]))
-        fg_mask = _fm.astype(bool)
     nodes = getattr(field, "nodes", ())
     maps = dict(getattr(field, "maps", {}) or {})
 
@@ -1071,37 +1040,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
     _lg_rank = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
     _lum_bg = _gfilter(_lg_rank, sigma=max(1.0, float(support_r)))
     lum_act_map = np.abs(_lg_rank - _lum_bg)
-    #: [Build O] v2 SURFACE bands come from the MASKED per-view
-    #: precompute (_view_precomputed_view["surface_maps"], valid_col
-    #: masked) inside _readouts_v2_for.  The old code computed
-    #: UNMASKED full-frame DoG bands here and passed them in, which
-    #: bypassed the masked path entirely (its `is None` branch was
-    #: dead on the main build path) and let invalid/clipped pixels
-    #: contaminate every v2 SURFACE readout.
-    #: [Build F3 / #8] per-view v2 precompute (sliced by every Place) and
-    #: the white-studio-backdrop test: a uniform border whose median
-    #: linear grey is at/above the v2 clip threshold means the object
-    #: silhouette against the backdrop must survive (see `_view_precompute`).
-    _bright_border = False
-    _view_precomputed_view = None
-    if descriptor_version == "v2":
-        _uniform, _mL, _mA, _mB = _uniform_border_stats(L_map, A_map, B_map)
-        if _uniform:
-            _bh, _bw = grey.shape[:2]
-            _bb = max(1, int(round(0.06 * min(_bh, _bw))))
-            _bvals = np.concatenate([
-                grey[:_bb, :].ravel(), grey[-_bb:, :].ravel(),
-                grey[:, :_bb].ravel(), grey[:, -_bb:].ravel()])
-            _bright_border = bool(np.median(_bvals) >= V2_CLIP_MAX)
-        _view_precomputed_view = _view_precompute(
-            grey, img, support_r, bright_uniform_border=_bright_border)
-        if typed_structure and fg_mask is None:
-            #: [Part 2C-STR] foreground = the view's own valid-gradient
-            #: pixels (measured luminance), reusing the per-view
-            #: precompute above (no second full-frame pass).
-            fg_mask = np.asarray(_view_precomputed_view["valid_grad"],
-                                 dtype=bool)
-
     # --- candidates ---------------------------------------------------------
     if len(dense_pts) and len(dense_pts) == len(nodes):
         _dix = np.clip(np.rint(dense_pts[:, 0]).astype(int), 0,
@@ -1148,24 +1086,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
         cands.append((float(sx), float(sy), _FAMILY_PRIORITY[fam], fam,
                       "sidecar"))
         cand_node.append(-1)
-    # [Build Z hook] opt-in foreground gating of candidates
-    # (default OFF -> bit-identical).  Abstains via FgMaskAbstain
-    # when the gated set falls below PLACE_MIN; PLACE_MIN itself
-    # is never lowered and nothing is upsampled.
-    if gate_candidates_by_fg_mask and fg_mask is not None:
-        _fm = np.asarray(fg_mask, bool)
-        _keep = []
-        for _j, _c in enumerate(cands):
-            _ix, _iy = int(round(_c[0])), int(round(_c[1]))
-            if (0 <= _iy < _fm.shape[0] and 0 <= _ix < _fm.shape[1]
-                    and _fm[_iy, _ix]):
-                _keep.append(_j)
-        cands = [cands[_j] for _j in _keep]
-        cand_node = [cand_node[_j] for _j in _keep]
-        if len(cands) < PLACE_MIN:
-            raise FgMaskAbstain(
-                "view %r has only %d candidates inside fg_mask (< %d)"
-                % (view_id, len(cands), PLACE_MIN))
     if len(cands) < PLACE_MIN:
         raise ValueError("view %r has only %d in-core candidates (< %d)"
                          % (view_id, len(cands), PLACE_MIN))
@@ -1376,11 +1296,10 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             theta = phi                        #: exact-centre degenerate
         else:
             theta = math.atan2(dy_c, dx_c) % TWO_PI
+        #: [Part 3] edge_flags were populated only on the deleted v2
+        #: path; v1 places carry none (continuity derives its typed
+        #: flags from landmark families instead).
         edge_flags = tuple()
-        if descriptor_version == "v2":
-            edge_flags = tuple((k, float(_flags[k])) for k in (
-                "corner", "junction", "border_own", "t_junction",
-                "vertex_junction", "termination"))
         place = Place(place_id=pid, view_id=view_id, object_id=object_id,
                       landmark=fam, anchor=(x, y),
                       centroid=(float(centroid[0]), float(centroid[1])),
@@ -1393,11 +1312,6 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             L=L_map, A=A_map, B=B_map, act_map=act_map,
             g=g, gids=gids, nodes=nodes, graph_pts=graph_pts,
             dense_pts=dense_pts, support_r=support_r, pool_mode=pool_mode,
-            #: [Audit] pinned support (e.g. enrollment scale under a
-            #: fovea region) implies its own effective extent for the
-            #: v2 STRUCTURE annulus; unpinned builds use place.extent.
-            support_extent=(support_r / SUPPORT_FRAC
-                            if support_radius is not None else None),
             coarse_L=coarse_L, coarse_chroma=coarse_chroma,
             side_ids=side_ids, side_pts=side_pts,
             gx=gx, gy=gy,
@@ -1408,12 +1322,7 @@ def build_place_map(path: str, *, view_id: str, object_id: str,
             surface_lum_only=surface_lum_only,
             structure_mode=structure_mode,
             canonical_orientation=canonical_orientation,
-            descriptor_version=descriptor_version,
-            rgb=img,
-            precomputed_flags=_flags,
-            view_precomputed=_view_precomputed_view,
-            bright_uniform_border=_bright_border,
-            fg_mask=fg_mask))
+            precomputed_flags=_flags))
         places.append(place)
     return PlaceMap(view_id=view_id, object_id=object_id,
                     centroid=(float(centroid[0]), float(centroid[1])),
@@ -1496,46 +1405,6 @@ def _grad2_full(a: np.ndarray):
     return z0, z0
 
 
-def _structure_ref_angle(place: Place) -> float:
-    """[Build F3 / #8] STRUCTURE reference angle with a tiny-r fallback.
-
-    ``place.theta`` is the outward radial from the centroid: at
-    ``r_norm ~ 0`` a 1-px centroid jitter flips it by ~180 deg and every
-    sector of the 24-bin histogram rotates with it.  Below
-    ``RADIAL_BLEND_LO`` the (stable) directed ``frame_angle`` is the
-    reference; between LO and HI the two are circularly blended with the
-    same smoothstep band ``_directed_frame`` uses; beyond HI the radial
-    ``theta`` is used unchanged.
-
-    [Part 2C-STR] stability hardening: the tangential (frame) component
-    is weighted by the COHERENCE of the place frame -- a frame derived
-    from a near-isotropic blob is itself unstable, so its weight is
-    scaled by sqrt(coh) (coherence 0 -> radial-only blend, coherence 1
-    -> the original blend).  The blend remains a circular mean of the
-    two unit vectors, never an arithmetic angle average.
-    """
-    r_norm = float(getattr(place, "r_norm", 1.0))
-    if r_norm <= RADIAL_BLEND_LO:
-        return float(place.frame_angle) % TWO_PI
-    if r_norm >= RADIAL_BLEND_HI:
-        return float(place.theta) % TWO_PI
-    u = (r_norm - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
-    u = u * u * (3.0 - 2.0 * u)
-    #: [Part 2C-STR] weight the frame component by its coherence so an
-    #: isotropic-blob frame cannot spin the histogram.
-    _coh = float(getattr(place, "coherence", 0.0) or 0.0)
-    _coh_w = math.sqrt(max(0.0, min(1.0, _coh)))
-    w_frame = (1.0 - u) * _coh_w
-    u = 1.0 - w_frame
-    vx = (w_frame * math.cos(float(place.frame_angle))
-          + u * math.cos(float(place.theta)))
-    vy = (w_frame * math.sin(float(place.frame_angle))
-          + u * math.sin(float(place.theta)))
-    if math.hypot(vx, vy) > 1e-12:
-        return math.atan2(vy, vx) % TWO_PI
-    return float(place.theta) % TWO_PI
-
-
 def _border_illuminant_correct(a_s, b_s, l_s, valid_col):
     """[Part 2B3] frame-level colour constancy on smoothed Lab.
 
@@ -1571,17 +1440,18 @@ def _border_illuminant_correct(a_s, b_s, l_s, valid_col):
 
 def _view_precompute(grey, rgb, support_r: float, *,
                    bright_uniform_border: bool = False) -> Dict[str, Any]:
-    """[Build F3 / #8 PERF_TRAP] Per-view v2 maps, computed ONCE per view.
+    """[Build F3 / #8 PERF_TRAP] Per-view masked maps, computed ONCE.
 
-    Previously ``_readouts_v2_for`` recomputed ~10 Gaussian filters over
-    a slice around EVERY Place (~150x redundant work per view).  This
-    helper computes, once on the full frame: masked (normalized-
-    convolution over ``valid``) ``log_lum_s`` at sigma, sigma*2 and
-    sigma*4; log-opponent planes smoothed over ``valid_col``; their
-    gradients; the Di Zenzo tensor components with ``mag`` and the
-    dominant gradient angle ``ang0`` (frame rotation applied per Place);
-    and the raw-gradient pair for STRUCTURE.  ``_readouts_v2_for`` then
-    only slices these views.
+    [Part 3] formerly the v2 descriptor's per-view precompute
+    (``_readouts_v2_for`` consumed these slices); the v2 readout is
+    deleted, but the atoms v3 basis + fit scripts consume this helper
+    directly, so its bit-identity contract is pinned by the golden
+    precompute test.  Computes, once on the full frame: masked
+    (normalized-convolution over ``valid``) ``log_lum_s`` at sigma,
+    sigma*2 and sigma*4; log-opponent planes smoothed over
+    ``valid_col``; their gradients; the Di Zenzo tensor components
+    with ``mag`` and the dominant gradient angle ``ang0``; and the
+    raw-gradient pair.
 
     Masking: dark (log ~ -9.21) pixels are excluded by normalized
     convolution instead of bleeding across sigma into valid disks.
@@ -1715,326 +1585,22 @@ def _view_precompute(grey, rgb, support_r: float, *,
     }
 
 
-def _readouts_v2_for(*, place: Place, grey, grad_mag, L, A, B,
-                     gx=None, gy=None, support_r: float,
-                     support_extent=None,
-                     structure_mode: str = "canonical_moments",
-                     canonical_orientation: float = 0.0,
-                     v2_surface_maps=None, v2_log_grey=None,
-                     rgb=None, precomputed_flags=None,
-                     view_precomputed=None,
-                     bright_uniform_border: bool = False,
-                     fg_mask=None) -> PlaceReadouts:
-    """Atomic v2 descriptor: BOUNDARY 17 / COLOUR 8 / SURFACE 10 /
-    STRUCTURE 24.
-
-    * BOUNDARY: Di Zenzo max-eigenvalue tensor of log-luminance and
-      log-opponent chromatic gradients, SNR gated, pure strength (no
-      extent multiplier).
-    * COLOUR: chroma-only inner/outer a*,b* + spread + SNR confidence
-      and abstain flag; valid low-chroma gray/white/black are measured.
-    * SURFACE: log-luminance DoG bands/contrast/patchiness and
-      brightness-only directionality (never chromatic or shade_grad).
-    * STRUCTURE: non-local object-scale contour layout strictly beyond
-      BOUNDARY's support radius r (no local-disk duplication).
-    """
-    from scipy.ndimage import gaussian_filter as _gf
-    from scipy.ndimage import binary_erosion as _erode
-    dims = CT.READOUT_DIMS_V2
-    #: [Build F3 / #8] one per-view precompute (or a slice-local fallback
-    #: for direct callers that pass raw arrays).  Everything below slices
-    #: these full-frame views instead of re-filtering per Place.
-    if view_precomputed is None:
-        view_precomputed = _view_precompute(grey, rgb, support_r,
-                                        bright_uniform_border=
-                                        bright_uniform_border)
-    x0, y0 = place.anchor
-    phi = float(place.frame_angle)
-    r = max(float(support_r), 0.5)
-    grey_arr = np.asarray(grey, dtype=np.float64)
-    h, w = grey_arr.shape[:2]
-    sigma = max(1.0, r * SMOOTH_SIGMA_FRAC)
-    # Non-local STRUCTURE annulus begins strictly beyond the local support
-    # disk (plus a small neighbour guard so interior perturbations cannot
-    # leak into its raw log-luminance gradient).
-    r_in = r + 2.0
-    #: [Audit] the annulus outer radius uses the EFFECTIVE support
-    #: extent when the builder pins one (support_radius pinned under a
-    #: fovea `region`): place.extent is then the region-shrunk extent
-    #: and would collapse the STRUCTURE annulus far inside the
-    #: enrollment-scale layout it must match.  Direct callers without
-    #: the arg keep place.extent.
-    _ext_nl = (float(support_extent) if support_extent is not None
-               else float(place.extent))
-    r_nl = max(2.5 * r, _ext_nl, r_in + 1.5 * r)
-    margin = int(math.ceil(3.0 * sigma)) + 2
-    rad = r_nl + margin
-    xmin = max(0, int(math.floor(x0 - rad)))
-    xmax = min(w, int(math.ceil(x0 + rad)) + 1)
-    ymin = max(0, int(math.floor(y0 - rad)))
-    ymax = min(h, int(math.ceil(y0 + rad)) + 1)
-    zero = PlaceReadouts(place.place_id,
-                         (0.0,) * dims["BOUNDARY"],
-                         (0.0,) * dims["COLOUR"],
-                         (0.0,) * dims["SURFACE"],
-                         (0.0,) * dims["STRUCTURE"])
-    if xmax <= xmin or ymax <= ymin:
-        return zero
-    g_slice = np.nan_to_num(grey_arr[ymin:ymax, xmin:xmax],
-                            nan=0.0, posinf=0.0, neginf=0.0)
-    rgb_slice = None
-    if rgb is not None:
-        arr = np.asarray(rgb)
-        if arr.ndim == 3 and arr.shape[:2] == (h, w):
-            rgb_slice = arr[ymin:ymax, xmin:xmax, :3]
-    valid_col, lin = _snr_valid_mask(g_slice, rgb_slice)
-    #: [Build F3 / #8] validity masks come from the per-view precompute
-    #: (sliced), not a per-Place recomputation.  `valid` is luminance-only
-    #: so SURFACE / BOUNDARY stay independent of chromatic content under
-    #: warm casts; `valid_col` additionally abstains when any RGB channel
-    #: is clipped.
-    valid = view_precomputed["valid"][ymin:ymax, xmin:xmax]
-    valid_col = view_precomputed["valid_col"][ymin:ymax, xmin:xmax] & valid_col
-    #: erosion by 1 px keeps gradients away from clipped/ultra-dark borders
-    #: so a clip boundary cannot invent a fake luminance edge.
-    valid_grad = view_precomputed["valid_grad"][ymin:ymax, xmin:xmax]
-    #: per-channel RGB clipping uses its own eroded mask: a single clipped
-    #: channel must not leak a fake chromatic edge into BOUNDARY v2, while
-    #: luminance gradients stay on luminosity-only valid_grad (SURFACE is
-    #: chroma-free).  The strict per-channel clip applies ONLY to the
-    #: chromatic masks (valid_col_grad); the luminance path never sees it,
-    #: so with a white studio backdrop the object's outer silhouette
-    #: survives the erosion.
-    valid_col_grad = view_precomputed["valid_col_grad"][ymin:ymax, xmin:xmax] \
-        & valid_col
-    yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
-    dx = xx.astype(np.float64) - x0
-    dy = yy.astype(np.float64) - y0
-    rr = np.hypot(dx, dy)
-    disk = rr <= r
-    #: [Audit] no early return on an empty geometric disk: BOUNDARY /
-    #: COLOUR degrade to zeros/abstention through their own guards and
-    #: the non-local STRUCTURE annulus below must still be evaluated
-    #: (it does not depend on the local disk).
-    inner = disk & (rr <= 0.5 * r)
-    outer = disk & (rr > 0.5 * r)
-    disk_v = disk & valid_grad
-    #: [Audit] when NO disk pixel is valid, SURFACE (and the BOUNDARY
-    #: strength mean) stay zero instead of falling back to the raw
-    #: geometric disk and fabricating statistics over invalid pixels.
-    use_disk = disk_v
-
-    # ---------------- SNR-gated gradients (sliced from the precompute)
-    def _grad2(a):
-        return _grad2_full(a)
-
-    log_lum_raw = view_precomputed["log_raw"][ymin:ymax, xmin:xmax]
-    log_lum_s = view_precomputed["log_lum_s"][ymin:ymax, xmin:xmax]
-    gx_lg = view_precomputed["gx_lg"][ymin:ymax, xmin:xmax]
-    gy_lg = view_precomputed["gy_lg"][ymin:ymax, xmin:xmax]
-    mag = view_precomputed["mag"][ymin:ymax, xmin:xmax]
-    # dominant gradient orientation from the Di Zenzo structure tensor
-    # (ang0 is frame-independent; the Place frame is applied here)
-    ang = (view_precomputed["ang0"][ymin:ymax, xmin:xmax] - phi) % math.pi
-
-    # ---------------- BOUNDARY v2: Di Zenzo tensor, 2 rings x 8 + strength
-    boundary = np.zeros(dims["BOUNDARY"], dtype=np.float64)
-    for ring_i, ring_mask in enumerate((inner, outer)):
-        rm = ring_mask & valid_grad
-        if rm.any() and float(mag[rm].sum()) > 1e-12:
-            #: [Build F2] circular linear soft binning: small exposure/
-            #: quantisation orientation jitter no longer flips hard bins.
-            pos = (ang[rm] / math.pi * 8.0) % 8.0
-            i0 = np.floor(pos).astype(int) % 8
-            frac = pos - np.floor(pos)
-            w0 = mag[rm] * (1.0 - frac)
-            w1 = mag[rm] * frac
-            hist = (np.bincount(i0, weights=w0, minlength=8)
-                    + np.bincount((i0 + 1) % 8, weights=w1, minlength=8)
-                    ).astype(float)
-            tot = float(hist.sum())
-            if tot > 1e-12:
-                boundary[ring_i * 8:(ring_i + 1) * 8] = hist / tot
-    # pure edge strength: mean Di Zenzo magnitude over valid disk, NO extent
-    boundary[16] = (float(mag[use_disk].mean())
-                    if use_disk.any() and math.isfinite(float(mag[use_disk].mean()))
-                    else 0.0)
-
-    # ---------------- COLOUR v2: inner/outer a*b + spread + SNR metadata
-    colour = np.zeros(dims["COLOUR"], dtype=np.float64)
-    A_arr = np.nan_to_num(np.asarray(A, dtype=np.float64)[ymin:ymax, xmin:xmax],
-                          nan=0.0, posinf=0.0, neginf=0.0)
-    B_arr = np.nan_to_num(np.asarray(B, dtype=np.float64)[ymin:ymax, xmin:xmax],
-                          nan=0.0, posinf=0.0, neginf=0.0)
-    pix_conf = _luminance_snr_conf(g_slice, valid_col)
-    valid_frac = float((disk & valid_col).sum()) / max(1, int(disk.sum()))
-    conf = float(np.clip(pix_conf[disk].mean(), 0.0, 1.0)) if disk.any() else 0.0
-    if valid_frac < V2_VALID_FRAC_MIN or conf < V2_SNR_ABSTAIN:
-        colour[6] = conf
-        colour[7] = 1.0
-    else:
-        for base, mask in ((0, inner & valid_col), (2, outer & valid_col)):
-            if not mask.any():
-                mask = disk & valid_col
-            if mask.any():
-                colour[base] = float(A_arr[mask].mean())
-                colour[base + 1] = float(B_arr[mask].mean())
-        vm = disk & valid_col
-        if vm.any():
-            colour[4] = float(A_arr[vm].std())
-            colour[5] = float(B_arr[vm].std())
-        colour[6] = conf
-        colour[7] = 0.0
-
-    # ---------------- SURFACE v2: log-luminance DoG, brightness only
-    surface = np.zeros(dims["SURFACE"], dtype=np.float64)
-    if v2_surface_maps is None and view_precomputed is not None:
-        # [Build F3 / #8] masked per-view DoG bands, sliced -- no per-Place
-        # re-filtering.  (A caller-supplied `v2_surface_maps` still wins.)
-        maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
-                           for m in view_precomputed["surface_maps"])
-    elif v2_surface_maps is None:
-        #: [Build O fallback] no precompute supplied (direct caller):
-        #: unmasked DoG bands from grey -- the legacy behaviour, kept
-        #: only so this branch can never crash on a missing precompute.
-        _lg_f = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
-        _sig_f = max(1.0, float(support_r) * SMOOTH_SIGMA_FRAC)
-        _b1_f = _gf(_lg_f, sigma=_sig_f)
-        _b2_f = _gf(_lg_f, sigma=2.0 * _sig_f)
-        _b3_f = _gf(_lg_f, sigma=4.0 * _sig_f)
-        maps_local = tuple(
-            np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
-            for m in (np.abs(_lg_f - _b1_f), np.abs(_b1_f - _b2_f),
-                      np.abs(_b2_f - _b3_f)))
-    else:
-        maps_local = tuple(np.asarray(m, dtype=np.float64)[ymin:ymax, xmin:xmax]
-                           for m in v2_surface_maps)
-    for k in range(3):
-        mk = np.nan_to_num(maps_local[k], nan=0.0, posinf=0.0, neginf=0.0)
-        surface[k] = float(mk[use_disk].mean()) if use_disk.any() else 0.0
-    if use_disk.any():
-        surface[3] = float(np.nan_to_num(log_lum_s[use_disk]).std())
-        # brightness-only directionality (log-luminance tensor, never colour)
-        gxd, gyd = gx_lg[use_disk], gy_lg[use_disk]
-        jxx_s = float(np.mean(gxd * gxd))
-        jyy_s = float(np.mean(gyd * gyd))
-        jxy_s = float(np.mean(gxd * gyd))
-        tr_s = jxx_s + jyy_s
-        if tr_s > 1e-12:
-            c2 = (jxx_s - jyy_s) / tr_s
-            s2 = 2.0 * jxy_s / tr_s
-            surface[4] = float(c2 * math.cos(2.0 * phi) + s2 * math.sin(2.0 * phi))
-            surface[5] = float(-c2 * math.sin(2.0 * phi) + s2 * math.cos(2.0 * phi))
-            surface[6] = float(min(1.0, math.hypot(c2, s2)))
-        ef = np.nan_to_num(maps_local[0][use_disk], nan=0.0, posinf=0.0, neginf=0.0)
-        if ef.size:
-            mu, sd = float(ef.mean()), float(ef.std())
-            surface[7] = float(sd)
-            surface[8] = float(np.percentile(ef, 90))
-            #: [Build F2] continuous patchiness fraction (soft indicator) so
-            #: quantisation of exposure does not flip discrete bin counts.
-            z_patch = (ef - mu) / max(sd, 1e-6)
-            surface[9] = float(np.mean(1.0 / (1.0 + np.exp(
-                -np.clip(z_patch - 1.0, -30.0, 30.0)))))
-
-    # ---------------- STRUCTURE v2: strictly non-local contour layout
-    # Uses raw log-luminance gradient (neighbour support only) and pixels
-    # strictly beyond BOUNDARY's disk r, in canonical frame relative to
-    # the object centroid ray; normalised layout, no self-position term.
-    structure = np.zeros(dims["STRUCTURE"], dtype=np.float64)
-    #: raw log-luminance gradient (shadow/clipped pixels replaced by the
-    #: smoothed plane in the precompute) -- sliced, not recomputed
-    gx_raw = view_precomputed["gx_raw"][ymin:ymax, xmin:xmax]
-    gy_raw = view_precomputed["gy_raw"][ymin:ymax, xmin:xmax]
-    mag_raw = np.hypot(gx_raw, gy_raw)
-    ann = (rr > r_in) & (rr <= r_nl) & valid_grad
-    #: [Part 2C-STR] coverage floor: a STRUCTURE histogram over a
-    #: handful of annulus pixels (tiny/edge-clipped disks) is noise
-    #: dressed as layout -- require >= 25% of the annulus measured
-    #: before voting; below that the channel stays zeros (abstain
-    #: semantics, same as an empty annulus).
-    _ann_total = float(((rr > r_in) & (rr <= r_nl)).sum())
-    _ann_cov = (float(ann.sum()) / _ann_total
-                if _ann_total > 0 else 0.0)
-    #: [Structure coverage] highlight dominance: when most of the
-    #: annulus is clipped-highlight (valid_grad False), the remaining
-    #: votes describe the highlight's silhouette edge, not object
-    #: layout -- the coverage floor above already abstains there.
-    if fg_mask is not None:
-        #: [Build Q opt-in] foreground-gated STRUCTURE: only mask pixels
-        #: vote in the non-local annulus.  None (default) is untouched.
-        ann = ann & np.asarray(fg_mask, dtype=bool)[ymin:ymax, xmin:xmax]
-    if ann.any() and _ann_cov >= 0.25 and float(mag_raw[ann].sum()) > 1e-12:
-        #: [Build F3 / #8] stable reference angle (frame_angle fallback
-        #: for r_norm ~ 0 Places) + circular soft binning in BOTH sector
-        #: and ring so quantisation jitter cannot flip hard bins.
-        ref = _structure_ref_angle(place)
-        ang_pos = (np.arctan2(dy, dx) - ref) % TWO_PI
-        _mag_ann = np.maximum(mag_raw[ann], 0.0)
-        #: [Part 2C-STR] background/highlight dominance cap: clip the
-        #: per-pixel vote at the annulus 90th percentile so one huge
-        #: background edge cannot own the whole histogram.
-        _cap = float(np.percentile(_mag_ann, 90.0)) if _mag_ann.size else 0.0
-        wgt = np.minimum(_mag_ann, _cap) ** 2 if _cap > 0 else _mag_ann ** 2
-        spos = (ang_pos[ann] / TWO_PI * 8.0) % 8.0
-        si0 = np.floor(spos).astype(int) % 8
-        sf = spos - np.floor(spos)
-        span = max(r_nl - r_in, 1e-9)
-        rpos = np.clip((rr[ann] - r_in) / span * 3.0, 0.0, 2.999999)
-        ri0 = np.floor(rpos).astype(int)
-        rf = rpos - ri0
-        hist = np.zeros(24, dtype=np.float64)
-        for dr, wr in ((0, 1.0 - rf), (1, rf)):
-            for ds, ws in ((0, 1.0 - sf), (1, sf)):
-                idx = np.clip(ri0 + dr, 0, 2) * 8 + ((si0 + ds) % 8)
-                hist += np.bincount(idx, weights=wgt * wr * ws,
-                                    minlength=24).astype(float)
-        tot = float(hist.sum())
-        if tot > 1e-12:
-            structure[:] = hist / tot
-    b_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
-                  for v in boundary)
-    c_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
-                  for v in colour)
-    s_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
-                  for v in surface)
-    st_out = tuple(float(np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0))
-                   for v in structure)
-    return PlaceReadouts(place.place_id, b_out, c_out, s_out, st_out)
-
-
 def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
                   g, gids, nodes, graph_pts, dense_pts,
                   support_r: float, pool_mode: str = "point",
-                  support_extent=None,
                   coarse_L=None, coarse_chroma=None,
                   side_ids=None, side_pts=None,
                   gx=None, gy=None, shade_grad=None,
-                  view_precomputed=None,
-                  bright_uniform_border: bool = False,
                   boundary_orient_mode: str = "hist8",
                   boundary_flag_mode: str = "soft",
                   separate_border_own: bool = False,
                   surface_lum_only: bool = True,
                   structure_mode: str = "canonical_moments",
                   canonical_orientation: float = 0.0,
-                  descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION,
-                  v2_surface_maps=None, v2_log_grey=None, rgb=None,
-                  precomputed_flags=None,
-                  fg_mask=None) -> PlaceReadouts:
-    if descriptor_version not in CT.DESCRIPTOR_VERSIONS:
-        raise ValueError("unknown descriptor_version %r" % (descriptor_version,))
-    if descriptor_version == "v2":
-        return _readouts_v2_for(
-            place=place, grey=grey, grad_mag=grad_mag, L=L, A=A, B=B,
-            gx=gx, gy=gy, support_r=support_r,
-            support_extent=support_extent, structure_mode=structure_mode,
-            canonical_orientation=canonical_orientation,
-            v2_surface_maps=v2_surface_maps, v2_log_grey=v2_log_grey,
-            rgb=rgb, precomputed_flags=precomputed_flags,
-            view_precomputed=view_precomputed,
-            bright_uniform_border=bright_uniform_border,
-            fg_mask=fg_mask)
+                  precomputed_flags=None) -> PlaceReadouts:
+    #: [Part 3] v1-only: the _readouts_v2_for dispatch (and the whole
+    #: v2 descriptor) was deleted; descriptor_version is validated by
+    #: build_place_map against contracts.DESCRIPTOR_VERSIONS.
     if len(nodes) != len(dense_pts):
         #: [v2 fix] dense_pts and nodes must be the same filtered population
         #: (the old code passed core-filtered nodes with unfiltered points).

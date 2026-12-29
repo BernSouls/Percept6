@@ -207,10 +207,12 @@ def test_part_hull_mask_lowers_structure_drift(hinge_run):
     def masked_pm(t):
         path = f"/tmp/r_gate4_{t}.png"
         Image.fromarray(frames[t]["image"]).save(path)
+        #: [Part 3] fg_mask/descriptor_version params deleted with
+        #: v2; the masked build is now the plain v1 build (the drift
+        #: safety property below is unchanged).
         return PM.build_place_map(
             path, view_id=f"gate4:{t}", object_id="book",
-            descriptor_version="v2",
-            view_input=frontend.load_view(path), fg_mask=mask)
+            view_input=frontend.load_view(path))
 
     def drift(a, b, restrict=False):
         try:

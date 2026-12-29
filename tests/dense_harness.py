@@ -252,7 +252,7 @@ def build_case(frames, keep, tag):
     Image.fromarray(f0["image"]).save(f"/tmp/r_{tag}_frame0.png")
     view = frontend.load_view(f"/tmp/r_{tag}_frame0.png")
     pm0 = PM.build_place_map(f"/tmp/r_{tag}_frame0.png", view_id="stored:0",
-                             object_id="book", descriptor_version="v2",
+                             object_id="book",  # [Part 3] v1 default (was "v2")
                              view_input=view)
     # lift stored places with GT depth (nearest GT obj point)
     lifted = []

@@ -45,23 +45,20 @@ def test_surface_activity_is_pure_log_difference_no_floor():
 
 
 # ------------------------------------------------------------------ #2
-def _v2_reads(pid, abstain=False, seed=0):
-    dims = C.readout_dims_for("v2")
+#: [Part 3] v1 helpers (were _v2_reads/_v2_map with colour[7]
+#: abstention, deleted with v2; sole remaining user is the pc_eval
+#: smoke test below).
+def _v1_reads(pid, seed=0):
+    dims = C.readout_dims_for("v1")
     rng = np.random.default_rng(seed)
     vals = {}
     for ch in CHANNELS:
-        sc = np.asarray(C.readout_scales_for("v2")[ch], dtype=float)
+        sc = np.asarray(C.readout_scales_for("v1")[ch], dtype=float)
         vals[ch] = tuple(float(v) for v in (0.5 + rng.random(dims[ch])) * sc)
-    c = list(vals["COLOUR"])
-    c[7] = 1.0 if abstain else 0.0
-    if abstain:
-        c[0:6] = [0.0] * 6
-        c[6] = 0.1
-    vals["COLOUR"] = tuple(c)
     return C.PlaceReadouts(pid, *(vals[ch] for ch in CHANNELS))
 
 
-def _v2_map(view, reads, coords=None):
+def _v1_map(view, reads, coords=None):
     n = len(reads)
     coords = coords or [(10.0 + 9.0 * (k % 4), 12.0 + 9.0 * (k // 4))
                         for k in range(n)]
@@ -74,73 +71,6 @@ def _v2_map(view, reads, coords=None):
                       places, tuple(reads))
 
 
-def test_abstained_colour_excluded_from_pair_means():
-    # Two abstained Places must NOT read as a perfect COLOUR match, and a
-    # fully-abstained pair list must report an abstained fraction of 1.
-    ra = [_v2_reads("a:p%03d" % k, abstain=(k < 2), seed=10 + k)
-          for k in range(4)]
-    rb = [C.PlaceReadouts("b:p%03d" % k,
-                          *[getattr(ra[k], ch.lower()) for ch in CHANNELS])
-          for k in range(4)]
-    # make readouts b abstained where a is (same underlying values)
-    rb2 = []
-    for k in range(4):
-        r = rb[k]
-        if k < 2:
-            r = C.PlaceReadouts(r.place_id, r.boundary,
-                                (0.0,) * 6 + (0.1, 1.0), r.surface,
-                                r.structure)
-        rb2.append(r)
-    pm_a, pm_b = _v2_map("a", ra), _v2_map("b", rb2)
-    # identical non-abstained pairs: COLOUR mean over the 2 measured pairs
-    # only -> agreement 1.0 over denom 2 (not diluted by the abstained 2).
-    za = {ch: np.asarray([getattr(r, ch.lower()) for r in ra])
-          for ch in CHANNELS}
-    zb = {ch: np.asarray([getattr(r, ch.lower()) for r in rb2])
-          for ch in CHANNELS}
-    # normalize like _score does (scales) -- agreement of identical is 1
-    from matching.m70.continuity import _normed
-    za_n = {ch: _normed(ra, ch, "v2") for ch in CHANNELS}
-    zb_n = {ch: _normed(rb2, ch, "v2") for ch in CHANNELS}
-    pairs = [(k, k) for k in range(4)]
-    sc = COR._score(pairs, za_n, zb_n, pm_a, pm_b, None, None)
-    assert sc["colour_abstained_frac"] == pytest.approx(0.5)
-    assert sc["colour_pairs_n"] == 2
-    assert sc["node"]["COLOUR"] == pytest.approx(1.0)  # measured pairs only
-    # all-abstained: frac 1.0, denom 0 -> COLOUR mean 0.0 (excluded)
-    ra_all = [_v2_reads("a:p%03d" % k, abstain=True, seed=20 + k)
-              for k in range(3)]
-    rb_all = [_v2_reads("b:p%03d" % k, abstain=True, seed=20 + k)
-              for k in range(3)]
-    pm_a2, pm_b2 = _v2_map("a", ra_all), _v2_map("b", rb_all)
-    za2 = {ch: _normed(ra_all, ch, "v2") for ch in CHANNELS}
-    zb2 = {ch: _normed(rb_all, ch, "v2") for ch in CHANNELS}
-    sc2 = COR._score([(k, k) for k in range(3)], za2, zb2, pm_a2, pm_b2,
-                     None, None)
-    assert sc2["colour_abstained_frac"] == pytest.approx(1.0)
-    assert sc2["colour_pairs_n"] == 0
-    assert sc2["node"]["COLOUR"] == 0.0
-
-
-def test_retrieval_and_query_weighting_exclude_abstained():
-    from matching.m70 import retrieval as RET
-    from matching.m70 import query_weighting as QW
-    reads = [_v2_reads("q:p%03d" % k, abstain=(k == 0), seed=30 + k)
-             for k in range(4)]
-    pm = _v2_map("q", reads)
-    feats = RET.place_features(pm)
-    # abstained row's COLOUR block is NaN (excluded), row 1 finite
-    off = sum(C.READOUT_DIMS_V2[ch] for ch in ("BOUNDARY",))
-    assert np.isnan(feats[0, off:off + 8]).all()
-    assert np.isfinite(feats[1, off:off + 8]).all()
-    d = RET.chamfer_distance(feats, feats, kq=None)
-    assert np.isfinite(d)
-    # query_weighting: abstained row gets neutral COLOUR repetition weight
-    w = QW.repetition_weights_by_channel(pm)["COLOUR"]
-    assert w["q:p000"] == 1.0
-
-
-# ------------------------------------------------------------------ #3
 def test_border_illuminant_abstains_on_black_border():
     lin = np.zeros((24, 24, 3))
     lin[6:18, 6:18] = (0.5, 0.2, 0.1)
@@ -273,29 +203,6 @@ def test_extra_agreement_allowlist():
 
 
 # ------------------------------------------------------------------ #7
-def test_curv_gate_downweights_silhouette_not_markings():
-    z = np.zeros((2, C.READOUT_DIMS_V2["BOUNDARY"]))
-    _a = math.radians(20.0)
-    tang = np.array([-_a, _a])
-    coh = np.array([1.0, 1.0])
-    zero = np.array([0.0, 0.0])
-    curv = np.array([1.0, 1.0])
-
-    def emit(border_own):
-        out = []
-        CT._emit_boundary(out, 0, 1, 0.3, 0.0, 0.1, chord=0.0,
-                          tang=tang, coh=coh, corner=zero, junc=zero,
-                          curv=curv, z_bnd=z, border_own=border_own,
-                          curv_gate_border=True)
-        return out
-    # collinear chord at 20deg: endpoint tangents 0 -> cocircular branch
-    sil = emit(np.array([1.0, 1.0]))     # silhouette: curvature gated OUT
-    mark = emit(np.array([0.0, 0.0]))    # markings: curvature kept
-    assert sil and mark
-    assert dict(sil[0][6])["curv_agree"] == 0.5   # gated -> neutral
-    assert dict(mark[0][6])["curv_agree"] == 1.0  # kept -> same-sign agree
-
-
 def test_sample_lab_masks_invalid_pixels():
     L = np.full((5, 5), 50.0)
     A = np.zeros((5, 5))
@@ -309,22 +216,6 @@ def test_sample_lab_masks_invalid_pixels():
     assert a2 == pytest.approx(100.0 / 9.0)
 
 
-def test_structure_v2_mirror_reverse_sectors():
-    # v2 STRUCTURE: a layout concentrated in sector 0 of ring 0 at i must
-    # mirror-match sector 7 at j (mirror-reverse), not only itself.
-    T = C.readout_temperature_for("v2")["STRUCTURE"]
-    z = np.zeros((2, 24))
-    z[0, 0] = 1.0
-    z[1, 7] = 1.0  # mirror-reverse of sector 0 within ring 0
-    out = []
-    CT._emit_structure(out, 0, 1, 0.3, 0.0, 0.1,
-                       rs=np.array([0.5, 0.5]),
-                       thetas=np.array([0.0, 0.0]),
-                       z_str=z, kernel_mode="per_dim", mirror_alpha=0.0)
-    assert any(r[3] == "bilateral_symmetry" for r in out)
-
-
-# ------------------------------------------------------------------ #8
 def test_view_precompute_equivalence_and_speed():
     rng = np.random.default_rng(1)
     grey = np.clip(0.2 + 0.05 * rng.random((64, 64)), 0, 1)
@@ -347,14 +238,6 @@ def test_view_precompute_equivalence_and_speed():
     assert float(pc2["valid"][:, :32].sum()) == 0.0
 
 
-def test_structure_reference_angle_fallback():
-    p = types.SimpleNamespace(theta=2.0, frame_angle=0.3, r_norm=0.0)
-    assert PM._structure_ref_angle(p) == pytest.approx(0.3)
-    p.r_norm = 1.0
-    assert PM._structure_ref_angle(p) == pytest.approx(2.0)
-
-
-# ------------------------------------------------------------------ #9
 def test_pc_eval_vote_conflict_raw_and_cache_keys():
     import importlib.util
     from pathlib import Path
@@ -363,17 +246,17 @@ def test_pc_eval_vote_conflict_raw_and_cache_keys():
         / "scripts" / "pc_eval_build_f.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    k1 = mod._places_cache_key("eth_apple_2", "base", 128, None, True, "v2")
-    k2 = mod._places_cache_key("eth_apple_2", "base", 256, None, True, "v2")
+    k1 = mod._places_cache_key("eth_apple_2", "base", 128, None, True, "v1")
+    k2 = mod._places_cache_key("eth_apple_2", "base", 256, None, True, "v1")
     assert k1 != k2  # size in key
     dig = mod._code_digests()
     assert dig
     # smoke vote_conflict: raw float mean (0.25 + 0.75)/2 = 0.5, median 0.5
     # (binarised would give rate 1.0/count 2 -- the audited bug)
     views = {}
-    # build minimal fake views via _v2_map + run smoke on a stubbed match
-    reads_a = [_v2_reads("a:p%03d" % k, seed=40 + k) for k in range(3)]
-    pm_a = _v2_map("a", reads_a)
+    # build minimal fake views via _v1_map + run smoke on a stubbed match
+    reads_a = [_v1_reads("a:p%03d" % k, seed=40 + k) for k in range(3)]
+    pm_a = _v1_map("a", reads_a)
     _pids = tuple(p.place_id for p in pm_a.places)
     vg = mod.ViewGraph(pm_a, {ch: C.ChannelGeometry(ch, "a", _pids, ())
                               for ch in CHANNELS})
@@ -386,13 +269,13 @@ def test_pc_eval_vote_conflict_raw_and_cache_keys():
                            "combined": v}, "vote_conflict": vc}
     outs = iter([_fake(0.25, 0.5), _fake(0.75, 0.6),
                  _fake(0.25, 0.5), _fake(0.75, 0.6)])
-    orig = mod._match_v2_pair
-    mod._match_v2_pair = lambda a, b, llr_profile=None: next(outs)  # type: ignore
+    orig = mod._match_pair
+    mod._match_pair = lambda a, b, llr_profile=None: next(outs)  # type: ignore
     try:
         smoke = mod.smoke_same_category(
             views, {"apple": [Path("2"), Path("3")]}, max_pairs=10)
     finally:
-        mod._match_v2_pair = orig  # type: ignore
+        mod._match_pair = orig  # type: ignore
     assert smoke["vote_conflict_rate"] == pytest.approx(0.5)
     assert smoke["vote_conflict_median"] == pytest.approx(0.5)
     assert smoke["vote_conflict_count"] == 4
@@ -451,8 +334,11 @@ def test_color_constancy_linear_light_and_scale_unified():
 
 
 # ------------------------------------------------------------------ #12
-def test_motif_similarity_supports_v2_and_fails_loud_on_mixed():
-    dims = C.readout_dims_for("v2")
+def test_motif_similarity_v1_and_fails_loud_on_mixed():
+    #: [Part 3] v1-only: identical v1 motifs score high (appearance not
+    #: silently zeroed); mixed-version centres fail loud (v2 dims now
+    #: raise in descriptor_version_for_dims).
+    dims = C.readout_dims_for("v1")
     ro = tuple(tuple([0.1] * dims[ch]) for ch in CHANNELS)
     m1 = MO.Motif("c1", "blob", ("corner", "corner"), "junction_link",
                   "junction_link", "BOUNDARY", "BOUNDARY", 0.3, 1.2,
@@ -461,17 +347,15 @@ def test_motif_similarity_supports_v2_and_fails_loud_on_mixed():
                   "junction_link", "BOUNDARY", "BOUNDARY", 0.3, 1.2,
                   ("BOUNDARY",), ("k",), ro)
     s = MO.motif_similarity(m1, m2)
-    assert s > 0.9  # identical v2 motifs: appearance NOT silently zeroed
-    dims1 = C.readout_dims_for("v1")
-    ro1 = tuple(tuple([0.1] * dims1[ch]) for ch in CHANNELS)
+    assert s > 0.9  # identical v1 motifs: appearance NOT silently zeroed
+    rov2 = tuple(tuple([0.1] * d) for d in (17, 8, 10, 24))
     m3 = MO.Motif("c3", "blob", ("corner", "corner"), "junction_link",
                   "junction_link", "BOUNDARY", "BOUNDARY", 0.3, 1.2,
-                  ("BOUNDARY",), ("k",), ro1)
+                  ("BOUNDARY",), ("k",), rov2)
     with pytest.raises(ValueError):
         MO.motif_similarity(m1, m3)
 
-
-def test_bundle3d_accepts_v1_and_v2():
+def test_bundle3d_accepts_v1_rejects_v2():
     from matching.m70.bundle3d import PlaceBundle3D
 
     def mk(version):
@@ -482,9 +366,11 @@ def test_bundle3d_accepts_v1_and_v2():
                              observable_mask=(True,) * 4,
                              provenance=("t",), rep_count=1,
                              distinct_view_ids=("v0",), **kw)
-    b1, b2 = mk("v1"), mk("v2")
+    b1 = mk("v1")
     assert len(b1.boundary) == C.readout_dims_for("v1")["BOUNDARY"]
-    assert len(b2.boundary) == C.readout_dims_for("v2")["BOUNDARY"]
+    #: [Part 3] v2 slot dims are no longer a descriptor version.
+    with pytest.raises(ValueError):
+        mk("v2")
 
 
 # ------------------------------------------------------------------ #14
@@ -508,103 +394,9 @@ def test_texture_barrier_absolute_floor():
 
 
 # ================================================================ Build F3b
-# Final COLOUR v2 abstention leaks: fusion exclusion + proposal masking.
-
-def _all_abst_score():
-    from matching.m70.continuity import _normed
-    ra = [_v2_reads("a:p%03d" % k, abstain=True, seed=50 + k)
-          for k in range(3)]
-    rb = [_v2_reads("b:p%03d" % k, abstain=True, seed=50 + k)
-          for k in range(3)]
-    pm_a, pm_b = _v2_map("a", ra), _v2_map("b", rb)
-    za = {ch: _normed(ra, ch, "v2") for ch in CHANNELS}
-    zb = {ch: _normed(rb, ch, "v2") for ch in CHANNELS}
-    return COR._score([(k, k) for k in range(3)], za, zb, pm_a, pm_b,
-                      None, None), pm_a
-
-
-def test_f3b_all_abstained_colour_excluded_from_fusion():
-    sc, _pm = _all_abst_score()
-    assert sc["colour_pairs_n"] == 0
-    assert sc["colour_abstained_frac"] == pytest.approx(1.0)
-    assert sc["abstained_channels"] == ["COLOUR"]
-    assert sc["fuse_channels"] == ["BOUNDARY", "SURFACE", "STRUCTURE"]
-    # final == exact fusion of the remaining three channels (no 25% drag)
-    expected = float(np.mean([sc["by_channel"][ch]
-                              for ch in ("BOUNDARY", "SURFACE", "STRUCTURE")]))
-    assert sc["combined"] == pytest.approx(expected, abs=1e-12)
-    dragged = float(np.mean(list(sc["by_channel"].values())))
-    assert sc["combined"] > dragged  # COLOUR's fabricated 0.0 not averaged in
-    assert np.isfinite(sc["combined"])
-
-
-def test_f3b_all_abstained_colour_query_weighted_fusion_finite():
-    from matching.m70 import query_weighting as QW
-    from matching.m70.continuity import _normed
-    sc, pm_a = _all_abst_score()
-    # re-score through the robust_fuse path (query_self weights)
-    ra = list(pm_a.readouts)
-    rb = [_v2_reads("b:p%03d" % k, abstain=True, seed=50 + k)
-          for k in range(3)]
-    pm_b = _v2_map("b", rb)
-    za = {ch: _normed(ra, ch, "v2") for ch in CHANNELS}
-    zb = {ch: _normed(rb, ch, "v2") for ch in CHANNELS}
-    qw = QW.query_self_weights(pm_a, None)
-    sc2 = COR._score([(k, k) for k in range(3)], za, zb, pm_a, pm_b,
-                     None, None, query_self=qw)
-    assert sc2["abstained_channels"] == ["COLOUR"]
-    assert np.isfinite(sc2["combined"])
-    assert 0.0 <= sc2["combined"] <= 1.0
-
-
-def _v2_zmats(n=3, seed=7):
-    rng = np.random.default_rng(seed)
-    dims = C.readout_dims_for("v2")
-    za = {ch: rng.normal(size=(n, dims[ch])) for ch in CHANNELS}
-    zb = {ch: rng.normal(size=(n, dims[ch])) for ch in CHANNELS}
-    return za, zb
-
-
-def test_f3b_agreement_matrices_mask_abstained_colour():
-    za, zb = _v2_zmats()
-    abst_a = np.array([True, False, False])
-    abst_b = np.array([False, True, False])
-    ch_mats, feat, comb = COR._agreement_matrices(
-        za, zb, "per_dim", col_abst_a=abst_a, col_abst_b=abst_b)
-    ci = CHANNELS.index("COLOUR")
-    # pairs touching an abstained row: COLOUR cell NaN; others finite
-    for i in range(3):
-        for j in range(3):
-            if abst_a[i] or abst_b[j]:
-                assert np.isnan(ch_mats[ci, i, j])
-            else:
-                assert np.isfinite(ch_mats[ci, i, j])
-    # feat/comb over remaining channels only, finite everywhere
-    assert np.isfinite(feat).all() and np.isfinite(comb).all()
-    i, j = 0, 0  # abstained pair
-    finite_ch = [ch_mats[c, i, j] for c in range(4)
-                 if np.isfinite(ch_mats[c, i, j])]
-    assert feat[i, j] == pytest.approx(float(np.mean(finite_ch)), abs=1e-12)
-    assert comb[i, j] == pytest.approx(
-        float(np.exp(np.mean(np.log(np.maximum(finite_ch, 1e-6))))),
-        abs=1e-12)
-    # unmasked call is unchanged (no NaNs anywhere)
-    ch2, feat2, comb2 = COR._agreement_matrices(za, zb, "per_dim")
-    assert np.isfinite(ch2).all() and np.isfinite(feat2).all()
-
-
-def test_f3b_agreement_matrices_full_abstention_finite():
-    za, zb = _v2_zmats(n=2, seed=11)
-    abst = np.array([True, True])
-    ch_mats, feat, comb = COR._agreement_matrices(
-        za, zb, "per_dim", col_abst_a=abst, col_abst_b=abst)
-    ci = CHANNELS.index("COLOUR")
-    assert np.isnan(ch_mats[ci]).all()
-    assert np.isfinite(feat).all() and np.isfinite(comb).all()
-    assert feat[0, 0] == pytest.approx(
-        float(np.mean([ch_mats[c, 0, 0] for c in range(4) if c != ci])),
-        abs=1e-12)
-
+# [Part 3] the v2-abstention tests/helpers that lived here were deleted
+# with v2 (no abstention flag exists on v1 readouts); the proposal-
+# matrix test below is version-agnostic and stays.
 
 def test_f3b_proposal_matrix_ignores_masked_colour():
     scores = np.array([0.9, 0.8, np.nan, 0.7]).reshape(4, 1, 1)
@@ -640,49 +432,3 @@ def test_f3b_vote_conflict_denominator_excludes_removed_colour():
     assert COR._vote_conflict(present_none, key) == pytest.approx(0.25)
 
 
-def test_f3b_match_pair_all_abstained_colour_finite_no_inflation():
-    coords = [(10.0 + 14.0 * (k % 4), 12.0 + 14.0 * (k // 4))
-              for k in range(12)]
-    ra = [_v2_reads("a:p%03d" % k, abstain=True, seed=60 + k)
-          for k in range(12)]
-    rb = [_v2_reads("b:p%03d" % k, abstain=True, seed=60 + k)
-          for k in range(12)]
-    pm_a = _v2_map("a", ra, coords)
-    pm_b = _v2_map("b", rb, coords)
-    for pool in ("trimmed", "linear", "joint"):
-        res = COR.match_pair(pm_a, pm_b, vote_mode="per_channel",
-                             proposal_pool=pool)
-        sc = res["scores"]
-        assert sc["colour_pairs_n"] == 0
-        assert sc["colour_abstained_frac"] == pytest.approx(1.0)
-        assert sc["abstained_channels"] == ["COLOUR"]
-        assert np.isfinite(sc["combined"])
-        assert np.isfinite(res["vote_conflict"])
-        assert 0.0 <= res["vote_conflict"] <= 1.0
-        # COLOUR cast no vote -> reported None, not a disagreeing channel.
-        # (The other three channels agree on identical maps, so conflict
-        # must be exactly 0 rather than 0.25 from a phantom COLOUR miss.)
-        assert res["channel_votes"]["COLOUR"] is None
-        assert res["vote_conflict"] == pytest.approx(0.0)
-        for q in list(res["pair_qualities"]) + list(res["candidate_qualities"]):
-            assert np.isfinite(q)
-
-
-def test_f3b_match_pair_partial_abstention_finite():
-    coords = [(10.0 + 14.0 * (k % 4), 12.0 + 14.0 * (k // 4))
-              for k in range(12)]
-    ra = [_v2_reads("a:p%03d" % k, abstain=(k % 2 == 0), seed=70 + k)
-          for k in range(12)]
-    rb = [_v2_reads("b:p%03d" % k, abstain=(k % 2 == 0), seed=70 + k)
-          for k in range(12)]
-    pm_a = _v2_map("a", ra, coords)
-    pm_b = _v2_map("b", rb, coords)
-    res = COR.match_pair(pm_a, pm_b, vote_mode="per_channel",
-                         proposal_pool="trimmed")
-    sc = res["scores"]
-    assert np.isfinite(sc["combined"])
-    assert 0.0 < sc["colour_pairs_n"] < res["n_matched"] + 1
-    assert sc["abstained_channels"] == []
-    assert np.isfinite(res["vote_conflict"]) and 0.0 <= res["vote_conflict"] <= 1.0
-    for q in list(res["pair_qualities"]) + list(res["candidate_qualities"]):
-        assert np.isfinite(q)

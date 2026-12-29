@@ -44,7 +44,7 @@ def _vf(img):
         img, types.SimpleNamespace(nodes=(), maps={}))
 
 
-def _reads(pid, seed, version="v2"):
+def _reads(pid, seed, version="v1"):  # [Part 3] was "v2"
     dims = C.readout_dims_for(version)
     rng = np.random.default_rng(seed)
     vals = {ch: tuple(float(v) for v in rng.normal(size=dims[ch]))

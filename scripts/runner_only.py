@@ -118,7 +118,7 @@ def main():
     pth=tmp/f"{tag}_0.png"; Image.fromarray(frames[0].astype(np.uint8)).save(pth)
     view0=frontend.load_view(str(pth))
     pm0=build_place_map(str(pth),view_id=f"{tag}:0",object_id=tag,
-                        descriptor_version="v2",view_input=view0)
+                        descriptor_version="v1",view_input=view0)  # [Part 3] was "v2"
     geoms0=build_channel_geometries(pm0,str(pth),view_fields=view0.fields)
     stored=StoredObject(tag,(ViewGraph(pm0,geoms0),))
     results={}

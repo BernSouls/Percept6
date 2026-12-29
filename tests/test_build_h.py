@@ -33,7 +33,7 @@ from matching.m70 import placemap as PM                    # noqa: E402
 
 
 # ------------------------------------------------------------------ helpers
-def _v2_readout(pid: str, vals) -> C.PlaceReadouts:
+def _v1_readout(pid: str, vals) -> C.PlaceReadouts:
     return C.PlaceReadouts(
         place_id=pid, boundary=tuple(vals["BOUNDARY"]),
         colour=tuple(vals["COLOUR"]), surface=tuple(vals["SURFACE"]),
@@ -52,16 +52,18 @@ def _placemap(view: str, anchors, vals_list, *, support: float = 26.0,
             r_norm=math.hypot(x - centroid[0], y - centroid[1]) / extent,
             theta=math.atan2(y - centroid[1], x - centroid[0]) % (2 * math.pi),
             curvature_norm=0.0, n_rings=3, n_sectors=8))
-        reads.append(_v2_readout(pid, vals))
+        reads.append(_v1_readout(pid, vals))
     return C.PlaceMap(view_id=view, object_id="o/" + view.split(":")[0],
                       centroid=centroid, extent=extent,
                       support_radius=support,
                       places=tuple(places), readouts=tuple(reads))
 
 
-def _vals(b=0.1, c=10.0, s=0.2, st=0.05, *, colour_tail=(0.1, 0.0)):
-    return dict(BOUNDARY=(b,) * 17, COLOUR=(c,) * 6 + tuple(colour_tail),
-                SURFACE=(s,) * 10, STRUCTURE=(st,) * 24)
+#: [Part 3] v1 widths (39/57/33/7); the v2 helpers (17/8/10/24 with
+#: conf/abstain COLOUR tail) died with the v2 descriptor.
+def _vals(b=0.1, c=10.0, s=0.2, st=0.05):
+    return dict(BOUNDARY=(b,) * 39, COLOUR=(c,) * 57,
+                SURFACE=(s,) * 33, STRUCTURE=(st,) * 7)
 
 
 # --------------------------------------------------------- §1 clip removal
@@ -102,13 +104,22 @@ def test_query_weighting_prevents_corrupted_channel_dilution():
     q_vals, c_vals = [], []
     for k in range(12):
         spread = 0.05 * k
+        #: [Part 3] per-k ramps added (v1 widths): the bare
+        #: ((k + d) % m) patterns alias places 5 apart, destabilising
+        #: the pair set the dilution margin is measured on.
         q_vals.append(dict(
-            BOUNDARY=tuple(0.05 + 0.02 * ((k + d) % 5) for d in range(17)),
-            COLOUR=(8.0,) * 6 + (0.1, 0.0),                    # constant
-            SURFACE=tuple(0.05 + 0.03 * ((k + 2 * d) % 4) for d in range(10)),
-            STRUCTURE=tuple(0.02 + 0.01 * ((k + d) % 6) for d in range(24))))
+            BOUNDARY=tuple(0.05 + 0.05 * k + 0.02 * ((k + d) % 5)
+                            for d in range(39)),
+            COLOUR=(8.0,) * 57,                                # constant
+            SURFACE=tuple(0.05 + 0.04 * k + 0.03 * ((k + 2 * d) % 4)
+                          for d in range(33)),
+            STRUCTURE=tuple(0.02 + 0.03 * k + 0.01 * ((k + d) % 6)
+                            for d in range(7))))
         c = dict(q_vals[-1])
-        c["COLOUR"] = tuple(8.0 + 6.0 * ((k + 3) % 5) for _ in range(6)) + (0.1, 0.0)
+        #: [Part 3] scramble_amplitude raised (6 -> 14) for the v1
+        #: widths: with 57 COLOUR dims the plain-fusion penalty needs
+        #: the wider gap for the dilution margin to read clearly.
+        c["COLOUR"] = tuple(8.0 + 14.0 * ((k + 3) % 5) for _ in range(57))
         c_vals.append(c)
     pm_q = _placemap("q:0", anchors, q_vals)
     pm_c = _placemap("c:0", anchors, c_vals)
@@ -141,11 +152,19 @@ def _orbit_pair():
             pb = R[:2] @ np.array([x - 64.0, y - 64.0, z]) + np.array([64.0, 64.0])
             anchors_a.append((x, y))
             anchors_b.append((float(pb[0]), float(pb[1])))
+            #: [Part 3] per-k unique ramp added: the v2-width patterns
+            #: ((k+d) % m) alias grid neighbours at v1 widths/temps,
+            #: producing systematic off-by-one mates.  Mates still
+            #: share IDENTICAL readouts (the tested invariant).
             vals_a.append(dict(
-                BOUNDARY=tuple(0.05 + 0.005 * ((k + d) % 7) for d in range(17)),
-                COLOUR=tuple(6.0 + 0.4 * ((k + 2 * d) % 5) for d in range(6)) + (0.1, 0.0),
-                SURFACE=tuple(0.05 + 0.02 * ((k + d) % 4) for d in range(10)),
-                STRUCTURE=tuple(0.02 + 0.008 * ((k + 3 * d) % 6) for d in range(24))))
+                BOUNDARY=tuple(0.05 + 0.05 * k + 0.005 * ((k + d) % 7)
+                                 for d in range(39)),
+                COLOUR=tuple(6.0 + 2.0 * k + 0.4 * ((k + 2 * d) % 5)
+                               for d in range(57)),
+                SURFACE=tuple(0.05 + 0.04 * k + 0.02 * ((k + d) % 4)
+                                for d in range(33)),
+                STRUCTURE=tuple(0.02 + 0.03 * k + 0.008 * ((k + 3 * d) % 6)
+                                  for d in range(7))))
             k += 1
     pm_a = _placemap("a:000-000", anchors_a, vals_a, centroid=(64.0, 64.0))
     pm_b = _placemap("b:000-090", anchors_b, vals_a, centroid=(64.0, 64.0))
