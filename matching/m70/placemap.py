@@ -2075,6 +2075,16 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     ix = int(round(np.clip(x0, 0, w - 1)))
     iy = int(round(np.clip(y0, 0, h - 1)))
     ch_c, ch_s, ch_coh = _nearest_dense_chroma(dense_pts, nodes, x0, y0)
+    if not len(nodes) and chroma_grad is not None:
+        #: [S2.2-5] zero-Gabor tracked builds carry no DenseNodes, so
+        #: the nearest-node triple above is always the (0, 0, 0)
+        #: absent sentinel and COLOUR[48:51] are dead in every
+        #: tracked map (X-ray z4: 100% zero on 13/13 tags, live in
+        #: full builds).  Re-pool the same quantity from the
+        #: Lab-opponent gradients the tracked build already carries.
+        #: Full builds (non-empty dense bank) are untouched.
+        ch_c, ch_s, ch_coh = _pooled_chroma_orientation(
+            chroma_grad, xs, ys)
     ch_c2, ch_s2 = math.cos(2.0 * phi), math.sin(2.0 * phi)
     colour[n48] = ch_c * ch_c2 + ch_s * ch_s2
     colour[n48 + 1] = -ch_c * ch_s2 + ch_s * ch_c2
@@ -2583,6 +2593,36 @@ def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
         return (0.0, 0.0, 0.0)
     th = float(ch[0])
     return (math.cos(2.0 * th), math.sin(2.0 * th), float(ch[1]))
+
+
+def _pooled_chroma_orientation(chroma_grad, xs, ys
+                               ) -> Tuple[float, float, float]:
+    """[S2.2-5] Zero-Gabor fallback for `_nearest_dense_chroma`:
+    dominant Lab-opponent gradient orientation pooled (Di Zenzo
+    tensor over both opponent channels) at the place's sample
+    sites.  Returns the same contract -- ``(cos 2*theta, sin 2*theta,
+    coherence)`` with theta the axial dominant chroma-EDGE (tangent)
+    direction, matching the dense-bank marginal's convention, and
+    coherence ``(lam1-lam2)/(lam1+lam2)`` in [0, 1]
+    -- or ``(0, 0, 0)`` (the absent sentinel) when the pooled
+    chroma gradient energy vanishes."""
+    gxa, gya, gxb, gyb = chroma_grad
+    ax = _sample(gxa, xs, ys)
+    ay = _sample(gya, xs, ys)
+    bx = _sample(gxb, xs, ys)
+    by = _sample(gyb, xs, ys)
+    jxx = float((ax * ax + bx * bx).sum())
+    jxy = float((ax * ay + bx * by).sum())
+    jyy = float((ay * ay + by * by).sum())
+    tr = jxx + jyy
+    disc = math.sqrt(max(0.0, (jxx - jyy) ** 2 + 4.0 * jxy * jxy))
+    if tr <= 1e-12 or disc <= 1e-12:
+        return (0.0, 0.0, 0.0)
+    #: the dense-bank convention is EDGE-TANGENT aligned (verified
+    #: empirically against full builds: the gradient-aligned double
+    #: angle anti-correlates, median dot -0.67, n=60 matched places);
+    #: negating rotates psi by pi/2 onto the tangent axis.
+    return (-(jxx - jyy) / disc, -2.0 * jxy / disc, min(1.0, disc / tr))
 
 
 # --------------------------------------------------------------------- gates

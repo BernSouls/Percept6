@@ -62,7 +62,12 @@ def test_append_only_old_slots_bit_identical():
     assert len(ext.colour) == C.READOUT_DIMS["COLOUR"] == 61  # [1D.5a]
     assert len(ext.structure) == C.READOUT_DIMS["STRUCTURE"] == 29
     assert ext.boundary[:39] == plain.boundary[:39]
-    assert ext.colour[:57] == plain.colour[:57]
+    assert ext.colour[:48] == plain.colour[:48]
+    assert ext.colour[51:57] == plain.colour[51:57]
+    # [48:51] carved out: [S2.2-5] the zero-bank fallback pools the
+    # axial chroma triple from chroma_grad (passed only on the ext
+    # path in this synthetic); with a dense bank present -- every
+    # real build -- the legacy nearest-node values are bit-identical.
     assert ext.surface == plain.surface
     assert ext.structure[:7] == plain.structure[:7]
     # extended slots are live (not all zero on this scene)
@@ -494,6 +499,64 @@ def test_colour_slot60_isoluminant_edge_fires():
         chroma_grad=(flat, flat, flat, flat),
         logopp_grad=(flat, flat, flat, flat))
     assert r0.colour[60] == 0.0
+
+
+def test_colour_axial_triple_fires_zero_gabor():
+    # [S2.2-5] COLOUR[48:51] (nearest dense chroma-edge axial triple,
+    # rotated into the place frame) is the (0,0,0) absent sentinel in
+    # every zero-Gabor tracked map because tracked views carry no
+    # DenseNodes -- 100% zero on 13/13 X-ray z4 tags while live in
+    # full builds.  With an empty dense bank the triple now falls
+    # back to the pooled Di Zenzo tensor of the Lab-opponent
+    # gradients (bank convention: edge-tangent aligned, verified
+    # against full builds, median axial dot +0.67 on matched places).
+    from types import SimpleNamespace
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    flat = np.zeros((h, w))
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    L = np.full((h, w), 50.0)
+    A = np.where(xx > 40, 40.0, -40.0)           # vertical chroma edge
+    B = np.zeros((h, w))
+    grey = np.full((h, w), 0.5)
+    gyA, gxA = np.gradient(A)
+    gyB, gxB = np.gradient(B)
+    r = PM._readouts_for(
+        place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
+        act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=flat, gy=flat,
+        chroma_grad=(gxA, gyA, gxB, gyB),
+        logopp_grad=(gxA, gyA, gxB, gyB))
+    # tangent along y => axial angle pi/2 => (cos pi, sin pi) = (-1, 0)
+    assert r.colour[48] < -0.5, r.colour[48:51]
+    assert abs(r.colour[49]) < 0.2, r.colour[48:51]
+    assert r.colour[50] > 0.5, r.colour[48:51]
+    # flat control: no chroma gradient energy -> absent sentinel
+    r0 = PM._readouts_for(
+        place=place, grey=grey, grad_mag=flat, L=L,
+        A=np.zeros((h, w)), B=B, act_map=flat,
+        g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, gx=flat, gy=flat,
+        chroma_grad=(flat, flat, flat, flat),
+        logopp_grad=(flat, flat, flat, flat))
+    assert list(r0.colour[48:51]) == [0.0, 0.0, 0.0]
+    # dense bank present: legacy nearest-node triple untouched
+    node = SimpleNamespace(x=40.0, y=40.0, chroma=(0.3, 0.4),
+                           theta=0.0, coh=0.0)
+    r1 = PM._readouts_for(
+        place=place, grey=grey, grad_mag=flat, L=L, A=A, B=B,
+        act_map=flat, g=SimpleNamespace(sigs={}), gids=[],
+        nodes=[node], graph_pts=np.empty((0, 2)),
+        dense_pts=np.array([[40.0, 40.0]]),
+        support_r=30.0, gx=flat, gy=flat,
+        chroma_grad=(gxA, gyA, gxB, gyB),
+        logopp_grad=(gxA, gyA, gxB, gyB))
+    assert abs(r1.colour[48] - np.cos(0.6)) < 1e-9, r1.colour[48:51]
+    assert abs(r1.colour[49] - np.sin(0.6)) < 1e-9, r1.colour[48:51]
+    assert r1.colour[50] == 0.4, r1.colour[48:51]
 
 
 def test_structure_lum_hist_gates_by_valid():
