@@ -430,3 +430,28 @@ def test_gabor_wavelengths_scale_below_r10():
     assert _l12 == pytest.approx((4.8, 9.6))
     assert PM._gabor_wavelengths(6.0)[1] < PM._gabor_wavelengths(12.0)[1]
     assert PM._gabor_wavelengths(2.0) == (2.0, 2.0)  # Nyquist floor
+
+
+def test_boundary_log_ratio_matched_logopp_units():
+    # [S2.2-6] out[8] compares log-opponent gradient energy to
+    # log-luminance gradient energy in the SAME dimensionless
+    # units (v3 vec[17] formulation): equal energies -> ratio ~0,
+    # pure chroma -> +clip, pure lum -> -clip.  The legacy Lab/100
+    # energy carried an arbitrary 1e-4 factor (log-offset -9.2).
+    h = w = 41
+    grey = np.zeros((h, w))
+    zeros = np.zeros((h, w))
+    chroma_none = (zeros, zeros, zeros, zeros)
+
+    def _run(lum, lo):
+        gx = np.full((h, w), lum)
+        logopp = tuple(np.full((h, w), lo) for _ in range(4))
+        return PM._boundary_extended(
+            gx, gx.copy(), grey, 20.0, 20.0, 10.0, 0.0,
+            chroma_grad=chroma_none, logopp_grad=logopp)[8]
+
+    # e_lum = 2*0.1^2 = 0.02; e_chr = 4*(0.1/sqrt(2))^2 = 0.02 -> 0
+    assert abs(_run(0.1, 0.1 / np.sqrt(2.0))) < 0.05
+    # pure chroma / pure luminance saturate to opposite clips
+    assert _run(0.0, 0.2) > 3.0
+    assert _run(0.2, 0.0) < -3.0
