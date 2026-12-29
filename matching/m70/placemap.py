@@ -1940,29 +1940,55 @@ def _readouts_for(*, place: Place, grey, grad_mag, L, A, B, act_map,
     colour[n48 + 6] = float(cl.mean())
     colour[n48 + 7] = float(cl.std())
     colour[n48 + 8] = float(cc.mean())
-    #: [Part 4 extended + 1B.2] COLOUR lightness identity at slot
-    #: 57: inner ring (ring 0 sectors) vs outer rings (1-2) contrast
-    #: of the RAW Lab fields -- genuinely raw (``raw_lab`` threaded
-    #: from the builder; never constancy-corrected, so the
-    #: centre-surround identity cannot drift with the illuminant
-    #: estimate; falls back to the readout L/A/B fields for direct
-    #: callers).  The coarse sigma=support_r/2 fields would wash a
-    #: small centre-surround layout out entirely.  ΔL (signed
-    #: outer-inner, /100), dAB centre-surround chroma contrast
-    #: (/100), chroma_share = dAB / (|ΔL| + dAB) separating shadow
-    #: layouts (ΔL only) from material layouts (dAB).
+    #: [Part 4 extended + 1B.2 + 1D.2] COLOUR centre-surround
+    #: identity at slots 57..59: inner ring (ring 0) vs outer rings
+    #: (1-2) contrast of the RAW Lab fields -- genuinely raw
+    #: (``raw_lab`` threaded from the builder; never
+    #: constancy-corrected, so the identity cannot drift with the
+    #: illuminant estimate; falls back to the readout L/A/B fields
+    #: for direct callers).  ΔL signed outer-inner (/100);
+    #: dAB = ||mean(A,B)_outer - mean(A,B)_inner|| (/100) -- a
+    #: VECTOR norm, so a pure hue rotation at constant chroma
+    #: magnitude counts (the old |mean(hypot) difference| missed
+    #: it entirely); chroma_share = dAB / (|ΔL| + dAB) separating
+    #: shadow layouts (ΔL only) from material layouts (dAB).
+    #: [1D.2 gating] a site enters only if its pooled valid AND
+    #: valid_col support is >= 50%; each ring needs >= 50% of its
+    #: sites valid or all three slots abstain (stay 0.0).  Direct
+    #: callers without validity maps keep legacy behaviour.
     _inner = ring_i == 0
     _outer = ~_inner
-    if _inner.any() and _outer.any():
+    _site_ok = None
+    if valid is not None or valid_col is not None:
+        _site_ok = np.ones(ring_i.shape, dtype=bool)
+        if valid is not None:
+            _site_ok &= _pool(np.asarray(valid, dtype=np.float64)) >= 0.5
+        if valid_col is not None:
+            _site_ok &= (_pool(np.asarray(valid_col, dtype=np.float64))
+                         >= 0.5)
+
+    def _sel(_m):
+        if _site_ok is None:
+            return _m
+        _s = _m & _site_ok
+        return _s if int(_s.sum()) >= 0.5 * max(int(_m.sum()), 1) else None
+
+    _sel_in, _sel_out = _sel(_inner), _sel(_outer)
+    if (_sel_in is not None and _sel_out is not None
+            and _sel_in.any() and _sel_out.any()):
         if raw_lab is not None:
             _Lr, _Ar, _Br = raw_lab
         else:
             _Lr, _Ar, _Br = L, A, B
         _lraw = _pool(np.asarray(_Lr, dtype=np.float64))
-        _craw = _pool(np.hypot(np.asarray(_Ar, dtype=np.float64),
-                               np.asarray(_Br, dtype=np.float64)))
-        _dL = float(np.mean(_lraw[_outer]) - np.mean(_lraw[_inner]))
-        _dAB = float(abs(np.mean(_craw[_outer]) - np.mean(_craw[_inner])))
+        _araw = _pool(np.asarray(_Ar, dtype=np.float64))
+        _braw = _pool(np.asarray(_Br, dtype=np.float64))
+        _dL = float(np.mean(_lraw[_sel_out]) - np.mean(_lraw[_sel_in]))
+        _v_in = np.array([float(np.mean(_araw[_sel_in])),
+                          float(np.mean(_braw[_sel_in]))])
+        _v_out = np.array([float(np.mean(_araw[_sel_out])),
+                           float(np.mean(_braw[_sel_out]))])
+        _dAB = float(np.linalg.norm(_v_out - _v_in))
         colour[n48 + 9] = _dL / 100.0
         colour[n48 + 10] = _dAB / 100.0
         _den = abs(_dL) + _dAB

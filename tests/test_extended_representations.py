@@ -228,3 +228,51 @@ def test_boundary_extended_gabor_tied_to_support():
     out = PM._boundary_extended(gx, gy, stripes, 30.0, 30.0, 20.0, 0.0)
     assert out[18] > 0.4
     assert out[18] > out[17]
+
+
+# ---------------------------------------------- [1D.2] COLOUR fixes
+def _centre_surround_readout(L, A, B, valid=None, valid_col=None):
+    from types import SimpleNamespace
+    h = w = 81
+    flat = np.zeros((h, w))
+    place = C.Place('p', 'v', 'o', 'sample', (40.0, 40.0), (40.0, 40.0),
+                    240.0, 0.0, 0.0, 0.0, 0.0, 3, 8)
+    return PM._readouts_for(
+        place=place, grey=L / 100.0, grad_mag=flat, L=L, A=A, B=B,
+        act_map=flat, g=SimpleNamespace(sigs={}), gids=[], nodes=[],
+        graph_pts=np.empty((0, 2)), dense_pts=np.empty((0, 2)),
+        support_r=30.0, valid=valid, valid_col=valid_col)
+
+
+def test_colour_dab_is_vector_norm_hue_rotation_counts():
+    # [1D.2] inner (A=40,B=0), outer (A=0,B=40): chroma MAGNITUDE is
+    # 40 everywhere, so the old |mean(hypot) diff| gave dAB ~ 0.
+    # The vector norm ||(0,40)-(40,0)|| = 56.6 must show up.
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    disk = (xx - 40) ** 2 + (yy - 40) ** 2 <= 18 ** 2
+    L = np.full((h, w), 50.0)
+    A = np.where(disk, 40.0, 0.0)
+    B = np.where(disk, 0.0, 40.0)
+    r = _centre_surround_readout(L, A, B)
+    # vector norm 56.6/100 ideal; ring-1 sites sit on the disk edge
+    # (bilinear bleed) -> ~0.28 realised, still >> the old
+    # hypot-mean value (~0.06).
+    assert r.colour[58] > 0.2
+    assert r.colour[59] > 0.9          # pure material layout
+
+
+def test_colour_centre_surround_gated_by_valid_col():
+    # [1D.2] valid_col False over the inner disk: inner ring has no
+    # valid sites -> slots 57..59 abstain (0.0) despite a strong
+    # material contrast being present in the fields.
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    disk = (xx - 40) ** 2 + (yy - 40) ** 2 <= 18 ** 2
+    L = np.full((h, w), 50.0)
+    A = np.where(disk, 40.0, 0.0)
+    B = np.zeros((h, w))
+    vc = np.ones((h, w), dtype=bool)
+    vc[disk] = False
+    r = _centre_surround_readout(L, A, B, valid_col=vc)
+    assert r.colour[57] == 0.0 and r.colour[58] == 0.0 and r.colour[59] == 0.0
