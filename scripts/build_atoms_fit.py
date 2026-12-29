@@ -353,7 +353,7 @@ def build(mining_dir: str, videos: Dict[str, str], smoke: List[str],
         _sess_ct[_split] = _sess_ct.get(_split, 0) + 1
     _pair_ct: Dict[str, int] = {}
     for _r in all_records:
-        _sp = split_map.get(_r.get("session_id"))
+        _sp = split_map.get(getattr(_r, "session_id", None))
         if _sp:
             _pair_ct[_sp] = _pair_ct.get(_sp, 0) + 1
     print("split balance: sessions=%s pairs=%s"
