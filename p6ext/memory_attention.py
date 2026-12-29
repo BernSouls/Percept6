@@ -327,12 +327,11 @@ def _aniso_distance(delta, meta):
 def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
                   radius: float,
                   aniso_meta=None,
-                  enable_anisotropic_kp: bool = False,
                   ) -> Tuple[np.ndarray, np.ndarray]:
     """Greedy one-to-one proximity matching (ascending distance,
     deterministic tie-break), vectorised via KD-tree ball query.
 
-    [L11] With ``enable_anisotropic_kp`` and ``aniso_meta``
+    [L11; Part 4 sole path] With ``aniso_meta``
     (row-aligned with ``ref_a``, in the ref frame), the sort
     distance of a pair is the pixel-unit anisotropic distance
     ``d_tilde`` instead of the Euclidean one.  The KD-tree ball
@@ -341,7 +340,7 @@ def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
     ball is a SUBSET of the anisotropic gate -- it drops long
     along-axis pairs where ``d_tilde <= r < euclid``, an accepted
     recall trade for the pixel-unit discount) and the (distance,
-    i, j) sort/tie-break is unchanged.  Flag off: bit-identical."""
+    i, j) sort/tie-break is unchanged."""
     if cKDTree is not None:
         ref_tree = cKDTree(ref_a)
         cand_tree = cKDTree(cand_a)
@@ -356,7 +355,7 @@ def _greedy_pairs(ref_a: np.ndarray, cand_a: np.ndarray,
         ii, jj = np.where(d <= radius)
         cand_pairs = [(float(d[i, j]), int(i), int(j))
                       for i, j in zip(ii, jj)]
-    if enable_anisotropic_kp and aniso_meta is not None:
+    if aniso_meta is not None:  # [Part 4] meta presence is the switch
         _metas = list(aniso_meta)
         cand_pairs = [
             ((_aniso_distance(cand_a[j] - ref_a[i],
@@ -443,8 +442,7 @@ def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
 
 
 def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
-                  cfg: AttentionConfig,
-                  enable_anisotropic_kp: bool = False) -> PairScore:
+                  cfg: AttentionConfig) -> PairScore:
     """Score ``cand`` against one bank entry.  Abstentions are
     honest ``None`` per cue (never 0.0).
 
@@ -462,9 +460,9 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
     STRUCTURE is population/object-frame dependent and abstains).
     Cross-regime verdicts carry ``regime_guarded=True``.
 
-    [L11] ``enable_anisotropic_kp`` (default False) only re-sorts
-    the greedy pair matching by the ref snapshot's ``aniso_meta``
-    pixel-unit distances; cue descriptors are never altered."""
+    [L11; Part 4 sole path] the greedy pair matching is re-sorted by
+    the ref snapshot's ``aniso_meta`` pixel-unit distances whenever
+    the side-car is present; cue descriptors are never altered."""
     rad = float(cand.support_radius or ref.support_radius or 0.0)
     regime_guarded = bool(ref.gated != cand.gated)
     scores: Dict[str, Optional[float]] = {c: None for c in ALL_CUES}
@@ -477,9 +475,7 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
     #: re-sorts the greedy pairs by pixel-unit d_tilde; the
     #: descriptors/cues below are untouched either way.
     ri, ci = _greedy_pairs(ref.anchors, cand.anchors, rad,
-                           aniso_meta=getattr(ref, "aniso_meta", None),
-                           enable_anisotropic_kp=bool(
-                               enable_anisotropic_kp))
+                           aniso_meta=getattr(ref, "aniso_meta", None))
     if len(ri) < cfg.min_pairs:
         return empty
     struct_cos: Optional[np.ndarray] = None

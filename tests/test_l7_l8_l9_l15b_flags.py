@@ -765,8 +765,7 @@ def test_l9_parts2d_live_resolution_in_motion_gate():
                     for dx in (-2, 0, 2) for dy in (-2, 0, 2))[:8]
 
     def gate(setup):
-        r = Stage1Runner([],
-                         enable_l9_static_readmit=True)
+        r = Stage1Runner([])
         r._image = np.zeros((100, 100, 3), np.uint8)
         r._pm = None
         r._cur_view_id = "v1"

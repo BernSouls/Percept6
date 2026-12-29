@@ -194,8 +194,8 @@ def test_deform_flags_off_bit_identical():
     meta = {i: (math.pi / 2, 0.25, 1.0, 1) for i in range(14)}
     results = []
     for kw in (dict(),
-               dict(aniso_meta=meta, enable_anisotropic_kp=False),
-               dict(enable_anisotropic_kp=True)):   # on, but no meta
+               dict(aniso_meta=meta),
+               dict()):   # on, but no meta
         g, pts = _grid_graph()
         obs = {i: (np.array([p[0] + (8.0 if p[0] >= 30 else 0.0),
                              p[1]]), 1.0)
@@ -224,7 +224,7 @@ def test_deform_dim1_less_strain_no_false_tear_and_attenuation():
                              p[1]]), 1.0)
                for i, p in pts.items()}
         for _ in range(5):
-            g.step(obs, aniso_meta=meta, enable_anisotropic_kp=True)
+            g.step(obs, aniso_meta=meta)
         strains[name] = _max_edge_strain(g)
         assert g.cut_set == set(), (name, g.cut_set)  # no false tear
     assert strains["dim1"] < 0.8 * strains["dim2"], strains
@@ -256,14 +256,12 @@ def test_refine_flags_off_identical_and_parallel_preference():
     pairs_off, A_off, t_off = COR._refine(
         pa, pb, np.eye(2), ca.copy(), ca, pbxy)
     pairs_off2, A_off2, t_off2 = COR._refine(
-        pa, pb, np.eye(2), ca.copy(), ca, pbxy,
-        enable_anisotropic_kp=False, kp_meta_a=meta)
+        pa, pb, np.eye(2), ca.copy(), ca, pbxy, kp_meta_a=meta)
     assert pairs_off == pairs_off2
     assert np.array_equal(A_off, A_off2) and np.array_equal(t_off, t_off2)
     assert dict(pairs_off)[0] == 8            # tie -> first candidate
     pairs_on, _A_on, _t_on = COR._refine(
-        pa, pb, np.eye(2), ca.copy(), ca, pbxy,
-        enable_anisotropic_kp=True, kp_meta_a=meta)
+        pa, pb, np.eye(2), ca.copy(), ca, pbxy, kp_meta_a=meta)
     assert dict(pairs_on)[0] == 9             # parallel dim-1 preferred
     # Huge var_across must not beat an exact 0.5px candidate (pixel
     # units, no /sigma_n): B[8] is 0.5px away, B[9] is 8px along.
@@ -272,8 +270,7 @@ def test_refine_flags_off_identical_and_parallel_preference():
     meta_huge = [None] * len(A)
     meta_huge[0] = (math.pi / 2, 1e6, 1e6, 2)
     pairs_h, _Ah, _th = COR._refine(
-        pa, pb2, np.eye(2), ca.copy(), ca, np.array(B2, float),
-        enable_anisotropic_kp=True, kp_meta_a=meta_huge)
+        pa, pb2, np.eye(2), ca.copy(), ca, np.array(B2, float), kp_meta_a=meta_huge)
     assert dict(pairs_h)[0] == 8
 
 
@@ -287,12 +284,11 @@ def test_memory_greedy_pairs_and_score_against_flags():
     meta = [(_math.pi / 2, 0.25, 1.0, 1), None]
     ri_off, ci_off = _greedy_pairs(ref, cand, 15.0)
     ri_off2, ci_off2 = _greedy_pairs(
-        ref, cand, 15.0, aniso_meta=meta, enable_anisotropic_kp=False)
+        ref, cand, 15.0, aniso_meta=meta)
     assert np.array_equal(ri_off, ri_off2)
     assert np.array_equal(ci_off, ci_off2)
     assert dict(zip(ri_off.tolist(), ci_off.tolist()))[0] == 0
-    ri_on, ci_on = _greedy_pairs(ref, cand, 15.0, aniso_meta=meta,
-                                 enable_anisotropic_kp=True)
+    ri_on, ci_on = _greedy_pairs(ref, cand, 15.0, aniso_meta=meta)
     # same KD-tree radius/sort keys, d_tilde in the ref frame:
     # the parallel candidate (d_tilde 10/sqrt(10)) now wins row 0.
     assert dict(zip(ri_on.tolist(), ci_on.tolist()))[0] == 1
@@ -315,12 +311,11 @@ def test_memory_greedy_pairs_and_score_against_flags():
     cand_s = snap([(x + 1, y) for x, y in anchors], base)
     cfg = AttentionConfig()
     s_off = score_against(ref_s, cand_s, cfg)
-    s_off2 = score_against(ref_s, cand_s, cfg,
-                           enable_anisotropic_kp=False)
+    s_off2 = score_against(ref_s, cand_s, cfg)
     assert s_off.cue_scores == s_off2.cue_scores
     assert np.array_equal(s_off.cand_idx, s_off2.cand_idx)
     assert np.array_equal(s_off.ref_idx, s_off2.ref_idx)
-    s_on = score_against(ref_s, cand_s, cfg, enable_anisotropic_kp=True)
+    s_on = score_against(ref_s, cand_s, cfg)
     assert s_on.n_matched >= cfg.min_pairs
 
     from matching.m70.contracts import READOUT_DIMS, PlaceReadouts

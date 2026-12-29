@@ -45,13 +45,7 @@ def run(tag):
                      allow_ordinal_depth_edges=True,
                      enable_top_down_feedback=True,
                      # [Build Z9 Part 0.1] production default: L10
-                     # ego exclusion OFF (Stage1Runner default
-                     # False).  Historical Z8d traces ran L10=on;
-                     # reproduce ONLY via MAKE_TRACES_L10=1 and
-                     # report those runs in a column labeled
-                     # "L10=on", never mixed with defaults.
-                     enable_persist_ego_exclusion=bool(
-                         os.environ.get('MAKE_TRACES_L10') == '1'))
+                     )  # [Part 4] L10 ego exclusion unconditional
     r.controller.ports.accumulate_2d = Evidence(r._score)
     tr = PEV.LKTracks(); tr.seed_from_graph(view0.graph.subgraph.anchor_of_node)
     figs, verdicts, freeze_log, places_log = {}, {}, {}, {}

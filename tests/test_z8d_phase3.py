@@ -527,8 +527,10 @@ def _l10_runner(exclude):
     yy, xx = np.mgrid[0:96, 0:96]
     disc = np.hypot(xx - 30, yy - 48) <= 16
     img[disc] = (80, 80, 80)
-    r = Stage1Runner([],
-                     enable_persist_ego_exclusion=exclude)
+    # [Part 4] L10 persist ego-exclusion is unconditional; the
+    # ``exclude`` knob (kept for helper signature compat) is ignored.
+    _ = exclude
+    r = Stage1Runner([])
     persist = TemporalFigurePersistence(ttl=5)
     assert persist.store(disc, img)
     r._fig_persist = persist
@@ -559,15 +561,9 @@ def test_l10_excludes_persist_interior_from_ego_witnesses():
     assert r._l10_last_excluded == 10
     assert bg_eff[:30].all() and not bg_eff[30:].any()
 
-    # flag off: legacy bg_eff untouched
-    r2, img2, _ = _l10_runner(False)
-    r2.step_frame(image=img2, prev_xy=prev_xy, cur_xy=cur_xy, bg_mask=bg,
-                  tracked_ids=[], view_id="v:1", object_id="x",
-                  depths=None, prev_graph=None, fg_mask=None,
-                  R_cam_part=None, c_cam=None, ref_dist=None,
-                  part_id="part")
-    assert r2._last_bg_tracks[2].all()
-    assert r2._l10_last_excluded == 0
+    # [Part 4] exclusion is unconditional: the legacy flag-off
+    # behaviour is deleted (abstention when the witness set would
+    # collapse is covered by the next test).
 
 
 def test_l10_abstains_when_witness_set_would_collapse():

@@ -339,7 +339,6 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                model_channel_weights=None,
                condition_confidence=None,
                coverage_llr_weight: float = 1.0,
-               enable_anisotropic_kp: bool = False,
                kp_meta_a=None
                ) -> Dict[str, Any]:
     """The one shared correspondence for (pm_a -> pm_b).
@@ -869,8 +868,6 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
                                                 if local_warp else None),
                               warp_budget_frac=(warp_budget_frac
                                                 if local_warp else None),
-                              enable_anisotropic_kp=bool(
-                                  enable_anisotropic_kp),
                               kp_meta_a=kp_meta_a)
         if len(pairs) < 3:                                          # pragma: no cover
             families.append({"rot_deg": math.degrees(rot), "votes": float(votes),
@@ -1416,7 +1413,6 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
             warp_budget_frac: Optional[float] = None,
             keep_a: Optional[np.ndarray] = None,
             keep_b: Optional[np.ndarray] = None,
-            enable_anisotropic_kp: bool = False,
             kp_meta_a=None
             ) -> Tuple[List[Tuple[int, int]], np.ndarray, np.ndarray]:
     """Greedy gated assignment <-> least-squares affine, REFINE_ROUNDS times.
@@ -1555,7 +1551,7 @@ def _refine(pm_a, pm_b, A, t, ca, pb_xy, *, geoms_a=None, geoms_b=None,
         delta = (pb_xy[None, :, :] - pred_use[:, None, :]) @ A_inv.T
         gate = float(gate_frac if gate_frac is not None else GATE_FRAC)
         dist_px = np.sqrt((delta ** 2).sum(axis=2))
-        if enable_anisotropic_kp and kp_meta_a is not None:
+        if kp_meta_a is not None:  # [Part 4] meta presence is the switch
             #: [L11] per-row anisotropic distance in PIXEL units
             #: (d_tilde replaces the Euclidean length above; the
             #: gate normalisation below is unchanged, and no

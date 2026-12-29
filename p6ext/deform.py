@@ -290,18 +290,19 @@ class DeformGraph:
         rows = np.arange(len(self.ids))
         return dict(zip(self.ids, self._points(self.R, self.Q, rows)))
 
-    def step(self, obs, aniso_meta=None, enable_anisotropic_kp=False):
+    def step(self, obs, aniso_meta=None):
         """obs: {id: (uv, weight)}. Returns (positions, info).
 
-        [L11] ``aniso_meta`` maps track id -> ``(theta, var_across,
-        var_along, dim)`` (see :func:`_aniso_params`).  With
-        ``enable_anisotropic_kp`` the per-observation data residual
-        is projected onto the keypoint's (normal, tangent) axes and
-        scaled by ``(sigma_n, sigma_t)`` -- still exactly 2 residual
-        rows per observation, so the sparsity pattern ``S`` below is
-        unchanged.  Missing/invalid metadata falls back to the
-        isotropic row for that observation; with the flag off the
-        residual is bit-identical to the legacy form."""
+        [L11; Part 4 sole path] ``aniso_meta`` maps track id ->
+        ``(theta, var_across, var_along, dim)`` (see
+        :func:`_aniso_params`).  When metadata is supplied the
+        per-observation data residual is projected onto the
+        keypoint's (normal, tangent) axes and scaled by
+        ``(sigma_n, sigma_t)`` -- still exactly 2 residual rows per
+        observation, so the sparsity pattern ``S`` below is unchanged.
+        Missing/invalid metadata falls back to the isotropic row for
+        that observation.  (The ``enable_anisotropic_kp`` flag is
+        deleted; meta presence is the switch.)"""
         # [p6ext audit] the weight must be finite too: an inf/nan
         # weight passed `> 0` and poisoned the sqrt-weighted solve.
         o = np.array([n for n, p in enumerate(self.ids) if p in obs and obs[p][1] > 0
@@ -325,7 +326,7 @@ class DeformGraph:
 
         # [L11] per-observation anisotropy params (None = isotropic row).
         _aniso = [None] * len(o)
-        if enable_anisotropic_kp and aniso_meta:
+        if aniso_meta:  # [Part 4] meta presence is the switch
             for r, n in enumerate(o):
                 _aniso[r] = _aniso_params(aniso_meta.get(self.ids[n]),
                                           self.sigma_px)

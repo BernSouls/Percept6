@@ -604,15 +604,14 @@ class Stage1Runner:
                  # enable_motion_gated_places / enable_figure_gain are
                  # UNCONDITIONAL (params deleted): Z4 fixes and the
                  # Z7-Z9.5 figure-gain layer are the sole path.
-                 enable_persist_ego_exclusion: bool = False,
-                 enable_anisotropic_kp: bool = False,
                  enable_amodal_bridges: bool = False,
-                 enable_instant_cut_set: bool = False,
                  enable_random_walker_figure: bool = False,
                  enable_fb_occlusion_barrier: bool = False,
                  enable_log_ratio_surface: bool = False,
-                 enable_l7_full_guards: bool = False,
-                 enable_l9_static_readmit: bool = False) -> None:
+                 # [Part 4] enable_persist_ego_exclusion /
+                 # enable_anisotropic_kp / enable_instant_cut_set /
+                 # enable_l9_static_readmit are UNCONDITIONAL (params deleted).
+                 enable_l7_full_guards: bool = False) -> None:
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -710,8 +709,6 @@ class Stage1Runner:
         # [Build Z8d L10] cold-corroborated F_{t-1} exclusion from
         # the ego background witness set (opt-in; default off =
         # legacy bg_eff bit-for-bit).
-        self.enable_persist_ego_exclusion = bool(
-            enable_persist_ego_exclusion)
         #: [L11/L13/L15a] last positive roadmap links, ALL opt-in
         #: (default OFF -> legacy behaviour bit-identical):
         #:  * ``enable_anisotropic_kp``: keypoint dim/anisotropic
@@ -737,9 +734,7 @@ class Stage1Runner:
         #:  * ``enable_log_ratio_surface``: sidecar decayed
         #:    log-luminance-ratio surface (never feeds F/B).
         #:  All default OFF -> legacy behaviour bit-identical.
-        self.enable_anisotropic_kp = bool(enable_anisotropic_kp)
         self.enable_amodal_bridges = bool(enable_amodal_bridges)
-        self.enable_instant_cut_set = bool(enable_instant_cut_set)
         self.enable_random_walker_figure = bool(
             enable_random_walker_figure)
         self.enable_fb_occlusion_barrier = bool(
@@ -755,7 +750,6 @@ class Stage1Runner:
         #  * ``enable_l9_static_readmit``: hold-verified static
         #    matched points readmitted as non-cold seeds.
         self.enable_l7_full_guards = bool(enable_l7_full_guards)
-        self.enable_l9_static_readmit = bool(enable_l9_static_readmit)
         # [Opt-in companions] shared (prev_image, flow, flow_bwd)
         # state maintained whenever figure gain or any companion
         # flag is on; log-ratio sidecar surface (None until the
@@ -1554,7 +1548,7 @@ class Stage1Runner:
         _pts = ()
         if bel is not None and getattr(bel, "active", False):
             _pts = tuple(getattr(bel, "expected_fg_points", ()) or ())
-        if _pts and getattr(self, "enable_l9_static_readmit", False):
+        if _pts:  # [Part 4] L9 static readmission sole path
             # [L9] confirmed split-child anchors join the belief
             # points (strict anti-echo: static_matched entries are
             # excluded by kind).  Live positions win; the frozen
@@ -3256,8 +3250,7 @@ class Stage1Runner:
             # [L9] fresh verdict for the readmission gate (never
             # the potentially stale last_attention_verdict stash);
             # flag off passes verdict=None (legacy internal verify).
-            if _snap is not None and getattr(
-                    self, "enable_l9_static_readmit", False):
+            if _snap is not None:  # [Part 4] L9 sole path
                 _l9_verdict = attn.verify(_snap)
             _pr = attn.matched_anchor_pairs(
                 _snap, verdict=_l9_verdict, with_idx=True) \
@@ -3369,9 +3362,7 @@ class Stage1Runner:
                     # enter cold_kept_pts, and they can never reset
                     # the persistence TTL (corroboration is computed
                     # from cold points only).
-                    if getattr(self, "enable_l9_static_readmit",
-                               False) \
-                            and _l9_verdict is not None \
+                    if _l9_verdict is not None \
                             and getattr(_l9_verdict, "action", None) \
                             == "hold" \
                             and _static_pc is not None \
@@ -3966,7 +3957,7 @@ class Stage1Runner:
         # belief stays read-only and this block is inert when the
         # flag is off or no persisted figure is active.
         self._l10_last_excluded = 0
-        if getattr(self, "enable_persist_ego_exclusion", False):
+        if True:  # [Part 4] L10 persist ego-exclusion sole path
             _persist_l10 = getattr(self, "_fig_persist", None)
             if _persist_l10 is not None and _persist_l10.active \
                     and getattr(_persist_l10, "mask", None) is not None:
@@ -4250,14 +4241,9 @@ class Stage1Runner:
                     if obs_uv:
                         # [L11] anisotropic keypoint side-car (opt-in;
                         # flag off -> meta None and the legacy step).
-                        _aniso_meta = (
-                            self._kp_aniso_for_obs(obs_uv, _sr)
-                            if getattr(self, "enable_anisotropic_kp",
-                                       False) else None)
-                        self._deform.step(
-                            obs_uv, aniso_meta=_aniso_meta,
-                            enable_anisotropic_kp=bool(getattr(
-                                self, "enable_anisotropic_kp", False)))
+                        _aniso_meta = self._kp_aniso_for_obs(obs_uv, _sr)
+                        # [Part 4] anisotropic kp sole path (flag deleted).
+                        self._deform.step(obs_uv, aniso_meta=_aniso_meta)
                         _dpos = self._deform.positions()
                         if _dpos:
                             _pxy_all = self._deform.proj.project(
@@ -4770,10 +4756,7 @@ class Stage1Runner:
                             # ran above, so cuts take effect from the
                             # NEXT step (t+1).  Opt-in; flag off is a
                             # no-op and hysteresis cutting is unchanged.
-                            if getattr(self, "enable_instant_cut_set",
-                                       False) \
-                                    and getattr(self, "_deform", None) \
-                                    is not None:
+                            if getattr(self, "_deform", None) is not None:  # [Part 4] instant cut sole path
                                 try:
                                     _mapped = {
                                         _tk: _lab[_lk]
@@ -5702,8 +5685,7 @@ class Stage1Runner:
         # deform graph's rest keys, so no translation is needed.
         # Opt-in; cuts join the same cut_set the strain hysteresis
         # maintains and rejoin only through that hysteresis.
-        if getattr(self, "enable_instant_cut_set", False) \
-                and getattr(self, "_deform", None) is not None:
+        if getattr(self, "_deform", None) is not None:  # [Part 4] instant cut sole path
             try:
                 _mapped = ({t: 0 for t in _assign.get("a", ())}
                            | {t: 1 for t in _assign.get("b", ())})
