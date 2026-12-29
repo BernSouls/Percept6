@@ -304,6 +304,30 @@ def test_invariance_gate_exposure_and_rotation():
     grey_e = grey * 0.5
     rgb_e = _lin_to_srgb(srgb_to_linear(np.clip(fx["img"], 0, 1)) * 0.5)
     pre_e = PM._view_precompute(grey_e, rgb_e, R)
+    # [S2.2-3] per-dim exposure invariance on COLOUR centre-surround
+    # dims directly (not only the aggregate sim above): vec[6] (dAB,
+    # per-ring _denom units) and vec[7] (log-luminance contrast)
+    # must not move under 0.5x linear exposure.  Raw-dL* vec[7]
+    # scaled ~s^(1/3) and failed this by O(1) absolute.
+    _v6, _v6e, _v7, _v7e = [], [], [], []
+    for _a in anchors:
+        _b0 = V3.extract_forms(pre, _a, R)["COLOUR"]
+        _b1 = V3.extract_forms(pre_e, _a, R)["COLOUR"]
+        if (_b0.valid and _b1.valid and _b0.valid_mask[6]
+                and _b1.valid_mask[6] and _b0.valid_mask[7]
+                and _b1.valid_mask[7]):
+            _v6.append(_b0.vec[6]); _v6e.append(_b1.vec[6])
+            _v7.append(_b0.vec[7]); _v7e.append(_b1.vec[7])
+    assert len(_v6) >= 20, len(_v6)
+    _v6 = np.array(_v6); _v6e = np.array(_v6e)
+    _v7 = np.array(_v7); _v7e = np.array(_v7e)
+    assert float(np.median(np.abs(_v7e - _v7))) < 0.02, (
+        "COLOUR vec[7] exposure drift %g" % float(
+            np.median(np.abs(_v7e - _v7))))
+    assert float(np.median(np.abs(_v6e - _v6))) < (
+        0.02 * (1.0 + float(np.median(np.abs(_v6))))), (
+        "COLOUR vec[6] exposure drift %g" % float(
+            np.median(np.abs(_v6e - _v6))))
     # 30deg rotation (spline), anchors mapped forward
     img_r, M, c = _rotate(fx["img"], 30.0)
     pre_r = _precompute(img_r)[0]

@@ -388,8 +388,8 @@ def test_boundary_chroma_share_isoluminant():
 
 def test_colour_centre_surround_dims():
     # [1D.5] vec[6] = vector dAB (inner vs outer, per-ring denom
-    # units), vec[7] = dL outer-inner.  Orange centre in neutral
-    # frame: dAB fires, dL ~small.
+    # units); [S2.2-3] vec[7] = log((L_out+16)/(L_in+16)) luminance
+    # contrast.  Orange centre in neutral frame: dAB fires.
     img = np.full((224, 224, 3), 0.45)
     img[94:130, 94:130] = [0.72, 0.34, 0.34]  # half-width 18 < outer ring
     yy, xx = np.mgrid[0:224, 0:224]

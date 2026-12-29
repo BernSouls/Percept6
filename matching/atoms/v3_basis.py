@@ -4,7 +4,7 @@ Six atom forms over the per-view v2 precompute (placemap
 ``_view_precompute``, which also exposes smoothed opponent planes).
 Every block returns
 ``(vec, valid, valid_dims, dir_valid, coherence)`` plus
-``basis_version="v6"`` (see :class:`V3Block`); LAYOUT blocks add
+``basis_version="v7"`` (see :class:`V3Block`); LAYOUT blocks add
 ``polarity_valid`` / ``axial_valid`` / ``contrast``.
 
 Forms (dims / min_dims frozen for Part 1):
@@ -79,7 +79,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 from scipy.ndimage import gaussian_filter as _gf
 
-BASIS_VERSION = "v6"  # [1D.5] SURFACE band ratios; LAYOUT 4-group radial + logcontrast/polarity; BOUNDARY chroma share; COLOUR centre-surround dims (was v5)
+BASIS_VERSION = "v7"  # [S2.2-3] COLOUR vec[7] raw dL* -> log-luminance contrast (was v6: [1D.5] SURFACE band ratios; LAYOUT 4-group + logcontrast/polarity; BOUNDARY chroma share; COLOUR centre-surround dims)
 RADII_DIVISORS: Tuple[int, ...] = (32, 22, 16)
 
 #: Frozen Part-1 floors (spec starred values; dev-tunable later).
@@ -457,14 +457,21 @@ def _colour_block(patch: _Patch):
                 mask_out[base] = mask_out[base + 1] = True
                 _ring_ab[base] = (vec[base], vec[base + 1])
                 _ring_l[base] = float(l_s[rm].mean())
-        #: [1D.5] centre-surround dims in the same per-ring denom
-        #: units as vec[0..3]: vector dAB ||outer-inner|| (hue
-        #: rotations count, not only saturation change) and dL
-        #: (outer-inner smoothed L*).  Both rings must be measured.
+        #: [1D.5] centre-surround dims: vector dAB ||outer-inner||
+        #: in per-ring _denom units (hue rotations count, not only
+        #: saturation change), and [S2.2-3] vec[7] = log-luminance
+        #: contrast log((L_out+16)/(L_in+16)) over smoothed ring L*
+        #: means -- exposure-invariant (a linear exposure gain
+        #: multiplies both (L+16) terms by the same s or s^(1/3)
+        #: factor), matching the _denom invariance contract of
+        #: vec[0..3]/vec[6].  (Raw outer-inner dL* scaled as
+        #: ~s^(1/3) under exposure gain and broke that contract.)
+        #: Both rings must be measured.
         if 0 in _ring_ab and 2 in _ring_ab:
             vec[6] = float(np.linalg.norm(
                 np.array(_ring_ab[2]) - np.array(_ring_ab[0])))
-            vec[7] = float(_ring_l[2] - _ring_l[0])
+            vec[7] = float(np.log((_ring_l[2] + 16.0)
+                                  / (_ring_l[0] + 16.0)))
             mask_out[6] = mask_out[7] = True
         if (frac >= COVERAGE_RING_MIN
                 and float(conf_map[vm].mean()) >= V2_SNR_ABSTAIN):
