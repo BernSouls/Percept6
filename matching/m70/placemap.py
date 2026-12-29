@@ -1733,7 +1733,14 @@ def _boundary_extended(gx, gy, grey, x0, y0, support_r, phi,
     gradient fields) puts out[8]'s chroma energy in the same
     dimensionless log units as e_lum (v3 vec[17] formulation);
     without it the legacy Lab/100 energy is used (arbitrary 1e-4
-    unit offset in the log-ratio -- direct-caller fallback only)."""
+    unit offset in the log-ratio -- direct-caller fallback only).
+    [S2.2-18] unit note: out[0:8] (chroma axial hist8) histograms
+    the DIRECTION of the Lab A/B gradients (``chroma_grad``),
+    while out[8] (log-ratio) uses the ENERGY of the matched
+    ``logopp_grad`` fields -- direction and energy intentionally
+    come from different chroma representations (Lab/opponent
+    direction is what the hist8 bins; dimensionless log energy is
+    what the ratio compares against e_lum)."""
     out = np.zeros(19, dtype=np.float64)
     if gx is None or gy is None:
         return out
