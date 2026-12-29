@@ -149,13 +149,12 @@ class AttentionConfig:
     # the gating/warm-up guards, and an unmeasured contrast
     # (None) never defers.
     freeze_min_enc_contrast: float = 0.0
-    # [L7 completion] full slot-0 freeze guards (opt-in): the
-    # border-fraction and periodic-regularity deferrals in
-    # freeze_anchor plus the 10-frame provisional revocation
-    # (note_slot0_verdict).  Default False = legacy bit-for-bit:
-    # the extra freeze_anchor kwargs are ignored and slot 0,
-    # once frozen, is permanent.
-    enable_l7_full_guards: bool = False
+    # [L7 completion; Part 4 split] the fg-motion enclosure rescue
+    # and the 10-frame provisional revocation (note_slot0_verdict)
+    # are UNCONDITIONAL.  The border-fraction deferral and the
+    # periodic-regularity (``median_reg``/L5c) deferral are DELETED:
+    # both blocked legitimate freezes (border-touching subjects;
+    # tabby fur rating 0.99 periodic).
     tau_veto_median: float = 0.55
     tau_veto_mean: float = 0.60
     min_low_cues: int = 2
@@ -688,11 +687,10 @@ class MemoryAttention:
         self.freeze_streak: int = 0
         self.deferred_warmup: int = 0
         self._streak_proto: Optional[np.ndarray] = None
-        # [L7 completion] full-guard deferral counters + the
-        # provisional-revocation state (slot-0 age in frames since
-        # freeze, consecutive veto streak, revocation count).
-        self.deferred_border_frac: int = 0
-        self.deferred_periodic_reg: int = 0
+        # [Part 4] provisional-revocation state (slot-0 age in frames
+        # since freeze, consecutive veto streak, revocation count).
+        # (deferred_border_frac / deferred_periodic_reg counters
+        # deleted with their guards.)
         self.revoked_provisional: int = 0
         self._slot0_age: int = 0
         self._slot0_veto_streak: int = 0
@@ -708,9 +706,7 @@ class MemoryAttention:
 
     def freeze_anchor(self, snap: PlaceSnapshot,
                       enc_contrast: Optional[float] = None, *,
-                      fg_motion_frac: Optional[float] = None,
-                      border_frac: Optional[float] = None,
-                      median_reg: Optional[float] = None) -> bool:
+                      fg_motion_frac: Optional[float] = None) -> bool:
         """Slot 0: frozen forever from the first verified seeded
         build; never overwritten (anti-ratchet).
 
@@ -750,29 +746,10 @@ class MemoryAttention:
         _enc_f = _as_float(enc_contrast)
         if _enc_f is not None:
             self.last_freeze_enc = _enc_f
-        # [L7 completion] full guards (opt-in; kwargs ignored when
-        # the flag is False, and an unmeasured None never defers):
-        # border-dominated candidates and periodic-regularity
-        # candidates (blanket/blinds lattices) defer slot 0 like
-        # low-information ones, resetting the warm-up streak.
-        _l7 = bool(getattr(self.cfg, "enable_l7_full_guards", False))
-
-        # [Audit] unparseable guard kwargs read as unmeasured
-        # (None): they never defer and never rescue, and they
-        # must not raise out of freeze_anchor.  (_as_float is
-        # defined above, ahead of its first use.)
-        _bf = _as_float(border_frac)
-        if _l7 and _bf is not None and _bf > 0.25:
-            self.deferred_border_frac += 1
-            self.freeze_streak = 0
-            self._streak_proto = None
-            return False
-        _mr = _as_float(median_reg)
-        if _l7 and _mr is not None and _mr >= 0.45:
-            self.deferred_periodic_reg += 1
-            self.freeze_streak = 0
-            self._streak_proto = None
-            return False
+        # [Part 4] border-fraction and periodic-regularity (L5c)
+        # deferrals DELETED (see AttentionConfig note).  Unparseable
+        # guard kwargs read as unmeasured (None): they never rescue
+        # and must not raise out of freeze_anchor.
         # [Build Z8d L7] independent enclosure witness: a
         # near-zero-contrast candidate (anchors in open,
         # unenclosed surface) defers slot 0 exactly like a
@@ -784,7 +761,7 @@ class MemoryAttention:
         _enc_low = (_efloor > 0.0 and _enc_f is not None
                     and _enc_f < _efloor)
         _fmf = _as_float(fg_motion_frac)
-        _enc_rescue = (_l7 and _fmf is not None and _fmf >= 0.40)
+        _enc_rescue = (_fmf is not None and _fmf >= 0.40)  # [Part 4] unconditional
         if _enc_low and not _enc_rescue:
             self.deferred_low_enc += 1
             self.freeze_streak = 0
@@ -840,10 +817,8 @@ class MemoryAttention:
         runner can drop dependent state immediately); a hold
         resets the veto streak; an abstain neither increments nor
         resets it (absence of evidence is not evidence either
-        way).  Inert (False, no state change) when the L7 flag is
-        off or the bank is empty."""
-        if not bool(getattr(self.cfg, "enable_l7_full_guards", False)):
-            return False
+        way).  Inert (False, no state change) when the bank is empty.
+        [Part 4] unconditional (the L7 flag is deleted)."""
         if not self._bank:
             return False
         if self._slot0_age >= 10:

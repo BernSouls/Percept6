@@ -611,7 +611,7 @@ class Stage1Runner:
                  # [Part 4] enable_persist_ego_exclusion /
                  # enable_anisotropic_kp / enable_instant_cut_set /
                  # enable_l9_static_readmit are UNCONDITIONAL (params deleted).
-                 enable_l7_full_guards: bool = False) -> None:
+                 ) -> None:  # [Part 4] enable_l7_full_guards deleted (split)
         #: [Build R] calibrated focal length (px at working width).
         #: When supplied, parallax is the CUMULATIVE ego angle since
         #: the last ACCEPTED anchor, atan2(cum_px, f) -- per-frame
@@ -749,7 +749,6 @@ class Stage1Runner:
         #    cluttered borders are unconditional (no flag).
         #  * ``enable_l9_static_readmit``: hold-verified static
         #    matched points readmitted as non-cold seeds.
-        self.enable_l7_full_guards = bool(enable_l7_full_guards)
         # [Opt-in companions] shared (prev_image, flow, flow_bwd)
         # state maintained whenever figure gain or any companion
         # flag is on; log-ratio sidecar surface (None until the
@@ -1417,9 +1416,7 @@ class Stage1Runner:
             attn = MemoryAttention(AttentionConfig(
                 abstain_band=0.04, freeze_min_info=1.8,
                 freeze_warmup_frames=3, freeze_proto_gate=15.0,
-                freeze_min_enc_contrast=0.05,
-                enable_l7_full_guards=bool(getattr(
-                    self, "enable_l7_full_guards", False))))
+                freeze_min_enc_contrast=0.05))
             self._attn = attn
         return attn
 
@@ -2014,23 +2011,15 @@ class Stage1Runner:
                             # [L7 audit fix 3] capture the freeze:
                             # the end-of-frame tick must not age
                             # slot 0 on the frame it froze.
+                            # [Part 4] fg-motion rescue unconditional;
+                            # border_frac + median_reg (L5c) guards DELETED.
                             if _attn.freeze_anchor(
                                     _snap,
                                     enc_contrast=self._freeze_enc_contrast(
                                         _snap),
-                                    **({"fg_motion_frac":
-                                        self._freeze_fg_motion_frac(
-                                            _snap, prev_pos=prev_pos,
-                                            cur_pos=cur_pos),
-                                        "border_frac":
-                                        self._freeze_border_frac(_snap)}
-                                       # [Part 4] median_reg (L5c
-                                       # periodic-regularity guard)
-                                       # DELETED: the metric rated
-                                       # tabby fur 0.99 periodic.
-                                       if getattr(
-                                           self, "enable_l7_full_guards",
-                                           False) else {})):
+                                    fg_motion_frac=self._freeze_fg_motion_frac(
+                                        _snap, prev_pos=prev_pos,
+                                        cur_pos=cur_pos)):
                                 self._l7_slot0_frozen_now = True
                     else:
                         _attn.consider_admission(_snap)
@@ -2893,32 +2882,6 @@ class Stage1Runner:
         except Exception:
             return None
 
-    # [L7 completion] full slot-0 freeze witnesses (runner-side;
-    # each returns None when its data is unavailable, and None
-    # never defers in freeze_anchor).
-    def _freeze_border_frac(self, snap):
-        """Fraction of snapshot anchors inside the frame-border
-        strip (SeedFilterConfig.border_frac of W/H on each side).
-        None when the frame or anchors are unavailable."""
-        try:
-            _arr = getattr(self, "_image", None)
-            if _arr is None or snap is None:
-                return None
-            _arr = np.asarray(_arr)
-            _pts = np.asarray(getattr(snap, "anchors", None), float)
-            if _pts.ndim != 2 or len(_pts) == 0:
-                return None
-            _h, _w = _arr.shape[:2]
-            from .figure import SeedFilterConfig as _SFC
-            _frac = float(_SFC().border_frac)
-            _sw, _sh = _frac * _w, _frac * _h
-            _in = ((_pts[:, 0] < _sw) | (_pts[:, 0] >= _w - _sw)
-                   | (_pts[:, 1] < _sh) | (_pts[:, 1] >= _h - _sh))
-            return float(_in.mean())
-        except (TypeError, ValueError, ImportError, AttributeError,
-                IndexError):
-            return None
-
     def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):
         """[L7 audit] Fraction of snapshot anchors mapped to a
         track that ACTUALLY MOVED this frame (>= 0.5 px).
@@ -3029,10 +2992,7 @@ class Stage1Runner:
         (never a stale stash) and feeds it to
         ``MemoryAttention.note_slot0_verdict``; on revocation the
         coasted Z4 region dies immediately so the motion gate
-        cannot coast a revoked disk.  No-op unless the L7 flag
-        is on."""
-        if not getattr(self, "enable_l7_full_guards", False):
-            return
+        cannot coast a revoked disk.  [Part 4] unconditional."""
         # [L7 audit fix 3] slot 0 froze THIS frame (inside
         # _update_ordinal_cues): ageing starts next frame, so
         # the provisional window is a full 10 future frames.
@@ -4616,8 +4576,7 @@ class Stage1Runner:
         # [L7 completion] once-per-frame provisional slot-0 ageing
         # (fresh verdict; revocation clears the coasted Z4 region
         # immediately -- see _l7_slot0_tick).
-        if getattr(self, "enable_l7_full_guards", False):
-            self._l7_slot0_tick()
+        self._l7_slot0_tick()  # [Part 4] unconditional
         # [Build Z8a L2a] per-cue edge-count provenance into this
         # frame's log entry (appended above, before the ordinal
         # scope ran -- patch in place so stats.json carries it).
