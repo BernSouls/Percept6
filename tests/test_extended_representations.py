@@ -494,3 +494,29 @@ def test_colour_slot60_isoluminant_edge_fires():
         chroma_grad=(flat, flat, flat, flat),
         logopp_grad=(flat, flat, flat, flat))
     assert r0.colour[60] == 0.0
+
+
+def test_structure_lum_hist_gates_by_valid():
+    # [S2.2-8] luminance tangent landmarks gate by `valid` just as
+    # opponent hists gate by valid_col: shadow-half landmarks
+    # (gx tangents) must not enter the bins; only the valid half
+    # (gy tangents -> bin 0) counts.  Pre-fix both halves voted.
+    h = w = 81
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    gx = np.where(xx < 40, 1.0, 0.0)
+    gy = np.where(xx >= 40, 1.0, 0.0)
+    valid = xx >= 40
+    pts = []
+    for _y in (24.0, 32.0, 40.0, 48.0, 56.0):
+        for _x in (24.0, 32.0, 40.0, 48.0, 56.0):
+            pts.append((_x, _y))
+    loc = np.array(pts)
+    radii = np.linalg.norm(loc - np.array([40.0, 40.0]), axis=1)
+    out = PM._structure_extended(
+        loc, radii, 40.0, 40.0, 24.0, 0.0, gx, gy, None, None, 240.0,
+        (h, w), valid=valid)
+    hist_all = out[0:12].reshape(3, 4).sum(axis=0)
+    # valid half: gy tangents -> tang~0 -> bin 0 dominates;
+    # shadow half (bin 2) must be ~absent
+    assert hist_all[0] > 0.6, hist_all
+    assert hist_all[2] < 0.05, hist_all

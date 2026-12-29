@@ -1898,13 +1898,21 @@ def _structure_extended(loc, radii, x0, y0, support_r, phi, gx, gy,
         tang = (np.arctan2(_tgy, _tgx) + math.pi / 2.0
                 - float(phi)) % math.pi
         tb = np.clip((tang / math.pi * 4).astype(np.int64), 0, 3)
+        #: [S2.2-8] luminance tangent landmarks gate by `valid`
+        #: exactly as the opponent hists below gate by valid_col:
+        #: shadow/clipped landmarks carry no measurable tangent.
+        #: (valid=None keeps the legacy all-landmarks population.)
+        _vok = np.ones(len(lx), dtype=bool)
+        if valid is not None:
+            _vok = (_sample(np.asarray(valid, dtype=np.float64),
+                            lx, ly) >= 0.5)
         #: [1D.3 floors] a ring histogram from <3 landmarks, or
         #: from landmarks whose mean gradient magnitude is <2% of
         #: the place-wide landmark mean, is noise dressed as
         #: orientation: abstain (zeros).
-        _lum_mean = float(np.mean(tm)) if tm.size else 0.0
+        _lum_mean = float(np.mean(tm[_vok])) if tm[_vok].size else 0.0
         for ri in range(3):
-            sel = ring == ri
+            sel = (ring == ri) & _vok
             if int(np.count_nonzero(sel)) < 3:
                 continue
             _rm = tm[sel]
