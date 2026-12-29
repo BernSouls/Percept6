@@ -1173,75 +1173,10 @@ def _compute_coarseness(window):
         return 0.0
     return float(min(1.0, max(0.0, period_px / extent)))
 
-
-#: The autocorrelation must go NEGATIVE before a later peak counts as a PERIOD.
-#: A smooth (non-periodic) window decays towards zero and never changes sign.
-_REG_TROUGH = -0.05
-#: A peak below this is the noise floor, not a period.
-_REG_PEAK_MIN = 0.25
-
-
-
-def _regularity_periodicity(window) -> float:
-    """[M36/AUDIT-A2] REGULARITY THAT CANNOT BE FOOLED BY A MEAN OR BY SMOOTHNESS.
-
-    The shipped statistic was the peak of the UNNORMALISED autocorrelation divided
-    by its DC term.  The DC term is the sum of squares, i.e. dominated by the mean,
-    so the ratio is ~1 for anything bright, and the "peak" of a smooth blob -- which
-    has no period at all -- sits at the shortest available lag.  Measured with the
-    shipped code on 24x24 windows: white noise at mean 100 sigma 5 -> **0.959**, a
-    PERFECT 6-px grating -> 0.875, a smooth Gaussian blob -> **0.987**.  The slot
-    ranked a featureless blob the most "regular" thing it saw.
-
-    What is measured now: the autocorrelation of the MEAN-SUBTRACTED, variance-
-    normalised window (a Pearson correlation, so the DC term cannot ride along),
-    read along both image axes, and the value at the first peak that comes AFTER
-    the profile has gone negative.  A negative lag correlation followed by a
-    positive peak is what "periodic" means (the signal repeats after an opposite
-    phase); a smooth blob's profile decays monotonically towards zero and never
-    goes negative, so it scores 0; white noise has no peak, so it scores 0; an
-    exact grating scores 1.
-    """
-    agg = np.asarray(window, dtype=np.float64).sum(axis=(0, 1))
-    h, w = agg.shape
-    if h < 6 or w < 6:
-        return 0.0
-    e = agg - float(agg.mean())
-    var = float((e * e).sum())
-    if var <= 1e-12:
-        return 0.0
-    hp, wp = 2 * h, 2 * w
-    F = np.fft.rfft2(e, s=(hp, wp))
-    ac = np.fft.fftshift(np.fft.irfft2(F * np.conj(F), s=(hp, wp))) / var
-    cy, cx = hp // 2, wp // 2
-
-    def _profile(axis: str) -> float:
-        rmax = int((h if axis == "y" else w) // 2)
-        vals = []
-        n = h if axis == "y" else w
-        for lag in range(1, rmax + 1):
-            if axis == "y":
-                a, b = ac[cy + lag, cx], ac[cy - lag, cx]
-            else:
-                a, b = ac[cy, cx + lag], ac[cy, cx - lag]
-            # Linear (not circular) autocorrelation: each lag is supported on
-            # (n - lag)/n of the samples, so the finite-window estimate is
-            # rescaled by the overlap.  Without this a 6-px period in a 24-px
-            # window reads 0.75 instead of 1.0.
-            vals.append(0.5 * float(a + b) * (float(n) / float(n - lag)))
-        trough = -1
-        for i, v in enumerate(vals):
-            if v < _REG_TROUGH:
-                trough = i
-                break
-        if trough < 0:
-            return 0.0
-        best = max(vals[trough + 1:], default=0.0)
-        return float(best) if best > _REG_PEAK_MIN else 0.0
-
-    return float(min(1.0, max(0.0, max(_profile("y"), _profile("x")))))
-
-
+#: [Part 4] _regularity_periodicity DELETED (L5c: rated tabby
+#: fur 0.99 periodic; sole production consumer was the deleted
+#: runner._freeze_median_reg guard). _REG_TROUGH/_REG_PEAK_MIN
+#: constants went with it.
 def _compute_regularity(window):
     """How PERIODIC a region's response is: the peak of its NORMALISED
     autocorrelation.

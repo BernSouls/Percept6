@@ -184,18 +184,10 @@ class FigureConfig:
     strength_norm: float = 2.0
     # [Build Z8b Phase 2A] specialist gates (measure-first; see
     # docs/verification/xray_z8b/findings.md probe tables).
-    # L5a PARKED (Build Z8b Step 1 unwind): spectrum_gate=None
-    # disables the gate entirely (zero behaviour change, zero
-    # compute).  The clean simple form is kept behind this opt-in;
-    # stacked abstention heuristics around it (median spike filter,
-    # dilated edge bands, hybrid local/global reference,
-    # energy-rise abstention) were rolled back -- they were tuned
-    # against one synthetic with no real-frame IoU check and two of
-    # them measurably flooded z7f/z7g seam scenes.  Re-enable only
-    # on measured IoU improvement.
-    spectrum_gate: Optional[float] = None  # L5a: L1 tau on normalised 3-band DoG signature; None = parked/off
-    spectrum_sigma: float = 1.0           # L5a: bands at (s, 2s, 4s), placemap.py:1518 construction
-    spectrum_energy_min: float = 0.1      # L5a: flat-flat pairs abstain from the gate
+    # [Part 4] L5a DELETED: the 3-band DoG spectrum gate (parked
+    # since the Step-1 unwind, then verified negative -- step bleed
+    # collapsed cat3 recall to 0.000) plus its stacked abstention
+    # heuristics are gone, not parked.
     # [Build Z9.5 F9] floor 0.8 -> 0.5: on TEXTURED subjects the
     # consensus likelihood at the crossing pixel measures 0.5-0.7
     # (its Part-2 uniformity term is depressed by texture
@@ -1522,44 +1514,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         return _abstain("insufficient_seeds")
 
     tex = np.asarray(layers.texture, float)
-    # [Build Z8b L5a PARKED] 3-band DoG spectral signature --
-    # clean simple form, opt-in only (cfg.spectrum_gate=None parks
-    # it: zero compute, zero behaviour change).  Bands (B0,B1,B2)
-    # at (sigma, 2*sigma, 4*sigma) on L* -- same construction as
-    # matching/m70/placemap.py:1518 surface_maps (asserted there);
-    # s = B/(sum+eps) is scale-free texture character (fine grain
-    # in B0, coarse blotch in B2; measured median L1 separation
-    # 1.23 at matched lstd9).  s_ref is the median windowed
-    # signature over the eroded interior; flat-flat pairs abstain.
-    # Known limitation (why parked): the sigma=4 B2 step response
-    # contaminates windowed s ~12px from a sharp step and stalls
-    # own-side growth there (measured grey-step recall 0.625);
-    # stacked abstention fixes for this were unwound in Step 1 --
-    # re-enable only against real-frame IoU.
-    _spec_on = cfg.spectrum_gate is not None
-    _S0w_full = _S1w_full = _S2w_full = _Ew_full = None
-    if _spec_on:
-        from scipy.ndimage import gaussian_filter as _gaussf
-        _sig = float(cfg.spectrum_sigma)
-        _g0 = _gaussf(lab_l, _sig, mode="nearest")
-        _g1 = _gaussf(lab_l, 2.0 * _sig, mode="nearest")
-        _g2 = _gaussf(lab_l, 4.0 * _sig, mode="nearest")
-        _B0 = np.abs(lab_l - _g0)
-        _B1 = np.abs(_g0 - _g1)
-        _B2 = np.abs(_g1 - _g2)
-        _Eband = _B0 + _B1 + _B2
-        _S0 = _B0 / (_Eband + 1e-9)
-        _S1 = _B1 / (_Eband + 1e-9)
-        _S2 = _B2 / (_Eband + 1e-9)
-        _S0w_full = uniform_filter(_S0, size=int(cfg.texture_window),
-                                   mode="nearest")
-        _S1w_full = uniform_filter(_S1, size=int(cfg.texture_window),
-                                   mode="nearest")
-        _S2w_full = uniform_filter(_S2, size=int(cfg.texture_window),
-                                   mode="nearest")
-        _Ew_full = uniform_filter(_Eband,
-                                  size=int(cfg.texture_window),
-                                  mode="nearest")
     # Material-value field for the consistency test: local L* std in
     # a 5x5 window.  B.texture itself cannot serve (it is a two-sided
     # boundary-DIFFERENCE field: it ramps across a material step, so
@@ -1636,12 +1590,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         from scipy.ndimage import maximum_filter as _mf5
         _shadow_map = _mf5(np.asarray(layers.shadow, float),
                            size=5, mode="nearest")
-    # [Build Z8b Step 1 unwind] the dilated strong-edge abstention
-    # bands (for the lstd pair and for the spectrum gate) were
-    # rolled back: at material seams their footholds poisoned the
-    # ridge-block resultant (measured stripe flood 0.96 on the
-    # z7f/z7g seam scenes; band-off seals).  L4 keeps only the
-    # shadow-step allowance + shading-drift widening.
     _dc_seed = np.hypot(lab_a - proto[1], lab_b - proto[2])
     _shade_l_wide = min(100.0, 2.0 * float(cfg.shade_l_gate))
     # Shading-walk widening on global_ok: hue-direction-matched,
@@ -1740,14 +1688,12 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     _ori_coh = np.sqrt(_ori_ux ** 2 + _ori_uy ** 2)
     _lstd3 = lstd
     # [Build Z7g] coarse scale is BILATERAL too (9x9, sigma 20):
-    # the plain window spiked within 4 px of every edge, and the
-    # Z7f workaround -- abstaining on a 4-iteration dilated typed
-    # -edge band -- disabled lstd9 on ~90-98% of cluttered frames
-    # (white belly-shadow leak, cat1 paw->blanket creep).  The
+    # the plain window spiked within 4 px of every edge.  The
     # bilateral window reads the centre pixel's own side at BOTH
-    # scales, so lstd9 now stays active everywhere with no edge
-    # holes; cross-material candidates still mismatch because
-    # their own-side std is the new material's.
+    # scales ([Part 4] the old dilated typed-edge abstention band
+    # that used to mask this term is deleted); cross-material
+    # candidates still mismatch because their own-side std is the
+    # new material's.
     lstd9 = _bilateral_lstd(lab_l, lab_a, lab_b, size=9, sigma=20.0)
 
     # Frontier growth with a running region prototype (median Lab +
@@ -1760,10 +1706,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
     # rejection does not stop growth around the pixel (the frontier
     # is a ring), so isolated interior outliers become fillable
     # holes, not walls.
-    # [Build Z7g] the Z7f dilated typed-edge abstention band for
-    # the 9x9 term is GONE (see lstd9 above): bilateral windows
-    # need no hole, and the band had disabled the coarse texture
-    # test on nearly whole cluttered frames.
     region = seed_mask.copy()
     # [Build Z8a.1 #5] par_hard reporting counters (read-only;
     # surfaced via seed_info for stats/x-ray provenance).
@@ -1945,25 +1887,6 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         tref9 = np.where(cnt >= 3.0,
                          tsum9_c[_oys, _oxs] / np.maximum(cnt, 1e-9),
                          float(np.median(lstd9[_ref_use])))
-        # [Build Z8b L5a PARKED] simple spectral-signature gate:
-        # candidate windowed signature vs the eroded-interior
-        # median signature; flat-flat pairs abstain (a normalised
-        # direction on ~zero energy is meaningless).  Parked
-        # (all-pass) unless cfg.spectrum_gate is set.
-        if _spec_on:
-            _sref_g = np.array([np.median(_S0w_full[ref_src]),
-                                np.median(_S1w_full[ref_src]),
-                                np.median(_S2w_full[ref_src])])
-            _refE = float(np.median(_Ew_full[ref_src]))
-            _spec_dist = (np.abs(_S0w_full[ys, xs] - _sref_g[0])
-                          + np.abs(_S1w_full[ys, xs] - _sref_g[1])
-                          + np.abs(_S2w_full[ys, xs] - _sref_g[2]))
-            _spec_ok = (_spec_dist <= float(cfg.spectrum_gate)) | (
-                (_refE < float(cfg.spectrum_energy_min))
-                & (_Ew_full[ys, xs]
-                   < float(cfg.spectrum_energy_min)))
-        else:
-            _spec_ok = np.ones(len(ys), bool)
         # [Build Z7f audit revision] the adjacent-step test stands
         # ALONGSIDE the legacy local term as an alternative path:
         # admission needs the legacy gate against the running
@@ -2007,8 +1930,7 @@ def build_figure(image, layers: BoundaryLayers, seeds,
         ok = global_ok[ys, xs] \
             & (_lstd_ok | _shadow_bypass) \
             & ((dloc <= float(cfg.colour_gate))
-               | ((_near_ok | _shadow_step) & _drift_ok)) \
-            & _spec_ok
+               | ((_near_ok | _shadow_step) & _drift_ok))
         # energy-gated high-coherence ridge block [audit B.3]:
         # a candidate is blocked when the material it is ENTERING
         # is a high-coherence energetic ridge AND the admitted

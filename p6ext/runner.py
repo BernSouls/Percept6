@@ -2056,9 +2056,11 @@ class Stage1Runner:
                                             _snap, prev_pos=prev_pos,
                                             cur_pos=cur_pos),
                                         "border_frac":
-                                        self._freeze_border_frac(_snap),
-                                        "median_reg":
-                                        self._freeze_median_reg(_snap)}
+                                        self._freeze_border_frac(_snap)}
+                                       # [Part 4] median_reg (L5c
+                                       # periodic-regularity guard)
+                                       # DELETED: the metric rated
+                                       # tabby fur 0.99 periodic.
                                        if getattr(
                                            self, "enable_l7_full_guards",
                                            False) else {})):
@@ -2950,49 +2952,6 @@ class Stage1Runner:
             return float(_in.mean())
         except (TypeError, ValueError, ImportError, AttributeError,
                 IndexError):
-            return None
-
-    def _freeze_median_reg(self, snap):
-        """Median periodic-regularity over valid 24x24 luminance
-        patches centred at snapshot anchors (fully-inside patches
-        only).  ``perception.rich._regularity_periodicity`` expects
-        a 4-D (n_scales, n_orient, h, w) tensor and runs
-        ``.sum(axis=(0, 1))``, so each patch enters as
-        ``patch[None, None, :, :]`` and yields one scalar.
-        None when there are no valid patches."""
-        try:
-            _arr = getattr(self, "_image", None)
-            if _arr is None or snap is None:
-                return None
-            _pts = np.asarray(getattr(snap, "anchors", None), float)
-            if _pts.ndim != 2 or len(_pts) == 0:
-                return None
-            from perception.filters import linear_grey as _lgrey
-            from perception.rich import \
-                _regularity_periodicity as _regper
-            _lum = np.asarray(_lgrey(np.asarray(_arr)), float)
-            if _lum.ndim != 2:
-                return None
-            _h, _w = _lum.shape
-            _half = 12
-            _vals = []
-            for _x, _y in _pts:
-                _cx, _cy = int(round(float(_x))), int(round(float(_y)))
-                if (_cx - _half < 0 or _cy - _half < 0
-                        or _cx + _half > _w or _cy + _half > _h):
-                    continue
-                _patch = _lum[_cy - _half:_cy + _half,
-                              _cx - _half:_cx + _half]
-                if _patch.shape != (24, 24):
-                    continue
-                _v = float(_regper(_patch[None, None, :, :]))
-                if math.isfinite(_v):
-                    _vals.append(_v)
-            if not _vals:
-                return None
-            return float(np.median(_vals))
-        except (TypeError, ValueError, ImportError, AttributeError,
-                IndexError, FloatingPointError):
             return None
 
     def _freeze_fg_motion_frac(self, snap, prev_pos=None, cur_pos=None):

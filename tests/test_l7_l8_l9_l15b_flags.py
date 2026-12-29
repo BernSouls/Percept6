@@ -203,13 +203,11 @@ def test_l7_runner_freeze_helpers():
     r._image = np.stack([grat] * 3, axis=-1)
     snap_c = NS(anchors=np.array([[48.0, 48.0], [40.0, 44.0]]),
                 support_radius=10.0)
-    assert r._freeze_median_reg(snap_c) > 0.45          # grating
+    # [Part 4] _freeze_median_reg DELETED (L5c periodic-regularity
+    # guard rated tabby fur 0.99 periodic).
+    assert not hasattr(r, "_freeze_median_reg")
     blob = np.exp(-(((xx - 48) ** 2 + (yy - 48) ** 2) / 200.0))
     r._image = np.stack([blob] * 3, axis=-1)
-    assert r._freeze_median_reg(snap_c) < 0.45          # smooth blob
-    # Corner anchors have no fully-inside 24x24 patch -> None.
-    snap_corner = NS(anchors=np.array([[2.0, 2.0]]), support_radius=10.0)
-    assert r._freeze_median_reg(snap_corner) is None
     # Border fraction: 2% strip of 100px frame.
     r._image = np.zeros((100, 100, 3), np.uint8)
     snap_b = NS(anchors=np.array([[1.0, 50.0], [50.0, 50.0],

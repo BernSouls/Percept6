@@ -159,33 +159,4 @@ def test_vertex_detector_emits_y_l_and_arrow_subtypes():
             assert 0.0 <= conf <= 1.0
 
 
-def test_observation_regularity_is_periodicity_not_blob_or_noise():
-    """Observation2D wires _regularity_periodicity, not the saturating mean."""
-    assert OBS_MOD._regularity_periodicity is R._regularity_periodicity
-    h = w = 24
-    xx = np.arange(w)
-    grating = np.sin(2.0 * np.pi * xx / 6.0)[None, :] * np.ones((h, 1))
-    yy, xx2 = np.mgrid[0:h, 0:w]
-    blob = np.exp(-(((yy - h / 2.0) ** 2 + (xx2 - w / 2.0) ** 2) / 40.0))
-    noise = np.random.default_rng(0).normal(100.0, 5.0, (h, w))
-
-    def win(x):
-        return np.asarray(x, dtype=np.float32)[None, None, :, :]
-
-    g = R._regularity_periodicity(win(grating))
-    b = R._regularity_periodicity(win(blob))
-    n = R._regularity_periodicity(win(noise))
-    print("BUILD_C1 regularity grating=%.3f blob=%.3f noise=%.3f" % (g, b, n))
-    assert g > 0.9
-    assert b < 0.3
-    assert n < 0.3
-
-    # Integration: rich Observation2D on a smooth 32x32 blob must not
-    # saturate regularity (the old unnormalised autocorrelation did).
-    hh = ww = 32
-    y2, x2 = np.mgrid[0:hh, 0:ww]
-    img = np.full((hh, ww, 3), 235, dtype=np.uint8)
-    img[((x2 - 16) ** 2 + (y2 - 16) ** 2) <= 10 ** 2] = [70, 115, 185]
-    obs = OBS_MOD.Observation2D.from_image(img, rich=True)
-    vals = [obs.get_regularity(u) for u in range(obs._N)]
-    assert vals and max(vals) < 0.5, max(vals)
+# [Part 4] regularity tests deleted with rich._regularity_periodicity (L5c).

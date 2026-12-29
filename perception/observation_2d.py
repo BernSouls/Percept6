@@ -29,7 +29,6 @@ from perception.polar import (  # noqa: F401
 )
 from perception.rich import (  # noqa: F401
     _compute_coarseness,
-    _regularity_periodicity,
     compute_texture_rich,
     texture_rich_population,
 )
@@ -1254,7 +1253,8 @@ class Observation2D:
                 window_slice = complex_[:, :, y0:y1, x0:x1]
                 r["interior_variance"] = float(np.var(window_slice)) if window_slice.size > 0 else 0.0
                 r["coarseness"] = _compute_coarseness(window_slice)
-                r["regularity"] = _regularity_periodicity(window_slice)
+                #: [Part 4] r["regularity"] deleted with
+                #: rich._regularity_periodicity (L5c).
                 r["gabor_complex"] = window_slice.mean(axis=(2, 3)).astype(np.float32) if window_slice.size > 0 else np.zeros((len(bank.theta), len(bank.sf)), dtype=np.float32)
 
                 r["gabor_simple"] = simple[:, :, :, cy, cx].copy()
@@ -1537,11 +1537,6 @@ class Observation2D:
     def get_coarseness(self, u):
         if 0 <= u < self._N and "coarseness" in self._regions[u]:
             return float(self._regions[u]["coarseness"])
-        return 0.0
-
-    def get_regularity(self, u):
-        if 0 <= u < self._N and "regularity" in self._regions[u]:
-            return float(self._regions[u]["regularity"])
         return 0.0
 
     def get_opponent_channels(self, u):

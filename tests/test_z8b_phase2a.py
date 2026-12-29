@@ -144,39 +144,9 @@ def _lstd9(Lf):
         uniform_filter(Lf * Lf, 9, mode="nearest") - m * m, 0.0))
 
 
-def test_l5a_spectrum_optin_separates_matched_lstd_textures():
-    # PARKED by default (Step 1 unwind): cfg.spectrum_gate=None
-    # disables the gate (measured: parked leaks across the seam).
-    # Opted in at tau=0.6 the clean simple form (windowed signature
-    # vs eroded-interior median) seals the matched-lstd seam while
-    # recalling the seeded side -- the separation the gate exists
-    # for, without any abstention heuristics.
-    rng = np.random.default_rng(7)
-    h = w = 96
-    base = np.array([150.0, 118.0, 92.0])
-    fine = rng.normal(0, 6, (h, w))
-    cn = gaussian_filter(rng.normal(0, 1, (h, w)), 3.0, mode="nearest")
-    coarse = cn / cn.std() * 6
-    Lf = 50 + fine
-    target = float(np.median(_lstd9(Lf)))
-    coarse *= target / max(float(np.median(_lstd9(50 + coarse))), 1e-9)
-    tex = np.where(np.arange(w)[None, :] < 48, fine, coarse)
-    img = np.clip(base[None, None, :] + tex[..., None], 0, 255)
-    img = img.astype(np.uint8)
-    lay = compute_boundary_layers(img)
-    right = np.zeros((h, w), bool)
-    right[:, 60:92] = True
-    assert FigureConfig().spectrum_gate is None     # parked default
-    reg = build_figure(img, lay, _seeds(24, 48),
-                       cfg=FigureConfig(spectrum_gate=0.6))
-    assert reg.abstain_reason is None
-    assert _cov(reg.mask, right) < 0.35
-    reg_parked = build_figure(img, lay, _seeds(24, 48),
-                              cfg=FigureConfig())
-    assert _cov(reg_parked.mask, right) > 0.55      # parked = no gate
-
-
 def test_l5a_ramp_and_step_own_side_not_vetoed():
+    # [Part 4] L5a spectrum gate DELETED (verified negative); the
+    # ramp own-side recall property now holds ungated.
     # smooth ramp keeps a stable signature (measured L1 drift 0.013)
     h, w = 96, 96
     rng = np.random.default_rng(11)
@@ -188,8 +158,7 @@ def test_l5a_ramp_and_step_own_side_not_vetoed():
     lay = compute_boundary_layers(img)
     mid = np.zeros((h, w), bool)
     mid[:, 40:60] = True
-    reg = build_figure(img, lay, _seeds(12, 48),
-                       cfg=FigureConfig(spectrum_gate=0.6))
+    reg = build_figure(img, lay, _seeds(12, 48))
     assert reg.abstain_reason is None
     assert _cov(reg.mask, mid) > 0.6
 
@@ -222,34 +191,9 @@ def test_raw_specialist_maps_unmodified_by_build_figure():
 
 # ---------------------------------------------------------------- L5c
 
-def test_l5c_periodicity_benchmarks_documented_not_wired():
-    # Measured with perception.rich._regularity_periodicity on
-    # (lab_l - gaussian3) 24x24 windows: cardinal 0.989, diagonal
-    # plane-wave 0.933 (axis projections of a plane wave are
-    # periodic -- no cardinal-only blind spot for plane waves),
-    # isotropic fur 0.0, white noise 0.0, jittered tabby 0.99.
-    # Tabby reading periodic + ~3ms/window runtime means wiring it
-    # into _probe_strong fails the clean-separation/recall/runtime
-    # conditions, so L5c ships as this benchmark (documented), not
-    # as a growth gate.
-    from perception.rich import _regularity_periodicity
-    rng = np.random.default_rng(17)
-    yy, xx = np.mgrid[0:24, 0:24]
+# [Part 4] L5c periodicity benchmark deleted with
+# rich._regularity_periodicity (tabby fur rated 0.99 periodic).
 
-    def val(field):
-        hp = field - gaussian_filter(field, 3.0, mode="nearest")
-        return float(_regularity_periodicity(hp[None, None]))
-
-    assert val(50 + 10 * np.sin(2 * np.pi * xx / 6)) > 0.9
-    assert val(50 + 10 * np.sin(2 * np.pi * (xx + yy) / 8.5)) > 0.8
-    assert val(50 + gaussian_filter(rng.normal(0, 1, (24, 24)), 1.0,
-                                    mode="nearest") * 8) < 0.1
-    assert val(50 + rng.normal(0, 5, (24, 24))) < 0.1
-    assert val(50 + 10 * np.sin(
-        2 * np.pi * (yy + 2.0 * np.sin(xx / 7.0)) / 9.0)) > 0.9
-
-
-# ---------------------------------------------------------------- L6a
 
 def test_l6a_ridge_flag_augments_without_flooding():
     rng = np.random.default_rng(3)
