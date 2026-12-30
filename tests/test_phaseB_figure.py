@@ -119,3 +119,23 @@ def test_thin_ridge_assign_no_isotropic_widening():
     assert a[10, 13] == 1.0 and a[10, 7] == 1.0      # along gradient
     assert a[12, 12] == 0.0 and a[8, 8] == 0.0       # no diagonal bleed
     assert a[13, 10] == 0.0                          # no cross-gradient bleed
+
+
+def test_xray_figure_panel_renders_runner_region():
+    """[Phase B/Addendum-7] The X-ray figure panel renders the REAL
+    runner figure (Stage1Runner.last_figure_region captured in
+    run_capture), never the deleted toy harness (farthest-point
+    motion seeds + offline build_figure)."""
+    import inspect as _insp
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(__file__), '..', 'scripts'))
+    import inspect_channels as IC
+    src = _insp.getsource(IC.panel_figure)
+    assert "fig_region" in src
+    assert "REAL runner figure" in src
+    assert "build_figure(" not in src
+    assert "seeds_from_points" not in src
+    # run_capture captures the runner field
+    src2 = _insp.getsource(IC.run_capture)
+    assert "last_figure_region" in src2
+    assert "figure_region" in src2

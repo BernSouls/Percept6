@@ -227,6 +227,27 @@ def run_capture(tag, frames, targets, tmp_root, z5=False):
             cap["image"] = fr.copy()
             cap["prev_graph"] = r._prev_graph
             cap["positions2d"] = dict(r._positions2d or {})
+            # [Phase B/Addendum-7] REAL runner figure captured at
+            # this frame (panel_figure renders this, never a toy).
+            _fr = getattr(r, "last_figure_region", None)
+            if _fr is not None:
+                cap["figure_region"] = {
+                    "mask": np.asarray(_fr.mask, bool).copy(),
+                    "prob": np.asarray(_fr.prob, np.float32).copy(),
+                    "contour": np.asarray(_fr.contour, bool).copy(),
+                    "enclosure": (None if _fr.enclosure is None else
+                                  np.asarray(_fr.enclosure,
+                                             np.float32).copy()),
+                    "abstain_reason": _fr.abstain_reason,
+                    "seed_source": _fr.seed_source,
+                    "seed_info": dict(_fr.seed_info or {}),
+                    "available": dict(_fr.available or {}),
+                    "contributions": dict(_fr.contributions or {}),
+                    "seed_pixels": int(_fr.seed_pixels),
+                    "mask_pixels": int(_fr.mask_pixels),
+                }
+            else:
+                cap["figure_region"] = None
             cap["edges"], cap["kind_counts"] = geom_edges(
                 r.current_geoms, cap.get("idx_of", {}))
         caps[t] = cap
@@ -1031,64 +1052,58 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
     return out
 
 
-def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
-    """[Build Z7b] object-level figure F(x,y) (p6ext.figure).
-
-    Seeds are VERIFIED MOTION only: pixels with strong Farneback
-    flow magnitude, largest connected component, farthest-point
-    sample of <=5 seed discs.  Unverified sway never seeds (the Z6
-    bank path is the runner's job; this panel uses motion seeds and
-    says so).  When no motion component exists, F abstains and the
-    panel shows the honest abstention instead of a fabricated region.
-    The 150-place web is only READ (capture rate reported)."""
-    from p6ext.consensus import compute_boundary_layers
-    from p6ext.figure import (build_figure, mask_bbox, place_capture_rate,
-                              seeds_from_points)
-    flow = None
-    if prev_img is not None:
-        import cv2
-        cv2.setNumThreads(1)
-
-        def _gray(im):
-            a = np.asarray(im)
-            if a.dtype != np.uint8:
-                a = np.clip(a, 0, 255).astype(np.uint8)
-            return cv2.cvtColor(a, cv2.COLOR_RGB2GRAY) \
-                if a.ndim == 3 else a
-
-        flow = cv2.calcOpticalFlowFarneback(
-            _gray(prev_img), _gray(img), None, 0.5, 3, 15, 3, 5, 1.2, 0)
-    layers = compute_boundary_layers(img, flow=flow)
-    seed_pts = []
-    if flow is not None:
-        from scipy.ndimage import label as _cc_label
-        mag = np.hypot(flow[:, :, 0], flow[:, :, 1])
-        strong = mag > 1.0
-        if strong.any():
-            lab_cc, n_cc = _cc_label(strong)
-            sizes = np.bincount(lab_cc.ravel(), minlength=n_cc + 1)
-            sizes[0] = 0
-            best = int(np.argmax(sizes))
-            ys, xs = np.nonzero(lab_cc == best)
-            pts = np.column_stack([xs, ys]).astype(float)
-            # farthest-point sample (deterministic) up to 5 seeds
-            seed_pts = [tuple(pts[len(pts) // 2])]
-            while len(seed_pts) < 5 and len(pts) > len(seed_pts):
-                d = np.min([np.hypot(pts[:, 0] - px, pts[:, 1] - py)
-                            for (px, py) in seed_pts], axis=0)
-                seed_pts.append(tuple(pts[int(np.argmax(d))]))
+def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir,
+                 fig_region=None):
+    """[Build Z7b; Phase B/Addendum-7] object-level figure F(x,y)
+    rendered from the REAL runner (Stage1Runner.last_figure_region
+    captured in run_capture at this frame -- bank/temporal/
+    provisional seeds through the production seed filter and
+    growth).  The previous toy harness (farthest-point motion
+    seeds + offline build_figure) is DELETED: it never matched
+    the runner's figure and must never be judged as it.  When the
+    runner abstained (or produced no region) the panel shows the
+    honest abstention.  The 150-place web is read-only (capture
+    rate reported)."""
+    from p6ext.figure import mask_bbox, place_capture_rate
     anch = pm_z4["anchors"]
-    if seed_pts:
-        seeds = seeds_from_points(seed_pts, img.shape[:2], radius=3)
-        F = build_figure(img, layers, seeds)
+    if fig_region is None:
+        class _FR:  # minimal abstention record (runner had no region)
+            mask = np.zeros(img.shape[:2], bool)
+            prob = np.zeros(img.shape[:2], np.float32)
+            contour = np.zeros(img.shape[:2], bool)
+            enclosure = None
+            abstain_reason = "no_runner_region"
+            seed_source = "none"
+            seed_info = {}
+            available = {}
+            contributions = {}
+            seed_pixels = 0
+            mask_pixels = 0
+        F = _FR()
+        seed_pts = []
     else:
-        F = build_figure(img, layers,
-                         np.zeros(img.shape[:2], bool))
+        class _FR2:
+            pass
+        F = _FR2()
+        F.mask = fig_region["mask"]
+        F.prob = fig_region["prob"]
+        F.contour = fig_region["contour"]
+        F.enclosure = fig_region["enclosure"]
+        F.abstain_reason = fig_region["abstain_reason"]
+        F.seed_source = fig_region["seed_source"]
+        F.seed_info = fig_region["seed_info"]
+        F.available = fig_region["available"]
+        F.contributions = fig_region["contributions"]
+        F.seed_pixels = fig_region["seed_pixels"]
+        F.mask_pixels = fig_region["mask_pixels"]
+        seed_pts = [(float(x), float(y)) for x, y in
+                    (F.seed_info.get("seed_points") or [])]
     capture = place_capture_rate(anch, F.mask)
     fig, axes = plt.subplots(1, 5, figsize=(19, 5.2), dpi=150)
     fig.suptitle(
-        f"{tag} t={t}: figure F(x,y) — seeds = verified motion only "
-        f"({len(seed_pts)} pts) · {_tracked_mode()}", fontsize=13)
+        f"{tag} t={t}: REAL runner figure F(x,y) — "
+        f"seed_source={F.seed_source} ({len(seed_pts)} kept seed pts) "
+        f"· {_tracked_mode()}", fontsize=13)
     ax = axes[0]
     _base(ax, img, "RGB + F silhouette contour (red)")
     if F.contour.any():
@@ -1096,25 +1111,28 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
         ax.scatter(xs, ys, s=2, c="red", alpha=0.8)
     for (px, py) in seed_pts:
         ax.scatter([px], [py], s=60, marker="x", c="cyan")
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
     ax = axes[1]
     ax.imshow(F.mask.astype(float), cmap="gray", vmin=0, vmax=1,
               interpolation="nearest")
     ax.set_title("F mask (binary region)", fontsize=11)
     ax.set_xticks([]); ax.set_yticks([])
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
     ax = axes[2]
     ax.imshow(F.prob, cmap="viridis", vmin=0, vmax=1, interpolation="nearest")
     ax.set_title("F soft prob in [0,1]", fontsize=11)
     ax.set_xticks([]); ax.set_yticks([])
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
     ax = axes[3]
     if F.enclosure is not None:
         ax.imshow(F.enclosure, cmap="magma", vmin=0, vmax=1,
                   interpolation="nearest")
-        ax.set_title("reused interior_field enclosure (act_col barrier)",
-                     fontsize=11)
+        ax.set_title("runner enclosure interior field", fontsize=11)
     else:
         ax.imshow(np.asarray(img, float) / 255.0, interpolation="nearest")
         ax.set_title("enclosure unavailable", fontsize=11)
     ax.set_xticks([]); ax.set_yticks([])
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
     ax = axes[4]
     _base(ax, img, "F mask + 150-place web (capture audit)")
     if F.mask.any():
@@ -1125,7 +1143,7 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
     ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
     if F.abstain_reason:
         _text(ax, f"F ABSTAINED: {F.abstain_reason}\n"
-                  f"verified-motion seeds: {len(seed_pts)}")
+                  f"seed_source: {F.seed_source}")
     else:
         _text(ax, f"mask frac={float(F.mask.mean()):.3f} "
                   f"bbox={mask_bbox(F.mask)}\n"
@@ -1138,11 +1156,13 @@ def panel_figure(pm_z4, img, prev_img, bbox, stats_out, tag, t, outdir):
     key = f"{tag}_t{t:04d}"
     stats_out[key] = {
         "abstain_reason": F.abstain_reason,
+        "seed_source": F.seed_source,
         "mask_frac": float(F.mask.mean()),
         "bbox": mask_bbox(F.mask),
         "place_capture_rate": capture,
         "n_places": int(len(anch)),
         "n_seed_points": len(seed_pts),
+        "seed_pixels": int(F.seed_pixels),
         "available": F.available,
         "contributions": {k: float(v) for k, v in F.contributions.items()},
     }
@@ -1295,7 +1315,8 @@ def main():
             files.append(p.name)
             # --- [Build Z7b] object-level figure F(x,y)
             p = panel_figure(z4, img, prev_img, bbox,
-                             stats.setdefault("figure", {}), tag, t, outdir)
+                             stats.setdefault("figure", {}), tag, t, outdir,
+                             fig_region=cap.get("figure_region"))
             files.append(p.name)
             # --- t0 vs tracked panel (only t=26 / t=51 per spec)
             if t in (26, 51):
