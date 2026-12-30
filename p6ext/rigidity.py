@@ -269,7 +269,18 @@ def rigidity_2d_test(part_id, xy_ref, xy_cur, track_ids, persist, *, sigma_px=2.
         for e in ep:
             _counts[e] = _counts.get(e, 0) + 1
         if _counts:
-            _best = min(_counts, key=lambda e: (-_counts[e], str(e)))
+            # [Phase A3b] numeric epoch ordering for the tie-break:
+            # str(e) sorts "10" < "2", silently preferring a LATER
+            # epoch cohort on ties.  Numeric epochs (and numeric
+            # strings) order by value; non-numeric labels fall
+            # back to lexical order after all numeric ones.
+            def _epoch_order(e):
+                try:
+                    return (0, float(e), "")
+                except (TypeError, ValueError):
+                    return (1, 0.0, str(e))
+            _best = min(_counts,
+                        key=lambda e: (-_counts[e], _epoch_order(e)))
             _cm = np.array([e == _best for e in ep], bool)
             ref, cur = ref[_cm], cur[_cm]
             ids = [i for i, k in zip(ids, _cm) if k]

@@ -79,3 +79,27 @@ def test_moderate_hinge_still_non_rigid():
         + rng.normal(0, SIGMA, (int(sub.sum()), 2))
     out = rigidity_2d_test("a", ref, cur, range(30), Persist(1))
     assert out.verdict == "non_rigid", out
+
+
+def test_epoch_tiebreak_numeric_not_lexicographic():
+    # Tie 6 vs 6 between epoch 2 (rigid) and epoch 10 (garbage
+    # cohort: permuted targets, no affine fits).  Numeric order
+    # picks epoch 2 -> rigid; lexicographic str() picks "10" ->
+    # non_rigid (pre-fix failure mode).
+    rng = np.random.default_rng(5)
+    ref, cur = _scene(rng, n=12)
+    cur[6:] = cur[6:][::-1]
+    epochs = [2] * 6 + [10] * 6
+    out = rigidity_2d_test("a", ref, cur, range(12), Persist(1),
+                           epochs=epochs)
+    assert out.verdict == "rigid", out
+
+
+def test_epoch_tiebreak_numeric_strings():
+    rng = np.random.default_rng(5)
+    ref, cur = _scene(rng, n=12)
+    cur[6:] = cur[6:][::-1]
+    epochs = ["2"] * 6 + ["10"] * 6
+    out = rigidity_2d_test("a", ref, cur, range(12), Persist(1),
+                           epochs=epochs)
+    assert out.verdict == "rigid", out
