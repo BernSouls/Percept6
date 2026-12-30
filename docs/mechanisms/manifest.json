@@ -1,0 +1,255 @@
+{
+ "folders": {
+  "00_contracts": {
+   "files": [
+    "concept_graph.py",
+    "core/__init__.py",
+    "core/digests.py",
+    "core/graded_features.py",
+    "core/graph_types.py",
+    "core/hashing.py",
+    "core/junction_families.py",
+    "core/keypoint_classes.py",
+    "core/place_key.py",
+    "core/population.py",
+    "core/population_distance.py",
+    "core/quantize.py",
+    "core/registries.py",
+    "core/schema.py",
+    "core/slots.py",
+    "core/spatial.py",
+    "core/types.py",
+    "matching/m70/contracts.py",
+    "matching/m70/digests.py",
+    "matching/m70/geometry_ops.py",
+    "matching/m70/graph_keys.py",
+    "parameters/_text.py"
+   ],
+   "slices": []
+  },
+  "01_fixed_features": {
+   "files": [
+    "dynamics/settle.py",
+    "graph/__init__.py",
+    "graph/build.py",
+    "graph/cache.py",
+    "graph/higher.py",
+    "graph/observation.py",
+    "graph/recipe.py",
+    "lenses/__init__.py",
+    "lenses/_anchors.py",
+    "lenses/base.py",
+    "lenses/chain_lens.py",
+    "lenses/corner_lens.py",
+    "lenses/derived_base.py",
+    "lenses/derived_common.py",
+    "lenses/keypoints.py",
+    "lenses/peak_lens.py",
+    "lenses/v2.py",
+    "lenses/v4.py",
+    "matching/m70/frontend.py",
+    "perception/filters.py",
+    "perception/local_difference.py",
+    "perception/noise_floor.py",
+    "perception/observation_2d.py",
+    "perception/polar.py",
+    "perception/rich.py"
+   ],
+   "slices": []
+  },
+  "02_contours_ownership": {
+   "files": [
+    "perception/chain_flanks.py",
+    "perception/chain_formation.py",
+    "perception/chain_polylines.py",
+    "perception/complex_links.py",
+    "perception/contour_field.py",
+    "perception/contour_peak.py",
+    "perception/contour_structure.py",
+    "perception/depth.py",
+    "perception/fragment_ownership.py",
+    "perception/ownership.py"
+   ],
+   "slices": []
+  },
+  "03_consensus": {
+   "files": [
+    "p6ext/consensus.py"
+   ],
+   "slices": []
+  },
+  "04_enclosure": {
+   "files": [
+    "perception/interior_field.py"
+   ],
+   "slices": [
+    {
+     "path": "p6ext/figure.py",
+     "start": 863,
+     "end": 1107,
+     "label": "enclosure diffusion + barrier composition (_diffuse_enclosure.._fuse_gain)"
+    }
+   ]
+  },
+  "05_figure": {
+   "files": [
+    "p6ext/figure.py"
+   ],
+   "slices": []
+  },
+  "06_motion_ego_rigidity": {
+   "files": [
+    "matching/m70/dorsal.py",
+    "p6ext/accumulate.py",
+    "p6ext/deform.py",
+    "p6ext/ego.py",
+    "p6ext/fg_split.py",
+    "p6ext/keyframe.py",
+    "p6ext/projectors.py",
+    "p6ext/rigidity.py",
+    "p6ext/stage0b.py",
+    "p6ext/views.py"
+   ],
+   "slices": [
+    {
+     "path": "p6ext/runner.py",
+     "start": 183,
+     "end": 552,
+     "label": "tracked_view_input incl. B2 colour-continuity proposals"
+    },
+    {
+     "path": "p6ext/runner.py",
+     "start": 589,
+     "end": 603,
+     "label": "_ego_similarity_2d"
+    },
+    {
+     "path": "p6ext/runner.py",
+     "start": 848,
+     "end": 890,
+     "label": "_founding_cohort"
+    }
+   ]
+  },
+  "07_channels_placemap": {
+   "files": [
+    "matching/m70/continuity.py",
+    "matching/m70/placemap.py"
+   ],
+   "slices": []
+  },
+  "08_similarity_scoring": {
+   "files": [
+    "matching/m70/bounded_knobs.py",
+    "matching/m70/calibration.py",
+    "matching/m70/correspondence.py",
+    "matching/m70/motifs.py",
+    "matching/m70/pipeline.py",
+    "matching/m70/query_weighting.py",
+    "matching/m70/recognition.py",
+    "matching/m70/retrieval.py",
+    "matching/m70/salience.py",
+    "matching/m70/variable_similarity.py"
+   ],
+   "slices": []
+  },
+  "09_attention_memory": {
+   "files": [
+    "matching/m70/attention_wiring.py",
+    "p6ext/adapters.py",
+    "p6ext/memory_attention.py",
+    "p6ext/partgraph.py"
+   ],
+   "slices": [
+    {
+     "path": "p6ext/runner.py",
+     "start": 3175,
+     "end": 3319,
+     "label": "freeze witnesses (_freeze_enc_contrast, _freeze_fg_motion_frac)"
+    },
+    {
+     "path": "p6ext/runner.py",
+     "start": 3639,
+     "end": 3713,
+     "label": "provisional pre-bank seed proposals"
+    },
+    {
+     "path": "p6ext/runner.py",
+     "start": 1716,
+     "end": 1739,
+     "label": "_get_attn (attention config construction)"
+    }
+   ]
+  },
+  "10_geometry_3d": {
+   "files": [
+    "matching/m70/bundle3d.py",
+    "matching/m70/camera_adapter.py",
+    "matching/m70/verify3d.py"
+   ],
+   "slices": []
+  },
+  "11_learned_atoms": {
+   "files": [
+    "matching/atoms/__init__.py",
+    "matching/atoms/detector.py",
+    "matching/atoms/fit_artifacts.py",
+    "matching/atoms/tracks.py",
+    "matching/atoms/v3_basis.py"
+   ],
+   "slices": []
+  },
+  "12_orchestrator": {
+   "files": [
+    "p6ext/runner.py"
+   ],
+   "slices": []
+  },
+  "13_diagnostics_eval": {
+   "files": [
+    "matching/m70/diagnostics.py",
+    "matching/m70/evaluation.py",
+    "scripts/analyze_2_5b_phaseE.py",
+    "scripts/build_atoms_fit.py",
+    "scripts/co3d_eval_adapter.py",
+    "scripts/diag_atoms_curves.py",
+    "scripts/eval_figure_iou.py",
+    "scripts/inspect_channels.py",
+    "scripts/inspect_memory.py",
+    "scripts/make_iou_masks.py",
+    "scripts/make_traces_z8b.py",
+    "scripts/make_traces_z95.py",
+    "scripts/make_xray_2_5b.py",
+    "scripts/make_xray_z8b.py",
+    "scripts/make_z8d_scoreboard.py",
+    "scripts/make_z95_scoreboard.py",
+    "scripts/make_z9_scoreboard.py",
+    "scripts/mine_atom_tracks.py",
+    "scripts/pc_eval_build_f.py",
+    "scripts/pc_eval_build_g.py",
+    "scripts/pc_eval_build_h.py",
+    "scripts/pc_eval_build_i.py",
+    "scripts/pc_eval_build_j.py",
+    "scripts/pc_eval_build_k.py",
+    "scripts/pc_eval_build_l.py",
+    "scripts/pc_eval_build_m.py",
+    "scripts/pc_eval_cues_video.py",
+    "scripts/pc_eval_video.py",
+    "scripts/pc_eval_w_trackA_bonn.py",
+    "scripts/pc_eval_w_trackB_animals.py",
+    "scripts/ruler_rigorous.py",
+    "scripts/runner_only.py",
+    "scripts/trackb_check.py",
+    "scripts/trackb_unmasked.py",
+    "scripts/z9_grower_ablation.py",
+    "scripts/build_wiring_bundles.py"
+   ],
+   "slices": []
+  }
+ },
+ "allowlist": {
+  "parameters/__init__.py": "package marker (no logic)",
+  "matching/m70/__init__.py": "package marker (no logic)",
+  "p6ext/__init__.py": "package marker (no logic)"
+ }
+}

@@ -1,0 +1,30 @@
+# ATTACH_LIST for 10_geometry_3d — hand ALL of these to the AI alongside WIRING.md
+# (owned files + pin tests)
+matching/m70/bundle3d.py
+matching/m70/camera_adapter.py
+matching/m70/verify3d.py
+tests/dense_harness.py
+tests/test_build_b3_wiring_eval.py
+tests/test_build_f3_audit_fixes.py
+tests/test_build_h.py
+tests/test_build_i.py
+tests/test_build_j.py
+tests/test_build_k.py
+tests/test_build_l.py
+tests/test_build_m.py
+tests/test_build_n.py
+tests/test_build_o.py
+tests/test_build_p.py
+tests/test_build_q.py
+tests/test_build_s.py
+tests/test_build_t.py
+tests/test_build_v.py
+tests/test_build_y.py
+tests/test_closed_loop_z3.py
+tests/test_m70_audit_fixes.py
+tests/test_m70_pack1.py
+tests/test_m70_stress_clutter.py
+tests/test_z95_checkpoint2.py
+tests/test_z95_checkpoint3.py
+docs/mechanisms/10_geometry_3d/WIRING.md
+docs/mechanisms/10_geometry_3d/CONTEXT_BUNDLE.md

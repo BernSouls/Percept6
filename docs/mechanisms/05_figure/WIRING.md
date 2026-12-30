@@ -1,0 +1,75 @@
+# 05_figure — Wiring Map
+
+> Stage-1 audit doc, generated from live code at HEAD `0da90bd`. Verify every claim against the cited lines before relying on it.
+
+## Owned Files & Entrypoints
+
+| Path | Lines | Role / entrypoints |
+|---|---|---|
+| `p6ext/figure.py` (minus slice 863-1107 → 04) | 2363 total | `build_figure(image, layers, seeds, ...)` :1147 — THE entry; `FigureRegion` :235; `FigureConfig` :126; `TemporalFigurePersistence` :2126; `filter_seed_points` :405; `rasterize_depth_order` :2285 |
+
+(Enclosure diffusion helpers `_diffuse_enclosure` :863 / `_texture_ridge` :949 / `_enclosure_map` :998 / `_fuse_gain` :1055 belong to 04_enclosure; they are consumed here.)
+
+## Purpose & 3-State Semantics
+
+**Figure-vs-ground decision**: grow the object region F from *verified* seeds (memory-anchored places / matched bank anchors — never raw detections), consuming 03's typed causes B plus 04's enclosure.
+
+- **YES**: grown mask + prob map.
+- **NO**: grown region excludes a pixel (measured consistency failure).
+- **CAN'T-TELL (explicit abstain)**: `n_seed < min_seed_pixels` → `_abstain("insufficient_seeds")` with zero mask, `ownership=None`, all-zero prob (:1259). Measured live: cat3_t0100 X-ray abstained `insufficient_seeds` — check seeds before debugging growth.
+- ⚠ **Abstain collapses**: the abstain mask is all-False/all-0.0 — identical shape to "grew nothing". Only `abstain_reason` distinguishes. `parallax=None` / `depth_order=None` abstain per-cue (docstring :1156-1163) but growth proceeds — the fused prob then mixes measured and abstained cues; `contributions`/`available` dicts record which.
+- ⚠ **Fusion discipline** (`_fuse_gain` :1055, Z7f audit fix): enclosure is UNIPOLAR-positive support only (clipped [0,0.85]×2, never negative); consistency is the bipolar backbone clipped to ±0.95 logit so **no single cue can veto the grown region**; depth_order modulates only where growth>0.05. Exterior plateau now reads ≈0.05, enclosed-but-ungrown ≈0.05, grown interior at enc=0 ≈0.95. The old symmetric log-odds fusion (enc=+7.60 cancelling cons=−7.60 → whole enclosed background at 0.50, "the orange glow") is dead — do not reintroduce.
+
+## Input Signals
+
+| Name | Producer | Shape/dtype | Coord frame | Abstain encoding |
+|---|---|---|---|---|
+| `layers` (03 BoundaryLayers) | 03 consensus | dense cause/strength/shadow | image px | per-cue `available` flags |
+| `seeds` bool mask | 09 memory / 12 runner (verified only) | H×W bool | image px | None → TypeError :267; too-few → abstain |
+| `parallax`, `depth_order` | 06/10 (optional) | H×W [0,1] / [−1,1] | image px | None = abstain |
+| `enclosure` (optional precomputed) | 04 via runner | H×W [0,1] | image px | None = compute internally |
+
+## Output Signals
+
+| Name | Consumer(s) | Shape/dtype | Invariants |
+|---|---|---|---|
+| `FigureRegion.mask/prob/contour` | 07 placemap FG support, 09 freeze witnesses, 12 | bool/float maps | B barriers **reported, not walls** (module docstring :30) — growth stops are consistency gates only |
+| `ownership` prob map | 07 BOUNDARY | [0,1] | exterior plateau ≈0.05 (above) |
+| `abstain_reason`, `seed_pixels`, `mask_pixels` | 13 X-rays, 12 logs | str/int | abstain ⇒ mask_pixels=0 |
+
+## Formulas, Thresholds & Constants
+
+- Exterior wall cap (Cleanup-4 interaction point): strong un-shadowed MULTI/COLOUR_ONLY typed walls masked out of completion additions — `_wall = isin(cause,(MULTI,COLOUR_ONLY)) & strength≥strength_norm & shadow<0.5 & ~region` (:1886-1892); applied after hole-fill within `close_radius` bbox; already-grown pixels never removed by the cap.
+- Material consistency uses bilateral local L* std (5×5, Lab σ=20) — NOT B.texture (two-sided difference field walks across material steps; measured leak 0.99) (:1262-1280).
+- `_fuse_gain` clips: cons ±0.95 logit, enc [0,0.85]×2, growth gates 0.01 (enclosure) / 0.05 (depth) (:1055-1107).
+- `FigureConfig` (:126-231) carries `min_seed_pixels`, `strength_norm`, `close_radius`, cause weights `_CAUSE_W` :116.
+
+## Cross-Talk: Lateral & Top-Down
+
+| Direction | Peer | Signal | Mode | Provenance field? | 1-round? | Circular risk? |
+|---|---|---|---|---|---|---|
+| TOP-DOWN (in) | 03, 04, 09 | layers, enclosure, seeds | READ-ONLY | `seed_source` enum (`cold_anchors` default :1154) | n/a | none — figure never writes back to seeds/layers |
+| BOTTOM-UP (out) | 07, 09, 12 | mask/prob/ownership | WRITE (pure function of inputs) | `seed_info` dict | n/a | 09 freeze reads mask — one-directional, no loop into growth |
+
+## Known Bugs, Legacy & Compromises
+
+- **Wall-cap flood coupling (Cleanup-4)**: periodic suppression in 03 removes fur responses that are load-bearing WALL pixels for this exterior wall cap → enabling floods growth (IoU 0.542→0.340). The cap at :1886 is why consensus typing must not suppress luminance walls blindly.
+- **Orange-glow fusion legacy** (fixed Z7f): symmetric log-odds painted enclosed background at prob 0.50. Any 0.5-prob plateau in old artifacts is this bug, not data.
+- **Consistency-gate stalls** (measured): plain windowed std spiked ≤2px from strong edges and vetoed own-side candidates (61% of stalled frontier; coverage capped ~0.58-0.75) — bilateral fix in place; stalls near edges remain possible.
+- **`insufficient_seeds` abstain** is silent-shaped (all-zero mask) — downstream FG fractions read 0.0, indistinguishable from true-negative without `abstain_reason`.
+- B-as-walls temptation: docstring :30/:41 — barriers are *reported*; using them as hard growth walls was measured wrong.
+
+## Pin Tests & Standalone Audit Checklist
+
+```bash
+.venv/bin/python -m pytest tests/test_z7b_figure.py tests/test_phaseB_figure.py -q
+```
+
+Check:
+1. `abstain_reason` checked before interpreting a zero mask?
+2. Seeds verified (memory/bank), not raw detections?
+3. Wall cap (:1886) active — periodic_strength still 0 in 03?
+4. Prob plateaus at 0.05/0.95 read as fusion artefacts, not measurements?
+5. `seed_source` provenance recorded?
+6. Enclosure passed in verbatim vs recomputed — same frame?
+7. Growth stalls within 2px of strong edges?

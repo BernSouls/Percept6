@@ -1,0 +1,242 @@
+"""Stage-1 wiring contracts (fast, AST-only, no cv2 import).
+
+Pins the docs/mechanisms/ layout produced by Stage 1:
+  * all 14 folders exist with WIRING.md (8 mandated headings),
+    ATTACH_LIST.txt and CONTEXT_BUNDLE* files;
+  * every live .py outside tests/ has exactly one primary owner
+    in docs/mechanisms/manifest.json (package-marker allowlist);
+  * matching/ (incl. matching/atoms/) stays cv2-free;
+  * a frozen reverse-import baseline: passes today, fails when a
+    NEW forbidden cross-folder import appears;
+  * scripts/build_wiring_bundles.py --check exits 0.
+"""
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MECH = ROOT / "docs" / "mechanisms"
+MANIFEST = MECH / "manifest.json"
+BUILDER = ROOT / "scripts" / "build_wiring_bundles.py"
+
+HEADINGS = (
+    "## Owned Files & Entrypoints",
+    "## Purpose & 3-State Semantics",
+    "## Input Signals",
+    "## Output Signals",
+    "## Formulas, Thresholds & Constants",
+    "## Cross-Talk: Lateral & Top-Down",
+    "## Known Bugs, Legacy & Compromises",
+    "## Pin Tests & Standalone Audit Checklist",
+)
+
+# Frozen baseline of cross-folder imports that exist at Stage-1
+# freeze (HEAD 0da90bd).  A NEW (src_folder -> dst_folder) edge
+# not in this set fails the test; removing one is fine (update
+# the baseline deliberately, with a wiring-doc note).
+FORBIDDEN_BASELINE = {
+    ("00_contracts", "01_fixed_features"),          # digests.py provenance
+    ("01_fixed_features", "00_contracts"),
+    ("01_fixed_features", "02_contours_ownership"),
+    ("01_fixed_features", "04_enclosure"),
+    ("02_contours_ownership", "00_contracts"),
+    ("02_contours_ownership", "01_fixed_features"),
+    ("02_contours_ownership", "04_enclosure"),
+    ("03_consensus", "01_fixed_features"),
+    ("03_consensus", "02_contours_ownership"),
+    ("03_consensus", "07_channels_placemap"),       # _rgb_to_lab upward
+    ("04_enclosure", "01_fixed_features"),
+    ("05_figure", "02_contours_ownership"),
+    ("05_figure", "03_consensus"),
+    ("05_figure", "04_enclosure"),
+    ("05_figure", "07_channels_placemap"),
+    ("06_motion_ego_rigidity", "00_contracts"),
+    ("06_motion_ego_rigidity", "10_geometry_3d"),
+    ("07_channels_placemap", "00_contracts"),
+    ("07_channels_placemap", "01_fixed_features"),
+    ("08_similarity_scoring", "00_contracts"),
+    ("08_similarity_scoring", "07_channels_placemap"),
+    ("09_attention_memory", "06_motion_ego_rigidity"),
+    ("09_attention_memory", "08_similarity_scoring"),
+    ("10_geometry_3d", "00_contracts"),
+    ("11_learned_atoms", "07_channels_placemap"),
+    ("11_learned_atoms", "08_similarity_scoring"),
+    ("12_orchestrator", "00_contracts"),
+    ("12_orchestrator", "01_fixed_features"),
+    ("12_orchestrator", "03_consensus"),
+    ("12_orchestrator", "05_figure"),
+    ("12_orchestrator", "06_motion_ego_rigidity"),
+    ("12_orchestrator", "07_channels_placemap"),
+    ("12_orchestrator", "08_similarity_scoring"),
+    ("12_orchestrator", "09_attention_memory"),
+    ("12_orchestrator", "10_geometry_3d"),
+    ("13_diagnostics_eval", "00_contracts"),
+    ("13_diagnostics_eval", "01_fixed_features"),
+    ("13_diagnostics_eval", "03_consensus"),
+    ("13_diagnostics_eval", "05_figure"),
+    ("13_diagnostics_eval", "06_motion_ego_rigidity"),
+    ("13_diagnostics_eval", "07_channels_placemap"),
+    ("13_diagnostics_eval", "08_similarity_scoring"),
+    ("13_diagnostics_eval", "09_attention_memory"),
+    ("13_diagnostics_eval", "10_geometry_3d"),
+    ("13_diagnostics_eval", "11_learned_atoms"),
+    ("13_diagnostics_eval", "12_orchestrator"),
+    # Function-level / relative imports verified live at freeze:
+    ("06_motion_ego_rigidity", "08_similarity_scoring"),   # dorsal:1339 salience socket
+    ("08_similarity_scoring", "01_fixed_features"),
+    ("08_similarity_scoring", "06_motion_ego_rigidity"),
+    ("08_similarity_scoring", "09_attention_memory"),      # pipeline -> attention_wiring
+    ("08_similarity_scoring", "10_geometry_3d"),
+    ("09_attention_memory", "00_contracts"),
+    ("09_attention_memory", "10_geometry_3d"),
+    ("09_attention_memory", "13_diagnostics_eval"),        # attention_wiring -> diagnostics
+}
+
+ALLOWLIST = {
+    "parameters/__init__.py",
+    "matching/m70/__init__.py",
+    "p6ext/__init__.py",
+}
+
+
+def _manifest():
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+
+
+def _live_py():
+    out = subprocess.run(
+        ["git", "ls-files", "*.py"], cwd=ROOT,
+        capture_output=True, text=True, check=True).stdout
+    files = []
+    for line in out.splitlines():
+        p = line.strip()
+        if p.startswith("tests/"):
+            continue
+        files.append(p)
+    # Untracked-but-present builder/test are part of the deliverable.
+    for extra in ("scripts/build_wiring_bundles.py",):
+        if (ROOT / extra).exists() and extra not in files:
+            files.append(extra)
+    return sorted(files)
+
+
+def _owner_map(man):
+    owner = {}
+    for folder, spec in man["folders"].items():
+        for f in spec["files"]:
+            owner[f] = folder
+    return owner
+
+
+def _resolve(mod, owner):
+    parts = mod.split(".")
+    for k in range(len(parts), 0, -1):
+        p = "/".join(parts[:k]) + ".py"
+        if p in owner:
+            return p
+        p2 = "/".join(parts[:k]) + "/__init__.py"
+        if p2 in owner:
+            return p2
+    return None
+
+
+def test_fourteen_folders_with_wiring_and_bundles():
+    man = _manifest()
+    folders = sorted(man["folders"].keys())
+    assert len(folders) == 14, folders
+    for folder in folders:
+        d = MECH / folder
+        assert d.is_dir(), f"missing folder {folder}"
+        wiring = d / "WIRING.md"
+        assert wiring.exists(), f"{folder}: WIRING.md missing"
+        text = wiring.read_text(encoding="utf-8")
+        for h in HEADINGS:
+            assert h in text, f"{folder}: heading missing: {h}"
+        assert (d / "ATTACH_LIST.txt").exists(), f"{folder}: ATTACH_LIST.txt"
+        bundles = sorted(d.glob("CONTEXT_BUNDLE*.md"))
+        assert bundles, f"{folder}: no CONTEXT_BUNDLE*"
+
+
+def test_global_maps_exist():
+    for name in ("INDEX.md", "CROSS_TALK_MATRIX.md",
+                 "FORMULAS_AND_CONSTANTS.md", "DEAD_AND_LEGACY.md"):
+        assert (MECH / name).exists(), f"global map missing: {name}"
+
+
+def test_every_live_py_owned_exactly_once():
+    man = _manifest()
+    owner = _owner_map(man)
+    seen = {}
+    for folder, spec in man["folders"].items():
+        for f in spec["files"]:
+            assert f not in seen, f"duplicate owner for {f}"
+            seen[f] = folder
+    live = set(_live_py())
+    assert live - set(owner) - ALLOWLIST == set(), \
+        f"unassigned live files: {sorted(live - set(owner) - ALLOWLIST)}"
+    assert set(owner) - live == set(), \
+        f"owned but not live: {sorted(set(owner) - live)}"
+
+
+def test_matching_has_zero_cv2_imports():
+    offenders = []
+    for py in (ROOT / "matching").rglob("*.py"):
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            for n in names:
+                if n == "cv2" or n.startswith("cv2."):
+                    offenders.append(f"{py.relative_to(ROOT)}:{node.lineno}")
+    assert offenders == [], f"cv2 imports in matching/: {offenders}"
+
+
+def test_no_new_forbidden_cross_folder_imports():
+    man = _manifest()
+    owner = _owner_map(man)
+    edges = set()
+    for path, folder in owner.items():
+        try:
+            tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for node in ast.walk(tree):
+            cands = []
+            if isinstance(node, ast.ImportFrom):
+                if node.module:
+                    cands.append(node.module)
+                    cands += [node.module + "." + a.name for a in node.names]
+                if node.level:
+                    base = "/".join(path.split("/")[:-node.level]) \
+                        if "/" in path else ""
+                    base = base.replace("/", ".")
+                    if node.module:
+                        cands.append(base + "." + node.module)
+                    for a in node.names:
+                        cands.append(((base + "." + node.module)
+                                      if node.module else base)
+                                     + "." + a.name)
+            elif isinstance(node, ast.Import):
+                cands += [a.name for a in node.names]
+            for m in cands:
+                target = _resolve(m, owner)
+                if target and owner.get(target) not in (None, folder):
+                    edges.add((folder, owner[target]))
+    new_edges = edges - FORBIDDEN_BASELINE
+    assert new_edges == set(), \
+        f"NEW cross-folder import edges not in frozen baseline: " \
+        f"{sorted(new_edges)} (update baseline + wiring docs deliberately)"
+
+
+def test_bundle_check_exits_zero():
+    proc = subprocess.run(
+        [sys.executable, str(BUILDER), "--check"], cwd=ROOT,
+        capture_output=True, text=True)
+    assert proc.returncode == 0, \
+        f"--check failed:\n{proc.stdout}\n{proc.stderr}"

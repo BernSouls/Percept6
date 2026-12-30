@@ -1,0 +1,1231 @@
+# CONTEXT BUNDLE — 04_enclosure
+
+HEAD: 0da90bde12b79d5f23a761b65650628fc5431a15  (commit date 2026-12-30)
+
+## Owned files (primary ownership)
+
+- `perception/interior_field.py` (535 lines)
+- slice `p6ext/figure.py:863-1107` — enclosure diffusion + barrier composition (_diffuse_enclosure.._fuse_gain)
+
+This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
+
+
+## Table of contents
+
+- block 1: `__HEADER__`
+- block 2: `owned:perception/interior_field.py`
+- block 3: `slice:p6ext/figure.py:863`
+- block 4: `ext:parameters/_text.py:INTERIOR_CHROMA_BARRIER`
+- block 5: `ext:parameters/_text.py:INTERIOR_EDGE_ABS_MIN`
+- block 6: `ext:parameters/_text.py:INTERIOR_EDGE_FLOOR_PCT`
+- block 7: `ext:parameters/_text.py:INTERIOR_EDGE_NOISE_K`
+- block 8: `ext:parameters/_text.py:INTERIOR_EDGE_PENALTY`
+- block 9: `ext:parameters/_text.py:INTERIOR_EDGE_SCALE_PCT`
+- block 10: `ext:parameters/_text.py:INTERIOR_ENCLOSURE_SCALE`
+- block 11: `ext:parameters/_text.py:INTERIOR_FIELD_CACHE_SIZE`
+- block 12: `ext:parameters/_text.py:INTERIOR_PROBE_PX`
+- block 13: `ext:parameters/_text.py:INTERIOR_TEXTURE_BARRIER`
+- block 14: `ext:parameters/_text.py:INTERIOR_WORK_SIZE`
+- block 15: `ext:perception/filters.py:luminance_adapt`
+- block 16: `ext:perception/filters.py:opponent_channels`
+- block 17: `caller:lenses/v4.py:38`
+- block 18: `caller:lenses/v4.py:377`
+- block 19: `caller:lenses/v4.py:413`
+- block 20: `caller:p6ext/figure.py:48`
+- block 21: `caller:p6ext/figure.py:95`
+- block 22: `caller:p6ext/figure.py:234`
+- block 23: `caller:perception/fragment_ownership.py:281`
+- block 24: `caller:perception/fragment_ownership.py:594`
+- block 25: `__PINS__`
+
+### `perception/interior_field.py:1-535`
+
+```python
+"""perception/interior_field.py -- bounded-diffusion interior/exterior field.
+
+THE GAP THIS FILLS. The representation had no per-pixel figure-ground signal:
+regions carried a single hard `interior=(x,y)` point from polygon containment
+(`perception/chain_regions.py`), and `BO_WEIGHTS` in `parameters/_text.py`
+(reserved keys `enclosure`, `convexity`, `symmetry`, ...) was DEFINED but never
+consumed by any lens. Enclosure -- "which side of this boundary is the object we
+own" -- therefore had no source.
+
+WHAT IT COMPUTES. A SOFT, signed interior(+)/exterior(-) scalar field. For every
+pixel we ask how much EXTRA path cost the edges impose on getting to the image
+frame, against the same trip through an edge-FREE image:
+
+    geo_barrier = geodesic distance from the frame where crossing an edge costs
+                  (1 + INTERIOR_EDGE_PENALTY * edge) per pixel entered,
+    geo_free    = the same geodesic distance when every pixel costs 1,
+    interior    = clip((geo_barrier - geo_free) / INTERIOR_ENCLOSURE_SCALE, 0, 1)
+    signed      = 2*interior - 1                     (+ inside, - outside)
+
+This is why it fills: any point sealed inside a closed high-edge boundary must
+pay the extra edge cost to escape, so its interiorness is > 0 across the WHOLE
+enclosed area. It is why a blank image reads 0 EVERYWHERE (the two trips are
+identical -- enclosure must be EARNED by edges, and a finite-A artifact of a
+naive bounded diffusion is impossible). And it is why the field is SOFT: the
+geodesic is computed on a coarse working grid and bilinearly upsampled, so the
+boundary transition is graded rather than a hard mask.
+
+WHY A BOUNDED DIFFUSION, NOT A HARMONIC SOLVE. The enclosure signal lives in the
+FINITE-TIME spread of the frame value; the steady state of `div(g grad u)=0` with
+u=1 on the frame is u==1 everywhere for ANY positive conductance g, i.e. it
+carries no enclosure at all. So the field is a bounded (fixed-sweep) min-plus
+relaxation, the discrete analogue of a bounded diffusion.
+
+CONTRACT (the mission's requirements for every mechanism):
+  * deterministic; no randomness, no per-pixel ODE.
+  * bounded compute: O((h+w) * hw) sweeps on a grid of longest side
+    INTERIOR_WORK_SIZE, with early exit when the relaxation stops changing.
+  * pure function of (luminance, parameters); memoised by content hash +
+    front-end fingerprint (mirrors lenses/peak_lens.py::_field_key).
+  * scale-aware BY CONSTRUCTION: the working grid is a fixed size, so the same
+    INTERIOR_ENCLOSURE_SCALE means the same thing at every image resolution.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import zlib
+from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
+import parameters as P
+
+_INF = 1.0e18
+
+
+def _params() -> Tuple[float, float, int, int, float]:
+    return (
+        float(P.INTERIOR_EDGE_PENALTY),
+        float(P.INTERIOR_ENCLOSURE_SCALE),
+        int(P.INTERIOR_WORK_SIZE),
+        int(P.INTERIOR_FIELD_CACHE_SIZE),
+        float(P.INTERIOR_EDGE_FLOOR_PCT),
+    )
+
+
+def interior_fingerprint() -> str:
+    """Stable digest of everything that changes the field, so a cache keyed on
+    content hash can never hand back a field built under other parameters."""
+    extra = (getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0),
+             getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0),
+             #: [M38 / F8] the absolute floor and the chromatic barrier are part of the field's
+             #: identity: a cached field built without them must never be served under them.
+             round(float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)), 9),
+             bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)),
+             #: [Build Z7f audit fix] the texture barrier changes the
+             #: field exactly like the chroma barrier does; a cache
+             #: keyed without it could serve a barrier-built field
+             #: under barrier-off parameters (and vice versa).
+             bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)),
+             "v3-chroma-maxpool-cornercut")
+    return "|".join(str(v) for v in _params() + extra)
+
+
+def _normalise_magnitude(mag: np.ndarray) -> np.ndarray:
+    """A raw gradient magnitude -> [0, 1], against the FRAME'S OWN noise floor and edge scale."""
+    mag = np.asarray(mag, dtype=np.float64)
+    if mag.size == 0:
+        return np.zeros_like(mag)
+    k = float(getattr(P, "INTERIOR_EDGE_NOISE_K", 2.0))
+    top = float(getattr(P, "INTERIOR_EDGE_SCALE_PCT", 90.0))
+    med = float(np.median(mag))
+    mad = float(np.median(np.abs(mag - med)))
+    #: [M38 / F8] THE FLOOR HAS AN ABSOLUTE ANCHOR.  `median + k*1.4826*MAD` is RELATIVE: on a
+    #: plane with no gradient at all (an isoluminant frame, luminance span 1.5e-8) it still ranks
+    #: the float rounding errors and normalises the largest of them to a FULL-STRENGTH barrier --
+    #: measured: `edge.max() = 1.000` and 10 % of the frame above half scale on an image whose
+    #: luminance is constant.  Half a grey level is the smallest gradient this data can express,
+    #: so nothing below it is an edge, whatever the frame's own spread says.
+    floor = max(med + k * 1.4826 * mad,
+                float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0)))
+    above = mag[mag > floor]
+    if above.size == 0:
+        return np.zeros_like(mag)
+    scale = float(np.percentile(above, top))
+    return np.clip((mag - floor) / max(scale - floor, 1e-12), 0.0, 1.0)
+
+
+def _chroma_magnitude(chroma: np.ndarray) -> np.ndarray:
+    """[M38 / F8] The CHROMATIC boundary energy: |grad(rg)| and |grad(by)| combined.
+
+    An isoluminant boundary -- red on green at equal luminance -- has `grad(lum) = 0` everywhere,
+    so a barrier built from luminance alone does not exist there and the enclosure field leaks
+    straight through it.  The opponent planes carry the boundary that luminance cannot see.
+    """
+    from scipy.ndimage import gaussian_filter
+    c = np.asarray(chroma, dtype=np.float64)
+    if c.ndim == 2:
+        c = c[..., None]
+    total = None
+    for i in range(c.shape[-1]):
+        sm = gaussian_filter(c[..., i], sigma=1.0, mode="nearest")
+        gy, gx = np.gradient(sm)
+        m = np.hypot(gx, gy)
+        total = m if total is None else np.maximum(total, m)
+    if total is None:
+        return np.zeros(c.shape[:2])
+    return _normalise_magnitude(total)
+
+
+def _edge_magnitude(lum: np.ndarray) -> np.ndarray:
+    """Gradient magnitude in [0, 1] with a MEASURED noise floor.
+
+    floor = median + k * 1.4826 * MAD of the gradient magnitude -- the frame's own
+    noise level at k-sigma significance (k=2: the largest k whose
+    boundary floor still admits a contour of ~3x the texture amplitude; k=3
+    put the floor ON such a boundary and the enclosure leaked) (INTERIOR_EDGE_NOISE_K, default 2).
+    scale = INTERIOR_EDGE_SCALE_PCT (default 90) percentile of the magnitudes ABOVE
+    the floor, i.e. what real edges look like in THIS frame.
+
+    The previous pair (floor = p95, scale = p95) had a span of exactly zero, so the
+    map collapsed to a binary 'top 5% of pixels by rank' whatever the image held:
+    0.5% luminance noise put barriers on 5% of the background. Here nothing is
+    forced to occupy a fixed fraction of the frame, and the output is continuous.
+    """
+    from scipy.ndimage import gaussian_filter
+
+    sm = gaussian_filter(lum.astype(np.float64), sigma=1.0, mode="nearest")
+    gy, gx = np.gradient(sm)
+    return _normalise_magnitude(np.hypot(gx, gy))
+
+
+def _frame_mask(h: int, w: int) -> np.ndarray:
+    m = np.zeros((h, w), dtype=bool)
+    m[0, :] = m[-1, :] = m[:, 0] = m[:, -1] = True
+    return m
+
+
+def _chamfer(cost: np.ndarray) -> np.ndarray:
+    """Geodesic distance from the frame through per-pixel traversal `cost`
+    (8-neighbour chamfer / min-plus relaxation, diagonal step sqrt(2)).
+
+    A DIAGONAL step may not slip between two diagonally-adjacent barrier pixels:
+    it pays max(cost[target], min(cost[a], cost[b])) where a, b are the two
+    4-neighbours shared by source and target. Without this rule a 1-px, 8-connected
+    diagonal barrier is crossable for free (measured: extra path cost 0.41 vs 8.0
+    for the same barrier axis-aligned). In an edge-free image every cost is 1 and
+    the result is bit-identical to the plain chamfer, so geo_barrier - geo_free
+    remains a like-for-like comparison.
+    """
+    h, w = cost.shape
+    d = np.full((h, w), _INF, dtype=np.float64)
+    frame = _frame_mask(h, w)
+    d[frame] = 0.0
+    sqrt2 = math.sqrt(2.0)
+    pc = np.pad(cost, 1, constant_values=_INF)
+    dcost = {}
+    for dy, dx in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+        ca = pc[1 + dy:1 + dy + h, 1:1 + w]
+        cb = pc[1:1 + h, 1 + dx:1 + dx + w]
+        dcost[(dy, dx)] = np.maximum(cost, np.minimum(ca, cb))
+
+    def shifted(dy: int, dx: int) -> np.ndarray:
+        out = np.full_like(d, _INF)
+        ys = slice(max(0, -dy), h - max(0, dy))
+        xs = slice(max(0, -dx), w - max(0, dx))
+        yd = slice(max(0, dy), h - max(0, -dy))
+        xd = slice(max(0, dx), w - max(0, -dx))
+        out[ys, xs] = d[yd, xd]            # out[y, x] = d[y + dy, x + dx]
+        return out
+
+    cap = h + w + 2
+    for _ in range(cap):
+        axial = np.minimum(np.minimum(shifted(-1, 0), shifted(1, 0)),
+                           np.minimum(shifted(0, -1), shifted(0, 1)))
+        best = axial + cost
+        for (dy, dx), dc in dcost.items():
+            best = np.minimum(best, shifted(dy, dx) + sqrt2 * dc)
+        nd = np.minimum(d, best)
+        nd[frame] = 0.0
+        if np.array_equal(nd, d):
+            break
+        d = nd
+    return d
+
+
+def _downsample(arr: np.ndarray, work: int):
+    """Block MAX over valid pixels to a grid whose longest side is <= work.
+
+    Returns (coarse, y_centres, x_centres, f), centres in fine-pixel units.
+    MAX, not mean: a barrier anywhere inside a block bars the block, so the
+    crossing cost does not shrink as 1/f when the image is larger than the work
+    grid (block-mean made the same scene read enclosure 1.00 / 0.78 / 0.39 at
+    256 / 512 / 1024 px). No zero padding enters partial edge blocks.
+    """
+    h, w = arr.shape
+    f = max(1, int(np.ceil(max(h, w) / max(1, work))))
+    if f == 1:
+        return (arr.astype(np.float64), np.arange(h, dtype=np.float64),
+                np.arange(w, dtype=np.float64), 1)
+    ys = np.arange(0, h, f)
+    xs = np.arange(0, w, f)
+    mx = np.maximum.reduceat(
+        np.maximum.reduceat(arr.astype(np.float64), ys, axis=0), xs, axis=1)
+    cy = np.diff(np.append(ys, h))
+    cx = np.diff(np.append(xs, w))
+    return mx, ys + (cy - 1) / 2.0, xs + (cx - 1) / 2.0, f
+
+
+def _upsample(coarse: np.ndarray, ycen: np.ndarray, xcen: np.ndarray,
+              h: int, w: int) -> np.ndarray:
+    """Bilinear sample of a coarse grid whose node (i, j) sits at
+    (ycen[i], xcen[j]) fine pixels (scipy.zoom aligned corners instead, which
+    shifted the field by up to ~f/2 px and more at partial blocks)."""
+    def axis(c: np.ndarray, n: int):
+        p = np.arange(n, dtype=np.float64)
+        if len(c) < 2:
+            z = np.zeros(n, dtype=np.int64)
+            return z, z, np.zeros(n)
+        i1 = np.clip(np.searchsorted(c, p, side="right"), 1, len(c) - 1)
+        i0 = i1 - 1
+        den = np.where(c[i1] - c[i0] == 0, 1.0, c[i1] - c[i0])
+        return i0, i1, np.clip((p - c[i0]) / den, 0.0, 1.0)
+    y0, y1, ty = axis(ycen, h)
+    x0, x1, tx = axis(xcen, w)
+    r = coarse[y0, :] * (1 - ty)[:, None] + coarse[y1, :] * ty[:, None]
+    return r[:, x0] * (1 - tx)[None, :] + r[:, x1] * tx[None, :]
+
+
+def interior_field(lum: np.ndarray,
+                   edge: Optional[np.ndarray] = None,
+                   chroma: Optional[np.ndarray] = None) -> Dict[str, np.ndarray]:
+    """Bounded-diffusion interior/exterior field.
+
+    Returns {"interior": [0,1] HxW, "signed": [-1,1] HxW, "edge": [0,1] HxW}.
+
+    [M38 / F8] `chroma` (HxWx2 of the opponent planes `rg`, `by`, or None) raises the barrier on
+    boundaries with NO luminance gradient: an isoluminant red-on-green edge is a wall the eye
+    sees and a luminance-only field does not.  The barrier is the pixel-wise MAXIMUM of the
+    normalised luminance and chromatic magnitudes, so a boundary either channel can see is a
+    boundary, and the field's own edge scale still sets what counts as an edge in THIS frame.
+    """
+    arr = np.asarray(lum, dtype=np.float64)
+    if arr.ndim == 3:
+        arr = arr[..., 0]
+    h, w = arr.shape
+    if h < 3 or w < 3:
+        z = np.zeros((h, w), dtype=np.float32)
+        return {"interior": z, "signed": z, "edge": z}
+
+    penalty, enclose_scale, work, _cache, _floor_pct = _params()
+    e_full = _edge_magnitude(arr) if edge is None else np.clip(
+        np.asarray(edge, dtype=np.float64), 0.0, 1.0)
+    if chroma is not None:
+        c = np.asarray(chroma)
+        if c.ndim == 3 and c.shape[:2] == e_full.shape:
+            e_full = np.maximum(e_full, _chroma_magnitude(c))
+    if bool(getattr(P, "INTERIOR_TEXTURE_BARRIER", False)):
+        e_full = np.maximum(e_full, _texture_orientation_barrier(arr))
+
+    e, ycen, xcen, _f = _downsample(e_full, work)
+    cost = 1.0 + penalty * e
+    geo_barrier = _chamfer(cost)
+    geo_free = _chamfer(np.ones_like(cost))
+    enc = np.clip((geo_barrier - geo_free) / max(enclose_scale, 1e-6), 0.0, 1.0)
+
+    if enc.shape != (h, w):
+        enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
+
+    interior = enc.astype(np.float32)
+    signed = (2.0 * interior - 1.0).astype(np.float32)
+    return {"interior": interior, "signed": signed,
+            "edge": e_full.astype(np.float32)}
+
+
+def _texture_orientation_barrier(arr: np.ndarray) -> np.ndarray:
+    """[M53 / C3, D9] Orientation-divergence barrier from the smoothed structure tensor.
+
+    On two adjacent gratings of equal mean luminance and colour but different orientation,
+    the doubled-angle orientation field (cos 2theta, sin 2theta) jumps across the seam,
+    creating a barrier where luminance and chroma gradients are both ~0.
+    """
+    from scipy.ndimage import gaussian_filter
+    gx = np.zeros_like(arr, dtype=np.float64)
+    gy = np.zeros_like(arr, dtype=np.float64)
+    gx[:, 1:-1] = 0.5 * (arr[:, 2:] - arr[:, :-2])
+    gy[1:-1, :] = 0.5 * (arr[2:, :] - arr[:-2, :])
+    jxx = gaussian_filter(gx * gx, sigma=2.5, mode="nearest")
+    jyy = gaussian_filter(gy * gy, sigma=2.5, mode="nearest")
+    jxy = gaussian_filter(gx * gy, sigma=2.5, mode="nearest")
+    trace = jxx + jyy
+    denom = np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy * jxy) + 1e-6
+    coh = np.clip((np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy * jxy)) / (trace + 1e-6), 0.0, 1.0)
+    c2 = ((jxx - jyy) / denom) * coh
+    s2 = ((2.0 * jxy) / denom) * coh
+    dcx = np.zeros_like(c2)
+    dcy = np.zeros_like(c2)
+    dsx = np.zeros_like(s2)
+    dsy = np.zeros_like(s2)
+    dcx[:, 1:-1] = 0.5 * (c2[:, 2:] - c2[:, :-2])
+    dcy[1:-1, :] = 0.5 * (c2[2:, :] - c2[:-2, :])
+    dsx[:, 1:-1] = 0.5 * (s2[:, 2:] - s2[:, :-2])
+    dsy[1:-1, :] = 0.5 * (s2[2:, :] - s2[:-2, :])
+    mag = np.sqrt(dcx * dcx + dcy * dcy + dsx * dsx + dsy * dsy)
+    peak = float(np.percentile(mag, 99.0)) if mag.size else 0.0
+    #: [Build F3 / #16] absolute floor before the relative normalisation:
+    #: on a flat frame `mag` is pure float noise (~1e-7) and dividing by
+    #: its own p99 would amplify that noise to a full-strength barrier.
+    #: `INTERIOR_EDGE_ABS_MIN` is the same absolute gradient floor
+    #: `_normalise_magnitude` already applies to ordinary edges.  Below
+    #: the floor there is no texture seam to report -> zeros.
+    abs_min = float(getattr(P, "INTERIOR_EDGE_ABS_MIN", 0.5 / 255.0))
+    if peak <= abs_min:
+        return np.zeros_like(arr, dtype=np.float64)
+    return np.clip(mag / max(peak, abs_min), 0.0, 1.0)
+
+
+def _bilinear(field: np.ndarray, y: float, x: float) -> float:
+    h, w = field.shape
+    if not (0.0 <= y <= h - 1 and 0.0 <= x <= w - 1):
+        return 0.0
+    y0, x0 = int(np.floor(y)), int(np.floor(x))
+    y1, x1 = min(y0 + 1, h - 1), min(x0 + 1, w - 1)
+    fy, fx = y - y0, x - x0
+    return float(
+        field[y0, x0] * (1 - fy) * (1 - fx)
+        + field[y1, x0] * fy * (1 - fx)
+        + field[y0, x1] * (1 - fy) * fx
+        + field[y1, x1] * fy * fx)
+
+
+def ownership_from_enclosure(field: Dict[str, np.ndarray],
+                             point: Tuple[float, float],
+                             normal: Tuple[float, float],
+                             probe: Optional[float] = None) -> float:
+    """Enclosure cue at a boundary point: positive when the +normal side is the
+    enclosed (interior) side, negative when the -normal side is, 0 when the
+    field is flat there (no enclosure evidence). `point` is (x, y); `normal` is
+    a (nx, ny) whose sign is the candidate figure direction."""
+    interior = field.get("interior")
+    if interior is None:
+        return 0.0
+    p = float(P.INTERIOR_PROBE_PX) if probe is None else float(probe)
+    x, y = float(point[0]), float(point[1])
+    nx, ny = float(normal[0]), float(normal[1])
+    nrm = (nx * nx + ny * ny) ** 0.5
+    if nrm <= 1e-9:
+        return 0.0
+    nx, ny = nx / nrm, ny / nrm
+    plus = _bilinear(interior, y + ny * p, x + nx * p)
+    minus = _bilinear(interior, y - ny * p, x - nx * p)
+    return float(max(-1.0, min(1.0, (plus - minus) * 2.0)))
+
+
+def interior_weighted_sample(
+    plane: np.ndarray,
+    interior: np.ndarray,
+    x: float,
+    y: float,
+    radius: float,
+    sigma: Optional[float] = None,
+) -> Optional[float]:
+    """Soft interior-weighted mean of `plane` around (x, y).
+
+    The weight of each pixel is the product of the CONTINUOUS interior field
+    (an enclosure strength in [0, 1], never thresholded) and a Gaussian falloff
+    of radius `sigma` (default `radius`). No hard mask is ever formed: a pixel
+    on the exterior simply contributes proportionally less, so a surface sample
+    is pulled toward the enclosed material without a boundary cut. Returns None
+    when the window falls entirely outside the plane or the weights vanish, so
+    the caller can keep its own default rather than read a fabricated 0.
+    """
+    if plane is None or interior is None:
+        return None
+    p = np.asarray(plane, dtype=np.float64)
+    enc = np.asarray(interior, dtype=np.float64)
+    if p.ndim != 2 or enc.ndim != 2 or p.shape != enc.shape:
+        return None
+    h, w = p.shape
+    r = max(1, int(math.ceil(float(radius))))
+    s = float(sigma) if sigma and sigma > 0.0 else max(float(radius), 1e-6)
+    x0, x1 = int(math.floor(x - r)), int(math.ceil(x + r))
+    y0, y1 = int(math.floor(y - r)), int(math.ceil(y + r))
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(w - 1, x1), min(h - 1, y1)
+    if x1 < x0 or y1 < y0:
+        return None
+    num = 0.0
+    den = 0.0
+    for yy in range(y0, y1 + 1):
+        dy = (yy - y) / s
+        for xx in range(x0, x1 + 1):
+            dx = (xx - x) / s
+            gw = math.exp(-0.5 * (dx * dx + dy * dy))
+            iw = float(enc[yy, xx])
+            if not math.isfinite(iw):
+                continue
+            wgt = gw * iw
+            if wgt <= 0.0:
+                continue
+            v = float(p[yy, xx])
+            if not math.isfinite(v):
+                continue
+            num += wgt * v
+            den += wgt
+    if den <= 1e-12:
+        return None
+    return float(num / den)
+
+
+_CACHE: Dict[Any, Dict[str, np.ndarray]] = {}
+
+
+def _cache_key(lum: np.ndarray) -> Tuple:
+    h = hashlib.blake2b(
+        np.ascontiguousarray(np.asarray(lum, dtype=np.float32)).tobytes(),
+        digest_size=16).digest()
+    return (np.asarray(lum).shape, h, interior_fingerprint())
+
+
+def _chroma_planes(observation: Any) -> Optional[np.ndarray]:
+    """[M38 / F8] the observation's opponent planes, when it still holds the image it came from.
+
+    `_raw_image` is what `get_luminance` falls back to; the same source gives the colour, and the
+    barrier needs it: an isoluminant boundary is invisible to luminance alone (measured: a
+    red-on-green disc at equal BT.709 luminance produces `edge.max() = 0.000` from luminance and
+    `1.000` once chroma is consulted).
+    """
+    if observation is None or not bool(getattr(P, "INTERIOR_CHROMA_BARRIER", True)):
+        return None
+    raw = getattr(observation, "_raw_image", None)
+    if raw is None:
+        return None
+    a = np.asarray(raw)
+    if a.ndim != 3 or a.shape[-1] < 3:
+        return None
+    try:
+        from perception.filters import opponent_channels
+        opp = opponent_channels(a)
+    except Exception:
+        return None
+    if opp.ndim != 3 or opp.shape[-1] < 3:
+        return None
+    return np.stack([opp[..., 1], opp[..., 2]], axis=-1)
+
+
+def interior_field_for(observation: Any = None,
+                       luminance: Any = None,
+                       chroma: Any = None) -> Optional[Dict[str, np.ndarray]]:
+    """Share one interior field per observation, memoised by content hash +
+    fingerprint (module-level, bounded). Returns None when no luminance is
+    reachable."""
+    cached = None
+    if observation is not None:
+        c = getattr(observation, "_interior_field_cache", None)
+        if isinstance(c, dict) and "interior" in c:
+            cached = c
+    lum = luminance
+    if lum is None and observation is not None:
+        getter = getattr(observation, "get_luminance", None)
+        if callable(getter):
+            lum = getter()
+    if lum is None:
+        # [U30 D7] The observation's cached field is only handed back when
+        # the fingerprint it was computed under is still the current one.
+        # Without this check the observation cache silently outlived
+        # changes to any INTERIOR_* constant that moved enclosure — the
+        # cached field was handed back with no parameters verification at
+        # all.  Unverifiable -> abstain (the caller keeps its own
+        # default), never a stale field.
+        fp = getattr(observation, "_interior_field_fingerprint", None)
+        if (cached is not None
+                and fp is not None
+                and fp == interior_fingerprint()):
+            return cached
+        return None
+    arr = np.asarray(lum)
+    if arr.ndim == 3:
+        from perception.filters import luminance_adapt, opponent_channels
+        opp = opponent_channels(arr.astype(np.float32))
+        if chroma is None:
+            # [M53 / D1] Preserve opponent chroma when an RGB image is passed directly.
+            chroma = np.stack([opp[..., 1], opp[..., 2]], axis=-1).astype(np.float32)
+        arr = luminance_adapt(opp[..., 0])
+    if arr.ndim != 2:
+        return cached
+    arr = arr.astype(np.float32, copy=False)
+    if chroma is None:
+        chroma = _chroma_planes(observation)
+    else:
+        chroma = np.asarray(chroma, dtype=np.float32)
+    key = _cache_key(arr)
+    if chroma is not None:
+        #: [M38 / F8] the field now depends on the colour as well as on the luminance, so the
+        #: content hash must too -- otherwise two frames with the same grey and different
+        #: colours share one cached field.
+        key = key + (":c" + str(zlib.crc32(np.ascontiguousarray(chroma).tobytes()) & 0xFFFFFFFF),)
+    if cached is not None and getattr(
+            observation, "_interior_field_cache_key", None) == key:
+        return cached
+    hit = _CACHE.get(key)
+    if hit is None:
+        hit = interior_field(arr, chroma=chroma)
+        size = int(P.INTERIOR_FIELD_CACHE_SIZE)
+        if size > 0:
+            if len(_CACHE) >= size:
+                _CACHE.pop(next(iter(_CACHE)))
+            _CACHE[key] = hit
+    if observation is not None:
+        try:
+            observation._interior_field_cache = hit
+            observation._interior_field_cache_key = key
+            observation._interior_field_fingerprint = interior_fingerprint()
+        except (AttributeError, TypeError):
+            pass
+    return hit
+
+```
+
+### `p6ext/figure.py:863-1107` — enclosure diffusion + barrier composition (_diffuse_enclosure.._fuse_gain)
+
+```python
+def _diffuse_enclosure(shape: Tuple[int, int],
+                       edge: np.ndarray) -> np.ndarray:
+    """Screened-Poisson enclosure over a caller-composed barrier.
+
+    [Build Z7h] replaces the Z7f nearest-border chamfer difference
+    and the Z7g 4-wall chamfer excess.  Both propagated geodesic
+    cost on the block-MAX coarse grid; the 4-wall min removed the
+    midline wall-switch cliff but its axis-aligned propagation
+    painted sharp rectangular "Mondrian" box shadows on real
+    frames (Panel 4, cat1 t40/52/53, cat3 t100, cat5 t236/239 in
+    xray_z7g) at 8 chamfer passes per frame.  Here the border is a
+    heat source (``v = 1`` on all four frame borders) screened by
+    ``-div(c . grad v) + lam*v = 0`` with conductivity
+    ``c = 1/(1 + _SP_KAPPA*clip(edge,0,1))`` (mapped edges are
+    near-insulating) and ``lam = _SP_K_LAM/min(Hw,Ww)^2`` (diffusion
+    length ``min(Hw,Ww)/6``).  A sealed interior keeps ``v_edge``
+    low; open space matches the free-space solve (``c = 1``,
+    cached by ``(Hw, Ww, lam)`` -- one sparse solve per frame in
+    steady state).  The output ``clip(1 - v_edge/max(v_free,1e-9),
+    0, 1)`` divides out the border-distance decay; by the maximum
+    principle ``v_edge <= v_free`` pointwise, so the field is
+    bounded and smooth -- no Voronoi switch, no box shadow, no
+    wake behind a bar beyond the screening length.
+
+    [Build Z7d, retained] F drives the diffusion directly from a
+    barrier composed through the module's noise-floor
+    normalisation (luminance + chroma only), never via
+    ``interior_field(edge=...)``, which unconditionally maxes in
+    the raw texture-orientation barrier that floods textured
+    frames (see :func:`_enclosure_map`).  Down/upsampling reuses
+    ``perception.interior_field``'s block-MAX ``_downsample`` and
+    bilinear ``_upsample`` verbatim; the work floor is local
+    (``_SP_WORK``), not ``INTERIOR_WORK_SIZE``.
+    """
+    h, w = int(shape[0]), int(shape[1])
+    if h < 3 or w < 3:
+        return np.zeros((h, w), np.float32)
+    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64),
+                                    _SP_WORK)
+    hw, ww = e.shape
+    if min(hw, ww) < 3:
+        return np.zeros((h, w), np.float32)
+    lam = _SP_K_LAM / float(min(hw, ww)) ** 2
+    cond = 1.0 / (1.0 + _SP_KAPPA * np.clip(e, 0.0, 1.0))
+    cond[0, :] = cond[-1, :] = cond[:, 0] = cond[:, -1] = 1.0
+    A, rhs = _sp_assemble(cond, lam)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MatrixRankWarning)
+        v_edge = spsolve(A, rhs)
+    if not np.isfinite(v_edge).all():
+        return np.zeros((h, w), np.float32)
+    v_edge = v_edge.reshape(hw, ww)
+    key = (hw, ww, float(lam))
+    v_free = _SP_FREE_CACHE.get(key)
+    if v_free is None:
+        Af, rhsf = _sp_assemble(np.ones((hw, ww)), lam)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", MatrixRankWarning)
+            _vf = spsolve(Af, rhsf)
+        if not np.isfinite(_vf).all():
+            return np.zeros((h, w), np.float32)
+        v_free = _vf.reshape(hw, ww)
+        # [Build Z9.5 F22] bound the free-solve cache (pure memo;
+        # keys are work-grid shapes x lam, practically a handful).
+        if len(_SP_FREE_CACHE) >= 32:
+            _SP_FREE_CACHE.clear()
+        _SP_FREE_CACHE[key] = v_free
+    enc = np.clip(1.0 - v_edge / np.maximum(v_free, 1e-9), 0.0, 1.0)
+    if enc.shape != (h, w):
+        enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
+    # [Phase B/Addendum-5] frame-border ABSTENTION: where the free
+    # solve is border-dominated (v_free >= 0.9, ~4px at cat1 scale,
+    # scaling with the diffusion length) the ratio carries no
+    # enclosure evidence -- a contour touching the frame edge is
+    # indistinguishable from open space there.  Encode can't-tell
+    # as the neutral midpoint 0.5 (signed field 0.0): threshold
+    # gates calibrated below/above abstain-pass / witness-absent
+    # respectively instead of voting "open" (0.0).
+    _vf_full = v_free
+    if _vf_full.shape != (h, w):
+        _vf_full = _upsample(_vf_full, ycen, xcen, h, w)
+    enc = np.asarray(enc, np.float64)
+    enc[_vf_full >= 0.9] = 0.5
+    return enc.astype(np.float32)
+
+
+def _texture_ridge(arr: np.ndarray,
+                     layers: BoundaryLayers) -> np.ndarray:
+    """[Build Z8b L6a] high-coherence NMS ridge on ``layers.texture``
+    in [0, 1]: texture magnitude (p99.5-normalised) gated by the
+    luminance structure-tensor coherence (x1.5 ramp) and thinned to
+    local maxima.  Raw ``layers.texture`` is never mutated; this is
+    a derived specialist view for the enclosure barrier only.
+    Measured: isoluminant stripe ring closes with or without it
+    (inside 0.969 raw / 0.971 ridge); uniform tabby field rises to
+    mean 0.087 (bounded, no flooding); cat1_t53 enclosure mean
+    +0.051 when augmented -- hence the explicit opt-in flag."""
+    tex = getattr(layers, "texture", None)
+    # [p6ext audit] capture uint8 BEFORE the float cast: a dark
+    # uint8 frame (max <= 1) defeated the max > 1.5 heuristic and
+    # its luminance ridge was computed on the raw 0-255 scale.
+    is_u8 = np.asarray(arr).dtype == np.uint8
+    a = np.asarray(arr, float)
+    h, w = a.shape[:2]
+    if tex is None:
+        return np.zeros((h, w), float)
+    tex = np.asarray(tex, float)
+    if tex.shape != (h, w):
+        return np.zeros((h, w), float)
+    lum = a.mean(axis=-1) if a.ndim == 3 else a
+    if is_u8 or (lum.size and float(lum.max()) > 1.5):
+        lum = lum / 255.0
+    from scipy.ndimage import gaussian_filter as _gf, maximum_filter as _mf
+    sm = _gf(lum, 1.0, mode="nearest")
+    gy, gx = np.gradient(sm)
+    jxx = _gf(gx * gx, 2.0, mode="nearest")
+    jyy = _gf(gy * gy, 2.0, mode="nearest")
+    jxy = _gf(gx * gy, 2.0, mode="nearest")
+    coh = np.sqrt((jxx - jyy) ** 2 + 4.0 * jxy ** 2) \
+        / np.maximum(jxx + jyy, 1e-12)
+    coh = np.clip(coh, 0.0, 1.0)
+    # [Build Z9.5 F10] noise floor BEFORE p99.5 normalisation:
+    # on a near-flat frame a 2/255 ripple (tex ~0.039, far below
+    # the consensus texture threshold 0.7 L*/px) became a 1.0
+    # enclosure wall.  Gate at 1/10 of that threshold (0.07).
+    _tex_floor = 0.07
+    tn = np.where(tex >= _tex_floor,
+                  np.clip(tex / max(float(np.percentile(tex, 99.5)),
+                                    1e-9), 0.0, 1.0),
+                  0.0)
+    ridge = tn * np.clip(coh * 1.5, 0.0, 1.0)
+    nms = ridge >= _mf(ridge, size=3, mode="nearest") - 1e-12
+    return np.where(nms, ridge, 0.0)
+
+
+def _enclosure_map(arr: np.ndarray, is_colour: bool,
+                   layers: BoundaryLayers,
+                   texture_ridge: bool = True) -> Tuple[np.ndarray, np.ndarray]:
+    """Dense enclosure from a *normalised* composed barrier (HxW
+    retained — never collapsed to a scalar here; see
+    :func:`_diffuse_enclosure` for why the diffusion is driven
+    directly).  Returns (interior [0,1], signed [-1,1]).
+
+    Barrier = max(luminance edge, chroma edge), each normalised to
+    [0,1] against the frame's own noise floor + p90 scale:
+    ``_edge_magnitude(lum)`` for luminance, and — colour frames —
+    ``_normalise_magnitude`` over the *pre-dilation* ``act_col`` map
+    (``layers.colour_pre``; pooled ``layers.colour`` only as a
+    pre-Z7d fallback).  The Z7c version fed the pooled act_col map
+    clipped to [0,1], bypassing all normalisation: cost flooded and
+    the enclosure clipped to 1.0 across ~95% of real frames.
+    Greyscale frames have no chroma barrier: luminance edge only."""
+    if is_colour:
+        pl = planes_from_rgb(arr, linear_chroma=True)
+        if pl is not None and "lum" in pl:
+            lum = np.asarray(pl["lum"], float)
+        else:
+            # [p6ext audit] fallback: reduce RGB to 2D luminance
+            # (_edge_magnitude takes 2D) and scale by dtype BEFORE
+            # dividing -- unconditional /255 crushed [0, 1] floats.
+            _fb = np.asarray(arr, float)
+            if _fb.ndim == 3:
+                _fb = _fb.mean(axis=-1)
+            if np.asarray(arr).dtype == np.uint8 or \
+                    (_fb.size and float(_fb.max()) > 1.5):
+                _fb = _fb / 255.0
+            lum = _fb
+        lum = np.asarray(lum, float)
+        edge = _edge_magnitude(lum)
+        act = getattr(layers, "colour_pre", None)
+        if act is None:
+            act = layers.colour  # pre-Z7d layers: pooled fallback
+        if act is not None:
+            e_col = _normalise_magnitude(np.asarray(act, float))
+            edge = np.maximum(edge, e_col)
+    else:
+        lum = np.asarray(arr, float)
+        if np.asarray(arr).dtype == np.uint8 or \
+                (lum.size and float(lum.max()) > 1.5):
+            lum = lum / 255.0
+        edge = _edge_magnitude(lum)
+    if texture_ridge:
+        # [Build Z8b L6a] ridge-gated texture barrier augmentation.
+        # Explicit flag: callers can compute/inspect raw (False) and
+        # augmented (True) enclosures independently; raw layers are
+        # never mutated.  NEVER raw texture/lstd into the barrier.
+        edge = np.maximum(edge, _texture_ridge(arr, layers))
+    interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
+    signed = (2.0 * interior - 1.0).astype(np.float32)
+    return interior, signed
+
+
+def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
+               depth_order: Optional[np.ndarray],
+               weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
+    """Per-pixel border-ownership gain fusion (read-only layer).
+
+    ``enclosure`` in [0, 1] (dense interior field), ``growth`` in
+    [0, 1] (soft F-consistency region, 1 inside the grown mask),
+    ``depth_order`` signed [-1, 1] or None.  Output prob in [0, 1].
+
+    [Build Z7f audit fix] the previous symmetric log-odds fusion
+    let a saturated enclosure (``enc=1.0`` -> +7.60) exactly cancel
+    an absent figure (``cons=-1`` -> -7.60), painting the whole
+    enclosed background at prob 0.50 (the orange glow), and let
+    ``enc=0.0`` (-7.60) punch holes through grown interior.  The
+    corrected fusion treats the three cues by their actual type:
+
+    - ``consistency`` (from ``growth``) is the bipolar backbone,
+      clipped to [-0.95, +0.95] before logit -- bounded evidence,
+      so no single cue can veto the grown region;
+    - ``enclosure`` is UNIPOLAR positive support: clipped to
+      [0, 0.85] and scaled by 2 (max +1.7 logit at weight 1), never
+      negative -- an unenclosed interior pixel loses nothing, and
+      an enclosed exterior gains nothing once the growth gate
+      (``growth > 0.01``) is off;
+    - ``depth_order`` modulates only where growth already exists
+      (``growth > 0.05``), preserving ``near != figure``.
+
+    Exterior plateau (growth 0, enclosure 1) now reads
+    sigmoid(-2.94) ~= 0.05; grown interior at enclosure 0 reads
+    sigmoid(+2.94) ~= 0.95.  Unknown weight names are skipped;
+    ``None`` depth order abstains on that cue.  Vectorised;
+    scalar-reference parity is unit-tested (< 1e-6)."""
+    wmap = dict(weights)
+    enc = np.clip(np.asarray(enclosure, np.float64), 0.0, 1.0)
+    gro = np.clip(np.asarray(growth, np.float64), 0.0, 1.0)
+    cons = np.clip(2.0 * gro - 1.0, -0.95, 0.95)
+    lo = np.zeros(enc.shape, np.float64)
+    if "consistency" in wmap:
+        lo = lo + float(wmap["consistency"]) \
+            * np.log((1.0 + cons) / (1.0 - cons))
+    if "enclosure" in wmap:
+        lo = lo + np.where(
+            gro > 0.01,
+            float(wmap["enclosure"]) * np.clip(enc, 0.0, 0.85) * 2.0,
+            0.0)
+    if depth_order is not None and "parallax" in wmap:
+        lo = lo + np.where(
+            gro > 0.05,
+            float(wmap["parallax"])
+            * np.clip(np.asarray(depth_order, np.float64), -1.0, 1.0),
+            0.0)
+    lo = np.clip(lo, -30.0, 30.0)
+    return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
+```
+
+### `parameters/_text.py:796-796` — const `INTERIOR_CHROMA_BARRIER`
+
+```python
+INTERIOR_CHROMA_BARRIER: bool = os.environ.get("INTERIOR_CHROMA_BARRIER", "1") != "0"
+```
+
+### `parameters/_text.py:794-794` — const `INTERIOR_EDGE_ABS_MIN`
+
+```python
+INTERIOR_EDGE_ABS_MIN: float = float(os.environ.get("INTERIOR_EDGE_ABS_MIN", "%.10f" % (0.5 / 255.0)))
+```
+
+### `parameters/_text.py:507-507` — const `INTERIOR_EDGE_FLOOR_PCT`
+
+```python
+INTERIOR_EDGE_FLOOR_PCT: float = 95.0
+```
+
+### `parameters/_text.py:509-509` — const `INTERIOR_EDGE_NOISE_K`
+
+```python
+INTERIOR_EDGE_NOISE_K: float = 2.0
+```
+
+### `parameters/_text.py:497-497` — const `INTERIOR_EDGE_PENALTY`
+
+```python
+INTERIOR_EDGE_PENALTY: float = 6.0
+```
+
+### `parameters/_text.py:511-511` — const `INTERIOR_EDGE_SCALE_PCT`
+
+```python
+INTERIOR_EDGE_SCALE_PCT: float = 90.0
+```
+
+### `parameters/_text.py:499-499` — const `INTERIOR_ENCLOSURE_SCALE`
+
+```python
+INTERIOR_ENCLOSURE_SCALE: float = 3.0
+```
+
+### `parameters/_text.py:505-505` — const `INTERIOR_FIELD_CACHE_SIZE`
+
+```python
+INTERIOR_FIELD_CACHE_SIZE: int = 8
+```
+
+### `parameters/_text.py:503-503` — const `INTERIOR_PROBE_PX`
+
+```python
+INTERIOR_PROBE_PX: float = 3.0
+```
+
+### `parameters/_text.py:424-424` — const `INTERIOR_TEXTURE_BARRIER`
+
+```python
+INTERIOR_TEXTURE_BARRIER = True
+```
+
+### `parameters/_text.py:501-501` — const `INTERIOR_WORK_SIZE`
+
+```python
+INTERIOR_WORK_SIZE: int = 64
+```
+
+### `perception/filters.py:34-51` — def `luminance_adapt`
+
+```python
+def luminance_adapt(lum: np.ndarray) -> np.ndarray:
+    """Divisive local luminance adaptation (Weber regime).
+
+    R = L / (L + L0 + A * Lbar_local).
+
+    Scaling the whole scene by k leaves R unchanged once k*Lbar >> L0, so a
+    shadowed and a sunlit copy of the same material produce the SAME
+    signature. Output in [0, 1).
+
+    [B19 NOTE] R is in [0,1) but its MEAN is well below 1 (typically ~0.4-0.5),
+    so every absolute threshold calibrated on raw luminance is now too high by
+    roughly 2x. B18's noise floor must be measured on ADAPTED energy; see the
+    B18 note. Re-measure the B1 block weights at the same time.
+    """
+    lum = np.clip(np.asarray(lum, np.float64), 0.0, None)
+    s = max(2.0, P.LUM_ADAPT_FRAC * min(lum.shape[:2]))
+    lbar = gaussian_filter(lum, sigma=s, mode="reflect")
+    return (lum / (lum + P.LUM_ADAPT_L0 + P.LUM_ADAPT_A * lbar + _TINY)).astype(np.float32)
+```
+
+### `perception/filters.py:73-97` — def `opponent_channels`
+
+```python
+def opponent_channels(rgb, *, linear_chroma: bool = True):
+    """Retinal/LGN colour transform.
+
+    Hurvich & Jameson 1957; De Valois 1960; Zeki 1980; Buchsbaum 1980.
+    """
+    arr = np.asarray(rgb)
+    # Luminance is always linear BT.709 before any configured output transfer.
+    # The old encoded-chroma readout stays available for frozen experiments.
+    lum = linear_grey(arr)
+    if arr.ndim == 3 and arr.shape[-1] >= 3:
+        rgb3 = arr[..., :3]
+        if (rgb3.dtype == np.uint8 or np.issubdtype(rgb3.dtype, np.integer)
+                or (rgb3.size and float(np.asarray(rgb3).max()) > 1.5)):
+            rgb3 = rgb3.astype(np.float32) / 255.0
+        if linear_chroma:
+            rgb3 = srgb_to_linear(np.clip(rgb3, 0.0, 1.0))
+        r, g, b = rgb3[..., 0], rgb3[..., 1], rgb3[..., 2]
+        rg, by = r - g, b - 0.5 * (r + g)
+    else:
+        # Grayscale (2D or <3 channels): there is no chroma to measure.
+        rg = np.zeros_like(lum, dtype=np.float32)
+        by = np.zeros_like(lum, dtype=np.float32)
+    return np.stack(
+        [lum, rg, by], axis=-1
+    ).astype(np.float32)
+```
+
+### caller `lenses/v4.py:38-66` (references `interior_field`)
+
+```python
+    get_population_axes,
+    population_axis,
+    population_for_bins,
+    population_for_slot_value,
+    population_from_named_vectors,
+    population_from_values,
+    population_slot_vector,
+    quantise,
+    slot_axes,
+)
+from core.population import soft_bump_from_value  # noqa: F401
+from core.slots import slot_slice, slot_value  # noqa: F401
+from perception.contour_field import field_from_luminance  # noqa: F401
+from perception.chain_flanks import planes_from_rgb  # noqa: F401
+from perception.interior_field import (  # noqa: F401
+    interior_field_for,
+    interior_weighted_sample,
+)
+from perception.rich import (  # noqa: F401
+    texture_richness,
+)
+from perception.depth import (  # noqa: F401
+    _extract_member_anchors,
+    spatial_clustering,
+)
+from lenses.derived_common import (  # noqa: F401
+    CURVATURE_TEMPLATES,
+    _canonical_curvature_sequence,
+    _chamfer,
+```
+
+### caller `lenses/v4.py:377-405` (references `interior_weighted_sample`)
+
+```python
+    Returns None when there is no field/planes; a per-key None means that
+    plane's weighted mean had no support (all weights vanished) and the caller
+    keeps its own fallback -- never a fabricated zero.
+    """
+    if interior is None or not planes:
+        return None
+    enc = interior.get("interior") if isinstance(interior, dict) else interior
+    if enc is None:
+        return None
+
+    def _s(key: str) -> Optional[float]:
+        p = planes.get(key)
+        if p is None:
+            return None
+        return interior_weighted_sample(p, enc, x, y, radius)
+
+    lum = _s("lum")
+    sat = _s("sat")
+    tc = _s("hue_cos")
+    ts = _s("hue_sin")
+    tex = _s("tex")
+    hue: Optional[float] = None
+    if tc is not None and ts is not None and (abs(tc) + abs(ts)) > 1e-12:
+        hue = float(math.atan2(ts, tc) % (2.0 * math.pi))
+    return {"lum": lum, "sat": sat, "hue": hue, "tex": tex}
+
+
+def _symmetry_measurements(pts):
+    """The symmetry SCORE and the symmetry AXIS ANGLE of a closed outline.
+```
+
+### caller `lenses/v4.py:413-441` (references `_chamfer`)
+
+```python
+    over the axes is below P.SYM_ISOTROPIC_SPREAD): there is no preferred
+    axis, and the emitter's lookup key keeps the undefined sentinel.
+    """
+    R = _resample_closed(pts, P.SYM_RESAMPLE_N)
+    if R is None:
+        return 0.0, None
+    R = R - R.mean(axis=0)
+    rms = math.sqrt(float((R ** 2).sum(axis=1).mean())) + 1e-12
+    tol = P.SYM_TAU * rms
+    scores = []
+    for k in range(P.SYM_N_AXES):
+        phi = k * math.pi / P.SYM_N_AXES
+        c2, s2 = math.cos(2 * phi), math.sin(2 * phi)
+        M = np.array([[c2, s2], [s2, -c2]])
+        scores.append(max(0.0, 1.0 - _chamfer(R @ M.T, R) / tol))
+    best_k = int(np.argmax(scores))
+    spread = max(scores) - min(scores)
+    axis = (None if spread < P.SYM_ISOTROPIC_SPREAD
+            else best_k * math.pi / P.SYM_N_AXES)
+    return float(max(scores)), axis
+
+
+def _region_shape_measurements(poly, observation, closed):
+    """The CONTINUOUS measurements behind the REGION_SHAPE slots.
+
+    polyline_shape_descriptor (lenses/derived_common.py) returns
+    only the BINS; the graded code needs the pre-quantisation values, so
+    they are recomputed here from the SAME polyline with the SAME formulas
+    (the curvature histogram, the shoelace area and the elongation
+```
+
+### caller `p6ext/figure.py:48-76` (references `interior_field`)
+
+```python
+  HARD RULE (Nadler / Angelaki / DeAngelis: parallax has meaning
+  only relative to a self-motion reference): **near != figure.**
+  Depth order never labels the figure — it enters only the
+  border-ownership fusion below (an order flip across a boundary is
+  seam evidence).  Production depth order comes from
+  ``matching.m70.dorsal.motion_parallax_order`` (ego-gated; abstains
+  unless the regime is translation-parallax); callers rasterize it.
+  ``None`` for either map = unobservable = clean abstention.
+* **Enclosure reconciliation:** the dense enclosure map (retained
+  H×W — not collapsed to a per-place scalar as in the lens path) is
+  exposed as ``FigureRegion.enclosure``.  [Build Z7d] its barrier is
+  composed from noise-floor-normalised components (luminance edge +
+  pre-dilation ``act_col``) and diffused with a screened-Poisson
+  solver [Build Z7h] (see :func:`_diffuse_enclosure`) — the raw
+  texture-orientation barrier that ``interior_field()`` injects
+  internally is measured to flood textured frames and is excluded
+  (see :func:`_diffuse_enclosure`).  It reconciles with the
+  consistency growth in the gain fusion; it does not gate the mask
+  (the mask is the measured consistency region).
+* **Border-ownership gain fusion:** the soft output ``prob`` is a
+  read-only gain layer (Roelfsema, Lamme & Spekreijse 1998: gain
+  spread across a figure without overwriting raw feature maps)
+  fused through ``perception.ownership`` (``ownership_logodds`` +
+  ``ownership_probability``) from per-pixel cues: enclosure sign,
+  consistency sign, and parallax depth order when supplied.  This is
+  the dense analogue of border-ownership assignment (Zhou, Friedman
+  & von der Heydt 2000) with contour-completion-side support in the
+  spirit of the association field (Field, Hayes & Hess 1993); the
+  hole-filling/closing here is engineering pooling, NOT literal
+```
+
+### caller `p6ext/figure.py:95-123` (references `_downsample`)
+
+```python
+from typing import Dict, Optional, Sequence, Tuple
+import warnings
+
+import numpy as np
+from scipy.ndimage import (binary_closing, binary_dilation,
+                           binary_erosion, binary_fill_holes,
+                           distance_transform_edt, gaussian_filter, label,
+                           sobel, uniform_filter)
+
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import MatrixRankWarning, spsolve
+
+from matching.m70.placemap import _rgb_to_lab
+from perception.chain_flanks import planes_from_rgb
+from perception.interior_field import (_downsample, _edge_magnitude,
+                                       _normalise_magnitude, _upsample)
+from p6ext.consensus import (CAUSE_COLOUR_ONLY, CAUSE_LUMINANCE_ONLY,
+                             CAUSE_MOTION_ONLY, CAUSE_MULTI,
+                             CAUSE_TEXTURE_ONLY, BoundaryLayers)
+
+# cause code -> reporting barrier weight multiplier (luminance down)
+_CAUSE_W = {
+    CAUSE_MULTI: 1.0,
+    CAUSE_COLOUR_ONLY: 0.85,
+    CAUSE_TEXTURE_ONLY: 0.85,
+    CAUSE_MOTION_ONLY: 0.85,
+    CAUSE_LUMINANCE_ONLY: 0.25,
+}
+
+```
+
+### caller `p6ext/figure.py:234-262` (references `interior_field`)
+
+```python
+@dataclass
+class FigureRegion:
+    """Typed F output.  ``mask`` is always an HxW bool array (all
+    False when abstaining); ``abstain_reason`` is None iff a region
+    was actually grown.  ``available`` records per-cue observability
+    (parallax False when no evidence map was supplied)."""
+    mask: np.ndarray                       # bool HxW figure mask
+    prob: np.ndarray                       # float32 HxW soft F in [0,1]
+    contour: np.ndarray                    # bool HxW silhouette pixels
+    abstain_reason: Optional[str] = None
+    available: Dict[str, bool] = field(default_factory=dict)
+    contributions: Dict[str, float] = field(default_factory=dict)
+    seed_pixels: int = 0
+    mask_pixels: int = 0
+    # [Build Z7c] reused dense interior_field enclosure ([0,1] HxW,
+    # computed even when F abstains) and the ownership-fused gain map
+    # (== prob when fusion ran; None on abstention).
+    enclosure: Optional[np.ndarray] = None
+    ownership: Optional[np.ndarray] = None
+    # [Build Z7e] which seed source produced this frame's seeds:
+    # "cold_anchors" (memory-matched anchors through the seed
+    # filter), "temporal_F" (interior core of the warped previous
+    # VERIFIED F mask), "both", or "none" (nothing survived).
+    # Recorded on every region, popped or abstaining, so sheets and
+    # stats can report the source honestly.
+    seed_source: str = "cold_anchors"
+    # filter_seed_points info dict for this frame (gate counts +
+    # abstention reason), when the caller ran the filter.
+    seed_info: Dict[str, object] = field(default_factory=dict)
+```
+
+### caller `perception/fragment_ownership.py:281-309` (references `interior_field`)
+
+```python
+
+def _enclosure_cue(field: Optional[Dict[str, np.ndarray]],
+                   point: Tuple[float, float],
+                   normal: Tuple[float, float]) -> Optional[float]:
+    """Multi-scale interior-field difference across the edge.
+
+    The interior field is sampled at several probes (multiples of
+    INTERIOR_PROBE_PX). The nearer probes carry more weight, because the local
+    interior/exterior split at the edge is the more specific evidence; the
+    wider probes supply the global enclosedness. Returns None when there is no
+    field, so the cue is a non-vote rather than a fabricated 0.
+    """
+    if field is None:
+        return None
+    from perception.interior_field import ownership_from_enclosure
+    probes = tuple(getattr(P, "BO_SURROUND_PROBES", (1.0, 2.0, 4.0)))
+    if not probes:
+        return None
+    num = 0.0
+    den = 0.0
+    for k, scale in enumerate(probes):
+        probe = float(P.INTERIOR_PROBE_PX) * float(scale)
+        v = ownership_from_enclosure(field, point, normal, probe=probe)
+        w = 1.0 / (k + 1.0)
+        num += w * float(v)
+        den += w
+    if den <= 1e-12:
+        return None
+    return max(-1.0, min(1.0, num / den))
+```
+
+### caller `perception/fragment_ownership.py:594-622` (references `interior_field`)
+
+```python
+      the owner is on when ``signed > 0``.
+    * ``turn`` -- signed discrete turn in TRAVEL order, normalised by pi/2
+      into [-1, 1].  Owner-relative curvature is ``turn * sign(signed)``.
+    * ``chain``, ``n_chain``, ``closed`` -- chain membership and closure.
+
+    These keys are derived from the same travel walk as ``signed``; adding
+    them changes no existing value.
+    """
+    if not chain_dets or not anchor_positions:
+        return []
+
+    lum = _luminance(observation)
+    interior = None
+    try:
+        from perception.interior_field import interior_field_for
+        interior = interior_field_for(observation, luminance=lum)
+    except Exception:
+        interior = None
+    median_wl = _median_wavelength(observation)
+    if median_wl is None or median_wl <= 0.0:
+        base = float(extraction_scale) if extraction_scale > 0.0 else 1.0
+        median_wl = base * 0.5
+    offset = float(PERPENDICULAR_SCALE) * float(median_wl)
+    tjs = _t_junctions(observation, t_junction_positions)
+    junction_radius = float(P.BO_PARTNER_RADIUS_SCALE) * offset
+    weights = _weights()
+
+    fragments: List[Dict[str, Any]] = []
+    for det in sorted(chain_dets, key=_detection_sort_key):
+```
+
+## Pin tests (index only — bodies live in tests/)
+
+- `tests/test_build_f3_audit_fixes.py`: `test_bent_beam_arc_not_beaten_by_s_bend`, `test_border_illuminant_abstains_on_black_border`, `test_bundle3d_accepts_v1_rejects_v2`, `test_color_constancy_linear_light_and_scale_unified`, `test_dense_field_luminance_orientation_is_chroma_free`, `test_extra_agreement_allowlist`, `test_f3b_proposal_matrix_ignores_masked_colour`, `test_f3b_vote_conflict_denominator_excludes_removed_colour`, `test_field_cache_key_uses_all_triple_components`, `test_motif_similarity_v1_and_fails_loud_on_mixed`, `test_pc_eval_motif_llr_symmetric_pairing`, `test_pc_eval_vote_conflict_raw_and_cache_keys`, `test_rgb_to_lab_scale_normalisation_is_unified`, `test_sample_lab_masks_invalid_pixels`, `test_selective_clip_thresholds_are_linear`, `test_surface_activity_is_pure_log_difference_no_floor`, `test_texture_barrier_absolute_floor`, `test_view_precompute_equivalence_and_speed`, `test_w_cross_has_no_w_th_factor`
+- `tests/test_m38_b_fixes.py`: `test_an_isoluminant_boundary_is_a_wall`, `test_an_unmeasured_hue_is_a_flat_axis_not_bin_zero`, `test_the_field_reads_the_observation_colour`, `test_the_grey_is_bt709_on_linear_light`
+- `tests/test_m53_part_a.py`: `test_a2_isoluminant_probe_chroma_vs_no_chroma`, `test_a4_surface_population_abstains_when_unmeasured`, `test_c3_texture_barrier_separates_orthogonal_gratings`
+- `tests/test_z7c_reconcile.py`: `test_abstain_band_borderline_z7c`, `test_act_col_brown_on_blue_and_isoluminant`, `test_depth_order_near_is_not_figure`, `test_interior_field_dense_act_col_barrier`, `test_moving_head_still_torso_united_stripe_in_f_not_b`, `test_noncat_object_and_empty_scene_abstention`, `test_parallax_unobservable_and_invalid_inputs_abstain`, `test_shadow_hue_change_fails_part1`, `test_shadow_pure_cast_shadow_passes_both_parts`, `test_shadow_specular_highlight_and_flat`, `test_shadow_textured_dark_material_fails_part2`
+- `tests/test_z7d_enclosure_seeding.py`: `test_filter_seed_points_appearance_gate_and_abstentions`, `test_filter_seed_points_enclosure_gate_stops_poisoned_belief`, `test_filter_seed_points_rejects_off_object_distractors`, `test_fuse_gain_no_flood_when_consistency_negative`, `test_fuse_gain_vectorised_matches_scalar_reference`, `test_near_not_figure_regression`, `test_shadow_two_part_regressions`
+- `tests/test_z7f_info_consistency.py`: `test_cold_pool_abstains_without_fg_identity`, `test_colour_v2_metadata_excluded_neutrals_abstain`, `test_default_cfg_bit_identical_and_near_not_figure`, `test_eval_harness_persistence_wiring`, `test_freeze_anchor_default_is_legacy`, `test_freeze_anchor_defers_low_info_then_freezes_structured`, `test_freeze_warmup_resets_on_lowinfo_and_proto_jump`, `test_fuse_gain_exterior_plateau_no_glow_interior_no_holes`, `test_grey_normalization_float_uint8_and_dark`, `test_interior_stripe_holefill_survives_in_F_typed_in_B`, `test_orientation_gate_seals_stripes_control_unites`, `test_origin_lut_cold_priority_and_ttl_reset`, `test_pooling_ridges_stay_distinct`, `test_recall_coverage_asymmetric_cross_regime`, `test_regressions_bundle_rasterize_fingerprint_persist`, `test_richness_archetype_ordering`, `test_sample_bilinear_outside_domain_zero`, `test_shading_step_unites_and_hue_step_seals`, `test_shading_trio_audit_criteria`, `test_shadow_achroma_zero_warm_coloured_high`, `test_single_ridge_enclosure_no_clip1_ring_contrast_kept`, `test_slot0_veto_never_emits_verified`, `test_z7e_ttl_decay_guard_untouched`
+- `tests/test_z8b_phase2a.py`: `test_l2b_moving_disk_sealed_same_appearance`, `test_l2b_moving_tail_same_fur_not_sliced`, `test_l4_cast_shadow_allowance_crosses_when_lstd_ablated`, `test_l4_neutral_and_material_steps_stay_sealed`, `test_l4_smooth_ramp_walks_with_widened_drift`, `test_l5a_ramp_and_step_own_side_not_vetoed`, `test_l6a_ridge_flag_augments_without_flooding`, `test_l8_stays_unwired_after_flood_measurement`, `test_raw_specialist_maps_unmodified_by_build_figure`

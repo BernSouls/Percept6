@@ -1,0 +1,36 @@
+# ATTACH_LIST for 09_attention_memory — hand ALL of these to the AI alongside WIRING.md
+# (owned files + pin tests)
+matching/m70/attention_wiring.py
+p6ext/adapters.py
+p6ext/memory_attention.py
+p6ext/partgraph.py
+p6ext/runner.py  # slice :3175-3319
+p6ext/runner.py  # slice :3639-3713
+p6ext/runner.py  # slice :1716-1739
+tests/test_build_j.py
+tests/test_build_l.py
+tests/test_build_q.py
+tests/test_build_s.py
+tests/test_build_v.py
+tests/test_l11_l13_l15a_flags.py
+tests/test_l7_l8_l9_l15b_flags.py
+tests/test_m70_audit_fixes.py
+tests/test_m70_wiring_smoke.py
+tests/test_new_cues.py
+tests/test_p6ext.py
+tests/test_p6ext_audit_fixes.py
+tests/test_wiring_contracts.py
+tests/test_z5_fixes.py
+tests/test_z6_attention.py
+tests/test_z7a_consensus.py
+tests/test_z7b_figure.py
+tests/test_z7c_reconcile.py
+tests/test_z7e_runner_persistence.py
+tests/test_z7f_info_consistency.py
+tests/test_z7g_fixes.py
+tests/test_z7h_fixes.py
+tests/test_z8d_phase3.py
+tests/test_z95_checkpoint1.py
+tests/test_z95_phaseA_widths.py
+docs/mechanisms/09_attention_memory/WIRING.md
+docs/mechanisms/09_attention_memory/CONTEXT_BUNDLE.md

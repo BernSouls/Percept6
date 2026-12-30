@@ -1,0 +1,24 @@
+# ATTACH_LIST for 03_consensus — hand ALL of these to the AI alongside WIRING.md
+# (owned files + pin tests)
+p6ext/consensus.py
+tests/test_atoms_part2.py
+tests/test_build_t.py
+tests/test_build_u.py
+tests/test_p6ext_audit_fixes.py
+tests/test_phaseB_figure.py
+tests/test_wiring_contracts.py
+tests/test_z7a_consensus.py
+tests/test_z7b_figure.py
+tests/test_z7c_reconcile.py
+tests/test_z7d_enclosure_seeding.py
+tests/test_z7e_runner_persistence.py
+tests/test_z7f_info_consistency.py
+tests/test_z7g_fixes.py
+tests/test_z7h_fixes.py
+tests/test_z8a_phase1.py
+tests/test_z8b_phase2a.py
+tests/test_z8d_phase3.py
+tests/test_z95_checkpoint2.py
+tests/test_z95_checkpoint3.py
+docs/mechanisms/03_consensus/WIRING.md
+docs/mechanisms/03_consensus/CONTEXT_BUNDLE.md
