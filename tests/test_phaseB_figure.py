@@ -77,3 +77,27 @@ def test_enclosure_abstains_at_frame_borders():
     assert np.allclose(enc[:, 0], 0.5)
     assert np.allclose(signed[0, :], 0.0)       # signed neutral
     assert float(enc[24:40, 30:50].mean()) > 0.6  # interior intact
+
+
+# ----------------------------------------------------------- Addendum-6a
+
+def test_fb_consistency_abstains_motion():
+    """[Phase B/Addendum-6] motion abstains per-pixel where the
+    forward/backward flow pair does not close, and in the border
+    band whose warped targets are unverifiable; a consistent pair
+    keeps the motion claim."""
+    from p6ext.consensus import compute_boundary_layers as _cbl
+    h, w = 40, 80
+    img = np.full((h, w, 3), (150, 150, 150.0))
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    fwd = np.zeros((h, w, 2)); fwd[..., 0] = 0.2 * xx
+    bwd = np.zeros((h, w, 2)); bwd[..., 0] = -xx / 6.0  # exact inverse
+    good = _cbl(img, flow=fwd, flow_bwd=bwd)
+    assert good.available.get("motion_fb") is True
+    assert float(good.motion[:, 40].mean()) > 0.05       # interior claims
+    assert float(good.motion[:, :3].mean()) == 0.0       # border abstains
+    bad = _cbl(img, flow=fwd, flow_bwd=np.zeros_like(bwd))
+    assert float(bad.motion[:, 40].mean()) == 0.0        # pair doesn't close
+    legacy = _cbl(img, flow=fwd)                          # no bwd supplied
+    assert legacy.available.get("motion_fb") is False
+    assert float(legacy.motion[:, 40].mean()) > 0.05

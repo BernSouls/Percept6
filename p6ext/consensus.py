@@ -137,6 +137,15 @@ class ConsensusConfig:
     chroma_thr: float = 0.25      # activity_col ratio (== DENSE_TAU)
     texture_thr: float = 0.7      # two-sided local-std difference per px
     motion_thr: float = 0.12      # flow-gradient Frobenius norm
+    # [Phase B/Addendum-6] forward/backward flow consistency:
+    # motion abstains where |F(x) + B(x+F(x))| > motion_fb_tol
+    # (px/frame), and also where the warped target leaves the
+    # frame or lands within motion_fb_margin px of the border
+    # (Farneback border padding is structurally unverifiable --
+    # measured cat3: the border band held ~53% of all
+    # MOTION_ONLY pixels at 3.7x interior density).
+    motion_fb_tol: float = 1.0
+    motion_fb_margin: int = 5
     ratio_cap: float = 2.0        # per-cue strength-ratio cap
     # [Build Z7c] two-part physical shadow test (see
     # _shadow_likelihood): side-sampling offset along the edge normal,
@@ -481,7 +490,7 @@ def _shadow_likelihood(lum01: np.ndarray, opp: Optional[np.ndarray],
     return (edge_gate * part1 * part2).astype(np.float32)
 
 
-def compute_boundary_layers(image, flow=None, *,
+def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                             cfg: Optional[ConsensusConfig] = None
                             ) -> BoundaryLayers:
     """Typed dense boundary layer for one frame.
@@ -489,6 +498,11 @@ def compute_boundary_layers(image, flow=None, *,
     ``image``: (H,W,3) RGB (uint8 0–255 or float) or (H,W) greyscale.
     ``flow``: optional dense (H,W,2) flow in px/frame (fx, fy); when
     None the motion cue abstains (``motion=None``) rather than voting.
+    ``flow_bwd``: optional backward flow (current->previous frame);
+    when supplied, the motion cue abstains per-pixel where the
+    forward/backward pair is inconsistent or the warped target is
+    unverifiable at the border ([Phase B/Addendum-6]); when None
+    the consistency check itself abstains (legacy behaviour).
     """
     cfg = cfg or ConsensusConfig()
     arr, is_colour = _validate_image(image)
@@ -538,12 +552,35 @@ def compute_boundary_layers(image, flow=None, *,
     g_tex = np.maximum(diff_x, diff_y) / (2.0 * d)
 
     g_mot: Optional[np.ndarray] = None
+    _motion_fb = False
     if flow is not None:
         fl = _validate_flow(flow, (h, w))
         ms = float(cfg.motion_sigma)
         fx = gaussian_filter(fl[:, :, 0], ms, mode="nearest")
         fy = gaussian_filter(fl[:, :, 1], ms, mode="nearest")
         g_mot = np.sqrt(_grad_mag(fx) ** 2 + _grad_mag(fy) ** 2)
+        if flow_bwd is not None:
+            # [Phase B/Addendum-6] FB consistency: sample B at the
+            # forward target x+F(x); abstain where the pair does
+            # not close (|F+B| > tol), where the target leaves the
+            # frame, or lands within the border margin (padded
+            # Farneback flow there is unverifiable).
+            _motion_fb = True
+            _bw = _validate_flow(flow_bwd, (h, w))
+            from scipy.ndimage import map_coordinates as _mc
+            _yy, _xx = np.mgrid[0:h, 0:w].astype(np.float64)
+            _tx = _xx + fl[:, :, 0]
+            _ty = _yy + fl[:, :, 1]
+            _mg = int(cfg.motion_fb_margin)
+            _bad = ((_tx < _mg) | (_tx > (w - 1 - _mg))
+                    | (_ty < _mg) | (_ty > (h - 1 - _mg)))
+            _bx = _mc(_bw[:, :, 0], [_ty, _tx], order=1,
+                      mode="constant", cval=0.0)
+            _by = _mc(_bw[:, :, 1], [_ty, _tx], order=1,
+                      mode="constant", cval=0.0)
+            _res = np.hypot(fl[:, :, 0] + _bx, fl[:, :, 1] + _by)
+            _bad |= _res > float(cfg.motion_fb_tol)
+            g_mot = np.where(_bad, 0.0, g_mot)
 
     lum_hi = g_lum >= cfg.lum_thr
     col_hi = (g_col >= cfg.chroma_thr) if g_col is not None \
@@ -592,6 +629,7 @@ def compute_boundary_layers(image, flow=None, *,
         motion=None if g_mot is None else g_mot.astype(np.float32),
         available={"luminance": True, "colour": bool(is_colour),
                    "texture": True, "motion": g_mot is not None,
+                   "motion_fb": bool(_motion_fb),
                    "shadow": True},
         shadow=shadow,
         luminance_pre=g_lum_pre.astype(np.float32),

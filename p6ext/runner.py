@@ -3381,7 +3381,11 @@ class Stage1Runner:
                 g0, g1, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)
             flow_bwd = np.asarray(cv2.calcOpticalFlowFarneback(
                 g1, g0, None, 0.5, 3, 15, 3, 5, 1.2, 0), float)  # persist warp + parallax residual (not a sidecar)
-        layers = compute_boundary_layers(arr, flow=flow)
+        # [Phase B/Addendum-6] FB consistency: flow_bwd already
+        # computed above for persist/parallax; consensus abstains
+        # motion where the pair does not close (incl. borders).
+        layers = compute_boundary_layers(arr, flow=flow,
+                                         flow_bwd=flow_bwd)
         # depth order: rasterize the RESOLVED multi-cue DAG when
         # any cue observed this frame; gain modulation only.
         # [Build Z8a L2a] previously only the motion_parallax cue
