@@ -1,3 +1,229 @@
+### caller `mechanisms/attention_memory/adapters.py:23-51` (references `AnchorResult`)
+
+```python
+
+
+def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
+                  min_correspondences=4, **verify_kwargs):
+    """build_inputs(obs, reasons, allow_3d) -> None, or
+    (cloud, correspondences, depth_order_edges, inlier_ids(result)).
+    Edges must be in the target view's frame."""
+    def anchor(obs, reasons, allow_3d):
+        #: [Build Q guard] allow_3d is enforced HERE, not delegated:
+        #: with allow_3d=False the 3D verification never runs (no
+        #: cloud build, no verify_cloud) -- fall back to the 2D
+        #: refresh on drift, else abstain.
+        if not allow_3d:
+            if refresh_2d and "drift" in reasons and refresh_2d(obs):
+                return AnchorResult(Status.REFRESHED_2D)
+            return AnchorResult(Status.ABSTAINED)
+        inputs = build_inputs(obs, reasons, allow_3d)
+        if inputs is None:
+            if refresh_2d and "drift" in reasons and refresh_2d(obs):
+                return AnchorResult(Status.REFRESHED_2D)
+            return AnchorResult(Status.ABSTAINED)
+        cloud, corr, edges, inlier_ids = inputs
+        r = verify_cloud(cloud, corr, depth_order_edges=edges,
+                         min_correspondences=min_correspondences, **verify_kwargs)
+        if r.n_correspondences < min_correspondences:
+            return AnchorResult(Status.ABSTAINED)
+        if not r.accepted:
+            return AnchorResult(Status.REJECTED)
+        return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
+```
+
+### caller `mechanisms/attention_memory/attention_wiring.py:134-162` (references `Depth`)
+
+```python
+    for p in pm.places:
+        r = readouts[p.place_id]
+        d = by_depth.get(p.place_id)
+        place_oz = bool(getattr(p, 'observable_z', False))
+        if d is not None:
+            depth_oz = bool(getattr(d, 'observable', False))
+            if place_oz:
+                if not depth_oz:
+                    raise ValueError('conflicting depth observability for ' + p.place_id)
+                z = float(d.z)
+                sigma = float(d.sigma_z)
+                if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                    raise ValueError('invalid explicit depth for ' + p.place_id)
+                if float(p.z) != z or float(p.sigma_z) != sigma:
+                    raise ValueError('conflicting Place and Depth values for ' + p.place_id)
+                oz = True
+            else:
+                oz = depth_oz
+                if oz:
+                    z = float(d.z)
+                    sigma = float(d.sigma_z)
+                    if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+                        raise ValueError('invalid explicit depth for ' + p.place_id)
+                else:
+                    z = sigma = None
+        elif place_oz:
+            oz = True
+            z, sigma = float(p.z), float(p.sigma_z)
+            if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
+```
+
+### caller `mechanisms/attention_memory/attention_wiring.py:194-222` (references `orbit_depth`)
+
+```python
+        scale=kwargs.pop('scale', _scale), **kwargs)
+
+
+def filter_epipolar_candidates(pm_a, pm_b, view_a, view_b, **kwargs):
+    return bundle3d.filter_candidates(pm_a, pm_b, view_a, view_b, **kwargs)
+
+
+def fuse_depths(observations, **kwargs):
+    return bundle3d.fuse_depths(observations, **kwargs)
+
+
+def optional_orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs):
+    """Dorsal orbit depth (wired at matching.m70.dorsal since Pack 1 M2)."""
+    import mechanisms.motion_ego_rigidity.dorsal as dorsal
+    return dorsal.orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs)
+
+
+def knob_from_vsim(confidence, params, *, modulated_channel, secondary_cue_channel=None,
+                   secondary_cue_score=None, secondary_threshold,
+                   already_structure_modulated=False, failure_mode='reset',
+                   tau_min=0.8, tau_max=None, failure_scale=None,
+                   require_unmodulated=True, pin_id=None, place_id=None,
+                   query_id=None):
+    """VariableSimilarity + pre-modulation secondary score -> bounded KnobDecision.
+
+    A5 lower bound is locked to tau_min=0.8 by default even when the
+    VariableSimilarity profile has min_scale=0.75 (pass tau_min to override).
+    Pass a `SecondaryEvidence(..., modulated=False)` as secondary_cue_score;
+    provenance is enforced by default.  Pass already_structure_modulated=True
+```
+
+### caller `mechanisms/similarity_scoring/correspondence.py:1-17` (references `proposals`)
+
+```python
+"""[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
+
+Sparse proposals vote pose families; the top families are refined into a
+single shared alignment scored by combined separable Place similarity PLUS the
+four typed continuity geometries; every channel is then scored at THAT SAME
+shared pair set -- binding comes free, with no CrossChannelBridge and no
+per-channel re-alignment.
+
+Pose tolerance (the ETH-80 45-90 degree rule): the warp is a 6-parameter
+affine (rotation + ANISOTROPIC x/y scale + bounded shear/translation), so
+out-of-plane views compress one axis without being rejected by a rigid-2D
+model.  ``SharedAlignment`` stores the decomposed rotation, sx/sy, translation
+and a tilt estimate ``arccos(min/max scale)`` in degrees.
+"""
+from __future__ import annotations
+
+import math
+```
+
+### caller `mechanisms/similarity_scoring/correspondence.py:19-47` (references `proposals`)
+
+```python
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+import mechanisms.contracts.contracts as CT
+import mechanisms.similarity_scoring.calibration as CAL
+import mechanisms.similarity_scoring.variable_similarity as VS
+import mechanisms.similarity_scoring.query_weighting as QW
+from mechanisms.channels_placemap.placemap import _in_region
+from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
+from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
+
+# --- Stage 2 Step 4: pass decomposition behind this facade. ---
+# proposals/assign/score/refine live in correspondence_*.py;
+# match_pair + NoCorrespondence stay here.  Callers import pass
+# helpers directly from the owning correspondence_* module
+# (Phase 1 shim removal); no pipeline names are re-exported here.
+from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
+from mechanisms.similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
+from mechanisms.similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
+from mechanisms.similarity_scoring.correspondence_score import _relational_term, _score
+from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _refine
+
+
+class NoCorrespondence(ValueError):
+    """No supported shared pose/assignment; no score is available."""
+
+
+```
+
+### caller `mechanisms/similarity_scoring/correspondence.py:121-149` (references `proposals`)
+
+```python
+               ) -> Dict[str, Any]:
+    """The one shared correspondence for (pm_a -> pm_b).
+
+    [Build A3] default assignment is one-to-one Hungarian with dustbin
+    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
+    * ``selection="blended"`` -- non-negative cost = distance +
+      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
+      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
+    ``active_channels`` limits score fusion AND proposal generation:
+    pose-Hough votes and the refinement feature matrix are computed
+    over the included channels only [1C.2]. Proper subsets disable
+    cross-channel motif scoring.
+    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
+    (build-F default; drops the single weakest channel per pair so one
+    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
+    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
+    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
+    to in-region Places on both sides [Build O] (index masks into
+    _refine; places/geoms are never sliced so ids stay aligned);
+    ``region=None`` (default) keeps every Place a candidate.
+    [Build P] ``region_a`` / ``region_b`` override the legacy
+    both-sides ``region`` per side (a side's effective region is its
+    ``region_*`` if given, else ``region``); pass ``region_a=region,
+    region_b=None`` semantics via ``region=None, region_a=region``
+    when the region lives in map A's frame only (pipeline).
+
+    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
+    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
+    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
+```
+
+### caller `mechanisms/similarity_scoring/pipeline.py:391-419` (references `analyze`)
+
+```python
+            seen_obj.add(obj.object_id)
+            top_objects.append(obj)
+    bundles = []
+    for obj in top_objects:
+        if len(obj.views) < 2:
+            continue
+        src_views = tuple(v.places.view_id for v in obj.views)
+        for v in obj.views:
+            bundles.extend(AW.place_bundles(
+                v.places, provenance=(f"object:{obj.object_id}",),
+                source_views=src_views))
+    dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
+    if config.video and config.motion_field is not None:
+        import mechanisms.motion_ego_rigidity.dorsal as dorsal
+        scene = dorsal.analyze(query.places, config.motion_field)
+        dorsal_state = {"used": True, "reason": "video_motion_path",
+                        "scene": scene}
+    elif config.video:
+        dorsal_state = {"used": False, "reason": "video_without_motion_field"}
+    stages.append({"stage": "bundle3d",
+                   "n_bundles": len(bundles),
+                   "multi_view_objects": [o.object_id for o in top_objects
+                                          if len(o.views) >= 2],
+                   "dorsal": {k: v for k, v in dorsal_state.items()
+                              if k != "scene"}})
+
+    # ---- 4. salience + attention
+    circles = ()
+    region = config.region
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/dense_harness.py`: (helpers)
@@ -30,6 +256,7 @@
 - `tests/test_build_x.py`: `test_cov_ref_not_scaled_by_sigma`, `test_mask_place_map_helper_and_floor`, `test_phaseb_centered_depths_fall_back_to_ortho`, `test_refresh_2d_preserves_fg_mask_and_view_id`, `test_unobservable_hygiene_and_trust_bypass`
 - `tests/test_build_y.py`: `test_build_inputs_weak_perspective_feed`, `test_drift_abstention_honoured_in_assemble`
 - `tests/test_closed_loop_z3.py`: `test_ablate_top_down_ego_only`, `test_internal_video_depth_build`, `test_ref2d_grace_hysteresis`, `test_split_2d_registers_parts_and_stage3`, `test_top_down_decay_within_3_frames`, `test_top_down_suppression_restores_ego`
+- `tests/test_dorsal_seam_cut.py`: `test_hinge_link_overrides_seam_cut_for_that_pair_only`, `test_legacy_none_parity`, `test_seam_cut_stops_blind_merge_and_tags_provenance`, `test_seam_cut_validation`, `test_seam_keep_vote_cannot_create_or_remove_links`, `test_singleton_fragment_preserved_only_when_opted_in`, `test_spatial_singleton_fragment_tagged_under_preserve`
 - `tests/test_extended_representations.py`: `test_append_only_old_slots_bit_identical`, `test_boundary_extended_coverage_abstention`, `test_boundary_extended_gabor_tied_to_support`, `test_boundary_extended_log_ratio_scale_invariant`, `test_boundary_extended_valid_col_gates_chroma_slots`, `test_boundary_log_ratio_matched_logopp_units`, `test_chroma_only_vs_lum_only_edge`, `test_chroma_share_material_vs_shadow`, `test_colour_axial_triple_fires_zero_gabor`, `test_colour_centre_surround_gated_by_valid_col`, `test_colour_dab_is_vector_norm_hue_rotation_counts`, `test_colour_edge_sided_contrast_slot60`, `test_colour_slot60_isoluminant_edge_fires`, `test_colour_slot60_lab_fallback_scaled`, `test_curvature_circle_vs_straight_edge`, `test_extended_slot_scale_floors`, `test_gabor_wavelengths_scale_below_r10`, `test_pooled_chroma_orientation_gates_invalid_sites`, `test_structure_annulus_valid_fraction_through_readouts_for`, `test_structure_extended_annulus_valid_fraction_counts_valid`, `test_structure_extended_histograms_sum_to_one`, `test_structure_extended_ring_landmark_floor`, `test_structure_extended_valid_col_gates_chroma_hists`, `test_structure_lum_hist_gates_by_valid`, `test_texture_phase_stripes_vs_ramp`
 - `tests/test_l11_l13_l15a_flags.py`: `test_all_new_flags_default_false`, `test_aniso_param_laws_and_fallbacks`, `test_cut_by_labels_majority_tie_and_w_fallback`, `test_cut_by_labels_standalone`, `test_cut_by_labels_voteless_fallback_votes`, `test_deform_dim1_less_strain_no_false_tear_and_attenuation`, `test_deform_flags_off_bit_identical`, `test_keypoint_sidecar_and_runner_extraction`, `test_l11_aniso_params_reject_bool`, `test_l13_amodal_metadata_only_and_gates`, `test_l13_flank_grade_dim0_is_luminance`, `test_l13_flank_tip_dim0_is_luminance_arithmetic_mean`, `test_l13_flank_tip_incoherent_values_do_not_abstain`, `test_l13_flank_tip_skipped_tip_member_keeps_all`, `test_l13_flank_tip_steps_back_one_member`, `test_l13_flat_flank_abstains_never_grade_one`, `test_l13_tangent_mismatch_rejects`, `test_l15a_site_a_lk_translation_and_t_plus_1`, `test_l15a_site_b_stage2_split_cut`, `test_memory_greedy_pairs_and_score_against_flags`, `test_refine_flags_off_identical_and_parallel_preference`
 - `tests/test_l7_l8_l9_l15b_flags.py`: `test_all_new_flags_default_off`, `test_l15b_region_shape_shadow_attenuation`, `test_l15b_shadow_mean_accepts_array_points`, `test_l15b_surface_member_vertices_sampled`, `test_l15b_surface_shadow_attenuation`, `test_l7_age_once_per_call_and_permanence`, `test_l7_border_frac_veto_and_boundary`, `test_l7_enc_motion_or_rescue`, `test_l7_fg_motion_ego_compensation`, `test_l7_freeze_garbage_kwargs_never_raise`, `test_l7_frozen_guards_flagoff_freezes`, `test_l7_guard_parsers_reject_bool_and_inf`, `test_l7_hold_resets_veto_streak`, `test_l7_note_inert_when_flag_off`, `test_l7_periodic_reg_veto`, `test_l7_provisional_revocation_three_vetoes`, `test_l7_runner_freeze_helpers`, `test_l7_runner_tick_revokes_and_clears_z4_region`, `test_l7_static_tracks_do_not_rescue_low_enclosure`, `test_l7_step_frame_freeze_frame_not_aged`, `test_l8_build_place_map_descriptors_invariant`, `test_l8_interior_map_helper_contract`, `test_l8_nonfinite_interior_abstains`, `test_l8_place_figure_weight_cluttered`, `test_l8_reslice_child_passes_interior`, `test_l8_runner_info_floor`, `test_l8_step_frame_primary_build_passes_interior`, `test_l9_parts2d_live_resolution_in_motion_gate`, `test_l9_static_candidates_when_all_fg_lapsed`, `test_l9_static_readmit_blocked_unless_hold`, `test_l9_static_readmit_hold_admits_without_cold_effects`

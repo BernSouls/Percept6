@@ -676,13 +676,19 @@ class Component:
     centroid: Point
     bounds: Tuple[float, float, float, float]
     velocity: Point
+    #: [Phase 3] propose-only provenance tags (seam_cut:<source>,
+    #: hinge[:<source>], fragment).  Empty under legacy behaviour;
+    #: absent in pre-Phase-3 dicts (from_dict defaults to ()).
+    tags: Tuple[str, ...] = ()
 
     def to_dict(self):
         return vars(self).copy()
 
     @classmethod
     def from_dict(cls, d):
-        return cls(tuple(d['place_ids']), tuple(d['centroid']), tuple(d['bounds']), tuple(d['velocity']))
+        return cls(tuple(d['place_ids']), tuple(d['centroid']),
+                   tuple(d['bounds']), tuple(d['velocity']),
+                   tuple(d.get('tags', ())))
 
 
 @dataclass(frozen=True)
@@ -745,7 +751,7 @@ def _candidates(points):
 _COHERENCE_GAP_FACTOR = 2.5
 
 
-def _rigidity_split(components, points, residual, place_ids, floor):
+def _rigidity_split(components, points, residual, place_ids, floor, preserve_fragments=False):
     """[Build I] opt-in rigidity split (default off; existing
     behaviour is bit-identical when ``rigidity_split=False``).
 
@@ -755,7 +761,10 @@ def _rigidity_split(components, points, residual, place_ids, floor):
     motion constants are invented here), split along the principal
     residual-velocity axis (deterministic 1-D 2-means on projections).
     The split is accepted only when both halves have >= 2 places and each
-    half's max deviation strictly shrinks versus the parent.  Chains of
+    half's max deviation strictly shrinks versus the parent (with
+    ``preserve_fragments=True`` a velocity-isolated singleton half is
+    instead emitted as its own component tagged ``fragment``).
+    Chains of
     gradual hinge drift (single-linkage neighbours all within tolerance)
     are exactly what this catches.
 
@@ -769,15 +778,19 @@ def _rigidity_split(components, points, residual, place_ids, floor):
     scale-free and a no-op on uniform place lattices."""
     index = {pid: i for i, pid in enumerate(place_ids)}
 
-    def _make(gidx):
+    def _make(gidx, base_tags=()):
         gidx = sorted(gidx)
         pts = np.array([points[i] for i in gidx])
         vels = [(residual[i].vx, residual[i].vy) for i in gidx]
+        tags = set(base_tags)
+        if preserve_fragments and len(gidx) < 2:
+            tags.add('fragment')
         return Component(
             tuple(place_ids[i] for i in gidx),
             tuple(map(float, pts.mean(0))),
             tuple(map(float, np.r_[pts.min(0), pts.max(0)])),
-            tuple(map(float, np.mean(vels, axis=0))))
+            tuple(map(float, np.mean(vels, axis=0))),
+            tags=tuple(sorted(tags)))
 
     def _maxdev(gidx):
         v = np.array([(residual[i].vx, residual[i].vy) for i in gidx],
@@ -787,7 +800,7 @@ def _rigidity_split(components, points, residual, place_ids, floor):
 
     def _velocity_halves(idx):
         """Accepted 2-means velocity halves of idx, or None."""
-        if len(idx) < 4:
+        if len(idx) < (2 if preserve_fragments else 4):
             return None
         vel = np.array([(residual[i].vx, residual[i].vy) for i in idx],
                        dtype=float)
@@ -814,7 +827,7 @@ def _rigidity_split(components, points, residual, place_ids, floor):
             assign = new
         groups = [[idx[i] for i in np.flatnonzero(~assign)],
                   [idx[i] for i in np.flatnonzero(assign)]]
-        if min(len(groups[0]), len(groups[1])) < 2 or \
+        if min(len(groups[0]), len(groups[1])) < (1 if preserve_fragments else 2) or \
                 not (_maxdev(groups[0]) < dev_max
                      and _maxdev(groups[1]) < dev_max):
             return None
@@ -877,12 +890,17 @@ def _rigidity_split(components, points, residual, place_ids, floor):
                 work.extend(halves)
         for idx in settled:
             for cluster in _spatial_clusters(idx):
-                out.append(_make(cluster))
+                out.append(_make(cluster, comp.tags))
     return out
 
 
+def _canon_pair(a, b):
+    return (a, b) if a <= b else (b, a)
+
+
 def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, top_k=TOP_K,
-            rigidity_floor=None):
+            rigidity_floor=None, seam_cut=None, hinge_links=None,
+            preserve_fragments=False):
     """Sparse local graph; component connectivity uses candidates before edge pruning.
 
     [Part 4] the rigidity split is the SOLE path: any common-fate
@@ -895,11 +913,56 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
     px: the floor is compared against structured residuals of the
     per-sample flow velocities, so a static-image caller must supply
     an explicitly converted value, not a reprojection threshold.
+
+    [Phase 3] propose-only seam/hinge inputs (all default off;
+    ``seam_cut=None, hinge_links=None, preserve_fragments=False``
+    is bit-identical to legacy behaviour):
+
+    * ``seam_cut``: mapping of unordered place-id pair -> provenance
+      label (e.g. ``"BOUNDARY"``, ``"COLOUR"``, ``"SURFACE"``,
+      ``"occlusion_order"``).  A ``"keep:<source>"`` label is an
+      explicit keep proposal; any other label is a cut proposal;
+      an absent pair is can't-tell (legacy linking).  A cut proposal
+      removes that pair's blind common-fate link (the
+      ``link_radius=extent*0.45`` merge) once, here; it cannot create
+      links or veto any other evidence.  Applied cuts are recorded
+      as ``seam_cut:<source>`` tags on the affected components.
+    * ``hinge_links``: iterable of unordered place-id pairs (or a
+      mapping pair -> source label) proposed hinge-connected by
+      temporal common fate.  A hinge pair overrides a seam-cut vote
+      for that pair (the link forms normally) and is tagged
+      ``hinge[:<source>]`` when both places land in one component.
+    * ``preserve_fragments``: forward to :func:`_rigidity_split` --
+      velocity-isolated <2-place fragments are emitted as their own
+      components tagged ``fragment`` instead of being silently
+      merged back into the parent.
     """
     if tolerance <= 0 or pm.extent <= 0 or not isinstance(top_k, int) or not 0 <= top_k <= TOP_K:
         raise ValueError('invalid tolerance, extent or edge budget')
     if rigidity_floor is not None and not (isfinite(rigidity_floor) and rigidity_floor > 0):
         raise ValueError('invalid rigidity floor')
+    _seam_votes = {}
+    if seam_cut is not None:
+        for _pair, _label in seam_cut.items():
+            if not (isinstance(_pair, tuple) and len(_pair) == 2
+                    and all(isinstance(_x, str) for _x in _pair)
+                    and isinstance(_label, str)):
+                raise ValueError('seam_cut must map (place_id, place_id) -> label')
+            _key = _canon_pair(*_pair)
+            if _label.startswith('keep'):
+                _seam_votes[_key] = ('keep', _label[4:].lstrip(':') or _label)
+            else:
+                _seam_votes[_key] = ('cut', _label)
+    _hinge = {}
+    if hinge_links is not None:
+        _hinge_items = (hinge_links.items() if hasattr(hinge_links, 'items')
+                        else (( _pr, '') for _pr in hinge_links))
+        for _pair, _label in _hinge_items:
+            if not (isinstance(_pair, tuple) and len(_pair) == 2
+                    and all(isinstance(_x, str) for _x in _pair)):
+                raise ValueError('hinge_links must be place-id pairs')
+            _hinge[_canon_pair(*_pair)] = _label if isinstance(_label, str) else ''
+    _applied_cuts = []
     g = dominant(pm, field, tolerance)
     _, depths = lift_places_3d(pm, field, camera_motion=camera_motion)
     ids = pm.place_ids
@@ -958,9 +1021,14 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
             w = min(u.confidence, v.confidence)
             if dist <= radius:
                 if shear <= tolerance and i in moving and j in moving:
-                    bins['common_fate'].append((dist, j, w/(1+shear/tolerance), ()))
-                    neighbors[i].add(j)
-                    neighbors[j].add(i)
+                    _pair = _canon_pair(ids[i], ids[j])
+                    _vote = _seam_votes.get(_pair)
+                    if _vote is not None and _vote[0] == 'cut' and _pair not in _hinge:
+                        _applied_cuts.append((_pair, _vote[1]))
+                    else:
+                        bins['common_fate'].append((dist, j, w/(1+shear/tolerance), ()))
+                        neighbors[i].add(j)
+                        neighbors[j].add(i)
                 elif shear > tolerance:
                     bins['motion_opposition'].append((dist, j, w*(1-tolerance/shear), ()))
             f, h = field.samples[i], field.samples[j]
@@ -993,10 +1061,34 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
                           tuple(map(float, np.r_[p.min(0), p.max(0)])),
                           tuple(map(float, np.mean(vel, axis=0)))))
     floor = tolerance if rigidity_floor is None else float(rigidity_floor)
+    # [Phase 3] provenance: applied seam cuts tag both sides'
+    # components; hinge pairs landing in one component are tagged.
+    # One round only -- tags never feed back into linking or cues.
+    if _applied_cuts or _hinge:
+        _tag_by_pid = {}
+        for (_a, _b), _src in _applied_cuts:
+            _tag_by_pid.setdefault(_a, set()).add(f'seam_cut:{_src}')
+            _tag_by_pid.setdefault(_b, set()).add(f'seam_cut:{_src}')
+        _comp_of = {}
+        for _ci, _c in enumerate(components):
+            for _pid in _c.place_ids:
+                _comp_of[_pid] = _ci
+        for (_a, _b), _lab in _hinge.items():
+            if _a in _comp_of and _comp_of.get(_a) == _comp_of.get(_b):
+                _t = f'hinge:{_lab}' if _lab else 'hinge'
+                _tag_by_pid.setdefault(_a, set()).add(_t)
+                _tag_by_pid.setdefault(_b, set()).add(_t)
+        if _tag_by_pid:
+            components = [
+                replace(_c, tags=tuple(sorted(set(_c.tags) | {
+                    _t for _pid in _c.place_ids for _t in _tag_by_pid.get(_pid, ())})))
+                if any(_pid in _tag_by_pid for _pid in _c.place_ids) else _c
+                for _c in components]
     # The split measures structured deviation on the RAW residuals:
     # median smoothing (for component formation) would blur exactly
     # the hinge/flex-zone deviation the split exists to detect.
-    components = _rigidity_split(components, points, _residual_raw, ids, floor)
+    components = _rigidity_split(components, points, _residual_raw, ids, floor,
+                                 preserve_fragments=preserve_fragments)
     # [Part 4] rigidity split sole path (opt-in param deleted).
     geometry = DorsalGeometry(pm.view_id, ids, tuple(edges))
     return Scene(field, g, MotionField(tuple(residual)), geometry, tuple(components), depths)

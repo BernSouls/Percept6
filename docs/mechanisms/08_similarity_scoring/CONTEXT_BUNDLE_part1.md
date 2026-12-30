@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 08_similarity_scoring
 
-HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
+HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -103,8 +103,8 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 76: `caller:mechanisms/learned_atoms/fit_artifacts.py:5`
 - block 77: `caller:mechanisms/learned_atoms/fit_artifacts.py:58`
 - block 78: `caller:mechanisms/learned_atoms/fit_artifacts.py:273`
-- block 79: `caller:mechanisms/motion_ego_rigidity/dorsal.py:1322`
-- block 80: `caller:mechanisms/motion_ego_rigidity/dorsal.py:1367`
+- block 79: `caller:mechanisms/motion_ego_rigidity/dorsal.py:1414`
+- block 80: `caller:mechanisms/motion_ego_rigidity/dorsal.py:1459`
 - block 81: `__PINS__`
 
 ### `mechanisms/similarity_scoring/__init__.py:1-0`

@@ -1,3 +1,277 @@
+### `mechanisms/motion_ego_rigidity/keyframe.py:1-269`
+
+```python
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Dict, Optional, Tuple
+import numpy as np
+
+from mechanisms.motion_ego_rigidity.views import ViewBins, PatchMap, NoveltyLedger
+
+
+class Birth(Enum):
+    ANCHORED = 1
+    PROVISIONAL = 2
+    UNATTACHED = 3
+
+
+class Status(Enum):
+    ACCEPTED = 1
+    REJECTED = 2
+    ABSTAINED = 3       # not enough to judge
+    REFRESHED_2D = 4    # 2D keyframe refresh; no L5
+
+
+class Lifecycle:
+    def __init__(self, ttl=30):
+        self.ttl, self.state, self.parent, self.age = ttl, {}, {}, {}
+
+    def born(self, pid, parent=None):
+        if self.state.get(parent) is Birth.ANCHORED:
+            self.state[pid], self.parent[pid] = Birth.PROVISIONAL, parent
+        else:
+            self.state[pid] = Birth.UNATTACHED
+        self.age[pid] = 0
+
+    def anchor(self, ids):
+        for p in ids:
+            if p in self.state:
+                self.state[p] = Birth.ANCHORED
+                self.parent.pop(p, None)
+
+    def tick(self, seen):
+        """Ages unseen places; returns the expired ids."""
+        for p in self.age:
+            self.age[p] = 0 if p in seen else self.age[p] + 1
+        gone = [p for p, a in self.age.items() if a > self.ttl]
+        for p in gone:
+            del self.state[p], self.age[p]
+            self.parent.pop(p, None)
+        for child, par in list(self.parent.items()):
+            if par not in self.state:
+                self.state[child] = Birth.UNATTACHED
+                del self.parent[child]
+        return gone
+
+
+class Liveness:
+    def __init__(self, max_unattached=0.6, dwell=3, min_pins=4, acquire_frames=90):
+        self.max_unattached, self.dwell = max_unattached, dwell
+        self.min_pins, self.acquire_frames = min_pins, acquire_frames
+        self.reset()
+
+    def reset(self):
+        self.had_anchor, self.had_min, self.bad, self.waiting = False, False, 0, 0
+
+    def alive(self):
+        self.waiting = 0
+
+    def update(self, n_anchored, n_unattached, n_tracked, failing_frac) -> Optional[str]:
+        self.had_anchor |= n_anchored > 0
+        self.had_min |= n_anchored >= self.min_pins
+        if failing_frac > 0.5:
+            return "repeated anchor rejection"
+        if not self.had_anchor:
+            self.waiting = self.waiting + 1 if n_tracked >= self.min_pins else 0
+            return "never acquired" if self.waiting >= self.acquire_frames else None
+        why = None
+        if self.had_min and n_anchored < self.min_pins:
+            why = "anchors lost"
+        elif n_tracked == 0:
+            why = "nothing tracked"
+        elif n_unattached > self.max_unattached * n_tracked:
+            why = "mostly unattached"
+        self.bad = self.bad + 1 if why else 0
+        return why if self.bad >= self.dwell else None
+
+
+class Drift:
+    """Input: obs - rigid prediction from ANCHOR geometry, not post-L2 residuals."""
+
+    def __init__(self, alpha=0.25, min_n=3):
+        self.alpha, self.min_n, self.m = alpha, min_n, {}
+
+    def update(self, residual):
+        v = []
+        for p, r in residual.items():
+            if np.all(np.isfinite(r)):
+                self.m[p] = (1 - self.alpha) * self.m.get(p, 0) + self.alpha * np.asarray(r, float)
+                v.append(np.linalg.norm(self.m[p]))
+        return float(np.median(v)) if len(v) >= self.min_n else 0.0
+
+    def forget(self, ids):
+        for p in ids:
+            self.m.pop(p, None)
+
+
+class PoseInfo:
+    def __init__(self, P0):
+        self.L = np.linalg.inv(P0)
+
+    def mi(self, J, sigma):
+        if J is None or len(J) == 0:
+            return 0.0
+        A = np.asarray(J) / sigma
+        return 0.5 * float(np.linalg.slogdet(self.L + A.T @ A)[1]
+                           - np.linalg.slogdet(self.L)[1])
+
+    def commit(self, J, sigma):
+        if J is not None and len(J):
+            A = np.asarray(J) / sigma
+            self.L = self.L + A.T @ A
+
+
+@dataclass
+class PartObs:
+    part_id: str
+    info: Dict[str, float]                  # persistent track id -> quality in [0,1]
+    residual_px: Dict[str, np.ndarray] = field(default_factory=dict)
+    R_cam_part: Optional[np.ndarray] = None
+    c_cam: Optional[np.ndarray] = None
+    canon: Dict[str, np.ndarray] = field(default_factory=dict)   # id -> part-frame xyz
+    parents: Dict[str, str] = field(default_factory=dict)        # newborn -> parent
+    J_new: Optional[np.ndarray] = None      # (2m,6)
+    parallax_rad: float = 0.0
+    ref_dist: Optional[float] = None
+    #: [Build S] anchor-predicted residuals for Drift (obs minus the
+    #: rigid prediction from anchor geometry -- see Drift).  None
+    #: falls back to residual_px (legacy callers/tests).
+    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
+
+
+@dataclass
+class AnchorResult:
+    status: Status
+    anchored_ids: tuple = ()
+
+
+@dataclass(frozen=True)
+class TopDownBelief:
+    """[Build Z3] gated top-down object belief (off by default).
+
+    ``active`` is strictly False unless confidence clears the
+    runner's threshold (>= 0.6) AND the belief was confirmed within
+    the last ``max_stale`` frames (runner decays confidence x0.7 per
+    unconfirmed frame).  When inactive, suppression/points/labels
+    are sanitized to empty by the runner -- no stale mask persists.
+    """
+    active: bool = False
+    source: str = "abstain"          # "3d_verified"|"2d_common_fate"|"abstain"
+    object_id: Optional[str] = None
+    confidence: float = 0.0          # [0, 1]
+    expected_fg_points: Tuple[Tuple[float, float], ...] = ()
+    expected_fg_bbox: Optional[Tuple[float, float, float, float]] = None
+    part_labels: Dict[Any, str] = field(default_factory=dict)   # tid -> part_id
+    suppress_from_ego: Tuple[Any, ...] = ()                     # object tids
+
+
+@dataclass
+class Ports:
+    anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
+    accumulate: Callable    # (part_id, bin_key, {track_id: quality})
+    reinit: Callable        # (reason); must also reset the L5 evidence
+    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
+    # Evidence instance); never mixed into 3D ACCEPTED totals.
+    accumulate_2d: Optional[Callable] = None
+
+
+class KeyframeController:
+    def __init__(self, ports, sigma_px, patch_radius, P0=None, tau_res=1.0, tau_mi=0.5,
+                 min_parallax=np.radians(2), cooldown=3, max_reject=5):
+        self.ports, self.sigma = ports, sigma_px
+        self.P0 = np.eye(6) if P0 is None else P0
+        self.tau_res, self.tau_mi = tau_res, tau_mi
+        self.min_parallax, self.cooldown, self.max_reject = min_parallax, cooldown, max_reject
+        self.bins, self.patches = ViewBins(), PatchMap(patch_radius)
+        self.ledger, self.life, self.live = NoveltyLedger(), Lifecycle(), Liveness()
+        self.reset()
+
+    def reset(self):
+        for x in (self.bins, self.patches, self.ledger, self.live):
+            x.reset()
+        self.life = Lifecycle(self.life.ttl)
+        self.drift, self.pose, self.wait, self.rejects = {}, {}, {}, {}
+
+    def _patch_info(self, o):
+        info, members = {}, {}
+        for pid, q in o.info.items():
+            if pid in o.canon:
+                k = self.patches.key(o.part_id, o.canon[pid])
+                if k is not None and np.isfinite(q):
+                    info[k] = max(q, info.get(k, 0.0))
+                    members.setdefault(k, []).append(pid)
+        return info, members
+
+    def step(self, parts):
+        tracked = {p for o in parts for p in o.info}
+        gone = self.life.tick(tracked)
+        for d in self.drift.values():
+            d.forget(gone)
+
+        for o in parts:
+            p = o.part_id
+            for pid in o.info:
+                if pid not in self.life.state:
+                    self.life.born(pid, o.parents.get(pid))
+            key, settled = None, False
+            if o.R_cam_part is not None and o.c_cam is not None:
+                key, settled = self.bins.observe(p, o.R_cam_part, o.c_cam, o.ref_dist)
+            drift = self.drift.setdefault(p, Drift())
+            pose = self.pose.setdefault(p, PoseInfo(self.P0))
+            info, members = self._patch_info(o)
+            novel = self.ledger.novel(p, key, info) if settled else set()
+
+            reasons = []
+            _dres = getattr(o, "drift_residual_px", None)
+            if drift.update(_dres if _dres is not None
+                            else o.residual_px) >= self.tau_res * self.sigma:
+                reasons.append("drift")
+            if pose.mi(o.J_new, self.sigma) >= self.tau_mi:
+                reasons.append("information")
+            if novel:
+                reasons.append("novel_view")
+            if self.wait.get(p, 0) > 0:
+                self.wait[p] -= 1
+                continue
+            if not reasons:
+                continue
+
+            res = self.ports.anchor(o, reasons, o.parallax_rad >= self.min_parallax)
+            if res.status is Status.ACCEPTED:
+                self.rejects[p] = 0
+                self.life.anchor(res.anchored_ids)
+                drift.m.clear()
+                pose.commit(o.J_new, self.sigma)
+                if novel:
+                    ids = {i: o.info[i] for k in novel for i in members[k]}
+                    self.ports.accumulate(p, key, ids)
+                    self.ledger.commit(p, key, info, novel)
+            elif res.status is Status.REFRESHED_2D:
+                drift.m.clear()
+                self.live.alive()
+                # [Build Z hook] opt-in 2D sink: log novel-view info
+                # WITHOUT ledger/pose commit, so a later 3D anchor
+                # may still count this view.  The same view may be
+                # logged repeatedly -- treat as a log, not evidence.
+                if novel and self.ports.accumulate_2d:
+                    self.ports.accumulate_2d(
+                        p, key, {i: o.info[i] for k in novel for i in members[k]})
+            else:
+                self.wait[p] = self.cooldown
+                if res.status is Status.REJECTED:
+                    self.rejects[p] = self.rejects.get(p, 0) + 1
+
+        st = [self.life.state[i] for i in tracked]
+        failing = sum(len(o.info) for o in parts
+                      if self.rejects.get(o.part_id, 0) >= self.max_reject)
+        why = self.live.update(st.count(Birth.ANCHORED), st.count(Birth.UNATTACHED),
+                               len(tracked), failing / max(len(tracked), 1))
+        if why:
+            self.reset()
+            self.ports.reinit(why)
+        return why
+```
+
 ### `mechanisms/motion_ego_rigidity/projectors.py:1-112`
 
 ```python
@@ -2360,230 +2634,4 @@ def ortho_from_pose(pose, sample_points):
     return proj, R, t
 
 
-```
-
-### caller `mechanisms/attention_memory/adapters.py:23-51` (references `AnchorResult`)
-
-```python
-
-
-def verify_anchor(verify_cloud, build_inputs, refresh_2d=None,
-                  min_correspondences=4, **verify_kwargs):
-    """build_inputs(obs, reasons, allow_3d) -> None, or
-    (cloud, correspondences, depth_order_edges, inlier_ids(result)).
-    Edges must be in the target view's frame."""
-    def anchor(obs, reasons, allow_3d):
-        #: [Build Q guard] allow_3d is enforced HERE, not delegated:
-        #: with allow_3d=False the 3D verification never runs (no
-        #: cloud build, no verify_cloud) -- fall back to the 2D
-        #: refresh on drift, else abstain.
-        if not allow_3d:
-            if refresh_2d and "drift" in reasons and refresh_2d(obs):
-                return AnchorResult(Status.REFRESHED_2D)
-            return AnchorResult(Status.ABSTAINED)
-        inputs = build_inputs(obs, reasons, allow_3d)
-        if inputs is None:
-            if refresh_2d and "drift" in reasons and refresh_2d(obs):
-                return AnchorResult(Status.REFRESHED_2D)
-            return AnchorResult(Status.ABSTAINED)
-        cloud, corr, edges, inlier_ids = inputs
-        r = verify_cloud(cloud, corr, depth_order_edges=edges,
-                         min_correspondences=min_correspondences, **verify_kwargs)
-        if r.n_correspondences < min_correspondences:
-            return AnchorResult(Status.ABSTAINED)
-        if not r.accepted:
-            return AnchorResult(Status.REJECTED)
-        return AnchorResult(Status.ACCEPTED, tuple(inlier_ids(r)))
-```
-
-### caller `mechanisms/attention_memory/attention_wiring.py:134-162` (references `Depth`)
-
-```python
-    for p in pm.places:
-        r = readouts[p.place_id]
-        d = by_depth.get(p.place_id)
-        place_oz = bool(getattr(p, 'observable_z', False))
-        if d is not None:
-            depth_oz = bool(getattr(d, 'observable', False))
-            if place_oz:
-                if not depth_oz:
-                    raise ValueError('conflicting depth observability for ' + p.place_id)
-                z = float(d.z)
-                sigma = float(d.sigma_z)
-                if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
-                    raise ValueError('invalid explicit depth for ' + p.place_id)
-                if float(p.z) != z or float(p.sigma_z) != sigma:
-                    raise ValueError('conflicting Place and Depth values for ' + p.place_id)
-                oz = True
-            else:
-                oz = depth_oz
-                if oz:
-                    z = float(d.z)
-                    sigma = float(d.sigma_z)
-                    if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
-                        raise ValueError('invalid explicit depth for ' + p.place_id)
-                else:
-                    z = sigma = None
-        elif place_oz:
-            oz = True
-            z, sigma = float(p.z), float(p.sigma_z)
-            if not math.isfinite(z) or not math.isfinite(sigma) or sigma <= 0:
-```
-
-### caller `mechanisms/attention_memory/attention_wiring.py:194-222` (references `orbit_depth`)
-
-```python
-        scale=kwargs.pop('scale', _scale), **kwargs)
-
-
-def filter_epipolar_candidates(pm_a, pm_b, view_a, view_b, **kwargs):
-    return bundle3d.filter_candidates(pm_a, pm_b, view_a, view_b, **kwargs)
-
-
-def fuse_depths(observations, **kwargs):
-    return bundle3d.fuse_depths(observations, **kwargs)
-
-
-def optional_orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs):
-    """Dorsal orbit depth (wired at matching.m70.dorsal since Pack 1 M2)."""
-    import mechanisms.motion_ego_rigidity.dorsal as dorsal
-    return dorsal.orbit_depth(map_a, map_b, alignment, view_a, view_b, **kwargs)
-
-
-def knob_from_vsim(confidence, params, *, modulated_channel, secondary_cue_channel=None,
-                   secondary_cue_score=None, secondary_threshold,
-                   already_structure_modulated=False, failure_mode='reset',
-                   tau_min=0.8, tau_max=None, failure_scale=None,
-                   require_unmodulated=True, pin_id=None, place_id=None,
-                   query_id=None):
-    """VariableSimilarity + pre-modulation secondary score -> bounded KnobDecision.
-
-    A5 lower bound is locked to tau_min=0.8 by default even when the
-    VariableSimilarity profile has min_scale=0.75 (pass tau_min to override).
-    Pass a `SecondaryEvidence(..., modulated=False)` as secondary_cue_score;
-    provenance is enforced by default.  Pass already_structure_modulated=True
-```
-
-### caller `mechanisms/similarity_scoring/correspondence.py:1-17` (references `proposals`)
-
-```python
-"""[M70 / Item 4] ONE shared Place A -> Place B correspondence for a view pair.
-
-Sparse proposals vote pose families; the top families are refined into a
-single shared alignment scored by combined separable Place similarity PLUS the
-four typed continuity geometries; every channel is then scored at THAT SAME
-shared pair set -- binding comes free, with no CrossChannelBridge and no
-per-channel re-alignment.
-
-Pose tolerance (the ETH-80 45-90 degree rule): the warp is a 6-parameter
-affine (rotation + ANISOTROPIC x/y scale + bounded shear/translation), so
-out-of-plane views compress one axis without being rejected by a rigid-2D
-model.  ``SharedAlignment`` stores the decomposed rotation, sx/sy, translation
-and a tilt estimate ``arccos(min/max scale)`` in degrees.
-"""
-from __future__ import annotations
-
-import math
-```
-
-### caller `mechanisms/similarity_scoring/correspondence.py:19-47` (references `proposals`)
-
-```python
-from collections import defaultdict
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
-
-import numpy as np
-
-import mechanisms.contracts.contracts as CT
-import mechanisms.similarity_scoring.calibration as CAL
-import mechanisms.similarity_scoring.variable_similarity as VS
-import mechanisms.similarity_scoring.query_weighting as QW
-from mechanisms.channels_placemap.placemap import _in_region
-from mechanisms.channels_placemap.continuity import KIND_FAMILY, _normed, _wrap, _wrap_signed_pi, W_MIN, dim_agreement, geometry_only_weight, kind_affinity
-from mechanisms.contracts.contracts import CHANNELS, KERNEL_MODE, KERNEL_MODES, ChannelGeometry, GeometryEdge, PlaceMap, SharedAlignment
-
-# --- Stage 2 Step 4: pass decomposition behind this facade. ---
-# proposals/assign/score/refine live in correspondence_*.py;
-# match_pair + NoCorrespondence stay here.  Callers import pass
-# helpers directly from the owning correspondence_* module
-# (Phase 1 shim removal); no pipeline names are re-exported here.
-from mechanisms.similarity_scoring.correspondence_proposals import TWO_PI, ROT_BIN, TRANS_BIN_FRAC, TOP_FAMILIES, STRUCT_FLOOR, REL_POOLS, COARSE_KEEP, BRIDGE_SAMPLE, FEAT_LAMBDA
-from mechanisms.similarity_scoring.correspondence_proposals import _warp, _global_scale, _vote_conflict, _rot_scale, _place_feature, _proposal_matrix
-from mechanisms.similarity_scoring.correspondence_assign import _decompose, _typed_indexes, _typed_target_indexes
-from mechanisms.similarity_scoring.correspondence_score import _relational_term, _score
-from mechanisms.similarity_scoring.correspondence_refine import _agreement_matrices, _refine
-
-
-class NoCorrespondence(ValueError):
-    """No supported shared pose/assignment; no score is available."""
-
-
-```
-
-### caller `mechanisms/similarity_scoring/correspondence.py:121-149` (references `proposals`)
-
-```python
-               ) -> Dict[str, Any]:
-    """The one shared correspondence for (pm_a -> pm_b).
-
-    [Build A3] default assignment is one-to-one Hungarian with dustbin
-    ``c_out=0.5`` (abstains on occluded/infeasible Places).  ``selection":
-    * ``selection="blended"`` -- non-negative cost = distance +
-      FEAT_LAMBDA * (1 - readout feature) + topology mismatch; ``"geom_first"``
-      -- geometry+typed edges decide the pair, readout is a tiny tie-break.
-    ``active_channels`` limits score fusion AND proposal generation:
-    pose-Hough votes and the refinement feature matrix are computed
-    over the included channels only [1C.2]. Proper subsets disable
-    cross-channel motif scoring.
-    ``proposal_pool`` selects the proposal-vote matrix: ``"trimmed"``
-    (build-F default; drops the single weakest channel per pair so one
-    collapsed channel cannot veto proposals), ``"linear"`` (plain channel
-    mean), or ``"joint"`` (legacy geometric mean, kept only for A/B).
-    ``region=(cx, cy, extent)`` (fovea disk) restricts matching itself
-    to in-region Places on both sides [Build O] (index masks into
-    _refine; places/geoms are never sliced so ids stay aligned);
-    ``region=None`` (default) keeps every Place a candidate.
-    [Build P] ``region_a`` / ``region_b`` override the legacy
-    both-sides ``region`` per side (a side's effective region is its
-    ``region_*`` if given, else ``region``); pass ``region_a=region,
-    region_b=None`` semantics via ``region=None, region_a=region``
-    when the region lives in map A's frame only (pipeline).
-
-    [Build H] ``pose_known_views=(view_a, view_b)`` (elev-azim specs) is an
-    explicit ORACLE upper-bound diagnostic: candidate pairs are restricted
-    upstream via ``bundle3d.filter_candidates`` (epipolar bands) before
-```
-
-### caller `mechanisms/similarity_scoring/pipeline.py:391-419` (references `analyze`)
-
-```python
-            seen_obj.add(obj.object_id)
-            top_objects.append(obj)
-    bundles = []
-    for obj in top_objects:
-        if len(obj.views) < 2:
-            continue
-        src_views = tuple(v.places.view_id for v in obj.views)
-        for v in obj.views:
-            bundles.extend(AW.place_bundles(
-                v.places, provenance=(f"object:{obj.object_id}",),
-                source_views=src_views))
-    dorsal_state = {"used": False, "reason": "still_image_no_dorsal"}
-    if config.video and config.motion_field is not None:
-        import mechanisms.motion_ego_rigidity.dorsal as dorsal
-        scene = dorsal.analyze(query.places, config.motion_field)
-        dorsal_state = {"used": True, "reason": "video_motion_path",
-                        "scene": scene}
-    elif config.video:
-        dorsal_state = {"used": False, "reason": "video_without_motion_field"}
-    stages.append({"stage": "bundle3d",
-                   "n_bundles": len(bundles),
-                   "multi_view_objects": [o.object_id for o in top_objects
-                                          if len(o.views) >= 2],
-                   "dorsal": {k: v for k, v in dorsal_state.items()
-                              if k != "scene"}})
-
-    # ---- 4. salience + attention
-    circles = ()
-    region = config.region
 ```

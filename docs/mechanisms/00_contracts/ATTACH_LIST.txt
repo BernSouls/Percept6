@@ -61,6 +61,7 @@ tests/test_build_w.py
 tests/test_build_x.py
 tests/test_build_y.py
 tests/test_closed_loop_z3.py
+tests/test_dorsal_seam_cut.py
 tests/test_extended_representations.py
 tests/test_graph_cache.py
 tests/test_l11_l13_l15a_flags.py

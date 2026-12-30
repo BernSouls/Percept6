@@ -1,13 +1,13 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
+HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `mechanisms/motion_ego_rigidity/__init__.py` (0 lines)
 - `mechanisms/motion_ego_rigidity/accumulate.py` (57 lines)
 - `mechanisms/motion_ego_rigidity/deform.py` (397 lines)
-- `mechanisms/motion_ego_rigidity/dorsal.py` (1429 lines)
+- `mechanisms/motion_ego_rigidity/dorsal.py` (1521 lines)
 - `mechanisms/motion_ego_rigidity/ego.py` (275 lines)
 - `mechanisms/motion_ego_rigidity/ego_cohort.py` (83 lines)
 - `mechanisms/motion_ego_rigidity/fg_split.py` (182 lines)
@@ -552,7 +552,7 @@ class DeformGraph:
                                       prior_driven_frac=float((support < 3).mean()))
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:1-1429`
+### `mechanisms/motion_ego_rigidity/dorsal.py:1-1521`
 
 ```python
 """Stateless dorsal perception. Image x right, y down; time in frames."""
@@ -1233,13 +1233,19 @@ class Component:
     centroid: Point
     bounds: Tuple[float, float, float, float]
     velocity: Point
+    #: [Phase 3] propose-only provenance tags (seam_cut:<source>,
+    #: hinge[:<source>], fragment).  Empty under legacy behaviour;
+    #: absent in pre-Phase-3 dicts (from_dict defaults to ()).
+    tags: Tuple[str, ...] = ()
 
     def to_dict(self):
         return vars(self).copy()
 
     @classmethod
     def from_dict(cls, d):
-        return cls(tuple(d['place_ids']), tuple(d['centroid']), tuple(d['bounds']), tuple(d['velocity']))
+        return cls(tuple(d['place_ids']), tuple(d['centroid']),
+                   tuple(d['bounds']), tuple(d['velocity']),
+                   tuple(d.get('tags', ())))
 
 
 @dataclass(frozen=True)
@@ -1302,7 +1308,7 @@ def _candidates(points):
 _COHERENCE_GAP_FACTOR = 2.5
 
 
-def _rigidity_split(components, points, residual, place_ids, floor):
+def _rigidity_split(components, points, residual, place_ids, floor, preserve_fragments=False):
     """[Build I] opt-in rigidity split (default off; existing
     behaviour is bit-identical when ``rigidity_split=False``).
 
@@ -1312,7 +1318,10 @@ def _rigidity_split(components, points, residual, place_ids, floor):
     motion constants are invented here), split along the principal
     residual-velocity axis (deterministic 1-D 2-means on projections).
     The split is accepted only when both halves have >= 2 places and each
-    half's max deviation strictly shrinks versus the parent.  Chains of
+    half's max deviation strictly shrinks versus the parent (with
+    ``preserve_fragments=True`` a velocity-isolated singleton half is
+    instead emitted as its own component tagged ``fragment``).
+    Chains of
     gradual hinge drift (single-linkage neighbours all within tolerance)
     are exactly what this catches.
 
@@ -1326,15 +1335,19 @@ def _rigidity_split(components, points, residual, place_ids, floor):
     scale-free and a no-op on uniform place lattices."""
     index = {pid: i for i, pid in enumerate(place_ids)}
 
-    def _make(gidx):
+    def _make(gidx, base_tags=()):
         gidx = sorted(gidx)
         pts = np.array([points[i] for i in gidx])
         vels = [(residual[i].vx, residual[i].vy) for i in gidx]
+        tags = set(base_tags)
+        if preserve_fragments and len(gidx) < 2:
+            tags.add('fragment')
         return Component(
             tuple(place_ids[i] for i in gidx),
             tuple(map(float, pts.mean(0))),
             tuple(map(float, np.r_[pts.min(0), pts.max(0)])),
-            tuple(map(float, np.mean(vels, axis=0))))
+            tuple(map(float, np.mean(vels, axis=0))),
+            tags=tuple(sorted(tags)))
 
     def _maxdev(gidx):
         v = np.array([(residual[i].vx, residual[i].vy) for i in gidx],
@@ -1344,7 +1357,7 @@ def _rigidity_split(components, points, residual, place_ids, floor):
 
     def _velocity_halves(idx):
         """Accepted 2-means velocity halves of idx, or None."""
-        if len(idx) < 4:
+        if len(idx) < (2 if preserve_fragments else 4):
             return None
         vel = np.array([(residual[i].vx, residual[i].vy) for i in idx],
                        dtype=float)
@@ -1371,7 +1384,7 @@ def _rigidity_split(components, points, residual, place_ids, floor):
             assign = new
         groups = [[idx[i] for i in np.flatnonzero(~assign)],
                   [idx[i] for i in np.flatnonzero(assign)]]
-        if min(len(groups[0]), len(groups[1])) < 2 or \
+        if min(len(groups[0]), len(groups[1])) < (1 if preserve_fragments else 2) or \
                 not (_maxdev(groups[0]) < dev_max
                      and _maxdev(groups[1]) < dev_max):
             return None
@@ -1434,12 +1447,17 @@ def _rigidity_split(components, points, residual, place_ids, floor):
                 work.extend(halves)
         for idx in settled:
             for cluster in _spatial_clusters(idx):
-                out.append(_make(cluster))
+                out.append(_make(cluster, comp.tags))
     return out
 
 
+def _canon_pair(a, b):
+    return (a, b) if a <= b else (b, a)
+
+
 def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, top_k=TOP_K,
-            rigidity_floor=None):
+            rigidity_floor=None, seam_cut=None, hinge_links=None,
+            preserve_fragments=False):
     """Sparse local graph; component connectivity uses candidates before edge pruning.
 
     [Part 4] the rigidity split is the SOLE path: any common-fate
@@ -1452,11 +1470,56 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
     px: the floor is compared against structured residuals of the
     per-sample flow velocities, so a static-image caller must supply
     an explicitly converted value, not a reprojection threshold.
+
+    [Phase 3] propose-only seam/hinge inputs (all default off;
+    ``seam_cut=None, hinge_links=None, preserve_fragments=False``
+    is bit-identical to legacy behaviour):
+
+    * ``seam_cut``: mapping of unordered place-id pair -> provenance
+      label (e.g. ``"BOUNDARY"``, ``"COLOUR"``, ``"SURFACE"``,
+      ``"occlusion_order"``).  A ``"keep:<source>"`` label is an
+      explicit keep proposal; any other label is a cut proposal;
+      an absent pair is can't-tell (legacy linking).  A cut proposal
+      removes that pair's blind common-fate link (the
+      ``link_radius=extent*0.45`` merge) once, here; it cannot create
+      links or veto any other evidence.  Applied cuts are recorded
+      as ``seam_cut:<source>`` tags on the affected components.
+    * ``hinge_links``: iterable of unordered place-id pairs (or a
+      mapping pair -> source label) proposed hinge-connected by
+      temporal common fate.  A hinge pair overrides a seam-cut vote
+      for that pair (the link forms normally) and is tagged
+      ``hinge[:<source>]`` when both places land in one component.
+    * ``preserve_fragments``: forward to :func:`_rigidity_split` --
+      velocity-isolated <2-place fragments are emitted as their own
+      components tagged ``fragment`` instead of being silently
+      merged back into the parent.
     """
     if tolerance <= 0 or pm.extent <= 0 or not isinstance(top_k, int) or not 0 <= top_k <= TOP_K:
         raise ValueError('invalid tolerance, extent or edge budget')
     if rigidity_floor is not None and not (isfinite(rigidity_floor) and rigidity_floor > 0):
         raise ValueError('invalid rigidity floor')
+    _seam_votes = {}
+    if seam_cut is not None:
+        for _pair, _label in seam_cut.items():
+            if not (isinstance(_pair, tuple) and len(_pair) == 2
+                    and all(isinstance(_x, str) for _x in _pair)
+                    and isinstance(_label, str)):
+                raise ValueError('seam_cut must map (place_id, place_id) -> label')
+            _key = _canon_pair(*_pair)
+            if _label.startswith('keep'):
+                _seam_votes[_key] = ('keep', _label[4:].lstrip(':') or _label)
+            else:
+                _seam_votes[_key] = ('cut', _label)
+    _hinge = {}
+    if hinge_links is not None:
+        _hinge_items = (hinge_links.items() if hasattr(hinge_links, 'items')
+                        else (( _pr, '') for _pr in hinge_links))
+        for _pair, _label in _hinge_items:
+            if not (isinstance(_pair, tuple) and len(_pair) == 2
+                    and all(isinstance(_x, str) for _x in _pair)):
+                raise ValueError('hinge_links must be place-id pairs')
+            _hinge[_canon_pair(*_pair)] = _label if isinstance(_label, str) else ''
+    _applied_cuts = []
     g = dominant(pm, field, tolerance)
     _, depths = lift_places_3d(pm, field, camera_motion=camera_motion)
     ids = pm.place_ids
@@ -1515,9 +1578,14 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
             w = min(u.confidence, v.confidence)
             if dist <= radius:
                 if shear <= tolerance and i in moving and j in moving:
-                    bins['common_fate'].append((dist, j, w/(1+shear/tolerance), ()))
-                    neighbors[i].add(j)
-                    neighbors[j].add(i)
+                    _pair = _canon_pair(ids[i], ids[j])
+                    _vote = _seam_votes.get(_pair)
+                    if _vote is not None and _vote[0] == 'cut' and _pair not in _hinge:
+                        _applied_cuts.append((_pair, _vote[1]))
+                    else:
+                        bins['common_fate'].append((dist, j, w/(1+shear/tolerance), ()))
+                        neighbors[i].add(j)
+                        neighbors[j].add(i)
                 elif shear > tolerance:
                     bins['motion_opposition'].append((dist, j, w*(1-tolerance/shear), ()))
             f, h = field.samples[i], field.samples[j]
@@ -1550,10 +1618,34 @@ def analyze(pm, field, *, camera_motion=None, tolerance=.4, link_radius=None, to
                           tuple(map(float, np.r_[p.min(0), p.max(0)])),
                           tuple(map(float, np.mean(vel, axis=0)))))
     floor = tolerance if rigidity_floor is None else float(rigidity_floor)
+    # [Phase 3] provenance: applied seam cuts tag both sides'
+    # components; hinge pairs landing in one component are tagged.
+    # One round only -- tags never feed back into linking or cues.
+    if _applied_cuts or _hinge:
+        _tag_by_pid = {}
+        for (_a, _b), _src in _applied_cuts:
+            _tag_by_pid.setdefault(_a, set()).add(f'seam_cut:{_src}')
+            _tag_by_pid.setdefault(_b, set()).add(f'seam_cut:{_src}')
+        _comp_of = {}
+        for _ci, _c in enumerate(components):
+            for _pid in _c.place_ids:
+                _comp_of[_pid] = _ci
+        for (_a, _b), _lab in _hinge.items():
+            if _a in _comp_of and _comp_of.get(_a) == _comp_of.get(_b):
+                _t = f'hinge:{_lab}' if _lab else 'hinge'
+                _tag_by_pid.setdefault(_a, set()).add(_t)
+                _tag_by_pid.setdefault(_b, set()).add(_t)
+        if _tag_by_pid:
+            components = [
+                replace(_c, tags=tuple(sorted(set(_c.tags) | {
+                    _t for _pid in _c.place_ids for _t in _tag_by_pid.get(_pid, ())})))
+                if any(_pid in _tag_by_pid for _pid in _c.place_ids) else _c
+                for _c in components]
     # The split measures structured deviation on the RAW residuals:
     # median smoothing (for component formation) would blur exactly
     # the hinge/flex-zone deviation the split exists to detect.
-    components = _rigidity_split(components, points, _residual_raw, ids, floor)
+    components = _rigidity_split(components, points, _residual_raw, ids, floor,
+                                 preserve_fragments=preserve_fragments)
     # [Part 4] rigidity split sole path (opt-in param deleted).
     geometry = DorsalGeometry(pm.view_id, ids, tuple(edges))
     return Scene(field, g, MotionField(tuple(residual)), geometry, tuple(components), depths)
@@ -2543,278 +2635,4 @@ def split_bg_fg(prev_xy, cur_xy, ages, wh, bg_disp_px=1.0, seed=0,
         return _ret(empty, "abstain_ambiguous")
     return _ret(empty, "abstain_unobservable")
 
-```
-
-### `mechanisms/motion_ego_rigidity/keyframe.py:1-269`
-
-```python
-from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Callable, Dict, Optional, Tuple
-import numpy as np
-
-from mechanisms.motion_ego_rigidity.views import ViewBins, PatchMap, NoveltyLedger
-
-
-class Birth(Enum):
-    ANCHORED = 1
-    PROVISIONAL = 2
-    UNATTACHED = 3
-
-
-class Status(Enum):
-    ACCEPTED = 1
-    REJECTED = 2
-    ABSTAINED = 3       # not enough to judge
-    REFRESHED_2D = 4    # 2D keyframe refresh; no L5
-
-
-class Lifecycle:
-    def __init__(self, ttl=30):
-        self.ttl, self.state, self.parent, self.age = ttl, {}, {}, {}
-
-    def born(self, pid, parent=None):
-        if self.state.get(parent) is Birth.ANCHORED:
-            self.state[pid], self.parent[pid] = Birth.PROVISIONAL, parent
-        else:
-            self.state[pid] = Birth.UNATTACHED
-        self.age[pid] = 0
-
-    def anchor(self, ids):
-        for p in ids:
-            if p in self.state:
-                self.state[p] = Birth.ANCHORED
-                self.parent.pop(p, None)
-
-    def tick(self, seen):
-        """Ages unseen places; returns the expired ids."""
-        for p in self.age:
-            self.age[p] = 0 if p in seen else self.age[p] + 1
-        gone = [p for p, a in self.age.items() if a > self.ttl]
-        for p in gone:
-            del self.state[p], self.age[p]
-            self.parent.pop(p, None)
-        for child, par in list(self.parent.items()):
-            if par not in self.state:
-                self.state[child] = Birth.UNATTACHED
-                del self.parent[child]
-        return gone
-
-
-class Liveness:
-    def __init__(self, max_unattached=0.6, dwell=3, min_pins=4, acquire_frames=90):
-        self.max_unattached, self.dwell = max_unattached, dwell
-        self.min_pins, self.acquire_frames = min_pins, acquire_frames
-        self.reset()
-
-    def reset(self):
-        self.had_anchor, self.had_min, self.bad, self.waiting = False, False, 0, 0
-
-    def alive(self):
-        self.waiting = 0
-
-    def update(self, n_anchored, n_unattached, n_tracked, failing_frac) -> Optional[str]:
-        self.had_anchor |= n_anchored > 0
-        self.had_min |= n_anchored >= self.min_pins
-        if failing_frac > 0.5:
-            return "repeated anchor rejection"
-        if not self.had_anchor:
-            self.waiting = self.waiting + 1 if n_tracked >= self.min_pins else 0
-            return "never acquired" if self.waiting >= self.acquire_frames else None
-        why = None
-        if self.had_min and n_anchored < self.min_pins:
-            why = "anchors lost"
-        elif n_tracked == 0:
-            why = "nothing tracked"
-        elif n_unattached > self.max_unattached * n_tracked:
-            why = "mostly unattached"
-        self.bad = self.bad + 1 if why else 0
-        return why if self.bad >= self.dwell else None
-
-
-class Drift:
-    """Input: obs - rigid prediction from ANCHOR geometry, not post-L2 residuals."""
-
-    def __init__(self, alpha=0.25, min_n=3):
-        self.alpha, self.min_n, self.m = alpha, min_n, {}
-
-    def update(self, residual):
-        v = []
-        for p, r in residual.items():
-            if np.all(np.isfinite(r)):
-                self.m[p] = (1 - self.alpha) * self.m.get(p, 0) + self.alpha * np.asarray(r, float)
-                v.append(np.linalg.norm(self.m[p]))
-        return float(np.median(v)) if len(v) >= self.min_n else 0.0
-
-    def forget(self, ids):
-        for p in ids:
-            self.m.pop(p, None)
-
-
-class PoseInfo:
-    def __init__(self, P0):
-        self.L = np.linalg.inv(P0)
-
-    def mi(self, J, sigma):
-        if J is None or len(J) == 0:
-            return 0.0
-        A = np.asarray(J) / sigma
-        return 0.5 * float(np.linalg.slogdet(self.L + A.T @ A)[1]
-                           - np.linalg.slogdet(self.L)[1])
-
-    def commit(self, J, sigma):
-        if J is not None and len(J):
-            A = np.asarray(J) / sigma
-            self.L = self.L + A.T @ A
-
-
-@dataclass
-class PartObs:
-    part_id: str
-    info: Dict[str, float]                  # persistent track id -> quality in [0,1]
-    residual_px: Dict[str, np.ndarray] = field(default_factory=dict)
-    R_cam_part: Optional[np.ndarray] = None
-    c_cam: Optional[np.ndarray] = None
-    canon: Dict[str, np.ndarray] = field(default_factory=dict)   # id -> part-frame xyz
-    parents: Dict[str, str] = field(default_factory=dict)        # newborn -> parent
-    J_new: Optional[np.ndarray] = None      # (2m,6)
-    parallax_rad: float = 0.0
-    ref_dist: Optional[float] = None
-    #: [Build S] anchor-predicted residuals for Drift (obs minus the
-    #: rigid prediction from anchor geometry -- see Drift).  None
-    #: falls back to residual_px (legacy callers/tests).
-    drift_residual_px: Optional[Dict[str, np.ndarray]] = None
-
-
-@dataclass
-class AnchorResult:
-    status: Status
-    anchored_ids: tuple = ()
-
-
-@dataclass(frozen=True)
-class TopDownBelief:
-    """[Build Z3] gated top-down object belief (off by default).
-
-    ``active`` is strictly False unless confidence clears the
-    runner's threshold (>= 0.6) AND the belief was confirmed within
-    the last ``max_stale`` frames (runner decays confidence x0.7 per
-    unconfirmed frame).  When inactive, suppression/points/labels
-    are sanitized to empty by the runner -- no stale mask persists.
-    """
-    active: bool = False
-    source: str = "abstain"          # "3d_verified"|"2d_common_fate"|"abstain"
-    object_id: Optional[str] = None
-    confidence: float = 0.0          # [0, 1]
-    expected_fg_points: Tuple[Tuple[float, float], ...] = ()
-    expected_fg_bbox: Optional[Tuple[float, float, float, float]] = None
-    part_labels: Dict[Any, str] = field(default_factory=dict)   # tid -> part_id
-    suppress_from_ego: Tuple[Any, ...] = ()                     # object tids
-
-
-@dataclass
-class Ports:
-    anchor: Callable        # (PartObs, reasons, allow_3d) -> AnchorResult
-    accumulate: Callable    # (part_id, bin_key, {track_id: quality})
-    reinit: Callable        # (reason); must also reset the L5 evidence
-    # [Build Z hook] opt-in SEPARATE 2D evidence sink (its own
-    # Evidence instance); never mixed into 3D ACCEPTED totals.
-    accumulate_2d: Optional[Callable] = None
-
-
-class KeyframeController:
-    def __init__(self, ports, sigma_px, patch_radius, P0=None, tau_res=1.0, tau_mi=0.5,
-                 min_parallax=np.radians(2), cooldown=3, max_reject=5):
-        self.ports, self.sigma = ports, sigma_px
-        self.P0 = np.eye(6) if P0 is None else P0
-        self.tau_res, self.tau_mi = tau_res, tau_mi
-        self.min_parallax, self.cooldown, self.max_reject = min_parallax, cooldown, max_reject
-        self.bins, self.patches = ViewBins(), PatchMap(patch_radius)
-        self.ledger, self.life, self.live = NoveltyLedger(), Lifecycle(), Liveness()
-        self.reset()
-
-    def reset(self):
-        for x in (self.bins, self.patches, self.ledger, self.live):
-            x.reset()
-        self.life = Lifecycle(self.life.ttl)
-        self.drift, self.pose, self.wait, self.rejects = {}, {}, {}, {}
-
-    def _patch_info(self, o):
-        info, members = {}, {}
-        for pid, q in o.info.items():
-            if pid in o.canon:
-                k = self.patches.key(o.part_id, o.canon[pid])
-                if k is not None and np.isfinite(q):
-                    info[k] = max(q, info.get(k, 0.0))
-                    members.setdefault(k, []).append(pid)
-        return info, members
-
-    def step(self, parts):
-        tracked = {p for o in parts for p in o.info}
-        gone = self.life.tick(tracked)
-        for d in self.drift.values():
-            d.forget(gone)
-
-        for o in parts:
-            p = o.part_id
-            for pid in o.info:
-                if pid not in self.life.state:
-                    self.life.born(pid, o.parents.get(pid))
-            key, settled = None, False
-            if o.R_cam_part is not None and o.c_cam is not None:
-                key, settled = self.bins.observe(p, o.R_cam_part, o.c_cam, o.ref_dist)
-            drift = self.drift.setdefault(p, Drift())
-            pose = self.pose.setdefault(p, PoseInfo(self.P0))
-            info, members = self._patch_info(o)
-            novel = self.ledger.novel(p, key, info) if settled else set()
-
-            reasons = []
-            _dres = getattr(o, "drift_residual_px", None)
-            if drift.update(_dres if _dres is not None
-                            else o.residual_px) >= self.tau_res * self.sigma:
-                reasons.append("drift")
-            if pose.mi(o.J_new, self.sigma) >= self.tau_mi:
-                reasons.append("information")
-            if novel:
-                reasons.append("novel_view")
-            if self.wait.get(p, 0) > 0:
-                self.wait[p] -= 1
-                continue
-            if not reasons:
-                continue
-
-            res = self.ports.anchor(o, reasons, o.parallax_rad >= self.min_parallax)
-            if res.status is Status.ACCEPTED:
-                self.rejects[p] = 0
-                self.life.anchor(res.anchored_ids)
-                drift.m.clear()
-                pose.commit(o.J_new, self.sigma)
-                if novel:
-                    ids = {i: o.info[i] for k in novel for i in members[k]}
-                    self.ports.accumulate(p, key, ids)
-                    self.ledger.commit(p, key, info, novel)
-            elif res.status is Status.REFRESHED_2D:
-                drift.m.clear()
-                self.live.alive()
-                # [Build Z hook] opt-in 2D sink: log novel-view info
-                # WITHOUT ledger/pose commit, so a later 3D anchor
-                # may still count this view.  The same view may be
-                # logged repeatedly -- treat as a log, not evidence.
-                if novel and self.ports.accumulate_2d:
-                    self.ports.accumulate_2d(
-                        p, key, {i: o.info[i] for k in novel for i in members[k]})
-            else:
-                self.wait[p] = self.cooldown
-                if res.status is Status.REJECTED:
-                    self.rejects[p] = self.rejects.get(p, 0) + 1
-
-        st = [self.life.state[i] for i in tracked]
-        failing = sum(len(o.info) for o in parts
-                      if self.rejects.get(o.part_id, 0) >= self.max_reject)
-        why = self.live.update(st.count(Birth.ANCHORED), st.count(Birth.UNATTACHED),
-                               len(tracked), failing / max(len(tracked), 1))
-        if why:
-            self.reset()
-            self.ports.reinit(why)
-        return why
 ```

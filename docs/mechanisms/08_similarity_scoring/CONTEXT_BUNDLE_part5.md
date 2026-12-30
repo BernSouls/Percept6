@@ -2328,7 +2328,7 @@ def fit_form_curve(form: str, d_pos: Sequence[Optional[float]],
         raise ValueError("temperature must be finite > 0, got %r" % (t,))
 ```
 
-### caller `mechanisms/motion_ego_rigidity/dorsal.py:1322-1350` (references `CommonFateSocket`)
+### caller `mechanisms/motion_ego_rigidity/dorsal.py:1414-1442` (references `CommonFateSocket`)
 
 ```python
 
@@ -2362,7 +2362,7 @@ def common_fate_fg_weights(pm, prev_xy_by_tid, cur_xy_by_tid, place_to_tid, *,
     if len(disp) < 4:
 ```
 
-### caller `mechanisms/motion_ego_rigidity/dorsal.py:1367-1395` (references `CommonFateSocket`)
+### caller `mechanisms/motion_ego_rigidity/dorsal.py:1459-1487` (references `CommonFateSocket`)
 
 ```python
     disp = _sm

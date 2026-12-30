@@ -2181,7 +2181,7 @@ class MotionField:
         return cls(tuple(map(Flow.from_dict, d['samples'])))
 ```
 
-### `mechanisms/motion_ego_rigidity/dorsal.py:1082-1196` — def `motion_parallax_order`
+### `mechanisms/motion_ego_rigidity/dorsal.py:1174-1288` — def `motion_parallax_order`
 
 ```python
 def motion_parallax_order(pm, field, global_motion, ego_regime, *, fg_weights=None,

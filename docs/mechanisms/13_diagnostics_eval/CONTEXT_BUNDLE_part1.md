@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 828b71d5a41f31a18b15c36470c32efafd804879  (commit date 2026-12-30)
+HEAD: 297ff2ac8169b8c5ca85c99c0bde48d9c8d0dddb  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
