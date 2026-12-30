@@ -238,3 +238,26 @@ def test_periodic_suppression_synthetic_and_default_off():
     s_off = float((_cbl(_step(), cfg=off).luminance >= 0.25).mean())
     s_on = float((_cbl(_step(), cfg=on).luminance >= 0.25).mean())
     assert abs(s_on - s_off) < 1e-9           # isolated step untouched
+
+
+def test_phaseD_xray_harness_titles_axes_white():
+    """[Phase D] inspect_channels: live v1 dims in titles (no stale
+    17/10/24), _base locks axes to frame bounds, OOB markers exist,
+    white clip mapped + targeted."""
+    import inspect as _insp
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(__file__),
+                                      '..', 'scripts'))
+    import inspect_channels as IC
+    src = _insp.getsource(IC)
+    for stale in ("BOUNDARY (17", "SURFACE (10", "STRUCTURE (24",
+                  "no COLOUR abstention"):
+        assert stale not in src, stale
+    for live in ("BOUNDARY (58", "SURFACE (33", "STRUCTURE (29"):
+        assert live in src, live
+    bsrc = _insp.getsource(IC._base)
+    assert "set_xlim(0, img.shape[1])" in bsrc
+    assert "set_ylim(img.shape[0], 0)" in bsrc
+    assert callable(IC._oob_markers)
+    assert IC.CLIP_FILES["white"].endswith(".mp4")
+    assert "white" in IC.TARGETS

@@ -45,7 +45,10 @@ CH_ATTR = {"BOUNDARY": "boundary", "COLOUR": "colour",
 from matching.m70 import contracts as _CT  # [Step 1D] single source
 DIMS = {ch: int(_CT.READOUT_DIMS[ch]) for ch in CHANNELS}
 TARGETS = {"cat1": [15, 19, 22, 26, 38, 54, 81],
-           "cat5": [51, 238, 239], "cat3": [25, 100, 200]}
+           "cat5": [51, 238, 239], "cat3": [25, 100, 200],
+           "white": [10, 30, 50]}
+#: [Phase D] clip file per tag (white's file is a content hash).
+CLIP_FILES = {"white": "zds_32c2f85789855cc883a8483279c75f99.mp4"}
 EDGE_COLORS = {
     "contour_collinear": "#2ca02c", "contour_cocircular": "#17becf",
     "corner_turn": "#d62728", "parallel_edge": "#9467bd",
@@ -475,6 +478,31 @@ def _base(ax, img, title):
     ax.imshow(img, interpolation="nearest")
     ax.set_title(title, fontsize=11)
     ax.set_xticks([]); ax.set_yticks([])
+    # [Phase D] lock to frame bounds: manual limits disable
+    # autoscale, so negative-x / out-of-frame anchors and sticks
+    # can no longer inflate the axes into blank white strips.
+    ax.set_xlim(0, img.shape[1]); ax.set_ylim(img.shape[0], 0)
+
+
+def _oob_markers(ax, anch, img):
+    """[Phase D] out-of-frame anchors as clipped red edge markers
+    + count annotation (never silent axis inflation)."""
+    anch = np.asarray(anch, float)
+    if not len(anch):
+        return 0
+    h, w = img.shape[:2]
+    oob = ((anch[:, 0] < 0) | (anch[:, 0] > w)
+           | (anch[:, 1] < 0) | (anch[:, 1] > h))
+    n = int(oob.sum())
+    if n:
+        ex = np.clip(anch[oob, 0], 1.5, w - 1.5)
+        ey = np.clip(anch[oob, 1], 1.5, h - 1.5)
+        ax.scatter(ex, ey, marker=">", s=55, c="red", lw=0.5, zorder=6)
+        ax.text(0.99, 0.03, f"OOB anchors: {n}", transform=ax.transAxes,
+                ha="right", va="bottom", fontsize=8, color="red",
+                bbox=dict(facecolor="black", alpha=0.62,
+                          edgecolor="none", boxstyle="round,pad=0.3"))
+    return n
 
 
 def _text(ax, txt, x=0.02, y=0.98, size=8.5):
@@ -665,6 +693,7 @@ def panel_nodes(view, pm_full, cap, stats_out, tag, t, outdir):
         ax.scatter(z4_anch[:, 0], z4_anch[:, 1], s=14, c="#d62728", alpha=0.75,
                    label=_tracked_short().lower())
     _bbox_rect(ax, bbox)
+    _oob_markers(ax, full_anch, img)
     _text(ax, f"full places={len(full_anch)} in-bbox={int(in_bbox(full_anch).sum())}\n"
               f"{_tracked_short()} places={len(z4_anch)} in-bbox={int(in_bbox(z4_anch).sum())}\n"
               f"magenta = {_tracked_short()} belief bbox (proxy)")
@@ -686,7 +715,7 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
     anch, B = pm_z4["anchors"], pm_z4["mats"]["BOUNDARY"]
     r = pm_z4["support"]
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: BOUNDARY (17 = 2 rings x 8 axial + strength[16]) — {_tracked_mode()}",
+    fig.suptitle(f"{tag} t={t}: BOUNDARY (58 = v1: [0:24] 3 rings x 8 sector grad densities + [24:31] corner/junction/border_own/curvature/t_junc/vertex/termination + [31:39] axial hist8 + [39:58] extended chroma/curvature-moments/entropy — READOUT_DIMS_V1) — {_tracked_mode()}",
                  fontsize=14)
     ax = axes[0, 0]
     _base(ax, img, "oriented sticks (ring1 inner / ring2 outer) + edge flags")
@@ -727,6 +756,7 @@ def panel_boundary(pm_z4, edges, counts, bbox, tag, t, outdir):
         ax.scatter(anch[bo < -0.2, 0], anch[bo < -0.2, 1], s=110, facecolors="none",
                    edgecolors="#ff4466", lw=1.4)
     _bbox_rect(ax, bbox)
+    _oob_markers(ax, anch, img)
     leg = [f"{k}={int((flags[k] > 0.2).sum())}" for k in
            ("t_junction", "vertex_junction", "termination", "border_own",
             "corner", "junction") if k in flags]
@@ -797,7 +827,8 @@ def panel_colour(pm_z4, edges, counts, bbox, tag, t, outdir):
         ax.scatter([anch[i, 0]], [anch[i, 1]], s=26,
                    c=[tuple(anchor_rgb[i])], edgecolors="black", lw=0.4)
     _bbox_rect(ax, bbox)
-    _text(ax, f"places: {len(anch)} (v1: no COLOUR abstention)")
+    _oob_markers(ax, anch, img)
+    _text(ax, f"places: {len(anch)} (v1 61 slots: every Place carries colour)")
     ax = axes[0, 1]
     _base(ax, img, "COLOUR typed edges")
     _draw_edges(ax, anch, edges.get("COLOUR", []),
@@ -828,7 +859,7 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     r = pm_z4["support"]
     fa = pm_z4["frame_angle"]
     fig, axes = plt.subplots(2, 4, figsize=(19, 10), dpi=170)
-    fig.suptitle(f"{tag} t={t}: SURFACE (10 = DoG fine/med/coarse + contrast + directionality + patchiness) — {_tracked_mode()}",
+    fig.suptitle(f"{tag} t={t}: SURFACE (33 = v1 slots [0..32]; shown [0:10] DoG fine/med/coarse + contrast + directionality + patchiness) — {_tracked_mode()}",
                  fontsize=13)
     for k, name in enumerate(("fine DoG [0]", "med DoG [1]", "coarse DoG [2]")):
         _heat(axes[0, k], anch, S[:, k], img, name)
@@ -850,6 +881,7 @@ def panel_surface(pm_z4, edges, counts, bbox, tag, t, outdir):
     rgb = np.clip(S[:, 7:10] / np.maximum(np.percentile(S[:, 7:10], 95, axis=0), 1e-12),
                   0, 1)
     ax.scatter(anch[:, 0], anch[:, 1], c=rgb, s=30, edgecolors="black", lw=0.3)
+    _oob_markers(ax, anch, img)
     ax = axes[1, 2]
     _base(ax, img, "SURFACE typed edges")
     _draw_edges(ax, anch, edges.get("SURFACE", []),
@@ -877,7 +909,7 @@ def panel_structure(pm_z4, edges, counts, bbox, tag, t, outdir):
     anch, ST = pm_z4["anchors"], pm_z4["mats"]["STRUCTURE"]
     norms = np.linalg.norm(ST, axis=1)
     fig, axes = plt.subplots(2, 2, figsize=(16, 11), dpi=170)
-    fig.suptitle(f"{tag} t={t}: STRUCTURE (24 = 3 rings x 8 non-local annulus beyond support) — {_tracked_mode()}",
+    fig.suptitle(f"{tag} t={t}: STRUCTURE (29 = v1: 3 rings x 4 axial contour hist + chroma contour hists + annulus valid-frac/energy) — {_tracked_mode()}",
                  fontsize=13)
     ax = axes[0, 0]
     _heat(ax, anch, norms, img, "STRUCTURE readout norm heat")
@@ -895,6 +927,7 @@ def panel_structure(pm_z4, edges, counts, bbox, tag, t, outdir):
     ax.scatter(anch[:, 0], anch[:, 1], s=22, c="#ffcc00", alpha=0.85,
                edgecolors="black", lw=0.3)
     _bbox_rect(ax, bbox)
+    _oob_markers(ax, anch, img)
     ax = axes[1, 1]
     ax.axis("off")
     st = slot_stats(ST)
@@ -1226,7 +1259,7 @@ def main():
     tmp_root = tempfile.mkdtemp(prefix="z5chan_")
     for tag in [s.strip() for s in args.tags.split(",") if s.strip()]:
         targets = TARGETS.get(tag, [])
-        frames = load_frames(f"{tag}.mov")
+        frames = load_frames(CLIP_FILES.get(tag, f"{tag}.mov"))
         caps, view0, _runner = run_capture(tag, frames, targets, tmp_root,
                                            z5=bool(args.enable_z5))
         # belief bbox proxy with carryback if None at t
