@@ -417,6 +417,13 @@ def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
     Cosine itself is computed on slots :6 by the caller.  Mats
     without the v2 metadata tail (< 8 dims, legacy stubs) pass
     every pair -- no evidence was ever claimed there.
+    [Phase A] this helper is v2-layout-only: the production v1
+    COLOUR (61 dims) has NO conf/abstain slots -- slots 6/7 there
+    are sector-3 (a*, b*), and every v1 row is a measured Lab
+    mean (there is no abstained-row concept).  Mats of any width
+    other than exactly 8 therefore pass every pair; the old
+    `< 8` guard wrongly filtered v1-width mats on sector-3 Lab
+    values whenever a caller reached this helper directly.
 
     [Build Z7g bug #1 fix] the chroma-existence test now also
     accepts a genuinely chromatic OUTER ring (slots 2:4) when the
@@ -429,7 +436,9 @@ def _colour_pair_valid(ref_m: np.ndarray, cand_m: np.ndarray,
     b = cand_m[ci]
     # [p6ext audit] guard BOTH mats: a short/degenerate candidate
     # mat raised IndexError on b[:, 7] instead of passing pairs.
-    if a.ndim != 2 or a.shape[1] < 8 or b.ndim != 2 or b.shape[1] < 8:
+    # [Phase A] exactly-8 only (see docstring): wider mats (v1
+    # 61-dim) have no metadata tail to test.
+    if a.ndim != 2 or a.shape[1] != 8 or b.ndim != 2 or b.shape[1] != 8:
         return np.ones(len(ri), bool)
     ok = (a[:, 7] < 0.5) & (b[:, 7] < 0.5) \
         & (a[:, 6] >= 0.2) & (b[:, 6] >= 0.2) \
@@ -486,6 +495,12 @@ def score_against(ref: PlaceSnapshot, cand: PlaceSnapshot,
             # never enter the cosine, and pairs without a genuine
             # chromatic measurement on both sides abstain instead
             # of scoring +1.000 on flag agreement.
+            # [Phase A] v2-stub-only branch: the compact v2
+            # descriptor is deleted and production v1 COLOUR (61
+            # dims, every slot appearance -- 48 sector Lab + 3
+            # circular + anchor Lab + coarse + appended) has no
+            # metadata tail to mask, so v1 always takes the plain
+            # full-width cosine below.
             s, cos = _median_cosine(
                 ref.mats[cue], cand.mats[cue], ri, ci, cfg.min_pairs,
                 use_cols=slice(0, 6),
@@ -562,7 +577,12 @@ def _colour_prototype(snap: PlaceSnapshot
     must return None
     (no dominant appearance was measured) instead of a confident-
     looking median over flag vectors.  Legacy stub mats keep the
-    unfiltered median."""
+    unfiltered median.
+    [Phase A] the row filter is v2-stub-only (== 8 dims): v1
+    COLOUR rows are always measured Lab means with no abstain
+    flag, so the v1 path takes the unfiltered median over all
+    rows -- flag-like values in v1 slots 6/7 are sector-3 Lab
+    appearance and must NOT exclude rows."""
     m = snap.mats.get("COLOUR") if snap.mats else None
     if m is None or getattr(m, "ndim", 0) != 2 or m.shape[0] < 1:
         return None
@@ -1154,6 +1174,9 @@ class MemoryAttention:
                 # score_against: metadata slots excluded, pairs
                 # without a chromatic measurement on both sides
                 # contribute NaN (nanmedian over remaining cues).
+                # [Phase A] v2-stub-only, as in score_against:
+                # production v1 COLOUR (61 dims) has no metadata
+                # tail and takes the plain full-width cosine.
                 _, cos = _median_cosine(
                     ref.mats[cue], cand.mats[cue],
                     ps.ref_idx, ps.cand_idx, 1,

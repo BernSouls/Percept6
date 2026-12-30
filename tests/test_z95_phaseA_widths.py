@@ -20,7 +20,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from p6ext.memory_attention import PlaceSnapshot, snapshot_richness  # noqa: E402
+from p6ext.memory_attention import (  # noqa: E402
+    PlaceSnapshot, _colour_pair_valid, _colour_prototype,
+    _colour_stripped, snapshot_richness)
 
 
 def _anchors(n_side=12):
@@ -73,3 +75,39 @@ def test_boundary17_legacy_weighting_unchanged():
               "SURFACE": 0.3 + rng.normal(0, 0.001, (n, 33))},
         support_radius=20.0, gated=True)
     assert snapshot_richness(mk(Bf)) < snapshot_richness(mk(Bs))
+
+
+def test_colour_pair_valid_v1_width_passes_all():
+    # v1 COLOUR slots 6/7 are sector-3 (a*, b*), NOT conf/abstain:
+    # flag-like values there must not filter pairs.  (Fails pre-fix:
+    # the old `< 8` guard proceeded on 61-dim mats.)
+    rng = np.random.default_rng(1)
+    n = 6
+    a = rng.normal(0, 1, (n, 61)); b = rng.normal(0, 1, (n, 61))
+    a[:, 6] = 0.0; b[:, 6] = 0.0        # would fail v2 conf >= 0.2
+    a[:, 7] = 99.0; b[:, 7] = 99.0      # would fail v2 abstain < 0.5
+    ok = _colour_pair_valid(a, b, np.arange(n), np.arange(n))
+    assert ok.all()
+
+
+def test_colour_pair_valid_v2_stub_still_filters():
+    a = np.zeros((3, 8)); b = np.zeros((3, 8))
+    a[:, 6] = 0.9; b[:, 6] = 0.9; a[:, 7] = 0.0; b[:, 7] = 0.0
+    a[:, 0] = 4.0; b[:, 0] = 4.0        # chroma norm >= 3 both sides
+    a[1, 7] = 1.0                        # abstained row
+    a[2, 6] = 0.05                       # low-conf row
+    ok = _colour_pair_valid(a, b, np.arange(3), np.arange(3))
+    assert ok.tolist() == [True, False, False]
+
+
+def test_colour_stripped_and_prototype_v1_identity():
+    rng = np.random.default_rng(2)
+    m = rng.normal(0, 1, (5, 61))
+    assert np.array_equal(_colour_stripped(m), m)
+    m2 = m.copy(); m2[:, 7] = 99.0; m2[:, 6] = 0.0  # v2-flag-like
+    snap = PlaceSnapshot(anchors=np.zeros((5, 2)),
+                         mats={"COLOUR": m2}, support_radius=10.0,
+                         gated=True)
+    proto = _colour_prototype(snap)
+    assert proto is not None and len(proto) == 61
+    assert np.allclose(proto, np.median(m2, axis=0))
