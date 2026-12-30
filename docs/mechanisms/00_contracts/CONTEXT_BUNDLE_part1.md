@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 00_contracts
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -115,20 +115,20 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 81: `caller:matching/m70/dorsal.py:81`
 - block 82: `caller:matching/m70/placemap.py:1`
 - block 83: `caller:matching/m70/placemap.py:16`
-- block 84: `caller:matching/m70/placemap.py:46`
-- block 85: `caller:matching/m70/query_weighting.py:211`
-- block 86: `caller:matching/m70/query_weighting.py:296`
-- block 87: `caller:matching/m70/query_weighting.py:366`
-- block 88: `caller:matching/m70/recognition.py:1`
-- block 89: `caller:matching/m70/recognition.py:25`
-- block 90: `caller:matching/m70/retrieval.py:10`
-- block 91: `caller:matching/m70/retrieval.py:49`
-- block 92: `caller:matching/m70/retrieval.py:97`
-- block 93: `caller:matching/m70/variable_similarity.py:1`
-- block 94: `caller:matching/m70/variable_similarity.py:21`
-- block 95: `caller:matching/m70/variable_similarity.py:73`
-- block 96: `caller:perception/contour_peak.py:1`
-- block 97: `caller:perception/contour_peak.py:140`
+- block 84: `caller:matching/m70/placemap.py:52`
+- block 85: `caller:matching/m70/placemap_frame.py:3`
+- block 86: `caller:matching/m70/placemap_frame.py:132`
+- block 87: `caller:matching/m70/placemap_frame.py:321`
+- block 88: `caller:matching/m70/placemap_readouts.py:2`
+- block 89: `caller:matching/m70/placemap_readouts.py:111`
+- block 90: `caller:matching/m70/placemap_readouts.py:141`
+- block 91: `caller:matching/m70/placemap_v2_precompute.py:3`
+- block 92: `caller:matching/m70/placemap_v2_precompute.py:32`
+- block 93: `caller:matching/m70/placemap_v2_precompute.py:68`
+- block 94: `caller:matching/m70/query_weighting.py:211`
+- block 95: `caller:matching/m70/query_weighting.py:296`
+- block 96: `caller:matching/m70/query_weighting.py:366`
+- block 97: `caller:matching/m70/recognition.py:1`
 - block 98: `__PINS__`
 
 ### `concept_graph.py:1-269`

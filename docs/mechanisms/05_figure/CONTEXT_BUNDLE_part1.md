@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 05_figure
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -13,39 +13,38 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 - block 1: `__HEADER__`
 - block 2: `owned:p6ext/figure.py`
-- block 3: `ext:matching/m70/placemap.py:_rgb_to_lab`
-- block 4: `ext:p6ext/consensus.py:BoundaryLayers`
-- block 5: `ext:p6ext/consensus.py:CAUSE_COLOUR_ONLY`
-- block 6: `ext:p6ext/consensus.py:CAUSE_LUMINANCE_ONLY`
-- block 7: `ext:p6ext/consensus.py:CAUSE_MOTION_ONLY`
-- block 8: `ext:p6ext/consensus.py:CAUSE_MULTI`
-- block 9: `ext:p6ext/consensus.py:CAUSE_TEXTURE_ONLY`
-- block 10: `ext:p6ext/enclosure.py:_SP_FREE_CACHE`
-- block 11: `ext:p6ext/enclosure.py:_SP_KAPPA`
-- block 12: `ext:p6ext/enclosure.py:_SP_K_LAM`
-- block 13: `ext:p6ext/enclosure.py:_SP_WORK`
-- block 14: `ext:p6ext/enclosure.py:_diffuse_enclosure`
-- block 15: `ext:p6ext/enclosure.py:_enclosure_map`
-- block 16: `ext:p6ext/enclosure.py:_sp_assemble`
-- block 17: `ext:p6ext/enclosure.py:_texture_ridge`
-- block 18: `ext:perception/chain_flanks.py:planes_from_rgb`
-- block 19: `caller:p6ext/runner.py:540`
-- block 20: `caller:p6ext/runner.py:2705`
-- block 21: `caller:p6ext/runner.py:2734`
-- block 22: `caller:scripts/inspect_channels.py:1087`
-- block 23: `caller:scripts/inspect_channels.py:1126`
-- block 24: `caller:scripts/inspect_channels.py:1174`
-- block 25: `caller:scripts/eval_figure_iou.py:15`
-- block 26: `caller:scripts/eval_figure_iou.py:53`
-- block 27: `caller:scripts/eval_figure_iou.py:109`
-- block 28: `caller:scripts/make_traces_z95.py:28`
-- block 29: `caller:scripts/make_traces_z95.py:213`
-- block 30: `caller:scripts/make_xray_z8b.py:295`
-- block 31: `caller:scripts/make_xray_z8b.py:329`
-- block 32: `caller:scripts/z9_grower_ablation.py:1`
-- block 33: `caller:scripts/z9_grower_ablation.py:57`
-- block 34: `caller:scripts/z9_grower_ablation.py:150`
-- block 35: `__PINS__`
+- block 3: `ext:p6ext/consensus.py:BoundaryLayers`
+- block 4: `ext:p6ext/consensus.py:CAUSE_COLOUR_ONLY`
+- block 5: `ext:p6ext/consensus.py:CAUSE_LUMINANCE_ONLY`
+- block 6: `ext:p6ext/consensus.py:CAUSE_MOTION_ONLY`
+- block 7: `ext:p6ext/consensus.py:CAUSE_MULTI`
+- block 8: `ext:p6ext/consensus.py:CAUSE_TEXTURE_ONLY`
+- block 9: `ext:p6ext/enclosure.py:_SP_FREE_CACHE`
+- block 10: `ext:p6ext/enclosure.py:_SP_KAPPA`
+- block 11: `ext:p6ext/enclosure.py:_SP_K_LAM`
+- block 12: `ext:p6ext/enclosure.py:_SP_WORK`
+- block 13: `ext:p6ext/enclosure.py:_diffuse_enclosure`
+- block 14: `ext:p6ext/enclosure.py:_enclosure_map`
+- block 15: `ext:p6ext/enclosure.py:_sp_assemble`
+- block 16: `ext:p6ext/enclosure.py:_texture_ridge`
+- block 17: `ext:perception/chain_flanks.py:planes_from_rgb`
+- block 18: `caller:p6ext/runner.py:540`
+- block 19: `caller:p6ext/runner.py:2705`
+- block 20: `caller:p6ext/runner.py:2734`
+- block 21: `caller:scripts/inspect_channels.py:1087`
+- block 22: `caller:scripts/inspect_channels.py:1126`
+- block 23: `caller:scripts/inspect_channels.py:1174`
+- block 24: `caller:scripts/eval_figure_iou.py:15`
+- block 25: `caller:scripts/eval_figure_iou.py:53`
+- block 26: `caller:scripts/eval_figure_iou.py:109`
+- block 27: `caller:scripts/make_traces_z95.py:28`
+- block 28: `caller:scripts/make_traces_z95.py:213`
+- block 29: `caller:scripts/make_xray_z8b.py:295`
+- block 30: `caller:scripts/make_xray_z8b.py:329`
+- block 31: `caller:scripts/z9_grower_ablation.py:1`
+- block 32: `caller:scripts/z9_grower_ablation.py:57`
+- block 33: `caller:scripts/z9_grower_ablation.py:150`
+- block 34: `__PINS__`
 
 ### `p6ext/figure.py:1-2088`
 
@@ -2141,56 +2140,6 @@ def rasterize_depth_order(cue, places, shape,
 
 ```
 
-### `matching/m70/placemap.py:768-812` — def `_rgb_to_lab`
-
-```python
-def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
-                border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
-
-    [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
-    helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
-    a uint8 frame and its float [0, 1] twin produce identical Lab.
-    After illuminant gains, linear values above 1.0 (possible where a
-    gain > 1 amplifies a bright sample) are kept as-is on the
-    ``border_illuminant`` path [Build H]: clipping them saturates a
-    gain-dependent (hence view-dependent) pixel set and distorts a*, b*
-    asymmetrically between views of one object.  This is deliberately
-    NOT a global ``lin /= lin.max()`` rescale either, which would
-    multiply every (including unsaturated) pixel by 1/max and shift
-    a*, b* exposure-dependently.  [Build F3b doc check] The
-    ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
-    saturation handling -- no peak rescale anywhere.
-    [Build L / #14 audit] the asymmetry is intentional and pinned by
-    tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
-    """
-    a = _rgb01(rgb)
-    from perception.filters import M_srgb_to_xyz, srgb_to_linear
-
-    lin = srgb_to_linear(a)
-    if grey_world:
-        # Illuminant gains act on linear light, not gamma-coded samples.
-        means = lin.mean(axis=(0, 1))
-        lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
-        lin = np.clip(lin, 0.0, 1.0)
-    elif border_illuminant:
-        # No global peak rescale: forcing highlights below 1.0 would
-        # multiply every channel by k and shift a*, b* by ~k^(1/3).
-        # [Build H] NO per-pixel saturation clip after gains: gains are
-        # view-dependent (e.g. R x2.8 on a dark blue backdrop), so clipping
-        # at 1.0 saturates DIFFERENT pixel sets in different views of the
-        # same object -- a view-dependent a*/b* distortion measured on
-        # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
-        # (scene-referred); the cube-root Lab branch handles t > 1.
-        # Sensor saturation belongs to the image itself, upstream.
-        #: [S2.2-4] gains estimated over measurable border pixels
-        #: only (per-channel linear clip/shadow rule, same family
-        #: as _snr_valid_mask) so a clipped border cannot skew them.
-        lin = lin * _border_illuminant_gains(
-            lin, valid=_illuminant_valid_mask(lin))
-    return _lab_from_linear(lin)
-```
-
 ### `p6ext/consensus.py:172-210` — class `BoundaryLayers`
 
 ```python
@@ -2287,4 +2236,93 @@ _SP_K_LAM = 36.0
 
 ```python
 _SP_WORK = 128
+```
+
+### `p6ext/enclosure.py:115-198` — def `_diffuse_enclosure`
+
+```python
+def _diffuse_enclosure(shape: Tuple[int, int],
+                       edge: np.ndarray) -> np.ndarray:
+    """Screened-Poisson enclosure over a caller-composed barrier.
+
+    [Build Z7h] replaces the Z7f nearest-border chamfer difference
+    and the Z7g 4-wall chamfer excess.  Both propagated geodesic
+    cost on the block-MAX coarse grid; the 4-wall min removed the
+    midline wall-switch cliff but its axis-aligned propagation
+    painted sharp rectangular "Mondrian" box shadows on real
+    frames (Panel 4, cat1 t40/52/53, cat3 t100, cat5 t236/239 in
+    xray_z7g) at 8 chamfer passes per frame.  Here the border is a
+    heat source (``v = 1`` on all four frame borders) screened by
+    ``-div(c . grad v) + lam*v = 0`` with conductivity
+    ``c = 1/(1 + _SP_KAPPA*clip(edge,0,1))`` (mapped edges are
+    near-insulating) and ``lam = _SP_K_LAM/min(Hw,Ww)^2`` (diffusion
+    length ``min(Hw,Ww)/6``).  A sealed interior keeps ``v_edge``
+    low; open space matches the free-space solve (``c = 1``,
+    cached by ``(Hw, Ww, lam)`` -- one sparse solve per frame in
+    steady state).  The output ``clip(1 - v_edge/max(v_free,1e-9),
+    0, 1)`` divides out the border-distance decay; by the maximum
+    principle ``v_edge <= v_free`` pointwise, so the field is
+    bounded and smooth -- no Voronoi switch, no box shadow, no
+    wake behind a bar beyond the screening length.
+
+    [Build Z7d, retained] F drives the diffusion directly from a
+    barrier composed through the module's noise-floor
+    normalisation (luminance + chroma only), never via
+    ``interior_field(edge=...)``, which unconditionally maxes in
+    the raw texture-orientation barrier that floods textured
+    frames (see :func:`_enclosure_map`).  Down/upsampling reuses
+    ``perception.interior_field``'s block-MAX ``_downsample`` and
+    bilinear ``_upsample`` verbatim; the work floor is local
+    (``_SP_WORK``), not ``INTERIOR_WORK_SIZE``.
+    """
+    h, w = int(shape[0]), int(shape[1])
+    if h < 3 or w < 3:
+        return np.zeros((h, w), np.float32)
+    e, ycen, xcen, _f = _downsample(np.asarray(edge, np.float64),
+                                    _SP_WORK)
+    hw, ww = e.shape
+    if min(hw, ww) < 3:
+        return np.zeros((h, w), np.float32)
+    lam = _SP_K_LAM / float(min(hw, ww)) ** 2
+    cond = 1.0 / (1.0 + _SP_KAPPA * np.clip(e, 0.0, 1.0))
+    cond[0, :] = cond[-1, :] = cond[:, 0] = cond[:, -1] = 1.0
+    A, rhs = _sp_assemble(cond, lam)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", MatrixRankWarning)
+        v_edge = spsolve(A, rhs)
+    if not np.isfinite(v_edge).all():
+        return np.zeros((h, w), np.float32)
+    v_edge = v_edge.reshape(hw, ww)
+    key = (hw, ww, float(lam))
+    v_free = _SP_FREE_CACHE.get(key)
+    if v_free is None:
+        Af, rhsf = _sp_assemble(np.ones((hw, ww)), lam)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", MatrixRankWarning)
+            _vf = spsolve(Af, rhsf)
+        if not np.isfinite(_vf).all():
+            return np.zeros((h, w), np.float32)
+        v_free = _vf.reshape(hw, ww)
+        # [Build Z9.5 F22] bound the free-solve cache (pure memo;
+        # keys are work-grid shapes x lam, practically a handful).
+        if len(_SP_FREE_CACHE) >= 32:
+            _SP_FREE_CACHE.clear()
+        _SP_FREE_CACHE[key] = v_free
+    enc = np.clip(1.0 - v_edge / np.maximum(v_free, 1e-9), 0.0, 1.0)
+    if enc.shape != (h, w):
+        enc = np.clip(_upsample(enc, ycen, xcen, h, w), 0.0, 1.0)
+    # [Phase B/Addendum-5] frame-border ABSTENTION: where the free
+    # solve is border-dominated (v_free >= 0.9, ~4px at cat1 scale,
+    # scaling with the diffusion length) the ratio carries no
+    # enclosure evidence -- a contour touching the frame edge is
+    # indistinguishable from open space there.  Encode can't-tell
+    # as the neutral midpoint 0.5 (signed field 0.0): threshold
+    # gates calibrated below/above abstain-pass / witness-absent
+    # respectively instead of voting "open" (0.0).
+    _vf_full = v_free
+    if _vf_full.shape != (h, w):
+        _vf_full = _upsample(_vf_full, ycen, xcen, h, w)
+    enc = np.asarray(enc, np.float64)
+    enc[_vf_full >= 0.9] = 0.5
+    return enc.astype(np.float32)
 ```

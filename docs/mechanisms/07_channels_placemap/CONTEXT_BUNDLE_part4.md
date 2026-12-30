@@ -1,3 +1,942 @@
+### caller `p6ext/runner.py:12-40` (references `build_channel_geometries`)
+
+```python
+from __future__ import annotations
+
+import copy
+import math
+from collections import deque
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import frontend
+from matching.m70 import query_weighting as QW
+from matching.m70.camera_adapter import validate_rotation
+from matching.m70 import bundle3d as _bundle3d
+from matching.m70 import dorsal as _dorsal
+from matching.m70.continuity import build_channel_geometries, extract_form_cues
+from matching.m70.contracts import CHANNELS, PlaceMap
+from matching.m70.correspondence import NoCorrespondence, _unified_channel_sum, match_pair
+from matching.m70.placemap import build_place_map
+from matching.m70.verify3d import (cloud_depth_order_edges,
+                                   depth_order_agreement, planar_twin,
+                                   verify_cloud)
+from perception.local_difference import DenseField
+
+from .accumulate import Evidence
+from .adapters import require_frame, verify_anchor
+from .deform import DeformGraph, fit_similarity_2d
+from .ego import EgoRegime, classify_ego_regime, estimate_ego
+from .keyframe import (AnchorResult, KeyframeController, PartObs, Ports,
+                       Status, TopDownBelief)
+```
+
+### caller `p6ext/runner.py:187-215` (references `build_place_map`)
+
+```python
+                      positions: Mapping[Any, Sequence[float]], *,
+                      view_id: str, object_id: str,
+                      descriptor_version: str = "v1",  # [Part 3] was "v2"
+                      prev_geoms: Optional[Mapping[str, Any]] = None,
+                      region: Optional[Sequence[float]] = None,
+                      support_radius: Optional[float] = None,
+                      live_ids: Any = None,
+                      coverage_fill: bool = True,  # [Part 4] sole path
+                      interior_map: Optional[np.ndarray] = None,
+                      ego_sim: Any = None,
+                      ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
+    """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
+
+    On the insufficient-candidates `ValueError` from
+    `build_place_map` (zero-Gabor population too small) returns
+    ``(None, prev_geoms, False)`` — an honest abstention the caller
+    must fall back from (e.g. a full `build_place_map`/`load_view`),
+    never a fabricated map.
+    """
+    view_input = tracked_view_input(prev_graph, image, positions,
+                                    live_ids=live_ids,
+                                    support_radius=support_radius,
+                                    ego_sim=ego_sim)
+    try:
+        #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
+        #: placemap params, deleted with v2; candidate isolation is
+        #: now the tracked graph's job (tracked_view_input keep_ids).
+        pm = build_place_map(
+            "unused", view_id=view_id, object_id=object_id,
+```
+
+### caller `p6ext/runner.py:1268-1296` (references `build_place_map`)
+
+```python
+        #: "mem_score" now carries the multi-cue median).
+        out = dict(kw)
+        out["mem_score"] = verdict.median_score
+        out["combined_score"] = verdict.combined_score
+        out["attention_action"] = verdict.action
+        out["attention_reason"] = verdict.reason
+        out["kf_count"] = verdict.active_kf_count
+        return out
+
+    def _z4_motion_gate(self, caller_fg_mask):
+        """[Build Z4 opt-in] (region, fg_mask, gate) concentrating
+        tracked places on the confirmed moving foreground.
+
+        Root causes addressed: (1) the tracked rebuild passed
+        ``region=None`` so `build_place_map` computed its object
+        frame over the FULL graph cloud and selected PLACE_TARGET
+        sites on a regular lattice across the whole frame -- Pure
+        Memory showed a uniform lattice, never the moving object.
+        Here the EXISTING fovea machinery is reused:
+        ``region=(cx, cy, extent)`` restricts anchors AND frame
+        statistics at build time to the dominant robust foreground
+        cluster (same median/p90 statistics as `object_frame`,
+        padded by the previous support radius, aperture floored
+        at 0.55x the legacy full-frame extent -- belief points
+        cover only the MOVING part, so a pure-evidence disk
+        degenerates to a few-px blob), and the belief bbox (+pad)
+        restricts STRUCTURE annulus voting.  PLACE_MIN is never
+        lowered: too few candidates inside -> the builder abstains
+        and the call sites retry the legacy rebuild.
+```
+
+### caller `scripts/inspect_channels.py:1-22` (references `build_place_map`)
+
+```python
+#!/usr/bin/env python3
+"""Build Z5 visual-layers audit (read-only): what the front-end lenses,
+nodes and the four segregated channels actually produce on cat1/cat5,
+and how zero-Gabor tracked rebuilds (t>0) differ from the full front-end
+(t=0) on the exact same frame.  Mirrors scripts/inspect_memory.py's
+runner setup exactly (enroll + Stage1Runner closed loop, strict 2D),
+with the five Z4 flags ON; additionally builds, per target frame, the
+FULL front-end place map (frontend.load_view + build_place_map) and a
+legacy ungated zero-Gabor tracked map for drift isolation.
+
+Outputs (docs/verification/xray_channels by default):
+  lenses_<tag>_t*.png        every DenseField map, large, with stats
+  nodes_<tag>_t*.png         dense/graph funnel + baseline-vs-Z4 places
+  channel_<ch>_<tag>_t*.png  per-channel reconstructions on the real image
+  t0_vs_tracked_<tag>_t*.png full vs zero-Gabor tracked, same frame
+  channel_stats.json         dead/flat/saturated + separation + drift
+  index.html
+Nothing here feeds back into production; no numbers are hidden.
+"""
+import argparse
+import datetime
+import json
+```
+
+### caller `scripts/inspect_channels.py:250-278` (references `build_channel_geometries`)
+
+```python
+                    "mask_pixels": int(_fr.mask_pixels),
+                }
+            else:
+                cap["figure_region"] = None
+            cap["edges"], cap["kind_counts"] = geom_edges(
+                r.current_geoms, cap.get("idx_of", {}))
+        caps[t] = cap
+        print(f"[{tag}] capture t={t} fresh={cap['tracked_fresh']} "
+              f"belief={cap['belief']['active']}", flush=True)
+    return caps, view0, r
+
+
+def full_build(image, tag, t, tmpdir, z5=False):
+    from matching.m70 import frontend
+    from matching.m70.continuity import build_channel_geometries
+    from matching.m70.placemap import build_place_map
+    pth = Path(tmpdir) / f"{tag}_full_{t}.png"
+    Image.fromarray(image).save(pth)
+    view = frontend.load_view(str(pth))
+    pm = build_place_map(str(pth), view_id=f"{tag}:full{t}", object_id=tag,
+                         descriptor_version="v1", view_input=view,  # [Part 3] was "v2"
+                         coverage_fill=bool(z5))
+    #: [Part 4] sole path (z5 flag kept only for CLI compatibility).
+    geoms = build_channel_geometries(pm, str(pth), view_fields=view.fields)
+    return view, pm, geoms
+
+
+_Z5_FLAG = False  # set by main() (--enable-z5); legacy_tracked honours it
+
+```
+
+### caller `scripts/pc_eval_video.py:41-69` (references `build_place_map`)
+
+```python
+import tempfile
+import time
+from pathlib import Path
+
+import cv2
+cv2.setNumThreads(1)  # [Build Z7a determinism] threaded LK/flow reductions are scheduling-dependent; single-thread for reproducible traces
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from matching.m70 import calibration as CAL  # noqa: E402
+from matching.m70 import frontend  # noqa: E402
+from matching.m70.placemap import build_place_map  # noqa: E402
+from matching.m70.pipeline import StoredObject  # noqa: E402
+from matching.m70.recognition import ViewGraph  # noqa: E402
+from matching.m70.continuity import build_channel_geometries  # noqa: E402
+from p6ext.deform import DeformGraph, fit_similarity_2d  # noqa: E402
+from p6ext.fg_split import _spread_cells, split_bg_fg  # noqa: E402,F401  [Z9 Part 2] moved; re-exported for harness compatibility
+import p6ext.runner as R  # noqa: E402
+from p6ext.runner import Stage1Runner  # noqa: E402
+from dataclasses import replace as _dc_replace  # noqa: E402
+from types import SimpleNamespace as _NS  # noqa: E402
+from matching.m70 import dorsal as _DOR  # noqa: E402
+from matching.m70 import bundle3d as _B3D  # noqa: E402
+from matching.m70 import camera_adapter as _CA  # noqa: E402
+from matching.m70.correspondence import match_pair as _match_pair  # noqa: E402
+from matching.m70.correspondence import NoCorrespondence as _NoCorr  # noqa: E402
+```
+
+### caller `scripts/pc_eval_video.py:375-403` (references `build_place_map`)
+
+```python
+    if abs(X[3]) < 1e-12:
+        return None
+    return X[:3] / X[3]
+
+
+def _raw_place_maps(frames_sub, tag, tmp_root):
+    """Full place maps for the enrollment subset (deterministic ids)."""
+    d = Path(tmp_root) / f"{tag}_raw"
+    d.mkdir(parents=True, exist_ok=True)
+    pms, views = [], []
+    for i, fr in enumerate(frames_sub):
+        pth = d / f"raw{i}.png"
+        Image.fromarray(fr).save(pth)
+        view = frontend.load_view(str(pth))
+        pm = build_place_map(str(pth), view_id=f"{tag}:raw{i}", object_id=tag,
+                             descriptor_version="v1", view_input=view)  # [Part 3] was "v2"
+        pms.append(pm); views.append(view)
+    return pms, views
+
+
+def enroll_lifted(frames_sub, tag, tmp_root, R_list, Ps_sub=None,
+                  ring_dist=None, ring_focal=None, bsign=1.0,
+                  sigma_px=1.0, min_sin=0.15):
+    """Enroll frame0 with REAL orbit_depth depths fused into frame0.
+
+    Observations: direct pairs (0,j) + sequential pairs (i,i+1)
+    reframed to frame0 (bundle3d.reframe_depth) with identity chained
+    via match_pair alignments, fused with fuse_chained_points.
+    Ortho->metric conversion: DLT fit under real P matrices if given
+```
+
+### caller `scripts/pc_eval_video.py:525-553` (references `build_channel_geometries`)
+
+```python
+    for pl in pm0.places:
+        if pl.place_id in fused:
+            z_o, s_o = fused[pl.place_id]
+            z_m = a0 + b0 * z_o
+            if np.isfinite(z_m) and z_m > 0.25 * a0:
+                lifted_places.append(_dc_replace(
+                    pl, view_id=stored_vid, z=float(z_m),
+                    sigma_z=float(abs(b0) * s_o), observable_z=True))
+                n_lifted += 1
+                continue
+        lifted_places.append(_dc_replace(pl, view_id=stored_vid))
+    diag["n_lifted"] = n_lifted
+    pm0_lifted = _dc_replace(pm0, view_id=stored_vid,
+                             places=tuple(lifted_places))
+    geoms0 = build_channel_geometries(pm0_lifted, str(
+        Path(tmp_root) / f"{tag}_raw" / "raw0.png"),
+        view_fields=view0.fields)
+    stored = StoredObject(tag, (ViewGraph(pm0_lifted, geoms0),))
+    return stored, view0, (float(a0), float(b0)), diag
+
+
+def _conv_for_frame(conv0, C_t, X_scene, ring_dist):
+    a_t = float(np.linalg.norm(np.asarray(C_t, float) - np.asarray(X_scene, float))) \
+        if X_scene is not None else float(ring_dist)
+    return a_t, float(conv0[1] * a_t / conv0[0])
+
+
+def _synth_map_b(pm_prev, pos_prev, pos_next, match_tol=3.0,
+                 view_id="synth_next"):
+```
+
+### caller `scripts/pc_eval_w_trackA_bonn.py:17-45` (references `build_place_map`)
+
+```python
+"""
+from __future__ import annotations
+
+import argparse, json, math, sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, "E:/Percept6/percept6_buildw")
+from matching.m70 import calibration as CAL
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.pipeline import StoredObject
+from matching.m70.recognition import ViewGraph
+from matching.m70.continuity import build_channel_geometries
+from matching.m70 import dorsal as _DOR
+from matching.m70 import bundle3d as _B3D
+from matching.m70.correspondence import match_pair as _match_pair
+from p6ext.runner import Stage1Runner
+from dataclasses import replace as _dc
+import p6ext.deform as _defmod
+from pc_eval_video import LKTracks, split_bg_fg, _border_textured, _track_gray, harness_profile
+
+T_m = np.array([[1.0157,0.1828,-0.2389,0.0113],[0.0009,-0.8431,-0.6413,-0.0098],[-0.3009,0.6147,-0.8085,0.0111],[0,0,0,1.0]],float)
+T_ROS=np.array([[-1,0,0,0],[0,0,1,0],[0,1,0,0],[0,0,0,1.0]],float)
+FX,FY=542.822841,542.576870; CX,CY=315.593520,237.756098
+```
+
+### caller `scripts/pc_eval_w_trackA_bonn.py:174-202` (references `build_place_map`)
+
+```python
+        dts=_nearest(ts,dep); dimg=np.asarray(Image.open(seq/dts[1]))
+        mx,my=_depth_maps(W0,H0)
+        dep_u=cv2.remap(dimg,mx,my,cv2.INTER_NEAREST,borderValue=0)
+        dep_s=cv2.resize(dep_u,(int(width),h),interpolation=cv2.INTER_NEAREST) \
+            if (int(width),h)!=(W0,H0) else dep_u
+        depth_m.append(dep_s.astype(np.float32)/5000.0)
+    K=np.array([[FX*sx,0,CX*sx],[0,FY*sx,CY*sx],[0,0,1]],float)
+    return frames,recs,depth_m,K,first_wh
+
+PNG_CACHE=Path(tempfile.mkdtemp(prefix="bonn_trackA_png"))
+def build_pm(fr,i,tag):
+    p=PNG_CACHE/f"{tag}_{i}.png"
+    if not p.exists(): Image.fromarray(fr.astype(np.uint8)).save(p)
+    view=frontend.load_view(str(p))
+    pm=build_place_map(str(p),view_id=f"{tag}:{i}",object_id=tag,
+                       descriptor_version="v1",view_input=view)  # [Part 3] was "v2"
+    return pm,view
+
+def dlt_depth(P_a,P_b,x_a,x_b):
+    """Two-view DLT triangulation. [Build Y] returns BOTH cameras'
+    residuals and depths in a dict {X, ra, rb, rmax, za, zb} (was:
+    one-sided -- resid vs x_a only, ignoring P_b -- so a point
+    consistent in A but garbage in B, z<0 or z>1000m, passed with
+    resid~0 and poisoned every downstream statistic)."""
+    def row(P,x,y): return np.stack([y*P[2]-P[1], P[0]-x*P[2]])
+    A=np.vstack([row(P_a,x_a[0],x_a[1]),row(P_b,x_b[0],x_b[1])])
+    _,_,Vt=np.linalg.svd(A)
+    X=Vt[-1]
+    if abs(X[3])<1e-12: return None
+```
+
+### caller `scripts/pc_eval_w_trackA_bonn.py:422-450` (references `build_channel_geometries`)
+
+```python
+            b0,a0=float(coef[0]),float(coef[1]); fit_n=int(m.sum())
+    print(f"Enrollment (frames 0,20,40,60 = stride 1,2,3): n_places0={len(pm0.places)} n_fused={len(fused)} n_lifted={sum(1 for pl in pm0.places if pl.place_id in fused)} n_obs={n_obs}",flush=True)
+    print(f"  DLT scale fit: a0={a0:.6f} b0={b0:.6f} fit_n={fit_n}  (no fallback; report honestly)",flush=True)
+    # Build stored object with lifted depths
+    lifted=[];n_lifted=0
+    for pl in pm0.places:
+        if pl.place_id in fused:
+            zo=float(fused[pl.place_id][0][2]); zm=a0+b0*zo
+            if np.isfinite(zm) and zm>0.25*a0:
+                lifted.append(_dc(pl,view_id=f"{tag}:stored",z=float(zm),
+                                  sigma_z=float(abs(b0)*np.sqrt(max(float(fused[pl.place_id][1][2][2]),0.0))),
+                                  observable_z=True)); n_lifted+=1; continue
+        lifted.append(_dc(pl,view_id=f"{tag}:stored"))
+    pm0_lift=_dc(pm0,view_id=f"{tag}:stored",places=tuple(lifted))
+    geoms0=build_channel_geometries(pm0_lift,str(PNG_CACHE/f"{tag}_0.png"),view_fields=pms[0][1].fields)
+    stored=StoredObject(tag,(ViewGraph(pm0_lift,geoms0),))
+    # Runner: default + causal, strict ego gate AND known-pose override
+    results={}
+    for causal in (False,True):
+        for pose_mode in ("strict","known_pose"):
+            # [Build X] pose_mode now WIRED: known_pose opts into the
+            # runner's trust_caller_pose bypass (valid R_cam_part/
+            # c_cam are passed per frame below); strict keeps the
+            # legacy 2D-ego behaviour bit-identical.
+            _deform_step_log.clear()
+            runner=Stage1Runner([stored],llr_profile=harness_profile(),
+                                focal_px=float(0.5*(K[0,0]+K[1,1])),
+                                enable_stage2=True,enable_stage3=True,
+                                trust_caller_pose=(pose_mode=="known_pose"))
+```
+
+### caller `scripts/pc_eval_w_trackB_animals.py:13-41` (references `build_place_map`)
+
+```python
+import argparse, glob, json, sys, tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from matching.m70 import calibration as CAL
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.pipeline import StoredObject
+from matching.m70.recognition import ViewGraph
+from matching.m70.continuity import build_channel_geometries
+from matching.m70 import dorsal as _DOR
+from matching.m70 import bundle3d as _B3D
+from matching.m70.correspondence import match_pair as _match_pair
+from p6ext.runner import Stage1Runner
+from dataclasses import replace as _dc
+from pc_eval_video import (LKTracks, split_bg_fg, _border_textured,
+                           _track_gray, harness_profile)
+
+
+def load_frames_gray(seq_dir, max_frames=0, stride=1):
+    files = sorted(glob.glob(str(seq_dir / "*.*")))
+```
+
+### caller `scripts/pc_eval_w_trackB_animals.py:93-121` (references `build_place_map`)
+
+```python
+    a = ap.parse_args()
+
+    imgs, files = load_frames_gray(Path(a.seq_dir),
+                                   max_frames=a.max_frames, stride=a.stride)
+    n = len(imgs)
+    size = (imgs[0].shape[1], imgs[0].shape[0])
+    tag = Path(a.seq_dir).name
+    print(f"TrackB: {tag} {n} frames {size}, mask={'OFF' if a.no_mask else 'ON'}")
+
+    # Enroll frame 0 (no depth lift: observable_z=False).
+    tmp = Path(tempfile.mkdtemp(prefix="bonn_trackB_"))
+    pth0 = tmp / f"{tag}_0.png"
+    Image.fromarray(imgs[0]).save(pth0)
+    view0 = frontend.load_view(str(pth0))
+    pm0 = build_place_map(str(pth0), view_id=f"{tag}:0", object_id=tag,
+                          descriptor_version="v1", view_input=view0)  # [Part 3] was "v2"
+    pm0_stored = pm0
+    geoms0 = build_channel_geometries(pm0_stored, str(pth0),
+                                      view_fields=view0.fields)
+    stored = StoredObject(tag, (ViewGraph(pm0_stored, geoms0),))
+
+    runner = Stage1Runner([stored], llr_profile=harness_profile(),
+                          enable_stage2=a.stage2, enable_stage3=a.stage3)
+    tracker = LKTracks()
+    tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    grays = [_track_gray(im) for im in imgs]
+    pos_hist = [dict(tracker.pos)]
+    tracks_by_t = [None] * n
+    for tt in range(1, n):
+```
+
+### caller `scripts/ruler_rigorous.py:6-34` (references `build_place_map`)
+
+```python
+place-maps to disk for fast re-runs.
+"""
+from __future__ import annotations
+
+import json, math, sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, "E:/Percept6/percept6_buildw")
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.correspondence import match_pair as _match_pair
+from matching.m70 import dorsal as _DOR
+from matching.m70 import bundle3d as _B3D
+
+T_m = np.array([[1.0157,0.1828,-0.2389,0.0113],[0.0009,-0.8431,-0.6413,-0.0098],[-0.3009,0.6147,-0.8085,0.0111],[0,0,0,1.0]],float)
+T_ROS=np.array([[-1,0,0,0],[0,0,1,0],[0,1,0,0],[0,0,0,1.0]],float)
+FX,FY=542.822841,542.576870; CX,CY=315.593520,237.756098
+DIST=np.array([0.039903,-0.099343,-0.000730,-0.000144,0.0],float)
+
+def _quat_to_R(qx,qy,qz,qw):
+    x,y,z,w=qx,qy,qz,qw
+    return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],
+                     [2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],
+                     [2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]],float)
+```
+
+### caller `scripts/ruler_rigorous.py:116-144` (references `build_place_map`)
+
+```python
+        dep_u=cv2.remap(dimg,mx,my,cv2.INTER_NEAREST,borderValue=0)
+        dep_s=cv2.resize(dep_u,(128,h),interpolation=cv2.INTER_NEAREST) \
+            if (128,h)!=(W0,H0) else dep_u
+        depth_m.append(dep_s.astype(np.float32)/5000.0)
+    return frames,recs,depth_m,first_wh
+
+def build_pm_cache(frames,cache_dir,tag):
+    cache_dir=Path(cache_dir); cache_dir.mkdir(parents=True,exist_ok=True)
+    out={}
+    for i,fr in enumerate(frames):
+        p=cache_dir/f"{tag}_{i}.png"
+        if not p.exists(): Image.fromarray(fr.astype(np.uint8)).save(p)
+        if p.exists():
+            view=frontend.load_view(str(p))
+            pm=build_place_map(str(p),view_id=f"{tag}:{i}",object_id=tag,
+                               descriptor_version="v1",view_input=view)  # [Part 3] was "v2"
+            out[i]=(pm,view)
+    return out
+
+def main():
+    stride=20
+    frames,recs,depth_m,first_wh=load_bonn(stride)
+    n=len(frames)
+    print(f"{n} strided frames stride={stride} {first_wh}",flush=True)
+    cache=Path(tempfile.mkdtemp(prefix="bonn_ruler_cache"))
+    pms=build_pm_cache(frames,cache,"ruler")
+    print(f"built {len(pms)} place-maps in {cache}",flush=True)
+    R_list=[r.R_wc for r in recs]; C_list=[r.C for r in recs]
+    all_z=[];all_g=[];pair_info=[];n_total=0;n_lifted=0;n_pairs=0
+```
+
+### caller `scripts/runner_only.py:1-29` (references `build_place_map`)
+
+```python
+"""Track A runner-only on strided Bonn (no depth block): ego/stage2/stage3/evidence."""
+from __future__ import annotations
+
+import argparse, json, sys, tempfile, time
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, "E:/Percept6/percept6_buildw")
+from matching.m70 import calibration as CAL
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.pipeline import StoredObject
+from matching.m70.recognition import ViewGraph
+from matching.m70.continuity import build_channel_geometries
+from p6ext.runner import Stage1Runner
+from dataclasses import replace as _dc
+from pc_eval_video import LKTracks, split_bg_fg, _border_textured, _track_gray, harness_profile
+
+T_m=np.array([[1.0157,0.1828,-0.2389,0.0113],[0.0009,-0.8431,-0.6413,-0.0098],[-0.3009,0.6147,-0.8085,0.0111],[0,0,0,1.0]],float)
+T_ROS=np.array([[-1,0,0,0],[0,0,1,0],[0,1,0,0],[0,0,0,1.0]],float)
+FX,FY=542.822841,542.576870; CX,CY=315.593520,237.756098
+DIST=np.array([0.039903,-0.099343,-0.000730,-0.000144,0.0],float)
+
+def _quat_to_R(qx,qy,qz,qw):
+    x,y,z,w=qx,qy,qz,qw
+```
+
+### caller `scripts/runner_only.py:106-134` (references `build_place_map`)
+
+```python
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--stride",type=int,default=20)
+    ap.add_argument("--max-frames",type=int,default=0)
+    ap.add_argument("--out",required=True)
+    a=ap.parse_args()
+    frames,recs,first_wh=load_bonn(a.stride,a.max_frames)
+    n=len(frames)
+    print(f"TrackA-runner: {n} strided frames stride={a.stride}",flush=True)
+    K=np.array([[FX*128.0/first_wh[0],0,CX*128.0/first_wh[0]],[0,FY*128.0/first_wh[0],CY*128.0/first_wh[0]],[0,0,1]],float)
+    tag=f"bonn_runner_stride{a.stride}"
+    tmp=Path(tempfile.mkdtemp(prefix="bonn_runner_cache"))
+    pth=tmp/f"{tag}_0.png"; Image.fromarray(frames[0].astype(np.uint8)).save(pth)
+    view0=frontend.load_view(str(pth))
+    pm0=build_place_map(str(pth),view_id=f"{tag}:0",object_id=tag,
+                        descriptor_version="v1",view_input=view0)  # [Part 3] was "v2"
+    geoms0=build_channel_geometries(pm0,str(pth),view_fields=view0.fields)
+    stored=StoredObject(tag,(ViewGraph(pm0,geoms0),))
+    results={}
+    for causal in (False,True):
+        runner=Stage1Runner([stored],llr_profile=harness_profile(),
+                            focal_px=float(0.5*(K[0,0]+K[1,1])),
+                            enable_stage2=True,enable_stage3=True)
+        tracker=LKTracks()
+        tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+        grays=[_track_gray(f) for f in frames]
+        pos_hist=[dict(tracker.pos)]; age_hist=[dict(tracker.age)]
+        for tt in range(1,n):
+            tracker.step(grays[tt-1],grays[tt])
+```
+
+### caller `scripts/trackb_check.py:8-36` (references `build_place_map`)
+
+```python
+"""
+from __future__ import annotations
+
+import argparse, glob, json, sys, tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, "E:/Percept6/percept6_buildw")
+from matching.m70 import calibration as CAL
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.pipeline import StoredObject
+from matching.m70.recognition import ViewGraph
+from matching.m70.continuity import build_channel_geometries
+from p6ext.runner import Stage1Runner
+from pc_eval_video import LKTracks, split_bg_fg, _border_textured, _track_gray, harness_profile
+
+
+def load_frames(seq_dir,max_frames=0,stride=1):
+    files=sorted(glob.glob(str(seq_dir/"*.*")))
+    if stride>1: files=files[::stride]
+    if max_frames: files=files[:max_frames]
+    imgs=[np.asarray(Image.open(f).convert("RGB"),np.uint8) for f in files]
+    return imgs,files
+
+```
+
+### caller `scripts/trackb_check.py:37-65` (references `build_place_map`)
+
+```python
+def load_gt_mask(gt_dir,idx,files,size):
+    gt_files=sorted(glob.glob(str(gt_dir/"*.*")))
+    if not gt_files: return None
+    gf=gt_files[min(idx,len(gt_files)-1)]
+    im=Image.open(gf).convert("L").resize((size[0],size[1]),Image.NEAREST)
+    arr=np.asarray(im,np.uint8)
+    return arr>0
+
+def run_once(seq_dir,gt_dir,max_frames,stride,stage2,stage3,use_mask,tag):
+    imgs,files=load_frames(Path(seq_dir),max_frames,stride)
+    n=len(imgs); size=(imgs[0].shape[1],imgs[0].shape[0])
+    tmp=Path(tempfile.mkdtemp(prefix=f"trackb_{tag}_"))
+    pth0=tmp/f"{tag}_0.png"; Image.fromarray(imgs[0]).save(pth0)
+    view0=frontend.load_view(str(pth0))
+    pm0=build_place_map(str(pth0),view_id=f"{tag}:0",object_id=tag,
+                        descriptor_version="v1",view_input=view0)  # [Part 3] was "v2"
+    geoms0=build_channel_geometries(pm0,str(pth0),view_fields=view0.fields)
+    stored=StoredObject(tag,(ViewGraph(pm0,geoms0),))
+    runner=Stage1Runner([stored],llr_profile=harness_profile(),
+                        enable_stage2=stage2,enable_stage3=stage3)
+    tracker=LKTracks(); tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    grays=[_track_gray(im) for im in imgs]
+    pos_hist=[dict(tracker.pos)]; age_hist=[dict(tracker.age)]
+    for tt in range(1,n):
+        tracker.step(grays[tt-1],grays[tt]); pos_hist.append(dict(tracker.pos)); age_hist.append(dict(tracker.age))
+    per_frame=[]
+    for t in range(n):
+        im=imgs[t]
+        if t==0:
+```
+
+### caller `scripts/trackb_unmasked.py:8-36` (references `build_place_map`)
+
+```python
+"""
+from __future__ import annotations
+
+import argparse, glob, json, sys, tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, "E:/Percept6/percept6_buildw")
+from matching.m70 import calibration as CAL
+from matching.m70 import frontend
+from matching.m70.placemap import build_place_map
+from matching.m70.pipeline import StoredObject
+from matching.m70.recognition import ViewGraph
+from matching.m70.continuity import build_channel_geometries
+from p6ext.runner import Stage1Runner
+from pc_eval_video import LKTracks, split_bg_fg, _border_textured, _track_gray, harness_profile
+
+
+def load_frames(seq_dir,max_frames=0,stride=1):
+    files=sorted(glob.glob(str(seq_dir/"*.*")))
+    if stride>1: files=files[::stride]
+    if max_frames: files=files[:max_frames]
+    imgs=[np.asarray(Image.open(f).convert("RGB"),np.uint8) for f in files]
+    return imgs,files
+
+```
+
+### caller `scripts/trackb_unmasked.py:37-65` (references `build_place_map`)
+
+```python
+def load_gt_mask(gt_dir,idx,files,size):
+    gt_files=sorted(glob.glob(str(gt_dir/"*.*")))
+    if not gt_files: return None
+    gf=gt_files[min(idx,len(gt_files)-1)]
+    im=Image.open(gf).convert("L").resize((size[0],size[1]),Image.NEAREST)
+    arr=np.asarray(im,np.uint8)
+    return arr>0
+
+def run_once(seq_dir,gt_dir,max_frames,stride,stage2,stage3,use_mask,tag):
+    imgs,files=load_frames(Path(seq_dir),max_frames,stride)
+    n=len(imgs); size=(imgs[0].shape[1],imgs[0].shape[0])
+    tmp=Path(tempfile.mkdtemp(prefix=f"trackb_{tag}_"))
+    pth0=tmp/f"{tag}_0.png"; Image.fromarray(imgs[0]).save(pth0)
+    view0=frontend.load_view(str(pth0))
+    pm0=build_place_map(str(pth0),view_id=f"{tag}:0",object_id=tag,
+                        descriptor_version="v1",view_input=view0)  # [Part 3] was "v2"
+    geoms0=build_channel_geometries(pm0,str(pth0),view_fields=view0.fields)
+    stored=StoredObject(tag,(ViewGraph(pm0,geoms0),))
+    runner=Stage1Runner([stored],llr_profile=harness_profile(),
+                        enable_stage2=stage2,enable_stage3=stage3)
+    tracker=LKTracks(); tracker.seed_from_graph(view0.graph.subgraph.anchor_of_node)
+    grays=[_track_gray(im) for im in imgs]
+    pos_hist=[dict(tracker.pos)]; age_hist=[dict(tracker.age)]
+    for tt in range(1,n):
+        tracker.step(grays[tt-1],grays[tt]); pos_hist.append(dict(tracker.pos)); age_hist.append(dict(tracker.age))
+    per_frame=[]
+    for t in range(n):
+        im=imgs[t]
+        if t==0:
+```
+
+### caller `matching/m70/correspondence.py:15-43` (references `KIND_FAMILY`)
+
+```python
+from __future__ import annotations
+
+import math
+import time
+from collections import defaultdict
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import contracts as CT
+from matching.m70 import calibration as CAL
+from matching.m70 import variable_similarity as VS
+from matching.m70 import query_weighting as QW
+from matching.m70.placemap import _in_region
+from matching.m70.continuity import (KIND_FAMILY, _normed, _wrap,
+                                     _wrap_signed_pi, W_MIN,
+                                     dim_agreement, geometry_only_weight,
+                                     kind_affinity)
+from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
+                                    READOUT_TEMPERATURE,
+                                    ChannelGeometry, GeometryEdge, PlaceMap,
+                                    SharedAlignment)
+
+TWO_PI = 2.0 * math.pi
+
+#: pose-family voting.
+ROT_BIN: float = TWO_PI / 24.0                 # 15 degrees
+TRANS_BIN_FRAC: float = 0.5                    # of the map's support radius
+#: [root-cause fix] more families evaluated + an always-included upright
+```
+
+### caller `matching/m70/correspondence.py:493-521` (references `_normed`)
+
+```python
+        raise ValueError("rel_max_pairs must be >= 2 or None, got %r"
+                         % (rel_max_pairs,))
+    if temperature_override is not None:
+        bad = [ch for ch, t in temperature_override.items()
+               if ch not in CHANNELS or not (math.isfinite(float(t)) and float(t) > 0.0)]
+        if bad:
+            raise ValueError("invalid temperature override: %r" % (bad,))
+    descriptor_version = CT.descriptor_version_of_readouts(pm_a.readouts)
+    if CT.descriptor_version_of_readouts(pm_b.readouts) != descriptor_version:
+        raise ValueError("descriptor version mismatch between views")
+    version_temps = CT.readout_temperature_for(descriptor_version)
+    temps = {ch: float((temperature_override or {}).get(
+        ch, version_temps[ch])) for ch in CHANNELS}
+    t0 = time.perf_counter()
+    za = {ch: _normed(pm_a.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    zb = {ch: _normed(pm_b.readouts, ch, descriptor_version)
+          for ch in CHANNELS}
+    pa_xy = np.asarray([p.anchor for p in pm_a.places], dtype=np.float64)
+    pb_xy = np.asarray([p.anchor for p in pm_b.places], dtype=np.float64)
+    #: [Build O] `region` (fovea disk) restricts MATCHING to in-region
+    #: places on both sides via index masks threaded into _refine
+    #: (pm places/geoms are never sliced, so place_ids and geoms keys
+    #: stay aligned with the full anchor arrays).  It previously only
+    #: moved _global_scale's percentiles.
+    #: [Build P] per-side region resolution (see docstring).
+    _reg_a = region_a if region_a is not None else region
+    _reg_b = region_b if region_b is not None else region
+    keep_a = _in_region(pa_xy, _reg_a) if _reg_a is not None else None
+```
+
+### caller `matching/m70/correspondence.py:776-804` (references `_wrap`)
+
+```python
+    #: [Audit] levers gate B-frame offsets by B's scale (vb_o), A-frame
+    #: offsets by A's scale (va_s): a single A-scale lever wrongly
+    #: rejected near-centroid B partners on a much larger B map.
+    lever_min_a = 0.15 * pm_a.support_radius
+    lever_min_b = 0.15 * sr_b
+    #: [v2 / section 4.2] JOINT vote (shipped) or PER-CHANNEL vote:
+    #: each typed channel casts its own Hough votes over its own readout
+    #: agreement, and the per-channel vote maps both seed candidate pose
+    #: families AND measure cross-channel vote agreement/conflict.  Every
+    #: surviving family is still refined into ONE SharedAlignment.
+    def _cell_of(i: int, j: int) -> Optional[Tuple[int, int, int]]:
+        if (float(np.hypot(va_s[i, 0], va_s[i, 1])) < lever_min_a
+                or float(np.hypot(vb_o[j, 0], vb_o[j, 1])) < lever_min_b):
+            return None
+        rot = _wrap(float(ang_b[j] - ang_a[i]))
+        r_bin = int(rot / ROT_BIN) % 24
+        A0 = _rot_scale(float(rot), sx, sy)
+        pred = _warp(pa_xy[i:i + 1], A0, np.zeros(2), ca)[0]
+        tx, ty = pb_xy[j] - pred
+        tb = (int(math.floor(tx / bin_t)), int(math.floor(ty / bin_t)))
+        return (r_bin, tb[0], tb[1])
+
+    cells: Dict[Tuple[int, int, int], float] = {}
+    cells_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    cells_all_ch: Dict[str, Dict[Tuple[int, int, int], float]] = {
+        ch: {} for ch in CHANNELS}
+    for coarse, i, j in prop:
+        key = _cell_of(i, j)
+```
+
+### caller `matching/m70/recognition.py:1-23` (references `build_channel_geometries`)
+
+```python
+"""Public single-view path into the graded structural matcher."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from matching.m70 import contracts as CT
+from matching.m70 import frontend
+from matching.m70.continuity import build_channel_geometries
+from matching.m70.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
+from matching.m70.correspondence import match_pair
+from matching.m70.placemap import build_place_map
+
+
+@dataclass(frozen=True)
+class ViewConfig:
+    """Settings for a view representation, not score or benchmark switches."""
+
+    #: [Build F2] None resolves per descriptor version: v1 -> "none",
+    #: v2 -> clutter-gated "border_illuminant".
+    colour_constancy: Literal["none", "grey_world", "retinex",
+                              "border_illuminant"] | None = None
+    #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
+```
+
+### caller `matching/m70/recognition.py:41-69` (references `build_place_map`)
+
+```python
+        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
+            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
+
+
+@dataclass(frozen=True)
+class ViewGraph:
+    places: PlaceMap
+    channels: dict[str, ChannelGeometry]
+
+
+def build_view(path: str, *, view_id: str, object_id: str,
+               config: ViewConfig = ViewConfig()) -> ViewGraph:
+    """Build shared Places and their four separate channel geometries."""
+    view = frontend.load_view(path)
+    places = build_place_map(path, view_id=view_id, object_id=object_id,
+                             colour_constancy=config.colour_constancy,
+                             surface_lum_only=config.surface_lum_only,
+                             descriptor_version=config.descriptor_version,
+                             view_input=view)
+    channels = build_channel_geometries(places, path,
+                                        edge_graph_mode=config.edge_graph_mode,
+                                        view_fields=view.fields)
+    return ViewGraph(places, channels)
+
+
+def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
+                motif_model=None, motif_weight: float = 0.25,
+                query_weighting: bool = False,
+                query_self=None,
+```
+
+### caller `p6ext/tracking_view.py:56-84` (references `build_place_map`)
+
+```python
+        node_positions=restrict(graph.node_positions, nodes))
+
+
+def tracked_view_input(prev_graph: Any, image: np.ndarray,
+                       positions: Mapping[Any, Sequence[float]],
+                       keep_ids: Any = None,
+                       live_ids: Any = None,
+                       support_radius: Any = None,
+                       ego_sim: Any = None
+                       ) -> frontend.ViewInput:
+    """Zero-Gabor tracked snapshot: previous graph, moved anchors.
+
+    The dense field is EMPTY (no Gabor bank is built); readouts are
+    re-pooled from ``image`` at the moved anchor positions by
+    `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
+    the new frame; nodes absent from the map keep their old anchor
+    (the caller controls the tracked population).
+
+    [Phase B/Addendum-1] position validity: measured updates
+    landing out of frame are NEVER clipped -- the node is marked
+    stale and removed.  Sidecar displacement borrowing is capped
+    at 1 support radius (enrollment geometry); farther points
+    take the ego similarity ``ego_sim`` ((s, R, t) from
+    ``fit_similarity_2d`` on background tracks) instead of a
+    dragged neighbour displacement, and are marked stale when
+    ego abstains (``ego_sim=None``) or the result leaves the
+    frame.  Untracked anchored nodes ego-transform when ego
+    measured (stale if that leaves the frame) and keep the F2
+    legacy position when ego abstains.
+```
+
+### caller `p6ext/tracking_view.py:110-138` (references `build_place_map`)
+
+```python
+    their current coordinates instead of being silently dropped, and
+    when ``live_ids`` is given, previous-graph nodes explained by
+    NO live track are pruned as genuinely dead -- floored so the
+    remaining anchor count never drops below ``PLACE_MIN`` (an
+    fg-only `positions` dict must never starve the scene graph).
+    Callers that cannot enumerate every live track pass
+    ``live_ids=None`` (legacy: update-only, no prune)."""
+    graph = copy.deepcopy(prev_graph)
+    anchors = getattr(graph.subgraph, "anchor_of_node", None)
+    # [Build Z9.5 CP3 regression fix for CP1 F2] unseen ids are
+    # ADDED only on the live-tracking path (live_ids given, int
+    # track ids from step_frame).  The legacy path restores the
+    # Z9 update-only guard: _reslice_child passes str(nid) keys
+    # that must never be inserted alongside int node ids (mixed
+    # types crashed downstream sorting in build_place_map --
+    # test_build_s reslice regression).
+    _add_new = live_ids is not None
+
+    def _legacy_key(mapping, nid):
+        # [p6ext audit] legacy path (never _add_new): a str(nid)
+        # key from _reslice_child resolves to the live int node id
+        # when -- and only when -- that int key already exists in
+        # the mapping; unseen ids are never inserted (mixed
+        # str/int keys crashed downstream sorting).
+        if nid in mapping:
+            return nid
+        if isinstance(nid, str):
+            try:
+                _ik = int(nid)
+```
+
 ## Pin tests (index only — bodies live in tests/)
 
 - `tests/dense_harness.py`: (helpers)

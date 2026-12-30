@@ -1576,12 +1576,6 @@ def size_ratio(parent_scale: float, child_scale: float,
     return None
 ```
 
-### `matching/m70/placemap.py:64-64` — const `PLACE_MIN`
-
-```python
-PLACE_MIN: int = 100
-```
-
 ### `matching/m70/salience.py:275-293` — class `CommonFateSocket`
 
 ```python

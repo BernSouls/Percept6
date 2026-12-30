@@ -1,37 +1,3 @@
-### caller `scripts/pc_eval_build_k.py:302-330` (references `ViewGraph`)
-
-```python
-    jobs = []
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            jobs.append((str(cache_dir), str(pth), lab, vn))
-    I._prewarm(cache_dir, jobs, [], 2)
-    fit_views = {}
-    for lab, folder in sorted(fit.items()):
-        cat = lab.split("_")[1]
-        for vn in ("base", "oop", "inplane"):
-            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
-            pm = H.load_or_build_places(cache_dir, pth, lab, vn, size=SIZE,
-                                        descriptor_version="v1")  # [Part 3] was "v2"
-            fit_views[(lab, vn)] = ViewGraph(pm, None)
-    return fit_views
-
-
-# ------------------------------------------------------------------ arms
-def _fused_score(rec, curves, combo, prior=None, conf=None):
-    if not rec or not rec.get("ok"):
-        return None
-    total = 0.0
-    for ch in rec["fuse"]:
-        w = float(combo.get(ch, 1.0))
-        if prior is not None:
-            w *= float(prior.get(ch, 1.0))
-        if conf is not None:
-            w *= float(conf.get(ch, 1.0))
-```
-
 ### caller `scripts/pc_eval_build_k.py:785-813` (references `ViewGraph`)
 
 ```python

@@ -2658,10 +2658,47 @@ figure on the directed side, -1 = the named neighbour/ground side, 0.0 =
 absent).  This changes slot semantics, so readout schema is v2 and every
 ```
 
-### caller `matching/m70/placemap.py:46-74` (references `TWO_PI`)
+### caller `matching/m70/placemap.py:52-80` (references `TWO_PI`)
 
 ```python
-intentionally stale until re-built/re-fit on fit32 (see M70_V2_DESIGN.md).
+
+import numpy as np
+
+from matching.m70 import frontend
+from matching.m70 import contracts as CT
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
+                                    Place, PlaceMap, PlaceReadouts)
+
+
+# --- Stage 2 Step 3: implementation split behind this facade. ---
+# Constants + v2 precompute live in placemap_v2_precompute (lowest
+# sibling); frame/anchor selection in placemap_frame; per-place
+# readouts in placemap_readouts.  All names re-exported here so
+# every existing `matching.m70.placemap.<name>` path is unchanged.
+from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
+from .placemap_v2_precompute import (
+    _uniform_border_stats, _snr_valid_mask, _luminance_snr_conf,
+    _rgb01, _border_illuminant_gains, _lab_from_linear,
+    _illuminant_valid_mask, _rgb_to_lab, colour_fields,
+    _grad2_full, _view_precompute,
+)
+from .placemap_frame import (
+    figure_weight_map, _pixel_figure_frame, _moment_seed,
+    _weighted_object_frame, _place_figure_weight, _in_region,
+    object_frame, _covered_mask, active_anchors,
+    coverage, count_variation, map_gates,
+)
+from .placemap_readouts import (
+    _family, _sig_family, isophote_curvature,
+```
+
+### caller `matching/m70/placemap_frame.py:3-31` (references `COLOUR_CONSTANCY_MODES`)
+
+```python
+Verbatim move from matching/m70/placemap.py: object frame,
+figure-weight frame, ``active_anchors`` and coverage/gate helpers.
+(The b2_proposers frame-exclusion lives in build_place_map, which
+stays in the placemap.py facade.)
 """
 from __future__ import annotations
 
@@ -2672,8 +2709,213 @@ import numpy as np
 
 from matching.m70 import frontend
 from matching.m70 import contracts as CT
-from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
-                                    Place, PlaceMap, PlaceReadouts)
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS,
+                                    READOUT_SCALES, Place, PlaceMap,
+                                    PlaceReadouts)
+from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
+from .placemap_v2_precompute import (
+    FIGURE_BORDER_DELTA_E, FIGURE_BORDER_FRAC, FIGURE_BORDER_INLIER_FRAC,
+    FIGURE_PIXEL_EPS, FIGURE_PIXEL_MIN_COUNT, FIGURE_RAMP_LO,
+    FIGURE_RAMP_MIN_HI, GRID_MAX_NODES, GRID_SCALE_INDEX, GRID_SITE_FACTOR,
+    _rgb_to_lab, _uniform_border_stats)
+from .placemap_readouts import _sample
+
+
+def figure_weight_map(img: np.ndarray
+                      ) -> Tuple[np.ndarray, bool]:
+    """Return ``(weight_map, uniform_border)`` for one RGB view.
+```
+
+### caller `matching/m70/placemap_frame.py:132-160` (references `Place`)
+
+```python
+    c = np.sum(pts * wts[:, None], axis=0) / tot
+    r = np.linalg.norm(pts - c, axis=1)
+    order = np.argsort(r, kind="mergesort")
+    cum = np.cumsum(wts[order]) / tot
+    p90_i = int(np.searchsorted(cum, 0.90))
+    p90 = float(r[order[min(p90_i, len(order) - 1)]])
+    extent = max(2.0 * p90, 8.0)
+    return c, extent, p90 * OBJECT_CORE_FRAC
+
+
+def _place_figure_weight(fig_map: np.ndarray, uniform_border: bool,
+                         x: float, y: float, support_r: float,
+                         border_own: float = 0.0,
+                         interior_map: Optional[np.ndarray] = None) -> float:
+    """Soft mean figure map in the Place support disk.
+
+    When the frame backdrop is uniform, the map's disk mean is combined with
+    signed border ownership (when a nearby BORDER_OWNERSHIP measurement
+    exists) as an interior cue.  A non-uniform border previously abstained
+    -> 1.0; [Part 4] the enclosure interior field now unconditionally
+    replaces that abstention (verified non-saturating; see
+    runner._l8_interior_map): ``enc_disk`` is the interior-map disk mean; a
+    strong border-ownership signal (|own| > 0.125) blends it
+    70/30 with the ownership term.  Missing/mismatched interior
+    maps abstain to 1.0 exactly like legacy.  This touches ONLY
+    the returned figure_weight -- never BOUNDARY/SURFACE/STRUCTURE
+    descriptors or edge weights.
+    """
+    if not uniform_border:
+```
+
+### caller `matching/m70/placemap_frame.py:321-349` (references `PlaceMap`)
+
+```python
+        centroid, _extent, core_r = object_frame(frame_pts2)
+    graph_pts = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1)
+                          <= core_r]
+    dense_pts = np.asarray([(float(n.x), float(n.y))
+                            for n in getattr(field, "nodes", ())],
+                           dtype=np.float64).reshape(-1, 2)
+    if len(dense_pts):
+        if region is not None:
+            dense_pts = dense_pts[_in_region(dense_pts, region)]
+        dense_pts = dense_pts[np.linalg.norm(dense_pts - centroid, axis=1)
+                              <= core_r]
+    return (np.vstack([graph_pts, dense_pts]) if len(dense_pts) else graph_pts)
+
+
+def coverage(pm: PlaceMap, anchors: np.ndarray) -> float:
+    """Fraction of active anchors within a Place's support disk."""
+    if not len(anchors):
+        return 1.0
+    covered = _covered_mask([(float(p.anchor[0]), float(p.anchor[1]))
+                             for p in pm.places], anchors, pm.support_radius)
+    return float(covered.mean())
+
+
+def count_variation(counts: Sequence[int]) -> float:
+    """Max deviation from the mean Place count, as a fraction (gate <= 0.20)."""
+    if not len(counts):
+        raise ValueError("no view counts")
+    arr = np.asarray(counts, dtype=np.float64)
+    mean = float(arr.mean())
+```
+
+### caller `matching/m70/placemap_readouts.py:2-30` (references `COLOUR_CONSTANCY_MODES`)
+
+```python
+
+Verbatim move from matching/m70/placemap.py: ``_readouts_for``,
+``_boundary_extended``, ``_structure_extended`` and the
+colour/surface readout helpers.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import frontend
+from matching.m70 import contracts as CT
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS,
+                                    READOUT_SCALES, Place, PlaceMap,
+                                    PlaceReadouts)
+from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
+from .placemap_v2_precompute import V2_LOG_EPS, _snr_valid_mask
+
+def _family(class_name: str) -> str:
+    return _FAMILY_BY_CLASS.get(str(class_name).upper(), "sample")
+
+
+_JUNCTION_RAW = frozenset({"T", "TJUNCTION", "T-JUNCTION", "Y", "L",
+                           "ARROW", "YJUNCTION", "LJUNCTION"})
+
+def _sig_family(sig) -> str:
+    """Family from a graph signature ``(Detection.k, TypedSignature)``.
+```
+
+### caller `matching/m70/placemap_readouts.py:111-139` (references `TWO_PI`)
+
+```python
+    if not len(wx):
+        return None, 0.0
+    mx = float(wx.mean())
+    my = float(wy.mean())
+    l11 = float((wx * wx).mean())
+    l22 = float((wy * wy).mean())
+    l12 = float((wx * wy).mean())
+    tr = l11 + l22
+    if tr <= 1e-12:
+        return None, 0.0
+    disc = math.sqrt(max((l11 - l22) ** 2 + 4.0 * l12 * l12, 0.0))
+    coherence = float(min(max(disc / tr, 0.0), 1.0))
+    if mx == 0.0 and my == 0.0:
+        return None, coherence
+    return math.atan2(my, mx) % TWO_PI, coherence
+
+
+def _directed_frame(ax: float, ay: float, cx: float, cy: float, *,
+                    r_norm: float = 1.0, polarity: Any = None,
+                    coherence: Any = None) -> float:
+    """The Place's DIRECTED frame axis, canonical [0, 2*pi).
+
+    [AUDIT 3] Near the object centroid (r_norm < RADIAL_R_NORM_MAX) the
+    outward radial is a short lever -- atan2(dy, dx) flips under sub-support
+    translation.  There gradient POLARITY wins when the local structure
+    coherence clears POLARITY_COHERENCE_MIN; low coherence falls back to the
+    radial axis; a degenerate radial falls back to polarity, else 0.  Any
+    replacement must still return a directed [0, 2*pi) angle -- never mod pi.
+    """
+```
+
+### caller `matching/m70/placemap_readouts.py:141-169` (references `TWO_PI`)
+
+```python
+    if dx == 0.0 and dy == 0.0:
+        return (float(polarity) % TWO_PI) if polarity is not None else 0.0
+    radial = math.atan2(dy, dx) % TWO_PI
+    if (polarity is not None and coherence is not None
+            and coherence >= POLARITY_COHERENCE_MIN):
+        r = float(r_norm)
+        if r <= RADIAL_BLEND_LO:
+            return float(polarity) % TWO_PI
+        if r < RADIAL_BLEND_HI:
+            #: [v2.1] smooth circular blend (atan2 of weighted cos/sin):
+            #: weight_polarity goes 1 -> 0 across [0.06, 0.24].
+            u = (r - RADIAL_BLEND_LO) / (RADIAL_BLEND_HI - RADIAL_BLEND_LO)
+            u = u * u * (3.0 - 2.0 * u)             # smoothstep
+            w = 1.0 - u
+            pol = float(polarity) % TWO_PI
+            vx = w * math.cos(pol) + (1.0 - w) * math.cos(radial)
+            vy = w * math.sin(pol) + (1.0 - w) * math.sin(radial)
+            if math.hypot(vx, vy) > 1e-12:
+                return math.atan2(vy, vx) % TWO_PI
+    return radial
+
+
+def _box_mean(arr: np.ndarray, ix: int, iy: int) -> float:
+    """Mean of the 3x3 box centred on (ix, iy), edge-clamped -- the light
+    local smoothing [audit 1D] for anchor-point Lab reads."""
+    h, w = arr.shape[:2]
+    x0, x1 = max(int(ix) - 1, 0), min(int(ix) + 2, w)
+    y0, y1 = max(int(iy) - 1, 0), min(int(iy) + 2, h)
+    return float(arr[y0:y1, x0:x1].mean())
+```
+
+### caller `matching/m70/placemap_v2_precompute.py:3-31` (references `COLOUR_CONSTANCY_MODES`)
+
+```python
+Verbatim move from matching/m70/placemap.py.  Hosts the module
+constants block (lowest sibling in the dependency order) and the
+colour/precompute stack feeding placemap_frame/placemap_readouts.
+``_view_precompute`` here is the golden-v2 bit-identity surface.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from matching.m70 import frontend
+from matching.m70 import contracts as CT
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS,
+                                    READOUT_SCALES, Place, PlaceMap,
+                                    PlaceReadouts)
 
 TWO_PI = 2.0 * math.pi
 
@@ -2686,10 +2928,74 @@ SUPPORT_FRAC: float = 0.125
 N_RINGS: int = 3
 N_SECTORS: int = 8
 #: Item-2 gates.
+```
+
+### caller `matching/m70/placemap_v2_precompute.py:32-60` (references `TWO_PI`)
+
+```python
 COVERAGE_GATE: float = 0.90
 COUNT_VARIATION_MAX: float = 0.20
 #: candidates stay inside the perception-derived core (p90 radius x this).
 OBJECT_CORE_FRAC: float = 1.15
+#: non-redundant sampling: minimum separation between Place anchors, as a
+#: fraction of the patch radius.  DETERMINISTIC relaxation ladder: a full pass
+#: at the current level that cannot reach the target drops to the next level and
+#: re-scans (accepted Places are never evicted), so a packed object still fills
+#: the ~100-200 contract without ever merging duplicates at one level.
+MIN_SEP_LADDER: Tuple[float, ...] = (0.75, 0.55, 0.40, 0.30)
+#: coverage repair uses the ladder's last level.
+MIN_SEP_RELAXED_FRAC: float = MIN_SEP_LADDER[-1]
+
+SECTOR_CENTERS: Tuple[float, ...] = tuple(
+    (j + 0.5) * TWO_PI / N_SECTORS for j in range(N_SECTORS))       # (j+0.5)*45deg
+RING_RADII: Tuple[float, ...] = tuple(
+    (i + 0.5) / N_RINGS for i in range(N_RINGS))                    # ring centers, /R
+
+#: aliases of the contract layout -- contracts.READOUT_DIMS is the source of
+#: truth (COLOUR includes the circular chroma triplet; SURFACE the two
+#: circular fold slots).
+BOUNDARY_DIM: int = READOUT_DIMS["BOUNDARY"]                          # 58
+COLOUR_DIM: int = READOUT_DIMS["COLOUR"]                              # 61
+SURFACE_DIM: int = READOUT_DIMS["SURFACE"]                            # 33
+STRUCTURE_DIM: int = READOUT_DIMS["STRUCTURE"]                        # 29
+
+#: [AUDIT 3] scale-proportional smoothing + polarity framing.
+#: gaussian sigma for the grey used by gradients/Hessians, as a fraction of
+#: the patch support (1/8 -> true contour curvature, not 1-px noise).
+```
+
+### caller `matching/m70/placemap_v2_precompute.py:68-96` (references `Place`)
+
+```python
+#: r_norm band, so moving a Place across 0.12 never flips its patch 180 deg.
+RADIAL_BLEND_LO: float = 0.06
+RADIAL_BLEND_HI: float = 0.24
+#: [v2.1] signed isophote curvature floor: below this structure-tensor
+#: coherence (or with a zero gradient) the curvature is 0.0 (no claim).
+CURVATURE_COHERENCE_MIN: float = 0.15
+#: [v2.2] gradient-magnitude floor (grey units / px on the smoothed grey):
+#: a weak gradient cannot support a reliable curvature claim either.
+#: [Build F2] `smoothed_grey_grad` now returns log(linear_grey + eps)
+#: gradients (exposure invariant); gradients are d/dpx of log luminance.
+#: [v2.2 BUG FIX] historical linear-light grey gradient units were in [0, 1]
+#: (gradients 1e-4 .. 1e-1 per px), NOT
+#: on a 0..255 scale -- the 0.5 floor was above the whole distribution
+#: (max ~0.10), so `isophote_curvature` returned 0.0 at EVERY real anchor
+#: and BOUNDARY[27] / Place.curvature_norm were identically zero.  0.5 on a
+#: 0..255 grey is 0.5/255 = 0.00196 in these units.
+CURVATURE_GRAD_MIN: float = 0.5 / 255.0
+#: [v2.1] roughness denominator floor: flat zero-activity patches report
+#: ~0, never 50.0 from dividing by 1e-6.
+RGH_FLOOR: float = 0.05
+#: [v2.1] axial-vector shrinkage pseudo-count: a single noisy dense node
+#: cannot force isotropy to 0.0.
+ISOTROPY_SHRINK: float = 3.0
+#: [v2.2] BOUNDARY oriented-energy histogram: 8 axial (mod pi) bins over
+#: the Place support, weighted by gradient magnitude.
+ORIENT_BINS: int = 8
+
+#: sig class -> landmark family (uppercased).  Everything else samples.
+#: [AUDIT 3] T/Y/L/Arrow/RegionShape are junction/region structure, not
 ```
 
 ### caller `matching/m70/query_weighting.py:211-239` (references `Place`)
@@ -2821,290 +3127,4 @@ class ViewConfig:
                               "border_illuminant"] | None = None
     #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
     edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
-```
-
-### caller `matching/m70/recognition.py:25-53` (references `COLOUR_CONSTANCY_MODES`)
-
-```python
-    #: [Build F] SURFACE luminance-only default; v2 descriptor opt-in.
-    surface_lum_only: bool = True
-    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION
-
-    def __post_init__(self) -> None:
-        if self.descriptor_version not in CT.DESCRIPTOR_VERSIONS:
-            raise ValueError(f"unknown descriptor_version {self.descriptor_version!r}")
-        cc = self.colour_constancy
-        if cc is None:
-            #: [Part 3] v1-only: the v2 border_illuminant default died
-            #: with the v2 descriptor (version validation above already
-            #: restricts to "v1").
-            cc = "none"
-            object.__setattr__(self, "colour_constancy", cc)
-        if cc not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {cc!r}")
-        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
-            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
-
-
-@dataclass(frozen=True)
-class ViewGraph:
-    places: PlaceMap
-    channels: dict[str, ChannelGeometry]
-
-
-def build_view(path: str, *, view_id: str, object_id: str,
-               config: ViewConfig = ViewConfig()) -> ViewGraph:
-    """Build shared Places and their four separate channel geometries."""
-```
-
-### caller `matching/m70/retrieval.py:10-38` (references `KERNEL_MODE`)
-
-```python
-Soft pooling combines per-view evidence across a candidate's stored views
-with log-sum-exp (temperature-scaled) -- a smooth max that never linearly
-averages raw 3D coordinate graphs.  Divisive normalization makes every
-score relative to its cohort context (raw / cohort-mean), so evidence from
-different cohorts is comparable.
-"""
-from __future__ import annotations
-
-import math
-from typing import Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_DIMS, READOUT_SCALES,
-                                    READOUT_TEMPERATURE, PlaceMap)
-
-def _version_from_width(width: int) -> str:
-    """Recover descriptor version from the concatenated feature width."""
-    for ver in CT.DESCRIPTOR_VERSIONS:
-        dims = CT.readout_dims_for(ver)
-        if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
-            return ver
-    raise ValueError("unknown feature width %r" % (width,))
-from matching.m70.placemap import _in_region
-
-__all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
-           "place_features", "chamfer_distance", "coarse_gate",
-```
-
-### caller `matching/m70/retrieval.py:49-77` (references `Place`)
-
-```python
-#: channel set that CLAIMS layout independence; the honest resolution is to
-#: drop the claim, not the channel: stage-2 is a bag-of-places distance
-#: over local readouts (no global layout is compared), and including
-#: STRUCTURE makes top-3 fit32 recall kq-INVARIANT -- a constant 31/32 at
-#: every subset size in {32, 45, 64, None}, versus a brittle 29..32 spread
-#: without it (measured; tests/test_m70_retrieval.py pins the ladder).
-#: The correspondence still scores all four channels at the shared pair.
-FEATURE_CHANNELS: Tuple[str, ...] = CHANNELS
-#: log-sum-exp temperature for soft view pooling (evidence units); tau -> 0
-#: is max-pooling, tau -> inf is the plain mean of EVIDENCE (never of raw
-#: coordinate graphs).
-POOL_TAU: float = 0.25
-#: [audit 2C] chamfer query subsample: None = ALL query Places.  The
-#: old integer kq=45 overfit one fit32 view pair (kq40 -> 31/32, kq44/45
-#: -> 32/32, kq50 -> 31/32) AND sliced salience order.  Using every Place
-#: is order-independent; tests/test_m70_retrieval.py asserts recall is
-#: stable across subset sizes {32, 45, 64, None} instead of trusting one
-#: brittle integer.
-PRE_GATE_KQ: Optional[int] = None
-#: stage-1 (global summary) engages only above this many candidates; at or
-#: below it the chamfer runs on everything (it costs milliseconds).
-STAGE1_CUTOFF: int = 64
-#: how many candidates the summary stage forwards to the chamfer stage.
-STAGE1_KEEP: int = 32
-
-
-
-def global_summary(pm: PlaceMap,
-                   region: Optional[Sequence[float]] = None) -> np.ndarray:
-```
-
-### caller `matching/m70/retrieval.py:97-125` (references `descriptor_version_of_readouts`)
-
-```python
-       canonical-frame relative; mask-free (Finding G);
-    4. per-channel MEAN readouts / frozen fit32 scales (absolute identity);
-    5. per-channel STD readouts / scales (texture/colour spread -- separates
-       uniform tomato from mottled apple at equal mean colour);
-    6. texture hists: roughness (6 bins over [0, 50] -- the clip range of
-       the std/mean activity ratio, audit 2D: the old (0, 3) range stuffed
-       every value >= 3 into one bin) + activity (6 bins over [0, 3]).
-
-    fam+shape blocks measurably hurt in the v2 ladder (13/32) and are gone.
-    Each block is L2-normalized before concatenation so the readout
-    blocks cannot drown the histograms; ranking then uses per-dim cohort
-    z-scored cosine (pre_gate), which validated well above raw cosine.
-    """
-    places, readouts = list(pm.places), list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
-        #: the ROI; out-of-region anchors cannot shift the summary.
-        keep = _in_region(np.asarray([p.anchor for p in places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        places = [p for p, k in zip(places, keep) if k]
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    mats = {ch: np.asarray([getattr(r, ch.lower()) for r in readouts],
-                           dtype=np.float64) for ch in CHANNELS}
-    #: [Build A2] soft figure_weight enters downstream scoring: Places that
-    #: are mostly backdrop contribute less to the coarse descriptor; default
-```
-
-### caller `matching/m70/variable_similarity.py:1-17` (references `READOUT_SCALES`)
-
-```python
-"""[M70 v2 / Requirements 5 & 6] Per-feature variable similarity.
-
-Replaces the single fixed READOUT_SCALES / READOUT_TEMPERATURE pair and the
-four crude raw-mean channel weights with a transparent, bounded, pure-NumPy
-model:
-
-* per-readout-dimension WEIGHT (non-negative, bounded) and TOLERANCE
-  (positive, bounded) for all four channels (BOUNDARY 58, COLOUR 61,
-  SURFACE 33, STRUCTURE 29; 181 total) and for the edge-geometry terms
-  (``bearing``, ``distance_ratio``, ``co_present_frac``, ``extra``);
-* regularized, dispersion-aware fitting (smoothed Cohen's d, shrunk toward
-  uniform when support is low) -- fit ONLY on fit32 labelled pairs, with an
-  object-level LOO-21 helper;
-* zero-signal neutrality: too few objects, no same pairs, or no cross pairs
-  returns the exact UNIFORM model;
-* an explicit opt-in GLOBAL-STRUCTURE MODULATION whose scale is strictly
-  bounded to ``[min_scale, max_scale]`` (default mode ``fixed`` leaves
-```
-
-### caller `matching/m70/variable_similarity.py:21-49` (references `READOUT_DIMS`)
-
-```python
-
-This module is pure math + data: no images, no ETH-80 reads, no learning of
-edge-kind classifiers, no per-view centering.
-"""
-from __future__ import annotations
-
-import math
-from dataclasses import dataclass, field
-from typing import Dict, Mapping, Optional, Sequence, Tuple
-
-import numpy as np
-
-from matching.m70 import CHANNELS
-from matching.m70 import contracts as CT
-from matching.m70.contracts import READOUT_DIMS, READOUT_TEMPERATURE
-
-#: [Build F2] Fitted vsim profiles are versioned: a profile fitted on v1
-#: dims must never silently read across versions.
-#: [Build J / L1] validation is descriptor-version-aware: dims must match
-#: the model's declared version EXACTLY (v1 58/60/33/29; the v2
-#: descriptor is deleted); a bad length raises ValueError.
-def _check_dims(channel: str, length: int, version: str) -> None:
-    dims = CT.readout_dims_for(version)          # raises on unknown version
-    if length == dims[channel]:
-        return
-    #: [1B.1] a feature-sliced vector (contracts.feature_dims) is
-    #: also a valid input: metadata dims are excluded before the
-    #: distance, never leaked into it.
-    if version == "v1" and length == len(CT.feature_dims(channel)):
-```
-
-### caller `matching/m70/variable_similarity.py:73-101` (references `READOUT_DIMS`)
-
-```python
-#: Edge-geometry terms with learned weight + tolerance.
-EDGE_TERMS: Tuple[str, ...] = ("bearing", "distance_ratio", "co_present_frac",
-                               "extra")
-#: Canonical typed edge kinds from all four channel graphs.  A fitted model
-#: may carry per-kind weights/tolerances; unknown kinds remain neutral 1.0.
-EDGE_KINDS: Tuple[str, ...] = (
-    "contour_collinear", "contour_cocircular", "parallel_edge",
-    "corner_turn", "junction_link", "termination", "amodal_link",
-    "border_ownership", "surface_fold", "adjacency", "containment",
-    "part_offset", "bilateral_symmetry", "colour_smooth",
-    "texture_consistent", "radial_layout",
-)
-#: Flat feature layout: stable names per dimension across all channels.
-FEATURE_LAYOUT: Tuple[str, ...] = tuple(
-    "%s:%d" % (ch, k) for ch in CHANNELS for k in range(READOUT_DIMS[ch])
-)
-
-
-def feature_layout_for(version: str = "v1") -> Tuple[str, ...]:
-    """Flat per-dimension layout for one descriptor version [Build J/L1]."""
-    dims = CT.readout_dims_for(version)
-    return tuple("%s:%d" % (ch, k) for ch in CHANNELS
-                 for k in range(dims[ch]))
-
-#: Selectable similarity modes.  ``fixed`` is the shipped uniform/default
-#: model; ``learned_static`` uses fitted weights/tolerances; ``structure_modulated``
-#: multiplies by a bounded global-structure confidence scale.
-VSIM_MODES: Tuple[str, ...] = ("fixed", "learned_static", "structure_modulated")
-#: Active M70 path when a fitted profile is supplied: tolerance modulation
-```
-
-### caller `perception/contour_peak.py:1-21` (references `Detection`)
-
-```python
-"""perception/contour_peak.py -- CONTOUR_PEAK detections from field peaks.
-
-Stage A2 of the front-end replacement. Stage A0/A1 built
-`perception.contour_field` and validated it (deterministic, blank-safe,
-persistence-passing). This module turns that field's peak list — peaks of the
-continuous V1/V2 integration field, NOT discrete shock segments — into
-`Detection` objects that downstream consumers will eventually read.
-
-Additive: nothing here mutates the old front end, the old lenses, or the
-pipeline, and nothing consumes CONTOUR_PEAK yet. A4 migrates consumers; this
-stage only makes the detections exist.
-
-WHAT THIS DOES NOT PROVE
-------------------------
-* That downstream lenses can read CONTOUR_PEAK. That is A4 work.
-* That these signatures are discriminative. That is A3 (the bake-off).
-* That the anchor scheme is final. It is caller-supplied; A4 reconciles it.
-
-The anchor interface is deliberately pass-through: the caller owns the allocator
-and the anchor_positions dict, because anchor identity is a pipeline-wide
-decision (Position detections, border ownership and the spatial binders must
-```
-
-### caller `perception/contour_peak.py:140-168` (references `POPULATION_AXES`)
-
-```python
-    """
-    pos = pk.get("sf_axis_pos")
-    if isinstance(pos, (int, float)) and math.isfinite(float(pos)):
-        return float(pos)
-    return float(int(pk.get("sf_idx", 0)))
-
-
-def _phase_center(value) -> float:
-    p = max(-math.pi, min(math.pi, _num(value)))
-    return (p + math.pi) / (2.0 * math.pi) * 4.0
-
-
-def build_peak_population(pk: Dict) -> Tuple[Tuple[float, ...], ...]:
-    """The graded population of one field peak: one activity vector per axis
-    (core.registries.POPULATION_AXES['CONTOUR_PEAK']).
-
-    Every axis carries the CONTINUOUS quantity the field measured, and the
-    bins stay the lookup key:
-
-      theta      the orientation (radians over [0, pi));
-      sf         the GRADED spatial frequency's position on the bank's own
-                 log-frequency ladder (cycles per pixel; see _sf_center);
-      curvature  the SIGNED curvature;
-      bend       the bend angle;
-      phase      the Gabor phase;
-      strength   the integration strength (over the MEASURED span);
-      coherence  the coherence (over the MEASURED span).
-    """
-    from core.population import soft_bump_bins
 ```

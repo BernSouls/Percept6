@@ -1,11 +1,14 @@
 # CONTEXT BUNDLE — 07_channels_placemap
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `matching/m70/continuity.py` (1653 lines)
-- `matching/m70/placemap.py` (2810 lines)
+- `matching/m70/placemap.py` (740 lines)
+- `matching/m70/placemap_frame.py` (377 lines)
+- `matching/m70/placemap_readouts.py` (1233 lines)
+- `matching/m70/placemap_v2_precompute.py` (548 lines)
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -15,67 +18,55 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 1: `__HEADER__`
 - block 2: `owned:matching/m70/continuity.py`
 - block 3: `owned:matching/m70/placemap.py`
-- block 4: `ext:matching/m70/contracts.py:COLOUR_CONSTANCY_MODES`
-- block 5: `ext:matching/m70/contracts.py:ChannelGeometry`
-- block 6: `ext:matching/m70/contracts.py:GeometryEdge`
-- block 7: `ext:matching/m70/contracts.py:KERNEL_MODE`
-- block 8: `ext:matching/m70/contracts.py:KERNEL_MODES`
-- block 9: `ext:matching/m70/contracts.py:Place`
-- block 10: `ext:matching/m70/contracts.py:PlaceMap`
-- block 11: `ext:matching/m70/contracts.py:PlaceReadouts`
-- block 12: `ext:matching/m70/contracts.py:READOUT_DIMS`
-- block 13: `ext:matching/m70/contracts.py:READOUT_SCALES`
-- block 14: `ext:matching/m70/contracts.py:READOUT_TEMPERATURE`
-- block 15: `ext:matching/m70/frontend.py:load_view`
-- block 16: `ext:perception/filters.py:BT709_Y`
-- block 17: `ext:perception/filters.py:M_srgb_to_xyz`
-- block 18: `ext:perception/filters.py:compute_opponent_retinex`
-- block 19: `ext:perception/filters.py:linear_grey`
-- block 20: `ext:perception/filters.py:srgb_to_linear`
-- block 21: `caller:p6ext/runner.py:12`
-- block 22: `caller:p6ext/runner.py:161`
-- block 23: `caller:p6ext/runner.py:200`
-- block 24: `caller:scripts/inspect_channels.py:1`
-- block 25: `caller:scripts/inspect_channels.py:250`
-- block 26: `caller:scripts/inspect_channels.py:589`
-- block 27: `caller:scripts/pc_eval_video.py:41`
-- block 28: `caller:scripts/pc_eval_video.py:375`
-- block 29: `caller:scripts/pc_eval_video.py:525`
-- block 30: `caller:scripts/pc_eval_w_trackA_bonn.py:17`
-- block 31: `caller:scripts/pc_eval_w_trackA_bonn.py:174`
-- block 32: `caller:scripts/pc_eval_w_trackA_bonn.py:422`
-- block 33: `caller:scripts/pc_eval_w_trackB_animals.py:13`
-- block 34: `caller:scripts/pc_eval_w_trackB_animals.py:58`
-- block 35: `caller:scripts/pc_eval_w_trackB_animals.py:93`
-- block 36: `caller:scripts/ruler_rigorous.py:6`
-- block 37: `caller:scripts/ruler_rigorous.py:116`
-- block 38: `caller:scripts/runner_only.py:1`
-- block 39: `caller:scripts/runner_only.py:106`
-- block 40: `caller:scripts/trackb_check.py:8`
-- block 41: `caller:scripts/trackb_check.py:37`
-- block 42: `caller:scripts/trackb_unmasked.py:8`
-- block 43: `caller:scripts/trackb_unmasked.py:37`
-- block 44: `caller:matching/atoms/v3_basis.py:1`
-- block 45: `caller:matching/atoms/v3_basis.py:77`
-- block 46: `caller:matching/atoms/v3_basis.py:319`
-- block 47: `caller:matching/m70/correspondence.py:14`
-- block 48: `caller:matching/m70/correspondence.py:53`
-- block 49: `caller:matching/m70/correspondence.py:143`
-- block 50: `caller:matching/m70/recognition.py:1`
-- block 51: `caller:matching/m70/recognition.py:41`
-- block 52: `caller:matching/m70/retrieval.py:21`
-- block 53: `caller:matching/m70/retrieval.py:101`
-- block 54: `caller:matching/m70/retrieval.py:304`
-- block 55: `caller:p6ext/consensus.py:1`
-- block 56: `caller:p6ext/consensus.py:68`
-- block 57: `caller:p6ext/consensus.py:547`
-- block 58: `caller:p6ext/figure.py:74`
-- block 59: `caller:p6ext/figure.py:824`
-- block 60: `caller:p6ext/figure.py:892`
-- block 61: `caller:p6ext/tracking_view.py:56`
-- block 62: `caller:p6ext/tracking_view.py:99`
-- block 63: `caller:p6ext/tracking_view.py:276`
-- block 64: `__PINS__`
+- block 4: `owned:matching/m70/placemap_frame.py`
+- block 5: `owned:matching/m70/placemap_readouts.py`
+- block 6: `owned:matching/m70/placemap_v2_precompute.py`
+- block 7: `ext:matching/m70/contracts.py:COLOUR_CONSTANCY_MODES`
+- block 8: `ext:matching/m70/contracts.py:ChannelGeometry`
+- block 9: `ext:matching/m70/contracts.py:GeometryEdge`
+- block 10: `ext:matching/m70/contracts.py:KERNEL_MODE`
+- block 11: `ext:matching/m70/contracts.py:KERNEL_MODES`
+- block 12: `ext:matching/m70/contracts.py:Place`
+- block 13: `ext:matching/m70/contracts.py:PlaceMap`
+- block 14: `ext:matching/m70/contracts.py:PlaceReadouts`
+- block 15: `ext:matching/m70/contracts.py:READOUT_DIMS`
+- block 16: `ext:matching/m70/contracts.py:READOUT_SCALES`
+- block 17: `ext:matching/m70/contracts.py:READOUT_TEMPERATURE`
+- block 18: `ext:matching/m70/frontend.py:load_view`
+- block 19: `ext:perception/filters.py:BT709_Y`
+- block 20: `ext:perception/filters.py:M_srgb_to_xyz`
+- block 21: `ext:perception/filters.py:compute_opponent_retinex`
+- block 22: `ext:perception/filters.py:linear_grey`
+- block 23: `ext:perception/filters.py:srgb_to_linear`
+- block 24: `caller:p6ext/runner.py:12`
+- block 25: `caller:p6ext/runner.py:187`
+- block 26: `caller:p6ext/runner.py:1268`
+- block 27: `caller:scripts/inspect_channels.py:1`
+- block 28: `caller:scripts/inspect_channels.py:250`
+- block 29: `caller:scripts/pc_eval_video.py:41`
+- block 30: `caller:scripts/pc_eval_video.py:375`
+- block 31: `caller:scripts/pc_eval_video.py:525`
+- block 32: `caller:scripts/pc_eval_w_trackA_bonn.py:17`
+- block 33: `caller:scripts/pc_eval_w_trackA_bonn.py:174`
+- block 34: `caller:scripts/pc_eval_w_trackA_bonn.py:422`
+- block 35: `caller:scripts/pc_eval_w_trackB_animals.py:13`
+- block 36: `caller:scripts/pc_eval_w_trackB_animals.py:93`
+- block 37: `caller:scripts/ruler_rigorous.py:6`
+- block 38: `caller:scripts/ruler_rigorous.py:116`
+- block 39: `caller:scripts/runner_only.py:1`
+- block 40: `caller:scripts/runner_only.py:106`
+- block 41: `caller:scripts/trackb_check.py:8`
+- block 42: `caller:scripts/trackb_check.py:37`
+- block 43: `caller:scripts/trackb_unmasked.py:8`
+- block 44: `caller:scripts/trackb_unmasked.py:37`
+- block 45: `caller:matching/m70/correspondence.py:15`
+- block 46: `caller:matching/m70/correspondence.py:493`
+- block 47: `caller:matching/m70/correspondence.py:776`
+- block 48: `caller:matching/m70/recognition.py:1`
+- block 49: `caller:matching/m70/recognition.py:41`
+- block 50: `caller:p6ext/tracking_view.py:56`
+- block 51: `caller:p6ext/tracking_view.py:110`
+- block 52: `__PINS__`
 
 ### `matching/m70/continuity.py:1-1653`
 

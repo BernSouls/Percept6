@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -101,42 +101,40 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 53: `ext:matching/m70/dorsal.py:motion_parallax_order`
 - block 54: `ext:matching/m70/dorsal.py:tracked`
 - block 55: `ext:matching/m70/pipeline.py:StoredObject`
-- block 56: `ext:matching/m70/placemap.py:OBJECT_CORE_FRAC`
-- block 57: `ext:matching/m70/placemap.py:_sig_family`
-- block 58: `ext:matching/m70/placemap.py:build_place_map`
-- block 59: `ext:matching/m70/query_weighting.py:query_weights`
-- block 60: `ext:matching/m70/recognition.py:ViewGraph`
-- block 61: `ext:matching/m70/retrieval.py:STAGE1_CUTOFF`
-- block 62: `ext:p6ext/accumulate.py:Evidence`
-- block 63: `ext:p6ext/consensus.py:CAUSE_COLOUR_ONLY`
-- block 64: `ext:p6ext/consensus.py:CAUSE_LUMINANCE_ONLY`
-- block 65: `ext:p6ext/consensus.py:CAUSE_MOTION_ONLY`
-- block 66: `ext:p6ext/consensus.py:CAUSE_MULTI`
-- block 67: `ext:p6ext/consensus.py:CAUSE_TEXTURE_ONLY`
-- block 68: `ext:p6ext/consensus.py:cause_summary`
-- block 69: `ext:p6ext/consensus.py:compute_boundary_layers`
-- block 70: `ext:p6ext/deform.py:DeformGraph`
-- block 71: `ext:p6ext/deform.py:fit_similarity_2d`
-- block 72: `ext:p6ext/ego.py:EgoRegime`
-- block 73: `ext:p6ext/ego.py:classify_ego_regime`
-- block 74: `ext:p6ext/fg_split.py:_spread_cells`
-- block 75: `ext:p6ext/fg_split.py:split_bg_fg`
-- block 76: `ext:p6ext/figure.py:FigureConfig`
-- block 77: `ext:p6ext/figure.py:SeedFilterConfig`
-- block 78: `ext:p6ext/figure.py:TemporalFigurePersistence`
-- block 79: `ext:p6ext/figure.py:border_appearance_modes`
-- block 80: `ext:p6ext/figure.py:build_figure`
-- block 81: `ext:p6ext/figure.py:filter_seed_points`
-- block 82: `ext:p6ext/figure.py:mask_bbox`
-- block 83: `ext:p6ext/figure.py:place_capture_rate`
-- block 84: `ext:p6ext/figure.py:rasterize_depth_order`
-- block 85: `ext:p6ext/figure.py:seeds_from_points`
-- block 86: `ext:p6ext/memory_attention.py:AttentionConfig`
-- block 87: `ext:p6ext/memory_attention.py:MemoryAttention`
-- block 88: `ext:p6ext/runner.py:Stage1Runner`
-- block 89: `ext:p6ext/runner.py:build_tracked_map`
-- block 90: `ext:perception/filters.py:linear_grey`
-- block 91: `__PINS__`
+- block 56: `ext:matching/m70/placemap.py:build_place_map`
+- block 57: `ext:matching/m70/query_weighting.py:query_weights`
+- block 58: `ext:matching/m70/recognition.py:ViewGraph`
+- block 59: `ext:matching/m70/retrieval.py:STAGE1_CUTOFF`
+- block 60: `ext:p6ext/accumulate.py:Evidence`
+- block 61: `ext:p6ext/consensus.py:CAUSE_COLOUR_ONLY`
+- block 62: `ext:p6ext/consensus.py:CAUSE_LUMINANCE_ONLY`
+- block 63: `ext:p6ext/consensus.py:CAUSE_MOTION_ONLY`
+- block 64: `ext:p6ext/consensus.py:CAUSE_MULTI`
+- block 65: `ext:p6ext/consensus.py:CAUSE_TEXTURE_ONLY`
+- block 66: `ext:p6ext/consensus.py:cause_summary`
+- block 67: `ext:p6ext/consensus.py:compute_boundary_layers`
+- block 68: `ext:p6ext/deform.py:DeformGraph`
+- block 69: `ext:p6ext/deform.py:fit_similarity_2d`
+- block 70: `ext:p6ext/ego.py:EgoRegime`
+- block 71: `ext:p6ext/ego.py:classify_ego_regime`
+- block 72: `ext:p6ext/fg_split.py:_spread_cells`
+- block 73: `ext:p6ext/fg_split.py:split_bg_fg`
+- block 74: `ext:p6ext/figure.py:FigureConfig`
+- block 75: `ext:p6ext/figure.py:SeedFilterConfig`
+- block 76: `ext:p6ext/figure.py:TemporalFigurePersistence`
+- block 77: `ext:p6ext/figure.py:border_appearance_modes`
+- block 78: `ext:p6ext/figure.py:build_figure`
+- block 79: `ext:p6ext/figure.py:filter_seed_points`
+- block 80: `ext:p6ext/figure.py:mask_bbox`
+- block 81: `ext:p6ext/figure.py:place_capture_rate`
+- block 82: `ext:p6ext/figure.py:rasterize_depth_order`
+- block 83: `ext:p6ext/figure.py:seeds_from_points`
+- block 84: `ext:p6ext/memory_attention.py:AttentionConfig`
+- block 85: `ext:p6ext/memory_attention.py:MemoryAttention`
+- block 86: `ext:p6ext/runner.py:Stage1Runner`
+- block 87: `ext:p6ext/runner.py:build_tracked_map`
+- block 88: `ext:perception/filters.py:linear_grey`
+- block 89: `__PINS__`
 
 ### `matching/m70/diagnostics.py:1-168`
 

@@ -774,57 +774,7 @@ def match_pair(pm_a: PlaceMap, pm_b: PlaceMap, *,
     }
 ```
 
-### `matching/m70/placemap.py:768-812` — def `_rgb_to_lab`
-
-```python
-def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
-                border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
-
-    [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
-    helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
-    a uint8 frame and its float [0, 1] twin produce identical Lab.
-    After illuminant gains, linear values above 1.0 (possible where a
-    gain > 1 amplifies a bright sample) are kept as-is on the
-    ``border_illuminant`` path [Build H]: clipping them saturates a
-    gain-dependent (hence view-dependent) pixel set and distorts a*, b*
-    asymmetrically between views of one object.  This is deliberately
-    NOT a global ``lin /= lin.max()`` rescale either, which would
-    multiply every (including unsaturated) pixel by 1/max and shift
-    a*, b* exposure-dependently.  [Build F3b doc check] The
-    ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
-    saturation handling -- no peak rescale anywhere.
-    [Build L / #14 audit] the asymmetry is intentional and pinned by
-    tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
-    """
-    a = _rgb01(rgb)
-    from perception.filters import M_srgb_to_xyz, srgb_to_linear
-
-    lin = srgb_to_linear(a)
-    if grey_world:
-        # Illuminant gains act on linear light, not gamma-coded samples.
-        means = lin.mean(axis=(0, 1))
-        lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
-        lin = np.clip(lin, 0.0, 1.0)
-    elif border_illuminant:
-        # No global peak rescale: forcing highlights below 1.0 would
-        # multiply every channel by k and shift a*, b* by ~k^(1/3).
-        # [Build H] NO per-pixel saturation clip after gains: gains are
-        # view-dependent (e.g. R x2.8 on a dark blue backdrop), so clipping
-        # at 1.0 saturates DIFFERENT pixel sets in different views of the
-        # same object -- a view-dependent a*/b* distortion measured on
-        # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
-        # (scene-referred); the cube-root Lab branch handles t > 1.
-        # Sensor saturation belongs to the image itself, upstream.
-        #: [S2.2-4] gains estimated over measurable border pixels
-        #: only (per-channel linear clip/shadow rule, same family
-        #: as _snr_valid_mask) so a clipped border cannot skew them.
-        lin = lin * _border_illuminant_gains(
-            lin, valid=_illuminant_valid_mask(lin))
-    return _lab_from_linear(lin)
-```
-
-### `matching/m70/placemap.py:877-1480` — def `build_place_map`
+### `matching/m70/placemap.py:99-702` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -2237,4 +2187,51 @@ class DeformGraph:
             self._reskin()
         return self.positions(), dict(n_obs=len(o),
                                       prior_driven_frac=float((support < 3).mean()))
+```
+
+### `p6ext/deform.py:82-105` — def `fit_similarity_2d`
+
+```python
+def fit_similarity_2d(src, dst, w=None):
+    """dst ~ s R src + t, or None if degenerate."""
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    w = np.ones(len(src)) if w is None else np.asarray(w, float)
+    if len(src) < 2 or w.sum() <= 0:
+        return None
+    w = w / w.sum()
+    a, b = w @ src, w @ dst
+    X, Y = src - a, dst - b
+    var = w @ (X ** 2).sum(1)
+    if var < 1e-12:
+        return None
+    # [Build Z9.5 F19] degenerate collapsed dst (all points equal)
+    # carries no similarity: s would be 0 and every prediction
+    # collapses onto the dst centroid, poisoning pred_xy.
+    if float((Y ** 2).sum()) < 1e-12:
+        return None
+    U, S, Vt = np.linalg.svd((Y * w[:, None]).T @ X)
+    D = np.diag([1.0, np.sign(np.linalg.det(U @ Vt))])
+    R = U @ D @ Vt
+    s = np.trace(np.diag(S) @ D) / var
+    if not np.isfinite(s) or float(s) <= 1e-6:
+        return None
+    return s, R, b - s * R @ a
+```
+
+### `p6ext/ego.py:56-60` — class `EgoRegime`
+
+```python
+class EgoRegime(Enum):
+    STATIC = 1
+    PLANAR_2D = 2
+    TRANSLATION_PARALLAX = 3
+    UNOBSERVABLE = 4
+```
+
+### `p6ext/ego.py:6-8` — def `_spread`
+
+```python
+def _spread(p, wh, grid=3, cells=4):
+    c = np.clip((p / np.asarray(wh) * grid).astype(int), 0, grid - 1)
+    return len({tuple(x) for x in c}) >= cells
 ```

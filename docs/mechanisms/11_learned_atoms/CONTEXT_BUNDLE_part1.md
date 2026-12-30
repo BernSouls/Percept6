@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 11_learned_atoms
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -23,11 +23,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 6: `owned:matching/atoms/v3_basis.py`
 - block 7: `ext:matching/m70/calibration.py:LLRCurve`
 - block 8: `ext:matching/m70/calibration.py:fit_evidence`
-- block 9: `ext:matching/m70/placemap.py:V2_SHADOW_CONF`
-- block 10: `ext:matching/m70/placemap.py:V2_SNR_ABSTAIN`
-- block 11: `ext:matching/m70/placemap.py:V2_VALID_FRAC_MIN`
-- block 12: `ext:matching/m70/placemap.py:_view_precompute`
-- block 13: `__PINS__`
+- block 9: `__PINS__`
 
 ### `matching/atoms/__init__.py:1-11`
 

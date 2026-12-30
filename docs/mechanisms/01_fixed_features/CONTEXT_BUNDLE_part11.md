@@ -1820,31 +1820,143 @@ def verify(stored: Mapping[str, str], pkg_root: Path | None = None,
         raise ValueError(f"stale M70 {kind} provenance: {', '.join(changed)}")
 ```
 
-### caller `matching/m70/placemap.py:1-19` (references `load_view`)
+### caller `matching/m70/placemap.py:55-83` (references `_rgb01`)
 
 ```python
-"""[M70 / Item 2] The master Place map: one shared map per view.
+from matching.m70 import frontend
+from matching.m70 import contracts as CT
+from matching.m70.contracts import (COLOUR_CONSTANCY_MODES, READOUT_DIMS, READOUT_SCALES,  # noqa: F401
+                                    Place, PlaceMap, PlaceReadouts)
 
-Salient landmarks (corners / junctions / blobs / peaks) plus non-redundant
-sampling over the view's ACTIVE perception and dense-contrast structure --
-``frontend.load_view`` graph anchors and ``dense_field`` nodes, never a
-background-only scan and never an external mask.  Local patch support is
-``SUPPORT_FRAC`` (12.5%, spec 10-15%) of the perception-derived active object
-extent, pooled as polar rings x angular sectors in each Place's DIRECTED frame.
 
-Frame provenance (Directed Frame Rule): ``frame_angle`` and ``theta`` are the
-outward radial vector from the perception-derived centroid -- a directed axis
-by construction, canonical [0, 2*pi).  Two frame modes are selectable:
-``frame_mode="radial"`` (default, shipped behaviour) and
-``frame_mode="polarity_gated"`` (opt-in ablation: gradient polarity wins at
-EVERY radius when the local structure coherence clears the floor).
-
-Fovea hook (M70 v2 / section 7): ``region=(cx, cy, extent)`` restricts the
-active anchor population (and therefore ``object_frame``) to a disk of
-radius ``extent / 2`` around ``(cx, cy)``. ``region=None`` uses the full view.
+# --- Stage 2 Step 3: implementation split behind this facade. ---
+# Constants + v2 precompute live in placemap_v2_precompute (lowest
+# sibling); frame/anchor selection in placemap_frame; per-place
+# readouts in placemap_readouts.  All names re-exported here so
+# every existing `matching.m70.placemap.<name>` path is unchanged.
+from .placemap_v2_precompute import (TWO_PI, PLACE_TARGET, PLACE_MIN, PLACE_MAX, SUPPORT_FRAC, N_RINGS, N_SECTORS, COVERAGE_GATE, COUNT_VARIATION_MAX, OBJECT_CORE_FRAC, MIN_SEP_LADDER, MIN_SEP_RELAXED_FRAC, SECTOR_CENTERS, RING_RADII, BOUNDARY_DIM, COLOUR_DIM, SURFACE_DIM, STRUCTURE_DIM, SMOOTH_SIGMA_FRAC, RADIAL_R_NORM_MAX, POLARITY_COHERENCE_MIN, RADIAL_BLEND_LO, RADIAL_BLEND_HI, CURVATURE_COHERENCE_MIN, CURVATURE_GRAD_MIN, RGH_FLOOR, ISOTROPY_SHRINK, ORIENT_BINS, _FAMILY_BY_CLASS, _FAMILY_PRIORITY)
+from .placemap_v2_precompute import (
+    _uniform_border_stats, _snr_valid_mask, _luminance_snr_conf,
+    _rgb01, _border_illuminant_gains, _lab_from_linear,
+    _illuminant_valid_mask, _rgb_to_lab, colour_fields,
+    _grad2_full, _view_precompute,
+)
+from .placemap_frame import (
+    figure_weight_map, _pixel_figure_frame, _moment_seed,
+    _weighted_object_frame, _place_figure_weight, _in_region,
+    object_frame, _covered_mask, active_anchors,
+    coverage, count_variation, map_gates,
+)
+from .placemap_readouts import (
+    _family, _sig_family, isophote_curvature,
+    smoothed_grey_grad, _polarity_and_coherence, _directed_frame,
+    _box_mean, _sample, surface_activity_map,
+    _polar_offsets, _sample_area, _gabor_wavelengths,
 ```
 
-### caller `matching/m70/placemap.py:101-129` (references `linear_grey`)
+### caller `matching/m70/placemap.py:496-524` (references `srgb_to_linear`)
+
+```python
+    # candidates only; the anchor frame is used when the border abstains.
+    # Preserve dense activity in un-clipped views. As selective channel
+    # clipping increases, blend toward median per-channel local contrast
+    # so a clipped channel cannot dominate the candidate cutoff.
+    #: [Build F] ranking contrast and saturation fallback use raw scene
+    #: luminance only (never RGB chroma / chromatic dense activity).
+    smooth = _gfilter(_lg_rank, sigma=1.0)
+    local = _gfilter(_lg_rank, sigma=3.0)
+    contrast = np.abs(smooth - local)
+    px = np.clip(np.rint(xs).astype(int), 0, grey.shape[1] - 1)
+    py = np.clip(np.rint(ys).astype(int), 0, grey.shape[0] - 1)
+    dense_ids = [i for i, k in enumerate(cand_node)
+                 if k >= 0 and getattr(nodes[k], "scale_index", None) == GRID_SCALE_INDEX]
+    #: [Build F3 / #14] `grey` here is LINEAR light: the 248/255 and 7/255
+    #: sRGB-code thresholds must be converted with `srgb_to_linear`
+    #: BEFORE comparing against it (the old raw comparison treated
+    #: 248/255 = 0.9725 as a linear value, starting the ramp at sRGB
+    #: ~251 instead of 248 and compressing the blend window).
+    from perception.filters import srgb_to_linear
+    _clip_lo = float(srgb_to_linear(np.array([248.0 / 255.0]))[0])
+    _clip_hi = float(srgb_to_linear(np.array([255.0 / 255.0]))[0])
+    high = np.clip((grey - _clip_lo) / max(_clip_hi - _clip_lo, 1e-9),
+                   0.0, 1.0)
+    selective_clip = high
+    # A small saturated highlight should not switch the whole rank policy.
+    robust_mix = min(1., 12. * float(selective_clip.mean()))
+    if robust_mix == 0.:
+        rank = dense_acts
+    else:
+```
+
+### caller `matching/m70/placemap_frame.py:263-291` (references `load_view`)
+
+```python
+    ax = np.asarray([a[0] for a in acc_xy])
+    ay = np.asarray([a[1] for a in acc_xy])
+    d = np.min(np.hypot(active[:, None, 0] - ax[None, :],
+                        active[:, None, 1] - ay[None, :]), axis=1)
+    return d <= support_r
+
+
+def active_anchors(path: str,
+                   region: Optional[Sequence[float]] = None) -> np.ndarray:
+    """The coverage population: in-core graph + dense-field anchors (no mask).
+
+    ``region`` (fovea) filters the population exactly as ``build_place_map``
+    does, so coverage at a ROI is measured only against in-ROI anchors.
+    """
+    from matching.m70.frontend import load_view
+
+    view = load_view(path)
+    g, field = view.graph, view.fields.dense
+    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
+    graph_pts = np.asarray([(float(a[0]), float(a[1]))
+                            for a in anchors_u.values()], dtype=np.float64)
+    #: [Phase B/Addendum-2] mirror exclude proposals from the frame
+    _b2_prop2 = getattr(g, "b2_proposers", None) or {}
+    _b2_str2 = {str(k) for k in _b2_prop2}
+    if _b2_str2 and len(graph_pts):
+        _fm2 = np.array([str(u) not in _b2_str2 for u in anchors_u])
+        frame_pts2 = (graph_pts[_fm2] if _fm2.any() else graph_pts)
+    else:
+        frame_pts2 = graph_pts
+```
+
+### caller `matching/m70/placemap_readouts.py:65-93` (references `linear_grey`)
+
+```python
+    """
+    g2 = float(gx) * float(gx) + float(gy) * float(gy)
+    if coherence < coherence_min or g2 <= max(float(grad_min), 0.0) ** 2:
+        return 0.0
+    num = -((float(gy) ** 2) * float(gxx)
+            - 2.0 * float(gx) * float(gy) * float(gxy)
+            + (float(gx) ** 2) * float(gyy))
+    kappa = num / (g2 ** 1.5 + 1e-12)
+    return float(np.clip(kappa * float(extent), -5.0, 5.0))
+
+
+def smoothed_grey_grad(img, support_r):
+    """[Build F2] log-luminance Gaussian-smoothed at sigma = support_r/8.
+
+    Computes log(linear_grey + eps) so multiplicative dimming/exposure
+    changes become additive constants and gradients are exposure invariant.
+    A shadow/clip SNR mask zeros gradients in ultra-dark or clipped pixels
+    (no explosion of dark noise, no fake edges from clipped highlights).
+    Returns ``(grey, log_sm, gx, gy, grad_mag)``.
+    """
+    from scipy.ndimage import gaussian_filter
+    from perception.filters import linear_grey
+    grey = np.asarray(linear_grey(np.asarray(img)), dtype=np.float64)
+    sigma = max(0.5, float(support_r) * SMOOTH_SIGMA_FRAC)
+    log_g = np.log(np.maximum(grey, 0.0) + V2_LOG_EPS)
+    sm = gaussian_filter(log_g, sigma=sigma)
+    valid, _lin = _snr_valid_mask(grey, img)
+    gy, gx = np.gradient(sm)
+    gx = np.where(valid, gx, 0.0)
+```
+
+### caller `matching/m70/placemap_v2_precompute.py:62-90` (references `linear_grey`)
 
 ```python
 #: directed-frame upgrade: below this object-centered radius the radial axis
@@ -1878,17 +1990,17 @@ RGH_FLOOR: float = 0.05
 ISOTROPY_SHRINK: float = 3.0
 ```
 
-### caller `matching/m70/placemap.py:502-530` (references `srgb_to_linear`)
+### caller `matching/m70/placemap_v2_precompute.py:166-194` (references `srgb_to_linear`)
 
 ```python
-#: [Build F2] log-luminance and SNR constants shared by v2 descriptors.
+
+
 V2_LOG_EPS = 1e-4
 V2_SHADOW_MIN = 0.004          # linear luminance floor (ultra-dark abstains)
 V2_CLIP_MAX = 0.985            # linear value near 1.0 = clipped highlight
 V2_SHADOW_CONF = 0.01          # SNR confidence half-saturation luminance
 V2_SNR_ABSTAIN = 0.20          # confidence below this abstains chroma
 V2_VALID_FRAC_MIN = 0.50       # usable-pixel fraction below this abstains
-
 
 def _snr_valid_mask(grey, rgb=None):
     """Pixel validity from shadow/clip SNR: valid dark texture ok, pure
@@ -1910,6 +2022,40 @@ def _snr_valid_mask(grey, rgb=None):
     return valid, lin
 
 
+```
+
+### caller `matching/m70/placemap_v2_precompute.py:256-284` (references `M_srgb_to_xyz`)
+
+```python
+    means = border.mean(axis=0)
+    target = float(np.mean(means))
+    if target <= V2_SHADOW_MIN or float(np.min(means)) <= V2_SHADOW_MIN:
+        return np.ones(3, dtype=np.float64)
+    return target / np.maximum(means, 1e-4)
+
+
+def _lab_from_linear(lin: np.ndarray
+                     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """CIELAB (D65) from linear-light sRGB already in hand -- the
+    conversion tail of `_rgb_to_lab`, split out so callers that
+    already linearized (`colour_fields`, `_view_precompute`) do not
+    re-linearize (and re-estimate gains) on the border-illuminant
+    path."""
+    from perception.filters import M_srgb_to_xyz
+    xyz = lin @ M_srgb_to_xyz.T
+    wp = np.array([0.95047, 1.0, 1.08883])
+    t = xyz / wp
+    delta = 6.0 / 29.0
+    f = np.where(t > delta ** 3, np.cbrt(np.clip(t, 1e-12, None)),
+                 t / (3 * delta ** 2) + 4.0 / 29.0)
+    L = 116.0 * f[..., 1] - 16.0
+    A = 500.0 * (f[..., 0] - f[..., 1])
+    B = 200.0 * (f[..., 1] - f[..., 2])
+    return L, A, B
+
+
+def _illuminant_valid_mask(lin: np.ndarray) -> np.ndarray:
+    """[S2.2-15] THE shared border-illuminant validity definition:
 ```
 
 ### caller `p6ext/consensus.py:1-21` (references `coverage`)

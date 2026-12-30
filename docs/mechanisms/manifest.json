@@ -111,7 +111,10 @@
   "07_channels_placemap": {
    "files": [
     "matching/m70/continuity.py",
-    "matching/m70/placemap.py"
+    "matching/m70/placemap.py",
+    "matching/m70/placemap_frame.py",
+    "matching/m70/placemap_v2_precompute.py",
+    "matching/m70/placemap_readouts.py"
    ],
    "slices": []
   },

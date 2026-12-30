@@ -6,7 +6,10 @@
 
 | Path | Lines | Role / entrypoints |
 |---|---|---|
-| `matching/m70/placemap.py` | 2810 | `build_place_map` :877, `_readouts_for` :2041, `_boundary_extended` :1725, `_structure_extended` :1914, `PLACE_MIN=100` :64 |
+| `matching/m70/placemap.py` (facade, Step 3) | 740 | `build_place_map` :99, `build_foveated_place_map` :705; re-exports all moved names |
+| `matching/m70/placemap_v2_precompute.py` (Step 3) | 548 | constants block + `_view_precompute` :393, colour stack (`_rgb_to_lab` :299) — golden-v2 surface |
+| `matching/m70/placemap_frame.py` (Step 3) | 377 | object frame, `figure_weight_map` :29, `active_anchors` :270 |
+| `matching/m70/placemap_readouts.py` (Step 3) | 1233 | `_readouts_for` :572, `_boundary_extended` :256, `_structure_extended` :445 |
 | `matching/m70/continuity.py` | 1653 | `build_channel_geometries` :302, `_emit_boundary` :936, `_emit_colour` :1073, `_emit_surface` :1188, `_emit_structure` :1318, `extract_form_cues` :1552 |
 
 ## Purpose & 3-State Semantics
@@ -15,7 +18,7 @@
 
 - **YES**: place sampled with measured readouts (per-slot validity tracked via `valid`/`valid_col` masks, placemap.py:1125-1160).
 - **NO**: zero-weight measurement — e.g. `_presence(count)` :2450, graph flags absent.
-- **CAN'T-TELL**: SNR-invalid pixels (`_snr_valid_mask` :511, `V2_SNR_ABSTAIN=0.2` :507) abstain per-pixel; chroma validity separate (`_illuminant_valid_mask` :752). `build_place_map` **raises** below `PLACE_MIN=100` candidates (:1237) — under-covered views fail loud, not silent.
+- **CAN'T-TELL**: SNR-invalid pixels (`_snr_valid_mask` :511, `V2_SNR_ABSTAIN=0.2` :507) abstain per-pixel; chroma validity separate (`_illuminant_valid_mask` :752). `build_place_map` **raises** below `PLACE_MIN=100` candidates (facade) — under-covered views fail loud, not silent.
 - ⚠ **Abstain collapses**: BOUNDARY[26] signed ownership `−1..+1` with unsigned neighbours — a 0.0 there is "no claim", but [27] curvature_norm same 0.0 is a measurement; Phase-D X-rays showed BOUNDARY[28] (t_junction) **identically zero on tracked-z4 cat1 t15–26** (full std 0.205) — a dead slot that reads as measured-zero. Audit collisions: `READOUT_SCALES` BOUNDARY entries include exact 0.25/0.5 values (:139 contracts) that sit in the same numeric range as abstain sentinels elsewhere.
 
 ## Input Signals
@@ -36,7 +39,7 @@
 ## Formulas, Thresholds & Constants
 
 - Dims (contracts.py:74-86; placemap aliases :92-95): BOUNDARY 58 / COLOUR 61 / SURFACE 33 / STRUCTURE 29.
-- `PLACE_MIN=100` (placemap.py:64); target clamped `min(max(target, PLACE_MIN), PLACE_MAX)` :1270 (cap 150 in runner usage).
+- `PLACE_MIN=100` (placemap_v2_precompute.py constants); target clamped in facade build_place_map (cap 150 in runner usage).
 - Support radius `SUPPORT_FRAC=12.5%` of extent (spec 10-15%) — placemap docstring :1-10.
 - BOUNDARY layout: [0:24] sector gradient densities, [24] corner presence, [26] signed ownership, [27] curvature_norm, [28] t_junction, [29..30], [31:39], [39:58] (see FORMULAS_AND_CONSTANTS.md).
 - v2-era constants still in file: `V2_LOG_EPS`, `V2_SHADOW_MIN`, `V2_CLIP_MAX`, `V2_SNR_ABSTAIN` (:503-508) — SNR gating is live, the v2 *descriptor* is deleted (contracts Part-3 note).
@@ -55,7 +58,7 @@
 - **BOUNDARY[28] dead on tracked maps** (Phase D, measured): sidecar t-junction signal zeroed because unanchored sidecar nodes froze at enrollment coordinates (runner:320 comment, S2.2-5 fix propagates nearest-anchor displacement — signatures stay stale by design).
 - **v2 descriptor deleted, plumbing kept** (contracts:78-81): `descriptor_version` API survives but only `"v1"` valid; width checks `==8`/`==17` elsewhere are legacy stubs.
 - **Mod-pi / floor(distance) frame bugs** in the replaced placement_join graphs (continuity.py docstring) — historical; live geometries are typed.
-- `build_foveated_place_map` :1483 — alternate entry; check which builder a caller uses before debugging coverage.
+- `build_foveated_place_map` (facade:705) — alternate entry; check which builder a caller uses before debugging coverage.
 - Chroma-only correction path (placemap:1125): BOUNDARY/STRUCTURE stay luminance-anchored when colour invalid — mixed-validity readouts are normal, not corruption.
 
 ## Pin Tests & Standalone Audit Checklist

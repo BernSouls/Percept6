@@ -928,30 +928,7 @@ class SharedAlignment:
                    channel_scores=tuple(tuple(s) for s in d.get("channel_scores", ())))
 ```
 
-### `matching/m70/placemap.py:437-454` — def `_in_region`
-
-```python
-def _in_region(pts: np.ndarray, region: Optional[Sequence[float]]) -> np.ndarray:
-    """Boolean mask of points inside ``region=(cx, cy, extent)``.
-
-    The fovea region is the disk of radius ``extent / 2`` around (cx, cy);
-    ``None`` keeps every point.  Works for an (N, 2) array or an empty one.
-    """
-    arr = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
-    if region is None:
-        return np.ones(len(arr), dtype=bool)
-    if len(region) != 3:
-        raise ValueError("region must be (cx, cy, extent), got %r" % (region,))
-    cx, cy, ext = float(region[0]), float(region[1]), float(region[2])
-    if not (math.isfinite(cx) and math.isfinite(cy)
-            and math.isfinite(ext) and ext > 0.0):
-        raise ValueError("region must be finite with extent > 0")
-    if not len(arr):
-        return np.zeros(0, dtype=bool)
-    return np.hypot(arr[:, 0] - cx, arr[:, 1] - cy) <= 0.5 * ext
-```
-
-### `matching/m70/placemap.py:877-1480` — def `build_place_map`
+### `matching/m70/placemap.py:99-702` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,
@@ -2408,4 +2385,38 @@ MV_CONDITIONS = {
         pool_tags=("000-000", "022-000", "068-000", "090-000"),
         segment=tuple(I.CHAIN_SEGMENT),
         exclude_tags=frozenset({"045-000"})),
+```
+
+### caller `scripts/pc_eval_build_k.py:302-330` (references `ViewGraph`)
+
+```python
+    jobs = []
+    for lab, folder in sorted(fit.items()):
+        cat = lab.split("_")[1]
+        for vn in ("base", "oop", "inplane"):
+            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
+            jobs.append((str(cache_dir), str(pth), lab, vn))
+    I._prewarm(cache_dir, jobs, [], 2)
+    fit_views = {}
+    for lab, folder in sorted(fit.items()):
+        cat = lab.split("_")[1]
+        for vn in ("base", "oop", "inplane"):
+            pth, _ = H._variant_image(eth, cat, folder, vn, SIZE, cache_dir)
+            pm = H.load_or_build_places(cache_dir, pth, lab, vn, size=SIZE,
+                                        descriptor_version="v1")  # [Part 3] was "v2"
+            fit_views[(lab, vn)] = ViewGraph(pm, None)
+    return fit_views
+
+
+# ------------------------------------------------------------------ arms
+def _fused_score(rec, curves, combo, prior=None, conf=None):
+    if not rec or not rec.get("ok"):
+        return None
+    total = 0.0
+    for ch in rec["fuse"]:
+        w = float(combo.get(ch, 1.0))
+        if prior is not None:
+            w *= float(prior.get(ch, 1.0))
+        if conf is not None:
+            w *= float(conf.get(ch, 1.0))
 ```

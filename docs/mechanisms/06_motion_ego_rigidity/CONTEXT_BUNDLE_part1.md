@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 06_motion_ego_rigidity
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -43,33 +43,32 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 - block 19: `ext:matching/m70/contracts.py:PlaceReadouts`
 - block 20: `ext:matching/m70/contracts.py:SharedAlignment`
 - block 21: `ext:matching/m70/geometry_ops.py:size_ratio`
-- block 22: `ext:matching/m70/placemap.py:PLACE_MIN`
-- block 23: `ext:matching/m70/salience.py:CommonFateSocket`
-- block 24: `ext:perception/local_difference.py:DenseField`
-- block 25: `caller:p6ext/runner.py:1`
-- block 26: `caller:p6ext/runner.py:21`
-- block 27: `caller:p6ext/runner.py:89`
-- block 28: `caller:scripts/inspect_channels.py:147`
-- block 29: `caller:scripts/inspect_memory.py:1`
-- block 30: `caller:scripts/inspect_memory.py:49`
-- block 31: `caller:scripts/inspect_memory.py:1624`
-- block 32: `caller:scripts/make_traces_z8b.py:6`
-- block 33: `caller:scripts/make_traces_z8b.py:35`
-- block 34: `caller:scripts/make_traces_z95.py:20`
-- block 35: `caller:scripts/make_traces_z95.py:98`
-- block 36: `caller:scripts/make_xray_z8b.py:284`
-- block 37: `caller:scripts/make_xray_z8b.py:326`
-- block 38: `caller:scripts/pc_eval_cues_video.py:7`
-- block 39: `caller:scripts/pc_eval_cues_video.py:37`
-- block 40: `caller:scripts/pc_eval_cues_video.py:88`
-- block 41: `caller:scripts/pc_eval_video.py:45`
-- block 42: `caller:scripts/pc_eval_video.py:574`
-- block 43: `caller:scripts/pc_eval_video.py:666`
-- block 44: `caller:scripts/pc_eval_w_trackA_bonn.py:477`
-- block 45: `caller:scripts/pc_eval_w_trackA_bonn.py:584`
-- block 46: `caller:p6ext/adapters.py:1`
-- block 47: `caller:p6ext/adapters.py:23`
-- block 48: `__PINS__`
+- block 22: `ext:matching/m70/salience.py:CommonFateSocket`
+- block 23: `ext:perception/local_difference.py:DenseField`
+- block 24: `caller:p6ext/runner.py:1`
+- block 25: `caller:p6ext/runner.py:21`
+- block 26: `caller:p6ext/runner.py:89`
+- block 27: `caller:scripts/inspect_channels.py:147`
+- block 28: `caller:scripts/inspect_memory.py:1`
+- block 29: `caller:scripts/inspect_memory.py:49`
+- block 30: `caller:scripts/inspect_memory.py:1624`
+- block 31: `caller:scripts/make_traces_z8b.py:6`
+- block 32: `caller:scripts/make_traces_z8b.py:35`
+- block 33: `caller:scripts/make_traces_z95.py:20`
+- block 34: `caller:scripts/make_traces_z95.py:98`
+- block 35: `caller:scripts/make_xray_z8b.py:284`
+- block 36: `caller:scripts/make_xray_z8b.py:326`
+- block 37: `caller:scripts/pc_eval_cues_video.py:7`
+- block 38: `caller:scripts/pc_eval_cues_video.py:37`
+- block 39: `caller:scripts/pc_eval_cues_video.py:88`
+- block 40: `caller:scripts/pc_eval_video.py:45`
+- block 41: `caller:scripts/pc_eval_video.py:574`
+- block 42: `caller:scripts/pc_eval_video.py:666`
+- block 43: `caller:scripts/pc_eval_w_trackA_bonn.py:477`
+- block 44: `caller:scripts/pc_eval_w_trackA_bonn.py:584`
+- block 45: `caller:p6ext/adapters.py:1`
+- block 46: `caller:p6ext/adapters.py:23`
+- block 47: `__PINS__`
 
 ### `matching/m70/dorsal.py:1-1430`
 

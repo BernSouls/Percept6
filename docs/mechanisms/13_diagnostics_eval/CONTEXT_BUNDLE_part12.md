@@ -1076,40 +1076,7 @@ class StoredObject:
             object.__setattr__(self, "channel_weights", cw)
 ```
 
-### `matching/m70/placemap.py:74-74` — const `OBJECT_CORE_FRAC`
-
-```python
-OBJECT_CORE_FRAC: float = 1.15
-```
-
-### `matching/m70/placemap.py:159-180` — def `_sig_family`
-
-```python
-def _sig_family(sig) -> str:
-    """Family from a graph signature ``(Detection.k, TypedSignature)``.
-
-    [Build A3] Junction/vertex detections carry their subtype in ``k`` (T,
-    Y, L, Arrow) while ``class_`` may stay generic JUNCTION; read both so
-    T-junctions and 3D vertices reliably reach Place candidates.
-    """
-    raw = ""
-    cls = ""
-    if sig is not None:
-        try:
-            raw = str(sig[0]).upper() if sig[0] is not None else ""
-            cls = str(getattr(sig[1], "class_", "")).upper() if len(sig) > 1 else ""
-        except (TypeError, IndexError):
-            pass
-    if cls:
-        fam = _family(cls)
-        if fam != "sample":
-            return fam
-    if raw in _JUNCTION_RAW:
-        return "junction"
-    return _family(raw)
-```
-
-### `matching/m70/placemap.py:877-1480` — def `build_place_map`
+### `matching/m70/placemap.py:99-702` — def `build_place_map`
 
 ```python
 def build_place_map(path: str, *, view_id: str, object_id: str,

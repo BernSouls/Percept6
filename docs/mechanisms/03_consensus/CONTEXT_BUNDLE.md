@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 03_consensus
 
-HEAD: 8e2ae1777c9f9aca58e2c31a18cf4734afd721f8  (commit date 2026-12-30)
+HEAD: ff444c3c6bceacf3475201118b9a468a97563655  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -13,35 +13,34 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 - block 1: `__HEADER__`
 - block 2: `owned:p6ext/consensus.py`
-- block 3: `ext:matching/m70/placemap.py:_rgb_to_lab`
-- block 4: `ext:parameters/_text.py:DENSE_NORMALISER`
-- block 5: `ext:perception/chain_flanks.py:planes_from_rgb`
-- block 6: `ext:perception/filters.py:GaborBank`
-- block 7: `ext:perception/filters.py:compute_responses`
-- block 8: `ext:perception/filters.py:opponent_channels`
-- block 9: `ext:perception/local_difference.py:CENTRE_FRAC`
-- block 10: `ext:perception/local_difference.py:DENOM_FLOOR_FRAC`
-- block 11: `ext:perception/local_difference.py:POOL_FRAC`
-- block 12: `ext:perception/local_difference.py:SURROUND_FRAC`
-- block 13: `ext:perception/local_difference.py:bank_sigma`
-- block 14: `caller:p6ext/runner.py:2657`
-- block 15: `caller:p6ext/runner.py:2729`
-- block 16: `caller:p6ext/runner.py:2767`
-- block 17: `caller:scripts/inspect_channels.py:972`
-- block 18: `caller:scripts/inspect_channels.py:1001`
-- block 19: `caller:scripts/inspect_channels.py:1031`
-- block 20: `caller:scripts/eval_figure_iou.py:52`
-- block 21: `caller:scripts/eval_figure_iou.py:110`
-- block 22: `caller:scripts/eval_figure_iou.py:368`
-- block 23: `caller:scripts/make_xray_z8b.py:18`
-- block 24: `caller:scripts/make_xray_z8b.py:124`
-- block 25: `caller:p6ext/enclosure.py:14`
-- block 26: `caller:p6ext/enclosure.py:188`
-- block 27: `caller:p6ext/enclosure.py:237`
-- block 28: `caller:p6ext/figure.py:92`
-- block 29: `caller:p6ext/figure.py:692`
-- block 30: `caller:p6ext/figure.py:858`
-- block 31: `__PINS__`
+- block 3: `ext:parameters/_text.py:DENSE_NORMALISER`
+- block 4: `ext:perception/chain_flanks.py:planes_from_rgb`
+- block 5: `ext:perception/filters.py:GaborBank`
+- block 6: `ext:perception/filters.py:compute_responses`
+- block 7: `ext:perception/filters.py:opponent_channels`
+- block 8: `ext:perception/local_difference.py:CENTRE_FRAC`
+- block 9: `ext:perception/local_difference.py:DENOM_FLOOR_FRAC`
+- block 10: `ext:perception/local_difference.py:POOL_FRAC`
+- block 11: `ext:perception/local_difference.py:SURROUND_FRAC`
+- block 12: `ext:perception/local_difference.py:bank_sigma`
+- block 13: `caller:p6ext/runner.py:2657`
+- block 14: `caller:p6ext/runner.py:2729`
+- block 15: `caller:p6ext/runner.py:2767`
+- block 16: `caller:scripts/inspect_channels.py:972`
+- block 17: `caller:scripts/inspect_channels.py:1001`
+- block 18: `caller:scripts/inspect_channels.py:1031`
+- block 19: `caller:scripts/eval_figure_iou.py:52`
+- block 20: `caller:scripts/eval_figure_iou.py:110`
+- block 21: `caller:scripts/eval_figure_iou.py:368`
+- block 22: `caller:scripts/make_xray_z8b.py:18`
+- block 23: `caller:scripts/make_xray_z8b.py:124`
+- block 24: `caller:p6ext/enclosure.py:14`
+- block 25: `caller:p6ext/enclosure.py:188`
+- block 26: `caller:p6ext/enclosure.py:237`
+- block 27: `caller:p6ext/figure.py:92`
+- block 28: `caller:p6ext/figure.py:692`
+- block 29: `caller:p6ext/figure.py:858`
+- block 30: `__PINS__`
 
 ### `p6ext/consensus.py:1-785`
 
@@ -832,56 +831,6 @@ def cause_summary(layers: BoundaryLayers) -> Dict[str, int]:
             counts[name] = int(n)
     return counts
 
-```
-
-### `matching/m70/placemap.py:768-812` — def `_rgb_to_lab`
-
-```python
-def _rgb_to_lab(rgb: np.ndarray, *, grey_world: bool = False,
-                border_illuminant: bool = False) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """sRGB (uint8 / float 0-255 / float 0-1) -> CIELAB (D65), vectorized.
-
-    [Build F3 / #3] Input scale is normalised by the single ``_rgb01``
-    helper (integer or float-max>1.5 -> /255; float [0, 1] untouched), so
-    a uint8 frame and its float [0, 1] twin produce identical Lab.
-    After illuminant gains, linear values above 1.0 (possible where a
-    gain > 1 amplifies a bright sample) are kept as-is on the
-    ``border_illuminant`` path [Build H]: clipping them saturates a
-    gain-dependent (hence view-dependent) pixel set and distorts a*, b*
-    asymmetrically between views of one object.  This is deliberately
-    NOT a global ``lin /= lin.max()`` rescale either, which would
-    multiply every (including unsaturated) pixel by 1/max and shift
-    a*, b* exposure-dependently.  [Build F3b doc check] The
-    ``grey_world`` branch below keeps its per-pixel ``np.clip(lin, 0, 1)``
-    saturation handling -- no peak rescale anywhere.
-    [Build L / #14 audit] the asymmetry is intentional and pinned by
-    tests/test_m70_frontend_isolation.py: keep both behaviours as-is.
-    """
-    a = _rgb01(rgb)
-    from perception.filters import M_srgb_to_xyz, srgb_to_linear
-
-    lin = srgb_to_linear(a)
-    if grey_world:
-        # Illuminant gains act on linear light, not gamma-coded samples.
-        means = lin.mean(axis=(0, 1))
-        lin = lin * (float(means.mean()) / np.maximum(means, 1e-4))
-        lin = np.clip(lin, 0.0, 1.0)
-    elif border_illuminant:
-        # No global peak rescale: forcing highlights below 1.0 would
-        # multiply every channel by k and shift a*, b* by ~k^(1/3).
-        # [Build H] NO per-pixel saturation clip after gains: gains are
-        # view-dependent (e.g. R x2.8 on a dark blue backdrop), so clipping
-        # at 1.0 saturates DIFFERENT pixel sets in different views of the
-        # same object -- a view-dependent a*/b* distortion measured on
-        # ETH-80 warm pairs.  Linear light > 1 is legitimate radiance
-        # (scene-referred); the cube-root Lab branch handles t > 1.
-        # Sensor saturation belongs to the image itself, upstream.
-        #: [S2.2-4] gains estimated over measurable border pixels
-        #: only (per-channel linear clip/shadow rule, same family
-        #: as _snr_valid_mask) so a clipped border cannot skew them.
-        lin = lin * _border_illuminant_gains(
-            lin, valid=_illuminant_valid_mask(lin))
-    return _lab_from_linear(lin)
 ```
 
 ### `parameters/_text.py:304-304` — const `DENSE_NORMALISER`
