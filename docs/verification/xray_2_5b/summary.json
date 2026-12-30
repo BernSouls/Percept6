@@ -1,6 +1,6 @@
 {
  "part": "2.5b",
- "git_sha": "b93dcbcc8ad93964fb88f05adb642ec0817270fd",
+ "git_sha": "664f8bfc5be2966d750d62a3b8ffcad10b36b944",
  "artifact": "atoms_mining/atoms_fit_full.json",
  "artifact_sha256": "123bef6c424011e1b9293841bcaac05652a7d95e39bbd06ee438f6868becfc99",
  "mode": "full",
