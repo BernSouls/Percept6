@@ -59,3 +59,21 @@ def test_wall_blocks_disputed_head():
     assert F.abstain_reason is None
     assert float(F.mask[20:50, 15:56].mean()) > 0.8
     assert float(F.mask[24:44, 56:82].mean()) < 0.05   # head stays out
+
+
+# ----------------------------------------------------------- Addendum-5
+
+def test_enclosure_abstains_at_frame_borders():
+    """[Phase B/Addendum-5] at frame borders the enclosure field
+    abstains (neutral 0.5 interior / 0.0 signed) instead of voting
+    "open" (0.0); a sealed interior keeps its high value."""
+    from p6ext.figure import _enclosure_map
+    img = np.full((64, 80, 3), (170, 170, 175.0))
+    img[16:48, 20:60] = (150, 100, 60)     # sealed-ish block interior
+    layers = compute_boundary_layers(img)
+    enc, signed = _enclosure_map(img, True, layers)
+    assert np.allclose(enc[0, :], 0.5)          # border abstains
+    assert np.allclose(enc[-1, :], 0.5)
+    assert np.allclose(enc[:, 0], 0.5)
+    assert np.allclose(signed[0, :], 0.0)       # signed neutral
+    assert float(enc[24:40, 30:50].mean()) > 0.6  # interior intact
