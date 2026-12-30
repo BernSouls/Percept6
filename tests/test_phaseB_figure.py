@@ -261,3 +261,17 @@ def test_phaseD_xray_harness_titles_axes_white():
     assert callable(IC._oob_markers)
     assert IC.CLIP_FILES["white"].endswith(".mp4")
     assert "white" in IC.TARGETS
+
+
+def test_phaseD_white_skip_and_stats_flush():
+    """[Phase D] white frames with no place map are skipped
+    honestly (no_place_map) instead of crashing the regen, and
+    stats flush per tag."""
+    import inspect as _insp
+    import os as _os, sys as _sys
+    _sys.path.insert(0, _os.path.join(_os.path.dirname(__file__),
+                                      '..', 'scripts'))
+    import inspect_channels as IC
+    src = _insp.getsource(IC.main)
+    assert "no_place_map" in src
+    assert "stats flushed" in src

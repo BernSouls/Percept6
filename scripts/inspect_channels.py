@@ -1279,6 +1279,13 @@ def main():
             edges_full, counts_full = geom_edges(geoms_full, idx_full)
             pm_leg, geoms_leg = legacy_tracked(cap, tag, t)
             leg_m = readout_matrices(pm_leg) if pm_leg is not None else None
+            if cap.get("pm") is None:
+                # [Phase D] honest skip: runner produced no place
+                # map at this frame (e.g. blank white frames) --
+                # record and continue, never crash the regen.
+                stats.setdefault("skipped", {})[f"{tag}_t{t:04d}"] = \
+                    "no_place_map"
+                continue
             z4 = cap["pm"]
             z4_full = dict(z4)
             z4_full["image"] = img
@@ -1369,6 +1376,12 @@ def main():
             print(f"[{tag}] t={t} panels done; drift z4 cos medians: " +
                   ", ".join(f"{ch}={drift_z4[ch]['cosine_median']}" for ch in CHANNELS),
                   flush=True)
+        # [Phase D] flush stats per tag so a later-tag crash can
+        # never lose earlier tags (white crash lost cat1/3/5 stats).
+        (outdir / "channel_stats.json").write_text(
+            json.dumps(stats, indent=1))
+        print(f"[{tag}] stats flushed ({len(files)} files so far)",
+              flush=True)
     # COIL/Herz reference search (conditional deliverable)
     ref_hits = []
     for pat in ("*coil*", "*herz*", "*jesu*"):
