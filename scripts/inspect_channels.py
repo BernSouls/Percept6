@@ -955,6 +955,7 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
                                  CAUSE_TEXTURE_ONLY,
                                  compute_boundary_layers, cause_summary)
     flow = None
+    flow_bwd = None
     if prev_img is not None:
         import cv2
         cv2.setNumThreads(1)
@@ -968,7 +969,12 @@ def panel_consensus(pm_z4, img, prev_img, verdict, bbox, stats_out,
 
         flow = cv2.calcOpticalFlowFarneback(
             _gray(prev_img), _gray(img), None, 0.5, 3, 15, 3, 5, 1.2, 0)
-    layers = compute_boundary_layers(img, flow=flow)
+        # [Cleanup-2] backward flow so the panel reflects the REAL
+        # FB consistency check (was silently skipped: 0 flow_bwd
+        # occurrences in this script).
+        flow_bwd = cv2.calcOpticalFlowFarneback(
+            _gray(img), _gray(prev_img), None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    layers = compute_boundary_layers(img, flow=flow, flow_bwd=flow_bwd)
     cause, strength = layers.cause, layers.strength
     colours = {CAUSE_LUMINANCE_ONLY: (1.0, 0.65, 0.17),
                CAUSE_COLOUR_ONLY: (0.0, 0.78, 1.0),

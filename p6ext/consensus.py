@@ -188,6 +188,14 @@ class BoundaryLayers:
     # (unchanged bit-for-bit); these fields are read-only exports.
     luminance_pre: Optional[np.ndarray] = None
     colour_pre: Optional[np.ndarray] = None
+    # [Cleanup-2] per-pixel 3-state motion observability: True where
+    # the motion cue is MEASURED trustworthy, False where the FB
+    # check abstains (pair doesn't close / unverifiable border).
+    # None when no flow was supplied.  ``motion`` itself stays
+    # zeroed at abstains (backwards-compatible cause typing), so
+    # without this mask can't-tell is indistinguishable from a
+    # measured zero gradient.
+    motion_valid: Optional[np.ndarray] = None
 
 
 def _grad_mag(channel: np.ndarray) -> np.ndarray:
@@ -598,12 +606,14 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
 
     g_mot: Optional[np.ndarray] = None
     _motion_fb = False
+    _motion_valid: Optional[np.ndarray] = None
     if flow is not None:
         fl = _validate_flow(flow, (h, w))
         ms = float(cfg.motion_sigma)
         fx = gaussian_filter(fl[:, :, 0], ms, mode="nearest")
         fy = gaussian_filter(fl[:, :, 1], ms, mode="nearest")
         g_mot = np.sqrt(_grad_mag(fx) ** 2 + _grad_mag(fy) ** 2)
+        _motion_valid = np.ones((h, w), bool)  # measured; FB narrows
         if flow_bwd is not None:
             # [Phase B/Addendum-6] FB consistency: sample B at the
             # forward target x+F(x); abstain where the pair does
@@ -625,6 +635,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
                       mode="constant", cval=0.0)
             _res = np.hypot(fl[:, :, 0] + _bx, fl[:, :, 1] + _by)
             _bad |= _res > float(cfg.motion_fb_tol)
+            _motion_valid = ~_bad
             g_mot = np.where(_bad, 0.0, g_mot)
 
     lum_hi = g_lum >= cfg.lum_thr
@@ -680,6 +691,7 @@ def compute_boundary_layers(image, flow=None, flow_bwd=None, *,
         luminance_pre=g_lum_pre.astype(np.float32),
         colour_pre=None if g_col_pre is None
         else g_col_pre.astype(np.float32),
+        motion_valid=_motion_valid,
     )
 
 

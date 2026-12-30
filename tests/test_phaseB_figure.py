@@ -180,3 +180,29 @@ def test_b3_fallback_excludes_neutral_abstain():
     src = _insp.getsource(_R.Stage1Runner._update_figure_gain)
     assert "_ev > 0.5" in src
     assert "_ev >= 0.5" not in src
+
+
+def test_motion_valid_mask_distinguishes_abstain():
+    """[Cleanup-2] motion_valid exposes the 3rd state: pixels where
+    FB abstains (motion zeroed) vs pixels measured zero-gradient
+    (motion zero) are indistinguishable in `motion` alone."""
+    import numpy as _np
+    from p6ext.consensus import compute_boundary_layers as _cbl
+    img = _np.full((48, 48, 3), 128, _np.uint8)
+    yy, xx = _np.mgrid[0:48, 0:48]
+    fwd = _np.stack([xx * 0.1, yy * 0.0], axis=-1).astype(_np.float32)
+    bwd0 = _np.zeros_like(fwd)
+    L = _cbl(img, flow=fwd, flow_bwd=bwd0)
+    assert L.motion_valid is not None
+    assert bool(L.motion_valid[24, 8]) is True      # small |F|: closes
+    assert bool(L.motion_valid[24, 40]) is False    # |F|=8 vs B=0: abstain
+    assert float(L.motion[24, 40]) == 0.0           # zeroed (legacy)
+    # measured-zero control: zero flow is VALID zero, not abstain
+    L0 = _cbl(img, flow=bwd0.copy(), flow_bwd=bwd0.copy())
+    assert bool(L0.motion_valid[24, 24]) is True
+    assert float(L0.motion[24, 24]) == 0.0
+    # no flow at all -> None (unobservable)
+    assert _cbl(img, flow=None).motion_valid is None
+    # flow without bwd -> valid everywhere (legacy, no FB check)
+    Lf = _cbl(img, flow=fwd)
+    assert bool(Lf.motion_valid.all())
