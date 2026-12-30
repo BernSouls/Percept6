@@ -1,0 +1,88 @@
+{
+ "provenance": "Post Addenda 1-7 + Cleanup 1-5 traces (make_traces_z95.py, HEAD 76c344c for 6 cells; pro_cat1/unp_cat1 re-measured post Cleanup-5 at 3819ba0; pro_cat5 re-measured post Cleanup-5 identical). Scored with eval_figure_iou --fig-iou + make_z95_scoreboard._agg semantics (all_frames mean/median, coverage = popped/GT-frames, wrong = popped with IoU<0.10). Baselines: CP4-era protocol (flags since removed) -- NOT directly comparable; 1ba854f pure-protocol baselines measured for pro cells: cat1-pro mean 0.415/freeze5, cat3-pro mean 0.000/freeze3, cat5-pro mean 0.121/freeze12.",
+ "cells": {
+  "cat1_unp": {
+   "coverage": 0.75,
+   "iou_mean": 0.542,
+   "iou_median": 0.692,
+   "iou_popped_only": 0.722,
+   "wrong": 0,
+   "freeze": 25,
+   "cp4_era_baseline": {
+    "coverage": 0.0,
+    "iou_mean": 0.0
+   }
+  },
+  "cat1_pro": {
+   "coverage": null,
+   "iou_mean": 0.448,
+   "iou_median": 0.626,
+   "wrong": 0,
+   "freeze": 5,
+   "note": "post Cleanup-5 (coverage not re-scored; median 0.626 implies >=4/8 GT frames popped); pre-fix freeze loss gave mean 0.262 cov 0.38; 1ba854f baseline mean 0.415 freeze5"
+  },
+  "cat3_unp": {
+   "coverage": 0.5,
+   "iou_mean": 0.225,
+   "iou_median": 0.225,
+   "iou_popped_only": 0.45,
+   "wrong": 0,
+   "freeze": 5,
+   "cp4_era_baseline": {
+    "coverage": 0.0,
+    "iou_mean": 0.0
+   }
+  },
+  "cat3_pro": {
+   "coverage": 0.0,
+   "iou_mean": 0.0,
+   "iou_median": 0.0,
+   "wrong": 0,
+   "freeze": 4,
+   "note": "identical at 1ba854f pure protocol (mean 0.000, t50 abstains both eras); CP4-era 0.291 not comparable"
+  },
+  "cat5_unp": {
+   "coverage": 0.38,
+   "iou_mean": 0.088,
+   "iou_median": 0.0,
+   "iou_popped_only": 0.236,
+   "wrong": 0,
+   "freeze": 104,
+   "cp4_era_baseline": {
+    "coverage": 0.25,
+    "iou_mean": 0.051
+   }
+  },
+  "cat5_pro": {
+   "coverage": 0.5,
+   "iou_mean": 0.089,
+   "iou_median": 0.018,
+   "iou_popped_only": 0.178,
+   "wrong": 3,
+   "freeze": 17,
+   "note": "1ba854f pure-protocol baseline mean 0.121 freeze12; modest pro-mode shift, Cleanup-5-independent (re-measured identical)"
+  },
+  "white_unp": {
+   "coverage": 1.0,
+   "iou_mean": 0.667,
+   "iou_median": 0.667,
+   "wrong": 0,
+   "freeze": 5,
+   "cp4_era_baseline": {
+    "coverage": 1.0,
+    "iou_mean": 0.467
+   }
+  },
+  "white_pro": {
+   "coverage": 1.0,
+   "iou_mean": 0.65,
+   "iou_median": 0.65,
+   "wrong": 0,
+   "freeze": 5,
+   "cp4_era_baseline": {
+    "coverage": 1.0,
+    "iou_mean": 0.322
+   }
+  }
+ }
+}
