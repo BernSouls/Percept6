@@ -58,9 +58,20 @@ def test_f15_winsorize_bounds_gross_outliers():
     c0, n0 = _affine_cost(ref, cur, 2.0)
     cur[0] += 80.0            # one gross outlier track
     c1, n1 = _affine_cost(ref, cur, 2.0)
-    assert n0 == n1 == 30     # winsorize keeps n (dof contract)
-    # one outlier adds at most the 5-sigma cap (25), refit aside.
+    # [Phase A3a] contract change: a gross outlier (r^2 > cap2) is
+    # EXCLUDED (<=10% of tracks) and n_keep shrinks so call-site
+    # dof 2*n_keep-6 stays calibrated -- keeping n=30 here is
+    # exactly what let two capped outliers (+50) flip rigid parts
+    # at calibrated noise.  The cost stays bounded either way.
+    assert n0 == 30 and n1 == 29
     assert c1 - c0 <= 40.0
+    # >10% gross outliers: nothing excluded (winsorized cost
+    # stands, CP4 hinge contract) and each adds at most cap2.
+    cur2 = cur.copy()
+    cur2[1:7] += 80.0
+    c2, n2 = _affine_cost(ref, cur2, 2.0)
+    assert n2 == 30
+    assert c2 - c0 <= 6 * 25.0 + 40.0
 
 
 # ------------------------------------------------- founding cohort helper
