@@ -1,0 +1,72 @@
+"""[Phase B / Addendum-1] tracked_view_input position validity.
+
+- Measured updates landing out of frame are marked stale and
+  removed (never clipped): no places at x<0.
+- Sidecar displacement borrowing capped at 1 support radius;
+  farther points follow ego only; ego abstain -> stale.
+- Untracked anchored nodes ego-transform or go stale (never
+  frozen at enrollment coords, never dragged).
+"""
+import sys
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from p6ext.runner import tracked_view_input  # noqa: E402
+
+IMG = np.zeros((128, 128, 3), np.uint8)
+EGO_X5 = (1.0, np.eye(2), np.array([5.0, 0.0]))
+
+
+def _graph():
+    anch = {0: (10.0, 10.0), 1: (20.0, 10.0), 2: (60.0, 60.0)}
+    npos = dict(anch)
+    npos[8] = (13.0, 12.0)      # sidecar within cap of anchor 0
+    npos[9] = (110.0, 10.0)     # sidecar 90px from nearest anchor
+    return NS(subgraph=NS(nodes=frozenset({0, 1, 2}),
+                          anchor_of_node=dict(anch)),
+              node_positions=dict(npos),
+              t_junction_positions=[(110.0, 10.0)],
+              vertex_junction_positions=[])
+
+
+def test_distant_sidecar_follows_ego_not_neighbour_drag():
+    view = tracked_view_input(_graph(), IMG, {0: (12.0, 11.0),
+                                              1: (22.0, 11.0)},
+                              support_radius=16.0, ego_sim=EGO_X5)
+    npos = view.graph.node_positions
+    # within cap (dist ~4.2 <= 16): borrows anchor-0 displacement
+    assert npos[8] == (15.0, 13.0)
+    # beyond cap: ego only (+5, 0), NOT dragged (+2, +1)
+    assert npos[9] == (115.0, 10.0)
+    assert view.graph.t_junction_positions == [(115.0, 10.0)]
+    # untracked anchor 2: ego-transformed, not frozen
+    assert view.graph.subgraph.anchor_of_node[2] == (65.0, 60.0)
+
+
+def test_distant_sidecar_stale_when_ego_abstains():
+    view = tracked_view_input(_graph(), IMG, {0: (12.0, 11.0),
+                                              1: (22.0, 11.0)},
+                              support_radius=16.0, ego_sim=None)
+    npos = view.graph.node_positions
+    assert 9 not in npos                       # distant: stale
+    assert view.graph.t_junction_positions == []
+    # untracked anchor 2: ego abstains -> legacy keep (F2 contract)
+    assert view.graph.subgraph.anchor_of_node[2] == (60.0, 60.0)
+    assert npos[8] == (15.0, 13.0)             # within cap: borrows
+
+
+def test_out_of_frame_measured_anchor_dropped_not_clipped():
+    view = tracked_view_input(_graph(), IMG, {0: (-3.0, 10.0),
+                                              1: (22.0, 11.0)},
+                              support_radius=16.0, ego_sim=EGO_X5)
+    anch = view.graph.subgraph.anchor_of_node
+    assert 0 not in anch
+    assert 0 not in view.graph.node_positions
+    assert all(0.0 <= x < 128 and 0.0 <= y < 128
+               for x, y in anch.values())
+    assert 1 in anch

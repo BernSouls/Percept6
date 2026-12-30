@@ -353,6 +353,10 @@ def test_tracked_view_input_moves_unanchored_sidecars():
     view = tracked_view_input(graph, IMG, {3: (10.0, 20.0)})
     np_after = view.graph.node_positions
     assert np_after[7] == (11.0, 21.0)   # nearest anchor 3: (+10,+20)
+    # [Phase B/Addendum-1] untracked anchor 5 with ego abstaining
+    # keeps its legacy position (F2 contract; stale-on-abstain
+    # governs the capped-borrowing sidecar population, not
+    # measured-anchor population control via positions/live_ids).
     assert abs(np_after[5][0] - 9.0) < 1e-9 and abs(np_after[5][1] - 9.0) < 1e-9
     assert view.graph.t_junction_positions == [(11.0, 21.0)]
     # original graph untouched (deepcopy discipline)
@@ -373,14 +377,16 @@ def test_tracked_view_input_live_prune_keeps_sidecars():
     npos[500] = (1.0, 1.0)            # unanchored sidecar near anchor 0
     # anchor 119 is dead (absent from positions/live); all others
     # translate by (+10, +20)
-    positions = {i: (float(i) + 10.0, 20.0) for i in range(119)}
+    # [Phase B/Addendum-1] +9 (not +10): x=128 would be out of
+    # frame for the 128px IMG and correctly marked stale.
+    positions = {i: (float(i) + 9.0, 20.0) for i in range(119)}
     graph = NS(subgraph=NS(anchor_of_node=dict(anch)),
                node_positions=dict(npos),
                t_junction_positions=[], vertex_junction_positions=[])
     view = tracked_view_input(graph, IMG, positions,
                               live_ids=set(positions))
     np_after = view.graph.node_positions
-    assert np_after[500] == (11.0, 21.0)     # survived AND shifted
+    assert np_after[500] == (10.0, 21.0)     # survived AND shifted
     assert 119 not in view.graph.subgraph.anchor_of_node
     assert 119 not in np_after               # anchored-dead pruned
     assert len(view.graph.subgraph.anchor_of_node) == 119

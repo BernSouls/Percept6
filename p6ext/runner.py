@@ -183,7 +183,9 @@ def _restrict_graph_nodes(graph: Any, keep_ids: Any) -> Any:
 def tracked_view_input(prev_graph: Any, image: np.ndarray,
                        positions: Mapping[Any, Sequence[float]],
                        keep_ids: Any = None,
-                       live_ids: Any = None
+                       live_ids: Any = None,
+                       support_radius: Any = None,
+                       ego_sim: Any = None
                        ) -> frontend.ViewInput:
     """Zero-Gabor tracked snapshot: previous graph, moved anchors.
 
@@ -192,6 +194,18 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     `build_place_map`.  ``positions`` maps graph node id -> (x, y) in
     the new frame; nodes absent from the map keep their old anchor
     (the caller controls the tracked population).
+
+    [Phase B/Addendum-1] position validity: measured updates
+    landing out of frame are NEVER clipped -- the node is marked
+    stale and removed.  Sidecar displacement borrowing is capped
+    at 1 support radius (enrollment geometry); farther points
+    take the ego similarity ``ego_sim`` ((s, R, t) from
+    ``fit_similarity_2d`` on background tracks) instead of a
+    dragged neighbour displacement, and are marked stale when
+    ego abstains (``ego_sim=None``) or the result leaves the
+    frame.  Untracked anchored nodes ego-transform when ego
+    measured (stale if that leaves the frame) and keep the F2
+    legacy position when ego abstains.
 
     ``keep_ids`` [Build S]: when given, non-kept nodes are PRUNED
     from the copied graph (child re-slicing), so the built map
@@ -237,23 +251,50 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
         return None
 
     _disp_old = dict(anchors) if anchors else {}
+    # [Phase B/Addendum-1] frame bounds + ego transform + stale set.
+    _img_arr = np.asarray(image)
+    _fh, _fw = _img_arr.shape[:2]
+    _cap = float(support_radius) if support_radius else max(
+        8.0, max(_fw, _fh) / 8.0)
+
+    def _in_frame(_x, _y):
+        return 0.0 <= float(_x) < _fw and 0.0 <= float(_y) < _fh
+
+    def _ego_xy(_x, _y):
+        if ego_sim is None:
+            return None
+        try:
+            _s, _Rm, _tv = ego_sim
+            _pv = _s * (_Rm @ np.array([float(_x), float(_y)])) + _tv
+            return float(_pv[0]), float(_pv[1])
+        except Exception:
+            return None
+
+    _stale = set()
+    _updated_keys = set()
     if anchors is not None:
         for nid, xy in positions.items():
-            if _add_new:
-                anchors[nid] = (float(xy[0]), float(xy[1]))
-            else:
-                _k = _legacy_key(anchors, nid)
-                if _k is not None:
-                    anchors[_k] = (float(xy[0]), float(xy[1]))
+            _fx, _fy = float(xy[0]), float(xy[1])
+            _k = nid if _add_new else _legacy_key(anchors, nid)
+            if _k is None:
+                continue
+            if not _in_frame(_fx, _fy):
+                _stale.add(_k)
+                continue
+            anchors[_k] = (_fx, _fy)
+            _updated_keys.add(_k)
     node_positions = getattr(graph, "node_positions", None)
     if node_positions:
         for nid, xy in positions.items():
-            if _add_new:
-                node_positions[nid] = (float(xy[0]), float(xy[1]))
-            else:
-                _k = _legacy_key(node_positions, nid)
-                if _k is not None:
-                    node_positions[_k] = (float(xy[0]), float(xy[1]))
+            _fx, _fy = float(xy[0]), float(xy[1])
+            _k = nid if _add_new else _legacy_key(node_positions, nid)
+            if _k is None:
+                continue
+            if not _in_frame(_fx, _fy):
+                _stale.add(_k)
+                continue
+            node_positions[_k] = (_fx, _fy)
+            _updated_keys.add(_k)
     #: [S2.2-5] propagate tracked anchor motion to UNANCHORED
     #: sidecar nodes (border-ownership / end-stopped / corner /
     #: junction detections riding node_positions + the t/vertex
@@ -268,7 +309,7 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
     _disp_vec = []
     for _nid, _xy in positions.items():
         _k = _nid if _add_new else _legacy_key(_disp_old, _nid)
-        if _k is not None and _k in _disp_old:
+        if _k is not None and _k in _disp_old and _k not in _stale:
             _ox, _oy = _disp_old[_k]
             _disp_src.append((float(_ox), float(_oy)))
             _disp_vec.append((float(_xy[0]) - float(_ox),
@@ -279,10 +320,21 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
         _dvec = np.asarray(_disp_vec, dtype=np.float64)
 
         def _shift(_xy):
+            # [Phase B/Addendum-1] borrow only within 1 support
+            # radius; beyond it follow ego only; None = stale.
             _xyv = np.asarray(_xy, dtype=np.float64)
             _d, _i = _tree.query(_xyv)
-            return (float(_xyv[0] + _dvec[int(_i)][0]),
-                    float(_xyv[1] + _dvec[int(_i)][1]))
+            if float(_d) <= _cap:
+                _sx = float(_xyv[0] + _dvec[int(_i)][0])
+                _sy = float(_xyv[1] + _dvec[int(_i)][1])
+            else:
+                _e = _ego_xy(float(_xyv[0]), float(_xyv[1]))
+                if _e is None:
+                    return None
+                _sx, _sy = _e
+            if not _in_frame(_sx, _sy):
+                return None
+            return (_sx, _sy)
 
         if node_positions:
             for _nid in list(node_positions):
@@ -291,15 +343,19 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                            else _legacy_key(anchors, _nid))
                     if _nk is not None and _nk in anchors:
                         continue  # anchored: moved (or consistently stale)
-                _sx, _sy = _shift(node_positions[_nid])
-                node_positions[_nid] = (_sx, _sy)
+                _sh = _shift(node_positions[_nid])
+                if _sh is None:
+                    _stale.add(_nid)
+                    continue
+                node_positions[_nid] = _sh
         _tj = getattr(graph, "t_junction_positions", None)
         if _tj:
             _new_tj = []
             for r in _tj:
                 if len(r) >= 2:
-                    _sx, _sy = _shift((float(r[0]), float(r[1])))
-                    _new_tj.append((_sx, _sy) + tuple(r[2:]))
+                    _sh = _shift((float(r[0]), float(r[1])))
+                    if _sh is not None:
+                        _new_tj.append(_sh + tuple(r[2:]))
                 else:
                     _new_tj.append(r)
             graph.t_junction_positions = _new_tj
@@ -308,11 +364,34 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
             _new_vj = []
             for r in _vj:
                 if len(r) >= 3:
-                    _sx, _sy = _shift((float(r[1]), float(r[2])))
-                    _new_vj.append((r[0], _sx, _sy) + tuple(r[3:]))
+                    _sh = _shift((float(r[1]), float(r[2])))
+                    if _sh is not None:
+                        _new_vj.append((r[0], _sh[0], _sh[1])
+                                       + tuple(r[3:]))
                 else:
                     _new_vj.append(r)
             graph.vertex_junction_positions = _new_vj
+    # [Phase B/Addendum-1] anchored nodes with no measured update
+    # this frame: follow ego when ego measured (never frozen at
+    # enrollment coords under a moving camera); an ego result
+    # out of frame is stale.  When ego abstains the F2 legacy
+    # contract stands (keep old anchor -- the caller controls
+    # the population via positions/live_ids); stale-on-abstain
+    # applies to the capped-borrowing sidecar population above.
+    if anchors is not None:
+        for _nid in list(anchors):
+            if _nid in _updated_keys or _nid in _stale:
+                continue
+            _ox, _oy = anchors[_nid]
+            _e = _ego_xy(float(_ox), float(_oy))
+            if _e is None:
+                continue
+            if not _in_frame(_e[0], _e[1]):
+                _stale.add(_nid)
+                continue
+            anchors[_nid] = _e
+            if node_positions is not None and _nid in node_positions:
+                node_positions[_nid] = _e
     if live_ids is not None and anchors is not None:
         _live = set(live_ids)
         _n_keep = sum(1 for _n in anchors if _n in _live)
@@ -333,8 +412,29 @@ def tracked_view_input(prev_graph: Any, image: np.ndarray,
                 for _nid in [n for n in node_positions
                              if n not in _live and n in _anchored]:
                     del node_positions[_nid]
-    if keep_ids is not None:
-        graph = _restrict_graph_nodes(graph, keep_ids)
+    if _stale:
+        if anchors is not None:
+            for _nid in _stale:
+                anchors.pop(_nid, None)
+        if node_positions:
+            for _nid in _stale:
+                node_positions.pop(_nid, None)
+    if keep_ids is not None or _stale:
+        _sub_nodes = getattr(graph.subgraph, "nodes", ()) or ()
+        _keep = set(keep_ids) if keep_ids is not None else set(_sub_nodes)
+        _stale_str = {str(_s) for _s in _stale}
+        _keep = {k for k in _keep
+                 if k not in _stale and str(k) not in _stale_str}
+        if _keep:
+            import dataclasses as _dc
+            if _dc.is_dataclass(graph):
+                graph = _restrict_graph_nodes(graph, _keep)
+            elif getattr(graph.subgraph, "nodes", None) is not None:
+                # plain-namespace graphs (unit-test fakes are not
+                # dataclasses): restrict the node set in place.
+                graph.subgraph.nodes = frozenset(
+                    n for n in graph.subgraph.nodes
+                    if n in _keep or str(n) in _keep)
     empty_dense = DenseField(nodes=(), maps={}, stats={})
     return frontend.ViewInput(
         frontend.ViewFields(np.asarray(image), empty_dense), graph)
@@ -374,6 +474,23 @@ def fg_mask_from_box(shape, box):
     return m
 
 
+def _ego_similarity_2d(prev_xy, cur_xy, bg_mask):
+    """[Phase B/Addendum-1] ego similarity from background tracks
+    (prev -> cur) for tracked_view_input's distant-point
+    transform.  Returns fit_similarity_2d's (s, R, t) or None
+    when ego abstains (<3 finite background pairs / degenerate)."""
+    try:
+        _p = np.asarray(prev_xy, float)
+        _c = np.asarray(cur_xy, float)
+        _m = np.asarray(bg_mask, bool) & np.isfinite(_p).all(1) \
+            & np.isfinite(_c).all(1)
+        if int(_m.sum()) < 3:
+            return None
+        return fit_similarity_2d(_p[_m], _c[_m])
+    except Exception:
+        return None
+
+
 def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       positions: Mapping[Any, Sequence[float]], *,
                       view_id: str, object_id: str,
@@ -384,6 +501,7 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
                       live_ids: Any = None,
                       coverage_fill: bool = True,  # [Part 4] sole path
                       interior_map: Optional[np.ndarray] = None,
+                      ego_sim: Any = None,
                       ) -> Tuple[Optional[PlaceMap], Optional[Dict[str, Any]], bool]:
     """Tracked L1 refresh. Returns (pm, geoms, geoms_reused).
 
@@ -394,7 +512,9 @@ def build_tracked_map(prev_graph: Any, image: np.ndarray,
     never a fabricated map.
     """
     view_input = tracked_view_input(prev_graph, image, positions,
-                                    live_ids=live_ids)
+                                    live_ids=live_ids,
+                                    support_radius=support_radius,
+                                    ego_sim=ego_sim)
     try:
         #: [Part 3] fg_mask/gate_candidates_by_fg_mask were v2-only
         #: placemap params, deleted with v2; candidate isolation is
@@ -1915,7 +2035,8 @@ class Stage1Runner:
             prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
             region=_region,
             support_radius=_pin, coverage_fill=True,
-            interior_map=_imap)  # [Part 4] Z5/L8 sole path
+            interior_map=_imap,
+            ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
         # [Build Z9 Part 3] mask-gated prompted builds count gated
         _ungated_build = _region is None and not _gate
         if pm is None and _region is not None:
@@ -1929,7 +2050,8 @@ class Stage1Runner:
                 object_id=self._pm.object_id,
                 prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                 support_radius=_pin, coverage_fill=True,
-                interior_map=_imap)  # [Part 4] Z5/L8 sole path
+                interior_map=_imap,
+                ego_sim=getattr(self, "_ego_sim_2d", None))  # [Part 4] Z5/L8 sole path
             _ungated_build = pm is not None
         if pm is None:
             return False
@@ -4247,6 +4369,10 @@ class Stage1Runner:
             #: _refresh_2d); retries keep the pin for scale identity.
             _pin_sup = (float(getattr(self, "_z5_pin_support", 0) or 0)
                         or None)
+            # [Phase B/Addendum-1] ego similarity from bg tracks,
+            # stashed for _refresh_2d (same-frame reuse).
+            _ego_sim = _ego_similarity_2d(prev_xy, cur_xy, bg_mask)
+            self._ego_sim_2d = _ego_sim
             # [L8] primary builds carry the enclosure interior too
             # (single helper shared with _refresh_2d; (None, False)
             # when the flag is off -> legacy bit-identical).
@@ -4258,7 +4384,7 @@ class Stage1Runner:
                 prev_geoms=self._geoms,  # [Part 3] fg_mask/gate kwargs deleted with v2
                 region=_z4reg,
                 support_radius=_pin_sup, coverage_fill=True,
-                interior_map=_imap)
+                interior_map=_imap, ego_sim=_ego_sim)
             # [Build Z9 Part 3] mask-gated prompted builds count gated
             _ungated_new = _z4reg is None and not _z4gate
             if pm_new is None and _z4reg is not None:
@@ -4270,7 +4396,7 @@ class Stage1Runner:
                     live_ids=set(positions),
                     prev_geoms=self._geoms,  # [Part 3] fg_mask kwarg deleted with v2
                     support_radius=_pin_sup, coverage_fill=True,
-                    interior_map=_imap)
+                    interior_map=_imap, ego_sim=_ego_sim)
                 _ungated_new = pm_new is not None
             new_map_built = pm_new is not None
             if pm_new is not None:
