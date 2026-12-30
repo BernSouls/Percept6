@@ -111,3 +111,57 @@ def test_no_proposal_when_ego_abstains():
                               support_radius=16.0, ego_sim=None)
     anch = view.graph.subgraph.anchor_of_node
     assert 200 not in anch                  # abstain -> legacy prune
+
+
+# ----------------------------------------------------------- Addendum-3
+
+def test_provisional_motion_seeds_pre_bank():
+    """[Phase B/Addendum-3] pre-bank (no frozen anchor) the figure
+    cold-start abstains insufficient_seeds; motion-proposed
+    provisional seeds (fg tracks with displacement residual vs the
+    frame median) must pop a labelled provisional figure WITHOUT
+    writing persist memory or its colour prototype."""
+    from p6ext.runner import Stage1Runner
+    img, gt = _disk_scene()
+    rnr = Stage1Runner([])
+    rnr._z7e_prev_image = img.copy()
+    # synthetic tracks: static bg grid + disk tracks displaced +4px
+    gy, gx = np.mgrid[4:96:8, 4:128:8]
+    base = np.stack([gx.ravel(), gy.ravel()], axis=1).astype(float)
+    on_disk = gt[np.clip(base[:, 1].astype(int), 0, 95),
+                 np.clip(base[:, 0].astype(int), 0, 127)]
+    disp = np.where(on_disk[:, None], [4.0, 0.0], [0.0, 0.0])
+    cur = base + disp
+    rnr._last_bg_tracks = (base.copy(), cur.copy(),
+                           ~on_disk.copy())
+    region = rnr._update_figure_gain(img)
+    assert region is not None
+    assert region.abstain_reason is None, region.abstain_reason
+    assert region.mask.any()
+    assert region.seed_source == "provisional"
+    assert region.seed_info.get("provisional_no_store") is True
+    # memory untouched: persist never stored, no prototype
+    pers = rnr._fig_persist
+    assert pers is not None
+    assert not pers.active or getattr(pers, "mask", None) is None
+    assert getattr(pers, "lab", None) is None
+    # mask actually covers much of the disk
+    inter = (region.mask & gt).sum()
+    assert inter >= 0.4 * gt.sum()
+
+
+def _disk_scene(seed=3, shape=(96, 128)):
+    rng = np.random.default_rng(seed)
+    h, w = shape
+    from scipy.ndimage import uniform_filter as uf
+    bg = (150 + 22 * rng.standard_normal((h, w, 3)))
+    for c in range(3):
+        bg[:, :, c] = uf(bg[:, :, c], size=3, mode="reflect")
+    yy, xx = np.mgrid[0:h, 0:w]
+    m = (xx - 64) ** 2 + (yy - 48) ** 2 <= 18 ** 2
+    img = bg.copy()
+    tex = 45 * rng.standard_normal((h, w))
+    obj = np.stack([165.0 + tex, 65.0 + 0.7 * tex,
+                    45.0 + 0.5 * tex], axis=-1)
+    img[m] = obj[m]
+    return img.clip(0, 255).astype(np.uint8), m

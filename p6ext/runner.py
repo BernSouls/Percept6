@@ -3606,6 +3606,79 @@ class Stage1Runner:
                                    for _p in _wpts]}
             except Exception:
                 self._static_matched_pts = np.zeros((0, 2))
+        # [Phase B/Addendum-3] provisional motion seeds (pre-bank
+        # cold start): with no bank anchor every pool above is
+        # empty and the figure abstains until first freeze.  Motion
+        # instead PROPOSES independently-moving track positions
+        # (fg rows whose displacement residual vs the frame median
+        # -- the ego proxy -- is >= 1.5px; split-abstain frames
+        # transport an all-fg row set, so the residual, not the
+        # split, decides here).  The seed filter still checks
+        # enclosure/border/Lab; a provisional pop is labelled and
+        # NEVER writes persist memory or its colour prototype
+        # (guard at the persist block below).
+        _stage_provisional = 0
+        if not pools and (attn is None or not attn.has_anchor):
+            _lbt = getattr(self, "_last_bg_tracks", None)
+            if _lbt is not None:
+                try:
+                    _pv = np.asarray(_lbt[0], float)
+                    _cv = np.asarray(_lbt[1], float)
+                    _bgv = np.asarray(_lbt[2], bool)
+                    _fin = (np.isfinite(_pv).all(1)
+                            & np.isfinite(_cv).all(1))
+                    if _fin.any() and len(_pv) == len(_cv):
+                        _disp = _cv - _pv
+                        _med = np.median(_disp[_fin], axis=0)
+                        _res = np.linalg.norm(_disp - _med, axis=1)
+                        _sel = _fin & (~_bgv) & (_res >= 1.5)
+                        _pts_p = _cv[_sel].copy()
+                        _res_p = _res[_sel]
+                        if len(_pts_p) > 250:
+                            _top = np.argsort(-_res_p)[:250]
+                            _pts_p = _pts_p[_top]
+                        if len(_pts_p) < 3:
+                            # [Phase B/Addendum-3 fix] no
+                            # independent motion this frame (cat1
+                            # t15: residuals ~0.06px -- the split
+                            # abstained for the same reason).
+                            # Motion's honest output is can't-tell:
+                            # propose the fg rows by figure's OWN
+                            # enclosure measurement (top-150 with
+                            # enc >= 0.5; measured cat1 t15: GT
+                            # tracks 94% >= 0.5 vs background 29%),
+                            # still labelled provisional; the seed
+                            # filter re-checks enclosure/border/Lab.
+                            # (Proposing all rows flooded 79% of
+                            # the frame -- measured, rejected.)
+                            _rows = _cv[_fin & (~_bgv)]
+                            if len(_rows) and enc_map is not None:
+                                _rx = np.clip(np.round(
+                                    _rows[:, 0]).astype(int), 0, w - 1)
+                                _ry = np.clip(np.round(
+                                    _rows[:, 1]).astype(int), 0, h - 1)
+                                _ev = np.asarray(
+                                    enc_map, float)[_ry, _rx]
+                                _keep_r = _ev >= 0.5
+                                _rows = _rows[_keep_r]
+                                _ev = _ev[_keep_r]
+                                if len(_rows) > 150:
+                                    _rows = _rows[
+                                        np.argsort(-_ev)[:150]]
+                                _pts_p = _rows.copy()
+                            else:
+                                _pts_p = _rows.copy()
+                        if len(_pts_p):
+                            _inb = ((_pts_p[:, 0] >= 0)
+                                    & (_pts_p[:, 0] < w)
+                                    & (_pts_p[:, 1] >= 0)
+                                    & (_pts_p[:, 1] < h))
+                            _pts_p = _pts_p[_inb]
+                        if len(_pts_p) >= 3:
+                            _stage_provisional = int(len(_pts_p))
+                            pools.append((_pts_p, None, "provisional"))
+                except Exception:
+                    pass
         kept = np.zeros((0, 2), float)
         finfo: Dict[str, object] = {"reason": "empty_candidates"}
         origins_kept = set()
@@ -3679,6 +3752,8 @@ class Stage1Runner:
             seed_source = "temporal_F"
         elif origins_kept == {"cold"}:
             seed_source = "cold_anchors"
+        elif origins_kept == {"provisional"}:
+            seed_source = "provisional"
         elif "static_matched" in origins_kept:
             # [L9] readmitted statics never report "none" and never
             # masquerade as a stronger source than their partners:
@@ -3712,7 +3787,9 @@ class Stage1Runner:
             "n_lab_ok": finfo.get("n_lab_ok"),
             "n_cluster_kept": finfo.get("n_cluster_kept"),
             "kept": finfo.get("kept"),
+            "provisional": int(_stage_provisional),
         }
+        finfo["provisional_seeds"] = int(_stage_provisional)
         if pools:
             finfo["empty_stage"] = None
         elif attn is None or not attn.has_anchor:
@@ -3829,7 +3906,11 @@ class Stage1Runner:
         # so cold-only pops omitted it).
         region.seed_info["cue_edges"] = dict(
             getattr(self, "last_cue_edge_counts", {}) or {})
-        if region.abstain_reason is None:
+        if seed_source == "provisional":
+            # [Phase B/Addendum-3] provisional pops are render-only:
+            # never update persist memory or the colour prototype.
+            region.seed_info["provisional_no_store"] = True
+        elif region.abstain_reason is None:
             # Prototype purity: refresh the Lab prototype ONLY from
             # this frame's cold-verified kept seed points; a
             # temporal-only pop refreshes geometry but preserves
