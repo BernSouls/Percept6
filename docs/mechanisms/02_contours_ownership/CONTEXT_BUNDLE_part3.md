@@ -1,3 +1,140 @@
+    claims are ignored; a claim rejects only with its open side facing
+    along the chord toward the other endpoint; subtractive over rejections
+    only.
+
+    This is the ORDINARY path: no occlusion bridging. Junction separation
+    is the SAME structural split `form_chains_detailed` uses (U4/CH-1):
+    `_apply_junction_split` runs on the spanning tree before path
+    decomposition, so a stem terminating on a through-contour is released as
+    its own component rather than stitched into it. Nothing here bridges an
+    occluded gap."""
+    g = _graph_components(
+        peaks,
+        endstopped_map,
+        median_wavelength,
+        chain_max_gap_factor,
+        chain_endstop_max,
+        orientations,
+        integration,
+        sfs,
+        link_support_min,
+    )
+    if g["n"] == 0:
+        return []
+    # [U4 / CH-1] One structural mechanism owns junction separation for BOTH
+    # entry points. Before this, the ordinary path applied a second, local
+    # >120-degree turn cutter inside `_chains_from`, which could not fire on a
+    # 90-degree T-junction and left the two entry points disagreeing.
+    tree, keys, _cuts, cut_keys = _apply_junction_split(g)
+    closure_keys = set(g.get("geo_keys", ())) - cut_keys
+    comps = _components_of(tree, g["n"], keep_isolated=True)
+    return _chains_from(
+        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
+    )
+
+
+def form_chains_detailed(
+    peaks: List[Dict],
+    endstopped_map,
+    median_wavelength: float,
+    chain_max_gap_factor: float = 2.0,
+    chain_angle_tol: float = 0.3,
+    chain_endstop_max: float = CHAIN_ENDSTOP_MAX,
+    chain_min_peaks: int = 2,
+    orientations: Optional[np.ndarray] = None,
+    integration: Optional[np.ndarray] = None,
+    sfs: Optional[np.ndarray] = None,
+    link_support_min: float = LINK_SUPPORT_MIN,
+    bridge: bool = True,
+    max_gap_factor: float = BRIDGE_MAX_GAP_FACTOR,
+    t_cross_wl: float = BRIDGE_T_CROSS_WL,
+    tj_min_angle: float = BRIDGE_TJ_MIN_ANGLE,
+    relat_tol: float = BRIDGE_RELAT_TOL,
+    min_strength: float = BRIDGE_MIN_STRENGTH,
+    channels=None,
+    t_junctions=None,
+) -> Tuple[List[Tuple[List[int], bool]], List[Dict]]:
+    """Occlusion-aware chain formation: (chains, bridges).
+
+    The chains are the same peaks grouped into 1-D contours, with junction
+    branches released as their own contour and the two sides of an occluded
+    gap joined when, and only when, the evidence supports it. ``bridges`` is
+    the non-identity record of every accepted join (and, in ``diagnostics``
+    form, of every refused candidate, through `bridge_candidates`).
+
+    Identity is untouched: a bridge is a pair of PEAK INDICES plus measured
+    strengths, never part of a Detection's serialized content.
+
+    [Part 4] the L13 amodal-bridge metadata sidecar
+    (``enable_amodal_bridges``) is DELETED: it computed flank-matched
+    candidates that were stored in ``details["bridges"]`` and never
+    merged into contours -- zero effect on outputs, pure overhead.
+    """
+    # [A3#13] reset FIRST: an empty input returned without clearing the
+    # previous call's candidates, so diagnostics showed stale bridges.
+    global LAST_BRIDGE_CANDIDATES
+    LAST_BRIDGE_CANDIDATES = []
+    g = _graph_components(
+        peaks,
+        endstopped_map,
+        median_wavelength,
+        chain_max_gap_factor,
+        chain_endstop_max,
+        orientations,
+        integration,
+        sfs,
+        link_support_min,
+    )
+    if g["n"] == 0:
+        return [], []
+    g["curv"] = {
+        i: float(peaks[i].get("signed_curvature", 0.0) or 0.0) for i in range(g["n"])
+    }
+    # [U3][U4 / CH-1] One structural mechanism owns junction separation for
+    # BOTH entry points: `form_chains` calls this same `_apply_junction_split`
+    # before its path decomposition. The local >120-degree turn cutter that
+    # used to live inside `_chains_from` is gone; it could not fire on a
+    # 90-degree T-junction and made the two entry points disagree.
+    tree, keys, cuts, cut_keys = _apply_junction_split(g)
+    accepted: List[Dict] = []
+    cands: List[Dict] = []
+    if bridge:
+        accepted, cands = _find_bridges(
+            g,
+            tree,
+            keys,
+            max_gap_factor,
+            t_cross_wl,
+            tj_min_angle,
+            relat_tol,
+            min_strength,
+            channels=channels,
+            t_junctions=t_junctions,
+        )
+        g["bridge_candidates"] = cands
+        if bridge:
+            for c in accepted:
+                a, b = c["a"], c["b"]
+                tree[a].append(b)
+                tree[b].append(a)
+                keys.add(a * g["n"] + b)
+                keys.add(b * g["n"] + a)
+    LAST_BRIDGE_CANDIDATES = cands
+    g["branch_cuts"] = cuts
+    # [A3#12] `form_chains` honours the chain_min_peaks=1 contract; this path
+    # never emitted singletons.
+    comps = _components_of(tree, g["n"], keep_isolated=(chain_min_peaks <= 1))
+    # [D6] Closure reads the geometric adjacency (pre-support) minus the
+    # junction cuts: a released stem must not be closed back onto the bar, and
+    # a bridge is a completion across an occluder, not a ring.
+    closure_keys = set(g.get("geo_keys", ())) - cut_keys
+    chains = _chains_from(
+        g, comps, tree, keys, chain_min_peaks, closure_keys=closure_keys
+    )
+    return chains, accepted
+
+```
+
 ### `perception/chain_polylines.py:1-611`
 
 ```python

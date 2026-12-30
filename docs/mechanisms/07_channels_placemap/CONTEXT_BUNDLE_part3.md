@@ -1,3 +1,513 @@
+        jxy = float(np.mean(gx[y_min:y_max, x_min:x_max] * gy[y_min:y_max, x_min:x_max]))
+        tr = jxx + jyy
+        if tr > 1e-12:
+            c2 = (jxx - jyy) / tr
+            s2 = 2.0 * jxy / tr
+            strength = min(1.0, math.hypot(c2, s2))
+            surface[n24 + 1] = float(np.clip(1.0 - strength, 0.0, 1.0))
+            surface[n24 + 2] = float(tr)
+            surface[n24 + 3] = strength
+            surface[n24 + 4] = c2 * sc2 + s2 * ss2
+            surface[n24 + 5] = -c2 * ss2 + s2 * sc2
+        else:
+            surface[n24 + 1] = 1.0
+    elif thetas:
+        #: [AUDIT 3] axial fold phase CIRCULAR: the mean of (cos 2phi, sin
+        #: 2phi) over nearby dense orientations -- no wrap-around at the
+        #: 0/pi seam (raw radians averaged across it would).
+        c2 = float(np.mean(np.cos(2.0 * np.asarray(thetas))))
+        s2 = float(np.mean(np.sin(2.0 * np.asarray(thetas))))
+        strength = math.hypot(c2, s2)                    # axial vector strength
+        #: [v2.1] shrink by n/(n + ISOTROPY_SHRINK): one noisy node cannot
+        #: force isotropy to 0.0.
+        n_th = float(len(thetas))
+        strength *= n_th / (n_th + ISOTROPY_SHRINK)
+        surface[n24 + 1] = float(np.clip(1.0 - strength, 0.0, 1.0))   # isotropy
+        acts = [float(n.activity) for n, nd in zip(nodes, near_d) if nd]
+        surface[n24 + 2] = float(np.mean(acts)) if acts else 0.0
+        surface[n24 + 3] = float(np.mean(cohs))
+        #: canonical-frame double-angle orientation (-2*frame_angle)
+        surface[n24 + 4] = c2 * sc2 + s2 * ss2             # canonical cos 2th
+        surface[n24 + 5] = -c2 * ss2 + s2 * sc2            # canonical sin 2th
+    else:
+        surface[n24 + 1] = 1.0                            # no structure: isotropic
+        #: fold slots stay 0.0 -- the absent sentinel (no direction claimed)
+
+    # SURFACE [v2.2]: smooth-shading gradient magnitude + direction in the
+    # Place's directed frame (slots 30..32), from the coarse L* gradient.
+    if shade_grad is not None:
+        sgx, sgy = shade_grad
+        mx = float(np.mean(_pool(np.asarray(sgx, dtype=np.float64))))
+        my = float(np.mean(_pool(np.asarray(sgy, dtype=np.float64))))
+        cf, sf = math.cos(phi), math.sin(phi)
+        lx = mx * cf + my * sf
+        ly = -mx * sf + my * cf
+        q = math.hypot(lx, ly)
+        surface[n24 + 6] = q * float(place.extent)
+        if q > 1e-12:
+            surface[n24 + 7] = lx / q
+            surface[n24 + 8] = ly / q
+
+    # STRUCTURE: normalized object-centered position + local landmark density
+    # + elongation.  [v2.2] slot 3 is the fraction of the view's graph/side-car
+    # nodes lying inside this Place's support disk: len(loc) / N_total.  This
+    # varies smoothly in [0, 1] even on dense ETH-80 patches (median ~123
+    # nodes, where 1 - exp(-n) pegged at 1.0) and is NOT the tautological
+    # fixed fraction of support_r.
+    structure = np.zeros(STRUCTURE_DIM, dtype=np.float64)
+    structure[0] = place.r_norm
+    if structure_mode == "canonical_moments":
+        th_canon = 2.0 * (place.theta - canonical_orientation)
+        structure[1] = math.cos(th_canon)
+        structure[2] = math.sin(th_canon)
+    else:
+        structure[1] = math.cos(place.theta)
+        structure[2] = math.sin(place.theta)
+    loc_all = graph_pts
+    if side_pts is not None and len(side_pts):
+        loc_all = np.vstack([graph_pts, side_pts]) if len(graph_pts) \
+            else np.asarray(side_pts, dtype=np.float64)
+    loc = loc_all[_near_mask(loc_all, x0, y0, support_r)]
+    n_total_view = len(graph_pts) + (len(side_pts) if side_pts is not None
+                                     else 0)
+    if n_total_view >= 1:
+        structure[3] = float(np.clip(len(loc) / float(n_total_view),
+                                     0.0, 1.0))
+    if len(loc) >= 2:
+        if len(loc) >= 3:
+            cov = np.cov((loc - loc.mean(axis=0)).T)
+            ev = np.sort(np.linalg.eigvalsh(cov))[::-1]
+            structure[4] = float(np.clip(
+                1.0 - (ev[1] / ev[0] if ev[0] > 1e-12 else 1.0), 0.0, 1.0))
+    # Local organization: directional dispersion and radial alignment of
+    # neighboring landmarks, not photometric or contour-energy histograms.
+    offsets = loc - np.array([x0, y0])
+    radii = np.linalg.norm(offsets, axis=1)
+    #: NB: named rad_ok, NOT valid -- `valid` is the 2-D validity
+    #: map parameter threaded to _structure_extended below; a local
+    #: 1-D mask of the same name would shadow it (audit item S2.2-1).
+    rad_ok = radii > 1e-6
+    if np.count_nonzero(rad_ok) >= 2:
+        directions = offsets[rad_ok] / radii[rad_ok, None]
+        structure[5] = np.clip(1.0 - np.linalg.norm(directions.mean(axis=0)), 0, 1)
+        radial = np.array([math.cos(place.theta), math.sin(place.theta)])
+        structure[6] = np.mean((directions @ radial) ** 2)
+    #: [Part 4 extended] STRUCTURE module appended at slot 7 (tangent
+    #: hist 3x4 + opponent contour hists 4+4 + annulus valid/energy).
+    _sxl = loc if len(loc_all) else loc_all
+    structure[7:29] = _structure_extended(
+        _sxl,
+        (np.linalg.norm(_sxl - np.array([x0, y0]), axis=1)
+         if len(_sxl) else np.zeros(0)),
+        x0, y0, support_r, phi, gx, gy, chroma_grad, grad_mag,
+        float(place.extent), grey.shape,
+        valid=valid, valid_col=valid_col)
+    return PlaceReadouts(place_id=place.place_id, boundary=tuple(boundary),
+                         colour=tuple(colour), surface=tuple(surface),
+                         structure=tuple(structure))
+
+
+def _near_mask(pts: np.ndarray, x: float, y: float, r: float) -> np.ndarray:
+    if not len(pts):
+        return np.zeros(0, dtype=bool)
+    return np.hypot(pts[:, 0] - x, pts[:, 1] - y) <= r
+
+
+def _sidecar_positions(g) -> Tuple[List[int], np.ndarray]:
+    """[v2.2] Higher-tier detection positions as a READ-ONLY side-car.
+
+    Reads ``g.node_positions`` (every graph node's minted (x, y), populated by
+    ``graph.build.build_graph`` from the ConceptGraph position map).  Never
+    touches ``g.subgraph.anchor_of_node`` or any Stage 4/5 output.  Returns
+    ``(sorted node ids, (N, 2) points)`` for every node with a finite
+    position; an empty list/array when the graph carries no side-car.
+    """
+    raw = getattr(g, "node_positions", None) or {}
+    sigs = getattr(g, "sigs", None)
+    ids: List[int] = []
+    pts: List[Tuple[float, float]] = []
+    for u in sorted(raw, key=lambda k: int(k)):
+        #: [v2.2 fix] pruned/stale ConceptGraph positions without a graph
+        #: signature are skipped, so they never enter candidates as "sample".
+        if sigs is not None and int(u) not in sigs:
+            continue
+        p = raw[u]
+        try:
+            x, y = float(p[0]), float(p[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(x) and math.isfinite(y):
+            ids.append(int(u))
+            pts.append((x, y))
+    arr = (np.asarray(pts, dtype=np.float64).reshape(-1, 2) if pts
+           else np.zeros((0, 2), dtype=np.float64))
+    return ids, arr
+
+
+def _presence(count: int) -> float:
+    """[v2.2] Bounded saturated presence in [0, 1): 1 - exp(-count).
+
+    Replaces the sparse-landmark fraction count/all_nodes, whose denominator
+    was dominated by the dense field (a single corner read ~0.008 and never
+    reached the old 0.25 trigger).
+    """
+    return float(1.0 - math.exp(-max(int(count), 0)))
+
+
+def _graph_flags(g, near_ids: Sequence[int], *,
+                 flag_mode: str = "kernel",
+                                  place_xy: Optional[Tuple[float, float]] = None,
+                 support_r: Optional[float] = None) -> Dict[str, float]:
+    """Bounded corner/junction/termination presence + T/3D-vertex presence
++ SIGNED border ownership (M6).
+
+    ``border_own`` is the strength-weighted MEAN signed ownership scalar of
+    nearby BORDER_OWNERSHIP detections, decoded exactly as
+    ``perception.ownership.ownership_signed`` does from the second quantized
+    slot ``(bin + 0.5) / 8 * 2 - 1`` in [-1, 1].
+
+    Exact convention (verified against perception/ownership.py and
+    lenses/v2.py): the scalar is ENTITY-vs-NEIGHBOUR ownership of that
+    detection (+1 = the detection's own entity/alpha is the figure side,
+    -1 = its named neighbour in rho is the figure side), NOT a bearing in
+    the Place's radial frame.  The signed bins are therefore the SAME
+    scalar convention for every detection regardless of travel orientation,
+    so averaging is well defined; strength weights (slot 3 bin centre) keep
+    weak detections from dominating.  Opposite-valued detections legitimately
+    cancel toward 0 (ambiguous/conflicting ownership).  0.0 = no detection
+    nearby (absent sentinel).  This replaces the old unsigned PRESENCE
+    fraction that made the figure-ground sign unrecoverable from readouts.
+
+    [Finding F] ``corner`` reads ``class_ in {CORNER, CORNERPOINT}`` from
+    the signature slots; those classes come from ``lenses.corner_lens``
+    (wired by the graph writer), NOT from the Contour/Curve
+    lenses, so a legitimate 0 stays 0.
+
+    [v2.1 audit] junction SUBTYPE (T occlusion vs Y/L/Arrow 3D vertex) is
+    read from ``s[0]`` = ``Detection.k``, because ``lenses/v2.py`` keeps
+    the signature class_ as "JUNCTION" and carries the family in ``k``.
+    ``s[1].class_`` is only a fallback for generic/synthetic signatures.
+    """
+    counts = {"corner": 0, "junction": 0, "border_own": 0, "n": 0,
+              "bo_w": 0.0, "bo_sum": 0.0,
+              "t_junction": 0, "vertex_junction": 0, "termination": 0}
+    for u in near_ids:
+        s = g.sigs.get(int(u))
+        if s is None:
+            continue
+        counts["n"] += 1
+        #: s = (Detection.k, TypedSignature): graph sigs store the lens NAME
+        #: in s[0] (lenses/v2.py writes "T", "Y", "L", "Arrow", "Corner"
+        #: as k, while s[1].class_ stays "JUNCTION" -- signature untouched).
+        raw_k = str(s[0]).upper() if len(s) > 0 and s[0] is not None else ""
+        cls = (str(getattr(s[1], "class_", "")).upper()
+               if len(s) > 1 and s[1] is not None else "")
+        #: family/corner/junction counts stay class_-based (backward compat:
+        #: JunctionLens k="Corner" is still counted as junction, not corner).
+        fam = _family(cls)
+        if fam == "corner":
+            counts["corner"] += 1
+        elif fam == "junction":
+            counts["junction"] += 1
+        #: [v2.1 audit] subtype comes from Detection.k (s[0]); fall back to
+        #: class_ only for generic/synthetic signatures that lack a subtype
+        #: in k (e.g. older synthetic inputs with class_="T" etc.).
+        subtype = raw_k if raw_k in (
+            "T", "TJUNCTION", "Y", "L", "ARROW", "YJUNCTION",
+            "LJUNCTION", "CORNER", "CORNERPOINT") else cls
+        if subtype in ("T", "TJUNCTION"):
+            counts["t_junction"] += 1
+        elif subtype in ("Y", "L", "ARROW", "YJUNCTION", "LJUNCTION"):
+            counts["vertex_junction"] += 1
+        #: [v2.2] end-stopped / contour-termination cue (optional kind).
+        if cls in ("ENDSTOPPED", "ENDSTOPPEDCELL") or raw_k in (
+                "ENDSTOPPED", "ENDSTOPPEDCELL", "ENDSTOP"):
+            counts["termination"] += 1
+        if cls == "BORDER_OWNERSHIP":
+            q = tuple(getattr(s[1], "quantized", ()) or ())
+            if len(q) >= 2:
+                signed = (float(q[1]) + 0.5) / 8.0 * 2.0 - 1.0
+                strength = ((float(q[3]) + 0.5) / 8.0
+                            if len(q) >= 4 else 1.0)
+                counts["bo_sum"] += signed * strength
+                counts["bo_w"] += strength
+    #: [Build C1] observation-owned junction geometry side-cars.  The graph
+    #: minted T-junction contact points and Y/L/ARROW vertex junctions are
+    #: read-only positions (not anchor_of_node entries); count the ones whose
+    #: contact lies inside this Place's support disk.  Existing synthetic
+    #: callers omit place_xy/support_r and keep the signature-only counts.
+    if place_xy is not None and support_r is not None:
+        sr = float(support_r)
+        if math.isfinite(sr) and sr >= 0.0:
+            px, py = float(place_xy[0]), float(place_xy[1])
+            for rec in getattr(g, "t_junction_positions", ()) or ():
+                try:
+                    tx, ty = float(rec[0]), float(rec[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if (math.isfinite(tx) and math.isfinite(ty)
+                        and math.hypot(tx - px, ty - py) <= sr):
+                    counts["t_junction"] += 1
+                    counts["junction"] += 1
+            for rec in getattr(g, "vertex_junction_positions", ()) or ():
+                try:
+                    subtype = str(rec[0]).upper()
+                    vx, vy = float(rec[1]), float(rec[2])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if subtype not in ("Y", "L", "ARROW"):
+                    continue
+                if (math.isfinite(vx) and math.isfinite(vy)
+                        and math.hypot(vx - px, vy - py) <= sr):
+                    counts["vertex_junction"] += 1
+                    counts["junction"] += 1
+    bw = counts["bo_w"]
+    def _pres(cnt: int) -> float:
+        if flag_mode == "soft":
+            return float(1.0 - math.exp(-0.25 * max(int(cnt), 0)))
+        return _presence(cnt)
+    # [Part 4] separate_border_own encoding DELETED (legacy v2-era
+    # shift to [0.33, 1.0]); signed [-1, +1] ownership is the sole form.
+    bo_val = (counts["bo_sum"] / bw) if bw > 1e-12 else 0.0
+    return {"corner": _pres(counts["corner"]),
+            "junction": _pres(counts["junction"]),
+            "t_junction": _pres(counts["t_junction"]),
+            "vertex_junction": _pres(counts["vertex_junction"]),
+            "termination": _pres(counts["termination"]),
+            "border_own": bo_val}
+
+
+def _oriented_energy_hist(gx, gy, x: float, y: float, support_r: float,
+                          n_bins: int = ORIENT_BINS, *,
+                          phi: float = 0.0,
+                          mode: str = "hist8") -> np.ndarray:
+    """[v2.2] Compact axial oriented-energy histogram over the Place support.
+
+    Samples every pixel inside the support disk, bins the AXIAL gradient
+    orientation (mod pi) into ``n_bins`` and weights by gradient magnitude.
+    ``phi`` rotates the gradient orientation into the Place's DIRECTED frame
+    (``ang = (atan2(gy, gx) - phi) % pi``), so rotating the object rotates the
+    histogram with it instead of moving all energy to other bins.  The bins
+    sum to 1 when any energy is present, else all zero (absent sentinel).
+
+    ``mode="fourier"`` computes rotation-invariant angular Fourier magnitudes
+    |sum E_m e^{i 2 k theta_m}| for k=1..4 in slots 0..3 (zeros elsewhere).
+    """
+    out = np.zeros(int(n_bins), dtype=np.float64)
+    if gx is None or gy is None:
+        return out
+    h, w = gx.shape[:2]
+    r = max(float(support_r), 0.5)
+    x0 = max(0, int(math.floor(x - r)))
+    x1 = min(w, int(math.ceil(x + r)) + 1)
+    y0 = max(0, int(math.floor(y - r)))
+    y1 = min(h, int(math.ceil(y + r)) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return out
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    mask = (xx - x) ** 2 + (yy - y) ** 2 <= r * r
+    if not mask.any():
+        return out
+    gxm = np.asarray(gx[y0:y1, x0:x1], dtype=np.float64)[mask]
+    gym = np.asarray(gy[y0:y1, x0:x1], dtype=np.float64)[mask]
+    mag = np.hypot(gxm, gym)
+    total = float(mag.sum())
+    if total <= 1e-12:
+        return out
+    if mode == "fourier":
+        ang = np.arctan2(gym, gxm) % math.pi
+        for k in range(1, min(5, int(n_bins) + 1)):
+            c_k = float(np.sum(mag * np.cos(2.0 * k * ang)))
+            s_k = float(np.sum(mag * np.sin(2.0 * k * ang)))
+            out[k - 1] = math.hypot(c_k, s_k) / total
+        return out
+    ang = (np.arctan2(gym, gxm) - float(phi)) % math.pi
+    idx = np.clip((ang / math.pi * int(n_bins)).astype(np.int64),
+                  0, int(n_bins) - 1)
+    hist = np.bincount(idx, weights=mag, minlength=int(n_bins)).astype(float)
+    return hist / total
+
+
+def _nearest_dense_chroma(dense_pts: np.ndarray, nodes, x: float,
+                          y: float) -> Tuple[float, float, float]:
+    """[Finding G] AXIAL chroma-EDGE orientation, double-angle encoding:
+    ``(cos 2*theta_c, sin 2*theta_c, coherence)``.  This is the local chroma
+    edge orientation (not a hue angle); it is rotated into the Place frame by
+    the caller.
+
+    ``perception/local_difference`` emits ``theta_c_c`` as an axial angle in
+    ``[0, pi)`` (``0.5 * atan2(...) % pi`` -- an orientation LINE has no
+    head).  Encoding it with ``(cos theta, sin theta)`` treated it as a
+    directed angle: the 0/pi seam produced a false sign flip, and the hue
+    histogram downstream could only ever fill half its bins.  The doubled
+    angle lives on the 2*pi-periodic double cover, so the seam is smooth.
+    ``(0, 0, 0)`` when no chroma exists (absent sentinel)."""
+    if not len(dense_pts) or not len(nodes):
+        return (0.0, 0.0, 0.0)
+    d = np.hypot(dense_pts[:, 0] - x, dense_pts[:, 1] - y)
+    k = int(np.argmin(d))
+    ch = getattr(nodes[k], "chroma", None)
+    if ch is None:
+        return (0.0, 0.0, 0.0)
+    th = float(ch[0])
+    return (math.cos(2.0 * th), math.sin(2.0 * th), float(ch[1]))
+
+
+def _pooled_chroma_orientation(chroma_grad, xs, ys, valid_col=None
+                               ) -> Tuple[float, float, float]:
+    """[S2.2-5] Zero-Gabor fallback for `_nearest_dense_chroma`:
+    dominant Lab-opponent gradient orientation pooled (Di Zenzo
+    tensor over both opponent channels) at the place's sample
+    sites.  Returns the same contract -- ``(cos 2*theta, sin 2*theta,
+    coherence)`` with theta the axial dominant chroma-EDGE (tangent)
+    direction, matching the dense-bank marginal's convention, and
+    coherence ``(lam1-lam2)/(lam1+lam2)`` in [0, 1]
+    -- or ``(0, 0, 0)`` (the absent sentinel) when the pooled
+    chroma gradient energy vanishes.
+
+    [S2.2-17] ``valid_col`` gates the pooled sites (bilinear-sampled
+    validity >= 0.5, same rule as the STRUCTURE luminance landmarks):
+    clipped/shadow sites contribute no gradient energy, so a chroma
+    edge that exists only inside invalid territory abstains instead
+    of reporting an orientation.  ``None`` keeps the legacy
+    ungated pooling for direct callers."""
+    gxa, gya, gxb, gyb = chroma_grad
+    ax = _sample(gxa, xs, ys)
+    ay = _sample(gya, xs, ys)
+    bx = _sample(gxb, xs, ys)
+    by = _sample(gyb, xs, ys)
+    if valid_col is not None:
+        _w = _sample(np.asarray(valid_col, dtype=np.float64), xs, ys)
+        _w = (_w >= 0.5).astype(np.float64)
+        ax = ax * _w
+        ay = ay * _w
+        bx = bx * _w
+        by = by * _w
+    jxx = float((ax * ax + bx * bx).sum())
+    jxy = float((ax * ay + bx * by).sum())
+    jyy = float((ay * ay + by * by).sum())
+    tr = jxx + jyy
+    disc = math.sqrt(max(0.0, (jxx - jyy) ** 2 + 4.0 * jxy * jxy))
+    if tr <= 1e-12 or disc <= 1e-12:
+        return (0.0, 0.0, 0.0)
+    #: the dense-bank convention is EDGE-TANGENT aligned (verified
+    #: empirically against full builds: the gradient-aligned double
+    #: angle anti-correlates, median dot -0.67, n=60 matched places);
+    #: negating rotates psi by pi/2 onto the tangent axis.
+    return (-(jxx - jyy) / disc, -2.0 * jxy / disc, min(1.0, disc / tr))
+
+
+# --------------------------------------------------------------------- gates
+
+def active_anchors(path: str,
+                   region: Optional[Sequence[float]] = None) -> np.ndarray:
+    """The coverage population: in-core graph + dense-field anchors (no mask).
+
+    ``region`` (fovea) filters the population exactly as ``build_place_map``
+    does, so coverage at a ROI is measured only against in-ROI anchors.
+    """
+    from matching.m70.frontend import load_view
+
+    view = load_view(path)
+    g, field = view.graph, view.fields.dense
+    anchors_u = getattr(g.subgraph, "anchor_of_node", {}) or {}
+    graph_pts = np.asarray([(float(a[0]), float(a[1]))
+                            for a in anchors_u.values()], dtype=np.float64)
+    #: [Phase B/Addendum-2] mirror exclude proposals from the frame
+    _b2_prop2 = getattr(g, "b2_proposers", None) or {}
+    _b2_str2 = {str(k) for k in _b2_prop2}
+    if _b2_str2 and len(graph_pts):
+        _fm2 = np.array([str(u) not in _b2_str2 for u in anchors_u])
+        frame_pts2 = (graph_pts[_fm2] if _fm2.any() else graph_pts)
+    else:
+        frame_pts2 = graph_pts
+    if region is not None:
+        if len(graph_pts):
+            _inreg = _in_region(graph_pts, region)
+            graph_pts = graph_pts[_inreg]
+            frame_pts2 = frame_pts2[_in_region(frame_pts2, region)]
+            # [Cleanup-3] region may hold ONLY b2_proposers: the
+            # frame subset empties while graph_pts survives ->
+            # fall back to graph_pts (mirrors the _fm2.any()
+            # fallback above and build_place_map), never feed an
+            # empty cloud to object_frame (ValueError).
+            if not len(frame_pts2):
+                frame_pts2 = graph_pts
+    #: [Build C1] mirror build_place_map's pixel-level figure frame whenever
+    #: the view supplies one, so gate coverage is measured against the same
+    #: active core the builder used.
+    fig_map, uniform_border = figure_weight_map(view.fields.image)
+    pf = _pixel_figure_frame(view.fields.image, fig_map, uniform_border,
+                             region=region)
+    if pf is not None:
+        centroid, _extent, core_r, _seed = pf
+    elif uniform_border and len(frame_pts2):
+        #: [Audit] mirror build_place_map:992's soft-figure weighted
+        #: frame on a uniform border (same fig_map weights), so the
+        #: coverage core matches the builder's active core instead of
+        #: the unweighted object_frame.
+        _fw = np.clip(_sample(fig_map, frame_pts2[:, 0], frame_pts2[:, 1]),
+                      0.0, 1.0)
+        centroid, _extent, core_r = _weighted_object_frame(frame_pts2, _fw)
+    else:
+        centroid, _extent, core_r = object_frame(frame_pts2)
+    graph_pts = graph_pts[np.linalg.norm(graph_pts - centroid, axis=1)
+                          <= core_r]
+    dense_pts = np.asarray([(float(n.x), float(n.y))
+                            for n in getattr(field, "nodes", ())],
+                           dtype=np.float64).reshape(-1, 2)
+    if len(dense_pts):
+        if region is not None:
+            dense_pts = dense_pts[_in_region(dense_pts, region)]
+        dense_pts = dense_pts[np.linalg.norm(dense_pts - centroid, axis=1)
+                              <= core_r]
+    return (np.vstack([graph_pts, dense_pts]) if len(dense_pts) else graph_pts)
+
+
+def coverage(pm: PlaceMap, anchors: np.ndarray) -> float:
+    """Fraction of active anchors within a Place's support disk."""
+    if not len(anchors):
+        return 1.0
+    covered = _covered_mask([(float(p.anchor[0]), float(p.anchor[1]))
+                             for p in pm.places], anchors, pm.support_radius)
+    return float(covered.mean())
+
+
+def count_variation(counts: Sequence[int]) -> float:
+    """Max deviation from the mean Place count, as a fraction (gate <= 0.20)."""
+    if not len(counts):
+        raise ValueError("no view counts")
+    arr = np.asarray(counts, dtype=np.float64)
+    mean = float(arr.mean())
+    if mean <= 0.0:
+        raise ValueError("mean count must be > 0")
+    return float(np.max(np.abs(arr - mean)) / mean)
+
+
+def map_gates(pm: PlaceMap, anchors: np.ndarray) -> Dict[str, Any]:
+    """The Item-2 gate report for one view (coverage, size, dims, frame)."""
+    cov = coverage(pm, anchors)
+    taus = np.asarray([p.frame_angle for p in pm.places])
+    #: [M4] observed dims come from THIS map's readouts (not the contract
+    #: dict): a truncated vector is then visible as dims != READOUT_DIMS
+    #: instead of being masked by echoing the contract back.
+    observed = (dict(pm.readouts[0].dims) if pm.readouts else {})
+    expected = (CT.readout_dims_for(CT.descriptor_version_of_readouts(pm.readouts))
+                if pm.readouts else READOUT_DIMS)
+    return {
+        "view_id": pm.view_id,
+        "n_places": len(pm.places),
+        "coverage": cov,
+        "coverage_ok": cov >= COVERAGE_GATE,
+        "size_ok": PLACE_MIN <= len(pm.places) <= PLACE_MAX,
+        "dims": observed,
+        "dims_ok": bool(pm.readouts) and all(r.dims == expected
+                                             for r in pm.readouts),
+        "frame_directed_ok": bool(np.all((taus >= 0.0) & (taus < TWO_PI))),
+    }
+
+```
+
 ### `matching/m70/contracts.py:38-38` — const `COLOUR_CONSTANCY_MODES`
 
 ```python

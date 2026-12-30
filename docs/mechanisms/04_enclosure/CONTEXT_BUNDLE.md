@@ -1,11 +1,11 @@
 # CONTEXT BUNDLE — 04_enclosure
 
-HEAD: 0da90bde12b79d5f23a761b65650628fc5431a15  (commit date 2026-12-30)
+HEAD: 06cf2f574e57689dadb8c65e2fb23e6b772827a4  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
 - `perception/interior_field.py` (535 lines)
-- slice `p6ext/figure.py:863-1107` — enclosure diffusion + barrier composition (_diffuse_enclosure.._fuse_gain)
+- slice `p6ext/figure.py:779-1052` — screened-Poisson setup + _sp_assemble + _diffuse_enclosure + _texture_ridge + _enclosure_map
 
 This bundle is self-contained: owned code verbatim first, then 1-hop external symbols, external caller snippets, and the pin-test index. Pair with WIRING.md.
 
@@ -14,7 +14,7 @@ This bundle is self-contained: owned code verbatim first, then 1-hop external sy
 
 - block 1: `__HEADER__`
 - block 2: `owned:perception/interior_field.py`
-- block 3: `slice:p6ext/figure.py:863`
+- block 3: `slice:p6ext/figure.py:779`
 - block 4: `ext:parameters/_text.py:INTERIOR_CHROMA_BARRIER`
 - block 5: `ext:parameters/_text.py:INTERIOR_EDGE_ABS_MIN`
 - block 6: `ext:parameters/_text.py:INTERIOR_EDGE_FLOOR_PCT`
@@ -579,9 +579,93 @@ def interior_field_for(observation: Any = None,
 
 ```
 
-### `p6ext/figure.py:863-1107` — enclosure diffusion + barrier composition (_diffuse_enclosure.._fuse_gain)
+### `p6ext/figure.py:779-1052` — screened-Poisson setup + _sp_assemble + _diffuse_enclosure + _texture_ridge + _enclosure_map
 
 ```python
+# [Build Z7h] screened-Poisson enclosure constants, dedicated to
+# this solver -- deliberately NOT perception.interior_field's
+# INTERIOR_EDGE_PENALTY / INTERIOR_ENCLOSURE_SCALE, whose chamfer
+# cost/scale semantics they do not share (interior_field itself is
+# untouched).  Calibration (synthetics only, probe table in
+# docs/verification/xray_z7h/findings.md): at kappa=60, k_lam=36 --
+# empty max 0; single-bar behind-region p95 0.000; closed rings
+# r6/r15/r28 interior means 0.69/0.83/0.86 with p95-p5 plateau
+# spread <= 0.01 and outside max 0.000; off-centre ring flat with
+# out mean 0.004 / out p95 0.021; open-C clearly below closed;
+# soft rings (e=0.5/0.25) contrasts 0.67/0.49; 3px-gap and
+# border-touch rings honest with no cliff; speckle clutter
+# (e=0.15-0.30) mean 0.018 / p95 0.060 (background not inflated).
+# Work size 128 vs 96 benchmarked at 720x1280: 128 steady-state
+# ~50-70 ms/frame (free solve cached) with clutter out-mean 0.053
+# vs 96 at ~32-44 ms but out-mean 0.085 -- 128 keeps the Z7f
+# resolution floor at chamfer-parity cost (Z7g 4-wall chamfer
+# measured 80-84 ms on the same scenes).
+_SP_KAPPA = 60.0
+_SP_K_LAM = 36.0
+_SP_WORK = 128
+_SP_FREE_CACHE: Dict[Tuple[int, int, float], np.ndarray] = {}
+
+
+def _sp_assemble(cond: np.ndarray, lam: float):
+    """Screened-Poisson operator ``-div(c grad v) + lam*v`` on the
+    coarse grid, 5-point stencil, Dirichlet ``v = 1`` on the four
+    frame borders (border rows are identity; couplings into border
+    nodes fold into the rhs).  ``cond`` is the per-node conductivity
+    with border nodes already forced to 1.0 by the caller; link
+    weights are the harmonic mean ``2*c_a*c_b/(c_a+c_b+1e-12)``.
+    Returns ``(A_csc, rhs)``."""
+    hw, ww = cond.shape
+
+    def _harm(a, b):
+        return 2.0 * a * b / (a + b + 1e-12)
+
+    wh = _harm(cond[:, :-1], cond[:, 1:])
+    wv = _harm(cond[:-1, :], cond[1:, :])
+    border = np.zeros((hw, ww), bool)
+    border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
+    bf = border.ravel()
+    idx = np.arange(hw * ww).reshape(hw, ww)
+    diag = np.full((hw, ww), float(lam))
+    diag[:, :-1] += wh
+    diag[:, 1:] += wh
+    diag[:-1, :] += wv
+    diag[1:, :] += wv
+    diag[border] = 1.0
+    rhs = border.ravel().astype(np.float64)
+    rows = [idx.ravel()]
+    cols = [idx.ravel()]
+    data = [diag.ravel()]
+    for a2, b2, w2 in ((idx[:, :-1], idx[:, 1:], wh),
+                       (idx[:-1, :], idx[1:, :], wv)):
+        a = a2.ravel()
+        b = b2.ravel()
+        wgt = w2.ravel()
+        # [Build Z8a pre-step] off-diagonal couplings ONLY between
+        # interior nodes: a border coupling is folded into rhs
+        # (v[border]=1) AND kept in diag -- adding the -wgt matrix
+        # entry into the border column as well double-counted it
+        # (border-adjacent interior pixels reached v=1.291 > 1).
+        m = ~bf[a] & ~bf[b]
+        rows.append(a[m])
+        cols.append(b[m])
+        data.append(-wgt[m])
+        sel = ~bf[a] & bf[b]
+        np.add.at(rhs, a[sel], wgt[sel])
+        m2 = ~bf[b] & ~bf[a]
+        rows.append(b[m2])
+        cols.append(a[m2])
+        data.append(-wgt[m2])
+        # [Build Z8b Bug 0.1] sel2 must be ~bf[b] & bf[a]: the Z8a
+        # form `m2 & bf[a]` was identically False (m2 carries
+        # ~bf[a]), dropping every top/left Dirichlet rhs fold.
+        sel2 = ~bf[b] & bf[a]
+        np.add.at(rhs, b[sel2], wgt[sel2])
+    A = csc_matrix((np.concatenate(data),
+                    (np.concatenate(rows), np.concatenate(cols))),
+                   shape=(hw * ww, hw * ww))
+    return A, rhs
+
+
 def _diffuse_enclosure(shape: Tuple[int, int],
                        edge: np.ndarray) -> np.ndarray:
     """Screened-Poisson enclosure over a caller-composed barrier.
@@ -772,61 +856,6 @@ def _enclosure_map(arr: np.ndarray, is_colour: bool,
     interior = _diffuse_enclosure(arr.shape[:2], np.clip(edge, 0.0, 1.0))
     signed = (2.0 * interior - 1.0).astype(np.float32)
     return interior, signed
-
-
-def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
-               depth_order: Optional[np.ndarray],
-               weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
-    """Per-pixel border-ownership gain fusion (read-only layer).
-
-    ``enclosure`` in [0, 1] (dense interior field), ``growth`` in
-    [0, 1] (soft F-consistency region, 1 inside the grown mask),
-    ``depth_order`` signed [-1, 1] or None.  Output prob in [0, 1].
-
-    [Build Z7f audit fix] the previous symmetric log-odds fusion
-    let a saturated enclosure (``enc=1.0`` -> +7.60) exactly cancel
-    an absent figure (``cons=-1`` -> -7.60), painting the whole
-    enclosed background at prob 0.50 (the orange glow), and let
-    ``enc=0.0`` (-7.60) punch holes through grown interior.  The
-    corrected fusion treats the three cues by their actual type:
-
-    - ``consistency`` (from ``growth``) is the bipolar backbone,
-      clipped to [-0.95, +0.95] before logit -- bounded evidence,
-      so no single cue can veto the grown region;
-    - ``enclosure`` is UNIPOLAR positive support: clipped to
-      [0, 0.85] and scaled by 2 (max +1.7 logit at weight 1), never
-      negative -- an unenclosed interior pixel loses nothing, and
-      an enclosed exterior gains nothing once the growth gate
-      (``growth > 0.01``) is off;
-    - ``depth_order`` modulates only where growth already exists
-      (``growth > 0.05``), preserving ``near != figure``.
-
-    Exterior plateau (growth 0, enclosure 1) now reads
-    sigmoid(-2.94) ~= 0.05; grown interior at enclosure 0 reads
-    sigmoid(+2.94) ~= 0.95.  Unknown weight names are skipped;
-    ``None`` depth order abstains on that cue.  Vectorised;
-    scalar-reference parity is unit-tested (< 1e-6)."""
-    wmap = dict(weights)
-    enc = np.clip(np.asarray(enclosure, np.float64), 0.0, 1.0)
-    gro = np.clip(np.asarray(growth, np.float64), 0.0, 1.0)
-    cons = np.clip(2.0 * gro - 1.0, -0.95, 0.95)
-    lo = np.zeros(enc.shape, np.float64)
-    if "consistency" in wmap:
-        lo = lo + float(wmap["consistency"]) \
-            * np.log((1.0 + cons) / (1.0 - cons))
-    if "enclosure" in wmap:
-        lo = lo + np.where(
-            gro > 0.01,
-            float(wmap["enclosure"]) * np.clip(enc, 0.0, 0.85) * 2.0,
-            0.0)
-    if depth_order is not None and "parallax" in wmap:
-        lo = lo + np.where(
-            gro > 0.05,
-            float(wmap["parallax"])
-            * np.clip(np.asarray(depth_order, np.float64), -1.0, 1.0),
-            0.0)
-    lo = np.clip(lo, -30.0, 30.0)
-    return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
 ```
 
 ### `parameters/_text.py:796-796` — const `INTERIOR_CHROMA_BARRIER`

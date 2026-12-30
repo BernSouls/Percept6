@@ -1,6 +1,6 @@
 # CONTEXT BUNDLE — 13_diagnostics_eval
 
-HEAD: 0da90bde12b79d5f23a761b65650628fc5431a15  (commit date 2026-12-30)
+HEAD: 06cf2f574e57689dadb8c65e2fb23e6b772827a4  (commit date 2026-12-30)
 
 ## Owned files (primary ownership)
 
@@ -8,7 +8,7 @@ HEAD: 0da90bde12b79d5f23a761b65650628fc5431a15  (commit date 2026-12-30)
 - `matching/m70/evaluation.py` (663 lines)
 - `scripts/analyze_2_5b_phaseE.py` (213 lines)
 - `scripts/build_atoms_fit.py` (737 lines)
-- `scripts/build_wiring_bundles.py` (511 lines)
+- `scripts/build_wiring_bundles.py` (532 lines)
 - `scripts/co3d_eval_adapter.py` (538 lines)
 - `scripts/diag_atoms_curves.py` (202 lines)
 - `scripts/eval_figure_iou.py` (585 lines)
@@ -1945,7 +1945,7 @@ if __name__ == "__main__":
 
 ```
 
-### `scripts/build_wiring_bundles.py:1-511`
+### `scripts/build_wiring_bundles.py:1-532`
 
 ```python
 #!/usr/bin/env python3
@@ -2281,14 +2281,35 @@ def build_folder(repo, manifest, name, sha, date):
     for i, (title, _b) in enumerate(rendered):
         toc_lines.append(f"- block {i + 1}: `{title}`")
     toc = "\n".join(toc_lines)
+    def _split_block(title, body):
+        """Yield (sub-title, chunk) pieces each <= MAX_PART_BYTES,
+        splitting oversized blocks at line boundaries (Stage-1 fix:
+        a single huge owned file must not produce a 267 KB part)."""
+        raw = body + "\n"
+        if len(raw.encode("utf-8")) <= MAX_PART_BYTES:
+            yield title, raw
+            return
+        buf, n = [], 0
+        k = 0
+        for line in raw.splitlines(keepends=True):
+            ln = len(line.encode("utf-8"))
+            if buf and n + ln > MAX_PART_BYTES:
+                yield f"{title} (cont. {k})", "".join(buf)
+                k += 1
+                buf, n = [], 0
+            buf.append(line)
+            n += ln
+        if buf:
+            yield f"{title} (cont. {k})", "".join(buf)
+
     for title, body in rendered:
-        chunk = body + "\n"
-        n = len(chunk.encode("utf-8"))
-        if cur and cur_bytes + n > MAX_PART_BYTES:
-            parts.append(cur)
-            cur, cur_bytes = [], 0
-        cur.append(chunk)
-        cur_bytes += n
+        for _st, chunk in _split_block(title, body):
+            n = len(chunk.encode("utf-8"))
+            if cur and cur_bytes + n > MAX_PART_BYTES:
+                parts.append(cur)
+                cur, cur_bytes = [], 0
+            cur.append(chunk)
+            cur_bytes += n
     if cur:
         parts.append(cur)
     # inject TOC into part 1 right after header block

@@ -73,3 +73,23 @@
 - **03 consensus never writes back** into extraction/coverage (module contract, consensus.py docstring).
 - **11 learned atoms**: no live edges (disabled).
 - **13 diagnostics**: no write-back anywhere (measurement only).
+
+## 4. Effective vetoes / gates (intra-folder, Step-0 expansion)
+
+Cross-folder VETOes (§2) are only half the gating story. The following
+intra-folder gates *effectively veto* candidates/pixels/seeds inside
+their own subsystem. They are listed explicitly so audits do not
+mistake them for cross-folder vetoes (or miss them entirely):
+
+| Gate | Owner | Location | Effect |
+|---|---|---|---|
+| par_hard frontier veto | 05 figure | `p6ext/figure.py:1824-1841` | `ok = ok & ~par_hard` — strong-parallax frontier pixels vetoed from growth (Z8b L2b) |
+| colour/texture claim intersection + dispute arbitration | 05 figure | `p6ext/figure.py:1698-1728` | growth requires colour_claim ∧ texture_claim; disputed pixels need enclosure third witness ≥ `dispute_enc_min=0.65` (:182) |
+| high-coherence ridge block | 05 figure | `p6ext/figure.py:1730` (energy-gated, audit B.3) | frontier candidates on high-coherence ridges blocked |
+| freeze gates | 09/12 (runner slice) | `p6ext/runner.py:3175-3319`, config `:1735-1737` | `_freeze_enc_contrast` ≥0.05 ∧ `_freeze_fg_motion_frac` witnesses gate bank slot-0 freeze (min_info 1.8, warmup 3, proto 15.0) |
+| stale prune | 06/12 tracked_view_input | `p6ext/runner.py:289-529` (`_stale` set) | out-of-frame / unborrowable sidecar anchors pruned from tracked map |
+| B2 proposer colour gate | 06/12 tracked_view_input | `p6ext/runner.py:422,:486` | sidecar track proposal requires mean \|dRGB\| ≤ 20 vs a LIVE anchor; recorded in `graph.b2_proposers` |
+| <2-place fragment drop | 06 dorsal | `matching/m70/dorsal.py:749` (`_velocity_halves`) | rigid-split halves with <2 places rejected — singleton limb fragments dropped from components |
+
+These gates compose with §2: e.g. figure's claim intersection reads
+03 causes (READ-ONLY) but the *veto* is local to 05.

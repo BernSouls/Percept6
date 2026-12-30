@@ -1,3 +1,134 @@
+    parallax cue honestly.  Place depths come from a weighted
+    least-squares solve over the ordinal edges (near > far by the
+    edge margin, weighted by edge confidence, weakly anchored at
+    0), normalised by max |depth|; the dense map is the
+    nearest-place (Voronoi) fill, lightly smoothed.  The result
+    modulates ownership gain only -- it never labels the figure
+    mask (``near != figure``)."""
+    if cue is None or not getattr(cue, "observable", False):
+        return None
+    edges = getattr(cue, "ordinal_edges", ()) or ()
+    plist = list(places) if places is not None else []
+    if len(plist) < 2 or not edges:
+        return None
+    idx = {}
+    anchors = []
+    for i, p in enumerate(plist):
+        pid = getattr(p, "place_id", None)
+        if pid is None:
+            return None
+        idx[pid] = i
+        anchors.append(tuple(map(float, p.anchor)))
+    rows, rhs, wts = [], [], []
+    for e in edges:
+        ni = idx.get(getattr(e, "near_id", None))
+        fi = idx.get(getattr(e, "far_id", None))
+        if ni is None or fi is None or ni == fi:
+            continue
+        conf = float(getattr(e, "confidence", 0.5) or 0.0)
+        margin = float(getattr(e, "margin", 0.0) or 0.0)
+        w = max(conf, 1e-3)
+        row = np.zeros(len(plist))
+        row[ni] = w
+        row[fi] = -w
+        rows.append(row)
+        rhs.append(w * margin)
+        wts.append(w)
+    if not rows:
+        return None
+    A = np.vstack(rows + [0.05 * np.eye(len(plist))])
+    b = np.array(rhs + [0.0] * len(plist))
+    try:
+        d, *_ = np.linalg.lstsq(A, b, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    scale = float(np.abs(d).max()) if len(d) else 0.0
+    if not np.isfinite(scale) or scale <= 1e-12:
+        return None
+    d = d / scale
+    h, w = int(shape[0]), int(shape[1])
+    seed = np.ones((h, w), bool)
+    aval = np.zeros((h, w), float)
+    used = np.zeros((h, w), bool)
+    for (ax, ay), dv in zip(anchors, d):
+        xi = int(np.clip(round(ax), 0, w - 1))
+        yi = int(np.clip(round(ay), 0, h - 1))
+        if not used[yi, xi]:
+            seed[yi, xi] = False
+            aval[yi, xi] = dv
+            used[yi, xi] = True
+    # [Build Z7f audit fix] the guard is "no place landed in-frame"
+    # (nothing to rasterize), not "every pixel was landed on" --
+    # the latter wrongly nulled dense-but-valid depth maps.
+    if not used.any():
+        return None
+    _, inds = distance_transform_edt(seed, return_indices=True)
+    out = aval[tuple(inds)]
+    sigma = max(1.0, 0.35 * float(support_radius)) \
+        if support_radius else 2.0
+    out = gaussian_filter(out, sigma=sigma, mode="nearest")
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+```
+
+### `p6ext/figure.py:1055-1107` — _fuse_gain (enclosure+growth -> figure prob fusion)
+
+```python
+def _fuse_gain(enclosure: np.ndarray, growth: np.ndarray,
+               depth_order: Optional[np.ndarray],
+               weights: Tuple[Tuple[str, float], ...]) -> np.ndarray:
+    """Per-pixel border-ownership gain fusion (read-only layer).
+
+    ``enclosure`` in [0, 1] (dense interior field), ``growth`` in
+    [0, 1] (soft F-consistency region, 1 inside the grown mask),
+    ``depth_order`` signed [-1, 1] or None.  Output prob in [0, 1].
+
+    [Build Z7f audit fix] the previous symmetric log-odds fusion
+    let a saturated enclosure (``enc=1.0`` -> +7.60) exactly cancel
+    an absent figure (``cons=-1`` -> -7.60), painting the whole
+    enclosed background at prob 0.50 (the orange glow), and let
+    ``enc=0.0`` (-7.60) punch holes through grown interior.  The
+    corrected fusion treats the three cues by their actual type:
+
+    - ``consistency`` (from ``growth``) is the bipolar backbone,
+      clipped to [-0.95, +0.95] before logit -- bounded evidence,
+      so no single cue can veto the grown region;
+    - ``enclosure`` is UNIPOLAR positive support: clipped to
+      [0, 0.85] and scaled by 2 (max +1.7 logit at weight 1), never
+      negative -- an unenclosed interior pixel loses nothing, and
+      an enclosed exterior gains nothing once the growth gate
+      (``growth > 0.01``) is off;
+    - ``depth_order`` modulates only where growth already exists
+      (``growth > 0.05``), preserving ``near != figure``.
+
+    Exterior plateau (growth 0, enclosure 1) now reads
+    sigmoid(-2.94) ~= 0.05; grown interior at enclosure 0 reads
+    sigmoid(+2.94) ~= 0.95.  Unknown weight names are skipped;
+    ``None`` depth order abstains on that cue.  Vectorised;
+    scalar-reference parity is unit-tested (< 1e-6)."""
+    wmap = dict(weights)
+    enc = np.clip(np.asarray(enclosure, np.float64), 0.0, 1.0)
+    gro = np.clip(np.asarray(growth, np.float64), 0.0, 1.0)
+    cons = np.clip(2.0 * gro - 1.0, -0.95, 0.95)
+    lo = np.zeros(enc.shape, np.float64)
+    if "consistency" in wmap:
+        lo = lo + float(wmap["consistency"]) \
+            * np.log((1.0 + cons) / (1.0 - cons))
+    if "enclosure" in wmap:
+        lo = lo + np.where(
+            gro > 0.01,
+            float(wmap["enclosure"]) * np.clip(enc, 0.0, 0.85) * 2.0,
+            0.0)
+    if depth_order is not None and "parallax" in wmap:
+        lo = lo + np.where(
+            gro > 0.05,
+            float(wmap["parallax"])
+            * np.clip(np.asarray(depth_order, np.float64), -1.0, 1.0),
+            0.0)
+    lo = np.clip(lo, -30.0, 30.0)
+    return (1.0 / (1.0 + np.exp(-lo))).astype(np.float32)
+```
+
 ### `matching/m70/placemap.py:768-812` — def `_rgb_to_lab`
 
 ```python

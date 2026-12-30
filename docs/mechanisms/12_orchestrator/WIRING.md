@@ -76,3 +76,5 @@ Check:
 5. B1 frozen anchors expected in your scene?
 6. Depth view-gating respected (no self-consistency)?
 7. Split only after Persist+seam confirmation?
+
+- **Effective gates in runner slices** (Step-0 expansion): freeze witnesses gate bank freeze (09 slice, runner.py:3175-3319); tracked_view_input stale prune (:289-529) and B2 colour gate mean|dRGB|≤20 (:422,:486) gate sidecar propagation. See CROSS_TALK_MATRIX §4.

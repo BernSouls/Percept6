@@ -73,3 +73,5 @@ Check:
 5. `seed_source` provenance recorded?
 6. Enclosure passed in verbatim vs recomputed — same frame?
 7. Growth stalls within 2px of strong edges?
+
+- **Effective intra-folder vetoes** (Step-0 expansion; see CROSS_TALK_MATRIX §4): par_hard frontier veto (:1824-1841), colour∧texture claim intersection with dispute_enc_min=0.65 arbitration (:1698-1728), energy-gated high-coherence ridge block (:1730). Growth stalls near strong edges are usually one of these three, not seed failure.

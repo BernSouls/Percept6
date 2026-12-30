@@ -331,14 +331,35 @@ def build_folder(repo, manifest, name, sha, date):
     for i, (title, _b) in enumerate(rendered):
         toc_lines.append(f"- block {i + 1}: `{title}`")
     toc = "\n".join(toc_lines)
+    def _split_block(title, body):
+        """Yield (sub-title, chunk) pieces each <= MAX_PART_BYTES,
+        splitting oversized blocks at line boundaries (Stage-1 fix:
+        a single huge owned file must not produce a 267 KB part)."""
+        raw = body + "\n"
+        if len(raw.encode("utf-8")) <= MAX_PART_BYTES:
+            yield title, raw
+            return
+        buf, n = [], 0
+        k = 0
+        for line in raw.splitlines(keepends=True):
+            ln = len(line.encode("utf-8"))
+            if buf and n + ln > MAX_PART_BYTES:
+                yield f"{title} (cont. {k})", "".join(buf)
+                k += 1
+                buf, n = [], 0
+            buf.append(line)
+            n += ln
+        if buf:
+            yield f"{title} (cont. {k})", "".join(buf)
+
     for title, body in rendered:
-        chunk = body + "\n"
-        n = len(chunk.encode("utf-8"))
-        if cur and cur_bytes + n > MAX_PART_BYTES:
-            parts.append(cur)
-            cur, cur_bytes = [], 0
-        cur.append(chunk)
-        cur_bytes += n
+        for _st, chunk in _split_block(title, body):
+            n = len(chunk.encode("utf-8"))
+            if cur and cur_bytes + n > MAX_PART_BYTES:
+                parts.append(cur)
+                cur, cur_bytes = [], 0
+            cur.append(chunk)
+            cur_bytes += n
     if cur:
         parts.append(cur)
     # inject TOC into part 1 right after header block

@@ -1,3 +1,36 @@
+        # on spiky arrays (one dominant sample), and a hand-built
+        # polarity_split need not be in range either -- clamp both
+        # branches onto the declared span before classifying.
+        normalized = min(1.0, max(-1.0, float(normalized)))
+        if normalized > P.POLARITY_ON_THRESHOLD:
+            return 2, float(normalized)
+        if normalized < -P.POLARITY_ON_THRESHOLD:
+            return 0, float(normalized)
+        return 1, float(normalized)
+
+
+
+def compute_polarity_bin(observation, u):
+    """[Option (b) directive] Polarity class for one anchor, or None.
+
+    The classification itself is `PolarityLens._anchor_polarity` -- this
+    wrapper exists so a second lens reuses it verbatim (one implementation,
+    two entry shapes: per-anchor accessor here; the lens's own
+    per-detection path there). Returns None when the anchor carries no
+    Gabor response, which is the "not derivable -> skip" case: callers
+    must NOT default to balanced (1).
+    """
+    getter = getattr(observation, "get_gabor_responses", None)
+    if getter is None:
+        return None
+    g = getter(u)
+    if g is None:
+        return None
+    return PolarityLens._anchor_polarity(g)
+
+
+```
+
 ### `lenses/chain_lens.py:1-449`
 
 ```python

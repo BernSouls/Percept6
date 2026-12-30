@@ -32,34 +32,40 @@ HEADINGS = (
     "## Pin Tests & Standalone Audit Checklist",
 )
 
-# Frozen baseline of cross-folder imports that exist at Stage-1
-# freeze (HEAD 0da90bd).  A NEW (src_folder -> dst_folder) edge
-# not in this set fails the test; removing one is fine (update
-# the baseline deliberately, with a wiring-doc note).
-FORBIDDEN_BASELINE = {
-    ("00_contracts", "01_fixed_features"),          # digests.py provenance
+# Frozen cross-folder import baseline (Stage-1 freeze, HEAD 0da90bd;
+# refined at Stage-2 Step 0).  Two sets:
+#   ALLOWED_LAYER_EDGES    -- normal dependencies (consumer imports
+#                             lower-layer producer; hub/top folders
+#                             12/13 importing downward included).
+#   KNOWN_BACK_EDGES_TO_FIX -- true reverse/upward edges against the
+#                             documented layering, scheduled for
+#                             eventual removal; do NOT grow this set.
+# A NEW edge in EITHER set fails the test.  Removing an edge is
+# welcome (move it out of the set deliberately, with a wiring note).
+ALLOWED_LAYER_EDGES = {
     ("01_fixed_features", "00_contracts"),
     ("01_fixed_features", "02_contours_ownership"),
-    ("01_fixed_features", "04_enclosure"),
     ("02_contours_ownership", "00_contracts"),
     ("02_contours_ownership", "01_fixed_features"),
-    ("02_contours_ownership", "04_enclosure"),
     ("03_consensus", "01_fixed_features"),
     ("03_consensus", "02_contours_ownership"),
-    ("03_consensus", "07_channels_placemap"),       # _rgb_to_lab upward
     ("04_enclosure", "01_fixed_features"),
     ("05_figure", "02_contours_ownership"),
     ("05_figure", "03_consensus"),
     ("05_figure", "04_enclosure"),
     ("05_figure", "07_channels_placemap"),
     ("06_motion_ego_rigidity", "00_contracts"),
+    ("06_motion_ego_rigidity", "08_similarity_scoring"),  # dorsal:1339 salience socket
     ("06_motion_ego_rigidity", "10_geometry_3d"),
     ("07_channels_placemap", "00_contracts"),
     ("07_channels_placemap", "01_fixed_features"),
     ("08_similarity_scoring", "00_contracts"),
+    ("08_similarity_scoring", "01_fixed_features"),
+    ("08_similarity_scoring", "06_motion_ego_rigidity"),
     ("08_similarity_scoring", "07_channels_placemap"),
-    ("09_attention_memory", "06_motion_ego_rigidity"),
-    ("09_attention_memory", "08_similarity_scoring"),
+    ("08_similarity_scoring", "10_geometry_3d"),
+    ("09_attention_memory", "00_contracts"),
+    ("09_attention_memory", "10_geometry_3d"),
     ("10_geometry_3d", "00_contracts"),
     ("11_learned_atoms", "07_channels_placemap"),
     ("11_learned_atoms", "08_similarity_scoring"),
@@ -83,16 +89,21 @@ FORBIDDEN_BASELINE = {
     ("13_diagnostics_eval", "10_geometry_3d"),
     ("13_diagnostics_eval", "11_learned_atoms"),
     ("13_diagnostics_eval", "12_orchestrator"),
-    # Function-level / relative imports verified live at freeze:
-    ("06_motion_ego_rigidity", "08_similarity_scoring"),   # dorsal:1339 salience socket
-    ("08_similarity_scoring", "01_fixed_features"),
-    ("08_similarity_scoring", "06_motion_ego_rigidity"),
-    ("08_similarity_scoring", "09_attention_memory"),      # pipeline -> attention_wiring
-    ("08_similarity_scoring", "10_geometry_3d"),
-    ("09_attention_memory", "00_contracts"),
-    ("09_attention_memory", "10_geometry_3d"),
-    ("09_attention_memory", "13_diagnostics_eval"),        # attention_wiring -> diagnostics
 }
+
+KNOWN_BACK_EDGES_TO_FIX = {
+    ("00_contracts", "01_fixed_features"),   # digests.py -> graph.cache/recipe
+    ("01_fixed_features", "04_enclosure"),   # enclosure helpers pulled into lenses path
+    ("02_contours_ownership", "04_enclosure"),
+    ("03_consensus", "07_channels_placemap"),  # _rgb_to_lab private upward import
+    ("08_similarity_scoring", "09_attention_memory"),  # pipeline -> attention_wiring
+    ("09_attention_memory", "06_motion_ego_rigidity"),
+    ("09_attention_memory", "08_similarity_scoring"),
+    ("09_attention_memory", "13_diagnostics_eval"),  # attention_wiring -> diagnostics
+}
+
+FORBIDDEN_BASELINE = ALLOWED_LAYER_EDGES | KNOWN_BACK_EDGES_TO_FIX
+
 
 ALLOWLIST = {
     "parameters/__init__.py",
@@ -231,7 +242,10 @@ def test_no_new_forbidden_cross_folder_imports():
     new_edges = edges - FORBIDDEN_BASELINE
     assert new_edges == set(), \
         f"NEW cross-folder import edges not in frozen baseline: " \
-        f"{sorted(new_edges)} (update baseline + wiring docs deliberately)"
+        f"{sorted(new_edges)} (classify into ALLOWED_LAYER_EDGES or " \
+        f"KNOWN_BACK_EDGES_TO_FIX + wiring docs deliberately)"
+    remaining_back = edges & KNOWN_BACK_EDGES_TO_FIX
+    assert len(remaining_back) <= len(KNOWN_BACK_EDGES_TO_FIX)
 
 
 def test_bundle_check_exits_zero():

@@ -50,3 +50,34 @@
 
 - **BOUNDARY[28] t_junction ≡ 0 on tracked-z4 cat1 t15–26** (full std 0.205): sidecar positions froze at enrollment; S2.2-5 propagation fix in runner slice (signatures stale by design).
 - **cat5_t0051 flood** (frac 0.752) logged in xray_channels — a live false-positive region, not dead code, but a standing audit target.
+
+## Addendum (Stage-2 Step 0): legacy width sites — live status confirmation
+
+Verified at HEAD `0da90bd`+Stage-1 (`06cf2f5`). The `==8`/`==17`
+width checks below are **v2-stub-only branches**: live v1 widths are
+COLOUR=61 / BOUNDARY=58 (`contracts.py:74`), so the `==8`/`==17`
+paths never fire on production v1 mats. They are kept (not deleted)
+because legacy stub mats still flow through tests/replays. Line
+numbers are the live ones (the Stage-1 tasking lines had drifted).
+
+| Site | Live line | Status |
+|---|---|---|
+| `shape[1] == 8` COLOUR row filter (v2-stub-only) | `p6ext/memory_attention.py:493` | DEAD on v1 (61 dims); live only for legacy 8-dim stub mats |
+| `_colour_stripped` (`shape[1] == 8` → `m[:, :6]`) | `p6ext/memory_attention.py:566` (:558 def), used :597,:663 | No-op on v1; strips v2 conf/abstain slots 6:8 on stubs |
+| `shape[1] == 8` prototype row filter (slot7<0.5, slot6≥0.2) | `p6ext/memory_attention.py:590` | v2-stub-only; v1 path unfiltered ([Phase A] note :581) |
+| `_mv.shape[1] == 8` branch | `p6ext/memory_attention.py:659` | v2-stub-only |
+| `shape[1] == 17` branch | `p6ext/memory_attention.py:673` | Legacy STRUCTURE stub width; dead on v1 (29) |
+| `shape[1] == 58` branch | `p6ext/memory_attention.py:681` | **LIVE** — v1 BOUNDARY width (58) |
+| `shape[1] == 8` cue guard | `p6ext/memory_attention.py:1172` | v2-stub-only |
+| `SIGMA_FLOOR_PX = 1.0` | `p6ext/runner.py:56` (used :5204,:5246,:5618-5619) | **LIVE**; pinned by `tests/test_z95_phaseA_sigma.py:67` |
+
+Rigidity outlier-exclusion history (context for the `==`-style
+legacy guards above): `_affine_cost` evolved unweighted sum →
+Huber IRLS fit-only ([Build Z]: one gross outlier flipped verdicts)
+→ winsorized cost at cap2=25 (5σ) ([Z9.5 F15]) → fractional-trim
+attempt REJECTED (broke hinge detection, slipped split t=4→t=5;
+trimmed sum is not χ²-distributed) → winsorize + exclude r²>cap2
+points up to `max_out_frac=0.1` with refit ([Phase A3],
+`p6ext/rigidity.py:188-245`). `perspective_relief_px` similarly
+moved max→p90 ([Build V], rigidity.py:36-58: one z=30 pin had
+inflated the acceptance gate to 26.2px).

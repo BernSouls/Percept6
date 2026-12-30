@@ -1,3 +1,903 @@
+             for p in pm.places], dtype=np.float64) for ch in CHANNELS}
+
+    _rep_by_a = _rep_vectors(repetition_a, pm_a, n_a)
+    _rep_by_b = _rep_vectors(repetition_b, pm_b, n_b)
+    _q_place = np.ones(n_a, dtype=np.float64)
+    _q_node_by_ch = {ch: np.ones(n_a, dtype=np.float64) for ch in CHANNELS}
+    if query_self is not None:
+        _q_place = np.asarray([float(query_self.placement_weights.get(p.place_id, 1.0))
+                               for p in pm_a.places], dtype=np.float64)
+        _q_by = getattr(query_self, "node_weights_by_channel", None) or {}
+        for ch in CHANNELS:
+            src = _q_by.get(ch, query_self.node_weights)
+            if not isinstance(src, Mapping):
+                src = query_self.node_weights
+            _q_node_by_ch[ch] = np.asarray(
+                [float(src.get(p.place_id, 1.0)) for p in pm_a.places],
+                dtype=np.float64)
+    #: [Build F] figure_weight is derived from border/colour contrast.  It
+    #: may weight COLOUR/foreground pooling only; non-colour channels use raw
+    #: repetition/query weights so colour cannot leak into them.
+    pair_fw = {}
+    for ch in CHANNELS:
+        if ch == "COLOUR":
+            pair_fw[ch] = np.asarray([
+                min(max(_fw_a[int(i)], 0.0) * _rep_by_a[ch][int(i)],
+                    max(_fw_b[int(j)], 0.0) * _rep_by_b[ch][int(j)])
+                * max(_q_node_by_ch[ch][int(i)], 0.0)
+                * max(_q_place[int(i)], 0.0)
+                for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
+        else:
+            pair_fw[ch] = np.asarray([
+                min(max(_rep_by_a[ch][int(i)], 0.0),
+                    max(_rep_by_b[ch][int(j)], 0.0))
+                * max(_q_node_by_ch[ch][int(i)], 0.0)
+                for i, j in pairs], dtype=np.float64) if pairs else np.zeros(0)
+
+    #: [Part 3] v1-only: COLOUR never abstains (the v2 colour[7]
+    #: abstention mask and its mean-exclusion died with v2).
+    _col_abst_a = np.zeros(n_a, dtype=bool)
+    _col_abst_b = np.zeros(n_b, dtype=bool)
+    _is_v2 = False
+    _pair_col_ok = np.array(
+        [not (_col_abst_a[int(i)] or _col_abst_b[int(j)])
+         for i, j in pairs], dtype=bool) if pairs else np.zeros(0, bool)
+    colour_abstained_frac = (float(1.0 - _pair_col_ok.mean())
+                             if _pair_col_ok.size else 0.0)
+    colour_pairs_n = int(_pair_col_ok.sum()) if _pair_col_ok.size else 0
+
+    def _pair_mean(vals, ch=None) -> float:
+        arr = np.asarray(vals, dtype=np.float64)
+        if not arr.size:
+            return 0.0
+        w = pair_fw.get(ch) if ch is not None else None
+        if w is None:
+            w = np.mean([pair_fw[c] for c in CHANNELS], axis=0)
+        if ch == "COLOUR" and _is_v2 and _pair_col_ok.size == arr.size:
+            #: [Build F3 / #2] denominator excludes abstained pairs
+            w = np.asarray(w, dtype=np.float64) * _pair_col_ok.astype(float)
+            arr = arr * _pair_col_ok.astype(float)
+            wsum = float(w.sum()) if w.size == arr.size else 0.0
+            if wsum > 1e-12:
+                return float(np.sum(arr * w) / wsum)
+            return 0.0
+        wsum = float(w.sum()) if w.size == arr.size else 0.0
+        if wsum > 1e-12:
+            return float(np.sum(arr * w) / wsum)
+        return float(np.mean(arr))
+
+    cov_a = len(match_ab) / n_a
+    cov_b = len(set(match_ab.values())) / n_b
+    coverage = math.sqrt(cov_a * cov_b)
+    if temperatures is None:
+        try:
+            _ver = CT.descriptor_version_for_dims(
+                {ch: int(np.asarray(za[ch]).shape[1]) for ch in CHANNELS})
+            temps = CT.readout_temperature_for(_ver)
+        except (ValueError, KeyError):
+            temps = READOUT_TEMPERATURE
+    else:
+        temps = temperatures
+    sharp = float(sharpening)
+
+    means: Dict[str, float] = {}
+    vnode: Dict[str, float] = {}
+    vsim_active = vsim is not None and vsim_mode != "fixed"
+    for ch in CHANNELS:
+        if not pairs:
+            means[ch] = 0.0
+            if vsim_active:
+                vnode[ch] = 0.0
+            continue
+        #: [v2 fix] raw ``node`` stays the UNTOUCHED shipped kernel value in
+        #: every mode; vsim node similarity is exposed separately below.
+        #: [Build B2] query-only feature weights apply per dimension using
+        #: only the query view's own reliability (target only supplies values).
+        #: [Part 2C-IND / Part 3] agreement over feature dims only:
+        #: metadata slots (v1 BOUNDARY strength, v1 COLOUR anchor LAB
+        #: + coarse chroma) never enter the distance.  A full-width
+        #: qfw is sliced to the same feature dims so its per-dimension
+        #: query weights survive instead of silently falling back to
+        # the unweighted dim_agreement.
+        _fd = CT.feature_dims(ch)
+        if za[ch].ndim == 2 and za[ch].shape[1] == int(CT.READOUT_DIMS_V1[ch]):
+            _za_ch = za[ch][:, list(_fd)]
+            _zb_ch = zb[ch][:, list(_fd)]
+        else:
+            _za_ch = za[ch]
+            _zb_ch = zb[ch]
+            _fd = None
+        if query_self is not None:
+            qfw = np.asarray(query_self.feature_weights.get(ch, ()),
+                             dtype=np.float64)
+            if _fd is not None and qfw.size == za[ch].shape[1]:
+                qfw = qfw[list(_fd)]
+            sw = float(qfw.sum()) if qfw.size else 0.0
+            qvals = []
+            for i, j in pairs:
+                a = np.asarray(_za_ch[i], dtype=np.float64)
+                b = np.asarray(_zb_ch[j], dtype=np.float64)
+                d2 = (a - b) ** 2
+                if qfw.size == d2.size and sw > 1e-12:
+                    if kernel_mode == "legacy":
+                        qv = math.exp(-float(np.dot(qfw, d2)) /
+                                      (sw * float(temps[ch])))
+                    else:
+                        qv = float(np.dot(qfw, np.exp(-d2 / float(temps[ch]))) /
+                                   sw)
+                else:
+                    qv = dim_agreement(a, b, temps[ch], kernel_mode)
+                qvals.append(float(qv))
+            mval = _pair_mean(qvals, ch)
+        else:
+            mval = _pair_mean([
+                dim_agreement(_za_ch[i], _zb_ch[j], temps[ch], kernel_mode)
+                for i, j in pairs], ch)
+        if sharp != 1.0:
+            mval = float(max(0.0, min(1.0, mval)) ** sharp)
+        means[ch] = mval
+        if vsim_active:
+            #: [v2 / Req 5+6] per-dimension weighted, tolerance-scaled
+            #: UNMODULATED vsim node agreement (vsim_node).
+            #: [1B.1] feature-sliced rows (VS also slices internally
+            #: as the choke point; this keeps the vnode path explicit).
+            vnode[ch] = _pair_mean([
+                VS.channel_similarity(_za_ch[i], _zb_ch[j], vsim, ch)
+                for i, j in pairs], ch)
+
+    typed = {ch: 0.0 for ch in CHANNELS}
+    edge_n = {ch: 0 for ch in CHANNELS}
+    edge_asserted = {ch: 0 for ch in CHANNELS}  # endpoint-matched assertions
+    edge_asserted_total = {ch: 0 for ch in CHANNELS}
+    edge_evaluated = {ch: 0 for ch in CHANNELS}  # best_parts updates
+    #: [v2] per-channel mean geometry terms of the matched edges (the REAL
+    #: bearing / distance_ratio / extra / co_present_frac signals fed to
+    #: VS.edge_similarity; ``typed`` is the composite agreement, not "extra").
+    edge_acc = {ch: {"bearing": 0.0, "distance_ratio": 0.0, "extra": 0.0}
+                for ch in CHANNELS}
+    #: [M70 Pack 1 / A5] PURE-GEOMETRY confidence accumulators, computed
+    #: REGARDLESS of edge_weight_mode: edge weighting AND co-presence gating
+    #: both use ``geometry_only_weight`` (never the readout-coupled
+    #: ``min(ea.weight, eb.weight)``), and the agreement is
+    #: ``bearing * distance_ratio`` ONLY -- zero node-readout weights, zero
+    #: ``_extra_agreement`` readout keys (d_opponent_a/b, delta_e, ...).
+    #: ``conf`` is therefore bit-identical when node readouts change and the
+    #: coupled edge weights are recomputed on the same geometry.
+    geom_tot = {ch: 0.0 for ch in CHANNELS}
+    geom_ceil = {ch: 0.0 for ch in CHANNELS}
+    geom_n = {ch: 0 for ch in CHANNELS}
+    kind_acc = {ch: {} for ch in CHANNELS}
+    if idx_a is None:
+        idx_a = _typed_indexes(geoms_a)
+    if idx_b is None:
+        idx_b = _typed_indexes(geoms_b)
+    if target_b is None and geoms_b is not None:
+        target_b = _typed_target_indexes(geoms_b)
+    if idx_a is not None and idx_b is not None and pairs:
+        _, ratio = (_pose_ratio(a_matrix, pm_a, pm_b) if a_matrix is not None
+                    else (0.0, 1.0))
+        for ch in CHANNELS:
+            a_out, b_out = idx_a[ch], idx_b[ch]
+            tot = 0.0
+            ceil = 0.0
+            n_edges = 0
+            n_asserted = 0
+            n_asserted_all = 0
+            n_evaluated = 0
+            for pid, pjd in pair_pids:
+                for ea in a_out.get(pid, ()):
+                    n_asserted_all += 1
+                    x = match_ids.get(ea.b)
+                    if x is None:
+                        #: [audit 1A] unmatched target endpoint: no
+                        #: corresponding B edge can exist -- no signal,
+                        #: so it is SKIPPED instead of counting 0.
+                        continue
+                    best = 0.0
+                    best_parts = None
+                    w_comp = 0.0
+                    #: [M70 Pack 1 / A5] geometry-only gate + best pure-
+                    #: geometric agreement, tracked INDEPENDENTLY of the
+                    #: coupled w_comp above.
+                    w_geom = 0.0
+                    best_geom = 0.0
+                    #: corresponding B edge leaves the matched partner j
+                    #: toward the matched target x (typed, not ID-set)
+                    if target_b is not None:
+                        cands = target_b[ch].get((pjd, x), ())
+                    else:
+                        cands = (eb for eb in b_out.get(pjd, ())
+                                 if eb.b == x)
+                    saw_cand = False
+                    for eb in cands:
+                        saw_cand = True
+                        parts = _edge_parts(ea, eb, ratio=ratio,
+                                            kind_mode=kind_mode)
+                        ag = parts["agreement"]
+                        if ag > best:
+                            best = ag
+                            best_parts = parts
+                        #: [M70 Pack 1 / A5] pure geometry: bearing and
+                        #: distance_ratio only -- never the extra terms
+                        #: (d_opponent_a/b, delta_e, ... are readout-
+                        #: derived) and never any node agreement.
+                        ag_geom = parts["bearing"] * parts["distance_ratio"]
+                        if ag_geom > best_geom:
+                            best_geom = ag_geom
+                        wg = min(geometry_only_weight(ea),
+                                 geometry_only_weight(eb))
+                        if wg > w_geom:
+                            w_geom = wg
+                        #: [P0-4] salience pairing is tracked HERE, once
+                        #: per A-edge: the strongest min(w_a, w_b) across
+                        #: candidate B edges (a light B edge no longer
+                        #: caps every comparison inside _edge_agreement).
+                        #: [v2 / section 4.3] geometry_only drops the salience
+                        #: weight entirely (weights embed node readout agr), so
+                        #: edge geometry can be ablated without that coupling.
+                        #: [v2 Batch3] geometry_only uses REAL geometry-only
+                        #: weights (distance decay + geometric alignment,
+                        #: zero readout affinity); coupled is unchanged.
+                        w_b = (wg
+                               if edge_weight_mode == "geometry_only"
+                               else min(float(ea.weight), float(eb.weight)))
+                        w_comp = max(w_comp, w_b)
+                    #: matched target with no B edge stays 0 -- a genuine
+                    #: typed mismatch (A asserts continuity, B has none);
+                    #: an edge with no salience (w_comp <= 0) carries no
+                    #: signal at all and is skipped entirely.
+                    #: [honesty note] the skip means the realised typed
+                    #: score measures agreement GIVEN CO-PRESENCE of a
+                    #: salient B edge -- absent/zero-salience edges are
+                    #: NOT counted as disagreements.  co_present_frac =
+                    #: n_edges / n_asserted records how much was skipped.
+                    n_asserted += 1
+                    #: [M70 Pack 1 / A5] the PURE-GEOMETRY conf pass is
+                    #: gated on geometry-only co-presence (w_geom > 0) and
+                    #: runs BEFORE the coupled w_comp skip, so it never
+                    #: inherits the readout-coupled gate.
+                    if w_geom > 0.0:
+                        geom_tot[ch] += w_geom * best_geom
+                        geom_ceil[ch] += w_geom
+                        geom_n[ch] += 1
+                    if w_comp <= 0.0:
+                        #: [v2 fix] a matched target with NO B edge is a
+                        #: genuine missing-edge event, never scored into
+                        #: ``typed``: co_present_frac is the single
+                        #: missing-edge signal in EVERY edge_weight_mode.
+                        if count_missing_edges:
+                            w_miss = float(ea.weight) if edge_weight_mode != "geometry_only" else geometry_only_weight(ea)
+                            if w_miss > 0.0:
+                                ceil += w_miss
+                                n_edges += 1
+                        continue
+                    tot += w_comp * best
+                    ceil += w_comp
+                    n_edges += 1
+                    kind_acc[ch][ea.kind] = (kind_acc[ch].get(ea.kind, 0.0)
+                                             + w_comp)
+                    if best_parts is not None:
+                        n_evaluated += 1
+                        edge_acc[ch]["bearing"] += best_parts["bearing"]
+                        edge_acc[ch]["distance_ratio"] += best_parts["distance_ratio"]
+                        edge_acc[ch]["extra"] += best_parts["extra"]
+                    elif saw_cand:
+                        #: [Audit] candidate B edges existed (w_comp > 0
+                        #: above) but EVERY agreement was 0.0, so
+                        #: best_parts stayed None and the edge silently
+                        #: vanished from the edge_acc means.  Count it as
+                        #: evaluated with literal 0.0 terms -- do NOT
+                        #: populate edge_acc from an (incompatible-kind)
+                        #: candidate's parts.
+                        n_evaluated += 1
+                        edge_acc[ch]["bearing"] += 0.0
+                        edge_acc[ch]["distance_ratio"] += 0.0
+                        edge_acc[ch]["extra"] += 0.0
+            typed[ch] = tot / max(ceil, 1e-9)
+            edge_n[ch] = n_edges
+            edge_asserted[ch] = n_asserted
+            edge_asserted_total[ch] = n_asserted_all
+            edge_evaluated[ch] = n_evaluated
+            if n_evaluated:
+                for k in edge_acc[ch]:
+                    edge_acc[ch][k] /= float(n_evaluated)
+
+    #: [audit 1A] node readout similarity and typed edge agreement are
+    #: COMBINED (never max()): max() discarded the typed term whenever it
+    #: fell below the node term -- which was nearly always, since
+    #: unmatched endpoints used to be counted as 0.  The blend weight is
+    #: TOPO_LAMBDA scaled smoothly by comparable-edge support, so a
+    #: channel with no usable edges scores on its node readout alone.
+    #: [M13] arithmetic mean of complementary channel evidence (see
+    #: ``comb`` for why this differs from the proposal-vote geometric).
+    co_present = {ch: (edge_n[ch] / edge_asserted[ch]
+                       if edge_asserted[ch] else 0.0)
+                  for ch in CHANNELS}
+    edge_terms = {ch: {"bearing": edge_acc[ch]["bearing"],
+                       "distance_ratio": edge_acc[ch]["distance_ratio"],
+                       "extra": edge_acc[ch]["extra"],
+                       "co_present_frac": co_present[ch]}
+                  for ch in CHANNELS}
+    #: B1 per-edge-kind parameters use the dominant evaluated kind per
+    #: channel (ties broken deterministically by kind name).
+    kind_choice = {
+        ch: (max(kind_acc[ch].items(), key=lambda kv: (kv[1], kv[0]))[0]
+             if kind_acc[ch] else None)
+        for ch in CHANNELS}
+    #: [M70 Pack 1 / A5] PURE-GEOMETRY structure confidence (exposed as
+    #: ``conf``): 0.5 * (mean geometry-only co-presence + mean geometry-only
+    #: typed agreement), where both sides are accumulated with
+    #: ``geometry_only_weight`` gating/weighting and ``bearing *
+    #: distance_ratio`` agreement only.  ZERO node-readout influence, ZERO
+    #: ``_extra_agreement`` readout keys, independent of edge_weight_mode.
+    #: 0.5 (neutral) when no typed edges exist at all.
+    #: [Build A3] conf is computed by an INDEPENDENT geometry-only matching
+    #: pass -- never from the readout-driven correspondence below.
+    _geo_stats = (_geometry_only_conf(pm_a, pm_b, geoms_a, geoms_b,
+                                      kind_mode=kind_mode, return_stats=True)
+                  if geoms_a is not None and geoms_b is not None else None)
+    conf = (_geo_stats["conf"] if _geo_stats is not None else 0.5)
+    #: [Build B1] leakage invariant: r_geom used for scoring/modulation
+    #: comes from the independent geometry-only pass when typed edges are
+    #: present, so scrambling node readouts cannot change it.  Fall back to
+    #: the caller's alignment residual only when no geometry-only match
+    #: exists (e.g. edge-free unit tests).
+    if _geo_stats is not None and _geo_stats.get("n_pairs", 0) > 0:
+        r_geom = float(_geo_stats["r_geom"])
+    #: [v2 design fix / B1] structure modulation uses INDEPENDENT relational
+    #: evidence (pure-geometry ``conf`` above -- never the node readouts it
+    #: would modulate, and never readout-coupled edges).  Tolerance changes
+    #: are shared per feature-group channel and shrink smoothly toward 1.0
+    #: when matched support is low.  Raw ``node``/``topology`` stay intact.
+    if vsim_active and vsim_mode == "structure_modulated":
+        mod_support = float(len(pairs))
+        mod_means = {ch: _pair_mean([
+            VS.channel_similarity(za[ch][i], zb[ch][j], vsim, ch,
+                                  confidence=conf, support=mod_support)
+            for i, j in pairs], ch) for ch in CHANNELS}
+    elif vsim_active:
+        mod_means = dict(vnode)
+    else:
+        mod_means = means
+    by_channel: Dict[str, float] = {}
+    blended: Dict[str, float] = {}
+    es_ch: Dict[str, float] = {}
+    #: [Build A3] topology blend scaled by explicit residual reliability
+    #: r_geom (not the old EDGE_SMOOTH = 10.0 edge-count proxy).
+    for ch in CHANNELS:
+        lam = (TOPO_LAMBDA * r_geom * edge_n[ch] / (edge_n[ch] + 1.0)
+               if idx_a is not None and idx_b is not None else 0.0)
+        if query_self is not None:
+            w = query_self.edge_weights.get(ch, 1.0)
+            lam = w * lam / (1.0 - lam + w * lam)
+        if vsim_active:
+            #: [v2 fix] ALL FOUR real geometry terms (bearing, distance_ratio,
+            #: extra, co_present_frac) enter edge_similarity cleanly.  The
+            #: composite ``typed`` agreement is NOT mislabeled as "extra".
+            es = VS.edge_similarity(edge_terms[ch], vsim,
+                                    kind=kind_choice[ch])
+            es_ch[ch] = es
+            blended[ch] = (1.0 - lam) * mod_means[ch] + lam * es
+        else:
+            es_ch[ch] = typed[ch]
+            blended[ch] = (1.0 - lam) * means[ch] + lam * typed[ch]
+        if coverage_llr is not None or unified_fusion:
+            #: [Build F2] calibrated coverage enters additively in logit
+            #: space after fusion (no multiplicative veto / hard floor).
+            #: [Build L / #9] unified fusion likewise NEVER multiplies
+            #: by coverage (even with no coverage curve supplied):
+            #: coverage would double-count pair survival against the
+            #: per-channel LLRs.
+            by_channel[ch] = blended[ch]
+        elif coverage_mode == "multiply":
+            by_channel[ch] = blended[ch] * coverage
+        else:
+            #: [P0-6c] coverage is a SEPARATE reported term -- never
+            #: multiplied into the similarity (still in the result dict)
+            by_channel[ch] = blended[ch]
+    weights = {ch: (vsim.channel_weights.get(ch, 1.0) if vsim_active else 1.0)
+               * (query_self.channel_weights.get(ch, 1.0) if query_self else 1.0)
+               for ch in CHANNELS}
+    #: [Build F3b] a fully-abstained v2 COLOUR (``colour_pairs_n == 0``
+    #: over non-empty pairs) carries NO evidence: exclude it from fusion
+    #: entirely instead of dragging ``final`` down with a fabricated 0.0.
+    #: ``by_channel["COLOUR"]`` / ``node["COLOUR"]`` stay 0.0 diagnostics;
+    #: ``abstained_channels`` records the exclusion.  If every active
+    #: channel abstains, ``final`` is 0.0 (never a divide by zero).
+    abstained_channels: List[str] = []
+    fuse_channels = list(active_channels)
+    if (_is_v2 and pairs and colour_pairs_n == 0
+            and "COLOUR" in fuse_channels):
+        fuse_channels.remove("COLOUR")
+        abstained_channels.append("COLOUR")
+    unified_sum = None
+    if not pairs or not fuse_channels:
+        final = 0.0
+    elif unified_fusion:
+        #: [Build J / L4] unified single-multiplication fusion.  The
+        #: legacy ``weights`` dict (vsim x query-self) and
+        #: robust_fuse_channels are deliberately NOT consulted here:
+        #: stacking them on top of model_prior*conf*combo would
+        #: double-count the same channel evidence (non-stacking).
+        if not channel_curves:
+            raise ValueError(
+                "unified_fusion requires per-channel LLR curves")
+        unified_sum = _unified_channel_sum(
+            by_channel, fuse_channels, channel_curves, combo_weights,
+            model_prior, condition_confidence)
+        final = float(1.0 / (1.0 + math.exp(
+            -max(min(unified_sum, 60.0), -60.0))))
+    elif vsim_active or query_self is not None:
+        final = VS.robust_fuse_channels(
+            {ch: by_channel[ch] for ch in fuse_channels}, weights, channel_fuse_mode=(channel_fuse_mode if vsim_active
+                                                   else "linear"))
+    else:
+        final = float(np.mean([by_channel[ch] for ch in fuse_channels]))
+    coverage_base = float(final)
+    if unified_fusion:
+        if unified_coverage and coverage_llr is not None \
+                and unified_sum is not None:
+            #: ablation only: coverage LLR as one additive term inside
+            #: the unified sum (off = Part 1A-affected path bypassed).
+            _logit = max(min(unified_sum, 60.0), -60.0) \
+                + float(coverage_llr_weight) \
+                * float(coverage_llr.score(coverage))
+            final = float(1.0 / (1.0 + math.exp(
+                -max(min(_logit, 60.0), -60.0))))
+    elif coverage_llr is not None:
+        #: additive calibrated coverage LLR in log domain; chance at 0
+        #: [Build J / Part 1A] ``coverage_llr_weight`` temperature-scales
+        #: the term (default 1.0 = legacy bit-identical).  The warm-gap
+        #: trace showed the unweighted term flips 7/24 warm queries:
+        #: warm positives lose surviving pairs to the dustbin while a
+        #: dense false candidate crosses the fitted curve's high-
+        #: coverage cliff (+1.06 logit at coverage >= ~0.86) -- an
+        #: intended penalty miscalibrated under corruption, ablated
+        #: here (weight 0) and bypassed by unified fusion.
+        p_cov = min(max(float(final), 1e-6), 1.0 - 1e-6)
+        logit = math.log(p_cov / (1.0 - p_cov)) \
+            + float(coverage_llr_weight) * float(coverage_llr.score(coverage))
+        final = float(1.0 / (1.0 + math.exp(-max(min(logit, 60.0), -60.0))))
+    #: [root-cause fix] a severe STRUCTURE collapse (an upside-down /
+    #: antipodal pose) must not be averaged away by three saturated generic
+    #: channels: below STRUCT_FLOOR the combined score damps toward 0.4x
+    #: (at struct = 0), so an inverted match cannot outscore an upright one
+    #: on uniform smooth objects.
+    #: [Finding P] the floor tests the PRE-coverage blend: coverage already
+    #: lives in by_channel, so a pose-valid match at 50% coverage used to
+    #: be damped as if its STRUCTURE had collapsed.
+    #: [M70 Pack 1] ``use_struct_floor=False`` ablates the damp entirely
+    #: (default True keeps the audited baseline byte-for-byte).
+    struct = blended["STRUCTURE"]
+    #: [Build L / #9] post-sigmoid modifiers (struct floor, motif boost)
+    #: are BYPASSED under unified fusion — the unified sum is the final
+    #: score by definition; re-modifying it would stack a second
+    #: weighting on top of prior*conf*combo*LLR.
+    if use_struct_floor and not unified_fusion \
+            and "STRUCTURE" in active_channels and struct < STRUCT_FLOOR:
+        #: [Build F] Legacy opt-in ONLY; default False so STRUCTURE cannot
+        #: veto the other three channels down to 0.4x.
+        final *= (0.4 + 0.6 * struct / STRUCT_FLOOR)
+    #: [Build B2] optional fitted 3-Place motif evidence blended into the
+    #: final score only (never overwrites raw node/topology evidence).
+    _motif_s = float(np.clip(float(motif_score), 0.0, 1.0))
+    _motif_w = float(np.clip(float(motif_weight), 0.0, 1.0))
+    if _motif_s > 0.0 and _motif_w > 0.0 and not unified_fusion:
+        #: bounded additive boost: a high motif score helps weak/ambiguous
+        #: matches without lowering an already-perfect match.
+        final = final + _motif_w * _motif_s * (1.0 - final)
+    #: [M3] co_present_frac = positive-weight evaluated edges / endpoint-
+    #: matched asserted A-edges. Assertions whose target endpoint is not
+    #: matched are reported separately as edge_asserted_total minus
+    #: edge_endpoint_matched. `edge_evaluated` exactly counts best_parts
+    #: updates, the denominator of the diagnostic edge-geometry means.
+    #: [v2.3 Block E] direct pairwise relational term between matched Place
+    #: pairs: bearing consistency + distance ratio, WITHOUT needing any
+    #: surviving typed B edge.
+    rel = 0.0
+    if a_matrix is not None and len(pairs) >= 2:
+        pa_xy_r = np.asarray([p.anchor for p in pm_a.places],
+                             dtype=np.float64)
+        pb_xy_r = np.asarray([p.anchor for p in pm_b.places],
+                             dtype=np.float64)
+        if rel_holdout:
+            if len(pairs) >= 6:
+                fit_p = pairs[::2]
+                eval_p = pairs[1::2]
+                ii = np.asarray([p[0] for p in fit_p])
+                jj = np.asarray([p[1] for p in fit_p])
+                ca_h = np.median(pa_xy_r[ii], axis=0)
+                X = np.hstack([pa_xy_r[ii] - ca_h, np.ones((len(ii), 1))])
+                if np.linalg.matrix_rank(X) >= 3:
+                    sol, *_ = np.linalg.lstsq(X, pb_xy_r[jj], rcond=None)
+                    A_half = sol[:2, :].T
+                    if np.isfinite(A_half).all() and float(np.linalg.det(A_half)) > 0.0:
+                        rel = _relational_term(eval_p, pa_xy_r, pb_xy_r, A_half,
+                                               max_pairs=rel_max_pairs, pool=rel_pool,
+                                               use_warp=rel_use_warp)
+                    else:
+                        rel = 0.0
+                else:
+                    rel = 0.0
+            else:
+                rel = 0.0
+        else:
+            rel = _relational_term(pairs, pa_xy_r, pb_xy_r, a_matrix,
+                                   max_pairs=rel_max_pairs, pool=rel_pool,
+                                   use_warp=rel_use_warp)
+    #: [v2.3 Block E] coverage-aware node/edge stats for calibration/evidence
+    #: (raw node/topology stay untouched for backward diagnostics).
+    node_cov = {ch: float(means[ch] * coverage) for ch in CHANNELS}
+    topology_cov = {ch: float(typed[ch] * coverage) for ch in CHANNELS}
+    out = {"by_channel": by_channel, "node": dict(means),
+           "topology": typed, "edge_n": dict(edge_n),
+           "edge_asserted": dict(edge_asserted),
+           "edge_asserted_total": dict(edge_asserted_total),
+           "edge_endpoint_matched": dict(edge_asserted),
+           "edge_evaluated": dict(edge_evaluated),
+           "co_present_frac": co_present,
+           #: [Build A3] independent geometry-only confidence + explicit
+           #: alignment-residual reliability (not edge-count EDGE_SMOOTH).
+           "conf": float(conf),
+           "r_geom": float(r_geom),
+           "node_cov": node_cov, "topology_cov": topology_cov,
+           "matched_pair_count": int(len(pairs)),
+           "relational": float(rel),
+           "coverage": coverage,            "combined": final,
+           #: [Build F3 / #2] abstention diagnostics (v2 COLOUR)
+           "colour_abstained_frac": colour_abstained_frac,
+           "colour_pairs_n": colour_pairs_n,
+           #: [Build F3b] channels excluded from fusion (fully abstained)
+           "abstained_channels": list(abstained_channels),
+           "fuse_channels": list(fuse_channels),
+           "coverage_base": coverage_base,
+           "coverage_llr_applied": bool(coverage_llr is not None),
+           "coverage_mode": ("llr" if coverage_llr is not None else coverage_mode),
+           "edge_weight_mode": edge_weight_mode,
+           "kind_mode": kind_mode, "vsim_mode": vsim_mode,
+           "kernel_mode": kernel_mode,
+           "edge_terms": edge_terms,
+           "repetition_weighting": bool(repetition_weighting),
+           "query_weighting": bool(query_self is not None),
+           "motif_score": _motif_s,
+           "motif_weight": _motif_w,
+           "modulated": bool(vsim_active
+                            and vsim_mode == "structure_modulated"),
+           #: [Build J / L4] unified-fusion audit fields (additive only)
+           "unified_fusion": bool(unified_fusion),
+           "unified_coverage": bool(unified_fusion and unified_coverage),
+           "unified_sum": (None if unified_sum is None
+                           else float(unified_sum)),
+           "coverage_llr_weight": float(coverage_llr_weight)}
+    if vsim_active:
+        #: [v2] explicit vsim outputs (raw ``node``/``topology`` stay untouched
+        #: for LLR calibration): unmodulated vsim node, tolerance-modulated
+        #: vsim node (== unmodulated when mode is learned_static), and the
+        #: edge-similarity scalar per channel.
+        out["vsim_node"] = dict(vnode)
+        out["vsim_node_mod"] = dict(mod_means)
+        out["vsim_edge"] = dict(es_ch)
+    if diagnostics:
+        #: [v2] per-dimension READOUT mean squared z-difference on matched
+        #: pairs -- the feature matrix the variable-similarity fitter needs
+        #: for per-feature tolerances/weights.  Same pair set as ``node``.
+        #: [v2.3 Block B] also exposes every MATCHED PLACE pair's per-dim
+        #: dz^2 so the fitter/tuner can score mean_place mean_d exp(-dz^2/T),
+        #: exactly matching runtime instead of exp(-mean(dz^2)/T).
+        mse = {}
+        pair_dz: Dict[str, List[List[float]]] = {}
+        for ch in CHANNELS:
+            if not pairs:
+                mse[ch] = [0.0] * za[ch].shape[1]
+                pair_dz[ch] = []
+                continue
+            #: [Build L / #3a] abstained-COLOUR pairs (~_pair_col_ok,
+            #: v2 colour[7] > 0.5 on either side) carry saturated
+            #: placeholder features ((1/0.05)^2 = 400 spikes, fake 0.0
+            #: matches): exclude them from COLOUR feature_mse entirely
+            #: so they cannot pollute the vsim_v2 fit.  Other channels
+            #: keep every pair (abstention is COLOUR-only by design).
+            _keep = list(range(len(pairs)))
+            if ch == "COLOUR" and _is_v2 and _pair_col_ok.size == len(pairs):
+                _keep = [k for k in range(len(pairs)) if _pair_col_ok[k]]
+                if not _keep:
+                    mse[ch] = [0.0] * za[ch].shape[1]
+                    pair_dz[ch] = []
+                    continue
+            acc = np.zeros(za[ch].shape[1], dtype=np.float64)
+            rows_ch: List[List[float]] = []
+            for k in _keep:
+                i, j = pairs[k]
+                d = (za[ch][i] - zb[ch][j]) ** 2
+                acc += d
+                rows_ch.append([float(v) for v in d])
+            mse[ch] = [float(v) for v in (acc / len(_keep))]
+            pair_dz[ch] = rows_ch
+        out["feature_mse"] = mse
+        out["feature_mse_pairs"] = pair_dz
+    return out
+
+
+def _decompose(A: np.ndarray) -> Tuple[float, float, float]:
+    """(rotation, sx, sy) from a 2x2 affine via the polar decomposition.
+
+    [audit 1C] the axis scales come from ``sqrt(A^T A)`` (the symmetric
+    polar factor), whose diagonal is the scale along A's OWN x/y axes --
+    no SVD-descending-order swap and NO 90-degree rotation jump when the
+    y-scale exceeds the x-scale (the old swap block misreported upright
+    tall objects as ``rot = 90 degrees``).
+    """
+    U, S, Vt = np.linalg.svd(A)
+    D = np.diag([1.0, 1.0 if np.linalg.det(U @ Vt) >= 0 else -1.0])
+    R = U @ D @ Vt
+    rot = math.atan2(R[1, 0], R[0, 0]) % TWO_PI
+    P = Vt.T @ (S[:, None] * Vt)               # sqrt(A^T A), symmetric
+    sx, sy = float(P[0, 0]), float(P[1, 1])
+    if sx <= 0.0 or sy <= 0.0:                 # pragma: no cover
+        sx, sy = max(sx, 1e-3), max(sy, 1e-3)
+    return rot, max(sx, 1e-3), max(sy, 1e-3)
+
+
+# --------------------------------------------------------------------------
+# [AUDIT 4] typed continuity-geometry comparison (kind / bearing / distance
+# ratio / weight / extra structure).  Never an untyped neighbour-ID set.
+# --------------------------------------------------------------------------
+
+def _kinds_compatible(kind_a: str, kind_b: str) -> bool:
+    if kind_a == kind_b:
+        return True
+    fa = KIND_FAMILY.get(kind_a)
+    return fa is not None and fa == KIND_FAMILY.get(kind_b)
+
+
+def _bearing_agreement(bearing_a: float, bearing_b: float) -> float:
+    """Wrapped angular agreement of frame-relative bearings.
+
+    [audit 1A] Place-frame bearings are already rotation-invariant (the
+    frame rotates with the place under a global rotation), so only the
+    direct wrapped difference is compared.  The old ``min(d1, d2)`` with a
+    ``bearing_a + rot`` shift was a loophole: a wrong bearing could pass by
+    matching under the shifted convention.  [M2] the vestigial ``rot``
+    parameter (explicitly unused since that fix) is removed.
+    """
+    d = abs(_wrap_signed_pi(bearing_a, bearing_b))
+    return float(math.exp(-((d / BEARING_TOL) ** 2)))
+
+
+def _ratio_agreement(dist_a: float, dist_b: float, ratio: float) -> float:
+    """Continuous distance-ratio agreement: under the anisotropic pose a
+    corresponding edge's normalized length scales by `ratio`
+    (= g * extent_a / extent_b)."""
+    if dist_a <= 0.0 or ratio <= 0.0:
+        return 1.0
+    r = float(dist_b) / (float(dist_a) * float(ratio))
+    if r <= 0.0:
+        return 0.0
+    return float(math.exp(-((math.log(r) / RATIO_TOL) ** 2)))
+
+
+def _relational_term(pairs, pa_xy: np.ndarray, pb_xy: np.ndarray,
+                     a_matrix: np.ndarray,
+                     max_pairs: Optional[int] = None,
+                     pool: str = "mean",
+                     use_warp: bool = True) -> float:
+    """[v2.3 Block E / v2.3.1 / M70 Pack 1] Direct pairwise relational
+    agreement of matched Place pairs ``(i, j) <-> (i', j')``: the warped A
+    inter-Place vector must agree with the B inter-Place vector in bearing
+    and distance ratio.  Uses only the matched correspondences themselves,
+    never a surviving B typed edge, and never ``sim(u) * sim(v)`` (no
+    double-dip on node readouts).  Vectorized over ALL pair-of-pairs.
+
+    [Pack 1] knobs (defaults preserve the shipped semantics except the cap):
+    * ``max_pairs=None`` (default) -- the FULL pair set.  The old default
+      of 64 subsampled the distance-sorted list with ``np.linspace``,
+      violating the shared-pair invariant (pair-of-pairs were dropped
+      asymmetrically).  An explicit int opts back into that cap.
+    * ``pool`` -- "mean" (shipped), "trimmed" (drop REL_TRIM_FRAC from each
+      tail before the mean; suppresses O(m^2) outlier blow-up), or
+      "median".
+    * ``use_warp=True`` -- rotate A's inter-place vector by the fitted
+      linear part R; False compares in the identity frame (clean A/B).
+    """
+    if pool not in REL_POOLS:
+        raise ValueError("unknown pool %r (expected one of %r)"
+                         % (pool, REL_POOLS))
+    if max_pairs is not None and int(max_pairs) < 2:
+        raise ValueError("max_pairs must be >= 2 or None, got %r"
+                         % (max_pairs,))
+    m = len(pairs)
+    if m < 2:
+        return 0.0
+    if max_pairs is not None and m > int(max_pairs):
+        idx = np.linspace(0, m - 1, int(max_pairs)).astype(int)
+        pairs = [pairs[int(k)] for k in idx]
+        m = len(pairs)
+    R = np.asarray(a_matrix, dtype=np.float64)[:2, :2]
+    if not use_warp:
+        R = np.eye(2, dtype=np.float64)
+    arr = np.asarray(pairs, dtype=int)
+    u, v = np.triu_indices(m, 1)
+    pa2 = pa_xy[arr[:, 0]]
+    pb2 = pb_xy[arr[:, 1]]
+    va = (pa2[v] - pa2[u]) @ R.T
+    vb = pb2[v] - pb2[u]
+    na = np.hypot(va[:, 0], va[:, 1])
+    nb = np.hypot(vb[:, 0], vb[:, 1])
+    ok = (na > 1e-9) & (nb > 1e-9)
+    if not np.any(ok):
+        return 0.0
+    va, vb = va[ok], vb[ok]
+    na, nb = na[ok], nb[ok]
+    ba = np.arctan2(va[:, 1], va[:, 0])
+    bb = np.arctan2(vb[:, 1], vb[:, 0])
+    d = np.abs((bb - ba + math.pi) % TWO_PI - math.pi)
+    bear = np.exp(-((d / BEARING_TOL) ** 2))
+    ratio = np.exp(-((np.log(nb / na) / RATIO_TOL) ** 2))
+    vals = bear * ratio
+    if pool == "median":
+        return float(np.median(vals))
+    if pool == "trimmed":
+        k = int(math.floor(REL_TRIM_FRAC * vals.size))
+        if k <= 0:
+            return float(np.mean(vals))
+        sv = np.sort(vals)
+        return float(np.mean(sv[k:sv.size - k]))
+    return float(np.mean(vals))
+
+
+def _extra_agreement(extra_a, extra_b) -> float:
+    """Sign agreement on signed keys, tolerance-scaled closeness on magnitude
+    keys; keys present on one side only are skipped.
+
+    Accepts either mappings (tests / callers) or GeometryEdge.extra tuples
+    without copying both sides into dicts.
+
+    [Finding Q] zero shared keys never AWARDS a free 1.0:
+    * both sides keyless -> 1.0 (genuinely nothing to compare: neutral skip);
+    * evidence asserted on at least one side but nothing comparable on the
+      other -> 0.0 (the extra structure cannot be confirmed)."""
+    if not extra_a and not extra_b:
+        return 1.0
+    if not extra_a or not extra_b:
+        return 0.0
+    items_a = extra_a.items() if hasattr(extra_a, "items") else extra_a
+    if hasattr(extra_b, "get"):
+        get_b = extra_b.get
+    else:
+        db = _EXTRA_DICT_CACHE.get(extra_b)
+        if db is None:
+            # [Build Z9.5 F22] bounded cache (4096): evict the
+            # oldest quarter instead of clearing everything
+            # (pure memo -- results bit-identical either way).
+            if len(_EXTRA_DICT_CACHE) >= 4096:
+                for _old in list(_EXTRA_DICT_CACHE)[:1024]:
+                    _EXTRA_DICT_CACHE.pop(_old, None)
+            db = dict(extra_b)
+            _EXTRA_DICT_CACHE[extra_b] = db
+        get_b = db.get
+    vals: List[float] = []
+    for k, v in items_a:
+        if k not in EXTRA_AGREEMENT_KEYS and k not in _EXTRA_FLAG_KEYS:
+            continue  #: [Build F3 / #6] derived extras never compared
+        w = get_b(k)
+        if w is None:
+            continue
+        if k in _EXTRA_FLAG_KEYS and float(v) == 0.0 and float(w) == 0.0:
+            continue  #: both-absent flag is not agreement evidence
+        vf, wf = float(v), float(w)
+        if k in ("d_opponent_a", "d_opponent_b"):
+            if abs(vf) < OPPONENT_DEADBAND or abs(wf) < OPPONENT_DEADBAND:
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        elif k in SIGNED_EDGE_KEYS:
+            #: [Audit] a zero on either side is UNINFORMATIVE for the
+            #: signed keys with a neutral value (bend_sign, and the
+            #: border_own_i/j ownership sides just added above): 0.5
+            #: instead of a hard sign verdict.
+            if k in ("bend_sign", "border_own_i", "border_own_j") \
+                    and (vf == 0.0 or wf == 0.0):
+                vals.append(0.5)
+            else:
+                vals.append(1.0 if (vf >= 0.0) == (wf >= 0.0) else 0.0)
+        else:
+            tol = EDGE_MAGNITUDE_TOLS.get(k, 1.0)
+            dv = vf - wf
+            if k == "d_theta":
+                #: [Audit] d_theta is an ANGLE (tol pi/4): wrap the
+                #: difference circularly first, so -pi+eps vs pi-eps
+                #: agree instead of reading as maximally different.
+                dv = (dv + math.pi) % TWO_PI - math.pi
+            vals.append(math.exp(-((dv / tol) ** 2)))
+    if vals:
+        return float(sum(vals) / len(vals))
+    return 0.0
+
+
+def _edge_affinity(kind_a: str, kind_b: str, kind_mode: str) -> float:
+    if kind_mode == "soft":
+        return float(kind_affinity(kind_a, kind_b))
+    return 1.0 if _kinds_compatible(kind_a, kind_b) else 0.0
+
+
+def _edge_parts(ea: GeometryEdge, eb: GeometryEdge, *,
+                ratio: float, kind_mode: str = "strict") -> Dict[str, float]:
+    """Component agreements of two typed edges: affinity, bearing,
+    distance_ratio, extra, and their product ``agreement`` in [0, 1].
+
+    [v2] separating the components lets ``_score`` expose the REAL per-term
+    signals (bearing / distance_ratio / extra) for VS.edge_similarity instead
+    of mislabeling the composite typed agreement as "extra".
+    """
+    aff = _edge_affinity(ea.kind, eb.kind, kind_mode)
+    bearing = _bearing_agreement(ea.bearing, eb.bearing)
+    dist = _ratio_agreement(ea.distance, eb.distance, ratio)
+    extra = _extra_agreement(ea.extra, eb.extra)
+    agreement = aff * bearing * dist * extra if aff > 0.0 else 0.0
+    return {"affinity": float(aff), "bearing": float(bearing),
+            "distance_ratio": float(dist), "extra": float(extra),
+            "agreement": float(agreement)}
+
+
+def _edge_agreement(ea: GeometryEdge, eb: GeometryEdge, *,
+                    ratio: float, kind_mode: str = "strict") -> float:
+    """[0, 1] agreement of two typed continuity edges: compatible kind,
+    bearing consistency mod 2pi, continuous distance-ratio agreement, and
+    the extra-structure terms.
+
+    [P0-4] the ``min(w_a, w_b)`` salience product was REMOVED from here:
+    the caller tracks it once per A-edge (``w_comp = max_eb min(w_a, w_b)``)
+    and multiplies it into the realised sum, so a light B edge can no
+    longer silently cap every candidate comparison before the best one is
+    chosen."""
+    aff = _edge_affinity(ea.kind, eb.kind, kind_mode)
+    if aff <= 0.0:
+        return 0.0
+    return float(aff * _bearing_agreement(ea.bearing, eb.bearing)
+                 * _ratio_agreement(ea.distance, eb.distance, ratio)
+                 * _extra_agreement(ea.extra, eb.extra))
+
+
+def _typed_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
+    """channel -> (source place-id -> out-edges); endpoints are the string
+    place IDs the contract pins (None-safe)."""
+    if geoms is None:
+        return None
+    out: Dict[str, Dict[str, List[GeometryEdge]]] = {}
+    for ch in CHANNELS:
+        m: Dict[str, List[GeometryEdge]] = defaultdict(list)
+        for e in geoms[ch].edges:
+            m[e.a].append(e)
+        out[ch] = m
+    return out
+
+
+def _typed_target_indexes(geoms: Optional[Dict[str, ChannelGeometry]]):
+    """channel -> ((source, target) -> ordered B edges), so matching a
+    typed A edge never scans every B edge leaving the same source."""
+    if geoms is None:
+        return None
+    out: Dict[str, Dict[Tuple[str, str], List[GeometryEdge]]] = {}
+    for ch in CHANNELS:
+        m: Dict[Tuple[str, str], List[GeometryEdge]] = defaultdict(list)
+        for e in geoms[ch].edges:
+            m[(e.a, e.b)].append(e)
+        out[ch] = m
+    return out
+
+
+def _pose_ratio(a_matrix: np.ndarray, pm_a: PlaceMap,
+                pm_b: PlaceMap) -> Tuple[float, float]:
+    """(rot, ratio): global rotation + expected normalized distance ratio
+    dist_b/dist_a under the anisotropic pose (g * extent_a / extent_b)."""
+    rot = _decompose(a_matrix)[0]
+    sv = np.linalg.svd(a_matrix, compute_uv=False)
+    g = float(0.5 * (sv[0] + sv[1]))
+    ratio = max(g * pm_a.extent, 1e-9) / max(pm_b.extent, 1e-9)
+    return rot, ratio
+
+```
+
 ### `matching/m70/motifs.py:1-356`
 
 ```python
@@ -937,1278 +1837,5 @@ def run_query(query: ViewGraph,
         "ranking": ranking,
         "best_object_id": ranking[0] if ranking else None,
     }
-
-```
-
-### `matching/m70/query_weighting.py:1-707`
-
-```python
-"""Ranking only, after independent calibrated channel LLRs are available."""
-import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
-import numpy as np
-
-try:
-    from matching.m70.contracts import CHANNELS
-except ModuleNotFoundError as exc:
-    if exc.name not in ('matching', 'matching.m70', 'matching.m70.contracts'):
-        raise
-    CHANNELS = ('BOUNDARY', 'COLOUR', 'SURFACE', 'STRUCTURE')
-
-
-@dataclass(frozen=True)
-class QueryWeights:
-    weights: Mapping
-    n_objects: int
-    spread: Mapping
-    reason: str
-    abstained: bool
-    schema = 'm70-query-weights-v1'
-
-    def __post_init__(self):
-        if set(self.weights) != set(CHANNELS) or (self.spread and set(self.spread) != set(CHANNELS)):
-            raise ValueError('invalid channels')
-        for key in ('weights', 'spread'):
-            object.__setattr__(self, key, MappingProxyType(dict(getattr(self, key))))
-
-    def to_dict(self):
-        return dict(vars(self), weights=dict(self.weights), spread=dict(self.spread), schema=self.schema)
-
-    @classmethod
-    def from_dict(cls, data):
-        d = dict(data)
-        if d.pop('schema') != cls.schema:
-            raise ValueError('wrong schema')
-        return cls(**d)
-
-
-#: [Pack 1] selectable reliability handling:
-#:   "standard"          -- trust the supplied reliabilities as given
-#:                          (shipped behaviour).
-#:   "uniform"           -- force 1.0 for all four channels (same isolation
-#:                          as reliabilities="uniform").
-#:   "veto_below_chance" -- EXPERIMENTAL ONLY (never default): a channel
-#:                          whose supplied reliability is at/below chance
-#:                          (<= 0.5) is vetoed down to the weight floor
-#:                          w_min.  Reliabilities are only used up to their
-#:                          relative scale (common factors cancel), so for
-#:                          the literal "OOF AUC at/below 0.5" semantic
-#:                          pass the same-scheme 2-fold OOF AUCs THEMSELVES
-#:                          as reliabilities.  Not the default because
-#:                          STRUCTURE rescued the cow/4 & horse/9 hard
-#:                          quadrupeds on fit32, so a global below-chance
-#:                          veto can break real cases.
-#:   "agreement_scaled" -- [Build I] corruption-aware (EXPERIMENTAL, never
-#:                          default): after rel*spread, scale each channel
-#:                          by its relative top-candidate LLR (max positive
-#:                          cohort LLR, normalized to the best channel).  A
-#:                          high-spread channel that never agrees with any
-#:                          candidate (warm COLOUR under corruption) is
-#:                          dispersion without signal and must not be
-#:                          upweighted by spread alone.  If every channel
-#:                          collapses (max LLR <= 0 cohort-wide) the result
-#:                          is a clean abstention.
-RELIABILITY_MODES = ('standard', 'uniform', 'veto_below_chance',
-                     'agreement_scaled')
-
-
-def _cap(x, lo, hi, target_sum=None):
-    # Freeze only the side whose violations cannot be resolved by rescaling.
-    target_sum = float(len(x) if target_sum is None else target_sum)
-    out = np.full_like(x, target_sum / max(len(x), 1))
-    free = np.ones(len(x), bool)
-    while free.any():
-        budget = target_sum - out[~free].sum()
-        v = x[free]
-        z = v / v.sum() * budget if v.sum() else np.full_like(v, budget/len(v))
-        clipped = np.clip(z, lo, hi)
-        out[free] = clipped
-        diff = clipped.sum() - budget
-        if abs(diff) < 1e-13:
-            break
-        lock = z < lo if diff > 0 else z > hi
-        free[np.flatnonzero(free)[lock]] = False
-    return out
-
-
-def query_weights(candidates, reliabilities, *, N_min=10, alpha=.5,
-                  w_min=.25, w_max=2.5, eps=1e-12, alpha_mode='fixed',
-                  shrink_k=10.0, reliability_mode='standard'):
-    """Input {object_id or (object_id, view_id): {channel: log_lr}},
-    or rows with object_id, optional view_id and llrs. Repeated rows for
-    one view are averaged before taking one mean per distinct object.
-
-    ``alpha_mode='cohort_scaled'`` shrinks alpha_eff =
-    alpha * (n - N_min) / (n - N_min + shrink_k), so small cohorts shrink
-    harder than large ones.  At exact ``n == N_min`` this yields
-    ``alpha_eff = 0.0`` (zero lean right at the floor).  Mixing named view
-    IDs with view_id=None for one object is refused as ``invalid_cohort``.
-
-    [Pack 1] reliability modes (see RELIABILITY_MODES):
-      * ``reliabilities="uniform"`` -- the shorthand for (a): 1.0 for all
-        four channels, isolating the pure per-query spread term.
-      * ``reliabilities`` should come from SAME-SCHEME 2-fold OOF AUCs
-        (``variable_similarity.reliability_from_auc`` fed with the fusion
-        folds' OOF AUCs) -- NEVER stale LOO-21 AUCs (option b).
-      * ``reliability_mode='veto_below_chance'`` -- option (c),
-        experimental only: channels with reliability <= 0.5 are clamped to
-        the weight floor ``w_min`` after weighting.  Not the default:
-        STRUCTURE rescued cow/4 & horse/9 on hard fit32 quadrupeds.
-    """
-    if not (N_min >= 1 and 0 <= alpha <= 1 and 0 <= w_min <= 1 <= w_max
-            and eps >= 0 and np.isfinite([eps, w_max]).all()
-            and alpha_mode in ('fixed', 'cohort_scaled')
-            and np.isfinite(shrink_k) and shrink_k >= 0
-            and reliability_mode in RELIABILITY_MODES):
-        raise ValueError('invalid controls')
-    groups = {}
-    rows = candidates.items() if isinstance(candidates, Mapping) else (
-        ((r['object_id'], r.get('view_id')), r.get('llrs', r)) for r in candidates)
-    for key, row in rows:
-        obj, view = key if isinstance(key, tuple) else (key, None)
-        groups.setdefault(obj, {}).setdefault(view, []).append(row)
-    n = len(groups)
-    spread = {}
-    def abstain(reason):
-        return QueryWeights(dict.fromkeys(CHANNELS, 1.), n, spread, reason, True)
-    if n < N_min:
-        return abstain('insufficient_cohort')
-    if any(None in views and any(v is not None for v in views)
-           for views in groups.values()):
-        return abstain('invalid_cohort')
-    def vector(row):
-        return [float(row[ch]) for ch in CHANNELS]
-    try:
-        cohort = np.array([np.mean([np.mean([vector(row) for row in rows], axis=0)
-                                    for rows in views.values()], axis=0)
-                           for views in groups.values()])
-    except (KeyError, TypeError, ValueError):
-        return abstain('invalid_llr')
-    if not np.isfinite(cohort).all():
-        return abstain('invalid_llr')
-    scale = np.max(np.abs(cohort), axis=0)
-    sd = np.std(cohort/np.where(scale > 0, scale, 1.), axis=0)*scale
-    spread = dict(zip(CHANNELS, map(float, sd)))
-    if sd.max() <= eps:
-        return abstain('zero_spread')
-    if isinstance(reliabilities, str):
-        # [Pack 1 option a] "uniform" shorthand: 1.0 for all four channels,
-        # isolating the pure per-query spread term.
-        if reliabilities != 'uniform':
-            raise ValueError('unknown reliabilities shorthand %r'
-                             % (reliabilities,))
-        rel = np.ones(len(CHANNELS))
-    elif reliability_mode == 'uniform':
-        # Same isolation, selectable via the mode instead of the shorthand.
-        rel = np.ones(len(CHANNELS))
-    else:
-        try:
-            rel = np.maximum(0., vector(reliabilities))
-        except (KeyError, TypeError, ValueError):
-            return abstain('invalid_reliability')
-    if not np.isfinite(rel).all() or not rel.max():
-        return abstain('invalid_reliability')
-    # Common factors cancel in mean normalization; avoid overflow.
-    raw = (rel/rel.max()) * (sd/sd.max())
-    if not raw.max():
-        return abstain('no_reliable_spread')
-    if reliability_mode == 'agreement_scaled':
-        #: [Build I] scale rel*spread by relative top-candidate agreement
-        #: (max positive LLR over the cohort rows).  Clean abstention when
-        #: every channel has collapsed to non-positive LLRs.
-        try:
-            _all = np.array([vector(r) for _views in groups.values()
-                             for _rows in _views.values() for r in _rows])
-        except (KeyError, TypeError, ValueError):
-            return abstain('invalid_llr')
-        _pos = np.clip(_all.max(axis=0), 0.0, None)
-        if not _pos.max():
-            return abstain('all_channels_collapsed')
-        raw = raw * (_pos/_pos.max())
-        if not raw.max():
-            return abstain('no_reliable_spread')
-    normed = raw/raw.mean()
-    alpha_eff = alpha
-    if alpha_mode == 'cohort_scaled':
-        excess = max(0, n - N_min)
-        alpha_eff = alpha * excess / (excess + shrink_k) if excess + shrink_k > 0 else 0.0
-    w = _cap((1-alpha_eff) + alpha_eff*normed, w_min, w_max)
-    if reliability_mode == 'veto_below_chance':
-        # [Pack 1 option c -- EXPERIMENTAL, never default] a channel at or
-        # below chance is vetoed down to the weight floor after weighting.
-        below = rel <= 0.5
-        if bool(below.all()):
-            return abstain('all_channels_below_chance')
-        floor = min(float(w_min), float(w_max))
-        active = ~below
-        w[below] = floor
-        # Preserve the mean-one contract while vetoed channels stay pinned
-        # to the floor. Project active weights onto the remaining sum budget.
-        budget = len(w) - float(w[below].sum())
-        if budget < int(active.sum()) * float(w_min) - 1e-12 or \
-                budget > int(active.sum()) * float(w_max) + 1e-12:
-            return abstain('veto_budget_infeasible')
-        if active.any():
-            w[active] = _cap(w[active], float(w_min), float(w_max),
-                             target_sum=budget)
-        if abs(float(w.mean()) - 1.0) > 1e-9:
-            return abstain('veto_budget_infeasible')
-    return QueryWeights(dict(zip(CHANNELS, map(float, w))), n, spread, 'ok', False)
-
-
-# ---------------------------------------------------------------------------
-# Build B2: within-view repetition sharing and query-only weighting.
-# ---------------------------------------------------------------------------
-@dataclass(frozen=True)
-class QuerySelfWeights:
-    """Per-query weights computed ONLY from the query view's own evidence.
-
-    No target/gallery view, feature, or label is read by
-    :func:`query_self_weights`.  Weights cover features (per-dimension),
-    nodes (Place repetition), edges (per-channel query edge support) and
-    placement (query figure-weight reliability).
-    """
-    channel_weights: Mapping
-    feature_weights: Mapping
-    node_weights: Mapping
-    edge_weights: Mapping
-    placement_weights: Mapping
-    reliability: Mapping
-    reason: str = "ok"
-    abstained: bool = False
-    #: [Build F] per-channel node repetition weights: a readout change in
-    #: one channel can only move that channel's node weights, never another.
-    node_weights_by_channel: Mapping = field(default_factory=dict)
-    schema = "m70-query-self-v1"
-
-    def __post_init__(self):
-        if set(self.channel_weights) != set(CHANNELS) or set(self.edge_weights) != set(CHANNELS) or set(self.reliability) != set(CHANNELS):
-            raise ValueError("invalid query self-weight channels")
-        if set(self.feature_weights) != set(CHANNELS):
-            raise ValueError("invalid feature_weights channels")
-        if not self.node_weights_by_channel:
-            object.__setattr__(self, "node_weights_by_channel",
-                               {ch: dict(self.node_weights) for ch in CHANNELS})
-        elif set(self.node_weights_by_channel) != set(CHANNELS):
-            raise ValueError("invalid node_weights_by_channel channels")
-        for key in ("channel_weights", "feature_weights", "node_weights",
-                    "edge_weights", "placement_weights", "reliability"):
-            object.__setattr__(self, key, MappingProxyType(dict(getattr(self, key))))
-        object.__setattr__(
-            self, "node_weights_by_channel",
-            MappingProxyType({ch: MappingProxyType(dict(row))
-                              for ch, row in self.node_weights_by_channel.items()}))
-
-    def to_dict(self):
-        return {
-            "schema": self.schema,
-            "channel_weights": dict(self.channel_weights),
-            "feature_weights": {k: list(v) for k, v in self.feature_weights.items()},
-            "node_weights": dict(self.node_weights),
-            "edge_weights": dict(self.edge_weights),
-            "placement_weights": dict(self.placement_weights),
-            "reliability": dict(self.reliability),
-            "node_weights_by_channel": {
-                k: dict(v) for k, v in self.node_weights_by_channel.items()},
-            "reason": self.reason,
-            "abstained": bool(self.abstained),
-        }
-
-
-def _neutral_self_weights(pm, reason):
-    ch = dict.fromkeys(CHANNELS, 1.0)
-    return QuerySelfWeights(
-        channel_weights=ch,
-        feature_weights={c: tuple(1.0 for _ in range(len(getattr(pm.readouts[0], c.lower())))) for c in CHANNELS},
-        node_weights={p.place_id: 1.0 for p in pm.places},
-        edge_weights=dict(ch), placement_weights={p.place_id: 1.0 for p in pm.places},
-        reliability=dict(ch), reason=reason, abstained=True,
-        node_weights_by_channel={c: {p.place_id: 1.0 for p in pm.places}
-                                 for c in CHANNELS})
-
-
-def _bounded_mean_one(raw, lo, hi):
-    a = np.asarray(raw, dtype=float)
-    if not np.isfinite(a).all() or a.size == 0 or float(np.sum(np.abs(a))) <= 1e-12:
-        return np.ones_like(a)
-    a = np.clip(a, lo, hi)
-    m = float(a.mean())
-    if m <= 1e-12:
-        return np.ones_like(a)
-    a = a / m
-    return np.clip(a, lo, hi)
-
-
-def _repetition_channel(pm, channel, threshold, feature_scale=True):
-    """Inverse near-identical density from ONE channel's own readouts only."""
-    n = len(pm.places)
-    if n <= 1:
-        return {p.place_id: 1.0 for p in pm.places}
-    if not (0.0 <= float(threshold) <= 1.0):
-        raise ValueError("threshold must be in [0, 1]")
-    mat = np.asarray([getattr(r, channel.lower()) for r in pm.readouts],
-                     dtype=float)
-    from matching.m70 import contracts as CT
-    if feature_scale:
-        version = CT.descriptor_version_of_readouts(pm.readouts)
-        mat = mat / np.asarray(CT.readout_scales_for(version)[channel],
-                               dtype=float)
-    #: [1B.1] repetition distances run over FEATURE dims only:
-    #: metadata slots (strength gates, anchor Lab, coarse
-    #: duplicates) never enter the density sim.
-    if mat.ndim == 2 and mat.shape[1] == int(CT.READOUT_DIMS_V1[channel]):
-        mat = mat[:, list(CT.feature_dims(channel))]
-    #: [Part 3] v1-only: COLOUR never abstains (the v2 abstained-row
-    #: exclusion died with v2), so `abst` is identically all-False and
-    #: local_density sees every row.
-    abst = np.zeros(n, dtype=bool)
-    mat_ok = mat[~abst] if abst.any() else mat
-    #: [Part 3] the v2 COLOUR feature_dim_slice (0..5) repetition
-    #: path died with v2; v1 repetition distances always used the
-    #: full schema width here.
-    sq = np.sum(mat_ok * mat_ok, axis=1)
-    d2 = sq[:, None] + sq[None, :] - 2.0 * (mat_ok @ mat_ok.T)
-    d2 = np.maximum(d2, 0.0) / max(mat_ok.shape[1], 1)
-    sim = np.exp(-d2)
-    close = sim >= float(threshold)
-    np.fill_diagonal(close, False)
-    density_ok = 1.0 + close.sum(axis=1).astype(float)
-    raw_ok = 1.0 / density_ok
-    mean = float(raw_ok.mean()) if raw_ok.size else 1.0
-    w_ok = raw_ok / mean if mean > 1e-12 else np.ones_like(raw_ok)
-    w = np.ones(n)
-    w[~abst] = w_ok
-    return {p.place_id: float(v) for p, v in zip(pm.places, w)}
-
-
-def repetition_weights_by_channel(pm, *, threshold=0.90, feature_scale=True):
-    """Per-channel repetition weights (strict channel independence).
-
-    [Build F] Each channel's inverse-density weights come ONLY from that
-    channel's normalized readouts.  Changing or shuffling COLOUR readouts
-    therefore cannot reweight nodes in BOUNDARY / SURFACE / STRUCTURE.
-    """
-    return {ch: _repetition_channel(pm, ch, threshold, feature_scale)
-            for ch in CHANNELS}
-
-
-def repetition_weights(pm, *, threshold=0.90, feature_scale=True,
-                       channel=None):
-    """Within-view inverse near-identical-density weights (deterministic).
-
-    With ``channel`` supplied, returns that channel's isolated weights.
-    Without it, returns a legacy scalar summary = mean of the four isolated
-    per-channel weight vectors (kept so old callers still get one dict;
-    downstream scoring uses :func:`repetition_weights_by_channel`).
-    All-unique or all-identical views return uniform 1.0 weights.
-    """
-    if channel is not None:
-        if channel not in CHANNELS:
-            raise ValueError("unknown channel %r" % (channel,))
-        return _repetition_channel(pm, channel, threshold, feature_scale)
-    by_ch = repetition_weights_by_channel(pm, threshold=threshold,
-                                          feature_scale=feature_scale)
-    ids = [p.place_id for p in pm.places]
-    if not ids:
-        return {}
-    w = np.mean([np.asarray([by_ch[ch][pid] for pid in ids], dtype=float)
-                 for ch in CHANNELS], axis=0)
-    return {pid: float(v) for pid, v in zip(ids, w)}
-
-
-def query_self_weights(pm, geoms=None, *, w_min=0.25, w_max=2.5, eps=1e-12):
-    """Compute per-query weights using ONLY the query view's own evidence.
-
-    - features: per-dimension query dispersion reliability (constant dim -> 1)
-    - nodes: query repeated-Place sharing (inverse density)
-    - edges: per-channel query typed-edge support (more own edges -> more say)
-    - placement: query figure_weight reliability
-    - channels: combined query readout dispersion reliability
-
-    Target maps/features/labels are never arguments, so target changes cannot
-    move these weights.  Small/empty queries abstain to neutral all-ones.
-    """
-    if not (0 <= w_min <= 1 <= w_max and eps >= 0):
-        raise ValueError("invalid query weight bounds")
-    n = len(pm.places)
-    if n < 4:
-        return _neutral_self_weights(pm, "insufficient_query")
-    mats = {}
-    stds = {}
-    for ch in CHANNELS:
-        mat = np.asarray([getattr(r, ch.lower()) for r in pm.readouts], dtype=float)
-        if not np.isfinite(mat).all():
-            return _neutral_self_weights(pm, "invalid_query")
-        from matching.m70 import contracts as CT
-        version = CT.descriptor_version_of_readouts(pm.readouts)
-        scaled = mat / np.asarray(CT.readout_scales_for(version)[ch],
-                                  dtype=float)
-        #: [1B.1] dispersion/reliability/feats over FEATURE dims
-        #: only (feature_weights are feature-width tuples now;
-        #: correspondence consumption already slices/accepts both).
-        if scaled.ndim == 2 and scaled.shape[1] == int(
-                CT.READOUT_DIMS_V1[ch]):
-            scaled = scaled[:, list(CT.feature_dims(ch))]
-        mats[ch] = scaled
-        #: [Part 3] the v2-only measured-Places/chromatic-slots
-        #: dispersion branch died with v2; v1 dispersion is the plain
-        #: per-dim std over all Places (as historically).
-        stds[ch] = np.std(scaled, axis=0)
-    #: [Part 2C-SNR] SNR/coherence reliability, NOT raw variance:
-    #: a channel whose dims vary hugely because of NOISE (blur, JPEG,
-    #: flat-region jitter in the normalised space) currently earns
-    #: the HIGHEST weight -- variance-as-reliability rewards noise.
-    #: The query-only evidence available here: per-dim dispersion
-    #: sd, mean |value| (signal level), and the dispersion of the
-    #: PER-PLACE sum vector (coherence proxy: correlated dims move
-    #: together).  rel = base * (0.5 + 0.5 * coherence_gate) where
-    #: base is the old s/(s+1) dispersion term and the gate rescales
-    #: std(sum_d v_d) / sum_d sd_d -- dims moving coherently (real
-    #: texture/colour structure) give ~1, independent jitter across
-    #: D dims gives ~1/sqrt(D).  Rel stays in [0,1], 0 exactly for a
-    #: constant channel, and the gate is a floor of 0.5x so uniform
-    #: behaviour is preserved.
-    rel = {}
-    for ch in CHANNELS:
-        #: [Part 3] the v2 COLOUR chromatic-slots reliability branch
-        #: died with v2 (never taken for v1).
-        _cols = list(range(int(stds[ch].size)))
-        s = float(np.mean(stds[ch]))
-        _sub = mats[ch]
-        if s <= float(eps):
-            #: [Part 2C-SNR] exact zero for constant channels: float
-            #: dust (~1e-17 from std of identical rows) must not
-            #: masquerade as dispersion -- the documented contract
-            #: is "zero stds -> rel exactly 0.0".
-            rel[ch] = 0.0
-            continue
-        _base = float(np.clip(s / (s + 1.0), 0.0, 1.0))
-        _den = float(np.sum(stds[ch][_cols])) if len(_cols) else 0.0
-        if _den > 0.0 and _sub.shape[0] >= 2:
-            _coh = float(np.std(np.sum(_sub, axis=1)) / _den)
-        else:
-            _coh = 1.0
-        _coh = float(np.clip(_coh, 0.0, 1.0))
-        _d = max(1, len(_cols))
-        _gate = float(np.clip((_coh - 1.0 / math.sqrt(_d))
-                              / max(1e-12, 1.0 - 1.0 / math.sqrt(_d)),
-                              0.0, 1.0)) if _d > 1 else 1.0
-        rel[ch] = float(np.clip(_base * (0.5 + 0.5 * _gate), 0.0, 1.0))
-    rvals = np.asarray([rel[ch] for ch in CHANNELS])
-    if float(rvals.max()) <= eps:
-        ch_w = dict.fromkeys(CHANNELS, 1.0)
-    else:
-        ch_w_arr = _bounded_mean_one(0.5 + rvals, w_min, w_max)
-        ch_w = {ch: float(v) for ch, v in zip(CHANNELS, ch_w_arr)}
-    feat = {}
-    for ch in CHANNELS:
-        sd = stds[ch]
-        if float(np.max(sd)) <= eps:
-            feat[ch] = tuple(1.0 for _ in range(sd.size))
-        else:
-            #: [1C.3] coherence-gated per-dim dispersion.  The raw
-            #: sd/(sd+1) bonus rewarded pure-jitter dims: independent
-            #: noise has full marginal sd but only ~1/sqrt(D)
-            #: correlation with the per-place dim sum (by
-            #: construction).  Gate mirrors the channel-level
-            #: Part 2C-SNR reliability: 0 at/below the independent
-            #: baseline, 1 at |corr| = 1 -- incoherent dims earn no
-            #: bonus (neutral 1.0 pre-normalization) instead of the
-            #: highest weight.  Constant sum (anticorrelated real
-            #: structure) falls back to dispersion-only.
-            _sub = mats[ch]
-            _d = int(sd.size)
-            if _d > 1 and _sub.shape[0] >= 2:
-                _s = np.sum(_sub, axis=1)
-                _sd_s = float(np.std(_s))
-                if _sd_s > float(eps):
-                    _cen = _sub - np.mean(_sub, axis=0)
-                    _cov = np.mean(_cen * (_s - float(np.mean(_s))
-                                           )[:, None], axis=0)
-                    _corr = np.abs(_cov) / np.maximum(sd * _sd_s, 1e-12)
-                    _base_c = 1.0 / math.sqrt(_d)
-                    gate = np.clip(
-                        (_corr - _base_c) / max(1e-12, 1.0 - _base_c),
-                        0.0, 1.0)
-                    gate = np.where(sd > float(eps), gate, 0.0)
-                else:
-                    gate = np.ones(_d)
-            else:
-                gate = np.ones(_d)
-            # normalize to mean 1 inside this feature group, bounded
-            fw = _bounded_mean_one(
-                1.0 + 0.5 * (sd / (sd + 1.0)) * gate, 0.5, 1.5)
-            feat[ch] = tuple(float(v) for v in fw)
-    node_by_ch = repetition_weights_by_channel(pm)
-    node_w = repetition_weights(pm)
-    fw_place = np.asarray([float(getattr(p, "figure_weight", 1.0))
-                           for p in pm.places], dtype=float)
-    if float(np.max(fw_place) - np.min(fw_place)) <= eps:
-        place_arr = np.ones(n)
-    else:
-        place_arr = _bounded_mean_one(np.clip(fw_place, 0.05, 1.0), w_min, w_max)
-    placement = {p.place_id: float(v) for p, v in zip(pm.places, place_arr)}
-    edge_raw = {}
-    if geoms is not None:
-        for ch in CHANNELS:
-            g = geoms.get(ch)
-            edges = getattr(g, "edges", ()) if g is not None else ()
-            #: [1C.3] breadth, not raw count.  ne/n saturates at 1.0
-            #: once ne >= n, so hundreds of edges concentrated on
-            #: two places tied with edges binding every place.
-            #: Coverage = distinct incident places / n in [0, 1]
-            #: measures how much of the query the channel asserts.
-            ends = set()
-            for _e in edges or ():
-                _ea = getattr(_e, "a", None)
-                _eb = getattr(_e, "b", None)
-                if _ea is not None:
-                    ends.add(_ea)
-                if _eb is not None:
-                    ends.add(_eb)
-            if ends:
-                edge_raw[ch] = float(min(1.0, len(ends) / max(n, 1)))
-            elif edges:
-                #: endpoint-less edge stubs: legacy count form
-                edge_raw[ch] = float(min(1.0, len(edges) / max(n, 1)))
-            else:
-                edge_raw[ch] = 0.0
-    else:
-        for ch in CHANNELS:
-            edge_raw[ch] = 0.0
-    evals = np.asarray([0.25 + edge_raw[ch] for ch in CHANNELS])
-    if float(evals.max() - evals.min()) <= eps:
-        edge_w = dict.fromkeys(CHANNELS, 1.0)
-    else:
-        edge_w_arr = _bounded_mean_one(evals, w_min, w_max)
-        edge_w = {ch: float(v) for ch, v in zip(CHANNELS, edge_w_arr)}
-    return QuerySelfWeights(
-        channel_weights=ch_w, feature_weights=feat, node_weights=node_w,
-        edge_weights=edge_w, placement_weights=placement, reliability=rel,
-        reason="ok", abstained=False, node_weights_by_channel=node_by_ch)
-
-
-def _cohort_colmax(arr, *, fill: float = 0.0):
-    """Per-channel cohort maximum ignoring absent (NaN) entries.
-
-    [Build O] an all-NaN channel yields `fill` (0.0 in cohort mode --
-    the channel was never evidenced; -inf in smoothed mode, which
-    maps to the agreement floor).  Rows are NOT dropped for partial
-    absence: evidence is masked per channel, per candidate.
-    """
-    out = np.full(arr.shape[1], float(fill), dtype=float)
-    for j in range(arr.shape[1]):
-        col = arr[:, j]
-        fin = col[np.isfinite(col)]
-        if fin.size:
-            out[j] = float(fin.max())
-    return out
-
-
-def _cohort_matrix(cohort_llrs):
-    rows = []
-    #: [Audit] Mapping (not dict) so MappingProxyType / custom Mapping
-    #: cohorts take the .values() path instead of iterating keys.
-    items = cohort_llrs.values() if isinstance(cohort_llrs, Mapping) \
-        else cohort_llrs
-    for r in items:
-        if not isinstance(r, Mapping):
-            continue
-        row = []
-        for ch in CHANNELS:
-            #: [Build O] missing/abstained channels are ABSENT evidence
-            #: (NaN), never a fabricated 0.0 LLR (the old float(None)
-            #: raised TypeError and the finite-row filter then dropped
-            #: the ENTIRE candidate row for one abstained channel).
-            v = r.get(ch, None)
-            try:
-                fv = float(v) if v is not None else math.nan
-            except (TypeError, ValueError):
-                fv = math.nan
-            row.append(fv if math.isfinite(fv) else math.nan)
-        rows.append(row)
-    if not rows:
-        return None
-    arr = np.asarray(rows, dtype=float)
-    return arr if arr.size else None
-
-
-def condition_confidence(reliabilities, *, cohort_llrs=None,
-                         visibility_fraction=None, knob_scales=None,
-                         mode: str = "cohort",
-                         agreement_floor: float = 0.15,
-                         agreement_temp: float = 0.5):
-    """[Build J / L4] Per-channel condition confidence in [0, 1] for the
-    unified fusion (``model_prior * condition_confidence * combo * LLR``).
-
-    Composition (in order):
-    * SNR/abstention base: ``clip(reliability_ch, 0, 1)`` -- the
-      dispersion reliability from :func:`query_self_weights` (a fully
-      abstained v2 COLOUR reads ~0 dispersion on measured Places).
-    * signed-LLR agreement: when ``cohort_llrs`` (per-candidate
-      {channel: signed LLR} rows) is supplied, each channel is scaled by
-      its best cohort LLR relative to the best channel -- the
-      agreement_scaled mechanism on REAL LLRs instead of raw
-      agreements.  A channel whose LLR never goes positive cohort-wide
-      (warm COLOUR under corruption) is suppressed to 0; if EVERY
-      channel collapses, all confidences are 0 (clean abstention).
-    * bounded knob scales (``bounded_knobs.decide_channel_scales``),
-      applied then re-clipped to [0, 1].
-    * visibility: when ``visibility_fraction`` (fraction of candidate
-      pins predicted visible, e.g. from 3D verification) is supplied,
-      STRUCTURE confidence is scaled by it -- occlusion breaks
-      geometric correspondence; the visible subset's appearance
-      channels remain valid as measured.
-
-    Returns a plain {channel: float} dict; channels missing from
-    ``reliabilities`` default to 1.0 (no evidence either way).
-
-    [Build K / L4-fix] ``mode`` selects the agreement composition
-    (default "cohort" = the exact Build J behaviour above):
-    * "reliability_only" (K3a): NO cohort agreement and NO knob
-      scales -- confidence is the clipped reliability alone (the
-      config that scored best on warm in Build J's ablation).
-    * "smoothed_agreement" (K3b): soft sigmoid-mapped agreement,
-      ``factor_ch = floor + (1-floor)*sigmoid(maxLLR_ch/temp)`` with
-      ``floor=agreement_floor`` (default 0.15) and ``temp=0.5`` logit.
-      A channel whose cohort max straddles zero is downweighted
-      toward the floor but NEVER hard-zeroed by one boundary
-      straddler; uniformly weak-but-separating channels (Build J's
-      warm STRUCTURE case, max LLR -0.19) keep ~half weight instead
-      of 0.003.  Knob scales still apply afterwards, as in "cohort".
-    Visibility scaling applies in every mode.
-    """
-    if mode not in ("cohort", "reliability_only", "smoothed_agreement"):
-        raise ValueError("unknown condition_confidence mode %r" % (mode,))
-    if not (math.isfinite(float(agreement_floor))
-            and 0.0 <= float(agreement_floor) <= 1.0):
-        raise ValueError("agreement_floor must be in [0, 1], got %r"
-                         % (agreement_floor,))
-    if not (math.isfinite(float(agreement_temp))
-            and float(agreement_temp) > 0.0):
-        raise ValueError("agreement_temp must be finite > 0, got %r"
-                         % (agreement_temp,))
-    conf = {}
-    for ch in CHANNELS:
-        try:
-            v = float(dict(reliabilities).get(ch, 1.0))
-        except (TypeError, ValueError):
-            v = 1.0
-        conf[ch] = float(np.clip(v if math.isfinite(v) else 0.0, 0.0, 1.0))
-    if mode != "reliability_only" and cohort_llrs is not None:
-        arr = _cohort_matrix(cohort_llrs)
-        if arr is not None and arr.size:
-            if mode == "cohort":
-                pos = np.clip(_cohort_colmax(arr, fill=0.0), 0.0, None)
-                if not pos.max():
-                    return {ch: 0.0 for ch in CHANNELS}
-                fac = pos / pos.max()
-                for j, ch in enumerate(CHANNELS):
-                    conf[ch] *= float(fac[j])
-            else:  # smoothed_agreement
-                m = _cohort_colmax(arr, fill=-np.inf)
-                z = np.clip(m / float(agreement_temp), -60.0, 60.0)
-                sig = 1.0 / (1.0 + np.exp(-z))
-                fl = float(agreement_floor)
-                fac = fl + (1.0 - fl) * sig
-                for j, ch in enumerate(CHANNELS):
-                    conf[ch] *= float(fac[j])
-    if knob_scales and mode != "reliability_only":
-        for ch in CHANNELS:
-            s = knob_scales.get(ch)
-            #: [Build L / #10] a non-finite knob scale is IGNORED
-            #: (treated as absent), never propagated into conf.
-            if s is not None and math.isfinite(float(s)):
-                conf[ch] = float(np.clip(conf[ch] * float(s), 0.0, 1.0))
-    if visibility_fraction is not None:
-        #: [Build Z8a.1 #4] SIGN-SPLIT visibility: the fraction is
-        #: the GEOMETRIC visibility (predicted-visible pins /
-        #: total cloud pins), NOT a match rate.  Asymmetric
-        #: mu-scaling by visibility: the weight multiplies
-        #: NEGATIVE structure LLRs only (missing pins under
-        #: occlusion must soften the penalty), while POSITIVE LLRs
-        #: keep the unscaled confidence (occlusion can never
-        #: reduce positive evidence for the verified object).
-        #: Implemented as the returned conf scaled by vis plus a
-        #: floor sentinel: _unified_channel_sum reads the
-        #: confidence; the positive protection lives there via
-        #: the "_visibility" key below (consumed by the runner's
-        #: score path, never fused as a channel).  Non-finite
-        #: visibility clamps to 0.0 instead of NaN-poisoning.
-        _vis_raw = float(visibility_fraction)
-        vis = float(np.clip(_vis_raw, 0.0, 1.0)) \
-            if math.isfinite(_vis_raw) else 0.0
-        # [Build Z8d Part 1 #1] carry the UNSCALED STRUCTURE
-        # confidence as a sibling sentinel so the positive-LLR
-        # protection in _unified_channel_sum works at vis == 0.0
-        # too (the old w/vis restore needed 0 < vis < 1 and left
-        # vis == 0 positives scaled to zero).  Never fused as a
-        # channel (sentinel key, like "_visibility").
-        conf["_visibility_unscaled"] = float(conf["STRUCTURE"])
-        conf["STRUCTURE"] *= vis
-        conf["_visibility"] = vis
-    return conf
-
-```
-
-### `matching/m70/recognition.py:1-83`
-
-```python
-"""Public single-view path into the graded structural matcher."""
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Literal
-
-from matching.m70 import contracts as CT
-from matching.m70 import frontend
-from matching.m70.continuity import build_channel_geometries
-from matching.m70.contracts import COLOUR_CONSTANCY_MODES, ChannelGeometry, PlaceMap
-from matching.m70.correspondence import match_pair
-from matching.m70.placemap import build_place_map
-
-
-@dataclass(frozen=True)
-class ViewConfig:
-    """Settings for a view representation, not score or benchmark switches."""
-
-    #: [Build F2] None resolves per descriptor version: v1 -> "none",
-    #: v2 -> clutter-gated "border_illuminant".
-    colour_constancy: Literal["none", "grey_world", "retinex",
-                              "border_illuminant"] | None = None
-    #: [Build B3] M70 active graph is hybrid local + sparse typed long-range.
-    edge_graph_mode: Literal["all_pairs", "knn", "hybrid"] = "hybrid"
-    #: [Build F] SURFACE luminance-only default; v2 descriptor opt-in.
-    surface_lum_only: bool = True
-    descriptor_version: str = CT.DEFAULT_DESCRIPTOR_VERSION
-
-    def __post_init__(self) -> None:
-        if self.descriptor_version not in CT.DESCRIPTOR_VERSIONS:
-            raise ValueError(f"unknown descriptor_version {self.descriptor_version!r}")
-        cc = self.colour_constancy
-        if cc is None:
-            #: [Part 3] v1-only: the v2 border_illuminant default died
-            #: with the v2 descriptor (version validation above already
-            #: restricts to "v1").
-            cc = "none"
-            object.__setattr__(self, "colour_constancy", cc)
-        if cc not in COLOUR_CONSTANCY_MODES:
-            raise ValueError(f"unknown colour_constancy {cc!r}")
-        if self.edge_graph_mode not in ("all_pairs", "knn", "hybrid"):
-            raise ValueError(f"unknown edge_graph_mode {self.edge_graph_mode!r}")
-
-
-@dataclass(frozen=True)
-class ViewGraph:
-    places: PlaceMap
-    channels: dict[str, ChannelGeometry]
-
-
-def build_view(path: str, *, view_id: str, object_id: str,
-               config: ViewConfig = ViewConfig()) -> ViewGraph:
-    """Build shared Places and their four separate channel geometries."""
-    view = frontend.load_view(path)
-    places = build_place_map(path, view_id=view_id, object_id=object_id,
-                             colour_constancy=config.colour_constancy,
-                             surface_lum_only=config.surface_lum_only,
-                             descriptor_version=config.descriptor_version,
-                             view_input=view)
-    channels = build_channel_geometries(places, path,
-                                        edge_graph_mode=config.edge_graph_mode,
-                                        view_fields=view.fields)
-    return ViewGraph(places, channels)
-
-
-def match_views(query: ViewGraph, candidate: ViewGraph, *, vsim=None,
-                motif_model=None, motif_weight: float = 0.25,
-                query_weighting: bool = False,
-                query_self=None,
-                repetition_weighting: bool = True, region=None,
-                proposal_pool: str = "trimmed",
-                coverage_mode: str = "multiply",
-                vote_mode: str = "per_channel",
-                c_out=None, llr_profile=None) -> dict:
-    """Score ONE shared correspondence with optional fitted M70 modules."""
-    return match_pair(
-        query.places, candidate.places,
-        geoms_a=query.channels, geoms_b=candidate.channels,
-        vsim=vsim, motif_model=motif_model, motif_weight=motif_weight,
-        query_weighting=query_weighting, query_self=query_self,
-        repetition_weighting=repetition_weighting, region=region,
-        proposal_pool=proposal_pool, coverage_mode=coverage_mode,
-        vote_mode=vote_mode, c_out=c_out, llr_profile=llr_profile)
-
-```
-
-### `matching/m70/retrieval.py:1-465`
-
-```python
-"""[M70 / Item 5] coarse pre-gate + soft multi-view evidence pooling.
-
-The pre-gate ranks stored candidates by a CHEAP global view descriptor
-(per-channel mean readouts + landmark-family histogram + polar occupancy)
-so the expensive shared correspondence runs only on the top-M survivors.
-Gated-out candidates rank below every survivor (standard top-M retrieval),
-which keeps AUC honest: if the gate ever drops the truth, the metrics feel
-it.
-
-Soft pooling combines per-view evidence across a candidate's stored views
-with log-sum-exp (temperature-scaled) -- a smooth max that never linearly
-averages raw 3D coordinate graphs.  Divisive normalization makes every
-score relative to its cohort context (raw / cohort-mean), so evidence from
-different cohorts is comparable.
-"""
-from __future__ import annotations
-
-import math
-from typing import Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
-
-from matching.m70 import contracts as CT
-from matching.m70.contracts import (CHANNELS, KERNEL_MODE, KERNEL_MODES,
-                                    READOUT_DIMS, READOUT_SCALES,
-                                    READOUT_TEMPERATURE, PlaceMap)
-
-def _version_from_width(width: int) -> str:
-    """Recover descriptor version from the concatenated feature width."""
-    for ver in CT.DESCRIPTOR_VERSIONS:
-        dims = CT.readout_dims_for(ver)
-        if sum(dims[ch] for ch in FEATURE_CHANNELS) == int(width):
-            return ver
-    raise ValueError("unknown feature width %r" % (width,))
-from matching.m70.placemap import _in_region
-
-__all__ = ["global_summary", "divisive_normalize", "pre_gate", "soft_pool",
-           "place_features", "chamfer_distance", "coarse_gate",
-           "PRE_GATE_TOP_M", "POOL_TAU", "PRE_GATE_KQ",
-           "STAGE1_CUTOFF", "STAGE1_KEEP"]
-
-#: [Item 5 gate] top-M survivors of the coarse pre-gate (plan: top-3 on
-#: 100% of FIT cohorts).
-PRE_GATE_TOP_M: int = 3
-#: [audit 2C / Finding T, RESOLVED on fit32 2026-12-18] the chamfer stage
-#: scores ALL FOUR channels (V1: BOUNDARY + COLOUR + SURFACE + STRUCTURE,
-#: each temp/dim balanced in :func:`place_features`).  Finding T said
-#: STRUCTURE (r_norm, theta -- object-centered layout) cannot live in a
-#: channel set that CLAIMS layout independence; the honest resolution is to
-#: drop the claim, not the channel: stage-2 is a bag-of-places distance
-#: over local readouts (no global layout is compared), and including
-#: STRUCTURE makes top-3 fit32 recall kq-INVARIANT -- a constant 31/32 at
-#: every subset size in {32, 45, 64, None}, versus a brittle 29..32 spread
-#: without it (measured; tests/test_m70_retrieval.py pins the ladder).
-#: The correspondence still scores all four channels at the shared pair.
-FEATURE_CHANNELS: Tuple[str, ...] = CHANNELS
-#: log-sum-exp temperature for soft view pooling (evidence units); tau -> 0
-#: is max-pooling, tau -> inf is the plain mean of EVIDENCE (never of raw
-#: coordinate graphs).
-POOL_TAU: float = 0.25
-#: [audit 2C] chamfer query subsample: None = ALL query Places.  The
-#: old integer kq=45 overfit one fit32 view pair (kq40 -> 31/32, kq44/45
-#: -> 32/32, kq50 -> 31/32) AND sliced salience order.  Using every Place
-#: is order-independent; tests/test_m70_retrieval.py asserts recall is
-#: stable across subset sizes {32, 45, 64, None} instead of trusting one
-#: brittle integer.
-PRE_GATE_KQ: Optional[int] = None
-#: stage-1 (global summary) engages only above this many candidates; at or
-#: below it the chamfer runs on everything (it costs milliseconds).
-STAGE1_CUTOFF: int = 64
-#: how many candidates the summary stage forwards to the chamfer stage.
-STAGE1_KEEP: int = 32
-
-
-
-def global_summary(pm: PlaceMap,
-                   region: Optional[Sequence[float]] = None) -> np.ndarray:
-    """Cheap per-view descriptor, L2-normalized, block-balanced.
-
-    STAGE-1 ONLY: this runs above ``STAGE1_CUTOFF`` candidates (the fit32 /
-    dev16 gates at <= 64 stored views bypass it, so their 32/32 + 16/16
-    results are stage-2 chamfer results; stage-1 recall itself is pinned by
-    the forced-cutoff test in tests/test_m70_retrieval.py).
-
-    Six blocks (audit 2D reconciliation -- chroma-edge orientation/texture
-    were reported dropped in the Item-5 milestone but were never removed
-    here; they stay as COARSE prefilter features, disqualified by the fusion
-    ladder only for fine ranking where their same-object cosines go negative):
-
-    1. pooled sector-colour a*b histogram (10x10) over ALL 24 sector pairs
-       of every Place (3600 samples -- the object's colour distribution, not
-       its anchor layout);
-    2. anchor-Lab a*b histogram (8x8, fixed [-60, 80] range);
-    3. dense-chroma-edge AXIAL orientation histogram (8 bins over [0, pi),
-       coherence-weighted) + mean coherence -- note the column is the
-       double-angle local chroma EDGE orientation (not a hue angle), already
-       canonical-frame relative; mask-free (Finding G);
-    4. per-channel MEAN readouts / frozen fit32 scales (absolute identity);
-    5. per-channel STD readouts / scales (texture/colour spread -- separates
-       uniform tomato from mottled apple at equal mean colour);
-    6. texture hists: roughness (6 bins over [0, 50] -- the clip range of
-       the std/mean activity ratio, audit 2D: the old (0, 3) range stuffed
-       every value >= 3 into one bin) + activity (6 bins over [0, 3]).
-
-    fam+shape blocks measurably hurt in the v2 ladder (13/32) and are gone.
-    Each block is L2-normalized before concatenation so the readout
-    blocks cannot drown the histograms; ranking then uses per-dim cohort
-    z-scored cosine (pre_gate), which validated well above raw cosine.
-    """
-    places, readouts = list(pm.places), list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 / section 7 fovea] the descriptor reads ONLY Places inside
-        #: the ROI; out-of-region anchors cannot shift the summary.
-        keep = _in_region(np.asarray([p.anchor for p in places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        places = [p for p, k in zip(places, keep) if k]
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    mats = {ch: np.asarray([getattr(r, ch.lower()) for r in readouts],
-                           dtype=np.float64) for ch in CHANNELS}
-    #: [Build A2] soft figure_weight enters downstream scoring: Places that
-    #: are mostly backdrop contribute less to the coarse descriptor; default
-    #: 1.0 (uniform masks / cluttered-border abstention) leaves it unchanged.
-    w_fig = np.asarray([float(getattr(p, "figure_weight", 1.0))
-                        for p in places], dtype=np.float64)
-    w_fig = np.clip(w_fig, 0.0, 1.0)
-    w_tot = float(w_fig.sum())
-    blocks: List[np.ndarray] = []
-    col = mats["COLOUR"]
-    srf = mats["SURFACE"]
-    #: 1. pooled sector a*b (v1 colour layout: interleaved [0:48])
-    sa = col[:, 0:48:2].ravel()
-    sb = col[:, 1:48:2].ravel()
-    h1, _, _ = np.histogram2d(sa, sb, bins=10,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)],
-                              weights=np.repeat(w_fig, 24))
-    blocks.append(h1.ravel())
-    #: 2. anchor a*b (v1 [51:54] = anchor L, a, b -> a*,b* = [52:54])
-    ab = col[:, 52:54]
-    h2, _, _ = np.histogram2d(ab[:, 0], ab[:, 1], bins=8,
-                              range=[(-60.0, 80.0), (-60.0, 80.0)],
-                              weights=w_fig)
-    blocks.append(h2.ravel())
-    #: 3. chroma-edge orientation (AXIAL double-angle [48:51])
-    cos_t = col[:, 48]
-    sin_t = col[:, 49]
-    coh_c = np.clip(col[:, 50], 0.0, None)
-    chroma_theta = np.mod(0.5 * np.arctan2(sin_t, cos_t), math.pi)
-    hh, _ = np.histogram(chroma_theta, bins=8, range=(0.0, math.pi),
-                         weights=coh_c * w_fig)
-    mean_coh = (float(np.sum(coh_c * w_fig) / w_tot) if w_tot > 1e-12
-                else float(coh_c.mean()))
-    blocks.append(np.concatenate([hh, [mean_coh]]))
-    #: 4/5. per-channel means and stds / version-specific scales
-    #: [Part 3] v1-only: COLOUR pooling uses figure_weight alone (the
-    #: v2 confidence/abstention pooling died with v2).
-    _w_col_pool = w_fig
-    scales = CT.readout_scales_for(version)
-    #: [Build F] figure_weight is border/colour-derived: only COLOUR pooling
-    #: uses it.  BOUNDARY / SURFACE / STRUCTURE statistics stay unweighted
-    #: so colour cannot leak into non-colour retrieval blocks.
-    w_ones = np.ones_like(w_fig)
-    w_tot_ones = float(w_ones.sum())
-    means, stds = [], []
-    for ch in CHANNELS:
-        sd = np.asarray(scales[ch])
-        w_ch = _w_col_pool if ch == "COLOUR" else w_ones
-        tot_ch = float(_w_col_pool.sum()) if ch == "COLOUR" else w_tot_ones
-        if tot_ch > 1e-12:
-            mu = np.sum(mats[ch] * w_ch[:, None], axis=0) / tot_ch
-            var = np.sum(((mats[ch] - mu[None, :]) ** 2)
-                         * w_ch[:, None], axis=0) / tot_ch
-            sdev = np.sqrt(np.maximum(var, 0.0))
-        else:
-            mu = mats[ch].mean(axis=0)
-            sdev = mats[ch].std(axis=0)
-        means.append(mu / sd)
-        stds.append(sdev / sd)
-    blocks.append(np.concatenate(means))
-    blocks.append(np.concatenate(stds))
-    #: [Part 3] v1 SURFACE slots: 24 = roughness, 26 = mean activity.
-    #: (The v2 log-DoG band histograms died with v2.)
-    rh, _ = np.histogram(srf[:, 24], bins=6, range=(0.0, 50.0))
-    ah, _ = np.histogram(srf[:, 26], bins=6, range=(0.0, 3.0))
-    blocks.append(np.concatenate([rh.astype(np.float64),
-                                  ah.astype(np.float64)]))
-    normed = []
-    for b in blocks:
-        b = np.asarray(b, dtype=np.float64)
-        nb = float(np.linalg.norm(b))
-        normed.append(b / nb if nb > 1e-12 else b)
-    vec = np.concatenate(normed)
-    norm = float(np.linalg.norm(vec))
-    return vec / norm if norm > 1e-12 else vec
-
-
-def divisive_normalize(scores: np.ndarray) -> np.ndarray:
-    """[Item 5] raw / (cohort mean |score| + eps): every score becomes
-    relative to its cohort context.  The divisor is always POSITIVE, so
-    ordering is untouched even when similarities straddle zero (z-cosines
-    can), and mean(|normalized|) is exactly 1 up to eps.
-
-    [Finding V] RANKING ONLY.  These cohort-relative numbers must NEVER be
-    fed raw into the fixed ``chance == 0.0`` LLR calibration (Evidence):
-    their scale depends on the candidate cohort, while the zero-signal LLR
-    contract requires an absolute, cohort-independent evidence scale."""
-    s = np.asarray(scores, dtype=np.float64)
-    if not s.size:
-        return s
-    scale = float(np.mean(np.abs(s)))
-    return s / (scale if scale > 1e-12 else 1.0)
-
-
-def pre_gate(query_summary: np.ndarray, cand_summaries: np.ndarray,
-             top_m: int = PRE_GATE_TOP_M) -> Tuple[np.ndarray, np.ndarray]:
-    """Rank stored candidates for a query; return (top indices, cohort-
-    normalized scores for ALL candidates).
-
-    Similarity is a COHORT z-scored cosine: per-dim mean/std over the
-    candidate set (the query transforms with the same stats -- no per-view
-    centering of readouts, this is only the retrieval ranking space), then
-    divisively normalized across the cohort.  The z-scoring validated at
-    20+/32 top-3 vs 13/32 raw cosine by suppressing cohort "hubs" (objects
-    whose summaries sit near the global centre).  `top indices` are the
-    survivors (best first, <= top_m); callers must rank gated-out
-    candidates below every survivor.
-    """
-    q = np.asarray(query_summary, dtype=np.float64)
-    C = np.atleast_2d(np.asarray(cand_summaries, dtype=np.float64))
-    if not len(C):
-        return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
-    mu = C.mean(axis=0)
-    sd = C.std(axis=0) + 1e-9
-    #: clip the robust z so near-constant dims (sd ~ 0 across the cohort)
-    #: cannot blow a hairline query deviation into a dominant term
-    Cz = np.clip((C - mu) / sd, -4.0, 4.0)
-    qz = np.clip((q - mu) / sd, -4.0, 4.0)
-    cn = np.linalg.norm(Cz, axis=1) + 1e-12
-    qn = float(np.linalg.norm(qz)) + 1e-12
-    sims = (Cz @ qz) / (cn * qn)
-    normed = divisive_normalize(sims)
-    #: [v2 determinism] quantize the ULP-noise scale and use the candidate
-    #: index as explicit tie-break: identical content gives identical order.
-    order = np.lexsort((np.arange(sims.size), -np.round(sims, 12)))
-    top = np.asarray(order[:max(int(top_m), 0)], dtype=int)
-    return top, normed
-
-
-def soft_pool(values: Sequence[float], tau: float = POOL_TAU,
-              mode: str = "soft_pool") -> float:
-    """[Item 5] pooling of per-view evidence across stored gallery views.
-
-    Modes:
-    * ``"soft_pool"`` (default): tau-scaled log(mean(exp(v/tau))): smooth,
-      bounded by max + O(tau), reduces to the plain mean as tau grows.
-    * ``"max"``: hard max across views.
-    * ``"sum_llr"``: unnormalised sum over stored views. NOTE: ``sum_llr``
-      assumes conditional independence across views -- experimental ablation only!
-    * ``"lse_tau"``: log-sum-exp tau-scaled without mean normalisation.
-
-    [M12 relabel] ``soft_pool`` is a SOFT-MAX log-sum-exp pooling of per-view
-    evidence -- NOT a statistical sum of independent log-likelihoods.
-    """
-    if mode not in ("soft_pool", "max", "sum_llr", "lse_tau"):
-        raise ValueError("unknown view_pool_mode %r" % (mode,))
-    v = np.asarray(list(values), dtype=np.float64)
-    if not v.size:
-        return 0.0
-    if not np.isfinite(v).all():                     # pragma: no cover
-        v = v[np.isfinite(v)]
-        if not v.size:
-            return 0.0
-    if mode == "max":
-        return float(np.max(v))
-    if mode == "sum_llr":
-        return float(np.sum(v))
-    t = max(float(tau), 1e-9)
-    m = float(v.max())
-    if mode == "lse_tau":
-        return float(m + t * math.log(float(np.sum(np.exp((v - m) / t)))))
-    return float(m + t * math.log(float(np.mean(np.exp((v - m) / t)))))
-
-
-def place_features(pm: PlaceMap,
-                   region: Optional[Sequence[float]] = None,
-                   kernel_mode: str = KERNEL_MODE,
-                   bag_channel_weights: Optional[Mapping[str, float]] = None
-                   ) -> np.ndarray:
-    """(n_places, D) per-Place readout features for the chamfer stage.
-
-    [audit 2C] each channel block is divided by the frozen fit32 scales
-    AND by ``sqrt(dim_ch * READOUT_TEMPERATURE[ch])``, so a channel's
-    mean squared contribution equals ``mean(z^2) / T_ch``.  Without it
-    COLOUR (61 dims) drowned STRUCTURE (29 dims) and the high-dim blocks
-    dominated the distance.
-
-    [v2.1 kernel consistency] ``kernel_mode`` matches the correspondence
-    kernel: the stored vector is always the divided scale vector; for
-    ``per_dim`` chamfer_distance converts a squared component back to
-    ``dz_d^2 / T_ch = dim_ch * dv_d^2`` and uses the bounded
-    ``mean_d exp(-dz_d^2 / T_ch)`` per channel (so one outlier dim cannot
-    dominate the distance either); ``legacy`` keeps the L2 chamfer.
-
-    [Finding T / V1] ``FEATURE_CHANNELS`` = all four channels (see the
-    constant's ledger): STRUCTURE's object-centered polar descriptors are
-    included, so this vector is NOT claimed to be layout-independent --
-    the honest claim is narrower (bag of local readout vectors).
-    """
-    if kernel_mode not in KERNEL_MODES:
-        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    readouts = list(pm.readouts)
-    version = CT.descriptor_version_of_readouts(readouts)
-    if region is not None:
-        #: [v2 fovea] restrict the query Places to the ROI.
-        keep = _in_region(np.asarray([p.anchor for p in pm.places],
-                                     dtype=np.float64), region)
-        if not keep.any():
-            raise ValueError("region contains no Places for %r"
-                             % (pm.view_id,))
-        readouts = [r for r, k in zip(readouts, keep) if k]
-    scales = CT.readout_scales_for(version)
-    temps = CT.readout_temperature_for(version)
-    blocks = []
-    for ch in FEATURE_CHANNELS:
-        w_ch = 1.0
-        if bag_channel_weights is not None:
-            w_ch = float(bag_channel_weights.get(ch, 1.0))
-            if w_ch <= 0.0:
-                continue
-        z = (np.asarray([getattr(r, ch.lower()) for r in readouts],
-                        dtype=np.float64)
-             / np.asarray(scales[ch]))
-        block = z / math.sqrt(z.shape[1] * temps[ch])
-        #: [Part 3] the v2 abstained-row NaN block died with v2
-        #: (v1 COLOUR always measured).
-        if w_ch != 1.0:
-            block = block * math.sqrt(w_ch)
-        blocks.append(block)
-    return np.concatenate(blocks, axis=1) if blocks else np.zeros((len(readouts), 0))
-
-
-def chamfer_distance(q_feats: np.ndarray, c_feats: np.ndarray,
-                     kq: Optional[int] = PRE_GATE_KQ,
-                     kernel_mode: str = KERNEL_MODE) -> float:
-    """Mean over the query Places of the nearest candidate-Place feature
-    distance (one-sided query->candidate).  O(kq * n_c * D) per pair --
-    milliseconds.
-
-    [v2.1] ``per_dim`` (default): distance = 1 - mean_ch mean_d
-    exp(-dz_d^2 / T_ch), consistent with ``_score`` / ``_agr``;
-    ``legacy``: the old sqrt-L2 chamfer.
-
-    NOT layout-independent by claim: the feature vector is the four-channel
-    balanced readout (see :data:`FEATURE_CHANNELS`), so this is a bag-of-
-    local-readouts distance.  It survives view-dependent anchor layout
-    because local readouts match wherever they landed (global means scored
-    only 11-23/32 on fit32).
-
-    [Finding V ledger] the SYMMETRIC variant (mean of both directions) was
-    measured on fit32 and REJECTED: candidate->query adds a layout-coverage
-    term that is noise across viewpoint changes (recall 32 -> 23 with the
-    3-channel features), so the cheap mutual form stays out.
-    """
-    q = np.asarray(q_feats, dtype=np.float64)
-    c = np.asarray(c_feats, dtype=np.float64)
-    if not len(q) or not len(c):
-        return float("inf")
-    if kernel_mode not in KERNEL_MODES:
-        raise ValueError("unknown kernel_mode %r" % (kernel_mode,))
-    if kq is not None and len(q) > int(kq):
-        q = q[np.linspace(0, len(q) - 1, int(kq)).astype(int)]
-    if kernel_mode == "legacy":
-        _diff = q[:, None, :] - c[None, :, :]
-        #: [Build F3 / #2] NaN (abstained COLOUR) dims are maximally far
-        #: in the ablation kernel rather than poisoning the sum.
-        _diff = np.where(np.isfinite(_diff), _diff, 1e6)
-        #: [Part 3] the v2 COLOUR metadata-column zeroing died with
-        #: v2 (v1 legacy distances always used the full width).
-        d2 = (_diff ** 2).sum(-1)
-        return float(np.sqrt(d2.min(axis=1)).mean())
-    diff2 = (q[:, None, :] - c[None, :, :]) ** 2
-    version = _version_from_width(int(q.shape[1]))
-    if int(c.shape[1]) != int(q.shape[1]):
-        raise ValueError("query/candidate descriptor version mismatch")
-    dims = CT.readout_dims_for(version)
-    slices: List[Tuple[int, int, int]] = []
-    off = 0
-    for ch in FEATURE_CHANNELS:
-        dim = dims[ch]
-        slices.append((off, off + dim, dim))
-        off += dim
-    sim = np.zeros(diff2.shape[:2], dtype=np.float64)
-    chan_ok = np.zeros(diff2.shape[:2], dtype=np.float64)
-    for (s, e, dim), ch in zip(slices, FEATURE_CHANNELS):
-        #: stored v_d = z_d / sqrt(dim * T_ch) -> dz_d^2 / T_ch = dim * dv_d^2
-        blk = np.exp(-diff2[:, :, s:e] * float(dim))
-        #: [Part 3] the v2 COLOUR abstention-excluded channel mean
-        #: died with v2; every channel contributes its plain mean
-        #: (v1 semantics, as historically).
-        sim += blk.mean(axis=2)
-        chan_ok += 1.0
-    sim = np.where(chan_ok > 0, sim / np.maximum(chan_ok, 1e-12), 0.0)
-    return float((1.0 - sim.max(axis=1)).mean())
-
-
-def coarse_gate(query_pm: PlaceMap, cand_pms: Sequence[PlaceMap],
-                top_m: int = PRE_GATE_TOP_M,
-                kq: Optional[int] = PRE_GATE_KQ,
-                cand_summaries: Optional[np.ndarray] = None,
-                region: Optional[Sequence[float]] = None,
-                kernel_mode: str = KERNEL_MODE
-                ) -> Tuple[np.ndarray, np.ndarray]:
-    """The Item-5 coarse pre-gate: rank stored candidates WITHOUT running
-    the shared correspondence, return ``(top indices best-first, scores
-    aligned to cand_pms)``.
-
-    [audit 2B] scores ALWAYS have length ``len(cand_pms)``: stage-1
-    gated-out entries are set cleanly below every survivor (``min -
-    1``), so callers can align scores back to candidate IDs without an
-    index shuffle.  ``cand_summaries`` accepts precomputed
-    :func:`global_summary` rows so a multi-query sweep is not
-    O(Q * C * summary).
-
-    Stage 1 (only above STAGE1_CUTOFF candidates): global-summary ranking
-    forwards the best STAGE1_KEEP to stage 2.  Stage 2: chamfer distance
-    on place features (all query Places by default), divisively
-    normalized (1/(1+d) / cohort mean) so scores are cohort-relative.
-    """
-    n_cand = len(cand_pms)
-    if not n_cand:
-        return np.zeros(0, dtype=int), np.zeros(0, dtype=np.float64)
-    keep = np.arange(n_cand)
-    if n_cand > int(STAGE1_CUTOFF):
-        q_sum = global_summary(query_pm, region=region)
-        if cand_summaries is None:
-            c_sum = np.vstack([global_summary(p) for p in cand_pms])
-        else:
-            c_sum = np.atleast_2d(np.asarray(cand_summaries,
-                                             dtype=np.float64))
-            if c_sum.shape[0] != n_cand:
-                raise ValueError("cand_summaries rows %d != candidates %d"
-                                 % (c_sum.shape[0], n_cand))
-        stage1, _ = pre_gate(q_sum, c_sum, top_m=max(int(STAGE1_KEEP), 1))
-        keep = np.sort(np.asarray(stage1, dtype=int))
-    #: [v2 fovea] region restricts only the query Places (candidates are
-    #: expected to be built with the same ROI when foveated).
-    qf = place_features(query_pm, region=region, kernel_mode=kernel_mode)
-    dists = np.array([chamfer_distance(
-        qf, place_features(cand_pms[j], kernel_mode=kernel_mode), kq,
-        kernel_mode=kernel_mode) for j in keep])
-    #: [v2 determinism] explicit stable tie-break keyed on candidate index
-    #: (after 1e-12 quantization of the distance) -- kills run-to-run tie
-    #: flips from last-ULP summation differences on identical content.
-    order = np.lexsort((keep, np.round(dists, 12)))
-    top = keep[order[:max(int(top_m), 0)]]
-    sims = 1.0 / (1.0 + dists)
-    normed = divisive_normalize(sims)
-    #: [audit 2B] align to ALL candidates; gated-out strictly below every
-    #: survivor (finite sentinel, AUC-honest: dropped truths stay visible).
-    scores = np.full(n_cand, float(np.min(normed) - 1.0))
-    scores[keep] = normed
-    return np.asarray(top, dtype=int), scores
 
 ```

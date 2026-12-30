@@ -85,9 +85,9 @@
    "slices": [
     {
      "path": "p6ext/figure.py",
-     "start": 863,
-     "end": 1107,
-     "label": "enclosure diffusion + barrier composition (_diffuse_enclosure.._fuse_gain)"
+     "start": 779,
+     "end": 1052,
+     "label": "screened-Poisson setup + _sp_assemble + _diffuse_enclosure + _texture_ridge + _enclosure_map"
     }
    ]
   },
@@ -95,7 +95,14 @@
    "files": [
     "p6ext/figure.py"
    ],
-   "slices": []
+   "slices": [
+    {
+     "path": "p6ext/figure.py",
+     "start": 1055,
+     "end": 1107,
+     "label": "_fuse_gain (enclosure+growth -> figure prob fusion)"
+    }
+   ]
   },
   "06_motion_ego_rigidity": {
    "files": [

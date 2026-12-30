@@ -1,7 +1,7 @@
 # ATTACH_LIST for 04_enclosure — hand ALL of these to the AI alongside WIRING.md
 # (owned files + pin tests)
 perception/interior_field.py
-p6ext/figure.py  # slice :863-1107
+p6ext/figure.py  # slice :779-1052
 tests/test_build_f3_audit_fixes.py
 tests/test_m38_b_fixes.py
 tests/test_m53_part_a.py
